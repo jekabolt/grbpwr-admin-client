@@ -152,6 +152,7 @@ export const SECTION = {
   files: 'files',
   production: 'production',
   tasks: 'tasks',
+  whiteboards: 'whiteboards',
   accounts: 'accounts',
   accounting: 'accounting',
   // Field-shaping section (NOT a screen gate): when an account lacks costing:read
@@ -256,6 +257,8 @@ export enum ROUTES {
   taskDetails = '/tasks/:id',
   // What happened on my tasks: assigned, comments, mentions, closed blockers.
   inbox = '/inbox',
+  whiteboards = '/whiteboards',
+  whiteboard = '/whiteboards/:id',
   // Библиотека файлов. Карточка файла — отдельный адрес, а не состояние экрана: ссылку на
   // файл кидают в чат вместо самого файла, и именно этим команда узнаёт, что библиотека есть.
   files = '/files',
@@ -370,6 +373,7 @@ export const NAV_GROUPS: NavGroup[] = [
         feature: FEATURE.fulfillment,
       },
       { label: 'tasks', route: ROUTES.tasks, section: SECTION.tasks, feature: FEATURE.tasks },
+      { label: 'whiteboards', route: ROUTES.whiteboards, section: SECTION.whiteboards },
       {
         label: 'library',
         route: ROUTES.files,

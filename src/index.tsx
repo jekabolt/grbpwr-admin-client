@@ -256,6 +256,14 @@ const FilesLibrary = lazyRoute(() => import('components/managers/library/page/li
 const FileNote = lazyRoute(() => import('components/managers/files/note/note-page'));
 const FileNewNote = lazyRoute(() => import('components/managers/files/note/new-note-page'));
 
+const Whiteboards = lazyRoute(() =>
+  import('components/managers/whiteboards/page').then((m) => ({ default: m.Whiteboards })),
+);
+const WhiteboardEditor = lazyRoute(() =>
+  import('components/managers/whiteboards/whiteboard/page').then((m) => ({
+    default: m.WhiteboardEditor,
+  })),
+);
 const Tasks = lazyRoute(() =>
   import('components/managers/tasks').then((m) => ({ default: m.Tasks })),
 );
@@ -644,6 +652,7 @@ const app = (
                   <Route path={ROUTES.materials} element={<Materials />} />
                   <Route path={ROUTES.productionRun} element={<ProductionRunDetail />} />
                   <Route path={ROUTES.productionRuns} element={<ProductionRuns />} />
+                  <Route path={ROUTES.whiteboards} element={<Whiteboards />} />
                   <Route path={ROUTES.tasks} element={<Tasks />} />
                   {/* Один компонент на оба адреса: /files/:id — это тот же экран с открытой
                       карточкой поверх сетки, а не отдельная страница. */}
@@ -718,6 +727,7 @@ const app = (
                     engine (Safari especially) renders the document in normal flow, with
                     no app chrome to isolate via fragile print CSS. */}
                 <Route path='/' element={<ProtectedBare />}>
+                  <Route path={ROUTES.whiteboard} element={<WhiteboardEditor />} />
                   <Route path={ROUTES.welcome} element={<Welcome />} />
                   <Route path={ROUTES.techCardPrint} element={<TechCardPrint />} />
                   <Route path={ROUTES.techCardMarkerViewer} element={<TechCardMarkerViewer />} />
