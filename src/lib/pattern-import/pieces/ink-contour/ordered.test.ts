@@ -25,6 +25,27 @@ describe('ordered PDF strokes', () => {
     );
   });
 
+  it('does not switch sizes at a stroke shared by eighteen size layers', () => {
+    const sizes = Array.from({ length: 18 }, (_, i) => String(i));
+    const shared = new Map(sizes.map((size) => [size, [stroke]]));
+    for (const target of sizes) {
+      // Only the target has both ends. Each other size has a plausible end on one side.
+      const branches = sizes.flatMap((size, i) =>
+        size === target ? paths(size) : [paths(size)[i % 2]],
+      );
+      expect([...orderedRuns([stroke], branches, shared).keys()]).toEqual([target]);
+      expect([...orderedRuns([stroke], branches.reverse(), shared).keys()]).toEqual([target]);
+    }
+    expect(orderedRuns([stroke], sizes.flatMap(paths), shared).size).toBe(0);
+    expect(
+      orderedRuns(
+        [stroke],
+        sizes.map((size, i) => paths(size)[i % 2]),
+        shared,
+      ).size,
+    ).toBe(0);
+  });
+
   it.each([ring, ring.slice().reverse()].map((points) => ({ points })))(
     'follows the printed vertex in either direction and keeps the remaining arc',
     ({ points }) => {
