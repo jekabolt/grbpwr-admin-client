@@ -115,4 +115,21 @@ export default [
       'react/react-in-jsx-scope': 'off',
     },
   },
+  // JSON is data (fixtures, templates): a top-level object literal is not an unused expression
+  {
+    files: ['**/*.json'],
+    rules: { '@typescript-eslint/no-unused-expressions': 'off' },
+  },
+  // generated clients — never hand-edited
+  {
+    files: ['src/api/proto-http/**'],
+    rules: { '@typescript-eslint/no-empty-object-type': 'off' },
+  },
+  // the TS-aware rule understands overloads and type+value merging. no-undef is off for TS, as
+  // typescript-eslint advises: tsc already rejects an undefined name, and the core rule cannot see
+  // type-only globals — it flagged every `React.ChangeEvent` and DOM lib type (BufferSource …).
+  {
+    files: ['**/*.{ts,tsx}'],
+    rules: { 'no-redeclare': 'off', '@typescript-eslint/no-redeclare': 'warn', 'no-undef': 'off' },
+  },
 ];
