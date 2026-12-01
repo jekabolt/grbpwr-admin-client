@@ -107,6 +107,10 @@ export type Style = {
  * AFTER the scale step (a 1:1 pt→mm conversion until scale is confirmed).
  */
 export type IRPath = {
+  /** Paint opacity or a soft mask prevents an exact printed-ink measurement. */
+  unknownPaint?: true;
+  /** Size of this PDF path when a printed sample identifies its dash or glyph. */
+  printedSize?: string;
   id: PathId;
   pts: PtMm[];
   closed: boolean;
@@ -180,7 +184,11 @@ export type GuardCubic = { from: number; to: number; c1: PtMm; c2: PtMm };
 export type GuardSource = { path: PathId; clip: BoxMm | null; curves?: GuardCubic[] };
 
 /** One page of one source file, in page frame. */
+export type GlyphClip = { box: BoxMm; masks: PtMm[][] | null };
 export type IRPage = {
+  glyphClips?: Record<string, GlyphClip>;
+  /** Original cubics of small painted paths for reading printed glyph outlines. */
+  glyphCurves?: Record<number, GuardCubic[]>;
   guardSources?: GuardSource[];
   file: FileId;
   page: PageIndex;
@@ -679,7 +687,10 @@ export type CornerWall = {
   chains: ChainId[];
 };
 
+/** Visible centre lines and compact marks, in sheet millimetres, read from the printed PDF key. */
+export type PrintedInkLayer = { classId: ClassId; lines: PtMm[][] };
 export type ChainSet = {
+  printedInk?: PrintedInkLayer[];
   chains: Chain[];
   /** MOOD Ф2: derived corner walls (sizes/corners.ts); absent on sets joined from several sheets. */
   cornerWalls?: CornerWall[];
@@ -3276,6 +3287,7 @@ export type StageIO = {
       orphans: ChainId[];
       /** One polyline per chain, index = ChainId (an empty array for a chain not drawn). */
       chainPreview: Float32Array[];
+      printedInk?: Record<ClassId, string>;
       /**
        * How many of the last chains of `chainPreview` (and of the size rows' `chains`) are rows of
        * marks shown only on the sizes step: they are not in the session's chain set.

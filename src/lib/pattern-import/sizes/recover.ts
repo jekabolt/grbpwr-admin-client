@@ -1756,6 +1756,21 @@ export function recoverSizes(inp: RecoverInput): RecoverOut {
     return into;
   }
 
+  if (encoding === 'declared-dash') {
+    const printed = new Map(
+      sheet.paths.filter((p) => p.printedSize).map((p) => [p.id, p.printedSize!]),
+    );
+    if (printed.size) {
+      const ranks = new Map(labels.map((label, rank) => [label, rank]));
+      chains.forEach((c, i) => {
+        if (!cand[i] || !c.ranges.length) return;
+        const size = printed.get(c.ranges[0].path);
+        const rank = size && ranks.get(size);
+        if (typeof rank === 'number' && c.ranges.every((r) => printed.get(r.path) === size))
+          rankOf.set(i, rank);
+      });
+    }
+  }
   // OCG: a line repeated in every size layer is common (Pattern Union prints shared lines per layer)
   const ocgCommon: number[] = [];
   const ocgDropped: { id: number; why: string }[] = [];

@@ -17,7 +17,7 @@ export function prepareGuard(
   run: Pick<SizeRun, 'sizes'>,
   pdfInk?: ReadonlyMap<string, PtMm[]>,
 ) {
-  const dashed = new Set<string>();
+  const judgedSizes = new Set<string>();
   const byId = new Map(set.chains.map((c) => [c.id, c]));
   const labels = new Map(run.sizes.map((s) => [s.classId, s.label]));
   const grid = new Map<number, Map<number, Mark[]>>();
@@ -45,7 +45,7 @@ export function prepareGuard(
     if (cls.role !== 'size' || !size) continue;
     const native = pdfInk?.get(size);
     if (native) {
-      if (native.length) dashed.add(size);
+      if (native.length) judgedSizes.add(size);
       for (const p of native) addMark(p, size);
       continue;
     }
@@ -56,7 +56,7 @@ export function prepareGuard(
       (cls.evidence.some((e) => e.kind === 'declared-dash' && e.dash.some((v) => v > 0)) ||
         (chain && sheet.styles[chain.style]?.dash?.some((v) => v > 0)))
     )
-      dashed.add(size);
+      judgedSizes.add(size);
     for (const id of cls.chains) {
       const c = byId.get(id);
       if (!c) continue;
@@ -89,7 +89,7 @@ export function prepareGuard(
     new Set(marks.filter((m) => dist(m, p) < 0.7).map((m) => m.size)).size >= 3;
   return (ring: readonly PtMm[], size: string): GuardVerdict => {
     const unknown: GuardVerdict = { status: 'not-judged', issues: [] };
-    if (!dashed.has(size) || ring.length < 3) return unknown;
+    if (!judgedSizes.has(size) || ring.length < 3) return unknown;
     const pts = samples(ring, 1, true),
       issues: Fault[] = [];
     let judged = 0,
@@ -163,7 +163,15 @@ export function judgePdfFamilies(
   pages: GuardPage[],
   checkCancel: () => void,
 ): PieceFamily[] {
-  const ink = readDashInk(pages, sheet, set, run);
+  const labelsByClass = new Map(run.sizes.map((s) => [s.classId, s.label]));
+  const ink = set.printedInk
+    ? new Map(
+        set.printedInk.flatMap((layer) => {
+          const size = labelsByClass.get(layer.classId);
+          return size ? [[size, layer.lines.flat()] as const] : [];
+        }),
+      )
+    : readDashInk(pages, sheet, set, run);
   const judge = ink.size
     ? prepareGuard(sheet, set, run, ink)
     : () => ({ status: 'not-judged', issues: [] }) as GuardVerdict;

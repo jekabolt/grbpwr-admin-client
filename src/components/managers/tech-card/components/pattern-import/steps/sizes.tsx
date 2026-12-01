@@ -1083,6 +1083,14 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                           />
                         ),
                       )}
+                    {hotClass && chains.printedInk?.[hotClass.id] && (
+                      <path
+                        d={chains.printedInk[hotClass.id]}
+                        stroke={SHEET_INK.blue}
+                        strokeWidth={unit * 2.4}
+                        strokeLinecap='round'
+                      />
+                    )}
                     {outline?.lines.map((l, i) => (
                       <polyline
                         key={`way-${i}`}

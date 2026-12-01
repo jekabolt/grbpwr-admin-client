@@ -1,5 +1,7 @@
+import { readGlyphInk, type NamedGlyph } from '../../sizes/glyph-ink';
+import { readPrintedLegend, type PrintedDash } from '../../sizes/printed-dash';
 import { WorkBudget } from '../../adapters/budget';
-import { normDash } from '../../chains/link';
+import { srcKey } from '../../clean';
 import { boxOfPts } from '../../adapters/pdf/geom';
 import type {
   ChainSet,
@@ -13,14 +15,24 @@ import type {
   Style,
 } from '../../types';
 import { visibleEdges } from '../source-visibility';
-import { dist } from '../geom';
+import { dist, pointInPoly } from '../geom';
 
 type Stroke = Pick<IRPath, 'pts' | 'closed' | 'src' | 'style' | 'background'> &
-  Pick<GuardSource, 'clip' | 'curves'>;
-export type GuardPage = { pose: PagePose; styles: Style[]; strokes: Stroke[] };
+  Pick<GuardSource, 'clip' | 'curves'> & { masks?: PtMm[][] };
+export type GuardPage = {
+  pose: PagePose;
+  styles: Style[];
+  strokes: Stroke[];
+  printedDashes?: PrintedDash[];
+  glyphs?: NamedGlyph[];
+};
 
 export function collectGuardPages(docs: SourceDoc[], sheet: Pick<Sheet, 'poses'>): GuardPage[] {
   const pages: GuardPage[] = [];
+  const files = new Set(sheet.poses.map((p) => p.file));
+  const pens = new Map(
+    docs.filter((d) => files.has(d.file.id)).map((d) => [d.file.id, readPrintedLegend(d.pages)]),
+  );
   for (const pose of sheet.poses) {
     const page = docs.find((d) => d.file.id === pose.file)?.pages.find((p) => p.page === pose.page);
     if (!page?.guardSources) continue;
@@ -36,16 +48,28 @@ export function collectGuardPages(docs: SourceDoc[], sheet: Pick<Sheet, 'poses'>
           background: path.background,
           clip: source.clip,
           curves: source.curves,
+          masks: page.glyphClips?.[page.styles[path.style].clip ?? '']?.masks ?? undefined,
         });
     }
-    pages.push({ pose, styles: page.styles, strokes });
+    const legend = pens.get(pose.file);
+    pages.push({
+      pose,
+      styles: page.styles,
+      strokes,
+      printedDashes: legend?.dashes,
+      glyphs: legend?.tiles.length ? readGlyphInk(page, legend.tiles) : undefined,
+    });
   }
   return pages;
 }
 
-type Key = { size: string; dash: number[]; width: number };
+type Key = PrintedDash;
 type Match = { key: Key; error: number; scale: number };
-const period = (d: number[]) => normDash(d.map((v) => (v < 0.02 ? 0 : v)));
+function period(d: number[]) {
+  const values = d.map((v) => (v < 0.02 ? 0 : v));
+  while (values.length > 2 && values.at(-1) === 0 && values.at(-2) === 0) values.splice(-2);
+  return values;
+}
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
 function matches(d: number[], keys: Key[]): Match[] {
@@ -123,13 +147,14 @@ function ends(pts: PtMm[]): End[] {
 }
 
 function visibleMarks(s: Stroke, pts: PtMm[], pose: PagePose, step: number, budget: WorkBudget) {
-  const marks: PtMm[] = [];
-  if (!s.clip || s.background) return marks;
+  const lines: PtMm[][] = [];
+  if (!s.clip || s.background) return lines;
   const spans = visibleEdges(pts, s.clip, s.closed);
-  if (!spans) return marks;
+  if (!spans) return lines;
   const n = pts.length - (s.closed ? 0 : 1),
     t = pose.toSheet;
   for (const [lo, hi] of spans === true ? [[0, n]] : spans) {
+    let marks: PtMm[] = [];
     for (let i = Math.floor(lo); i < Math.min(n, Math.ceil(hi)); i++) {
       const a = pts[i],
         b = pts[(i + 1) % pts.length],
@@ -146,14 +171,20 @@ function visibleMarks(s: Stroke, pts: PtMm[], pose: PagePose, step: number, budg
         const f = start + ((end - start) * j) / count,
           x = a.x + f * dx,
           y = a.y + f * dy;
+        if (s.masks?.some((poly) => !pointInPoly({ x, y }, poly))) {
+          if (marks.length) lines.push(marks);
+          marks = [];
+          continue;
+        }
         marks.push({ x: t.a * x + t.c * y + t.e, y: t.b * x + t.d * y + t.f });
       }
     }
+    if (marks.length) lines.push(marks);
   }
-  return marks;
+  return lines;
 }
 
-function readPage(page: GuardPage, keys: Key[], ink: Map<string, PtMm[]>, budget: WorkBudget) {
+function matchStyles(page: GuardPage, keys: Key[]) {
   const twins = new Map(keys.map((k) => [k, keys.filter((other) => samePen(k, other))]));
   const styles = new Map<number, Match[]>(),
     votes = new Map<Key, Map<number, number>>();
@@ -175,16 +206,8 @@ function readPage(page: GuardPage, keys: Key[], ink: Map<string, PtMm[]>, budget
       Math.exp(0.08 * [...bins].sort((a, b) => b[1] - a[1])[0][0]),
     ]),
   );
-  const endpoints: (End & { key: Key; width: number; gap: number })[] = [];
-  function append(key: Key, points: PtMm[]) {
-    for (const twin of twins.get(key) ?? []) {
-      const dest = ink.get(twin.size)!;
-      for (const p of points) dest.push(p);
-    }
-  }
-  for (const s of page.strokes) {
-    const all = styles.get(s.style);
-    if (!all || s.background) continue;
+  const assigned = new Map<number, Key>();
+  for (const [style, all] of styles) {
     const candidates = all.filter(
       (m) => Math.abs(Math.log(m.scale / (scale.get(m.key) ?? NaN))) < 0.13,
     );
@@ -200,13 +223,53 @@ function readPage(page: GuardPage, keys: Key[], ink: Map<string, PtMm[]>, budget
         (m) =>
           (twins.get(m.key)?.length ?? 0) > 1 && m.error < 0.06 && m.scale > 0.75 && m.scale < 1.35,
       );
-    if (!best) continue;
+    if (best) assigned.set(style, best.key);
+  }
+  return { twins, assigned };
+}
+
+/** A chain's ranges refer to assembled paths, which retain the original page/operator/subpath. */
+export function applyPrintedSizes(pages: GuardPage[], sheet: Sheet) {
+  const sources = new Map<string, string>();
+  for (const page of pages) {
+    const keys = page.printedDashes;
+    for (const g of page.glyphs ?? [])
+      sources.set(
+        srcKey({ file: page.pose.file, page: page.pose.page, op: g.op, sub: g.sub }),
+        g.size,
+      );
+    if (!keys?.length) continue;
+    const { twins, assigned } = matchStyles(page, keys);
+    for (const s of page.strokes) {
+      const k = assigned.get(s.style);
+      if (k && twins.get(k)?.length === 1 && s.clip && !s.background)
+        sources.set(srcKey(s.src), k.size);
+    }
+  }
+  if (!sources.size) return;
+  for (const p of sheet.paths) {
+    const size = sources.get(srcKey(p.src));
+    if (size) p.printedSize = size;
+  }
+}
+function readPage(page: GuardPage, keys: Key[], ink: Map<string, PtMm[][]>, budget: WorkBudget) {
+  const { twins, assigned } = matchStyles(page, keys);
+  const endpoints: (End & { key: Key; width: number; gap: number })[] = [];
+  function append(key: Key, lines: PtMm[][]) {
+    for (const twin of twins.get(key) ?? []) {
+      const dest = ink.get(twin.size)!;
+      for (const line of lines) dest.push(line);
+    }
+  }
+  for (const s of page.strokes) {
+    const key = assigned.get(s.style);
+    if (!key || s.background) continue;
     const pts = strokePoints(s, budget),
       style = page.styles[s.style];
-    append(best.key, visibleMarks(s, pts, page.pose, 2, budget));
+    append(key, visibleMarks(s, pts, page.pose, 2, budget));
     if (!s.closed) {
       const gap = Math.max(...(style.dash ?? []).filter((_, i) => i % 2));
-      for (const e of ends(pts)) endpoints.push({ ...e, key: best.key, width: style.widthMm, gap });
+      for (const e of ends(pts)) endpoints.push({ ...e, key, width: style.widthMm, gap });
     }
   }
   for (const s of page.strokes) {
@@ -244,18 +307,42 @@ function readPage(page: GuardPage, keys: Key[], ink: Map<string, PtMm[]>, budget
   }
 }
 
-export function readDashInk(
+export function readPdfLayers(
   pages: GuardPage[],
   sheet: Pick<Sheet, 'paths'>,
   set: Pick<ChainSet, 'classes' | 'chains'>,
   run: Pick<SizeRun, 'sizes'>,
-) {
-  const ink = new Map<string, PtMm[]>();
+): Map<string, PtMm[][]> {
+  const ink = new Map<string, PtMm[][]>();
   if (!pages.length) return ink;
   const keys: Key[] = [];
+  const files = new Set(pages.map((p) => p.pose.file));
+  if (files.size > 1) {
+    for (const file of files) {
+      const local = readPdfLayers(
+        pages.filter((p) => p.pose.file === file),
+        sheet,
+        set,
+        { sizes: run.sizes.filter((s) => !s.file || s.file === file) },
+      );
+      for (const [size, lines] of local) {
+        const bucket = ink.get(size) ?? [];
+        for (const line of lines) bucket.push(line);
+        ink.set(size, bucket);
+      }
+    }
+    return ink;
+  }
+  const printed = new Map(pages[0].printedDashes?.map((k) => [k.size, k]));
   const chainById = new Map(set.chains.map((c) => [c.id, c]));
   const pathById = new Map(sheet.paths.map((p) => [p.id, p]));
   for (const size of run.sizes) {
+    const direct = printed.get(size.label);
+    if (direct) {
+      keys.push({ ...direct, dash: period(direct.dash) });
+      ink.set(size.label, []);
+      continue;
+    }
     const cls = set.classes.find((c) => c.id === size.classId && c.role === 'size');
     const sample = cls?.evidence.find((e) => e.kind === 'legend-sample');
     if (sample?.kind !== 'legend-sample') continue;
@@ -279,5 +366,21 @@ export function readDashInk(
       ink.clear();
     }
   }
+  const sizes = new Set(run.sizes.map((s) => s.label));
+  for (const page of pages) {
+    const t = page.pose.toSheet;
+    for (const g of page.glyphs ?? []) {
+      if (!sizes.has(g.size)) continue;
+      const bucket = ink.get(g.size) ?? [];
+      bucket.push(
+        g.marks.map((p) => ({ x: t.a * p.x + t.c * p.y + t.e, y: t.b * p.x + t.d * p.y + t.f })),
+      );
+      ink.set(g.size, bucket);
+    }
+  }
   return ink;
+}
+
+export function readDashInk(...args: Parameters<typeof readPdfLayers>) {
+  return new Map([...readPdfLayers(...args)].map(([size, lines]) => [size, lines.flat()]));
 }

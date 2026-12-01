@@ -16,6 +16,7 @@ import { visibleEdges } from '../../pieces/source-visibility';
 import type {
   BoxMm,
   GuardCubic,
+  GlyphClip,
   GuardSource,
   IRPath,
   PtMm,
@@ -59,6 +60,8 @@ export type TextRun = { x: number; y: number; layer: string | null };
 
 export type WalkOut = {
   paths: Omit<IRPath, 'id'>[];
+  glyphClips: Record<string, GlyphClip>;
+  glyphCurves: Record<number, GuardCubic[]>;
   guardSources: GuardSource[];
   styles: Style[];
   rasters: RasterPlacement[];
@@ -80,6 +83,7 @@ type GState = {
   rectangularClip: boolean;
   clipQuad?: PtMm[];
   fillMasks: PtMm[][];
+  glyphMasks: PtMm[][] | null;
   unknownFillClip: boolean;
   fillOpacity: number;
   clipPolygon?: PtMm[];
@@ -134,6 +138,8 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
   const { ops: OPS, base } = o;
   const out: WalkOut = {
     paths: [],
+    glyphClips: {},
+    glyphCurves: {},
     guardSources: [],
     styles: [],
     rasters: [],
@@ -164,6 +170,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
     clipId: null,
     rectangularClip: true,
     fillMasks: [],
+    glyphMasks: [],
     unknownFillClip: false,
     fillOpacity: 1,
     strokeOpacity: 1,
@@ -204,6 +211,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
     quad?: PtMm[],
     knownMask = false,
     localPolygon?: PtMm[],
+    glyphPolygon?: PtMm[],
   ) => {
     const parent = st.clip;
     const withinParent =
@@ -221,6 +229,9 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
     const c = intersectBox(st.clip, b);
     st.clip = c;
     st.clipId = `${tag}:${r2(c.minX)},${r2(c.minY)},${r2(c.maxX)},${r2(c.maxY)}`;
+    if (!rectangular)
+      st.glyphMasks = st.glyphMasks && glyphPolygon ? [...st.glyphMasks, glyphPolygon] : null;
+    out.glyphClips[st.clipId] = { box: c, masks: st.glyphMasks };
     out.clipCount++;
   };
 
@@ -322,14 +333,22 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
           out.guardSources.push({
             path: out.paths.length,
             clip:
-              st.rectangularClip && st.strokeOpacity === 1 && !st.softMask && o.pageBox
+              st.glyphMasks !== null && st.strokeOpacity === 1 && !st.softMask && o.pageBox
                 ? intersectBox(st.clip, o.pageBox)
                 : null,
             curves: s.curves,
           });
         }
       }
+      if ((!stroked || !st.dash?.length) && s.curves?.length) {
+        const box = boxOfPts(s.pts);
+        if (Math.max(box.maxX - box.minX, box.maxY - box.minY) <= 30)
+          out.glyphCurves[out.paths.length] = s.curves;
+      }
       out.paths.push({
+        ...(st.softMask || (filled && st.fillOpacity !== 1) || (stroked && st.strokeOpacity !== 1)
+          ? { unknownPaint: true as const }
+          : {}),
         ...(visibleMotif ? { visibleMotif: true as const } : {}),
         ...(pts && pts !== s.pts ? { visibleFill: pts } : {}),
         ...(unknown ? { unknownFill: true as const } : {}),
@@ -405,8 +424,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
         // `v`: first control point = current point.
         const p0 = cp;
         if (!p0) moveTo(apply(m, args[j + 2], args[j + 3]));
-        else
-          curve(p0, p0, apply(m, args[j], args[j + 1]), apply(m, args[j + 2], args[j + 3]));
+        else curve(p0, p0, apply(m, args[j], args[j + 1]), apply(m, args[j + 2], args[j + 3]));
         j += 4;
       } else if (op === OPS.curveTo3) {
         curvedClip = true;
@@ -414,8 +432,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
         const p0 = cp;
         const p3 = apply(m, args[j + 2], args[j + 3]);
         if (!p0) moveTo(p3);
-        else
-          curve(p0, apply(m, args[j], args[j + 1]), p3, p3);
+        else curve(p0, apply(m, args[j], args[j + 1]), p3, p3);
         j += 4;
       } else if (op === OPS.closePath) {
         // `h`: the current point returns to the subpath's start; the next `l` opens a new one there.
@@ -494,6 +511,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
           clipId: null,
           clipQuad: undefined,
           fillMasks: [],
+          glyphMasks: [],
           unknownFillClip: false,
           clipPolygon: undefined,
           localClipPolygon: undefined,
@@ -678,8 +696,19 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
               ? corners
               : undefined;
           const localPolygon =
-            !exact && pending.length === 1 && pending[0].closed && smallPolygon ? corners : undefined;
-          setClip(box, `c${i}`, exact && !curvedClip, polygon, quad, !!mask, localPolygon);
+            !exact && pending.length === 1 && pending[0].closed && smallPolygon
+              ? corners
+              : undefined;
+          setClip(
+            box,
+            `c${i}`,
+            exact && !curvedClip,
+            polygon,
+            quad,
+            !!mask,
+            localPolygon,
+            pending.length === 1 ? corners : undefined,
+          );
         } else {
           st.rectangularClip = false;
           st.clipQuad = undefined;

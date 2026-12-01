@@ -160,7 +160,12 @@ import { asidesOf, blobOf, faceMap, faceSeedsOf, type FaceMap } from '../pieces/
 import { dartLegsDrawn, provenDarts } from '../pieces/darts';
 import { byMeasureSeeds, codeTextSeeds } from '../pieces/seeds';
 import { judgePdfFamilies } from '../pieces/guard';
-import { collectGuardPages, type GuardPage } from '../pieces/guard/pdf-ink';
+import {
+  applyPrintedSizes,
+  collectGuardPages,
+  readPdfLayers,
+  type GuardPage,
+} from '../pieces/guard/pdf-ink';
 import { recoverAutomaticGaps } from '../pieces/automatic-gap';
 import { finalizePieces } from '../pieces/finalize';
 import { sheetModule, undrawnRanks } from '../pieces/walls';
@@ -180,7 +185,7 @@ import {
 import { isLiningScope, planScopes, proposeFabricsDetailed, purposeWord } from '../fabrics';
 import { cardRules } from './card-rules';
 import { ImportError, cancelled, stageUnavailable } from './errors';
-import { chainPreviewOf, previewOf } from './preview';
+import { chainPreviewOf, printedPreviewOf, previewOf } from './preview';
 import { legendSwatches } from '../chains/swatch';
 import { wallsUsedBy } from './walls-used';
 import { checkInputSet, imagePixelsRefusal } from './limits';
@@ -1141,6 +1146,7 @@ export class Session {
       this.guardPages = this.hasPdfOutlines()
         ? collectGuardPages(docs, sheet)
         : [];
+      applyPrintedSizes(this.guardPages, sheet);
       // Page geometry is no longer needed once the sheet exists (memory hygiene, see the header).
       this.docs = null;
     }
@@ -1196,6 +1202,7 @@ export class Session {
     const sheet = this.sheet;
     if (!sheet) throw new ImportError('out-of-order', 'assemble the sheet first', 'chains');
     let set: ChainSet;
+    let proposed: ChainSet | undefined;
     if (this.fast) {
       set = this.fast.chains;
     } else {
@@ -1254,6 +1261,7 @@ export class Session {
       // The operator's legend: role / size label per class; two size rows given one label are one
       // size (a size drawn in two looks).
       set = withClassSigs(set, sheet.styles);
+      if (this.guardPages?.some((p) => p.printedDashes?.length || p.glyphs?.length)) proposed = set;
       // MOOD-F1: a row the operator split goes into two rows first (the new row's answers are
       // bound to its own sig)
       if (input.legend?.length)
@@ -1285,6 +1293,27 @@ export class Session {
         lineAssign = r.report;
       }
     }
+    if (proposed) {
+      const run = detectSizeRun(sheet, proposed, this.files);
+      const layers = readPdfLayers(this.guardPages, sheet, proposed, run);
+      // A renamed row keeps its ink. A split or manual move is authoritative:
+      // show the edited chains of those rows and retain the other printed layers.
+      const current = new Map(set.classes.map((c) => [c.id, c]));
+      const initial = new Map(proposed.classes.map((c) => [c.id, c]));
+      set.printedInk = run.sizes.flatMap((s) => {
+        if (s.classId == null) return [];
+        const row = current.get(s.classId),
+          prior = initial.get(s.classId),
+          lines = layers.get(s.label);
+        return lines?.length &&
+          row?.role === 'size' &&
+          prior &&
+          row.chains.length === prior.chains.length &&
+          row.chains.every((c, i) => prior.chains[i] === c)
+          ? [{ classId: row.id, lines }]
+          : [];
+      });
+    }
     this.chains = set;
     // SHOWN ONLY: `this.chains` is what every later stage reads and it is not touched. The rows go
     // out to the screen as extra lines of their size row, with chain ids past the end of the set.
@@ -1306,6 +1335,9 @@ export class Session {
         : set.classes,
       bundles: set.bundles,
       orphans: set.orphans,
+      ...(set.printedInk?.length
+        ? { printedInk: printedPreviewOf(set.printedInk, this.extentOf(sheet)) }
+        : {}),
       chainPreview: chainPreviewOf(
         shown.length
           ? [...set.chains, ...shown.map((r) => ({ pts: r.pts, closed: false }))]
