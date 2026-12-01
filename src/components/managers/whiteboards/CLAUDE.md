@@ -80,6 +80,7 @@ managers/whiteboards/
 **Coordinates.**
 
 - World units are CSS px at zoom 1.
+- Coordinate conversion, anchored zoom, fit and marquee selection use the existing assembly and vector editor module `tech-card/components/canvas-view.ts`. Board-specific gestures and zoom limits stay in the whiteboard editor.
 - The camera is `{x, y, zoom}`, and screen↔world conversion lives in `model/camera.ts` only.
 - Objects store world coordinates as numbers.
 - Do not reuse the annotation surface's frame fractions: an infinite canvas has no frame.

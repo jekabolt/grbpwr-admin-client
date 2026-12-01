@@ -4,7 +4,7 @@ import { Button } from 'ui';
 import type { Tool } from './use-camera';
 
 type DockTool = {
-  id: Tool | 'sticky' | 'shape' | 'text' | 'connector' | 'section' | 'marker';
+  id: Tool | 'connector' | 'section' | 'marker';
   name: string;
   key: string;
   /** Not built yet: drawn disabled, and the label says which PR brings it. */
@@ -26,7 +26,6 @@ const TOOLS: DockTool[] = [
     id: 'sticky',
     name: 'Sticky',
     key: 'S',
-    arrives: 'PR 02',
     icon: (
       <>
         <path d='M2.5 2.5h11v7l-4 4h-7z' />
@@ -38,7 +37,6 @@ const TOOLS: DockTool[] = [
     id: 'shape',
     name: 'Shape',
     key: 'R',
-    arrives: 'PR 02',
     icon: (
       <>
         <rect x='2' y='2' width='8' height='8' />
@@ -46,7 +44,7 @@ const TOOLS: DockTool[] = [
       </>
     ),
   },
-  { id: 'text', name: 'Text', key: 'T', arrives: 'PR 02', icon: <path d='M3 3.5h10M8 3.5v10' /> },
+  { id: 'text', name: 'Text', key: 'T', icon: <path d='M3 3.5h10M8 3.5v10' /> },
   {
     id: 'connector',
     name: 'Connector',
@@ -75,8 +73,15 @@ const TOOLS: DockTool[] = [
   },
 ];
 
-/** The bottom dock. Select and Hand work; the rest show what is coming and do nothing yet. */
-export function ToolDock({ tool, onTool }: { tool: Tool; onTool: (t: Tool) => void }) {
+export function ToolDock({
+  tool,
+  writable,
+  onTool,
+}: {
+  writable: boolean;
+  tool: Tool;
+  onTool: (t: Tool) => void;
+}) {
   return (
     <div
       role='toolbar'
@@ -96,7 +101,7 @@ export function ToolDock({ tool, onTool }: { tool: Tool; onTool: (t: Tool) => vo
               title={label}
               aria-label={label}
               aria-pressed={t.arrives ? undefined : active}
-              disabled={!!t.arrives}
+              disabled={!!t.arrives || (!writable && t.id !== 'hand' && t.id !== 'select')}
               onClick={() => !t.arrives && onTool(t.id as Tool)}
               className={cn(
                 'flex h-10 w-10 flex-col items-center justify-center gap-px',

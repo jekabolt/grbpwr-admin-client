@@ -1,8 +1,11 @@
+import type { BoardObject } from '../model/objects';
 // The UI view model of a whiteboard. Mirrors the `whiteboards` row in the guide's backend spec
 // (CLAUDE.md → Backend); the adapter maps the generated proto type onto it once the RPCs exist.
 
 export type Whiteboard = {
   uuid: string;
+  objects?: BoardObject[];
+  revision?: number;
   title: string;
   createdBy: string;
   createdAt: string;
