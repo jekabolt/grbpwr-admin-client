@@ -849,7 +849,7 @@ function buildForMaterial(
     // monotone, so equal sizes bracket equal sizes. With the drawing and the label (one-size.ts)
     // the piece is one piece for all sizes, written once from a size that closed; one evidence asks
     let oneFromClosed: { use: typeof mapped; note: string } | null = null;
-    if (bad && !traced && !f5Off() && ov.ungraded !== false) {
+    if (bad && !fam.printedSizeRange && !traced && !f5Off() && ov.ungraded !== false) {
       const closed = mapped.filter((m) => m.c.outcome === 'closed');
       const open = mapped.filter((m) => m.c.outcome !== 'closed');
       const bracketed = open.every(
@@ -956,11 +956,11 @@ function buildForMaterial(
       continue;
     }
     // ungraded: declared UNI, one contour in a multi-size run, or the same contour in every size
-    let ungraded = name.uni || (multiSize && sorted.length === 1);
+    let ungraded = !fam.printedSizeRange && (name.uni || (multiSize && sorted.length === 1));
     if (oneFromClosed) {
       ungraded = true;
       name.notes.push(oneFromClosed.note);
-    } else if (!ungraded && mapped.length >= 2) {
+    } else if (!fam.printedSizeRange && !ungraded && mapped.length >= 2) {
       ungraded = sameOutline(mapped);
       // MOOD Ф5: under a size key, one outline in every size is ONE evidence — the drawing (drawn
       // once / by every pen in one place) and the label (no size named) make it one piece for all

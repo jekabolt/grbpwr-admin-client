@@ -543,7 +543,10 @@ export function DetailsStep({
 
   const selFamily = families.find((f) => f.seed === sel);
   const selSpec = sel != null ? specsOf(sel)[0] : undefined;
-  const selRank = selSpec?.sizes[0]?.rank ?? Math.min(2, (selFamily?.candidates.length ?? 1) - 1);
+  const selRank =
+    selSpec?.sizes[0]?.rank ??
+    selFamily?.candidates[Math.min(2, selFamily.candidates.length - 1)]?.rank ??
+    0;
   const selAsk = sel != null ? foldAskOf(sel) : undefined;
   const selMiss = sel != null && !selAsk ? foldMissOf(sel) : undefined;
   // the edges a click picks from: the open question's, or (a pick not found in every size) the
@@ -552,9 +555,7 @@ export function DetailsStep({
     selAsk ?? (selMiss?.picked && selMiss.edges.length ? selMiss : undefined);
   // a fold question is asked on its own size: show that one, so the edges sit on the outline
   const selOn = selAsk ?? selMiss;
-  const selCand = selOn
-    ? selFamily?.candidates.find((c) => c.rank === selOn.rank) ?? selFamily?.candidates[selRank]
-    : selFamily?.candidates[selRank];
+  const selCand = selFamily?.candidates.find((c) => c.rank === (selOn?.rank ?? selRank));
   const selOuter = selCand?.outer;
   const selGrain =
     sel != null
@@ -2181,7 +2182,9 @@ export function DetailsStep({
                             .map((f) => (
                               <polygon
                                 key={f.seed}
-                                points={ptsAttr(f.candidates[selRank]?.outer ?? [])}
+                                points={ptsAttr(
+                                  f.candidates.find((c) => c.rank === selRank)?.outer ?? [],
+                                )}
                                 fill='none'
                                 stroke='#dddddd'
                                 strokeWidth={unit}

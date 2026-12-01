@@ -398,8 +398,12 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
   );
 
   // the sheet zooms to the asked pieces; with nothing asked it shows the whole sheet
-  const rank = Math.min(2, (families[0]?.candidates.length ?? 1) - 1);
-  const boxOf = (sd: SeedId) => families.find((f) => f.seed === sd)?.candidates[rank]?.bbox;
+  const previewOf = (f: (typeof families)[number]) =>
+    f.candidates.find((c) => c.rank === 2) ?? f.candidates.at(-1);
+  const boxOf = (sd: SeedId) => {
+    const family = families.find((f) => f.seed === sd);
+    return family && previewOf(family)?.bbox;
+  };
   const focusBox = (() => {
     const bs = [...asked].flatMap((sd) => {
       const b = boxOf(sd);
@@ -445,7 +449,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
               {({ unit }) => (
                 <g pointerEvents='none'>
                   {families.map((f) => {
-                    const c = f.candidates[rank];
+                    const c = previewOf(f);
                     if (!c) return null;
                     const hot = asked.has(f.seed);
                     const on = inScope.has(f.seed);

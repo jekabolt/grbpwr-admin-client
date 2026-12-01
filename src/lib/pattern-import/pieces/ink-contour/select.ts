@@ -10,6 +10,7 @@ import {
   type PieceEdit,
 } from '../../types';
 import { bboxOf, quantile, resample, signedArea } from '../geom';
+import { scopePrintedSizes } from '../printed-size-scope';
 import { deriveAdjacent } from '../gfit/adjacent';
 import { isMonotone } from '../fill';
 import { holeGuard } from '../holes';
@@ -156,9 +157,9 @@ export function selectPrintedContours(
         .sort((a, b) => a.card - b.card)
         .map((e) => e.source)
     : [];
-  return families.map((f) => {
+  const assembled = families.map((f) => {
     check();
-    if (edited.has(f.seed)) return f;
+    if (edited.has(f.seed)) return { family: f };
     let rings: Map<string, Outline>;
     try {
       rings = build(
@@ -214,6 +215,24 @@ export function selectPrintedContours(
     const selected = candidates.some((c, i) => c !== f.candidates[i])
       ? { ...f, candidates, monotone: isMonotone(candidates) }
       : f;
+    return { family: selected, rings, accept, heldAssembly };
+  });
+  const scoped = scopePrintedSizes(
+    assembled.map((row) => row.family),
+    sheet,
+    run,
+    renamed,
+  );
+  return assembled.map(({ family, rings, accept, heldAssembly }, index) => {
+    if (!rings || !accept || !heldAssembly) return family;
+    const scopedFamily = scoped[index];
+    const preservesEdits = edits.every(
+      (e) =>
+        e.kind !== 'corner' ||
+        e.seed !== family.seed ||
+        scopedFamily.candidates.some((c) => c.rank === e.rank),
+    );
+    const selected = preservesEdits ? scopedFamily : family;
     const graded = cardOrder.length
       ? deriveAdjacent(
           selected,

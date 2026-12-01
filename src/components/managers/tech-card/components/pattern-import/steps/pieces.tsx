@@ -326,11 +326,7 @@ function garmentPicture(
       for (const o of m.outlines ?? [])
         if (o.poly.length > 2 && at.rankOfSize(o.size) === rank) own.set(o.seed, o.poly);
   const touched = new Set(mine.flatMap((m) => m.pieces));
-  const drawn = (f: PieceFamily) =>
-    (
-      f.candidates.find((c) => c.rank === rank) ??
-      f.candidates[Math.min(rank, f.candidates.length - 1)]
-    )?.outer ?? [];
+  const drawn = (f: PieceFamily) => f.candidates.find((c) => c.rank === rank)?.outer ?? [];
   const shapes = fams.map((f) => own.get(f.seed) ?? drawn(f));
   const cutLines: PtMm[][] = [];
   const cutOff: boolean[] = [];
@@ -713,7 +709,7 @@ export function PiecesStep({
     f.candidates.some(
       (c) => isExp(c.rank) && !c.adjacentGrade && !c.operatorCorner && c.outcome !== 'closed',
     );
-  const cand = (f: PieceFamily) => f.candidates[Math.min(rank, f.candidates.length - 1)];
+  const cand = (f: PieceFamily) => f.candidates.find((c) => c.rank === rank) ?? f.candidates[0];
   /** The size that shows the region's problem: the one on screen, else the first open one. */
   const problemOf = (f: PieceFamily): PieceCandidate => {
     const c = cand(f);
@@ -2705,7 +2701,8 @@ export function PiecesStep({
                       ) : null,
                     )}
                   </g>
-                  {[...families]
+                  {families
+                    .filter((f) => f.candidates.some((c) => c.rank === rank))
                     .sort((a, b) => cand(b).areaMm2 - cand(a).areaMm2)
                     .map((f) => {
                       const c = cand(f);
@@ -3642,16 +3639,26 @@ export function PiecesStep({
               <Row
                 label='area, this size'
                 value={
-                  refusedSel ? <EmptyCell /> : `${(cand(selected).areaMm2 / 100).toFixed(1)} cm²`
+                  !selectedSize || refusedSel ? (
+                    <EmptyCell />
+                  ) : (
+                    `${(cand(selected).areaMm2 / 100).toFixed(1)} cm²`
+                  )
                 }
               />
               <Row
                 label='walls covered'
-                value={refusedSel ? <EmptyCell /> : fmtPct(cand(selected).sourceCoverage)}
+                value={
+                  !selectedSize || refusedSel ? (
+                    <EmptyCell />
+                  ) : (
+                    fmtPct(cand(selected).sourceCoverage)
+                  )
+                }
               />
               <Row
                 label='p95 to the walls'
-                value={refusedSel ? <EmptyCell /> : fmtMm(cand(selected).p95Mm)}
+                value={!selectedSize || refusedSel ? <EmptyCell /> : fmtMm(cand(selected).p95Mm)}
               />
               <Row
                 label='grows with size'

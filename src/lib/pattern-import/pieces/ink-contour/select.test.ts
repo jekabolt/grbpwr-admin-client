@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ChainSet, PieceCandidate, PieceFamily, Sheet, SizeRun } from '../../types';
+import { buildPieceSpecsDetailed } from '../../semantics/build';
+import { proposeSizeMap } from '../../sizes/map';
+import { blockNameOf } from '../../write/plan';
 import { samples } from '../guard/geometry';
 import { selectPrintedContours } from './select';
 
@@ -97,5 +100,94 @@ describe('selecting the printed outline', () => {
         () => {},
       )[0],
     ).toBe(families[0]);
+  });
+});
+
+describe('printed size scope in the pieces step', () => {
+  const sizeRun: SizeRun = {
+    ...run,
+    sizes: ['00', '0', '2', '4'].map((label, rank) => ({ rank, label, file: null, classId: rank })),
+  };
+  const failed: PieceCandidate = { ...base, outcome: 'leak', outer: [], guard: undefined };
+  const family: PieceFamily = {
+    ...families[0],
+    candidates: sizeRun.sizes.map(({ rank }) => ({ ...(rank === 2 ? base : failed), rank })),
+  };
+  const ink: ChainSet = {
+    ...set,
+    printedInk: [{ classId: 2, lines: [samples(pts, 2, true)] }],
+    classes: [{ ...cls, id: 2, sizeLabel: '2' }],
+  };
+  const text = (value: string): Sheet['texts'][number] => ({
+    id: 0,
+    text: value,
+    anchor: pts[0],
+    bbox,
+    fontSizeMm: 3,
+    rotationDeg: 0,
+    layer: null,
+    src: { file: '0', page: 0, op: 1, sub: 0 },
+  });
+  const result = (texts: string[], input: PieceFamily[] = [family]) =>
+    selectPrintedContours(
+      input,
+      { ...sheet, texts: texts.map(text) },
+      ink,
+      sizeRun,
+      [],
+      [],
+      0.3,
+      () => {},
+    );
+  it('uses the printed source ranks and keeps the open size inside the printed range', () => {
+    expect(result(['Ladies Sizes 0 to 2'])[0].candidates.map((c) => c.rank)).toEqual([1, 2]);
+    expect(result(['SIZE 2'])[0].candidates.map((c) => c.rank)).toEqual([2]);
+  });
+  it('writes a scoped singleton with its printed size', () => {
+    const families = result(['SIZE 2']);
+    const sizeMap = proposeSizeMap(
+      sizeRun,
+      sizeRun.sizes.map((s) => ({
+        name: s.label,
+        token: s.label,
+        sizeId: s.rank + 1,
+        rank: s.rank,
+      })),
+    );
+    const { output } = buildPieceSpecsDetailed({
+      families,
+      sheet,
+      set: ink,
+      run: sizeRun,
+      sizeMap,
+      fileAllowance: { meaning: 'cut', allowanceMm: 10, origin: 'operator', evidence: [] },
+      pieceOverrides: {
+        0: {
+          code: 'WB',
+          mods: [],
+          displayName: 'Waistband',
+          nameOrigin: 'operator',
+          piecesPerGarment: 1,
+          unfoldedFold: false,
+          pairHand: null,
+        },
+      },
+      operatorGrain: { 0: { a: { x: 30, y: 40 }, b: { x: 70, y: 40 } } },
+    });
+    expect(output.blocked).toEqual([]);
+    expect(output.pieces.flatMap((p) => p.sizes.map((s) => blockNameOf(p, s)))).toEqual(['WB_2']);
+  });
+  it('retains the original range on ambiguity, unknown labels or contradictory ready geometry', () => {
+    for (const texts of [
+      ['SIZE 2', 'SIZE 4'],
+      ['SIZE 4'],
+      ['Size 10'],
+      ['Sizes 2 to 0'],
+      ['cut 2'],
+    ])
+      expect(result(texts)[0].candidates).toHaveLength(4);
+    expect(
+      result(['SIZE 2'], [family, { ...family, seed: 1 }]).map((f) => f.candidates.length),
+    ).toEqual([4, 4]);
   });
 });

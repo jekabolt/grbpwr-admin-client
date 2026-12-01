@@ -1545,6 +1545,8 @@ export type VariantMark = {
 };
 
 export type PieceFamily = {
+  /** Inclusive source ranks printed in this region of a multi-size sheet. */
+  printedSizeRange?: [number, number];
   seed: SeedId;
   candidates: PieceCandidate[];
   monotone: boolean;
