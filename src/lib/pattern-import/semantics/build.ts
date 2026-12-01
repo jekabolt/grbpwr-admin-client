@@ -810,10 +810,12 @@ function buildForMaterial(
     const ov = pieceOverrides[seed] ?? {};
     const sorted = [...fam.candidates].sort((a, b) => a.rank - b.rank) as (PieceCandidate &
       DxfExtra)[];
-    const mapped0 = sorted.flatMap((c) => {
-      const card = cardOfRank.get(c.rank);
-      return card ? [{ c, card }] : [];
-    });
+    const mapped0 = sorted
+      .filter((c) => !c.adjacentGrade)
+      .flatMap((c) => {
+        const card = cardOfRank.get(c.rank);
+        return card ? [{ c, card }] : [];
+      });
     // PIECES_OPEN_PASS=1 (node scouting only): a piece is built from the sizes that closed, the open
     // ones are left out — shows where a file stops after pieces; never in the browser
     const openPass = typeof process !== 'undefined' && !!process.env?.PIECES_OPEN_PASS;
@@ -2532,6 +2534,21 @@ function buildForMaterial(
     // BACK-VARIANT: asked last — after the piece's other questions and the file's name clashes
     // (below), so one visit of the details step answers them together
     if (nv.kind === 'ask') nvAskOf.set(seed, nv.ask);
+    // One labelled reference per reconstructed source size. The first hand
+    // represents the drawing; inferred mirror hands have no independent grade.
+    const references = p.fam.candidates.flatMap((c) => {
+      const g = c.adjacentGrade,
+        card = cardOfRank.get(c.rank);
+      if (!g || !card) return [];
+      return [
+        {
+          size: card.token,
+          from: [tokOfRank(g.from[0]), tokOfRank(g.from[1])] as [string, string],
+          points: g.points,
+        },
+      ];
+    });
+    if (references.length && out.length) out[0].gradeReferences = references;
     for (const s of out) {
       notes[s.identity] = pieceNotes;
       pieces.push(s);

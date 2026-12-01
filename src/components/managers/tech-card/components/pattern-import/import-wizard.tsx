@@ -705,7 +705,7 @@ function WizardBody({
       case 'pieces': {
         // the regions closed in every size: what goes on as pieces (a leak / tiny one does not)
         const n = (s.pieces?.families ?? []).filter((f) =>
-          f.candidates.every((c) => c.outcome === 'closed'),
+          f.candidates.every((c) => c.adjacentGrade || c.outcome === 'closed'),
         ).length;
         return n ? `use ${plural(n, 'piece')}` : null;
       }

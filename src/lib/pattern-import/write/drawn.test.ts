@@ -135,6 +135,30 @@ describe.each(['r2000', 'r12'] as const)('%s: GRADE_DRAWN in the file', (dialect
     expect(rt.pieces.some((p) => p.layer === DRAWN_LAYER)).toBe(false);
   });
 
+  it('writes a whole derived size as a labelled model-space reference, outside every cut block', async () => {
+    const j = job(dialect),
+      p = j.pieces[0];
+    const original = writeDxfDetailed(j, { embed: null });
+    p.gradeReferences = [
+      { size: 'L', from: ['M', 'XL'], points: SQ.map((q) => ({ x: q.x + 4, y: q.y + 8 })) },
+    ];
+    const d = writeDxfDetailed(j, { embed: null }),
+      normalized = d.bareText.replaceAll('\r', '');
+    const sections = normalized.split(/\n\s*2\nENTITIES\n/);
+    expect(sections).toHaveLength(2);
+    expect(sections[1]).toContain('GRADE_DERIVED');
+    expect(sections[1]).toContain(`DERIVED ${p.identity} SIZE L FROM M-XL`);
+    expect(sections[1]).toMatch(/(?:LW)?POLYLINE\n(?:[^\n]*\n){0,12}\s*8\nGRADE_DERIVED/);
+    const rt = await roundTrip(d.dxfText),
+      before = await roundTrip(original.dxfText);
+    expect(rt.pieces.filter((p) => p.layer === '1')).toEqual(
+      before.pieces.filter((p) => p.layer === '1'),
+    );
+    expect(d.plan.blocks.map((b) => b.sizeToken)).toEqual(
+      original.plan.blocks.map((b) => b.sizeToken),
+    );
+  });
+
   it('a file with nothing drawn keeps its old layer table', () => {
     const d = writeDxfDetailed(job(dialect), { embed: null, now: () => new Date(0) });
     expect(d.dxfText).not.toContain(DRAWN_LAYER);

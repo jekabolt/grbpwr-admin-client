@@ -4,11 +4,13 @@ import {
   type PieceFamily,
   type Sheet,
   type SizeRun,
+  type SizeMap,
   type PtMm,
   type PieceCandidate,
   type PieceEdit,
 } from '../../types';
 import { bboxOf, quantile, resample, signedArea } from '../geom';
+import { deriveAdjacent } from '../gfit/adjacent';
 import { isMonotone } from '../fill';
 import { holeGuard } from '../holes';
 import { prepareGuard } from '../guard';
@@ -103,6 +105,7 @@ export function selectPrintedContours(
   edits: PieceEdit[],
   snap: number,
   check: () => void,
+  sizeMap?: SizeMap,
 ) {
   if (!set.printedInk?.length) return families;
   // A wall edit can affect every detail that it touches. Keep the operator's
@@ -136,6 +139,16 @@ export function selectPrintedContours(
   const indices = new Map<number, LineIndex>();
   const byId = new Map(set.chains.map((c) => [c.id, c]));
   const ranks = new Map(run.sizes.map((s) => [s.rank, s]));
+  const cardOrder = sizeMap
+    ? [
+        ...sizeMap.entries.flatMap((e) =>
+          e.card ? [{ card: e.card.rank, source: e.source.rank }] : [],
+        ),
+        ...sizeMap.unmapped.map((c) => ({ card: c.rank, source: undefined })),
+      ]
+        .sort((a, b) => a.card - b.card)
+        .map((e) => e.source)
+    : [];
   return families.map((f) => {
     check();
     if (edited.has(f.seed)) return f;
@@ -150,8 +163,8 @@ export function selectPrintedContours(
       );
     } catch (error) {
       // A complex family can still use every original fill verdict.
-      if (error instanceof Error && error.name === 'InputTooLarge') return f;
-      throw error;
+      if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
+      rings = new Map();
     }
     let changed = false;
     const candidates = f.candidates.map((c) => {
@@ -187,6 +200,34 @@ export function selectPrintedContours(
       changed = true;
       return next;
     });
-    return changed ? { ...f, candidates, monotone: isMonotone(candidates) } : f;
+    const selected = changed ? { ...f, candidates, monotone: isMonotone(candidates) } : f;
+    if (!cardOrder.length) return selected;
+    return deriveAdjacent(
+      selected,
+      cardOrder,
+      (ring, rank) => {
+        const label = ranks.get(rank)?.label;
+        const base = selected.candidates.find((c) => c.rank === rank);
+        if (!label || !base) return { status: 'not-judged', issues: [] };
+        if (
+          sheet.holes?.length &&
+          holeGuard(
+            [
+              {
+                ...selected,
+                candidates: [
+                  { ...base, outcome: 'closed', outer: ring, bbox: bboxOf(ring), walls: [] },
+                ],
+              },
+            ],
+            set,
+            sheet.holes,
+          )[0].candidates[0].hole
+        )
+          return { status: 'not-judged', issues: [] };
+        return judge(ring, label);
+      },
+      check,
+    );
   });
 }

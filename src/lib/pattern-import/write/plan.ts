@@ -361,6 +361,8 @@ export function planBlocks(
     if (!w.sizes.length) continue;
     let box = bboxOf(w.sizes[0].cut);
     for (const s of w.sizes) box = unionBox(box, cutBox(s)); // srcT already applied in derived sizes
+    for (const ref of w.spec.gradeReferences ?? [])
+      if (ref.points.length) box = unionBox(box, bboxOf(ref.points));
     const W = box.maxX - box.minX;
     const H = box.maxY - box.minY;
     if (cx > 0 && cx + W > LAYOUT_ROW_MAX_MM) {

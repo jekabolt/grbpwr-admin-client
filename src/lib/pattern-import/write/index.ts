@@ -72,14 +72,28 @@ export function writeDxfDetailed(job: WriteJob, opts: WriteOptions = {}): WriteD
   const sample = job.sizes.length
     ? [...job.sizes].sort((a, b) => a.rank - b.rank)[Math.floor((job.sizes.length - 1) / 2)].token
     : '';
+  const references = job.pieces.flatMap((piece) => {
+    const offset = plan.offsets[piece.identity];
+    if (!offset) return [];
+    return (piece.gradeReferences ?? [])
+      .filter((r) => r.points.length >= 3)
+      .map((r) => ({
+        points: r.points.map((p) => ({ x: p.x + offset.dx, y: p.y + offset.dy })),
+        label: `DERIVED ${piece.identity} SIZE ${r.size} FROM ${r.from.join('-')}`,
+      }));
+  });
   const bareText =
     job.dialect === 'r12'
-      ? writeR12(plan.blocks, {
-          styleName: job.scope.label || job.scope.scopeKey,
-          createdAt,
-          sampleSize: sample,
-        })
-      : writeR2000(plan.blocks);
+      ? writeR12(
+          plan.blocks,
+          {
+            styleName: job.scope.label || job.scope.scopeKey,
+            createdAt,
+            sampleSize: sample,
+          },
+          references,
+        )
+      : writeR2000(plan.blocks, references);
   if (!isAsciiDxf(bareText)) throw new Error('writer produced non-ASCII bytes'); // §1.2 invariant
   const embed = opts.embed === undefined ? embedManifestLocal : opts.embed;
   const dxfText = embed ? embed(bareText, manifest) : bareText;

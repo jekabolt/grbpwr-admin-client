@@ -15,6 +15,9 @@
 import type { Affine, DerivedEdge, PieceSizeSpec, PtMm } from '../types';
 import { applyAffine, closestOnPolyline, dist } from './geom';
 
+export type GradeReference = { points: PtMm[]; label: string };
+/** Entire derived outlines are model-space references, outside all garment blocks. */
+export const GRADE_REFERENCE_LAYER = 'GRADE_DERIVED';
 export const DRAWN_LAYER = 'GRADE_DRAWN';
 export const DRAWN_ACI = 30;
 /** R2000 lineweight of the layer, 1/100 mm. */

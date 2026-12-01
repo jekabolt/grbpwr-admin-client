@@ -1721,6 +1721,7 @@ export class Session {
         input.edits,
         opts.snapMm,
         () => ctx.checkCancel(),
+        this.sizeMap ?? undefined,
       );
     }
     // VARIANTS: the pieces a model's own label block claims (D3: inside exactly one piece AND

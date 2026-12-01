@@ -743,14 +743,14 @@ export function PiecesStep({
   const mapped = exportedRanks(session.sizes?.map);
   const isExp = (r: number) => !mapped || mapped.has(r);
   const needsFix = (f: PieceFamily) =>
-    f.candidates.some((c) => isExp(c.rank) && c.outcome !== 'closed');
+    f.candidates.some((c) => isExp(c.rank) && !c.adjacentGrade && c.outcome !== 'closed');
   const cand = (f: PieceFamily) => f.candidates[Math.min(rank, f.candidates.length - 1)];
   /** The size that shows the region's problem: the one on screen, else the first open one. */
   const problemOf = (f: PieceFamily): PieceCandidate => {
     const c = cand(f);
-    return c.outcome !== 'closed' && isExp(c.rank)
+    return !c.adjacentGrade && c.outcome !== 'closed' && isExp(c.rank)
       ? c
-      : f.candidates.find((x) => isExp(x.rank) && x.outcome !== 'closed') ?? c;
+      : f.candidates.find((x) => isExp(x.rank) && !x.adjacentGrade && x.outcome !== 'closed') ?? c;
   };
   // D6: a piece (or a whole tile sheet) drawn twice, or one cut between two sheets — asked here
   const sheetQ = out ? sheetQuestion(out.sheets, api.inputs.sheetAnswers) : null;
@@ -1420,10 +1420,12 @@ export function PiecesStep({
   };
 
   const outcomeOf = (f: PieceFamily): FillOutcome =>
-    f.candidates.find((c) => c.outcome !== 'closed')?.outcome ?? 'closed';
+    f.candidates.find((c) => !c.adjacentGrade && c.outcome !== 'closed')?.outcome ?? 'closed';
   const selected = families.find((f) => f.seed === sel) ?? null;
   const selectedSize = selected?.candidates.find((c) => c.rank === rank);
-  const heldSizes = selected?.candidates.filter((c) => c.guard?.status === 'held') ?? [];
+  const derivedSizes = selected?.candidates.filter((c) => c.adjacentGrade) ?? [];
+  const heldSizes =
+    selected?.candidates.filter((c) => !c.adjacentGrade && c.guard?.status === 'held') ?? [];
   const refusedSel = !!selected && cand(selected).outcome === 'refused';
   // a refused size has no outline to close: an active bridge tool falls back to the default one
   if (tool === 'bridge' && refusedSel) {
@@ -1470,6 +1472,11 @@ export function PiecesStep({
   const selClosed = !!selected && !needsFix(selected);
   /** What is wrong with a region: a short word on the row, the whole instruction as its title. */
   const whyOf = (c: PieceCandidate): { short: string; full: string } => {
+    if (c.adjacentGrade)
+      return {
+        short: 'derived',
+        full: `derived between sizes ${c.adjacentGrade.from.map(labelOf).join(' and ')} · separate DXF layer`,
+      };
     switch (c.outcome) {
       case 'refused': {
         const r = c.gradeRefusal ?? 'sizes-not-distinguished';
@@ -1631,7 +1638,7 @@ export function PiecesStep({
   const expRanks = activeFam
     ? [...activeFam.candidates].filter((c) => isExp(c.rank)).sort((a, b) => a.rank - b.rank)
     : [];
-  const badRanks = expRanks.filter((c) => c.outcome !== 'closed');
+  const badRanks = expRanks.filter((c) => !c.adjacentGrade && c.outcome !== 'closed');
   /** The problem is in some sizes only: the card says which ('in 44 46'). */
   const partly = badRanks.length > 0 && badRanks.length < expRanks.length;
   const gapOptions =
@@ -2823,7 +2830,7 @@ export function PiecesStep({
                         <polygon
                           key={f.seed}
                           data-key={tool === 'pan' ? f.seed : undefined}
-                          points={ptsAttr(c.outer)}
+                          points={ptsAttr(c.adjacentGrade?.points ?? c.outer)}
                           fill={lit ? SHEET_INK.blue : on ? SHEET_INK.pick : st.fill}
                           fillOpacity={
                             lit ? 0.15 : o === 'leak' && c.outer.length === 4 ? 0.15 : 0.85
@@ -2873,23 +2880,24 @@ export function PiecesStep({
                       ))}
                     </g>
                   )}
-                  {selectedSize?.guard?.issues.map((issue, i) => (
-                    <circle
-                      key={i}
-                      cx={issue.at.x}
-                      cy={vy(issue.at.y)}
-                      r={unit * 7}
-                      fill='none'
-                      stroke={SHEET_INK.red}
-                      strokeWidth={unit * 1.6}
-                      pointerEvents='none'
-                    >
-                      <title>{guardLabels[issue.kind]}</title>
-                    </circle>
-                  ))}
+                  {!selectedSize?.adjacentGrade &&
+                    selectedSize?.guard?.issues.map((issue, i) => (
+                      <circle
+                        key={i}
+                        cx={issue.at.x}
+                        cy={vy(issue.at.y)}
+                        r={unit * 7}
+                        fill='none'
+                        stroke={SHEET_INK.red}
+                        strokeWidth={unit * 1.6}
+                        pointerEvents='none'
+                      >
+                        <title>{guardLabels[issue.kind]}</title>
+                      </circle>
+                    ))}
                   {families.map((f) => {
                     const c = cand(f);
-                    if (!c.leakAt) return null;
+                    if (c.adjacentGrade || !c.leakAt) return null;
                     return (
                       <g key={`l${f.seed}`} pointerEvents='none'>
                         <circle
@@ -3062,6 +3070,25 @@ export function PiecesStep({
               )}
             </SheetViewport>
           </div>
+          {derivedSizes.length > 0 && (
+            <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
+              <Text size='micro' component='span'>
+                derived sizes
+              </Text>
+              <ChipRow>
+                {derivedSizes.map((c) => (
+                  <Chip key={c.rank} selected={rank === c.rank} onClick={() => setRank(c.rank)}>
+                    {labelOf(c.rank)}
+                  </Chip>
+                ))}
+              </ChipRow>
+              {selectedSize?.adjacentGrade && (
+                <Text size='micro' component='span'>
+                  {whyOf(selectedSize).full}
+                </Text>
+              )}
+            </div>
+          )}
           {heldSizes.length > 0 && (
             <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
               <Text size='micro' component='span'>
@@ -3074,7 +3101,7 @@ export function PiecesStep({
                   </Chip>
                 ))}
               </ChipRow>
-              {selectedSize?.guard?.status === 'held' && (
+              {!selectedSize?.adjacentGrade && selectedSize?.guard?.status === 'held' && (
                 <Text size='micro' component='span'>
                   {guardSummary(selectedSize)}
                 </Text>

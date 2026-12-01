@@ -2010,7 +2010,10 @@ export function useImportSession(deps: {
         const open = openPass
           ? []
           : fams.filter((f) =>
-              f.candidates.some((c) => (!mapped || mapped.has(c.rank)) && c.outcome !== 'closed'),
+              f.candidates.some(
+                (c) =>
+                  (!mapped || mapped.has(c.rank)) && !c.adjacentGrade && c.outcome !== 'closed',
+              ),
             );
         if (!fams.length) return 'no pieces — click inside a piece to seed it';
         // H1: a region whose sizes were held back has no gap to close — say why instead

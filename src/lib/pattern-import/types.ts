@@ -1205,6 +1205,14 @@ export type CountEvidence = {
 
 /** One closed contour for one seed at one size rank, snapped to vector chains. */
 export type PieceCandidate = {
+  /** Independently checked reference geometry. Only the original candidate can be a cut. */
+  adjacentGrade?: {
+    status: 'derived';
+    points: PtMm[];
+    from: [number, number];
+    hidden: number;
+    worstMm: number;
+  };
   /** Origin when the ready contour was selected from printed size ink. */
   contourSource?: 'pdf-path' | 'printed-marks';
   /** Verdict for the selected contour. */
@@ -1760,6 +1768,8 @@ export type PairHand = 'L' | 'R';
 
 /** The final, per-identity description — what the writer turns into blocks. */
 export type PieceSpec = {
+  /** Verified grade references in the drawn piece's frame; excluded from the cut-size list. */
+  gradeReferences?: { size: string; from: [string, string]; points: PtMm[] }[];
   /** Semantics of the distinct, explicitly labelled lining size cuts, including their features. */
   liningSizes?: PieceSizeSpec[];
   liningProblem?: string;
