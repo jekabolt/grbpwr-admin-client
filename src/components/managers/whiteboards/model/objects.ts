@@ -18,10 +18,37 @@ export const shapes = [
 ] as const;
 export type Shape = (typeof shapes)[number];
 export const colors = { Yellow: '#fff2a8', Pink: '#ffd7df', Blue: '#cde6ff', Green: '#d3ecc4' };
-export type ObjectKind = 'sticky' | 'shape' | 'text';
+export type DrawingTool = 'marker' | 'highlighter' | 'tape' | 'line' | 'elbow';
+export type ObjectKind =
+  | 'sticky'
+  | 'shape'
+  | 'text'
+  | 'section'
+  | 'drawing'
+  | 'code'
+  | 'table'
+  | 'stamp'
+  | 'comment'
+  | 'mindmap'
+  | 'image'
+  | 'timer';
+export type TableData = { cells: string[][]; widths: number[]; heights: number[] };
+export type TimerData = { seconds: number; endsAt?: number };
 export type BoardObject = Rect & {
   id: string;
   kind: ObjectKind;
+  alignment?: 'left' | 'center' | 'right';
+  marks?: import('./text').TextMark[];
+  imageSrc?: string;
+  parentNode?: string;
+  timer?: TimerData;
+  points?: Point[];
+  drawing?: DrawingTool;
+  table?: TableData;
+  sectionId?: string;
+  groupId?: string;
+  startAnchor?: Point & { id: string };
+  endAnchor?: Point & { id: string };
   text: string;
   author: string;
   color: keyof typeof colors;
@@ -34,9 +61,9 @@ export function createObject(kind: ObjectKind, point: Point, author: string): Bo
     ...point,
     id: crypto.randomUUID(),
     kind,
-    text: '',
-    width: kind === 'shape' ? 180 : 240,
-    height: kind === 'sticky' ? 240 : kind === 'shape' ? 120 : 48,
+    text: kind === 'section' ? 'Section' : '',
+    width: kind === 'section' ? 640 : kind === 'shape' ? 180 : 240,
+    height: kind === 'section' ? 400 : kind === 'sticky' ? 240 : kind === 'shape' ? 120 : 48,
     author,
     shape: 'Rectangle',
     color: 'Yellow',
@@ -76,4 +103,116 @@ export function reorder(items: BoardObject[], ids: Set<string>, forward: boolean
     }
   if (!forward) order.reverse();
   return order.every((item, index) => item === items[index]) ? items : order;
+}
+
+// A section owns its children by ID, even while a copy overlaps the original.
+export function withChildren(items: BoardObject[], roots: Set<string>) {
+  const members = new Set(roots);
+  for (const item of items) {
+    if (item.sectionId && roots.has(item.sectionId)) members.add(item.id);
+  }
+  return members;
+}
+
+export function assignSections(items: BoardObject[], changed: Set<string>) {
+  const sections = items
+    .filter((o) => o.kind === 'section')
+    .sort((a, b) => a.width * a.height - b.width * b.height);
+  return items.map((o) => {
+    if (o.kind === 'section' || !changed.has(o.id) || (o.sectionId && changed.has(o.sectionId)))
+      return o;
+    const owner = sections.find(
+      (s) =>
+        o.x >= s.x &&
+        o.y >= s.y &&
+        o.x + o.width <= s.x + s.width &&
+        o.y + o.height <= s.y + s.height,
+    );
+    return o.sectionId === owner?.id ? o : { ...o, sectionId: owner?.id };
+  });
+}
+
+export function duplicateItems(
+  items: BoardObject[],
+  selected: Set<string>,
+  author: string,
+  offset: number,
+) {
+  const ids = withChildren(items, selected);
+  const copies = new Map([...ids].map((id) => [id, crypto.randomUUID()]));
+  const groups = new Map<string, string>();
+  return items
+    .filter((o) => ids.has(o.id))
+    .map((o) => {
+      if (o.groupId && !groups.has(o.groupId)) groups.set(o.groupId, crypto.randomUUID());
+      return {
+        ...o,
+        id: copies.get(o.id)!,
+        sectionId: o.sectionId && (copies.get(o.sectionId) ?? o.sectionId),
+        groupId: o.groupId && groups.get(o.groupId),
+        startAnchor:
+          o.startAnchor && copies.has(o.startAnchor.id)
+            ? { ...o.startAnchor, id: copies.get(o.startAnchor.id)! }
+            : undefined,
+        endAnchor:
+          o.endAnchor && copies.has(o.endAnchor.id)
+            ? { ...o.endAnchor, id: copies.get(o.endAnchor.id)! }
+            : undefined,
+        parentNode: o.parentNode && copies.get(o.parentNode),
+        author,
+        x: o.x + offset,
+        y: o.y + offset,
+      };
+    });
+}
+
+export function anchorAt(items: BoardObject[], p: Point) {
+  const target = items.findLast(
+    (o) =>
+      !o.locked &&
+      o.kind !== 'drawing' &&
+      o.kind !== 'section' &&
+      intersects(o, { ...p, width: 0, height: 0 }),
+  );
+  if (!target) return undefined;
+  const x = (p.x - target.x) / target.width,
+    y = (p.y - target.y) / target.height;
+  const side = Math.min(x, 1 - x, y, 1 - y);
+  return {
+    id: target.id,
+    x: side === x ? 0 : side === 1 - x ? 1 : x,
+    y: side === y ? 0 : side === 1 - y ? 1 : y,
+  };
+}
+
+export function resolveConnections(items: BoardObject[]) {
+  const byId = new Map(items.map((o) => [o.id, o]));
+  return items.map((o) => {
+    if (!o.points?.length || (!o.startAnchor && !o.endAnchor)) return o;
+    const endpoint = (anchor: BoardObject['startAnchor'], p: Point) => {
+      const host = anchor && byId.get(anchor.id);
+      return host && anchor
+        ? { x: host.x + host.width * anchor.x, y: host.y + host.height * anchor.y }
+        : { x: o.x + o.width * p.x, y: o.y + o.height * p.y };
+    };
+    const a = endpoint(o.startAnchor, o.points[0]),
+      b = endpoint(o.endAnchor, o.points[o.points.length - 1]);
+    const x = Math.min(a.x, b.x),
+      y = Math.min(a.y, b.y),
+      width = Math.max(1, Math.abs(b.x - a.x)),
+      height = Math.max(1, Math.abs(b.y - a.y));
+    return {
+      ...o,
+      x,
+      y,
+      width,
+      height,
+      points: (o.drawing === 'elbow' ? [a, { x: b.x, y: a.y }, b] : [a, b]).map((p) => ({
+        x: (p.x - x) / width,
+        y: (p.y - y) / height,
+      })),
+      startAnchor: o.startAnchor && byId.has(o.startAnchor.id) ? o.startAnchor : undefined,
+      endAnchor: o.endAnchor && byId.has(o.endAnchor.id) ? o.endAnchor : undefined,
+    };
+  });
 }

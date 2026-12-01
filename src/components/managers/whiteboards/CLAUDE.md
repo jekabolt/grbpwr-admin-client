@@ -52,8 +52,7 @@ the `Board` primitive in `ui`. Everything in this feature is `whiteboard`:
 - Live domain cards.
 - AI sort and summary of stickies through `ai-providers`.
 
-**Not doing:** audio chat, music, high-five, emotes, open sessions for people without an account,
-a plugin or widget API, mobile, offline, Miro, Mural or Lucid import.
+**Shortcut scope (owner, 1 Dec 2026).** Cover the FigJam commands including collaboration and widgets. Track work that depends on shared services below. Anonymous sessions, mobile, offline sync and third-party board import remain outside the scope of this keyboard work.
 
 The FigJam behaviour reference is the Figma help centre (`help.figma.com/hc/en-us/articles/`):
 
@@ -136,6 +135,25 @@ build the frontend against the adapter; they do not guess the backend's internal
   - Limits: document size around 10 MB, connections per whiteboard, keepalive.
   - Deployed next to the Go backend, behind an ingress with WebSocket upgrade and an origin allow-list.
   - The admin reads its URL from `VITE_WHITEBOARD_SYNC_URL`. Set it on every contour, like `VITE_SERVER_URL`, and document it in `.env.example`.
+
+### FigJam shortcuts and outstanding dependencies
+
+Option-drag on Mac and Alt-drag on Windows duplicate the objects in the selection. A copied section has its own children. Links between copied objects keep pointing into the copy. The Shortcuts panel lists selection, grouping, stacking, locking, quick create, drawing and tool-specific keyboard commands.
+
+Step 02 now includes the local keyboard workflows originally sequenced under 03, 06 and 08. The later steps still own shared storage, multiplayer behavior and workspace resources. The current board stores objects on this browser and reuses the assembly canvas geometry and annotation path simplifier.
+
+Use the official product guides as acceptance references on both desktop platforms.
+
+- [Selection and stacking](https://help.figma.com/hc/en-us/articles/1500004292221), [groups and duplication](https://help.figma.com/hc/en-us/articles/1500004414962), [section creation and deletion](https://help.figma.com/hc/en-us/articles/4939765379351), [locking](https://help.figma.com/hc/en-us/articles/1500004291361).
+- [Drawing and erasing](https://help.figma.com/hc/en-us/articles/1500004414442), [text formatting and links](https://help.figma.com/hc/en-us/articles/1500004291281), [quick create](https://help.figma.com/hc/en-us/articles/1500004291601), [mind maps](https://help.figma.com/hc/en-us/articles/18917944627095), [find and replace](https://help.figma.com/hc/en-us/articles/9141430250391).
+- [Screen-reader navigation and keyboard-only creation](https://help.figma.com/hc/en-us/articles/14477051168791), [image placement](https://help.figma.com/hc/en-us/articles/14942424871575), [keyboard navigation, connectors, stamps and tables](https://help.figma.com/hc/en-us/articles/35063862380311#figjam), [keyboard layouts](https://help.figma.com/hc/en-us/articles/5665442977431), [libraries](https://help.figma.com/hc/en-us/articles/1500004290841), [widgets](https://help.figma.com/hc/en-us/articles/4410047809431).
+
+- **Shared documents and presence**. Go/proto owner supplies authenticated document load/save and board read/write grants. Deploy Hocuspocus and configure the WebSocket origin. Test with two signed-in users on different devices. Slash on an empty selection opens cursor chat. Send transient messages, emotes (Shift-click stamp), high fives (hold H) and cursor positions via awareness. Option+Command+backslash / Ctrl+Alt+backslash toggles remote cursors locally. Check follow and spotlight across reconnects. [Cursor chat](https://help.figma.com/hc/en-us/articles/1500004414842) · [Emotes and high fives](https://help.figma.com/hc/en-us/articles/1500004290981)
+- **Comments and mentions**. C currently creates an editable local pin. Add comment-specific permissions, author IDs, threads, replies, resolve/delete, anchor IDs, notifications and workspace member lookup for @mentions. Test posting and updating a thread across accounts, including a viewer with comment permission.
+- **Meetings and widgets**. Publish the team timer's authoritative start/pause/end time and voting sessions. Validate conflicts and permissions. Local timers support arrow adjustments and Enter. Shared voting, audio and music need session membership, media permissions and a signaling/media service. [Timer](https://help.figma.com/hc/en-us/articles/4402269549591)
+- **Resource library**. Option/Alt+2 opens the built-in sticker collection. Integrate workspace assets, published sticker sets and templates. Third-party widgets need a catalog, install authorization, a versioned state contract and an isolated runtime. Reuse this entry point for authorized resources. Test a revoked install and two editors updating one widget.
+- **Image assets**. Paste and Place image currently embed a compressed static preview in local board storage. Connect original image uploads, animated files and large boards to the media service when the board document contract can reference asset IDs. Exercise offline reload, permission changes and storage limits.
+- **Keyboard layout and accessibility QA**. Compare the in-product shortcut panel with the official help under each supported keyboard layout. Cover VoiceOver on macOS and NVDA on Windows, focus cycling, regional punctuation and operating-system shortcut conflicts.
 
 ## The stack
 

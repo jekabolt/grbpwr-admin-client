@@ -1,0 +1,143 @@
+import { useEffect } from 'react';
+import { z } from 'zod';
+import {
+  createObject,
+  duplicateItems,
+  withChildren,
+  assignSections,
+  shapes,
+  type BoardObject,
+} from '../model/objects';
+import type { Point } from '../model/camera';
+import { notifyFailure } from 'components/shared/notify-failure';
+import { readBoardImage } from './image';
+import { typing } from './use-camera';
+
+const mime = 'application/x-grbpwr-whiteboard';
+const object = z.object({
+  id: z.string(),
+  kind: z.enum([
+    'section',
+    'shape',
+    'text',
+    'sticky',
+    'code',
+    'table',
+    'stamp',
+    'timer',
+    'mindmap',
+    'comment',
+    'image',
+    'drawing',
+  ]),
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+  text: z.string(),
+  imageSrc: z
+    .string()
+    .regex(/^data:image\/(png|jpeg|webp|gif);base64,/)
+    .optional(),
+  author: z.string(),
+  locked: z.boolean(),
+  groupId: z.string().optional(),
+  sectionId: z.string().optional(),
+  parentNode: z.string().optional(),
+  shape: z.enum(shapes),
+  color: z.enum(['Yellow', 'Pink', 'Blue', 'Green']),
+  startAnchor: z.object({ id: z.string(), x: z.number(), y: z.number() }).optional(),
+  endAnchor: z.object({ id: z.string(), x: z.number(), y: z.number() }).optional(),
+  points: z.array(z.object({ x: z.number(), y: z.number() })).optional(),
+  drawing: z.enum(['line', 'elbow', 'marker', 'highlighter', 'tape']).optional(),
+  timer: z.object({ seconds: z.number(), endsAt: z.number().optional() }).optional(),
+  table: z
+    .object({
+      cells: z.array(z.array(z.string())),
+      widths: z.array(z.number().positive()),
+      heights: z.array(z.number().positive()),
+    })
+    .optional(),
+  alignment: z.enum(['left', 'center', 'right']).optional(),
+  marks: z
+    .array(
+      z.object({
+        from: z.number().int().nonnegative(),
+        to: z.number().int().nonnegative(),
+        kind: z.enum(['bold', 'strike', 'link']),
+        url: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+export function useBoardClipboard(
+  items: BoardObject[],
+  selected: string[],
+  author: string,
+  writable: boolean,
+  commit: (items: BoardObject[]) => boolean,
+  select: (ids: string[]) => void,
+  insertImage: (image: BoardObject) => void,
+  center: () => Point,
+) {
+  useEffect(() => {
+    function ignore(e: ClipboardEvent) {
+      return (
+        typing(e.target) ||
+        (e.target instanceof Element && !!e.target.closest('[role=grid],[role=dialog]'))
+      );
+    }
+    function copy(e: ClipboardEvent) {
+      if (ignore(e) || !e.clipboardData || !selected.length || (e.type === 'cut' && !writable))
+        return;
+      const roots = new Set(
+        selected.filter((id) => e.type !== 'cut' || !items.find((o) => o.id === id)?.locked),
+      );
+      const ids = withChildren(items, roots),
+        rows = items.filter((o) => ids.has(o.id));
+      if (!rows.length) return;
+      e.preventDefault();
+      e.clipboardData.setData(mime, JSON.stringify(rows));
+      e.clipboardData.setData('text/plain', rows.map((o) => o.text).join('\n'));
+      if (e.type === 'cut' && commit(items.filter((o) => !ids.has(o.id)))) select([]);
+    }
+    function paste(e: ClipboardEvent) {
+      if (ignore(e) || !e.clipboardData || !writable) return;
+      const raw = e.clipboardData.getData(mime);
+      const file = Array.from(e.clipboardData.files).find((file) => file.type.startsWith('image/'));
+      if (!raw && file) {
+        e.preventDefault();
+        void readBoardImage(file, center(), author)
+          .then(insertImage)
+          .catch((error) => notifyFailure('WHITEBOARD', 'Image could not be opened.', error));
+        return;
+      }
+      let copies: BoardObject[];
+      if (raw) {
+        let data;
+        try {
+          data = z.array(object).safeParse(JSON.parse(raw));
+        } catch {
+          return;
+        }
+        if (!data.success) return;
+        copies = duplicateItems(data.data, new Set(data.data.map((o) => o.id)), author, 24);
+      } else {
+        const text = e.clipboardData.getData('text/plain');
+        if (!text) return;
+        copies = [{ ...createObject('text', center(), author), text }];
+      }
+      e.preventDefault();
+      const ids = new Set(copies.map((o) => o.id));
+      if (commit(assignSections([...items, ...copies], ids))) select([...ids]);
+    }
+    window.addEventListener('copy', copy);
+    window.addEventListener('cut', copy);
+    window.addEventListener('paste', paste);
+    return () => {
+      window.removeEventListener('copy', copy);
+      window.removeEventListener('cut', copy);
+      window.removeEventListener('paste', paste);
+    };
+  }, [items, selected, author, writable, commit, select, insertImage, center]);
+}

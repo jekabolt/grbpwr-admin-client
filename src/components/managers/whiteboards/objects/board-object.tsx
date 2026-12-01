@@ -1,3 +1,6 @@
+import { RichText } from './rich-text';
+import { BoardTimer } from './timer';
+import { TableGrid } from './table';
 import { memo } from 'react';
 import { BoardObject, colors, Shape } from '../model/objects';
 
@@ -27,12 +30,67 @@ export const ObjectView = memo(function ObjectView({
   editing: boolean;
 }) {
   const { kind, width, height } = item;
+  if (kind === 'image')
+    return (
+      <image
+        data-object={item.id}
+        aria-label='Image'
+        x={item.x}
+        y={item.y}
+        width={width}
+        height={height}
+        href={item.imageSrc}
+      />
+    );
+  if (kind === 'drawing') {
+    const points = (item.points ?? []).map((p) => p.x * width + ',' + p.y * height).join(' ');
+    return (
+      <g
+        transform={`translate(${item.x} ${item.y})`}
+        data-object={item.id}
+        aria-label={item.drawing}
+      >
+        <polyline
+          points={points}
+          fill='none'
+          stroke='transparent'
+          strokeWidth={18}
+          pointerEvents='stroke'
+        />
+        <polyline
+          points={points}
+          fill='none'
+          className={selected ? 'stroke-highlightColor' : 'stroke-textColor'}
+          strokeWidth={item.drawing === 'highlighter' ? 16 : item.drawing === 'tape' ? 10 : 2}
+          opacity={item.drawing === 'highlighter' ? 0.28 : 1}
+          strokeDasharray={item.drawing === 'tape' ? '6 2' : undefined}
+          strokeLinecap='round'
+          strokeLinejoin='round'
+        />
+        {item.text && !editing && (
+          <text
+            x={width / 2}
+            y={height / 2}
+            textAnchor='middle'
+            className='fill-textColor text-small'
+          >
+            {item.text}
+          </text>
+        )}
+      </g>
+    );
+  }
   const inset = kind === 'shape' ? width * 0.2 : 8;
   return (
     <g transform={`translate(${item.x} ${item.y})`} data-object={item.id} aria-label={kind}>
       <rect
         width={width}
         height={height}
+        className={
+          kind === 'section' || kind === 'code' || kind === 'mindmap'
+            ? 'stroke-borderColor fill-bgColor'
+            : undefined
+        }
         fill={kind === 'sticky' ? colors[item.color] : 'transparent'}
       />
       {kind === 'shape' && (
@@ -44,7 +102,17 @@ export const ObjectView = memo(function ObjectView({
           />
         </svg>
       )}
-      {!editing && (
+      {kind === 'timer' && item.timer && !editing && (
+        <foreignObject width={width} height={height} pointerEvents='none'>
+          <BoardTimer data={item.timer} />
+        </foreignObject>
+      )}
+      {kind === 'table' && item.table && !editing && (
+        <foreignObject width={width} height={height} pointerEvents='none'>
+          <TableGrid item={item} />
+        </foreignObject>
+      )}
+      {kind !== 'table' && kind !== 'timer' && !editing && (
         <foreignObject
           x={inset}
           width={Math.max(1, width - 2 * inset)}
@@ -52,9 +120,12 @@ export const ObjectView = memo(function ObjectView({
           pointerEvents='none'
         >
           <div
-            className={`flex h-full flex-col overflow-hidden whitespace-pre-wrap break-words py-2 text-reading ${kind === 'shape' ? 'justify-center text-center' : ''}`}
+            style={{ textAlign: item.alignment }}
+            className={`flex h-full flex-col overflow-hidden whitespace-pre-wrap break-words py-2 text-reading ${kind === 'code' ? 'font-mono' : kind === 'stamp' ? 'text-statBig' : kind === 'comment' ? 'border border-textColor bg-bgColor' : ''} ${kind === 'shape' ? 'justify-center text-center' : ''}`}
           >
-            {item.text}
+            <span>
+              <RichText text={item.text} marks={item.marks} />
+            </span>
             {kind === 'sticky' && <small className='mt-auto pt-2 text-micro'>{item.author}</small>}
           </div>
         </foreignObject>

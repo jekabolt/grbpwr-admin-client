@@ -3,7 +3,7 @@ import { notifyFailure } from 'components/shared/notify-failure';
 import type { Whiteboard } from '../api/types';
 import { useSettle } from '../api/useWhiteboards';
 import { whiteboardService } from '../api/whiteboardService';
-import type { BoardObject } from '../model/objects';
+import { resolveConnections, type BoardObject } from '../model/objects';
 
 export function useObjectDocument(board: Whiteboard, writable: boolean) {
   const settle = useSettle();
@@ -16,6 +16,7 @@ export function useObjectDocument(board: Whiteboard, writable: boolean) {
   const save = (next: BoardObject[]) => {
     if (!writable) return false;
     try {
+      next = resolveConnections(next);
       const row = whiteboardService.SaveWhiteboardDocument(board.uuid, next, revision.current);
       revision.current++;
       current.current = next;

@@ -4,11 +4,9 @@ import { Button } from 'ui';
 import type { Tool } from './use-camera';
 
 type DockTool = {
-  id: Tool | 'connector' | 'section' | 'marker';
+  id: Tool;
   name: string;
   key: string;
-  /** Not built yet: drawn disabled, and the label says which PR brings it. */
-  arrives?: string;
   icon: ReactNode;
 };
 
@@ -46,17 +44,15 @@ const TOOLS: DockTool[] = [
   },
   { id: 'text', name: 'Text', key: 'T', icon: <path d='M3 3.5h10M8 3.5v10' /> },
   {
-    id: 'connector',
+    id: 'elbow',
     name: 'Connector',
     key: 'X',
-    arrives: 'PR 03',
     icon: <path d='M2.5 13.5L13 3M8.5 3H13v4.5' />,
   },
   {
     id: 'section',
     name: 'Section',
     key: '⇧S',
-    arrives: 'PR 03',
     icon: (
       <>
         <rect x='2' y='4' width='12' height='9.5' />
@@ -68,7 +64,6 @@ const TOOLS: DockTool[] = [
     id: 'marker',
     name: 'Marker',
     key: 'M',
-    arrives: 'PR 03',
     icon: <path d='M10.5 2.5l3 3-7.5 7.5H3v-3z' />,
   },
 ];
@@ -91,8 +86,8 @@ export function ToolDock({
       onPointerDown={(e) => e.stopPropagation()}
     >
       {TOOLS.map((t, i) => {
-        const active = t.id === tool;
-        const label = `${t.name} (${t.key})${t.arrives ? `, ${t.arrives}` : ''}`;
+        const active = t.id === tool || (t.id === 'shape' && tool === 'ellipse');
+        const label = `${t.name} (${t.key})`;
         return (
           <span key={t.id} className='flex'>
             {i === 2 && <span aria-hidden className='mx-0.5 my-1.5 w-px bg-hairline' />}
@@ -100,9 +95,9 @@ export function ToolDock({
               variant={active ? 'simple' : 'simpleReverse'}
               title={label}
               aria-label={label}
-              aria-pressed={t.arrives ? undefined : active}
-              disabled={!!t.arrives || (!writable && t.id !== 'hand' && t.id !== 'select')}
-              onClick={() => !t.arrives && onTool(t.id as Tool)}
+              aria-pressed={active}
+              disabled={!writable && t.id !== 'hand' && t.id !== 'select'}
+              onClick={() => onTool(t.id)}
               className={cn(
                 'flex h-10 w-10 flex-col items-center justify-center gap-px',
                 active
