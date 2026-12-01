@@ -466,6 +466,15 @@ export const applyScale: ApplyScaleFn = (doc, decision) => {
     warnings: [...doc.warnings],
     pages: doc.pages.map((p) => ({
       ...p,
+      guardSources: p.guardSources?.map((s) => ({
+        ...s,
+        clip: s.clip && box(s.clip),
+        curves: s.curves?.map((c) => ({
+          ...c,
+          c1: { x: c.c1.x * f, y: c.c1.y * f },
+          c2: { x: c.c2.x * f, y: c.c2.y * f },
+        })),
+      })),
       widthMm: p.widthMm * f,
       heightMm: p.heightMm * f,
       styles: p.styles.map((s) => ({
@@ -483,7 +492,9 @@ export const applyScale: ApplyScaleFn = (doc, decision) => {
       })),
       paths: p.paths.map((q) => ({
         ...q,
-        ...(q.visibleFill ? { visibleFill: q.visibleFill.map((p) => ({ x: p.x * f, y: p.y * f })) } : {}),
+        ...(q.visibleFill
+          ? { visibleFill: q.visibleFill.map((p) => ({ x: p.x * f, y: p.y * f })) }
+          : {}),
         pts: q.pts.map((pt) => ({ x: pt.x * f, y: pt.y * f })),
       })),
       texts: p.texts.map((t) => ({

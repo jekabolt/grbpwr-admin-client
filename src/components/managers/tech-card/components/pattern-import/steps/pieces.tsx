@@ -459,6 +459,32 @@ type AsideAnswer = 'yes' | 'no' | { join: number };
 /** A checklist row as it was last seen open: a fixed one keeps its words, greyed, with a ✓. */
 type SeenRow = { order: number; label: string; seed?: number };
 
+const guardLabels = {
+  corner_miss: 'missed corner',
+  corner_over: 'corner overshoot',
+  corner_blind: 'unsupported corner side',
+  jump: 'on another size',
+  own: 'missing size ink',
+  spur: 'sharp turns',
+  jog: 'sideways step',
+};
+function guardSummary(c: PieceCandidate) {
+  if (c.guard?.status !== 'held') return '';
+  const counts = new Map<string, number>();
+  for (const issue of c.guard.issues) {
+    const label = guardLabels[issue.kind];
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const share = c.guard.ownShare;
+  return [
+    `check outline · ${plural(c.guard.issues.length, 'place')}`,
+    [...counts].map(([label, n]) => (n === 1 ? label : `${label} ×${n}`)).join(', '),
+    share == null ? '' : `${fmtPct(share)} on size ink`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 /** Explain the first documented reason that this size could not be reconstructed. */
 function leakReason(c: PieceCandidate): string {
   if (c.gapOptions?.length) return 'The highlighted segments show where each outline closes.';
@@ -1396,6 +1422,8 @@ export function PiecesStep({
   const outcomeOf = (f: PieceFamily): FillOutcome =>
     f.candidates.find((c) => c.outcome !== 'closed')?.outcome ?? 'closed';
   const selected = families.find((f) => f.seed === sel) ?? null;
+  const selectedSize = selected?.candidates.find((c) => c.rank === rank);
+  const heldSizes = selected?.candidates.filter((c) => c.guard?.status === 'held') ?? [];
   const refusedSel = !!selected && cand(selected).outcome === 'refused';
   // a refused size has no outline to close: an active bridge tool falls back to the default one
   if (tool === 'bridge' && refusedSel) {
@@ -1464,7 +1492,10 @@ export function PiecesStep({
           full: `smaller than ${PATIMPORT.minPieceAreaMm2 / 100} cm² — a label or a mark, not a piece.`,
         };
       default:
-        return { short: 'closed', full: 'closed and snapped to the drawn lines.' };
+        return {
+          short: 'closed',
+          full: guardSummary(c) || 'closed and snapped to the drawn lines.',
+        };
     }
   };
   const notAPiece = (f: PieceFamily) => {
@@ -2842,6 +2873,20 @@ export function PiecesStep({
                       ))}
                     </g>
                   )}
+                  {selectedSize?.guard?.issues.map((issue, i) => (
+                    <circle
+                      key={i}
+                      cx={issue.at.x}
+                      cy={vy(issue.at.y)}
+                      r={unit * 7}
+                      fill='none'
+                      stroke={SHEET_INK.red}
+                      strokeWidth={unit * 1.6}
+                      pointerEvents='none'
+                    >
+                      <title>{guardLabels[issue.kind]}</title>
+                    </circle>
+                  ))}
                   {families.map((f) => {
                     const c = cand(f);
                     if (!c.leakAt) return null;
@@ -3017,6 +3062,25 @@ export function PiecesStep({
               )}
             </SheetViewport>
           </div>
+          {heldSizes.length > 0 && (
+            <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
+              <Text size='micro' component='span'>
+                sizes to check
+              </Text>
+              <ChipRow>
+                {heldSizes.map((c) => (
+                  <Chip key={c.rank} selected={rank === c.rank} onClick={() => setRank(c.rank)}>
+                    {labelOf(c.rank)}
+                  </Chip>
+                ))}
+              </ChipRow>
+              {selectedSize?.guard?.status === 'held' && (
+                <Text size='micro' component='span'>
+                  {guardSummary(selectedSize)}
+                </Text>
+              )}
+            </div>
+          )}
         </Panel>
       }
       side={

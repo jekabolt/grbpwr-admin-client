@@ -1,7 +1,9 @@
-import type { ChainSet, PtMm, Sheet, SizeRun } from '../../types';
+import type { ChainSet, PtMm, Sheet, SizeRun, PieceFamily } from '../../types';
 import { segNearest } from '../geom';
 import { cross, dist, sub } from '../grade/vec';
 import { samples, shapeFaults, type Fault, type Mark } from './geometry';
+
+import { readDashInk, type GuardPage } from './pdf-ink';
 
 export type GuardVerdict = {
   status: 'ready' | 'held' | 'not-judged';
@@ -13,42 +15,53 @@ export function prepareGuard(
   sheet: Pick<Sheet, 'poses' | 'styles'>,
   set: Pick<ChainSet, 'classes' | 'chains'>,
   run: Pick<SizeRun, 'sizes'>,
+  pdfInk?: ReadonlyMap<string, PtMm[]>,
 ) {
   const dashed = new Set<string>();
   const byId = new Map(set.chains.map((c) => [c.id, c]));
   const labels = new Map(run.sizes.map((s) => [s.classId, s.label]));
   const grid = new Map<number, Map<number, Mark[]>>();
   const seen = new Set<string>();
+  function addMark(p: PtMm, size: string) {
+    const key = size + '|' + Math.round(p.x * 10) + '|' + Math.round(p.y * 10);
+    if (seen.has(key)) return;
+    seen.add(key);
+    const x = Math.floor(p.x / 3),
+      y = Math.floor(p.y / 3);
+    let col = grid.get(x);
+    if (!col) {
+      col = new Map();
+      grid.set(x, col);
+    }
+    let bucket = col.get(y);
+    if (!bucket) {
+      bucket = [];
+      col.set(y, bucket);
+    }
+    bucket.push({ ...p, size });
+  }
   for (const cls of set.classes) {
     const size = labels.get(cls.id) ?? cls.sizeLabel;
     if (cls.role !== 'size' || !size) continue;
+    const native = pdfInk?.get(size);
+    if (native) {
+      if (native.length) dashed.add(size);
+      for (const p of native) addMark(p, size);
+      continue;
+    }
     const sample = cls.evidence.find((e) => e.kind === 'legend-sample');
     const chain = sample?.kind === 'legend-sample' && byId.get(sample.chain);
     if (
-      cls.evidence.some((e) => e.kind === 'declared-dash' && e.dash.some((v) => v > 0)) ||
-      (chain && sheet.styles[chain.style]?.dash?.some((v) => v > 0))
+      !pdfInk &&
+      (cls.evidence.some((e) => e.kind === 'declared-dash' && e.dash.some((v) => v > 0)) ||
+        (chain && sheet.styles[chain.style]?.dash?.some((v) => v > 0)))
     )
       dashed.add(size);
     for (const id of cls.chains) {
       const c = byId.get(id);
       if (!c) continue;
       for (const p of samples(c.pts, 1, c.closed)) {
-        const key = size + '|' + Math.round(p.x * 10) + '|' + Math.round(p.y * 10);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const x = Math.floor(p.x / 3),
-          y = Math.floor(p.y / 3);
-        let col = grid.get(x);
-        if (!col) {
-          col = new Map();
-          grid.set(x, col);
-        }
-        let bucket = col.get(y);
-        if (!bucket) {
-          bucket = [];
-          col.set(y, bucket);
-        }
-        bucket.push({ ...p, size });
+        addMark(p, size);
       }
     }
   }
@@ -140,4 +153,28 @@ export function prepareGuard(
     }
     return { status: issues.length ? 'held' : 'ready', issues, ownShare };
   };
+}
+
+export function judgePdfFamilies(
+  families: PieceFamily[],
+  sheet: Sheet,
+  set: ChainSet,
+  run: SizeRun,
+  pages: GuardPage[],
+  checkCancel: () => void,
+): PieceFamily[] {
+  const ink = readDashInk(pages, sheet, set, run);
+  const judge = ink.size
+    ? prepareGuard(sheet, set, run, ink)
+    : () => ({ status: 'not-judged', issues: [] }) as GuardVerdict;
+  const labels = new Map(run.sizes.map((s) => [s.rank, s.label]));
+  return families.map((f) => {
+    checkCancel();
+    return {
+      ...f,
+      candidates: f.candidates.map((c) =>
+        c.outcome === 'closed' ? { ...c, guard: judge(c.outer, labels.get(c.rank) ?? '') } : c,
+      ),
+    };
+  });
 }

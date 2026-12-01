@@ -210,6 +210,7 @@ export async function extractPdfWith(
           widthMm,
           heightMm,
           styles: w.styles,
+          guardSources: w.guardSources,
           paths: w.paths.map((path, id) => ({ id, ...path })),
           texts,
           rasters,

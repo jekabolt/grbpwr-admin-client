@@ -1,0 +1,283 @@
+import { WorkBudget } from '../../adapters/budget';
+import { normDash } from '../../chains/link';
+import { boxOfPts } from '../../adapters/pdf/geom';
+import type {
+  ChainSet,
+  GuardSource,
+  IRPath,
+  PagePose,
+  PtMm,
+  Sheet,
+  SizeRun,
+  SourceDoc,
+  Style,
+} from '../../types';
+import { visibleEdges } from '../source-visibility';
+import { dist } from '../geom';
+
+type Stroke = Pick<IRPath, 'pts' | 'closed' | 'src' | 'style' | 'background'> &
+  Pick<GuardSource, 'clip' | 'curves'>;
+export type GuardPage = { pose: PagePose; styles: Style[]; strokes: Stroke[] };
+
+export function collectGuardPages(docs: SourceDoc[], sheet: Pick<Sheet, 'poses'>): GuardPage[] {
+  const pages: GuardPage[] = [];
+  for (const pose of sheet.poses) {
+    const page = docs.find((d) => d.file.id === pose.file)?.pages.find((p) => p.page === pose.page);
+    if (!page?.guardSources) continue;
+    const strokes: Stroke[] = [];
+    for (const source of page.guardSources) {
+      const path = page.paths[source.path];
+      if (path)
+        strokes.push({
+          pts: path.pts,
+          closed: path.closed,
+          src: path.src,
+          style: path.style,
+          background: path.background,
+          clip: source.clip,
+          curves: source.curves,
+        });
+    }
+    pages.push({ pose, styles: page.styles, strokes });
+  }
+  return pages;
+}
+
+type Key = { size: string; dash: number[]; width: number };
+type Match = { key: Key; error: number; scale: number };
+const period = (d: number[]) => normDash(d.map((v) => (v < 0.02 ? 0 : v)));
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+
+function matches(d: number[], keys: Key[]): Match[] {
+  const result: Match[] = [];
+  for (const key of keys) {
+    if (d.length !== key.dash.length) continue;
+    const scale = sum(d) / sum(key.dash);
+    if (!(scale > 0)) continue;
+    let error = Infinity;
+    for (let shift = 0; shift < d.length; shift += 2) {
+      let worst = 0;
+      for (let i = 0; i < d.length; i++) {
+        const expected = key.dash[(i + shift) % d.length];
+        worst = Math.max(
+          worst,
+          Math.abs(d[i] - expected * scale) / (scale * Math.max(expected, 0.25)),
+        );
+      }
+      error = Math.min(error, worst);
+    }
+    result.push({ key, error, scale });
+  }
+  return result.sort((a, b) => a.error - b.error || a.key.size.localeCompare(b.key.size));
+}
+
+function samePen(a: Key, b: Key) {
+  return (
+    a.dash.length === b.dash.length &&
+    Math.abs(a.width - b.width) < 0.02 &&
+    a.dash.every((v, i) => Math.abs(v - b.dash[i]) < 0.03)
+  );
+}
+
+// The PDF adapter's fill tolerance may represent a long shallow curve with one chord.
+// Recover the original cubic for this measurement without changing the piece geometry.
+function strokePoints(s: Stroke, budget: WorkBudget) {
+  if (!s.curves?.length) return s.pts;
+  const pts: PtMm[] = [s.pts[0]];
+  let i = 0;
+  for (const c of s.curves) {
+    while (i < c.from) pts.push(s.pts[++i]);
+    const a = s.pts[c.from],
+      b = s.pts[c.to],
+      n = Math.max(8, Math.min(2000, Math.floor(dist(a, c.c1) + dist(c.c1, c.c2) + dist(c.c2, b))));
+    budget.spend(n, 'PDF curve samples');
+    for (let j = 1; j <= n; j++) {
+      const t = j / n,
+        u = 1 - t;
+      pts.push({
+        x: u ** 3 * a.x + 3 * u * u * t * c.c1.x + 3 * u * t * t * c.c2.x + t ** 3 * b.x,
+        y: u ** 3 * a.y + 3 * u * u * t * c.c1.y + 3 * u * t * t * c.c2.y + t ** 3 * b.y,
+      });
+    }
+    i = c.to;
+  }
+  while (i + 1 < s.pts.length) pts.push(s.pts[++i]);
+  return pts;
+}
+type End = PtMm & { ux: number; uy: number };
+function ends(pts: PtMm[]): End[] {
+  const ends: End[] = [];
+  for (const reverse of [false, true]) {
+    const i = reverse ? pts.length - 1 : 0,
+      a = pts[i];
+    for (let j = i + (reverse ? -1 : 1); j >= 0 && j < pts.length; j += reverse ? -1 : 1) {
+      const b = pts[j],
+        len = dist(a, b);
+      if (len) {
+        ends.push({ ...a, ux: (a.x - b.x) / len, uy: (a.y - b.y) / len });
+        break;
+      }
+    }
+  }
+  return ends;
+}
+
+function visibleMarks(s: Stroke, pts: PtMm[], pose: PagePose, step: number, budget: WorkBudget) {
+  const marks: PtMm[] = [];
+  if (!s.clip || s.background) return marks;
+  const spans = visibleEdges(pts, s.clip, s.closed);
+  if (!spans) return marks;
+  const n = pts.length - (s.closed ? 0 : 1),
+    t = pose.toSheet;
+  for (const [lo, hi] of spans === true ? [[0, n]] : spans) {
+    for (let i = Math.floor(lo); i < Math.min(n, Math.ceil(hi)); i++) {
+      const a = pts[i],
+        b = pts[(i + 1) % pts.length],
+        start = Math.max(0, lo - i),
+        end = Math.min(1, hi - i);
+      const dx = b.x - a.x,
+        dy = b.y - a.y;
+      const count = Math.max(
+        1,
+        Math.floor(((end - start) * Math.hypot(t.a * dx + t.c * dy, t.b * dx + t.d * dy)) / step),
+      );
+      budget.spend(count + 1, 'visible stroke samples');
+      for (let j = 0; j <= count; j++) {
+        const f = start + ((end - start) * j) / count,
+          x = a.x + f * dx,
+          y = a.y + f * dy;
+        marks.push({ x: t.a * x + t.c * y + t.e, y: t.b * x + t.d * y + t.f });
+      }
+    }
+  }
+  return marks;
+}
+
+function readPage(page: GuardPage, keys: Key[], ink: Map<string, PtMm[]>, budget: WorkBudget) {
+  const twins = new Map(keys.map((k) => [k, keys.filter((other) => samePen(k, other))]));
+  const styles = new Map<number, Match[]>(),
+    votes = new Map<Key, Map<number, number>>();
+  for (const s of page.strokes) {
+    const dash = page.styles[s.style].dash;
+    if (!dash?.length) continue;
+    if (!styles.has(s.style)) styles.set(s.style, matches(period(dash), keys));
+    const fit = styles.get(s.style)!.find((m) => m.error < 0.06 && m.scale > 0.5 && m.scale < 2);
+    if (fit) {
+      const bins = votes.get(fit.key) ?? new Map<number, number>(),
+        bin = Math.round(Math.log(fit.scale) / 0.08);
+      bins.set(bin, (bins.get(bin) ?? 0) + 1);
+      votes.set(fit.key, bins);
+    }
+  }
+  const scale = new Map(
+    [...votes].map(([key, bins]) => [
+      key,
+      Math.exp(0.08 * [...bins].sort((a, b) => b[1] - a[1])[0][0]),
+    ]),
+  );
+  const endpoints: (End & { key: Key; width: number; gap: number })[] = [];
+  function append(key: Key, points: PtMm[]) {
+    for (const twin of twins.get(key) ?? []) {
+      const dest = ink.get(twin.size)!;
+      for (const p of points) dest.push(p);
+    }
+  }
+  for (const s of page.strokes) {
+    const all = styles.get(s.style);
+    if (!all || s.background) continue;
+    const candidates = all.filter(
+      (m) => Math.abs(Math.log(m.scale / (scale.get(m.key) ?? NaN))) < 0.13,
+    );
+    let best: Match | undefined = candidates[0];
+    if (
+      !best ||
+      best.error >= 0.06 ||
+      (candidates[1] &&
+        candidates[1].error - best.error <= 0.015 &&
+        !samePen(best.key, candidates[1].key))
+    )
+      best = all.find(
+        (m) =>
+          (twins.get(m.key)?.length ?? 0) > 1 && m.error < 0.06 && m.scale > 0.75 && m.scale < 1.35,
+      );
+    if (!best) continue;
+    const pts = strokePoints(s, budget),
+      style = page.styles[s.style];
+    append(best.key, visibleMarks(s, pts, page.pose, 2, budget));
+    if (!s.closed) {
+      const gap = Math.max(...(style.dash ?? []).filter((_, i) => i % 2));
+      for (const e of ends(pts)) endpoints.push({ ...e, key: best.key, width: style.widthMm, gap });
+    }
+  }
+  for (const s of page.strokes) {
+    const style = page.styles[s.style];
+    if (
+      style.dash?.length ||
+      s.closed ||
+      s.background ||
+      !s.clip ||
+      !style.widthMm ||
+      !endpoints.length
+    )
+      continue;
+    const pts = strokePoints(s, budget),
+      box = boxOfPts(pts),
+      extent = Math.max(box.maxX - box.minX, box.maxY - box.minY);
+    if (extent < 0.15 || extent > 30) continue;
+    const labels = new Set<Key>();
+    for (const e of ends(pts))
+      for (const d of endpoints) {
+        if (Math.abs(d.width - style.widthMm) > 0.05 * style.widthMm) continue;
+        const dx = d.x - e.x,
+          dy = d.y - e.y,
+          along = dx * e.ux + dy * e.uy;
+        if (
+          along > -0.2 &&
+          along < d.gap + 0.4 &&
+          Math.abs(e.ux * dy - e.uy * dx) < 0.25 &&
+          e.ux * d.ux + e.uy * d.uy < -0.97 &&
+          Math.hypot(dx, dy) < 3.5
+        )
+          labels.add(d.key);
+      }
+    if (labels.size === 1) append([...labels][0], visibleMarks(s, pts, page.pose, 1, budget));
+  }
+}
+
+export function readDashInk(
+  pages: GuardPage[],
+  sheet: Pick<Sheet, 'paths'>,
+  set: Pick<ChainSet, 'classes' | 'chains'>,
+  run: Pick<SizeRun, 'sizes'>,
+) {
+  const ink = new Map<string, PtMm[]>();
+  if (!pages.length) return ink;
+  const keys: Key[] = [];
+  const chainById = new Map(set.chains.map((c) => [c.id, c]));
+  const pathById = new Map(sheet.paths.map((p) => [p.id, p]));
+  for (const size of run.sizes) {
+    const cls = set.classes.find((c) => c.id === size.classId && c.role === 'size');
+    const sample = cls?.evidence.find((e) => e.kind === 'legend-sample');
+    if (sample?.kind !== 'legend-sample') continue;
+    const range = chainById.get(sample.chain)?.ranges[0],
+      src = range && pathById.get(range.path)?.src;
+    if (!src) continue;
+    const page = pages.find((p) => p.pose.page === src.page && p.pose.file === src.file);
+    const stroke = page?.strokes.find((s) => s.src.op === src.op && s.src.sub === src.sub);
+    const style = page && stroke && page.styles[stroke.style];
+    if (!style?.dash?.length) continue;
+    keys.push({ size: size.label, dash: period(style.dash), width: style.widthMm });
+    ink.set(size.label, []);
+  }
+  if (keys.length) {
+    const budget = new WorkBudget();
+    try {
+      for (const page of pages) readPage(page, keys, ink, budget);
+    } catch (error) {
+      // The guard is advisory. Incomplete evidence must not change an import or a verdict.
+      if (!(error instanceof Error) || error.name !== 'InputTooLarge') throw error;
+      ink.clear();
+    }
+  }
+  return ink;
+}

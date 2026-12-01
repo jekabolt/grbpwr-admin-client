@@ -175,8 +175,13 @@ export type IRRaster = {
   };
 };
 
+/** Source operators retained separately from the flattened cut geometry for the outline guard. */
+export type GuardCubic = { from: number; to: number; c1: PtMm; c2: PtMm };
+export type GuardSource = { path: PathId; clip: BoxMm | null; curves?: GuardCubic[] };
+
 /** One page of one source file, in page frame. */
 export type IRPage = {
+  guardSources?: GuardSource[];
   file: FileId;
   page: PageIndex;
   widthMm: Mm;
@@ -1189,6 +1194,8 @@ export type CountEvidence = {
 
 /** One closed contour for one seed at one size rank, snapped to vector chains. */
 export type PieceCandidate = {
+  /** Advisory only, computed after contour selection. */
+  guard?: import('./pieces/guard').GuardVerdict;
   /** Separate, labelled material cut, with the shared printed marks and the straight original stroke. */
   liningCut?: { cut: PtMm[]; path: PathId; label: TextId; segment: [PtMm, PtMm]; side: number };
   materialMarkPaths?: PathId[];

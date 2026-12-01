@@ -13,7 +13,15 @@
 
 import { clipFill, convexQuad } from './clip-fill';
 import { visibleEdges } from '../../pieces/source-visibility';
-import type { BoxMm, IRPath, PtMm, Style, WorkBudgetLike } from 'lib/pattern-import/types';
+import type {
+  BoxMm,
+  GuardCubic,
+  GuardSource,
+  IRPath,
+  PtMm,
+  Style,
+  WorkBudgetLike,
+} from 'lib/pattern-import/types';
 
 import {
   apply,
@@ -51,6 +59,7 @@ export type TextRun = { x: number; y: number; layer: string | null };
 
 export type WalkOut = {
   paths: Omit<IRPath, 'id'>[];
+  guardSources: GuardSource[];
   styles: Style[];
   rasters: RasterPlacement[];
   textRuns: TextRun[];
@@ -125,6 +134,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
   const { ops: OPS, base } = o;
   const out: WalkOut = {
     paths: [],
+    guardSources: [],
     styles: [],
     rasters: [],
     textRuns: [],
@@ -168,13 +178,14 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
   };
 
   // Pending path between constructPath and its paint op: flattened subpaths in page mm.
-  let pending: { pts: PtMm[]; closed: boolean }[] = [];
+  type Subpath = { pts: PtMm[]; closed: boolean; curves?: GuardCubic[] };
+  let pending: Subpath[] = [];
   // R10: the open subpath and the CURRENT POINT live as long as the path does (until its paint op
   // or `n`), not per constructPath — pdf.js splits one PDF path into several constructPath ops when
   // its operator list is flushed in chunks (and around path operators inside a text object), and the
   // next chunk then opens with `l`/`c` and no `m`. Starting that segment at the page origin drew
   // phantom lines from every tile corner. No current point (null) = the PDF never set one.
-  let cur: { pts: PtMm[]; closed: boolean } | null = null;
+  let cur: Subpath | null = null;
   let cp: PtMm | null = null;
   let pendingClip = false;
   let curvedClip = false;
@@ -300,6 +311,24 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
             p.y >= paper.minY + inset &&
             p.y <= paper.maxY - inset,
         );
+      if (
+        stroked &&
+        !filled &&
+        Math.max(...(st.stroke ?? [0])) <= 0.3 * 255 &&
+        (st.dash?.length || !s.closed)
+      ) {
+        const box = boxOfPts(s.pts);
+        if (st.dash?.length || Math.max(box.maxX - box.minX, box.maxY - box.minY) <= 30) {
+          out.guardSources.push({
+            path: out.paths.length,
+            clip:
+              st.rectangularClip && st.strokeOpacity === 1 && !st.softMask && o.pageBox
+                ? intersectBox(st.clip, o.pageBox)
+                : null,
+            curves: s.curves,
+          });
+        }
+      }
       out.paths.push({
         ...(visibleMotif ? { visibleMotif: true as const } : {}),
         ...(pts && pts !== s.pts ? { visibleFill: pts } : {}),
@@ -333,12 +362,13 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
     };
     // C4: one constructPath can hold a million curves of up to 4096 points each — paid as made.
     let made = 0;
-    const curve = (from: PtMm, fl: (out: PtMm[]) => void) => {
-      const out = open(from).pts;
-      const n0 = out.length;
-      fl(out);
-      made += out.length - n0;
-      cp = out[out.length - 1];
+    const curve = (from: PtMm, c1: PtMm, c2: PtMm, end: PtMm) => {
+      const sub = open(from);
+      const start = sub.pts.length - 1;
+      flattenCubic(from, c1, c2, end, o.sagittaMm, sub.pts);
+      (sub.curves ??= []).push({ from: start, to: sub.pts.length - 1, c1, c2 });
+      made += sub.pts.length - 1 - start;
+      cp = sub.pts[sub.pts.length - 1];
     };
     for (let k = 0; k < pathOps.length; k++) {
       const op = pathOps[k];
@@ -363,15 +393,11 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
         const p0 = cp;
         if (!p0) moveTo(apply(m, args[j + 4], args[j + 5]));
         else
-          curve(p0, (out) =>
-            flattenCubic(
-              p0,
-              apply(m, args[j], args[j + 1]),
-              apply(m, args[j + 2], args[j + 3]),
-              apply(m, args[j + 4], args[j + 5]),
-              o.sagittaMm,
-              out,
-            ),
+          curve(
+            p0,
+            apply(m, args[j], args[j + 1]),
+            apply(m, args[j + 2], args[j + 3]),
+            apply(m, args[j + 4], args[j + 5]),
           );
         j += 6;
       } else if (op === OPS.curveTo2) {
@@ -380,16 +406,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
         const p0 = cp;
         if (!p0) moveTo(apply(m, args[j + 2], args[j + 3]));
         else
-          curve(p0, (out) =>
-            flattenCubic(
-              p0,
-              p0,
-              apply(m, args[j], args[j + 1]),
-              apply(m, args[j + 2], args[j + 3]),
-              o.sagittaMm,
-              out,
-            ),
-          );
+          curve(p0, p0, apply(m, args[j], args[j + 1]), apply(m, args[j + 2], args[j + 3]));
         j += 4;
       } else if (op === OPS.curveTo3) {
         curvedClip = true;
@@ -398,9 +415,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
         const p3 = apply(m, args[j + 2], args[j + 3]);
         if (!p0) moveTo(p3);
         else
-          curve(p0, (out) =>
-            flattenCubic(p0, apply(m, args[j], args[j + 1]), p3, p3, o.sagittaMm, out),
-          );
+          curve(p0, apply(m, args[j], args[j + 1]), p3, p3);
         j += 4;
       } else if (op === OPS.closePath) {
         // `h`: the current point returns to the subpath's start; the next `l` opens a new one there.

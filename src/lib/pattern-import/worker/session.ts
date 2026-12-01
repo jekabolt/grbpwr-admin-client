@@ -159,6 +159,8 @@ import { pointInPoly } from '../pieces/geom';
 import { asidesOf, blobOf, faceMap, faceSeedsOf, type FaceMap } from '../pieces/faces';
 import { dartLegsDrawn, provenDarts } from '../pieces/darts';
 import { byMeasureSeeds, codeTextSeeds } from '../pieces/seeds';
+import { judgePdfFamilies } from '../pieces/guard';
+import { collectGuardPages, type GuardPage } from '../pieces/guard/pdf-ink';
 import { recoverAutomaticGaps } from '../pieces/automatic-gap';
 import { finalizePieces } from '../pieces/finalize';
 import { sheetModule, undrawnRanks } from '../pieces/walls';
@@ -384,6 +386,7 @@ export class Session {
   private fast: DxfFastPath | null = null;
   // assemble
   private sheet: Sheet | null = null;
+  private guardPages: GuardPage[] = [];
   /** Every page's text and the file names, kept past the docs: the legend reads size runs there. */
   private docTexts: string[] = [];
   /** `docTexts` with the file each was printed in (A6: only the selected sheet's files count). */
@@ -536,6 +539,7 @@ export class Session {
     this.blobs.clear();
     this.docs = null;
     this.sheet = null;
+    this.guardPages = [];
     this.fast = null;
     this.dxf = null;
     this.dxfSet = null;
@@ -555,7 +559,10 @@ export class Session {
       this.decision = null;
       this.fast = null;
     }
-    if (at < ORDER.indexOf('assemble')) this.sheet = null;
+    if (at < ORDER.indexOf('assemble')) {
+      this.sheet = null;
+      this.guardPages = [];
+    }
     if (at < ORDER.indexOf('chains')) {
       this.chains = null;
       this.textSeeds = null;
@@ -1131,6 +1138,9 @@ export class Session {
         (d, t, n) => ctx.progress(d, t, n),
         input.probeSheets,
       ).sheet;
+      this.guardPages = this.files.every((f) => f.kind === 'pdf')
+        ? collectGuardPages(docs, sheet)
+        : [];
       // Page geometry is no longer needed once the sheet exists (memory hygiene, see the header).
       this.docs = null;
     }
@@ -1707,6 +1717,10 @@ export class Session {
     );
     this.wallSet = set;
     this.seeds = shown;
+    if (this.files.every((f) => f.kind === 'pdf'))
+      families = judgePdfFamilies(families, sheet, set, run, this.guardPages ?? [], () =>
+        ctx.checkCancel(),
+      );
     this.families = families;
     this.setAside = setAside;
     // A10 (Codex #1): the models THIS drawing prints (D6: every tile sheet of it) — never the text
