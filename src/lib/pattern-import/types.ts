@@ -1214,7 +1214,7 @@ export type PieceCandidate = {
     worstMm: number;
   };
   /** Origin when the ready contour was selected from printed size ink. */
-  contourSource?: 'pdf-path' | 'printed-marks';
+  contourSource?: 'pdf-path' | 'printed-marks' | 'ordered-stroke';
   /** Verdict for the selected contour. */
   guard?: import('./pieces/guard').GuardVerdict;
   /** Separate, labelled material cut, with the shared printed marks and the straight original stroke. */

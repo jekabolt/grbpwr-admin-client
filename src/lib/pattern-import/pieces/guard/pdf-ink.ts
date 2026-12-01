@@ -386,6 +386,28 @@ export function readDashInk(...args: Parameters<typeof readPdfLayers>) {
   return new Map([...readPdfLayers(...args)].map(([size, lines]) => [size, lines.flat()]));
 }
 
+/** Straight PDF subpaths in drawing order. The size reader's visible ink lines
+ * independently confirm every vertex before any such stroke is used. */
+export function* solidSourceStrokes(pages: GuardPage[]) {
+  const budget = new WorkBudget();
+  for (const page of pages) {
+    const t = page.pose.toSheet;
+    for (const s of page.strokes) {
+      if (
+        s.closed ||
+        s.background ||
+        !s.clip ||
+        s.curves?.length ||
+        page.styles[s.style].dash?.length ||
+        s.pts.length < 3
+      )
+        continue;
+      budget.spend(s.pts.length, 'solid PDF source vertices');
+      yield s.pts.map((p) => ({ x: t.a * p.x + t.c * p.y + t.e, y: t.b * p.x + t.d * p.y + t.f }));
+    }
+  }
+}
+
 /** Full dashed source subpaths, in sheet coordinates. Only visible source strokes
  * participate. Two coincident pens keep both labels for the nesting pass. */
 export function contourSources(pages: GuardPage[]) {

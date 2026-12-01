@@ -7,7 +7,7 @@ import { finishRing } from './finish';
 
 type Path = { sizes: string[]; points: PtMm[] };
 type Mark = PtMm & { size: string };
-export type Outline = { points: PtMm[]; source: 'pdf-path' | 'printed-marks' };
+export type Outline = { points: PtMm[]; source: 'pdf-path' | 'printed-marks' | 'ordered-stroke' };
 type Input = { size: string; outer: PtMm[] };
 const key = (p: PtMm) => Math.round(p.x * 10) + ',' + Math.round(p.y * 10);
 const area = (p: PtMm[]) => Math.abs(signedArea(p));

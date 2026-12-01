@@ -14,9 +14,11 @@ import { deriveAdjacent } from '../gfit/adjacent';
 import { isMonotone } from '../fill';
 import { holeGuard } from '../holes';
 import { prepareGuard } from '../guard';
-import { contourSources, type GuardPage } from '../guard/pdf-ink';
+import { contourSources, solidSourceStrokes, type GuardPage } from '../guard/pdf-ink';
 import { LineIndex } from '../tails';
 import { prepareContourBuilder, type Outline } from './build';
+
+import { orderedRuns, restoreOrderedStroke } from './ordered';
 
 /** Cache the horizontal ray's candidate edges for each strip of a dense contour. */
 function containsPoint(ring: PtMm[]) {
@@ -118,23 +120,23 @@ export function selectPrintedContours(
     ),
   );
   const labels = new Map(run.sizes.map((s) => [s.classId, s.label]));
+  const orderedLayers = new Map<string, PtMm[][]>();
   const layers = new Map<string, PtMm[]>(),
     renamed = new Map<string, string>();
   for (const l of set.printedInk) {
     const size = labels.get(l.classId);
     if (!size) continue;
+    orderedLayers.set(size, l.lines);
     layers.set(size, l.lines.flat());
     renamed.set(l.sourceLabel ?? size, size);
   }
   const sources = contourSources(pages);
-  const build = prepareContourBuilder(
-    layers,
-    sources.paths.map((p) => ({
-      ...p,
-      sizes: p.sizes.flatMap((s) => (renamed.has(s) ? [renamed.get(s)!] : [])),
-    })),
-    sources.unnamed,
-  );
+  const paths = sources.paths.map((p) => ({
+    ...p,
+    sizes: p.sizes.flatMap((s) => (renamed.has(s) ? [renamed.get(s)!] : [])),
+  }));
+  const build = prepareContourBuilder(layers, paths, sources.unnamed);
+  let ordered: ReturnType<typeof orderedRuns> | undefined;
   const judge = prepareGuard(sheet, set, run, layers);
   const indices = new Map<number, LineIndex>();
   const byId = new Map(set.chains.map((c) => [c.id, c]));
@@ -166,12 +168,9 @@ export function selectPrintedContours(
       if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
       rings = new Map();
     }
-    let changed = false;
-    const candidates = f.candidates.map((c) => {
+    function accept(c: PieceCandidate, ring: Outline | undefined) {
       const size = ranks.get(c.rank);
-      if (!size || c.hole) return c;
-      const ring = rings.get(size.label);
-      if (!ring) return c;
+      if (!size || !ring || c.hole) return c;
       const area = signedArea(ring.points);
       if (Math.abs(area) < PATIMPORT.minPieceAreaMm2) return c;
       // Judge the same oriented polygon that features, gates and the writer receive.
@@ -197,37 +196,64 @@ export function selectPrintedContours(
         holeGuard([{ ...f, candidates: [next] }], set, sheet.holes)[0].candidates[0].hole
       )
         return c;
-      changed = true;
       return next;
-    });
-    const selected = changed ? { ...f, candidates, monotone: isMonotone(candidates) } : f;
-    if (!cardOrder.length) return selected;
-    return deriveAdjacent(
-      selected,
-      cardOrder,
-      (ring, rank) => {
-        const label = ranks.get(rank)?.label;
-        const base = selected.candidates.find((c) => c.rank === rank);
-        if (!label || !base) return { status: 'not-judged', issues: [] };
-        if (
-          sheet.holes?.length &&
-          holeGuard(
-            [
-              {
-                ...selected,
-                candidates: [
-                  { ...base, outcome: 'closed', outer: ring, bbox: bboxOf(ring), walls: [] },
-                ],
-              },
-            ],
-            set,
-            sheet.holes,
-          )[0].candidates[0].hole
-        )
-          return { status: 'not-judged', issues: [] };
-        return judge(ring, label);
-      },
-      check,
+    }
+    const candidates = f.candidates.map((c) =>
+      accept(c, rings.get(ranks.get(c.rank)?.label ?? '')),
     );
+    const selected = candidates.some((c, i) => c !== f.candidates[i])
+      ? { ...f, candidates, monotone: isMonotone(candidates) }
+      : f;
+    const graded = cardOrder.length
+      ? deriveAdjacent(
+          selected,
+          cardOrder,
+          (ring, rank) => {
+            const label = ranks.get(rank)?.label;
+            const base = selected.candidates.find((c) => c.rank === rank);
+            if (!label || !base) return { status: 'not-judged', issues: [] };
+            if (
+              sheet.holes?.length &&
+              holeGuard(
+                [
+                  {
+                    ...selected,
+                    candidates: [
+                      { ...base, outcome: 'closed', outer: ring, bbox: bboxOf(ring), walls: [] },
+                    ],
+                  },
+                ],
+                set,
+                sheet.holes,
+              )[0].candidates[0].hole
+            )
+              return { status: 'not-judged', issues: [] };
+            return judge(ring, label);
+          },
+          check,
+        )
+      : selected;
+    const restored = graded.candidates.map((c) => {
+      const size = ranks.get(c.rank)?.label;
+      const ring = size && rings.get(size);
+      if (!size || !ring || c.hole || c.adjacentGrade || c.guard?.status === 'ready') return c;
+      try {
+        if (!ordered) {
+          // A refused index leaves the original selection usable for every family.
+          ordered = new Map();
+          ordered = orderedRuns(solidSourceStrokes(pages), paths, orderedLayers);
+        }
+        const runs = ordered.get(size);
+        if (!runs) return c;
+        const points = restoreOrderedStroke(ring.points, runs, check);
+        return points ? accept(c, { points, source: 'ordered-stroke' }) : c;
+      } catch (error) {
+        if (error instanceof Error && error.name === 'InputTooLarge') return c;
+        throw error;
+      }
+    });
+    return restored.some((c, i) => c !== graded.candidates[i])
+      ? { ...graded, candidates: restored, monotone: isMonotone(restored) }
+      : graded;
   });
 }
