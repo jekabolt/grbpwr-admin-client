@@ -55,7 +55,7 @@ function outsideBand(inner?: PtMm[], outer?: PtMm[], native = false) {
 }
 
 function familyMarks(marks: Mark[], unnamed: PtMm[]) {
-  const grid = new PointIndex(4, marks),
+  const grid = new PointIndex(0.4, marks),
     shared = new Map<string, PtMm>(),
     own = new Map<string, PtMm[]>();
   for (const p of marks) {
@@ -70,6 +70,9 @@ function familyMarks(marks: Mark[], unnamed: PtMm[]) {
   }
   const common = [...shared.values()].sort((a, b) => a.x - b.x || a.y - b.y);
   const partners = new Map<string, PtMm[]>();
+  // Search only the pens actually coincident with the current mark. Neighbouring
+  // rows elsewhere in a dense size run contribute neither geometry nor work.
+  const penIndices = new Map([...own].map(([size, row]) => [size, new PointIndex(4, row)]));
   return {
     own,
     build(size: string, centre: PtMm, check: () => void, bad?: (p: PtMm) => boolean) {
@@ -81,8 +84,9 @@ function familyMarks(marks: Mark[], unnamed: PtMm[]) {
         for (const p of row) {
           const labels = new Set(grid.near(p, 0.4).map((q) => q.size));
           labels.delete(size);
-          if (labels.size)
-            for (const q of grid.near(p, 8)) if (labels.has(q.size)) nearby.set(q.x + ',' + q.y, q);
+          for (const label of labels) {
+            for (const q of penIndices.get(label)?.near(p, 8) ?? []) nearby.set(q.x + ',' + q.y, q);
+          }
         }
         other = unnamed.concat([...nearby.values()]);
         partners.set(size, other);
