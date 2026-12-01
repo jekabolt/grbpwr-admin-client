@@ -35,7 +35,7 @@ export function useWhiteboard(uuid: string) {
   });
 }
 
-function useSettle() {
+export function useSettle() {
   const qc = useQueryClient();
   return (w?: Whiteboard) => {
     if (w) qc.setQueryData(whiteboardKeys.detail(w.uuid), w);

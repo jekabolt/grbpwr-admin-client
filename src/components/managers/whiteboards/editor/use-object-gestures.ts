@@ -1,0 +1,129 @@
+import type { PointerEvent } from 'react';
+import { useRef, useState } from 'react';
+import type { Point, Rect } from '../model/camera';
+import { marqueeHits } from 'components/managers/tech-card/components/canvas-view';
+import { BoardObject, bounds } from '../model/objects';
+import type { useObjectDocument } from './use-object-document';
+
+type Gesture = {
+  pointer: number;
+  mode: 'box' | 'move' | 'resize';
+  start: Point;
+  base: BoardObject[];
+  ids: Set<string>;
+  original: string[];
+  additive: boolean;
+  frame: Rect | null;
+  candidates: { key: string; x: number; y: number; w: number; h: number }[];
+  duplicate: boolean;
+};
+
+export function useObjectGestures(
+  doc: ReturnType<typeof useObjectDocument>,
+  selected: string[],
+  select: (ids: string[]) => void,
+  author: string,
+) {
+  const active = useRef<Gesture | null>(null);
+  const [box, setBox] = useState<Rect | null>(null);
+  function begin(e: PointerEvent<SVGSVGElement>, point: Point, writable: boolean) {
+    const target = e.target as Element;
+    const resize = !!target.closest('[data-resize]');
+    const id = target.closest('[data-object]')?.getAttribute('data-object');
+    const base = doc.current.current;
+    let ids = resize ? selected : [];
+    if (id) {
+      ids = selected.includes(id) ? selected : e.shiftKey ? [...selected, id] : [id];
+      if (e.shiftKey && selected.includes(id)) ids = selected.filter((key) => key !== id);
+    }
+    const movable = base.filter((item) => ids.includes(item.id) && !item.locked);
+    select(!id && !resize && e.shiftKey ? selected : ids);
+    const mode = resize ? 'resize' : id ? 'move' : 'box';
+    if (mode !== 'box' && (!writable || !movable.length)) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    active.current = {
+      pointer: e.pointerId,
+      mode,
+      start: point,
+      base,
+      ids: new Set(movable.map((o) => o.id)),
+      original: selected,
+      additive: e.shiftKey,
+      frame: bounds(movable),
+      candidates:
+        mode === 'box'
+          ? base.map(({ id: key, x, y, width: w, height: h }) => ({ key, x, y, w, h }))
+          : [],
+      duplicate: e.altKey && mode === 'move',
+    };
+  }
+  function update(point: Point) {
+    const g = active.current;
+    if (!g) return;
+    const dx = point.x - g.start.x,
+      dy = point.y - g.start.y;
+    if (g.mode === 'box') {
+      const rect = {
+        x: Math.min(point.x, g.start.x),
+        y: Math.min(point.y, g.start.y),
+        width: Math.abs(dx),
+        height: Math.abs(dy),
+      };
+      setBox(rect);
+      select([
+        ...new Set([
+          ...(g.additive ? g.original : []),
+          ...marqueeHits({ x: rect.x, y: rect.y, w: rect.width, h: rect.height }, g.candidates),
+        ]),
+      ]);
+      return;
+    }
+    if (!dx && !dy && g.base === doc.current.current) return g.base;
+    if (g.duplicate) {
+      const copies = g.base
+        .filter((o) => g.ids.has(o.id))
+        .map((o) => ({ ...o, id: crypto.randomUUID(), author }));
+      g.base = [...g.base, ...copies];
+      g.ids = new Set(copies.map((o) => o.id));
+      g.duplicate = false;
+      select([...g.ids]);
+    }
+    const f = g.frame;
+    const next = g.base.map((o) => {
+      if (!g.ids.has(o.id)) return o;
+      if (g.mode === 'move' || !f) return { ...o, x: o.x + dx, y: o.y + dy };
+      const sx = Math.max(32, f.width + dx) / f.width,
+        sy = Math.max(32, f.height + dy) / f.height;
+      return {
+        ...o,
+        x: f.x + (o.x - f.x) * sx,
+        y: f.y + (o.y - f.y) * sy,
+        width: Math.max(32, o.width * sx),
+        height: Math.max(32, o.height * sy),
+      };
+    });
+    return next;
+  }
+  function move(e: PointerEvent<SVGSVGElement>, point: Point) {
+    if (active.current?.pointer !== e.pointerId) return;
+    const next = update(point);
+    if (next) doc.preview(next);
+  }
+  function end(e: PointerEvent<SVGSVGElement>, point: Point, cancel = false) {
+    const g = active.current;
+    if (g?.pointer !== e.pointerId) return;
+    if (cancel) {
+      doc.preview(doc.current.current);
+      select(g.original);
+    } else if (g.mode !== 'box' || point.x !== g.start.x || point.y !== g.start.y) {
+      const next = update(point);
+      if (next) {
+        doc.preview(doc.current.current);
+        doc.commit(next);
+      }
+    }
+    active.current = null;
+    setBox(null);
+  }
+  return { active, box, begin, move, end };
+}

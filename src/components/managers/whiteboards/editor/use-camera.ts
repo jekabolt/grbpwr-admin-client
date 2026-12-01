@@ -4,6 +4,7 @@ import {
   Camera,
   Point,
   Size,
+  Rect,
   fitBounds,
   panBy,
   wheelZoomFactor,
@@ -11,21 +12,21 @@ import {
   zoomStop,
 } from '../model/camera';
 
-export type Tool = 'select' | 'hand';
+export type Tool = 'select' | 'hand' | 'sticky' | 'shape' | 'text';
 
 /** True while the key goes to a text field: shortcuts must not eat the title's letters. */
-function typing(target: EventTarget | null): boolean {
+export function typing(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el) return false;
   return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
 }
 
-/**
- * The viewport's camera and every gesture that moves it. The camera lives in state because PR 01
- * draws nothing but the grid; once objects exist they are memoised on their own data and read the
- * camera only through the world layer's single transform, so a pan never re-renders them.
- */
-export function useCamera(viewport: RefObject<HTMLDivElement | null>) {
+export function useCamera(
+  viewport: RefObject<HTMLDivElement | null>,
+  content: Rect | null,
+  selection: Rect | null,
+  writable: boolean,
+) {
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, zoom: 1 });
   const [tool, setTool] = useState<Tool>('select');
@@ -94,12 +95,15 @@ export function useCamera(viewport: RefObject<HTMLDivElement | null>) {
     (zoom: number) => setCamera((c) => zoomAt(c, center(), zoom)),
     [center],
   );
-  // No objects yet, so «fit» is «back to the origin at 100%»; PR 02 passes the content bounds.
-  const fit = useCallback(() => setCamera(fitBounds(null, size)), [size]);
+  const fit = useCallback(() => setCamera(fitBounds(content, size)), [content, size]);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (typing(e.target)) return;
+      if (
+        typing(e.target) ||
+        (e.target instanceof Element && e.target.closest('[role=listbox],[role=option]'))
+      )
+        return;
       if (e.code === 'Space') {
         // Without this the page scrolls and a focused button presses itself.
         e.preventDefault();
@@ -107,9 +111,14 @@ export function useCamera(viewport: RefObject<HTMLDivElement | null>) {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.shiftKey && e.code === 'Digit2' && selection)
+        return void (e.preventDefault(), setCamera(fitBounds(selection, size)));
       if (e.shiftKey && e.code === 'Digit1') return void (e.preventDefault(), fit());
       if (e.shiftKey && e.code === 'Digit0') return void (e.preventDefault(), zoomTo(1));
       if (e.shiftKey) return;
+      if (writable && e.code === 'KeyS') setTool('sticky');
+      if (writable && e.code === 'KeyT') setTool('text');
+      if (writable && e.code === 'KeyR') setTool('shape');
       if (e.code === 'KeyV') setTool('select');
       if (e.code === 'KeyH') setTool('hand');
     };
@@ -126,7 +135,7 @@ export function useCamera(viewport: RefObject<HTMLDivElement | null>) {
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
     };
-  }, [fit, zoomTo]);
+  }, [fit, zoomTo, writable, selection, size]);
 
   const panning = tool === 'hand' || spaceHeld;
 

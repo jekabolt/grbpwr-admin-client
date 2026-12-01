@@ -5,6 +5,7 @@
 // UNTIL THE BACKEND SHIPS it is backed by localStorage: one browser, one person, nothing shared —
 // the editor says so with its LOCAL pill. The flip replaces the bodies below with
 // `adminService.*Whiteboard*` calls and deletes `setLocalActor`; the signatures stay.
+import type { BoardObject } from '../model/objects';
 import { ListWhiteboardsFilter, UNTITLED, Whiteboard, WhiteboardInsert } from './types';
 
 const STORE_KEY = 'whiteboards:v1';
@@ -51,7 +52,16 @@ function patch(uuid: string, change: (w: Whiteboard) => Whiteboard): Whiteboard 
   return rows[i];
 }
 
+// Objects and their revision share a row with metadata so a gesture is one storage write.
+
 export const whiteboardService = {
+  SaveWhiteboardDocument(uuid: string, objects: BoardObject[], revision: number) {
+    return patch(uuid, (row) => {
+      if ((row.revision ?? 0) !== revision)
+        throw new Error('Board changed in another tab. Reload to continue.');
+      return { ...row, objects, revision: revision + 1, updatedAt: now(), updatedBy: localActor };
+    });
+  },
   async ListWhiteboards(filter: ListWhiteboardsFilter = {}): Promise<Whiteboard[]> {
     const search = filter.search?.trim().toLowerCase() ?? '';
     return readAll()
