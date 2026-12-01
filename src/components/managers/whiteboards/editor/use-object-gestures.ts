@@ -2,7 +2,13 @@ import type { PointerEvent } from 'react';
 import { useRef, useState } from 'react';
 import type { Point, Rect } from '../model/camera';
 import { marqueeHits } from 'components/managers/tech-card/components/canvas-view';
-import { BoardObject, bounds } from '../model/objects';
+import {
+  BoardObject,
+  assignSections,
+  bounds,
+  duplicateItems,
+  withChildren,
+} from '../model/objects';
 import type { useObjectDocument } from './use-object-document';
 
 type Gesture = {
@@ -36,7 +42,16 @@ export function useObjectGestures(
       ids = selected.includes(id) ? selected : e.shiftKey ? [...selected, id] : [id];
       if (e.shiftKey && selected.includes(id)) ids = selected.filter((key) => key !== id);
     }
-    const movable = base.filter((item) => ids.includes(item.id) && !item.locked);
+    const hit = base.find((o) => o.id === id);
+    if (hit?.groupId && !e.metaKey && !e.ctrlKey) {
+      const peers = base.filter((o) => o.groupId === hit.groupId).map((o) => o.id);
+      ids = ids.includes(hit.id)
+        ? [...new Set([...ids, ...peers])]
+        : ids.filter((key) => !peers.includes(key));
+    }
+    const roots = new Set(ids.filter((key) => e.altKey || !base.find((o) => o.id === key)?.locked));
+    const members = resize ? roots : withChildren(base, roots);
+    const movable = base.filter((o) => members.has(o.id));
     select(!id && !resize && e.shiftKey ? selected : ids);
     const mode = resize ? 'resize' : id ? 'move' : 'box';
     if (mode !== 'box' && (!writable || !movable.length)) return;
@@ -52,7 +67,9 @@ export function useObjectGestures(
       frame: bounds(movable),
       candidates:
         mode === 'box'
-          ? base.map(({ id: key, x, y, width: w, height: h }) => ({ key, x, y, w, h }))
+          ? base
+              .filter((o) => !o.locked)
+              .map(({ id: key, x, y, width: w, height: h }) => ({ key, x, y, w, h }))
           : [],
       duplicate: e.altKey && mode === 'move',
     };
@@ -80,9 +97,7 @@ export function useObjectGestures(
     }
     if (!dx && !dy && g.base === doc.current.current) return g.base;
     if (g.duplicate) {
-      const copies = g.base
-        .filter((o) => g.ids.has(o.id))
-        .map((o) => ({ ...o, id: crypto.randomUUID(), author }));
+      const copies = duplicateItems(g.base, g.ids, author, 0);
       g.base = [...g.base, ...copies];
       g.ids = new Set(copies.map((o) => o.id));
       g.duplicate = false;
@@ -106,6 +121,9 @@ export function useObjectGestures(
   }
   function move(e: PointerEvent<SVGSVGElement>, point: Point) {
     if (active.current?.pointer !== e.pointerId) return;
+    const drag = active.current;
+    if (e.altKey && drag.mode === 'move' && drag.base === doc.current.current)
+      drag.duplicate = true;
     const next = update(point);
     if (next) doc.preview(next);
   }
@@ -119,7 +137,7 @@ export function useObjectGestures(
       const next = update(point);
       if (next) {
         doc.preview(doc.current.current);
-        doc.commit(next);
+        doc.commit(next === doc.current.current ? next : assignSections(next, g.ids));
       }
     }
     active.current = null;
