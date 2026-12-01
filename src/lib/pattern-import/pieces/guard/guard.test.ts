@@ -81,6 +81,15 @@ describe('outline guard', () => {
       'corner_miss',
       judge([{ pts: square, closed: true }], [p(20, 22), p(22, 20), ...square.slice(1)]),
     ));
+  it('judges a clipped corner where three sizes share the printed vertex', () => {
+    const sharedCorner = { pts: [p(20, 32), square[0], p(32, 20)] };
+    const result = judge(
+      [{ pts: square, closed: true }, sharedCorner, sharedCorner],
+      [p(20, 22), p(22, 20), ...square.slice(1)],
+    );
+    held('corner_miss', result);
+    expect(result.ownShare).toBe(1);
+  });
   it('locates a corner overshoot', () =>
     held(
       'corner_over',

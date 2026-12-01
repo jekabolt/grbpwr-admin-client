@@ -134,8 +134,10 @@ export function prepareGuard(
     finishJump();
     const ownShare = Number((own / judged).toFixed(4));
     if (ownShare < 0.9 && firstBare) issues.push({ kind: 'own', at: firstBare });
-    for (const fault of shapeFaults(ring, near, size))
-      if (covered(fault.at) && !shared(fault.at, near(fault.at, 0.7))) issues.push(fault);
+    // Shared ink cannot establish size ownership, but still supports a shape check.
+    for (const fault of shapeFaults(ring, near, size)) {
+      if (covered(fault.at)) issues.push(fault);
+    }
     return { status: issues.length ? 'held' : 'ready', issues, ownShare };
   };
 }
