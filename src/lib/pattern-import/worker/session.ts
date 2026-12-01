@@ -1138,7 +1138,7 @@ export class Session {
         (d, t, n) => ctx.progress(d, t, n),
         input.probeSheets,
       ).sheet;
-      this.guardPages = this.files.every((f) => f.kind === 'pdf')
+      this.guardPages = this.hasPdfOutlines()
         ? collectGuardPages(docs, sheet)
         : [];
       // Page geometry is no longer needed once the sheet exists (memory hygiene, see the header).
@@ -1514,6 +1514,11 @@ export class Session {
 
   // ── pieces (F4; the DXF fast path answers from its segmentation) ─────────────────────────
 
+  private hasPdfOutlines(): boolean {
+    // PDF-compatible Illustrator files use the same PDF operators and size legend.
+    return this.files.every((file) => file.kind === 'pdf' || file.kind === 'ai');
+  }
+
   private piecesStage(input: StageIO['pieces']['in'], ctx: StageCtx): StageIO['pieces']['out'] {
     const sheet = this.sheet;
     if (!sheet) throw new ImportError('out-of-order', 'assemble the sheet first', 'pieces');
@@ -1717,7 +1722,7 @@ export class Session {
     );
     this.wallSet = set;
     this.seeds = shown;
-    if (this.files.every((f) => f.kind === 'pdf'))
+    if (this.hasPdfOutlines())
       families = judgePdfFamilies(families, sheet, set, run, this.guardPages ?? [], () =>
         ctx.checkCancel(),
       );
