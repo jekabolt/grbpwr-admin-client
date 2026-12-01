@@ -272,8 +272,8 @@ export function selectPrintedContours(
       if (!base) return c;
       const next: PieceCandidate = { ...c, cornerBase: base };
       const edit = edits.find((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank);
-      if (edit?.kind === 'corner') {
-        const preview = previewCorner(next, sheet, set, run, edit);
+      if (edit?.kind === 'corner' && (!edit.printed || edit.expectedPatch?.length)) {
+        const preview = previewCorner(next, sheet, set, run, edit, pages);
         if (!preview.error && preview.points) next.operatorCorner = preview.points;
       }
       return next;

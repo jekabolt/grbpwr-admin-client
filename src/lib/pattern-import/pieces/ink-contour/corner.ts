@@ -1,3 +1,5 @@
+import { printedSpans, sameReviewOutline } from './source-span';
+import { contourSources, type GuardPage } from '../guard/pdf-ink';
 import type { ChainSet, PieceCandidate, PtMm, Sheet, SizeRun } from '../../types';
 import { holeHit, holeCuts } from '../holes';
 import { signedArea, segIntersect, segNearest } from '../geom';
@@ -5,7 +7,15 @@ import { cross, dist, sub, unit } from '../grade/vec';
 import { prepareGuard, type GuardVerdict } from '../guard';
 
 export type CornerBase = { points: PtMm[]; guard: GuardVerdict };
-export type CornerSelection = { issue: PtMm; pin: PtMm; handles: PtMm[] };
+export type CornerSelection = {
+  issue: PtMm;
+  pin: PtMm;
+  handles: PtMm[];
+  baseKind?: 'fill';
+  printed?: boolean;
+  strokeIndex?: number;
+  expectedPatch?: PtMm[];
+};
 export type CornerPreview = {
   error?: string;
   own: PtMm[];
@@ -13,6 +23,7 @@ export type CornerPreview = {
   patch?: PtMm[];
   vertex?: PtMm;
   remaining?: number;
+  strokeCount?: number;
 };
 
 function nearest(ring: PtMm[], p: PtMm) {
@@ -105,14 +116,29 @@ export function cornerPatch(ring: PtMm[], selection: CornerSelection, own: PtMm[
   return { points: clean([...patch, ...rest]), patch, vertex };
 }
 
+const printedPaths = new WeakMap<GuardPage[], ReturnType<typeof contourSources>['paths']>();
+function pathsForReview(pages: GuardPage[]) {
+  let paths = printedPaths.get(pages);
+  if (!paths) {
+    paths = contourSources(pages).paths;
+    printedPaths.set(pages, paths);
+  }
+  return paths;
+}
 export function previewCorner(
   c: PieceCandidate,
   sheet: Sheet,
   set: ChainSet,
   run: SizeRun,
   selection: CornerSelection,
+  pages: GuardPage[] = [],
 ): CornerPreview & { points?: PtMm[] } {
-  const base = c.cornerBase,
+  const base =
+      selection.baseKind === 'fill'
+        ? c.outcome === 'closed' && c.guard?.status === 'held'
+          ? { points: c.outer, guard: c.guard }
+          : undefined
+        : c.cornerBase,
     size = run.sizes.find((s) => s.rank === c.rank);
   const empty = { own: [], handles: [], error: 'This outline is no longer available.' };
   if (!base || !size || !base.guard.issues.some((f) => dist(f.at, selection.issue) < 1e-6))
@@ -125,6 +151,51 @@ export function previewCorner(
   }
   const own = (ink.get(size.label) ?? []).filter((p) => dist(p, selection.issue) < 39);
   const ring = signedArea(base.points) < 0 ? base.points.slice().reverse() : base.points;
+  if (selection.printed) {
+    const layer = set.printedInk?.find((l) => l.classId === size.classId);
+    if (!layer) return empty;
+    const label = layer.sourceLabel ?? size.label;
+    const paths = pathsForReview(pages)
+      .filter((p) => p.sizes.length === 1 && p.sizes[0] === label)
+      .map((p) => p.points);
+    const judge = prepareGuard(sheet, set, run, ink);
+    const choices: { points: PtMm[]; patch: PtMm[] }[] = [];
+    try {
+      for (const result of printedSpans(ring, selection.issue, paths, layer.lines)) {
+        if (
+          selection.expectedPatch &&
+          (selection.expectedPatch.length !== result.patch.length ||
+            result.patch.some((p, i) => dist(p, selection.expectedPatch![i]) > 1e-6))
+        )
+          continue;
+        if (
+          sheet.holes?.length &&
+          holeHit(
+            { outcome: 'closed', outer: result.points, walls: c.walls },
+            holeCuts(set, sheet.holes),
+          )
+        )
+          continue;
+        if (
+          choices.some((other) => sameReviewOutline(result.points, other.points)) ||
+          judge(result.points, size.label).status !== 'ready'
+        )
+          continue;
+        choices.push(result);
+        if (selection.expectedPatch || choices.length === 3) break;
+      }
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
+      return { own, handles: [], error: 'Too many segments to verify this printed stroke.' };
+    }
+    const picked = choices[selection.expectedPatch ? 0 : selection.strokeIndex ?? 0];
+    if (picked) return { own, handles: [], ...picked, remaining: 0, strokeCount: choices.length };
+    return {
+      own,
+      handles: [],
+      error: 'No continuous printed stroke of this size resolves the marked area.',
+    };
+  }
   const suggested = selection.handles.length
     ? selection.handles
     : suggest(ring, selection.issue, own);

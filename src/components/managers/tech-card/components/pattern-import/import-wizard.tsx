@@ -1098,7 +1098,7 @@ function WizardBody({
                     download .dxf ({draft.downloads.length})
                   </Button>
                 )}
-              {(nextStep || session.step === 'apply') && (
+              {!session.reviewingOutlines && (nextStep || session.step === 'apply') && (
                 <Button
                   ref={primaryRef}
                   variant='main'
@@ -1292,7 +1292,7 @@ const MOVES = [
 ] as const;
 type Move = (typeof MOVES)[number];
 /** Events that start no stage: never what a stop interrupted. */
-const NOT_A_MOVE = new Set(['download', 'apply', 'reset']);
+const NOT_A_MOVE = new Set(['download', 'apply', 'reset', 'review-outlines']);
 
 /**
  * STOPFIX "run again": the session api with every move-starting call remembered when it is made

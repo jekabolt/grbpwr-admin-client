@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { sameReviewOutline } from 'lib/pattern-import/pieces/ink-contour/source-span';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from 'ui';
 import type { PieceCandidate, PtMm } from 'lib/pattern-import/types';
 import type { CornerPreview } from 'lib/pattern-import/pieces/ink-contour/corner';
@@ -11,6 +12,9 @@ const coords = (points: PtMm[]) => points.map((p) => `${p.x},${-p.y}`).join(' ')
 export function CornerReview({ api, candidate: c }: Props) {
   const [issueIndex, setIssue] = useState<number | null>(null);
   const [pin, setPin] = useState<PtMm | null>(null);
+  const [fill, setFill] = useState(false);
+  const [strokeIndex, setStrokeIndex] = useState(0);
+  const [printed, setPrinted] = useState(false);
   const [guiding, setGuiding] = useState(false);
   const [slot, setSlot] = useState<number | null>(null);
   const [handles, setHandles] = useState<PtMm[]>([]);
@@ -18,14 +22,32 @@ export function CornerReview({ api, candidate: c }: Props) {
   const [busy, setBusy] = useState(false);
   const preview = useRef(api.previewCorner);
   preview.current = api.previewCorner;
-  const base = c.cornerBase;
+  const both = useMemo(
+    () =>
+      c.outcome === 'closed' &&
+      c.guard?.status === 'held' &&
+      c.cornerBase &&
+      !sameReviewOutline(c.cornerBase.points, c.outer),
+    [c],
+  );
+  const base = fill && both && c.guard ? { points: c.outer, guard: c.guard } : c.cornerBase;
   const at = base && issueIndex !== null ? base.guard.issues[issueIndex]?.at : undefined;
   useEffect(() => {
     let live = true;
     if (at) {
       setBusy(true);
       preview
-        .current({ kind: 'corner', seed: c.seed, rank: c.rank, issue: at, pin: pin ?? at, handles })
+        .current({
+          kind: 'corner',
+          seed: c.seed,
+          rank: c.rank,
+          issue: at,
+          pin: pin ?? at,
+          handles,
+          printed,
+          strokeIndex,
+          baseKind: fill ? 'fill' : undefined,
+        })
         .then(
           (value) => {
             if (live) setData(value);
@@ -41,7 +63,7 @@ export function CornerReview({ api, candidate: c }: Props) {
     return () => {
       live = false;
     };
-  }, [at, pin, handles, c.seed, c.rank]);
+  }, [at, pin, handles, c.seed, c.rank, printed, fill, strokeIndex]);
   if (!base) return null;
   const retained = api.inputs.edits.filter(
     (e) => !(e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank),
@@ -50,11 +72,13 @@ export function CornerReview({ api, candidate: c }: Props) {
   if (c.operatorCorner)
     return (
       <div>
-        Operator-confirmed corner <Button onClick={undo}>Undo corner</Button>
+        Operator-confirmed outline <Button onClick={undo}>Undo corner</Button>
       </div>
     );
   const select = (index: number | null) => {
     setGuiding(false);
+    setPrinted(false);
+    setStrokeIndex(0);
     setIssue(index);
     setPin(null);
     setHandles([]);
@@ -64,6 +88,16 @@ export function CornerReview({ api, candidate: c }: Props) {
   if (!at)
     return (
       <div className='flex flex-wrap gap-2'>
+        {both && (
+          <>
+            <Button aria-pressed={!fill} onClick={() => setFill(false)}>
+              Assembly
+            </Button>
+            <Button aria-pressed={fill} onClick={() => setFill(true)}>
+              Fill
+            </Button>
+          </>
+        )}
         {base.guard.issues.map((f, i) => (
           <Button key={i} onClick={() => select(i)}>
             Review corner · {i + 1} ({f.kind.replaceAll('_', ' ')})
@@ -75,6 +109,7 @@ export function CornerReview({ api, candidate: c }: Props) {
       </div>
     );
   const choose = (p: PtMm) => {
+    setPrinted(false);
     if (slot !== null && data) {
       const h = data.handles.slice();
       h[slot] = p;
@@ -90,11 +125,13 @@ export function CornerReview({ api, candidate: c }: Props) {
   return (
     <div className='grid gap-2'>
       <p>
-        {!pin
-          ? 'Mark a printed point of this size at the jump.'
-          : !guiding
-            ? 'Inspect the corner to see both sides.'
-            : 'Points 1 and 4 bound the jumps. Pairs 1–2 and 3–4 set the sides. Select a number, then a printed point to change it.'}
+        {printed
+          ? 'Compare the original dashed outline with the printed stroke.'
+          : !pin
+            ? 'Mark a printed point of this size at the jump.'
+            : !guiding
+              ? 'Inspect the corner to see both sides.'
+              : 'Points 1 and 4 bound the jumps. Pairs 1–2 and 3–4 set the sides. Select a number, then a printed point to change it.'}
       </p>
       <svg
         viewBox={`${at.x - 39} ${-at.y - 39} 78 78`}
@@ -121,7 +158,9 @@ export function CornerReview({ api, candidate: c }: Props) {
         ))}
         <g pointerEvents='none' stroke={SHEET_INK.blue} fill='none'>
           <circle cx={(pin ?? at).x} cy={-(pin ?? at).y} r='1.8' strokeWidth='.4' />
-          {guiding && data?.patch && <polyline points={coords(data.patch)} strokeWidth='.55' />}
+          {(guiding || printed) && !busy && data?.patch && (
+            <polyline points={coords(data.patch)} strokeWidth='.55' />
+          )}
           {guiding && data?.vertex && (
             <rect
               x={data.vertex.x - 0.7}
@@ -147,7 +186,47 @@ export function CornerReview({ api, candidate: c }: Props) {
             </text>
           ))}
       </svg>
-      {pin && !guiding && (
+      {!printed && !guiding && (
+        <Button
+          onClick={() => {
+            setBusy(true);
+            setData(null);
+            setPrinted(true);
+          }}
+        >
+          Show printed stroke
+        </Button>
+      )}
+      {printed && !!data?.strokeCount && data.strokeCount > 1 && (
+        <div className='flex gap-2'>
+          {Array.from({ length: data.strokeCount }, (_, i) => (
+            <Button
+              key={i}
+              aria-pressed={i === strokeIndex}
+              onClick={() => {
+                if (i !== strokeIndex) {
+                  setBusy(true);
+                  setStrokeIndex(i);
+                }
+              }}
+            >
+              Stroke {i + 1}
+            </Button>
+          ))}
+        </div>
+      )}
+      {printed && (
+        <Button
+          onClick={() => {
+            setBusy(true);
+            setData(null);
+            setPrinted(false);
+          }}
+        >
+          Choose corner points
+        </Button>
+      )}
+      {!printed && pin && !guiding && (
         <Button onClick={() => setGuiding(true)}>Inspect corner and jumps</Button>
       )}
       {guiding && (
@@ -162,20 +241,23 @@ export function CornerReview({ api, candidate: c }: Props) {
       <p role='status'>
         {busy
           ? 'Checking outline…'
-          : guiding &&
+          : (guiding || printed) &&
             data && (
               <>
                 {data.remaining != null &&
                   `Whole outline: ${base.guard.issues.length} → ${data.remaining}. `}
-                {data.error ?? 'Compare the blue corner with the original dashed outline.'}
+                {data.error ??
+                  (printed
+                    ? 'Compare the printed stroke with the original dashed outline.'
+                    : 'Compare the blue corner with the original dashed outline.')}
               </>
             )}
       </p>
       <div className='flex gap-2'>
         <Button
-          disabled={!guiding || !pin || busy || !data?.patch || !!data.error}
+          disabled={(!printed && (!guiding || !pin)) || busy || !data?.patch || !!data.error}
           onClick={() => {
-            if (pin && data)
+            if ((pin || printed) && data)
               void api.dispatch({
                 type: 'piece-edits',
                 edits: [
@@ -185,17 +267,70 @@ export function CornerReview({ api, candidate: c }: Props) {
                     seed: c.seed,
                     rank: c.rank,
                     issue: at,
-                    pin,
+                    pin: pin ?? at,
+                    ...(printed ? { printed: true, expectedPatch: data.patch } : {}),
                     handles: data.handles,
+                    baseKind: fill ? 'fill' : undefined,
                   },
                 ],
               });
           }}
         >
-          Confirm corner
+          {printed ? 'Confirm printed stroke' : 'Confirm corner'}
         </Button>
         <Button onClick={() => select(null)}>Leave open</Button>
       </div>
     </div>
+  );
+}
+
+export function hasOutlineReview(session: ImportSessionApi['session']) {
+  const families = session.pieces?.families ?? [];
+  const printed =
+    Object.keys(session.chains?.printedInk ?? {}).length > 0 ||
+    families.some((f) => f.candidates.some((c) => c.cornerBase));
+  return (
+    printed &&
+    families.some((f) => f.candidates.some((c) => !c.adjacentGrade && c.guard?.status !== 'ready'))
+  );
+}
+
+/** Open-size details are also accessible while pieces still block the naming step. */
+export function OutlineDetails({
+  api,
+  expanded = false,
+}: {
+  api: ImportSessionApi;
+  expanded?: boolean;
+}) {
+  const { session } = api;
+  if (!session.pieces || !hasOutlineReview(session)) return null;
+  const labels = new Map(session.sizes?.run.sizes.map((s) => [s.rank, s.label]));
+  const names = new Map(session.pieces.seeds.map((s) => [s.id, s.text?.text]));
+  return (
+    <details open={expanded || undefined}>
+      <summary>Outline details</summary>
+      {session.pieces.families.flatMap((f) =>
+        f.candidates
+          .filter((c) => !c.adjacentGrade && c.guard?.status !== 'ready')
+          .map((c) => (
+            <details
+              key={f.seed + ':' + c.rank}
+              data-review-seed={f.seed}
+              data-review-rank={c.rank}
+            >
+              <summary>
+                {names.get(f.seed) || `Piece ${f.seed}`} · size {labels.get(c.rank) ?? c.rank}
+                {c.operatorCorner ? ' · operator confirmed' : ''}
+              </summary>
+              {c.cornerBase ? (
+                <CornerReview api={api} candidate={c} />
+              ) : (
+                <p>Open · no supported contour available for this size.</p>
+              )}
+            </details>
+          )),
+      )}
+    </details>
   );
 }

@@ -643,6 +643,7 @@ export class Session {
             this.wallSet,
             this.run,
             edit,
+            this.guardPages ?? [],
           );
           return preview;
         }

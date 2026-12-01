@@ -305,6 +305,7 @@ class StaleRun extends Error {
 
 /** SHAPE-KINK: the events after which the operator's one-shape moves still name the same pieces. */
 const SHAPE_FIX_KEEPS = new Set<WizardEvent['type']>([
+  'review-outlines',
   'shape-fix',
   'write',
   'write-storage',
@@ -342,7 +343,7 @@ const EMPTY_SESSION: ImportSession = {
 /** Fields each step OWNS — dropped when the operator goes back to an earlier step. */
 function dropAfter(s: ImportSession, to: WizardStep): ImportSession {
   const at = stepIndex(to);
-  const next = { ...s, step: to, error: null };
+  const next = { ...s, step: to, error: null, reviewingOutlines: false };
   if (at < stepIndex('scale')) next.scale = { ...next.scale, decision: null };
   if (at < stepIndex('sheet')) next.sheet = null;
   if (at < stepIndex('sizes')) {
@@ -1266,6 +1267,10 @@ export function useImportSession(deps: {
           settleToPieces();
           return;
         }
+        case 'review-outlines':
+          if (sRef.current.step === 'pieces' && sRef.current.pieces)
+            patch({ step: 'meaning', reviewingOutlines: true });
+          return;
         case 'piece-edits': {
           const refreshDetails =
             !!sRef.current.semantics &&
@@ -1891,6 +1896,7 @@ export function useImportSession(deps: {
           await toDetails();
           return;
         case 'meaning': {
+          if (s.reviewingOutlines) return;
           // STOPFIX: a stop landed on the details before they were built — "next" builds them
           if (!s.semantics) return await buildDetails();
           setNotice(null);
@@ -2016,7 +2022,10 @@ export function useImportSession(deps: {
           : fams.filter((f) =>
               f.candidates.some(
                 (c) =>
-                  (!mapped || mapped.has(c.rank)) && !c.adjacentGrade && c.outcome !== 'closed',
+                  (!mapped || mapped.has(c.rank)) &&
+                  !c.adjacentGrade &&
+                  !c.operatorCorner &&
+                  c.outcome !== 'closed',
               ),
             );
         if (!fams.length) return 'no pieces — click inside a piece to seed it';
@@ -2044,6 +2053,7 @@ export function useImportSession(deps: {
         return null;
       }
       case 'meaning': {
+        if (s.reviewingOutlines) return 'return to pieces after reviewing sizes';
         if (!s.semantics) return 'piece details are not built yet';
         const blocked = s.semantics.blocked;
         if (blocked.length) {

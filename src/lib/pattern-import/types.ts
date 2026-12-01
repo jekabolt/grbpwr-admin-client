@@ -3542,6 +3542,8 @@ export type WizardStep =
 
 /** Main-thread session state the wizard renders. Every field is the latest stage output. */
 export type ImportSession = {
+  /** Open the Details inspector while unresolved sizes still block normal progression. */
+  reviewingOutlines?: boolean;
   sessionId: number | null;
   step: WizardStep;
   files: SourceFileInfo[];
@@ -3591,6 +3593,7 @@ export type WizardEvent =
   /** pieces/grade (H1): the operator's "sizes drawn on this sheet" (null = the card's run). */
   | { type: 'drawn-sizes'; n: number | null }
   | { type: 'variant'; variant: string | null }
+  | { type: 'review-outlines' }
   | { type: 'piece-edits'; edits: PieceEdit[] }
   /** D6: a cross-sheet answer (pieces/sheets.ts); `edits` = the "not a piece" edits it stands for. */
   | { type: 'sheet-answer'; key: string; answer: SheetAnswer; edits: PieceEdit[] }

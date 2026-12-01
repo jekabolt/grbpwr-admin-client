@@ -1,4 +1,4 @@
-import { CornerReview } from './corner-review';
+import { OutlineDetails } from './corner-review';
 // Step 6 · DETAILS (contract step `meaning`) — one row per piece: the code (grammar checked as you
 // type), the name, how many per garment, fold, the L/R pair, the grainline, the line meaning and
 // the allowance. AI names above the threshold arrive accepted but FLAGGED (owner decision 11);
@@ -342,6 +342,12 @@ export function DetailsStep({
   const likelyCodes = useLikelySlot('details-codes');
   const likelyQty = useLikelySlot('details-qty');
   const likelyNames = useLikelySlot('details-names');
+  if (session.reviewingOutlines)
+    return (
+      <Panel title='Details' className='h-full'>
+        <OutlineDetails api={api} expanded />
+      </Panel>
+    );
   if (!sem) return <PendingDetails api={api} />;
   if (!session.sheet) return null;
 
@@ -2315,24 +2321,7 @@ export function DetailsStep({
               asking ? null : <HeaderWarnings items={[...sem.warnings, passportWarning(api)]} />
             }
           >
-            {families.some((f) => f.candidates.some((c) => c.cornerBase)) && (
-              <Fold label='Review printed corners'>
-                {families.flatMap((f) =>
-                  f.candidates
-                    .filter((c) => c.cornerBase)
-                    .map((c) => (
-                      <details key={f.seed + ':' + c.rank}>
-                        <summary>
-                          Piece {f.seed} · size{' '}
-                          {session.sizes?.run.sizes.find((s) => s.rank === c.rank)?.label ?? c.rank}
-                          {c.operatorCorner ? ' · operator confirmed' : ''}
-                        </summary>
-                        <CornerReview api={api} candidate={c} />
-                      </details>
-                    )),
-                )}
-              </Fold>
-            )}
+            <OutlineDetails api={api} />
             {checklist}
             {active && (
               <div

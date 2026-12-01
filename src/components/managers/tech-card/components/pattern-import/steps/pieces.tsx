@@ -1,4 +1,4 @@
-import { CornerReview } from './corner-review';
+import { CornerReview, hasOutlineReview } from './corner-review';
 // Step 5 · PIECES — seed + outer fill (06-SYNTHESIS: the core). Every region is drawn as found;
 // what the fill could not close goes to the human: a leak (red, with where the outside got in),
 // two seeds in one region (blue), a region too small to be a piece. Tools: click to seed, close a
@@ -744,14 +744,18 @@ export function PiecesStep({
   const mapped = exportedRanks(session.sizes?.map);
   const isExp = (r: number) => !mapped || mapped.has(r);
   const needsFix = (f: PieceFamily) =>
-    f.candidates.some((c) => isExp(c.rank) && !c.adjacentGrade && c.outcome !== 'closed');
+    f.candidates.some(
+      (c) => isExp(c.rank) && !c.adjacentGrade && !c.operatorCorner && c.outcome !== 'closed',
+    );
   const cand = (f: PieceFamily) => f.candidates[Math.min(rank, f.candidates.length - 1)];
   /** The size that shows the region's problem: the one on screen, else the first open one. */
   const problemOf = (f: PieceFamily): PieceCandidate => {
     const c = cand(f);
-    return !c.adjacentGrade && c.outcome !== 'closed' && isExp(c.rank)
+    return !c.adjacentGrade && !c.operatorCorner && c.outcome !== 'closed' && isExp(c.rank)
       ? c
-      : f.candidates.find((x) => isExp(x.rank) && !x.adjacentGrade && x.outcome !== 'closed') ?? c;
+      : f.candidates.find(
+          (x) => isExp(x.rank) && !x.adjacentGrade && !x.operatorCorner && x.outcome !== 'closed',
+        ) ?? c;
   };
   // D6: a piece (or a whole tile sheet) drawn twice, or one cut between two sheets — asked here
   const sheetQ = out ? sheetQuestion(out.sheets, api.inputs.sheetAnswers) : null;
@@ -1421,7 +1425,8 @@ export function PiecesStep({
   };
 
   const outcomeOf = (f: PieceFamily): FillOutcome =>
-    f.candidates.find((c) => !c.adjacentGrade && c.outcome !== 'closed')?.outcome ?? 'closed';
+    f.candidates.find((c) => !c.adjacentGrade && !c.operatorCorner && c.outcome !== 'closed')
+      ?.outcome ?? 'closed';
   const selected = families.find((f) => f.seed === sel) ?? null;
   const selectedSize = selected?.candidates.find((c) => c.rank === rank);
   const derivedSizes = selected?.candidates.filter((c) => c.adjacentGrade) ?? [];
@@ -1641,7 +1646,9 @@ export function PiecesStep({
   const expRanks = activeFam
     ? [...activeFam.candidates].filter((c) => isExp(c.rank)).sort((a, b) => a.rank - b.rank)
     : [];
-  const badRanks = expRanks.filter((c) => !c.adjacentGrade && c.outcome !== 'closed');
+  const badRanks = expRanks.filter(
+    (c) => !c.adjacentGrade && !c.operatorCorner && c.outcome !== 'closed',
+  );
   /** The problem is in some sizes only: the card says which ('in 44 46'). */
   const partly = badRanks.length > 0 && badRanks.length < expRanks.length;
   const gapOptions =
@@ -2833,7 +2840,7 @@ export function PiecesStep({
                         <polygon
                           key={f.seed}
                           data-key={tool === 'pan' ? f.seed : undefined}
-                          points={ptsAttr(c.adjacentGrade?.points ?? c.outer)}
+                          points={ptsAttr(c.operatorCorner ?? c.adjacentGrade?.points ?? c.outer)}
                           fill={lit ? SHEET_INK.blue : on ? SHEET_INK.pick : st.fill}
                           fillOpacity={
                             lit ? 0.15 : o === 'leak' && c.outer.length === 4 ? 0.15 : 0.85
@@ -3114,6 +3121,11 @@ export function PiecesStep({
             />
           }
         >
+          {hasOutlineReview(session) && (
+            <Button onClick={() => void api.dispatch({ type: 'review-outlines' })}>
+              Open outline details
+            </Button>
+          )}
           {heldSizes.length > 0 && (
             <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
               <Text size='micro' component='span'>
