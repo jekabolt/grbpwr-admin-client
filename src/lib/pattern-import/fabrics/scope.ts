@@ -181,7 +181,9 @@ export function scopedSpec(p: PieceSpec, t: DraftScopeTarget): PieceSpec {
   if (!isLiningScope(t)) return { ...base, fabrics };
   if (liningProblem) throw new Error(liningProblem);
   // A separately drawn lining has different geometry from the shell grade references.
-  p = liningSizes ? { ...base, sizes: liningSizes, gradeReferences: undefined } : base;
+  p = liningSizes
+    ? { ...base, sizes: liningSizes, gradeReferences: undefined, operatorReferences: undefined }
+    : base;
   if (codeWordsOf(p.identity).includes(LIN)) return { ...p, fabrics };
   return {
     ...p,

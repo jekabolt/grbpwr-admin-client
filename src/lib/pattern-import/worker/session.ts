@@ -1,3 +1,4 @@
+import { previewCorner } from '../pieces/ink-contour/corner';
 // One import session = one wizard run (08-CONTRACT §4.1). The session owns the heavy artifacts —
 // file bytes (blob store), the extracted docs, the assembled sheet, the DXF fast path, the stage
 // outputs — and every stage reads them implicitly. Re-running a stage drops everything after it.
@@ -629,6 +630,22 @@ export class Session {
           return this.chainsStage(input as StageIO['chains']['in'], ctx);
         case 'sizes':
           return this.sizesStage(input as StageIO['sizes']['in']);
+        case 'corner-preview': {
+          const edit = input as StageIO['corner-preview']['in'];
+          const c = this.families
+            ?.find((f) => f.seed === edit.seed)
+            ?.candidates.find((c) => c.rank === edit.rank);
+          if (!c || !this.sheet || !this.wallSet || !this.run)
+            throw new Error('Outline unavailable');
+          const { points: _points, ...preview } = previewCorner(
+            c,
+            this.sheet,
+            this.wallSet,
+            this.run,
+            edit,
+          );
+          return preview;
+        }
         case 'pieces':
           return this.piecesStage(input as StageIO['pieces']['in'], ctx);
         case 'semantics':
@@ -1696,7 +1713,7 @@ export class Session {
     this.pieceWallEdits = wallEdits;
     this.pieceKey = key;
     const set = base;
-    const edits = input.edits.filter((e) => !isWallEdit(e));
+    const edits = input.edits.filter((e) => e.kind !== 'corner' && !isWallEdit(e));
     const finalize = edits.length
       ? (state: PieceSession) => finalizePieces(state, edits)
       : finalizePieces;

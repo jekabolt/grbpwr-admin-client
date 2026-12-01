@@ -75,11 +75,23 @@ export function writeDxfDetailed(job: WriteJob, opts: WriteOptions = {}): WriteD
   const references = job.pieces.flatMap((piece) => {
     const offset = plan.offsets[piece.identity];
     if (!offset) return [];
-    return (piece.gradeReferences ?? [])
+    const refs = [
+      ...(piece.gradeReferences ?? []).map((r) => ({
+        ...r,
+        label: `DERIVED ${piece.identity} SIZE ${r.size} FROM ${r.from.join('-')}`,
+      })),
+      ...(piece.operatorReferences ?? []).map((r) => ({
+        ...r,
+        label: `OPERATOR ${piece.identity} SIZE ${r.size}`,
+        layer: 'OPERATOR_CONFIRMED' as const,
+      })),
+    ];
+    return refs
       .filter((r) => r.points.length >= 3)
       .map((r) => ({
         points: r.points.map((p) => ({ x: p.x + offset.dx, y: p.y + offset.dy })),
-        label: `DERIVED ${piece.identity} SIZE ${r.size} FROM ${r.from.join('-')}`,
+        label: r.label,
+        layer: 'layer' in r ? r.layer : undefined,
       }));
   });
   const bareText =

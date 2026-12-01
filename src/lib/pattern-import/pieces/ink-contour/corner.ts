@@ -1,0 +1,150 @@
+import type { ChainSet, PieceCandidate, PtMm, Sheet, SizeRun } from '../../types';
+import { holeHit, holeCuts } from '../holes';
+import { signedArea, segIntersect, segNearest } from '../geom';
+import { cross, dist, sub, unit } from '../grade/vec';
+import { prepareGuard, type GuardVerdict } from '../guard';
+
+export type CornerBase = { points: PtMm[]; guard: GuardVerdict };
+export type CornerSelection = { issue: PtMm; pin: PtMm; handles: PtMm[] };
+export type CornerPreview = {
+  error?: string;
+  own: PtMm[];
+  handles: PtMm[];
+  patch?: PtMm[];
+  vertex?: PtMm;
+  remaining?: number;
+};
+
+function nearest(ring: PtMm[], p: PtMm) {
+  let index = 0,
+    hit = segNearest(p, ring[0], ring[1]);
+  for (let i = 1; i < ring.length; i++) {
+    const next = segNearest(p, ring[i], ring[(i + 1) % ring.length]);
+    if (next.d < hit.d) {
+      index = i;
+      hit = next;
+    }
+  }
+  return { ...hit, index };
+}
+
+function suggest(ring: PtMm[], issue: PtMm, own: PtMm[]) {
+  const centre = nearest(ring, issue).index;
+  const sides = [-1, 1].map((sign) => {
+    const span: { p: PtMm; length: number }[] = [];
+    let i = centre,
+      length = 0;
+    for (let n = 1; n < ring.length / 2 && length < 24; n++) {
+      const j = (i + sign + ring.length) % ring.length;
+      length += dist(ring[i], ring[j]);
+      span.push({ p: ring[j], length });
+      i = j;
+    }
+    return [16, 6].flatMap((target, slot) => {
+      if (!span.length) return [];
+      const pivot = span.reduce((a, b) =>
+        Math.abs(a.length - target) < Math.abs(b.length - target) ? a : b,
+      ).p;
+      const best = own
+        .slice()
+        .sort((a, b) => dist(a, pivot) - dist(b, pivot))
+        .find((p) => slot === 1 || nearest(ring, p).d <= 0.3);
+      return best ? [best] : [];
+    });
+  });
+  return [...sides[0], ...sides[1].reverse()];
+}
+
+/** Replace just the arc containing the pin. The four handles must be actual marks of this size. */
+export function cornerPatch(ring: PtMm[], selection: CornerSelection, own: PtMm[]) {
+  const { issue, pin, handles } = selection;
+  if (
+    ring.length < 3 ||
+    handles.length !== 4 ||
+    ![pin, ...handles].every((p) => own.some((q) => dist(p, q) < 1e-6))
+  )
+    return { error: 'Choose four printed points of this size.' };
+  const [a, b, d, e] = handles,
+    u = unit(sub(b, a)),
+    v = unit(sub(d, e)),
+    den = cross(u, v);
+  if (dist(a, b) < 2 || dist(d, e) < 2 || Math.abs(den) < Math.sin(Math.PI / 9))
+    return { error: 'Choose two distinct points along each side of the corner.' };
+  const t = cross(sub(e, a), v) / den,
+    w = cross(sub(e, a), u) / den;
+  const vertex = { x: a.x + t * u.x, y: a.y + t * u.y };
+  if (t < dist(a, b) - 0.3 || w < dist(e, d) - 0.3 || dist(vertex, issue) > 8)
+    return { error: 'The two sides do not meet at the marked corner.' };
+  let lo = nearest(ring, a),
+    hi = nearest(ring, e);
+  if (Math.max(lo.d, hi.d) > 0.3)
+    return { error: 'Place points 1 and 4 on the sound outline beyond the jumps.' };
+  const n = ring.length,
+    wrap = (x: number) => (x + n) % n,
+    offset = (h: typeof lo) => h.index + h.u;
+  const way = [a, b, vertex, d, e],
+    target = offset(nearest(ring, issue));
+  if (wrap(target - offset(lo)) > wrap(offset(hi) - offset(lo))) {
+    [lo, hi] = [hi, lo];
+    way.reverse();
+  }
+  const span = wrap(offset(hi) - offset(lo));
+  if (!span || span > n / 2 || wrap(offset(nearest(ring, pin)) - offset(lo)) > span)
+    return { error: 'Place points 1 and 4 on opposite sides of the marked area.' };
+  const clean = (points: PtMm[]) => points.filter((p, i) => !i || dist(p, points[i - 1]) > 1e-6);
+  const patch = clean([lo.q, ...way, hi.q]),
+    rest: PtMm[] = [];
+  for (let i = (hi.index + 1) % n; i !== (lo.index + 1) % n; i = (i + 1) % n) rest.push(ring[i]);
+  const unchanged = [hi.q, ...rest, lo.q];
+  for (let i = 1; i < patch.length; i++)
+    for (let j = 1; j < unchanged.length; j++) {
+      const h = segIntersect(patch[i - 1], patch[i], unchanged[j - 1], unchanged[j]);
+      if (h && dist(h.p, lo.q) > 1e-6 && dist(h.p, hi.q) > 1e-6)
+        return { error: 'The replacement crosses the outline.' };
+    }
+  return { points: clean([...patch, ...rest]), patch, vertex };
+}
+
+export function previewCorner(
+  c: PieceCandidate,
+  sheet: Sheet,
+  set: ChainSet,
+  run: SizeRun,
+  selection: CornerSelection,
+): CornerPreview & { points?: PtMm[] } {
+  const base = c.cornerBase,
+    size = run.sizes.find((s) => s.rank === c.rank);
+  const empty = { own: [], handles: [], error: 'This outline is no longer available.' };
+  if (!base || !size || !base.guard.issues.some((f) => dist(f.at, selection.issue) < 1e-6))
+    return empty;
+  const labels = new Map(run.sizes.map((s) => [s.classId, s.label]));
+  const ink = new Map<string, PtMm[]>();
+  for (const layer of set.printedInk ?? []) {
+    const label = labels.get(layer.classId);
+    if (label) ink.set(label, layer.lines.flat());
+  }
+  const own = (ink.get(size.label) ?? []).filter((p) => dist(p, selection.issue) < 39);
+  const ring = signedArea(base.points) < 0 ? base.points.slice().reverse() : base.points;
+  const suggested = selection.handles.length
+    ? selection.handles
+    : suggest(ring, selection.issue, own);
+  const handles =
+    suggested.length === 4
+      ? suggested
+      : [selection.pin, selection.pin, selection.pin, selection.pin];
+  const result = cornerPatch(ring, { ...selection, handles }, own);
+  if (!result.points) return { own, handles, error: result.error };
+  if (
+    sheet.holes?.length &&
+    holeHit({ outcome: 'closed', outer: result.points, walls: c.walls }, holeCuts(set, sheet.holes))
+  )
+    return { own, handles, error: 'The new outline crosses a missing sheet.' };
+  const verdict = prepareGuard(sheet, set, run, ink)(result.points, size.label);
+  return {
+    own,
+    handles,
+    ...result,
+    remaining: verdict.issues.length,
+    error: verdict.status === 'ready' ? undefined : 'The whole outline still needs review.',
+  };
+}

@@ -811,7 +811,7 @@ function buildForMaterial(
     const sorted = [...fam.candidates].sort((a, b) => a.rank - b.rank) as (PieceCandidate &
       DxfExtra)[];
     const mapped0 = sorted
-      .filter((c) => !c.adjacentGrade)
+      .filter((c) => !c.adjacentGrade && !c.operatorCorner)
       .flatMap((c) => {
         const card = cardOfRank.get(c.rank);
         return card ? [{ c, card }] : [];
@@ -2548,6 +2548,11 @@ function buildForMaterial(
         },
       ];
     });
+    const confirmed = p.fam.candidates.flatMap((c) => {
+      const card = cardOfRank.get(c.rank);
+      return c.operatorCorner && card ? [{ size: card.token, points: c.operatorCorner }] : [];
+    });
+    if (confirmed.length && out.length) out[0].operatorReferences = confirmed;
     if (references.length && out.length) out[0].gradeReferences = references;
     for (const s of out) {
       notes[s.identity] = pieceNotes;

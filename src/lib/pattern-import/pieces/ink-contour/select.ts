@@ -18,6 +18,7 @@ import { contourSources, solidSourceStrokes, type GuardPage } from '../guard/pdf
 import { LineIndex } from '../tails';
 import { prepareContourBuilder, type Outline } from './build';
 
+import { previewCorner, type CornerBase } from './corner';
 import { orderedRuns, restoreOrderedStroke } from './ordered';
 
 /** Cache the horizontal ray's candidate edges for each strip of a dense contour. */
@@ -116,7 +117,11 @@ export function selectPrintedContours(
     return families;
   const edited = new Set(
     edits.flatMap((e) =>
-      'seed' in e && e.seed !== null ? [e.seed] : e.kind === 'merge' ? e.seeds : [],
+      'seed' in e && e.kind !== 'corner' && e.seed !== null
+        ? [e.seed]
+        : e.kind === 'merge'
+          ? e.seeds
+          : [],
     ),
   );
   const labels = new Map(run.sizes.map((s) => [s.classId, s.label]));
@@ -168,6 +173,7 @@ export function selectPrintedContours(
       if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
       rings = new Map();
     }
+    const heldAssembly = new Map<number, CornerBase>();
     function accept(c: PieceCandidate, ring: Outline | undefined) {
       const size = ranks.get(c.rank);
       if (!size || !ring || c.hole) return c;
@@ -176,7 +182,11 @@ export function selectPrintedContours(
       // Judge the same oriented polygon that features, gates and the writer receive.
       const outline = area < 0 ? { ...ring, points: ring.points.slice().reverse() } : ring;
       const guard = judge(outline.points, size.label);
-      if (guard.status !== 'ready') return c;
+      if (guard.status !== 'ready') {
+        if (guard.status === 'held' && ring.source !== 'ordered-stroke')
+          heldAssembly.set(c.rank, { points: outline.points, guard });
+        return c;
+      }
       let index = indices.get(c.rank);
       if (!index) {
         const ids = set.classes
@@ -252,8 +262,24 @@ export function selectPrintedContours(
         throw error;
       }
     });
-    return restored.some((c, i) => c !== graded.candidates[i])
-      ? { ...graded, candidates: restored, monotone: isMonotone(restored) }
+    const reviewed = restored.map((c) => {
+      if (c.guard?.status === 'ready' || c.hole || c.adjacentGrade) return c;
+      const base =
+        heldAssembly.get(c.rank) ??
+        (c.outcome === 'closed' && c.guard?.status === 'held'
+          ? { points: c.outer, guard: c.guard }
+          : undefined);
+      if (!base) return c;
+      const next: PieceCandidate = { ...c, cornerBase: base };
+      const edit = edits.find((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank);
+      if (edit?.kind === 'corner') {
+        const preview = previewCorner(next, sheet, set, run, edit);
+        if (!preview.error && preview.points) next.operatorCorner = preview.points;
+      }
+      return next;
+    });
+    return reviewed.some((c, i) => c !== graded.candidates[i])
+      ? { ...graded, candidates: reviewed, monotone: isMonotone(reviewed) }
       : graded;
   });
 }

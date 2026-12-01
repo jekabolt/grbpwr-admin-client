@@ -216,7 +216,8 @@ export function writeR2000(
   const marked = blocks.some((b) => b.drawn.length);
   const layers: [string, number, number][] = CLO_LAYERS.map(([n, c]) => [n, c, -3]);
   if (marked) layers.push([DRAWN_LAYER, DRAWN_ACI, DRAWN_LINEWEIGHT]);
-  if (references.length) layers.push([GRADE_REFERENCE_LAYER, DRAWN_ACI, DRAWN_LINEWEIGHT]);
+  for (const layer of new Set(references.map((r) => r.layer ?? GRADE_REFERENCE_LAYER)))
+    layers.push([layer, DRAWN_ACI, DRAWN_LINEWEIGHT]);
   tableHead('LAYER', 3, layers.length);
   for (const [n, c, w] of layers) {
     E(0, 'LAYER');
@@ -374,8 +375,8 @@ export function writeR2000(
   E(0, 'SECTION');
   E(2, 'ENTITIES');
   for (const ref of references) {
-    lw(0xa, GRADE_REFERENCE_LAYER, ref.points, true);
-    text(0xa, GRADE_REFERENCE_LAYER, ref.points[0], 3, ref.label);
+    lw(0xa, ref.layer ?? GRADE_REFERENCE_LAYER, ref.points, true);
+    text(0xa, ref.layer ?? GRADE_REFERENCE_LAYER, ref.points[0], 3, ref.label);
   }
   for (const ins of insertsOf(blocks)) {
     E(0, 'INSERT');

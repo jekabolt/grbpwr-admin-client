@@ -1,3 +1,4 @@
+import { CornerReview } from './corner-review';
 // Step 5 · PIECES — seed + outer fill (06-SYNTHESIS: the core). Every region is drawn as found;
 // what the fill could not close goes to the human: a leak (red, with where the outside got in),
 // two seeds in one region (blue), a region too small to be a piece. Tools: click to seed, close a
@@ -1425,7 +1426,9 @@ export function PiecesStep({
   const selectedSize = selected?.candidates.find((c) => c.rank === rank);
   const derivedSizes = selected?.candidates.filter((c) => c.adjacentGrade) ?? [];
   const heldSizes =
-    selected?.candidates.filter((c) => !c.adjacentGrade && c.guard?.status === 'held') ?? [];
+    selected?.candidates.filter(
+      (c) => !c.adjacentGrade && (c.cornerBase || c.guard?.status === 'held'),
+    ) ?? [];
   const refusedSel = !!selected && cand(selected).outcome === 'refused';
   // a refused size has no outline to close: an active bridge tool falls back to the default one
   if (tool === 'bridge' && refusedSel) {
@@ -3089,25 +3092,6 @@ export function PiecesStep({
               )}
             </div>
           )}
-          {heldSizes.length > 0 && (
-            <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
-              <Text size='micro' component='span'>
-                sizes to check
-              </Text>
-              <ChipRow>
-                {heldSizes.map((c) => (
-                  <Chip key={c.rank} selected={rank === c.rank} onClick={() => setRank(c.rank)}>
-                    {labelOf(c.rank)}
-                  </Chip>
-                ))}
-              </ChipRow>
-              {!selectedSize?.adjacentGrade && selectedSize?.guard?.status === 'held' && (
-                <Text size='micro' component='span'>
-                  {guardSummary(selectedSize)}
-                </Text>
-              )}
-            </div>
-          )}
         </Panel>
       }
       side={
@@ -3130,6 +3114,32 @@ export function PiecesStep({
             />
           }
         >
+          {heldSizes.length > 0 && (
+            <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
+              <Text size='micro' component='span'>
+                sizes to check
+              </Text>
+              <ChipRow>
+                {heldSizes.map((c) => (
+                  <Chip key={c.rank} selected={rank === c.rank} onClick={() => setRank(c.rank)}>
+                    {labelOf(c.rank)}
+                  </Chip>
+                ))}
+              </ChipRow>
+              {!selectedSize?.adjacentGrade && selectedSize?.guard?.status === 'held' && (
+                <Text size='micro' component='span'>
+                  {guardSummary(selectedSize)}
+                </Text>
+              )}
+            </div>
+          )}
+          {selectedSize?.cornerBase && (
+            <CornerReview
+              key={selectedSize.seed + ':' + selectedSize.rank}
+              api={api}
+              candidate={selectedSize}
+            />
+          )}
           {focus && (
             <CalloutBox tone='error' className='mb-2 flex flex-col gap-1.5 py-1.5'>
               <div className='flex items-start gap-2'>

@@ -1205,6 +1205,9 @@ export type CountEvidence = {
 
 /** One closed contour for one seed at one size rank, snapped to vector chains. */
 export type PieceCandidate = {
+  cornerBase?: import('./pieces/ink-contour/corner').CornerBase;
+  operatorCorner?: PtMm[];
+
   /** Independently checked reference geometry. Only the original candidate can be a cut. */
   adjacentGrade?: {
     status: 'derived';
@@ -1583,6 +1586,11 @@ export type FillPiecesFn = (
 ) => PieceFamily[];
 
 export type PieceEdit =
+  | ({
+      kind: 'corner';
+      seed: SeedId;
+      rank: number;
+    } & import('./pieces/ink-contour/corner').CornerSelection)
   | { kind: 'merge'; seeds: SeedId[] }
   | { kind: 'split'; seed: SeedId; lassoMm: PtMm[] }
   | { kind: 'not-a-piece'; seed: SeedId }
@@ -1769,6 +1777,7 @@ export type PairHand = 'L' | 'R';
 /** The final, per-identity description — what the writer turns into blocks. */
 export type PieceSpec = {
   /** Verified grade references in the drawn piece's frame; excluded from the cut-size list. */
+  operatorReferences?: { size: string; points: PtMm[] }[];
   gradeReferences?: { size: string; from: [string, string]; points: PtMm[] }[];
   /** Semantics of the distinct, explicitly labelled lining size cuts, including their features. */
   liningSizes?: PieceSizeSpec[];
@@ -3230,12 +3239,17 @@ export type StageName =
   | 'semantics'
   | 'fabrics'
   | 'render-som'
+  | 'corner-preview'
   /** A9 side stage: page thumbnails + stats for the AI page-role call (invalidates nothing). */
   | 'render-pages'
   | 'write';
 
 /** Input/output of each stage as the worker sees them (session-held artifacts by id). */
 export type StageIO = {
+  'corner-preview': {
+    in: Extract<PieceEdit, { kind: 'corner' }>;
+    out: import('./pieces/ink-contour/corner').CornerPreview;
+  };
   extract: {
     in: { opts: ExtractOpts };
     out: {

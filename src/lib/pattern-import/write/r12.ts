@@ -128,8 +128,8 @@ export function writeR12(
   const layers = blocks.some((b) => b.drawn.length)
     ? [...AAMA_LAYERS, { name: DRAWN_LAYER, color: DRAWN_ACI, ltype: 'CONTINUOUS' }]
     : [...AAMA_LAYERS];
-  if (references.length)
-    layers.push({ name: GRADE_REFERENCE_LAYER, color: DRAWN_ACI, ltype: 'CONTINUOUS' });
+  for (const layer of new Set(references.map((r) => r.layer ?? GRADE_REFERENCE_LAYER)))
+    layers.push({ name: layer, color: DRAWN_ACI, ltype: 'CONTINUOUS' });
   E(70, String(layers.length));
   for (const l of layers) {
     E(0, 'LAYER');
@@ -251,8 +251,8 @@ export function writeR12(
     E(30, num(0));
   }
   for (const ref of references) {
-    pl(GRADE_REFERENCE_LAYER, ref.points, true);
-    text(GRADE_REFERENCE_LAYER, ref.points[0], 3, ref.label);
+    pl(ref.layer ?? GRADE_REFERENCE_LAYER, ref.points, true);
+    text(ref.layer ?? GRADE_REFERENCE_LAYER, ref.points[0], 3, ref.label);
   }
   const d = new Date(meta.createdAt);
   const valid = !Number.isNaN(d.getTime());

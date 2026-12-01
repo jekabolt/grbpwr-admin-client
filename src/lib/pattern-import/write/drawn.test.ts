@@ -139,6 +139,7 @@ describe.each(['r2000', 'r12'] as const)('%s: GRADE_DRAWN in the file', (dialect
     const j = job(dialect),
       p = j.pieces[0];
     const original = writeDxfDetailed(j, { embed: null });
+    p.operatorReferences = [{ size: 'S', points: SQ }];
     p.gradeReferences = [
       { size: 'L', from: ['M', 'XL'], points: SQ.map((q) => ({ x: q.x + 4, y: q.y + 8 })) },
     ];
@@ -146,6 +147,8 @@ describe.each(['r2000', 'r12'] as const)('%s: GRADE_DRAWN in the file', (dialect
       normalized = d.bareText.replaceAll('\r', '');
     const sections = normalized.split(/\n\s*2\nENTITIES\n/);
     expect(sections).toHaveLength(2);
+    expect(sections[1]).toContain('OPERATOR_CONFIRMED');
+    expect(sections[1]).toContain(`OPERATOR ${p.identity} SIZE S`);
     expect(sections[1]).toContain('GRADE_DERIVED');
     expect(sections[1]).toContain(`DERIVED ${p.identity} SIZE L FROM M-XL`);
     expect(sections[1]).toMatch(/(?:LW)?POLYLINE\n(?:[^\n]*\n){0,12}\s*8\nGRADE_DERIVED/);

@@ -1267,11 +1267,15 @@ export function useImportSession(deps: {
           return;
         }
         case 'piece-edits': {
+          const refreshDetails =
+            !!sRef.current.semantics &&
+            [...ev.edits, ...iRef.current.edits].some((e) => e.kind === 'corner');
           const next = { ...iRef.current, edits: ev.edits };
           patchInputs({ edits: ev.edits });
           const out = await run('pieces', piecesInput(next));
           patch({ pieces: out });
           settleToPieces();
+          if (refreshDetails) patch({ semantics: await run('semantics', semanticsInput()) });
           return;
         }
         case 'names': {
@@ -2832,6 +2836,11 @@ export function useImportSession(deps: {
     /** A9 (Codex #4): some AI answers were asked before an edit — "ask the AI again" refreshes them. */
     pageRolesStale: pageHints.current.some((h) => h.stale),
     som,
+    previewCorner: async (edit: StageIO['corner-preview']['in']) => {
+      const id = workerId();
+      if (id == null) throw new Error('No active drawing.');
+      return client.run(id, 'corner-preview', edit, () => {});
+    },
     clientKind: client.kind,
     blocker,
     /** N1: what the step offers without blocking on it — why the drive stopped here. */
