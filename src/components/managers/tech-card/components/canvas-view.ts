@@ -89,6 +89,9 @@ export function fromWorld(
 }
 
 export type FitOpts = {
+  inset?: number;
+  minZoom?: number;
+  maxZoom?: number;
   /**
    * Пол зума. Вписывание НЕ имеет права опуститься ниже — см. `OPEN_FLOOR`. По умолчанию пола нет:
    * ручной «fit» показывает всё, как просили, каким бы мелким оно ни вышло.
@@ -114,13 +117,14 @@ export function fitView(content: Rect, viewport: { w: number; h: number }, opts:
   // на него нельзя, а показывать что-то надо.
   const w = Math.max(1, content.w);
   const h = Math.max(1, content.h);
-  const raw = Math.min((viewport.w - FIT_INSET * 2) / w, (viewport.h - FIT_INSET * 2) / h);
-  const manual = clamp(raw, FIT_MIN, FIT_MAX);
+  const inset = opts.inset ?? FIT_INSET;
+  const raw = Math.min((viewport.w - inset * 2) / w, (viewport.h - inset * 2) / h);
+  const manual = clamp(raw, opts.minZoom ?? FIT_MIN, opts.maxZoom ?? FIT_MAX);
   const zoom = Math.max(manual, opts.floor ?? 0);
   // Сравнение с `raw`, а не с `manual`: вопрос ровно один — «влезает ли контент при этом зуме», а
   // на него отвечает нескламплённое вписывание. Зум выше него означает, что не влезает.
   if (opts.anchorTopLeft && zoom > raw) {
-    return { zoom, pan: { x: FIT_INSET - content.x * zoom, y: FIT_INSET - content.y * zoom } };
+    return { zoom, pan: { x: inset - content.x * zoom, y: inset - content.y * zoom } };
   }
   return {
     zoom,
@@ -153,11 +157,10 @@ export function zoomAt(
    * редактор называет свой (`EDITOR_ZOOM_MAX`) в обоих своих вызовах.
    */
   max = ZOOM_MAX,
+  min = ZOOM_MIN,
 ): View {
   const z0 = view.zoom;
-  // Пол остаётся общим: жалобы «слишком далеко» не было, и второй параметр без спроса был бы
-  // ручкой, которую никто не просил.
-  const z1 = clamp(z0 * factor, ZOOM_MIN, Math.max(ZOOM_MIN, max));
+  const z1 = clamp(z0 * factor, min, Math.max(min, max));
   // NaN-фактор (деление на ноль у будущего вызывающего) не имеет права отравить вид: кламп NaN не
   // ловит (`min(max(NaN))` = NaN), а NaN в трансформе — пустое полотно, из которого нет пути назад.
   if (!Number.isFinite(z1) || z1 === z0) return view;

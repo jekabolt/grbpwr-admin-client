@@ -6,6 +6,7 @@ import { BackLink, Input, Pill, Text } from 'ui';
 import { UNTITLED, Whiteboard } from '../api/types';
 import { useActor, useRenameWhiteboard, useWhiteboard } from '../api/useWhiteboards';
 import { Canvas } from '../editor/canvas';
+import { Shortcuts } from '../editor/shortcuts';
 import { whenAgo } from '../model/when';
 
 /** The editor: a full-window bare route — a top strip over the canvas, no admin chrome. */
@@ -14,7 +15,7 @@ export function WhiteboardEditor() {
   const { canRead, canWrite, resolved } = usePermissions();
   const canView = !resolved || canRead(SECTION.whiteboards);
   const writable = !resolved || canWrite(SECTION.whiteboards);
-  useActor();
+  const actor = useActor();
   const { data: whiteboard, isLoading, isError } = useWhiteboard(id);
 
   if (!canView || isError) {
@@ -40,9 +41,14 @@ export function WhiteboardEditor() {
           local
         </Pill>
         <span className='ml-auto' />
+        {whiteboard && <Shortcuts writable={writable} />}
         {whiteboard && <SavedAt iso={whiteboard.updatedAt} />}
       </header>
-      {isLoading ? <div className='flex-1' /> : <Canvas />}
+      {isLoading || !whiteboard ? (
+        <div className='flex-1' />
+      ) : (
+        <Canvas key={id} board={whiteboard} author={actor} writable={writable} />
+      )}
     </div>
   );
 }

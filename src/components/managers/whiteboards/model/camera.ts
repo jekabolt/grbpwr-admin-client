@@ -5,6 +5,14 @@
 // `x`, `y` are the WORLD point at the viewport's top-left corner; `zoom` is screen px per world
 // px. Screen points are relative to the viewport, not to the page.
 
+import {
+  fitView,
+  fromWorld,
+  toWorld,
+  zoomAt as zoomCanvas,
+  type View,
+} from 'components/managers/tech-card/components/canvas-view';
+
 export type Point = { x: number; y: number };
 export type Size = { width: number; height: number };
 export type Rect = { x: number; y: number; width: number; height: number };
@@ -19,12 +27,22 @@ export const FIT_PADDING = 64;
 
 export const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 
+const viewportOrigin = { left: 0, top: 0 };
+
+function asView(camera: Camera): View {
+  return { pan: { x: -camera.x * camera.zoom, y: -camera.y * camera.zoom }, zoom: camera.zoom };
+}
+
+function asCamera(view: View): Camera {
+  return { x: -view.pan.x / view.zoom, y: -view.pan.y / view.zoom, zoom: view.zoom };
+}
+
 export function screenToWorld(camera: Camera, p: Point): Point {
-  return { x: camera.x + p.x / camera.zoom, y: camera.y + p.y / camera.zoom };
+  return toWorld(p.x, p.y, viewportOrigin, asView(camera));
 }
 
 export function worldToScreen(camera: Camera, p: Point): Point {
-  return { x: (p.x - camera.x) * camera.zoom, y: (p.y - camera.y) * camera.zoom };
+  return fromWorld(p.x, p.y, viewportOrigin, asView(camera));
 }
 
 /** Move the view by a screen delta (a drag of +dx moves the world right, so the camera left). */
@@ -34,9 +52,9 @@ export function panBy(camera: Camera, dx: number, dy: number): Camera {
 
 /** Zoom so that the world point under `anchor` (a screen point) stays under it. */
 export function zoomAt(camera: Camera, anchor: Point, nextZoom: number): Camera {
-  const zoom = clampZoom(nextZoom);
-  const world = screenToWorld(camera, anchor);
-  return { x: world.x - anchor.x / zoom, y: world.y - anchor.y / zoom, zoom };
+  return asCamera(
+    zoomCanvas(asView(camera), nextZoom / camera.zoom, anchor.x, anchor.y, MAX_ZOOM, MIN_ZOOM),
+  );
 }
 
 /** The next stop up (`dir` 1) or down (-1) from the current zoom, never the same value. */
@@ -71,10 +89,13 @@ export function fitBounds(bounds: Rect | null, viewport: Size): Camera {
     ? { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
     : { x: 0, y: 0 };
   if (!bounds || bounds.width <= 0 || bounds.height <= 0) return centerOn(center, viewport, 1);
-  const w = Math.max(1, viewport.width - FIT_PADDING * 2);
-  const h = Math.max(1, viewport.height - FIT_PADDING * 2);
-  const zoom = Math.min(1, w / bounds.width, h / bounds.height);
-  return centerOn(center, viewport, zoom);
+  return asCamera(
+    fitView(
+      { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height },
+      { w: viewport.width, h: viewport.height },
+      { minZoom: MIN_ZOOM, maxZoom: 1, inset: FIT_PADDING },
+    ),
+  );
 }
 
 /**
