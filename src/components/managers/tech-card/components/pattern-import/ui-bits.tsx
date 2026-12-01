@@ -405,7 +405,7 @@ export function DashSample({
 //
 //   <section data-ask-zone>                       // the card / region the decision lives in:
 //     …                                           // the nearest ancestor of the [data-ask]
-//     <Chip {...ask('pieces-gap', 'click both ends of the gap on the sheet')}>close the gap</Chip>
+//     <Chip {...ask('pieces-seed', 'click inside the piece')}>add piece</Chip>
 //   </section>                                    // control is outlined + tinted blue
 //
 // * `data-ask-zone` (no value): put it on the panel / card / table region that holds the

@@ -1,11 +1,5 @@
 import { CornerReview, hasOutlineReview } from './corner-review';
-// Step 5 · PIECES — seed + outer fill (06-SYNTHESIS: the core). Every region is drawn as found;
-// what the fill could not close goes to the human: a leak (red, with where the outside got in),
-// two seeds in one region (blue), a region too small to be a piece. Tools: click to seed, close a
-// gap (two clicks: a wall between two line ends), use a line (it becomes an outline for this size
-// or all sizes), ignore a line (a frame, a watermark), lasso to
-// merge (around several seeds) or split (inside a merged region), "not a piece", reseed. Each
-// region carries a strip of its sizes, so a piece closed in four sizes of six says which two.
+// Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BoxMm,
@@ -70,12 +64,11 @@ import {
 } from './pieces-guide';
 import type { AsideTouch, TouchPart } from './pieces-guide';
 
-type Tool = 'pan' | 'seed' | 'bridge' | 'wall' | 'ignore' | 'lasso' | 'reseed';
+type Tool = 'pan' | 'seed' | 'wall' | 'ignore' | 'lasso' | 'reseed';
 
 const HINT: Record<Tool, string> = {
   pan: 'click a piece to select · wheel zoom · drag pan',
   seed: 'click inside a piece the sheet did not number',
-  bridge: 'click one end of the gap, then the other — a wall is drawn between them',
   wall: 'click a line the fill should treat as an outline (a facing line, a seam)',
   ignore: 'click a line that is not an outline (frame, watermark, label box)',
   lasso: 'draw around several numbers to join them · around one of two touching pieces to split',
@@ -86,34 +79,12 @@ const HINT: Record<Tool, string> = {
 const TOOLS = [
   ['pan', 'pan', 'pan and select'],
   ['seed', '+ piece', 'click inside a piece the sheet did not number'],
-  ['bridge', 'close gap', 'two clicks: a wall between two line ends'],
   ['wall', 'use line', 'a drawn line the fill should treat as an outline'],
   ['ignore', 'ignore line', 'a line that is not an outline'],
   ['lasso', 'lasso', 'join pieces, or split two pieces that touch'],
 ] as const satisfies readonly (readonly [Tool, string, string])[];
 
 type Bridge = Extract<PieceEdit, { kind: 'bridge' }>;
-
-/** Where the worker will land a bridge end (display only; same rule as pieces/operator snapBridge). */
-function landOn(previews: readonly Float32Array[], p: PtMm, skip: ReadonlySet<number>): PtMm {
-  let best: PtMm | null = null;
-  let bd = 4;
-  previews.forEach((a, id) => {
-    if (skip.has(id) || a.length < 4) return;
-    const closed = a[0] === a[a.length - 2] && a[1] === a[a.length - 1];
-    if (closed) return;
-    for (const k of [0, a.length - 2]) {
-      const d = Math.hypot(a[k] - p.x, a[k + 1] - p.y);
-      if (d <= bd) {
-        bd = d;
-        best = { x: a[k], y: a[k + 1] };
-      }
-    }
-  });
-  if (best) return best;
-  const n = nearestLine(previews, p, 2, skip);
-  return n ? n.at : p;
-}
 
 /** The preview line nearest to `p` within `reach` mm (index = ChainId). */
 function nearestLine(
@@ -183,7 +154,7 @@ const ASIDE_WORD: Record<SetAside['reason'], string> = {
 /** H1: why the sizes of a piece were held back (the candidate's `gradeRefusal`). */
 const REFUSED: Record<NonNullable<PieceCandidate['gradeRefusal']>, string> = {
   'sizes-not-distinguished':
-    'the sizes are drawn alike here and nothing on the sheet proves which line is which size, so this size gets no outline. closing a gap does not help. try another spot inside the piece (a different spot can prove the sizes), or mark it not a piece.',
+    'the sizes are drawn alike here and nothing on the sheet proves which line is which size, so this size gets no outline. try another spot inside the piece (a different spot can prove the sizes), or mark it not a piece.',
   'size-count':
     'how many sizes this sheet draws is not settled. answer it on the sizes step ("sizes drawn on this sheet").',
   'grade-ambiguous':
@@ -215,11 +186,10 @@ function refusalExtra(detail: string | undefined): string | null {
 /** What the note offers to do about a piece sent here from check / details. */
 const FOCUS_HELP: Record<PieceFocus['kind'], string> = {
   walls:
-    'the written outline leaves the drawn line here. use line: click the drawn line the outline should follow. close gap: click the two ends of a gap. or mark it not a piece.',
+    'the written outline leaves the drawn line here. use line: click the drawn line the outline should follow. or mark it not a piece.',
   growth:
     'a size is not larger than the size below it: that size took the wrong line. step through the sizes, then use line on the right line for that size, try another spot, or mark it not a piece.',
-  region:
-    'see the question below for what is wrong. try another spot, close a gap, or mark it not a piece.',
+  region: 'see the question below for what is wrong. try another spot or mark it not a piece.',
 };
 
 const STYLE: Record<FillOutcome, { fill: string; stroke: string; dash: boolean }> = {
@@ -488,7 +458,6 @@ function guardSummary(c: PieceCandidate) {
 
 /** Explain the first documented reason that this size could not be reconstructed. */
 function leakReason(c: PieceCandidate): string {
-  if (c.gapOptions?.length) return 'The highlighted segments show where each outline closes.';
   const why = c.gradeHint?.refusals[0] ?? c.gradeTryWhy?.[0];
   if (why === 'not-bracketed')
     return 'Reconstruction needs a confirmed smaller and larger outline for this piece.';
@@ -626,9 +595,7 @@ export function PiecesStep({
   /** A2: the set-aside group opened in the list, and the outline the sheet zooms to. */
   const [asideOpen, setAsideOpen] = useState<string | null>(null);
   const [asideAt, setAsideAt] = useState<SetAside | null>(null);
-  /** First end of a bridge being drawn. */
-  const [gapA, setGapA] = useState<PtMm | null>(null);
-  /** A bridge closes this size only, or every size (a gap in a line all sizes share). */
+  /** Apply wall selections to this size or the entire size range. */
   const [allSizes, setAllSizes] = useState(false);
   /** mm per screen pixel of the last render: a click picks a line within a few pixels. */
   const unitRef = useRef(1);
@@ -726,7 +693,6 @@ export function PiecesStep({
       e.preventDefault();
       e.stopPropagation();
       if (splitRef.current?.stage === 2) splitRef.current = null;
-      setGapA(null);
       setTool('pan');
       setLassoJoin(false);
       setLassoSplit(false);
@@ -1310,7 +1276,6 @@ export function PiecesStep({
     guided.current = true;
     if (keep || !viewAt) return;
     jump({ seed: viewAt.seed, rank: viewAt.rank });
-    setGapA(null);
     setTool('pan');
     // the same region asked again after an answer (two pieces → a gap) is a new question too
   }, [active?.key, viewAt?.outcome, viewAt?.rank]);
@@ -1418,7 +1383,6 @@ export function PiecesStep({
   /** The rank of a size named by its source label (the engine's `outlines[].size`). */
   const rankOfSize = (size: string) => runSizes.find((z) => z.label === size)?.rank ?? null;
   const pickTool = (t: Tool) => {
-    setGapA(null);
     setTool(t);
     setLassoJoin(false);
     setLassoSplit(false);
@@ -1435,11 +1399,6 @@ export function PiecesStep({
       (c) => !c.adjacentGrade && (c.cornerBase || c.guard?.status === 'held'),
     ) ?? [];
   const refusedSel = !!selected && cand(selected).outcome === 'refused';
-  // a refused size has no outline to close: an active bridge tool falls back to the default one
-  if (tool === 'bridge' && refusedSel) {
-    setGapA(null);
-    setTool('pan');
-  }
   const zoomFam = zoomTo ? families.find((f) => f.seed === zoomTo.seed) : undefined;
   const zoomCand = zoomFam
     ? zoomFam.candidates.find((c) => c.rank === (zoomTo?.rank ?? rank)) ?? cand(zoomFam)
@@ -1493,7 +1452,7 @@ export function PiecesStep({
       }
       case 'leak':
         return {
-          short: c.gapOptions?.length ? 'choose an outline' : 'open outline',
+          short: 'open outline',
           full: leakReason(c),
         };
       case 'merged':
@@ -1651,30 +1610,8 @@ export function PiecesStep({
   );
   /** The problem is in some sizes only: the card says which ('in 44 46'). */
   const partly = badRanks.length > 0 && badRanks.length < expRanks.length;
-  const gapOptions =
-    activeRegion && !activeRegion.group && activeCand?.outcome === 'leak'
-      ? activeCand.gapOptions ?? []
-      : [];
-  const gapLabel =
+  const openPieceLabel =
     activeFam && (seedAt(activeFam.seed)?.text?.text.trim() || `piece ${nameOf(activeFam.seed)}`);
-  const gapBox = gapOptions.length ? bboxOf(gapOptions.flatMap((option) => option.outer)) : null;
-  const chooseOutline = (option: (typeof gapOptions)[number]) => {
-    if (!activeFam || !activeCand) return;
-    pickTool('pan');
-    const before = inputs.edits;
-    go(
-      api.chooseGapOutline(activeFam.seed, activeCand.rank, option).then((applied) => {
-        if (applied) {
-          seen.applied = {
-            text: `outline selected for piece ${nameOf(activeFam.seed)}, size ${labelOf(activeCand.rank)}`,
-            n: 0,
-            restore: before,
-            at: before.length + option.bridges.length,
-          };
-        }
-      }),
-    );
-  };
   /** The other numbers inside this outline (shown large even when not proven a pair). */
   const others = activeFam && activeCand ? rawPartners(activeFam, activeCand) : [];
   /** The region where pieces touch that the card asks about (one question for every number). */
@@ -1721,7 +1658,7 @@ export function PiecesStep({
           : null;
   const markWord = nameOf;
   /**
-   * The card's picture: the region's own outline, or around the gap. A 4-point outline is the
+   * The card shows this region or a reference size of the same piece. A 4-point outline is the
    * fill's placeholder box for an open region, not a shape — never shown as one.
    */
   const cropBox = !activeCand
@@ -1733,14 +1670,7 @@ export function PiecesStep({
           maxX: Math.max(...activeCand.outer.map((p) => p.x)),
           maxY: Math.max(...activeCand.outer.map((p) => p.y)),
         }
-      : activeCand.leakAt
-        ? {
-            minX: activeCand.leakAt.x - 60,
-            minY: activeCand.leakAt.y - 60,
-            maxX: activeCand.leakAt.x + 60,
-            maxY: activeCand.leakAt.y + 60,
-          }
-        : activeFam?.candidates.find((c) => c.outer.length > 4)?.bbox ?? null;
+      : activeFam?.candidates.find((c) => c.outer.length > 4)?.bbox ?? null;
   const arm = (t: Tool) => {
     if (!activeFam || !activeCand) return;
     setSel(activeFam.seed);
@@ -2044,16 +1974,7 @@ export function PiecesStep({
     if (!activeFam || !activeCand || !notThis) return [];
     switch (activeCand.outcome) {
       case 'leak':
-        return [
-          {
-            label: 'edit manually',
-            how: 'edit this outline on the sheet',
-            title: 'place a bridge between two ends on the sheet',
-            pressed: tool === 'bridge' && sel === activeFam.seed,
-            onClick: () => arm('bridge'),
-          },
-          notThis,
-        ];
+        return [notThis];
       case 'merged':
         // the touch card draws its own answers (pictures + «isn't a piece» chips)
         return [];
@@ -2092,27 +2013,23 @@ export function PiecesStep({
   /** A drawing tool is on: the banner over the sheet says what to do, in one line. */
   const selMark = sel != null ? markWord(sel) : '';
   const banner =
-    tool === 'bridge'
-      ? gapA
-        ? 'now click the other end of the gap'
-        : 'click both ends of the gap'
-      : tool === 'lasso'
-        ? lassoJoin
-          ? 'draw a loop around both parts'
-          : sel != null
-            ? splitRef.current?.stage === 2
-              ? `now draw a loop around part ${selMark}`
-              : `draw a loop around part ${selMark} only`
-            : 'draw a loop'
-        : tool === 'reseed'
-          ? `click another spot inside piece ${selMark}`
-          : tool === 'seed'
-            ? 'click inside the piece'
-            : tool === 'wall'
-              ? 'click the line the outline should follow'
-              : tool === 'ignore'
-                ? 'click the line to ignore'
-                : '';
+    tool === 'lasso'
+      ? lassoJoin
+        ? 'draw a loop around both parts'
+        : sel != null
+          ? splitRef.current?.stage === 2
+            ? `now draw a loop around part ${selMark}`
+            : `draw a loop around part ${selMark} only`
+          : 'draw a loop'
+      : tool === 'reseed'
+        ? `click another spot inside piece ${selMark}`
+        : tool === 'seed'
+          ? 'click inside the piece'
+          : tool === 'wall'
+            ? 'click the line the outline should follow'
+            : tool === 'ignore'
+              ? 'click the line to ignore'
+              : '';
   /** The card asks a question: what the parser is stuck on, in the operator's words. */
   const question = !active
     ? null
@@ -2129,7 +2046,7 @@ export function PiecesStep({
             : active.kind === 'sheet'
               ? sheetQ?.text ?? 'how do these sheets relate?'
               : activeCand?.outcome === 'leak'
-                ? `${gapLabel} · size ${labelOf(activeCand.rank)} · ${gapOptions.length ? 'which outline follows the cut?' : 'open outline'}`
+                ? `${openPieceLabel} · size ${labelOf(activeCand.rank)} · open outline`
                 : activeCand?.outcome === 'merged'
                   ? 'one piece or two parts?'
                   : activeCand?.outcome === 'tiny'
@@ -2600,15 +2517,7 @@ export function PiecesStep({
                     selected={tool === t}
                     pressed={tool === t}
                     onClick={() => pickTool(t)}
-                    // a refused size has no outline to close: a bridge cannot prove which line is it
-                    disabled={t === 'bridge' && refusedSel}
-                    title={
-                      t === 'bridge' && refusedSel
-                        ? 'this size is held back (sizes unclear), not open: a gap closed here would not prove it'
-                        : t === 'pan'
-                          ? HINT.pan
-                          : title
-                    }
+                    title={t === 'pan' ? HINT.pan : title}
                   >
                     {word}
                   </Chip>
@@ -2648,17 +2557,13 @@ export function PiecesStep({
                   </Chip>
                 ))}
               </ChipRow>
-              {(tool === 'bridge' || tool === 'wall') && (
+              {tool === 'wall' && (
                 <ChipRow className='ml-3'>
                   <Chip
                     selected={!allSizes}
                     pressed={!allSizes}
                     onClick={() => setAllSizes(false)}
-                    title={
-                      tool === 'bridge'
-                        ? 'the gap is in this size only'
-                        : 'the line bounds this size only'
-                    }
+                    title='the line bounds this size only'
                   >
                     size {labelOf(rank)}
                   </Chip>
@@ -2666,11 +2571,7 @@ export function PiecesStep({
                     selected={allSizes}
                     pressed={allSizes}
                     onClick={() => setAllSizes(true)}
-                    title={
-                      tool === 'bridge'
-                        ? 'the gap is in a line every size shares'
-                        : 'the line bounds every size'
-                    }
+                    title='the line bounds every size'
                   >
                     all sizes
                   </Chip>
@@ -2678,7 +2579,7 @@ export function PiecesStep({
               )}
               {tool !== 'pan' && (
                 <Text size='micro' variant='label' component='span' className='ml-auto'>
-                  {tool === 'bridge' && gapA ? '! now click the other end of the gap' : HINT[tool]}
+                  {HINT[tool]}
                 </Text>
               )}
             </div>
@@ -2725,25 +2626,6 @@ export function PiecesStep({
                 if (pk) setActiveKey(pk.key);
               }}
               onPoint={(pt) => {
-                if (tool === 'bridge') {
-                  if (!gapA) {
-                    setGapA(landOn(previews, pt, ignored));
-                    return;
-                  }
-                  const to = landOn(previews, pt, ignored);
-                  void api.editPieces({
-                    kind: 'bridge',
-                    seed: sel,
-                    rank: allSizes ? null : rank,
-                    from: gapA,
-                    to,
-                  });
-                  setGapA(null);
-                  setHint(
-                    `gap closed in ${allSizes ? 'every size' : `size ${labelOf(rank)}`} — the fill runs again`,
-                  );
-                  return;
-                }
                 if (tool === 'wall') {
                   const hit = nearestLine(previews, pt, Math.max(1.5, unitRef.current * 8));
                   if (!hit) {
@@ -2905,31 +2787,6 @@ export function PiecesStep({
                         <title>{guardLabels[issue.kind]}</title>
                       </circle>
                     ))}
-                  {families.map((f) => {
-                    const c = cand(f);
-                    if (c.adjacentGrade || !c.leakAt) return null;
-                    return (
-                      <g key={`l${f.seed}`} pointerEvents='none'>
-                        <circle
-                          cx={c.leakAt.x}
-                          cy={vy(c.leakAt.y)}
-                          r={unit * 9}
-                          fill='none'
-                          stroke={SHEET_INK.red}
-                          strokeWidth={unit * 1.6}
-                        />
-                        <text
-                          x={c.leakAt.x + unit * 12}
-                          y={vy(c.leakAt.y)}
-                          fontSize={unit * 12}
-                          fill={SHEET_INK.red}
-                          dominantBaseline='middle'
-                        >
-                          gap
-                        </text>
-                      </g>
-                    );
-                  })}
                   {bridges
                     .filter((b) => b.rank == null || b.rank === rank)
                     .map((b, i) => (
@@ -2954,18 +2811,6 @@ export function PiecesStep({
                         ))}
                       </g>
                     ))}
-                  {gapA && (
-                    <rect
-                      x={gapA.x - unit * 4}
-                      y={vy(gapA.y) - unit * 4}
-                      width={unit * 8}
-                      height={unit * 8}
-                      fill='none'
-                      stroke={SHEET_INK.blue}
-                      strokeWidth={unit * 1.6}
-                      pointerEvents='none'
-                    />
-                  )}
                   {/* the set-aside check: every outline it asks about, the hovered one lit */}
                   {cardShown.map(({ a }, i) => {
                     const off = seen.flip.has(a.id);
@@ -3209,16 +3054,6 @@ export function PiecesStep({
                     use line
                   </Chip>
                 )}
-                {focus.kind !== 'growth' && (
-                  <Chip
-                    selected={tool === 'bridge'}
-                    pressed={tool === 'bridge'}
-                    disabled={refusedSel}
-                    onClick={() => pickTool('bridge')}
-                  >
-                    close gap
-                  </Chip>
-                )}
                 {focus.kind !== 'walls' && (
                   <Chip
                     selected={tool === 'reseed'}
@@ -3270,8 +3105,8 @@ export function PiecesStep({
           {active && (
             <div
               data-ask-zone
-              {...ask(ASK_KEY.region, activeCand?.outcome === 'leak' && !activeTouch && !gapBox)}
-              tabIndex={activeCand?.outcome === 'leak' && !activeTouch && !gapBox ? -1 : undefined}
+              {...ask(ASK_KEY.region, activeCand?.outcome === 'leak' && !activeTouch)}
+              tabIndex={activeCand?.outcome === 'leak' && !activeTouch ? -1 : undefined}
               data-ask-label={
                 active.kind === 'aside'
                   ? `${asideQ}${cardNow ? ` · ${quizCards.length - cardsLeft.length + 1} of ${quizCards.length}` : ''}`
@@ -3315,40 +3150,12 @@ export function PiecesStep({
                   {activeWhy?.full}
                 </Text>
               )}
-              {gapBox && (
-                <div className='grid grid-cols-2 gap-2' data-gap-options>
-                  {gapOptions.map((option, i) => (
-                    <button
-                      key={i}
-                      type='button'
-                      {...ask(ASK_KEY.region, 'select the outline that follows the cut')}
-                      disabled={!!session.busy}
-                      onClick={() => chooseOutline(option)}
-                      className='flex flex-col gap-2 border border-borderColor bg-bgColor p-2 text-left hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor disabled:cursor-default'
-                    >
-                      <RegionCrop
-                        box={gapBox}
-                        outer={option.outer}
-                        previews={previews}
-                        stroke={SHEET_INK.blue}
-                        bridges={option.bridges}
-                        className='w-full'
-                        style={{ height: 160 }}
-                      />
-                      <Text size='micro' component='span'>
-                        outline {i + 1}
-                      </Text>
-                    </button>
-                  ))}
-                </div>
-              )}
-              {active.kind === 'region' && !activeTouch && !gapBox && activeCand && cropBox && (
+              {active.kind === 'region' && !activeTouch && activeCand && cropBox && (
                 <RegionCrop
                   box={cropBox}
                   outer={activeCand.outer.length > 4 ? activeCand.outer : []}
                   previews={previews}
                   stroke={SHEET_INK.blue}
-                  leakAt={activeCand.leakAt}
                   marks={
                     asked && asked.size > 1
                       ? [...asked].flatMap((id) => {

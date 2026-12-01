@@ -10,7 +10,7 @@ Ends that continue one stroke meet during the fill, before the pieces step. The 
 
 A cut line and its stitch line stay two contours: they do not point at each other, so the facing close does not pair them. Welding ends is not the etalon pair check. A checker that required every closed loop to be a constant-offset pair rejected `Kombinezon.pdf` and was removed. Leave it removed.
 
-The loop test that treats a chain as closed is 0.5 mm (`itemsOf` in `pieces/walls.ts`). A gap the fill did not take is still a leak on the pieces step; the operator closes it with the `bridge` tool until that step is retired (see "Close the gap" below).
+The loop test that treats a chain as closed is 0.5 mm (`itemsOf` in `pieces/walls.ts`). A gap the fill did not take is still a leak on the pieces step; the size stays open until a supported outline is found.
 
 Seen on `FREE-MDF335-The-mood-Exp-Backpack-A4-patterns.pdf` and `MDF339-Expedition-Back-Pack-Free-Sewing-Pattern-A4-Patterns-Mood-Fabrics-Sewciety-Blog.pdf`. Both are 24 pages and 21 tiles on one sheet. After assembly, free ends sit past 0.5 mm from the end they continue: 183 within 0.5–2 mm, 143 within 2–5 mm, 163 within 5–12 mm. The pieces step draws 11 pieces, and piece 1 is one filled region with three closed outlines inside it. Apply is blocked by `front piece +1: line around tile marks` (G19, the cut follows a registration mark) and by a 386 cm² outline inside FP_S (G20).
 
@@ -108,15 +108,13 @@ Disputed cases (first definition, 25 Nov; the owner will refine it):
 Form: a choice on the pieces step between the variants, drawn over the sheet (the November mock-up:
 flagged sizes, the predicted outline, a frame on the place in question).
 
-### "Close the gap" — to be retired
+### Open outlines and saved bridges
 
-Today an open cell is closed by the operator on the pieces step: click both ends of the gap (the
-`bridge` tool in `steps/pieces.tsx`). `recoverAutomaticGaps` (`worker/session.ts`) runs
-only in node (`AUTO_GAP_OFF=1` turns it off) and in the browser only with
-`VITE_PATTERN_IMPORT_AUTO_GAP=1`. Both join ends geometrically and are inaccurate. Gap closing moves
-into line drawing (plan stages 3–5). Retire the step only in this order: the walk closes inside the
-step → count what stays open on the corpus → the variant choice covers the rest → remove. Add no
-new behaviour to it meanwhile.
+The Pieces step offers review of the printed stroke and corner where source data supports it.
+Keep an unresolved size open when the available evidence is ambiguous. Previously saved
+`bridge` edits are still read, displayed and replayed. The separate automatic recovery
+`recoverAutomaticGaps` in `worker/session.ts` runs in node unless `AUTO_GAP_OFF=1`; the
+browser enables it with `VITE_PATTERN_IMPORT_AUTO_GAP=1`.
 
 ### How to verify
 
