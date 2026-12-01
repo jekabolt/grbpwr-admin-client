@@ -1,0 +1,166 @@
+import type { PtMm } from '../../types';
+import { segNearest } from '../geom';
+import { cross, dist, dot, len, sub } from '../grade/vec';
+
+export type Mark = PtMm & { size: string };
+export type Near = (p: PtMm, radius: number) => Mark[];
+export type Fault = {
+  kind: 'corner_miss' | 'corner_over' | 'corner_blind' | 'spur' | 'jog' | 'jump' | 'own';
+  at: PtMm;
+  mm?: number;
+};
+
+// Keep every source vertex. The frozen measure divides each segment independently.
+export function samples(line: readonly PtMm[], step: number, closed: boolean) {
+  const out: PtMm[] = [];
+  for (let i = 0; i < line.length - (closed ? 0 : 1); i++) {
+    const a = line[i],
+      b = line[(i + 1) % line.length],
+      n = Math.max(1, Math.ceil(dist(a, b) / step));
+    for (let j = 0; j < n; j++)
+      out.push({ x: a.x + ((b.x - a.x) * j) / n, y: a.y + ((b.y - a.y) * j) / n });
+  }
+  if (!closed && line.length) out.push(line[line.length - 1]);
+  return out;
+}
+
+function fit(points: PtMm[]) {
+  const n = points.length;
+  const o = points.reduce((s, p) => ({ x: s.x + p.x / n, y: s.y + p.y / n }), { x: 0, y: 0 });
+  let xx = 0,
+    xy = 0,
+    yy = 0;
+  for (const p of points) {
+    const d = sub(p, o);
+    xx += d.x * d.x;
+    xy += d.x * d.y;
+    yy += d.y * d.y;
+  }
+  const theta = Math.atan2(2 * xy, xx - yy) / 2;
+  return { o, d: { x: Math.cos(theta), y: Math.sin(theta) } };
+}
+
+function spansSide(points: PtMm[]) {
+  return (
+    points.length >= 3 && points.some((p, i) => points.some((q, j) => j > i && dist(p, q) >= 4))
+  );
+}
+
+type RingAt = (i: number) => PtMm;
+function corner(at: RingAt, i: number, near: Near, size: string): Fault | undefined {
+  const c = at(i),
+    ink = near(c, 16);
+  const legs = [];
+  for (const sign of [-1, 1]) {
+    const leg = Array.from({ length: 24 }, (_, j) => at(i + sign * (5 + j)));
+    const { o, d } = fit(leg);
+    if (dot(sub(leg[23], c), d) < 0) {
+      d.x *= -1;
+      d.y *= -1;
+    }
+    const band = (m: Mark, width: number) => {
+      const along = dot(sub(m, c), d);
+      return along > 1.5 && along < 15 && Math.abs(cross(d, sub(m, o))) < width;
+    };
+    let pts = ink.filter((m) => m.size === size && band(m, 0.8));
+    if (!spansSide(pts)) {
+      pts = ink.filter((m) => band(m, 0.5));
+      if (pts.length < 8 || new Set(pts.map((m) => m.size)).size < 3 || !spansSide(pts))
+        return { kind: 'corner_blind', at: c };
+    }
+    legs.push(fit(pts));
+  }
+  const [a, b] = legs,
+    den = cross(a.d, b.d);
+  if (Math.abs(den) < Math.sin(Math.PI / 9)) return;
+  const t = cross(sub(b.o, a.o), b.d) / den;
+  const v = { x: a.o.x + t * a.d.x, y: a.o.y + t * a.d.y };
+  if (dist(v, c) > 8) return;
+  let miss = Infinity,
+    over = 0;
+  for (let j = -30; j < 30; j++) miss = Math.min(miss, segNearest(v, at(i + j), at(i + j + 1)).d);
+  for (let j = -8; j <= 8; j++) over = Math.max(over, dist(v, at(i + j)) - Math.abs(j) * 0.5);
+  if (Number(miss.toFixed(2)) >= 0.3) return { kind: 'corner_miss', at: v, mm: miss };
+  if (Number(over.toFixed(2)) >= 1) return { kind: 'corner_over', at: v, mm: over };
+}
+
+const wrap = (i: number, n: number) => ((i % n) + n) % n;
+
+export function shapeFaults(ring: readonly PtMm[], near: Near, size: string) {
+  const pts = samples(ring, 0.5, true),
+    n = pts.length;
+  const at = (i: number) => pts[wrap(i, n)];
+  const turn = (i: number, k: number) => {
+    const a = sub(at(i), at(i - k)),
+      b = sub(at(i + k), at(i));
+    const delta = Math.atan2(b.y, b.x) - Math.atan2(a.y, a.x);
+    return Math.atan2(Math.sin(delta), Math.cos(delta));
+  };
+  const faults: Fault[] = [];
+  if (n >= 80) {
+    const turns = pts
+      .map((_, i) => ({ i, angle: Math.abs(turn(i, 6)) }))
+      .filter((t) => t.angle >= Math.PI / 6)
+      .sort((a, b) => b.angle - a.angle);
+    const used = new Uint8Array(n);
+    for (const { i } of turns) {
+      if (used[i]) continue;
+      for (let j = -16; j <= 16; j++) used[wrap(i + j, n)] = 1;
+      const issue = corner(at, i, near, size);
+      if (issue) faults.push(issue);
+    }
+  }
+  const turns = pts.map((_, i) => turn(i, 2));
+  const peaks = turns
+    .map((_, i) => i)
+    .filter(
+      (i) =>
+        Math.abs(turns[i]) > Math.PI / 6 &&
+        [-2, -1, 1, 2].every((j) => Math.abs(turns[i]) >= Math.abs(turns[wrap(i + j, n)])),
+    );
+  let last = -99;
+  for (let a = 0; a < peaks.length; a++) {
+    const group = peaks.slice(a, a + 6).filter((q) => q - peaks[a] <= 16);
+    if (
+      group.length >= 3 &&
+      peaks[a] - last > 16 &&
+      group.some((q) => turns[q] * turns[group[0]] < 0)
+    ) {
+      faults.push({ kind: 'spur', at: at(group[1]) });
+      last = group[group.length - 1];
+    }
+  }
+  return faults.concat(jogs(ring));
+}
+
+function jogs(ring: readonly PtMm[]): Fault[] {
+  const pts = samples(ring, 0.25, true),
+    n = pts.length;
+  if (n < 96) return [];
+  const at = (i: number) => pts[wrap(i, n)];
+  const offsets: { i: number; mm: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = at(i - 24),
+      b = at(i - 8),
+      c = at(i + 8),
+      d = at(i + 24);
+    const ab = sub(b, a),
+      cd = sub(d, c),
+      la = len(ab),
+      lb = len(cd);
+    if (Math.min(la, lb) < 3.6 || dot(ab, cd) / (la * lb) < Math.cos((8 * Math.PI) / 180)) continue;
+    const mid = { x: (c.x + d.x) / 2, y: (c.y + d.y) / 2 };
+    const mm = Math.abs(cross(ab, sub(mid, a))) / la;
+    if (mm < 1) continue;
+    let straight = true;
+    for (let k = 8; k <= 24 && straight; k += 2)
+      straight = segNearest(at(i - k), a, b).d <= 0.15 && segNearest(at(i + k), c, d).d <= 0.15;
+    if (straight) offsets.push({ i, mm });
+  }
+  const kept: typeof offsets = [];
+  for (const o of offsets.sort((a, b) => b.mm - a.mm || b.i - a.i)) {
+    if (kept.every((k) => Math.min(Math.abs(k.i - o.i), n - Math.abs(k.i - o.i)) > 32))
+      kept.push(o);
+  }
+  return kept.map(({ i, mm }) => ({ kind: 'jog', at: at(i), mm }));
+}
