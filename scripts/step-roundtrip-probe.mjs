@@ -436,6 +436,9 @@ const FILLED = {
   calloutNumber: 3,
   note: 'a note',
   seamClass: T.SS_PLAIN,
+  seamKind: 'bound_open',
+  workVariant: 'two_way',
+  seamToleranceMm: '0.8',
   stitchesPerCm: '4.5',
   seamAllowanceMm: '10',
   topstitchMode: T.IN_DITCH,
@@ -488,9 +491,16 @@ const FILLED = {
   buttonholeOrientation: 'TECH_CARD_BUTTONHOLE_ORIENTATION_VERTICAL',
   bartackLengthMm: '7',
   attachPattern: 'TECH_CARD_BUTTON_ATTACH_PATTERN_CROSS_X',
+  buttonHoles: 4,
   zipperApplication: 'TECH_CARD_ZIPPER_APPLICATION_LAPPED',
   pressAction: T.STEAM,
   pressToward: T.TOWARD_FRONT,
+  inputKeys: ['FRONT', 'POCKET'],
+  labelKeys: ['label-size'],
+  seamKeys: ['seam-physical'],
+  poseKeys: ['seam-pose'],
+  foldKeys: ['fold-front'],
+  layerOrder: ['FRONT', 'POCKET'],
   outputUnitKey: 'SHELL',
   outputUnitName: 'shell unit',
   review: 'reshaped',
@@ -509,6 +519,11 @@ const NOT_A_STEP_FACT = new Set([
   'media', // снимки с выносками — отдельная проба (annotation-shape-probe)
 ]);
 
+const savedSeams = [
+  { seamKey: 'seam-physical', kind: 'TECH_CARD_SEAM_KIND_EDGE' },
+  { seamKey: 'seam-pose', kind: 'TECH_CARD_SEAM_KIND_POSE' },
+];
+
 {
   const names = operationFieldNames();
   ck(names.length > 40, 'zod-схема шага перечисляет поля', `полей: ${names.length}`);
@@ -519,7 +534,11 @@ const NOT_A_STEP_FACT = new Set([
 
   const form1 = step(FILLED);
   const wire = toWire([form1]);
-  const form2 = readBack(wire)[0];
+  const form2 = readBack(wire, savedSeams)[0];
+  ck(
+    JSON.stringify(wire.operations[0].seamKeys) === JSON.stringify(['seam-physical', 'seam-pose']),
+    'шов и POSE разделены в форме и едут в общем списке ключей',
+  );
   const lost = [];
   for (const n of names) {
     if (NOT_A_STEP_FACT.has(n)) continue;

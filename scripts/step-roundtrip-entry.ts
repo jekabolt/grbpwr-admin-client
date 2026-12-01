@@ -9,6 +9,7 @@
 // сборку, а не мапперы. Чтение пустого шага с провода даёт ровно ту же строку формы — и даёт её
 // тем же кодом, который правится в этой задаче.
 import type { common_TechCard, common_TechCardInsert } from 'api/proto-http/admin';
+import type { TechCardSeamWire } from 'lib/seams';
 import {
   mapFormToTechCardInsert,
   mapTechCardToForm,
@@ -34,8 +35,15 @@ export function toWire(ops: Op[]): common_TechCardInsert {
   return mapFormToTechCardInsert(data);
 }
 
-export function readBack(insert: common_TechCardInsert): Op[] {
-  const form = mapTechCardToForm({ techCard: insert } as unknown as common_TechCard);
+export function readBack(
+  insert: common_TechCardInsert,
+  savedSeams?: readonly Pick<TechCardSeamWire, 'seamKey' | 'kind'>[],
+): Op[] {
+  // Seam and pose documents come from the saved card, while the operation mapper carries references.
+  const form = mapTechCardToForm({
+    techCard: insert,
+    seams: savedSeams,
+  } as unknown as common_TechCard);
   return (form.operations ?? []) as unknown as Op[];
 }
 

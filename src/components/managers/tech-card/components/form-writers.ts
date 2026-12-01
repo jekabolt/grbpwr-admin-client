@@ -275,7 +275,7 @@ const blankPackagingItem = (key: string): FormPackagingItem => ({
 
 const hasFacts = (row: Record<string, unknown>): boolean =>
   Object.entries(row).some(([k, v]) => {
-    if (k === 'key') return false;
+    if (k === 'key' || k === 'lineKey') return false;
     if (k === 'qtyPerGarment') return (v as number | undefined) != null && v !== 1;
     if (Array.isArray(v)) return v.length > 0;
     if (typeof v === 'string') return v.trim() !== '';

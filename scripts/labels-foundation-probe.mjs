@@ -50,6 +50,10 @@ const MUTANTS = {
     edits: [[`${C}/labels-schema.ts`, "    folding: l.folding?.trim() || '',", "    folding: '',"]],
     breaks: '2',
   },
+  dropsFold: {
+    edits: [[`${C}/labels-schema.ts`, "fold: l.fold || '',", "fold: '',"]],
+    breaks: '2',
+  },
   // (3) писатель больше не снимает строку, потерявшую последнее поле
   lastField: {
     edits: [[`${C}/form-writers.ts`, '  const next = lostLastFact\n', '  const next = false\n']],
@@ -167,6 +171,8 @@ const LABELS = [
     placement: 'centre back neck',
     attachment: 'sewn 4 sides',
     folding: 'centre fold',
+    fold: 'half',
+    lineKey: 'brand-label-line',
     size: '50 × 20 mm',
     qtyPerGarment: 2,
     bomItemId: 17,
@@ -178,6 +184,7 @@ const LABELS = [
     placement: 'left side seam',
     attachment: 'inserted into seam',
     folding: 'loop',
+    fold: 'loop',
     size: '',
     qtyPerGarment: 1,
     bomItemId: 0,
@@ -214,6 +221,7 @@ const CARE = {
       ],
     },
   ],
+  orientation: 'horizontal',
 };
 const CARD = {
   id: 7,
@@ -287,6 +295,30 @@ async function run(m) {
     out['3 · clearing one of several fields keeps the row'] = has('brand');
     m.removeGarmentLabel(g, s, 'BRAND');
     out['3 · remove takes the row by key (case-blind)'] = !has('brand') && labels().length === 1;
+    m.upsertGarmentLabel(g, s, 'size', { placement: 'side seam' }, { keepBare: true });
+    const keptLineKey = labels().find((l) => l.key === 'size')?.lineKey;
+    m.upsertGarmentLabel(g, s, 'size', { placement: '' }, { keepBare: true });
+    out['3 · a label editor clearing its last detail preserves the chosen row identity'] =
+      !!keptLineKey &&
+      labels().some((l) => l.key === 'size' && l.lineKey === keptLineKey && l.placement === '');
+    const reloaded = m.createFormControl({
+      defaultValues: m.mapTechCardToForm({
+        ...CARD,
+        techCard: {
+          ...CARD.techCard,
+          garmentLabels: [{
+            key: 'size',
+            lineKey: keptLineKey,
+            placement: 'side seam',
+            qtyPerGarment: 1,
+          }],
+        },
+      }),
+    });
+    reloaded.control._state.mount = true;
+    m.upsertGarmentLabel(reloaded.getValues, reloaded.setValue, 'size', { placement: '' });
+    out['3 · a saved row identity does not count as a label detail'] =
+      reloaded.getValues('garmentLabels').length === 0;
     m.upsertPackagingItem(g, s, 'tissue', { packing: 'wrapped' });
     m.upsertPackagingItem(g, s, 'tissue', { packing: '' });
     out['3 · packaging item: last field cleared → row gone'] = !g('packagingItems').some((i) => i.key === 'tissue');
