@@ -82,7 +82,7 @@ export function readGlyphInk(page: IRPage, tiles: Tile[]): NamedGlyph[] {
   }
   return glyphs.flatMap((g, i) => {
     const size = named[i];
-    if (!size || g.path.background || g.path.unknownPaint) return [];
+    if (g.path.background || g.path.unknownPaint) return [];
     const key = page.styles[g.path.style].clip;
     const clip = key ? page.glyphClips?.[key] : undefined;
     if (key && (!clip || !clip.masks)) return [];
@@ -99,6 +99,8 @@ export function readGlyphInk(page: IRPage, tiles: Tile[]): NamedGlyph[] {
             p.y <= clip.box.maxY &&
             clip.masks?.every((poly) => pointInPoly(p, poly)))),
     );
-    return marks.length ? [{ op: g.path.src.op, sub: g.path.src.sub, size, marks }] : [];
+    return marks.length
+      ? [{ op: g.path.src.op, sub: g.path.src.sub, size: size ?? '', marks }]
+      : [];
   });
 }

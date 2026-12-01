@@ -688,7 +688,7 @@ export type CornerWall = {
 };
 
 /** Visible centre lines and compact marks, in sheet millimetres, read from the printed PDF key. */
-export type PrintedInkLayer = { classId: ClassId; lines: PtMm[][] };
+export type PrintedInkLayer = { classId: ClassId; sourceLabel?: string; lines: PtMm[][] };
 export type ChainSet = {
   printedInk?: PrintedInkLayer[];
   chains: Chain[];
@@ -1205,7 +1205,9 @@ export type CountEvidence = {
 
 /** One closed contour for one seed at one size rank, snapped to vector chains. */
 export type PieceCandidate = {
-  /** Advisory only, computed after contour selection. */
+  /** Origin when the ready contour was selected from printed size ink. */
+  contourSource?: 'pdf-path' | 'printed-marks';
+  /** Verdict for the selected contour. */
   guard?: import('./pieces/guard').GuardVerdict;
   /** Separate, labelled material cut, with the shared printed marks and the straight original stroke. */
   liningCut?: { cut: PtMm[]; path: PathId; label: TextId; segment: [PtMm, PtMm]; side: number };

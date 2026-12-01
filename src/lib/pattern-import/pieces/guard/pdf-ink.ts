@@ -234,10 +234,11 @@ export function applyPrintedSizes(pages: GuardPage[], sheet: Sheet) {
   for (const page of pages) {
     const keys = page.printedDashes;
     for (const g of page.glyphs ?? [])
-      sources.set(
-        srcKey({ file: page.pose.file, page: page.pose.page, op: g.op, sub: g.sub }),
-        g.size,
-      );
+      if (g.size)
+        sources.set(
+          srcKey({ file: page.pose.file, page: page.pose.page, op: g.op, sub: g.sub }),
+          g.size,
+        );
     if (!keys?.length) continue;
     const { twins, assigned } = matchStyles(page, keys);
     for (const s of page.strokes) {
@@ -383,4 +384,52 @@ export function readPdfLayers(
 
 export function readDashInk(...args: Parameters<typeof readPdfLayers>) {
   return new Map([...readPdfLayers(...args)].map(([size, lines]) => [size, lines.flat()]));
+}
+
+/** Full dashed source subpaths, in sheet coordinates. Only visible source strokes
+ * participate. Two coincident pens keep both labels for the nesting pass. */
+export function contourSources(pages: GuardPage[]) {
+  const paths: { sizes: string[]; points: PtMm[] }[] = [],
+    unnamed: PtMm[] = [];
+  const budget = new WorkBudget();
+  try {
+    for (const page of pages) {
+      const t = page.pose.toSheet;
+      const transform = (p: PtMm) => ({
+        x: t.a * p.x + t.c * p.y + t.e,
+        y: t.b * p.x + t.d * p.y + t.f,
+      });
+      for (const g of page.glyphs ?? [])
+        if (!g.size) for (const p of g.marks) unnamed.push(transform(p));
+      const keys = page.printedDashes ?? [];
+      if (!keys.length) continue;
+      const { twins, assigned } = matchStyles(page, keys);
+      for (const stroke of page.strokes) {
+        if (!stroke.clip || stroke.background) continue;
+        const key = assigned.get(stroke.style);
+        if (!key) continue;
+        const points = strokePoints(stroke, budget);
+        // PDFs repeat a complete path on the tiles it intersects. The clipping
+        // belongs to the individual tile. Retain the source geometry if visible.
+        if (!visibleEdges(points, stroke.clip, stroke.closed)) continue;
+        const line = points.map(transform);
+        if (
+          stroke.masks?.length &&
+          points.some((p) => stroke.masks!.some((poly) => !pointInPoly(p, poly)))
+        ) {
+          for (const span of visibleMarks(stroke, points, page.pose, 2, budget))
+            if (span.length >= 2)
+              paths.push({ sizes: (twins.get(key) ?? [key]).map((k) => k.size), points: span });
+          continue;
+        }
+        if (stroke.closed && line.length) line.push(line[0]);
+        if (line.length >= 2)
+          paths.push({ sizes: (twins.get(key) ?? [key]).map((k) => k.size), points: line });
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== 'InputTooLarge') throw error;
+    return { paths: [], unnamed: [] };
+  }
+  return { paths, unnamed };
 }

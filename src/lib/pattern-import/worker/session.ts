@@ -159,6 +159,7 @@ import { pointInPoly } from '../pieces/geom';
 import { asidesOf, blobOf, faceMap, faceSeedsOf, type FaceMap } from '../pieces/faces';
 import { dartLegsDrawn, provenDarts } from '../pieces/darts';
 import { byMeasureSeeds, codeTextSeeds } from '../pieces/seeds';
+import { selectPrintedContours } from '../pieces/ink-contour/select';
 import { judgePdfFamilies } from '../pieces/guard';
 import {
   applyPrintedSizes,
@@ -1143,9 +1144,7 @@ export class Session {
         (d, t, n) => ctx.progress(d, t, n),
         input.probeSheets,
       ).sheet;
-      this.guardPages = this.hasPdfOutlines()
-        ? collectGuardPages(docs, sheet)
-        : [];
+      this.guardPages = this.hasPdfOutlines() ? collectGuardPages(docs, sheet) : [];
       applyPrintedSizes(this.guardPages, sheet);
       // Page geometry is no longer needed once the sheet exists (memory hygiene, see the header).
       this.docs = null;
@@ -1310,7 +1309,7 @@ export class Session {
           prior &&
           row.chains.length === prior.chains.length &&
           row.chains.every((c, i) => prior.chains[i] === c)
-          ? [{ classId: row.id, lines }]
+          ? [{ classId: row.id, sourceLabel: s.label, lines }]
           : [];
       });
     }
@@ -1709,6 +1708,21 @@ export class Session {
         : import.meta.env?.VITE_PATTERN_IMPORT_AUTO_GAP === '1')
         ? recoverAutomaticGaps(ps, () => ctx.checkCancel(), finalize)
         : finalize(ps);
+    if (this.hasPdfOutlines()) {
+      families = judgePdfFamilies(families, sheet, base, run, this.guardPages ?? [], () =>
+        ctx.checkCancel(),
+      );
+      families = selectPrintedContours(
+        families,
+        sheet,
+        base,
+        run,
+        this.guardPages ?? [],
+        input.edits,
+        opts.snapMm,
+        () => ctx.checkCancel(),
+      );
+    }
     // VARIANTS: the pieces a model's own label block claims (D3: inside exactly one piece AND
     // beside its texts), read afresh on this run's fill — a claimed piece is left out of another
     // model's run. A seed with a model of its own (the operator's, or a label by its number) or a
@@ -1754,10 +1768,6 @@ export class Session {
     );
     this.wallSet = set;
     this.seeds = shown;
-    if (this.hasPdfOutlines())
-      families = judgePdfFamilies(families, sheet, set, run, this.guardPages ?? [], () =>
-        ctx.checkCancel(),
-      );
     this.families = families;
     this.setAside = setAside;
     // A10 (Codex #1): the models THIS drawing prints (D6: every tile sheet of it) — never the text

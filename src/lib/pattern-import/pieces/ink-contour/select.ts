@@ -1,0 +1,192 @@
+import {
+  PATIMPORT,
+  type ChainSet,
+  type PieceFamily,
+  type Sheet,
+  type SizeRun,
+  type PtMm,
+  type PieceCandidate,
+  type PieceEdit,
+} from '../../types';
+import { bboxOf, quantile, resample, signedArea } from '../geom';
+import { isMonotone } from '../fill';
+import { holeGuard } from '../holes';
+import { prepareGuard } from '../guard';
+import { contourSources, type GuardPage } from '../guard/pdf-ink';
+import { LineIndex } from '../tails';
+import { prepareContourBuilder, type Outline } from './build';
+
+/** Cache the horizontal ray's candidate edges for each strip of a dense contour. */
+function containsPoint(ring: PtMm[]) {
+  const bins = new Map<number, number[]>();
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i],
+      b = ring[(i + 1) % ring.length];
+    if (a.y === b.y) continue;
+    for (let k = Math.floor(Math.min(a.y, b.y) / 8); k <= Math.floor(Math.max(a.y, b.y) / 8); k++) {
+      const bucket = bins.get(k);
+      if (bucket) bucket.push(i);
+      else bins.set(k, [i]);
+    }
+  }
+  return (p: PtMm) => {
+    let inside = false;
+    for (const i of bins.get(Math.floor(p.y / 8)) ?? []) {
+      const a = ring[i],
+        b = ring[(i + 1) % ring.length];
+      if (a.y > p.y !== b.y > p.y && p.x < a.x + ((p.y - a.y) * (b.x - a.x)) / (b.y - a.y))
+        inside = !inside;
+    }
+    return inside;
+  };
+}
+
+function candidate(
+  c: PieceCandidate,
+  outline: Outline,
+  areaMm2: number,
+  guard: NonNullable<PieceCandidate['guard']>,
+  sheet: Sheet,
+  set: ChainSet,
+  index: LineIndex,
+  snap: number,
+): PieceCandidate {
+  const outer = outline.points;
+  const bbox = bboxOf(outer),
+    contains = containsPoint(outer);
+  const hits = resample(outer, 0.5, true).map((p) => index.nearest(p, 3));
+  const walls = new Set(hits.filter((h) => h.d <= snap).map((h) => h.chain));
+  return {
+    seed: c.seed,
+    rank: c.rank,
+    outcome: 'closed',
+    outer,
+    areaMm2,
+    bbox,
+    guard,
+    contourSource: outline.source,
+    walls: [...walls],
+    p95Mm: quantile(
+      hits.map((h) => h.d),
+      0.95,
+    ),
+    sourceCoverage: hits.filter((h) => h.d <= snap).length / Math.max(1, hits.length),
+    inside: set.chains
+      .filter(
+        (ch) =>
+          !walls.has(ch.id) &&
+          ch.pts.length > 1 &&
+          ch.pts.every(
+            (p) =>
+              p.x >= bbox.minX &&
+              p.x <= bbox.maxX &&
+              p.y >= bbox.minY &&
+              p.y <= bbox.maxY &&
+              contains(p),
+          ),
+      )
+      .map((ch) => ch.id),
+    textsInside: sheet.texts
+      .filter((t) =>
+        contains({ x: (t.bbox.minX + t.bbox.maxX) / 2, y: (t.bbox.minY + t.bbox.maxY) / 2 }),
+      )
+      .map((t) => t.id),
+  };
+}
+
+export function selectPrintedContours(
+  families: PieceFamily[],
+  sheet: Sheet,
+  set: ChainSet,
+  run: SizeRun,
+  pages: GuardPage[],
+  edits: PieceEdit[],
+  snap: number,
+  check: () => void,
+) {
+  if (!set.printedInk?.length) return families;
+  // A wall edit can affect every detail that it touches. Keep the operator's
+  // result when its scope isn't confined to one seed.
+  if (edits.some((e) => e.kind === 'bridge' || e.kind === 'set-wall' || e.kind === 'ignore-line'))
+    return families;
+  const edited = new Set(
+    edits.flatMap((e) =>
+      'seed' in e && e.seed !== null ? [e.seed] : e.kind === 'merge' ? e.seeds : [],
+    ),
+  );
+  const labels = new Map(run.sizes.map((s) => [s.classId, s.label]));
+  const layers = new Map<string, PtMm[]>(),
+    renamed = new Map<string, string>();
+  for (const l of set.printedInk) {
+    const size = labels.get(l.classId);
+    if (!size) continue;
+    layers.set(size, l.lines.flat());
+    renamed.set(l.sourceLabel ?? size, size);
+  }
+  const sources = contourSources(pages);
+  const build = prepareContourBuilder(
+    layers,
+    sources.paths.map((p) => ({
+      ...p,
+      sizes: p.sizes.flatMap((s) => (renamed.has(s) ? [renamed.get(s)!] : [])),
+    })),
+    sources.unnamed,
+  );
+  const judge = prepareGuard(sheet, set, run, layers);
+  const indices = new Map<number, LineIndex>();
+  const byId = new Map(set.chains.map((c) => [c.id, c]));
+  const ranks = new Map(run.sizes.map((s) => [s.rank, s]));
+  return families.map((f) => {
+    check();
+    if (edited.has(f.seed)) return f;
+    let rings: Map<string, Outline>;
+    try {
+      rings = build(
+        f.candidates.map((c) => ({
+          size: ranks.get(c.rank)?.label ?? '',
+          outer: c.outcome === 'closed' ? c.outer : [],
+        })),
+        check,
+      );
+    } catch (error) {
+      // A complex family can still use every original fill verdict.
+      if (error instanceof Error && error.name === 'InputTooLarge') return f;
+      throw error;
+    }
+    let changed = false;
+    const candidates = f.candidates.map((c) => {
+      const size = ranks.get(c.rank);
+      if (!size || c.hole) return c;
+      const ring = rings.get(size.label);
+      if (!ring) return c;
+      const area = signedArea(ring.points);
+      if (Math.abs(area) < PATIMPORT.minPieceAreaMm2) return c;
+      // Judge the same oriented polygon that features, gates and the writer receive.
+      const outline = area < 0 ? { ...ring, points: ring.points.slice().reverse() } : ring;
+      const guard = judge(outline.points, size.label);
+      if (guard.status !== 'ready') return c;
+      let index = indices.get(c.rank);
+      if (!index) {
+        const ids = set.classes
+          .filter((cl) => cl.role === 'common' || cl.id === size.classId)
+          .flatMap((cl) => cl.chains);
+        index = new LineIndex(
+          ids.flatMap((id) => {
+            const chain = byId.get(id);
+            return chain ? [{ chain: id, pts: chain.pts, closed: chain.closed }] : [];
+          }),
+        );
+        indices.set(c.rank, index);
+      }
+      const next = candidate(c, outline, Math.abs(area), guard, sheet, set, index, snap);
+      if (
+        sheet.holes?.length &&
+        holeGuard([{ ...f, candidates: [next] }], set, sheet.holes)[0].candidates[0].hole
+      )
+        return c;
+      changed = true;
+      return next;
+    });
+    return changed ? { ...f, candidates, monotone: isMonotone(candidates) } : f;
+  });
+}

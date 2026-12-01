@@ -24,7 +24,7 @@ export function samples(line: readonly PtMm[], step: number, closed: boolean) {
   return out;
 }
 
-function fit(points: PtMm[]) {
+export function fitLine(points: PtMm[]) {
   const n = points.length;
   const o = points.reduce((s, p) => ({ x: s.x + p.x / n, y: s.y + p.y / n }), { x: 0, y: 0 });
   let xx = 0,
@@ -53,7 +53,7 @@ function corner(at: RingAt, i: number, near: Near, size: string): Fault | undefi
   const legs = [];
   for (const sign of [-1, 1]) {
     const leg = Array.from({ length: 24 }, (_, j) => at(i + sign * (5 + j)));
-    const { o, d } = fit(leg);
+    const { o, d } = fitLine(leg);
     if (dot(sub(leg[23], c), d) < 0) {
       d.x *= -1;
       d.y *= -1;
@@ -68,7 +68,7 @@ function corner(at: RingAt, i: number, near: Near, size: string): Fault | undefi
       if (pts.length < 8 || new Set(pts.map((m) => m.size)).size < 3 || !spansSide(pts))
         return { kind: 'corner_blind', at: c };
     }
-    legs.push(fit(pts));
+    legs.push(fitLine(pts));
   }
   const [a, b] = legs,
     den = cross(a.d, b.d);
