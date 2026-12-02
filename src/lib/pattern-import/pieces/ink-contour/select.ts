@@ -6,11 +6,12 @@ import {
   type Sheet,
   type SizeRun,
   type SizeMap,
+  type Seed,
   type PtMm,
   type PieceCandidate,
   type PieceEdit,
 } from '../../types';
-import { bboxOf, quantile, resample, signedArea } from '../geom';
+import { bboxOf, pointInPoly, quantile, resample, signedArea } from '../geom';
 import { scopePrintedSizes } from '../printed-size-scope';
 import { deriveAdjacent } from '../gfit/adjacent';
 import { isMonotone } from '../fill';
@@ -20,6 +21,7 @@ import { contourSources, solidSourceStrokes, type GuardPage } from '../guard/pdf
 import { LineIndex } from '../tails';
 import { prepareContourBuilder, type Outline } from './build';
 
+import { mitreSources, repairPrintedMitres } from './mitres';
 import { printedTurnRestorer } from './printed-turn';
 import { previewCorner, type CornerBase } from './corner';
 import { orderedRuns, restoreOrderedStroke } from './ordered';
@@ -114,6 +116,7 @@ export function selectPrintedContours(
   snap: number,
   check: () => void,
   sizeMap?: SizeMap,
+  seeds: Seed[] = [],
 ) {
   if (!set.printedInk?.length) return families;
   // A wall edit can affect every detail that it touches. Keep the operator's
@@ -146,6 +149,7 @@ export function selectPrintedContours(
     sizes: p.sizes.flatMap((s) => (renamed.has(s) ? [renamed.get(s)!] : [])),
   }));
   const build = prepareContourBuilder(layers, paths, sources.unnamed);
+  let mitres: ReturnType<typeof mitreSources> | undefined;
   let ordered: ReturnType<typeof orderedRuns> | undefined;
   const judge = prepareGuard(sheet, set, run, layers);
   const indices = new Map<number, LineIndex>();
@@ -186,13 +190,14 @@ export function selectPrintedContours(
   const assembled = families.map((f) => {
     check();
     if (edited.has(f.seed)) return { family: f };
+    const inputs = f.candidates.map((c) => ({
+      size: ranks.get(c.rank)?.label ?? '',
+      outer: c.outcome === 'closed' ? c.outer : [],
+    }));
+    const folds = interiorFoldEdges(foldGuides, inputs, snap);
     let rings: Map<string, Outline>;
     try {
-      const inputs = f.candidates.map((c) => ({
-        size: ranks.get(c.rank)?.label ?? '',
-        outer: c.outcome === 'closed' ? c.outer : [],
-      }));
-      rings = build(inputs, check, interiorFoldEdges(foldGuides, inputs, snap));
+      rings = build(inputs, check, folds);
     } catch (error) {
       // A complex family can still use every original fill verdict.
       if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
@@ -262,7 +267,7 @@ export function selectPrintedContours(
     const selected = candidates.some((c, i) => c !== f.candidates[i])
       ? { ...f, candidates, monotone: isMonotone(candidates) }
       : f;
-    return { family: selected, rings, accept, heldAssembly };
+    return { family: selected, rings, accept, heldAssembly, inputs, folds };
   });
   const scoped = scopePrintedSizes(
     assembled.map((row) => row.family),
@@ -270,7 +275,7 @@ export function selectPrintedContours(
     run,
     renamed,
   );
-  return assembled.map(({ family, rings, accept, heldAssembly }, index) => {
+  return assembled.map(({ family, rings, accept, heldAssembly, inputs, folds }, index) => {
     if (!rings || !accept || !heldAssembly) return family;
     const scopedFamily = scoped[index];
     const preservesEdits = edits.every(
@@ -420,6 +425,63 @@ export function selectPrintedContours(
       }
       return next;
     });
+    // A missing row may surround an interior marking when the walk uses the mean of a
+    // fill's vertices. Retry only absent variants, after the normal selection and grading.
+    const empty = reviewed.filter(
+      (c) =>
+        c.outcome === 'leak' &&
+        !c.outer.length &&
+        !c.cornerBase &&
+        !c.hole &&
+        !c.adjacentGrade &&
+        !c.operatorCorner &&
+        !c.gapOptions?.length &&
+        !c.foldPanelAlternatives?.length &&
+        !edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank),
+    );
+    const seed = seeds.find((s) => s.id === family.seed);
+    const owned = (p: PtMm[]) =>
+      !!seed &&
+      pointInPoly(seed.at, p) &&
+      !seeds.some((s) => s.id !== seed.id && pointInPoly(s.at, p));
+    const ready = reviewed.filter((c) => c.guard?.status === 'ready');
+    if (
+      empty.length &&
+      seed?.origin === 'text' &&
+      seed.text &&
+      ready.length &&
+      ready.every((c) => owned(c.outer)) &&
+      !families.some(
+        (f) =>
+          f.seed !== seed.id &&
+          f.candidates.some((c) => c.guard?.status === 'ready' && pointInPoly(seed.at, c.outer)),
+      )
+    ) {
+      try {
+        const located = build(inputs, check, folds, seed.at);
+        for (const c of empty) {
+          const size = ranks.get(c.rank),
+            ring = size && located.get(size.label);
+          if (!size || !ring || ring.source !== 'printed-marks' || !owned(ring.points)) continue;
+          const points = signedArea(ring.points) < 0 ? ring.points.slice().reverse() : ring.points;
+          const verdict = judge(points, size.label);
+          if (verdict.status !== 'held') continue;
+          const layer = set.printedInk?.find((l) => l.classId === size.classId);
+          if (!layer) continue;
+          mitres ??= mitreSources(sheet, pages);
+          const repaired = repairPrintedMitres(
+            points,
+            verdict.issues,
+            mitres(layer.sourceLabel ?? size.label),
+          );
+          if (!repaired || !owned(repaired) || judge(repaired, size.label).status !== 'ready')
+            continue;
+          reviewed[reviewed.indexOf(c)] = accept(c, { source: ring.source, points: repaired });
+        }
+      } catch (error) {
+        if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
+      }
+    }
     return reviewed.some((c, i) => c !== graded.candidates[i])
       ? { ...graded, candidates: reviewed, monotone: isMonotone(reviewed) }
       : graded;

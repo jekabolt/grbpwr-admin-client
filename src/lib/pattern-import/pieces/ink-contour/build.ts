@@ -132,15 +132,22 @@ export function prepareContourBuilder(layers: Map<string, PtMm[]>, paths: Path[]
     seenPaths.add(k);
     return true;
   });
-  return (inputs: Input[], check: () => void, skip?: Map<string, FoldConstraint>) => {
+  return (
+    inputs: Input[],
+    check: () => void,
+    skip?: Map<string, FoldConstraint>,
+    insidePoint?: PtMm,
+  ) => {
     const closed = inputs.filter((c) => c.outer.length >= 3);
     const result = new Map<string, Outline>();
     if (!closed.length) return result;
     const small = closed.reduce((a, b) => (area(a.outer) <= area(b.outer) ? a : b)).outer;
-    const centre = small.reduce(
-      (s, p) => ({ x: s.x + p.x / small.length, y: s.y + p.y / small.length }),
-      { x: 0, y: 0 },
-    );
+    const centre =
+      insidePoint ??
+      small.reduce((s, p) => ({ x: s.x + p.x / small.length, y: s.y + p.y / small.length }), {
+        x: 0,
+        y: 0,
+      });
     const box = bboxOf(closed.flatMap((c) => c.outer)),
       order = inputs.map((c) => c.size);
     const region = (r: number) =>

@@ -26,7 +26,7 @@ export type CornerPreview = {
   strokeCount?: number;
 };
 
-function nearest(ring: PtMm[], p: PtMm) {
+export function nearestOnRing(ring: PtMm[], p: PtMm) {
   let index = 0,
     hit = segNearest(p, ring[0], ring[1]);
   for (let i = 1; i < ring.length; i++) {
@@ -40,7 +40,7 @@ function nearest(ring: PtMm[], p: PtMm) {
 }
 
 function suggest(ring: PtMm[], issue: PtMm, own: PtMm[]) {
-  const centre = nearest(ring, issue).index;
+  const centre = nearestOnRing(ring, issue).index;
   const sides = [-1, 1].map((sign) => {
     const span: { p: PtMm; length: number }[] = [];
     let i = centre,
@@ -59,7 +59,7 @@ function suggest(ring: PtMm[], issue: PtMm, own: PtMm[]) {
       const best = own
         .slice()
         .sort((a, b) => dist(a, pivot) - dist(b, pivot))
-        .find((p) => slot === 1 || nearest(ring, p).d <= 0.3);
+        .find((p) => slot === 1 || nearestOnRing(ring, p).d <= 0.3);
       return best ? [best] : [];
     });
   });
@@ -86,21 +86,21 @@ export function cornerPatch(ring: PtMm[], selection: CornerSelection, own: PtMm[
   const vertex = { x: a.x + t * u.x, y: a.y + t * u.y };
   if (t < dist(a, b) - 0.3 || w < dist(e, d) - 0.3 || dist(vertex, issue) > 8)
     return { error: 'The two sides do not meet at the marked corner.' };
-  let lo = nearest(ring, a),
-    hi = nearest(ring, e);
+  let lo = nearestOnRing(ring, a),
+    hi = nearestOnRing(ring, e);
   if (Math.max(lo.d, hi.d) > 0.3)
     return { error: 'Place points 1 and 4 on the sound outline beyond the jumps.' };
   const n = ring.length,
     wrap = (x: number) => (x + n) % n,
     offset = (h: typeof lo) => h.index + h.u;
   const way = [a, b, vertex, d, e],
-    target = offset(nearest(ring, issue));
+    target = offset(nearestOnRing(ring, issue));
   if (wrap(target - offset(lo)) > wrap(offset(hi) - offset(lo))) {
     [lo, hi] = [hi, lo];
     way.reverse();
   }
   const span = wrap(offset(hi) - offset(lo));
-  if (!span || span > n / 2 || wrap(offset(nearest(ring, pin)) - offset(lo)) > span)
+  if (!span || span > n / 2 || wrap(offset(nearestOnRing(ring, pin)) - offset(lo)) > span)
     return { error: 'Place points 1 and 4 on opposite sides of the marked area.' };
   const clean = (points: PtMm[]) => points.filter((p, i) => !i || dist(p, points[i - 1]) > 1e-6);
   const patch = clean([lo.q, ...way, hi.q]),

@@ -1762,6 +1762,7 @@ export class Session {
         opts.snapMm,
         () => ctx.checkCancel(),
         this.sizeMap ?? undefined,
+        fillSeeds,
       );
       families = reviewSharedOutlines(
         families,
