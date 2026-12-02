@@ -100,6 +100,55 @@ describe('printed PDF legend', () => {
     expect(readPrintedLegend([page]).dashes).toEqual([{ size: '4/6', dash: [2, 1], width: 0.4 }]);
     expect(readPrintedLegend([block(1, 0)]).dashes).toEqual([]);
   });
+  it('keeps the size of a repeated two-mark pattern inside a longer PDF paint run', () => {
+    const page = drawing();
+    page.styles = [{ ...style, dash: null }];
+    function mark(x: number, length: number) {
+      path(page, [
+        { x: x - length / 2, y: 10 },
+        { x: x + length / 2, y: 10 },
+      ]);
+    }
+    for (const x of [4, 8, 12]) {
+      mark(x, 0.4);
+      mark(x + 1, 1.3);
+    }
+    for (let x = 16; x < 76; x += 2) mark(x, 0.8);
+    const glyphs = glyphsOf(page);
+    const slot = (i: number, dx: number) => ({
+      type: glyphs[i].type,
+      per: glyphs[i].per,
+      area: glyphs[i].area,
+      dx,
+      dy: 0,
+    });
+    const ink = readGlyphInk(page, [
+      { size: 'S', period: 4, slots: [slot(0, 0), slot(1, 1)] },
+      { size: 'M', period: 2, slots: [slot(6, 0)] },
+    ]);
+    expect(ink.map((g) => g.size)).toEqual([...Array(6).fill('S'), ...Array(30).fill('M')]);
+  });
+  it('preserves separate PDF objects when a neighbouring repeat already has its own mark', () => {
+    const page = drawing();
+    page.styles = [{ ...style, dash: null }];
+    function mark(x: number, y: number, length: number) {
+      path(page, [
+        { x: x - length / 2, y },
+        { x: x + length / 2, y },
+      ]);
+    }
+    for (let y = 10; y <= 58; y += 2) mark(30, y, y === 34 ? 0.4 : 1);
+    for (let x = 10; x <= 50; x += 2) mark(x + 0.2, 34, 0.4);
+    const glyphs = glyphsOf(page);
+    const tiles = [0, 25].map((i) => ({
+      size: i === 0 ? 'M' : 'S',
+      period: 2,
+      slots: [{ type: glyphs[i].type, per: glyphs[i].per, area: glyphs[i].area, dx: 0, dy: 0 }],
+    }));
+    const ink = readGlyphInk(page, tiles);
+    expect(ink[12].size).toBe('M');
+    expect(ink[35].size).toBe('S');
+  });
   it('identifies large filled marks by their tile and clips away hidden marks', () => {
     const page = drawing();
     page.styles = [{ ...style, fill: true, dash: null, widthMm: 0, clip: 'mask' }];

@@ -108,6 +108,11 @@ function streamNames(
   }
   nameRun(start, glyphs.length);
 }
+function winningSize(votes: Map<string, number>) {
+  const ordered = [...votes].sort((a, b) => b[1] - a[1]);
+  return ordered.length && ordered[0][1] !== ordered[1]?.[1] ? ordered[0][0] : undefined;
+}
+
 export function nameGlyphs(glyphs: Glyph[], tiles: Tile[], paintOrder: Map<number, number>) {
   // Each vote asks for one glyph shape (and each continuation for one size).
   // Index only eligible marks; crowded neighbouring rows otherwise dominate every lookup.
@@ -123,10 +128,13 @@ export function nameGlyphs(glyphs: Glyph[], tiles: Tile[], paintOrder: Map<numbe
     return ids;
   }
   const votes = glyphs.map(() => new Map<string, number>());
+  const repeatVotes = glyphs.map(() => new Map<string, number>());
+  let repeatsAvailable = true;
   for (const tile of tiles) {
     const P = tile.period,
       slots = tile.slots;
     const budget = new WorkBudget();
+    const repeatBudget = new WorkBudget();
     const match = slots.map((s) => glyphs.map((g) => fits(g, s)));
     const shapeGrids = match.map((mask) => {
       const grid = new PtGrid(2);
@@ -183,15 +191,47 @@ export function nameGlyphs(glyphs: Glyph[], tiles: Tile[], paintOrder: Map<numbe
               }
               for (const k of got)
                 votes[k].set(tile.size, Math.max(votes[k].get(tile.size) ?? 0, got.size));
+              if (!repeatsAvailable) continue;
+              // A paint-order run can cross sizes. Override its label only when the
+              // same axis carries two complete copies with separate objects in each slot.
+              function completeRepeat() {
+                if (slots.length === 1) return got;
+                const members = new Set([i, p]);
+                for (let k = 0; k < slots.length; k++) {
+                  if (k === j) continue;
+                  const shift = direction * (slots[k].dx - slots[j].dx);
+                  const phase = ((((shift % P) + P) % P) * d) / P;
+                  const across = mirror * (slots[k].dy - slots[j].dy);
+                  for (const along of [phase, phase + d]) {
+                    const q = {
+                      x: c.x + ux * along - uy * across,
+                      y: c.y + uy * along + ux * across,
+                    };
+                    const hits = near(shapeGrids[k], q, 0.3, repeatBudget).filter(
+                      (id) => !members.has(id),
+                    );
+                    if (hits.length !== 1) return;
+                    members.add(hits[0]);
+                  }
+                }
+                return members;
+              }
+              try {
+                for (const k of completeRepeat() ?? [])
+                  repeatVotes[k].set(
+                    tile.size,
+                    Math.max(repeatVotes[k].get(tile.size) ?? 0, got.size),
+                  );
+              } catch (error) {
+                if (!(error instanceof Error) || error.name !== 'InputTooLarge') throw error;
+                repeatsAvailable = false;
+              }
             }
         }
       }
     }
   }
-  const named = votes.map((v) => {
-    const ordered = [...v].sort((a, b) => b[1] - a[1]);
-    return ordered.length && ordered[0][1] !== ordered[1]?.[1] ? ordered[0][0] : undefined;
-  });
+  const named = votes.map(winningSize);
   // A corner glyph can inherit from compatible shapes on the same row.
   for (const corner of [false, true])
     for (let pass = 0; pass < 4; pass++) {
@@ -250,5 +290,23 @@ export function nameGlyphs(glyphs: Glyph[], tiles: Tile[], paintOrder: Map<numbe
       for (const [i, s] of additions) named[i] = s;
     }
   streamNames(glyphs, tiles, named, paintOrder);
-  return named;
+  if (!repeatsAvailable) return named;
+  const repeated = repeatVotes.map(winningSize);
+  const supported = new Map(tiles.map((t) => [t.size, new PtGrid(2)]));
+  for (const [i, size] of named.entries())
+    if (size && repeated[i] === size) supported.get(size)?.add(i, glyphs[i].c);
+  const budget = new WorkBudget();
+  try {
+    return named.map((size, i) => {
+      const proposed = repeated[i];
+      if (!size || !proposed || proposed === size) return size;
+      // The repeat may already have its own object at this position on a shared edge.
+      // Keep the other object's paint-run label when those marks are indistinguishable.
+      const grid = supported.get(proposed);
+      return grid && near(grid, glyphs[i].c, 0.3, budget).length ? size : proposed;
+    });
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== 'InputTooLarge') throw error;
+    return named;
+  }
 }
