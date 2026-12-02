@@ -8,7 +8,7 @@ import type { NamedGlyph } from '../../sizes/glyph-ink';
 import { PointIndex } from './graph';
 
 const snap = PATIMPORT.snapMm;
-type Crossing = PtMm & { route: PtMm[]; left: PtMm; right: PtMm };
+type Crossing = PtMm & { route: PtMm[]; left: PtMm[]; right: PtMm[] };
 
 // A repeated brush paints a long dash and its dots in separate operations.
 // Read consecutive operations before comparing distances in the sheet.
@@ -63,6 +63,8 @@ export function crossingRuns(glyphs: Pick<NamedGlyph, 'op' | 'marks'>[]): Crossi
         )
           continue;
         const along = (p: PtMm) => dot(sub(p, a), dir);
+        if ([l, r].some((dash) => dash.some((p, i) => i > 0 && along(p) < along(dash[i - 1]))))
+          continue;
         const dots = [ops[i + 1], ops[i + 2], ops[j + 1], ops[j + 2]]
           .map((g) => g.marks[0])
           .filter((p) => along(p) > 0 && along(p) < length)
@@ -86,7 +88,7 @@ export function crossingRuns(glyphs: Pick<NamedGlyph, 'op' | 'marks'>[]): Crossi
             dot(sub(miss.q, tip), tip.direction) < 0.8 * miss.d
           )
             continue;
-          runs.push({ x: tip.x, y: tip.y, route, left: l[0], right: r.at(-1)! });
+          runs.push({ x: tip.x, y: tip.y, route, left: l, right: r });
         }
       }
   }
@@ -134,28 +136,28 @@ export function restoreCrossingMarks(ring: PtMm[], runs: Crossing[]) {
         if (dot(sub(p, prev), dir) <= 0) break;
         if (end === undefined && dist(p, near) <= snap) end = i;
         if (end !== undefined && segNearest(p, near, far).d > snap) break;
-        if (end !== undefined && dist(p, far) <= snap) return end;
+        if (end !== undefined && dist(p, far) <= snap) {
+          const next = ring[wrap(i + step)];
+          if (dist(next, far) >= dist(p, far)) return i;
+        }
       }
     };
     for (const step of [-1, 1]) {
-      const a = anchor(-step, route[0], run.left),
-        b = anchor(step, route.at(-1)!, run.right);
+      const a = anchor(-step, route[0], run.left[0]),
+        b = anchor(step, route.at(-1)!, run.right.at(-1)!);
       if (a === undefined || b === undefined) continue;
-      proposals.push(
-        step === 1
-          ? { a, b, dots: route.slice(1, -1) }
-          : { a: b, b: a, dots: route.slice(1, -1).reverse() },
-      );
+      const axis = [...run.left, ...route.slice(1, -1), ...run.right];
+      proposals.push(step === 1 ? { a, b, axis } : { a: b, b: a, axis: axis.reverse() });
     }
   }
   // Accept a single proven replacement; multiple continuations or overlapping
   // repairs require additional evidence.
   if (proposals.length !== 1) return ring;
-  const { a, b, dots } = proposals[0];
+  const { a, b, axis } = proposals[0];
   const repaired =
     a < b
-      ? [...ring.slice(0, a + 1), ...dots, ...ring.slice(b)]
-      : [...ring.slice(b, a + 1), ...dots];
+      ? [...ring.slice(0, a), ...axis, ...ring.slice(b + 1)]
+      : [...ring.slice(b + 1, a), ...axis];
   const pairs = (repaired.length * (repaired.length - 1)) / 2;
   return pairs <= 32_000_000 && !ringSelfIntersects(repaired) ? repaired : ring;
 }

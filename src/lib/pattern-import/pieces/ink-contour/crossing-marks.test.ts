@@ -25,6 +25,21 @@ describe('crossing of same-size printed rows', () => {
     expect(fixed).toContainEqual(point(-0.8, 0));
     expect(fixed).toContainEqual(point(0.8, 0));
   });
+  it('follows the centres along both confirmed dashes in either ring direction', () => {
+    const runs = crossingRuns(ops([...brush(0), ...transverse]));
+    const shifted = ring.map((p) =>
+      Math.abs(p.x) >= 2 && Math.abs(p.x) <= 8 && p.y === 0 ? point(p.x, 0.18) : p,
+    );
+    for (const path of [
+      shifted,
+      shifted.slice().reverse(),
+      shifted.slice(30).concat(shifted.slice(0, 30)),
+    ]) {
+      const fixed = restoreCrossingMarks(path, runs);
+      for (const x of [-8, -5, -2, -0.8, 0.8, 2, 5, 8]) expect(fixed).toContainEqual(point(x, 0));
+      expect(fixed.some((p) => p.y === 0.18)).toBe(false);
+    }
+  });
   it('refuses two equally supported continuations through the same clipping group', () => {
     const runs = crossingRuns(
       ops([
