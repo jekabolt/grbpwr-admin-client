@@ -3,6 +3,39 @@ import type { BoxMm, PtMm } from 'lib/pattern-import/types';
 
 export const dist = (a: PtMm, b: PtMm) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Remove an out-and-back excursion on the same straight edge of a filled face.
+ * A notch has two distinct sides; its tip is retained even when they are very close.
+ */
+export function removeRetracedTips(ring: PtMm[]): PtMm[] {
+  const repeatsFirst =
+    ring.length > 1 && ring[0].x === ring.at(-1)!.x && ring[0].y === ring.at(-1)!.y;
+  const count = ring.length - Number(repeatsFirst);
+  if (count < 4) return ring;
+
+  const tips = new Set<number>();
+  for (let i = 0; i < count; i++) {
+    const a = ring[(i + count - 1) % count],
+      b = ring[i],
+      c = ring[(i + 1) % count];
+    const ux = b.x - a.x,
+      uy = b.y - a.y,
+      vx = c.x - b.x,
+      vy = c.y - b.y;
+    if (ux * vx + uy * vy >= 0) continue;
+    if (ux * vy === uy * vx) tips.add(i);
+  }
+  if (!tips.size) return ring;
+  // Adjacent reversals cannot both be removed independently.
+  if ([...tips].some((i) => tips.has((i + 1) % count))) return ring;
+  const kept = ring.slice(0, count).filter((_, i) => !tips.has(i));
+  const distinct = kept.filter((p, i) => {
+    const previous = kept[(i + kept.length - 1) % kept.length];
+    return p.x !== previous.x || p.y !== previous.y;
+  });
+  if (distinct.length < 3) return ring;
+  return repeatsFirst ? [...distinct, distinct[0]] : distinct;
+}
+
 export function polyLen(pts: PtMm[], closed = false): number {
   let L = 0;
   for (let i = 1; i < pts.length; i++) L += dist(pts[i - 1], pts[i]);

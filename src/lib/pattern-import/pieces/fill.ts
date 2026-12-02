@@ -43,6 +43,7 @@ import {
   pointInPoly,
   quantile,
   resample,
+  removeRetracedTips,
   SegGrid,
   segNearest,
   signedArea,
@@ -1377,7 +1378,7 @@ function fillOneSheet(
         }
       }
       const outer = untail(
-        signedArea(sn.outer) < 0 ? sn.outer.slice().reverse() : sn.outer,
+        removeRetracedTips(signedArea(sn.outer) < 0 ? sn.outer.slice().reverse() : sn.outer),
         seed.id,
         r,
         rankFrom,
