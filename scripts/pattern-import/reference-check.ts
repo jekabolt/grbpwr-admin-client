@@ -10,8 +10,6 @@
 //   bad → RETURNED (the rejected outline is still/again there, ≤ tol) · changed (it differs now — look at it)
 // Exit 1 when anything is MOVED or LOST. RETURNED is not a failure: the reference was cut from the
 // current code, so every bad size starts RETURNED — that count only has to go down over time.
-// Runs with AUTO_GAP_OFF=1 unless --env sets it:
-// the browser does not run the automatic gap (worker/session.ts), so neither does the check.
 // --base: where the snapshot roots of reference.json resolve (default: the working directory) —
 // a worktree points it at the clone that holds `.runs/`.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -27,9 +25,8 @@ const VALUED = new Set(['--base', '--env', '--tol', '--only', '--out']);
 const [refFile] = argv.filter((a, i) => !a.startsWith('--') && !VALUED.has(argv[i - 1] ?? ''));
 const base = one('--base') ?? '.';
 const tol = +(one('--tol') ?? 1);
-const env: Record<string, string> = { AUTO_GAP_OFF: '1' };
+const env: Record<string, string> = {};
 for (const kv of many('--env')) env[kv.slice(0, kv.indexOf('='))] = kv.slice(kv.indexOf('=') + 1);
-// `--env AUTO_GAP_OFF=` (empty) runs with the automatic gap, as the Node default does
 for (const [k, v] of Object.entries(env)) if (v === '') delete env[k];
 Object.assign(process.env, env);
 

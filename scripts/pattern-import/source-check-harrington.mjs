@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import DxfParser from 'dxf-parser';
 import { readPdfDrawing } from './visible-pdf-strokes.mjs';
-import { perimeterError } from './automatic-gap-source-curves.mjs';
+import { perimeterError } from './source-curve-metrics.mjs';
 const [original, before, after, output] = process.argv.slice(2);
 assert(output, 'Expected original PDF, baseline and new session.v8.gz, output diagnostic DXF');
 const bytes = readFileSync(original);

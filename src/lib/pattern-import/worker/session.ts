@@ -170,7 +170,6 @@ import {
   readPdfLayers,
   type GuardPage,
 } from '../pieces/guard/pdf-ink';
-import { recoverAutomaticGaps } from '../pieces/automatic-gap';
 import { finalizePieces } from '../pieces/finalize';
 import { sheetModule, undrawnRanks } from '../pieces/walls';
 import { sheetCoverOf, sheetLegend, sheetPieces } from '../pieces/sheets';
@@ -1737,17 +1736,7 @@ export class Session {
     this.pieceKey = key;
     const set = base;
     const edits = geometryEdits.filter((e) => e.kind !== 'corner' && !isWallEdit(e));
-    const finalize = edits.length
-      ? (state: PieceSession) => finalizePieces(state, edits)
-      : finalizePieces;
-    let families =
-      this.files.every((f) => f.kind === 'pdf') &&
-      !this.traced() &&
-      (typeof process !== 'undefined' && process.versions?.node
-        ? process.env?.AUTO_GAP_OFF !== '1'
-        : import.meta.env?.VITE_PATTERN_IMPORT_AUTO_GAP === '1')
-        ? recoverAutomaticGaps(ps, () => ctx.checkCancel(), finalize)
-        : finalize(ps);
+    let families = finalizePieces(ps, edits);
     if (this.hasPdfOutlines()) {
       families = judgePdfFamilies(families, sheet, base, run, this.guardPages ?? [], () =>
         ctx.checkCancel(),

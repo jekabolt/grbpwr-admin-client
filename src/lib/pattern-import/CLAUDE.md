@@ -112,9 +112,7 @@ flagged sizes, the predicted outline, a frame on the place in question).
 
 The Pieces step offers review of the printed stroke and corner where source data supports it.
 Keep an unresolved size open when the available evidence is ambiguous. Previously saved
-`bridge` edits are still read, displayed and replayed. The separate automatic recovery
-`recoverAutomaticGaps` in `worker/session.ts` runs in node unless `AUTO_GAP_OFF=1`; the
-browser enables it with `VITE_PATTERN_IMPORT_AUTO_GAP=1`.
+`bridge` edits are still read, displayed and replayed.
 
 ### How to verify
 
@@ -153,7 +151,7 @@ then one full-set run with all 14 off together, diff 0 → delete them in one co
 - `DASH_TRAIN_OFF` `ALIKE_NESTS_OFF` `MOOD_MARKS_OFF` `MOOD_WIDE_OFF` `TICK_KNIFE_SPREAD_OFF`
   `GRADE_DRAW_OFF` `NEST_CROSS_OFF` `CONT_ORDER_OFF` `TICK_THROUGH_OFF` `TICK_ORDER_OFF`
   `TICK_THROUGH_NEAREST_OFF` `BORROW_LANDED_OFF` `SPLIT_PEN_OFF` `TILE_TEXT_JOIN_OFF`
-  `ONE_BLOCK_OFF` `GFIT_LOCAL_OFF` `GRADE_P2_LOOSE_OFF` `AUTO_GAP_OFF`.
+  `ONE_BLOCK_OFF` `GFIT_LOCAL_OFF` `GRADE_P2_LOOSE_OFF`.
 - `GFIT_NEST_WALK` is on by default; only `=0` disables it.
 - On with `=1` (off in the browser): `GFIT_EDGE_ACCEPT` `GFIT_LOCAL_CORRIDOR` `OFFSET_HULL_POCKETS`.
 
