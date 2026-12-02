@@ -1,4 +1,5 @@
 import type { AccessLevel } from 'api/proto-http/admin';
+import { SECTION } from 'constants/routes';
 import { BACKEND_SECTION } from 'lib/workspace/features';
 import { ACCESS, accessSatisfies } from './hooks';
 
@@ -31,6 +32,16 @@ export function sectionAllowed(
   }
   if (!section) return true;
   if (!s.resolved || s.isSuper) return true;
+  // Whiteboards before the backend knows the section: an opt-in local preview in dev, for whoever
+  // may use tasks.
+  if (section === SECTION.whiteboards && !s.catalog.has(section) && !s.grants.has(section)) {
+    return (
+      import.meta.env?.DEV === true &&
+      import.meta.env.VITE_LOCAL_WHITEBOARDS === '1' &&
+      s.catalog.has(SECTION.tasks) &&
+      accessSatisfies(s.grants.get(SECTION.tasks), level)
+    );
+  }
   const key = s.closed ? BACKEND_SECTION[section] ?? section : section;
   // Legacy: only gate keys the backend recognises; unknown keys fail open.
   // A workspace: unknown keys fail closed.
