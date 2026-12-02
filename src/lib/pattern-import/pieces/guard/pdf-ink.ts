@@ -228,6 +228,35 @@ function matchStyles(page: GuardPage, keys: Key[]) {
   return { twins, assigned };
 }
 
+const nativeAxes = new WeakMap<GuardPage, Map<string, PtMm[][]>>();
+
+/** Visible centre lines directly assigned to one legend pen on this page. */
+export function visibleSizeAxes(page: GuardPage, label: string, budget: WorkBudget) {
+  const keys = page.printedDashes;
+  if (!keys?.some((k) => k.size === label)) return [];
+  let cache = nativeAxes.get(page);
+  if (!cache) nativeAxes.set(page, (cache = new Map()));
+  const saved = cache.get(label);
+  if (saved) return saved;
+  const lines: PtMm[][] = [];
+  const { twins, assigned } = matchStyles(page, keys);
+  for (const stroke of page.strokes) {
+    const key = assigned.get(stroke.style);
+    if (
+      !key ||
+      key.size !== label ||
+      twins.get(key)?.length !== 1 ||
+      !stroke.clip ||
+      stroke.background
+    )
+      continue;
+    for (const span of visibleMarks(stroke, strokePoints(stroke, budget), page.pose, 1, budget))
+      if (span.length >= 2) lines.push(span);
+  }
+  cache.set(label, lines);
+  return lines;
+}
+
 /** A chain's ranges refer to assembled paths, which retain the original page/operator/subpath. */
 export function applyPrintedSizes(pages: GuardPage[], sheet: Sheet) {
   const sources = new Map<string, string>();

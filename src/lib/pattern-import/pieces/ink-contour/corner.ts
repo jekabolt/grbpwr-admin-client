@@ -1,6 +1,8 @@
 import { apply } from '../../adapters/raster/affine';
 import { printedSpans, sameReviewOutline } from './source-span';
-import { contourSources, type GuardPage } from '../guard/pdf-ink';
+import { visibleSizeAxes, contourSources, type GuardPage } from '../guard/pdf-ink';
+import { WorkBudget } from '../../adapters/budget';
+import { PATIMPORT } from '../../types';
 import type { ChainSet, PieceCandidate, PtMm, Sheet, SizeRun } from '../../types';
 import { holeHit, holeCuts } from '../holes';
 import { signedArea, segIntersect, segNearest } from '../geom';
@@ -98,6 +100,42 @@ export function missingRepeatedMarks(handles: PtMm[], own: PtMm[]) {
   });
 }
 
+/** Require a length of coincident source axis: touching a crossing at one point is insufficient. */
+export function skipsPrintedAxis(
+  removed: PtMm[],
+  patch: PtMm[],
+  lines: PtMm[][],
+  budget: WorkBudget,
+) {
+  const bound = (coord: 'x' | 'y', sign: number) =>
+    removed.reduce((m, p) => Math.max(m, sign * p[coord]), -Infinity) + 0.001;
+  const left = -bound('x', -1),
+    right = bound('x', 1),
+    bottom = -bound('y', -1),
+    top = bound('y', 1);
+  function near(p: PtMm, line: PtMm[], tolerance: number) {
+    budget.spend(line.length, 'corner source comparison');
+    return line.some((b, i) => i > 0 && segNearest(p, line[i - 1], b).d <= tolerance);
+  }
+  for (const line of lines) {
+    budget.spend(line.length, 'corner source segments');
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1],
+        b = line[i];
+      if (a.x < left || a.x > right || a.y < bottom || a.y > top || dist(a, b) < PATIMPORT.snapMm)
+        continue;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const samples = [a, mid, b];
+      if (
+        samples.every((p) => near(p, removed, 0.001)) &&
+        samples.some((p) => !near(p, patch, PATIMPORT.snapMm))
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
 /** Replace just the arc containing the pin. The four handles must be actual marks of this size. */
 export function cornerPatch(ring: PtMm[], selection: CornerSelection, own: PtMm[]) {
   const { issue, pin, handles } = selection;
@@ -145,7 +183,12 @@ export function cornerPatch(ring: PtMm[], selection: CornerSelection, own: PtMm[
       if (h && dist(h.p, lo.q) > 1e-6 && dist(h.p, hi.q) > 1e-6)
         return { error: 'The replacement crosses the outline.' };
     }
-  return { points: clean([...patch, ...rest]), patch, vertex };
+  const removed = [lo.q];
+  if (lo.index !== hi.index)
+    for (let i = (lo.index + 1) % n; i !== (hi.index + 1) % n; i = (i + 1) % n)
+      removed.push(ring[i]);
+  removed.push(hi.q);
+  return { points: clean([...patch, ...rest]), patch, vertex, removed };
 }
 
 const printedPaths = new WeakMap<GuardPage[], ReturnType<typeof contourSources>['paths']>();
@@ -237,9 +280,32 @@ export function previewCorner(
       : [selection.pin, selection.pin, selection.pin, selection.pin];
   const result = cornerPatch(ring, { ...selection, handles }, own);
   if (!result.points) return { own, handles, error: result.error };
+  const sourceLabel =
+    set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
+  const budget = new WorkBudget();
+  try {
+    if (
+      pages.some(
+        (page) =>
+          (!size.file || page.pose.file === size.file) &&
+          skipsPrintedAxis(
+            result.removed,
+            result.patch,
+            visibleSizeAxes(page, sourceLabel, budget),
+            budget,
+          ),
+      )
+    )
+      return {
+        own,
+        handles,
+        error: 'The corner skips a printed stroke followed by the original outline.',
+      };
+  } catch (error) {
+    if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
+    return { own, handles, error: 'Too many segments to verify this corner.' };
+  }
   if (missingRepeatedMarks(handles, own)) {
-    const sourceLabel =
-      set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
     const dots = pages.flatMap(({ pose, glyphs }) =>
       (glyphs ?? []).flatMap((g) => {
         if (g.size !== sourceLabel || g.marks.length !== 1) return [];
@@ -267,7 +333,9 @@ export function previewCorner(
   return {
     own,
     handles,
-    ...result,
+    points: result.points,
+    patch: result.patch,
+    vertex: result.vertex,
     remaining: verdict.issues.length,
     error: verdict.status === 'ready' ? undefined : 'The whole outline still needs review.',
   };
