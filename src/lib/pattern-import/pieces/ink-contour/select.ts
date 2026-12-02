@@ -1,3 +1,4 @@
+import { restoreRetracedCorner } from './retraced-corner';
 import { printedCrossings, restoreCrossingMarks } from './crossing-marks';
 import { restoreNativeTurns } from './native-turns';
 import { selfIntersects } from '../gfit/checks';
@@ -296,9 +297,57 @@ export function selectPrintedContours(
         return c;
       return next;
     }
-    const candidates = f.candidates.map((c) =>
-      accept(c, rings.get(ranks.get(c.rank)?.label ?? '')),
-    );
+    const candidates = f.candidates.map((original) => {
+      const size = ranks.get(original.rank);
+      const c = accept(original, rings.get(size?.label ?? ''));
+      if (
+        !size ||
+        c.contourSource ||
+        c.outcome !== 'closed' ||
+        c.guard?.status !== 'ready' ||
+        c.hole ||
+        c.liningCut ||
+        c.operatorCorner ||
+        c.gapRecovery ||
+        c.repair ||
+        c.derived?.length ||
+        edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
+      )
+        return c;
+      const label =
+        set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
+      const fix = restoreRetracedCorner(c.outer, pages, label, size.file ?? undefined);
+      if (!fix) return c;
+      const held: PieceCandidate = {
+        ...c,
+        guard: { ...c.guard, status: 'held', issues: [{ kind: 'spur', at: fix.at }] },
+      };
+      if (!fix.points) return held;
+      const area = signedArea(fix.points);
+      if (area * signedArea(c.outer) <= 0 || Math.abs(area) < PATIMPORT.minPieceAreaMm2)
+        return held;
+      const guard = judge(fix.points, size.label);
+      if (guard.status !== 'ready') return held;
+      const next = {
+        ...c,
+        ...candidate(
+          c,
+          { points: fix.points },
+          Math.abs(area),
+          guard,
+          sheet,
+          set,
+          c.walls.length ? indexChains(c.walls) : wallIndex(c.rank, size.classId),
+          snap,
+        ),
+      };
+      if (
+        sheet.holes?.length &&
+        holeGuard([{ ...f, candidates: [next] }], set, sheet.holes)[0].candidates[0].hole
+      )
+        return held;
+      return next;
+    });
     const selected = candidates.some((c, i) => c !== f.candidates[i])
       ? { ...f, candidates, monotone: isMonotone(candidates) }
       : f;

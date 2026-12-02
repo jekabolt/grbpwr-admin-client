@@ -6,6 +6,7 @@ import { boxOfPts } from '../../adapters/pdf/geom';
 import type {
   ChainSet,
   GuardSource,
+  IRPage,
   IRPath,
   PagePose,
   PtMm,
@@ -15,7 +16,7 @@ import type {
   Style,
 } from '../../types';
 import { visibleEdges } from '../source-visibility';
-import { dist, pointInPoly } from '../geom';
+import { dist, pointInPoly, segNearest } from '../geom';
 
 type Stroke = Pick<IRPath, 'pts' | 'closed' | 'src' | 'style' | 'background'> &
   Pick<GuardSource, 'clip' | 'curves'> & { masks?: PtMm[][] };
@@ -25,6 +26,7 @@ export type GuardPage = {
   strokes: Stroke[];
   printedDashes?: PrintedDash[];
   glyphs?: NamedGlyph[];
+  glyphClips?: IRPage['glyphClips'];
 };
 
 export function collectGuardPages(docs: SourceDoc[], sheet: Pick<Sheet, 'poses'>): GuardPage[] {
@@ -57,6 +59,7 @@ export function collectGuardPages(docs: SourceDoc[], sheet: Pick<Sheet, 'poses'>
       styles: page.styles,
       strokes,
       printedDashes: legend?.dashes,
+      glyphClips: page.glyphClips,
       glyphs: legend?.tiles.length ? readGlyphInk(page, legend.tiles) : undefined,
     });
   }
@@ -255,6 +258,55 @@ export function visibleSizeAxes(page: GuardPage, label: string, budget: WorkBudg
   }
   cache.set(label, lines);
   return lines;
+}
+
+/** Paint-order neighbours on both sides must continue the same unique legend pen.
+ * A short residual dash fragment can intervene before the full pen resumes. */
+export function nativeRetraceCorners(page: GuardPage, label: string, near: PtMm, reach: number) {
+  const keys = page.printedDashes;
+  if (!keys?.some((k) => k.size === label)) return [];
+  const { twins, assigned } = matchStyles(page, keys);
+  return page.strokes.flatMap((stroke, i) => {
+    const pts = stroke.pts;
+    if (
+      stroke.closed ||
+      stroke.background ||
+      !stroke.clip ||
+      stroke.masks?.length ||
+      page.styles[stroke.style].fill ||
+      pts.length !== 3 ||
+      dist(pts[1], near) > reach ||
+      page.styles[stroke.style].dash?.length ||
+      visibleEdges(pts, stroke.clip, false) !== true
+    )
+      return [];
+    function follows(step: number, anchor: PtMm) {
+      let end = anchor;
+      for (let j = 1; j <= 2; j++) {
+        const next = page.strokes[i + step * j];
+        if (!next?.clip || next.background || next.closed || !page.styles[next.style].dash?.length)
+          return false;
+        const tip = step < 0 ? next.pts.at(-1)! : next.pts[0];
+        const clip = next.clip;
+        if (
+          tip.x < clip.minX ||
+          tip.x > clip.maxX ||
+          tip.y < clip.minY ||
+          tip.y > clip.maxY ||
+          next.masks?.some((poly) => !pointInPoly(tip, poly))
+        )
+          return false;
+        if (dist(end, tip) > reach || segNearest(end, pts[1], tip).d > 0.3) return false;
+        const key = assigned.get(next.style);
+        if (key) return key.size === label && twins.get(key)?.length === 1;
+        end = step < 0 ? next.pts[0] : next.pts.at(-1)!;
+      }
+      return false;
+    }
+    return follows(-1, pts[0]) && follows(1, pts[2])
+      ? [{ entry: pts[0], vertex: pts[1], exit: pts[2] }]
+      : [];
+  });
 }
 
 /** A chain's ranges refer to assembled paths, which retain the original page/operator/subpath. */

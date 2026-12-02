@@ -3,15 +3,7 @@ import type { BoxMm, PtMm } from 'lib/pattern-import/types';
 
 export const dist = (a: PtMm, b: PtMm) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** Remove an out-and-back excursion on the same straight edge of a filled face.
- * A notch has two distinct sides; its tip is retained even when they are very close.
- */
-export function removeRetracedTips(ring: PtMm[]): PtMm[] {
-  const repeatsFirst =
-    ring.length > 1 && ring[0].x === ring.at(-1)!.x && ring[0].y === ring.at(-1)!.y;
-  const count = ring.length - Number(repeatsFirst);
-  if (count < 4) return ring;
-
+export function retracedTips(ring: PtMm[], count: number) {
   const tips = new Set<number>();
   for (let i = 0; i < count; i++) {
     const a = ring[(i + count - 1) % count],
@@ -24,6 +16,19 @@ export function removeRetracedTips(ring: PtMm[]): PtMm[] {
     if (ux * vx + uy * vy >= 0) continue;
     if (ux * vy === uy * vx) tips.add(i);
   }
+  return tips;
+}
+
+/** Remove an out-and-back excursion on the same straight edge of a filled face.
+ * A notch has two distinct sides; its tip is retained even when they are very close.
+ */
+export function removeRetracedTips(ring: PtMm[]): PtMm[] {
+  const repeatsFirst =
+    ring.length > 1 && ring[0].x === ring.at(-1)!.x && ring[0].y === ring.at(-1)!.y;
+  const count = ring.length - Number(repeatsFirst);
+  if (count < 4) return ring;
+
+  const tips = retracedTips(ring, count);
   if (!tips.size) return ring;
   // Adjacent reversals cannot both be removed independently.
   if ([...tips].some((i) => tips.has((i + 1) % count))) return ring;
