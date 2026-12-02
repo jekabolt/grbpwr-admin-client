@@ -1,3 +1,4 @@
+import { apply } from '../../adapters/raster/affine';
 import { printedSpans, sameReviewOutline } from './source-span';
 import { contourSources, type GuardPage } from '../guard/pdf-ink';
 import type { ChainSet, PieceCandidate, PtMm, Sheet, SizeRun } from '../../types';
@@ -64,6 +65,37 @@ function suggest(ring: PtMm[], issue: PtMm, own: PtMm[]) {
     });
   });
   return [...sides[0], ...sides[1].reverse()];
+}
+
+/** On a repeated dotted pen one side can establish the spacing expected on the other.
+ * An empty span covering several such intervals gives no support for the proposed chord. */
+export function missingRepeatedMarks(handles: PtMm[], own: PtMm[]) {
+  const arms = [
+    [handles[0], handles[1]],
+    [handles[2], handles[3]],
+  ].map(([a, b]) => {
+    const length = dist(a, b);
+    const stations = own
+      .flatMap((p) => {
+        const hit = segNearest(p, a, b);
+        const station = hit.u * length;
+        return hit.d <= 0.3 && station > 0.3 && station < length - 0.3 ? [station] : [];
+      })
+      .sort((x, y) => x - y);
+    const gaps: number[] = [];
+    let last = 0;
+    for (const station of stations) {
+      if (station - last <= 0.3) continue;
+      gaps.push(station - last);
+      last = station;
+    }
+    gaps.push(length - last);
+    return { length, gaps };
+  });
+  return arms.some((arm, i) => {
+    const opposite = arms[1 - i].gaps;
+    return arm.gaps.length === 1 && opposite.length >= 3 && arm.length >= 2 * Math.max(...opposite);
+  });
 }
 
 /** Replace just the arc containing the pin. The four handles must be actual marks of this size. */
@@ -205,6 +237,27 @@ export function previewCorner(
       : [selection.pin, selection.pin, selection.pin, selection.pin];
   const result = cornerPatch(ring, { ...selection, handles }, own);
   if (!result.points) return { own, handles, error: result.error };
+  if (missingRepeatedMarks(handles, own)) {
+    const sourceLabel =
+      set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
+    const dots = pages.flatMap(({ pose, glyphs }) =>
+      (glyphs ?? []).flatMap((g) => {
+        if (g.size !== sourceLabel || g.marks.length !== 1) return [];
+        const p = apply(pose.toSheet, g.marks[0].x, g.marks[0].y);
+        return dist(p, selection.issue) < 39 ? [p] : [];
+      }),
+    );
+    if (
+      handles.every((p) => dots.some((q) => dist(p, q) < 1e-6)) &&
+      missingRepeatedMarks(handles, dots)
+    )
+      return {
+        own,
+        handles,
+        error:
+          'One side skips the repeated marks of this size. Choose points on the same printed row.',
+      };
+  }
   if (
     sheet.holes?.length &&
     holeHit({ outcome: 'closed', outer: result.points, walls: c.walls }, holeCuts(set, sheet.holes))
