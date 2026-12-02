@@ -50,10 +50,16 @@ export interface WorkspaceInfo {
 /** A key or a list of keys; a list is on when any of its keys is (an empty list is on). */
 export type FeatureGate = string | readonly string[];
 
+// Opt-in local board preview while the beta API has no whiteboards capability.
+export const localBoardPreview =
+  import.meta.env?.DEV === true && import.meta.env.VITE_LOCAL_WHITEBOARDS === '1';
+
 export function featureOn(ws: WorkspaceInfo | null | undefined, key?: FeatureGate): boolean {
   if (typeof key !== 'string') return !key?.length || key.some((k) => featureOn(ws, k));
   if (!key || key === FEATURE.core) return true;
   if (!ws) return true;
+  if (localBoardPreview && key === FEATURE.whiteboards && ws.features.includes(FEATURE.tasks))
+    return true;
   return ws.features.includes(key);
 }
 

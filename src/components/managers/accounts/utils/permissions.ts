@@ -1,7 +1,7 @@
 import { AccessLevel } from 'api/proto-http/admin';
 import { SECTION, SIDE_BAR_ITEMS } from 'constants/routes';
 import { currentHost, isLekaloHost } from 'lib/host';
-import { BACKEND_SECTION, featureOn } from 'lib/workspace/features';
+import { BACKEND_SECTION, featureOn, localBoardPreview } from 'lib/workspace/features';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { useMemo } from 'react';
 import { ACCESS, accessSatisfies, useAccountSections, useCurrentAccount } from './hooks';
@@ -58,6 +58,16 @@ export function usePermissions() {
         }
         if (!section) return true;
         if (!resolved || isSuper) return true;
+        if (
+          localBoardPreview &&
+          section === SECTION.whiteboards &&
+          closed &&
+          catalog.has(SECTION.tasks) &&
+          !catalog.has(section) &&
+          !grants.has(section)
+        ) {
+          return accessSatisfies(grants.get(SECTION.tasks), level);
+        }
         const key = closed ? BACKEND_SECTION[section] ?? section : section;
         // Legacy: only gate keys the backend recognises; unknown keys fail open.
         // A workspace: unknown keys fail closed.
