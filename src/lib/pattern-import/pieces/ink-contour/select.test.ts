@@ -72,6 +72,56 @@ const base: PieceCandidate = {
 };
 const families: PieceFamily[] = [{ seed: 0, monotone: true, candidates: [base] }];
 describe('selecting the printed outline', () => {
+  it('restores a corroborated printed turn in a fill and preserves a drawn bevel', () => {
+    const point = (x: number, y: number) => ({ x, y });
+    const outer = [point(20, 40), point(20, 19.2), point(21, 20), point(40, 20), point(40, 40)];
+    const paths = [2, 3, 4].map((length, i) => ({
+      id: i,
+      style: i,
+      closed: false,
+      src: { file: '0', page: 0, op: i, sub: 0 },
+      pts: [point(20, 20 + length), point(20, 20), point(20 + length, 20)],
+    }));
+    const styles: Sheet['styles'] = paths.map((p) => ({
+      id: p.style,
+      fill: false,
+      clip: 'c:0,0,100,100',
+      dash: null,
+      strokeRgb: [0, 0, 0],
+      widthMm: 0.3,
+      layer: null,
+    }));
+    const fill: PieceCandidate = {
+      ...base,
+      outer,
+      derived: [],
+      guard: { status: 'not-judged', issues: [] },
+    };
+    const select = (strokes: typeof paths, candidate = fill) =>
+      selectPrintedContours(
+        [{ ...families[0], candidates: [candidate] }],
+        { ...sheet, styles, paths: strokes },
+        { ...set, printedInk: [{ classId: 0, lines: [] }] },
+        run,
+        [],
+        [],
+        0.3,
+        () => {},
+      )[0].candidates[0];
+    const fixed = select(paths);
+    expect(fixed.outer).toEqual([outer[0], point(20, 20), ...outer.slice(2)]);
+    expect(fixed.guard?.status).toBe('not-judged');
+    expect(fixed.areaMm2).toBe(400);
+    expect(select([...paths, { ...paths[0], pts: outer.slice(1, 3) }])).toBe(fill);
+    expect(select(paths.slice(1))).toBe(fill);
+    const derived: NonNullable<PieceCandidate['derived']> = [
+      { kind: 'band-cut', pts: [outer[3], outer[4]] },
+    ];
+    expect(select(paths, { ...fill, derived }).outer).toEqual(fixed.outer);
+    const overlapping = { ...fill, derived: [{ ...derived[0], pts: outer.slice(1, 3) }] };
+    expect(select(paths, overlapping)).toBe(overlapping);
+    expect(select(paths.map((p) => ({ ...p, src: { ...p.src, page: p.id } })))).toBe(fill);
+  });
   it('prefers a ready assembly even if fill was ready, with metrics on the selected ring', () => {
     const [f] = selectPrintedContours(families, sheet, set, run, [], [], 0.3, () => {});
     expect(f.candidates[0]).toMatchObject({

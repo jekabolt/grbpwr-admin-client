@@ -19,6 +19,7 @@ import { contourSources, solidSourceStrokes, type GuardPage } from '../guard/pdf
 import { LineIndex } from '../tails';
 import { prepareContourBuilder, type Outline } from './build';
 
+import { printedTurnRestorer } from './printed-turn';
 import { previewCorner, type CornerBase } from './corner';
 import { orderedRuns, restoreOrderedStroke } from './ordered';
 
@@ -49,7 +50,7 @@ function containsPoint(ring: PtMm[]) {
 
 function candidate(
   c: PieceCandidate,
-  outline: Outline,
+  outline: { points: PtMm[]; source?: Outline['source'] },
   areaMm2: number,
   guard: NonNullable<PieceCandidate['guard']>,
   sheet: Sheet,
@@ -61,7 +62,9 @@ function candidate(
   const bbox = bboxOf(outer),
     contains = containsPoint(outer);
   const hits = resample(outer, 0.5, true).map((p) => index.nearest(p, 3));
-  const walls = new Set(hits.filter((h) => h.d <= snap).map((h) => h.chain));
+  const walls = new Set(
+    outline.source ? hits.filter((h) => h.d <= snap).map((h) => h.chain) : c.walls,
+  );
   return {
     seed: c.seed,
     rank: c.rank,
@@ -147,6 +150,27 @@ export function selectPrintedContours(
   const indices = new Map<number, LineIndex>();
   const byId = new Map(set.chains.map((c) => [c.id, c]));
   const ranks = new Map(run.sizes.map((s) => [s.rank, s]));
+  let restoreTurn: ReturnType<typeof printedTurnRestorer> | undefined;
+  function indexChains(ids: number[]) {
+    return new LineIndex(
+      ids.flatMap((id) => {
+        const chain = byId.get(id);
+        return chain ? [{ chain: id, pts: chain.pts, closed: chain.closed }] : [];
+      }),
+    );
+  }
+  function wallIndex(rank: number, classId: number | null) {
+    let index = indices.get(rank);
+    if (!index) {
+      index = indexChains(
+        set.classes
+          .filter((cl) => cl.role === 'common' || cl.id === classId)
+          .flatMap((cl) => cl.chains),
+      );
+      indices.set(rank, index);
+    }
+    return index;
+  }
   const cardOrder = sizeMap
     ? [
         ...sizeMap.entries.flatMap((e) =>
@@ -215,20 +239,16 @@ export function selectPrintedContours(
           heldAssembly.set(c.rank, { points: outline.points, guard });
         return c;
       }
-      let index = indices.get(c.rank);
-      if (!index) {
-        const ids = set.classes
-          .filter((cl) => cl.role === 'common' || cl.id === size.classId)
-          .flatMap((cl) => cl.chains);
-        index = new LineIndex(
-          ids.flatMap((id) => {
-            const chain = byId.get(id);
-            return chain ? [{ chain: id, pts: chain.pts, closed: chain.closed }] : [];
-          }),
-        );
-        indices.set(c.rank, index);
-      }
-      const next = candidate(c, outline, Math.abs(area), guard, sheet, set, index, snap);
+      const next = candidate(
+        c,
+        outline,
+        Math.abs(area),
+        guard,
+        sheet,
+        set,
+        wallIndex(c.rank, size.classId),
+        snap,
+      );
       if (
         sheet.holes?.length &&
         holeGuard([{ ...f, candidates: [next] }], set, sheet.holes)[0].candidates[0].hole
@@ -308,7 +328,83 @@ export function selectPrintedContours(
         throw error;
       }
     });
-    const reviewed = restored.map((c) => {
+    const corrected = restored.map((c) => {
+      if (
+        c.outcome !== 'closed' ||
+        c.guard?.status === 'ready' ||
+        !c.guard ||
+        c.hole ||
+        c.adjacentGrade ||
+        c.operatorCorner ||
+        c.repair ||
+        c.gapRecovery ||
+        edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
+      )
+        return c;
+      const size = ranks.get(c.rank);
+      if (!size) return c;
+      try {
+        restoreTurn ??= printedTurnRestorer(sheet);
+        const points = restoreTurn(c.outer);
+        if (points === c.outer) return c;
+        // Keep the recorded geometry of derived walls valid when a different
+        // part of this same outline is corrected.
+        if (
+          c.derived?.length &&
+          points.some((p, i) => {
+            if (p === c.outer[i]) return false;
+            const n = points.length,
+              box = bboxOf([c.outer[(i + n - 1) % n], c.outer[i], p, c.outer[(i + 1) % n]]);
+            return c.derived!.some((edge) => {
+              const b = bboxOf(edge.pts);
+              return (
+                b.maxX >= box.minX - snap &&
+                b.minX <= box.maxX + snap &&
+                b.maxY >= box.minY - snap &&
+                b.minY <= box.maxY + snap
+              );
+            });
+          })
+        )
+          return c;
+
+        const area = signedArea(points);
+        if (
+          Math.sign(area) !== Math.sign(signedArea(c.outer)) ||
+          Math.abs(area) < PATIMPORT.minPieceAreaMm2
+        )
+          return c;
+        const verdict = judge(points, size.label);
+        if (c.guard.status === 'held' && verdict.status === 'not-judged') return c;
+        const guard =
+          c.guard.status === 'not-judged' && verdict.status === 'ready' ? c.guard : verdict;
+        const next = {
+          ...c,
+          ...candidate(
+            c,
+            { points, source: c.contourSource },
+            Math.abs(area),
+            guard,
+            sheet,
+            set,
+            !c.contourSource && c.walls.length
+              ? indexChains(c.walls)
+              : wallIndex(c.rank, size.classId),
+            snap,
+          ),
+        };
+        if (
+          sheet.holes?.length &&
+          holeGuard([{ ...family, candidates: [next] }], set, sheet.holes)[0].candidates[0].hole
+        )
+          return c;
+        return next;
+      } catch (error) {
+        if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
+        return c;
+      }
+    });
+    const reviewed = corrected.map((c) => {
       if (c.guard?.status === 'ready' || c.hole || c.adjacentGrade) return c;
       const base =
         heldAssembly.get(c.rank) ??
