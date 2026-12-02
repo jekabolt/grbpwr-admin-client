@@ -2,7 +2,7 @@ import type { PtMm } from '../../types';
 import { segNearest } from '../geom';
 import { cross, dist, dot, len, sub } from '../grade/vec';
 
-export type Mark = PtMm & { size: string };
+export type Mark = PtMm & { size: string; stroke?: PtMm[] };
 export type Near = (p: PtMm, radius: number) => Mark[];
 export type Fault = {
   kind: 'corner_miss' | 'corner_over' | 'corner_blind' | 'spur' | 'jog' | 'jump' | 'own';
@@ -46,6 +46,38 @@ function spansSide(points: PtMm[]) {
   );
 }
 
+// A short part of a crossing can fall inside the fit band. Only discount it
+// when a separate straight printed stroke establishes the side's axis.
+function excludeCrossingStrokes(points: Mark[], origin: PtMm, direction: PtMm): Mark[] {
+  const groups = new Map<PtMm[], Mark[]>();
+  for (const point of points) {
+    if (!point.stroke) continue;
+    const group = groups.get(point.stroke);
+    if (group) group.push(point);
+    else groups.set(point.stroke, [point]);
+  }
+  const axes = [...groups].flatMap(([stroke, inside]) =>
+    spansSide(inside) && stroke.every((p) => Math.abs(cross(direction, sub(p, origin))) <= 0.3)
+      ? [fitLine(inside)]
+      : [],
+  );
+  if (!axes.length) return points;
+  const rejected = new Set<PtMm[]>();
+  for (const [stroke, inside] of groups) {
+    if (spansSide(inside) || stroke.some((p) => dist(p, inside[0]) > 15)) continue;
+    // The local stroke has to extend beyond both edges of every corroborated
+    // side's band. Preserve short dots, ambiguous overlaps and long paths.
+    if (
+      axes.every((axis) => {
+        const offset = (p: PtMm) => cross(axis.d, sub(p, axis.o));
+        return stroke.some((p) => offset(p) < -0.8) && stroke.some((p) => offset(p) > 0.8);
+      })
+    )
+      rejected.add(stroke);
+  }
+  return points.filter((p) => !p.stroke || !rejected.has(p.stroke));
+}
+
 type RingAt = (i: number) => PtMm;
 function corner(at: RingAt, i: number, near: Near, size: string): Fault | undefined {
   const c = at(i),
@@ -67,7 +99,7 @@ function corner(at: RingAt, i: number, near: Near, size: string): Fault | undefi
       pts = ink.filter((m) => band(m, 0.5));
       if (pts.length < 8 || new Set(pts.map((m) => m.size)).size < 3 || !spansSide(pts))
         return { kind: 'corner_blind', at: c };
-    }
+    } else pts = excludeCrossingStrokes(pts, o, d);
     legs.push(fitLine(pts));
   }
   const [a, b] = legs,

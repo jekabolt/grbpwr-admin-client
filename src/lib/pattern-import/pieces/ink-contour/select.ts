@@ -156,7 +156,7 @@ export function selectPrintedContours(
   const crossings = new Map<string, ReturnType<typeof printedCrossings>>();
   let mitres: ReturnType<typeof mitreSources> | undefined;
   let ordered: ReturnType<typeof orderedRuns> | undefined;
-  const judge = prepareGuard(sheet, set, run, layers);
+  const judge = prepareGuard(sheet, set, run, orderedLayers);
   const indices = new Map<number, LineIndex>();
   const byId = new Map(set.chains.map((c) => [c.id, c]));
   const ranks = new Map(run.sizes.map((s) => [s.rank, s]));

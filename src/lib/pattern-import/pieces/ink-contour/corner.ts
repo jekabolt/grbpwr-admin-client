@@ -176,12 +176,12 @@ export function previewCorner(
   if (!base || !size || !base.guard.issues.some((f) => dist(f.at, selection.issue) < 1e-6))
     return empty;
   const labels = new Map(run.sizes.map((s) => [s.classId, s.label]));
-  const ink = new Map<string, PtMm[]>();
+  const ink = new Map<string, PtMm[][]>();
   for (const layer of set.printedInk ?? []) {
     const label = labels.get(layer.classId);
-    if (label) ink.set(label, layer.lines.flat());
+    if (label) ink.set(label, layer.lines);
   }
-  const own = (ink.get(size.label) ?? []).filter((p) => dist(p, selection.issue) < 39);
+  const own = (ink.get(size.label) ?? []).flat().filter((p) => dist(p, selection.issue) < 39);
   const ring = signedArea(base.points) < 0 ? base.points.slice().reverse() : base.points;
   if (selection.printed) {
     const layer = set.printedInk?.find((l) => l.classId === size.classId);

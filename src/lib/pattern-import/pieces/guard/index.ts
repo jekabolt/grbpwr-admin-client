@@ -3,7 +3,7 @@ import { segNearest } from '../geom';
 import { cross, dist, sub } from '../grade/vec';
 import { samples, shapeFaults, type Fault, type Mark } from './geometry';
 
-import { readDashInk, type GuardPage } from './pdf-ink';
+import { readPdfLayers, type GuardPage } from './pdf-ink';
 
 export type GuardVerdict = {
   status: 'ready' | 'held' | 'not-judged';
@@ -15,17 +15,22 @@ export function prepareGuard(
   sheet: Pick<Sheet, 'poses' | 'styles'>,
   set: Pick<ChainSet, 'classes' | 'chains'>,
   run: Pick<SizeRun, 'sizes'>,
-  pdfInk?: ReadonlyMap<string, PtMm[]>,
+  pdfInk?: ReadonlyMap<string, PtMm[][] | PtMm[]>,
 ) {
   const judgedSizes = new Set<string>();
   const byId = new Map(set.chains.map((c) => [c.id, c]));
   const labels = new Map(run.sizes.map((s) => [s.classId, s.label]));
   const grid = new Map<number, Map<number, Mark[]>>();
-  const seen = new Set<string>();
-  function addMark(p: PtMm, size: string) {
+  const seen = new Map<string, Mark>();
+  function addMark(p: PtMm, size: string, stroke?: PtMm[]) {
     const key = size + '|' + Math.round(p.x * 10) + '|' + Math.round(p.y * 10);
-    if (seen.has(key)) return;
-    seen.add(key);
+    const existing = seen.get(key);
+    if (existing) {
+      if (existing.stroke !== stroke) delete existing.stroke;
+      return;
+    }
+    const mark: Mark = stroke ? { ...p, size, stroke } : { ...p, size };
+    seen.set(key, mark);
     const x = Math.floor(p.x / 3),
       y = Math.floor(p.y / 3);
     let col = grid.get(x);
@@ -38,15 +43,21 @@ export function prepareGuard(
       bucket = [];
       col.set(y, bucket);
     }
-    bucket.push({ ...p, size });
+    bucket.push(mark);
   }
   for (const cls of set.classes) {
     const size = labels.get(cls.id) ?? cls.sizeLabel;
     if (cls.role !== 'size' || !size) continue;
     const native = pdfInk?.get(size);
     if (native) {
-      if (native.length) judgedSizes.add(size);
-      for (const p of native) addMark(p, size);
+      if (native.some((s) => !Array.isArray(s) || s.length > 0)) judgedSizes.add(size);
+      for (const sample of native) {
+        if (!Array.isArray(sample)) {
+          addMark(sample, size);
+          continue;
+        }
+        for (const p of sample) addMark(p, size, sample.length >= 3 ? sample : undefined);
+      }
       continue;
     }
     const sample = cls.evidence.find((e) => e.kind === 'legend-sample');
@@ -168,10 +179,10 @@ export function judgePdfFamilies(
     ? new Map(
         set.printedInk.flatMap((layer) => {
           const size = labelsByClass.get(layer.classId);
-          return size ? [[size, layer.lines.flat()] as const] : [];
+          return size ? [[size, layer.lines] as const] : [];
         }),
       )
-    : readDashInk(pages, sheet, set, run);
+    : readPdfLayers(pages, sheet, set, run);
   const judge = ink.size
     ? prepareGuard(sheet, set, run, ink)
     : () => ({ status: 'not-judged', issues: [] }) as GuardVerdict;
