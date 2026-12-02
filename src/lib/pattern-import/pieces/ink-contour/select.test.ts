@@ -83,6 +83,33 @@ describe('selecting the printed outline', () => {
     expect(f.candidates[0].areaMm2).toBeCloseTo(2400, 0);
     expect(base.outer).toBe(pts);
   });
+  it('keeps an unjudged fill when a held fragment was assembled entirely from outside it', () => {
+    const outer = [
+      { x: 10, y: 10 },
+      { x: 42, y: 10 },
+      { x: 42, y: 12 },
+      { x: 65, y: 12 },
+      { x: 65, y: 10 },
+      { x: 90, y: 10 },
+      { x: 90, y: 70 },
+      { x: 10, y: 70 },
+    ];
+    const ink = { ...set, printedInk: [{ classId: 0, lines: [samples(outer, 1, true)] }] };
+    const candidate: PieceCandidate = { ...base, guard: { status: 'not-judged', issues: [] } };
+    const select = (fill: PieceCandidate) =>
+      selectPrintedContours(
+        [{ ...families[0], candidates: [fill] }],
+        sheet,
+        ink,
+        run,
+        [],
+        [],
+        0.3,
+        () => {},
+      )[0].candidates[0];
+    expect(select({ ...candidate, outer }).cornerBase?.guard.status).toBe('held');
+    expect(select(candidate)).toBe(candidate);
+  });
   it('keeps the existing candidate if assembly is unjudged or the operator edited the piece', () => {
     const offSheet = { ...sheet, poses: [] };
     expect(selectPrintedContours(families, offSheet, set, run, [], [], 0.3, () => {})[0]).toBe(

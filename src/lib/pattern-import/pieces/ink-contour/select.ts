@@ -175,6 +175,25 @@ export function selectPrintedContours(
       rings = new Map();
     }
     const heldAssembly = new Map<number, CornerBase>();
+    // The fragment search extends beyond the family and can pick up another
+    // piece in the same pen. A failed reconstruction from those marks is not
+    // a corner repair for a closed fill whose ownership is still unknown.
+    const filledBounds = f.candidates
+      .filter((c) => c.outcome === 'closed' && c.outer.length >= 3)
+      .map((c) => bboxOf(c.outer));
+    function hasFamilyInk(size: string) {
+      return layers
+        .get(size)
+        ?.some((p) =>
+          filledBounds.some(
+            (b) =>
+              p.x >= b.minX - snap &&
+              p.x <= b.maxX + snap &&
+              p.y >= b.minY - snap &&
+              p.y <= b.maxY + snap,
+          ),
+        );
+    }
     function accept(c: PieceCandidate, ring: Outline | undefined) {
       const size = ranks.get(c.rank);
       if (!size || !ring || c.hole) return c;
@@ -184,7 +203,15 @@ export function selectPrintedContours(
       const outline = area < 0 ? { ...ring, points: ring.points.slice().reverse() } : ring;
       const guard = judge(outline.points, size.label);
       if (guard.status !== 'ready') {
-        if (guard.status === 'held' && ring.source !== 'ordered-stroke')
+        if (
+          guard.status === 'held' &&
+          ring.source !== 'ordered-stroke' &&
+          (ring.source !== 'printed-marks' ||
+            c.outcome !== 'closed' ||
+            c.guard?.status !== 'not-judged' ||
+            edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank) ||
+            hasFamilyInk(size.label))
+        )
           heldAssembly.set(c.rank, { points: outline.points, guard });
         return c;
       }
