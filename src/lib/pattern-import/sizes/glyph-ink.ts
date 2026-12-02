@@ -2,7 +2,7 @@ import type { IRPage, PtMm } from '../types';
 import { dist, pointInPoly, polyLen } from '../pieces/geom';
 import { nameGlyphs } from './glyph-votes';
 import { glyphsOf, type Glyph, type Tile } from './printed-glyph';
-export type NamedGlyph = { op: number; sub: number; size: string; marks: PtMm[] };
+export type NamedGlyph = { op: number; sub: number; clip?: string; size: string; marks: PtMm[] };
 
 function axisMarks(g: Glyph): PtMm[] {
   const pts = g.outline;
@@ -100,7 +100,15 @@ export function readGlyphInk(page: IRPage, tiles: Tile[]): NamedGlyph[] {
             clip.masks?.every((poly) => pointInPoly(p, poly)))),
     );
     return marks.length
-      ? [{ op: g.path.src.op, sub: g.path.src.sub, size: size ?? '', marks }]
+      ? [
+          {
+            op: g.path.src.op,
+            sub: g.path.src.sub,
+            ...(key ? { clip: key } : {}),
+            size: size ?? '',
+            marks,
+          },
+        ]
       : [];
   });
 }

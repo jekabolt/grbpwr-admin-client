@@ -22,6 +22,7 @@ import { LineIndex } from '../tails';
 import { prepareContourBuilder, type Outline } from './build';
 
 import { mitreSources, repairPrintedMitres } from './mitres';
+import { nearbyRows, bracketedRowRepair } from './bracketed-row';
 import { printedTurnRestorer } from './printed-turn';
 import { previewCorner, type CornerBase } from './corner';
 import { orderedRuns, restoreOrderedStroke } from './ordered';
@@ -417,6 +418,55 @@ export function selectPrintedContours(
           ? { points: c.outer, guard: c.guard }
           : undefined);
       if (!base) return c;
+      // Only a held mark assembly supplies the excursion. Both neighbouring
+      // source sizes must already have independently accepted outlines.
+      const size = ranks.get(c.rank);
+      if (
+        size &&
+        c.outcome === 'closed' &&
+        c.guard?.status === 'held' &&
+        rings.get(size.label)?.source === 'printed-marks' &&
+        base === heldAssembly.get(c.rank) &&
+        base.guard.issues.length === 1 &&
+        base.guard.issues[0].kind === 'spur' &&
+        !c.derived?.length &&
+        !c.repair &&
+        !c.gapRecovery &&
+        !c.gapOptions?.length &&
+        !edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
+      ) {
+        const adjacent = (rank: number) =>
+          corrected.find(
+            (n) =>
+              n.rank === rank &&
+              n.guard?.status === 'ready' &&
+              !n.adjacentGrade &&
+              !n.operatorCorner &&
+              !n.repair &&
+              !n.derived?.length,
+          );
+        const low = adjacent(c.rank - 1),
+          high = adjacent(c.rank + 1);
+        const layer = set.printedInk?.find((l) => l.classId === size.classId);
+        if (low && high && layer) {
+          const at = base.guard.issues[0].at;
+          try {
+            const points = bracketedRowRepair(
+              base.points,
+              at,
+              nearbyRows(pages, layer.sourceLabel ?? size.label, at),
+              [low.outer, high.outer],
+              snap,
+            );
+            if (points && judge(points, size.label).status === 'ready') {
+              const result = accept(c, { source: 'printed-marks', points });
+              if (result.guard?.status === 'ready') return result;
+            }
+          } catch (error) {
+            if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
+          }
+        }
+      }
       const next: PieceCandidate = { ...c, cornerBase: base };
       const edit = edits.find((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank);
       if (edit?.kind === 'corner' && (!edit.printed || edit.expectedPatch?.length)) {
