@@ -411,7 +411,7 @@ export function* solidSourceStrokes(pages: GuardPage[]) {
 /** Full dashed source subpaths, in sheet coordinates. Only visible source strokes
  * participate. Two coincident pens keep both labels for the nesting pass. */
 export function contourSources(pages: GuardPage[]) {
-  const paths: { sizes: string[]; points: PtMm[] }[] = [],
+  const paths: { sizes: string[]; points: PtMm[]; visibleTurns?: number[] }[] = [],
     unnamed: PtMm[] = [];
   const budget = new WorkBudget();
   try {
@@ -433,7 +433,8 @@ export function contourSources(pages: GuardPage[]) {
         const points = strokePoints(stroke, budget);
         // PDFs repeat a complete path on the tiles it intersects. The clipping
         // belongs to the individual tile. Retain the source geometry if visible.
-        if (!visibleEdges(points, stroke.clip, stroke.closed)) continue;
+        const visible = visibleEdges(points, stroke.clip, stroke.closed);
+        if (!visible) continue;
         const line = points.map(transform);
         if (
           stroke.masks?.length &&
@@ -445,8 +446,28 @@ export function contourSources(pages: GuardPage[]) {
           continue;
         }
         if (stroke.closed && line.length) line.push(line[0]);
-        if (line.length >= 2)
-          paths.push({ sizes: (twins.get(key) ?? [key]).map((k) => k.size), points: line });
+        if (line.length >= 2) {
+          const visibleTurns: number[] = [];
+          if (!stroke.closed && !stroke.masks?.length) {
+            for (const [lo, hi] of visible === true ? [[0, points.length - 1]] : visible) {
+              for (let i = Math.ceil(lo) + 1; i < Math.floor(hi); i++) {
+                const a = line[i - 1],
+                  b = line[i],
+                  c = line[i + 1];
+                const ab = dist(a, b),
+                  bc = dist(b, c);
+                if (Math.min(ab, bc) < 1) continue;
+                const cosine = ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (ab * bc);
+                if (cosine > 0 && cosine < Math.cos(Math.PI / 12)) visibleTurns.push(i);
+              }
+            }
+          }
+          paths.push({
+            sizes: (twins.get(key) ?? [key]).map((k) => k.size),
+            points: line,
+            visibleTurns,
+          });
+        }
       }
     }
   } catch (error) {

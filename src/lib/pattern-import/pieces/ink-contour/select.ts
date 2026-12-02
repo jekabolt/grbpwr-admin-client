@@ -1,3 +1,5 @@
+import { restoreNativeTurns } from './native-turns';
+import { selfIntersects } from '../gfit/checks';
 import { interiorFoldEdges, printedFoldGuides } from './fold-guide';
 import {
   PATIMPORT,
@@ -227,6 +229,19 @@ export function selectPrintedContours(
     function accept(c: PieceCandidate, ring: Outline | undefined) {
       const size = ranks.get(c.rank);
       if (!size || !ring || c.hole) return c;
+      if (ring.source === 'printed-marks') {
+        try {
+          const points = restoreNativeTurns(ring.points, paths, size.label);
+          if (
+            points !== ring.points &&
+            !selfIntersects(points) &&
+            judge(points, size.label).status === 'ready'
+          )
+            ring = { ...ring, points };
+        } catch (error) {
+          if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
+        }
+      }
       const area = signedArea(ring.points);
       if (Math.abs(area) < PATIMPORT.minPieceAreaMm2) return c;
       // Judge the same oriented polygon that features, gates and the writer receive.
