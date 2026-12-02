@@ -229,6 +229,9 @@ export function selectPrintedContours(
     function accept(c: PieceCandidate, ring: Outline | undefined) {
       const size = ranks.get(c.rank);
       if (!size || !ring || c.hole) return c;
+      // This fill already identifies both fabric and lining cuts from the PDF.
+      // A single size-stroke outline carries no material identity.
+      if (c.outcome === 'closed' && c.guard?.status === 'ready' && c.liningCut) return c;
       if (ring.source === 'printed-marks') {
         try {
           const points = restoreNativeTurns(ring.points, paths, size.label);

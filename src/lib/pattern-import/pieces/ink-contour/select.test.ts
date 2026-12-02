@@ -122,6 +122,23 @@ describe('selecting the printed outline', () => {
     expect(select(paths, overlapping)).toBe(overlapping);
     expect(select(paths.map((p) => ({ ...p, src: { ...p.src, page: p.id } })))).toBe(fill);
   });
+  it('preserves both material cuts when the fill is already ready', () => {
+    const panel: PieceCandidate = {
+      ...base,
+      liningCut: { cut: pts.slice(1), path: 3, label: 4, side: 1, segment: [pts[1], pts[3]] },
+    };
+    const [selected] = selectPrintedContours(
+      [{ ...families[0], candidates: [panel] }],
+      sheet,
+      set,
+      run,
+      [],
+      [],
+      0.3,
+      () => {},
+    );
+    expect(selected.candidates[0]).toBe(panel);
+  });
   it('prefers a ready assembly even if fill was ready, with metrics on the selected ring', () => {
     const [f] = selectPrintedContours(families, sheet, set, run, [], [], 0.3, () => {});
     expect(f.candidates[0]).toMatchObject({
