@@ -92,6 +92,7 @@ const GRAIN_STRENGTH: Record<GrainEvidenceKind, number> = {
 
 /** What the caller knows beyond the candidate: the sheet's size count and the family's box. */
 export type FeatureOpts = {
+  notchRanks?: ReadonlyMap<number, number>;
   tilePaths?: ReadonlySet<number>;
   sizeCount?: number;
   region?: BoxMm;
@@ -167,18 +168,37 @@ export function notchFrom(seg: [PtMm, PtMm], outer: readonly PtMm[]): NotchFeatu
   };
 }
 
-type NotchLeg = { feature: NotchFeature; tip: PtMm | null; style: Chain['style'] };
+type NotchLeg = { feature: NotchFeature; tip: PtMm | null; style: Chain['style']; own: boolean };
 
-function triangleAt(tip: PtMm, a: PtMm, b: PtMm, outer: PtMm[]): PtMm | null {
+function triangleAt(tip: PtMm, a: PtMm, b: PtMm, outer: PtMm[], own = false): PtMm | null {
   const foot = footOnSegment(tip, a, b);
   if (foot.d < 1 || foot.d > PATIMPORT.notchMaxMm || dist(foot.q, a) < 0.5 || dist(foot.q, b) < 0.5)
     return null;
   const edge = closestOnPolyline(foot.q, outer, true);
-  return edge.d <= PATIMPORT.snapMm ? edge.q : null;
+  if (edge.d <= PATIMPORT.snapMm) return edge.q;
+  if (!own) return null;
+  // A size-keyed triangle may span the join of two chords on a curved outline.
+  const i = closestOnPolyline(a, outer, true).seg,
+    j = closestOnPolyline(b, outer, true).seg;
+  if ((i + 1) % outer.length !== j && (j + 1) % outer.length !== i) return null;
+  const k = (i + 1) % outer.length === j ? i : j;
+  const p = outer[k],
+    q = outer[(k + 1) % outer.length],
+    r = outer[(k + 2) % outer.length];
+  const ux = q.x - p.x,
+    uy = q.y - p.y,
+    vx = r.x - q.x,
+    vy = r.y - q.y;
+  const bend = (Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) * 180) / Math.PI;
+  return bend < PATIMPORT.notchMinAngleDeg &&
+    (edge.seg === i || edge.seg === j) &&
+    dist(edge.q, tip) <= PATIMPORT.notchMaxMm
+    ? edge.q
+    : null;
 }
 
 /** One three-vertex path can encode the same mark, with or without a base stroke. */
-function trianglePath(ch: Chain, outer: PtMm[]): NotchFeature | null {
+function trianglePath(ch: Chain, outer: PtMm[], own: boolean): NotchFeature | null {
   const pts =
     ch.closed && ch.pts.length === 4 && dist(ch.pts[0], ch.pts[3]) <= 0.1
       ? ch.pts.slice(0, 3)
@@ -191,7 +211,7 @@ function trianglePath(ch: Chain, outer: PtMm[]): NotchFeature | null {
     const left = notchFrom([a, tip], outer),
       right = notchFrom([b, tip], outer);
     if (!left || !right || dist(a, left.at) > 1 || dist(b, right.at) > 1) continue;
-    const at = triangleAt(tip, left.at, right.at, outer);
+    const at = triangleAt(tip, left.at, right.at, outer, own);
     if (at)
       return {
         kind: 'notch',
@@ -240,6 +260,7 @@ function triangleNotches(legs: NotchLeg[], outer: PtMm[]): NotchFeature[] {
       legs[Math.min(i, j)].feature.at,
       legs[Math.max(i, j)].feature.at,
       outer,
+      leg.own && other.own,
     );
     if (!at) return [leg.feature];
     if (j < i) return [];
@@ -409,10 +430,14 @@ export function classifyFeatures(
       b.minY > box.maxY + pad
     )
       continue;
-    const triangle = trianglePath(ch, cand.outer);
+    const own =
+      !!opts.notchRanks?.size &&
+      ch.ranges.length > 0 &&
+      ch.ranges.every((r) => opts.notchRanks?.get(r.path) === cand.rank);
+    const triangle = trianglePath(ch, cand.outer, own);
     if (triangle) {
       notchChains.add(ch.id);
-      legs.push({ feature: triangle, tip: null, style: ch.style });
+      legs.push({ feature: triangle, tip: null, style: ch.style, own });
       continue;
     }
     if (ch.closed || ch.lengthMm > NOTCH_MAX_CHAIN_MM || straightness(ch.pts) > 0.5) continue;
@@ -423,7 +448,7 @@ export function classifyFeatures(
     const first = ch.pts[0],
       last = ch.pts[ch.pts.length - 1];
     const [base, tip] = dist(first, n.at) < dist(last, n.at) ? [first, last] : [last, first];
-    legs.push({ feature, tip: dist(base, n.at) <= 1 ? tip : null, style: ch.style });
+    legs.push({ feature, tip: dist(base, n.at) <= 1 ? tip : null, style: ch.style, own });
   }
 
   out.push(...triangleNotches(legs, cand.outer));

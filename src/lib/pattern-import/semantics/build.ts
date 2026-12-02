@@ -17,6 +17,7 @@
 //                `_L` drawn + `_R` = its mirror across the grain (G12), ppg per hand;
 //   7. growth  — cut area must not shrink with size (G8; a plateau within 0.5 % passes) → 'non-monotone' when > 2 sizes.
 
+import { assignDrawnNotches, legendPathRanks } from './notch-owners';
 import { tileFeatureExclusions } from './tile-feature-exclusions';
 import { compatiblePrintedRegions } from '../printed-regions';
 import { liningCut } from '../pieces/material-cut';
@@ -767,6 +768,7 @@ function buildForMaterial(
   /** GRADE P1: per `${seed}:${rank}`, the notch bumps crossed by their chord (source frame). */
   const notchChords = new Map<string, NotchChord[]>();
   const notes: Record<PieceKey, string[]> = {};
+  const notchRanks = traced ? new Map<number, number>() : legendPathRanks(sheet, set, run);
   const tilePaths = tileFeatureExclusions(sheet);
   const textById = new Map(sheet.texts.map((t) => [t.id, t]));
 
@@ -1490,6 +1492,7 @@ function buildForMaterial(
         f = classifyFeatures(c, set, sheet, {
           tilePaths,
           ...featOpts,
+          notchRanks: !p.ungraded && p.cands.length > 1 ? notchRanks : undefined,
           folds: facingOf.get(c),
           ownClass: run.sizes[c.rank]?.classId ?? null,
         });
@@ -1505,6 +1508,18 @@ function buildForMaterial(
     // the operator asked (api.fixShape, ≤ 6 mm); never at a notch (semantics/kink-repair.ts, D3)
     const kinkByRank = new Map<number, { outer: PtMm[]; kinks: KinkDone[] }>();
     const kept = p.cands.filter(({ card }) => fixOf(card.token) !== 'drop');
+    if (
+      notchRanks.size &&
+      !traced &&
+      !p.ungraded &&
+      kept.length > 1 &&
+      kept.every(({ c }) => !c.dxf && !featuresOf(c).length)
+    ) {
+      assignDrawnNotches(
+        kept.map(({ c }) => ({ rank: c.rank, features: featsFor(c) })),
+        notchRanks,
+      );
+    }
     // GRAIN: one grainline is drawn for the whole nest and may end on the LARGEST size's edge, a
     // millimetre or two outside the smaller ones (palto «23»: the 752 mm arrow ends on 88's
     // armhole, 0.3–1.9 mm out of 72–84, so only 88 holds it inside and the piece asked for a
