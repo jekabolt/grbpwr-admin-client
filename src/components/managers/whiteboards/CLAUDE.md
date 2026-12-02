@@ -27,7 +27,7 @@ the `Board` primitive in `ui`. Everything in this feature is `whiteboard`:
 | Sync          | Yjs documents + a separate Hocuspocus (Node) service                                                                                 | No mature Yjs for Go. CRDT merges concurrent edits and gives presence (cursors) for free.                                                    |
 | Backend split | Go stores the Yjs state as an **opaque blob** and never parses it. Metadata, comments, rights and card data live in ordinary tables. | Same split as Figma (multiplayer server vs. LiveGraph).                                                                                      |
 | Live cards    | The Yjs doc holds only a ref `{type, uuid}`; data comes from `ResolveWhiteboardCards`                                                | A copy would go stale the moment someone changes the task elsewhere.                                                                         |
-| Base branch   | `beta`                                                                                                                               | All feature PRs go there; master is far behind and has no teams.                                                                             |
+| Base branch   | `master` | PR 00 targets master. Later steps target their predecessor in the stack. |
 
 ## Scope
 
@@ -138,7 +138,7 @@ build the frontend against the adapter; they do not guess the backend's internal
 
 ## The stack
 
-One PR per step, stacked with `gh stack` on `beta`. Each PR ends in **something visible in the admin**
+One PR per step, stacked with `gh stack` on `master`. Each PR ends in **something visible in the admin**
 (or is explicitly `[no-ui]`). If a step shows nothing and decides nothing, drop it.
 
 | #   | Branch                      | What becomes visible                                                                | Backend needed                              |
