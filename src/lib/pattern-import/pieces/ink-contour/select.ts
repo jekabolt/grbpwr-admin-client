@@ -1,3 +1,4 @@
+import { interiorFoldEdges, printedFoldGuides } from './fold-guide';
 import {
   PATIMPORT,
   type ChainSet,
@@ -181,18 +182,17 @@ export function selectPrintedContours(
         .sort((a, b) => a.card - b.card)
         .map((e) => e.source)
     : [];
+  const foldGuides = printedFoldGuides(sheet, snap);
   const assembled = families.map((f) => {
     check();
     if (edited.has(f.seed)) return { family: f };
     let rings: Map<string, Outline>;
     try {
-      rings = build(
-        f.candidates.map((c) => ({
-          size: ranks.get(c.rank)?.label ?? '',
-          outer: c.outcome === 'closed' ? c.outer : [],
-        })),
-        check,
-      );
+      const inputs = f.candidates.map((c) => ({
+        size: ranks.get(c.rank)?.label ?? '',
+        outer: c.outcome === 'closed' ? c.outer : [],
+      }));
+      rings = build(inputs, check, interiorFoldEdges(foldGuides, inputs, snap));
     } catch (error) {
       // A complex family can still use every original fill verdict.
       if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;

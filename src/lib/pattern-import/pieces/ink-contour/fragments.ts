@@ -1,3 +1,4 @@
+import type { SkipEdge } from './fold-guide';
 import type { PtMm } from '../../types';
 import { cross, dist, dot, sub } from '../grade/vec';
 import { fitLine } from '../guard/geometry';
@@ -73,6 +74,7 @@ export function fragmentRing(
   centre: PtMm,
   check: () => void,
   penalty?: (p: PtMm) => number,
+  skip?: SkipEdge,
 ) {
   const named = thin(own);
   if (!named.length) return;
@@ -93,6 +95,7 @@ export function fragmentRing(
   function add(i: number, j: number, cost: number, corner?: PtMm) {
     const p = points[i],
       q = points[j];
+    if (skip?.(p, q)) return;
     graph.add(
       i,
       j,

@@ -1,3 +1,5 @@
+import { selfIntersects } from '../gfit/checks';
+import type { FoldConstraint } from './fold-guide';
 import type { BoxMm, PtMm } from '../../types';
 import { bboxOf, dist, pointInPoly, signedArea } from '../geom';
 import { samples } from '../guard/geometry';
@@ -54,7 +56,7 @@ function outsideBand(inner?: PtMm[], outer?: PtMm[], native = false) {
   return (p: PtMm) => low(p) || high(p);
 }
 
-function familyMarks(marks: Mark[], unnamed: PtMm[]) {
+function familyMarks(marks: Mark[], unnamed: PtMm[], skip?: Map<string, FoldConstraint>) {
   const grid = new PointIndex(0.4, marks),
     shared = new Map<string, PtMm>(),
     own = new Map<string, PtMm[]>();
@@ -91,6 +93,7 @@ function familyMarks(marks: Mark[], unnamed: PtMm[]) {
         other = unnamed.concat([...nearby.values()]);
         partners.set(size, other);
       }
+      const fold = skip?.get(size);
       const raw = fragmentRing(
         row,
         common,
@@ -98,8 +101,11 @@ function familyMarks(marks: Mark[], unnamed: PtMm[]) {
         centre,
         check,
         bad ? (p) => (bad(p) ? 50 : 0) : undefined,
+        fold?.skip,
       );
-      if (raw && raw.length >= 3) return finishRing(raw);
+      if (!raw || raw.length < 3) return;
+      const ring = finishRing(raw);
+      if (ring && (!fold || (fold.inside(ring) && !selfIntersects(ring)))) return ring;
     },
   };
 }
@@ -126,7 +132,7 @@ export function prepareContourBuilder(layers: Map<string, PtMm[]>, paths: Path[]
     seenPaths.add(k);
     return true;
   });
-  return (inputs: Input[], check: () => void) => {
+  return (inputs: Input[], check: () => void, skip?: Map<string, FoldConstraint>) => {
     const closed = inputs.filter((c) => c.outer.length >= 3);
     const result = new Map<string, Outline>();
     if (!closed.length) return result;
@@ -141,6 +147,7 @@ export function prepareContourBuilder(layers: Map<string, PtMm[]>, paths: Path[]
       familyMarks(
         marks.filter((p) => inside(p, box, r)),
         unnamed.filter((p) => inside(p, box, r)),
+        skip,
       );
     const local = unique.filter((path) =>
       path.points.some((p, i) => i % 10 === 0 && inside(p, box, 40)),
