@@ -105,3 +105,5 @@ commit marker.
 ## Docs
 
 Deeper architecture notes live in `docs/` (e.g. `docs/analytics-dashboard.md` covers the analytics dashboard's data flow, period/compare semantics, and metric sources).
+
+Whiteboards (the FigJam-like canvas, its sync service and the backend spec): `src/components/managers/whiteboards/CLAUDE.md`.
