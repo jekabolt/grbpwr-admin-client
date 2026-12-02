@@ -17,6 +17,7 @@
 //                `_L` drawn + `_R` = its mirror across the grain (G12), ppg per hand;
 //   7. growth  — cut area must not shrink with size (G8; a plateau within 0.5 % passes) → 'non-monotone' when > 2 sizes.
 
+import { tileFeatureExclusions } from './tile-feature-exclusions';
 import { compatiblePrintedRegions } from '../printed-regions';
 import { liningCut } from '../pieces/material-cut';
 import { isMirrorSymmetric } from '../ai/geom';
@@ -766,6 +767,7 @@ function buildForMaterial(
   /** GRADE P1: per `${seed}:${rank}`, the notch bumps crossed by their chord (source frame). */
   const notchChords = new Map<string, NotchChord[]>();
   const notes: Record<PieceKey, string[]> = {};
+  const tilePaths = tileFeatureExclusions(sheet);
   const textById = new Map(sheet.texts.map((t) => [t.id, t]));
 
   // ── sizes ───────────────────────────────────────────────────────────────────────────────
@@ -937,6 +939,7 @@ function buildForMaterial(
           ]),
         );
         const g = classifyFeatures(c0, set, sheet, {
+          tilePaths,
           sizeCount: run.sizes.length,
           region: famBox,
         }).find((f): f is GrainFeature => f.kind === 'grain');
@@ -1485,6 +1488,7 @@ function buildForMaterial(
       let f = featsOf.get(c);
       if (!f) {
         f = classifyFeatures(c, set, sheet, {
+          tilePaths,
           ...featOpts,
           folds: facingOf.get(c),
           ownClass: run.sizes[c.rank]?.classId ?? null,
@@ -2185,9 +2189,9 @@ function buildForMaterial(
           foldEvidence,
           askWhy ?? blockedHere.detail,
           opGrain ??
-            (classifyFeatures(largest, set, sheet).find((f) => f.kind === 'grain') as
-              | GrainFeature
-              | undefined) ??
+            (classifyFeatures(largest, set, sheet, { tilePaths }).find(
+              (f) => f.kind === 'grain',
+            ) as GrainFeature | undefined) ??
             null,
         );
         // L13: printed «cut on fold» and the sheet points at an edge the unfold fails across —

@@ -36,6 +36,7 @@ import type {
   Style,
 } from '../types';
 import { PATIMPORT } from '../types';
+import { tileFeatureExclusions } from './tile-feature-exclusions';
 import { drawnSeam, featuresOf } from './allowance';
 import { bboxOf, centroidOf, closestOnPolyline, dist, footOnSegment, pointInPolygon } from './geom';
 import { glyphCellKey, undashed } from './glyphs';
@@ -91,6 +92,7 @@ const GRAIN_STRENGTH: Record<GrainEvidenceKind, number> = {
 
 /** What the caller knows beyond the candidate: the sheet's size count and the family's box. */
 export type FeatureOpts = {
+  tilePaths?: ReadonlySet<number>;
   sizeCount?: number;
   region?: BoxMm;
   /** MOOD Ф3.3: this size's facing fold, as the family's check proved it (build.ts) — layer 8. */
@@ -165,6 +167,94 @@ export function notchFrom(seg: [PtMm, PtMm], outer: readonly PtMm[]): NotchFeatu
   };
 }
 
+type NotchLeg = { feature: NotchFeature; tip: PtMm | null; style: Chain['style'] };
+
+function triangleAt(tip: PtMm, a: PtMm, b: PtMm, outer: PtMm[]): PtMm | null {
+  const foot = footOnSegment(tip, a, b);
+  if (foot.d < 1 || foot.d > PATIMPORT.notchMaxMm || dist(foot.q, a) < 0.5 || dist(foot.q, b) < 0.5)
+    return null;
+  const edge = closestOnPolyline(foot.q, outer, true);
+  return edge.d <= PATIMPORT.snapMm ? edge.q : null;
+}
+
+/** One three-vertex path can encode the same mark, with or without a base stroke. */
+function trianglePath(ch: Chain, outer: PtMm[]): NotchFeature | null {
+  const pts =
+    ch.closed && ch.pts.length === 4 && dist(ch.pts[0], ch.pts[3]) <= 0.1
+      ? ch.pts.slice(0, 3)
+      : ch.pts;
+  if (pts.length !== 3) return null;
+  for (const i of ch.closed ? [0, 1, 2] : [1]) {
+    const tip = pts[i],
+      a = pts[(i + 1) % 3],
+      b = pts[(i + 2) % 3];
+    const left = notchFrom([a, tip], outer),
+      right = notchFrom([b, tip], outer);
+    if (!left || !right || dist(a, left.at) > 1 || dist(b, right.at) > 1) continue;
+    const at = triangleAt(tip, left.at, right.at, outer);
+    if (at)
+      return {
+        kind: 'notch',
+        at,
+        seg: [at, tip],
+        depthMm: dist(at, tip),
+        origin: 'detected',
+        ranges: ch.ranges,
+        confidence: Math.min(left.confidence, right.confidence),
+      };
+  }
+  return null;
+}
+
+/** Two separate strokes can draw one triangular notch. Both feet must be on the
+ * same straight edge with one shared tip projecting strictly between them. */
+function triangleNotches(legs: NotchLeg[], outer: PtMm[]): NotchFeature[] {
+  const tips = new Map<string, number[]>();
+  const peers = legs.map(() => [] as number[]);
+  const cell = 0.1; // endpoint coincidence, in mm
+  for (let i = 0; i < legs.length; i++) {
+    const a = legs[i];
+    if (!a.tip) continue;
+    const x = Math.floor(a.tip.x / cell),
+      y = Math.floor(a.tip.y / cell);
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const j of tips.get([x + dx, y + dy].join(',')) ?? []) {
+          const b = legs[j];
+          if (!b.tip || a.style !== b.style || dist(a.tip, b.tip) > cell) continue;
+          peers[i].push(j);
+          peers[j].push(i);
+        }
+      }
+    const key = [x, y].join(',');
+    if (tips.has(key)) tips.get(key)!.push(i);
+    else tips.set(key, [i]);
+  }
+  return legs.flatMap((leg, i) => {
+    const [j] = peers[i];
+    if (!leg.tip || peers[i].length !== 1 || peers[j].length !== 1) return [leg.feature];
+    const other = legs[j];
+    const tip = i < j ? leg.tip : other.tip!;
+    const at = triangleAt(
+      tip,
+      legs[Math.min(i, j)].feature.at,
+      legs[Math.max(i, j)].feature.at,
+      outer,
+    );
+    if (!at) return [leg.feature];
+    if (j < i) return [];
+    return [
+      {
+        ...leg.feature,
+        at,
+        seg: [at, leg.tip] as [PtMm, PtMm],
+        depthMm: dist(at, leg.tip),
+        ranges: [...leg.feature.ranges, ...other.feature.ranges],
+        confidence: Math.min(leg.feature.confidence, other.feature.confidence),
+      },
+    ];
+  });
+}
 /** A dart leg may stop this far short of the cut line (drawn to the seam line: ⅝" allowance), mm. */
 const DART_MOUTH_GAP_MM = 16;
 
@@ -299,13 +389,16 @@ export function classifyFeatures(
   for (const k of set.classes) for (const ch of k.chains) clsOf.set(ch, k);
   const walls = new Set(cand.walls);
   const wallCls = new Set(cand.walls.map((w) => clsOf.get(w)?.id));
+  const tilePaths = opts.tilePaths ?? (sheet && tileFeatureExclusions(sheet));
   const box = bboxOf(cand.outer);
   const pad = NOTCH_MAX_CHAIN_MM;
   const notchChains = new Set<number>();
 
+  const legs: NotchLeg[] = [];
   // notches: short chains anywhere near the outline (they cross it, so they are not "inside")
   for (const ch of set.chains) {
-    if (walls.has(ch.id) || ch.closed || ch.lengthMm > NOTCH_MAX_CHAIN_MM) continue;
+    if (walls.has(ch.id) || ch.lengthMm > NOTCH_MAX_CHAIN_MM * 3) continue;
+    if (ch.ranges.length && ch.ranges.every((r) => tilePaths?.has(r.path))) continue;
     const role = clsOf.get(ch.id)?.role;
     if (role === 'size' || role === 'seam' || role === 'ignore' || role === 'grain') continue;
     const b = bboxOf(ch.pts);
@@ -316,12 +409,24 @@ export function classifyFeatures(
       b.minY > box.maxY + pad
     )
       continue;
-    if (straightness(ch.pts) > 0.5) continue;
+    const triangle = trianglePath(ch, cand.outer);
+    if (triangle) {
+      notchChains.add(ch.id);
+      legs.push({ feature: triangle, tip: null, style: ch.style });
+      continue;
+    }
+    if (ch.closed || ch.lengthMm > NOTCH_MAX_CHAIN_MM || straightness(ch.pts) > 0.5) continue;
     const n = notchFrom([ch.pts[0], ch.pts[ch.pts.length - 1]], cand.outer);
     if (!n) continue;
     notchChains.add(ch.id);
-    out.push({ ...n, ranges: ch.ranges, confidence: role === 'notch' ? 1 : n.confidence });
+    const feature = { ...n, ranges: ch.ranges, confidence: role === 'notch' ? 1 : n.confidence };
+    const first = ch.pts[0],
+      last = ch.pts[ch.pts.length - 1];
+    const [base, tip] = dist(first, n.at) < dist(last, n.at) ? [first, last] : [last, first];
+    legs.push({ feature, tip: dist(base, n.at) <= 1 ? tip : null, style: ch.style });
   }
+
+  out.push(...triangleNotches(legs, cand.outer));
 
   // the chains inside that may carry a feature (another size's line, a seam, ignored: never)
   // N3: the seam line drawn in the outlines' own pen (one-pen sheets, wm M) is the seam, measured
@@ -330,6 +435,7 @@ export function classifyFeatures(
   for (const id of new Set(cand.inside)) {
     const ch = set.chains[id];
     if (!ch || notchChains.has(id) || seamIds.has(id)) continue;
+    if (ch.ranges.length && ch.ranges.every((r) => tilePaths?.has(r.path))) continue;
     const k = clsOf.get(id);
     const role = k?.role;
     if (role === 'size' && !wallCls.has(k?.id)) continue; // another size's line
