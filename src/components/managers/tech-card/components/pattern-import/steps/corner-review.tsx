@@ -1,3 +1,4 @@
+import { SharedOutlineDetails } from './shared-outline-review';
 import { sameReviewOutline } from 'lib/pattern-import/pieces/ink-contour/source-span';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from 'ui';
@@ -286,6 +287,7 @@ export function CornerReview({ api, candidate: c }: Props) {
 
 export function hasOutlineReview(session: ImportSessionApi['session']) {
   const families = session.pieces?.families ?? [];
+  if (families.some((f) => f.sharedOutline)) return true;
   const printed =
     Object.keys(session.chains?.printedInk ?? {}).length > 0 ||
     families.some((f) => f.candidates.some((c) => c.cornerBase));
@@ -310,26 +312,36 @@ export function OutlineDetails({
   return (
     <details open={expanded || undefined}>
       <summary>Outline details</summary>
-      {session.pieces.families.flatMap((f) =>
-        f.candidates
-          .filter((c) => !c.adjacentGrade && c.guard?.status !== 'ready')
-          .map((c) => (
-            <details
-              key={f.seed + ':' + c.rank}
-              data-review-seed={f.seed}
-              data-review-rank={c.rank}
-            >
-              <summary>
-                {names.get(f.seed) || `Piece ${f.seed}`} · size {labels.get(c.rank) ?? c.rank}
-                {c.operatorCorner ? ' · operator confirmed' : ''}
-              </summary>
-              {c.cornerBase ? (
-                <CornerReview api={api} candidate={c} />
-              ) : (
-                <p>Open · no supported contour available for this size.</p>
-              )}
-            </details>
-          )),
+      {session.pieces.families.map((f) =>
+        f.sharedOutline ? (
+          <SharedOutlineDetails
+            key={f.seed}
+            api={api}
+            family={f}
+            review={f.sharedOutline}
+            name={names.get(f.seed) || `Piece ${f.seed}`}
+          />
+        ) : (
+          f.candidates
+            .filter((c) => !c.adjacentGrade && c.guard?.status !== 'ready')
+            .map((c) => (
+              <details
+                key={f.seed + ':' + c.rank}
+                data-review-seed={f.seed}
+                data-review-rank={c.rank}
+              >
+                <summary>
+                  {names.get(f.seed) || `Piece ${f.seed}`} · size {labels.get(c.rank) ?? c.rank}
+                  {c.operatorCorner ? ' · operator confirmed' : ''}
+                </summary>
+                {c.cornerBase ? (
+                  <CornerReview api={api} candidate={c} />
+                ) : (
+                  <p>Open · no supported contour available for this size.</p>
+                )}
+              </details>
+            ))
+        ),
       )}
     </details>
   );

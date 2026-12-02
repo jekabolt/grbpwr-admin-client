@@ -983,7 +983,15 @@ export function useImportSession(deps: {
   async function dispatchRaw(ev: WizardEvent): Promise<void> {
     // SHAPE-KINK (Codex r2): a one-shape move is bound to the pieces it was made on — any event
     // that may change the sheet, the sizes or the pieces drops every move (asked again on check)
-    if (!SHAPE_FIX_KEEPS.has(ev.type) && Object.keys(iRef.current.shapeFixes ?? {}).length) {
+    if (
+      !SHAPE_FIX_KEEPS.has(ev.type) &&
+      Object.keys(iRef.current.shapeFixes ?? {}).length &&
+      !(
+        ev.type === 'piece-edits' &&
+        JSON.stringify(ev.edits.filter((e) => e.kind !== 'shared-outline')) ===
+          JSON.stringify(iRef.current.edits.filter((e) => e.kind !== 'shared-outline'))
+      )
+    ) {
       iRef.current = { ...iRef.current, shapeFixes: {} };
       patchInputs({ shapeFixes: {} });
     }
@@ -1271,13 +1279,19 @@ export function useImportSession(deps: {
             patch({ step: 'meaning', reviewingOutlines: true });
           return;
         case 'piece-edits': {
+          const reviewEdits = [...ev.edits, ...iRef.current.edits];
+          const sharedReview = reviewEdits.some((e) => e.kind === 'shared-outline');
           const refreshDetails =
             !!sRef.current.semantics &&
-            [...ev.edits, ...iRef.current.edits].some((e) => e.kind === 'corner');
+            (sharedReview || reviewEdits.some((e) => e.kind === 'corner'));
           const next = { ...iRef.current, edits: ev.edits };
-          patchInputs({ edits: ev.edits });
           const out = await run('pieces', piecesInput(next));
-          patch({ pieces: out });
+          iRef.current = next;
+          patchInputs({ edits: ev.edits });
+          patch({
+            pieces: out,
+            ...(sharedReview ? { semantics: null, fabrics: null, draft: null, gate: {} } : {}),
+          });
           settleToPieces();
           if (refreshDetails) patch({ semantics: await run('semantics', semanticsInput()) });
           return;
@@ -2779,6 +2793,10 @@ export function useImportSession(deps: {
     /** A9 (Codex #4): some AI answers were asked before an edit — "ask the AI again" refreshes them. */
     pageRolesStale: pageHints.current.some((h) => h.stale),
     som,
+    sharedOutlinePage: async (seed: SeedId, key: string) => {
+      const id = workerId();
+      return id == null ? null : client.run(id, 'shared-outline-page', { seed, key }, () => {});
+    },
     previewCorner: async (edit: StageIO['corner-preview']['in']) => {
       const id = workerId();
       if (id == null) throw new Error('No active drawing.');

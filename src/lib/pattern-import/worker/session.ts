@@ -1,3 +1,4 @@
+import { renderOutlinePage } from '../adapters/pdf/render';
 import { previewCorner } from '../pieces/ink-contour/corner';
 // One import session = one wizard run (08-CONTRACT §4.1). The session owns the heavy artifacts —
 // file bytes (blob store), the extracted docs, the assembled sheet, the DXF fast path, the stage
@@ -161,6 +162,7 @@ import { asidesOf, blobOf, faceMap, faceSeedsOf, type FaceMap } from '../pieces/
 import { dartLegsDrawn, provenDarts } from '../pieces/darts';
 import { byMeasureSeeds, codeTextSeeds } from '../pieces/seeds';
 import { selectPrintedContours } from '../pieces/ink-contour/select';
+import { applySharedOutlineChoices, reviewSharedOutlines } from '../pieces/shared-outline';
 import { judgePdfFamilies } from '../pieces/guard';
 import {
   applyPrintedSizes,
@@ -416,6 +418,8 @@ export class Session {
   private pieceSession: PieceSession | null = null;
   private pieceWallEdits: WallPieceEdit[] = [];
   private pieceKey = '';
+  /** The reviewed drawing is immutable until a geometry input or an upstream stage changes. */
+  private sharedReviewBase?: { input: string; output: StageIO['pieces']['out'] };
   private run: SizeRun | null = null;
   private sizeMap: SizeMap | null = null;
   /** pieces/grade (H1): sizes the sheet draws (sizes stage); the pieces stage fails closed on it. */
@@ -592,6 +596,7 @@ export class Session {
       this.sheetRead = null;
       this.sheetAnswers = {};
       this.pieceKey = '';
+      this.sharedReviewBase = undefined;
       this.modelClaims = new Map();
       this.pieceVariant = null;
     }
@@ -630,6 +635,13 @@ export class Session {
           return this.chainsStage(input as StageIO['chains']['in'], ctx);
         case 'sizes':
           return this.sizesStage(input as StageIO['sizes']['in']);
+        case 'shared-outline-page': {
+          const { seed, key } = input as StageIO['shared-outline-page']['in'];
+          const offer = this.families?.find((f) => f.seed === seed)?.sharedOutline;
+          if (!offer || offer.key !== key) return null;
+          const blob = this.blobs.get(`file:${offer.source.file}`);
+          return blob ? renderOutlinePage(await blob.arrayBuffer(), offer.source.page) : null;
+        }
         case 'corner-preview': {
           const edit = input as StageIO['corner-preview']['in'];
           const c = this.families
@@ -1571,6 +1583,16 @@ export class Session {
   private piecesStage(input: StageIO['pieces']['in'], ctx: StageCtx): StageIO['pieces']['out'] {
     const sheet = this.sheet;
     if (!sheet) throw new ImportError('out-of-order', 'assemble the sheet first', 'pieces');
+    const geometryEdits = input.edits.filter((e) => e.kind !== 'shared-outline');
+    const geometryKey = () => JSON.stringify({ ...input, edits: geometryEdits });
+    const cached = this.sharedReviewBase;
+    if (cached && cached.input === geometryKey()) {
+      ctx.checkCancel();
+      const families = applySharedOutlineChoices(cached.output.families, input.edits);
+      this.families = families;
+      return { ...cached.output, families };
+    }
+    this.sharedReviewBase = undefined;
     if (this.fast) {
       if (input.edits.length || input.seeds?.some((s) => s.origin === 'click'))
         throw new ImportError(
@@ -1714,7 +1736,7 @@ export class Session {
     this.pieceWallEdits = wallEdits;
     this.pieceKey = key;
     const set = base;
-    const edits = input.edits.filter((e) => e.kind !== 'corner' && !isWallEdit(e));
+    const edits = geometryEdits.filter((e) => e.kind !== 'corner' && !isWallEdit(e));
     const finalize = edits.length
       ? (state: PieceSession) => finalizePieces(state, edits)
       : finalizePieces;
@@ -1736,10 +1758,20 @@ export class Session {
         base,
         run,
         this.guardPages ?? [],
-        input.edits,
+        geometryEdits,
         opts.snapMm,
         () => ctx.checkCancel(),
         this.sizeMap ?? undefined,
+      );
+      families = reviewSharedOutlines(
+        families,
+        sheet,
+        seeds,
+        run,
+        this.sizeMap,
+        this.files,
+        expected?.n,
+        opts.variant,
       );
     }
     // VARIANTS: the pieces a model's own label block claims (D3: inside exactly one piece AND
@@ -1826,7 +1858,7 @@ export class Session {
     // fill's answer: the solver reads the whole sheet either way)
     if (!appended) this.gradeAmbiguities = ps.diag?.grade?.ambiguities ?? [];
     else if (ps.diag?.grade) this.gradeAmbiguities = ps.diag.grade.ambiguities;
-    return {
+    const output = {
       seeds: shown,
       families,
       sheets: this.sheetRead,
@@ -1836,6 +1868,12 @@ export class Session {
       setAside,
       asideEvidence,
     };
+    if (families.some((f) => f.sharedOutline)) {
+      this.sharedReviewBase = { input: geometryKey(), output };
+      this.families = applySharedOutlineChoices(families, input.edits);
+      return { ...output, families: this.families };
+    }
+    return output;
   }
 
   // ── semantics (F5) ────────────────────────────────────────────────────────────────────────

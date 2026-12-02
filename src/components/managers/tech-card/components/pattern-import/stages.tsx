@@ -37,6 +37,7 @@ export const STAGE_GLYPH: Record<StageState, string> = {
 export const PHASE_OF: Record<StageName, string> = {
   extract: 'reading the files',
   clean: 'reading the files',
+  'shared-outline-page': 'opening the source PDF page',
   'corner-preview': 'checking the corner',
   'render-pages': 'reading the files',
   scale: 'building the sheet',
@@ -59,6 +60,7 @@ export const STAGE_WORD: Record<string, string> = {
   sizes: 'reading sizes',
   pieces: 'finding pieces',
   'render-som': 'naming pieces',
+  'shared-outline-page': 'opening the source PDF page',
   'corner-preview': 'checking the corner',
   'render-pages': 'drawing the pages for the AI',
   semantics: 'building pieces',

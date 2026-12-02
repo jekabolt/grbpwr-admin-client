@@ -1,3 +1,4 @@
+import { SharedOutlineDetails } from './shared-outline-review';
 import { CornerReview, hasOutlineReview } from './corner-review';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -2968,7 +2969,19 @@ export function PiecesStep({
               Open outline details
             </Button>
           )}
-          {heldSizes.length > 0 && (
+          {selected?.sharedOutline && (
+            <SharedOutlineDetails
+              key={selected.seed}
+              api={api}
+              family={selected}
+              review={selected.sharedOutline}
+              name={
+                out.seeds.find((s) => s.id === selected.seed)?.text?.text ||
+                `Piece ${selected.seed}`
+              }
+            />
+          )}
+          {!selected?.sharedOutline && heldSizes.length > 0 && (
             <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
               <Text size='micro' component='span'>
                 sizes to check
@@ -2987,7 +3000,7 @@ export function PiecesStep({
               )}
             </div>
           )}
-          {selectedSize?.cornerBase && (
+          {!selected?.sharedOutline && selectedSize?.cornerBase && (
             <CornerReview
               key={selectedSize.seed + ':' + selectedSize.rank}
               api={api}

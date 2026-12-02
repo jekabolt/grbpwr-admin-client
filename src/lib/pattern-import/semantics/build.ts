@@ -2574,9 +2574,18 @@ function buildForMaterial(
         },
       ];
     });
+    const shared = p.fam.sharedOutline;
+    const sharedConfirmed =
+      shared?.confirmed &&
+      shared.sizes.length === p.fam.candidates.length &&
+      shared.sizes.every((s) => {
+        const card = cardOfRank.get(s.rank);
+        return card?.sizeId === s.id && card.token === s.token;
+      });
     const confirmed = p.fam.candidates.flatMap((c) => {
       const card = cardOfRank.get(c.rank);
-      return c.operatorCorner && card ? [{ size: card.token, points: c.operatorCorner }] : [];
+      const points = sharedConfirmed ? c.outer : c.operatorCorner;
+      return points && card ? [{ size: card.token, points }] : [];
     });
     if (confirmed.length && out.length) out[0].operatorReferences = confirmed;
     if (references.length && out.length) out[0].gradeReferences = references;

@@ -1544,7 +1544,16 @@ export type VariantMark = {
   why?: string;
 };
 
+export type SharedOutlineReview = {
+  key: string;
+  source: PathSource;
+  label: IRText;
+  sizes: { rank: number; label: string; token: string; id: number }[];
+  confirmed: boolean;
+};
+
 export type PieceFamily = {
+  sharedOutline?: SharedOutlineReview;
   /** Inclusive source ranks printed in this region of a multi-size sheet. */
   printedSizeRange?: [number, number];
   seed: SeedId;
@@ -1588,6 +1597,7 @@ export type FillPiecesFn = (
 ) => PieceFamily[];
 
 export type PieceEdit =
+  | { kind: 'shared-outline'; seed: SeedId; key: string }
   | ({
       kind: 'corner';
       seed: SeedId;
@@ -3244,6 +3254,7 @@ export type StageName =
   | 'semantics'
   | 'fabrics'
   | 'render-som'
+  | 'shared-outline-page'
   | 'corner-preview'
   /** A9 side stage: page thumbnails + stats for the AI page-role call (invalidates nothing). */
   | 'render-pages'
@@ -3251,6 +3262,7 @@ export type StageName =
 
 /** Input/output of each stage as the worker sees them (session-held artifacts by id). */
 export type StageIO = {
+  'shared-outline-page': { in: { seed: SeedId; key: string }; out: Blob | null };
   'corner-preview': {
     in: Extract<PieceEdit, { kind: 'corner' }>;
     out: import('./pieces/ink-contour/corner').CornerPreview;
