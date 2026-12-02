@@ -52,6 +52,12 @@ describe('source-backed fill retrace', () => {
         expect(result?.at(-1)).toEqual(result?.[0]);
       }
   });
+  it('keeps derived segments away from both the old and new corner', () => {
+    const check = (pts: typeof ring) =>
+      restoreRetracedCorner(ring, [native()], 'S', undefined, [{ pts }], 0.3);
+    expect(check([pt(14, 4), pt(15, 4)])?.points).toEqual(ring.filter((p) => p !== misplaced));
+    expect(check([pt(14, 10.1), pt(15, 10.1)])).toEqual({ at: pivot });
+  });
   it('keeps unresolved reversals for review and leaves a real notch alone', () => {
     const competing = native(10.1);
     expect(restoreRetracedCorner(ring, [native(), competing], 'S')).toEqual({ at: pivot });

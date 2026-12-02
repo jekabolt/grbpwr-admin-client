@@ -2,7 +2,7 @@ import { WorkBudget } from '../../adapters/budget';
 import { apply, invert } from '../../adapters/raster/affine';
 import type { PtMm } from '../../types';
 import { printedMitre } from '../clipped-mark-loop';
-import { dist, retracedTips, segNearest } from '../geom';
+import { bboxOf, dist, retracedTips, segNearest } from '../geom';
 import { selfIntersects } from '../gfit/checks';
 import { dot, sub, unit } from '../grade/vec';
 import { nativeRetraceCorners, type GuardPage } from '../guard/pdf-ink';
@@ -60,6 +60,8 @@ export function restoreRetracedCorner(
   pages: GuardPage[],
   label: string,
   file?: string,
+  derived?: { pts: PtMm[] }[],
+  snap = 0,
 ) {
   const closed = ring.length > 1 && dist(ring[0], ring[ring.length - 1]) === 0;
   const n = ring.length - Number(closed);
@@ -117,6 +119,21 @@ export function restoreRetracedCorner(
   }
   const vertex = vertices[0];
   if (!vertex || vertices.some((p) => dist(p, vertex) > registration)) return { at };
+  // The recorded grade or bridge may support another part of this outline.
+  // Both the old and new segments lie inside this box, including their end anchors.
+  if (derived?.length) {
+    const patch = bboxOf([left, right, at, ring[omit], vertex]);
+    for (const edge of derived) {
+      const box = bboxOf(edge.pts);
+      if (
+        box.maxX >= patch.minX - snap &&
+        box.minX <= patch.maxX + snap &&
+        box.maxY >= patch.minY - snap &&
+        box.minY <= patch.maxY + snap
+      )
+        return { at };
+    }
+  }
   const points = ring
     .slice(0, n)
     .flatMap((p, i) =>

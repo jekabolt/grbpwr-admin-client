@@ -309,14 +309,21 @@ export function selectPrintedContours(
         c.liningCut ||
         c.operatorCorner ||
         c.gapRecovery ||
-        c.repair ||
-        c.derived?.length ||
+        (c.repair && !c.derived?.length) ||
+        c.derived?.some((edge) => edge.pts.length < 2) ||
         edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
       )
         return c;
       const label =
         set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
-      const fix = restoreRetracedCorner(c.outer, pages, label, size.file ?? undefined);
+      const fix = restoreRetracedCorner(
+        c.outer,
+        pages,
+        label,
+        size.file ?? undefined,
+        c.derived,
+        snap,
+      );
       if (!fix) return c;
       const held: PieceCandidate = {
         ...c,
