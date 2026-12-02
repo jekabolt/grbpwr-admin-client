@@ -1,3 +1,4 @@
+import { printedCrossings, restoreCrossingMarks } from './crossing-marks';
 import { restoreNativeTurns } from './native-turns';
 import { selfIntersects } from '../gfit/checks';
 import { interiorFoldEdges, printedFoldGuides } from './fold-guide';
@@ -152,6 +153,7 @@ export function selectPrintedContours(
     sizes: p.sizes.flatMap((s) => (renamed.has(s) ? [renamed.get(s)!] : [])),
   }));
   const build = prepareContourBuilder(layers, paths, sources.unnamed);
+  const crossings = new Map<string, ReturnType<typeof printedCrossings>>();
   let mitres: ReturnType<typeof mitreSources> | undefined;
   let ordered: ReturnType<typeof orderedRuns> | undefined;
   const judge = prepareGuard(sheet, set, run, layers);
@@ -241,6 +243,20 @@ export function selectPrintedContours(
             judge(points, size.label).status === 'ready'
           )
             ring = { ...ring, points };
+          const sourceLabel =
+            set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
+          let runs = crossings.get(sourceLabel);
+          if (!runs) {
+            runs = printedCrossings(pages, sourceLabel);
+            crossings.set(sourceLabel, runs);
+          }
+          const corrected = restoreCrossingMarks(ring.points, runs);
+          if (
+            corrected !== ring.points &&
+            judge(ring.points, size.label).status === 'ready' &&
+            judge(corrected, size.label).status === 'ready'
+          )
+            ring = { ...ring, points: corrected };
         } catch (error) {
           if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
         }
