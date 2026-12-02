@@ -17,6 +17,7 @@
 //                `_L` drawn + `_R` = its mirror across the grain (G12), ppg per hand;
 //   7. growth  — cut area must not shrink with size (G8; a plateau within 0.5 % passes) → 'non-monotone' when > 2 sizes.
 
+import { compatiblePrintedRegions } from '../printed-regions';
 import { liningCut } from '../pieces/material-cut';
 import { isMirrorSymmetric } from '../ai/geom';
 import { chainView, partAt, sheetView } from '../assemble/composite';
@@ -1174,7 +1175,8 @@ function buildForMaterial(
 
   // ── pass 2: geometry per family ─────────────────────────────────────────────────────────
   const pieces: PieceSpec[] = [];
-  const walls = new Map<string, WallMap[]>(); // identity → per rank
+  const sourceWalls = new Map<PieceSpec, WallMap[]>();
+  const sourceNotes = new Map<PieceSpec, string[]>(); // identity → per rank
   let done = 0;
   for (const p of preps) {
     progress?.(done++, preps.length, p.name.code);
@@ -2419,6 +2421,12 @@ function buildForMaterial(
       });
 
     const base = {
+      ...(p.fam.printedSizeRange &&
+      name.nameOrigin === 'text' &&
+      !name.fromNote &&
+      p.cands.some(({ c }) => textsOf(c, textById).some((t) => t.trim() === name.displayName))
+        ? { printedSizeRange: p.fam.printedSizeRange }
+        : {}),
       code: name.code,
       displayName: name.displayName,
       nameOrigin: name.nameOrigin,
@@ -2470,9 +2478,9 @@ function buildForMaterial(
         pairOf: other.pairOf,
         sizes: mirrored,
       });
-      walls.set(drawn.identity, wallMaps);
-      walls.set(
-        other.identity,
+      sourceWalls.set(out[0], wallMaps);
+      sourceWalls.set(
+        out[1],
         wallMaps.map((w, i) => ({
           ...w,
           t: compose(reflection(sizes[i].grain!.a, sizes[i].grain!.b), w.t),
@@ -2489,7 +2497,7 @@ function buildForMaterial(
         pairOf: me.pairOf,
         sizes,
       });
-      walls.set(me.identity, wallMaps);
+      sourceWalls.set(out[0], wallMaps);
     } else {
       if (name.hand && ov.pairHand === undefined)
         pieceNotes.push(
@@ -2505,7 +2513,7 @@ function buildForMaterial(
         pairOf: null,
         sizes,
       });
-      walls.set(one.identity, wallMaps);
+      sourceWalls.set(out[0], wallMaps);
     }
     // grammar (G11) with the pair exemption; size tokens never in the identity
     let gram: string | null = null;
@@ -2528,7 +2536,6 @@ function buildForMaterial(
         hand: mode === 'drawn' && twin != null ? hand : null,
         twin: mode === 'drawn' && twin != null ? twin : null,
       });
-      for (const s of out) walls.delete(s.identity);
       continue;
     }
     // BACK-VARIANT: asked last — after the piece's other questions and the file's name clashes
@@ -2555,7 +2562,7 @@ function buildForMaterial(
     if (confirmed.length && out.length) out[0].operatorReferences = confirmed;
     if (references.length && out.length) out[0].gradeReferences = references;
     for (const s of out) {
-      notes[s.identity] = pieceNotes;
+      sourceNotes.set(s, pieceNotes);
       pieces.push(s);
     }
     unproven.push(...unprovenHere);
@@ -2564,7 +2571,7 @@ function buildForMaterial(
   progress?.(preps.length, preps.length);
 
   // ── unique identities (the card's alias index is case-insensitive) ─────────────────────
-  const seen = new Map<string, SeedId>();
+  const seen = new Map<string, PieceSpec[]>();
   // Codex N3: the two sides of a drawn pair must agree on the count (a left ×2 / right ×1 export
   // would cut a garment wrong silently) — else both are asked
   for (const [a, b] of twinOf) {
@@ -2598,7 +2605,7 @@ function buildForMaterial(
   for (const s of pieces) {
     const k = s.identity.toLowerCase();
     const prev = seen.get(k);
-    if (prev != null && prev !== s.seed) {
+    if (prev?.some((other) => other.seed !== s.seed && !compatiblePrintedRegions(other, s))) {
       dupSeeds.add(s.seed);
       block(
         s.seed,
@@ -2608,7 +2615,7 @@ function buildForMaterial(
       );
       continue;
     }
-    seen.set(k, s.seed);
+    seen.set(k, [...(prev ?? []), s]);
   }
   for (const s of pieces) {
     if (dupSeeds.has(s.seed)) continue;
@@ -2622,8 +2629,6 @@ function buildForMaterial(
       block(s.seed, 'notch-variant', ask.question, blockedNameOf(s));
       notchVariantAsks.push({ seed: s.seed, identity: s.identity, ...ask });
     }
-    walls.delete(s.identity);
-    delete notes[s.identity];
   }
   // a drawn hand whose twin was blocked must not be written alone (G12: sibling not in the file)
   for (let changed = true; changed; ) {
@@ -2651,6 +2656,11 @@ function buildForMaterial(
   }
 
   // ── walls for the gate ──────────────────────────────────────────────────────────────────
+  const walls = new Map<string, WallMap[]>();
+  for (const s of unique) {
+    walls.set(s.identity, [...(walls.get(s.identity) ?? []), ...(sourceWalls.get(s) ?? [])]);
+    notes[s.identity] = [...new Set([...(notes[s.identity] ?? []), ...(sourceNotes.get(s) ?? [])])];
+  }
   const famBySeed = new Map(families.map((f) => [f.seed, f]));
   /** The source candidate behind a written identity × rank and the map into its frame. */
   const sourceOf = (identity: string, rank: number) => {

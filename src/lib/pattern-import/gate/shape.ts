@@ -119,7 +119,12 @@ export function shapeFamilies(ctx: GateCtx): {
     if (h) {
       const t = h.first;
       failed.push(...h.held.map((i) => rows[i].block));
-      issues.push(...issuesOf(identity, bs[0].spec?.seed ?? null, rows, h, free ?? sh));
+      issues.push(
+        ...issuesOf(identity, bs[0].spec?.seed ?? null, rows, h, free ?? sh).map((issue) => ({
+          ...issue,
+          seed: bs.find((b) => b.mb.sizeToken === issue.size)?.size?.sourceSeed ?? issue.seed,
+        })),
+      );
       const why = `(${t.what.slice(8)}: a bump, dip, step or kink in one size only)`;
       if (!h.canonical)
         notes.push(

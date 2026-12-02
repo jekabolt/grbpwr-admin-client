@@ -6,7 +6,9 @@ export type ShapeMoveResult = { ok: boolean; reason: string | null };
 
 type Sess = {
   gate: Record<string, GateReport>;
-  semantics?: { pieces: readonly Pick<PieceSpec, 'identity' | 'seed'>[] } | null;
+  semantics?: {
+    pieces: readonly (Pick<PieceSpec, 'identity' | 'seed'> & Partial<Pick<PieceSpec, 'sizes'>>)[];
+  } | null;
 };
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -28,8 +30,10 @@ export function shapeSeedOf(s: Sess, identity: string, size: string): SeedId | n
   const x = shapeIssueOf(s, identity, size);
   if (x?.seed != null) return x.seed;
   const bare = identity.replace(/^LIN_/i, '');
-  const p = (s.semantics?.pieces ?? []).find(
+  const candidates = (s.semantics?.pieces ?? []).filter(
     (q) => same(q.identity, identity) || same(q.identity, bare),
   );
-  return p ? p.seed : null;
+  if (candidates.length === 1) return candidates[0].seed;
+  const matching = candidates.filter((p) => p.sizes?.some((z) => same(z.sizeToken, size)));
+  return matching.length === 1 ? matching[0].seed : null;
 }

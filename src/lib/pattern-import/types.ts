@@ -1778,6 +1778,7 @@ export type PairHand = 'L' | 'R';
 
 /** The final, per-identity description — what the writer turns into blocks. */
 export type PieceSpec = {
+  printedSizeRange?: [number, number];
   /** Verified grade references in the drawn piece's frame; excluded from the cut-size list. */
   operatorReferences?: { size: string; points: PtMm[] }[];
   gradeReferences?: { size: string; from: [string, string]; points: PtMm[] }[];
@@ -1872,6 +1873,8 @@ export type ShapeIssue = {
 };
 
 export type PieceSizeSpec = {
+  /** Original region when separate printed size regions share one export identity. */
+  sourceSeed?: SeedId;
   rank: number;
   sizeToken: string; // card token written into the block name
   sizeId: number;

@@ -2249,7 +2249,9 @@ export class Session {
     const onePiece = this.fast ? null : this.onePieceOf;
     // SILENT (G26 / G8): the grade model reads the fill's nested size lines, as G24 does
     const grade = this.fast ? null : this.gradeOf;
-    const specOf = new Map(sem.pieces.map((p) => [p.identity, p]));
+    const specOf = new Map(
+      sem.pieces.flatMap((p) => p.sizes.map((z) => [`${p.identity}:${z.rank}`, p] as const)),
+    );
     // The fill's snapped outline votes which segments are this piece's — only where it is in the
     // spec's frame: the first identity of a seed (a derived `_R` is mirrored), not unfolded.
     const drawnOfSeed = new Map<number, string>();
@@ -2259,7 +2261,9 @@ export class Session {
     const wallsUsed = rawWalls
       ? (identity: string, rank: number): PtMm[][] | undefined => {
           const w = rawWalls(identity, rank);
-          const spec = specOf.get(identity);
+          const spec =
+            specOf.get(`${identity}:${rank}`) ??
+            sem.pieces.find((p) => p.identity === identity && p.ungraded);
           const size = spec?.sizes.find((z) => z.rank === rank) ?? spec?.sizes[0];
           if (!w || !spec || !size || this.fast) return w;
           const written = spec.allowance.meaning === 'seam' ? size.seam : size.cut;
@@ -2327,7 +2331,7 @@ export class Session {
           scope,
           pieces: sp.specs,
           sizes: input.sizes,
-          source: sourceFor(sp.specs),
+          source: sourceFor(sp.seeds.map((seed) => ({ seed }))),
           generator: input.generator,
           dialect: input.dialect,
           ...(input.autopilot ? { autopilot: input.autopilot } : {}),
