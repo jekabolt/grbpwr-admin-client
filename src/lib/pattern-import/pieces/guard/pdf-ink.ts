@@ -25,6 +25,8 @@ export type GuardPage = {
   styles: Style[];
   strokes: Stroke[];
   printedDashes?: PrintedDash[];
+  /** Original paint order, including operations that interrupt a perimeter. */
+  polygonPaint?: { paths: IRPath[]; clips?: IRPage['glyphClips']; straight: ReadonlySet<number> };
   glyphs?: NamedGlyph[];
   glyphClips?: IRPage['glyphClips'];
 };
@@ -54,11 +56,22 @@ export function collectGuardPages(docs: SourceDoc[], sheet: Pick<Sheet, 'poses'>
         });
     }
     const legend = pens.get(pose.file);
+    let polygonPaint: GuardPage['polygonPaint'];
+    if (legend?.dashes.length) {
+      const straight = new Set<number>();
+      for (const source of page.guardSources) {
+        const path = page.paths[source.path];
+        if (path && !source.curves?.length && !page.glyphCurves?.[path.id]?.length)
+          straight.add(path.id);
+      }
+      polygonPaint = { paths: page.paths, clips: page.glyphClips, straight };
+    }
     pages.push({
       pose,
       styles: page.styles,
       strokes,
       printedDashes: legend?.dashes,
+      polygonPaint,
       glyphClips: page.glyphClips,
       glyphs: legend?.tiles.length ? readGlyphInk(page, legend.tiles) : undefined,
     });
@@ -96,6 +109,18 @@ function matches(d: number[], keys: Key[]): Match[] {
     result.push({ key, error, scale });
   }
   return result.sort((a, b) => a.error - b.error || a.key.size.localeCompare(b.key.size));
+}
+
+/** Match the proportions of the complete dash period, including rotations of
+ * the starting dash. Two equally plausible sizes cannot identify a side. */
+export function polygonPen(style: Style, keys: Key[]): string | undefined {
+  if (!style.dash?.length || style.fill || !style.strokeRgb) return;
+  const [best, other] = matches(
+    style.dash,
+    keys.filter((key) => Math.abs(key.width - style.widthMm) < 0.02),
+  ).filter((match) => match.scale > 0.5 && match.scale < 2);
+  if (best && best.error < 0.06 && (!other || other.error - best.error > 0.015))
+    return best.key.size;
 }
 
 function samePen(a: Key, b: Key) {

@@ -1,3 +1,4 @@
+import { restoreNativePolygon } from './native-polygon';
 import { restoreDottedSpur } from './dotted-spur';
 import { restoreRetracedCorner } from './retraced-corner';
 import { printedCrossings, restoreCrossingMarks } from './crossing-marks';
@@ -267,11 +268,18 @@ export function selectPrintedContours(
       if (Math.abs(area) < PATIMPORT.minPieceAreaMm2) return c;
       // Judge the same oriented polygon that features, gates and the writer receive.
       const outline = area < 0 ? { ...ring, points: ring.points.slice().reverse() } : ring;
-      const guard = judge(outline.points, size.label);
+      const sampled = judge(outline.points, size.label);
+      // The sampling guard skips shared marks. This complete perimeter has
+      // independent evidence from the source pen for every side and turn.
+      const guard =
+        ring.source === 'native-polygon' && sampled.status === 'not-judged'
+          ? { status: 'ready' as const, issues: [] }
+          : sampled;
       if (guard.status !== 'ready') {
         if (
           guard.status === 'held' &&
           ring.source !== 'ordered-stroke' &&
+          ring.source !== 'native-polygon' &&
           (ring.source !== 'printed-marks' ||
             c.outcome !== 'closed' ||
             c.guard?.status !== 'not-judged' ||
@@ -508,7 +516,49 @@ export function selectPrintedContours(
         (c.outcome === 'closed' && c.guard?.status === 'held'
           ? { points: c.outer, guard: c.guard }
           : undefined);
-      if (!base) return c;
+      if (!base) {
+        const size = ranks.get(c.rank);
+        if (
+          !size ||
+          c.outcome !== 'closed' ||
+          c.guard?.status !== 'not-judged' ||
+          c.contourSource ||
+          c.operatorCorner ||
+          c.liningCut ||
+          c.gapOptions?.length ||
+          c.foldPanelAlternatives?.length ||
+          c.derived?.some((edge) => edge.kind === 'operator-bridge') ||
+          edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
+        )
+          return c;
+        const label =
+          set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
+        try {
+          const points = restoreNativePolygon(c.outer, pages, label, size.file ?? undefined);
+          if (!points) return c;
+          const seed = seeds.find((s) => s.id === c.seed);
+          if (
+            (seed && !pointInPoly(seed.at, points)) ||
+            seeds.some(
+              (s) => s.id !== c.seed && pointInPoly(s.at, points) && !pointInPoly(s.at, c.outer),
+            )
+          )
+            return c;
+          const next = accept(c, { source: 'native-polygon', points });
+          if (next === c) return c;
+          // Preserve independently identified marks for the semantics and DXF stages.
+          return {
+            ...next,
+            features: c.features,
+            notchMarks: c.notchMarks,
+            placeMarks: c.placeMarks,
+            materialMarkPaths: c.materialMarkPaths,
+          };
+        } catch (error) {
+          if (error instanceof Error && error.name === 'InputTooLarge') return c;
+          throw error;
+        }
+      }
       // Only a held mark assembly supplies the excursion. Both neighbouring
       // source sizes must already have independently accepted outlines.
       const size = ranks.get(c.rank);

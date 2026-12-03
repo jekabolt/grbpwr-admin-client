@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Chain, IRPath, LineClass, Style } from '../../types';
-import { readDashInk, type GuardPage } from './pdf-ink';
+import { polygonPen, readDashInk, type GuardPage } from './pdf-ink';
 
 it('follows a clipped cubic and only its aligned solid continuation, in sheet coordinates', () => {
   const pt = (x: number, y: number) => ({ x, y });
@@ -78,4 +78,24 @@ it('follows a clipped cubic and only its aligned solid continuation, in sheet co
   expect(ink.some((p) => p.y > 3)).toBe(true);
   expect(ink.some((p) => p.x > 32)).toBe(true);
   expect(ink.every((p) => p.x >= 22 && p.x <= 36 && p.y >= 0)).toBe(true);
+});
+
+it('identifies the size from the whole dash period, width and a unique legend match', () => {
+  const keys = [
+    { size: 'S', width: 0.3, dash: [4, 2, 1, 2] },
+    { size: 'M', width: 0.3, dash: [4, 1, 1, 2] },
+  ];
+  const pen: Style = {
+    id: 0,
+    strokeRgb: [0, 0, 0],
+    fill: false,
+    clip: null,
+    layer: null,
+    widthMm: 0.3,
+    dash: [1, 2, 4, 2].map((n) => n * 1.44),
+  };
+  expect(polygonPen(pen, keys)).toBe('S');
+  expect(polygonPen(pen, [...keys, { ...keys[0], size: 'L' }])).toBeUndefined();
+  expect(polygonPen({ ...pen, widthMm: 0.6 }, keys)).toBeUndefined();
+  expect(polygonPen({ ...pen, dash: [4, 2, 2, 1] }, keys)).toBeUndefined();
 });
