@@ -55,6 +55,7 @@ type Props = {
   context?: BoxMm;
   startWithSource?: boolean;
   referenceLabel?: string;
+  printedFragments?: PtMm[][];
   issue?: PtMm | null;
   issueLabel?: string;
   sizeLayers?: SizeLayers;
@@ -146,6 +147,7 @@ function Drawing({
   issueLabel = 'Review point',
   startWithSource = false,
   referenceLabel,
+  printedFragments,
   sizeLayers,
   before = EMPTY,
   beforeClosed = true,
@@ -177,6 +179,15 @@ function Drawing({
   const [camera, setCamera] = useState<Camera | null>(null);
   const [layer, setLayer] = useState<Layer>(startWithSource ? 'source' : 'overlay');
   const [neighbors, setNeighbors] = useState(true);
+  const [showReference, setShowReference] = useState(true);
+  const fragments = useMemo(
+    () =>
+      printedFragments
+        ?.filter((line) => line.length > 0)
+        .map((line) => 'M' + ptsAttr(line) + (line.length === 1 ? 'h0' : ''))
+        .join(''),
+    [printedFragments],
+  );
   const isolated = !!sizeLayers && layer !== 'source';
   const editingWithoutLayer = !sizeLayers && layer !== 'source' && (!!onPick || !!onDrag);
   const showOriginal = !isolated && !editingWithoutLayer;
@@ -292,7 +303,31 @@ function Drawing({
             Adjacent sizes
           </Button>
         )}
-        {!!(before.length || after.length) &&
+        {fragments && (
+          <Button
+            size='xs'
+            variant={layer === 'source' ? 'main' : 'secondary'}
+            aria-pressed={layer === 'source'}
+            onClick={() => setLayer(layer === 'source' ? 'overlay' : 'source')}
+          >
+            Source only
+          </Button>
+        )}
+        {fragments && referenceLabel && (
+          <Button
+            size='xs'
+            variant={showReference && layer !== 'source' ? 'main' : 'secondary'}
+            aria-pressed={showReference && layer !== 'source'}
+            onClick={() => {
+              setShowReference((shown) => layer === 'source' || !shown);
+              setLayer('overlay');
+            }}
+          >
+            {referenceLabel}
+          </Button>
+        )}
+        {!fragments &&
+          !!(before.length || after.length) &&
           (['source', 'before', 'after', 'overlay'] as const)
             .filter(
               (l) =>
@@ -491,7 +526,7 @@ function Drawing({
             strokeDasharray='5 4'
           />
         )}
-        {showAfter && after.length >= 2 && (
+        {showAfter && after.length >= 2 && (!referenceLabel || showReference) && (
           <>
             <AfterStroke
               points={blue}
@@ -514,6 +549,17 @@ function Drawing({
                 />
               ))}
           </>
+        )}
+        {fragments && layer !== 'source' && (
+          <path
+            aria-label='Size strokes on this piece'
+            d={fragments}
+            strokeLinecap='round'
+            fill='none'
+            stroke={SHEET_INK.blue}
+            strokeWidth={2}
+            vectorEffect='non-scaling-stroke'
+          />
         )}
         {issue && (
           <g pointerEvents='none' stroke={SHEET_INK.red} fill='none'>
@@ -585,6 +631,7 @@ function Drawing({
                   : source
                     ? `Sheet preview${pose ? ' · page ' + (pose.page + 1) : ''}`
                     : 'Source preview unavailable'}
+        {fragments && layer !== 'source' && ' · Possible size strokes in this region (solid blue)'}
         {drag
           ? drag.snapped
             ? ' · Snapped to size mark'

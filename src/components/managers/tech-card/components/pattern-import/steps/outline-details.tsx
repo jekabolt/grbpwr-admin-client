@@ -233,6 +233,7 @@ function ReviewWithoutBase({
     (c.outer.length ? c.bbox : undefined) ??
     seed?.face?.box ??
     row.family.printedSearchBox ??
+    (c.printedFragments?.length ? bboxOf(c.printedFragments.flat()) : undefined) ??
     (seed ? { minX: seed.at.x, maxX: seed.at.x, minY: seed.at.y, maxY: seed.at.y } : undefined);
   const reason = c.gradeDetail || (c.outcome === 'leak' ? leakReason(c) : row.reason);
   return (
@@ -259,7 +260,10 @@ function ReviewWithoutBase({
           after={reference?.points}
           afterClosed={!!reference}
           referenceLabel={reference?.name}
-          startWithSource={!before.length && !reference && !sizeLayers}
+          printedFragments={c.printedFragments}
+          startWithSource={
+            !before.length && !reference && !sizeLayers && !c.printedFragments?.length
+          }
           context={context}
         />
       )}

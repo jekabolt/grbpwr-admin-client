@@ -1215,6 +1215,8 @@ export type CountEvidence = {
 
 /** One closed contour for one seed at one size rank, snapped to vector chains. */
 export type PieceCandidate = {
+  /** Possible size strokes in this piece region. A review overlay, never a cut. */
+  printedFragments?: PtMm[][];
   cornerBase?: import('./pieces/ink-contour/corner').CornerBase;
   operatorCorner?: PtMm[];
   /** A locally accepted edit on an outline which still has faults. Review only. */

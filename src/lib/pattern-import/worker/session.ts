@@ -161,6 +161,7 @@ import { pointInPoly } from '../pieces/geom';
 import { asidesOf, blobOf, faceMap, faceSeedsOf, type FaceMap } from '../pieces/faces';
 import { dartLegsDrawn, provenDarts } from '../pieces/darts';
 import { byMeasureSeeds, codeTextSeeds } from '../pieces/seeds';
+import { locatePrintedFragments } from '../pieces/ink-contour/located-fragments';
 import { selectPrintedContours } from '../pieces/ink-contour/select';
 import { applySharedOutlineChoices, reviewSharedOutlines } from '../pieces/shared-outline';
 import { judgePdfFamilies } from '../pieces/guard';
@@ -1758,6 +1759,14 @@ export class Session {
         () => ctx.checkCancel(),
         this.sizeMap ?? undefined,
         fillSeeds,
+      );
+      families = locatePrintedFragments(
+        families,
+        fillSeeds,
+        run,
+        base,
+        sheet,
+        this.guardPages ?? [],
       );
       families = reviewSharedOutlines(
         families,
