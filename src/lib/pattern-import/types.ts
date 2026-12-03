@@ -107,6 +107,16 @@ export type Style = {
  * AFTER the scale step (a 1:1 pt→mm conversion until scale is confirmed).
  */
 export type IRPath = {
+  /** Non-butt PDF cap of an isolated straight printed mark. */
+  symbolCap?: number;
+  /** Paint-time pen for an isolated straight glyph with a known quadrilateral clip. */
+  motifPen?: {
+    cap: number;
+    radius: [number, number, number, number];
+    sagitta: number;
+    visible: PtMm[];
+  };
+
   /** Paint opacity or a soft mask prevents an exact printed-ink measurement. */
   unknownPaint?: true;
   /** Size of this PDF path when a printed sample identifies its dash or glyph. */
@@ -1217,7 +1227,12 @@ export type PieceCandidate = {
     worstMm: number;
   };
   /** Origin when the ready contour was selected from printed size ink. */
-  contourSource?: 'pdf-path' | 'printed-marks' | 'ordered-stroke' | 'native-polygon';
+  contourSource?:
+    | 'pdf-path'
+    | 'printed-marks'
+    | 'ordered-stroke'
+    | 'native-polygon'
+    | 'symbolic-rectangle';
   /** Verdict for the selected contour. */
   guard?: import('./pieces/guard').GuardVerdict;
   /** Separate, labelled material cut, with the shared printed marks and the straight original stroke. */

@@ -3,7 +3,21 @@ import { bboxOf, polyLen, signedArea } from '../pieces/geom';
 
 type Shape = { type: 's' | 'f' | 'fs'; per: number; area: number };
 export type Glyph = Shape & { c: PtMm; path: IRPath; outline: PtMm[] };
-export type Tile = { size: string; period: number; slots: (Shape & { dx: number; dy: number })[] };
+export type SymbolShape = {
+  width?: number;
+  cap?: number;
+  curves?: { anchor: number; steps: number }[];
+  closed?: boolean;
+  type: Shape['type'];
+  anchors: number;
+  points: PtMm[];
+};
+export type Tile = {
+  template?: SymbolShape[];
+  size: string;
+  period: number;
+  slots: (Shape & { dx: number; dy: number })[];
+};
 
 export function curvePoints(pts: PtMm[], curves: GuardCubic[] | undefined) {
   if (!curves?.length) return pts;
@@ -57,7 +71,29 @@ function alike(a: Shape, b: Shape) {
     Math.abs(a.area - b.area) < 0.08 * Math.max(a.area, b.area, 0.05)
   );
 }
-type SampleGlyph = Glyph & { x: number; y: number };
+export function symbolShape(
+  glyph: Glyph,
+  curves: GuardCubic[] = [],
+  project = (p: PtMm) => p,
+): SymbolShape {
+  const anchors = glyph.path.pts.filter((_, i) => !curves.some((c) => c.from < i && i < c.to));
+  return {
+    type: glyph.type,
+    ...(glyph.type === 's'
+      ? { width: glyph.area / glyph.per, cap: glyph.path.symbolCap ?? 0 }
+      : {}),
+    anchors: anchors.length,
+    closed: glyph.path.closed,
+    curves: curves.map((c, i) => ({
+      anchor:
+        c.from -
+        curves.slice(0, i).reduce((sum, earlier) => sum + earlier.to - earlier.from - 1, 0),
+      steps: c.to - c.from,
+    })),
+    points: [...anchors, ...curves.flatMap((c) => [c.c1, c.c2])].map(project),
+  };
+}
+type SampleGlyph = Glyph & { x: number; y: number; symbol: () => SymbolShape };
 function repeatingTile(row: SampleGlyph[], size: string, budget: WorkBudgetLike): Tile | null {
   // Read the step supported by the longest consecutive repeat. Periods of short
   // sequences of identical rings inside one larger tile lose to the complete row.
@@ -87,10 +123,15 @@ function repeatingTile(row: SampleGlyph[], size: string, budget: WorkBudgetLike)
   }
   if (!score) return null;
   const base = row[Math.floor(row.length / 3)];
-  const slots = row
-    .filter((g) => g.x - base.x >= -0.05 && g.x - base.x < period - 0.05)
-    .map((g) => ({ type: g.type, per: g.per, area: g.area, dx: g.x - base.x, dy: g.y - base.y }));
-  return { size, period, slots };
+  const cycle = row.filter((g) => g.x - base.x >= -0.05 && g.x - base.x < period - 0.05);
+  const slots = cycle.map((g) => ({
+    type: g.type,
+    per: g.per,
+    area: g.area,
+    dx: g.x - base.x,
+    dy: g.y - base.y,
+  }));
+  return { size, period, slots, template: cycle.map((g) => g.symbol()) };
 }
 export function readTiles(
   page: IRPage,
@@ -99,7 +140,11 @@ export function readTiles(
   dashes: Map<string, number>,
   budget: WorkBudgetLike,
 ) {
-  const glyphs = glyphsOf(page).map((g) => ({ ...g, ...project(g.c) }));
+  const glyphs = glyphsOf(page).map((g) => ({
+    ...g,
+    ...project(g.c),
+    symbol: () => symbolShape(g, page.glyphCurves?.[g.path.id], project),
+  }));
   const result: Tile[] = [];
   for (const row of rows) {
     budget.spend(glyphs.length + rows.length, 'legend rows');

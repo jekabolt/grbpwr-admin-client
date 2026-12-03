@@ -21,6 +21,7 @@ import { dist, pointInPoly, segNearest } from '../geom';
 type Stroke = Pick<IRPath, 'pts' | 'closed' | 'src' | 'style' | 'background'> &
   Pick<GuardSource, 'clip' | 'curves'> & { masks?: PtMm[][] };
 export type GuardPage = {
+  symbolic?: { page: IRPage; tiles: import('../../sizes/printed-glyph').Tile[] };
   pose: PagePose;
   styles: Style[];
   strokes: Stroke[];
@@ -71,6 +72,7 @@ export function collectGuardPages(docs: SourceDoc[], sheet: Pick<Sheet, 'poses'>
       styles: page.styles,
       strokes,
       printedDashes: legend?.dashes,
+      symbolic: legend?.tiles.length ? { page, tiles: legend.tiles } : undefined,
       polygonPaint,
       glyphClips: page.glyphClips,
       glyphs: legend?.tiles.length ? readGlyphInk(page, legend.tiles) : undefined,

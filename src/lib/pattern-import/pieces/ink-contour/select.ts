@@ -1,3 +1,4 @@
+import { symbolicRectangle } from './symbolic-rectangle';
 import { restoreNativePolygon } from './native-polygon';
 import { ringSelfIntersects } from 'lib/fusing-dxf/spline';
 import { inBox, ownPerimeter } from './own-perimeter';
@@ -307,7 +308,8 @@ export function selectPrintedContours(
       // The sampling guard skips shared marks. This complete perimeter has
       // independent evidence from the source pen for every side and turn.
       const guard =
-        ring.source === 'native-polygon' && sampled.status === 'not-judged'
+        (ring.source === 'native-polygon' || ring.source === 'symbolic-rectangle') &&
+        sampled.status === 'not-judged'
           ? { status: 'ready' as const, issues: [] }
           : sampled;
       if (guard.status !== 'ready') {
@@ -316,6 +318,7 @@ export function selectPrintedContours(
           guard.status === 'held' &&
           ring.source !== 'ordered-stroke' &&
           ring.source !== 'native-polygon' &&
+          ring.source !== 'symbolic-rectangle' &&
           (ring.source !== 'printed-marks' ||
             c.outcome !== 'closed' ||
             c.guard?.status !== 'not-judged' ||
@@ -606,7 +609,12 @@ export function selectPrintedContours(
         const label =
           set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
         try {
-          const points = restoreNativePolygon(c.outer, pages, label, size.file ?? undefined);
+          const native = restoreNativePolygon(c.outer, pages, label, size.file ?? undefined);
+          const points =
+            native ??
+            (!c.gapRecovery && !c.repair && !c.derived?.length
+              ? symbolicRectangle(c.outer, pages, label, size.file ?? undefined)
+              : undefined);
           if (!points) return c;
           const seed = seeds.find((s) => s.id === c.seed);
           if (
@@ -616,7 +624,10 @@ export function selectPrintedContours(
             )
           )
             return c;
-          const next = accept(c, { source: 'native-polygon', points });
+          const next = accept(c, {
+            source: native ? 'native-polygon' : 'symbolic-rectangle',
+            points,
+          });
           if (next === c) return c;
           // Preserve independently identified marks for the semantics and DXF stages.
           return {

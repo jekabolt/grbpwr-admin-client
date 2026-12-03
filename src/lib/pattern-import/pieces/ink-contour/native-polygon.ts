@@ -40,7 +40,7 @@ function uncovered(spans: Interval[], length: number) {
 
 // Test the entire source segment against the union of the 1 mm capsules of the
 // guide edges. Sampling only the endpoints would accept shortcuts across bends.
-function followsGuide(a: PtMm, b: PtMm, ring: PtMm[], budget: WorkBudget) {
+export function followsGuide(a: PtMm, b: PtMm, ring: PtMm[], budget: WorkBudget) {
   budget.spend(ring.length, 'native polygon guide edges');
   const length = dist(a, b);
   if (!length) return false;

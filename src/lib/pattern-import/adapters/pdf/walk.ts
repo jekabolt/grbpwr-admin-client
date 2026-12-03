@@ -11,7 +11,7 @@
 //  - pdf.js 4.10 `constructPath` args `[ops, flatArgs, minMax]`.
 // Clip is RECORDED on the style, never applied (contract §1, Codex H6).
 
-import { clipFill, convexQuad } from './clip-fill';
+import { clipFill, convexQuad, straightPenOutline } from './clip-fill';
 import { visibleEdges } from '../../pieces/source-visibility';
 import type {
   BoxMm,
@@ -75,6 +75,7 @@ export type WalkOut = {
 type GState = {
   ctm: M6;
   lw: number;
+  cap: number;
   dash: number[] | null;
   stroke: [number, number, number] | null;
   fill: [number, number, number] | null;
@@ -163,6 +164,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
   let st: GState = {
     ctm: base,
     lw: 1,
+    cap: 0,
     dash: null,
     stroke: [0, 0, 0],
     fill: [0, 0, 0],
@@ -345,7 +347,54 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
         if (Math.max(box.maxX - box.minX, box.maxY - box.minY) <= 30)
           out.glyphCurves[out.paths.length] = s.curves;
       }
+      let motifPen: IRPath['motifPen'];
+      if (
+        stroked &&
+        !filled &&
+        !s.closed &&
+        s.pts.length === 2 &&
+        !s.curves?.length &&
+        !st.dash?.length &&
+        pending.length === 1 &&
+        paper &&
+        st.glyphMasks?.length === 1 &&
+        st.glyphMasks[0].length === 4 &&
+        st.strokeOpacity === 1 &&
+        !st.softMask
+      ) {
+        const radius: [number, number, number, number] = [
+          (st.ctm[0] * st.lw) / 2,
+          (st.ctm[1] * st.lw) / 2,
+          (st.ctm[2] * st.lw) / 2,
+          (st.ctm[3] * st.lw) / 2,
+        ];
+        const poly = straightPenOutline(s.pts, { radius, cap: st.cap }, o.sagittaMm);
+        const quad = convexQuad(st.glyphMasks[0]);
+        if (poly && quad) {
+          const { minX: x, minY: y, maxX: r, maxY: t } = paper;
+          const visible = clipFill(poly, [
+            quad,
+            [
+              { x, y },
+              { x: r, y },
+              { x: r, y: t },
+              { x, y: t },
+            ],
+          ]);
+          if (visible) motifPen = { radius, cap: st.cap, sagitta: o.sagittaMm, visible };
+        }
+      }
       out.paths.push({
+        ...(st.cap &&
+        stroked &&
+        !filled &&
+        !st.dash?.length &&
+        !s.closed &&
+        s.pts.length === 2 &&
+        Math.hypot(s.pts[1].x - s.pts[0].x, s.pts[1].y - s.pts[0].y) <= 30
+          ? { symbolCap: st.cap }
+          : {}),
+        ...(motifPen ? { motifPen } : {}),
         ...(st.softMask || (filled && st.fillOpacity !== 1) || (stroked && st.strokeOpacity !== 1)
           ? { unknownPaint: true as const }
           : {}),
@@ -526,6 +575,9 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
       case OPS.endAnnotation:
         st = stack.pop() ?? st;
         break;
+      case OPS.setLineCap:
+        if (typeof a[0] === 'number') st.cap = a[0];
+        break;
       case OPS.setLineWidth:
         st.lw = a[0] as number;
         break;
@@ -535,6 +587,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
       case OPS.setGState:
         for (const [k, v] of (a[0] as [string, unknown][]) ?? []) {
           if (k === 'LW' && typeof v === 'number') st.lw = v;
+          else if (k === 'LC' && typeof v === 'number') st.cap = v;
           else if (k === 'D' && Array.isArray(v)) st.dash = dashOf(v[0]);
           else if (k === 'ca' && typeof v === 'number') st.fillOpacity = v;
           else if (k === 'CA' && typeof v === 'number') st.strokeOpacity = v;

@@ -510,6 +510,16 @@ export const applyScale: ApplyScaleFn = (doc, decision) => {
       })),
       paths: p.paths.map((q) => ({
         ...q,
+        ...(q.motifPen
+          ? {
+              motifPen: {
+                ...q.motifPen,
+                radius: q.motifPen.radius.map((v) => v * f) as [number, number, number, number],
+                sagitta: q.motifPen.sagitta * f,
+                visible: q.motifPen.visible.map((p) => ({ x: p.x * f, y: p.y * f })),
+              },
+            }
+          : {}),
         ...(q.visibleFill
           ? { visibleFill: q.visibleFill.map((p) => ({ x: p.x * f, y: p.y * f })) }
           : {}),

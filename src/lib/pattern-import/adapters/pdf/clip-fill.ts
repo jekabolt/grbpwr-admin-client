@@ -57,3 +57,55 @@ export function clipFill(pts: PtMm[], masks: PtMm[][]): PtMm[] | undefined {
   }
   return ring;
 }
+
+// The stroke is circular in PDF pen space, before the paint-time CTM. Construct
+// it there, including its caps, then use the same PDF clip as an opaque fill.
+export function straightPenOutline(
+  pts: PtMm[],
+  pen: Pick<NonNullable<import('../../types').IRPath['motifPen']>, 'cap' | 'radius'>,
+  sagitta: number,
+) {
+  if (pts.length !== 2) return;
+  const [a, b] = pts,
+    [xx, xy, yx, yy] = pen.radius,
+    det = xx * yy - xy * yx;
+  if (!det || !(sagitta > 0) || ![0, 1, 2].includes(pen.cap)) return;
+  const dx = b.x - a.x,
+    dy = b.y - a.y,
+    px = (yy * dx - yx * dy) / det,
+    py = (xx * dy - xy * dx) / det,
+    len = Math.hypot(px, py);
+  if (!len) return;
+  const ux = px / len,
+    uy = py / len;
+  const point = (p: PtMm, u: number, v: number) => {
+    const x = u * ux - v * uy,
+      y = u * uy + v * ux;
+    return { x: p.x + x * xx + y * yx, y: p.y + x * xy + y * yy };
+  };
+  if (pen.cap !== 1) {
+    const extension = pen.cap === 2 ? 1 : 0;
+    return [
+      point(a, -extension, -1),
+      point(b, extension, -1),
+      point(b, extension, 1),
+      point(a, -extension, 1),
+    ];
+  }
+  const radiusBound = Math.hypot(xx, xy, yx, yy);
+  const steps = Math.max(
+    2,
+    Math.ceil(Math.PI / (2 * Math.acos(Math.max(-1, 1 - Math.min(1, sagitta / radiusBound))))),
+  );
+  if (!Number.isFinite(steps) || steps > 4096) return;
+  const ring: PtMm[] = [];
+  for (const [end, angle] of [
+    [b, -Math.PI / 2],
+    [a, Math.PI / 2],
+  ] as const)
+    for (let i = 0; i <= steps; i++) {
+      const t = angle + (Math.PI * i) / steps;
+      ring.push(point(end, Math.cos(t), Math.sin(t)));
+    }
+  return ring;
+}
