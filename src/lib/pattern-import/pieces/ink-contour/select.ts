@@ -1,3 +1,4 @@
+import { restoreDottedSpur } from './dotted-spur';
 import { restoreRetracedCorner } from './retraced-corner';
 import { printedCrossings, restoreCrossingMarks } from './crossing-marks';
 import { restoreNativeTurns } from './native-turns';
@@ -555,6 +556,39 @@ export function selectPrintedContours(
           } catch (error) {
             if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
           }
+        }
+      }
+      // This base was assembled independently from printed marks. A rejected
+      // grade on the fill belongs to the old outline, never to the new one.
+      if (
+        size &&
+        base === heldAssembly.get(c.rank) &&
+        rings.get(size.label)?.source === 'printed-marks' &&
+        base.guard.issues.length === 1 &&
+        base.guard.issues[0].kind === 'spur' &&
+        !c.operatorCorner &&
+        !c.liningCut &&
+        !c.derived?.some((edge) => edge.kind !== 'grade-draw' && edge.kind !== 'grade-fill') &&
+        !c.gapRecovery &&
+        !c.gapOptions?.length &&
+        !edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
+      ) {
+        const label =
+          set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
+        try {
+          const points = restoreDottedSpur(
+            base.points,
+            base.guard.issues[0].at,
+            pages,
+            label,
+            size.file ?? undefined,
+          );
+          if (points && signedArea(points) > 0 && judge(points, size.label).status === 'ready') {
+            const result = accept(c, { source: 'printed-marks', points });
+            if (result.guard?.status === 'ready') return result;
+          }
+        } catch (error) {
+          if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
         }
       }
       const next: PieceCandidate = { ...c, cornerBase: base };
