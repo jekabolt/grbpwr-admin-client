@@ -56,6 +56,7 @@ function CornerEditor({
   const [issueIndex, setIssueIndex] = useState(saved?.issueIndex ?? initialIssue);
   const [manual, setManual] = useState(saved?.manual ?? false);
   const [pin, setPin] = useState<PtMm | undefined>(saved?.pin);
+  const [pointsOpen, setPointsOpen] = useState(false);
   const [slot, setSlot] = useState<number | null>(null);
   const [handles, setHandles] = useState<PtMm[]>(saved?.handles ?? []);
   const [gestures, setGestures] = useState<ElasticGesture[]>(saved?.gestures ?? []);
@@ -214,6 +215,7 @@ function CornerEditor({
     if (!saved) return;
     reset();
     setManual(saved.manual);
+    setPointsOpen(saved.manual);
     setFill(saved.fill);
     setIssueIndex(saved.issueIndex);
     setPin(saved.pin);
@@ -228,6 +230,7 @@ function CornerEditor({
     });
     reset();
     setManual(false);
+    setPointsOpen(false);
     setFill(section?.baseKind === 'fill');
     setIssueIndex(initialIssue);
   };
@@ -266,6 +269,7 @@ function CornerEditor({
                 if (fill === !!i) return;
                 reset();
                 setManual(false);
+                setPointsOpen(false);
                 setFill(!!i);
                 setIssueIndex(i ? 0 : initialIssue);
               }}
@@ -322,10 +326,10 @@ function CornerEditor({
         before={base.points}
         after={unresolved ? undefined : after}
         own={raw?.own}
-        handles={manual ? raw?.handles : undefined}
+        handles={pointsOpen ? raw?.handles : undefined}
         vertex={unresolved || gestures.length ? undefined : raw?.vertex}
-        pin={manual ? proposal?.selection.pin : undefined}
-        onPick={manual ? choose : undefined}
+        pin={pointsOpen ? proposal?.selection.pin : undefined}
+        onPick={pointsOpen ? choose : undefined}
         onDrag={
           after && result && !unresolved
             ? (from, to, radiusMm) => {
@@ -353,14 +357,24 @@ function CornerEditor({
         <Button
           variant='secondary'
           size='xs'
-          aria-pressed={manual}
+          aria-pressed={pointsOpen}
+          disabled={!!api.session.busy || (pointsOpen && busy)}
           onClick={() => {
-            if (manual && canSaveDraft) saveDraft();
-            reset();
-            setManual(!manual);
+            if (pointsOpen && after) {
+              saveDraft();
+              setSlot(null);
+            } else if (pointsOpen || !manual) {
+              reset();
+              setManual(!pointsOpen);
+            }
+            setPointsOpen(!pointsOpen);
           }}
         >
-          {manual ? 'Use suggested stroke' : 'Adjust corner points'}
+          {pointsOpen
+            ? after
+              ? 'Use suggested stroke'
+              : 'Back to suggested stroke'
+            : 'Adjust corner points'}
         </Button>
         {!!gestures.length && (
           <Button
@@ -383,7 +397,7 @@ function CornerEditor({
       {draftSaved && (
         <p role='status'>Saved in this import. Reopen this issue to continue editing.</p>
       )}
-      {manual && (
+      {pointsOpen && (
         <div>
           Select a point, then its printed mark.
           <div className='flex flex-wrap gap-1'>
