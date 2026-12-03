@@ -149,6 +149,53 @@ const edit = (s: CornerSelection): Extract<PieceEdit, { kind: 'corner' }> => ({
   ...s,
 });
 describe('checked operator sections', () => {
+  it('previews and replays a printed corner assembled across separate PDF pen operations', () => {
+    const ring = samples([p(20, 20.8), p(20.8, 20), ...square.slice(1)], 1, true);
+    const guard = judged(ring, 'S');
+    const candidate = { ...base, outer: ring, guard, cornerBase: { points: ring, guard } };
+    const sel = { issue: guard.issues[0].at, pin: square[0], handles: [], printed: true };
+    const styles = [...source.styles, { ...source.styles[0], id: 1, dash: null }];
+    const paths = [
+      [p(20, 33), p(20, 25)],
+      [p(20, 24), square[0], p(24, 20)],
+      [p(25, 20), p(33, 20)],
+    ].map((pts, i) => ({
+      ...source.strokes[0],
+      id: i,
+      style: i === 1 ? 1 : 0,
+      src: { file: '0', page: 0, op: i + 10, sub: 0 },
+      pts,
+    }));
+    const pages = (strokes: typeof paths) => [
+      {
+        ...source,
+        styles,
+        strokes,
+        polygonPaint: { paths: strokes, straight: new Set(strokes.map((s) => s.id)) },
+      },
+    ];
+    const good = preview(candidate, sel, pages(paths));
+    expect(good.patch).toContainEqual(square[0]);
+    expect(good.strokeCount).toBe(1);
+    expect(good.remaining).toBe(0);
+    const saved = edit({
+      ...sel,
+      expectedBaseKey: good.baseKey,
+      expectedPatch: good.patch,
+      expectedResultPatch: good.patch,
+    });
+    expect(
+      replayCornerChoices(candidate, sheet, set, run, pages(paths), [saved]).operatorCorner,
+    ).toEqual(good.points);
+    for (const removed of paths) {
+      const altered = pages(paths.filter((s) => s !== removed));
+      expect(preview(candidate, sel, altered).patch).toBeUndefined();
+      expect(
+        replayCornerChoices(candidate, sheet, set, run, altered, [saved]).operatorCorner,
+      ).toBeUndefined();
+    }
+  });
+
   it('saves a dragged corner between repeated size dots only when both rows reach the printed tip', () => {
     const selection = select(false);
     const marks = [

@@ -53,6 +53,7 @@ export function outlineSizeLayers(
 type Props = {
   sheet?: StageIO['assemble']['out'] | null;
   context?: BoxMm;
+  startWithSource?: boolean;
   issue?: PtMm | null;
   issueLabel?: string;
   sizeLayers?: SizeLayers;
@@ -142,6 +143,7 @@ function Drawing({
   context,
   issue,
   issueLabel = 'Review point',
+  startWithSource = false,
   sizeLayers,
   before = EMPTY,
   beforeClosed = true,
@@ -171,7 +173,7 @@ function Drawing({
     return () => observer.disconnect();
   }, []);
   const [camera, setCamera] = useState<Camera | null>(null);
-  const [layer, setLayer] = useState<Layer>('overlay');
+  const [layer, setLayer] = useState<Layer>(startWithSource ? 'source' : 'overlay');
   const [neighbors, setNeighbors] = useState(true);
   const isolated = !!sizeLayers && layer !== 'source';
   const editingWithoutLayer = !sizeLayers && layer !== 'source' && (!!onPick || !!onDrag);

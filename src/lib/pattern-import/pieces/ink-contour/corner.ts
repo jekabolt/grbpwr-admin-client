@@ -6,6 +6,7 @@ import { apply } from '../../adapters/raster/affine';
 import { ownPerimeter } from './own-perimeter';
 import { orderedDotSpans } from './ordered-dot-spans';
 import { printedSpans, sameReviewOutline } from './source-span';
+import { regionSpans, splicePrintedSpans } from './printed-spans';
 import { visibleSizeAxes, contourSources, type GuardPage } from '../guard/pdf-ink';
 import { WorkBudget } from '../../adapters/budget';
 import { PATIMPORT } from '../../types';
@@ -396,9 +397,8 @@ export function previewCorner(
       .map((p) => p.points);
     const choices: ReturnType<typeof checked>[] = [];
     try {
-      const retraced = priorIssues.some(
-        (f) => (f.kind === 'spur' || f.kind === 'jog') && dist(f.at, selection.issue) < 1e-6,
-      );
+      const atIssue = priorIssues.filter((f) => dist(f.at, selection.issue) < 1e-6);
+      const retraced = atIssue.some((f) => f.kind === 'spur' || f.kind === 'jog');
       const dots = retraced ? orderedDotSpans(sourcePages, sourceLabel, selection.issue) : [];
       const inkLines = layer.lines;
       function* spans() {
@@ -407,6 +407,34 @@ export function previewCorner(
         for (const sourceRow of dots)
           for (const result of printedSpans(ring, selection.issue, [sourceRow], [sourceRow]))
             yield { result, sourceRow };
+        // The size pen can span several PDF operations, including the solid turn between dashes.
+        if (
+          !atIssue.some(
+            (f) =>
+              f.kind === 'corner_miss' || f.kind === 'corner_over' || f.kind === 'corner_blind',
+          ) ||
+          new Set(sourcePages.map((p) => p.pose.file)).size !== 1
+        )
+          return;
+        const { issue } = selection;
+        const snap = PATIMPORT.snapMm;
+        const box = {
+          minX: issue.x - snap,
+          maxX: issue.x + snap,
+          minY: issue.y - snap,
+          maxY: issue.y + snap,
+        };
+        const nearby = regionSpans(sourcePages, box, sourceLabel).filter((span) =>
+          span.points.some((p, i) => i > 0 && segNearest(issue, span.points[i - 1], p).d <= snap),
+        );
+        const fixed = splicePrintedSpans(ring, nearby, snap);
+        if (fixed.spans.length === 1 && simpleOuterRing(fixed.points)) {
+          const patch = fixed.spans[0].points.filter(
+            (p, i, line) => !i || dist(p, line[i - 1]) > 1e-8,
+          );
+          if (samePatch(patch, fixed.points.slice(0, patch.length)))
+            yield { result: { points: fixed.points, patch }, sourceRow: patch };
+        }
       }
       for (const { result, sourceRow } of spans()) {
         if (selection.expectedPatch && !samePatch(result.patch, selection.expectedPatch)) continue;

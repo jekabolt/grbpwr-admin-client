@@ -1,3 +1,6 @@
+import { nativeSpans } from '../ink-contour/printed-spans';
+import { matches, period, polygonPen, type Match } from './legend-pen';
+export { polygonPen } from './legend-pen';
 import { readGlyphInk, type NamedGlyph } from '../../sizes/glyph-ink';
 import { readPrintedLegend, type PrintedDash } from '../../sizes/printed-dash';
 import { WorkBudget } from '../../adapters/budget';
@@ -82,49 +85,6 @@ export function collectGuardPages(docs: SourceDoc[], sheet: Pick<Sheet, 'poses'>
 }
 
 type Key = PrintedDash;
-type Match = { key: Key; error: number; scale: number };
-function period(d: number[]) {
-  const values = d.map((v) => (v < 0.02 ? 0 : v));
-  while (values.length > 2 && values.at(-1) === 0 && values.at(-2) === 0) values.splice(-2);
-  return values;
-}
-const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
-
-function matches(d: number[], keys: Key[]): Match[] {
-  const result: Match[] = [];
-  for (const key of keys) {
-    if (d.length !== key.dash.length) continue;
-    const scale = sum(d) / sum(key.dash);
-    if (!(scale > 0)) continue;
-    let error = Infinity;
-    for (let shift = 0; shift < d.length; shift += 2) {
-      let worst = 0;
-      for (let i = 0; i < d.length; i++) {
-        const expected = key.dash[(i + shift) % d.length];
-        worst = Math.max(
-          worst,
-          Math.abs(d[i] - expected * scale) / (scale * Math.max(expected, 0.25)),
-        );
-      }
-      error = Math.min(error, worst);
-    }
-    result.push({ key, error, scale });
-  }
-  return result.sort((a, b) => a.error - b.error || a.key.size.localeCompare(b.key.size));
-}
-
-/** Match the proportions of the complete dash period, including rotations of
- * the starting dash. Two equally plausible sizes cannot identify a side. */
-export function polygonPen(style: Style, keys: Key[]): string | undefined {
-  if (!style.dash?.length || style.fill || !style.strokeRgb) return;
-  const [best, other] = matches(
-    style.dash,
-    keys.filter((key) => Math.abs(key.width - style.widthMm) < 0.02),
-  ).filter((match) => match.scale > 0.5 && match.scale < 2);
-  if (best && best.error < 0.06 && (!other || other.error - best.error > 0.015))
-    return best.key.size;
-}
-
 function samePen(a: Key, b: Key) {
   return (
     a.dash.length === b.dash.length &&
@@ -255,7 +215,35 @@ function matchStyles(page: GuardPage, keys: Key[]) {
       );
     if (best) assigned.set(style, best.key);
   }
-  return { twins, assigned };
+  // A scaled dash may miss the page-wide scale vote. Recover its individual
+  // source only when a reversible printed turn connects it to an independently
+  // assigned stroke with the same unique legend pattern.
+  const recovered = new Map<Stroke, Key>();
+  if (
+    page.polygonPaint &&
+    [...styles.keys()].some(
+      (id) => !assigned.has(id) && polygonPen(page.styles[id], page.printedDashes ?? []),
+    )
+  ) {
+    const bySource = new Map(page.strokes.map((s) => [srcKey(s.src), s]));
+    try {
+      for (const [label, spans] of nativeSpans(page)) {
+        const key = keys.find((k) => k.size === label);
+        if (!key || twins.get(key)?.length !== 1) continue;
+        for (const span of spans) {
+          if (!span.anchors) continue;
+          const [a, b] = span.anchors.map((src) => bySource.get(srcKey(src)));
+          if (!a || !b || !a.clip || !b.clip || a.background || b.background) continue;
+          if (!assigned.has(a.style) && assigned.get(b.style) === key) recovered.set(a, key);
+          if (!assigned.has(b.style) && assigned.get(a.style) === key) recovered.set(b, key);
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
+      recovered.clear();
+    }
+  }
+  return { twins, keyFor: (stroke: Stroke) => assigned.get(stroke.style) ?? recovered.get(stroke) };
 }
 
 const nativeAxes = new WeakMap<GuardPage, Map<string, PtMm[][]>>();
@@ -269,9 +257,9 @@ export function visibleSizeAxes(page: GuardPage, label: string, budget: WorkBudg
   const saved = cache.get(label);
   if (saved) return saved;
   const lines: PtMm[][] = [];
-  const { twins, assigned } = matchStyles(page, keys);
+  const { twins, keyFor } = matchStyles(page, keys);
   for (const stroke of page.strokes) {
-    const key = assigned.get(stroke.style);
+    const key = keyFor(stroke);
     if (
       !key ||
       key.size !== label ||
@@ -292,7 +280,7 @@ export function visibleSizeAxes(page: GuardPage, label: string, budget: WorkBudg
 export function nativeRetraceCorners(page: GuardPage, label: string, near: PtMm, reach: number) {
   const keys = page.printedDashes;
   if (!keys?.some((k) => k.size === label)) return [];
-  const { twins, assigned } = matchStyles(page, keys);
+  const { twins, keyFor } = matchStyles(page, keys);
   return page.strokes.flatMap((stroke, i) => {
     const pts = stroke.pts;
     if (
@@ -324,7 +312,7 @@ export function nativeRetraceCorners(page: GuardPage, label: string, near: PtMm,
         )
           return false;
         if (dist(end, tip) > reach || segNearest(end, pts[1], tip).d > 0.3) return false;
-        const key = assigned.get(next.style);
+        const key = keyFor(next);
         if (key) return key.size === label && twins.get(key)?.length === 1;
         end = step < 0 ? next.pts[0] : next.pts.at(-1)!;
       }
@@ -348,9 +336,9 @@ export function applyPrintedSizes(pages: GuardPage[], sheet: Sheet) {
           g.size,
         );
     if (!keys?.length) continue;
-    const { twins, assigned } = matchStyles(page, keys);
+    const { twins, keyFor } = matchStyles(page, keys);
     for (const s of page.strokes) {
-      const k = assigned.get(s.style);
+      const k = keyFor(s);
       if (k && twins.get(k)?.length === 1 && s.clip && !s.background)
         sources.set(srcKey(s.src), k.size);
     }
@@ -368,7 +356,7 @@ function readPage(
   budget: WorkBudget,
   uniqueOnly: boolean,
 ) {
-  const { twins, assigned } = matchStyles(page, keys);
+  const { twins, keyFor } = matchStyles(page, keys);
   const endpoints: (End & { key: Key; width: number; gap: number })[] = [];
   function append(key: Key, lines: PtMm[][]) {
     if (uniqueOnly && twins.get(key)?.length !== 1) return;
@@ -378,7 +366,7 @@ function readPage(
     }
   }
   for (const s of page.strokes) {
-    const key = assigned.get(s.style);
+    const key = keyFor(s);
     if (!key || s.background) continue;
     const pts = strokePoints(s, budget),
       style = page.styles[s.style];
@@ -542,10 +530,10 @@ export function contourSources(pages: GuardPage[]) {
         if (!g.size) for (const p of g.marks) unnamed.push(transform(p));
       const keys = page.printedDashes ?? [];
       if (!keys.length) continue;
-      const { twins, assigned } = matchStyles(page, keys);
+      const { twins, keyFor } = matchStyles(page, keys);
       for (const stroke of page.strokes) {
         if (!stroke.clip || stroke.background) continue;
-        const key = assigned.get(stroke.style);
+        const key = keyFor(stroke);
         if (!key) continue;
         const points = strokePoints(stroke, budget);
         // PDFs repeat a complete path on the tiles it intersects. The clipping

@@ -1,16 +1,23 @@
 import { srcKey } from '../../clean';
 import { WorkBudget } from '../../adapters/budget';
 import { apply } from '../../adapters/raster/affine';
-import type { BoxMm, PtMm } from '../../types';
+import type { BoxMm, PtMm, IRPath } from '../../types';
 import { bboxOf, dist, segNearest } from '../geom';
-import { polygonPen, type GuardPage } from '../guard/pdf-ink';
+import type { GuardPage } from '../guard/pdf-ink';
+import { polygonPen } from '../guard/legend-pen';
 import { arcLengths, pointAt, subPolyline, dot, sub, unit } from '../grade/vec';
 import { PointIndex } from './graph';
 import { inBox } from './own-perimeter';
 import { visibleEdges } from '../source-visibility';
 
 type End = PtMm & { dir: PtMm; path: number };
-export type PrintedSpan = { points: PtMm[]; ops: number[]; page: number; axis?: () => PtMm[] };
+export type PrintedSpan = {
+  points: PtMm[];
+  ops: number[];
+  page: number;
+  anchors?: [IRPath['src'], IRPath['src']];
+  axis?: () => PtMm[];
+};
 const penTurns = new WeakMap<GuardPage, Map<string, PrintedSpan[]>>();
 
 // Numerical identity in millimetres, independent of the perimeter coverage radius.
@@ -342,7 +349,13 @@ export function nativeSpans(page: GuardPage) {
         })
       )
         continue;
-      spans.push({ points, axis, ops: forward.ops, page: page.pose.page });
+      spans.push({
+        points,
+        axis,
+        ops: forward.ops,
+        anchors: [row.p.src, rows[forward.anchor.path]!.p.src],
+        page: page.pose.page,
+      });
       result.set(row.owner, spans);
     }
   }

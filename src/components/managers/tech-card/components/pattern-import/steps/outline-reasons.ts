@@ -12,9 +12,9 @@ export const REFUSED_SHORT: Record<NonNullable<PieceCandidate['gradeRefusal']>, 
 export const guardLabels = {
   corner_miss: 'missed corner',
   corner_over: 'corner overshoot',
-  corner_blind: 'unsupported corner side',
+  corner_blind: 'verify size at corner',
   jump: 'on another size',
-  own: 'missing size ink',
+  own: 'verify stroke ownership',
   spur: 'sharp turns',
   jog: 'sideways step',
 };

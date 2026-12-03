@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Chain, IRPath, LineClass, Style } from '../../types';
-import { polygonPen, readDashInk, type GuardPage } from './pdf-ink';
+import { WorkBudget } from '../../adapters/budget';
+import { polygonPen, readDashInk, visibleSizeAxes, type GuardPage } from './pdf-ink';
 
 it('follows a clipped cubic and only its aligned solid continuation, in sheet coordinates', () => {
   const pt = (x: number, y: number) => ({ x, y });
@@ -98,4 +99,55 @@ it('identifies the size from the whole dash period, width and a unique legend ma
   expect(polygonPen(pen, [...keys, { ...keys[0], size: 'L' }])).toBeUndefined();
   expect(polygonPen({ ...pen, widthMm: 0.6 }, keys)).toBeUndefined();
   expect(polygonPen({ ...pen, dash: [4, 2, 2, 1] }, keys)).toBeUndefined();
+});
+
+it('recovers an off-scale pen at a reversible turn, scoped to the connected subpath', () => {
+  const pt = (x: number, y: number) => ({ x, y });
+  const dir = (x: number, y: number) => [pt(x, y), pt(x + 5, y)];
+  const styles: Style[] = [null, [3, 1], [2.1, 0.7]].map((dash, id) => ({
+    id,
+    dash,
+    widthMm: 0.3,
+    strokeRgb: [0, 0, 0],
+    layer: null,
+    fill: false,
+    clip: null,
+  }));
+  function test(broken: boolean, twin = false) {
+    const paths: IRPath[] = [
+      { style: 1, pts: dir(1, 5) },
+      { style: 0, pts: [pt(7, 5), pt(11, 5), pt(11, 9)] },
+      { style: 2, pts: [pt(11, 10), pt(11, 18)] },
+      { style: 2, pts: dir(20, 25) },
+      { style: 1, pts: dir(30, 26) },
+      { style: 1, pts: dir(30, 27) },
+    ].map((data, id) => ({
+      ...data,
+      id,
+      src: { file: 'a', page: 0, op: id === 3 ? 2 : id, sub: id === 3 ? 1 : 0 },
+      closed: false,
+    }));
+    if (broken) paths[1].pts[2] = pt(10, 9);
+    const clip = { minX: 0, maxX: 50, minY: 0, maxY: 50 };
+    const key = { size: 'S', dash: [3, 1], width: 0.3 };
+    const page: GuardPage = {
+      pose: {
+        file: 'a',
+        page: 0,
+        widthMm: 50,
+        heightMm: 50,
+        residualMm: 0,
+        toSheet: { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 },
+      },
+      strokes: paths.map((p) => ({ ...p, clip })),
+      styles,
+      printedDashes: twin ? [key, { ...key, size: 'M' }] : [key],
+      polygonPaint: { paths, straight: new Set(paths.map((p) => p.id)) },
+    };
+    return visibleSizeAxes(page, 'S', new WorkBudget());
+  }
+  expect(test(false).some((line) => line.some((p) => p.y === 18))).toBe(true);
+  expect(test(false).some((line) => line.some((p) => p.y === 25))).toBe(false);
+  expect(test(true).some((line) => line.some((p) => p.y === 18))).toBe(false);
+  expect(test(false, true)).toEqual([]);
 });

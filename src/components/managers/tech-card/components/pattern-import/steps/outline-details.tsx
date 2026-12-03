@@ -65,13 +65,18 @@ function reviewRows(session: Session, edits: PieceEdit[]): ReviewRow[] {
       )
         continue;
       const base = c.operatorSection ?? c.cornerBase;
-      const issues = confirmed ? [] : base?.guard.issues ?? c.guard?.issues ?? [];
+      const issues =
+        confirmed || (!base && !c.outer.length) ? [] : base?.guard.issues ?? c.guard?.issues ?? [];
       result.push({
         family,
         seed,
         candidate: c,
         label: `${name} · size ${labels.get(c.rank) ?? c.rank}${confirmed ? ' · operator confirmed' : ''}`,
-        reason: c.operatorSection ? 'Section confirmed · outline open' : outlineReason(c),
+        reason: c.operatorSection
+          ? 'Section confirmed · outline open'
+          : !base && !c.outer.length
+            ? 'Outer contour unavailable'
+            : outlineReason(c),
         issues,
         locations: outlineLocations(issues, base?.points ?? c.outer),
         savedEdit,
@@ -85,15 +90,44 @@ export function hasOutlineReview(session: Session, edits: PieceEdit[] = []) {
   return reviewRows(session, edits).length > 0;
 }
 
-function IssueButtons({
-  rows,
-  selected,
-  onSelect,
-}: {
+type LocationListProps = {
   rows: ReviewRow[];
   selected?: Target;
   onSelect: (target: Target) => void;
-}) {
+};
+
+function awaitingReconstruction({ candidate: c }: ReviewRow) {
+  return !!c && !c.operatorCorner && !c.operatorSection && !c.cornerBase && !c.outer.length;
+}
+
+function IssueButtons({ rows, selected, onSelect }: LocationListProps) {
+  const reconstruction = rows.filter(awaitingReconstruction);
+  return (
+    <>
+      <LocationList
+        rows={rows.filter((row) => !awaitingReconstruction(row))}
+        selected={selected}
+        onSelect={onSelect}
+      />
+      {reconstruction.length > 0 && (
+        <details
+          open={
+            reconstruction.some(
+              (r) => r.family.seed === selected?.seed && r.candidate?.rank === selected?.rank,
+            ) || undefined
+          }
+        >
+          <summary className='cursor-pointer px-2 py-1.5'>
+            Awaiting reconstruction ({reconstruction.length})
+          </summary>
+          <LocationList rows={reconstruction} selected={selected} onSelect={onSelect} />
+        </details>
+      )}
+    </>
+  );
+}
+
+function LocationList({ rows, selected, onSelect }: LocationListProps) {
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     list.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
@@ -182,7 +216,7 @@ function ReviewWithoutBase({
     [api.session, c.seed, c.rank],
   );
   const fault = issue === undefined ? undefined : row.issues[issue];
-  const at = fault?.at ?? c.leakAt;
+  const at = fault?.at;
   const seed = row.seed;
   const base = c.operatorSection ?? c.cornerBase;
   const before = base?.points ?? c.outer;
@@ -214,7 +248,8 @@ function ReviewWithoutBase({
           before={before}
           beforeClosed={!!base || c.outcome === 'closed'}
           issue={at}
-          issueLabel={fault ? guardLabels[fault.kind] : 'Fill escape'}
+          issueLabel={fault && guardLabels[fault.kind]}
+          startWithSource={!before.length}
           context={context}
         />
       )}
@@ -269,6 +304,7 @@ export function OutlineDetails({
       ? undefined
       : rows.find((r) => r.family.seed === wanted?.seed && r.candidate?.rank === wanted?.rank) ??
         rows.find((r) => r.family.seed === wanted?.seed) ??
+        rows.find((r) => !awaitingReconstruction(r) && !r.savedEdit) ??
         rows[0];
   const c = row?.candidate;
   const issue = row?.issues.length
