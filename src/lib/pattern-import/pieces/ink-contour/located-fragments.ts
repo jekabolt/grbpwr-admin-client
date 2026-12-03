@@ -144,7 +144,30 @@ export function locatePrintedFragments(
     set.chains.filter((c) => wantedChains.get(c.id) === 1).map((c) => [c.id, c]),
   );
   const wantedPaths = new Set([...chains.values()].flatMap((c) => c.ranges.map((r) => r.path)));
-  const paths = new Map(sheet.paths.filter((p) => wantedPaths.has(p.id)).map((p) => [p.id, p]));
+  const candidatePaths = new Set<number>();
+  const disputedPaths = new Set<number>();
+  // A class may have its own chain ID yet share an original path with another
+  // class. Keep that ambiguous path out of every review overlay.
+  const relevantChains = new Map<number, number[]>();
+  if (wantedPaths.size)
+    for (const chain of set.chains) {
+      const refs = chain.ranges.map((r) => r.path).filter((id) => wantedPaths.has(id));
+      if (refs.length) relevantChains.set(chain.id, refs);
+    }
+  for (const cls of set.classes) {
+    const ownPaths = new Set<number>();
+    for (const id of cls.chains)
+      for (const path of relevantChains.get(id) ?? []) ownPaths.add(path);
+    for (const path of ownPaths) {
+      if (candidatePaths.has(path)) disputedPaths.add(path);
+      candidatePaths.add(path);
+    }
+  }
+  const paths = new Map(
+    sheet.paths
+      .filter((p) => wantedPaths.has(p.id) && !disputedPaths.has(p.id))
+      .map((p) => [p.id, p]),
+  );
   const wantedSources = new Set([...paths.values()].map((p) => srcKey(p.src)));
   const sources = new Map<string, { pg: GuardPage; st: GuardPage['strokes'][number] }>();
   if (wantedSources.size)
@@ -167,6 +190,9 @@ export function locatePrintedFragments(
           !path ||
           path.background ||
           path.unknownPaint ||
+          (path.printedSize &&
+            path.printedSize !==
+              (layers.find((l) => l.classId === cls.id)?.sourceLabel ?? size.label)) ||
           (size.file && path.src.file !== size.file)
         )
           continue;
