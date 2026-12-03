@@ -4,6 +4,8 @@ import type { PieceCandidate, PieceEdit, PieceFamily, Seed } from 'lib/pattern-i
 import type { Fault } from 'lib/pattern-import/pieces/guard/geometry';
 import type { ImportSessionApi } from '../use-import-session';
 import { Panel, SplitStage, useQuizSlot } from '../ui-bits';
+import { bboxOf } from 'lib/pattern-import/pieces/geom';
+import { outlineReference } from './outline-reference';
 import { CornerReview } from './corner-review';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
 import { guardLabels, leakReason, outlineLocations, outlineReason } from './outline-reasons';
@@ -75,7 +77,9 @@ function reviewRows(session: Session, edits: PieceEdit[]): ReviewRow[] {
         reason: c.operatorSection
           ? 'Section confirmed · outline open'
           : !base && !c.outer.length
-            ? 'Outer contour unavailable'
+            ? c.gradeHint?.pred.length
+              ? 'Inspect grade estimate'
+              : 'Outer contour unavailable'
             : outlineReason(c),
         issues,
         locations: outlineLocations(issues, base?.points ?? c.outer),
@@ -223,7 +227,9 @@ function ReviewWithoutBase({
   const editIndex = api.inputs.edits.findLastIndex(
     (e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank,
   );
+  const reference = outlineReference(c, row.family, api.session.sizes?.run);
   const context =
+    (reference ? bboxOf(reference.points) : undefined) ??
     (c.outer.length ? c.bbox : undefined) ??
     seed?.face?.box ??
     row.family.printedSearchBox ??
@@ -239,7 +245,8 @@ function ReviewWithoutBase({
       ) : (
         <p>No outer contour is available for this size.</p>
       )}
-      {!at && context && <p>The sheet is centered on the piece region.</p>}
+      {reference && <p>{reference.description}</p>}
+      {!reference && !at && context && <p>The sheet is centered on the piece region.</p>}
       {!!api.session.sheet && (
         <OutlineCanvas
           sheet={api.session.sheet}
@@ -249,7 +256,10 @@ function ReviewWithoutBase({
           beforeClosed={!!base || c.outcome === 'closed'}
           issue={at}
           issueLabel={fault && guardLabels[fault.kind]}
-          startWithSource={!before.length}
+          after={reference?.points}
+          afterClosed={!!reference}
+          referenceLabel={reference?.name}
+          startWithSource={!before.length && !reference && !sizeLayers}
           context={context}
         />
       )}

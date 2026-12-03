@@ -54,6 +54,7 @@ type Props = {
   sheet?: StageIO['assemble']['out'] | null;
   context?: BoxMm;
   startWithSource?: boolean;
+  referenceLabel?: string;
   issue?: PtMm | null;
   issueLabel?: string;
   sizeLayers?: SizeLayers;
@@ -144,6 +145,7 @@ function Drawing({
   issue,
   issueLabel = 'Review point',
   startWithSource = false,
+  referenceLabel,
   sizeLayers,
   before = EMPTY,
   beforeClosed = true,
@@ -313,7 +315,14 @@ function Drawing({
                   setLayer(l);
                 }}
               >
-                {{ source: 'Source only', before: 'Before', after: 'After', overlay: 'Overlay' }[l]}
+                {
+                  {
+                    source: 'Source only',
+                    before: 'Before',
+                    after: referenceLabel ?? 'After',
+                    overlay: 'Overlay',
+                  }[l]
+                }
               </Button>
             ))}
         <Button variant='secondary' size='xs' aria-label='Zoom in' onClick={() => zoom(1 / 1.5)}>
@@ -486,6 +495,8 @@ function Drawing({
           <>
             <AfterStroke
               points={blue}
+              aria-label={referenceLabel}
+              strokeDasharray={referenceLabel ? '6 4' : undefined}
               fill='none'
               stroke={SHEET_INK.blue}
               strokeWidth={2}
