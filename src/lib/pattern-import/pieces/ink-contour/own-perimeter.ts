@@ -10,7 +10,14 @@ export function inBox(p: PtMm, b: BoxMm) {
 
 // Short gaps between visible spans of a broken line can support a cut only
 // when both printed tangents face one another and neither end has another mate.
-export function ownPerimeter(lines: PtMm[][], box: BoxMm, snap: number, printedGaps: number[]) {
+export function ownPerimeter(
+  lines: PtMm[][],
+  box: BoxMm,
+  snap: number,
+  printedGaps: number[],
+  verified: PtMm[][] = [],
+  misses?: PtMm[],
+) {
   const local = lines.filter((line) => line.some((p) => inBox(p, box)));
   const items = local.map((pts, chain) => ({
     chain,
@@ -50,6 +57,7 @@ export function ownPerimeter(lines: PtMm[][], box: BoxMm, snap: number, printedG
   }
   for (const [a, b] of pairs)
     if (a.chain < b.chain && pairs.get(b) === a) items.push({ chain: items.length, pts: [a, b] });
+  for (const pts of verified) items.push({ chain: items.length, pts });
   const index = new LineIndex(items);
   const budget = new WorkBudget();
   // Distance to a set is 1-Lipschitz. This certifies the complete segment,
@@ -60,10 +68,19 @@ export function ownPerimeter(lines: PtMm[][], box: BoxMm, snap: number, printedG
     const d = index.nearest(m, snap).d,
       half = dist(a, b) / 2;
     if (d + half <= snap) return true;
-    if (d > snap || half < 0.005) return false;
+    if (d > snap || half < 0.005) {
+      misses?.push(m);
+      return false;
+    }
     return supported(a, m) && supported(m, b);
   }
-  return (ring: PtMm[]) =>
-    ring.length >= 3 &&
-    ring.every((p, i) => inBox(p, box) && supported(p, ring[(i + 1) % ring.length]));
+  return (ring: PtMm[]) => {
+    let complete = ring.length >= 3;
+    for (const [i, p] of ring.entries()) {
+      if (inBox(p, box) && supported(p, ring[(i + 1) % ring.length])) continue;
+      if (!misses) return false;
+      complete = false;
+    }
+    return complete;
+  };
 }

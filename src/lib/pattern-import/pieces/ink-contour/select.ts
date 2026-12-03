@@ -1,6 +1,7 @@
 import { symbolicRectangle } from './symbolic-rectangle';
 import { restoreNativePolygon } from './native-polygon';
 import { ringSelfIntersects } from 'lib/fusing-dxf/spline';
+import { regionSpans, splicePrintedSpans } from './printed-spans';
 import { inBox, ownPerimeter } from './own-perimeter';
 import { restoreDottedSpur } from './dotted-spur';
 import { restoreRetracedCorner } from './retraced-corner';
@@ -300,20 +301,19 @@ export function selectPrintedContours(
           if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
         }
       }
-      const area = signedArea(ring.points);
+      let area = signedArea(ring.points);
       if (Math.abs(area) < PATIMPORT.minPieceAreaMm2) return c;
       // Judge the same oriented polygon that features, gates and the writer receive.
-      const outline = area < 0 ? { ...ring, points: ring.points.slice().reverse() } : ring;
+      let outline = area < 0 ? { ...ring, points: ring.points.slice().reverse() } : ring;
       const sampled = judge(outline.points, size.label);
       // The sampling guard skips shared marks. This complete perimeter has
       // independent evidence from the source pen for every side and turn.
-      const guard =
+      let guard =
         (ring.source === 'native-polygon' || ring.source === 'symbolic-rectangle') &&
         sampled.status === 'not-judged'
           ? { status: 'ready' as const, issues: [] }
           : sampled;
-      if (guard.status !== 'ready') {
-        if (fromRegion) return c;
+      if (guard.status !== 'ready' && !fromRegion) {
         if (
           guard.status === 'held' &&
           ring.source !== 'ordered-stroke' &&
@@ -356,7 +356,31 @@ export function selectPrintedContours(
             pages[0]?.printedDashes
               ?.find((k) => k.size === sourceLabel)
               ?.dash.filter((_, i) => i % 2 === 1) ?? [];
-          if (!ink || !ownPerimeter(ink, region, snap, gaps)(outline.points)) return c;
+          if (!ink) return c;
+          if (!ownPerimeter(ink, region, snap, gaps)(outline.points)) {
+            if (!gaps.length) return c;
+            const spans = regionSpans(pages, region, sourceLabel);
+            const fixed = splicePrintedSpans(outline.points, spans, snap);
+            if (
+              !fixed.spans.length ||
+              fixed.points.length ** 2 > 64_000_000 ||
+              ringSelfIntersects(fixed.points) ||
+              !pointInPoly(label.at, fixed.points) ||
+              !ownPerimeter(
+                ink,
+                region,
+                snap,
+                gaps,
+                fixed.spans.map((s) => s.points),
+              )(fixed.points)
+            )
+              return c;
+            area = signedArea(fixed.points);
+            if (area < PATIMPORT.minPieceAreaMm2) return c;
+            outline = { ...outline, points: fixed.points };
+            guard = judge(fixed.points, size.label);
+          }
+          if (guard.status !== 'ready') return c;
         } catch (error) {
           if (error instanceof Error && error.name === 'InputTooLarge') return c;
           throw error;
