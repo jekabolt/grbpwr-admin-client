@@ -1553,6 +1553,8 @@ export type SharedOutlineReview = {
 };
 
 export type PieceFamily = {
+  /** Search bounds from the mixed-sheet solver; never a source outline. */
+  printedSearchBox?: BoxMm;
   sharedOutline?: SharedOutlineReview;
   /** Inclusive source ranks printed in this region of a multi-size sheet. */
   printedSizeRange?: [number, number];

@@ -1,4 +1,6 @@
 import { restoreNativePolygon } from './native-polygon';
+import { ringSelfIntersects } from 'lib/fusing-dxf/spline';
+import { inBox, ownPerimeter } from './own-perimeter';
 import { restoreDottedSpur } from './dotted-spur';
 import { restoreRetracedCorner } from './retraced-corner';
 import { printedCrossings, restoreCrossingMarks } from './crossing-marks';
@@ -23,7 +25,12 @@ import { deriveAdjacent } from '../gfit/adjacent';
 import { isMonotone } from '../fill';
 import { holeGuard } from '../holes';
 import { prepareGuard } from '../guard';
-import { contourSources, solidSourceStrokes, type GuardPage } from '../guard/pdf-ink';
+import {
+  readPdfLayers,
+  contourSources,
+  solidSourceStrokes,
+  type GuardPage,
+} from '../guard/pdf-ink';
 import { LineIndex } from '../tails';
 import { prepareContourBuilder, type Outline } from './build';
 
@@ -195,6 +202,7 @@ export function selectPrintedContours(
         .map((e) => e.source)
     : [];
   const foldGuides = printedFoldGuides(sheet, snap);
+  let uniqueInk: ReturnType<typeof readPdfLayers> | undefined;
   const assembled = families.map((f) => {
     check();
     if (edited.has(f.seed)) return { family: f };
@@ -202,10 +210,37 @@ export function selectPrintedContours(
       size: ranks.get(c.rank)?.label ?? '',
       outer: c.outcome === 'closed' ? c.outer : [],
     }));
+    const region = f.printedSearchBox;
+    const label = seeds.find((s) => s.id === f.seed);
+    const fromRegion =
+      region &&
+      label?.origin === 'text' &&
+      label.text &&
+      pages.length > 0 &&
+      pages.every((p) => p.pose.file === label.text!.src.file) &&
+      !edits.some((e) => e.kind === 'corner' && e.seed === f.seed) &&
+      !families.some(
+        (other) =>
+          other.seed !== f.seed &&
+          other.candidates.some(
+            (c) => c.guard?.status === 'ready' && pointInPoly(label.at, c.outer),
+          ),
+      ) &&
+      inBox(label.at, region) &&
+      !seeds.some((s) => s.id !== f.seed && inBox(s.at, region)) &&
+      f.candidates.length > 1 &&
+      f.candidates.every(
+        (c) =>
+          c.outcome === 'refused' &&
+          c.gradeRefusal === 'sizes-not-distinguished' &&
+          !c.outer.length,
+      );
     const folds = interiorFoldEdges(foldGuides, inputs, snap);
     let rings: Map<string, Outline>;
     try {
-      rings = build(inputs, check, folds);
+      rings = fromRegion
+        ? build(inputs, check, folds, label.at, region)
+        : build(inputs, check, folds);
     } catch (error) {
       // A complex family can still use every original fill verdict.
       if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
@@ -276,6 +311,7 @@ export function selectPrintedContours(
           ? { status: 'ready' as const, issues: [] }
           : sampled;
       if (guard.status !== 'ready') {
+        if (fromRegion) return c;
         if (
           guard.status === 'held' &&
           ring.source !== 'ordered-stroke' &&
@@ -288,6 +324,40 @@ export function selectPrintedContours(
         )
           heldAssembly.set(c.rank, { points: outline.points, guard });
         return c;
+      }
+      if (fromRegion) {
+        if (
+          outline.source !== 'printed-marks' ||
+          !pointInPoly(label.at, outline.points) ||
+          (outline.points.length * (outline.points.length - 1)) / 2 > 32_000_000 ||
+          ringSelfIntersects(outline.points)
+        )
+          return c;
+        try {
+          const sourceLabel =
+            set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
+          uniqueInk ??= readPdfLayers(
+            pages,
+            sheet,
+            set,
+            {
+              sizes: run.sizes.map((s) => ({
+                ...s,
+                label: set.printedInk?.find((l) => l.classId === s.classId)?.sourceLabel ?? s.label,
+              })),
+            },
+            true,
+          );
+          const ink = uniqueInk.get(sourceLabel);
+          const gaps =
+            pages[0]?.printedDashes
+              ?.find((k) => k.size === sourceLabel)
+              ?.dash.filter((_, i) => i % 2 === 1) ?? [];
+          if (!ink || !ownPerimeter(ink, region, snap, gaps)(outline.points)) return c;
+        } catch (error) {
+          if (error instanceof Error && error.name === 'InputTooLarge') return c;
+          throw error;
+        }
       }
       const next = candidate(
         c,
@@ -367,6 +437,7 @@ export function selectPrintedContours(
     const selected = candidates.some((c, i) => c !== f.candidates[i])
       ? { ...f, candidates, monotone: isMonotone(candidates) }
       : f;
+    if (fromRegion) return { family: selected, located: true };
     return { family: selected, rings, accept, heldAssembly, inputs, folds };
   });
   const scoped = scopePrintedSizes(
@@ -375,7 +446,8 @@ export function selectPrintedContours(
     run,
     renamed,
   );
-  return assembled.map(({ family, rings, accept, heldAssembly, inputs, folds }, index) => {
+  return assembled.map(({ family, located, rings, accept, heldAssembly, inputs, folds }, index) => {
+    if (located) return scoped[index];
     if (!rings || !accept || !heldAssembly) return family;
     const scopedFamily = scoped[index];
     const preservesEdits = edits.every(

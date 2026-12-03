@@ -2209,7 +2209,13 @@ function fillOneSheet(
         measureSourceLoop(candidate, new LineIndex(itemsOf(set, loop.walls)));
       }
     }
-    families.push({ seed: s.id, candidates: c, monotone: isMonotone(c) || ungraded(c) });
+    const region = graded?.printedRegions?.get(s.id);
+    families.push({
+      seed: s.id,
+      candidates: c,
+      monotone: isMonotone(c) || ungraded(c),
+      ...(region ? { printedSearchBox: region } : {}),
+    });
   }
   if (
     !solved &&

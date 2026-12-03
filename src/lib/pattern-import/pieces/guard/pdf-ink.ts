@@ -359,10 +359,17 @@ export function applyPrintedSizes(pages: GuardPage[], sheet: Sheet) {
     if (size) p.printedSize = size;
   }
 }
-function readPage(page: GuardPage, keys: Key[], ink: Map<string, PtMm[][]>, budget: WorkBudget) {
+function readPage(
+  page: GuardPage,
+  keys: Key[],
+  ink: Map<string, PtMm[][]>,
+  budget: WorkBudget,
+  uniqueOnly: boolean,
+) {
   const { twins, assigned } = matchStyles(page, keys);
   const endpoints: (End & { key: Key; width: number; gap: number })[] = [];
   function append(key: Key, lines: PtMm[][]) {
+    if (uniqueOnly && twins.get(key)?.length !== 1) return;
     for (const twin of twins.get(key) ?? []) {
       const dest = ink.get(twin.size)!;
       for (const line of lines) dest.push(line);
@@ -419,6 +426,7 @@ export function readPdfLayers(
   sheet: Pick<Sheet, 'paths'>,
   set: Pick<ChainSet, 'classes' | 'chains'>,
   run: Pick<SizeRun, 'sizes'>,
+  uniqueOnly = false,
 ): Map<string, PtMm[][]> {
   const ink = new Map<string, PtMm[][]>();
   if (!pages.length) return ink;
@@ -431,6 +439,7 @@ export function readPdfLayers(
         sheet,
         set,
         { sizes: run.sizes.filter((s) => !s.file || s.file === file) },
+        uniqueOnly,
       );
       for (const [size, lines] of local) {
         const bucket = ink.get(size) ?? [];
@@ -466,7 +475,7 @@ export function readPdfLayers(
   if (keys.length) {
     const budget = new WorkBudget();
     try {
-      for (const page of pages) readPage(page, keys, ink, budget);
+      for (const page of pages) readPage(page, keys, ink, budget, uniqueOnly);
     } catch (error) {
       // The guard is advisory. Incomplete evidence must not change an import or a verdict.
       if (!(error instanceof Error) || error.name !== 'InputTooLarge') throw error;

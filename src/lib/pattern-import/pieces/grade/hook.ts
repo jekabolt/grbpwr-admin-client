@@ -18,6 +18,7 @@
 // Refused = outcome 'refused' with `gradeRefusal` + `gradeDetail`, never a contour. An accepted
 // rank whose F4 contour disagrees with the solver's region is refused too.
 import type {
+  BoxMm,
   ChainAmbiguity,
   ChainId,
   ChainSet,
@@ -53,6 +54,7 @@ export type GradeHook = {
   /** apply refusals / cross-checks to the finished candidates (in place) */
   finish: (cands: Map<SeedId, PieceCandidate[]>) => void;
   result: GradeResult | null;
+  printedRegions?: Map<SeedId, BoxMm>;
   /** seeds the hook protects (refused or proven) */
   guarded: SeedId[];
   ambiguities: ChainAmbiguity[];
@@ -362,6 +364,13 @@ export function gradeHook(
     // nothing proven (polupalto: the uncovered stretches show 2 lines side by side, the encoding
     // says 6) — the seeds keep the mixed-sheet refusal, not a size-count question the operator
     // cannot answer on an encoded sheet
+    if (sub?.result?.diag.bandMode === model.n) {
+      held.printedRegions = new Map(
+        sub.result.seeds
+          .filter((s) => s.chosen && s.refusal === 'sizes-not-distinguished' && !s.accepted)
+          .map((s) => [s.seed, s.box]),
+      );
+    }
     if (!sub?.result?.seeds.some((x) => x.accepted && x.rankOk.some(Boolean))) return held;
     return { ...held, sub: [{ seeds: g, hook: sub }] };
   }

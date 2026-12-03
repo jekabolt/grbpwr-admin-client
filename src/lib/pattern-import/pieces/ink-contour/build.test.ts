@@ -39,6 +39,17 @@ describe('outline from printed size ink', () => {
     expect(result?.source).toBe('printed-marks');
     expect(Math.abs(signedArea(result!.points))).toBeCloseTo(2400, 0);
   });
+  it('uses the label inside a search box without treating its sides as ink', () => {
+    const empty = [{ size: 'S', outer: [] }];
+    const box = { minX: -2, minY: -2, maxX: 62, maxY: 42 };
+    const centre = { x: 30, y: 20 };
+    const build = prepareContourBuilder(new Map([['S', samples(ring, 2, true)]]), [], []);
+    expect(build(empty, check, undefined, centre, box).get('S')?.source).toBe('printed-marks');
+    expect(build(empty, check, undefined, { x: 300, y: 200 }, box).size).toBe(0);
+    expect(
+      prepareContourBuilder(new Map(), [], [])(empty, check, undefined, centre, box).size,
+    ).toBe(0);
+  });
   it('leaves a family without a located detail alone', () => {
     expect(
       prepareContourBuilder(new Map(), sides, [])([{ size: 'S', outer: [] }], check).size,
