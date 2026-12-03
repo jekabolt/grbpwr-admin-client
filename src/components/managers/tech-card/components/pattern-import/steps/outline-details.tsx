@@ -6,7 +6,7 @@ import type { ImportSessionApi } from '../use-import-session';
 import { Panel, SplitStage, useQuizSlot } from '../ui-bits';
 import { CornerReview } from './corner-review';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
-import { guardLabels, leakReason, outlineReason } from './outline-reasons';
+import { guardLabels, leakReason, outlineLocations, outlineReason } from './outline-reasons';
 import { SharedOutlineReviewForm } from './shared-outline-review';
 
 type Target = NonNullable<ImportSessionApi['session']['outlineReviewTarget']>;
@@ -18,6 +18,7 @@ type ReviewRow = {
   label: string;
   reason: string;
   issues: Fault[];
+  locations: ReturnType<typeof outlineLocations>;
   savedEdit: boolean;
 };
 
@@ -48,6 +49,7 @@ function reviewRows(session: Session, edits: PieceEdit[]): ReviewRow[] {
         label: `${name} · shared outer contour · ${shared.sizes.length} sizes`,
         reason: shared.confirmed ? 'Operator confirmed' : 'Confirm the shared outer contour',
         issues: [],
+        locations: [],
         savedEdit: shared.confirmed,
       });
       continue;
@@ -62,15 +64,16 @@ function reviewRows(session: Session, edits: PieceEdit[]): ReviewRow[] {
         (c.adjacentGrade || c.guard?.status === 'ready' || (!printed && c.outcome === 'closed'))
       )
         continue;
+      const base = c.operatorSection ?? c.cornerBase;
+      const issues = confirmed ? [] : base?.guard.issues ?? c.guard?.issues ?? [];
       result.push({
         family,
         seed,
         candidate: c,
         label: `${name} · size ${labels.get(c.rank) ?? c.rank}${confirmed ? ' · operator confirmed' : ''}`,
         reason: c.operatorSection ? 'Section confirmed · outline open' : outlineReason(c),
-        issues: confirmed
-          ? []
-          : c.operatorSection?.guard.issues ?? c.cornerBase?.guard.issues ?? c.guard?.issues ?? [],
+        issues,
+        locations: outlineLocations(issues, base?.points ?? c.outer),
         savedEdit,
       });
     }
@@ -97,10 +100,10 @@ function IssueButtons({
   }, [selected?.seed, selected?.rank, selected?.issue]);
   return (
     <ul ref={list} aria-label='Outline review queue' className='divide-y divide-hairline'>
-      {rows.map(({ family, candidate, label, issues, reason }) => {
+      {rows.map(({ family, candidate, label, locations, reason }) => {
         const seed = family.seed;
         const rank = candidate?.rank;
-        const targets = issues.length ? issues : [undefined];
+        const targets = locations.length ? locations : [undefined];
         return (
           <li
             key={keyOf(seed, rank)}
@@ -110,12 +113,15 @@ function IssueButtons({
             data-shared-outline={candidate ? undefined : seed}
             className='py-1'
           >
-            {targets.map((fault, i) => {
-              const issue = fault ? i : undefined;
+            {targets.map((location, i) => {
+              const issue = location?.issue;
               const active =
-                selected?.seed === seed && selected.rank === rank && selected.issue === issue;
-              const problem = fault
-                ? `${guardLabels[fault.kind]}${issues.length > 1 ? ` · ${i + 1}/${issues.length}` : ''}`
+                selected?.seed === seed &&
+                selected.rank === rank &&
+                (selected.issue === issue ||
+                  (selected.issue !== undefined && location?.indices.includes(selected.issue)));
+              const problem = location
+                ? `${location.label}${locations.length > 1 ? ` · location ${i + 1}/${locations.length}` : ''}`
                 : reason;
               return (
                 <Button
@@ -300,6 +306,10 @@ export function OutlineDetails({
                 api={api}
                 candidate={c}
                 initialIssue={issue}
+                relatedIssues={
+                  row.locations.find((l) => issue !== undefined && l.indices.includes(issue))
+                    ?.indices
+                }
                 onLeave={() => {
                   select(null);
                   sideRef.current

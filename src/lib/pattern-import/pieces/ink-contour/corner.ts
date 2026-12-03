@@ -4,6 +4,7 @@ import { fingerprint } from '../../fabrics/draft';
 import { simpleOuterRing } from '../shared-outline';
 import { apply } from '../../adapters/raster/affine';
 import { ownPerimeter } from './own-perimeter';
+import { orderedDotSpans } from './ordered-dot-spans';
 import { printedSpans, sameReviewOutline } from './source-span';
 import { visibleSizeAxes, contourSources, type GuardPage } from '../guard/pdf-ink';
 import { WorkBudget } from '../../adapters/budget';
@@ -11,7 +12,7 @@ import { PATIMPORT } from '../../types';
 import type { ChainSet, PieceCandidate, PieceEdit, PtMm, Sheet, SizeRun } from '../../types';
 import { holeHit, holeCuts } from '../holes';
 import { signedArea, segIntersect, segNearest } from '../geom';
-import { cross, dist, sub, unit } from '../grade/vec';
+import { cross, dist, median, sub, unit } from '../grade/vec';
 import { prepareGuard, type GuardVerdict } from '../guard';
 
 export type CornerBase = { points: PtMm[]; guard: GuardVerdict };
@@ -111,6 +112,34 @@ export function missingRepeatedMarks(handles: PtMm[], own: PtMm[]) {
     const opposite = arms[1 - i].gaps;
     return arm.gaps.length === 1 && opposite.length >= 3 && arm.length >= 2 * Math.max(...opposite);
   });
+}
+
+/** Join visible singleton marks only on two regularly sampled arms sharing the same printed tip. */
+function dottedCornerRows(handles: PtMm[], vertex: PtMm, dots: PtMm[], snap: number) {
+  function row(start: PtMm, inner: PtMm) {
+    const length = dist(start, vertex);
+    const marks = dots
+      .map((p) => ({ p, hit: segNearest(p, start, vertex) }))
+      .filter((m) => m.hit.d <= snap)
+      .sort((a, b) => a.hit.u - b.hit.u)
+      .filter((m, i, all) => !i || dist(m.p, all[i - 1].p) > 1e-6);
+    if (
+      marks.length < 5 ||
+      dist(marks[0].p, start) > snap ||
+      !marks.some((m) => dist(m.p, inner) <= snap) ||
+      dist(marks.at(-1)!.p, vertex) > snap
+    )
+      return;
+    const gaps = marks.slice(1).map((m, i) => (m.hit.u - marks[i].hit.u) * length);
+    const pitch = median(gaps);
+    // A competing station or a missing repeat breaks the row.
+    if (gaps.some((g) => g < pitch * 0.5 || g > pitch * 1.5 || Math.abs(g - pitch) > 2 * snap))
+      return;
+    return marks.map((m) => m.p);
+  }
+  const first = row(handles[0], handles[1]),
+    second = row(handles[3], handles[2]);
+  return first && second && dist(first.at(-1)!, second.at(-1)!) < 1e-6 ? [first, second] : [];
 }
 
 /** Require a length of coincident source axis: touching a crossing at one point is insufficient. */
@@ -271,6 +300,7 @@ export function previewCorner(
     result: { patch: PtMm[]; points: PtMm[] },
     handles: PtMm[],
     vertex?: PtMm,
+    sourceRow?: PtMm[],
   ): CornerPreview & { points?: PtMm[]; verdict?: GuardVerdict } {
     if (selection.expectedPatch && !samePatch(result.patch, selection.expectedPatch)) return stale;
     const patch = selection.gestures?.length
@@ -301,17 +331,29 @@ export function previewCorner(
       const box = { minX: at.x - 40, minY: at.y - 40, maxX: at.x + 40, maxY: at.y + 40 };
       const budget = new WorkBudget();
       try {
-        const strokes = sourcePages.flatMap((page) => [
-          ...visibleSizeAxes(page, sourceLabel, budget),
-          ...(page.glyphs ?? [])
+        const glyphs = sourcePages.flatMap((page) =>
+          (page.glyphs ?? [])
             .filter((g) => g.size === sourceLabel)
             .map((g) => g.marks.map((m) => apply(page.pose.toSheet, m.x, m.y))),
-        ]);
+        );
+        const strokes = [
+          ...sourcePages.flatMap((page) => visibleSizeAxes(page, sourceLabel, budget)),
+          ...glyphs,
+        ];
         const gaps =
           sourcePages[0]?.printedDashes
             ?.find((k) => k.size === sourceLabel)
             ?.dash.filter((_, i) => i % 2 === 1) ?? [];
-        if (!ownPerimeter(strokes, box, PATIMPORT.snapMm, gaps)(patch, false))
+        const dots = glyphs
+          .filter((line) => line.length === 1)
+          .map((line) => line[0])
+          .filter((p) => dist(p, at) < 40);
+        const dotted =
+          vertex && handles.length === 4
+            ? dottedCornerRows(handles, vertex, dots, PATIMPORT.snapMm)
+            : [];
+        if (sourceRow) dotted.push(sourceRow);
+        if (!ownPerimeter(strokes, box, PATIMPORT.snapMm, gaps, dotted)(patch, false))
           return { ...view, error: 'The moved section leaves the printed stroke of this size.' };
       } catch (error) {
         if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
@@ -354,14 +396,30 @@ export function previewCorner(
       .map((p) => p.points);
     const choices: ReturnType<typeof checked>[] = [];
     try {
-      for (const result of printedSpans(ring, selection.issue, paths, layer.lines)) {
+      const retraced = priorIssues.some(
+        (f) => (f.kind === 'spur' || f.kind === 'jog') && dist(f.at, selection.issue) < 1e-6,
+      );
+      const dots = retraced ? orderedDotSpans(sourcePages, sourceLabel, selection.issue) : [];
+      const inkLines = layer.lines;
+      function* spans() {
+        for (const result of printedSpans(ring, selection.issue, paths, inkLines))
+          yield { result, sourceRow: undefined };
+        for (const sourceRow of dots)
+          for (const result of printedSpans(ring, selection.issue, [sourceRow], [sourceRow]))
+            yield { result, sourceRow };
+      }
+      for (const { result, sourceRow } of spans()) {
         if (selection.expectedPatch && !samePatch(result.patch, selection.expectedPatch)) continue;
-        const reviewed = checked(result, []);
+        const reviewed = checked(result, [], undefined, sourceRow);
         if (selection.expectedPatch && reviewed.error) return reviewed;
         const { points } = reviewed;
         if (
           !points ||
-          choices.some((other) => other.points && sameReviewOutline(points, other.points))
+          choices.some((other) =>
+            sourceRow
+              ? other.patch && samePatch(result.patch, other.patch)
+              : other.points && sameReviewOutline(points, other.points),
+          )
         )
           continue;
         choices.push(reviewed);

@@ -10,12 +10,13 @@ import {
 import { fingerprint } from 'lib/pattern-import/fabrics/draft';
 import type { CornerDraft, ImportSessionApi } from '../use-import-session';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
-import { guardLabels } from './outline-reasons';
+import { guardLabels, outlineLocations } from './outline-reasons';
 
 type Props = {
   api: ImportSessionApi;
   candidate: PieceCandidate;
   initialIssue?: number;
+  relatedIssues?: number[];
   onLeave?: () => void;
 };
 
@@ -25,17 +26,15 @@ type Proposal = {
 };
 
 export function CornerReview(props: Props) {
-  const { candidate: c, initialIssue = 0 } = props;
-  const draftKey = useMemo(
-    () =>
-      [
-        c.seed,
-        c.rank,
-        initialIssue,
-        fingerprint(JSON.stringify([c.operatorSection ?? c.cornerBase, c.outer, c.guard])),
-      ].join('/'),
-    [c, initialIssue],
+  const { api, candidate: c, initialIssue = 0, relatedIssues } = props;
+  const signature = useMemo(
+    () => fingerprint(JSON.stringify([c.operatorSection ?? c.cornerBase, c.outer, c.guard])),
+    [c],
   );
+  const keyFor = (index: number) => [c.seed, c.rank, index, signature].join('/');
+  const keys = [initialIssue, ...(relatedIssues ?? [])].map(keyFor);
+  // A location can include a second finding with a draft from an earlier review.
+  const draftKey = keys.find((key) => api.inputs.cornerDrafts?.[key]) ?? keys[0];
   return <CornerEditor key={draftKey} {...props} draftKey={draftKey} />;
 }
 
@@ -76,6 +75,10 @@ function CornerEditor({
   const base =
     section ?? (fill && both && c.guard ? { points: c.outer, guard: c.guard } : c.cornerBase);
   const issue = base?.guard.issues[issueIndex] ?? base?.guard.issues[0];
+  const fillLocations = useMemo(
+    () => (fill && both && c.guard ? outlineLocations(c.guard.issues, c.outer) : []),
+    [fill, both, c.guard, c.outer],
+  );
   const at = issue?.at;
   const editIndex = api.inputs.edits.findLastIndex(
     (e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank,
@@ -125,6 +128,17 @@ function CornerEditor({
           selection.pin = nearest;
         }
         result = await run(selection);
+        if (live && manual && !handles.length && !result.patch) {
+          const traced = await run({ ...selection, printed: true });
+          if (!live) return;
+          if (traced.patch) {
+            setProposal({
+              selection: { ...selection, printed: true },
+              result: { ...traced, handles: result.handles },
+            });
+            return;
+          }
+        }
         if (live) setProposal({ selection, result });
       } catch (e) {
         if (live) setProposal({ selection, result: { own: [], handles: [], error: String(e) } });
@@ -279,22 +293,22 @@ function CornerEditor({
           ))}
         </div>
       )}
-      {fill && both && base.guard.issues.length > 1 && (
+      {fillLocations.length > 1 && (
         <div className='flex flex-wrap gap-1'>
-          {base.guard.issues.map((f, i) => (
+          {fillLocations.map((location, i) => (
             <Button
               variant='secondary'
               size='xs'
               key={i}
-              aria-pressed={i === issueIndex}
+              aria-pressed={location.indices.includes(issueIndex)}
               onClick={() => {
-                if (i !== issueIndex) {
+                if (!location.indices.includes(issueIndex)) {
                   reset();
-                  setIssueIndex(i);
+                  setIssueIndex(location.issue);
                 }
               }}
             >
-              {i + 1} · {guardLabels[f.kind]}
+              {i + 1} · {location.label}
             </Button>
           ))}
         </div>

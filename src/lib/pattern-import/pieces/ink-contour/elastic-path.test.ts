@@ -149,6 +149,49 @@ const edit = (s: CornerSelection): Extract<PieceEdit, { kind: 'corner' }> => ({
   ...s,
 });
 describe('checked operator sections', () => {
+  it('saves a dragged corner between repeated size dots only when both rows reach the printed tip', () => {
+    const selection = select(false);
+    const marks = [
+      ...Array.from({ length: 13 }, (_, i) => p(20 + i, 20)),
+      ...Array.from({ length: 12 }, (_, i) => p(20, 21 + i)),
+    ];
+    function dotted(marks: PtMm[]): GuardPage {
+      return {
+        ...source,
+        strokes: [],
+        glyphs: marks.map((mark, op) => ({ size: 'S', op, sub: 0, marks: [mark] })),
+      };
+    }
+    const pages = [dotted(marks)];
+    const initial = preview(base, selection, pages);
+    const draft = {
+      ...selection,
+      expectedPatch: initial.patch,
+      expectedBaseKey: initial.baseKey,
+      gestures: [{ from: square[0], to: p(20.04, 20.04), radiusMm: 5 }],
+    };
+    const accepted = preview(base, draft, pages);
+    expect(accepted.error).toBeUndefined();
+    expect(accepted.localOnly).toBe(true);
+    expect(
+      replay([edit({ ...draft, acceptLocal: true, expectedResultPatch: accepted.patch })], pages)
+        .operatorSection?.patch,
+    ).toEqual(accepted.patch);
+    for (const other of [
+      marks.filter((m) => m.x !== 24),
+      marks.filter((m) => m !== marks[0]),
+      [...marks, p(24.05, 20.1)],
+    ]) {
+      expect(preview(base, draft, [dotted(other)]).error).toContain('leaves the printed stroke');
+    }
+    expect(
+      preview(
+        base,
+        { ...draft, gestures: [{ from: square[0], to: p(21, 21), radiusMm: 5 }] },
+        pages,
+      ).error,
+    ).toContain('leaves the printed stroke');
+  });
   it.each([false, true])(
     'saves only the reviewed section with two faulty corners (printed=%s)',
     (printed) => {
