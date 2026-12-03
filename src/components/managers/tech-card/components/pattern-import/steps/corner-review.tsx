@@ -7,7 +7,8 @@ import {
   deformCornerPath,
   type ElasticGesture,
 } from 'lib/pattern-import/pieces/ink-contour/elastic-path';
-import type { ImportSessionApi } from '../use-import-session';
+import { fingerprint } from 'lib/pattern-import/fabrics/draft';
+import type { CornerDraft, ImportSessionApi } from '../use-import-session';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
 import { guardLabels } from './outline-reasons';
 
@@ -23,19 +24,41 @@ type Proposal = {
   result: CornerPreview;
 };
 
-export function CornerReview({ api, candidate: c, initialIssue = 0, onLeave }: Props) {
+export function CornerReview(props: Props) {
+  const { candidate: c, initialIssue = 0 } = props;
+  const draftKey = useMemo(
+    () =>
+      [
+        c.seed,
+        c.rank,
+        initialIssue,
+        fingerprint(JSON.stringify([c.operatorSection ?? c.cornerBase, c.outer, c.guard])),
+      ].join('/'),
+    [c, initialIssue],
+  );
+  return <CornerEditor key={draftKey} {...props} draftKey={draftKey} />;
+}
+
+function CornerEditor({
+  api,
+  candidate: c,
+  initialIssue = 0,
+  onLeave,
+  draftKey,
+}: Props & { draftKey: string }) {
+  const saved = api.inputs.cornerDrafts?.[draftKey];
   const sizeLayers = useMemo(
     () => outlineSizeLayers(api.session, c.seed, c.rank),
     [api.session, c.seed, c.rank],
   );
   const section = c.operatorSection;
-  const [fill, setFill] = useState(section?.baseKind === 'fill');
-  const [issueIndex, setIssueIndex] = useState(initialIssue);
-  const [manual, setManual] = useState(false);
-  const [pin, setPin] = useState<PtMm>();
+  const [fill, setFill] = useState(saved?.fill ?? section?.baseKind === 'fill');
+  const [issueIndex, setIssueIndex] = useState(saved?.issueIndex ?? initialIssue);
+  const [manual, setManual] = useState(saved?.manual ?? false);
+  const [pin, setPin] = useState<PtMm | undefined>(saved?.pin);
   const [slot, setSlot] = useState<number | null>(null);
-  const [handles, setHandles] = useState<PtMm[]>([]);
-  const [gestures, setGestures] = useState<ElasticGesture[]>([]);
+  const [handles, setHandles] = useState<PtMm[]>(saved?.handles ?? []);
+  const [gestures, setGestures] = useState<ElasticGesture[]>(saved?.gestures ?? []);
   const [proposal, setProposal] = useState<Proposal>();
   const [checked, setChecked] = useState<CornerPreview>();
   const preview = useRef(api.previewCorner);
@@ -182,6 +205,32 @@ export function CornerReview({ api, candidate: c, initialIssue = 0, onLeave }: P
   const ambiguous = (raw?.strokeCount ?? 0) > 1;
   const unresolved = !manual && (!!raw?.error || ambiguous);
   const enabled = !!result?.patch && !result.error && !ambiguous && !api.session.busy;
+  const draft: CornerDraft = { manual, fill, issueIndex, pin, handles, gestures };
+  const draftSaved = !!saved && JSON.stringify(draft) === JSON.stringify(saved);
+  const canSaveDraft = (manual || gestures.length > 0) && !draftSaved;
+  const saveDraft = () =>
+    api.patchInputs((i) => ({ cornerDrafts: { ...i.cornerDrafts, [draftKey]: draft } }));
+  const resumeDraft = () => {
+    if (!saved) return;
+    reset();
+    setManual(saved.manual);
+    setFill(saved.fill);
+    setIssueIndex(saved.issueIndex);
+    setPin(saved.pin);
+    setHandles(saved.handles);
+    setGestures(saved.gestures);
+  };
+  const discardDraft = () => {
+    api.patchInputs((i) => {
+      const remaining = { ...i.cornerDrafts };
+      delete remaining[draftKey];
+      return { cornerDrafts: remaining };
+    });
+    reset();
+    setManual(false);
+    setFill(section?.baseKind === 'fill');
+    setIssueIndex(initialIssue);
+  };
   const confirm = () => {
     if (!enabled || !proposal || !result) return;
     void api.dispatch({
@@ -298,7 +347,7 @@ export function CornerReview({ api, candidate: c, initialIssue = 0, onLeave }: P
                   ? 'The marked section is supported. Other parts still need review.'
                   : 'The proposed section passes the outline checks.')}
         {result?.remaining != null &&
-          ` · Outline issues ${base.guard.issues.length} → ${result.remaining}`}
+          ` · Preview issues ${base.guard.issues.length} → ${result.remaining}`}
       </p>
       <div className='flex flex-wrap gap-2'>
         <Button
@@ -306,6 +355,7 @@ export function CornerReview({ api, candidate: c, initialIssue = 0, onLeave }: P
           size='xs'
           aria-pressed={manual}
           onClick={() => {
+            if (manual && canSaveDraft) saveDraft();
             reset();
             setManual(!manual);
           }}
@@ -330,6 +380,9 @@ export function CornerReview({ api, candidate: c, initialIssue = 0, onLeave }: P
           </Button>
         )}
       </div>
+      {draftSaved && (
+        <p role='status'>Saved in this import. Reopen this issue to continue editing.</p>
+      )}
       {manual && (
         <div>
           Select a point, then its printed mark.
@@ -349,6 +402,26 @@ export function CornerReview({ api, candidate: c, initialIssue = 0, onLeave }: P
         </div>
       )}
       <div className='flex flex-wrap gap-2'>
+        {(manual || gestures.length > 0 || saved) && (
+          <Button
+            variant='secondary'
+            size='xs'
+            disabled={!canSaveDraft || !!api.session.busy}
+            onClick={saveDraft}
+          >
+            {draftSaved ? 'Draft saved' : 'Save draft'}
+          </Button>
+        )}
+        {saved && !draftSaved && (
+          <Button variant='secondary' size='xs' onClick={resumeDraft}>
+            Resume saved draft
+          </Button>
+        )}
+        {saved && (
+          <Button variant='secondary' size='xs' onClick={discardDraft}>
+            Discard draft
+          </Button>
+        )}
         <Button variant='main' size='xs' disabled={!enabled} onClick={confirm}>
           {result?.localOnly ? 'Save section' : 'Confirm outline'}
         </Button>

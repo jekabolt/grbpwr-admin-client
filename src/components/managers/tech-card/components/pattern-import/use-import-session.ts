@@ -154,6 +154,15 @@ export const legendKey = (c: { id: ClassId; sig?: string }) => c.sig ?? `#${c.id
 export type PieceOverride = NonNullable<StageIO['semantics']['in']['pieceOverrides'][SeedId]>;
 
 /** What the operator decided. Survives `back`; cleared only by `reset`. */
+export type CornerDraft = {
+  manual: boolean;
+  fill: boolean;
+  issueIndex: number;
+  pin?: PtMm;
+  handles: PtMm[];
+  gestures: import('lib/pattern-import/pieces/ink-contour/elastic-path').ElasticGesture[];
+};
+
 export type Inputs = {
   fileList: File[];
   /** A8: the operator's edits to the clean stage's mask (undo a kind, accept, a page's role). */
@@ -203,6 +212,7 @@ export type Inputs = {
   /** Seeds the operator added by clicking (appended to the text seeds of the first run). */
   clickSeeds: Seed[];
   edits: PieceEdit[];
+  cornerDrafts?: Record<string, CornerDraft>;
   fileAllowance: AllowanceDecision | null;
   overrides: StageIO['semantics']['in']['pieceOverrides'];
   /** Two clicks, or an accepted proposal (A1: `accepted` = the proposal's evidence). */
@@ -259,6 +269,7 @@ export type Inputs = {
 
 const EMPTY_INPUTS: Inputs = {
   fileList: [],
+  cornerDrafts: {},
   cleanEdits: [],
   scaleIndex: 0,
   manualMeasuredMm: null,
