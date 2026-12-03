@@ -1,9 +1,14 @@
+import { deformCornerPath, type ElasticGesture } from './elastic-path';
+export { deformCornerPath, type ElasticGesture } from './elastic-path';
+import { fingerprint } from '../../fabrics/draft';
+import { simpleOuterRing } from '../shared-outline';
 import { apply } from '../../adapters/raster/affine';
+import { ownPerimeter } from './own-perimeter';
 import { printedSpans, sameReviewOutline } from './source-span';
 import { visibleSizeAxes, contourSources, type GuardPage } from '../guard/pdf-ink';
 import { WorkBudget } from '../../adapters/budget';
 import { PATIMPORT } from '../../types';
-import type { ChainSet, PieceCandidate, PtMm, Sheet, SizeRun } from '../../types';
+import type { ChainSet, PieceCandidate, PieceEdit, PtMm, Sheet, SizeRun } from '../../types';
 import { holeHit, holeCuts } from '../holes';
 import { signedArea, segIntersect, segNearest } from '../geom';
 import { cross, dist, sub, unit } from '../grade/vec';
@@ -17,9 +22,17 @@ export type CornerSelection = {
   baseKind?: 'fill';
   printed?: boolean;
   strokeIndex?: number;
+  /** Undeformed proposal selected by the operator. */
   expectedPatch?: PtMm[];
+  gestures?: ElasticGesture[];
+  expectedResultPatch?: PtMm[];
+  expectedBaseKey?: string;
+  acceptLocal?: boolean;
 };
+export type OperatorSection = CornerBase & { patch: PtMm[]; baseKind?: 'fill' };
 export type CornerPreview = {
+  baseKey?: string;
+  localOnly?: boolean;
   error?: string;
   own: PtMm[];
   handles: PtMm[];
@@ -207,17 +220,26 @@ export function previewCorner(
   run: SizeRun,
   selection: CornerSelection,
   pages: GuardPage[] = [],
-): CornerPreview & { points?: PtMm[] } {
+): CornerPreview & { points?: PtMm[]; verdict?: GuardVerdict } {
   const base =
-      selection.baseKind === 'fill'
+      c.operatorSection ??
+      (selection.baseKind === 'fill'
         ? c.outcome === 'closed' && c.guard?.status === 'held'
           ? { points: c.outer, guard: c.guard }
           : undefined
-        : c.cornerBase,
+        : c.cornerBase),
     size = run.sizes.find((s) => s.rank === c.rank);
   const empty = { own: [], handles: [], error: 'This outline is no longer available.' };
   if (!base || !size || !base.guard.issues.some((f) => dist(f.at, selection.issue) < 1e-6))
     return empty;
+  const layer = set.printedInk?.find((l) => l.classId === size.classId);
+  const label = size.label,
+    sourceLabel = layer?.sourceLabel ?? label;
+  const sourcePages =
+    size.file && pages.some((page) => page.pose.file !== size.file)
+      ? pages.filter((page) => page.pose.file === size.file)
+      : pages;
+  const priorIssues = base.guard.issues;
   const labels = new Map(run.sizes.map((s) => [s.classId, s.label]));
   const ink = new Map<string, PtMm[][]>();
   for (const layer of set.printedInk ?? []) {
@@ -226,37 +248,123 @@ export function previewCorner(
   }
   const own = (ink.get(size.label) ?? []).flat().filter((p) => dist(p, selection.issue) < 39);
   const ring = signedArea(base.points) < 0 ? base.points.slice().reverse() : base.points;
+  const baseKey = fingerprint(JSON.stringify([ring, base.guard]));
+  const stale = {
+    own,
+    handles: selection.handles,
+    baseKey,
+    error: 'The reviewed outline has changed. Review the current stroke again.',
+  };
+  if (
+    (selection.expectedBaseKey && selection.expectedBaseKey !== baseKey) ||
+    (selection.gestures?.length && !selection.expectedPatch)
+  )
+    return stale;
+  const samePatch = (a: PtMm[], b: PtMm[]) =>
+    a.length === b.length &&
+    a.every(
+      (p, i) => Number.isFinite(b[i]?.x) && Number.isFinite(b[i]?.y) && dist(p, b[i]) <= 1e-6,
+    );
+  const judge = prepareGuard(sheet, set, run, ink);
+  const cuts = sheet.holes?.length ? holeCuts(set, sheet.holes) : undefined;
+  function checked(
+    result: { patch: PtMm[]; points: PtMm[] },
+    handles: PtMm[],
+    vertex?: PtMm,
+  ): CornerPreview & { points?: PtMm[]; verdict?: GuardVerdict } {
+    if (selection.expectedPatch && !samePatch(result.patch, selection.expectedPatch)) return stale;
+    const patch = selection.gestures?.length
+      ? deformCornerPath(result.patch, selection.gestures)
+      : result.patch;
+    if (!patch) return { ...stale, error: 'The drag no longer starts on the selected stroke.' };
+    if (selection.expectedResultPatch && !samePatch(patch, selection.expectedResultPatch))
+      return stale;
+    const points =
+      patch === result.patch
+        ? result.points
+        : [...patch, ...result.points.slice(result.patch.length)];
+    const view = {
+      own,
+      handles,
+      baseKey,
+      patch,
+      vertex: selection.gestures?.length ? undefined : vertex,
+    };
+    if (selection.gestures?.some((g) => dist(g.to, selection.issue) > 40))
+      return { ...view, error: 'The moved section leaves the area of the reviewed strokes.' };
+    if (selection.gestures?.length) {
+      // The advisory guard samples the whole piece. A dragged section needs
+      // continuous coverage of its own by visible, uniquely attributed ink.
+      if (new Set(sourcePages.map((page) => page.pose.file)).size > 1)
+        return { ...view, error: 'The source file of this stroke is ambiguous.' };
+      const at = selection.issue;
+      const box = { minX: at.x - 40, minY: at.y - 40, maxX: at.x + 40, maxY: at.y + 40 };
+      const budget = new WorkBudget();
+      try {
+        const strokes = sourcePages.flatMap((page) => [
+          ...visibleSizeAxes(page, sourceLabel, budget),
+          ...(page.glyphs ?? [])
+            .filter((g) => g.size === sourceLabel)
+            .map((g) => g.marks.map((m) => apply(page.pose.toSheet, m.x, m.y))),
+        ]);
+        const gaps =
+          sourcePages[0]?.printedDashes
+            ?.find((k) => k.size === sourceLabel)
+            ?.dash.filter((_, i) => i % 2 === 1) ?? [];
+        if (!ownPerimeter(strokes, box, PATIMPORT.snapMm, gaps)(patch, false))
+          return { ...view, error: 'The moved section leaves the printed stroke of this size.' };
+      } catch (error) {
+        if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
+        return { ...view, error: 'Too many segments to verify the moved section.' };
+      }
+    }
+    if (selection.gestures?.length && (!simpleOuterRing(points) || signedArea(points) <= 0))
+      return { ...view, error: 'The replacement crosses or folds back on the outline.' };
+    if (cuts && holeHit({ outcome: 'closed', outer: points, walls: c.walls }, cuts))
+      return { ...view, error: 'The new outline crosses a missing sheet.' };
+    const verdict = judge(points, label);
+    const remaining = verdict.issues.length;
+    if (verdict.status === 'ready') return { ...view, points, verdict, remaining };
+    const containsFault = (at: PtMm) =>
+      patch.slice(1).some((q, i) => segNearest(at, patch[i], q).d <= PATIMPORT.snapMm);
+    // Keep a section only if the marked fault disappeared and every remaining
+    // fault was already present elsewhere on this very outline.
+    if (
+      verdict.status === 'held' &&
+      remaining > 0 &&
+      remaining < priorIssues.length &&
+      verdict.issues.every(
+        (f) =>
+          !containsFault(f.at) &&
+          priorIssues.some(
+            (g) =>
+              g.kind === f.kind &&
+              dist(g.at, selection.issue) > 1e-6 &&
+              dist(g.at, f.at) <= PATIMPORT.snapMm,
+          ),
+      )
+    )
+      return { ...view, points, verdict, remaining, localOnly: true };
+    return { ...view, remaining, error: 'The whole outline still needs review.' };
+  }
   if (selection.printed) {
-    const layer = set.printedInk?.find((l) => l.classId === size.classId);
     if (!layer) return empty;
-    const label = layer.sourceLabel ?? size.label;
-    const paths = pathsForReview(pages)
-      .filter((p) => p.sizes.length === 1 && p.sizes[0] === label)
+    const paths = pathsForReview(sourcePages)
+      .filter((p) => p.sizes.length === 1 && p.sizes[0] === sourceLabel)
       .map((p) => p.points);
-    const judge = prepareGuard(sheet, set, run, ink);
-    const choices: { points: PtMm[]; patch: PtMm[] }[] = [];
+    const choices: ReturnType<typeof checked>[] = [];
     try {
       for (const result of printedSpans(ring, selection.issue, paths, layer.lines)) {
+        if (selection.expectedPatch && !samePatch(result.patch, selection.expectedPatch)) continue;
+        const reviewed = checked(result, []);
+        if (selection.expectedPatch && reviewed.error) return reviewed;
+        const { points } = reviewed;
         if (
-          selection.expectedPatch &&
-          (selection.expectedPatch.length !== result.patch.length ||
-            result.patch.some((p, i) => dist(p, selection.expectedPatch![i]) > 1e-6))
+          !points ||
+          choices.some((other) => other.points && sameReviewOutline(points, other.points))
         )
           continue;
-        if (
-          sheet.holes?.length &&
-          holeHit(
-            { outcome: 'closed', outer: result.points, walls: c.walls },
-            holeCuts(set, sheet.holes),
-          )
-        )
-          continue;
-        if (
-          choices.some((other) => sameReviewOutline(result.points, other.points)) ||
-          judge(result.points, size.label).status !== 'ready'
-        )
-          continue;
-        choices.push(result);
+        choices.push(reviewed);
         if (selection.expectedPatch || choices.length === 3) break;
       }
     } catch (error) {
@@ -264,7 +372,8 @@ export function previewCorner(
       return { own, handles: [], error: 'Too many segments to verify this printed stroke.' };
     }
     const picked = choices[selection.expectedPatch ? 0 : selection.strokeIndex ?? 0];
-    if (picked) return { own, handles: [], ...picked, remaining: 0, strokeCount: choices.length };
+    if (picked) return { ...picked, strokeCount: choices.length };
+    if (selection.expectedPatch) return stale;
     return {
       own,
       handles: [],
@@ -280,8 +389,8 @@ export function previewCorner(
       : [selection.pin, selection.pin, selection.pin, selection.pin];
   const result = cornerPatch(ring, { ...selection, handles }, own);
   if (!result.points) return { own, handles, error: result.error };
-  const sourceLabel =
-    set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
+  const reviewed = checked(result, handles, result.vertex);
+  if (!reviewed.patch || (selection.gestures?.length && reviewed.error)) return reviewed;
   const budget = new WorkBudget();
   try {
     if (
@@ -290,7 +399,7 @@ export function previewCorner(
           (!size.file || page.pose.file === size.file) &&
           skipsPrintedAxis(
             result.removed,
-            result.patch,
+            reviewed.patch!,
             visibleSizeAxes(page, sourceLabel, budget),
             budget,
           ),
@@ -324,19 +433,49 @@ export function previewCorner(
           'One side skips the repeated marks of this size. Choose points on the same printed row.',
       };
   }
-  if (
-    sheet.holes?.length &&
-    holeHit({ outcome: 'closed', outer: result.points, walls: c.walls }, holeCuts(set, sheet.holes))
-  )
-    return { own, handles, error: 'The new outline crosses a missing sheet.' };
-  const verdict = prepareGuard(sheet, set, run, ink)(result.points, size.label);
-  return {
-    own,
-    handles,
-    points: result.points,
-    patch: result.patch,
-    vertex: result.vertex,
-    remaining: verdict.issues.length,
-    error: verdict.status === 'ready' ? undefined : 'The whole outline still needs review.',
-  };
+  return reviewed;
+}
+
+/** Rebuild operator choices in order from their original base. The last valid
+ * section stays reviewable if a later edit has gone stale. */
+export function replayCornerChoices(
+  c: PieceCandidate,
+  sheet: Sheet,
+  set: ChainSet,
+  run: SizeRun,
+  pages: GuardPage[],
+  edits: PieceEdit[],
+): PieceCandidate {
+  const next: PieceCandidate = { ...c };
+  for (const edit of edits) {
+    if (edit.kind !== 'corner' || edit.seed !== c.seed || edit.rank !== c.rank) continue;
+    if (
+      (edit.printed && !edit.expectedPatch?.length) ||
+      ((edit.gestures?.length || edit.acceptLocal) &&
+        (!edit.expectedPatch?.length || !edit.expectedResultPatch?.length || !edit.expectedBaseKey))
+    )
+      break;
+    const preview = previewCorner(next, sheet, set, run, edit, pages);
+    if (
+      preview.error ||
+      !preview.points ||
+      !preview.patch ||
+      !preview.verdict ||
+      Boolean(edit.acceptLocal) !== Boolean(preview.localOnly)
+    )
+      break;
+    if (preview.localOnly) {
+      next.operatorSection = {
+        points: preview.points,
+        guard: preview.verdict,
+        patch: preview.patch,
+        baseKind: edit.baseKind,
+      };
+    } else {
+      next.operatorCorner = preview.points;
+      delete next.operatorSection;
+      break;
+    }
+  }
+  return next;
 }

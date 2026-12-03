@@ -74,9 +74,11 @@ export function ownPerimeter(
     }
     return supported(a, m) && supported(m, b);
   }
-  return (ring: PtMm[]) => {
-    let complete = ring.length >= 3;
-    for (const [i, p] of ring.entries()) {
+  return (ring: PtMm[], closed = true) => {
+    let complete = ring.length >= (closed ? 3 : 2);
+    if (!closed && (!complete || !inBox(ring[ring.length - 1], box))) return false;
+    for (let i = 0; i < ring.length - (closed ? 0 : 1); i++) {
+      const p = ring[i];
       if (inBox(p, box) && supported(p, ring[(i + 1) % ring.length])) continue;
       if (!misses) return false;
       complete = false;

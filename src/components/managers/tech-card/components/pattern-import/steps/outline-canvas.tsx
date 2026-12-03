@@ -1,0 +1,585 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from 'ui';
+import { containingPage, useOutlinePage, type RenderOutlinePage } from './outline-page';
+import { poseBox } from 'lib/pattern-import/assemble/holes';
+import { bboxOf } from 'lib/pattern-import/pieces/geom';
+import {
+  deformCornerPath,
+  type ElasticGesture,
+} from 'lib/pattern-import/pieces/ink-contour/elastic-path';
+import { closestOnPolyline } from 'lib/pattern-import/semantics/geom';
+import type { BoxMm, ImportSession, PagePose, PtMm, StageIO } from 'lib/pattern-import/types';
+import { f32Attr, ptsAttr, SHEET_INK } from '../sheet-viewport';
+
+type InkRow = { label: string; path: string };
+type SizeLayers = { target: InkRow; smaller?: InkRow; larger?: InkRow };
+
+export function outlineSizeLayers(
+  session: ImportSession,
+  seed: number,
+  rank: number,
+): SizeLayers | undefined {
+  const chains = session.chains;
+  const family = session.pieces?.families.find((f) => f.seed === seed);
+  const sizes = session.sizes?.run.sizes;
+  if (!chains || !family || !sizes) return;
+  const declared = new Set(family.candidates.map((c) => c.rank));
+  const order = sizes.filter((s) => declared.has(s.rank)).sort((a, b) => a.rank - b.rank);
+  const i = order.findIndex((s) => s.rank === rank);
+  if (i < 0) return;
+  const layer = (s: (typeof order)[number] | undefined) => {
+    if (
+      !s ||
+      s.classId == null ||
+      sizes.some((other) => other !== s && other.classId === s.classId)
+    )
+      return;
+    let path: string | undefined = chains.printedInk?.[s.classId];
+    if (!path) {
+      const row = chains.classes.find((c) => c.id === s.classId && c.role === 'size');
+      path = row?.chains
+        .flatMap((id) => {
+          const points = chains.chainPreview[id];
+          return points?.length >= 4 ? ['M' + f32Attr(points)] : [];
+        })
+        .join('');
+    }
+    return path ? { label: s.label, path } : undefined;
+  };
+  const target = layer(order[i]);
+  return target && { target, smaller: layer(order[i - 1]), larger: layer(order[i + 1]) };
+}
+
+type Props = {
+  sheet?: StageIO['assemble']['out'] | null;
+  context?: BoxMm;
+  issue?: PtMm | null;
+  issueLabel?: string;
+  sizeLayers?: SizeLayers;
+  before?: PtMm[];
+  beforeClosed?: boolean;
+  /** Open replacement span with fixed ends, in sheet millimetres. */
+  after?: PtMm[];
+  afterClosed?: boolean;
+  own?: PtMm[];
+  handles?: PtMm[];
+  vertex?: PtMm | null;
+  pin?: PtMm | null;
+  renderPage?: RenderOutlinePage;
+  onPick?: (pt: PtMm) => void;
+  onDrag?: (from: PtMm, to: PtMm, radiusMm: number) => void;
+};
+
+type Camera = PtMm & { width: number };
+type Layer = 'source' | 'before' | 'after' | 'overlay';
+type Gesture = {
+  id: number;
+  cx: number;
+  cy: number;
+  camera: Camera;
+  unit: number;
+  moved: boolean;
+  from?: PtMm;
+  path?: PtMm[];
+};
+const EMPTY: PtMm[] = [];
+const RATIO = 2;
+const RADIUS_MM = 6;
+const dist = (a: PtMm, b: PtMm) => Math.hypot(a.x - b.x, a.y - b.y);
+function fit(b: BoxMm): Camera {
+  return {
+    x: (b.minX + b.maxX) / 2,
+    y: (b.minY + b.maxY) / 2,
+    width: Math.max(12, b.maxX - b.minX, (b.maxY - b.minY) * RATIO) * 1.18,
+  };
+}
+function nearPoint(p: PtMm, marks: PtMm[], limit: number) {
+  let nearest: PtMm | undefined;
+  let distance = limit;
+  let ambiguous = false;
+  for (const mark of marks) {
+    const d = dist(p, mark);
+    if (d < distance - 1e-6) {
+      nearest = mark;
+      distance = d;
+      ambiguous = false;
+    } else if (nearest && Math.abs(d - distance) <= 1e-6 && dist(mark, nearest) > 1e-6)
+      ambiguous = true;
+  }
+  return ambiguous ? undefined : nearest;
+}
+
+const sourcePaths = new WeakMap<Float32Array[], string>();
+function sheetInk(paths: Float32Array[] | undefined) {
+  if (!paths) return '';
+  const cached = sourcePaths.get(paths);
+  if (cached !== undefined) return cached;
+  const drawing = paths
+    .filter((a) => a.length >= 4)
+    .map((a) => 'M' + f32Attr(a))
+    .join('');
+  sourcePaths.set(paths, drawing);
+  return drawing;
+}
+
+function sourceTransform(pose: PagePose) {
+  // The raster starts top-left, page and sheet millimetres start bottom-left.
+  const { a, b, c, d, e, f } = pose.toSheet;
+  return `matrix(${a} ${-b} ${-c} ${d} ${c * pose.heightMm + e} ${-d * pose.heightMm - f})`;
+}
+
+export function OutlineCanvas(props: Props) {
+  const { issue, context } = props;
+  // Changing the selected issue cancels any in-flight pointer capture and resets the camera.
+  const key = [issue?.x, issue?.y, context?.minX, context?.minY, context?.maxX, context?.maxY].join(
+    '/',
+  );
+  return <Drawing key={key} {...props} />;
+}
+
+function Drawing({
+  sheet,
+  context,
+  issue,
+  issueLabel = 'Review point',
+  sizeLayers,
+  before = EMPTY,
+  beforeClosed = true,
+  after = EMPTY,
+  afterClosed = false,
+  own = EMPTY,
+  handles = EMPTY,
+  vertex,
+  pin,
+  renderPage,
+  onPick,
+  onDrag,
+}: Props) {
+  const svg = useRef<SVGSVGElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const [pixels, setPixels] = useState(650);
+  useEffect(() => {
+    const node = svg.current;
+    if (!node) return;
+    const measure = () => {
+      const width = node.getBoundingClientRect().width;
+      if (width > 0) setPixels(width);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const [camera, setCamera] = useState<Camera | null>(null);
+  const [layer, setLayer] = useState<Layer>('overlay');
+  const [neighbors, setNeighbors] = useState(true);
+  const isolated = !!sizeLayers && layer !== 'source';
+  const editingWithoutLayer = !sizeLayers && layer !== 'source' && (!!onPick || !!onDrag);
+  const showOriginal = !isolated && !editingWithoutLayer;
+  const [drag, setDrag] = useState<{ points: PtMm[]; snapped: boolean; to: PtMm } | null>(null);
+  const [moving, setMoving] = useState(false);
+  const bounds = useMemo(
+    () => context ?? (before.length ? bboxOf(before) : after.length ? bboxOf(after) : undefined),
+    [context, before, after],
+  );
+  const seedOnly = bounds && bounds.minX === bounds.maxX && bounds.minY === bounds.maxY;
+  const seedPage = useMemo(
+    () =>
+      seedOnly && bounds
+        ? containingPage(sheet?.sheet.poses, { x: bounds.minX, y: bounds.minY })
+        : undefined,
+    [seedOnly, bounds, sheet?.sheet.poses],
+  );
+  const whole = seedPage ? poseBox(seedPage) : bounds ?? sheet?.sheet.bbox;
+  const initial = issue
+    ? { ...issue, width: 52 }
+    : seedOnly && bounds
+      ? { x: bounds.minX, y: bounds.minY, width: seedPage?.widthMm ?? 100 }
+      : whole
+        ? fit(whole)
+        : { x: 0, y: 0, width: 52 };
+  const view = camera ?? initial;
+  const height = view.width / RATIO;
+  const x = view.x - view.width / 2,
+    y = -view.y - height / 2;
+  const showBefore = layer === 'before' || layer === 'overlay';
+  const showAfter = layer === 'after' || layer === 'overlay';
+  const source = sheetInk(sheet?.previewPaths);
+  const red = useMemo(() => ptsAttr(before), [before]);
+  const blue = useMemo(() => ptsAttr(drag?.points ?? after), [drag?.points, after]);
+  const { pose, loaded } = useOutlinePage(svg, sheet?.sheet.poses, view, renderPage);
+  const sourcePage = loaded?.url ? { pose: loaded.pose, url: loaded.url } : undefined;
+
+  const point = (cx: number, cy: number) => {
+    const matrix = svg.current?.getScreenCTM();
+    if (!matrix) return;
+    const q = new DOMPoint(cx, cy).matrixTransform(matrix.inverse());
+    return { x: q.x, y: -q.y };
+  };
+  const zoom = useCallback(
+    (factor: number, anchor?: PtMm) => {
+      if (gesture.current) return;
+      setCamera((current) => {
+        const c = current ?? initial;
+        const at = anchor ?? c;
+        const width = Math.min(
+          Math.max(100, whole ? fit(whole).width * 2 : 400, c.width),
+          Math.max(1, c.width * factor),
+        );
+        const k = width / c.width;
+        return { x: at.x + (c.x - at.x) * k, y: at.y + (c.y - at.y) * k, width };
+      });
+    },
+    [initial.x, initial.y, initial.width, whole],
+  );
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const wheel = (event: WheelEvent) => {
+      if (!event.deltaY) return;
+      event.preventDefault();
+      zoom(event.deltaY > 0 ? 1.2 : 1 / 1.2, point(event.clientX, event.clientY));
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, [zoom]);
+  const stop = () => {
+    gesture.current = null;
+    setDrag(null);
+    setMoving(false);
+  };
+  function change(cx: number, cy: number, st: Gesture) {
+    const target = point(cx, cy);
+    if (!target || !st.from || !st.path || st.path !== after) return;
+    const snapped = nearPoint(target, own, Math.min(1.5, st.unit * 9));
+    const input: ElasticGesture = { from: st.from, to: snapped ?? target, radiusMm: RADIUS_MM };
+    const points = deformCornerPath(after, [input]);
+    return points && { points, snapped: !!snapped, to: input.to };
+  }
+  const dot = (p: PtMm, r: number, color: string) => (
+    <circle cx={p.x} cy={-p.y} r={r} fill={color} />
+  );
+  const unit = view.width / pixels;
+  const BeforeStroke = beforeClosed ? 'polygon' : 'polyline';
+  const AfterStroke = afterClosed ? 'polygon' : 'polyline';
+  const draggable = !!onDrag && !afterClosed && showAfter && after.length >= 2;
+  return (
+    <div className='grid gap-2' data-testid='outline-canvas'>
+      <div className='flex flex-wrap items-center gap-1'>
+        {sizeLayers && (
+          <Button
+            variant={isolated ? 'main' : 'secondary'}
+            size='xs'
+            aria-pressed={isolated}
+            onClick={() => {
+              setLayer(isolated ? 'source' : 'overlay');
+            }}
+          >
+            Isolate size {sizeLayers.target.label}
+          </Button>
+        )}
+        {isolated && (sizeLayers.smaller || sizeLayers.larger) && (
+          <Button
+            size='xs'
+            variant={neighbors ? 'main' : 'secondary'}
+            aria-pressed={neighbors}
+            onClick={() => setNeighbors(!neighbors)}
+          >
+            Adjacent sizes
+          </Button>
+        )}
+        {!!(before.length || after.length) &&
+          (['source', 'before', 'after', 'overlay'] as const)
+            .filter(
+              (l) =>
+                l === 'source' ||
+                (l === 'before' && before.length) ||
+                (l === 'after' && after.length) ||
+                (l === 'overlay' && before.length && after.length),
+            )
+            .map((l) => (
+              <Button
+                variant='secondary'
+                size='xs'
+                key={l}
+                aria-pressed={
+                  l === layer ||
+                  (layer === 'overlay' &&
+                    ((l === 'before' && !after.length) || (l === 'after' && !before.length)))
+                }
+                onClick={() => {
+                  setLayer(l);
+                }}
+              >
+                {{ source: 'Source only', before: 'Before', after: 'After', overlay: 'Overlay' }[l]}
+              </Button>
+            ))}
+        <Button variant='secondary' size='xs' aria-label='Zoom in' onClick={() => zoom(1 / 1.5)}>
+          +
+        </Button>
+        <Button variant='secondary' size='xs' aria-label='Zoom out' onClick={() => zoom(1.5)}>
+          −
+        </Button>
+        <Button variant='secondary' size='xs' onClick={() => setCamera(null)}>
+          Reset view
+        </Button>
+        {whole && (issue || seedPage) && (
+          <Button variant='secondary' size='xs' onClick={() => setCamera(fit(whole))}>
+            {seedPage ? 'Whole page' : bounds ? 'Whole piece' : 'Whole sheet'}
+          </Button>
+        )}
+      </div>
+      <svg
+        ref={svg}
+        role='group'
+        aria-label='Outline in sheet coordinates'
+        tabIndex={0}
+        viewBox={`${x} ${y} ${view.width} ${height}`}
+        className={`block aspect-[2/1] w-full touch-none select-none bg-bgColor ${moving ? 'cursor-grabbing' : 'cursor-grab'}`}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            stop();
+            return;
+          }
+          if (e.key === '+' || e.key === '=') zoom(1 / 1.5);
+          else if (e.key === '-') zoom(1.5);
+          else if (e.key === 'Home') setCamera(null);
+          else if (e.key.startsWith('Arrow'))
+            setCamera({
+              ...view,
+              x:
+                view.x +
+                (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0) * view.width * 0.1,
+              y: view.y + (e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0) * height * 0.1,
+            });
+          else return;
+          e.preventDefault();
+        }}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || gesture.current) return;
+          const p = point(e.clientX, e.clientY),
+            matrix = svg.current?.getScreenCTM();
+          if (!p || !matrix) return;
+          const unit = 1 / Math.hypot(matrix.a, matrix.b);
+          const nearest = draggable ? closestOnPolyline(p, after, false) : undefined;
+          const from = nearest && nearest.d <= 8 * unit ? nearest.q : undefined;
+          gesture.current = {
+            id: e.pointerId,
+            cx: e.clientX,
+            cy: e.clientY,
+            camera: view,
+            unit,
+            moved: false,
+            from,
+            path: after,
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const st = gesture.current;
+          if (!st || st.id !== e.pointerId) return;
+          const dx = e.clientX - st.cx,
+            dy = e.clientY - st.cy;
+          if (!st.moved && Math.hypot(dx, dy) < 3) return;
+          st.moved = true;
+          setMoving(true);
+          if (st.from) setDrag(change(e.clientX, e.clientY, st) ?? null);
+          else
+            setCamera({
+              ...st.camera,
+              x: st.camera.x - dx * st.unit,
+              y: st.camera.y + dy * st.unit,
+            });
+        }}
+        onPointerUp={(e) => {
+          const st = gesture.current;
+          if (!st || st.id !== e.pointerId) return;
+          if (st.moved && st.from) {
+            const result = change(e.clientX, e.clientY, st);
+            if (result) onDrag?.(st.from, result.to, RADIUS_MM);
+          } else if (!st.moved && onPick && layer !== 'source') {
+            const q = point(e.clientX, e.clientY);
+            const mark = q && nearPoint(q, own, Math.min(2, st.unit * 10));
+            if (mark) onPick(mark);
+          }
+          stop();
+        }}
+        onPointerCancel={(e) => {
+          if (gesture.current?.id === e.pointerId) stop();
+        }}
+        onLostPointerCapture={(e) => {
+          if (gesture.current?.id === e.pointerId) stop();
+        }}
+        onDoubleClick={() => setCamera(null)}
+      >
+        {showOriginal && source && (
+          <path
+            d={source}
+            fill='none'
+            stroke={SHEET_INK.source}
+            strokeWidth={Math.max(0.14, unit * 0.7)}
+          />
+        )}
+        {showOriginal && sourcePage && (
+          <image
+            href={sourcePage.url}
+            transform={sourceTransform(sourcePage.pose)}
+            width={sourcePage.pose.widthMm}
+            height={sourcePage.pose.heightMm}
+            preserveAspectRatio='none'
+          />
+        )}
+        {(editingWithoutLayer || (!isolated && !sourcePage)) &&
+          own
+            .filter(
+              (p) =>
+                Math.abs(p.x - view.x) <= view.width / 2 && Math.abs(p.y - view.y) <= height / 2,
+            )
+            .map((p, i) => (
+              <circle
+                key={i}
+                cx={p.x}
+                cy={-p.y}
+                r={Math.max(0.14, unit * 1.35)}
+                fill={SHEET_INK.ink}
+              />
+            ))}
+        {isolated && (
+          <g fill='none' strokeLinecap='round' pointerEvents='none'>
+            {neighbors && sizeLayers.smaller && (
+              <path
+                data-outline-ink='smaller'
+                d={sizeLayers.smaller.path}
+                stroke={SHEET_INK.mut}
+                strokeWidth={0.19}
+              />
+            )}
+            {neighbors && sizeLayers.larger && (
+              <path
+                data-outline-ink='larger'
+                d={sizeLayers.larger.path}
+                stroke={SHEET_INK.source}
+                strokeWidth={0.19}
+              />
+            )}
+            <path
+              data-outline-ink='target'
+              d={sizeLayers.target.path}
+              stroke={SHEET_INK.green}
+              strokeWidth={0.34}
+            />
+          </g>
+        )}
+        {showBefore && before.length >= 2 && (
+          <BeforeStroke
+            points={red}
+            fill='none'
+            stroke={SHEET_INK.red}
+            strokeWidth={1.4}
+            vectorEffect='non-scaling-stroke'
+            strokeDasharray='5 4'
+          />
+        )}
+        {showAfter && after.length >= 2 && (
+          <>
+            <AfterStroke
+              points={blue}
+              fill='none'
+              stroke={SHEET_INK.blue}
+              strokeWidth={2}
+              vectorEffect='non-scaling-stroke'
+            />
+            {draggable &&
+              [after[0], after[after.length - 1]].map((p, i) => (
+                <rect
+                  key={i}
+                  x={p.x - 2.5 * unit}
+                  y={-p.y - 2.5 * unit}
+                  width={5 * unit}
+                  height={5 * unit}
+                  fill={SHEET_INK.blue}
+                />
+              ))}
+          </>
+        )}
+        {issue && (
+          <g pointerEvents='none' stroke={SHEET_INK.red} fill='none'>
+            <circle
+              cx={issue.x}
+              cy={-issue.y}
+              r={7 * unit}
+              strokeWidth='1.5'
+              vectorEffect='non-scaling-stroke'
+            />
+            <text
+              x={issue.x + 9 * unit}
+              y={-issue.y - 8 * unit}
+              fontSize={12 * unit}
+              fill={SHEET_INK.red}
+              stroke='white'
+              strokeWidth={3 * unit}
+              paintOrder='stroke'
+            >
+              {issueLabel}
+            </text>
+          </g>
+        )}
+        {layer !== 'source' && pin && dot(pin, 2 * unit, SHEET_INK.blue)}
+        {showAfter && vertex && (
+          <rect
+            x={vertex.x - 2.5 * unit}
+            y={-vertex.y - 2.5 * unit}
+            width={5 * unit}
+            height={5 * unit}
+            transform={`rotate(45 ${vertex.x} ${-vertex.y})`}
+            fill={SHEET_INK.blue}
+          />
+        )}
+        {layer !== 'source' &&
+          handles.map((p, i) => (
+            <text
+              key={i}
+              x={p.x + 4 * unit}
+              y={-p.y - 3 * unit}
+              fontSize={12 * unit}
+              fill={SHEET_INK.blue}
+              stroke='white'
+              strokeWidth={3 * unit}
+              paintOrder='stroke'
+            >
+              {i + 1}
+            </text>
+          ))}
+        {drag && dot(drag.to, 3 * unit, SHEET_INK.blue)}
+      </svg>
+      <p className='text-small text-labelColor' role='status'>
+        {isolated
+          ? [
+              `Target ${sizeLayers.target.label} (green)`,
+              neighbors && sizeLayers.smaller && `Smaller ${sizeLayers.smaller.label} (dark gray)`,
+              neighbors && sizeLayers.larger && `Larger ${sizeLayers.larger.label} (light gray)`,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : editingWithoutLayer
+            ? 'Size marks only'
+            : sourcePage
+              ? `Source PDF · page ${sourcePage.pose.page + 1}`
+              : loaded && pose
+                ? `Source PDF unavailable · page ${pose.page + 1}${source ? ' · Sheet preview' : ''}`
+                : renderPage && pose
+                  ? `Loading source page ${pose.page + 1}…${source ? ' · Sheet preview' : ''}`
+                  : source
+                    ? `Sheet preview${pose ? ' · page ' + (pose.page + 1) : ''}`
+                    : 'Source preview unavailable'}
+        {drag
+          ? drag.snapped
+            ? ' · Snapped to size mark'
+            : ' · Free preview'
+          : draggable
+            ? ' · Drag the blue route between its fixed ends'
+            : ''}
+      </p>
+    </div>
+  );
+}

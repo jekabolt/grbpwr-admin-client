@@ -1,3 +1,4 @@
+import { pairedGlyphCorner } from './paired-glyph-corner';
 import { symbolicRectangle } from './symbolic-rectangle';
 import { restoreNativePolygon } from './native-polygon';
 import { ringSelfIntersects } from 'lib/fusing-dxf/spline';
@@ -39,7 +40,7 @@ import { prepareContourBuilder, type Outline } from './build';
 import { mitreSources, repairPrintedMitres } from './mitres';
 import { nearbyRows, bracketedRowRepair } from './bracketed-row';
 import { printedTurnRestorer } from './printed-turn';
-import { previewCorner, type CornerBase } from './corner';
+import { replayCornerChoices, type CornerBase } from './corner';
 import { orderedRuns, restoreOrderedStroke } from './ordered';
 
 /** Cache the horizontal ray's candidate edges for each strip of a dense contour. */
@@ -748,13 +749,49 @@ export function selectPrintedContours(
           if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
         }
       }
-      const next: PieceCandidate = { ...c, cornerBase: base };
-      const edit = edits.find((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank);
-      if (edit?.kind === 'corner' && (!edit.printed || edit.expectedPatch?.length)) {
-        const preview = previewCorner(next, sheet, set, run, edit, pages);
-        if (!preview.error && preview.points) next.operatorCorner = preview.points;
+      if (
+        size &&
+        base === heldAssembly.get(c.rank) &&
+        rings.get(size.label)?.source === 'printed-marks' &&
+        base.guard.issues.length === 1 &&
+        base.guard.issues[0].kind === 'corner_miss' &&
+        !c.operatorCorner &&
+        !c.liningCut &&
+        !c.repair &&
+        !c.gapRecovery &&
+        !c.gapOptions?.length &&
+        !c.derived?.some((edge) => edge.kind !== 'grade-draw' && edge.kind !== 'grade-fill') &&
+        !edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
+      ) {
+        const seed = seeds.find((s) => s.id === c.seed);
+        const file = seed?.text?.src.file ?? size.file;
+        const label =
+          set.printedInk?.find((l) => l.classId === size.classId)?.sourceLabel ?? size.label;
+        if (seed && file != null && (!size.file || size.file === file)) {
+          try {
+            const points = pairedGlyphCorner(
+              base.points,
+              base.guard.issues[0].at,
+              pages,
+              label,
+              file,
+              snap,
+            );
+            if (
+              points &&
+              signedArea(points) > 0 &&
+              pointInPoly(seed.at, points) &&
+              judge(points, size.label).status === 'ready'
+            ) {
+              const result = accept(c, { source: 'printed-marks', points });
+              if (result.guard?.status === 'ready') return result;
+            }
+          } catch (error) {
+            if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
+          }
+        }
       }
-      return next;
+      return replayCornerChoices({ ...c, cornerBase: base }, sheet, set, run, pages, edits);
     });
     // A missing row may surround an interior marking when the walk uses the mean of a
     // fill's vertices. Retry only absent variants, after the normal selection and grading.

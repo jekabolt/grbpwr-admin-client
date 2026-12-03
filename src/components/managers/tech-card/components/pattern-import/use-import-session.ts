@@ -342,7 +342,13 @@ const EMPTY_SESSION: ImportSession = {
 /** Fields each step OWNS — dropped when the operator goes back to an earlier step. */
 function dropAfter(s: ImportSession, to: WizardStep): ImportSession {
   const at = stepIndex(to);
-  const next = { ...s, step: to, error: null, reviewingOutlines: false };
+  const next = {
+    ...s,
+    step: to,
+    error: null,
+    reviewingOutlines: false,
+    outlineReviewTarget: undefined,
+  };
   if (at < stepIndex('scale')) next.scale = { ...next.scale, decision: null };
   if (at < stepIndex('sheet')) next.sheet = null;
   if (at < stepIndex('sizes')) {
@@ -580,6 +586,14 @@ export function useImportSession(deps: {
    */
   const wid = useRef<number | null>(null);
   const workerId = () => wid.current ?? sRef.current.sessionId;
+  const outlinePage = useCallback(
+    async (pose: { file: string; page: number }) => {
+      const id = wid.current ?? sRef.current.sessionId;
+      if (id == null) return null;
+      return client.run(id, 'outline-page', { file: pose.file, page: pose.page }, () => {});
+    },
+    [client],
+  );
   /** The importer was restarted under the run: the next stage restores it first. */
   const lost = useRef(false);
   const [restorePending, setRestorePending] = useState(false);
@@ -1276,21 +1290,20 @@ export function useImportSession(deps: {
         }
         case 'review-outlines':
           if (sRef.current.step === 'pieces' && sRef.current.pieces)
-            patch({ step: 'meaning', reviewingOutlines: true });
+            patch({ step: 'meaning', reviewingOutlines: true, outlineReviewTarget: ev.target });
           return;
         case 'piece-edits': {
           const reviewEdits = [...ev.edits, ...iRef.current.edits];
           const sharedReview = reviewEdits.some((e) => e.kind === 'shared-outline');
-          const refreshDetails =
-            !!sRef.current.semantics &&
-            (sharedReview || reviewEdits.some((e) => e.kind === 'corner'));
+          const outlineChanged = sharedReview || reviewEdits.some((e) => e.kind === 'corner');
+          const refreshDetails = !!sRef.current.semantics && outlineChanged;
           const next = { ...iRef.current, edits: ev.edits };
           const out = await run('pieces', piecesInput(next));
           iRef.current = next;
           patchInputs({ edits: ev.edits });
           patch({
             pieces: out,
-            ...(sharedReview ? { semantics: null, fabrics: null, draft: null, gate: {} } : {}),
+            ...(outlineChanged ? { semantics: null, fabrics: null, draft: null, gate: {} } : {}),
           });
           settleToPieces();
           if (refreshDetails) patch({ semantics: await run('semantics', semanticsInput()) });
@@ -2797,6 +2810,7 @@ export function useImportSession(deps: {
       const id = workerId();
       return id == null ? null : client.run(id, 'shared-outline-page', { seed, key }, () => {});
     },
+    outlinePage,
     previewCorner: async (edit: StageIO['corner-preview']['in']) => {
       const id = workerId();
       if (id == null) throw new Error('No active drawing.');

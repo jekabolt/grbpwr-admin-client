@@ -20,7 +20,7 @@ function turn(a: PtMm, b: PtMm, c: PtMm) {
 
 /** A PDF may repeat its first vertex at close, with sheet-transform roundoff.
  * Every other vertex and edge must belong to a single traversal of a simple ring. */
-function simpleOuterRing(points: PtMm[]): boolean {
+export function simpleOuterRing(points: PtMm[]): boolean {
   const first = points[0];
   if (!first || !points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) return false;
   const last = points[points.length - 1];
@@ -134,6 +134,7 @@ export function reviewSharedOutlines(
             !c.hole &&
             !c.adjacentGrade &&
             !c.operatorCorner &&
+            !c.operatorSection &&
             c.outer.length === ring.length &&
             c.outer.every((p, i) => p.x === ring[i].x && p.y === ring[i].y) &&
             (!c.cornerBase || sameReviewOutline(c.cornerBase.points, ring)),

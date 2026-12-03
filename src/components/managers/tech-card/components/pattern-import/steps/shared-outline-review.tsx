@@ -5,7 +5,7 @@ import { bboxOf } from 'lib/pattern-import/pieces/geom';
 import type { PieceFamily, PtMm, SharedOutlineReview } from 'lib/pattern-import/types';
 import type { ImportSessionApi } from '../use-import-session';
 
-export function SharedOutlinePanel({
+export function SharedOutlineReviewForm({
   api,
   family,
   review,
@@ -146,7 +146,9 @@ export function SharedOutlineDetails({
         {name} · shared outer contour · {review.sizes.length} sizes
         {review.confirmed ? ' · operator confirmed' : ''}
       </summary>
-      {open && <SharedOutlinePanel key={review.key} api={api} family={family} review={review} />}
+      {open && (
+        <SharedOutlineReviewForm key={review.key} api={api} family={family} review={review} />
+      )}
     </details>
   );
 }

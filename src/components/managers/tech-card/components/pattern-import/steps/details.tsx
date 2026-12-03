@@ -1,4 +1,4 @@
-import { OutlineDetails } from './corner-review';
+import { hasOutlineReview, OutlineDetails } from './outline-details';
 // Step 6 · DETAILS (contract step `meaning`) — one row per piece: the code (grammar checked as you
 // type), the name, how many per garment, fold, the L/R pair, the grainline, the line meaning and
 // the allowance. AI names above the threshold arrive accepted but FLAGGED (owner decision 11);
@@ -129,6 +129,7 @@ const MEANING: { value: LineMeaning; label: string }[] = [
 ];
 const REASON: Record<string, string> = {
   'no-grain': 'no grainline',
+  'outline-review': 'outline needs review',
   'offset-hull': 'offset collapsed',
   'offset-self-intersection': 'offset crosses itself',
   'offset-topology': 'offset broke the shape',
@@ -242,6 +243,16 @@ export function DetailsStep({
   jump?: { seed: SeedId; n: number } | null;
 }) {
   const { session, inputs, patchInputs } = api;
+  const outlineView = useQuizSlot('details-outline-view', () => ({
+    open: false,
+    target: undefined as typeof session.outlineReviewTarget,
+  }));
+  const [outlinesOpen, setOutlinesOpen] = useState(outlineView.open);
+  const showOutlines = (open: boolean, target?: typeof session.outlineReviewTarget) => {
+    outlineView.target = target;
+    outlineView.open = open;
+    setOutlinesOpen(open);
+  };
   const sem = session.semantics;
   const families = useMemo(() => session.pieces?.families ?? [], [session.pieces]);
   // a blocked piece opens selected: its next action is on screen without a click
@@ -342,11 +353,13 @@ export function DetailsStep({
   const likelyCodes = useLikelySlot('details-codes');
   const likelyQty = useLikelySlot('details-qty');
   const likelyNames = useLikelySlot('details-names');
-  if (session.reviewingOutlines)
+  if (session.reviewingOutlines || outlinesOpen)
     return (
-      <Panel title='Details' className='h-full'>
-        <OutlineDetails api={api} expanded />
-      </Panel>
+      <OutlineDetails
+        api={api}
+        target={session.reviewingOutlines ? undefined : outlineView.target}
+        onClose={session.reviewingOutlines ? undefined : () => showOutlines(false)}
+      />
     );
   if (!sem) return <PendingDetails api={api} />;
   if (!session.sheet) return null;
@@ -608,6 +621,18 @@ export function DetailsStep({
     );
     let body: React.ReactNode;
     switch (b.reason) {
+      case 'outline-review': {
+        const c = families.find((f) => f.seed === seed)?.candidates.find((c) => c.operatorSection);
+        body = (
+          <Button
+            {...ask('details-blocked')}
+            onClick={() => showOutlines(true, { seed, rank: c?.rank })}
+          >
+            Review remaining outline
+          </Button>
+        );
+        break;
+      }
       case 'fold-unresolved': {
         const m = foldMissOf(seed);
         // a pick again needs the edges of the size the pick lies on, and a pick to replace
@@ -2324,7 +2349,9 @@ export function DetailsStep({
               asking ? null : <HeaderWarnings items={[...sem.warnings, passportWarning(api)]} />
             }
           >
-            <OutlineDetails api={api} />
+            {hasOutlineReview(session, inputs.edits) && (
+              <Button onClick={() => showOutlines(true)}>Open outline details</Button>
+            )}
             {checklist}
             {active && (
               <div

@@ -1,5 +1,6 @@
+import { guardLabels, leakReason, REFUSED_SHORT } from './outline-reasons';
 import { SharedOutlineDetails } from './shared-outline-review';
-import { CornerReview, hasOutlineReview } from './corner-review';
+import { PiecesOutlineQueue } from './outline-details';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -160,13 +161,6 @@ const REFUSED: Record<NonNullable<PieceCandidate['gradeRefusal']>, string> = {
     'how many sizes this sheet draws is not settled. answer it on the sizes step ("sizes drawn on this sheet").',
   'grade-ambiguous':
     'two size layouts fit these lines equally well, so no outline is given. try another spot inside the piece, or mark it not a piece.',
-};
-
-/** A refusal in a row's few words; the whole of REFUSED is the row's title. */
-const REFUSED_SHORT: Record<NonNullable<PieceCandidate['gradeRefusal']>, string> = {
-  'sizes-not-distinguished': 'sizes drawn alike',
-  'size-count': 'size count open',
-  'grade-ambiguous': 'two size layouts fit',
 };
 
 /**
@@ -427,15 +421,6 @@ type AsideAnswer = 'yes' | 'no' | { join: number };
 /** A checklist row as it was last seen open: a fixed one keeps its words, greyed, with a ✓. */
 type SeenRow = { order: number; label: string; seed?: number };
 
-const guardLabels = {
-  corner_miss: 'missed corner',
-  corner_over: 'corner overshoot',
-  corner_blind: 'unsupported corner side',
-  jump: 'on another size',
-  own: 'missing size ink',
-  spur: 'sharp turns',
-  jog: 'sideways step',
-};
 function guardSummary(c: PieceCandidate) {
   if (c.guard?.status !== 'held') return '';
   const counts = new Map<string, number>();
@@ -451,18 +436,6 @@ function guardSummary(c: PieceCandidate) {
   ]
     .filter(Boolean)
     .join(' · ');
-}
-
-/** Explain the first documented reason that this size could not be reconstructed. */
-function leakReason(c: PieceCandidate): string {
-  const why = c.gradeHint?.refusals[0] ?? c.gradeTryWhy?.[0];
-  if (why === 'not-bracketed')
-    return 'Reconstruction needs a confirmed smaller and larger outline for this piece.';
-  if (why?.startsWith('E1'))
-    return 'Too little of the outline could be traced to lines for this size.';
-  if (why?.startsWith('E2'))
-    return 'The lines for this size leave an unsupported stretch at the gap.';
-  return 'The lines on the sheet could not confirm a closed cut for this size.';
 }
 
 export function PiecesStep({
@@ -2964,11 +2937,7 @@ export function PiecesStep({
             />
           }
         >
-          {hasOutlineReview(session) && (
-            <Button onClick={() => void api.dispatch({ type: 'review-outlines' })}>
-              Open outline details
-            </Button>
-          )}
+          <PiecesOutlineQueue api={api} />
           {selected?.sharedOutline && (
             <SharedOutlineDetails
               key={selected.seed}
@@ -2999,13 +2968,6 @@ export function PiecesStep({
                 </Text>
               )}
             </div>
-          )}
-          {!selected?.sharedOutline && selectedSize?.cornerBase && (
-            <CornerReview
-              key={selectedSize.seed + ':' + selectedSize.rank}
-              api={api}
-              candidate={selectedSize}
-            />
           )}
           {focus && (
             <CalloutBox tone='error' className='mb-2 flex flex-col gap-1.5 py-1.5'>

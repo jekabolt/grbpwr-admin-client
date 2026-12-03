@@ -1,348 +1,363 @@
-import { SharedOutlineDetails } from './shared-outline-review';
-import { sameReviewOutline } from 'lib/pattern-import/pieces/ink-contour/source-span';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from 'ui';
 import type { PieceCandidate, PtMm } from 'lib/pattern-import/types';
-import type { CornerPreview } from 'lib/pattern-import/pieces/ink-contour/corner';
+import { sameReviewOutline } from 'lib/pattern-import/pieces/ink-contour/source-span';
+import type { CornerSelection, CornerPreview } from 'lib/pattern-import/pieces/ink-contour/corner';
+import {
+  deformCornerPath,
+  type ElasticGesture,
+} from 'lib/pattern-import/pieces/ink-contour/elastic-path';
 import type { ImportSessionApi } from '../use-import-session';
-import { SHEET_INK } from '../sheet-viewport';
+import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
+import { guardLabels } from './outline-reasons';
 
-type Props = { api: ImportSessionApi; candidate: PieceCandidate };
-const coords = (points: PtMm[]) => points.map((p) => `${p.x},${-p.y}`).join(' ');
+type Props = {
+  api: ImportSessionApi;
+  candidate: PieceCandidate;
+  initialIssue?: number;
+  onLeave?: () => void;
+};
 
-export function CornerReview({ api, candidate: c }: Props) {
-  const [issueIndex, setIssue] = useState<number | null>(null);
-  const [pin, setPin] = useState<PtMm | null>(null);
-  const [fill, setFill] = useState(false);
-  const [strokeIndex, setStrokeIndex] = useState(0);
-  const [printed, setPrinted] = useState(false);
-  const [guiding, setGuiding] = useState(false);
+type Proposal = {
+  selection: CornerSelection;
+  result: CornerPreview;
+};
+
+export function CornerReview({ api, candidate: c, initialIssue = 0, onLeave }: Props) {
+  const sizeLayers = useMemo(
+    () => outlineSizeLayers(api.session, c.seed, c.rank),
+    [api.session, c.seed, c.rank],
+  );
+  const section = c.operatorSection;
+  const [fill, setFill] = useState(section?.baseKind === 'fill');
+  const [issueIndex, setIssueIndex] = useState(initialIssue);
+  const [manual, setManual] = useState(false);
+  const [pin, setPin] = useState<PtMm>();
   const [slot, setSlot] = useState<number | null>(null);
   const [handles, setHandles] = useState<PtMm[]>([]);
-  const [data, setData] = useState<CornerPreview | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [gestures, setGestures] = useState<ElasticGesture[]>([]);
+  const [proposal, setProposal] = useState<Proposal>();
+  const [checked, setChecked] = useState<CornerPreview>();
   const preview = useRef(api.previewCorner);
   preview.current = api.previewCorner;
   const both = useMemo(
     () =>
+      !section &&
       c.outcome === 'closed' &&
       c.guard?.status === 'held' &&
       c.cornerBase &&
       !sameReviewOutline(c.cornerBase.points, c.outer),
-    [c],
+    [c, section],
   );
-  const base = fill && both && c.guard ? { points: c.outer, guard: c.guard } : c.cornerBase;
-  const at = base && issueIndex !== null ? base.guard.issues[issueIndex]?.at : undefined;
+  const base =
+    section ?? (fill && both && c.guard ? { points: c.outer, guard: c.guard } : c.cornerBase);
+  const issue = base?.guard.issues[issueIndex] ?? base?.guard.issues[0];
+  const at = issue?.at;
+  const editIndex = api.inputs.edits.findLastIndex(
+    (e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank,
+  );
+  const undo = () =>
+    void api.dispatch({
+      type: 'piece-edits',
+      edits: api.inputs.edits.filter((_, i) => i !== editIndex),
+    });
   useEffect(() => {
     let live = true;
-    if (at) {
-      setBusy(true);
-      preview
-        .current({
-          kind: 'corner',
-          seed: c.seed,
-          rank: c.rank,
-          issue: at,
-          pin: pin ?? at,
-          handles,
-          printed,
-          strokeIndex,
-          baseKind: fill ? 'fill' : undefined,
-        })
-        .then(
-          (value) => {
-            if (live) setData(value);
-          },
-          (err) => {
-            if (live) setData({ own: [], handles: [], error: String(err) });
-          },
-        )
-        .finally(() => {
-          if (live) setBusy(false);
-        });
+    setProposal(undefined);
+    setChecked(undefined);
+    if (!at || c.operatorCorner) return;
+    async function suggest(at: PtMm) {
+      const selection: CornerSelection = {
+        issue: at,
+        pin: pin ?? at,
+        handles,
+        baseKind: fill ? 'fill' : undefined,
+      };
+      const run = (s: CornerSelection) =>
+        preview.current({ kind: 'corner', seed: c.seed, rank: c.rank, ...s });
+      try {
+        const printed = { ...selection, printed: true };
+        let result;
+        if (!manual) {
+          result = await run(printed);
+          if (!live) return;
+          if (result.patch) {
+            setProposal({ selection: printed, result });
+            return;
+          }
+        }
+        if (!pin) {
+          if (!result?.own.length) result = await run(selection);
+          if (!live) return;
+          const distance = (p: PtMm) => Math.hypot(p.x - at.x, p.y - at.y);
+          const nearest = result.own.reduce<PtMm | undefined>(
+            (a, b) => (!a || distance(b) < distance(a) ? b : a),
+            undefined,
+          );
+          if (!nearest) {
+            setProposal({ selection, result });
+            return;
+          }
+          selection.pin = nearest;
+        }
+        result = await run(selection);
+        if (live) setProposal({ selection, result });
+      } catch (e) {
+        if (live) setProposal({ selection, result: { own: [], handles: [], error: String(e) } });
+      }
     }
+    void suggest(at);
     return () => {
       live = false;
     };
-  }, [at, pin, handles, c.seed, c.rank, printed, fill, strokeIndex]);
-  if (!base) return null;
-  const retained = api.inputs.edits.filter(
-    (e) => !(e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank),
+  }, [at, c.seed, c.rank, c.operatorCorner, section, manual, pin, handles, fill]);
+
+  useEffect(() => {
+    let live = true;
+    setChecked(undefined);
+    if (!gestures.length || !proposal?.result.patch) return;
+    const { selection, result } = proposal;
+    void preview
+      .current({
+        kind: 'corner',
+        seed: c.seed,
+        rank: c.rank,
+        ...selection,
+        expectedPatch: result.patch,
+        expectedBaseKey: result.baseKey,
+        handles: result.handles,
+        gestures,
+      })
+      .then(
+        (value) => {
+          if (live) setChecked(value);
+        },
+        (err) => {
+          if (live) setChecked({ own: result.own, handles: result.handles, error: String(err) });
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, [gestures, proposal, c.seed, c.rank]);
+  const reset = () => {
+    setProposal(undefined);
+    setChecked(undefined);
+    setGestures([]);
+    setHandles([]);
+    setPin(undefined);
+    setSlot(null);
+  };
+  const raw = proposal?.result;
+  const after = useMemo(
+    () => (raw?.patch && gestures.length ? deformCornerPath(raw.patch, gestures) : raw?.patch),
+    [raw, gestures],
   );
-  const undo = () => void api.dispatch({ type: 'piece-edits', edits: retained });
   if (c.operatorCorner)
     return (
       <div>
-        Operator-confirmed outline <Button onClick={undo}>Undo corner</Button>
+        <OutlineCanvas
+          sheet={api.session.sheet}
+          renderPage={api.outlinePage}
+          after={c.operatorCorner}
+          afterClosed
+        />
+        Operator-confirmed outline{' '}
+        <Button variant='secondary' size='xs' disabled={!!api.session.busy} onClick={undo}>
+          Undo last edit
+        </Button>
       </div>
     );
-  const select = (index: number | null) => {
-    setGuiding(false);
-    setPrinted(false);
-    setStrokeIndex(0);
-    setIssue(index);
-    setPin(null);
-    setHandles([]);
-    setData(null);
-    setSlot(null);
-  };
-  if (!at)
-    return (
-      <div className='flex flex-wrap gap-2'>
-        {both && (
-          <>
-            <Button aria-pressed={!fill} onClick={() => setFill(false)}>
-              Assembly
-            </Button>
-            <Button aria-pressed={fill} onClick={() => setFill(true)}>
-              Fill
-            </Button>
-          </>
-        )}
-        {base.guard.issues.map((f, i) => (
-          <Button key={i} onClick={() => select(i)}>
-            Review corner · {i + 1} ({f.kind.replaceAll('_', ' ')})
-          </Button>
-        ))}
-        {retained.length !== api.inputs.edits.length && (
-          <Button onClick={undo}>Remove outdated corner choice</Button>
-        )}
-      </div>
-    );
+  if (!base || !issue || !at) return null;
+  const result = gestures.length ? checked : raw;
+  const busy = !result;
   const choose = (p: PtMm) => {
-    setPrinted(false);
-    if (slot !== null && data) {
-      const h = data.handles.slice();
-      h[slot] = p;
-      setHandles(h);
-      setSlot(null);
-    } else {
-      setGuiding(false);
-      setPin(p);
-      setHandles([]);
-    }
-    setBusy(true);
+    reset();
+    setManual(true);
+    if (slot !== null && raw?.handles.length === 4) {
+      setHandles(raw.handles.map((h, i) => (i === slot ? p : h)));
+      setPin(proposal?.selection.pin);
+    } else setPin(p);
+  };
+  const ambiguous = (raw?.strokeCount ?? 0) > 1;
+  const unresolved = !manual && (!!raw?.error || ambiguous);
+  const enabled = !!result?.patch && !result.error && !ambiguous && !api.session.busy;
+  const confirm = () => {
+    if (!enabled || !proposal || !result) return;
+    void api.dispatch({
+      type: 'piece-edits',
+      edits: [
+        ...api.inputs.edits,
+        {
+          kind: 'corner',
+          seed: c.seed,
+          rank: c.rank,
+          ...proposal.selection,
+          handles: raw?.handles ?? [],
+          expectedPatch: raw?.patch,
+          expectedResultPatch: result.patch,
+          expectedBaseKey: raw?.baseKey,
+          ...(gestures.length ? { gestures } : {}),
+          ...(result.localOnly ? { acceptLocal: true } : {}),
+        },
+      ],
+    });
   };
   return (
-    <div className='grid gap-2'>
-      <p>
-        {printed
-          ? 'Compare the original dashed outline with the printed stroke.'
-          : !pin
-            ? 'Mark a printed point of this size at the jump.'
-            : !guiding
-              ? 'Inspect the corner to see both sides.'
-              : 'Points 1 and 4 bound the jumps. Pairs 1–2 and 3–4 set the sides. Select a number, then a printed point to change it.'}
-      </p>
-      <svg
-        viewBox={`${at.x - 39} ${-at.y - 39} 78 78`}
-        className='w-full max-w-md bg-bgColor'
-        aria-label='Corner detail in sheet coordinates'
-      >
-        <polygon
-          points={coords(base.points)}
-          fill='none'
-          stroke={SHEET_INK.red}
-          strokeWidth='.35'
-          strokeDasharray='1 .8'
-        />
-        {data?.own.map((p, i) => (
-          <circle
-            key={i}
-            cx={p.x}
-            cy={-p.y}
-            r='.48'
-            fill='currentColor'
-            className='cursor-pointer'
-            onClick={() => choose(p)}
-          />
-        ))}
-        <g pointerEvents='none' stroke={SHEET_INK.blue} fill='none'>
-          <circle cx={(pin ?? at).x} cy={-(pin ?? at).y} r='1.8' strokeWidth='.4' />
-          {(guiding || printed) && !busy && data?.patch && (
-            <polyline points={coords(data.patch)} strokeWidth='.55' />
-          )}
-          {guiding && data?.vertex && (
-            <rect
-              x={data.vertex.x - 0.7}
-              y={-data.vertex.y - 0.7}
-              width='1.4'
-              height='1.4'
-              transform={`rotate(45 ${data.vertex.x} ${-data.vertex.y})`}
-              fill={SHEET_INK.blue}
-            />
-          )}
-        </g>
-        {guiding &&
-          data?.handles.map((p, i) => (
-            <text
-              key={i}
-              x={p.x + 0.8}
-              y={-p.y - 1}
-              fontSize='2.4'
-              fill={SHEET_INK.blue}
-              pointerEvents='none'
-            >
-              {i + 1}
-            </text>
-          ))}
-      </svg>
-      {!printed && !guiding && (
-        <Button
-          onClick={() => {
-            setBusy(true);
-            setData(null);
-            setPrinted(true);
-          }}
-        >
-          Show printed stroke
-        </Button>
-      )}
-      {printed && !!data?.strokeCount && data.strokeCount > 1 && (
+    <div className='grid min-w-0 gap-2'>
+      {both && (
         <div className='flex gap-2'>
-          {Array.from({ length: data.strokeCount }, (_, i) => (
+          {['Assembly', 'Fill'].map((label, i) => (
             <Button
-              key={i}
-              aria-pressed={i === strokeIndex}
+              variant='secondary'
+              size='xs'
+              key={label}
+              aria-pressed={fill === !!i}
               onClick={() => {
-                if (i !== strokeIndex) {
-                  setBusy(true);
-                  setStrokeIndex(i);
+                if (fill === !!i) return;
+                reset();
+                setManual(false);
+                setFill(!!i);
+                setIssueIndex(i ? 0 : initialIssue);
+              }}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
+      {fill && both && base.guard.issues.length > 1 && (
+        <div className='flex flex-wrap gap-1'>
+          {base.guard.issues.map((f, i) => (
+            <Button
+              variant='secondary'
+              size='xs'
+              key={i}
+              aria-pressed={i === issueIndex}
+              onClick={() => {
+                if (i !== issueIndex) {
+                  reset();
+                  setIssueIndex(i);
                 }
               }}
             >
-              Stroke {i + 1}
+              {i + 1} · {guardLabels[f.kind]}
             </Button>
           ))}
         </div>
       )}
-      {printed && (
-        <Button
-          onClick={() => {
-            setBusy(true);
-            setData(null);
-            setPrinted(false);
-          }}
-        >
-          Choose corner points
-        </Button>
+      {!unresolved && (
+        <p>
+          {
+            {
+              corner_miss:
+                'The current cut misses the printed corner. Follow both sides to their intersection.',
+              corner_over:
+                'The cut continues beyond the turn. Check where the two printed sides meet.',
+              corner_blind:
+                'One side of this corner lacks evidence for this size. Trace it to the next printed mark.',
+              jump: 'The cut appears to switch size strokes. Follow the marked size on both sides of the overlap.',
+              spur: 'The cut turns back near this mark. Check the continuation along the outer stroke.',
+              jog: 'The cut steps sideways here. Check that it follows the same printed row through the step.',
+              own: 'This section has too few marks of the selected size. Inspect the printed row on both sides.',
+            }[issue.kind]
+          }
+        </p>
       )}
-      {!printed && pin && !guiding && (
-        <Button onClick={() => setGuiding(true)}>Inspect corner and jumps</Button>
-      )}
-      {guiding && (
-        <div className='flex gap-2'>
-          {[0, 1, 2, 3].map((i) => (
-            <Button key={i} aria-pressed={slot === i} onClick={() => setSlot(i)}>
-              Point {i + 1}
-            </Button>
-          ))}
-        </div>
-      )}
+      <OutlineCanvas
+        sheet={api.session.sheet}
+        renderPage={api.outlinePage}
+        sizeLayers={sizeLayers}
+        issue={at}
+        issueLabel={guardLabels[issue.kind]}
+        before={base.points}
+        after={unresolved ? undefined : after}
+        own={raw?.own}
+        handles={manual ? raw?.handles : undefined}
+        vertex={unresolved || gestures.length ? undefined : raw?.vertex}
+        pin={manual ? proposal?.selection.pin : undefined}
+        onPick={manual ? choose : undefined}
+        onDrag={
+          after && result && !unresolved
+            ? (from, to, radiusMm) => {
+                setChecked(undefined);
+                setGestures((old) => [...old, { from, to, radiusMm }]);
+              }
+            : undefined
+        }
+      />
       <p role='status'>
         {busy
-          ? 'Checking outline…'
-          : (guiding || printed) &&
-            data && (
-              <>
-                {data.remaining != null &&
-                  `Whole outline: ${base.guard.issues.length} → ${data.remaining}. `}
-                {data.error ??
-                  (printed
-                    ? 'Compare the printed stroke with the original dashed outline.'
-                    : 'Compare the blue corner with the original dashed outline.')}
-              </>
-            )}
+          ? 'Checking the proposed stroke…'
+          : ambiguous
+            ? 'Multiple printed routes fit. The importer could not establish a unique continuation.'
+            : unresolved
+              ? 'Automatic tracing could not verify the continuation. This size stays open for reconstruction.'
+              : result?.error ??
+                (result?.localOnly
+                  ? 'The marked section is supported. Other parts still need review.'
+                  : 'The proposed section passes the outline checks.')}
+        {result?.remaining != null &&
+          ` · Outline issues ${base.guard.issues.length} → ${result.remaining}`}
       </p>
-      <div className='flex gap-2'>
+      <div className='flex flex-wrap gap-2'>
         <Button
-          disabled={(!printed && (!guiding || !pin)) || busy || !data?.patch || !!data.error}
+          variant='secondary'
+          size='xs'
+          aria-pressed={manual}
           onClick={() => {
-            if ((pin || printed) && data)
-              void api.dispatch({
-                type: 'piece-edits',
-                edits: [
-                  ...retained,
-                  {
-                    kind: 'corner',
-                    seed: c.seed,
-                    rank: c.rank,
-                    issue: at,
-                    pin: pin ?? at,
-                    ...(printed ? { printed: true, expectedPatch: data.patch } : {}),
-                    handles: data.handles,
-                    baseKind: fill ? 'fill' : undefined,
-                  },
-                ],
-              });
+            reset();
+            setManual(!manual);
           }}
         >
-          {printed ? 'Confirm printed stroke' : 'Confirm corner'}
+          {manual ? 'Use suggested stroke' : 'Adjust corner points'}
         </Button>
-        <Button onClick={() => select(null)}>Leave open</Button>
+        {!!gestures.length && (
+          <Button
+            variant='secondary'
+            size='xs'
+            onClick={() => {
+              setChecked(undefined);
+              setGestures((old) => old.slice(0, -1));
+            }}
+          >
+            Undo drag
+          </Button>
+        )}
+        {editIndex >= 0 && (
+          <Button variant='secondary' size='xs' onClick={undo}>
+            Undo saved edit
+          </Button>
+        )}
+      </div>
+      {manual && (
+        <div>
+          Select a point, then its printed mark.
+          <div className='flex flex-wrap gap-1'>
+            {[0, 1, 2, 3].map((i) => (
+              <Button
+                variant='secondary'
+                size='xs'
+                key={i}
+                aria-pressed={slot === i}
+                onClick={() => setSlot(i)}
+              >
+                Point {i + 1}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className='flex flex-wrap gap-2'>
+        <Button variant='main' size='xs' disabled={!enabled} onClick={confirm}>
+          {result?.localOnly ? 'Save section' : 'Confirm outline'}
+        </Button>
+        {onLeave && (
+          <Button variant='secondary' size='xs' onClick={onLeave}>
+            Leave open
+          </Button>
+        )}
       </div>
     </div>
-  );
-}
-
-export function hasOutlineReview(session: ImportSessionApi['session']) {
-  const families = session.pieces?.families ?? [];
-  if (families.some((f) => f.sharedOutline)) return true;
-  const printed =
-    Object.keys(session.chains?.printedInk ?? {}).length > 0 ||
-    families.some((f) => f.candidates.some((c) => c.cornerBase));
-  return (
-    printed &&
-    families.some((f) => f.candidates.some((c) => !c.adjacentGrade && c.guard?.status !== 'ready'))
-  );
-}
-
-/** Open-size details are also accessible while pieces still block the naming step. */
-export function OutlineDetails({
-  api,
-  expanded = false,
-}: {
-  api: ImportSessionApi;
-  expanded?: boolean;
-}) {
-  const { session } = api;
-  if (!session.pieces || !hasOutlineReview(session)) return null;
-  const labels = new Map(session.sizes?.run.sizes.map((s) => [s.rank, s.label]));
-  const names = new Map(session.pieces.seeds.map((s) => [s.id, s.text?.text]));
-  return (
-    <details open={expanded || undefined}>
-      <summary>Outline details</summary>
-      {session.pieces.families.map((f) =>
-        f.sharedOutline ? (
-          <SharedOutlineDetails
-            key={f.seed}
-            api={api}
-            family={f}
-            review={f.sharedOutline}
-            name={names.get(f.seed) || `Piece ${f.seed}`}
-          />
-        ) : (
-          f.candidates
-            .filter((c) => !c.adjacentGrade && c.guard?.status !== 'ready')
-            .map((c) => (
-              <details
-                key={f.seed + ':' + c.rank}
-                data-review-seed={f.seed}
-                data-review-rank={c.rank}
-              >
-                <summary>
-                  {names.get(f.seed) || `Piece ${f.seed}`} · size {labels.get(c.rank) ?? c.rank}
-                  {c.operatorCorner ? ' · operator confirmed' : ''}
-                </summary>
-                {c.cornerBase ? (
-                  <CornerReview api={api} candidate={c} />
-                ) : (
-                  <p>Open · no supported contour available for this size.</p>
-                )}
-              </details>
-            ))
-        ),
-      )}
-    </details>
   );
 }

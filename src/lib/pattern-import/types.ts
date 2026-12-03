@@ -1217,6 +1217,8 @@ export type CountEvidence = {
 export type PieceCandidate = {
   cornerBase?: import('./pieces/ink-contour/corner').CornerBase;
   operatorCorner?: PtMm[];
+  /** A locally accepted edit on an outline which still has faults. Review only. */
+  operatorSection?: import('./pieces/ink-contour/corner').OperatorSection;
 
   /** Independently checked reference geometry. Only the original candidate can be a cut. */
   adjacentGrade?: {
@@ -2300,6 +2302,7 @@ export type Unproven = {
 };
 
 export type BlockReason =
+  | 'outline-review'
   | 'no-grain'
   | 'offset-hull'
   | 'offset-self-intersection'
@@ -3271,6 +3274,7 @@ export type StageName =
   | 'semantics'
   | 'fabrics'
   | 'render-som'
+  | 'outline-page'
   | 'shared-outline-page'
   | 'corner-preview'
   /** A9 side stage: page thumbnails + stats for the AI page-role call (invalidates nothing). */
@@ -3279,6 +3283,7 @@ export type StageName =
 
 /** Input/output of each stage as the worker sees them (session-held artifacts by id). */
 export type StageIO = {
+  'outline-page': { in: Pick<PagePose, 'file' | 'page'>; out: Blob | null };
   'shared-outline-page': { in: { seed: SeedId; key: string }; out: Blob | null };
   'corner-preview': {
     in: Extract<PieceEdit, { kind: 'corner' }>;
@@ -3578,6 +3583,7 @@ export type WizardStep =
 export type ImportSession = {
   /** Open the Details inspector while unresolved sizes still block normal progression. */
   reviewingOutlines?: boolean;
+  outlineReviewTarget?: { seed: number; rank?: number; issue?: number };
   sessionId: number | null;
   step: WizardStep;
   files: SourceFileInfo[];
@@ -3627,7 +3633,7 @@ export type WizardEvent =
   /** pieces/grade (H1): the operator's "sizes drawn on this sheet" (null = the card's run). */
   | { type: 'drawn-sizes'; n: number | null }
   | { type: 'variant'; variant: string | null }
-  | { type: 'review-outlines' }
+  | { type: 'review-outlines'; target?: ImportSession['outlineReviewTarget'] }
   | { type: 'piece-edits'; edits: PieceEdit[] }
   /** D6: a cross-sheet answer (pieces/sheets.ts); `edits` = the "not a piece" edits it stands for. */
   | { type: 'sheet-answer'; key: string; answer: SheetAnswer; edits: PieceEdit[] }

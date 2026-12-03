@@ -634,6 +634,12 @@ export class Session {
           return this.chainsStage(input as StageIO['chains']['in'], ctx);
         case 'sizes':
           return this.sizesStage(input as StageIO['sizes']['in']);
+        case 'outline-page': {
+          const { file, page } = input as StageIO['outline-page']['in'];
+          if (!this.sheet?.poses.some((p) => p.file === file && p.page === page)) return null;
+          const blob = this.blobs.get(`file:${file}`);
+          return blob ? renderOutlinePage(await blob.arrayBuffer(), page) : null;
+        }
         case 'shared-outline-page': {
           const { seed, key } = input as StageIO['shared-outline-page']['in'];
           const offer = this.families?.find((f) => f.seed === seed)?.sharedOutline;

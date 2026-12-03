@@ -816,7 +816,7 @@ function buildForMaterial(
     const sorted = [...fam.candidates].sort((a, b) => a.rank - b.rank) as (PieceCandidate &
       DxfExtra)[];
     const mapped0 = sorted
-      .filter((c) => !c.adjacentGrade && !c.operatorCorner)
+      .filter((c) => !c.adjacentGrade && !c.operatorCorner && !c.operatorSection)
       .flatMap((c) => {
         const card = cardOfRank.get(c.rank);
         return card ? [{ c, card }] : [];
@@ -827,6 +827,15 @@ function buildForMaterial(
     const closedOnly = mapped0.filter((m) => m.c.outcome === 'closed');
     const mapped = openPass && closedOnly.length ? closedOnly : mapped0;
     if (!mapped.length) {
+      const partial = sorted.find((c) => c.operatorSection && cardOfRank.has(c.rank));
+      if (partial) {
+        block(
+          seed,
+          'outline-review',
+          `Size ${cardOfRank.get(partial.rank)!.token} has an accepted section. The remaining outline still needs review.`,
+        );
+        continue;
+      }
       block(
         seed,
         'size-unmapped',
