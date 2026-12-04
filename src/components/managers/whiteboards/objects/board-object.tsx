@@ -91,12 +91,24 @@ export const ObjectView = memo(function ObjectView({
             ? 'stroke-borderColor fill-bgColor'
             : undefined
         }
+        style={{ fill: kind === 'section' ? item.fill : undefined }}
         fill={kind === 'sticky' ? colors[item.color] : 'transparent'}
       />
       {kind === 'shape' && (
         <svg width={width} height={height} viewBox='0 0 100 100' preserveAspectRatio='none'>
           <path
             d={paths[item.shape]}
+            style={{
+              fill: item.fill,
+              fillOpacity: item.fillOpacity,
+              stroke: item.strokeStyle === 'None' ? 'none' : item.stroke,
+              strokeDasharray:
+                item.strokeStyle === 'Dashed'
+                  ? '6 4'
+                  : item.strokeStyle === 'Dotted'
+                    ? '1 3'
+                    : undefined,
+            }}
             className='fill-bgColor stroke-textColor'
             vectorEffect='non-scaling-stroke'
           />
@@ -120,7 +132,7 @@ export const ObjectView = memo(function ObjectView({
           pointerEvents='none'
         >
           <div
-            style={{ textAlign: item.alignment }}
+            style={{ textAlign: item.alignment, color: item.textColor }}
             className={`flex h-full flex-col overflow-hidden whitespace-pre-wrap break-words py-2 text-reading ${kind === 'code' ? 'font-mono' : kind === 'stamp' ? 'text-statBig' : kind === 'comment' ? 'border border-textColor bg-bgColor' : ''} ${kind === 'shape' ? 'justify-center text-center' : ''}`}
           >
             <span>

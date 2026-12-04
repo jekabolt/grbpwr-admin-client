@@ -1,3 +1,6 @@
+import { Appearance, ArrangeMenu } from './appearance';
+import { arrange, layoutUnits } from '../model/arrange';
+import { StackMenu } from './stack-menu';
 import { ObjectTextEditor } from './object-text-editor';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { notifyFailure } from 'components/shared/notify-failure';
@@ -59,6 +62,7 @@ export function Canvas({
     () => doc.objects.filter((o) => selectedIds.has(o.id)),
     [doc.objects, selectedIds],
   );
+  const layoutCount = useMemo(() => layoutUnits(selection).length, [selection]);
   const allBounds = useMemo(() => bounds(doc.objects), [doc.objects]);
   const frame = useMemo(() => bounds(selection), [selection]);
   const movableFrame = useMemo(() => bounds(selection.filter((o) => !o.locked)), [selection]);
@@ -107,6 +111,8 @@ export function Canvas({
   const [keyboardPoint, setKeyboardPoint] = useState<Point | null>(null);
   const [lineStart, setLineStart] = useState<Point | null>(null);
   const [stickerLibrary, setStickerLibrary] = useState(false);
+  const [stackMenu, setStackMenu] = useState<Point | null>(null);
+  const [stickyColor, setStickyColor] = useState<keyof typeof colors>('Yellow');
   const [stamp, setStamp] = useState('👍');
   function place(kind: ObjectKind, point: Point, shape = shapeChoice, centered = false) {
     const item = createObject(kind, point, author);
@@ -122,6 +128,7 @@ export function Canvas({
       item.width = 250;
       item.height = 60;
     }
+    if (kind === 'sticky') item.color = stickyColor;
     if (kind === 'shape') item.shape = shape;
     if (kind === 'table') {
       item.table = emptyTable();
@@ -601,6 +608,22 @@ export function Canvas({
       <svg
         className='absolute inset-0 h-full w-full'
         aria-label='Whiteboard objects'
+        onContextMenu={(e) => {
+          if (!writable || typing(e.target)) return;
+          const id = (e.target as Element).closest('[data-object]')?.getAttribute('data-object');
+          const hit = doc.current.current.find((o) => o.id === id);
+          if (!hit || hit.locked) return;
+          e.preventDefault();
+          setEditing(null);
+          if (!selectedIds.has(hit.id)) {
+            select(
+              hit.groupId
+                ? doc.current.current.filter((o) => o.groupId === hit.groupId).map((o) => o.id)
+                : [hit.id],
+            );
+          }
+          setStackMenu({ x: e.clientX, y: e.clientY });
+        }}
         onPointerDown={(e) => {
           if (cam.panning || e.button !== 0 || !e.isPrimary || typing(e.target)) return;
           setEditing(null);
@@ -910,11 +933,23 @@ export function Canvas({
         x {Math.round(at.x)} · y {Math.round(at.y)}
       </div>
 
+      {writable && stackMenu && (
+        <StackMenu
+          at={stackMenu}
+          close={() => {
+            setStackMenu(null);
+            viewport.current?.focus();
+          }}
+          run={(forward, end) =>
+            doc.commit(reorder(doc.current.current, selectedIds, forward, end))
+          }
+        />
+      )}
       {writable && selection.length > 0 && (
         <div
           role='toolbar'
           aria-label='Object properties'
-          className='absolute right-4 top-4 flex items-center gap-2 border border-borderColor bg-bgColor px-2 py-1'
+          className='absolute right-4 top-4 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 border border-borderColor bg-bgColor px-2 py-1'
           onPointerDown={(e) => e.stopPropagation()}
         >
           {single?.kind === 'shape' && !single.locked && (
@@ -926,15 +961,28 @@ export function Canvas({
               onValueChange={(shape) => changeSelected({ shape: shape as Shape })}
             />
           )}
-          {single?.kind === 'sticky' && !single.locked && (
-            <Select
-              name='sticky-color'
-              placeholder='Sticky color'
-              value={single.color}
-              items={Object.keys(colors).map((value) => ({ value, label: value }))}
-              onValueChange={(color) => changeSelected({ color: color as keyof typeof colors })}
-            />
-          )}
+          <Appearance
+            items={selection.filter((o) => !o.locked)}
+            change={(kinds, patch) =>
+              doc.commit(
+                doc.current.current.map((o) =>
+                  selectedIds.has(o.id) && !o.locked && kinds.includes(o.kind)
+                    ? { ...o, ...patch }
+                    : o,
+                ),
+              )
+            }
+            sticky={(color) => {
+              if (
+                doc.commit(
+                  doc.current.current.map((o) =>
+                    selectedIds.has(o.id) && !o.locked && o.kind === 'sticky' ? { ...o, color } : o,
+                  ),
+                )
+              )
+                setStickyColor(color);
+            }}
+          />
           {selection.length >= 3 &&
             selection.every((o) => !o.locked && o.kind !== 'drawing' && o.kind !== 'section') && (
               <Button
@@ -952,10 +1000,13 @@ export function Canvas({
                 Tidy up
               </Button>
             )}
-          {selection.length > 1 && frame && (
-            <Button variant='simpleReverse' onClick={() => changeSelected({ x: frame.x })}>
-              Align left
-            </Button>
+          {layoutCount > 1 && (
+            <ArrangeMenu
+              count={layoutCount}
+              run={(action, gap) =>
+                doc.commit(arrange(doc.current.current, selectedIds, action, gap))
+              }
+            />
           )}
           <Button
             variant='simpleReverse'
