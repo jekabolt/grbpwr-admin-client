@@ -1,14 +1,63 @@
-import { Fragment, type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Close, Text } from 'ui';
 import { type FolderNode, folderPath } from '../hooks/useLibraryFolders';
-import { type FolderLoc, FolderNameInput } from './folders';
+import { TOP_JUMP_HOLD_MS } from './drag';
+import { type FolderLoc, FolderNameInput, useFolderDrop } from './folders';
+
+/** Crumbs as drop targets: `target` 0 is the top (out of every folder). */
+export type CrumbDrop = {
+  accepts: (target: number) => boolean;
+  onDrop: (target: number) => void;
+};
 
 /** An earlier part of the path: the title's type, grey, inks on hover. */
 const CRUMB =
   'h-auto shrink-0 border-0 p-0 font-bold normal-case text-labelColor hover:text-textColor';
 
 /**
- * The page title as a path: `files / lookbook / ss27`. The last segment is the open folder:
+ * An earlier part of the path. During a library drag it is a drop target (hot = 2px ink
+ * outline), and holding the drag on it for half a second opens that place; the drag goes on.
+ */
+function Crumb({
+  label,
+  target,
+  drop,
+  onGo,
+}: {
+  label: string;
+  target: number;
+  drop?: CrumbDrop;
+  onGo: () => void;
+}) {
+  const { over, handlers } = useFolderDrop(
+    drop ? { accepts: () => drop.accepts(target), onDrop: () => drop.onDrop(target) } : undefined,
+  );
+  const timer = useRef<number | null>(null);
+  const goRef = useRef(onGo);
+  goRef.current = onGo;
+  useEffect(() => {
+    if (!over) return;
+    timer.current = window.setTimeout(() => goRef.current(), TOP_JUMP_HOLD_MS);
+    return () => {
+      if (timer.current) window.clearTimeout(timer.current);
+      timer.current = null;
+    };
+  }, [over]);
+  return (
+    <span {...handlers} className='inline-flex shrink-0'>
+      <Button
+        variant='default'
+        className={`${CRUMB} ${over ? 'text-textColor outline outline-2 outline-textColor' : ''}`}
+        onClick={onGo}
+      >
+        {label}
+      </Button>
+    </span>
+  );
+}
+
+/**
+ * The page title as a path: `library / lookbook / ss27`. The last segment is the open folder:
  * click it to rename (Enter saves, Esc cancels); × deletes it (its contents go up a level or to unfiled); «move» puts it
  * under another folder. Phone: the same path on one line that scrolls sideways.
  */
@@ -21,6 +70,7 @@ export function Headline({
   onRename,
   onDelete,
   onMove,
+  drop,
   extra,
 }: {
   loc: FolderLoc;
@@ -31,6 +81,8 @@ export function Headline({
   onRename: (id: number, name: string) => Promise<unknown>;
   onDelete: (id: number) => void;
   onMove: (node: FolderNode) => void;
+  /** During a library drag: every earlier crumb takes the drop. */
+  drop?: CrumbDrop;
   /** Right end of the title row: the section's other doors. */
   extra?: ReactNode;
 }) {
@@ -81,17 +133,13 @@ export function Headline({
     >
       {loc !== 'all' && (
         <>
-          <Button variant='default' className={CRUMB} onClick={() => onGo('all')}>
-            files
-          </Button>
+          <Crumb label='library' target={0} drop={drop} onGo={() => onGo('all')} />
           <span className='text-borderColor'>/</span>
         </>
       )}
       {path.slice(0, -1).map((n) => (
         <Fragment key={n.id}>
-          <Button variant='default' className={CRUMB} onClick={() => onGo(n.id)}>
-            {n.name}
-          </Button>
+          <Crumb label={n.name} target={n.id} drop={drop} onGo={() => onGo(n.id)} />
           <span className='text-borderColor'>/</span>
         </Fragment>
       ))}
