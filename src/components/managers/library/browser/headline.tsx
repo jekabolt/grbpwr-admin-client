@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, useState } from 'react';
 import { Button, Close, Text } from 'ui';
 import { type FolderNode, folderPath } from '../hooks/useLibraryFolders';
-import { type FolderLoc, FolderNameInput, deepCount } from './folders';
+import { type FolderLoc, FolderNameInput } from './folders';
 
 /** An earlier part of the path: the title's type, grey, inks on hover. */
 const CRUMB =
@@ -9,7 +9,7 @@ const CRUMB =
 
 /**
  * The page title as a path: `files / lookbook / ss27`. The last segment is the open folder:
- * click it to rename (Enter saves, Esc cancels); × deletes it while it is empty; «move» puts it
+ * click it to rename (Enter saves, Esc cancels); × deletes it (its contents go up a level or to unfiled); «move» puts it
  * under another folder. Phone: the same path on one line that scrolls sideways.
  */
 export function Headline({
@@ -37,7 +37,6 @@ export function Headline({
   const [editing, setEditing] = useState(false);
   const path = typeof loc === 'number' ? folderPath(byId, loc) : [];
   const folder = path[path.length - 1];
-  const empty = !!folder && deepCount(folder) === 0 && folder.children.length === 0;
   const title = loc === 'unfiled' ? 'unfiled' : folder ? folder.name : 'library';
 
   const current =
@@ -67,7 +66,7 @@ export function Headline({
 
   const tools = folder && editable && !editing && (
     <>
-      {empty && <Close aria-label='delete folder' onClick={() => onDelete(folder.id)} />}
+      <Close aria-label='delete folder' onClick={() => onDelete(folder.id)} />
       <Button variant='underline' size='xs' onClick={() => onMove(folder)}>
         move
       </Button>

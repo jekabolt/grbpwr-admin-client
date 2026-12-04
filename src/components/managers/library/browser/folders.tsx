@@ -1,9 +1,10 @@
-import { type ChangeEvent, type KeyboardEvent, useEffect, useState } from 'react';
-import { AddDoor, Input, PLACEHOLDER_SURFACE, Text, Tile } from 'ui';
+import { type ChangeEvent, type DragEvent, type KeyboardEvent, useEffect, useState } from 'react';
+import { AddDoor, Close, Input, PLACEHOLDER_SURFACE, Text, Tile } from 'ui';
 import { LIBRARY_ERROR_WORD, libraryErrorCode } from '../api/library';
 import { type LibraryFilter, makeFilter, refKey, refOf } from '../api/types';
 import { FRAME_RATIO, ItemPicture } from '../components/item-thumb';
 import { type FolderNode } from '../hooks/useLibraryFolders';
+import { LIBRARY_DRAG_TYPE } from './drag';
 import { useLibraryItems } from '../hooks/useLibraryItems';
 
 /** Where the browser stands: every row, the rows outside any folder, or one folder. */
@@ -175,29 +176,78 @@ function FolderCollage({
 
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
-/** A folder in the grid: collage, name, `N items · M folders`. Click opens it. */
+/**
+ * A folder in the grid: collage, name, `N items · M folders`. Click opens it. With
+ * `onDropItems` it takes library tiles dragged onto it (by the drag's data type, so a desktop
+ * file still falls through to the upload zone) and shows the hover by the selected frame.
+ * `onDelete` puts the × in the corner.
+ */
 export function FolderTile({
   node,
   filter,
   scrollRoot,
   onOpen,
+  onDropItems,
+  onDelete,
 }: {
   node: FolderNode;
   /** The browser's filter: the collage shows what the list would show inside. */
   filter: LibraryFilter;
   scrollRoot?: HTMLElement | null;
   onOpen: () => void;
+  onDropItems?: () => void;
+  onDelete?: () => void;
 }) {
   const kids = node.children.length;
+  const [over, setOver] = useState(false);
+  const ours = (e: DragEvent) => e.dataTransfer.types.includes(LIBRARY_DRAG_TYPE);
   return (
-    <Tile
-      media={<FolderCollage node={node} filter={filter} scrollRoot={scrollRoot} />}
-      name={node.name}
-      title={node.name}
-      sub={`${plural(deepCount(node), 'item')}${kids ? ` · ${plural(kids, 'folder')}` : ''}`}
-      onClick={onOpen}
-      lowercase
-    />
+    <div
+      className='relative h-full min-w-0'
+      onDragOver={
+        onDropItems
+          ? (e) => {
+              if (!ours(e)) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              if (!over) setOver(true);
+            }
+          : undefined
+      }
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setOver(false);
+      }}
+      onDrop={
+        onDropItems
+          ? (e) => {
+              if (!ours(e)) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setOver(false);
+              onDropItems();
+            }
+          : undefined
+      }
+    >
+      <Tile
+        media={<FolderCollage node={node} filter={filter} scrollRoot={scrollRoot} />}
+        name={node.name}
+        title={node.name}
+        sub={`${plural(deepCount(node), 'item')}${kids ? ` · ${plural(kids, 'folder')}` : ''}`}
+        selected={over}
+        onClick={onOpen}
+        lowercase
+      />
+      {onDelete && (
+        <Close
+          size='sm'
+          aria-label='delete folder'
+          className='absolute right-2.5 top-2.5 bg-bgColor'
+          onClick={onDelete}
+        />
+      )}
+    </div>
   );
 }
 
