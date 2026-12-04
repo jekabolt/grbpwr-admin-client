@@ -8,7 +8,10 @@ import { useLibraryMutations } from 'components/managers/library/hooks/useLibrar
 import { copyFailureWord } from 'components/managers/library/picker/use-copy-to-media';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { FilePdfPreview } from './file-pdf-preview';
-import { FileContentViewer } from 'components/managers/tasks/task-detail/file-view/file-content-viewer';
+import {
+  FileContentViewer,
+  type FileContentControls,
+} from 'components/managers/tasks/task-detail/file-view/file-content-viewer';
 import { taskFileViewOf } from 'components/managers/tasks/task-detail/file-view/file-view';
 import { MediaViewer, useMediaViewer } from 'components/shared/media-viewer/media-viewer';
 import { notePath, SECTION } from 'constants/routes';
@@ -140,13 +143,13 @@ export function FileCardModal({
   const [failure, setFailure] = useState<{ e: unknown; fallback: string }>();
   const [reading, setReading] = useState(false);
   const [madePublic, setMadePublic] = useState(false);
+  const [fullView, setFullView] = useState(false);
 
   const note = isMarkdownNote(file?.fileName ?? '', file?.contentType ?? undefined);
   const readable = isReadablePdf(file?.fileName ?? '', file?.contentType ?? undefined);
   const fileView = taskFileViewOf(file?.fileName, file?.contentType);
   const previewable =
     !!file &&
-    !note &&
     (fileView === 'sheet' ||
       fileView === 'delimited' ||
       fileView === 'html' ||
@@ -392,9 +395,11 @@ export function FileCardModal({
     }
   };
 
+  // The preview yields height first: the meta rows and the action bar always fit whole.
+  const previewHeight = phone ? 'h-80' : 'h-96';
   const filePlate = file ? (
     <div
-      className={`${phone ? 'h-80' : 'h-96'} flex shrink-0 flex-col items-center justify-center gap-0.5 border-b border-borderColor bg-pageBg`}
+      className={`${previewHeight} flex min-h-40 shrink flex-col items-center justify-center gap-0.5 border-b border-borderColor bg-pageBg`}
     >
       <Text component='span' className='font-bold uppercase'>
         {extensionOf(name || file.fileName || '')}
@@ -405,8 +410,54 @@ export function FileCardModal({
     </div>
   ) : null;
 
-  const rowClass = `${phone ? 'min-h-11' : ''} items-start py-2 [&>span:first-child]:min-w-0 [&>span:first-child]:flex-1`;
+  const rowClass = `${phone ? 'min-h-11' : ''} items-baseline py-2 [&>span:first-child]:min-w-0 [&>span:first-child]:flex-1`;
   const actionClass = phone ? 'min-h-11 -my-2 px-2' : '';
+
+  // One strip for the card and the full view: sheet tabs scroll sideways on one line.
+  const renderPreviewControls = (
+    full: boolean,
+    { tabs, activeTab, onTabChange, note: rowsNote }: FileContentControls,
+  ) => (
+    <div className='flex min-h-9 shrink-0 items-center gap-2 border-b border-hairline px-3 py-1.5'>
+      <div className='min-w-0 flex-1 overflow-x-auto'>
+        {tabs.length > 1 && (
+          <ChipRow className='flex-nowrap'>
+            {tabs.map((tab) => (
+              <Chip
+                key={tab.name}
+                selected={tab.index === activeTab}
+                pressed={tab.index === activeTab}
+                className={phone ? 'min-h-11' : undefined}
+                onClick={() => onTabChange(tab.index)}
+              >
+                {tab.name}
+              </Chip>
+            ))}
+          </ChipRow>
+        )}
+      </div>
+      {rowsNote && (
+        <Text size='micro' variant='label' component='span' className='shrink-0'>
+          {rowsNote}
+        </Text>
+      )}
+      {full ? (
+        <Close
+          className={`${phone ? 'size-11 p-3.5' : ''} shrink-0`}
+          onClick={() => setFullView(false)}
+        />
+      ) : (
+        <Button
+          size='xs'
+          variant='underline'
+          className={`${actionClass} shrink-0`}
+          onClick={() => setFullView(true)}
+        >
+          full screen
+        </Button>
+      )}
+    </div>
+  );
   const roleByProject = new Map(inProjects.map((project) => [project.id, project.role]));
   const losingRoles = inProjects.filter(
     (project) => !selected.includes(project.id) && project.role && project.role.roleId > 0,
@@ -571,7 +622,9 @@ export function FileCardModal({
           </Button>
         </div>
       ) : (
-        <div className={`${phone ? 'h-full' : '-m-2.5'} flex min-h-0 flex-col bg-bgColor`}>
+        <div
+          className={`${phone ? 'h-full' : '-m-2.5 max-h-[calc(90vh-2px)]'} flex min-h-0 flex-col bg-bgColor`}
+        >
           <div
             className={`sticky top-0 z-[1] grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b border-borderColor bg-bgColor px-3 ${
               phone
@@ -601,10 +654,10 @@ export function FileCardModal({
             />
           </div>
 
-          <div className={`${phone ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain' : ''}`}>
+          <div className='flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain'>
             {previewable ? (
               <div
-                className={`${phone ? 'h-80' : 'h-96'} flex flex-col border-b border-borderColor`}
+                className={`${phone ? 'h-[60vh]' : 'h-[70vh]'} flex min-h-40 shrink flex-col border-b border-borderColor`}
               >
                 <FileContentViewer
                   file={file}
@@ -615,31 +668,7 @@ export function FileCardModal({
                   isFetching={contentQuery.isFetching}
                   onRetry={() => contentQuery.refetch()}
                   bodyClassName='min-h-0 flex-1 overflow-auto bg-bgColor'
-                  renderControls={({ tabs, activeTab, onTabChange, note: rowsNote }) =>
-                    tabs.length > 1 || rowsNote ? (
-                      <div className='flex min-h-8 flex-wrap items-center gap-1 border-b border-hairline px-3 py-1'>
-                        <ChipRow>
-                          {tabs.length > 1 &&
-                            tabs.map((tab) => (
-                              <Chip
-                                key={tab.name}
-                                selected={tab.index === activeTab}
-                                pressed={tab.index === activeTab}
-                                className={phone ? 'min-h-11' : undefined}
-                                onClick={() => onTabChange(tab.index)}
-                              >
-                                {tab.name}
-                              </Chip>
-                            ))}
-                        </ChipRow>
-                        {rowsNote && (
-                          <Text size='micro' variant='label' component='span' className='ml-auto'>
-                            {rowsNote}
-                          </Text>
-                        )}
-                      </div>
-                    ) : null
-                  }
+                  renderControls={(controls) => renderPreviewControls(false, controls)}
                 />
               </div>
             ) : readable && file.url ? (
@@ -647,7 +676,7 @@ export function FileCardModal({
                 url={file.url}
                 urlsExpireAt={file.urlsExpireAt ?? null}
                 fallback={filePlate}
-                className={phone ? 'h-80' : 'h-96'}
+                className={`${previewHeight} min-h-40 shrink`}
                 onOpen={() => setReading(true)}
               />
             ) : imagePreview ? (
@@ -656,7 +685,7 @@ export function FileCardModal({
                 variant='default'
                 aria-label='open picture'
                 onClick={() => viewer.openAt(0)}
-                className={`${phone ? 'h-80' : 'h-96'} flex w-full shrink-0 cursor-zoom-in justify-center border-b border-borderColor bg-pageBg`}
+                className={`${previewHeight} flex min-h-40 w-full shrink cursor-zoom-in justify-center border-b border-borderColor bg-pageBg`}
               >
                 <img src={file.previewUrl} alt='' className='size-full object-contain' />
               </Button>
@@ -664,11 +693,11 @@ export function FileCardModal({
               filePlate
             )}
 
-            <div className='bg-bgColor px-3'>
+            <div className='shrink-0 bg-bgColor px-3'>
               <Row
                 className={rowClass}
                 label={
-                  <div className='grid min-w-0 grid-cols-1 gap-1 md:flex md:gap-2'>
+                  <div className='grid min-w-0 grid-cols-1 gap-1 md:flex md:items-baseline md:gap-2'>
                     <Text
                       size='micro'
                       variant='label'
@@ -723,7 +752,7 @@ export function FileCardModal({
               <Row
                 className={rowClass}
                 label={
-                  <div className='grid min-w-0 grid-cols-1 gap-1 md:flex md:gap-2'>
+                  <div className='grid min-w-0 grid-cols-1 gap-1 md:flex md:items-baseline md:gap-2'>
                     <Text
                       size='micro'
                       variant='label'
@@ -783,7 +812,7 @@ export function FileCardModal({
               <Row
                 className={rowClass}
                 label={
-                  <div className='grid min-w-0 grid-cols-1 gap-1 md:flex md:gap-2'>
+                  <div className='grid min-w-0 grid-cols-1 gap-1 md:flex md:items-baseline md:gap-2'>
                     <Text
                       size='micro'
                       variant='label'
@@ -811,7 +840,7 @@ export function FileCardModal({
                 }
                 value={
                   writable || accessLevel === 'link' || (publishable && !published) ? (
-                    <div className='flex items-center gap-2'>
+                    <div className='flex items-baseline gap-2'>
                       {publishable && !published && (
                         <Button
                           size='xs'
@@ -850,7 +879,7 @@ export function FileCardModal({
             </div>
 
             {failure && (
-              <div className='mx-3 mb-3 border border-error px-2.5 py-2'>
+              <div className='mx-3 mb-3 shrink-0 border border-error px-2.5 py-2'>
                 <Text size='micro'>
                   <FailureText e={failure.e} fallback={failure.fallback} />
                 </Text>
@@ -922,7 +951,12 @@ export function FileCardModal({
                 </Text>
               )}
               {writable && heldByTasks > 0 && firstTaskId > 0 && (
-                <Button asChild size='xs' variant='underline' className={actionClass}>
+                <Button
+                  asChild
+                  size='sm'
+                  variant='secondary'
+                  className={phone ? 'min-h-11' : undefined}
+                >
                   <Link to={`/tasks/${firstTaskId}`} target='_blank' rel='noopener noreferrer'>
                     in task #{firstTaskId}
                     {heldByTasks > 1 ? ` +${heldByTasks - 1}` : ''}
@@ -981,6 +1015,32 @@ export function FileCardModal({
             {topicsEditor}
           </Drawer>
         </>
+      )}
+
+      {previewable && file && (
+        <ConfirmationModal
+          open={fullView}
+          onOpenChange={setFullView}
+          onConfirm={() => setFullView(false)}
+          title={file.fileName || 'file'}
+          hideActions
+          hideHeader
+          fullScreen
+        >
+          <div className='flex h-full flex-col bg-bgColor pt-[env(safe-area-inset-top)]'>
+            <FileContentViewer
+              file={file}
+              content={contentQuery.data?.content}
+              tooLarge={contentQuery.data?.tooLarge}
+              isLoading={contentQuery.isLoading}
+              isError={contentQuery.isError}
+              isFetching={contentQuery.isFetching}
+              onRetry={() => contentQuery.refetch()}
+              bodyClassName='min-h-0 flex-1 overflow-auto bg-bgColor pb-[env(safe-area-inset-bottom)]'
+              renderControls={(controls) => renderPreviewControls(true, controls)}
+            />
+          </div>
+        </ConfirmationModal>
       )}
 
       {reading && <FileReaderModal id={id} onClose={() => setReading(false)} />}
