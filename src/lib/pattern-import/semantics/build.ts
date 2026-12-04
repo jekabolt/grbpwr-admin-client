@@ -105,6 +105,7 @@ import {
 import { facingFolds, type FoldChord } from './facing';
 import { oneSizeRead } from './one-size';
 import { drawnProposal, proposeGrain } from './grain-propose';
+import { cutOf, unconfirmedBy, unconfirmedStretches } from '../pieces/operator-cut';
 import { fitGrainInside, grainOutsideMm, vetProposal } from './grain-inside';
 import {
   FOLD_TEXT_MAX_MM,
@@ -777,6 +778,14 @@ function buildForMaterial(
   for (const e of sizeMap.entries) cardOfRank.set(e.source.rank, e.card);
   /** GRADE P2: a source rank's card token (the anchors a repaired size came from). */
   const tokOfRank = (r: number) => cardOfRank.get(r)?.token ?? run.sizes[r]?.label ?? `#${r}`;
+  /** Whose word an operator's or a derived cut is, in card tokens (the piece annotation). */
+  const unconfirmedOf = (c: PieceCandidate): PieceSizeSpec['unconfirmed'] => {
+    const by = unconfirmedBy(c);
+    if (!by) return undefined;
+    return by.by === 'operator'
+      ? by
+      : { by: 'grade', fromTokens: [tokOfRank(by.from[0]), tokOfRank(by.from[1])] };
+  };
   const cardTokens = [
     ...sizeMap.entries.flatMap((e) => (e.card ? [e.card.token] : [])),
     ...sizeMap.unmapped.map((c) => c.token),
@@ -815,12 +824,13 @@ function buildForMaterial(
     const ov = pieceOverrides[seed] ?? {};
     const sorted = [...fam.candidates].sort((a, b) => a.rank - b.rank) as (PieceCandidate &
       DxfExtra)[];
-    const mapped0 = sorted
-      .filter((c) => !c.adjacentGrade && !c.operatorCorner && !c.operatorSection)
-      .flatMap((c) => {
-        const card = cardOfRank.get(c.rank);
-        return card ? [{ c, card }] : [];
-      });
+    // an operator's ring (accepted as shown, or rebuilt at a corner) and a size derived from its
+    // neighbours stay in the cut, marked where no ink confirms them (pieces/operator-cut)
+    const mapped0 = sorted.flatMap((c0) => {
+      const c = cutOf(c0) as (PieceCandidate & DxfExtra) | undefined;
+      const card = cardOfRank.get(c0.rank);
+      return c && card ? [{ c, card }] : [];
+    });
     // PIECES_OPEN_PASS=1 (node scouting only): a piece is built from the sizes that closed, the open
     // ones are left out — shows where a file stops after pieces; never in the browser
     const openPass = typeof process !== 'undefined' && !!process.env?.PIECES_OPEN_PASS;
@@ -2123,6 +2133,7 @@ function buildForMaterial(
         areaMm2: areaOf(cut),
         ...(c.rankFrom === 'continuity' ? { continuity: continuityRecord(c) } : {}),
         ...(sizeKinks.length ? { kinks: sizeKinks } : {}),
+        ...(unconfirmedOf(c) ? { unconfirmed: unconfirmedOf(c) } : {}),
         ...(c.rankFrom === 'repair' && c.repair
           ? {
               // the pre-repair outline (sheet frame, audit pictures) stays on the candidate
@@ -2569,20 +2580,8 @@ function buildForMaterial(
     // BACK-VARIANT: asked last — after the piece's other questions and the file's name clashes
     // (below), so one visit of the details step answers them together
     if (nv.kind === 'ask') nvAskOf.set(seed, nv.ask);
-    // One labelled reference per reconstructed source size. The first hand
-    // represents the drawing; inferred mirror hands have no independent grade.
-    const references = p.fam.candidates.flatMap((c) => {
-      const g = c.adjacentGrade,
-        card = cardOfRank.get(c.rank);
-      if (!g || !card) return [];
-      return [
-        {
-          size: card.token,
-          from: [tokOfRank(g.from[0]), tokOfRank(g.from[1])] as [string, string],
-          points: g.points,
-        },
-      ];
-    });
+    // A derived or an operator's size is a cut now (pieces/operator-cut), marked there: no
+    // reference copy outside the blocks. A confirmed shared outline keeps its reference.
     const shared = p.fam.sharedOutline;
     const sharedConfirmed =
       shared?.confirmed &&
@@ -2593,11 +2592,9 @@ function buildForMaterial(
       });
     const confirmed = p.fam.candidates.flatMap((c) => {
       const card = cardOfRank.get(c.rank);
-      const points = sharedConfirmed ? c.outer : c.operatorCorner;
-      return points && card ? [{ size: card.token, points }] : [];
+      return sharedConfirmed && card ? [{ size: card.token, points: c.outer }] : [];
     });
     if (confirmed.length && out.length) out[0].operatorReferences = confirmed;
-    if (references.length && out.length) out[0].gradeReferences = references;
     for (const s of out) {
       sourceNotes.set(s, pieceNotes);
       pieces.push(s);
@@ -2998,6 +2995,9 @@ function buildForMaterial(
       for (const pts of toFrame(src.w, [d.pts]))
         if (pts.length > 1) out.push({ kind: d.kind, pts, ...(along.length ? { along } : {}) });
     }
+    // marks only (GRADE_DRAWN): the gate leaves them out of G15 / G4 (`derivedByBlockFor`)
+    for (const pts of toFrame(src.w, unconfirmedStretches(src.cand)))
+      if (pts.length > 1) out.push({ kind: 'unconfirmed', pts });
     return out.length ? out : undefined;
   };
 

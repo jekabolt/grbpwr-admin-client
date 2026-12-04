@@ -214,6 +214,7 @@ export function deriveAdjacent(
           from: [lo.rank, hi.rank],
           hidden: errors.length,
           worstMm: Math.max(...errors),
+          guard: verdict,
         },
       });
   }

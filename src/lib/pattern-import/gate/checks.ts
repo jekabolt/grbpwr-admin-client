@@ -481,6 +481,8 @@ export const DERIVED_OFF_MAX_MM: Record<DerivedEdgeKind, number> = {
   'grade-fill': 15,
   // bounded per block by its share of the line (DERIVED_DRAWN_MAX_SHARE), not per edge
   'grade-draw': Infinity,
+  // a mark of a size the operator or the grade decided, never audited here (`derivedByBlockFor`)
+  unconfirmed: Infinity,
 };
 /**
  * 'grade-draw' edges (GRADE P2 draw mode): together at most this share of the written line — the
@@ -510,6 +512,7 @@ export const DERIVED_LEN_MAX_MM: Record<DerivedEdgeKind, number> = {
   'band-cut': DERIVED_OFF_MAX_MM['band-cut'] + 2 * DERIVED_LAND_REACH_MM,
   'grade-fill': DERIVED_OFF_MAX_MM['grade-fill'] + 2 * DERIVED_LAND_REACH_MM,
   'grade-draw': Infinity,
+  unconfirmed: Infinity,
 };
 export const DERIVED_CARRIED_LEN_MAX_MM = 250 + 2 * DERIVED_LAND_REACH_MM;
 /**

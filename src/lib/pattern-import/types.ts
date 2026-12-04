@@ -1219,8 +1219,23 @@ export type PieceCandidate = {
   printedFragments?: PtMm[][];
   cornerBase?: import('./pieces/ink-contour/corner').CornerBase;
   operatorCorner?: PtMm[];
+  /**
+   * The stretches the operator's corner edits rebuilt (sheet frame), in order. Not read from the
+   * PDF: marked in the DXF (pieces/operator-cut `unconfirmedStretches`).
+   */
+  operatorPatches?: PtMm[][];
   /** A locally accepted edit on an outline which still has faults. Review only. */
   operatorSection?: import('./pieces/ink-contour/corner').OperatorSection;
+  /**
+   * "Accept current outline": the operator compared this held outline with the source and took it
+   * as shown. `operatorCorner` carries the ring; `guard` is the guard's verdict at that moment, its
+   * warnings resolved by this decision. `key` = version of the geometry and warnings accepted.
+   */
+  operatorAccepted?: {
+    key: string;
+    guard: import('./pieces/guard').GuardVerdict;
+    baseKind?: 'fill';
+  };
 
   /** Independently checked reference geometry. Only the original candidate can be a cut. */
   adjacentGrade?: {
@@ -1229,6 +1244,8 @@ export type PieceCandidate = {
     from: [number, number];
     hidden: number;
     worstMm: number;
+    /** The guard's verdict on the derived ring; its warnings are the stretches marked in the DXF. */
+    guard?: import('./pieces/guard').GuardVerdict;
   };
   /** Origin when the ready contour was selected from printed size ink. */
   contourSource?:
@@ -1459,7 +1476,12 @@ export type DerivedEdgeKind =
   | 'operator-bridge'
   | 'band-cut'
   | 'grade-fill'
-  | 'grade-draw';
+  | 'grade-draw'
+  /**
+   * A stretch of a cut no ink confirms — the operator's or a derived size's (pieces/operator-cut).
+   * Marked on GRADE_DRAWN only: not a geometry claim, so G15 / G4 never see it.
+   */
+  | 'unconfirmed';
 
 /** GRADE P2: how a repaired size was proven (PieceCandidate.repair). */
 export type RepairRecord = {
@@ -1619,6 +1641,12 @@ export type FillPiecesFn = (
 
 export type PieceEdit =
   | { kind: 'shared-outline'; seed: SeedId; key: string }
+  /**
+   * "Accept current outline" (operator): the closed held outline of one piece and size, as shown.
+   * Applies only while `key` (pieces/accept-outline `outlineAcceptKey`) matches the current
+   * geometry and warnings; `baseKind: 'fill'` = the fill outline the review switched to.
+   */
+  | { kind: 'accept-outline'; seed: SeedId; rank: number; key: string; baseKind?: 'fill' }
   | ({
       kind: 'corner';
       seed: SeedId;
@@ -1930,6 +1958,11 @@ export type PieceSizeSpec = {
   /** P1: this size closed through continuity walls — what, and the D3 verdict (gate G21). */
   continuity?: ContinuityRecord;
   /** GRADE P2: this size was repaired from the grade (holes filled, not drawn — D5). */
+  /**
+   * The size is a cut no ink fully confirms: the operator's outline (accepted as shown, or rebuilt
+   * at a corner) or one derived from its neighbours. Said on the piece (write/drawn `drawnText`).
+   */
+  unconfirmed?: { by: 'operator' } | { by: 'grade'; fromTokens: [string, string] };
   repair?: RepairRecord;
   /**
    * GRADE P1: marks drawn in this size that the operator's "in no size" removed (count question

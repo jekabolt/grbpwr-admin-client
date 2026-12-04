@@ -263,7 +263,10 @@ export function derivedByBlockFor(
 ): Record<string, DerivedEdge[]> {
   const out: Record<string, DerivedEdge[]> = {};
   for (const b of detail.plan.blocks) {
-    const d = derivedOf(b.derivedFrom ?? b.identity, b.rank);
+    // an unconfirmed stretch is a mark (GRADE_DRAWN), not a geometry claim G15 / G4 audit
+    const d = derivedOf(b.derivedFrom ?? b.identity, b.rank)?.filter(
+      (e) => e.kind !== 'unconfirmed',
+    );
     if (!d?.length) continue;
     const T = detail.transforms[b.name];
     const map = (l: PtMm[]) => l.map((p) => applyAffine(T, p));

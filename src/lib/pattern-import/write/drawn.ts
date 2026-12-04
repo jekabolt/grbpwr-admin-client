@@ -33,7 +33,7 @@ export const DRAWN_MIN_MM = 0.5;
  */
 export const DRAWN_OPEN_GAP_MM = 6;
 
-const KINDS = new Set(['grade-draw', 'grade-fill']);
+const KINDS = new Set(['grade-draw', 'grade-fill', 'unconfirmed']);
 
 /** Arc-length position of a point projected onto a closed ring (and how far off it was). */
 function positionOn(ring: readonly PtMm[], cum: readonly number[], p: PtMm) {
@@ -142,6 +142,16 @@ export function drawnOfBlock(
     .filter((e) => KINDS.has(e.kind))
     .map((e) => ({ pts: e.pts.map((p) => applyAffine(transform, p)) }));
   return mine.length ? drawnStretches(cut, mine) : { stretches: [], skipped: 0 };
+}
+
+/**
+ * The annotation word of a size no ink fully confirms (pieces/operator-cut): «OPERATOR ACCEPTED»,
+ * «DERIVED FROM 22-24». Null for a size read from its ink.
+ */
+export function unconfirmedText(size: Pick<PieceSizeSpec, 'unconfirmed'>): string | null {
+  const u = size.unconfirmed;
+  if (!u) return null;
+  return u.by === 'operator' ? 'OPERATOR ACCEPTED' : `DERIVED FROM ${u.fromTokens.join('-')}`;
 }
 
 /** The annotation word of a size whose line was (partly) drawn from the grade; null if none. */

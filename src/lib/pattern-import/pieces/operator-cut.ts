@@ -1,0 +1,108 @@
+// pieces/ — a size the operator decided, or one derived from its neighbours, is a cut like any other.
+//
+// Owner, 4 Dec 2026 (operator-closing-plan, decision 4 and stage 1): such a size stays in the cut on
+// layer 1 — the card, CLO and our reader count pieces by it — and what no ink confirms is marked
+// there: a copy of the stretch on GRADE_DRAWN and a word on the piece (write/drawn.ts). Only the
+// unconfirmed stretches are copied, not the whole ring (owner, 4 Dec): the workshop sees where to
+// look. Before this, the three kinds were written only as reference lines outside the garment
+// blocks, so the size left the cut silently.
+//
+// What is unconfirmed:
+//   • a held outline the operator accepted as shown — around each place the guard warned about;
+//   • an outline rebuilt at a corner — the stretches the operator's edits rebuilt;
+//   • a size derived from its two neighbours (gfit/adjacent) — the guard passed it on this size's
+//     ink, so only around the places it still warned about.
+import type { PieceCandidate, PtMm } from '../types';
+import { bboxOf, signedArea } from './geom';
+
+export const UNCONFIRMED = {
+  /** Around a guard warning (a point), this much of the ring either way is marked (mm). */
+  aroundMm: 5,
+};
+
+/**
+ * The candidate as the cut sees it: an operator ring or a derived ring becomes its closed outline.
+ * Undefined when the size is no cut yet — a section accepted while the rest still needs review.
+ */
+export function cutOf(c: PieceCandidate): PieceCandidate | undefined {
+  const ring = c.operatorCorner ?? c.adjacentGrade?.points;
+  if (!ring) return c.operatorSection ? undefined : c;
+  if (ring.length < 3) return undefined;
+  return {
+    ...c,
+    outer: ring,
+    outcome: 'closed',
+    areaMm2: Math.abs(signedArea(ring)),
+    bbox: bboxOf(ring),
+  };
+}
+
+/** Whose word the cut is, for the piece annotation; undefined for a size read from its ink. */
+export function unconfirmedBy(
+  c: PieceCandidate,
+): { by: 'operator' } | { by: 'grade'; from: [number, number] } | undefined {
+  if (c.operatorCorner) return { by: 'operator' };
+  if (c.adjacentGrade) return { by: 'grade', from: c.adjacentGrade.from };
+  return undefined;
+}
+
+/** The stretches of the cut ring (sheet frame) no ink confirms; empty for a size read from ink. */
+export function unconfirmedStretches(c: PieceCandidate): PtMm[][] {
+  const by = unconfirmedBy(c);
+  if (!by) return [];
+  const ring = c.operatorCorner ?? c.adjacentGrade?.points;
+  if (!ring || ring.length < 3) return [];
+  const out: PtMm[][] = by.by === 'operator' ? (c.operatorPatches ?? []).map((p) => [...p]) : [];
+  const guard = by.by === 'operator' ? c.operatorAccepted?.guard : c.adjacentGrade?.guard;
+  for (const f of guard?.issues ?? []) {
+    const around = stretchAround(ring, f.at, UNCONFIRMED.aroundMm);
+    if (around) out.push(around);
+  }
+  return out.filter((s) => s.length >= 2);
+}
+
+/** The ring from `mm` before the point nearest `at` to `mm` after it, following the ring. */
+function stretchAround(ring: readonly PtMm[], at: PtMm, mm: number): PtMm[] | undefined {
+  const n = ring.length;
+  const cum = [0];
+  for (let i = 0; i < n; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    cum.push(cum[i] + Math.hypot(b.x - a.x, b.y - a.y));
+  }
+  const L = cum[n];
+  if (!(L > 0)) return undefined;
+  let best = { s: 0, d: Infinity };
+  for (let i = 0; i < n; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / l2)) : 0;
+    const d = Math.hypot(a.x + dx * t - at.x, a.y + dy * t - at.y);
+    if (d < best.d) best = { s: cum[i] + t * (cum[i + 1] - cum[i]), d };
+  }
+  const half = Math.min(mm, L / 2 - 1e-6);
+  const point = (s: number): PtMm => {
+    const u = ((s % L) + L) % L;
+    let i = 0;
+    while (i < n - 1 && cum[i + 1] <= u) i++;
+    const seg = cum[i + 1] - cum[i];
+    const k = seg > 0 ? (u - cum[i]) / seg : 0;
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  };
+  const s0 = best.s - half;
+  const s1 = best.s + half;
+  const out = [point(s0)];
+  // the ring's own vertices strictly inside (s0, s1), in order, across the seam if need be
+  for (let lap = -1; lap <= 1; lap++)
+    for (let i = 0; i < n; i++) {
+      const s = cum[i] + lap * L;
+      if (s > s0 && s < s1) out.push(ring[i]);
+    }
+  out.push(point(s1));
+  return out;
+}

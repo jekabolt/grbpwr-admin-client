@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { DerivedEdge, PieceSpec, PtMm, WriteJob } from '../types';
 import { squareSpec } from '../gate';
 import { roundTrip } from '../gate/roundtrip';
-import { DRAWN_LAYER, DRAWN_OPEN_GAP_MM, drawnStretches, drawnText } from './drawn';
+import {
+  DRAWN_LAYER,
+  DRAWN_OPEN_GAP_MM,
+  drawnStretches,
+  drawnText,
+  unconfirmedText,
+} from './drawn';
 import { polylineLength } from './geom';
 import { writeDxfDetailed } from './index';
 
@@ -57,6 +63,16 @@ describe('drawnStretches: the drawn edge laid on the written cut', () => {
       },
     ]).stretches[0];
     expect(one.length).toBe(3);
+  });
+});
+
+describe('unconfirmedText', () => {
+  it("names the operator's word, or the two sizes a derived one came from", () => {
+    expect(unconfirmedText({ unconfirmed: { by: 'operator' } })).toBe('OPERATOR ACCEPTED');
+    expect(unconfirmedText({ unconfirmed: { by: 'grade', fromTokens: ['22', '24'] } })).toBe(
+      'DERIVED FROM 22-24',
+    );
+    expect(unconfirmedText({ unconfirmed: undefined })).toBeNull();
   });
 });
 
@@ -160,6 +176,39 @@ describe.each(['r2000', 'r12'] as const)('%s: GRADE_DRAWN in the file', (dialect
     expect(d.plan.blocks.map((b) => b.sizeToken)).toEqual(
       original.plan.blocks.map((b) => b.sizeToken),
     );
+  });
+
+  it("an operator's or a derived size is a cut on layer 1, marked only where ink does not confirm it", async () => {
+    const corner: DerivedEdge[] = [
+      {
+        kind: 'unconfirmed',
+        pts: [
+          { x: 95, y: 0 },
+          { x: 100, y: 0 },
+          { x: 100, y: 5 },
+        ],
+      },
+    ];
+    for (const unconfirmed of [
+      { by: 'operator' as const },
+      { by: 'grade' as const, fromTokens: ['S', 'L'] as [string, string] },
+    ]) {
+      const j = job(dialect);
+      j.pieces[0].sizes[0].repair = undefined;
+      j.pieces[0].sizes[0].unconfirmed = unconfirmed;
+      const d = writeDxfDetailed(j, {
+        embed: null,
+        now: () => new Date(0),
+        derivedOf: () => corner,
+      });
+      expect(d.plan.blocks[0].drawn).toHaveLength(1);
+      expect(len(d.plan.blocks[0].drawn[0])).toBeCloseTo(10, 0);
+      expect(d.dxfText).toContain(DRAWN_LAYER);
+      expect(d.dxfText).toContain(unconfirmedText(j.pieces[0].sizes[0])!);
+      const rt = await roundTrip(d.dxfText);
+      expect(rt.pieces.filter((p) => p.layer === '1')).toHaveLength(1);
+      expect(rt.pieces.some((p) => p.layer === DRAWN_LAYER)).toBe(false);
+    }
   });
 
   it('a file with nothing drawn keeps its old layer table', () => {

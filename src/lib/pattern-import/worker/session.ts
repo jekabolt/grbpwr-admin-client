@@ -165,6 +165,7 @@ import { locatePrintedFragments } from '../pieces/ink-contour/located-fragments'
 import { selectPrintedContours } from '../pieces/ink-contour/select';
 import { applySharedOutlineChoices, reviewSharedOutlines } from '../pieces/shared-outline';
 import { verifySelectedCorners } from '../pieces/guard/ordered-corner';
+import { applyOutlineAcceptances } from '../pieces/accept-outline';
 import { judgePdfFamilies } from '../pieces/guard';
 import {
   applyPrintedSizes,
@@ -1590,12 +1591,18 @@ export class Session {
   private piecesStage(input: StageIO['pieces']['in'], ctx: StageCtx): StageIO['pieces']['out'] {
     const sheet = this.sheet;
     if (!sheet) throw new ImportError('out-of-order', 'assemble the sheet first', 'pieces');
-    const geometryEdits = input.edits.filter((e) => e.kind !== 'shared-outline');
+    // Review decisions (a shared outline, an accepted held outline) change no geometry: they apply
+    // on the last fill's families, which stay cached while the other inputs are the same.
+    const geometryEdits = input.edits.filter(
+      (e) => e.kind !== 'shared-outline' && e.kind !== 'accept-outline',
+    );
     const geometryKey = () => JSON.stringify({ ...input, edits: geometryEdits });
+    const decide = (families: PieceFamily[]) =>
+      applyOutlineAcceptances(applySharedOutlineChoices(families, input.edits), input.edits);
     const cached = this.sharedReviewBase;
     if (cached && cached.input === geometryKey()) {
       ctx.checkCancel();
-      const families = applySharedOutlineChoices(cached.output.families, input.edits);
+      const families = decide(cached.output.families);
       this.families = families;
       return { ...cached.output, families };
     }
@@ -1875,9 +1882,15 @@ export class Session {
       setAside,
       asideEvidence,
     };
-    if (families.some((f) => f.sharedOutline)) {
+    if (
+      families.some(
+        (f) =>
+          f.sharedOutline ||
+          f.candidates.some((c) => c.cornerBase?.guard.status === 'held' || c.operatorSection),
+      )
+    ) {
       this.sharedReviewBase = { input: geometryKey(), output };
-      this.families = applySharedOutlineChoices(families, input.edits);
+      this.families = decide(families);
       return { ...output, families: this.families };
     }
     return output;

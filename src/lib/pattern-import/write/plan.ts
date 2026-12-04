@@ -46,7 +46,7 @@ import {
   translation,
   unionBox,
 } from './geom';
-import { drawnText } from './drawn';
+import { drawnText, unconfirmedText } from './drawn';
 
 /** L14: the annotation of a half on fold — what the drawing is, and how many units it cuts. */
 export function halfOnFoldText(piecesPerGarment: number): string {
@@ -447,6 +447,8 @@ export function planBlocks(
       // the owner's «пометить»: a line drawn from the grade is said on the piece (write/drawn.ts)
       const drawnWord = drawnText(s);
       if (drawnWord) annotation.push(drawnWord);
+      const unconfirmedWord = unconfirmedText(s);
+      if (unconfirmedWord) annotation.push(unconfirmedWord);
       const srcT = w.srcT.get(s0.rank) ?? IDENTITY;
       const size: PieceSizeSpec = {
         ...s,

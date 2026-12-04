@@ -550,6 +550,7 @@ export function replayCornerChoices(
       Boolean(edit.acceptLocal) !== Boolean(preview.localOnly)
     )
       break;
+    next.operatorPatches = [...(next.operatorPatches ?? []), preview.patch];
     if (preview.localOnly) {
       next.operatorSection = {
         points: preview.points,
