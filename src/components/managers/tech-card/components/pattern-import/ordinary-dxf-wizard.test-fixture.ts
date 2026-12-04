@@ -62,6 +62,7 @@ export async function draftThroughWizardStages(
   open?: PatternImportOpenFile,
   resolveDetails?: (initial: StageIO['semantics']['out']) => Partial<StageIO['semantics']['in']>,
   dialect: 'r12' | 'r2000' = 'r12',
+  requireNativeReplay = true,
 ) {
   const { sessionId } = await client.open([open ?? (await directDxfAuthoringOpenFileV1(file, 0))]);
   const run = <S extends StageName>(stage: S, input: StageIO[S]['in']) =>
@@ -114,7 +115,7 @@ export async function draftThroughWizardStages(
     const semantics = await runSemantics(reviewedInput);
     if (semantics.blocked.length) throw new Error(JSON.stringify(semantics.blocked));
     const capture = await captureDirectDxfAuthoringV1([file], run);
-    if (!capture.dxfNativeSewingReplay?.replayReady)
+    if (requireNativeReplay && !capture.dxfNativeSewingReplay?.replayReady)
       throw new Error(
         `The native sewing replay is unavailable. ${JSON.stringify(capture.dxfNativeSewingReplay?.blockers)}`,
       );
