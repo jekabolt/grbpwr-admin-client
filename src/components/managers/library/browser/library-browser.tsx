@@ -659,7 +659,9 @@ export function LibraryBrowser({
     e.dataTransfer.setData('text/plain', '');
     // Set the state after the browser took the drag image; a re-render inside dragstart can
     // cancel the drag in WebKit.
-    window.setTimeout(() => setDragging(refs), 0);
+    window.setTimeout(() => {
+      if (draggingRef.current === refs) setDragging(refs);
+    }, 0);
   };
   const dropInto = async (folderId: number) => {
     const refs = draggingRef.current;
