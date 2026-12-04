@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // УТВЕРЖДАЕТ «один просмотрщик» (viewer-unify, мокап https://claude.ai/artifact/1PhkQ7Z6DSxXdapBBur5z3):
 //
-//   П1 — на телефоне полоса внизу ОДНА: adjust · crop · draw · details; ленты превью нет нигде;
+//   П1 — на телефоне полоса внизу ОДНА, значками: rotate · adjust · crop · expand · draw · details,
+//        видна и внутри режима (активный вывернут); ленты превью нет нигде;
 //   П2 — режим открывает панель ПОД снимком (снимок ужимается, ничего не висит поверх кадра), а
 //        сверху `cancel · <режим> · save`; adjust — три чипа, один большой ползунок и reset;
 //        draw — точки цвета, thin/thick, undo/clear; crop — чипы crop | expand и пропорции;
@@ -57,7 +58,10 @@ if (!pw) {
   process.exit(0);
 }
 const mod = await import(pw);
-const chromium = mod.chromium ?? mod.default?.chromium;
+// `--engine=webkit` — тот же прогон в движке Safari (там падал поворот).
+const ENGINE =
+  (process.argv.find((a) => a.startsWith('--engine=')) ?? '').split('=')[1] || 'chromium';
+const chromium = mod[ENGINE] ?? mod.default?.[ENGINE];
 if (!chromium) {
   console.log('playwright найден, но без chromium — проба пропущена');
   process.exit(0);
@@ -206,22 +210,35 @@ const words = (page, sel) =>
 
 // ─── ТЕЛЕФОН ────────────────────────────────────────────────────────────────────────────────
 {
-  head('телефон 390×844');
-  const { page, errors } = await stand({ width: 390, height: 844 }, true);
+  head('телефон 375×812');
+  const { page, errors } = await stand({ width: 375, height: 812 }, true);
   await page.evaluate(() => window.__viewer.mountViewer({ slot: true }));
   await page.waitForSelector('[data-probe=viewer-image]');
   await page.waitForTimeout(300);
   await shot(page, 'phone-1-view');
 
-  const strip = await words(page, '[role=toolbar][aria-label="Media tools"] button');
-  ck(strip.join(' · ') === 'adjust · crop · draw · details', 'П1 полоса', strip.join(' · '));
+  const strip = await page.$$eval('[role=toolbar][aria-label="Media tools"] button', (els) =>
+    els.map((e) => `${e.getAttribute('aria-label')}${(e.textContent ?? '').trim() ? '+text' : ''}`),
+  );
+  ck(
+    strip.join(' · ') === 'rotate 90° · adjust · crop · expand · draw · details',
+    'П1 полоса — значки без подписей',
+    strip.join(' · '),
+  );
   ck(!(await page.$('[aria-label^="Go to item"]')), 'П1 ленты превью нет');
 
-  await page.click('[role=toolbar] button:has-text("adjust")');
+  await page.click('[role=toolbar] button[aria-label="adjust"]');
   await page.waitForSelector('[data-probe=viewer-mode-panel]');
   await page.waitForTimeout(300);
   await shot(page, 'phone-2-adjust');
   ck((await mode(page)) === 'adjust', 'П2 adjust открыт');
+  ck(
+    await page.$eval(
+      '[role=toolbar] button[aria-label="adjust"]',
+      (b) => b.getAttribute('aria-pressed') === 'true' && b.getBoundingClientRect().height > 40,
+    ),
+    'П1 полоса видна в режиме, adjust вывернут',
+  );
   const img = await rect(page, '[data-probe=viewer-image]');
   const panel = await rect(page, '[data-probe=viewer-mode-panel]');
   ck(
@@ -242,7 +259,7 @@ const words = (page, sel) =>
   await page.click('button:has-text("cancel")');
   ck((await mode(page)) === 'view', 'П3 cancel → просмотр');
 
-  await page.click('[role=toolbar] button:has-text("crop")');
+  await page.click('[role=toolbar] button[aria-label="crop"]');
   await page.waitForSelector('[data-probe=viewer-mode-panel]');
   await page.waitForTimeout(600);
   await shot(page, 'phone-3-crop');
@@ -258,7 +275,7 @@ const words = (page, sel) =>
   await shot(page, 'phone-3b-expand');
   await page.click('button:has-text("cancel")');
 
-  await page.click('[role=toolbar] button:has-text("draw")');
+  await page.click('[role=toolbar] button[aria-label="draw"]');
   await page.waitForSelector('canvas[aria-label="Drawing surface"]');
   await page.waitForTimeout(300);
   const dw = await words(page, '[data-probe=viewer-mode-panel] button');
@@ -452,7 +469,7 @@ const words = (page, sel) =>
 
 // ─── УКАЗАНИЯ ───────────────────────────────────────────────────────────────────────────────
 for (const [name, vp, mobile] of [
-  ['phone', { width: 390, height: 844 }, true],
+  ['phone', { width: 375, height: 812 }, true],
   ['desk', { width: 1400, height: 900 }, false],
 ]) {
   head(`указания тех-карты · ${name}`);
