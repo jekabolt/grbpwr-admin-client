@@ -8,8 +8,9 @@ import {
   moveLibraryFolder,
   moveLibraryItems,
   renameLibraryFolder,
+  setLibraryFolderLabels,
 } from '../api/library';
-import type { LibraryRef } from '../api/types';
+import type { LibraryFolder, LibraryRef } from '../api/types';
 import { libraryKeys } from './keys';
 
 /**
@@ -44,6 +45,18 @@ export function useLibraryMutations() {
     mutationFn: (v: { id: number }) => deleteLibraryFolder(v.id),
     onSuccess,
   });
+  // A colour or a topic changes the folder list and what a topic filter finds, never the rows:
+  // the folder lists take the answer at once, then refresh with the facets.
+  const setFolderLabels = useMutation({
+    mutationFn: (v: { id: number; color: string; topicIds: number[] }) =>
+      setLibraryFolderLabels(v.id, v.color, v.topicIds),
+    onMutate: (v) => {
+      qc.setQueriesData<LibraryFolder[]>({ queryKey: [...libraryKeys.all, 'folders'] }, (old) =>
+        old?.map((f) => (f.id === v.id ? { ...f, color: v.color, topicIds: v.topicIds } : f)),
+      );
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: [...libraryKeys.all, 'folders'] }),
+  });
   const moveItems = useMutation({
     mutationFn: (v: { refs: LibraryRef[]; folderId: number }) =>
       moveLibraryItems(v.refs, v.folderId),
@@ -54,5 +67,13 @@ export function useLibraryMutations() {
     onSuccess,
   });
 
-  return { createFolder, renameFolder, moveFolder, deleteFolder, moveItems, copyToMedia };
+  return {
+    createFolder,
+    renameFolder,
+    moveFolder,
+    deleteFolder,
+    setFolderLabels,
+    moveItems,
+    copyToMedia,
+  };
 }

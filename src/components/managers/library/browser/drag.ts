@@ -12,6 +12,76 @@ export function dragRefs(grabbed: LibraryRef, selected: LibraryRef[]): LibraryRe
   return selected.some((r) => refKey(r) === key) ? selected : [grabbed];
 }
 
+/** What one drag carries: library rows and folders, moved together on one drop. */
+export type DragPayload = { refs: LibraryRef[]; folderIds: number[] };
+
+/** The grabbed tile: a library row or a folder. */
+export type DragGrab = { ref: LibraryRef } | { folderId: number };
+
+/** A folder's parent (0 = root); undefined for a folder the browser does not know. */
+export type ParentOf = (id: number) => number | undefined;
+
+/**
+ * What a drag carries: the whole selection (rows and folders) when the grabbed tile is in it,
+ * otherwise the grabbed tile alone.
+ */
+export function dragPayload(
+  grabbed: DragGrab,
+  selectedRefs: LibraryRef[],
+  selectedFolders: number[],
+): DragPayload {
+  const inSelection =
+    'ref' in grabbed
+      ? selectedRefs.some((r) => refKey(r) === refKey(grabbed.ref))
+      : selectedFolders.includes(grabbed.folderId);
+  if (inSelection) return { refs: selectedRefs, folderIds: selectedFolders };
+  return 'ref' in grabbed
+    ? { refs: [grabbed.ref], folderIds: [] }
+    : { refs: [], folderIds: [grabbed.folderId] };
+}
+
+/** The drag's data string: row keys and `folder:<id>`, comma separated. */
+export function encodePayload(p: DragPayload): string {
+  return [...p.refs.map(refKey), ...p.folderIds.map((id) => `folder:${id}`)].join(',');
+}
+
+/** True when `id` is `ancestor` itself or lies anywhere under it. */
+export function isSelfOrUnder(id: number, ancestor: number, parentOf: ParentOf): boolean {
+  const seen = new Set<number>();
+  let cur: number | undefined = id;
+  while (cur && !seen.has(cur)) {
+    if (cur === ancestor) return true;
+    seen.add(cur);
+    cur = parentOf(cur);
+  }
+  return false;
+}
+
+/**
+ * Whether the payload may land in `target` (0 = root): never a dragged folder into itself or
+ * into a folder under it. An empty payload lands nowhere.
+ */
+export function canDropOn(p: DragPayload, target: number, parentOf: ParentOf): boolean {
+  if (!p.refs.length && !p.folderIds.length) return false;
+  return !p.folderIds.some((f) => isSelfOrUnder(target, f, parentOf));
+}
+
+/**
+ * The calls of a drop on `target`: rows go by one `moveItems`, folders one by one. A folder
+ * already in `target`, or travelling inside a dragged parent, needs no call.
+ */
+export function planDrop(p: DragPayload, target: number, parentOf: ParentOf): DragPayload {
+  const dragged = new Set(p.folderIds);
+  const insideDragged = (f: number) => {
+    const parent = parentOf(f);
+    return !!parent && [...dragged].some((d) => d !== f && isSelfOrUnder(parent, d, parentOf));
+  };
+  return {
+    refs: p.refs,
+    folderIds: p.folderIds.filter((f) => (parentOf(f) ?? 0) !== target && !insideDragged(f)),
+  };
+}
+
 /** Edge band where a drag scrolls the page, px. */
 export const EDGE_ZONE = 96;
 /** Fastest scroll, at the very edge, px per frame. */

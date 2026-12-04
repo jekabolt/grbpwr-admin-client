@@ -4,6 +4,7 @@ import { decodeUrlFilter, encodeUrlFilter } from '../api/url-filter';
 import { acceptsFile, engineOf } from '../upload/route';
 import {
   activeCount,
+  folderFilterOn,
   clearFilters,
   groupOn,
   periodFrom,
@@ -117,5 +118,24 @@ describe('access filter', () => {
     expect(activeCount(f)).toBe(1);
     expect(clearFilters(f).access).toBeUndefined();
     expect(canonicalFilter(f)).not.toEqual(canonicalFilter(makeFilter()));
+  });
+});
+
+describe('folder filter', () => {
+  it('is a folder with everything under it', () => {
+    expect(folderFilterOn(makeFilter({ folderId: 3, includeSubfolders: true }))).toBe(true);
+    expect(folderFilterOn(makeFilter({ folderId: 3 }))).toBe(false);
+    expect(folderFilterOn(makeFilter({ includeSubfolders: true }))).toBe(false);
+  });
+  it('clear drops the folder filter but keeps an opened folder', () => {
+    expect(clearFilters(makeFilter({ folderId: 3, includeSubfolders: true })).folderId).toBe(0);
+    expect(clearFilters(makeFilter({ folderId: 3 })).folderId).toBe(3);
+  });
+  it('round-trips through the url as sub=1', () => {
+    const f = makeFilter({ folderId: 3, includeSubfolders: true });
+    const p = encodeUrlFilter(f, 'new');
+    expect(p.get('sub')).toBe('1');
+    expect(makeFilter(decodeUrlFilter(p).filter)).toEqual(f);
+    expect(encodeUrlFilter(makeFilter({ folderId: 3 }), 'new').get('sub')).toBeNull();
   });
 });

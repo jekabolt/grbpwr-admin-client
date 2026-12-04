@@ -1,6 +1,7 @@
 import { adminService } from 'api/api';
 import type {
   CopyLibraryFileToMediaResponse,
+  CreateLibraryFolderZipLinkResponse,
   GetLibraryFacetsResponse,
   LibraryFolder,
   ListLibraryFoldersResponse,
@@ -70,9 +71,26 @@ export async function moveLibraryFolder(
   return res.folder;
 }
 
-/** Only an empty folder can go; anything inside answers `folder_not_empty`. */
+/** The folder goes; its subfolders move up to its parent, its items out of every folder. */
 export async function deleteLibraryFolder(id: number): Promise<void> {
   await adminService.DeleteLibraryFolder({ id });
+}
+
+/** Replaces the folder's colour mark ('' = none) and topics in one write. */
+export async function setLibraryFolderLabels(
+  id: number,
+  color: string,
+  topicIds: number[],
+): Promise<LibraryFolder | undefined> {
+  const res = await adminService.SetLibraryFolderLabels({ id, color, topicIds });
+  return res.folder;
+}
+
+/** A short-lived plain GET link that streams the folder, with its subfolders, as a zip. */
+export async function createLibraryFolderZipLink(
+  id: number,
+): Promise<CreateLibraryFolderZipLinkResponse> {
+  return adminService.CreateLibraryFolderZipLink({ id });
 }
 
 /** `folderId` 0 = take out of every folder. All or nothing; answers the number moved. */
@@ -115,6 +133,7 @@ export const LIBRARY_ERRORS = [
   'folder_cycle',
   'not_copyable',
   'folder_name_taken',
+  'topic_not_found',
 ] as const;
 
 export type LibraryErrorCode = (typeof LIBRARY_ERRORS)[number];
@@ -128,6 +147,7 @@ export const LIBRARY_ERROR_WORD: Record<LibraryErrorCode, string> = {
   folder_cycle: 'into itself',
   not_copyable: 'not a picture',
   folder_name_taken: 'name taken',
+  topic_not_found: 'no such topic',
 };
 
 /** The library error word inside a thrown error, if any. */

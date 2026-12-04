@@ -63,12 +63,21 @@ export function activeCount(f: LibraryFilter): number {
   ].filter(Boolean).length;
 }
 
-/** Every filter group and the search off; the folder and the host's fields stay. */
+/** The folder filter is on: one folder and everything under it, listed flat. */
+export function folderFilterOn(f: LibraryFilter): boolean {
+  return !f.noFolder && f.folderId > 0 && f.includeSubfolders;
+}
+
+/**
+ * Every filter group and the search off; the open folder and the host's fields stay. The
+ * folder filter is a filter too: it goes back to the top.
+ */
 export function clearFilters(f: LibraryFilter): LibraryFilter {
+  const filtered = folderFilterOn(f);
   return makeFilter({
     accept: f.accept,
     sources: f.sources,
-    folderId: f.folderId,
+    folderId: filtered ? 0 : f.folderId,
     noFolder: f.noFolder,
   });
 }
