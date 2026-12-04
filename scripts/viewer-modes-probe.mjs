@@ -170,8 +170,11 @@ async function stand(viewport, mobile) {
   const page = await browser.newPage({ viewport, isMobile: mobile, hasTouch: mobile });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.route('**/*', (route) => {
+  await page.route('**/*', async (route) => {
     const url = route.request().url();
+    // Прокси отвечает не мгновенно, как на бете: выход из режима раньше, чем исходник доехал,
+    // не должен оставлять повторный вход без кадра (и снова в сеть).
+    if (url.includes('media-proxy')) await new Promise((r) => setTimeout(r, 400));
     // До страницы: `/media-proxy?url=…cdn.example…` живёт на том же origin.
     if (url.includes('cdn.example')) {
       return route.fulfill({
@@ -406,6 +409,7 @@ const words = (page, sel) =>
     'П9 переключение быстрее 50 мс',
     switches.map((x) => `${x.key} ${x.ms}`).join(', '),
   );
+  await page.waitForTimeout(600);
   ck(reqs.length === 0, 'П9 без сетевых запросов', reqs.join(' '));
   await page.click('aside button:has-text("cancel")');
   await page.click('[data-probe=viewer-mode-expand]');

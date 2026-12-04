@@ -1,3 +1,4 @@
+import { loadSourcePixels } from 'components/managers/media/utils/getExpanded';
 import { urlToDataUrl } from 'lib/features/getCropped';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -564,14 +565,16 @@ export function useImageAdjust(params: {
     setStatus('loading');
     void (async () => {
       try {
-        const dataUrl = await urlToDataUrl(src);
+        // Тот же разобранный исходник, что у crop/expand: один запрос через прокси на снимок, а не
+        // по запросу на каждый вход. Ушли из adjust раньше, чем он доехал, — кадр всё равно
+        // остаётся: иначе повторный вход снова шёл бы в сеть.
+        const { dataUrl } = await loadSourcePixels(src);
         const el = new Image();
         el.src = dataUrl;
         await el.decode();
-        if (!alive) return;
         sourceRef.current = el;
         loadedForRef.current = src;
-        setStatus('ready');
+        if (alive) setStatus('ready');
       } catch {
         if (alive) setStatus('failed');
       }
