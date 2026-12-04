@@ -8,12 +8,13 @@ import {
 
 /**
  * URL codec of the library filter. Keys:
- * kind, folder, nofolder, q, project, topic, by, from, to, use, access, ratio, sort.
+ * kind, folder, sub, nofolder, q, project, topic, by, from, to, use, access, ratio, sort.
  *
  * - `kind`: comma list of `pictures`, `video`, `documents` (groups) or the refinements `image`,
  *   `vector`, `model`. `/files?kind=pictures,video` is the old media screen's redirect.
  * - `topic`, `ratio`: comma lists. `from`, `to`: `YYYY-MM-DD`, both inclusive.
- * - `accept`, `sources` and `includeSubfolders` are host props, not URL state.
+ * - `sub=1` with `folder`: the folder filter (the folder and everything under it, flat).
+ * - `accept` and `sources` are host props, not URL state.
  * - Defaults are never written, so an empty filter is an empty query string.
  */
 
@@ -84,7 +85,10 @@ export function decodeUrlFilter(params: URLSearchParams): {
   if (params.get('nofolder') === '1') filter.noFolder = true;
   else {
     const folderId = posInt(params.get('folder'));
-    if (folderId) filter.folderId = folderId;
+    if (folderId) {
+      filter.folderId = folderId;
+      if (params.get('sub') === '1') filter.includeSubfolders = true;
+    }
   }
   const q = (params.get('q') ?? '').trim();
   if (q) filter.search = q;
@@ -112,6 +116,7 @@ export function decodeUrlFilter(params: URLSearchParams): {
 const FILTER_KEYS = [
   'kind',
   'folder',
+  'sub',
   'nofolder',
   'q',
   'project',
@@ -139,7 +144,10 @@ export function encodeUrlFilter(
   const kind = encodeKinds(filter.kinds);
   if (kind) p.set('kind', kind);
   if (filter.noFolder) p.set('nofolder', '1');
-  else if (filter.folderId > 0) p.set('folder', String(filter.folderId));
+  else if (filter.folderId > 0) {
+    p.set('folder', String(filter.folderId));
+    if (filter.includeSubfolders) p.set('sub', '1');
+  }
   if (filter.search.trim()) p.set('q', filter.search.trim());
   if (filter.projectTopicId > 0) p.set('project', String(filter.projectTopicId));
   if (filter.topicIds.length) p.set('topic', filter.topicIds.join(','));

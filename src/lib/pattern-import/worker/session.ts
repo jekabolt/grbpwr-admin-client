@@ -163,6 +163,7 @@ import { marksOn, pageStats } from '../clean/page-roles';
 import { writeAndGate } from '../gate';
 import { writeR12 } from '../write/r12';
 import type { PlannedBlock } from '../write/plan';
+import { gradeMapBytes } from 'lib/grade-map/serialize';
 import { withGradeMap, type RulGrades } from '../write/grade-map';
 import { expandRul, looksLikeRul, packRul, parseRul, zipRulPair } from '../adapters/rul';
 import { equalizeForRul } from '../adapters/rul/correspond';
@@ -3104,11 +3105,8 @@ export class Session {
       const base = (this.files[0]?.name ?? 'pattern').replace(/\.[^.]+$/, '');
       const filename = `${base}-${purposeWord(scope)}.dxf`;
       // GRADEMAP-DESIGN §2: the grade map rides in the written file, built from that file itself.
-      const mapped = await withGradeMap(
-        res.dxfText,
-        input.sizes,
-        this.rul && !this.rulSkipped ? this.rulGrades : null,
-      );
+      const rulGrades = this.rul && !this.rulSkipped ? this.rulGrades : null;
+      const mapped = await withGradeMap(res.dxfText, input.sizes, rulGrades);
       if (retainedLineSplit) {
         const outputBytes = new TextEncoder().encode(mapped.text).buffer;
         await readProtectedLineSplit(outputBytes, 'reviewed-add-point-output', {
@@ -3130,6 +3128,9 @@ export class Session {
           ...(retainedLineSplit ? { retainedLineSplit } : {}),
           job: writerJob,
           createdAt: res.detail.manifest.createdAt,
+          ...(rulGrades?.grades.length && mapped.file
+            ? { gradeMapJson: new TextDecoder().decode(gradeMapBytes(mapped.file)) }
+            : {}),
         },
         ...(input.storage === 'rul'
           ? {

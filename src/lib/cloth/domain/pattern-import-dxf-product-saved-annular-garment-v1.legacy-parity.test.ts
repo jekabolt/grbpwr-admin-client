@@ -56,7 +56,7 @@ it('preserves original legacy garment report bytes and all six physical buffer d
           2,
         ) + '\n';
       expect(createHash('sha256').update(baseline).digest('hex')).toBe(
-        'e965a0c2fa6684be6f80d9ef8b023fe21e47030d7162d9fba5dbb8ac387f4639',
+        '572b42c1fae56c81377652e4101a15fd3efc8472539c9efaa6100bff11dcd800',
       );
       expect(JSON.stringify(result, null, 2) + '\n').toBe(baseline);
     } finally {

@@ -6,6 +6,7 @@ import {
   type DraftScope,
 } from './types';
 import { embedManifest } from './manifest';
+import { readGradeMapBlockBytes } from './manifest/grade-map-block';
 import { writeDxfDetailed, writeDxfWithRetainedLineSplit } from './write';
 
 export const DXF_PRODUCT_SAVED_REPROCESS_OWNER_V1 = 'dxf-product-saved-reprocess-owner/1' as const;
@@ -401,6 +402,8 @@ export async function validateAndRedactSavedDxfDraftV1(
   row: DxfProductSavedRowIdentityV1,
   sourceFileId: string,
   crypto: Pick<Crypto, 'subtle'> | undefined,
+  /** The grade map block of the verified saved-row bytes, when it has one. */
+  savedGradeMap: Uint8Array | null = null,
 ): Promise<
   | Readonly<{ ok: true; draft: CardDraft }>
   | Readonly<{
@@ -488,6 +491,25 @@ export async function validateAndRedactSavedDxfDraftV1(
     const graded = await withGradeMap(rerun.dxfText, rerun.manifest.sizes);
     exact = graded.file !== null && (await matchesSavedBytes(graded.text));
   }
+  // A DXF+RUL import stores the grade map read from the RUL ("exact"); a re-read of the DXF alone
+  // can only derive it. Everything else must still replay byte for byte: take the grade map the
+  // carrier or the saved file itself holds and let the row SHA decide.
+  let gradeMapJson: string | undefined;
+  for (const json of [
+    draft.scopes[0].writerReplay.gradeMapJson,
+    savedGradeMap ? new TextDecoder().decode(savedGradeMap) : undefined,
+  ]) {
+    if (exact || !json) continue;
+    const { writeGradeMapBlock } = await import('./manifest/grade-map-block');
+    try {
+      exact = await matchesSavedBytes(
+        writeGradeMapBlock(rerun.dxfText, new TextEncoder().encode(json)),
+      );
+    } catch {
+      exact = false;
+    }
+    if (exact) gradeMapJson = json;
+  }
   if (!exact)
     return {
       ok: false,
@@ -500,7 +522,10 @@ export async function validateAndRedactSavedDxfDraftV1(
       // Mutate the detached data records in place: spreading a future accessor-backed extension
       // could read it while redacting. A successful RUL package has two additional raw-text fields.
       scope.dxfText = '';
-      if (scope.target.scopeKey === row.scopeKey) scope.manifest = structuredClone(rerun.manifest);
+      if (scope.target.scopeKey === row.scopeKey) {
+        scope.manifest = structuredClone(rerun.manifest);
+        if (gradeMapJson && scope.writerReplay) scope.writerReplay.gradeMapJson = gradeMapJson;
+      }
       if (scope.rul?.ok) {
         scope.rul.dxfText = '';
         scope.rul.rulText = '';
@@ -652,6 +677,8 @@ export function createDxfProductSavedReprocessOwnerV1(host: DxfProductSavedRepro
           sourceFileId,
         );
       progress('verify', 1, 1, 1);
+      const gradeMapRead = readGradeMapBlockBytes(ownedBytes.slice().buffer);
+      const savedGradeMap = gradeMapRead.status === 'ok' ? gradeMapRead.bytes : null;
 
       progress('reprocess', 2, 0, 1);
       // ImportWorkerClient.open transfers its ArrayBuffer. Keep the verified owner copy attached so
@@ -702,6 +729,7 @@ export function createDxfProductSavedReprocessOwnerV1(host: DxfProductSavedRepro
         row,
         sourceFileId,
         host.crypto ?? globalThis.crypto,
+        savedGradeMap,
       );
       if (validated.ok === false)
         return blocked(validated.code, validated.detail, row, sourceFileId);

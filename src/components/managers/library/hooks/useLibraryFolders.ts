@@ -12,6 +12,12 @@ export type FolderNode = {
   /** Direct items visible to the caller under the filter. */
   itemCount: number;
   childCount: number;
+  /** The colour mark: '' (none) or one of FOLDER_COLORS. */
+  color: string;
+  /** File topics put on the folder. */
+  topicIds: number[];
+  /** The folder itself passes the filter's search / topic / project (its name or topics). */
+  matches: boolean;
   /** 0 for a root folder. */
   depth: number;
   children: FolderNode[];
@@ -35,6 +41,9 @@ export function buildTree(folders: LibraryFolder[]): FolderNode[] {
       name: f.name ?? '',
       itemCount: f.itemCount ?? 0,
       childCount: f.childCount ?? 0,
+      color: f.color ?? '',
+      topicIds: f.topicIds ?? [],
+      matches: !!f.matches,
       depth: 0,
       children: [],
     });

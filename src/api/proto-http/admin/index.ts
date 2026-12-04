@@ -20808,7 +20808,8 @@ export type Shop = {
   status: string | undefined;
   // address is the shop's own address on the platform: "{slug}.shop.lekalo.studio"; empty while off.
   address: string | undefined;
-  // primary_host is the main address (no scheme): a live custom domain or the address above.
+  // primary_host is the main address (no scheme): a live custom domain, the address above or, for
+  // the storefront team, one of its legacy hosts.
   primaryHost: string | undefined;
   // domains are every host of the shop, the platform address first.
   domains: ShopDomain[] | undefined;
@@ -20925,7 +20926,8 @@ export type RemoveShopDomainResponse = {
 };
 
 export type SetShopPrimaryHostRequest = {
-  // host must be one of the shop's live hosts.
+  // host must be one of the shop's live hosts, not a redirect; the storefront team may send "" to
+  // clear its main address.
   host: string | undefined;
 };
 
@@ -21109,6 +21111,12 @@ export type LibraryFolder = {
   createdAt: wellKnownTimestamp | undefined;
   itemCount: number | undefined;
   childCount: number | undefined;
+  // color is the folder's mark: "" (none) | red | orange | yellow | green | blue | purple | grey.
+  color: string | undefined;
+  topicIds: number[] | undefined;
+  // matches: the folder itself passes the request filter's topic_ids / project_topic_id / search
+  // (its own topics or name), whatever its item_count; false when the filter has none of these.
+  matches: boolean | undefined;
 };
 
 export type ListLibraryFoldersRequest = {
@@ -21151,6 +21159,27 @@ export type DeleteLibraryFolderRequest = {
 };
 
 export type DeleteLibraryFolderResponse = {
+};
+
+export type SetLibraryFolderLabelsRequest = {
+  id: number | undefined;
+  color: string | undefined;
+  topicIds: number[] | undefined;
+};
+
+export type SetLibraryFolderLabelsResponse = {
+  folder: LibraryFolder | undefined;
+};
+
+export type CreateLibraryFolderZipLinkRequest = {
+  id: number | undefined;
+};
+
+export type CreateLibraryFolderZipLinkResponse = {
+  url: string | undefined;
+  expiresAt: wellKnownTimestamp | undefined;
+  totalBytes: number | undefined;
+  fileCount: number | undefined;
 };
 
 export type MoveLibraryItemsRequest = {
@@ -23340,13 +23369,17 @@ export interface AdminService {
   // SetShopEnabled turns the shop on or off. Turning it on gives it the address
   // {slug}.shop.lekalo.studio (and makes it the main address when the team has none).
   SetShopEnabled(request: SetShopEnabledRequest): Promise<SetShopEnabledResponse>;
-  // AttachShopDomain stores a domain of the team's own and answers the DNS records to add.
+  // AttachShopDomain stores a domain of the team's own and answers the DNS records to add. A bare
+  // domain ("brand.com") also gets "www.brand.com" redirecting to it when that host is free; the
+  // redirect is proven by the domain's own TXT record.
   AttachShopDomain(request: AttachShopDomainRequest): Promise<AttachShopDomainResponse>;
   // CheckShopDomain asks the domain provider again and answers the domain's fresh status.
   CheckShopDomain(request: CheckShopDomainRequest): Promise<CheckShopDomainResponse>;
-  // RemoveShopDomain removes a domain of the team's own (the shop.lekalo.studio address stays).
+  // RemoveShopDomain removes a domain of the team's own and the "www." redirect that came with it
+  // (the shop.lekalo.studio address stays).
   RemoveShopDomain(request: RemoveShopDomainRequest): Promise<RemoveShopDomainResponse>;
-  // SetShopPrimaryHost picks the main address: mail links, revalidation and redirects use it.
+  // SetShopPrimaryHost picks the main address: mail links, revalidation and redirects use it. The
+  // storefront team (grbpwr) may pick one of its legacy hosts, or clear it with an empty host.
   SetShopPrimaryHost(request: SetShopPrimaryHostRequest): Promise<SetShopPrimaryHostResponse>;
   // SetShopMail sets the sender name and reply-to address of the shop's letters.
   SetShopMail(request: SetShopMailRequest): Promise<SetShopMailResponse>;
@@ -23372,8 +23405,19 @@ export interface AdminService {
   RenameLibraryFolder(request: RenameLibraryFolderRequest): Promise<RenameLibraryFolderResponse>;
   // MoveLibraryFolder moves a folder under a new parent (0 = root); no cycles, depth capped.
   MoveLibraryFolder(request: MoveLibraryFolderRequest): Promise<MoveLibraryFolderResponse>;
-  // DeleteLibraryFolder deletes an empty folder; anything inside refuses with folder_not_empty.
+  // DeleteLibraryFolder deletes a folder and releases what was in it: subfolders move up to its
+  // parent, items go out of every folder. Nothing but the folder is deleted. A subfolder whose
+  // name is taken in the parent refuses with folder_name_taken and changes nothing.
   DeleteLibraryFolder(request: DeleteLibraryFolderRequest): Promise<DeleteLibraryFolderResponse>;
+  // SetLibraryFolderLabels replaces a folder's colour mark and topics in one write. color is one
+  // of LibraryFolder.color's words ("" clears it); topic_ids are file topics (as on library
+  // files), unknown ids refuse with InvalidArgument `topic_not_found`.
+  SetLibraryFolderLabels(request: SetLibraryFolderLabelsRequest): Promise<SetLibraryFolderLabelsResponse>;
+  // CreateLibraryFolderZipLink answers a short-lived link that streams the folder, with its
+  // subfolders, as a zip (folders become zip folders, original file names, a repeated name gets
+  // ` (2)` before its extension). The link is a plain GET, so the browser downloads it natively;
+  // it carries its own signed token and expires at expires_at.
+  CreateLibraryFolderZipLink(request: CreateLibraryFolderZipLinkRequest): Promise<CreateLibraryFolderZipLinkResponse>;
   // MoveLibraryItems puts items into a folder (0 = out of every folder), all or nothing.
   MoveLibraryItems(request: MoveLibraryItemsRequest): Promise<MoveLibraryItemsResponse>;
   // CopyLibraryFileToMedia turns a private library image/vector/video into a media row through
@@ -33308,6 +33352,40 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "DeleteLibraryFolder",
       }) as Promise<DeleteLibraryFolderResponse>;
+    },
+    SetLibraryFolderLabels(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/labels`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetLibraryFolderLabels",
+      }) as Promise<SetLibraryFolderLabelsResponse>;
+    },
+    CreateLibraryFolderZipLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/zip-link`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "CreateLibraryFolderZipLink",
+      }) as Promise<CreateLibraryFolderZipLinkResponse>;
     },
     MoveLibraryItems(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/library/items/move`; // eslint-disable-line quotes

@@ -4,8 +4,11 @@ import { useMemo, useState } from 'react';
 import { Chip, ChipRow, Drawer, GenericPopover, SideRailItem } from 'ui';
 import { KIND_GROUPS, type LibraryFilter, type LibraryKind } from '../api/types';
 import type { LibraryFacets } from '../hooks/useLibraryFacets';
+import { type FolderNode, flattenTree } from '../hooks/useLibraryFolders';
+import { FolderDot, deepCount } from './folders';
 import {
   PERIODS,
+  folderFilterOn,
   groupOn,
   periodFrom,
   periodOf,
@@ -21,6 +24,9 @@ export type FilterOption = {
   count?: number;
   on: boolean;
   toggle: () => void;
+  /** Tree rows (the folder group): indent level and colour mark. */
+  depth?: number;
+  color?: string;
 };
 
 export type FilterGroup = {
@@ -43,6 +49,7 @@ export function useFilterGroups({
   allowedKinds,
   showFileGroups,
   showAccess = showFileGroups,
+  folders,
 }: {
   filter: LibraryFilter;
   onChange: (next: LibraryFilter) => void;
@@ -52,6 +59,8 @@ export function useFilterGroups({
   showFileGroups: boolean;
   /** Private vs public needs both files and media in the list. */
   showAccess?: boolean;
+  /** The folder tree (counts under the other filters): the folder chip. */
+  folders?: FolderNode[];
 }): FilterGroup[] {
   const admins = useAdmins().data?.admins;
   const topicsData = useFileTopics(false, showFileGroups).data?.topics;
@@ -175,6 +184,36 @@ export function useFilterGroups({
         })),
       });
     }
+    if (folders?.length) {
+      const filtered = folderFilterOn(filter);
+      const off = { folderId: 0, noFolder: false, includeSubfolders: false };
+      groups.push({
+        key: 'folder',
+        label: 'folder',
+        clear: () => set(off),
+        options: [
+          ...flattenTree(folders).map((n) => {
+            const on = filtered && filter.folderId === n.id;
+            return {
+              key: String(n.id),
+              label: n.name,
+              count: deepCount(n),
+              depth: n.depth,
+              color: n.color,
+              on,
+              toggle: () =>
+                set(on ? off : { folderId: n.id, noFolder: false, includeSubfolders: true }),
+            };
+          }),
+          {
+            key: 'unfiled',
+            label: 'unfiled',
+            on: filter.noFolder,
+            toggle: () => set(filter.noFolder ? off : { ...off, noFolder: true }),
+          },
+        ],
+      });
+    }
     const ratios = facets?.ratios ?? [];
     if (ratios.length) {
       groups.push({
@@ -192,7 +231,17 @@ export function useFilterGroups({
     }
 
     return groups;
-  }, [filter, onChange, facets, allowedKinds, showFileGroups, showAccess, admins, topicsData]);
+  }, [
+    filter,
+    onChange,
+    facets,
+    allowedKinds,
+    showFileGroups,
+    showAccess,
+    admins,
+    topicsData,
+    folders,
+  ]);
 }
 
 /** The chip's words: the group name, or the chosen value (`pictures`, `pictures +1`). */
@@ -202,6 +251,8 @@ function chipLabel(g: FilterGroup): string {
   return on.length > 1 ? `${on[0].label} +${on.length - 1}` : on[0].label;
 }
 
+const INDENT = ['', 'pl-3', 'pl-6', 'pl-9', 'pl-12'];
+
 /** The option rows of one group: label, count at the right, the chosen ones in ink. */
 function OptionRows({ group }: { group: FilterGroup }) {
   return (
@@ -209,7 +260,12 @@ function OptionRows({ group }: { group: FilterGroup }) {
       {group.options.map((o) => (
         <SideRailItem
           key={o.key}
-          label={<span className='truncate'>{o.label}</span>}
+          label={
+            <span className={`truncate ${INDENT[Math.min(o.depth ?? 0, INDENT.length - 1)]}`}>
+              {o.color !== undefined && <FolderDot color={o.color} />}
+              {o.label}
+            </span>
+          }
           count={o.count}
           selected={o.on}
           onClick={o.toggle}

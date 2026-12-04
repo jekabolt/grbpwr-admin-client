@@ -161,7 +161,8 @@ function TableView({ rows }: { rows: TableCell[][] }) {
   const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
   const columns = Array.from({ length: width }, (_, index) => index);
   return (
-    <table className='min-w-full border-separate border-spacing-0 text-textBaseSize'>
+    // w-max: columns take their content width (capped per cell), never the spare width of the box.
+    <table className='w-max border-separate border-spacing-0 text-textBaseSize'>
       <thead>
         <tr>
           <th className={`${EDGE} left-0 top-0 z-[3] h-6`} />
@@ -196,7 +197,11 @@ function TableView({ rows }: { rows: TableCell[][] }) {
                     cell?.numeric ? 'text-right tabular-nums' : 'text-left'
                   } ${rowIndex === 0 ? 'sticky top-6 z-[1]' : ''}`}
                 >
-                  {cell?.text}
+                  {cell?.text ? (
+                    <span className='block max-w-[20rem] truncate' title={cell.text}>
+                      {cell.text}
+                    </span>
+                  ) : null}
                 </td>
               );
             })}

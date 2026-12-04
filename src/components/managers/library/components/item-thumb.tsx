@@ -33,6 +33,8 @@ export function ItemPicture({
         muted
         aspectRatio={FRAME_RATIO}
         fit={fit}
+        // Letterbox in the tile grey, not the black Safari paints around a fitted video.
+        className='h-full w-full bg-pageBg'
       />
     );
   }
@@ -60,9 +62,8 @@ export function ItemPicture({
 
 /**
  * One tile of the unified library. MEDIA shows its thumbnail (video by its url), FILE its
- * preview or the extension plate. Caption: the name and size. A nameless old media row has no
- * caption at all (the picture is the content; ids are never shown); `Tile` stretches to the row,
- * so mixed rows stay aligned. With `targetRatios`, a picture of another ratio carries «crop».
+ * preview or the extension plate. Caption on every tile: the name (a nameless old media row: its
+ * kind word, ids are never shown) and the size when known. With `targetRatios`, a picture of another ratio carries «crop».
  */
 export function ItemThumb({
   item,
@@ -85,8 +86,14 @@ export function ItemThumb({
   busy?: boolean;
 }) {
   const kind = item.kind ?? 'LIBRARY_KIND_UNSPECIFIED';
-  const name = item.name || undefined;
+  // Every tile carries a caption, so a row never mixes captioned tiles with empty bands: a
+  // nameless old media row is named by its kind (ids are never shown).
+  const name = item.name || KIND_WORD[kind];
   const size = Number(item.sizeBytes ?? 0);
+  // Two caption lines on every tile: without a size the second line is the extension.
+  const fallbackSub =
+    extensionOf(item.name || item.media?.media?.thumbnail?.mediaUrl || '').toLowerCase() ||
+    KIND_WORD[kind];
   const croppable = kind === 'LIBRARY_KIND_IMAGE' && !!item.media;
   const needsCrop =
     croppable &&
@@ -113,7 +120,7 @@ export function ItemThumb({
         </span>
       }
       name={name}
-      sub={busy ? 'copying' : name && size > 0 ? formatBytes(size) : undefined}
+      sub={busy ? 'copying' : size > 0 ? formatBytes(size) : fallbackSub}
       title={name}
       selected={selected}
       pressed={onClick ? !!selected : undefined}

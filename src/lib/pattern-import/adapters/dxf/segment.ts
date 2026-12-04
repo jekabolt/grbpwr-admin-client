@@ -964,14 +964,16 @@ function blockPiece(
       ) {
         roles[p.id] = 'drill';
         const at = { x: (bb.minX + bb.maxX) / 2, y: (bb.minY + bb.maxY) / 2 };
-        // W3: our R12 writes each drill twice — CLO's square here and the AAMA POINT on 13
-        if (!drills.some((d) => Math.hypot(d.at.x - at.x, d.at.y - at.y) <= 0.05))
-          drills.push({
-            at,
-            path: p.id,
-            form: p.pts.length === 4 ? 'square' : 'circle',
-            sizeMm: (w + h) / 2,
-          });
+        const form = p.pts.length === 4 ? 'square' : 'circle';
+        // W3: our R12 writes each drill twice — CLO's square / button circle here and the AAMA
+        // POINT on 13. The POINT keeps the exact centre; a button circle keeps its form and size, so
+        // a re-read of our own file writes the same circle again (a point is written as the square).
+        const twin = drills.find((d) => Math.hypot(d.at.x - at.x, d.at.y - at.y) <= 0.05);
+        if (!twin) drills.push({ at, path: p.id, form, sizeMm: (w + h) / 2 });
+        else if (twin.form === 'point' && form === 'circle') {
+          twin.form = form;
+          twin.sizeMm = (w + h) / 2;
+        }
         continue;
       }
     }

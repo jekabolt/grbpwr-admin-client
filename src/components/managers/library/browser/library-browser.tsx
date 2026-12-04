@@ -1,5 +1,5 @@
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import { useFilesMutations } from 'components/managers/files/hooks/useFiles';
+import { useFileTopics, useFilesMutations } from 'components/managers/files/hooks/useFiles';
 import {
   downloadMediaOriginals,
   useDeleteManyMedia,
@@ -58,7 +58,13 @@ import {
   withoutFolder,
 } from '../api/types';
 import { decodeUrlFilter, encodeUrlFilter } from '../api/url-filter';
-import { copyLibraryFileToMedia, isPublishableType } from '../api/library';
+import {
+  copyLibraryFileToMedia,
+  createLibraryFolderZipLink,
+  isPublishableType,
+  libraryErrorCode,
+  LIBRARY_ERROR_WORD,
+} from '../api/library';
 import { ItemRow } from '../components/item-row';
 import { ItemThumb } from '../components/item-thumb';
 import { useLibraryFacets } from '../hooks/useLibraryFacets';
@@ -68,11 +74,22 @@ import { useLibraryItems } from '../hooks/useLibraryItems';
 import { invalidateLibrary, useLibraryMutations } from '../hooks/useLibraryMutations';
 import { acceptsFile } from '../upload/route';
 import { useLibraryUpload } from '../upload/use-library-upload';
-import { DeleteDialog, MoveDialog } from './dialogs';
+import { DeleteDialog, DeleteFolderDialog, MoveDialog } from './dialogs';
+import {
+  type DragGrab,
+  type DragPayload,
+  LIBRARY_DRAG_TYPE,
+  canDropOn,
+  dragPayload,
+  encodePayload,
+  planDrop,
+} from './drag';
 import { FilterChips, PhoneFilterChips, useFilterGroups } from './filter-chips';
-import { activeCount, clearFilters, groupOn, visibleGroups } from './filters';
+import { activeCount, clearFilters, folderFilterOn, groupOn, visibleGroups } from './filters';
 import {
   DoorTile,
+  type FolderMenuActions,
+  FolderRow,
   FolderTile,
   type FolderLoc,
   NewFolderTile,
@@ -81,6 +98,7 @@ import {
   locOf,
 } from './folders';
 import { Headline } from './headline';
+import { useDragAutoScroll } from './use-drag-scroll';
 
 /**
  * The contract between the library page (C1) and the pickers (C2). Frozen in P0 (02-DESIGN §6):
@@ -172,6 +190,17 @@ function droppedFiles(dt: DataTransfer): { files: File[]; folders: number } {
     if (f) files.push(f);
   }
   return { files, folders };
+}
+
+/** Starts the browser's own download of a plain GET link (the zip link carries its token). */
+function downloadLink(url: string) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
 
 function saveFile(url: string) {
@@ -269,7 +298,8 @@ export function LibraryBrowser({
 
   const kindsKey = (kinds ?? []).join(',');
   const sourcesKey = (sources ?? []).join(',');
-  const narrowed = activeCount(state.filter) > 0 || !!state.filter.search.trim();
+  const narrowed =
+    activeCount(state.filter) > 0 || !!state.filter.search.trim() || folderFilterOn(state.filter);
   const loc = locOf(state.filter);
   // The rows a filter or a search can reach: everything at the top, the folder and its
   // subfolders inside one. Facets count over this scope.
@@ -333,6 +363,7 @@ export function LibraryBrowser({
     showAccess:
       accept === 'any' &&
       (!sources?.length || (sources.includes('file') && sources.includes('media'))),
+    folders: page ? tree : undefined,
   });
 
   // ---- selection ----
@@ -368,8 +399,13 @@ export function LibraryBrowser({
     [multiple, selected, selectedKeys, emit],
   );
   const [selecting, setSelecting] = useState(false);
+  // Folders picked in select mode: they travel with the selected rows in one drag or one move.
+  const [selectedFolders, setSelectedFolders] = useState<number[]>([]);
+  const toggleFolder = (id: number) =>
+    setSelectedFolders((ids) => (ids.includes(id) ? ids.filter((f) => f !== id) : [...ids, id]));
   const exitSelect = () => {
     setSelecting(false);
+    setSelectedFolders([]);
     emit([]);
   };
   const handleClick = (item: LibraryItem) => {
@@ -418,10 +454,34 @@ export function LibraryBrowser({
     intake(files),
   );
   const [dragOver, setDragOver] = useState(false);
+  // Tiles dragged inside the library (onto a folder or a crumb): what the drag carries.
+  const [dragging, setDragging] = useState<DragPayload | null>(null);
+  const draggingRef = useRef<DragPayload | null>(null);
+  const endDrag = useCallback(() => {
+    draggingRef.current = null;
+    setDragging(null);
+  }, []);
+  useEffect(() => {
+    if (!dragging) return;
+    // A moved tile leaves the list, and an unmounted source never gets its dragend.
+    // A crumb that opened its folder mid-drag can unmount the source too; then the drag ends
+    // with no event at all, and the first mouse move with no button held says it is over.
+    const moved = (e: MouseEvent) => {
+      if (e.buttons === 0) endDrag();
+    };
+    document.addEventListener('dragend', endDrag, true);
+    document.addEventListener('drop', endDrag);
+    document.addEventListener('mousemove', moved);
+    return () => {
+      document.removeEventListener('dragend', endDrag, true);
+      document.removeEventListener('drop', endDrag);
+      document.removeEventListener('mousemove', moved);
+    };
+  }, [dragging, endDrag]);
   const dropProps = canUpload
     ? {
         onDragOver: (e: DragEvent) => {
-          if (!e.dataTransfer.types.includes('Files')) return;
+          if (draggingRef.current || !e.dataTransfer.types.includes('Files')) return;
           e.preventDefault();
           setDragOver(true);
         },
@@ -432,6 +492,7 @@ export function LibraryBrowser({
         onDrop: (e: DragEvent) => {
           e.preventDefault();
           setDragOver(false);
+          if (draggingRef.current) return;
           const { files, folders: dirs } = droppedFiles(e.dataTransfer);
           intake(files, dirs);
         },
@@ -459,6 +520,7 @@ export function LibraryBrowser({
     ? ((typeof document !== 'undefined' ? document.scrollingElement : null) as HTMLElement | null)
     : scrollEl ?? null;
   const insetTop = page && phone ? SHELL_BAR : 0;
+  const topHot = useDragAutoScroll(!!dragging, scroller);
   const monthIndex = useMonthIndex(months);
   const viewTop = useCallback(
     () =>
@@ -494,6 +556,7 @@ export function LibraryBrowser({
       ...state.filter,
       folderId: typeof next === 'number' ? next : 0,
       noFolder: next === 'unfiled',
+      includeSubfolders: false,
     });
   const createFolder = mayWrite
     ? (name: string) =>
@@ -526,11 +589,13 @@ export function LibraryBrowser({
         await mutations.moveFolder.mutateAsync({ id: moving.folder.id, newParentId: folderId });
         showMessage(`moved · ${byId.get(folderId)?.name ?? 'top'}`, 'success');
       } else {
-        await mutations.moveItems.mutateAsync({ refs: selected, folderId });
-        showMessage(
-          `moved ${selected.length} · ${byId.get(folderId)?.name ?? 'unfiled'}`,
-          'success',
-        );
+        const payload = { refs: selected, folderIds: selectedFolders };
+        if (!canDropOn(payload, folderId, parentOf)) {
+          showMessage(LIBRARY_ERROR_WORD.folder_cycle, 'error');
+          return;
+        }
+        const n = await movePayload(payload, folderId);
+        showMessage(`moved ${n} · ${byId.get(folderId)?.name ?? 'unfiled'}`, 'success');
         exitSelect();
       }
       setMoving(null);
@@ -611,16 +676,111 @@ export function LibraryBrowser({
 
   const renameFolder = (id: number, name: string) =>
     mutations.renameFolder.mutateAsync({ id, name });
+  const [deletingFolder, setDeletingFolder] = useState<FolderNode | null>(null);
   const deleteFolder = async (id: number) => {
     const parent = byId.get(id)?.parentId ?? 0;
+    setBusy(true);
     try {
       await mutations.deleteFolder.mutateAsync({ id });
-      go(parent > 0 ? parent : 'all');
+      if (loc === id) go(parent > 0 ? parent : 'all');
       showMessage('folder deleted', 'success');
+      setDeletingFolder(null);
+    } catch (e) {
+      showMessage(folderErrorWord(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ---- drag tiles and folders onto a folder or a crumb ----
+  const canDrag = page && mayWrite && !phone;
+  const parentOf = useCallback((id: number) => byId.get(id)?.parentId, [byId]);
+  /** Rows by one move, folders one by one; answers how many things moved. */
+  const movePayload = async (payload: DragPayload, target: number) => {
+    const plan = planDrop(payload, target, parentOf);
+    if (plan.refs.length)
+      await mutations.moveItems.mutateAsync({ refs: plan.refs, folderId: target });
+    for (const id of plan.folderIds) {
+      await mutations.moveFolder.mutateAsync({ id, newParentId: target });
+    }
+    return plan.refs.length + plan.folderIds.length;
+  };
+  const startDrag = (e: DragEvent, grab: DragGrab) => {
+    e.stopPropagation();
+    const payload = dragPayload(grab, selected, selectedFolders);
+    draggingRef.current = payload;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData(LIBRARY_DRAG_TYPE, encodePayload(payload));
+    // Safari starts a drag only with some data set; the custom type alone is enough elsewhere.
+    e.dataTransfer.setData('text/plain', '');
+    // Set the state after the browser took the drag image; a re-render inside dragstart can
+    // cancel the drag in WebKit.
+    window.setTimeout(() => {
+      if (draggingRef.current === payload) setDragging(payload);
+    }, 0);
+  };
+  /** The drop on `target` (0 = top, out of every folder) is allowed: never into itself. */
+  const accepts = (target: number) =>
+    !!draggingRef.current && canDropOn(draggingRef.current, target, parentOf);
+  const dropInto = async (target: number) => {
+    const payload = draggingRef.current;
+    endDrag();
+    if (!payload || !canDropOn(payload, target, parentOf)) return;
+    try {
+      const n = await movePayload(payload, target);
+      if (!n) return;
+      showMessage(
+        `moved ${n} · ${target ? byId.get(target)?.name ?? 'folder' : 'library'}`,
+        'success',
+      );
+      if (payload.refs === selected && payload.folderIds === selectedFolders) exitSelect();
     } catch (e) {
       showMessage(folderErrorWord(e), 'error');
     }
   };
+
+  // ---- folder menu: colour, topics, zip, delete ----
+  const topicList = useFileTopics(false, page).data?.topics;
+  const topics = useMemo(
+    () =>
+      (topicList ?? []).flatMap((t) =>
+        (t.id ?? 0) > 0 ? [{ id: t.id ?? 0, name: t.name ?? '' }] : [],
+      ),
+    [topicList],
+  );
+  const topicNames = useMemo(() => new Map(topics.map((t) => [t.id, t.name])), [topics]);
+  const [zipping, setZipping] = useState<number[]>([]);
+  const [zipBytes, setZipBytes] = useState<Record<number, number>>({});
+  const zipFolder = async (id: number) => {
+    setZipping((ids) => [...ids, id]);
+    try {
+      const res = await createLibraryFolderZipLink(id);
+      if (!res.url) throw new Error('no link');
+      const total = Number(res.totalBytes ?? 0);
+      if (total > 0) setZipBytes((m) => ({ ...m, [id]: total }));
+      downloadLink(res.url);
+    } catch (e) {
+      const code = libraryErrorCode(e);
+      showMessage(code ? LIBRARY_ERROR_WORD[code] : 'not zipped', 'error');
+    } finally {
+      setZipping((ids) => ids.filter((z) => z !== id));
+    }
+  };
+  const menuFor = (n: FolderNode): FolderMenuActions | undefined =>
+    page && mayWrite && !bulk
+      ? {
+          topics,
+          onLabels: (color, topicIds) =>
+            mutations.setFolderLabels.mutate(
+              { id: n.id, color, topicIds },
+              { onError: (e) => showMessage(folderErrorWord(e), 'error') },
+            ),
+          onZip: () => void zipFolder(n.id),
+          zipBytes: zipBytes[n.id],
+          zipping: zipping.includes(n.id),
+          onDelete: () => setDeletingFolder(n),
+        }
+      : undefined;
 
   // ---- pieces ----
   const onClear = narrowed ? () => setFilter(clearFilters(state.filter)) : undefined;
@@ -630,14 +790,19 @@ export function LibraryBrowser({
   const countLabel = shown === undefined ? '' : `${shown} ${shown === 1 ? 'item' : 'items'}`;
   const pending = uploader.pending;
   const bulk = page && selecting;
+  const selCount = selected.length + selectedFolders.length;
   const gridMin = page ? (phone ? 140 : 184) : phone ? 96 : 118;
 
   // Folder tiles of the open place. Narrowed (or in a picker), a folder with nothing to show
   // is left out; the counts are the server's, under the same filter.
   const hereFolders =
     loc === 'all' ? tree : typeof loc === 'number' ? byId.get(loc)?.children ?? [] : [];
-  const shownFolders =
-    narrowed || !page ? hereFolders.filter((n) => deepCount(n) > 0) : hereFolders;
+  // Narrowed, a folder shows when it holds a match or matches itself (its name or topics).
+  const shownFolders = narrowed
+    ? hereFolders.filter((n) => n.matches || deepCount(n) > 0)
+    : page
+      ? hereFolders
+      : hereFolders.filter((n) => deepCount(n) > 0);
   const canNewFolder = page && mayWrite && !bulk && !narrowed && loc !== 'unfiled';
   const [creatingFolder, setCreatingFolder] = useState(false);
   const newFolderTile = creatingFolder && createFolder && (
@@ -650,14 +815,24 @@ export function LibraryBrowser({
       }}
     />
   );
+  const folderProps = (n: FolderNode) => ({
+    node: n,
+    filter,
+    scrollRoot: page ? null : scrollEl,
+    onOpen: () => (bulk ? toggleFolder(n.id) : go(n.id)),
+    selected: bulk ? selectedFolders.includes(n.id) : undefined,
+    drop: canDrag ? { accepts: () => accepts(n.id), onDrop: () => void dropInto(n.id) } : undefined,
+    drag: canDrag
+      ? { onDragStart: (e: DragEvent) => startDrag(e, { folderId: n.id }), onDragEnd: endDrag }
+      : undefined,
+    menu: menuFor(n),
+    topicNames,
+  });
   const folderTiles = shownFolders.map((n) => (
-    <FolderTile
-      key={`folder-${n.id}`}
-      node={n}
-      filter={filter}
-      scrollRoot={page ? null : scrollEl}
-      onOpen={() => go(n.id)}
-    />
+    <FolderTile key={`folder-${n.id}`} {...folderProps(n)} />
+  ));
+  const folderRows = shownFolders.map((n) => (
+    <FolderRow key={`folder-${n.id}`} {...folderProps(n)} />
   ));
   const here = typeof loc === 'number' ? byId.get(loc) : undefined;
   const emptyHere =
@@ -736,23 +911,33 @@ export function LibraryBrowser({
   const toolbar = bulk ? (
     <Toolbar>
       <Text size='micro' component='span' className='uppercase tracking-label'>
-        {selected.length} selected
+        {selCount} selected
       </Text>
       <Button
         variant='underline'
         size='xs'
-        onClick={() => emit(items.flatMap((i) => refOf(i) ?? []))}
+        onClick={() => {
+          emit(items.flatMap((i) => refOf(i) ?? []));
+          setSelectedFolders(shownFolders.map((n) => n.id));
+        }}
       >
         all
       </Button>
-      <Button variant='underline' size='xs' onClick={() => emit([])}>
+      <Button
+        variant='underline'
+        size='xs'
+        onClick={() => {
+          emit([]);
+          setSelectedFolders([]);
+        }}
+      >
         none
       </Button>
       <ToolbarSpacer />
       <Button
         variant='secondary'
         size='sm'
-        disabled={!selected.length || !!publishing}
+        disabled={!selCount || !!publishing}
         onClick={() => setMoving({})}
       >
         move
@@ -820,7 +1005,14 @@ export function LibraryBrowser({
     if (!ref) return null;
     const key = refKey(ref);
     return (
-      <div key={key} data-offset={i} className='relative min-w-0'>
+      <div
+        key={key}
+        data-offset={i}
+        className='relative min-w-0'
+        draggable={canDrag || undefined}
+        onDragStart={canDrag ? (e) => startDrag(e, { ref }) : undefined}
+        onDragEnd={canDrag ? endDrag : undefined}
+      >
         <ItemThumb
           item={item}
           selected={selectedKeys.has(key)}
@@ -854,7 +1046,13 @@ export function LibraryBrowser({
         if (!ref) return null;
         const key = refKey(ref);
         return (
-          <div key={key} data-offset={i}>
+          <div
+            key={key}
+            data-offset={i}
+            draggable={canDrag || undefined}
+            onDragStart={canDrag ? (e) => startDrag(e, { ref }) : undefined}
+            onDragEnd={canDrag ? endDrag : undefined}
+          >
             <ItemRow
               item={item}
               selected={selectedKeys.has(key)}
@@ -876,36 +1074,47 @@ export function LibraryBrowser({
     </div>
   );
   const noRows = items.length === 0 && !pending.length;
-  /** The items of the place after its folder tiles (`lead`), in one grid or as rows. */
-  const itemsBlock = (lead: ReactNode[]) => {
+  /**
+   * The place in one grid: its folder tiles first, in the files' footprint, then the doors, the
+   * uploads and the files. The list view puts the folder rows before the file rows.
+   */
+  const itemsBlock = () => {
     if (list.isLoading) return <Loader />;
     if (list.isError) return <Text variant='label'>not loaded</Text>;
-    const leadGrid = lead.some(Boolean) ? <Tiles min={gridMin}>{lead}</Tiles> : null;
-    if (noRows && (narrowed || !uploadDoor)) {
-      return (
-        <>
-          {leadGrid}
-          {narrowed ? nothing : null}
-        </>
-      );
-    }
+    const door = canNewFolder
+      ? newFolderTile || (
+          <DoorTile key='folder-door' onClick={() => setCreatingFolder(true)}>
+            folder
+          </DoorTile>
+        )
+      : null;
+    // The folder tab stands above the tile: the grid leaves it room on every row.
+    const tabRoom = folderTiles.length ? 'gap-y-4 pt-2.5' : undefined;
     if (view === 'list') {
+      const doors = [door, uploadDoor].filter(Boolean);
       return (
         <div className='flex flex-col gap-3'>
-          {leadGrid}
-          {uploadDoor && <Tiles min={gridMin}>{uploadDoor}</Tiles>}
-          {itemRows}
+          {doors.length > 0 && <Tiles min={gridMin}>{doors}</Tiles>}
+          {(folderRows.length > 0 || !noRows) && (
+            <div className='flex flex-col bg-bgColor'>
+              {folderRows}
+              {itemRows}
+            </div>
+          )}
+          {noRows && narrowed && !folderRows.length && nothing}
         </div>
       );
     }
+    const lead = [...folderTiles, door, uploadDoor].filter(Boolean);
+    if (noRows && !lead.length) return narrowed ? nothing : null;
     return (
-      <div ref={gridRef}>
-        <Tiles min={gridMin}>
+      <div ref={gridRef} className='flex flex-col gap-3'>
+        <Tiles min={gridMin} className={tabRoom}>
           {lead}
-          {uploadDoor}
           {pendingTiles}
           {itemTiles}
         </Tiles>
+        {noRows && narrowed && !folderTiles.length && nothing}
       </div>
     );
   };
@@ -935,48 +1144,11 @@ export function LibraryBrowser({
   const groupCount = shown === undefined ? '' : String(shown);
   const body = emptyHere ? (
     emptyBlock
-  ) : loc === 'all' ? (
-    <div className='flex flex-col'>
-      {(shownFolders.length > 0 || canNewFolder) && (
-        <>
-          {page && (
-            <GroupLabel
-              flush
-              action={
-                canNewFolder && !creatingFolder ? (
-                  <Button variant='underline' size='xs' onClick={() => setCreatingFolder(true)}>
-                    + folder
-                  </Button>
-                ) : undefined
-              }
-            >
-              folders
-            </GroupLabel>
-          )}
-          {(shownFolders.length > 0 || newFolderTile) && (
-            <Tiles min={gridMin}>
-              {folderTiles}
-              {newFolderTile}
-            </Tiles>
-          )}
-        </>
-      )}
-      <GroupLabel flush={!page && !shownFolders.length}>
-        {narrowed ? `${groupCount} found` : `unfiled · ${groupCount}`}
-      </GroupLabel>
-      {itemsBlock([])}
-    </div>
   ) : (
-    itemsBlock([
-      ...folderTiles,
-      canNewFolder
-        ? newFolderTile || (
-            <DoorTile key='folder-door' onClick={() => setCreatingFolder(true)}>
-              folder
-            </DoorTile>
-          )
-        : null,
-    ])
+    <div className='flex flex-col'>
+      {narrowed && <GroupLabel flush={!page}>{`${groupCount} found`}</GroupLabel>}
+      {itemsBlock()}
+    </div>
   );
 
   const tail = (
@@ -994,8 +1166,9 @@ export function LibraryBrowser({
       editable={page && mayWrite && !bulk}
       onGo={go}
       onRename={renameFolder}
-      onDelete={(id) => void deleteFolder(id)}
+      onDelete={(id) => setDeletingFolder(byId.get(id) ?? null)}
       onMove={(folder) => setMoving({ folder })}
+      drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
       extra={page && !bulk ? headlineTools : undefined}
     />
   );
@@ -1038,13 +1211,13 @@ export function LibraryBrowser({
           {bulk ? (
             <>
               <Text size='micro' component='span' className='tabular-nums'>
-                {selected.length}
+                {selCount}
               </Text>
               <Button
                 variant='secondary'
                 size='sm'
                 className={PHONE_BULK}
-                disabled={!selected.length || !!publishing}
+                disabled={!selCount || !!publishing}
                 onClick={() => setMoving({})}
               >
                 move
@@ -1139,9 +1312,12 @@ export function LibraryBrowser({
         <>
           <MoveDialog
             open={!!moving}
-            title={moving?.folder ? `move ${moving.folder.name}` : `move ${selected.length}`}
+            title={moving?.folder ? `move ${moving.folder.name}` : `move ${selCount}`}
             tree={tree}
-            exclude={moving?.folder}
+            exclude={
+              moving?.folder ??
+              (selectedFolders.length === 1 ? byId.get(selectedFolders[0]) : undefined)
+            }
             rootLabel={moving?.folder ? 'top' : 'unfiled'}
             busy={busy}
             onOpenChange={(next) => !next && setMoving(null)}
@@ -1154,7 +1330,21 @@ export function LibraryBrowser({
             onOpenChange={setDeleting}
             onDelete={(going) => void remove(going)}
           />
+          <DeleteFolderDialog
+            folder={deletingFolder}
+            busy={busy}
+            onOpenChange={(next) => !next && setDeletingFolder(null)}
+            onDelete={(f) => void deleteFolder(f.id)}
+          />
         </>
+      )}
+      {dragging && (
+        <span
+          aria-hidden
+          className={`pointer-events-none fixed inset-x-0 top-0 z-50 h-9 ${
+            topHot ? 'border-2 border-textColor' : 'border-b border-dashed border-borderColor'
+          }`}
+        />
       )}
     </div>
   );
