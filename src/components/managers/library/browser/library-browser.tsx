@@ -68,7 +68,8 @@ import { useLibraryItems } from '../hooks/useLibraryItems';
 import { invalidateLibrary, useLibraryMutations } from '../hooks/useLibraryMutations';
 import { acceptsFile } from '../upload/route';
 import { useLibraryUpload } from '../upload/use-library-upload';
-import { DeleteDialog, MoveDialog } from './dialogs';
+import { DeleteDialog, DeleteFolderDialog, MoveDialog } from './dialogs';
+import { LIBRARY_DRAG_TYPE, dragRefs } from './drag';
 import { FilterChips, PhoneFilterChips, useFilterGroups } from './filter-chips';
 import { activeCount, clearFilters, groupOn, visibleGroups } from './filters';
 import {
@@ -81,6 +82,7 @@ import {
   locOf,
 } from './folders';
 import { Headline } from './headline';
+import { useDragAutoScroll } from './use-drag-scroll';
 
 /**
  * The contract between the library page (C1) and the pickers (C2). Frozen in P0 (02-DESIGN §6):
@@ -418,10 +420,27 @@ export function LibraryBrowser({
     intake(files),
   );
   const [dragOver, setDragOver] = useState(false);
+  // Tiles dragged inside the library (onto a folder): what the drag carries, null otherwise.
+  const [dragging, setDragging] = useState<LibraryRef[] | null>(null);
+  const draggingRef = useRef<LibraryRef[] | null>(null);
+  const endDrag = useCallback(() => {
+    draggingRef.current = null;
+    setDragging(null);
+  }, []);
+  useEffect(() => {
+    if (!dragging) return;
+    // A moved tile leaves the list, and an unmounted source never gets its dragend.
+    document.addEventListener('dragend', endDrag, true);
+    document.addEventListener('drop', endDrag);
+    return () => {
+      document.removeEventListener('dragend', endDrag, true);
+      document.removeEventListener('drop', endDrag);
+    };
+  }, [dragging, endDrag]);
   const dropProps = canUpload
     ? {
         onDragOver: (e: DragEvent) => {
-          if (!e.dataTransfer.types.includes('Files')) return;
+          if (draggingRef.current || !e.dataTransfer.types.includes('Files')) return;
           e.preventDefault();
           setDragOver(true);
         },
@@ -432,6 +451,7 @@ export function LibraryBrowser({
         onDrop: (e: DragEvent) => {
           e.preventDefault();
           setDragOver(false);
+          if (draggingRef.current) return;
           const { files, folders: dirs } = droppedFiles(e.dataTransfer);
           intake(files, dirs);
         },
@@ -459,6 +479,7 @@ export function LibraryBrowser({
     ? ((typeof document !== 'undefined' ? document.scrollingElement : null) as HTMLElement | null)
     : scrollEl ?? null;
   const insetTop = page && phone ? SHELL_BAR : 0;
+  const topHot = useDragAutoScroll(!!dragging, scroller);
   const monthIndex = useMonthIndex(months);
   const viewTop = useCallback(
     () =>
@@ -611,12 +632,45 @@ export function LibraryBrowser({
 
   const renameFolder = (id: number, name: string) =>
     mutations.renameFolder.mutateAsync({ id, name });
+  const [deletingFolder, setDeletingFolder] = useState<FolderNode | null>(null);
   const deleteFolder = async (id: number) => {
     const parent = byId.get(id)?.parentId ?? 0;
+    setBusy(true);
     try {
       await mutations.deleteFolder.mutateAsync({ id });
-      go(parent > 0 ? parent : 'all');
+      if (loc === id) go(parent > 0 ? parent : 'all');
       showMessage('folder deleted', 'success');
+      setDeletingFolder(null);
+    } catch (e) {
+      showMessage(folderErrorWord(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ---- drag tiles onto a folder ----
+  const canDrag = page && mayWrite && !phone;
+  const startDrag = (e: DragEvent, ref: LibraryRef) => {
+    const refs = dragRefs(ref, selected);
+    draggingRef.current = refs;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData(LIBRARY_DRAG_TYPE, refs.map(refKey).join(','));
+    // Safari starts a drag only with some data set; the custom type alone is enough elsewhere.
+    e.dataTransfer.setData('text/plain', '');
+    // Set the state after the browser took the drag image; a re-render inside dragstart can
+    // cancel the drag in WebKit.
+    window.setTimeout(() => {
+      if (draggingRef.current === refs) setDragging(refs);
+    }, 0);
+  };
+  const dropInto = async (folderId: number) => {
+    const refs = draggingRef.current;
+    endDrag();
+    if (!refs?.length) return;
+    try {
+      await mutations.moveItems.mutateAsync({ refs, folderId });
+      showMessage(`moved ${refs.length} · ${byId.get(folderId)?.name ?? 'folder'}`, 'success');
+      if (refs === selected) exitSelect();
     } catch (e) {
       showMessage(folderErrorWord(e), 'error');
     }
@@ -657,6 +711,8 @@ export function LibraryBrowser({
       filter={filter}
       scrollRoot={page ? null : scrollEl}
       onOpen={() => go(n.id)}
+      onDropItems={canDrag ? () => void dropInto(n.id) : undefined}
+      onDelete={page && mayWrite && !bulk ? () => setDeletingFolder(n) : undefined}
     />
   ));
   const here = typeof loc === 'number' ? byId.get(loc) : undefined;
@@ -820,7 +876,14 @@ export function LibraryBrowser({
     if (!ref) return null;
     const key = refKey(ref);
     return (
-      <div key={key} data-offset={i} className='relative min-w-0'>
+      <div
+        key={key}
+        data-offset={i}
+        className='relative min-w-0'
+        draggable={canDrag || undefined}
+        onDragStart={canDrag ? (e) => startDrag(e, ref) : undefined}
+        onDragEnd={canDrag ? endDrag : undefined}
+      >
         <ItemThumb
           item={item}
           selected={selectedKeys.has(key)}
@@ -854,7 +917,13 @@ export function LibraryBrowser({
         if (!ref) return null;
         const key = refKey(ref);
         return (
-          <div key={key} data-offset={i}>
+          <div
+            key={key}
+            data-offset={i}
+            draggable={canDrag || undefined}
+            onDragStart={canDrag ? (e) => startDrag(e, ref) : undefined}
+            onDragEnd={canDrag ? endDrag : undefined}
+          >
             <ItemRow
               item={item}
               selected={selectedKeys.has(key)}
@@ -994,7 +1063,7 @@ export function LibraryBrowser({
       editable={page && mayWrite && !bulk}
       onGo={go}
       onRename={renameFolder}
-      onDelete={(id) => void deleteFolder(id)}
+      onDelete={(id) => setDeletingFolder(byId.get(id) ?? null)}
       onMove={(folder) => setMoving({ folder })}
       extra={page && !bulk ? headlineTools : undefined}
     />
@@ -1154,7 +1223,21 @@ export function LibraryBrowser({
             onOpenChange={setDeleting}
             onDelete={(going) => void remove(going)}
           />
+          <DeleteFolderDialog
+            folder={deletingFolder}
+            busy={busy}
+            onOpenChange={(next) => !next && setDeletingFolder(null)}
+            onDelete={(f) => void deleteFolder(f.id)}
+          />
         </>
+      )}
+      {dragging && (
+        <span
+          aria-hidden
+          className={`pointer-events-none fixed inset-x-0 top-0 z-50 h-9 ${
+            topHot ? 'border-2 border-textColor' : 'border-b border-dashed border-borderColor'
+          }`}
+        />
       )}
     </div>
   );

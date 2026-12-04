@@ -136,3 +136,34 @@ export function DeleteDialog({
     </ConfirmationModal>
   );
 }
+
+/** «delete <folder>»: the folder goes, its files go unfiled and its folders up a level. */
+export function DeleteFolderDialog({
+  folder,
+  busy,
+  onOpenChange,
+  onDelete,
+}: {
+  folder: FolderNode | null;
+  busy?: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDelete: (folder: FolderNode) => void;
+}) {
+  const n = folder ? deepCount(folder) : 0;
+  return (
+    <ConfirmationModal
+      open={!!folder}
+      onOpenChange={onOpenChange}
+      title={folder ? `delete ${folder.name}` : 'delete folder'}
+      confirmLabel='delete'
+      confirmDisabled={!folder || busy}
+      onConfirm={() => folder && onDelete(folder)}
+      closeOnConfirm={false}
+      lowercase
+      sheet
+      width='sm'
+    >
+      {n > 0 && <Text variant='label'>{`${n} ${n === 1 ? 'item' : 'items'} to unfiled`}</Text>}
+    </ConfirmationModal>
+  );
+}
