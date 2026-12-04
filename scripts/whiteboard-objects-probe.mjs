@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 const result = await build({
   stdin: {
     contents:
-      "export * from './src/components/managers/whiteboards/model/objects'; export * from './src/components/managers/whiteboards/api/whiteboardService';",
+      "export * from './src/components/managers/whiteboards/model/arrange'; export * from './src/components/managers/whiteboards/model/objects'; export * from './src/components/managers/whiteboards/api/whiteboardService';",
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -17,6 +17,7 @@ const {
   assignSections,
   duplicateItems,
   anchorAt,
+  arrange,
   resolveConnections,
   bounds,
   intersects,
@@ -77,4 +78,21 @@ const connected = resolveConnections(clone);
 assert.equal(connected[3].x, clone[1].x);
 assert.equal(connected[3].y, clone[1].y);
 assert.equal(contained[1].id, a.id);
+// Section backgrounds form a separate paint band.
+assert.deepEqual(reorder([a, section, b], new Set([a.id]), true, false), [b, section, a]);
+const right = arrange([a, b, c], selected, 'Align right');
+assert.equal(right[0].x + right[0].width, right[1].x + right[1].width);
+assert.equal(right[2], c);
+const spaced = arrange([a, b, c], new Set([a.id, b.id, c.id]), 'Distribute vertically', 16);
+assert.equal(spaced[2].y - spaced[1].y - spaced[1].height, 16);
+assert.equal(spaced[1].y - spaced[0].y - spaced[0].height, 16);
+const locked = { ...c, locked: true };
+const aligned = arrange(
+  [section, { ...a, sectionId: section.id }, { ...b, x: 2000 }, locked],
+  new Set([section.id, b.id, c.id]),
+  'Align right',
+);
+assert(aligned[0].x > section.x);
+assert.equal(aligned[1].x - a.x, aligned[0].x - section.x);
+assert.equal(aligned[3], locked);
 console.log('whiteboard objects ok');

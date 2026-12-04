@@ -17,7 +17,20 @@ export const shapes = [
   'Document',
 ] as const;
 export type Shape = (typeof shapes)[number];
-export const colors = { Yellow: '#fff2a8', Pink: '#ffd7df', Blue: '#cde6ff', Green: '#d3ecc4' };
+export const colors = {
+  Yellow: '#fff2a8',
+  Pink: '#ffd7df',
+  Blue: '#cde6ff',
+  Green: '#d3ecc4',
+  White: '#ffffff',
+  Gray: '#e6e6ee',
+  Teal: '#b3f4ef',
+  Violet: '#d3bdff',
+  Orange: '#ffd3a8',
+  Red: '#ffb8a8',
+};
+// Paint values belong to the document and its exports, independently of the admin theme.
+export const boardPaints = { ...colors, Black: '#000000' };
 export type DrawingTool = 'marker' | 'highlighter' | 'tape' | 'line' | 'elbow';
 export type ObjectKind =
   | 'sticky'
@@ -37,6 +50,11 @@ export type TimerData = { seconds: number; endsAt?: number };
 export type BoardObject = Rect & {
   id: string;
   kind: ObjectKind;
+  fill?: string;
+  fillOpacity?: number;
+  stroke?: string;
+  strokeStyle?: 'Solid' | 'Dashed' | 'Dotted' | 'None';
+  textColor?: string;
   alignment?: 'left' | 'center' | 'right';
   marks?: import('./text').TextMark[];
   imageSrc?: string;
@@ -93,6 +111,26 @@ export function bounds(items: Rect[]): Rect | null {
 }
 
 export function reorder(items: BoardObject[], ids: Set<string>, forward: boolean, toEnd: boolean) {
+  // The renderer paints section backgrounds below all content. One step crosses a
+  // visible sibling in the same band, even if a section was inserted between them.
+  if (items.some((o) => o.kind === 'section') && items.some((o) => o.kind !== 'section')) {
+    const sections = reorder(
+      items.filter((o) => o.kind === 'section'),
+      ids,
+      forward,
+      toEnd,
+    );
+    const content = reorder(
+      items.filter((o) => o.kind !== 'section'),
+      ids,
+      forward,
+      toEnd,
+    );
+    let s = 0,
+      c = 0;
+    const next = items.map((o) => (o.kind === 'section' ? sections[s++] : content[c++]));
+    return next.every((o, i) => o === items[i]) ? items : next;
+  }
   const selected = (o: BoardObject) => ids.has(o.id) && !o.locked;
   const order = forward ? items.slice() : items.slice().reverse();
   if (toEnd) order.sort((a, b) => Number(selected(a)) - Number(selected(b)));
