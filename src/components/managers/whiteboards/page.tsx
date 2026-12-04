@@ -74,10 +74,7 @@ export function Whiteboards() {
             onClick={create}
             disabled={add.isPending}
           >
-            <span>whiteboard</span>
-            <span className='normal-case tracking-normal'>
-              No whiteboards yet. Stickies, shapes and live task cards — one canvas for the team.
-            </span>
+            Create whiteboard
           </AddDoor>
         ) : (
           <Placeholder className='min-h-60' label='no whiteboards yet' />
