@@ -4,8 +4,7 @@ import type { BoardObject } from '../model/objects';
 
 export type Whiteboard = {
   uuid: string;
-  objects?: BoardObject[];
-  revision?: number;
+
   title: string;
   createdBy: string;
   createdAt: string;
@@ -14,6 +13,8 @@ export type Whiteboard = {
   /** Empty while the whiteboard is live. */
   archivedAt: string;
 };
+
+export type WhiteboardDocument = { objects: BoardObject[]; revision: number };
 
 export type WhiteboardInsert = { title: string };
 

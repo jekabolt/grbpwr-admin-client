@@ -46,13 +46,13 @@ assert.deepEqual(reorder(objects, selected, true, true), [c, d, a, b]);
 assert.deepEqual(reorder([c, a, b, d], selected, false, false), objects);
 assert.deepEqual(reorder([c, d, a, b], selected, false, true), objects);
 assert.deepEqual(objects, [a, b, c, d]);
-const first = service.SaveWhiteboardDocument(board.uuid, objects, 0);
+const first = await service.SaveWhiteboardDocument(board.uuid, objects, 0);
 assert.equal(first.revision, 1);
 await service.UpdateWhiteboard(board.uuid, { title: 'Renamed' });
-assert.throws(() => service.SaveWhiteboardDocument(board.uuid, [], 0), /changed/);
-assert.deepEqual((await service.GetWhiteboard(board.uuid)).objects, objects);
+await assert.rejects(() => service.SaveWhiteboardDocument(board.uuid, [], 0), /changed/);
+assert.deepEqual((await service.GetWhiteboardDocument(board.uuid)).objects, objects);
 const other = await service.AddWhiteboard({ title: 'Another board' });
-assert.equal((await service.GetWhiteboard(other.uuid)).objects, undefined);
+assert.deepEqual(await service.GetWhiteboardDocument(other.uuid), {objects: [], revision: 0});
 
 const section = createObject('section', { x: -20, y: -20 }, 'owner');
 const contained = assignSections([section, a, b], new Set([a.id, b.id]));

@@ -1,3 +1,4 @@
+import { mindMapEdges, edgeInView } from '../model/mindmap';
 import { ObjectTextEditor } from './object-text-editor';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { notifyFailure } from 'components/shared/notify-failure';
@@ -8,7 +9,7 @@ import { ToolDock } from './tool-dock';
 import { typing, useCamera } from './use-camera';
 import { ZoomControl } from './zoom-control';
 
-import type { Whiteboard } from '../api/types';
+import type { WhiteboardDocument } from '../api/types';
 import {
   bounds,
   assignSections,
@@ -45,7 +46,7 @@ export function Canvas({
   author,
   writable,
 }: {
-  board: Whiteboard;
+  board: WhiteboardDocument & { uuid: string };
   author: string;
   writable: boolean;
 }) {
@@ -376,7 +377,7 @@ export function Canvas({
                 y: (v.y - y) / height,
               })),
             };
-            doc.commit([...items, item]);
+            doc.commit(assignSections([...items, item], new Set([item.id])));
             select([item.id]);
             setLineStart(null);
             cam.setTool('select');
@@ -542,6 +543,11 @@ export function Canvas({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
+  const edges = useMemo(() => mindMapEdges(doc.objects), [doc.objects]);
+  const visibleEdges = useMemo(() => {
+    const view = visibleWorld(cam.camera, cam.size);
+    return edges.filter(edge => edgeInView(edge, view));
+  }, [edges, cam.camera, cam.size]);
   const visibleObjects = useMemo(() => {
     const visible = visibleWorld(cam.camera, cam.size);
     return doc.objects
@@ -716,24 +722,9 @@ export function Canvas({
           transform={`scale(${camera.zoom}) translate(${-camera.x} ${-camera.y})`}
           data-testid='whiteboard-world'
         >
-          {doc.objects
-            .filter((o) => o.parentNode)
-            .map((node) => {
-              const parent = doc.objects.find((o) => o.id === node.parentNode);
-              return (
-                parent && (
-                  <line
-                    key={node.id}
-                    x1={parent.x + parent.width}
-                    y1={parent.y + parent.height / 2}
-                    x2={node.x}
-                    y2={node.y + node.height / 2}
-                    className='stroke-textColor'
-                    pointerEvents='none'
-                  />
-                )
-              );
-            })}
+          {visibleEdges.map(({ id, ...line }) => (
+            <line key={id} {...line} className='stroke-textColor' pointerEvents='none' />
+          ))}
           {visibleObjects.map((item) => (
             <ObjectView
               key={item.id}

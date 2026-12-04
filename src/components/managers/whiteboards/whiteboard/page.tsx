@@ -4,7 +4,7 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { BackLink, Input, Pill, Text } from 'ui';
 import { UNTITLED, Whiteboard } from '../api/types';
-import { useActor, useRenameWhiteboard, useWhiteboard } from '../api/useWhiteboards';
+import { useActor, useRenameWhiteboard, useWhiteboard, useWhiteboardDocument } from '../api/useWhiteboards';
 import { Canvas } from '../editor/canvas';
 import { Shortcuts } from '../editor/shortcuts';
 import { whenAgo } from '../model/when';
@@ -18,7 +18,9 @@ export function WhiteboardEditor() {
   const actor = useActor();
   const { data: whiteboard, isLoading, isError } = useWhiteboard(id);
 
-  if (!canView || isError) {
+  const document = useWhiteboardDocument(id, canView);
+
+  if (!canView || isError || document.isError) {
     return (
       <div className='flex min-h-screen flex-col items-center justify-center gap-2 bg-pageBg p-10 text-center'>
         <Text size='large'>{canView ? 'whiteboard not found' : 'whiteboards'}</Text>
@@ -44,10 +46,10 @@ export function WhiteboardEditor() {
         {whiteboard && <Shortcuts writable={writable} />}
         {whiteboard && <SavedAt iso={whiteboard.updatedAt} />}
       </header>
-      {isLoading || !whiteboard ? (
+      {isLoading || !whiteboard || !document.data ? (
         <div className='flex-1' />
       ) : (
-        <Canvas key={id} board={whiteboard} author={actor} writable={writable} />
+        <Canvas key={id} board={{ uuid: id, ...document.data }} author={actor} writable={writable} />
       )}
     </div>
   );

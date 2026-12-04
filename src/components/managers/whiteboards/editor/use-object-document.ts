@@ -1,33 +1,49 @@
 import { useRef, useState } from 'react';
 import { notifyFailure } from 'components/shared/notify-failure';
-import type { Whiteboard } from '../api/types';
-import { useSettle } from '../api/useWhiteboards';
+import { useQueryClient } from '@tanstack/react-query';
+import type { Whiteboard, WhiteboardDocument } from '../api/types';
+import { whiteboardKeys } from '../api/useWhiteboards';
 import { whiteboardService } from '../api/whiteboardService';
 import { resolveConnections, type BoardObject } from '../model/objects';
 
-export function useObjectDocument(board: Whiteboard, writable: boolean) {
-  const settle = useSettle();
+export function useObjectDocument(board: WhiteboardDocument & {uuid: string}, writable: boolean) {
+  const qc = useQueryClient();
   const current = useRef(board.objects ?? []);
   const revision = useRef(board.revision ?? 0);
   const past = useRef<BoardObject[][]>([]);
   const future = useRef<BoardObject[][]>([]);
   const [objects, preview] = useState(current.current);
 
+  const confirmed = useRef(board.objects);
+  const pending = useRef(Promise.resolve());
+  const generation = useRef(0);
+
   const save = (next: BoardObject[]) => {
     if (!writable) return false;
-    try {
-      next = resolveConnections(next);
-      const row = whiteboardService.SaveWhiteboardDocument(board.uuid, next, revision.current);
-      revision.current++;
-      current.current = next;
-      preview(next);
-      void settle(row);
-      return true;
-    } catch (error) {
-      preview(current.current);
-      notifyFailure('WHITEBOARD', 'Changes could not be saved.', error);
-      return false;
-    }
+    const objects = resolveConnections(next);
+    current.current = objects;
+    preview(objects);
+    const batch = generation.current;
+    pending.current = pending.current.then(async () => {
+      if (batch !== generation.current) return;
+      try {
+        const {revision: saved, ...updated} = await whiteboardService.SaveWhiteboardDocument(board.uuid, objects, revision.current);
+        confirmed.current = objects;
+        revision.current = saved;
+        qc.setQueryData(whiteboardKeys.document(board.uuid), {objects, revision: saved});
+        qc.setQueryData<Whiteboard>(whiteboardKeys.detail(board.uuid), row => row && {...row, ...updated});
+        void qc.invalidateQueries({queryKey: [...whiteboardKeys.all, 'list']});
+      } catch (error) {
+        generation.current++;
+        past.current = [];
+        future.current = [];
+        lastGroup.current = undefined;
+        current.current = confirmed.current;
+        preview(confirmed.current);
+        notifyFailure('WHITEBOARD', 'Changes could not be saved.', error);
+      }
+    });
+    return true;
   };
 
   const lastGroup = useRef<symbol | undefined>(undefined);
