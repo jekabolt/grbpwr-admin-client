@@ -46,6 +46,7 @@ export function ObjectTextEditor({
         name='object-text'
         aria-label='Object text'
         value={active.text}
+        style={{ color: active.textColor }}
         className='h-full min-h-0 resize-none border-0 bg-transparent p-0 text-reading'
         onBlur={close}
         onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {

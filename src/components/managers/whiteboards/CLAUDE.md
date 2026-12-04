@@ -27,7 +27,7 @@ the `Board` primitive in `ui`. Everything in this feature is `whiteboard`:
 | Sync          | Yjs documents + a separate Hocuspocus (Node) service                                                                                 | No mature Yjs for Go. CRDT merges concurrent edits and gives presence (cursors) for free.                                                    |
 | Backend split | Go stores the Yjs state as an **opaque blob** and never parses it. Metadata, comments, rights and card data live in ordinary tables. | Same split as Figma (multiplayer server vs. LiveGraph).                                                                                      |
 | Live cards    | The Yjs doc holds only a ref `{type, uuid}`; data comes from `ResolveWhiteboardCards`                                                | A copy would go stale the moment someone changes the task elsewhere.                                                                         |
-| Base branch   | `beta`                                                                                                                               | All feature PRs go there; master is far behind and has no teams.                                                                             |
+| Base branch   | `master` | PR 00 targets master. Later steps target their predecessor in the stack. |
 
 ## Scope
 
@@ -155,9 +155,89 @@ Use the official product guides as acceptance references on both desktop platfor
 - **Image assets**. Paste and Place image currently embed a compressed static preview in local board storage. Connect original image uploads, animated files and large boards to the media service when the board document contract can reference asset IDs. Exercise offline reload, permission changes and storage limits.
 - **Keyboard layout and accessibility QA**. Compare the in-product shortcut panel with the official help under each supported keyboard layout. Cover VoiceOver on macOS and NVDA on Windows, focus cycling, regional punctuation and operating-system shortcut conflicts.
 
+## FigJam feature inventory and delivery plan
+
+Baseline: [PR 476 at f45a267f8](https://github.com/jekabolt/grbpwr-admin-client/tree/f45a267f8/src/components/managers/whiteboards), audited on 4 December 2026 against the [FigJam documentation index](https://help.figma.com/hc/en-us/categories/360002051633). “Available” refers to the local editor in that revision. The comparison uses code inspection and the interaction checks listed in the PR. Screen-reader and iPad coverage still need device testing.
+
+### Canvas and editing
+
+| FigJam workflow | Available in PR 476 | Remaining work |
+| --- | --- | --- |
+| [Navigate and select](https://help.figma.com/hc/en-us/articles/1500004292221) | Pan, cursor-anchored zoom, fit board or selection, marquee and multiple selection, move, resize, cut/copy/paste, undo/redo | Retain these workflows as regression cases across later steps. |
+| [Groups and duplication](https://help.figma.com/hc/en-us/articles/1500004414962) · [locking](https://help.figma.com/hc/en-us/articles/1500004291361) | Group/ungroup, lock/unlock, keyboard duplicate and Option/Alt-drag. Section copies remap children and internal connectors. | Exercise these operations on newly added object types. |
+| [Stacking, alignment and spacing](https://help.figma.com/hc/en-us/articles/1500004292221) | Four stacking shortcuts, left align, Tidy up and reorder in a grid. Sections render behind ordinary objects. | **03** Add stacking to the context menu, remaining alignment directions and adjustable row/column spacing. |
+| [Sections](https://help.figma.com/hc/en-us/articles/4939765379351) | Draw, name, contain, move and duplicate a section. | **03** Background color. **08+** Hide/reveal and section templates. Add shareable section links once shared boards exist. |
+| [Object transforms](https://help.figma.com/hc/en-us/articles/1500006206242) | Resize individual objects and selections. | Rotate and flip supported objects. Test hit areas, resize handles and connector endpoints after transforming. |
+| [Pages](https://help.figma.com/hc/en-us/articles/24005082123159) | One canvas per board. | Add, rename, switch and reorder pages in one file. Existing boards should open on their original canvas. |
+
+### Objects and appearance
+
+| FigJam workflow | Available in PR 476 | Remaining work |
+| --- | --- | --- |
+| [Stickies](https://help.figma.com/hc/en-us/articles/1500004414322) · [quick create](https://help.figma.com/hc/en-us/articles/1500004291601) | Text, author, growing height, four colors and keyboard quick create. | Complete the ten-color palette and reuse the last selected color for the next sticky. |
+| [Shapes](https://help.figma.com/hc/en-us/articles/1500004414382) · [colors](https://help.figma.com/hc/en-us/articles/1500004291341) | Fourteen shapes, editable text and quick create with a connector. | **03** Fill, opacity, border color/style and multi-selection styling. Add custom HEX and eyedropper. |
+| [Connectors](https://help.figma.com/hc/en-us/articles/1500004414542) | Straight and elbow lines, endpoint binding, labels and endpoint updates after moving a shape. | Reattach existing endpoints by dragging. Add line styling, end caps and the curved connector in our MVP scope. |
+| [Drawing tools](https://help.figma.com/hc/en-us/articles/1500004414442) | Marker, highlighter, tape, straight strokes and eraser. | Color and width controls before and after drawing, and tape patterns. |
+| [Text and links](https://help.figma.com/hc/en-us/articles/1500004291281) · [link previews](https://help.figma.com/hc/en-us/articles/4414079911575) | Bold, strike, links, lists, indents and alignment. | Standalone text color and richer formatting. Add link-preview cards as a separate task. |
+| [Images, video and GIFs](https://help.figma.com/hc/en-us/articles/1500004290881) | File picker and paste create a compressed static image stored in the browser. | **04** Persist images by media ID so another device can load them. Preserve originals and add animated GIF and video playback. |
+| [Tables](https://help.figma.com/hc/en-us/articles/12583849250199) | Edit cells, select ranges, insert, resize and reorder rows/columns. | Merge cells, cell fills and CSV import/export. |
+| [Mind maps](https://help.figma.com/hc/en-us/articles/18917944627095) · [code blocks](https://help.figma.com/hc/en-us/articles/4410965151127) | Create child/sibling nodes with links; code blocks display monospaced text. | Branch styling and layout controls; language selection and syntax highlighting. |
+| [Find and replace](https://help.figma.com/hc/en-us/articles/9141430250391) | Search object text, navigate to matches and replace. Quick actions can create objects by keyboard. | Include table cell text in search and replacement. |
+| [Libraries](https://help.figma.com/hc/en-us/articles/1500004290841) · [templates](https://help.figma.com/hc/en-us/articles/13590681087127) · [widgets](https://help.figma.com/hc/en-us/articles/4410047809431) | Built-in sticker picker. | Team asset libraries, template catalog, reusable custom templates, third-party widgets and plugins. See resource permissions and runtime dependencies above. |
+
+### Collaboration and meetings
+
+| FigJam workflow | Available in PR 476 | Remaining work |
+| --- | --- | --- |
+| [Shared file and edit/view roles](https://help.figma.com/hc/en-us/articles/1500006775761) | Board URL, local persistence and frontend access checks. | **04** Workspace-scoped boards, authenticated reads/writes, server documents and shared media. |
+| [Concurrent editing and participant cursors](https://help.figma.com/hc/en-us/articles/1500006775761) | Local document and undo history. | **05** Yjs updates via Hocuspocus, reconnect, per-user undo, participant names, cursor positions and departure. |
+| [Follow and Spotlight](https://help.figma.com/hc/en-us/articles/5025214483351) | No remote viewport. | **05** Follow a participant, leave follow mode, invite others to follow the presenter. |
+| [Comments and mentions](https://help.figma.com/hc/en-us/articles/8538436879767) | Local editable pin. | **06** Shared anchored threads, replies, resolve/reopen, mentions, notifications and comment rights. |
+| [Stamps and emotes](https://help.figma.com/hc/en-us/articles/1500004290981) · [cursor chat](https://help.figma.com/hc/en-us/articles/1500004414842) | Persistent local stamp and transient local reaction. | **06** Broadcast reactions, cursor messages and high-fives to other participants. |
+| [Timer and meeting tools](https://help.figma.com/hc/en-us/articles/8538436879767) · [voting](https://help.figma.com/hc/en-us/articles/9359912208663) | Local adjustable timer with start/pause/reset. | **06** Shared timer, music, private choices during a voting session and published totals. |
+| [Open sessions](https://help.figma.com/hc/en-us/articles/4410786053911) · [meeting tools](https://help.figma.com/hc/en-us/categories/360002051633) | Guest sessions, live audio and captions are absent. | Later candidates after authenticated multiplayer. Specify guest expiry, media permissions and caption support before scheduling. |
+
+### Exchange, accessibility and product-specific work
+
+| Area | Available in PR 476 | Remaining work |
+| --- | --- | --- |
+| [Export](https://help.figma.com/hc/en-us/articles/4407699832855) | No board export. | PNG/JPG/PDF of a board or selection, CSV of tables and stickies. |
+| [Import and migration](https://help.figma.com/hc/en-us/articles/1500007927941) | Plain text, static images and our own clipboard objects. | CSV to table. Track Miro, Mural, Lucid and Jamboard migration as later candidates outside the keyboard scope. |
+| [AI boards and diagrams](https://help.figma.com/hc/en-us/articles/18706554628119) | No whiteboard AI actions. | Board/diagram generation, mind maps, sorting and summarizing stickies. Review integration with our AI provider before scheduling. |
+| [Keyboard and screen reader](https://help.figma.com/hc/en-us/articles/14477051168791) · [iPad](https://help.figma.com/hc/en-us/articles/4502073572247) | Platform-specific shortcuts, keyboard creation, board navigation and table editing. | Run end-to-end VoiceOver and NVDA checks. Assess touch and Pencil separately before committing to iPad support. |
+| [Integrations in FigJam](https://help.figma.com/hc/en-us/articles/1500004362321) | No live GRBPWR cards. | **07** Add task, order, product and tech-card references with permission-filtered data and links to the source records. |
+
+### Frontend queue for the local editor
+
+Start with appearance and layers on `whiteboard/03-appearance` from 02. Each row below can be accepted in a single browser using the existing board adapter. Use the linked FigJam workflows in the inventory above for behavior. For changes to stored objects, check an existing board, undo/redo and reload; for new editor commands, also check read-only mode.
+
+| Order | Deliverable | Acceptance on a local board |
+| --- | --- | --- |
+| 1 | Section background; shape fill, opacity and border; standalone text color; sticky palette and last-used color | Style a section containing a shape, text and stickies. Changing the sticky tool default affects the next sticky. Apply one color to a multi-selection; verify undo. Add HEX entry and board color sampling after the basic picker. |
+| 2 | Object order in the context menu, alignment and spacing | Overlay an image and a label. All four menu commands match the existing stacking shortcuts. Align three objects and distribute their spacing. |
+| 3 | Hide and reveal sections | Hide a populated section, keep its header available, then reveal all children in their original positions. Hidden children cannot intercept clicks. |
+| 4 | Rotate and flip supported objects | Rotate a shape with an attached connector and flip an image. Selection, hit testing and connector anchoring follow the transformed geometry. |
+| 5 | Connector and drawing controls | Drag an existing endpoint onto a new shape; move the shape and verify the link follows. Style straight, elbow and curved connectors, set end caps, adjust pen color/width and choose a tape pattern. |
+| 6 | Table editing and cell search | Merge cells, apply cell fills, find cell text, navigate to the result and replace it. Verify regular object-text search still works. |
+| 7 | Local CSV import/export | Import quoted fields, embedded commas, newlines and empty cells into a table. Export the table and compare its values. Export selected stickies to CSV. |
+| 8 | Board and selection export | Download PNG, JPG and PDF in the browser. Check bounds, stacking, text and embedded images; selection export excludes surrounding objects. Reuse the existing PDF dependency. |
+| 9 | Mind-map layout and code highlighting | Restyle and lay out branches while preserving their relationships. Change the language of a code block and copy back the exact original text. |
+| 10 | Keyboard and accessibility checks | Create, select, style and reorder an object without a mouse. Verify focus restoration and announcements in VoiceOver and NVDA. Record iPad touch/Pencil findings separately. |
+
+Pages require agreement on document structure in step 04. Shared templates, remote assets, permissions and collaboration keep their existing milestones. The local queue can continue while those contracts are being developed.
+
+### Delivery order and acceptance
+
+1. **03 — appearance and layers.** Branch from 02. Color a section, style a shape, place an image above it and raise a label using the mouse. Undo each operation and verify the restored result after reload.
+2. **04 — storage and access.** The Go/proto owner can start the contract in parallel with 03. Connect the existing adapter after the RPCs land. Two accounts on separate devices open the same board and image; the server enforces read/write rights. A stale save preserves the user's edits and reports a conflict.
+3. **05 — multiplayer.** Requires 04 and a deployed sync service. Two editors concurrently move a sticky and add a shape, then edit the same text. Reconnect and reload both clients; both retain the merged work. Undo on one client preserves the other's changes. Test cursor departure and exiting Follow.
+4. **06 — workshop tools.** Build shared comments, chat/reactions, timer and voting on 04–05. A colleague replies to a thread, joins an already running timer and sees the same final vote total. Other participants cannot see individual choices while voting is open.
+5. **07 — domain cards.** A user with source access sees current data and opens the record. Test denied access and a deleted record with a second account.
+6. **08+ — independent increments.** Start export, CSV, advanced object tools and keyboard QA against local boards. Pages affect the document schema; coordinate them with 04. Templates use duplication and shared resources. Track AI, widget runtime, guest sessions, audio, external imports and iPad separately until their dependencies and scope are agreed. Give each increment its own check, such as exporting only the selected objects or importing a CSV while preserving empty cells.
+
 ## The stack
 
-One PR per step, stacked with `gh stack` on `beta`. Each PR ends in **something visible in the admin**
+One PR per step, stacked with `gh stack` on `master`. Each PR ends in **something visible in the admin**
 (or is explicitly `[no-ui]`). If a step shows nothing and decides nothing, drop it.
 
 | #   | Branch                      | What becomes visible                                                                | Backend needed                              |
@@ -165,12 +245,12 @@ One PR per step, stacked with `gh stack` on `beta`. Each PR ends in **something 
 | 00  | `whiteboard/00-claude-md`   | this guide                                                                          | —                                           |
 | 01  | `whiteboard/01-shell`       | nav item, list page, an empty canvas that pans and zooms; adapter on `localStorage` | —                                           |
 | 02  | `whiteboard/02-objects`     | sticky, shape, text: place, select, move, resize, undo, z-order                     | —                                           |
-| 03  | `whiteboard/03-connectors`  | connectors bound to objects, sections, marker                                       | —                                           |
+| 03  | `whiteboard/03-appearance`  | section and shape styling, stacking menu and alignment                              | —                                           |
 | 04  | `whiteboard/04-contract`    | proto + flip the adapter to the backend; whiteboards persist on the server          | tables, CRUD, document RPCs, rights         |
 | 05  | `whiteboard/05-multiplayer` | two tabs edit one whiteboard live; cursors, avatars, follow                         | Hocuspocus service + deploy                 |
 | 06  | `whiteboard/06-comments`    | comments, stamps and voting, timer                                                  | comments RPCs                               |
 | 07  | `whiteboard/07-cards`       | live task, order, product and tech-card cards                                       | `whiteboard_refs`, `ResolveWhiteboardCards` |
-| 08+ | …                           | table, code block, mind map, templates, export, AI                                  | `DuplicateWhiteboard`, thumbnails           |
+| 08+ | …                           | advanced tables, code and mind maps, pages, templates, export, AI                                  | `DuplicateWhiteboard`, thumbnails           |
 
 PRs 01–03 do not wait for the backend; the backend builds 04 in parallel. 05 is the schedule risk:
 it cannot be verified until the sync service runs somewhere.

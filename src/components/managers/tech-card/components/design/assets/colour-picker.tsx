@@ -172,6 +172,8 @@ function SaturationSquare({
 }
 
 export type ColourPickerProps = {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   hex: string;
   /** Выбрано ЗНАЧЕНИЕ — колесом, полем или пипеткой. Имени цвета этот жест не касается. */
   onPick: (hex: string) => void;
@@ -218,10 +220,13 @@ export function ColourPicker({
   recent = [],
   children,
   label = 'pick a colour',
+  open: controlledOpen,
+  onOpenChange,
   face,
 }: ColourPickerProps): JSX.Element {
   const paintable = hexIsPaintable(hex);
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
 
   /** Тон — состояние поповера; см. шапку файла о том, почему его нельзя выводить каждый раз. */
   const [hue, setHue] = useState(() => hexToHsv(hex)?.h ?? 0);
@@ -293,6 +298,7 @@ export function ColourPicker({
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) commitTypedHex();
+        onOpenChange?.(next);
       }}
       noTail
       className='w-[240px]'
@@ -306,22 +312,21 @@ export function ColourPicker({
       }}
       openElement={
         face ?? (
-        <span
-          data-colour-swatch
-          className={cn(
-            'block size-[22px] shrink-0 border border-textColor',
-            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
-            disabled && 'opacity-50',
-          )}
-          style={
-            paintable
-              ? { background: normaliseHex(hex) }
-              : {
-                  backgroundImage:
-                    'repeating-linear-gradient(45deg, #ccc 0 3px, #fff 3px 6px)',
-                }
-          }
-        />
+          <span
+            data-colour-swatch
+            className={cn(
+              'block size-[22px] shrink-0 border border-textColor',
+              'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+              disabled && 'opacity-50',
+            )}
+            style={
+              paintable
+                ? { background: normaliseHex(hex) }
+                : {
+                    backgroundImage: 'repeating-linear-gradient(45deg, #ccc 0 3px, #fff 3px 6px)',
+                  }
+            }
+          />
         )
       }
     >
@@ -349,8 +354,7 @@ export function ColourPicker({
             data-colour-hue
             className='h-[14px] w-full cursor-pointer appearance-none border border-textColor'
             style={{
-              background:
-                'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)',
+              background: 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)',
             }}
             onChange={(e) => {
               const h = Number(e.target.value);

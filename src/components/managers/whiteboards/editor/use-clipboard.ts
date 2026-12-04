@@ -6,6 +6,7 @@ import {
   withChildren,
   assignSections,
   shapes,
+  colors,
   type BoardObject,
 } from '../model/objects';
 import type { Point } from '../model/camera';
@@ -14,6 +15,7 @@ import { readBoardImage } from './image';
 import { typing } from './use-camera';
 
 const mime = 'application/x-grbpwr-whiteboard';
+const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 const object = z.object({
   id: z.string(),
   kind: z.enum([
@@ -45,7 +47,14 @@ const object = z.object({
   sectionId: z.string().optional(),
   parentNode: z.string().optional(),
   shape: z.enum(shapes),
-  color: z.enum(['Yellow', 'Pink', 'Blue', 'Green']),
+  color: z.custom<keyof typeof colors>(
+    (value) => typeof value === 'string' && Object.hasOwn(colors, value),
+  ),
+  fill: hex.optional(),
+  stroke: hex.optional(),
+  textColor: hex.optional(),
+  fillOpacity: z.number().min(0).max(1).optional(),
+  strokeStyle: z.enum(['Solid', 'Dashed', 'Dotted', 'None']).optional(),
   startAnchor: z.object({ id: z.string(), x: z.number(), y: z.number() }).optional(),
   endAnchor: z.object({ id: z.string(), x: z.number(), y: z.number() }).optional(),
   points: z.array(z.object({ x: z.number(), y: z.number() })).optional(),
