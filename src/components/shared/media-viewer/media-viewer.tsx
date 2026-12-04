@@ -3,6 +3,7 @@ import type { common_MediaFull } from 'api/proto-http/admin';
 import getCroppedImg, { urlToDataUrl } from 'lib/features/getCropped';
 import { isVideo } from 'lib/features/filterContentType';
 import { useUploadMedia } from 'components/managers/media/utils/useUploadMedia';
+import { loadSourcePixels } from 'components/managers/media/utils/getExpanded';
 import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import {
@@ -656,17 +657,31 @@ export function MediaViewer({
   );
   const fitStyle = box.w && box.h ? { maxWidth: box.w, maxHeight: box.h } : undefined;
 
+  /**
+   * ═══ ПЕРЕКЛЮЧЕНИЕ — МГНОВЕННОЕ, ЧЕРНОВИК УХОДИТ МОЛЧА ═════════════════════════════════════════
+   *
+   * Владелец: «моментально переключаться… если переключились — предыдущее действие флашится».
+   * Любой режим открывается из любого: несохранённое в прежнем (ползунки, штрихи, поворот, рамка)
+   * сбрасывается без вопроса, картинка возвращается к сохранённой. Здесь только смена состояния —
+   * ни await, ни сети: исходник для crop/expand уже разобран (`peekSourcePixels`).
+   */
   const enterMode = useCallback(
     (next: ViewerMode, kind?: FrameEditorKind) => {
       if (!stageLive && next !== 'callouts') return;
+      adjust.reset();
+      annotate.clear();
+      setRotation(0);
       setShowMeta(false);
       setChromeHidden(false);
       if (kind) setFrameKind(kind);
       setMode(next);
       adjust.setOpen(next === 'adjust');
       annotate.setDrawMode(next === 'draw');
+      // Crop/expand unpack the source on entry; start that now so the first entry is instant too.
+      if (next !== 'frame' && next !== 'callouts' && current?.src)
+        void loadSourcePixels(current.src).catch(() => {});
     },
-    [stageLive, adjust, annotate],
+    [stageLive, adjust, annotate, current?.src],
   );
 
   /** `cancel`: everything done in the mode goes, the picture is as it was. */
@@ -887,15 +902,14 @@ export function MediaViewer({
 
   /** Desktop top bar: one button per mode; the open one is pressed and is its own way out. */
   const modeButton = (key: string, word: string, active: boolean, onClick: () => void) => {
-    // Inside a mode the other modes wait; crop and expand are one mode, so they swap freely.
-    const sameMode = mode === 'frame' && (key === 'crop' || key === 'expand');
+    // Any mode opens from any other; only a save in flight holds them.
     return (
       <ViewerAction
         key={key}
         aria-pressed={active}
         selected={active}
         data-probe={`viewer-mode-${key}`}
-        disabled={!stageLive || (editing && !active && !sameMode)}
+        disabled={!stageLive || saving}
         onClick={onClick}
       >
         {word}
@@ -990,7 +1004,7 @@ export function MediaViewer({
                 aria-pressed={mode === 'rotate'}
                 selected={mode === 'rotate'}
                 data-probe='viewer-mode-rotate'
-                disabled={!stageLive || (editing && mode !== 'rotate')}
+                disabled={!stageLive || saving}
                 onClick={rotateStep}
               >
                 <RotateGlyph />
@@ -1039,8 +1053,11 @@ export function MediaViewer({
                 aria-pressed={showMeta}
                 selected={showMeta}
                 data-probe='viewer-details'
-                disabled={editing}
-                onClick={() => setShowMeta((v) => !v)}
+                disabled={saving}
+                onClick={() => {
+                  if (editing) leaveMode();
+                  setShowMeta((v) => !editing && !v);
+                }}
               >
                 <ShareGlyph />
               </ViewerAction>

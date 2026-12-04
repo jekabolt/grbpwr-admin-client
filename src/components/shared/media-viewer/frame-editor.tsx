@@ -6,6 +6,7 @@ import {
   DEFAULT_BACKGROUND,
   FILL_SWATCHES,
   loadSourcePixels,
+  peekSourcePixels,
   marginsForRatio,
   NO_MARGINS,
   type Margins,
@@ -201,7 +202,8 @@ export function useFrameEditor({
 }): FrameEditor {
   const [kind, setKindState] = useState<FrameEditorKind>(initialKind);
   const [aspect, setAspectState] = useState<FrameAspect>('free');
-  const [pixels, setPixels] = useState<SourcePixels | null>(null);
+  // Повторный вход в crop/expand берёт уже разобранный исходник сразу — без сети и без «loading».
+  const [pixels, setPixels] = useState<SourcePixels | null>(() => peekSourcePixels(src) ?? null);
   const [crop, setCrop] = useState<PercentCrop>();
   const [margins, setMargins] = useState<Margins>(NO_MARGINS);
   const [background, setBackgroundState] = useState(DEFAULT_BACKGROUND);
@@ -209,7 +211,7 @@ export function useFrameEditor({
   const [picking, setPickingState] = useState(false);
   const [stage, setStage] = useState<StageSize>({ w: 0, h: 0 });
   const [freeze, setFreeze] = useState<ExpandFreeze | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !peekSourcePixels(src));
   const [exporting, setExporting] = useState(false);
   const [loadError, setLoadError] = useState<string>();
   const [exportError, setExportError] = useState<string>();
@@ -250,8 +252,16 @@ export function useFrameEditor({
 
   useEffect(() => {
     let cancelled = false;
-    setPixels(null);
     setLoadError(undefined);
+    const ready = src ? peekSourcePixels(src) : undefined;
+    if (ready) {
+      setPixels(ready);
+      setLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+    setPixels(null);
     setLoading(true);
 
     if (!src) {

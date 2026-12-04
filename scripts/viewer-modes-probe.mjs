@@ -12,7 +12,9 @@
 //   П6 — окно указаний тех-карты — тот же просмотрщик в режиме `callouts`;
 //   П7 — `more` нет: download · copy url · original — кнопки наверху `details` (иконка «share»);
 //   П8 — expand: схваченный левый верхний уголок стоит НА углу рамки, пока его тянут вверх-влево
-//        (был на 23px ниже: `press:` у кнопки переписывал translate), fill-строка влезает в панель.
+//        (был на 23px ниже: `press:` у кнопки переписывал translate), fill-строка влезает в панель;
+//   П9 — режимы переключаются из любого в любой МГНОВЕННО: без сетевых запросов, быстрее кадра,
+//        а несохранённое в прежнем режиме (ползунок adjust, штрихи draw) сбрасывается молча.
 //
 //   node scripts/viewer-modes-probe.mjs                 (нужен `yarn build` — берётся его CSS)
 //   node scripts/viewer-modes-probe.mjs --shots=<dir>   ещё и снимки экрана в каталог
@@ -316,10 +318,78 @@ const words = (page, sel) =>
     'П5 панель справа от снимка',
     `img ${img.right | 0} / aside ${aside.left | 0}`,
   );
+
+  // П9: черновик adjust → сразу draw → черновик draw → сразу adjust: оба черновика ушли.
+  const slider = 'aside[data-probe=viewer-mode-panel] input[type=range]';
+  await page.$eval(slider, (el) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    set.call(el, String(Number(el.max) || 50));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const moved = await page.$eval('[data-probe=adjust-reset]', (b) => !b.disabled);
+  ck(moved, 'П9 ползунок adjust сдвинут');
   ck(
-    await page.$eval('[data-probe=viewer-mode-crop]', (b) => b.disabled),
-    'П5 в режиме чужие режимы ждут',
+    !(await page.$eval('[data-probe=viewer-mode-draw]', (b) => b.disabled)),
+    'П9 в режиме другие режимы открыты',
   );
+  await page.click('[data-probe=viewer-mode-draw]');
+  await page.waitForSelector('canvas[aria-label="Drawing surface"]');
+  ck((await mode(page)) === 'draw', 'П9 adjust → draw одним нажатием');
+  const dc = await rect(page, 'canvas[aria-label="Drawing surface"]');
+  await page.mouse.move(dc.left + 60, dc.top + 60);
+  await page.mouse.down();
+  await page.mouse.move(dc.left + 200, dc.top + 160, { steps: 8 });
+  await page.mouse.up();
+  const undo = 'aside[data-probe=viewer-mode-panel] button:has-text("undo")';
+  ck(!(await page.$eval(undo, (b) => b.disabled)), 'П9 штрих лёг');
+  await page.click('[data-probe=viewer-mode-adjust]');
+  await page.waitForSelector('[data-probe=adjust-reset]');
+  ck(
+    await page.$eval('[data-probe=adjust-reset]', (b) => b.disabled),
+    'П9 черновик adjust сброшен',
+  );
+  await page.click('[data-probe=viewer-mode-draw]');
+  await page.waitForSelector(undo);
+  ck(await page.$eval(undo, (b) => b.disabled), 'П9 черновик draw сброшен');
+
+  // П9: crop → draw → crop. Второй вход в crop — из памяти: ни одного запроса, рамка сразу.
+  await page.click('[data-probe=viewer-mode-crop]');
+  await page
+    .waitForSelector('[data-probe=viewer-mode-panel] [data-probe=frame-stage], .ReactCrop', {
+      timeout: 5000,
+    })
+    .catch(() => {});
+  await page.waitForTimeout(600);
+  const reqs = [];
+  page.on('request', (q) => reqs.push(q.url()));
+  const switches = await page.evaluate(async () => {
+    const press = async (key) => {
+      const t0 = performance.now();
+      document.querySelector(`[data-probe=viewer-mode-${key}]`).click();
+      // Клик — дискретное событие, React рисует его синхронно: «loading» не должен мелькнуть даже
+      // на этот кадр. Потом ждём ровно один кадр и смотрим, что режим открыт.
+      const busy = () => !!document.querySelector('[data-media-viewer] [aria-busy=true]');
+      const flash = busy();
+      await new Promise((r) => requestAnimationFrame(() => r()));
+      const v = document.querySelector('[data-media-viewer]').getAttribute('data-viewer-mode');
+      const loading = flash || busy();
+      return { key, v, loading, ms: Math.round(performance.now() - t0) };
+    };
+    return [await press('draw'), await press('crop'), await press('expand'), await press('adjust')];
+  });
+  const expect = { draw: 'draw', crop: 'frame', expand: 'frame', adjust: 'adjust' };
+  ck(
+    switches.every((x) => x.v === expect[x.key] && !x.loading),
+    'П9 каждый режим открыт за один кадр, без «loading»',
+    JSON.stringify(switches),
+  );
+  ck(
+    switches.every((x) => x.ms < 50),
+    'П9 переключение быстрее 50 мс',
+    switches.map((x) => `${x.key} ${x.ms}`).join(', '),
+  );
+  ck(reqs.length === 0, 'П9 без сетевых запросов', reqs.join(' '));
   await page.click('aside button:has-text("cancel")');
   await page.click('[data-probe=viewer-mode-expand]');
   await page.waitForTimeout(600);
