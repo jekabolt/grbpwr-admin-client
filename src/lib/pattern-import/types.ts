@@ -2475,6 +2475,11 @@ export type DraftWriterReplayV1 = {
   schemaVersion: typeof PATTERN_IMPORT_DXF_PRODUCT_WRITER_REPLAY_CARRIER_V1;
   job: WriteJob;
   createdAt: string;
+  /**
+   * The grade map the written file carries, as its JSON text, when it came from a RUL: a replay of
+   * the DXF alone can only derive the grade map, so it would not rebuild the same bytes.
+   */
+  gradeMapJson?: string;
 };
 
 export type DraftScope = {

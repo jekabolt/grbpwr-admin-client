@@ -84,6 +84,8 @@ export function halfOnFoldText(piecesPerGarment: number): string {
 /** Simplification tolerance for written polylines, mm (well under the 0.05 mm sagitta). */
 export const WRITE_SIMPLIFY_MM = 0.01;
 export const DEFAULT_NOTCH_DEPTH_MM = 5;
+/** A notch start this close to a cut vertex is on it (covers the written 6-decimal rounding). */
+const NOTCH_VERTEX_MM = 1e-4;
 /** A notch farther than this from the cut line was not drawn on it (semantics keeps ≤ 1.5 mm). */
 const NOTCH_SNAP_WARN_MM = 1.5;
 export const GRAIN_SHAFT_MM = 180;
@@ -94,6 +96,9 @@ export const DRILL_SQUARE_MM = 10;
 export const DRILL_CIRCLE_SEGMENTS = 20;
 export const LAYOUT_GAP_MM = 50;
 export const LAYOUT_ROW_MAX_MM = 4000;
+
+/** A coordinate as the writer prints it (6 decimals), read back. */
+const onGrid = (v: number) => Number(num(v));
 export const UNI_TOKEN = 'UNI';
 
 export type PlannedNotch = {
@@ -323,7 +328,9 @@ function grainArrow(
 }
 
 function plannedNotch(cut: PtMm[], n: NotchFeature, warnings: string[], who: string): PlannedNotch {
-  const { q, seg } = closestOnPolyline(n.at, cut, true);
+  const nearest = closestOnPolyline(n.at, cut, true);
+  const { seg } = nearest;
+  let { q } = nearest;
   // A notch is written on the cut line; semantics keeps one within 1.5 mm of the cut or seam ring
   // (build.ts). One farther off was drawn on another line (a seam-line copy the adapter did not
   // fold) and lands on top of its twin — the written count still matches, so say so here.
@@ -350,21 +357,49 @@ function plannedNotch(cut: PtMm[], n: NotchFeature, warnings: string[], who: str
   }
   if (moved > NOTCH_SNAP_WARN_MM)
     warnings.push(`${who}: notch snapped ${moved.toFixed(1)} mm onto the cut line`);
-  const a = cut[seg];
-  const b = cut[(seg + 1) % cut.length];
-  const L = dist(a, b) || 1;
   // cut is CCW → the left normal points inside.
-  const nx = -(b.y - a.y) / L;
-  const ny = (b.x - a.x) / L;
+  const normalOf = (i: number) => {
+    const a = cut[i];
+    const b = cut[(i + 1) % cut.length];
+    const L = dist(a, b) || 1;
+    return { x: -(b.y - a.y) / L, y: (b.x - a.x) / L };
+  };
+  let { x: nx, y: ny } = normalOf(seg);
+  // On a cut vertex both segments are equally close, and a read-back of this file lands exactly
+  // there: take the vertex and the bisector of both normals, so every pass draws the same stroke.
+  const vertex = [seg, (seg + 1) % cut.length].find((i) => dist(cut[i], q) <= NOTCH_VERTEX_MM);
+  if (vertex !== undefined && cut.length > 2) {
+    const before = normalOf((vertex + cut.length - 1) % cut.length);
+    const after = normalOf(vertex);
+    const L = Math.hypot(before.x + after.x, before.y + after.y);
+    if (L > 1e-9) {
+      q = cut[vertex];
+      nx = (before.x + after.x) / L;
+      ny = (before.y + after.y) / L;
+    }
+  }
   let depth = n.depthMm > 0 ? n.depthMm : DEFAULT_NOTCH_DEPTH_MM;
   const clamped = Math.min(PATIMPORT.notchMaxMm, Math.max(1, depth));
   if (clamped !== depth) {
     warnings.push(`${who}: notch depth ${depth.toFixed(2)} mm clamped to ${clamped} mm`);
     depth = clamped;
   }
+  // Depth to 0.001 mm and the end from the printed start: read back, both come out the same.
+  depth = Math.round(depth * 1e3) / 1e3;
+  // The start as printed, chosen so that a read-back — which projects it onto the printed cut —
+  // prints the same 6 decimals again.
+  const gridCut = cut.map((p) => ({ x: onGrid(p.x), y: onGrid(p.y) }));
+  let start = { x: onGrid(q.x), y: onGrid(q.y) };
+  if (vertex === undefined)
+    for (let i = 0; i < 4; i++) {
+      const back = closestOnPolyline(start, gridCut, true).q;
+      const next = { x: onGrid(back.x), y: onGrid(back.y) };
+      if (next.x === start.x && next.y === start.y) break;
+      start = next;
+    }
   return {
-    a: q,
-    b: { x: q.x + nx * depth, y: q.y + ny * depth },
+    a: start,
+    b: { x: start.x + nx * depth, y: start.y + ny * depth },
     depthMm: depth,
     angleDeg: (Math.atan2(ny, nx) * 180) / Math.PI,
   };
@@ -373,7 +408,9 @@ function plannedNotch(cut: PtMm[], n: NotchFeature, warnings: string[], who: str
 function densifyOpen2(pts: PtMm[]): PtMm[] {
   if (pts.length !== 2) return pts;
   const [a, b] = pts;
-  return [a, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, b];
+  // From the printed ends: a read-back of this file (simplified to 2 points again) gets the
+  // same midpoint, also when the exact one falls on a 7th-decimal tie.
+  return [a, { x: (onGrid(a.x) + onGrid(b.x)) / 2, y: (onGrid(a.y) + onGrid(b.y)) / 2 }, b];
 }
 
 /**
@@ -467,14 +504,20 @@ export function planBlocks(
     }
     let box = bboxOf(w.sizes[0].cut);
     for (const s of w.sizes) box = unionBox(box, pieceSizeCutBounds(s)); // srcT already applied
-    const W = box.maxX - box.minX;
-    const H = box.maxY - box.minY;
+    // Whole-millimetre slots and shifts: a saved file read back and written again lands every
+    // piece on the same shift (0), so the replay is byte-exact (no sub-micron drift that flips
+    // the 6th decimal).
+    const W = Math.ceil(box.maxX - box.minX);
+    const H = Math.ceil(box.maxY - box.minY);
     if (cx > 0 && cx + W > LAYOUT_ROW_MAX_MM) {
       rowY += rowH + LAYOUT_GAP_MM;
       cx = 0;
       rowH = 0;
     }
-    offsets[w.spec.identity] = { dx: cx - box.minX, dy: rowY - box.minY };
+    offsets[w.spec.identity] = {
+      dx: Math.ceil(cx - box.minX),
+      dy: Math.ceil(rowY - box.minY),
+    };
     cx += W + LAYOUT_GAP_MM;
     rowH = Math.max(rowH, H);
   }
@@ -697,10 +740,13 @@ export function planBlocks(
         foldLines,
         foldIsMirror,
         ...(foldIsMirror && w.spec.halfFold ? { confirmedHalfFold: true as const } : {}),
+        // Centre on the written 6-decimal grid and the diameter to 0.001 mm: a read-back of this
+        // file recovers both exactly, so the mark it draws again is byte-identical.
         drills: s.drills.map((d) => ({
-          at: d.at,
+          at: { x: onGrid(d.at.x), y: onGrid(d.at.y) },
           form: d.form ?? 'square',
-          sizeMm: d.form === 'circle' && d.sizeMm ? d.sizeMm : DRILL_SQUARE_MM,
+          sizeMm:
+            d.form === 'circle' && d.sizeMm ? Math.round(d.sizeMm * 1e3) / 1e3 : DRILL_SQUARE_MM,
         })),
         grain,
         notches,

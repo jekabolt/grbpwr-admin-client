@@ -212,6 +212,21 @@ export async function replayPatternImportDxfProductWriterV1(
       if (!exportSha256) return blocked('sha256-unavailable', 'SHA-256 is unavailable.');
     }
   }
+  if (exportSha256 !== input.expected.exportSha256 && input.replay.gradeMapJson) {
+    // A DXF+RUL import carries the grade map it wrote (from the RUL) beside the writer job.
+    const { writeGradeMapBlock } = await import('../../pattern-import/manifest/grade-map-block');
+    try {
+      bytes = textEncoder.encode(
+        writeGradeMapBlock(completeText, textEncoder.encode(input.replay.gradeMapJson)),
+      );
+    } catch {
+      return blocked('writer-output-invalid', 'The carried grade map could not be embedded.');
+    }
+    if (bytes.byteLength > MAX_BYTES)
+      return blocked('writer-output-invalid', 'Rebuilt product DXF exceeds the byte bound.');
+    exportSha256 = await sha256(crypto, bytes);
+    if (!exportSha256) return blocked('sha256-unavailable', 'SHA-256 is unavailable.');
+  }
   if (exportSha256 !== input.expected.exportSha256)
     return blocked(
       'export-sha-mismatch',
