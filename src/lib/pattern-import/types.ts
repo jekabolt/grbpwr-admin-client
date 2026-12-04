@@ -2883,7 +2883,12 @@ export type GateCheckId =
    * MOOD Ф0 (G24): one outline, one piece — the face holds another piece's header, or overlaps another
    * piece's outline of the same size > 5 %, or the area jumps past its neighbours' grade step.
    */
-  | 'G24-one-piece';
+  | 'G24-one-piece'
+  /**
+   * Owner's plan (4 Dec 2026), stage 1 — unconditional: every size of the file is, for every
+   * graded piece, a cut on layer 1 read back from the DXF, or listed in `absentSizes`.
+   */
+  | 'G25-sizes-kept';
 
 /**
  * SILENT (G26, inside G22 / G8): the pieces-stage grade evidence of one written size block.

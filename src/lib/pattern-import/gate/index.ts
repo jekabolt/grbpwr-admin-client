@@ -53,6 +53,7 @@ import {
   g22,
   g23,
   g24,
+  g25,
   g2From,
   g3g4,
   g5,
@@ -227,6 +228,7 @@ export function createRunGate(
       g21(ctx),
       g22(ctx),
       g24(ctx),
+      g25(ctx),
       ...(expect.sheets ? [g23(ctx)] : []),
     ];
     return {

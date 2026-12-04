@@ -1242,6 +1242,56 @@ export function g9(ctx: GateCtx): GateCheck[] {
   return out;
 }
 
+// ── G25 ────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * G25 (owner's plan, 4 Dec 2026, stage 1 — unconditional): no size leaves the file silently. For
+ * every graded piece, each size of the file is a cut on layer 1 read back from the DXF, or is listed
+ * in the manifest's `absentSizes` (outside the region's printed range, or marked by the operator).
+ * A UNI piece (one outline for every size) is outside the comparison. A pair both cut and listed
+ * absent fails too — the cut wins, the list is wrong.
+ */
+export function g25(ctx: GateCtx): GateCheck {
+  const failed: string[] = [];
+  const notes: string[] = [];
+  const key = (identity: string, token: string) =>
+    `${ci(identity)}|${ctx.rules.bareToken(token).toLowerCase()}`;
+  const absent = new Set((ctx.m.absentSizes ?? []).map((a) => key(a.identity, a.token)));
+  const cut = new Set<string>();
+  for (const b of ctx.blocks)
+    if ((ctx.rtByBlock.get(b.block) ?? []).some((p) => p.layer === LAYERS.cut))
+      cut.add(key(b.mb.identity, b.mb.sizeToken));
+  // a pair cut AND listed absent says two things: the list must not contradict the file
+  for (const a of ctx.m.absentSizes ?? [])
+    if (cut.has(key(a.identity, a.token))) {
+      failed.push(a.identity);
+      notes.push(`${a.identity}: size ${a.token} is cut but listed as absent (${a.why})`);
+    }
+  let pairs = 0;
+  for (const piece of ctx.m.pieces) {
+    const spec = ctx.specById.get(piece.identity);
+    if (!spec || spec.ungraded) continue;
+    const missing = ctx.m.sizes.filter((s) => {
+      pairs++;
+      const k = key(piece.identity, s.token);
+      return !cut.has(k) && !absent.has(k);
+    });
+    if (!missing.length) continue;
+    failed.push(piece.identity);
+    notes.push(`${piece.identity}: no cut for size ${missing.map((s) => s.token).join(', ')}`);
+  }
+  const listed = ctx.m.absentSizes?.length ?? 0;
+  return check(
+    'G25-sizes-kept',
+    failed,
+    'block',
+    notes.join('; ') ||
+      `every size of every piece is a cut${listed ? ` or listed as absent (${listed})` : ''}`,
+    pairs,
+    null,
+  );
+}
+
 // ── G10 ────────────────────────────────────────────────────────────────────────────────────
 
 export function g10(ctx: GateCtx): GateCheck {

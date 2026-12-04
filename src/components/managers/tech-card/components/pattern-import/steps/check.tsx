@@ -88,6 +88,10 @@ const CHECK: Record<GateCheckId, { what: string; fix: WizardStep | null }> = {
   },
   'G22-identity': { what: "each size lies on its own size line (the key's pen)", fix: 'sizes' },
   'G24-one-piece': { what: 'one outline holds one piece', fix: 'pieces' },
+  'G25-sizes-kept': {
+    what: 'every size of every piece is in the export, or is listed as not in the file',
+    fix: 'pieces',
+  },
   'G23-sheets': {
     what: 'every tile sheet of the file is in the export — no piece left out, twice or in halves',
     fix: 'pieces',

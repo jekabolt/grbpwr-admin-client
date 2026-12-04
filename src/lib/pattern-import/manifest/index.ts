@@ -324,6 +324,8 @@ const GATE_CHECK_IDS = new Set([
   // MOOD Ф0: a size lies on its own pen; one outline holds one piece
   'G22-identity',
   'G24-one-piece',
+  // owner's plan, stage 1: every size of a graded piece is a cut or is listed as absent
+  'G25-sizes-kept',
   // D6: every tile sheet in the export, no piece twice or in halves
   'G23-sheets',
 ]);
