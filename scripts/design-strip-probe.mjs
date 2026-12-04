@@ -15,7 +15,10 @@
 //   · порядок ряда — ПОРЯДОК В ДОКУМЕНТЕ: открытие из второй полосы встаёт на третий кадр, а не
 //     на первый.
 //
-// Ряд читается по ленте миниатюр просмотрщика (`aria-label="Go to item N"`, `aria-current` на
+// Ряд читается по строке читалки просмотрщика («Viewing item N / M») — по РАЗМЕТКЕ, а не по
+// внутреннему состоянию. Ленты миниатюр больше нет (владелец: «нижний стрип с превьюшками не
+// нужен не на мобиле не на десктопе»), и проба теперь ещё и требует её отсутствия.
+// (Было: ряд читался по ленте миниатюр, `aria-label="Go to item N"`, `aria-current` на
 // текущем) — по РАЗМЕТКЕ, а не по внутреннему состоянию: состояние соврало бы вместе с кодом.
 //
 // Запуск:  node scripts/design-strip-probe.mjs [--mutate-gallery] [--mutate-aspect]
@@ -140,7 +143,7 @@ await esbuild({
 const bundle = readFileSync(outfile, 'utf8');
 rmSync(outfile, { force: true });
 // ПОЛОЖИТЕЛЬНЫЙ КОНТРОЛЬ СБОРКИ: без него «ни одной ошибки» неотличимо от «собралось не то».
-if (!bundle.includes('Go to item ')) dieNotRun('в бандле нет ленты просмотрщика — собралось не то');
+if (!bundle.includes('Viewing item ')) dieNotRun('в бандле нет просмотрщика — собралось не то');
 if (!bundle.includes('no image')) dieNotRun('в бандле нет примитива плитки — собралось не то');
 
 let cssDir = [];
@@ -270,17 +273,18 @@ if (hasZoom) {
 head('ряд просмотрщика — сквозной по обеим полосам');
 const rowFrom = async (sel) => {
   await page.locator(sel).evaluate((n) => n.click());
-  await page.waitForSelector('[aria-label="Go to item 1"]', { timeout: 5000 }).catch(() => {});
+  await page.waitForSelector('[data-media-viewer]', { timeout: 5000 }).catch(() => {});
   const state = await page.evaluate(() => {
-    const strip = [...document.querySelectorAll('button[aria-label^="Go to item "]')];
-    const active = strip.findIndex((b) => b.getAttribute('aria-current') === 'true');
-    return { total: strip.length, active };
+    const viewer = document.querySelector('[data-media-viewer]');
+    const m = /Viewing item (\d+) \/ (\d+)/.exec(viewer?.textContent ?? '');
+    return {
+      total: m ? Number(m[2]) : 0,
+      active: m ? Number(m[1]) - 1 : -1,
+      strip: document.querySelectorAll('[aria-label^="Go to item "]').length,
+    };
   });
   await page.keyboard.press('Escape');
-  await page.waitForSelector('button[aria-label^="Go to item "]', {
-    state: 'detached',
-    timeout: 5000,
-  }).catch(() => {});
+  await page.waitForSelector('[data-media-viewer]', { state: 'detached', timeout: 5000 }).catch(() => {});
   return state;
 };
 
@@ -289,6 +293,7 @@ if (hasZoom) {
   ck(fromA.total === 4, 'открытый из ПЕРВОЙ полосы ряд держит все 4 картинки обеих полос',
     `в ряду ${fromA.total}`);
   ck(fromA.active === 0, 'встал на свою картинку (первая в документе)', `активна ${fromA.active}`);
+  ck(fromA.strip === 0, 'ленты миниатюр в просмотрщике нет', `миниатюр ${fromA.strip}`);
 
   const fromB = await rowFrom('[data-cell="b1"] button[aria-label="zoom front render"]');
   ck(fromB.total === 4, 'открытый из ВТОРОЙ полосы ряд тот же самый', `в ряду ${fromB.total}`);
