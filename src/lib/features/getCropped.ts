@@ -1,5 +1,6 @@
 import { Area } from 'react-easy-crop';
 
+import { encodeWithinLimit } from './encode-within-limit';
 import { mediaProxyHeaders, mediaProxyUrl } from './media-proxy';
 
 /** Where to fetch the pixels from, and whether that is the proxy (which may want auth headers). */
@@ -251,17 +252,6 @@ async function getRotatedImage(imageSrc: string, rotation: number): Promise<HTML
    предел — меняются оба; разойдясь, они разойдутся безопасно: сервер откажет, как и раньше. */
 const MAX_UPLOAD_IMAGE_BYTES = 28 * 1024 * 1024;
 
-/* КАЧЕСТВО WEBP. Была 1.0 — то есть «без потерь на глаз» ценой веса, сравнимого с PNG (замерено:
-   на 16 Мпикс 1.0 даёт 22 МБ против 4 МБ у 0.92). 0.92 — предел, за которым артефактов ещё не
-   видно, а вес падает впятеро; для витринного снимка это правильная сторона обмена. */
-const WEBP_QUALITY = 0.92;
-
-/** Вес данных в `data:`-адресе. Base64 — четыре символа на три байта, хвост `=` съедается полом. */
-function dataUrlBytes(dataUrl: string): number {
-  const base64 = dataUrl.split('base64,')[1] ?? '';
-  return Math.floor((base64.length * 3) / 4);
-}
-
 /**
  * WHERE THE CUT FELL IN THE SOURCE — fractions (0..1) of the source AS ROTATED by `rotation`
  * (0/90/180/270, clockwise, the turn `getCroppedImg` applies before cutting). A screen that pins
@@ -285,10 +275,14 @@ export default async function getCroppedImg(
     normaliseImageFormat(format) ?? (await sourceImageFormat(imageSrc)) ?? 'image/jpeg';
   const rotatedCanvas = await getRotatedImage(imageSrc, rotation);
   const rotatedImage = new Image();
-  rotatedImage.src = rotatedCanvas.toDataURL();
+  const rotatedUrl = rotatedCanvas.toDataURL();
+  // An engine that cannot back a canvas this big writes `data:,` — the image would never load.
+  if (rotatedUrl.length < 32) throw new Error('the image is too large to edit here');
+  rotatedImage.src = rotatedUrl;
 
-  await new Promise((resolve) => {
+  await new Promise((resolve, reject) => {
     rotatedImage.onload = resolve;
+    rotatedImage.onerror = () => reject(new Error('the image did not decode'));
   });
 
   const canvas = document.createElement('canvas');
@@ -327,17 +321,29 @@ export default async function getCroppedImg(
     );
   }
 
-  const quality = outFormat === 'image/webp' ? WEBP_QUALITY : 0.95;
-  const dataUrl = canvas.toDataURL(outFormat, quality);
+  /* ═══ ПЕРЕВЕС ЛЕЧИТСЯ ФОРМАТОМ, А НЕ КАЧЕСТВОМ ═══════════════════════════════════════════
+     У PNG ручки качества нет вовсе, и сжать переросший кадр нечем — кроме как записать его WebP'ом,
+     у которого альфа ТОЖЕ есть. Safari WebP не пишет вовсе (молча отдаёт PNG), поэтому вес и формат
+     смотрятся у ЗАПИСАННОГО, а последний шаг — JPEG, только для непрозрачного кадра. Подробно —
+     `encode-within-limit.ts`. */
+  return encodeWithinLimit(
+    (type, quality) => canvas.toDataURL(type, quality),
+    outFormat,
+    () => canvasHasAlpha(canvas),
+    MAX_UPLOAD_IMAGE_BYTES,
+  );
+}
 
-  /* ═══ ПЕРЕВЕС PNG ЛЕЧИТСЯ ФОРМАТОМ, А НЕ КАЧЕСТВОМ ═══════════════════════════════════════
-     У PNG ручки качества нет вовсе: `toDataURL('image/png', q)` игнорирует `q`, и сжать
-     переросший кроп нечем — кроме как записать его WebP'ом, у которого альфа ТОЖЕ есть. Обмен
-     честный: прозрачность (ради неё вся правка) остаётся, вес падает в разы. JPEG сюда не
-     годится по определению — он и был тем, что альфу убивало.
-     Не влезло и это — отдаём PNG как есть: лишиться качества, не влезши всё равно, значит
-     заплатить ни за что; отказ придёт с загрузки ровно тем же сообщением, что и раньше. */
-  if (outFormat !== 'image/png' || dataUrlBytes(dataUrl) <= MAX_UPLOAD_IMAGE_BYTES) return dataUrl;
-  const asWebp = canvas.toDataURL('image/webp', WEBP_QUALITY);
-  return dataUrlBytes(asWebp) <= MAX_UPLOAD_IMAGE_BYTES ? asWebp : dataUrl;
+/** Any see-through pixel, judged on a small copy: a full read of a 27 Mpx canvas costs 100+ MB. */
+function canvasHasAlpha(canvas: HTMLCanvasElement): boolean {
+  const k = Math.min(1, 256 / Math.max(canvas.width, canvas.height));
+  const probe = document.createElement('canvas');
+  probe.width = Math.max(1, Math.round(canvas.width * k));
+  probe.height = Math.max(1, Math.round(canvas.height * k));
+  const ctx = probe.getContext('2d');
+  if (!ctx) return true;
+  ctx.drawImage(canvas, 0, 0, probe.width, probe.height);
+  const data = ctx.getImageData(0, 0, probe.width, probe.height).data;
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 255) return true;
+  return false;
 }

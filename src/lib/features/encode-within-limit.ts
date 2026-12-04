@@ -1,0 +1,56 @@
+/*
+ * ═══ КОДЕК — ПО ТОМУ, ЧТО ДВИЖОК ЗАПИСАЛ, А НЕ ПО ТОМУ, ЧТО У НЕГО ПРОСИЛИ ════════════════════
+ *
+ * Safari не умеет писать WebP из канваса: `toDataURL('image/webp')` молча отдаёт PNG. Старый
+ * снимок 4656×5820 (WebP в бакете) после поворота уезжал PNG'ом ~33 МБ при потолке загрузки
+ * 28 МиБ — и поворот в Safari кончался отказом загрузки. Проверка веса смотрела на ЗАПРОШЕННЫЙ
+ * формат («webp — значит уже сжато») и перевеса не видела.
+ *
+ * Здесь: вес считается у того, что реально записано; не влезло — сперва WebP (альфа остаётся;
+ * только там, где движок его пишет), потом JPEG — и только для непрозрачной картинки, потому что
+ * JPEG и есть то, что прозрачность убивает. Не влезло ничего — отдаётся первая запись как есть,
+ * и отказ приходит с загрузки тем же словом, что и раньше.
+ */
+
+/** The MIME a `data:` url really carries. */
+export function dataUrlFormat(dataUrl: string): string | undefined {
+  return /^data:([a-z]+\/[a-z0-9.+-]+)[;,]/i.exec(dataUrl)?.[1]?.toLowerCase();
+}
+
+/** Bytes inside a base64 `data:` url (4 chars per 3 bytes). */
+export function dataUrlBytes(dataUrl: string): number {
+  const base64 = dataUrl.split('base64,')[1] ?? '';
+  return Math.floor((base64.length * 3) / 4);
+}
+
+/* КАЧЕСТВО WEBP 0.92: на 16 Мпикс 1.0 даёт 22 МБ против 4 МБ у 0.92, а артефактов ещё не видно. */
+export const WEBP_QUALITY = 0.92;
+const JPEG_QUALITY = 0.92;
+
+const qualityOf = (type: string) =>
+  type === 'image/webp' ? WEBP_QUALITY : type === 'image/jpeg' ? JPEG_QUALITY : undefined;
+
+/**
+ * Encode with `encode` (a canvas `toDataURL`), staying under `limit` bytes where a codec allows.
+ * `hasAlpha` is asked only when JPEG is the last resort.
+ */
+export function encodeWithinLimit(
+  encode: (type: string, quality?: number) => string,
+  wanted: string,
+  hasAlpha: () => boolean,
+  limit: number,
+): string {
+  const first = encode(wanted, wanted === 'image/jpeg' ? 0.95 : qualityOf(wanted));
+  if (dataUrlBytes(first) <= limit) return first;
+
+  const wrote = dataUrlFormat(first);
+  const fits = (type: string) => {
+    const out = encode(type, qualityOf(type));
+    return dataUrlFormat(out) === type && dataUrlBytes(out) <= limit ? out : undefined;
+  };
+  // WebP keeps alpha; asked again only if neither the request nor the write already was WebP.
+  const asWebp = wanted !== 'image/webp' && wrote !== 'image/webp' ? fits('image/webp') : undefined;
+  if (asWebp) return asWebp;
+  const asJpeg = wrote !== 'image/jpeg' && !hasAlpha() ? fits('image/jpeg') : undefined;
+  return asJpeg ?? first;
+}

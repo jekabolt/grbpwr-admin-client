@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // УТВЕРЖДАЕТ «один просмотрщик» (viewer-unify, мокап https://claude.ai/artifact/1PhkQ7Z6DSxXdapBBur5z3):
 //
-//   П1 — на телефоне полоса внизу ОДНА: adjust · crop · draw · info · more;
+//   П1 — на телефоне полоса внизу ОДНА: adjust · crop · draw · details; ленты превью нет нигде;
 //   П2 — режим открывает панель ПОД снимком (снимок ужимается, ничего не висит поверх кадра), а
 //        сверху `cancel · <режим> · save`; adjust — три чипа, один большой ползунок и reset;
 //        draw — точки цвета, thin/thick, undo/clear; crop — чипы crop | expand и пропорции;
@@ -9,7 +9,10 @@
 //   П4 — `save` при двери `onReplace` спрашивает replace here / save copy, и `replace here` отдаёт
 //        хозяину запечённые байты;
 //   П5 — десктоп: режимы — кнопки наверху, панель режима справа от снимка, как details;
-//   П6 — окно указаний тех-карты — тот же просмотрщик в режиме `callouts`.
+//   П6 — окно указаний тех-карты — тот же просмотрщик в режиме `callouts`;
+//   П7 — `more` нет: download · copy url · original — кнопки наверху `details` (иконка «share»);
+//   П8 — expand: схваченный левый верхний уголок стоит НА углу рамки, пока его тянут вверх-влево
+//        (был на 23px ниже: `press:` у кнопки переписывал translate), fill-строка влезает в панель.
 //
 //   node scripts/viewer-modes-probe.mjs                 (нужен `yarn build` — берётся его CSS)
 //   node scripts/viewer-modes-probe.mjs --shots=<dir>   ещё и снимки экрана в каталог
@@ -209,7 +212,8 @@ const words = (page, sel) =>
   await shot(page, 'phone-1-view');
 
   const strip = await words(page, '[role=toolbar][aria-label="Media tools"] button');
-  ck(strip.join(' · ') === 'adjust · crop · draw · info · more', 'П1 полоса', strip.join(' · '));
+  ck(strip.join(' · ') === 'adjust · crop · draw · details', 'П1 полоса', strip.join(' · '));
+  ck(!(await page.$('[aria-label^="Go to item"]')), 'П1 ленты превью нет');
 
   await page.click('[role=toolbar] button:has-text("adjust")');
   await page.waitForSelector('[data-probe=viewer-mode-panel]');
@@ -321,6 +325,57 @@ const words = (page, sel) =>
   await page.waitForTimeout(600);
   await shot(page, 'desk-3-expand');
   ck((await mode(page)) === 'frame', 'П5 expand открыт');
+
+  // П8: тянем левый верхний уголок вверх-влево и меряем его, ПОКА кнопка мыши зажата.
+  await page.waitForSelector('[data-probe=handle-nw]');
+  const nw = await page.$eval('[data-probe=handle-nw]', (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  const corner = () =>
+    page.evaluate(() => {
+      const f = document.querySelector('.frame-editor-expand-frame').getBoundingClientRect();
+      const h = document.querySelector('[data-probe=handle-nw]').getBoundingClientRect();
+      return { dx: h.left + h.width / 2 - f.left, dy: h.top + h.height / 2 - f.top };
+    });
+  await page.mouse.move(nw.x, nw.y);
+  await page.mouse.down();
+  await page.mouse.move(nw.x - 60, nw.y - 60, { steps: 6 });
+  const held = await corner();
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const after = await corner();
+  ck(
+    Math.abs(held.dx) < 1.5 && Math.abs(held.dy) < 1.5,
+    'П8 уголок на углу рамки во время растяжения вверх-влево',
+    `${held.dx.toFixed(1)}, ${held.dy.toFixed(1)}`,
+  );
+  ck(
+    Math.abs(after.dx) < 1.5 && Math.abs(after.dy) < 1.5,
+    'П8 уголок на углу после',
+    `${after.dx.toFixed(1)}, ${after.dy.toFixed(1)}`,
+  );
+  const fill = await page.evaluate(() => {
+    const row = document.querySelector('[data-probe=fill-row]');
+    const aside = row?.closest('aside');
+    const cells = [...(row?.children ?? [])].map((c) => c.getBoundingClientRect().right);
+    return aside ? { right: Math.max(...cells), edge: aside.getBoundingClientRect().right } : null;
+  });
+  ck(!!fill && fill.right <= fill.edge, 'П8 fill-строка в панели', JSON.stringify(fill));
+  await page.click('aside button:has-text("cancel")');
+  await page.waitForTimeout(300);
+
+  // П7: `more` нет, его двери — наверху `details`.
+  ck(!(await page.$('[aria-label="more"]')), 'П7 кнопки more нет');
+  await page.click('[data-probe=viewer-details]');
+  await page.waitForSelector('[data-probe=viewer-details-actions]');
+  await shot(page, 'desk-4-details');
+  const doors = await words(page, '[data-probe=viewer-details-actions] button');
+  ck(
+    doors.join(' · ') === 'download · copy url · original',
+    'П7 двери в details',
+    doors.join(' · '),
+  );
   ck(errors.length === 0, 'нет ошибок страницы', errors.join(' | '));
   await page.close();
 }
