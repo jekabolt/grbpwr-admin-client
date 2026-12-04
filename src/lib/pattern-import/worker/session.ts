@@ -164,6 +164,7 @@ import { byMeasureSeeds, codeTextSeeds } from '../pieces/seeds';
 import { locatePrintedFragments } from '../pieces/ink-contour/located-fragments';
 import { selectPrintedContours } from '../pieces/ink-contour/select';
 import { applySharedOutlineChoices, reviewSharedOutlines } from '../pieces/shared-outline';
+import { verifySelectedCorners } from '../pieces/guard/ordered-corner';
 import { judgePdfFamilies } from '../pieces/guard';
 import {
   applyPrintedSizes,
@@ -1778,6 +1779,7 @@ export class Session {
         expected?.n,
         opts.variant,
       );
+      families = verifySelectedCorners(families, base, run, this.guardPages ?? []);
     }
     // VARIANTS: the pieces a model's own label block claims (D3: inside exactly one piece AND
     // beside its texts), read afresh on this run's fill — a claimed piece is left out of another

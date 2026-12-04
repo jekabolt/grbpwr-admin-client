@@ -118,6 +118,10 @@ function corner(at: RingAt, i: number, near: Near, size: string): Fault | undefi
 
 const wrap = (i: number, n: number) => ((i % n) + n) % n;
 
+// Keep the actual tested corner on the specific ring. The extrapolated fault
+// position may be nearer a different branch of the outline.
+export const cornerOrigins = new WeakMap<Fault, { ring: readonly PtMm[]; index: number }>();
+
 export function shapeFaults(ring: readonly PtMm[], near: Near, size: string) {
   const pts = samples(ring, 0.5, true),
     n = pts.length;
@@ -139,7 +143,11 @@ export function shapeFaults(ring: readonly PtMm[], near: Near, size: string) {
       if (used[i]) continue;
       for (let j = -16; j <= 16; j++) used[wrap(i + j, n)] = 1;
       const issue = corner(at, i, near, size);
-      if (issue) faults.push(issue);
+      if (issue) {
+        if (issue.kind === 'corner_miss' || issue.kind === 'corner_over')
+          cornerOrigins.set(issue, { ring, index: i });
+        faults.push(issue);
+      }
     }
   }
   const turns = pts.map((_, i) => turn(i, 2));

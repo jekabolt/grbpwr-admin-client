@@ -95,7 +95,7 @@ function samePen(a: Key, b: Key) {
 
 // The PDF adapter's fill tolerance may represent a long shallow curve with one chord.
 // Recover the original cubic for this measurement without changing the piece geometry.
-function strokePoints(s: Stroke, budget: WorkBudget) {
+function strokePoints(s: Stroke, budget: WorkBudget, precision?: number) {
   if (!s.curves?.length) return s.pts;
   const pts: PtMm[] = [s.pts[0]];
   let i = 0;
@@ -104,9 +104,22 @@ function strokePoints(s: Stroke, budget: WorkBudget) {
     const a = s.pts[c.from],
       b = s.pts[c.to],
       n = Math.max(8, Math.min(2000, Math.floor(dist(a, c.c1) + dist(c.c1, c.c2) + dist(c.c2, b))));
-    budget.spend(n, 'PDF curve samples');
-    for (let j = 1; j <= n; j++) {
-      const t = j / n,
+    // Linear interpolation on each t interval deviates by at most max|B″| / (8n²).
+    const curvature = (p: PtMm, q: PtMm, r: PtMm) =>
+      Math.hypot(p.x - 2 * q.x + r.x, p.y - 2 * q.y + r.y);
+    const count = precision
+      ? Math.max(
+          n,
+          Math.ceil(
+            Math.sqrt(
+              (0.75 * Math.max(curvature(a, c.c1, c.c2), curvature(c.c1, c.c2, b))) / precision,
+            ),
+          ),
+        )
+      : n;
+    budget.spend(count, 'PDF curve samples');
+    for (let j = 1; j <= count; j++) {
+      const t = j / count,
         u = 1 - t;
       pts.push({
         x: u ** 3 * a.x + 3 * u * u * t * c.c1.x + 3 * u * t * t * c.c2.x + t ** 3 * b.x,
@@ -249,12 +262,18 @@ function matchStyles(page: GuardPage, keys: Key[]) {
 const nativeAxes = new WeakMap<GuardPage, Map<string, PtMm[][]>>();
 
 /** Visible centre lines directly assigned to one legend pen on this page. */
-export function visibleSizeAxes(page: GuardPage, label: string, budget: WorkBudget) {
+export function visibleSizeAxes(
+  page: GuardPage,
+  label: string,
+  budget: WorkBudget,
+  unmaskedOnly = false,
+) {
   const keys = page.printedDashes;
   if (!keys?.some((k) => k.size === label)) return [];
   let cache = nativeAxes.get(page);
   if (!cache) nativeAxes.set(page, (cache = new Map()));
-  const saved = cache.get(label);
+  const cacheKey = JSON.stringify([label, unmaskedOnly]);
+  const saved = cache.get(cacheKey);
   if (saved) return saved;
   const lines: PtMm[][] = [];
   const { twins, keyFor } = matchStyles(page, keys);
@@ -263,15 +282,40 @@ export function visibleSizeAxes(page: GuardPage, label: string, budget: WorkBudg
     if (
       !key ||
       key.size !== label ||
+      (unmaskedOnly && !!stroke.masks?.length) ||
       twins.get(key)?.length !== 1 ||
       !stroke.clip ||
       stroke.background
     )
       continue;
-    for (const span of visibleMarks(stroke, strokePoints(stroke, budget), page.pose, 1, budget))
-      if (span.length >= 2) lines.push(span);
+    const t = page.pose.toSheet;
+    const precision = unmaskedOnly ? 0.0001 / Math.hypot(t.a, t.b, t.c, t.d) : undefined;
+    const spans = visibleMarks(
+      stroke,
+      strokePoints(stroke, budget, precision),
+      page.pose,
+      1,
+      budget,
+    );
+    // Clipping can leave the beginning and end of the same closed PDF subpath
+    // in separate spans. Its original seam is consecutive in drawing order.
+    if (unmaskedOnly && stroke.closed && spans.length > 1) {
+      const first = spans[0],
+        last = spans[spans.length - 1];
+      const start = stroke.pts[0],
+        t = page.pose.toSheet;
+      const seam = {
+        x: t.a * start.x + t.c * start.y + t.e,
+        y: t.b * start.x + t.d * start.y + t.f,
+      };
+      if (dist(first[0], seam) < 1e-8 && dist(last[last.length - 1], seam) < 1e-8) {
+        spans[0] = last.concat(first.slice(1));
+        spans.pop();
+      }
+    }
+    for (const span of spans) if (span.length >= 2) lines.push(span);
   }
-  cache.set(label, lines);
+  cache.set(cacheKey, lines);
   return lines;
 }
 
