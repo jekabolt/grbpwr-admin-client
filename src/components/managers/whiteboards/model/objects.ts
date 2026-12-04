@@ -114,13 +114,13 @@ export function reorder(items: BoardObject[], ids: Set<string>, forward: boolean
   // The renderer paints section backgrounds below all content. One step crosses a
   // visible sibling in the same band, even if a section was inserted between them.
   if (items.some((o) => o.kind === 'section') && items.some((o) => o.kind !== 'section')) {
-    const sections = reorder(
+    const sections = reorderBand(
       items.filter((o) => o.kind === 'section'),
       ids,
       forward,
       toEnd,
     );
-    const content = reorder(
+    const content = reorderBand(
       items.filter((o) => o.kind !== 'section'),
       ids,
       forward,
@@ -131,6 +131,15 @@ export function reorder(items: BoardObject[], ids: Set<string>, forward: boolean
     const next = items.map((o) => (o.kind === 'section' ? sections[s++] : content[c++]));
     return next.every((o, i) => o === items[i]) ? items : next;
   }
+  return reorderBand(items, ids, forward, toEnd);
+}
+
+function reorderBand(
+  items: BoardObject[],
+  ids: Set<string>,
+  forward: boolean,
+  toEnd: boolean,
+): BoardObject[] {
   const selected = (o: BoardObject) => ids.has(o.id) && !o.locked;
   const order = forward ? items.slice() : items.slice().reverse();
   if (toEnd) order.sort((a, b) => Number(selected(a)) - Number(selected(b)));
