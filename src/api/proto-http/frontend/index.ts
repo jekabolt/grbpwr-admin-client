@@ -944,7 +944,9 @@ export type ShopProfile = {
   baseCurrency: string | undefined;
   // stripe_account_id is the connected account Stripe.js loads with (Connect only).
   stripeAccountId: string | undefined;
-  // stripe_publishable_key is the shop's own key (own keys); empty with Connect = the platform key.
+  // stripe_publishable_key is the key Stripe.js loads with: the storefront team's own (its env
+  // config, live or test as its checkout runs), a team's own key (own keys), or the platform key
+  // (Connect, with stripe_account_id). Empty = checkout off.
   stripePublishableKey: string | undefined;
   // open: the shop takes orders; false = draw a closed page.
   open: boolean | undefined;
@@ -954,6 +956,9 @@ export type ShopProfile = {
   website: string | undefined;
   // stripe_mode: "live" or "test"; empty = checkout off.
   stripeMode: string | undefined;
+  // pack is the storefront's code pack this shop draws with: "grbpwr" for the storefront team,
+  // empty = the shared template alone. Brands do not choose it.
+  pack: string | undefined;
 };
 
 // ShopColors are the brand colours ("#rrggbb").
