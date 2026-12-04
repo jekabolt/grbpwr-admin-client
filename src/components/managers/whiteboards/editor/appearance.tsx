@@ -55,7 +55,9 @@ function Paint({
             className='size-5'
             style={{ backgroundColor: color }}
             onClick={() => apply(color)}
-          />
+          >
+            <span className='sr-only'>{name}</span>
+          </Button>
         ))}
       </div>
       <Button
