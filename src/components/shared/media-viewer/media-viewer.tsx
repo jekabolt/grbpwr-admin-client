@@ -8,7 +8,6 @@ import { cn } from 'lib/utility';
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -21,17 +20,14 @@ import {
   Drawer,
   EmptyCell,
   FoldCaret,
-  GenericPopover,
   ArrowRightIcon,
   ChatBubbleIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
-  DotsHorizontalIcon,
   DownloadIcon,
   ExternalLinkIcon,
   Half2Icon,
-  InfoCircledIcon,
   Pencil1Icon,
   PlusIcon,
   RotateCounterClockwiseIcon,
@@ -60,7 +56,7 @@ import {
 export interface MediaViewerItem {
   /** Large source shown on the stage. */
   src: string;
-  /** Small source for the filmstrip / grid (falls back to src). */
+  /** Small source for grids and previews (falls back to src). */
   thumbnail?: string;
   /** Inferred from the url when omitted. */
   type?: 'image' | 'video';
@@ -69,8 +65,6 @@ export interface MediaViewerItem {
   /** Compact placeholder shown while an image rendition loads. */
   pixelPreview?: string;
   blurhash?: string;
-  /** Short word stamped on the filmstrip thumb (`new`). */
-  badge?: string;
   /**
    * Всё, что бакет знает о файле. Панель сведений в просмотрщике появилась потому, что до неё
    * эти цифры жили в отдельном диалоге `PreviewMedia`, который открывался ВМЕСТО просмотрщика и
@@ -107,7 +101,7 @@ export function mediaFullViewerSrc(m: common_MediaFull): string {
   );
 }
 
-/** Map a proto `common_MediaFull` to a viewer item (full-size preferred, thumb for the strip). */
+/** Map a proto `common_MediaFull` to a viewer item (full-size preferred, thumb for previews). */
 export function mediaFullToViewerItem(m: common_MediaFull): MediaViewerItem {
   const media = m.media;
   const src = mediaFullViewerSrc(m);
@@ -244,8 +238,8 @@ function itemSize(item?: MediaViewerItem): { width?: number; height?: number } {
 
 /**
  * An owner action in a shape both layouts can draw. `bar` (the default): a word in the desktop
- * top bar, a row of `more` on the phone — the phone strip is the same five columns everywhere.
- * `place: 'more'`: a row of `more` on both.
+ * top bar, a button at the top of `details` on the phone — the phone strip is the same columns
+ * everywhere. `place: 'more'`: a button at the top of `details` on both.
  */
 export interface ViewerTool {
   key: string;
@@ -330,8 +324,8 @@ export function ViewerAction({
 }
 
 /**
- * The same skin for a trigger that is not this component (the desktop `more` popover trigger is
- * Radix's own button — a `ViewerAction` inside it would nest one button in another).
+ * The same skin for a trigger that is not this component (a Radix trigger is its own button — a
+ * `ViewerAction` inside it would nest one button in another).
  */
 export function viewerActionClass(selected?: boolean, className?: string) {
   return cn(
@@ -369,11 +363,11 @@ interface MediaViewerProps {
   actions?: (item: MediaViewerItem, index: number) => ReactNode;
   /**
    * Structured owner actions (see `ViewerTool`). Desktop draws the `bar` ones exactly like
-   * `actions`; the phone puts them in the bottom tool bar and the `more` sheet. Free-form
+   * `actions`; the phone puts them at the top of the `details` sheet. Free-form
    * `actions` still render on the phone, in the top chrome.
    */
   tools?: (item: MediaViewerItem, index: number) => ViewerTool[];
-  /** A one-line strip above the filmstrip (the library's «saved» bar). */
+  /** A one-line strip above the tool bar (the library's «saved» bar). */
   notice?: ReactNode;
   /**
    * Переход по ссылке из раздела «used in». Отдан наружу, потому что маршрутизатора здесь нет и
@@ -451,12 +445,28 @@ function RotateGlyph() {
   return <RotateCounterClockwiseIcon className='size-4 -scale-x-100' />;
 }
 
+/** Details: a box open at the top with an arrow out of it — straight lines, sharp corners. */
+function ShareGlyph({ className }: { className?: string }) {
+  return (
+    <svg viewBox='0 0 15 15' aria-hidden className={cn('size-4', className)}>
+      <path
+        d='M5 5.5H3v8h9v-8h-2M7.5 9.5V1.5M5 4l2.5-2.5L10 4'
+        fill='none'
+        stroke='currentColor'
+        strokeWidth='1'
+        strokeLinecap='square'
+        strokeLinejoin='miter'
+      />
+    </svg>
+  );
+}
+
 /**
  * ═══ УКАЗАНИЯ — РЕЖИМ ТОГО ЖЕ ПРОСМОТРЩИКА (viewer-unify V4) ══════════════════════════════════
  *
  * Раньше у снимка с выносками было своё окно (`AnnotationZoomDialog`): свой тёмный фон, своя шапка,
  * свои стрелки — второй просмотрщик рядом с этим, с другим набором дверей. Теперь окно указаний —
- * это ЭТОТ просмотрщик в режиме `callouts`: та же полоса, тот же `more`, тот же выход.
+ * это ЭТОТ просмотрщик в режиме `callouts`: та же полоса, тот же `details`, тот же выход.
  *
  * Чем режим отличается от остальных: правка в нём ЖИВАЯ (каждая выноска уходит хозяину сразу, как
  * и раньше), поэтому `cancel · save` у него нет — снимать нечего. Он же — режим ДОМА: кадр с
@@ -495,7 +505,6 @@ export function MediaViewer({
   const isMobile = useIsMobileViewer();
   /** Phone: a tap on the stage hides the chrome, so only the picture remains. */
   const [chromeHidden, setChromeHidden] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   /** Where `cancel` and a new frame land: the callouts, when the picture has them. */
   const home: ViewerMode | null = callouts ? 'callouts' : null;
   const [mode, setMode] = useState<ViewerMode | null>(home);
@@ -512,7 +521,6 @@ export function MediaViewer({
   useEffect(() => {
     if (open) return;
     setChromeHidden(false);
-    setMoreOpen(false);
   }, [open]);
   useEffect(() => () => clearTimeout(tapTimer.current), []);
   const count = items.length;
@@ -652,7 +660,6 @@ export function MediaViewer({
     (next: ViewerMode, kind?: FrameEditorKind) => {
       if (!stageLive && next !== 'callouts') return;
       setShowMeta(false);
-      setMoreOpen(false);
       setChromeHidden(false);
       if (kind) setFrameKind(kind);
       setMode(next);
@@ -690,7 +697,7 @@ export function MediaViewer({
    *
    * Копия — это ВСЕГДА новая вещь, а не файл в «загрузках»: у полосы она новая картинка рядом
    * (`onSaveAsPicture`, её род наследуется), у всех остальных — новое медиа библиотеки. Скачать
-   * исходник по-прежнему можно, но это дверь `more`, а не исход правки.
+   * исходник по-прежнему можно, но это дверь в `details`, а не исход правки.
    */
   const uploadMedia = useUploadMedia();
   const [choice, setChoice] = useState<{ dataUrl: string; item: MediaViewerItem } | null>(null);
@@ -782,13 +789,6 @@ export function MediaViewer({
     if (e.target === e.currentTarget) onOpenChange(false);
   };
 
-  // Keep the active filmstrip thumb in view as the index moves.
-  const activeThumbRef = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    if (!open) return;
-    activeThumbRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' });
-  }, [safeIndex, open]);
-
   if (!current) return null;
 
   const type = activeType as 'image' | 'video';
@@ -831,11 +831,11 @@ export function MediaViewer({
       : null;
 
   /**
-   * `more`: the viewer's own rare doors, then the screen's. On the phone the screen's `bar` tools
-   * land here too — the strip is the SAME five columns on every screen, and a screen that wants a
-   * door of its own gets a row here, not a sixth column.
+   * The rare doors live at the top of `details`: the viewer's own, then the screen's. On the phone
+   * the screen's `bar` tools land here too — the strip is the SAME columns on every screen, and a
+   * screen that wants a door of its own gets a button here, not another column.
    */
-  const moreRows: MoreRow[] = [
+  const panelActions: PanelAction[] = [
     {
       key: 'download',
       label: 'download',
@@ -854,7 +854,7 @@ export function MediaViewer({
             icon: <RotateGlyph />,
             disabled: !stageLive,
             onClick: rotateStep,
-          } satisfies MoreRow,
+          } satisfies PanelAction,
         ]
       : []),
     {
@@ -867,13 +867,13 @@ export function MediaViewer({
     },
     {
       key: 'open-original',
-      label: 'open original',
+      label: 'original',
       icon: <ExternalLinkIcon className='size-4' />,
       disabled: !originalUrl,
       onClick: () => window.open(originalUrl, '_blank', 'noopener,noreferrer'),
     },
     ...(isMobile ? ownerTools : ownerTools.filter((t) => t.place === 'more')).map(
-      (t): MoreRow => ({
+      (t): PanelAction => ({
         key: t.key,
         label: t.label,
         icon: t.icon,
@@ -1033,33 +1033,17 @@ export function MediaViewer({
               ))}
               {/* One copy of the free-form actions: here on desktop, in the phone row above. */}
               {!isMobile && !editing && actions?.(current, safeIndex)}
-              {current.meta && (
-                <ViewerAction
-                  aria-pressed={showMeta}
-                  selected={showMeta}
-                  disabled={editing}
-                  onClick={() => setShowMeta((v) => !v)}
-                >
-                  details
-                </ViewerAction>
-              )}
-              {!isMobile && (
-                <GenericPopover
-                  noTail
-                  open={moreOpen}
-                  onOpenChange={setMoreOpen}
-                  openElement='more'
-                  triggerProps={{
-                    className: viewerActionClass(moreOpen),
-                    disabled: editing,
-                    'aria-label': 'more',
-                  }}
-                  contentProps={{ align: 'end', sideOffset: 4 }}
-                  className='px-2 text-textColor'
-                >
-                  <MoreRows rows={moreRows} open={moreOpen} onDone={() => setMoreOpen(false)} />
-                </GenericPopover>
-              )}
+              <ViewerAction
+                aria-label='details'
+                title='details'
+                aria-pressed={showMeta}
+                selected={showMeta}
+                data-probe='viewer-details'
+                disabled={editing}
+                onClick={() => setShowMeta((v) => !v)}
+              >
+                <ShareGlyph />
+              </ViewerAction>
               <Dialog.Close asChild>
                 <Close
                   aria-label='Close viewer'
@@ -1075,8 +1059,12 @@ export function MediaViewer({
                 <div className='flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-2 pb-2'>
                   {callouts.stage}
                 </div>
-                {showMeta && current.meta && !isMobile && (
-                  <MetaPanel meta={current.meta} onUsageNavigate={onUsageNavigate} />
+                {showMeta && !isMobile && (
+                  <MetaPanel
+                    meta={current.meta}
+                    actions={panelActions}
+                    onUsageNavigate={onUsageNavigate}
+                  />
                 )}
               </div>
               {/* Light band: the system's chips are drawn for a white ground, and a second,
@@ -1288,8 +1276,12 @@ export function MediaViewer({
                   </ModeDock>
                 )}
 
-                {!editing && showMeta && current.meta && !isMobile && (
-                  <MetaPanel meta={current.meta} onUsageNavigate={onUsageNavigate} />
+                {!editing && showMeta && !isMobile && (
+                  <MetaPanel
+                    meta={current.meta}
+                    actions={panelActions}
+                    onUsageNavigate={onUsageNavigate}
+                  />
                 )}
               </div>
 
@@ -1339,7 +1331,7 @@ export function MediaViewer({
             <>
               {notice && <div className={cn('shrink-0', chromeClass)}>{notice}</div>}
 
-              {/* Phone: position and size right above the strip. */}
+              {/* Phone: the size right above the tool bar. */}
               <div
                 className={cn(
                   'flex shrink-0 items-baseline justify-end gap-2 px-4 pt-2 text-micro uppercase tracking-label tabular-nums lg:hidden',
@@ -1348,72 +1340,6 @@ export function MediaViewer({
               >
                 <span className='text-bgColor/70'>{currentSize}</span>
               </div>
-
-              {/* Filmstrip */}
-              {hasMany && (
-                <div
-                  className={cn(
-                    'flex shrink-0 items-center gap-1.5 overflow-x-auto px-4 py-2 lg:py-3',
-                    chromeClass,
-                  )}
-                >
-                  {items.map((item, i) => {
-                    const active = i === safeIndex;
-                    const itemIsVideo = resolveViewerType(item) === 'video';
-                    return (
-                      <button
-                        key={i}
-                        ref={active ? activeThumbRef : undefined}
-                        type='button'
-                        aria-label={`Go to item ${i + 1}`}
-                        aria-current={active ? 'true' : undefined}
-                        onClick={() => onIndexChange(i)}
-                        className={cn(
-                          'relative size-12 shrink-0 overflow-hidden border transition-opacity lg:size-14',
-                          active
-                            ? 'border-bgColor opacity-100 max-lg:outline max-lg:outline-2 max-lg:-outline-offset-2 max-lg:outline-bgColor'
-                            : 'border-transparent opacity-50 hover:opacity-100',
-                        )}
-                      >
-                        {itemIsVideo ? (
-                          <video
-                            src={item.thumbnail || item.src}
-                            muted
-                            className='size-full object-cover'
-                          />
-                        ) : missing.has(item.thumbnail || item.src) ? (
-                          /* Тот же набор павших адресов, что у сцены (O-55): кадр ленты под рамкой
-                             «file missing» не рисует браузерную иконку битой картинки. */
-                          <span
-                            data-probe='viewer-strip-missing'
-                            title={FILE_MISSING_TITLE}
-                            className='flex size-full items-center justify-center bg-bgColor px-0.5 text-center text-nano uppercase leading-tight text-labelColor'
-                          >
-                            {FILE_MISSING_WORDS}
-                          </span>
-                        ) : (
-                          <img
-                            src={item.thumbnail || item.src}
-                            alt=''
-                            className='size-full bg-bgColor object-cover'
-                            onError={(e) => markMissing(e.currentTarget.getAttribute('src'))}
-                          />
-                        )}
-                        {itemIsVideo && (
-                          <span className='absolute bottom-0.5 right-0.5 bg-black/70 px-0.5 text-[8px] uppercase leading-tight'>
-                            vid
-                          </span>
-                        )}
-                        {item.badge && (
-                          <span className='absolute left-0 top-0 bg-bgColor px-0.5 text-nano uppercase leading-tight text-textColor'>
-                            {item.badge}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
 
               {/* Phone tool bar: the SAME five columns on every screen (mockup frame 1). */}
               <div
@@ -1452,23 +1378,24 @@ export function MediaViewer({
                   </ToolColumn>
                 )}
                 <ToolColumn
-                  label='info'
-                  disabled={!current.meta}
+                  label='details'
                   selected={showMeta}
                   onClick={() => setShowMeta((v) => !v)}
                 >
-                  <InfoCircledIcon className='size-5' />
-                </ToolColumn>
-                <ToolColumn label='more' selected={moreOpen} onClick={() => setMoreOpen(true)}>
-                  <DotsHorizontalIcon className='size-5' />
+                  <ShareGlyph className='size-5' />
                 </ToolColumn>
               </div>
             </>
           )}
 
-          {isMobile && current.meta && (
-            <Drawer side='bottom' open={showMeta} onOpenChange={setShowMeta} title='info'>
-              <MetaSheet meta={current.meta} size={currentSize} onUsageNavigate={onUsageNavigate} />
+          {isMobile && (
+            <Drawer side='bottom' open={showMeta} onOpenChange={setShowMeta} title='details'>
+              <MetaSheet
+                meta={current.meta}
+                size={currentSize}
+                actions={panelActions}
+                onUsageNavigate={onUsageNavigate}
+              />
             </Drawer>
           )}
 
@@ -1504,12 +1431,6 @@ export function MediaViewer({
             </SheetRow>
           </Drawer>
 
-          {isMobile && (
-            <Drawer side='bottom' open={moreOpen} onOpenChange={setMoreOpen} title='more'>
-              <MoreRows rows={moreRows} open={moreOpen} onDone={() => setMoreOpen(false)} />
-            </Drawer>
-          )}
-
           {/* Off-screen preload of the neighbouring images. */}
           {neighbours.map((n, i) => (
             <link key={i} rel='preload' as='image' href={n.src} />
@@ -1529,10 +1450,12 @@ export function MediaViewer({
  * на тёмной сцене: белая колонка сбоку от снимка светила бы в глаза ровно там, куда смотрят.
  */
 function MetaPanel({
-  meta,
+  meta = {},
+  actions,
   onUsageNavigate,
 }: {
-  meta: NonNullable<MediaViewerItem['meta']>;
+  meta?: MediaViewerItem['meta'];
+  actions: PanelAction[];
   onUsageNavigate?: (href: string) => void;
 }) {
   const [copied, setCopied] = useState<string | undefined>(undefined);
@@ -1551,6 +1474,7 @@ function MetaPanel({
       <div className='mb-1 border-b border-bgColor/20 pb-0.5 text-micro uppercase tracking-group text-bgColor/70'>
         details
       </div>
+      <PanelActions actions={actions} tone='dark' />
       <dl className='mb-3'>
         <MetaRow
           label='uploaded'
@@ -1742,58 +1666,77 @@ function SheetRow({
   );
 }
 
-/** A row of `more`: the viewer's own door or the screen's. */
-interface MoreRow {
+/** A door at the top of `details`: the viewer's own or the screen's. */
+interface PanelAction {
   key: string;
   label: string;
-  /** Said in place of the label once the row has done its thing (`copied`). */
+  /** Said in place of the label once the button has done its thing (`copied`). */
   doneLabel?: string;
   icon?: ReactNode;
   disabled?: boolean;
   danger?: boolean;
-  /** Ask once more before acting: the first tap arms the row, the second one acts. */
+  /** Ask once more before acting: the first tap arms the button, the second one acts. */
   confirm?: string;
   onClick: () => void;
 }
 
 /**
- * `more` — the phone sheet and the desktop popover draw the SAME rows, so a door never exists on
- * one screen and not the other.
+ * The doors of `details` — the desktop column and the phone sheet draw the SAME buttons, so a door
+ * never exists on one screen and not the other. Compact, one row that wraps.
  */
-function MoreRows({ rows, open, onDone }: { rows: MoreRow[]; open: boolean; onDone: () => void }) {
+function PanelActions({ actions, tone }: { actions: PanelAction[]; tone: 'dark' | 'light' }) {
   const [done, setDone] = useState<string | undefined>(undefined);
   const [armed, setArmed] = useState<string | undefined>(undefined);
   useEffect(() => {
-    if (open) return;
-    setArmed(undefined);
-    setDone(undefined);
-  }, [open]);
+    if (!done) return;
+    const t = setTimeout(() => setDone(undefined), 1200);
+    return () => clearTimeout(t);
+  }, [done]);
+  if (!actions.length) return null;
 
   return (
-    <div className='flex min-w-48 flex-col'>
-      {rows.map((r) => (
-        <SheetRow
-          key={r.key}
-          icon={r.icon}
-          danger={r.danger}
-          disabled={r.disabled}
-          onClick={() => {
-            if (r.confirm && armed !== r.key) {
-              setArmed(r.key);
-              return;
-            }
-            r.onClick();
-            if (r.doneLabel) setDone(r.key);
-            else onDone();
-          }}
-        >
-          {armed === r.key && r.confirm
-            ? r.confirm
-            : done === r.key && r.doneLabel
-              ? r.doneLabel
-              : r.label}
-        </SheetRow>
-      ))}
+    <div className='mb-3 flex flex-wrap gap-1.5' data-probe='viewer-details-actions'>
+      {actions.map((a) => {
+        const word =
+          armed === a.key && a.confirm
+            ? a.confirm
+            : done === a.key && a.doneLabel
+              ? a.doneLabel
+              : a.label;
+        const run = () => {
+          if (a.confirm && armed !== a.key) {
+            setArmed(a.key);
+            return;
+          }
+          setArmed(undefined);
+          a.onClick();
+          if (a.doneLabel) setDone(a.key);
+        };
+        return tone === 'dark' ? (
+          <ViewerAction
+            key={a.key}
+            disabled={a.disabled}
+            onClick={run}
+            className={cn('px-1.5 py-0.5', a.danger && 'text-error')}
+          >
+            {word}
+          </ViewerAction>
+        ) : (
+          <Button
+            key={a.key}
+            variant='secondary'
+            size='sm'
+            disabled={a.disabled}
+            onClick={run}
+            className={cn('min-h-11 px-2', a.danger && 'text-error')}
+          >
+            <span className='flex items-center gap-1.5'>
+              {a.icon}
+              {word}
+            </span>
+          </Button>
+        );
+      })}
     </div>
   );
 }
@@ -1802,12 +1745,14 @@ function MoreRows({ rows, open, onDone }: { rows: MoreRow[]; open: boolean; onDo
  * the bucket details folded under `technical`. Light, because it is a sheet over the page.
  */
 function MetaSheet({
-  meta,
+  meta = {},
   size,
+  actions,
   onUsageNavigate,
 }: {
-  meta: NonNullable<MediaViewerItem['meta']>;
+  meta?: MediaViewerItem['meta'];
   size?: string;
+  actions: PanelAction[];
   onUsageNavigate?: (href: string) => void;
 }) {
   const [copied, setCopied] = useState<string | undefined>(undefined);
@@ -1826,6 +1771,7 @@ function MetaSheet({
 
   return (
     <div className='flex flex-col gap-3 text-micro'>
+      <PanelActions actions={actions} tone='light' />
       <dl>
         <div className='flex justify-between gap-2 border-b border-hairline py-2'>
           <dt className={label}>size</dt>

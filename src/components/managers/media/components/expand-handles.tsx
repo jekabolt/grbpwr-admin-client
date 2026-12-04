@@ -286,9 +286,13 @@ export function ExpandHandles({
           aria-label={h.label}
           data-probe={`handle-${h.dir}`}
           disabled={disabled}
+          // Centred on its corner by negative margins, NOT by `-translate-1/2`: `Button`'s
+          // `press:translate-y-px` rewrites the translate while the handle is held, and WebKit
+          // keeps the press state for the whole drag — the grabbed handle sat half its size
+          // (23px) below the frame's top edge and the next grab pulled the frame inward.
           className={cn(
-            'group pointer-events-auto absolute z-10 flex -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center',
-            touch ? 'size-11' : 'size-8',
+            'group pointer-events-auto absolute z-10 flex touch-none items-center justify-center press:translate-none!',
+            touch ? 'size-11 -ml-5.5 -mt-5.5' : 'size-8 -ml-4 -mt-4',
             h.at,
             h.cursor,
             tone === 'dark' && 'focus-visible:outline-bgColor',

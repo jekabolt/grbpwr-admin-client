@@ -697,82 +697,86 @@ function FillControls({ editor, tone }: { editor: FrameEditor; tone: 'dark' | 'l
   const focus = tone === 'dark' ? 'focus-visible:outline-bgColor' : undefined;
 
   return (
-    <div className='flex items-center gap-1.5' aria-label='fill'>
+    // Four equal cells that share the panel's width: four fixed 44px squares plus `pick` ran past
+    // the 256px desktop column and clipped the last swatch.
+    <div className='flex min-w-0 items-center gap-1.5' aria-label='fill'>
       <Text size='micro' component='span' className={cn('mr-1 shrink-0', quiet)}>
         fill
       </Text>
-      {swatches.map((colour, index) => (
+      <div className='grid min-w-0 flex-1 grid-cols-4 gap-1.5' data-probe='fill-row'>
+        {swatches.map((colour, index) => (
+          <Button
+            key={`${colour}-${index}`}
+            type='button'
+            variant={null}
+            aria-label={index === 0 ? 'white fill' : 'edge fill'}
+            aria-pressed={!editor.picking && editor.background === colour}
+            disabled={!editor.pixels || editor.busy}
+            className={cn(
+              'flex h-11 min-w-0 cursor-pointer items-center justify-center border disabled:opacity-40',
+              rule,
+              focus,
+            )}
+            onClick={() => {
+              editor.setBackground(colour);
+              editor.setPicking(false);
+            }}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                'size-6 border border-borderColor',
+                !editor.picking &&
+                  editor.background === colour &&
+                  (tone === 'dark' ? 'outline-bgColor' : 'outline-textColor'),
+                !editor.picking &&
+                  editor.background === colour &&
+                  'outline outline-1 outline-offset-2',
+              )}
+              style={{ background: colour }}
+            />
+          </Button>
+        ))}
         <Button
-          key={`${colour}-${index}`}
           type='button'
           variant={null}
-          aria-label={index === 0 ? 'white fill' : 'edge fill'}
-          aria-pressed={!editor.picking && editor.background === colour}
+          aria-label='pick fill from image'
+          aria-pressed={editor.picking}
           disabled={!editor.pixels || editor.busy}
           className={cn(
-            'flex size-11 shrink-0 cursor-pointer items-center justify-center border disabled:opacity-40',
+            'flex min-h-11 min-w-0 cursor-pointer items-center justify-center border px-1 text-micro disabled:opacity-40',
             rule,
+            editor.picking ? ink : quiet,
             focus,
           )}
-          onClick={() => {
-            editor.setBackground(colour);
-            editor.setPicking(false);
-          }}
+          onClick={() => editor.setPicking(!editor.picking)}
+        >
+          pick
+        </Button>
+        <label
+          className={cn(
+            'relative flex h-11 min-w-0 cursor-pointer items-center justify-center border focus-within:outline focus-within:outline-2 focus-within:outline-offset-2',
+            rule,
+            tone === 'dark' ? 'focus-within:outline-bgColor' : 'focus-within:outline-textColor',
+          )}
         >
           <span
             aria-hidden
-            className={cn(
-              'size-6 border border-borderColor',
-              !editor.picking &&
-                editor.background === colour &&
-                (tone === 'dark' ? 'outline-bgColor' : 'outline-textColor'),
-              !editor.picking &&
-                editor.background === colour &&
-                'outline outline-1 outline-offset-2',
-            )}
-            style={{ background: colour }}
+            className='size-6 border border-borderColor'
+            style={{ background: editor.hoverBackground ?? editor.background }}
           />
-        </Button>
-      ))}
-      <Button
-        type='button'
-        variant={null}
-        aria-label='pick fill from image'
-        aria-pressed={editor.picking}
-        disabled={!editor.pixels || editor.busy}
-        className={cn(
-          'flex min-h-11 cursor-pointer items-center border px-3 text-micro disabled:opacity-40',
-          rule,
-          editor.picking ? ink : quiet,
-          focus,
-        )}
-        onClick={() => editor.setPicking(!editor.picking)}
-      >
-        pick
-      </Button>
-      <label
-        className={cn(
-          'relative flex size-11 shrink-0 cursor-pointer items-center justify-center border focus-within:outline focus-within:outline-2 focus-within:outline-offset-2',
-          rule,
-          tone === 'dark' ? 'focus-within:outline-bgColor' : 'focus-within:outline-textColor',
-        )}
-      >
-        <span
-          aria-hidden
-          className='size-6 border border-borderColor'
-          style={{ background: editor.hoverBackground ?? editor.background }}
-        />
-        <Input
-          type='color'
-          aria-label='custom fill'
-          value={editor.background}
-          disabled={!editor.pixels || editor.busy}
-          className='absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed'
-          onChange={(event: { target: { value: string } }) =>
-            editor.setBackground(event.target.value)
-          }
-        />
-      </label>
+          <Input
+            type='color'
+            aria-label='custom fill'
+            value={editor.background}
+            disabled={!editor.pixels || editor.busy}
+            className='absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed'
+            onChange={(event: { target: { value: string } }) =>
+              editor.setBackground(event.target.value)
+            }
+          />
+        </label>
+      </div>
     </div>
   );
 }
