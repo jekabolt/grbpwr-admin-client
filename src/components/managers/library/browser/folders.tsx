@@ -13,9 +13,11 @@ import {
   Chip,
   ChipRow,
   Close,
+  DownloadIcon,
   GenericPopover,
   Input,
   PLACEHOLDER_SURFACE,
+  Progress,
   Text,
   Tile,
 } from 'ui';
@@ -196,9 +198,8 @@ function FolderCollage({
 
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
-/** The folder's sub line: `N items · M folders · #topic`, or `zipping` while a zip is made. */
-export function folderSub(node: FolderNode, topicNames?: Map<number, string>, zipping?: boolean) {
-  if (zipping) return 'zipping';
+/** The folder's sub line: `N items · M folders · #topic`. */
+export function folderSub(node: FolderNode, topicNames?: Map<number, string>) {
   const kids = node.children.length;
   const tags = node.topicIds
     .map((id) => topicNames?.get(id))
@@ -279,6 +280,27 @@ export type FolderMenuActions = {
 
 const ROUND = { borderRadius: '50%' } as const;
 
+/** A 2px rail that creeps toward 90% while the zip link is made (the contract gives no progress). */
+function ZipRail() {
+  const [value, setValue] = useState(8);
+  useEffect(() => {
+    const start = Date.now();
+    const t = window.setInterval(() => {
+      setValue(8 + 82 * (1 - Math.exp(-(Date.now() - start) / 1500)));
+    }, 150);
+    return () => window.clearInterval(t);
+  }, []);
+  return (
+    <span className='block w-full py-1' aria-label='zipping'>
+      <Progress value={value} className='h-0.5' />
+    </span>
+  );
+}
+
+function folderSubOrRail(node: FolderNode, topicNames?: Map<number, string>, zipping?: boolean) {
+  return zipping ? <ZipRail /> : folderSub(node, topicNames);
+}
+
 /** The «⋯» popover: colour dots (none first), topic chips, download (zip), delete. */
 export function FolderMenu({
   node,
@@ -347,15 +369,17 @@ export function FolderMenu({
         )}
         <div className='flex items-center gap-2 border-t border-hairline pt-2'>
           <Button
-            variant='underline'
+            variant='simple'
             size='xs'
+            aria-label='download'
+            title='download'
             disabled={zipping}
             onClick={() => {
               setOpen(false);
               onZip();
             }}
           >
-            {zipping ? 'zipping' : 'download'}
+            <DownloadIcon className='size-3.5' />
           </Button>
           {!!zipBytes && (
             <Text size='micro' variant='label' component='span' className='tabular-nums'>
@@ -425,7 +449,7 @@ export function FolderTile({
         media={<FolderCollage node={node} filter={filter} scrollRoot={scrollRoot} />}
         name={folderName(node)}
         title={node.name}
-        sub={folderSub(node, topicNames, menu?.zipping)}
+        sub={folderSubOrRail(node, topicNames, menu?.zipping)}
         selected={hot}
         pressed={selected === undefined ? undefined : selected}
         onClick={onOpen}
@@ -481,9 +505,13 @@ export function FolderRow({
           <Text size='small' component='span' className={`truncate ${hot ? 'underline' : ''}`}>
             {folderName(node)}
           </Text>
-          <Text size='micro' variant='label' component='span' className='truncate'>
-            {folderSub(node, topicNames, menu?.zipping)}
-          </Text>
+          {menu?.zipping ? (
+            <ZipRail />
+          ) : (
+            <Text size='micro' variant='label' component='span' className='truncate'>
+              {folderSub(node, topicNames)}
+            </Text>
+          )}
         </span>
       </Button>
       {menu && <FolderMenu node={node} actions={menu} />}
