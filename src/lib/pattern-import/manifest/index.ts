@@ -40,6 +40,7 @@ import {
   MODELS_MAX,
   REPLAY_MAX,
   REPLAY_VALUE_MAX,
+  type AbsentSize,
   type AutopilotAssumption,
   type AutopilotRecord,
   type AutopilotValue,
@@ -1010,6 +1011,7 @@ export function validateManifest(x: unknown): ConversionManifest {
   const autopilot = validateAutopilot(x.autopilot);
   const passport = readPassportDigest(x.passport);
   const replay = validateReplay(x.replay);
+  const absentSizes = validateAbsentSizes(x.absentSizes);
   return {
     v: MANIFEST_VERSION,
     generator: x.generator,
@@ -1023,12 +1025,32 @@ export function validateManifest(x: unknown): ConversionManifest {
     sizes,
     pieces,
     blocks,
+    ...(absentSizes ? { absentSizes } : {}),
     source,
     gate,
     ...(autopilot ? { autopilot } : {}),
     ...(passport ? { passport } : {}),
     ...(replay ? { replay } : {}),
   };
+}
+
+/**
+ * The piece × size pairs with no cut (`absentSizes`, optional), rebuilt from validated fields; an
+ * entry that does not validate fails the manifest — a pair silently dropped here would turn into a
+ * lost size the gate cannot see.
+ */
+function validateAbsentSizes(x: unknown): AbsentSize[] | undefined {
+  if (x === undefined) return undefined;
+  if (!Array.isArray(x)) fail('absentSizes', 'not an array');
+  return x.map((a, i) => {
+    const p = `absentSizes[${i}]`;
+    if (!isObj(a)) fail(p, 'not an object');
+    if (!isStr(a.identity) || !a.identity) fail(`${p}.identity`, 'empty');
+    if (!isStr(a.token) || !a.token) fail(`${p}.token`, 'empty');
+    if (a.why !== 'printed-range' && a.why !== 'operator')
+      fail(`${p}.why`, 'not printed-range or operator');
+    return { identity: a.identity, token: a.token, why: a.why };
+  });
 }
 
 // ── public API ──────────────────────────────────────────────────────────────────────────────────

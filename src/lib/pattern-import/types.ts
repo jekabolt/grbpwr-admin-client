@@ -1838,6 +1838,12 @@ export type PairHand = 'L' | 'R';
 /** The final, per-identity description — what the writer turns into blocks. */
 export type PieceSpec = {
   printedSizeRange?: [number, number];
+  /**
+   * Disjoint printed regions merged into this one piece (fabrics/scope, printed-regions.ts): each
+   * region's «sizes X–Y». The merged spec has no `printedSizeRange`; a size outside every region
+   * is not in the file (manifest `absentSizes`). Absent = not a merge.
+   */
+  printedRegions?: [number, number][];
   /** Verified grade references in the drawn piece's frame; excluded from the cut-size list. */
   operatorReferences?: { size: string; points: PtMm[] }[];
   gradeReferences?: { size: string; from: [string, string]; points: PtMm[] }[];
@@ -2681,6 +2687,13 @@ export type ManifestSize = {
   rank: number;
 };
 
+/**
+ * A size of the file a piece has no cut in, said aloud (owner's plan, 4 Dec 2026, stage 1): every
+ * card size of a piece is a cut or is listed here. `printed-range` — the region prints «sizes X–Y»
+ * and the size is outside it (pieces/printed-size-scope); `operator` — the operator marked the pair.
+ */
+export type AbsentSize = { identity: PieceKey; token: string; why: 'printed-range' | 'operator' };
+
 export type ManifestPiece = {
   identity: PieceKey;
   code: string;
@@ -2973,6 +2986,8 @@ export type ConversionManifest = {
   sizes: ManifestSize[];
   pieces: ManifestPiece[];
   blocks: ManifestBlock[];
+  /** The piece × size pairs with no cut, and why (G25 counts them). Absent = none. */
+  absentSizes?: AbsentSize[];
   source: ManifestSource;
   gate: GateReport | null;
   /**
@@ -3070,6 +3085,8 @@ export type WriteJob = {
   passport?: PassportDigest;
   /** AP-replay: the run's answers, reproducible (manifest `replay`). */
   replay?: ReplayRecord;
+  /** The pairs the operator marked as not in the file (manifest `absentSizes`, why 'operator'). */
+  absentSizes?: { identity: PieceKey; token: string }[];
 };
 
 export type WriteResult = { dxfText: string; manifest: ConversionManifest; warnings: string[] };

@@ -262,6 +262,7 @@ export function planScopes(
         specs.push({
           ...first,
           printedSizeRange: undefined,
+          printedRegions: group.flatMap((s) => (s.printedSizeRange ? [s.printedSizeRange] : [])),
           sizes: group
             .flatMap((s) => s.sizes.map((z) => ({ ...z, sourceSeed: s.seed })))
             .sort((a, b) => a.rank - b.rank),

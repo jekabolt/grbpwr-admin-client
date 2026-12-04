@@ -2,6 +2,7 @@
 // the text, so the gate can compare the two.
 
 import type {
+  AbsentSize,
   ReplayRecord,
   AutopilotRecord,
   ConversionManifest,
@@ -189,6 +190,7 @@ export function buildManifest(
   blocks: readonly PlannedBlock[],
   createdAt: string,
 ): ConversionManifest {
+  const absent = absentSizesOf(job, specs);
   return {
     v: MANIFEST_VERSION,
     generator: job.generator,
@@ -202,12 +204,49 @@ export function buildManifest(
     sizes: job.sizes.map((s) => ({ ...s })),
     pieces: specs.map(manifestPiece),
     blocks: blocks.map((b) => manifestBlock(b, contourSigCap(blocks.length))),
+    ...(absent.length ? { absentSizes: absent } : {}),
     source: job.source,
     gate: null,
     ...(job.autopilot ? { autopilot: autopilotForManifest(job.autopilot) } : {}),
     ...(job.passport ? { passport: job.passport } : {}),
     ...(job.replay ? { replay: replayForManifest(job.replay) } : {}),
   };
+}
+
+/**
+ * The pairs with no cut, said aloud: sizes outside every printed «sizes X–Y» of the piece, then the
+ * operator's marks. A pair is listed once. Counted per identity, not per spec: disjoint printed
+ * regions of one piece (printed-regions.ts) are separate specs, and a size the other region cuts
+ * is not absent; a merged spec carries its regions (`printedRegions`). A graded spec with no
+ * printed range covers every size.
+ */
+export function absentSizesOf(job: WriteJob, specs: readonly PieceSpec[]): AbsentSize[] {
+  const out: AbsentSize[] = [];
+  const seen = new Set<string>();
+  const add = (a: AbsentSize) => {
+    const k = `${a.identity.toLowerCase()}|${a.token.toLowerCase()}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(a);
+  };
+  const ranges = new Map<string, { identity: string; all: boolean; in: [number, number][] }>();
+  for (const p of specs) {
+    if (p.ungraded) continue;
+    const k = p.identity.toLowerCase();
+    const r = ranges.get(k) ?? { identity: p.identity, all: false, in: [] };
+    const own = p.printedRegions ?? (p.printedSizeRange ? [p.printedSizeRange] : []);
+    if (own.length) r.in.push(...own);
+    else r.all = true;
+    ranges.set(k, r);
+  }
+  for (const r of ranges.values()) {
+    if (r.all) continue;
+    for (const s of job.sizes)
+      if (!r.in.some(([lo, hi]) => s.rank >= lo && s.rank <= hi))
+        add({ identity: r.identity, token: s.token, why: 'printed-range' });
+  }
+  for (const a of job.absentSizes ?? []) add({ ...a, why: 'operator' });
+  return out;
 }
 
 /**
