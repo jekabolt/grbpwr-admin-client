@@ -226,7 +226,8 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
     34 2.87, 44 1.92 mm; CUF 40 5.83, 52 5.33; HOOD top corner 40 6.07, 52 5.46, 34 3.24, 48 2.97,
     44 2.18; BACK 40 5.62 over 10.5 mm. Snapshots at 40 px/mm show the rings on the lines at the
     WB and HOOD corners; the cause of the number is not seen yet (sampling of the 2 mm marks at a
-    corner is not excluded).
+    corner is not excluded). Taken as a measuring trap until shown otherwise (b9, 5 Dec): not
+    established, not to be worked on.
   - CORRECTION (5 Dec) of «3 of 4 outlines accepted without looking are wrong» above: as is, HOOD
     46 lies on its ink (max 0.65 mm) and BACK 46 too (max 0.90 mm). The HOOD 46 «zigzag 1.77» was
     the guard's corner_blind number, not a distance from the print. The BACK 46 run (28–43 mm on
@@ -260,7 +261,9 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
     44» nor «an ignore row» alone is right. Chain ids differ between passes: today's 1437 is a
     251 mm armhole stroke in 36's pen (style 23, shared with row 1 = 36) sitting in ignore row 14,
     within 0.11 mm of FRONT 36 next to 36's own chain. The ten ignore rows hold 0.5–75 m each;
-    what they are was not established.
+    what they are was not established. A shared line read as another size's is now a second file
+    (Oahu: the fold, G22; Harrington: CF, G4/G22) — 2 of the 3 files the owner's return condition
+    for `inkShared` asks for.
   - Stage 6 readability fact (5 Dec): on Harrington G4 gives 31 blocks to confirm, confirmed real
     0; FRONT 38's real corner was named only after «several places» (21e132106); after it FP_38
     has 7 places, of which 1 is real (the corner, 1.59 mm against the ink) and 1 at the resolution
