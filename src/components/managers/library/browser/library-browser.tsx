@@ -19,6 +19,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   type ChangeEvent,
   type DragEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent,
   type ReactElement,
   type ReactNode,
   useCallback,
@@ -37,8 +39,6 @@ import {
   Placeholder,
   Text,
   Tiles,
-  Toolbar,
-  ToolbarSpacer,
   ViewSwitch,
   type ScrubMonth,
   useMonthIndex,
@@ -110,6 +110,18 @@ import {
 import { Headline } from './headline';
 import { FolderLevel, FolderTree } from './folder-tree';
 import { LibraryListView } from './list-view';
+import {
+  LONG_PRESS_MS,
+  longPressTransition,
+  marqueeSelection,
+  rangeSelection,
+  selectionRect,
+  toggleSelection,
+  type LongPressState,
+  type SelectionPoint,
+  type SelectionRect,
+} from './selection';
+import { SelectionBar } from './selection-bar';
 import { DropGhost, MoveTarget, UploadRow, UploadTile } from './upload-tiles';
 import { LibraryToolbar } from './library-toolbar';
 import { useDragAutoScroll } from './use-drag-scroll';
@@ -159,11 +171,21 @@ export type LibraryBrowserProps = {
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
-/** Phone bulk bar: widths follow the words, so `make public` stays on one line beside `move`. */
-const PHONE_BULK = 'flex-auto whitespace-nowrap';
 /** The app shell's sticky top bar on the phone: the scrubber pill stays under it. */
 const SHELL_BAR = 56;
 const NO_MONTHS: ScrubMonth[] = [];
+const ITEM_SELECTION_PREFIX = 'item:';
+const FOLDER_SELECTION_PREFIX = 'folder:';
+const MARQUEE_START_PX = 3;
+
+type MarqueeDrag = {
+  pointerId: number;
+  origin: SelectionPoint;
+  current: SelectionPoint;
+  base: Set<string>;
+  additive: boolean;
+  active: boolean;
+};
 
 /** The host's field narrowing wins: a URL or initial kind outside it is dropped. */
 function narrowKinds(asked: LibraryKind[], allowed: LibraryKind[] | undefined): LibraryKind[] {
@@ -210,6 +232,17 @@ function saveFile(url: string) {
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+const itemSelectionKey = (ref: LibraryRef) => `${ITEM_SELECTION_PREFIX}${refKey(ref)}`;
+const folderSelectionKey = (id: number) => `${FOLDER_SELECTION_PREFIX}${id}`;
+const pointerPoint = (event: PointerEvent): SelectionPoint => ({
+  x: event.clientX,
+  y: event.clientY,
+});
+
+function domRect(rect: DOMRect): SelectionRect {
+  return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
 }
 
 /**
@@ -395,20 +428,14 @@ export function LibraryBrowser({
     },
     [multiple, selected, selectedKeys, emit],
   );
-  const [selecting, setSelecting] = useState(false);
-  // Folders picked in select mode: they travel with the selected rows in one drag or one move.
+  // Folders travel with selected rows in one drag or move.
   const [selectedFolders, setSelectedFolders] = useState<number[]>([]);
-  const toggleFolder = (id: number) =>
-    setSelectedFolders((ids) => (ids.includes(id) ? ids.filter((f) => f !== id) : [...ids, id]));
-  const exitSelect = () => {
-    setSelecting(false);
+  const selectionAnchor = useRef<string | null>(null);
+  const exitSelect = useCallback(() => {
+    selectionAnchor.current = null;
     setSelectedFolders([]);
     emit([]);
-  };
-  const handleClick = (item: LibraryItem) => {
-    if (page && !selecting && onOpen) onOpen(item);
-    else toggle(item);
-  };
+  }, [emit]);
   // Pick mode: «open» on a tile previews it without choosing it (host's onOpen, else our viewer).
   const viewer = useMediaViewer();
   const viewerMedia = useMemo(() => items.flatMap((i) => (i.media ? [i.media] : [])), [items]);
@@ -521,6 +548,8 @@ export function LibraryBrowser({
 
   // ---- scrubber (touch only; the primitive renders nothing on a fine pointer) ----
   const gridRef = useRef<HTMLDivElement>(null);
+  const selectionSurfaceRef = useRef<HTMLDivElement>(null);
+  const marqueePointerY = useRef(-1);
   const scroller: HTMLElement | null = page
     ? ((typeof document !== 'undefined' ? document.scrollingElement : null) as HTMLElement | null)
     : scrollEl ?? null;
@@ -838,8 +867,8 @@ export function LibraryBrowser({
   const shown = itemFilter ? (hasNextPage ? undefined : items.length) : list.total;
   const countLabel = shown === undefined ? '' : `${shown} ${shown === 1 ? 'item' : 'items'}`;
   const pending = uploader.pending;
-  const bulk = page && selecting;
   const selCount = selected.length + selectedFolders.length;
+  const bulk = page && selCount > 0;
   const labelableCount =
     selected.filter((ref) => ref.source === 'file').length + selectedFolders.length;
   const bulkTopics = new Map<number, LabelTopic>();
@@ -872,9 +901,312 @@ export function LibraryBrowser({
       : hereFolders.filter((n) => deepCount(n) > 0);
   const folderVisible = (node: FolderNode) =>
     narrowed ? node.matches || deepCount(node) > 0 : page || deepCount(node) > 0;
+
+  const displaySelectionEntries = useMemo(
+    () => [
+      ...shownFolders.map((folder) => ({
+        key: folderSelectionKey(folder.id),
+        folderId: folder.id,
+      })),
+      ...items.flatMap((item) => {
+        const ref = refOf(item);
+        return ref ? [{ key: itemSelectionKey(ref), ref }] : [];
+      }),
+    ],
+    [items, shownFolders],
+  );
+  const displaySelectionOrder = useMemo(
+    () => displaySelectionEntries.map((entry) => entry.key),
+    [displaySelectionEntries],
+  );
+  const refBySelectionKey = useMemo(() => {
+    const map = new Map(selected.map((ref) => [itemSelectionKey(ref), ref]));
+    for (const entry of displaySelectionEntries) {
+      if ('ref' in entry) map.set(entry.key, entry.ref);
+    }
+    return map;
+  }, [displaySelectionEntries, selected]);
+  const unifiedSelection = useMemo(
+    () => new Set([...selected.map(itemSelectionKey), ...selectedFolders.map(folderSelectionKey)]),
+    [selected, selectedFolders],
+  );
+  const applySelectionKeys = useCallback(
+    (keys: ReadonlySet<string>) => {
+      const refs: LibraryRef[] = [];
+      const folderIds: number[] = [];
+      for (const key of keys) {
+        if (key.startsWith(FOLDER_SELECTION_PREFIX)) {
+          const id = Number(key.slice(FOLDER_SELECTION_PREFIX.length));
+          if (Number.isInteger(id) && id > 0) folderIds.push(id);
+          continue;
+        }
+        const ref = refBySelectionKey.get(key);
+        if (ref) refs.push(ref);
+      }
+      setSelectedFolders(folderIds);
+      emit(refs);
+    },
+    [emit, refBySelectionKey],
+  );
+
+  const clickModifiers = useRef({ additive: false, shift: false });
+  const suppressClick = useRef(false);
+  const suppressNextClick = useCallback(() => {
+    suppressClick.current = true;
+    window.setTimeout(() => {
+      suppressClick.current = false;
+    }, 0);
+  }, []);
+  const selectOrOpen = useCallback(
+    (key: string, open: () => void) => {
+      const { additive, shift } = clickModifiers.current;
+      if (shift) {
+        applySelectionKeys(
+          rangeSelection(
+            displaySelectionOrder,
+            selectionAnchor.current,
+            key,
+            unifiedSelection,
+            additive,
+          ),
+        );
+        if (!selectionAnchor.current) selectionAnchor.current = key;
+        return;
+      }
+      if (additive || bulk) {
+        selectionAnchor.current = key;
+        applySelectionKeys(toggleSelection(unifiedSelection, key));
+        return;
+      }
+      open();
+    },
+    [applySelectionKeys, bulk, displaySelectionOrder, unifiedSelection],
+  );
+  const handleItemClick = (item: LibraryItem, key: string) => {
+    if (!page) {
+      toggle(item);
+      return;
+    }
+    selectOrOpen(key, () => {
+      if (onOpen) onOpen(item);
+      else toggle(item);
+    });
+  };
+
+  useEffect(() => {
+    if (!bulk) return;
+    const clearOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      exitSelect();
+    };
+    window.addEventListener('keydown', clearOnEscape);
+    return () => window.removeEventListener('keydown', clearOnEscape);
+  }, [bulk, exitSelect]);
+
+  const [marqueeRect, setMarqueeRect] = useState<SelectionRect | null>(null);
+  const marqueeDrag = useRef<MarqueeDrag | null>(null);
+  const updateMarqueeRef = useRef<() => void>(() => undefined);
+  const updateMarquee = useCallback(() => {
+    const drag = marqueeDrag.current;
+    const surface = selectionSurfaceRef.current;
+    if (!drag?.active || !surface) return;
+    const surfaceBox = surface.getBoundingClientRect();
+    const current = { x: drag.current.x - surfaceBox.left, y: drag.current.y - surfaceBox.top };
+    const visual = selectionRect(drag.origin, current);
+    const originInViewport = {
+      x: surfaceBox.left + drag.origin.x,
+      y: surfaceBox.top + drag.origin.y,
+    };
+    const marqueeInViewport = selectionRect(originInViewport, drag.current);
+    const targets = Array.from(
+      surface.querySelectorAll<HTMLElement>('[data-selection-key]'),
+      (element) => ({
+        key: element.dataset.selectionKey ?? '',
+        rect: domRect(element.getBoundingClientRect()),
+      }),
+    ).filter((target) => target.key);
+    applySelectionKeys(
+      marqueeSelection(targets, marqueeInViewport, drag.additive ? drag.base : undefined),
+    );
+    setMarqueeRect(visual);
+  }, [applySelectionKeys]);
+  updateMarqueeRef.current = updateMarquee;
+  const updateMarqueeAfterScroll = useCallback(() => updateMarqueeRef.current(), []);
+  useDragAutoScroll(!!marqueeRect, scroller, 'pointer', marqueePointerY, updateMarqueeAfterScroll);
+
+  const longPress = useRef<LongPressState>({ phase: 'idle' });
+  const longPressKey = useRef<string | null>(null);
+  const longPressTimer = useRef<number | null>(null);
+  const longPressVisited = useRef(new Set<string>());
+  const [touchSelecting, setTouchSelecting] = useState(false);
+  const clearLongPressTimer = useCallback(() => {
+    if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
+    longPressTimer.current = null;
+  }, []);
+  useEffect(() => () => clearLongPressTimer(), [clearLongPressTimer]);
+  // iOS ignores a touch-action change mid-gesture: block the scroll while the slide selects.
+  useEffect(() => {
+    const surface = selectionSurfaceRef.current;
+    if (!surface) return;
+    const block = (e: TouchEvent) => {
+      if (longPress.current.phase === 'active') e.preventDefault();
+    };
+    surface.addEventListener('touchmove', block, { passive: false });
+    return () => surface.removeEventListener('touchmove', block);
+  }, []);
+
+  const onSelectionPointerDownCapture = (event: PointerEvent<HTMLDivElement>) => {
+    if (!page || event.pointerType !== 'touch' || bulk || event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('[data-selection-ignore]')) return;
+    const selectable = target.closest<HTMLElement>('[data-selection-key]');
+    const key = selectable?.dataset.selectionKey;
+    if (!key) return;
+    clearLongPressTimer();
+    longPress.current = longPressTransition(
+      { phase: 'idle' },
+      { type: 'start', pointerId: event.pointerId, point: pointerPoint(event) },
+    );
+    longPressKey.current = key;
+    const pointerId = event.pointerId;
+    longPressTimer.current = window.setTimeout(() => {
+      const next = longPressTransition(longPress.current, {
+        type: 'fire',
+        pointerId,
+      });
+      longPress.current = next;
+      if (next.phase !== 'active' || !longPressKey.current) return;
+      selectionAnchor.current = longPressKey.current;
+      longPressVisited.current = new Set([longPressKey.current]);
+      applySelectionKeys(longPressVisited.current);
+      setTouchSelecting(true);
+      try {
+        selectionSurfaceRef.current?.setPointerCapture(pointerId);
+      } catch {
+        /* The native gesture won just before the timer fired. */
+      }
+    }, LONG_PRESS_MS);
+  };
+
+  const onSelectionPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!page || event.pointerType === 'touch' || event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (
+      target.closest('[data-selection-key]') ||
+      target.closest('[data-selection-ignore], button, input, textarea, select')
+    )
+      return;
+    const surface = selectionSurfaceRef.current;
+    if (!surface) return;
+    const box = surface.getBoundingClientRect();
+    const origin = { x: event.clientX - box.left, y: event.clientY - box.top };
+    marqueePointerY.current = event.clientY;
+    marqueeDrag.current = {
+      pointerId: event.pointerId,
+      origin,
+      current: pointerPoint(event),
+      base: new Set(unifiedSelection),
+      additive: event.metaKey || event.ctrlKey,
+      active: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const onSelectionPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const press = longPress.current;
+    if (press.phase !== 'idle' && press.pointerId === event.pointerId) {
+      const next = longPressTransition(press, {
+        type: 'move',
+        pointerId: event.pointerId,
+        point: pointerPoint(event),
+      });
+      longPress.current = next;
+      if (next.phase === 'idle') {
+        clearLongPressTimer();
+        longPressKey.current = null;
+      } else if (next.phase === 'active') {
+        event.preventDefault();
+        const element = document.elementFromPoint(
+          event.clientX,
+          event.clientY,
+        ) as HTMLElement | null;
+        const key = element?.closest<HTMLElement>('[data-selection-key]')?.dataset.selectionKey;
+        if (key && !longPressVisited.current.has(key)) {
+          longPressVisited.current.add(key);
+          applySelectionKeys(longPressVisited.current);
+        }
+      }
+      return;
+    }
+
+    const drag = marqueeDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag.current = pointerPoint(event);
+    marqueePointerY.current = event.clientY;
+    if (!drag.active) {
+      const surface = selectionSurfaceRef.current;
+      if (!surface) return;
+      const box = surface.getBoundingClientRect();
+      const local = { x: event.clientX - box.left, y: event.clientY - box.top };
+      if (Math.hypot(local.x - drag.origin.x, local.y - drag.origin.y) <= MARQUEE_START_PX) return;
+      drag.active = true;
+    }
+    event.preventDefault();
+    updateMarquee();
+  };
+
+  const finishSelectionPointer = (event: PointerEvent<HTMLDivElement>, cancelled = false) => {
+    const press = longPress.current;
+    if (press.phase !== 'idle' && press.pointerId === event.pointerId) {
+      const wasActive = press.phase === 'active';
+      longPress.current = longPressTransition(press, {
+        type: cancelled ? 'cancel' : 'end',
+        pointerId: event.pointerId,
+      });
+      clearLongPressTimer();
+      longPressKey.current = null;
+      longPressVisited.current.clear();
+      setTouchSelecting(false);
+      if (wasActive) suppressNextClick();
+    }
+    const drag = marqueeDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.active) suppressNextClick();
+    marqueeDrag.current = null;
+    marqueePointerY.current = -1;
+    setMarqueeRect(null);
+  };
+
+  const onSelectionClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    clickModifiers.current = {
+      additive: event.metaKey || event.ctrlKey,
+      shift: event.shiftKey,
+    };
+  };
+
+  const onSelectionClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!bulk || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    const target = event.target as HTMLElement;
+    if (
+      target.closest('[data-selection-key]') ||
+      target.closest('[data-selection-ignore], button, input, textarea, select')
+    )
+      return;
+    exitSelect();
+  };
+
   const canNewFolder = page && mayWrite && !bulk && !narrowed && loc !== 'unfiled';
   const canNewFolderFromSelection = page && mayWrite && loc !== 'unfiled';
   const [creatingFolder, setCreatingFolder] = useState<'empty' | 'move' | null>(null);
+  const startNewFolder = () => setCreatingFolder('empty');
+  const startNewFolderFromSelection = () => setCreatingFolder('move');
   /** A tile dropped on «new folder»: it moves in once the folder is named. */
   const [folderFor, setFolderFor] = useState<DragPayload | null>(null);
   const newFolderTile = creatingFolder && createFolder && (
@@ -903,19 +1235,25 @@ export function LibraryBrowser({
       }}
     />
   );
-  const folderProps = (n: FolderNode) => ({
-    node: n,
-    filter,
-    scrollRoot: page ? null : scrollEl,
-    onOpen: () => (bulk ? toggleFolder(n.id) : go(n.id)),
-    selected: bulk ? selectedFolders.includes(n.id) : undefined,
-    drop: canDrag ? { accepts: () => accepts(n.id), onDrop: () => void dropInto(n.id) } : undefined,
-    drag: canDrag
-      ? { onDragStart: (e: DragEvent) => startDrag(e, { folderId: n.id }), onDragEnd: endDrag }
-      : undefined,
-    menu: menuFor(n),
-    topicNames,
-  });
+  const folderProps = (n: FolderNode) => {
+    const key = folderSelectionKey(n.id);
+    return {
+      node: n,
+      filter,
+      scrollRoot: page ? null : scrollEl,
+      onOpen: () => (page ? selectOrOpen(key, () => go(n.id)) : go(n.id)),
+      selected: page ? selectedFolders.includes(n.id) : undefined,
+      selectionKey: page ? key : undefined,
+      drop: canDrag
+        ? { accepts: () => accepts(n.id), onDrop: () => void dropInto(n.id) }
+        : undefined,
+      drag: canDrag
+        ? { onDragStart: (e: DragEvent) => startDrag(e, { folderId: n.id }), onDragEnd: endDrag }
+        : undefined,
+      menu: menuFor(n),
+      topicNames,
+    };
+  };
   const folderTiles = shownFolders.map((n) => (
     <FolderTile key={`folder-${n.id}`} {...folderProps(n)} />
   ));
@@ -999,88 +1337,7 @@ export function LibraryBrowser({
     </div>
   );
 
-  const publishButton = mayPublish && (
-    <Button
-      variant='secondary'
-      size='sm'
-      className={phone ? `${PHONE_BULK} tabular-nums` : 'tabular-nums'}
-      disabled={!!publishing || !publishable.length}
-      onClick={() => void makePublic()}
-    >
-      {publishing ? `${publishing.done} / ${publishing.total}` : 'make public'}
-    </Button>
-  );
-
-  const toolbar = bulk ? (
-    <Toolbar>
-      <Text size='micro' component='span' className='uppercase tracking-label'>
-        {selCount} selected
-      </Text>
-      <Button
-        variant='underline'
-        size='xs'
-        onClick={() => {
-          emit(items.flatMap((i) => refOf(i) ?? []));
-          setSelectedFolders(shownFolders.map((n) => n.id));
-        }}
-      >
-        all
-      </Button>
-      <Button
-        variant='underline'
-        size='xs'
-        onClick={() => {
-          emit([]);
-          setSelectedFolders([]);
-        }}
-      >
-        none
-      </Button>
-      <ToolbarSpacer />
-      <Button
-        variant='secondary'
-        size='sm'
-        disabled={!selCount || !!publishing}
-        onClick={() => setMoving({})}
-      >
-        to folder
-      </Button>
-      <Button
-        variant='secondary'
-        size='sm'
-        disabled={!selCount || !canNewFolderFromSelection || !!creatingFolder || !!publishing}
-        onClick={() => setCreatingFolder('move')}
-      >
-        to new folder
-      </Button>
-      <ItemMenu
-        bulk
-        actions={bulkMenuActions}
-        disabled={!labelableCount || !!publishing || mutations.labelItems.isPending}
-      />
-      <Button
-        variant='secondary'
-        size='sm'
-        disabled={!selected.length || !!publishing}
-        onClick={() => void download()}
-      >
-        download
-      </Button>
-      {publishButton}
-      <Button
-        variant='secondary'
-        size='sm'
-        className='border-error text-error'
-        disabled={!selected.length || !!publishing}
-        onClick={() => setDeletingItems(selectedItems)}
-      >
-        delete
-      </Button>
-      <Button variant='main' size='sm' disabled={!!publishing} onClick={exitSelect}>
-        done
-      </Button>
-    </Toolbar>
-  ) : (
+  const libraryToolbar = (
     <LibraryToolbar
       phone={false}
       filter={state.filter}
@@ -1094,17 +1351,44 @@ export function LibraryBrowser({
       showTags={showTags}
       showAccess={showAccess}
       onUpload={canUpload ? openPicker : undefined}
-      onNewFolder={canNewFolder ? () => setCreatingFolder('empty') : undefined}
+      onNewFolder={canNewFolder ? startNewFolder : undefined}
       onNewNote={onNewNote}
     >
       <LibraryViewSwitch value={view} phone={false} onChange={setView} />
       {uploadStatus('h-8')}
-      {mayWrite && view === 'grid' && (
-        <Button variant='secondary' size='sm' className='h-8' onClick={() => setSelecting(true)}>
-          select
-        </Button>
-      )}
     </LibraryToolbar>
+  );
+
+  const selectionBar = (
+    <SelectionBar
+      phone={phone}
+      count={selCount}
+      itemCount={selected.length}
+      labelableCount={mayWrite ? labelableCount : 0}
+      busy={!!publishing}
+      canMove={mayWrite}
+      canDelete={mayWrite}
+      canNewFolder={canNewFolderFromSelection}
+      creatingFolder={!!creatingFolder}
+      labeling={mutations.labelItems.isPending}
+      menuActions={bulkMenuActions}
+      publish={
+        mayPublish
+          ? {
+              label: publishing ? `${publishing.done} / ${publishing.total}` : 'make public',
+              disabled: !!publishing || !publishable.length,
+              onClick: () => void makePublic(),
+            }
+          : undefined
+      }
+      onAll={() => applySelectionKeys(new Set(displaySelectionOrder))}
+      onNone={exitSelect}
+      onMove={() => setMoving({})}
+      onNewFolder={startNewFolderFromSelection}
+      onDownload={() => void download()}
+      onDelete={() => setDeletingItems(selectedItems)}
+      onClose={exitSelect}
+    />
   );
 
   const pendingTiles = pending.map((p) => (
@@ -1167,6 +1451,7 @@ export function LibraryBrowser({
       <div
         key={key}
         data-offset={i}
+        data-selection-key={page ? itemSelectionKey(ref) : undefined}
         className='group relative min-w-0'
         draggable={canDrag || undefined}
         onDragStart={canDrag ? (e) => startDrag(e, { ref }) : undefined}
@@ -1179,7 +1464,7 @@ export function LibraryBrowser({
           mark={errors?.[key]}
           busy={busySet.has(key)}
           fresh={uploader.fresh.has(key)}
-          onClick={() => handleClick(item)}
+          onClick={() => handleItemClick(item, itemSelectionKey(ref))}
           sub={
             view === 'all' ? (
               <span className='block truncate'>
@@ -1196,6 +1481,7 @@ export function LibraryBrowser({
           <Button
             variant='underline'
             size='xs'
+            data-selection-ignore
             className='absolute right-1 top-1 bg-bgColor px-1'
             onClick={() => preview(item)}
           >
@@ -1245,7 +1531,7 @@ export function LibraryBrowser({
           itemFilter={itemFilter}
           folderVisible={folderVisible}
           onFolderOpen={(node) => go(node.id)}
-          onItemOpen={handleClick}
+          onItemOpen={(item) => (page && onOpen ? onOpen(item) : toggle(item))}
           menuForFolder={menuFor}
           menuForItem={menuForItem}
           before={
@@ -1322,6 +1608,39 @@ export function LibraryBrowser({
     </>
   );
 
+  const collection = (
+    <div
+      ref={selectionSurfaceRef}
+      className={`relative ${touchSelecting ? 'select-none' : ''}`}
+      style={touchSelecting ? { touchAction: 'none' } : undefined}
+      onPointerDownCapture={onSelectionPointerDownCapture}
+      onPointerDown={onSelectionPointerDown}
+      onPointerMove={onSelectionPointerMove}
+      onPointerUp={finishSelectionPointer}
+      onPointerCancel={(event) => finishSelectionPointer(event, true)}
+      onClickCapture={onSelectionClickCapture}
+      onClick={onSelectionClick}
+      onContextMenu={(event) => {
+        if (longPress.current.phase !== 'idle') event.preventDefault();
+      }}
+    >
+      {body}
+      {tail}
+      {marqueeRect && (
+        <div
+          aria-hidden
+          className='pointer-events-none absolute z-10 border border-textColor/40 bg-textColor/5'
+          style={{
+            left: marqueeRect.left,
+            top: marqueeRect.top,
+            width: marqueeRect.right - marqueeRect.left,
+            height: marqueeRect.bottom - marqueeRect.top,
+          }}
+        />
+      )}
+    </div>
+  );
+
   // Fixed row height: the «all inside» count must not push the toolbar down when the view changes.
   const headline = (
     <div className='flex h-6 flex-col justify-center'>
@@ -1351,7 +1670,7 @@ export function LibraryBrowser({
     </div>
   );
 
-  const phoneStatus = selecting ? null : uploadStatus('h-10 shrink-0 px-2');
+  const phoneStatus = bulk ? null : uploadStatus('h-10 shrink-0 px-2');
   const phoneLayout = (
     <div className={`flex flex-col gap-2.5 ${bulk ? 'pb-16' : ''}`}>
       {headline}
@@ -1369,101 +1688,32 @@ export function LibraryBrowser({
           showTags={showTags}
           showAccess={showAccess}
           onUpload={canUpload ? openPicker : undefined}
-          onNewFolder={canNewFolder ? () => setCreatingFolder('empty') : undefined}
+          onNewFolder={canNewFolder ? startNewFolder : undefined}
           onNewNote={onNewNote}
         >
           <LibraryViewSwitch value={view} phone onChange={setView} />
-          {/* The phone row is full: while files go, their state takes the place of «select». */}
-          {phoneStatus ??
-            (mayWrite && view === 'grid' && (
-              <Button
-                variant='secondary'
-                size='sm'
-                className='h-10 shrink-0 px-2'
-                onClick={() => (selecting ? exitSelect() : setSelecting(true))}
-              >
-                {selecting ? 'done' : 'select'}
-              </Button>
-            ))}
+          {phoneStatus}
         </LibraryToolbar>
       ) : (
         pickBar
       )}
       {page && view === 'grid' && <FolderLevel tree={tree} byId={byId} current={loc} onGo={go} />}
-      {body}
-      {tail}
-      {page && bulk && (
-        <div className='fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 overflow-x-auto border-t border-borderColor bg-bgColor p-2.5'>
-          <>
-            <Text size='micro' component='span' className='tabular-nums'>
-              {selCount}
-            </Text>
-            <Button
-              variant='secondary'
-              size='sm'
-              className={PHONE_BULK}
-              disabled={!selCount || !!publishing}
-              onClick={() => setMoving({})}
-            >
-              to folder
-            </Button>
-            <Button
-              variant='secondary'
-              size='sm'
-              className={PHONE_BULK}
-              disabled={!selCount || !canNewFolderFromSelection || !!creatingFolder || !!publishing}
-              onClick={() => setCreatingFolder('move')}
-            >
-              to new folder
-            </Button>
-            <ItemMenu
-              bulk
-              actions={bulkMenuActions}
-              buttonClassName={PHONE_BULK}
-              disabled={!labelableCount || !!publishing || mutations.labelItems.isPending}
-            />
-            <Button
-              variant='secondary'
-              size='sm'
-              className={PHONE_BULK}
-              disabled={!selected.length || !!publishing}
-              onClick={() => void download()}
-            >
-              download
-            </Button>
-            {publishButton}
-            <Button
-              variant='secondary'
-              size='sm'
-              className={`${PHONE_BULK} border-error text-error`}
-              disabled={!selected.length || !!publishing}
-              onClick={() => setDeletingItems(selectedItems)}
-            >
-              delete
-            </Button>
-          </>
-        </div>
-      )}
+      {collection}
+      {page && bulk && selectionBar}
     </div>
   );
 
   const desktopLayout = (
     <div className='flex flex-col gap-2.5'>
       {headline}
-      {page ? toolbar : pickBar}
+      {page ? (bulk ? selectionBar : libraryToolbar) : pickBar}
       {page ? (
         <div className='grid min-w-0 grid-cols-[15rem_minmax(0,1fr)] items-start gap-2'>
           <FolderTree tree={tree} byId={byId} current={loc} onGo={go} />
-          <div className='min-w-0'>
-            {body}
-            {tail}
-          </div>
+          <div className='min-w-0'>{collection}</div>
         </div>
       ) : (
-        <>
-          {body}
-          {tail}
-        </>
+        collection
       )}
     </div>
   );

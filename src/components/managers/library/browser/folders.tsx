@@ -335,12 +335,16 @@ export function ItemMenu({
   bulk,
   buttonClassName,
   disabled,
+  buttonLabel = 'labels',
+  view = 'all',
 }: {
   actions: ItemMenuActions;
   triggerClassName?: string;
   bulk?: boolean;
   buttonClassName?: string;
   disabled?: boolean;
+  buttonLabel?: string;
+  view?: 'all' | 'tags' | 'colour';
 }) {
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -380,168 +384,174 @@ export function ItemMenu({
     finishPick();
   };
   return (
-    <GenericPopover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) finishPick();
-      }}
-      noTail
-      triggerProps={
-        bulk
-          ? { asChild: true }
-          : {
-              'aria-label': 'item menu',
-              className: `${TILE_CORNER} ${TILE_QUIET} flex size-5 items-center justify-center ${triggerClassName ?? ''}`,
-            }
-      }
-      contentProps={{ align: 'end' }}
-      openElement={
-        bulk ? (
-          <Button variant='secondary' size='sm' className={buttonClassName} disabled={disabled}>
-            labels
-          </Button>
-        ) : (
-          <span aria-hidden>⋯</span>
-        )
-      }
-    >
-      <div className='flex flex-col gap-2 py-0.5'>
-        {name && (
-          <Text size='micro' component='span' className='border-b border-hairline pb-1.5'>
-            {name}
-          </Text>
-        )}
-        <div className='flex items-center gap-2'>
-          {(['', ...FOLDER_COLORS] as const).map((c) => (
-            <Button
-              key={c || 'none'}
-              variant='default'
-              aria-label={c || 'no colour'}
-              aria-pressed={(bulk ? '' : color) === c}
-              disabled={labeling}
-              className={`size-3.5 shrink-0 p-0 ${c ? 'border-0' : 'border border-borderColor'} ${ring((bulk ? '' : color) === c)}`}
-              style={dotStyle(c) ?? ROUND}
-              onClick={() => {
-                if (bulk || color !== c) onLabels(colorLabelDelta(c));
-              }}
-            >
-              {null}
+    <span className='contents' data-selection-ignore>
+      <GenericPopover
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) finishPick();
+        }}
+        noTail
+        triggerProps={
+          bulk
+            ? { asChild: true }
+            : {
+                'aria-label': 'item menu',
+                className: `${TILE_CORNER} ${TILE_QUIET} flex size-5 items-center justify-center ${triggerClassName ?? ''}`,
+              }
+        }
+        contentProps={{ align: 'end' }}
+        openElement={
+          bulk ? (
+            <Button variant='secondary' size='sm' className={buttonClassName} disabled={disabled}>
+              {buttonLabel}
             </Button>
-          ))}
-        </div>
-        <ChipRow>
-          {assignedTopics.map((topic) => (
-            <Chip
-              key={topic.id}
-              selected={false}
-              className='border-textColor text-textColor'
-              disabled={labeling}
-              aria-label={`remove ${topic.name}`}
-              onClick={() => onLabels(removeTopicLabelDelta(topic.id))}
-            >
-              {topic.name}
-            </Chip>
-          ))}
-          <Chip
-            selected={false}
-            className='border-textColor text-textColor'
-            disabled={labeling}
-            aria-label='add topic'
-            onClick={() => setPicking((shown) => !shown)}
-          >
-            +
-          </Chip>
-        </ChipRow>
-        {picking && (
-          <div className='border border-borderColor'>
-            <Input
-              autoFocus
-              value={query}
-              disabled={labeling}
-              aria-label='topic search'
-              placeholder='topic'
-              className='w-full border-0 border-b border-hairline'
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
-              onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  finishPick();
-                } else if (e.key === 'Enter') {
-                  e.preventDefault();
-                  if (exact && !assignedIds.has(exact.id)) addTopic(exact.id);
-                  else addNewTopic();
-                }
-              }}
-            />
-            <div className='flex flex-col'>
-              {matches.map((topic) => (
+          ) : (
+            <span aria-hidden>⋯</span>
+          )
+        }
+      >
+        <div className='flex flex-col gap-2 py-0.5'>
+          {name && (
+            <Text size='micro' component='span' className='border-b border-hairline pb-1.5'>
+              {name}
+            </Text>
+          )}
+          {view !== 'tags' && (
+            <div className='flex items-center gap-2'>
+              {(['', ...FOLDER_COLORS] as const).map((c) => (
                 <Button
-                  key={topic.id}
-                  variant='simpleReverse'
-                  className='flex w-full items-center px-2 py-1 text-left'
+                  key={c || 'none'}
+                  variant='default'
+                  aria-label={c || 'no colour'}
+                  aria-pressed={(bulk ? '' : color) === c}
                   disabled={labeling}
-                  onClick={() => addTopic(topic.id)}
+                  className={`size-3.5 shrink-0 p-0 ${c ? 'border-0' : 'border border-borderColor'} ${ring((bulk ? '' : color) === c)}`}
+                  style={dotStyle(c) ?? ROUND}
+                  onClick={() => {
+                    if (bulk || color !== c) onLabels(colorLabelDelta(c));
+                  }}
                 >
-                  <span className='min-w-0 flex-1 truncate'>{topic.name}</span>
-                  {!!topic.filesCount && (
-                    <Text size='micro' variant='label' component='span' className='tabular-nums'>
-                      {topic.filesCount}
-                    </Text>
-                  )}
+                  {null}
                 </Button>
               ))}
-              {typed && !exact && (
-                <Button
-                  variant='simpleReverse'
-                  className='w-full truncate px-2 py-1 text-left'
-                  disabled={labeling}
-                  onClick={addNewTopic}
-                >
-                  + {typed}
-                </Button>
-              )}
             </div>
-          </div>
-        )}
-        {(onDownload || onDelete) && (
-          <div className='flex items-center gap-2 border-t border-hairline pt-2'>
-            {onDownload && (
-              <Button
-                variant='default'
-                size='xs'
-                className='p-0'
-                aria-label='download'
-                title='download'
-                disabled={downloading}
-                onClick={() => {
-                  setOpen(false);
-                  onDownload();
-                }}
+          )}
+          {view !== 'colour' && (
+            <ChipRow>
+              {assignedTopics.map((topic) => (
+                <Chip
+                  key={topic.id}
+                  selected={false}
+                  className='border-textColor text-textColor'
+                  disabled={labeling}
+                  aria-label={`remove ${topic.name}`}
+                  onClick={() => onLabels(removeTopicLabelDelta(topic.id))}
+                >
+                  {topic.name}
+                </Chip>
+              ))}
+              <Chip
+                selected={false}
+                className='border-textColor text-textColor'
+                disabled={labeling}
+                aria-label='add topic'
+                onClick={() => setPicking((shown) => !shown)}
               >
-                <DownloadIcon className='size-3.5' />
-              </Button>
-            )}
-            {!!downloadBytes && (
-              <Text size='micro' variant='label' component='span' className='tabular-nums'>
-                {formatBytes(downloadBytes)}
-              </Text>
-            )}
-            {onDelete && (
-              <Close
-                size='sm'
-                aria-label={deleteLabel}
-                className='ml-auto'
-                onClick={() => {
-                  setOpen(false);
-                  onDelete();
+                +
+              </Chip>
+            </ChipRow>
+          )}
+          {view !== 'colour' && picking && (
+            <div className='border border-borderColor'>
+              <Input
+                autoFocus
+                value={query}
+                disabled={labeling}
+                aria-label='topic search'
+                placeholder='topic'
+                className='w-full border-0 border-b border-hairline'
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
+                onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    finishPick();
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (exact && !assignedIds.has(exact.id)) addTopic(exact.id);
+                    else addNewTopic();
+                  }
                 }}
               />
-            )}
-          </div>
-        )}
-      </div>
-    </GenericPopover>
+              <div className='flex flex-col'>
+                {matches.map((topic) => (
+                  <Button
+                    key={topic.id}
+                    variant='simpleReverse'
+                    className='flex w-full items-center px-2 py-1 text-left'
+                    disabled={labeling}
+                    onClick={() => addTopic(topic.id)}
+                  >
+                    <span className='min-w-0 flex-1 truncate'>{topic.name}</span>
+                    {!!topic.filesCount && (
+                      <Text size='micro' variant='label' component='span' className='tabular-nums'>
+                        {topic.filesCount}
+                      </Text>
+                    )}
+                  </Button>
+                ))}
+                {typed && !exact && (
+                  <Button
+                    variant='simpleReverse'
+                    className='w-full truncate px-2 py-1 text-left'
+                    disabled={labeling}
+                    onClick={addNewTopic}
+                  >
+                    + {typed}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          {view === 'all' && (onDownload || onDelete) && (
+            <div className='flex items-center gap-2 border-t border-hairline pt-2'>
+              {onDownload && (
+                <Button
+                  variant='default'
+                  size='xs'
+                  className='p-0'
+                  aria-label='download'
+                  title='download'
+                  disabled={downloading}
+                  onClick={() => {
+                    setOpen(false);
+                    onDownload();
+                  }}
+                >
+                  <DownloadIcon className='size-3.5' />
+                </Button>
+              )}
+              {!!downloadBytes && (
+                <Text size='micro' variant='label' component='span' className='tabular-nums'>
+                  {formatBytes(downloadBytes)}
+                </Text>
+              )}
+              {onDelete && (
+                <Close
+                  size='sm'
+                  aria-label={deleteLabel}
+                  className='ml-auto'
+                  onClick={() => {
+                    setOpen(false);
+                    onDelete();
+                  }}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      </GenericPopover>
+    </span>
   );
 }
 
@@ -561,6 +571,7 @@ export function FolderTile({
   drag,
   menu,
   topicNames,
+  selectionKey,
 }: {
   node: FolderNode;
   /** The browser's filter: the collage shows what the list would show inside. */
@@ -572,11 +583,13 @@ export function FolderTile({
   drag?: FolderDrag;
   menu?: ItemMenuActions;
   topicNames?: Map<number, string>;
+  selectionKey?: string;
 }) {
   const { over, handlers } = useFolderDrop(drop);
   const hot = over || !!selected;
   return (
     <div
+      data-selection-key={selectionKey}
       className='group relative h-full min-w-0'
       draggable={drag ? true : undefined}
       onDragStart={drag?.onDragStart}
@@ -615,6 +628,7 @@ export function FolderRow({
   drag,
   menu,
   topicNames,
+  selectionKey,
 }: {
   node: FolderNode;
   filter: LibraryFilter;
@@ -625,11 +639,13 @@ export function FolderRow({
   drag?: FolderDrag;
   menu?: ItemMenuActions;
   topicNames?: Map<number, string>;
+  selectionKey?: string;
 }) {
   const { over, handlers } = useFolderDrop(drop);
   const hot = over || !!selected;
   return (
     <div
+      data-selection-key={selectionKey}
       className={`group flex min-w-0 items-center gap-2 border-b pr-1 ${hot ? 'border-textColor' : 'border-hairline'}`}
       draggable={drag ? true : undefined}
       onDragStart={drag?.onDragStart}
