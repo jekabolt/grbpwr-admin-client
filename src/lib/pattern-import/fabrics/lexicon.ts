@@ -106,6 +106,8 @@ export const FABRIC_WORDS: readonly { kind: FabricKind; stems: readonly string[]
     stems: [
       'rib ',
       'ribs ',
+      // Mood's Harrington Hoodie labels its cuffs and waistband «RIBBED KNIT FABRIC Cut 2»
+      'ribbed ',
       'ribbing',
       'rib knit',
       'ribknit',
