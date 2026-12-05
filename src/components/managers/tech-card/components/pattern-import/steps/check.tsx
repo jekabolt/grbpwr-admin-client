@@ -105,6 +105,10 @@ const CHECK: Record<GateCheckId, { what: string; fix: WizardStep | null }> = {
     what: 'every written cut is one closed outline that never crosses or touches itself',
     fix: 'pieces',
   },
+  'G28-internals-carried': {
+    what: "every internal line printed inside a size's cut reaches that size (layer 8 / 13)",
+    fix: 'meaning',
+  },
   'G23-sheets': {
     what: 'every tile sheet of the file is in the export — no piece left out, twice or in halves',
     fix: 'pieces',

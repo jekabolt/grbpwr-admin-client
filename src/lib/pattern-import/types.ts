@@ -2929,7 +2929,8 @@ export type GateCheckId =
    * Owner's plan, stage 5 — unconditional: every written cut is one simple closed ring on the raw
    * vertices of the file (the card parser unions a self-crossing loop away; gate/simple-ring.ts).
    */
-  | 'G27-simple-cut';
+  | 'G27-simple-cut'
+  | 'G28-internals-carried';
 
 /**
  * SILENT (G26, inside G22 / G8): the pieces-stage grade evidence of one written size block.
@@ -2942,6 +2943,13 @@ export type GateCheckId =
  * session's file — G26 rides in G22 / G8 the way KINKS' G25 rides in G22.)
  */
 export type GradeEvidence = { hold?: string; warn?: string; drawsOwn?: boolean };
+
+/**
+ * G28: the sheet's internal lines (classes 'internal' / 'common', printed once for every size) lying
+ * wholly inside a size's written cut, and how many of them reached that size's features. `removed`
+ * = the operator took them out of the size (grade, D5). Counts are lines of the sheet, not marks.
+ */
+export type CarryEvidence = { inside: number; carried: number; removed: number };
 
 /**
  * MOOD Ф0 (G22): per written size block, the lines of its rank's pen near it and the common edges
@@ -3252,6 +3260,8 @@ export type GateExpectation = {
   onePieceByBlock?: Record<string, string>;
   /** SILENT (G26 / G8): per block, the grade model's verdict and the drawing's own lines. */
   gradeByBlock?: Record<string, GradeEvidence>;
+  /** G28: per block, the sheet's internal lines inside the cut and how many the size carries. */
+  carryByBlock?: Record<string, CarryEvidence>;
   overview?: Record<PieceKey, BoxMm>;
   /** Vector sources use 0.3; raster 0.5 (mm). */
   hausdorffP95Mm: Mm;

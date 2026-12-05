@@ -1,8 +1,8 @@
-// STAGE 5 (operator-closing plan): the soft checks — G3 coverage, G4 distance, G22 identity and the
-// G5 one-shape hold — fail as "to confirm", not as a dead end: the operator looks at one piece's
-// places and confirms them once for that piece. The unconditional checks (G1, G2, sizes kept, a
-// simple closed cut) and a geometric fact (no written line, a spike, a notch or grain off the cut,
-// a fold cut, a self-crossing) are never confirmable. A confirmation rides in the manifest with the
+// STAGE 5 (operator-closing plan): the soft checks — G3 coverage, G4 distance, G22 identity, the
+// G5 one-shape hold and G28 internals left behind — fail as "to confirm", not as a dead end: the
+// operator looks at one piece's places and confirms them once for that piece. The unconditional
+// checks (G1, G2, sizes kept, a simple closed cut) and a geometric fact (no written line, a spike, a
+// notch or grain off the cut, a fold cut, a self-crossing) are never confirmable. A confirmation rides in the manifest with the
 // fingerprint of each block's written cut; a changed cut is asked again.
 import type { CheckConfirmation, GateCheck, GateCheckId, GatePlace, PtMm } from '../types';
 
@@ -11,6 +11,7 @@ export const SOFT_CHECKS: readonly GateCheckId[] = [
   'G4-hausdorff',
   'G22-identity',
   'G5-features',
+  'G28-internals-carried',
 ];
 
 /** The blocks of a failed check the operator may confirm; [] for a check that is not soft. */

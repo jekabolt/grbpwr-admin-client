@@ -465,6 +465,7 @@ export class Session {
   private identityOf: SemanticsDetail['identityOf'] | null = null;
   private onePieceOf: SemanticsDetail['onePieceOf'] | null = null;
   private gradeOf: SemanticsDetail['gradeOf'] | null = null;
+  private carryOf: SemanticsDetail['carryOf'] | null = null;
   /** Text of the pages that are not pattern tiles (instructions, cover, overview): cut layouts (F7). */
   private pageTexts: IRText[] = [];
 
@@ -612,6 +613,7 @@ export class Session {
       this.identityOf = null;
       this.onePieceOf = null;
       this.gradeOf = null;
+      this.carryOf = null;
     }
   }
 
@@ -2060,6 +2062,7 @@ export class Session {
     this.identityOf = detail.identityOf;
     this.onePieceOf = detail.onePieceOf;
     this.gradeOf = detail.gradeOf;
+    this.carryOf = detail.carryOf;
     return output;
   }
 
@@ -2307,6 +2310,8 @@ export class Session {
     const onePiece = this.fast ? null : this.onePieceOf;
     // SILENT (G26 / G8): the grade model reads the fill's nested size lines, as G24 does
     const grade = this.fast ? null : this.gradeOf;
+    // G28: the sheet's internal lines inside each written cut and how many reached the size
+    const carry = this.carryOf;
     const specOf = new Map(
       sem.pieces.flatMap((p) => p.sizes.map((z) => [`${p.identity}:${z.rank}`, p] as const)),
     );
@@ -2374,7 +2379,8 @@ export class Session {
       const scopeContinuity = lining?.continuityOf ?? continuity,
         scopeIdentity = lining?.identityOf ?? identity;
       const scopeOnePiece = this.fast ? null : lining?.onePieceOf ?? onePiece,
-        scopeGrade = this.fast ? null : lining?.gradeOf ?? grade;
+        scopeGrade = this.fast ? null : lining?.gradeOf ?? grade,
+        scopeCarry = lining?.carryOf ?? carry;
       const liningUsed = (id: string, rank: number) => {
         const spec = sp.specs.find((p) => p.identity === id);
         const size = spec?.sizes.find((z) => z.rank === rank);
@@ -2416,6 +2422,7 @@ export class Session {
           identityOf: scopeIdentity ? (id, rank) => scopeIdentity(sourceId(id), rank) : undefined,
           onePieceOf: scopeOnePiece ? (id, rank) => scopeOnePiece(sourceId(id), rank) : undefined,
           gradeOf: scopeGrade ? (id, rank) => scopeGrade(sourceId(id), rank) : undefined,
+          carryOf: scopeCarry ? (id, rank) => scopeCarry(sourceId(id), rank) : undefined,
           chrome,
           openFolds,
           ...(sheets ? { sheets } : {}),

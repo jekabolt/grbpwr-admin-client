@@ -1538,6 +1538,40 @@ export function g25(ctx: GateCtx): GateCheck {
   );
 }
 
+// ── G28 ────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * G28 (operator-closing plan, stage 2 — a soft check, to confirm per piece): what lies inside a cut
+ * reaches it. An internal line is printed once for every size (Oahu: BP's 20 lines, the same chains
+ * in all nine sizes), so each one the sheet holds wholly inside a size's written cut must be bound
+ * to that size, or taken out by the operator (grade D5). Not a comparison with the neighbours — a
+ * larger size legitimately holds more — but "inside and not carried". The operator may ship a size
+ * without its marks on purpose, never without knowing (Oahu BP 14-16: 1 of 20 carried).
+ */
+export function g28(ctx: GateCtx): GateCheck {
+  const failed: string[] = [];
+  const notes: string[] = [];
+  let inside = 0;
+  for (const b of ctx.blocks) {
+    const e = ctx.expect.carryByBlock?.[b.block];
+    if (!e) continue;
+    inside += e.inside;
+    if (e.carried + e.removed >= e.inside) continue;
+    failed.push(b.block);
+    notes.push(
+      `${b.mb.identity} ${b.mb.sizeToken}: ${e.carried} of ${e.inside} internal lines carried${e.removed ? ` (${e.removed} removed by the operator)` : ''}`,
+    );
+  }
+  return check(
+    'G28-internals-carried',
+    failed,
+    'block',
+    notes.join('; ') || 'every internal line inside a cut reaches its size',
+    inside,
+    null,
+  );
+}
+
 // ── G27 ────────────────────────────────────────────────────────────────────────────────────
 
 /**

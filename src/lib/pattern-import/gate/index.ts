@@ -16,6 +16,7 @@ import type {
   ChromeLine,
   ContinuityGeometry,
   IdentityGeometry,
+  CarryEvidence,
   GradeEvidence,
   DerivedEdge,
   EmbedManifestFn,
@@ -55,6 +56,7 @@ import {
   g24,
   g25,
   g27,
+  g28,
   g2From,
   g3g4,
   g5,
@@ -233,6 +235,7 @@ export function createRunGate(
       g24(ctx),
       g25(ctx),
       g27(ctx),
+      g28(ctx),
       ...(expect.sheets ? [g23(ctx)] : []),
     ];
     // STAGE 5: the soft checks the operator confirmed on this very cut pass as warnings
@@ -366,6 +369,19 @@ export function onePieceByBlockFor(
   return out;
 }
 
+/** Any per identity × rank evidence of the pieces stage, per written block (a mirror: its source). */
+export function byBlockFor<T>(
+  detail: WriteDetail,
+  of: (sourceIdentity: string, rank: number) => T | undefined,
+): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const b of detail.plan.blocks) {
+    const e = of(b.derivedFrom ?? b.identity, b.rank);
+    if (e) out[b.name] = e;
+  }
+  return out;
+}
+
 /** SILENT (G26 / G8): the pieces stage's grade evidence, per written block. */
 export function gradeByBlockFor(
   detail: WriteDetail,
@@ -441,6 +457,8 @@ export type WriteAndGateCtx = {
   onePieceOf?: (sourceIdentity: string, rank: number) => string | undefined;
   /** SILENT (G26 / G8): the grade model's verdict and the drawing's own lines per identity × rank. */
   gradeOf?: (sourceIdentity: string, rank: number) => GradeEvidence | undefined;
+  /** G28: the sheet's internal lines inside each size's cut and how many reached it. */
+  carryOf?: (sourceIdentity: string, rank: number) => CarryEvidence | undefined;
   overview?: GateExpectation['overview'];
   /**
    * Fold questions still open in this run (E1a, D3): a piece the sheet says is cut on fold, with no
@@ -549,6 +567,7 @@ export async function writeAndGate(
     identityByBlock: ctx.identityOf ? identityByBlockFor(detail, ctx.identityOf) : undefined,
     onePieceByBlock: ctx.onePieceOf ? onePieceByBlockFor(detail, ctx.onePieceOf) : undefined,
     gradeByBlock: ctx.gradeOf ? gradeByBlockFor(detail, ctx.gradeOf) : undefined,
+    carryByBlock: ctx.carryOf ? byBlockFor(detail, ctx.carryOf) : undefined,
     overview: ctx.overview,
     hausdorffP95Mm: ctx.hausdorffP95Mm ?? PATIMPORT.hausdorffP95VectorMm,
     ...(ctx.openFolds?.length ? { openFolds: ctx.openFolds } : {}),

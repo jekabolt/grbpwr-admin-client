@@ -54,6 +54,7 @@ import type {
   NotchFeature,
   OffsetReport,
   PairHand,
+  CarryEvidence,
   GradeEvidence,
   PieceCandidate,
   PieceFamily,
@@ -106,6 +107,7 @@ import { facingFolds, type FoldChord } from './facing';
 import { oneSizeRead } from './one-size';
 import { drawnProposal, proposeGrain } from './grain-propose';
 import { cutOf, replacedFill, unconfirmedBy, unconfirmedStretches } from '../pieces/operator-cut';
+import { ringContent } from '../pieces/ring-content';
 import { fitGrainInside, grainOutsideMm, vetProposal } from './grain-inside';
 import {
   FOLD_TEXT_MAX_MM,
@@ -217,6 +219,12 @@ export type SemanticsDetail = {
    * other disagreements warn) and whether the size draws its own line beside its outline.
    */
   gradeOf: (identity: string, rank: number) => GradeEvidence | undefined;
+  /**
+   * G28: the sheet's internal lines (classes 'internal' / 'common') wholly inside this identity ×
+   * rank's written cut, and how many of them its features carry. undefined = nothing to read (a DXF
+   * block, a traced sheet, no such line inside).
+   */
+  carryOf: (identity: string, rank: number) => CarryEvidence | undefined;
   /**
    * GRADE P1: the notches drawn AS the outline (a graded bump / dip) this identity × rank's line
    * crosses by its chord, with the drawn bump — G3/G4 do not hold the chord against the bump's
@@ -3045,6 +3053,37 @@ function buildForMaterial(
     if ((src.cand as PieceCandidate & DxfExtra).dxf) return undefined;
     return silentOf().evidence(src.cand.seed, src.cand.rank);
   };
+  // G28: what lies inside the written cut reaches the size. The ring is the cut as written
+  // (cutOf: the operator's or a derived ring, the half of an unfolded piece), its content read off
+  // the ring itself — never the fill's `inside` the features were bound by, or the check would ask
+  // the binding about itself. A line counts as carried when a path of it is a path of any of the
+  // size's marks (drill, internal, notch, grain).
+  const roleOf = new Map<ChainId, string>();
+  for (const k of set.classes) for (const id of k.chains) roleOf.set(id, k.role);
+  const carryOf = (identity: string, rank: number): CarryEvidence | undefined => {
+    const src = sourceOf(identity, rank);
+    if (!src || traced || (src.cand as PieceCandidate & DxfExtra).dxf) return undefined;
+    const size = unique.find((s) => s.identity === identity)?.sizes.find((z) => z.rank === rank);
+    const ring = cutOf(src.cand)?.outer;
+    if (!size || !ring || ring.length < 3) return undefined;
+    const walls = new Set(replacedFill(src.cand) ? [] : src.cand.walls);
+    const lines = ringContent(ring, set.chains, [], walls)
+      .inside.map((id) => set.chains[id])
+      .filter((ch) => ch && (roleOf.get(ch.id) === 'internal' || roleOf.get(ch.id) === 'common'));
+    if (!lines.length) return undefined;
+    const marks = new Set(
+      [...size.drills, ...size.internal, ...size.notches, ...(size.grain ? [size.grain] : [])]
+        .flatMap((f) => f.ranges ?? [])
+        .map((r) => r.path),
+    );
+    const carried = lines.filter((ch) => ch.ranges.some((r) => marks.has(r.path))).length;
+    const gone = size.removedByOperator ?? {};
+    return {
+      inside: lines.length,
+      carried,
+      removed: (gone.drills ?? 0) + (gone.internal ?? 0),
+    };
+  };
   const alongOf = bandCutSupport(set, run);
   const notchChordsOf = (identity: string, rank: number): NotchChord[] | undefined => {
     const src = sourceOf(identity, rank);
@@ -3133,6 +3172,7 @@ function buildForMaterial(
     identityOf,
     onePieceOf,
     gradeOf,
+    carryOf,
     notchChordsOf,
     notes,
   };
