@@ -214,6 +214,19 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
   Resolution: ~0.7 mm on size 38 (a dotted pen, one-point lines scattered ~0.5 mm); on 34, 40, 44,
   48 and 52 the ink holds 109–129 lines against 5–11 thousand on the even sizes, so a max there is
   a gap in the ink as often as a deviation — not measured until O4.
+  - CORRECTION (5 Dec, O4) of the paragraph above: the line counts of the two groups do not
+    compare. The legend (page 3, «Size Line Key») gives 34/40/44/48/52 dash pens and 36/38/42/46/50
+    glyph pens (triangles, dots, circles). A dash size's ink is continuous: 109–129 lines, 10–12
+    thousand points, 12.4–14.9 m of line. A glyph size's ink is one point per glyph: 5.7–11
+    thousand one-point lines, 5–76 mm of line (46: 6.3 m, its dashes). So the dash sizes are the
+    complete ones, and the coarse resolution is on the glyph sizes (half the glyph spacing): FRONT
+    36 1.11, 50 1.34 and CUF 38 1.59 are bounded by it. «Sparse ink» on SL 34, WB 40, WB 52, CUF 52
+    and HOOD 40 below is wrong: those are deviations from continuous ink — not yet interpreted.
+    They repeat at the same corners across dash sizes: WB bottom corners 40 5.79, 52 5.31, 48 2.97,
+    34 2.87, 44 1.92 mm; CUF 40 5.83, 52 5.33; HOOD top corner 40 6.07, 52 5.46, 34 3.24, 48 2.97,
+    44 2.18; BACK 40 5.62 over 10.5 mm. Snapshots at 40 px/mm show the rings on the lines at the
+    WB and HOOD corners; the cause of the number is not seen yet (sampling of the 2 mm marks at a
+    corner is not excluded).
   - CORRECTION (5 Dec) of «3 of 4 outlines accepted without looking are wrong» above: as is, HOOD
     46 lies on its ink (max 0.65 mm) and BACK 46 too (max 0.90 mm). The HOOD 46 «zigzag 1.77» was
     the guard's corner_blind number, not a distance from the print. The BACK 46 run (28–43 mm on
@@ -240,6 +253,24 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
   - The stretch under FRONT 36 that the gate reads as another size's: an r1 dump puts 142 mm of
     it within 0.3 mm of a chain in an ignore row (not 40 / 44 as written above), with 36's own ink
     0.45 mm away. Not re-checked on the current pass.
+  - CORRECTION (5 Dec, O4, re-checked on a fresh headless read to the chains stage) of both
+    entries: 205 mm of FRONT 36's 2071 mm ring has no 36 chain within 0.3 mm; 203.5 mm of it is
+    the CF line (x ≈ 846), printed once for all sizes, where chains of seven size rows (34, 38, 40,
+    44, 46, 48, 52) and one ignore-row chain (row 14, 187 mm) lie within 0.3 mm. Neither «40 and
+    44» nor «an ignore row» alone is right. Chain ids differ between passes: today's 1437 is a
+    251 mm armhole stroke in 36's pen (style 23, shared with row 1 = 36) sitting in ignore row 14,
+    within 0.11 mm of FRONT 36 next to 36's own chain. The ten ignore rows hold 0.5–75 m each;
+    what they are was not established.
+  - Stage 6 readability fact (5 Dec): on Harrington G4 gives 31 blocks to confirm, confirmed real
+    0; FRONT 38's real corner was named only after «several places» (21e132106); after it FP_38
+    has 7 places, of which 1 is real (the corner, 1.59 mm against the ink) and 1 at the resolution
+    limit (the spur, 1.10 mm against the ink); the other 5 are the shared CF line.
+  - FRONT notches on the sheet (O4): 18 marks in the notch row over the FRONT area (merged at
+    1.6 mm). 3 on CF (y ≈ 1123 / 1130 / 1136) are printed once and touch all ten rings; the rest
+    are graded, one per size or per two neighbouring sizes; 3 touch no ring. Marks within 0.5 mm
+    of each ring, 34→52: 7 7 6 7 8 9 10 8 6 5; the written FRONT has 2 3 4 5 7 7 4 6 6 6. Where
+    the difference is lost (notch-marks / ranking) was not traced; 52 writes one more than
+    touches its ring.
   - The three set-aside «strips between sizes» are the grading bands under pieces 5, 6 and 7.
   - No fabric step on the check run without the autopilot either: meaning went straight to check.
 
