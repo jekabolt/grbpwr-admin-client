@@ -1,5 +1,6 @@
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { useFileTopics, useFilesMutations } from 'components/managers/files/hooks/useFiles';
+import { formatBytes } from 'components/managers/files/utils/format';
 import {
   downloadMediaOriginals,
   useDeleteManyMedia,
@@ -60,7 +61,12 @@ import {
   refOf,
   withoutFolder,
 } from '../api/types';
-import { decodeUrlFilter, encodeUrlFilter } from '../api/url-filter';
+import {
+  DEFAULT_LIBRARY_VIEW,
+  decodeUrlFilter,
+  encodeUrlFilter,
+  type LibraryView,
+} from '../api/url-filter';
 import {
   copyLibraryFileToMedia,
   createLibraryFolderZipLink,
@@ -68,7 +74,6 @@ import {
   libraryErrorCode,
   LIBRARY_ERROR_WORD,
 } from '../api/library';
-import { ItemRow } from '../components/item-row';
 import { ItemThumb } from '../components/item-thumb';
 import { useLibraryFacets } from '../hooks/useLibraryFacets';
 import { type FolderNode } from '../hooks/useLibraryFolders';
@@ -78,6 +83,7 @@ import { invalidateLibrary, useLibraryMutations } from '../hooks/useLibraryMutat
 import { acceptsFile } from '../upload/route';
 import { useLibraryUpload } from '../upload/use-library-upload';
 import { DeleteDialog, DeleteFolderDialog, MoveDialog } from './dialogs';
+import { libraryKindWord, relativeFolderPath } from './all-inside';
 import {
   type DragGrab,
   type DragPayload,
@@ -90,7 +96,6 @@ import {
 import { activeCount, clearFilters, folderFilterOn, groupOn, visibleGroups } from './filters';
 import {
   DoorTile,
-  FolderRow,
   FolderTile,
   type FolderLoc,
   ItemMenu,
@@ -103,6 +108,8 @@ import {
   newFolderFirst,
 } from './folders';
 import { Headline } from './headline';
+import { FolderLevel, FolderTree } from './folder-tree';
+import { LibraryListView } from './list-view';
 import {
   LONG_PRESS_MS,
   longPressTransition,
@@ -118,6 +125,7 @@ import { SelectionBar } from './selection-bar';
 import { MoveTarget, UploadRow, UploadTile } from './upload-tiles';
 import { LibraryToolbar } from './library-toolbar';
 import { useDragAutoScroll } from './use-drag-scroll';
+import { LibraryViewSwitch } from './view-switch';
 
 /**
  * The contract between the library page (C1) and the pickers (C2). Frozen in P0 (02-DESIGN §6):
@@ -167,8 +175,6 @@ type MarqueeDrag = {
   additive: boolean;
   active: boolean;
 };
-
-type ViewKey = 'grid' | 'list';
 
 /** The host's field narrowing wins: a URL or initial kind outside it is dropped. */
 function narrowKinds(asked: LibraryKind[], allowed: LibraryKind[] | undefined): LibraryKind[] {
@@ -269,8 +275,10 @@ export function LibraryBrowser({
   // ---- filter state: the URL on the page, local in a picker ----
   const fromUrl = useCallback(
     (p: URLSearchParams) => {
-      const u = filterInUrl ? decodeUrlFilter(p) : { filter: {}, sort: DEFAULT_SORT };
-      return { filter: makeFilter({ ...initialFilter, ...u.filter }), sort: u.sort };
+      const u = filterInUrl
+        ? decodeUrlFilter(p)
+        : { filter: {}, sort: DEFAULT_SORT, view: DEFAULT_LIBRARY_VIEW };
+      return { filter: makeFilter({ ...initialFilter, ...u.filter }), sort: u.sort, view: u.view };
     },
     [filterInUrl, initialFilter],
   );
@@ -298,7 +306,7 @@ export function LibraryBrowser({
 
   useEffect(() => {
     if (!filterInUrl) return;
-    const next = encodeUrlFilter(state.filter, state.sort, params);
+    const next = encodeUrlFilter(state.filter, state.sort, params, state.view);
     const str = next.toString();
     if (str === params.toString()) return;
     lastWritten.current = str;
@@ -310,8 +318,8 @@ export function LibraryBrowser({
     setSearch((q) => (next.search !== q ? next.search : q));
   }, []);
   const setSort = (sort: LibrarySortKey) => setState((s) => ({ ...s, sort }));
-  // The grid/list switch left the bar (owner OK 05.12): the library is the grid.
-  const [view] = useState<ViewKey>('grid');
+  const view: LibraryView = page ? state.view : DEFAULT_LIBRARY_VIEW;
+  const setView = (next: LibraryView) => setState((s) => ({ ...s, view: next }));
 
   const kindsKey = (kinds ?? []).join(',');
   const sourcesKey = (sources ?? []).join(',');
@@ -335,17 +343,22 @@ export function LibraryBrowser({
   );
   // The listed rows. Unnarrowed, a place shows its own rows (the top: unfiled) under its folder
   // tiles; a filter or a search lists every match in the scope, folders included.
-  const filter = useMemo(
-    () =>
-      narrowed
-        ? deepFilter
-        : makeFilter({
-            ...deepFilter,
-            noFolder: deepFilter.noFolder || loc === 'all',
-            includeSubfolders: false,
-          }),
-    [deepFilter, narrowed, loc],
-  );
+  const filter = useMemo(() => {
+    if (view === 'all') {
+      return makeFilter({
+        ...deepFilter,
+        noFolder: loc === 'unfiled',
+        includeSubfolders: typeof loc === 'number',
+      });
+    }
+    return narrowed
+      ? deepFilter
+      : makeFilter({
+          ...deepFilter,
+          noFolder: deepFilter.noFolder || loc === 'all',
+          includeSubfolders: false,
+        });
+  }, [deepFilter, narrowed, loc, view]);
   const sort = state.sort;
 
   // ---- data ----
@@ -894,6 +907,8 @@ export function LibraryBrowser({
     : page
       ? hereFolders
       : hereFolders.filter((n) => deepCount(n) > 0);
+  const folderVisible = (node: FolderNode) =>
+    narrowed ? node.matches || deepCount(node) > 0 : page || deepCount(node) > 0;
 
   const displaySelectionEntries = useMemo(
     () => [
@@ -1250,15 +1265,12 @@ export function LibraryBrowser({
   const folderTiles = shownFolders.map((n) => (
     <FolderTile key={`folder-${n.id}`} {...folderProps(n)} />
   ));
-  const folderRows = shownFolders.map((n) => (
-    <FolderRow key={`folder-${n.id}`} {...folderProps(n)} />
-  ));
   const here = typeof loc === 'number' ? byId.get(loc) : undefined;
   const emptyHere =
-    !!here &&
+    (view === 'all' || !!here) &&
     !list.isLoading &&
     list.total === 0 &&
-    here.children.length === 0 &&
+    (view === 'all' || here?.children.length === 0) &&
     !narrowed &&
     !pending.length &&
     !creatingFolder;
@@ -1350,6 +1362,7 @@ export function LibraryBrowser({
       onNewNote={onNewNote}
       folder={folderActions}
     >
+      <LibraryViewSwitch value={view} phone={false} onChange={setView} />
       {uploadStatus('h-8')}
     </LibraryToolbar>
   );
@@ -1453,6 +1466,13 @@ export function LibraryBrowser({
     if (!ref) return null;
     const key = refKey(ref);
     const menu = menuForItem(item);
+    const allPath = view === 'all' ? relativeFolderPath(byId, loc, item.folderId) : '';
+    const allMeta = [
+      String(item.createdAt ?? '').slice(0, 10),
+      Number(item.sizeBytes) > 0 ? formatBytes(item.sizeBytes) : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
     return (
       <div
         key={key}
@@ -1471,6 +1491,16 @@ export function LibraryBrowser({
           busy={busySet.has(key)}
           fresh={uploader.fresh.has(key)}
           onClick={() => handleItemClick(item, itemSelectionKey(ref))}
+          sub={
+            view === 'all' ? (
+              <span className='block truncate'>
+                {!phone && (
+                  <span className='group-hover:hidden'>{allMeta || libraryKindWord(item)}</span>
+                )}
+                <span className={phone ? '' : 'hidden group-hover:inline'}>{allPath}</span>
+              </span>
+            ) : undefined
+          }
         />
         {menu && <ItemMenu actions={menu} triggerClassName='absolute right-2.5 top-2.5 z-[1]' />}
         {!page && (
@@ -1487,36 +1517,6 @@ export function LibraryBrowser({
       </div>
     );
   });
-  const itemRows = (
-    <div ref={gridRef} className='flex flex-col bg-bgColor'>
-      {pending.map((p) => (
-        <UploadRow key={p.key} upload={p} onRemove={() => uploader.dismiss(p.key)} />
-      ))}
-      {items.map((item, i) => {
-        const ref = refOf(item);
-        if (!ref) return null;
-        const key = refKey(ref);
-        const menu = menuForItem(item);
-        return (
-          <div
-            key={key}
-            data-offset={i}
-            data-selection-key={page ? itemSelectionKey(ref) : undefined}
-            draggable={canDrag || undefined}
-            onDragStart={canDrag ? (e) => startDrag(e, { ref }) : undefined}
-            onDragEnd={canDrag ? endDrag : undefined}
-          >
-            <ItemRow
-              item={item}
-              selected={selectedKeys.has(key)}
-              onClick={() => handleItemClick(item, itemSelectionKey(ref))}
-              menu={menu ? <ItemMenu actions={menu} /> : undefined}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
   const nothing = (
     <div className='flex items-center justify-center gap-2 py-10'>
       <Text variant='label'>nothing found</Text>
@@ -1536,7 +1536,8 @@ export function LibraryBrowser({
     if (list.isLoading) return <Loader />;
     if (list.isError) return <Text variant='label'>not loaded</Text>;
     // The folder tab stands above the tile: the grid leaves it room on every row.
-    const tabRoom = folderTiles.length ? 'gap-y-4 pt-2.5' : undefined;
+    const visibleFolderTiles = view === 'grid' ? folderTiles : [];
+    const tabRoom = visibleFolderTiles.length ? 'gap-y-4 pt-2.5' : undefined;
     if (view === 'list') {
       const doors = [
         ...newFolderFirst(
@@ -1545,21 +1546,42 @@ export function LibraryBrowser({
         ),
       ];
       return (
-        <div className='flex flex-col gap-3'>
-          {doors.length > 0 && <Tiles min={gridMin}>{doors}</Tiles>}
-          {(folderRows.length > 0 || !noRows) && (
-            <div className='flex flex-col bg-bgColor'>
-              {folderRows}
-              {itemRows}
-            </div>
-          )}
-          {noRows && narrowed && !folderRows.length && nothing}
-        </div>
+        <LibraryListView
+          folders={shownFolders}
+          items={items}
+          phone={phone}
+          filter={filter}
+          sort={sort}
+          itemFilter={itemFilter}
+          folderVisible={folderVisible}
+          onFolderOpen={(node) => go(node.id)}
+          onItemOpen={(item) => (page && onOpen ? onOpen(item) : toggle(item))}
+          menuForFolder={menuFor}
+          menuForItem={menuForItem}
+          before={
+            doors.length > 0 || pending.length > 0 ? (
+              <>
+                {doors.length > 0 && <Tiles min={gridMin}>{doors}</Tiles>}
+                {pending.length > 0 && (
+                  <div className='flex flex-col bg-bgColor'>
+                    {pending.map((upload) => (
+                      <UploadRow
+                        key={upload.key}
+                        upload={upload}
+                        onRemove={() => uploader.dismiss(upload.key)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : undefined
+          }
+        />
       );
     }
     const lead = newFolderFirst(
       newFolderTile,
-      [...folderTiles, uploadDoor].filter((item): item is ReactElement => !!item),
+      [...visibleFolderTiles, uploadDoor].filter((item): item is ReactElement => !!item),
     );
     if (noRows && !lead.length) return narrowed ? nothing : null;
     return (
@@ -1569,7 +1591,7 @@ export function LibraryBrowser({
           {pendingTiles}
           {itemTiles}
         </Tiles>
-        {noRows && narrowed && !folderTiles.length && nothing}
+        {noRows && narrowed && !visibleFolderTiles.length && nothing}
       </div>
     );
   };
@@ -1641,18 +1663,32 @@ export function LibraryBrowser({
     </div>
   );
 
+  // Fixed row height: the «all inside» count must not push the toolbar down when the view changes.
   const headline = (
-    <Headline
-      loc={loc}
-      byId={byId}
-      phone={phone}
-      renaming={renaming && !!openFolder}
-      onRenamingChange={setRenaming}
-      onGo={go}
-      onRename={renameFolder}
-      drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
-      extra={page && !bulk ? headlineTools : undefined}
-    />
+    <div className='flex h-6 flex-col justify-center'>
+      <Headline
+        loc={loc}
+        byId={byId}
+        phone={phone}
+        renaming={renaming && !!openFolder}
+        onRenamingChange={setRenaming}
+        onGo={go}
+        onRename={renameFolder}
+        drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
+        extra={
+          page && !bulk && (view === 'all' || headlineTools) ? (
+            <>
+              {view === 'all' && (
+                <Text size='micro' variant='label' component='span' className='tabular-nums'>
+                  {list.total} files
+                </Text>
+              )}
+              {headlineTools}
+            </>
+          ) : undefined
+        }
+      />
+    </div>
   );
 
   const phoneStatus = bulk ? null : uploadStatus('h-10 shrink-0 px-2');
@@ -1677,11 +1713,13 @@ export function LibraryBrowser({
           onNewNote={onNewNote}
           folder={folderActions}
         >
+          <LibraryViewSwitch value={view} phone onChange={setView} />
           {phoneStatus}
         </LibraryToolbar>
       ) : (
         pickBar
       )}
+      {page && view === 'grid' && <FolderLevel tree={tree} byId={byId} current={loc} onGo={go} />}
       {collection}
       {page && bulk && selectionBar}
     </div>
@@ -1691,7 +1729,14 @@ export function LibraryBrowser({
     <div className='flex flex-col gap-2.5'>
       {headline}
       {page ? (bulk ? selectionBar : libraryToolbar) : pickBar}
-      {collection}
+      {page ? (
+        <div className='grid min-w-0 grid-cols-[15rem_minmax(0,1fr)] items-start gap-2'>
+          <FolderTree tree={tree} byId={byId} current={loc} onGo={go} />
+          <div className='min-w-0'>{collection}</div>
+        </div>
+      ) : (
+        collection
+      )}
     </div>
   );
 
@@ -1713,7 +1758,7 @@ export function LibraryBrowser({
         }}
       />
       {phone ? phoneLayout : desktopLayout}
-      {scroller && sort === 'new' && (
+      {scroller && sort === 'new' && view !== 'list' && (
         <DateScrubber
           scrollEl={scroller}
           months={months}

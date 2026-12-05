@@ -64,6 +64,11 @@ export function deepCount(node: FolderNode): number {
   return node.children.reduce((sum, c) => sum + deepCount(c), node.itemCount);
 }
 
+/** Finder disclosure mark: a branch points right while closed and down while open. */
+export function folderTriangle(open: boolean): '▾' | '▸' {
+  return open ? '▾' : '▸';
+}
+
 /** One-line name field: Enter saves, Esc cancels; a refusal shows as its word. */
 export function FolderNameInput({
   initial = '',
