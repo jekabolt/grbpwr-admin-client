@@ -721,6 +721,17 @@ export type ListObjectsPagedResponse = {
   list: common_MediaFull[] | undefined;
 };
 
+export type ReplaceMediaPictureRequest = {
+  mediaId: number | undefined;
+  // data:[mediatype];base64,[data] — exactly UploadContentImageRequest.raw_b64_image.
+  rawB64Image: string | undefined;
+};
+
+export type ReplaceMediaPictureResponse = {
+  // The same id with its new urls, sizes, blurhash and content hash.
+  media: common_MediaFull | undefined;
+};
+
 export type DeleteFromBucketRequest = {
   id: number | undefined;
 };
@@ -21382,6 +21393,14 @@ export interface AdminService {
   // threed ones. So nothing here can make a hand-uploaded model reach a paid provider call.
   // NOTHING IS SPENT HERE. This verb calls no generator; it puts bytes on a shelf.
   UploadContentModel(request: UploadContentModelRequest): Promise<UploadContentModelResponse>;
+  // ReplaceMediaPicture puts a new picture into an EXISTING media row (a rotated photo): the same
+  // data URL UploadContentImage takes, the same re-encode into full-size / compressed / thumbnail,
+  // blurhash, pixel preview and content hash — written into the row in place. The id, created_at,
+  // folder, file name, colour and topics stay, so every tech card, fitting, model and product that
+  // points at the id shows the new picture. The objects are new keys (the CDN caches the old ones);
+  // the old objects are left in the bucket. Only a raster image row can be replaced: a video, an
+  // SVG or a model is FailedPrecondition. Unknown id (another team's included) is NotFound.
+  ReplaceMediaPicture(request: ReplaceMediaPictureRequest): Promise<ReplaceMediaPictureResponse>;
   // DeleteFromBucket deletes objects specified by their keys.
   DeleteFromBucket(request: DeleteFromBucketRequest): Promise<DeleteFromBucketResponse>;
   // ListObjectsPaged lists all objects in the base folder.
@@ -23644,6 +23663,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "UploadContentModel",
       }) as Promise<UploadContentModelResponse>;
+    },
+    ReplaceMediaPicture(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/content/image/replace`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ReplaceMediaPicture",
+      }) as Promise<ReplaceMediaPictureResponse>;
     },
     DeleteFromBucket(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/content`; // eslint-disable-line quotes
