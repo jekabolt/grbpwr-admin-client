@@ -130,7 +130,6 @@ function shotCells(dir: string): BenchPiece[] | null {
       repair: null,
       nest: null,
       derivedMm: 0,
-      gapRecovery: false,
     })),
   }));
 }

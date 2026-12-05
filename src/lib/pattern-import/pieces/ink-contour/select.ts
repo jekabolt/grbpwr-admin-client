@@ -415,7 +415,6 @@ export function selectPrintedContours(
         c.hole ||
         c.liningCut ||
         c.operatorCorner ||
-        c.gapRecovery ||
         (c.repair && !c.derived?.length) ||
         c.derived?.some((edge) => edge.pts.length < 2) ||
         edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
@@ -542,7 +541,6 @@ export function selectPrintedContours(
         c.adjacentGrade ||
         c.operatorCorner ||
         c.repair ||
-        c.gapRecovery ||
         edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
       )
         return c;
@@ -625,7 +623,6 @@ export function selectPrintedContours(
           c.contourSource ||
           c.operatorCorner ||
           c.liningCut ||
-          c.gapOptions?.length ||
           c.foldPanelAlternatives?.length ||
           c.derived?.some((edge) => edge.kind === 'operator-bridge') ||
           edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
@@ -637,7 +634,7 @@ export function selectPrintedContours(
           const native = restoreNativePolygon(c.outer, pages, label, size.file ?? undefined);
           const points =
             native ??
-            (!c.gapRecovery && !c.repair && !c.derived?.length
+            (!c.repair && !c.derived?.length
               ? symbolicRectangle(c.outer, pages, label, size.file ?? undefined)
               : undefined);
           if (!points) return c;
@@ -680,8 +677,6 @@ export function selectPrintedContours(
         base.guard.issues[0].kind === 'spur' &&
         !c.derived?.length &&
         !c.repair &&
-        !c.gapRecovery &&
-        !c.gapOptions?.length &&
         !edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
       ) {
         const adjacent = (rank: number) =>
@@ -727,8 +722,6 @@ export function selectPrintedContours(
         !c.operatorCorner &&
         !c.liningCut &&
         !c.derived?.some((edge) => edge.kind !== 'grade-draw' && edge.kind !== 'grade-fill') &&
-        !c.gapRecovery &&
-        !c.gapOptions?.length &&
         !edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
       ) {
         const label =
@@ -758,8 +751,6 @@ export function selectPrintedContours(
         !c.operatorCorner &&
         !c.liningCut &&
         !c.repair &&
-        !c.gapRecovery &&
-        !c.gapOptions?.length &&
         !c.derived?.some((edge) => edge.kind !== 'grade-draw' && edge.kind !== 'grade-fill') &&
         !edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank)
       ) {
@@ -803,7 +794,6 @@ export function selectPrintedContours(
         !c.hole &&
         !c.adjacentGrade &&
         !c.operatorCorner &&
-        !c.gapOptions?.length &&
         !c.foldPanelAlternatives?.length &&
         !edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank),
     );

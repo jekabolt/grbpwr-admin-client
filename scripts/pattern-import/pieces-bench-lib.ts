@@ -108,7 +108,6 @@ export type BenchCell = {
   repair: string | null;
   nest: unknown;
   derivedMm: number;
-  gapRecovery: boolean;
   /** Fingerprint of the outline, its walls and area: a speed-only change must keep it. */
   geo?: string;
 };
@@ -143,7 +142,6 @@ export function cellsOf(out: StageIO['pieces']['out'], ranks: RankInfo[] | null)
           derivedMm: Math.round(
             (c.derived ?? []).reduce((a, d) => a + len(d.pts as { x: number; y: number }[]), 0),
           ),
-          gapRecovery: !!c.gapRecovery,
           geo: createHash('md5')
             .update(
               JSON.stringify([

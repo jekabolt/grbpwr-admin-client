@@ -1218,8 +1218,6 @@ export async function runCase(c: Case, mutate: string | null) {
           size: rankLabel.get(c.rank) ?? `r${c.rank}`,
           outcome: c.outcome,
           gap: gapMeasure(f, c),
-          ...(c.gapRecovery ? { gapRecovery: c.gapRecovery } : {}),
-          ...(c.gapOptions?.length ? { gapChoices: c.gapOptions.length } : {}),
           from: c.rankFrom ?? null,
           ...(c.polygonSource ? { polygonSource: c.polygonSource } : {}),
           repair: c.repair?.kind ?? null,
@@ -1233,9 +1231,7 @@ export async function runCase(c: Case, mutate: string | null) {
           nest: c.nest ?? null,
           // LADDER_JUDGE: why this cell was kept or opened, and the nest verdict of its outline.
           // `ladderNest` stays beside `nest` (the walk record) so the two do not overwrite.
-          ...(c.ladderReason
-            ? { reason: c.ladderReason, ladderNest: c.ladderNest ?? null }
-            : {}),
+          ...(c.ladderReason ? { reason: c.ladderReason, ladderNest: c.ladderNest ?? null } : {}),
           derivedMm: Math.round(
             (c.derived ?? []).reduce((a, d) => a + len(d.pts as { x: number; y: number }[]), 0),
           ),
