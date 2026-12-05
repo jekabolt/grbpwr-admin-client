@@ -274,6 +274,33 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
     of each ring, 34→52: 7 7 6 7 8 9 10 8 6 5; the written FRONT has 2 3 4 5 7 7 4 6 6 6. Where
     the difference is lost (notch-marks / ranking) was not traced; 52 writes one more than
     touches its ring.
+  - CORRECTION (5 Dec, r7/r8 to check; every notch-row mark over FRONT replayed through the
+    reader's own rules against every size's ring — the replay gives the written detected notches
+    exactly): no notch loss on Harrington is established.
+    - The count above counted strokes, not marks: the notches here are open crosses (two strokes
+      of ~3 mm), and strokes lying along CF were counted as touches.
+    - `readNotchMarks` (pieces/notch-marks.ts) takes closed compact marks only (`marksOf`); it
+      never sees these crosses, so the class binding there plays no part. They are read by the
+      fallback, `classifyFeatures` → `notchFrom` (semantics/features.ts): a stroke crossing the
+      ring or within 1 mm of it, at ≥ 45° to it.
+    - Shared marks are drawn (one cross for 38/40, 42/44, 46/48; one on CF for 34–46) and, where
+      both rings cross them, both sizes carry them.
+    - «FRONT 46 loses four places» and «ring 46 runs along the cross legs» (said to b9 on 5 Dec,
+      not written here before) are wrong: the four marks — CF 1499.8, (733; 1591), (516; 1545),
+      (482; 1218) — sit on vertices of 46's own outline (46's hem meets CF at y 1499.8, 44's at
+      1503.8), and ring 46 lies on its own ink there (max 0.49–0.74 mm, snapshot at 25 px/mm).
+      `notchFrom` refuses them by the angle because the outline turns there. Whether they are 46's
+      notches or corner marks is not established.
+    - Open, not examined: strokes along CF read as notches at 44 (846; 1503.8) and 50 (846;
+      1489.8) where the ring steps; one cross read twice at 40 (2.2 mm apart; once at 38); derived
+      notches 14.6 mm (38) and 16.3 mm (46) from the printed mark of the same track.
+    - A guard «a printed notch a neighbouring size carries, within the existing 1 mm of this
+      size's written cut, must be carried here too» was tried on the written Harrington and
+      rejected (b9, 5 Dec): 24 size rows of 70 on 4 pieces of 7 that by all appearances are right.
+      It is noisy for two reasons — a mark on a vertex of the size's own outline, and a doubtful
+      neighbour notch (the CF strokes above) multiplied into every size. Without a turn threshold
+      it cannot be fixed; not done. Its second item (a derived notch far from the printed mark)
+      needs the grade tracks from `gradeNotches`; not done.
   - The three set-aside «strips between sizes» are the grading bands under pieces 5, 6 and 7.
   - No fabric step on the check run without the autopilot either: meaning went straight to check.
 
