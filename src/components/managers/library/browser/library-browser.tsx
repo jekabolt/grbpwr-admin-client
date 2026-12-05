@@ -1488,12 +1488,11 @@ export function LibraryBrowser({
           />
         </>
       )}
-      {dragging && (
+      {/* Held at the top edge: a 2px rail says «hold to jump up». No line while idle. */}
+      {dragging && topHot && (
         <span
           aria-hidden
-          className={`pointer-events-none fixed inset-x-0 top-0 z-50 h-9 ${
-            topHot ? 'border-2 border-textColor' : 'border-b border-dashed border-borderColor'
-          }`}
+          className='pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 bg-highlightColor'
         />
       )}
     </div>
