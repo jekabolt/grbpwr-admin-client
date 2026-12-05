@@ -626,7 +626,7 @@ export function FileCardModal({
 
   const menu = file ? (
     <div className='flex flex-col'>
-      {menuEntry('projects', projectsWord || 'none', projectsEditor)}
+      {projectChips.length > 0 && menuEntry('projects', projectsWord || 'none', projectsEditor)}
       {menuEntry('topics', topicsWord || 'none', topicsEditor)}
       {menuEntry(
         'access',

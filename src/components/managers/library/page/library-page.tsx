@@ -2,7 +2,6 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { FileCardModal } from 'components/managers/files/components/file-card-modal';
 import { NewNoteModal } from 'components/managers/files/components/new-note-modal';
 import { isProjectTopic, useFileTopics } from 'components/managers/files/hooks/useFiles';
-import FilesPage from 'components/managers/files/page';
 import {
   MediaViewer,
   mediaFullListToViewerItems,
@@ -10,43 +9,19 @@ import {
 } from 'components/shared/media-viewer/media-viewer';
 import { ROUTES, SECTION } from 'constants/routes';
 import { useCallback, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Button, Text } from 'ui';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Text } from 'ui';
 import type { LibraryItem, LibraryRef } from '../api/types';
 import { LibraryBrowser } from '../browser/library-browser';
 
 /**
  * `/files`: the one library. Photos, videos and documents in one grid with folders and server
- * filters. A picture opens the viewer; a document opens its card at `/files/:id`. A project
- * (`?project=`) is still the files section's own board, so it renders that page unchanged; an old
- * role link (`?frole=` without a project) goes there too, which resolves it to its project.
+ * filters. A picture opens the viewer; a document opens its card at `/files/:id`. The header is the
+ * path only; «note» lives in the toolbar's + menu. Projects left the UI (they became tags), so an old
+ * `?project=` / `?frole=` link just lands on the library with those keys dropped.
  */
 export default function LibraryPage() {
-  const [params] = useSearchParams();
-  if (params.get('project') || params.get('frole')) return <FilesPage />;
   return <Library />;
-}
-
-/** The files section's other doors, as the old files header had them. */
-function HeadlineWords({ writable, onNote }: { writable: boolean; onNote: () => void }) {
-  return (
-    <>
-      {writable && (
-        <Button variant='underline' size='xs' onClick={onNote}>
-          + note
-        </Button>
-      )}
-      <Button asChild variant='underline' size='xs'>
-        <Link to={ROUTES.fileTopics}>topics</Link>
-      </Button>
-      <Button asChild variant='underline' size='xs'>
-        <Link to={ROUTES.filesShared}>shared</Link>
-      </Button>
-      <Button asChild variant='underline' size='xs'>
-        <Link to={ROUTES.filesProjects}>projects</Link>
-      </Button>
-    </>
-  );
 }
 
 function Library() {
@@ -93,7 +68,7 @@ function Library() {
         onSelectionChange={onSelectionChange}
         onOpen={onOpen}
         onItemsChange={setItems}
-        headlineTools={<HeadlineWords writable={writable} onNote={() => setNewNote(true)} />}
+        onNewNote={writable ? () => setNewNote(true) : undefined}
       />
       <MediaViewer
         items={viewerItems}
