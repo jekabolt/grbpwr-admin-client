@@ -12,13 +12,17 @@ import {
 import { ItemMenu, type LabelTopic } from 'components/managers/library/browser/folders';
 import { invalidateLibrary } from 'components/managers/library/hooks/useLibraryMutations';
 import { ROUTES, SECTION } from 'constants/routes';
+import { takeEarlyKeys } from 'lib/early-keys';
 import { useFilesWritable } from 'lib/stores/files-mode';
 import { useSnackBarStore } from 'lib/stores/store';
 import { Button, ConfirmationModal, Input, Text } from 'ui';
 import { byteLength, NOTE_MAX_BYTES, notesService } from '../api/notesService';
 import { failureText } from '../api/rpc-error';
 import { invalidateFileViews, useFileTopics } from '../hooks/useFiles';
-import { NoteEditor, type NoteEditorHandle } from './note-editor';
+import { NoteEditor, type NoteCaret, type NoteEditorHandle } from './note-editor';
+
+/** The caret at the end of the text (the editor clamps it to the length). */
+const END: NoteCaret = { start: Number.MAX_SAFE_INTEGER, end: Number.MAX_SAFE_INTEGER, scroll: 0 };
 
 /** The name the save dialog offers: the first line of the text, without a heading mark. */
 export function nameFromText(text: string): string {
@@ -73,10 +77,34 @@ export function NewNotePage() {
   const dirty = !!value.trim() || !!name.trim();
   const canSave = dirty && !tooBig && writable && !saving;
 
+  // Keys typed while the page was loading land in the text, the caret after them.
   useEffect(() => {
-    const t = setTimeout(() => editorRef.current?.focus(), 0);
-    return () => clearTimeout(t);
+    let caretTimer: ReturnType<typeof setTimeout> | undefined;
+    const t = setTimeout(() => {
+      const early = takeEarlyKeys();
+      if (!early) {
+        editorRef.current?.focus();
+        return;
+      }
+      setValue((v) => v + early);
+      caretTimer = setTimeout(() => editorRef.current?.focus(END), 0);
+    }, 0);
+    return () => {
+      clearTimeout(t);
+      if (caretTimer) clearTimeout(caretTimer);
+    };
   }, []);
+
+  // Where the caret was when a dialog took the focus; «cancel» puts it back there.
+  const caretRef = useRef<NoteCaret | null>(null);
+  const keepCaret = () => {
+    const at = editorRef.current?.caret();
+    if (at) caretRef.current = at;
+  };
+  const restoreCaret = (e: Event) => {
+    e.preventDefault();
+    editorRef.current?.focus(caretRef.current);
+  };
 
   const back = useCallback(() => {
     if (location.key !== 'default') navigate(-1);
@@ -150,12 +178,16 @@ export function NewNotePage() {
   const save = () => {
     if (!canSave) return;
     if (name.trim()) void create(name);
-    else setAsking(nameFromText(value));
+    else {
+      if (!confirmLeave) keepCaret();
+      setAsking(nameFromText(value));
+    }
   };
 
   const leave = () => {
-    if (dirty) setConfirmLeave(true);
-    else back();
+    if (!dirty) return back();
+    keepCaret();
+    setConfirmLeave(true);
   };
 
   useEffect(() => {
@@ -216,6 +248,7 @@ export function NewNotePage() {
         onConfirm={() => {
           if (asking?.trim()) void create(asking);
         }}
+        onCloseAutoFocus={restoreCaret}
         closeOnConfirm={false}
         title='name'
         confirmLabel={saving ? 'saving…' : 'save'}
@@ -253,8 +286,8 @@ export function NewNotePage() {
         onOpenChange={setConfirmLeave}
         onConfirm={() => {}}
         onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          if (asking === null) editorRef.current?.focus();
+          if (asking === null) restoreCaret(e);
+          else e.preventDefault();
         }}
         title='not saved'
         hideActions

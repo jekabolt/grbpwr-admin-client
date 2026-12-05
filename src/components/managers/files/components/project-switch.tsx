@@ -144,9 +144,6 @@ export function ProjectSwitch({
             <Button asChild variant='underline' className='text-labelColor'>
               <Link to={ROUTES.filesProjects}>all</Link>
             </Button>
-            <Button asChild variant='underline' className='ml-auto text-labelColor'>
-              <Link to={ROUTES.filesShared}>shared</Link>
-            </Button>
           </div>
         </div>
       </GenericPopover>
