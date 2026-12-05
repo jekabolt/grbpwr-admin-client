@@ -6,11 +6,13 @@ import {
   activeCount,
   folderFilterOn,
   clearFilters,
+  clearWindow,
   groupOn,
   periodFrom,
   periodOf,
   toggleGroup,
   toggleIn,
+  windowCount,
 } from './filters';
 
 const NOW = new Date('2026-11-20T15:00:00Z');
@@ -137,5 +139,46 @@ describe('folder filter', () => {
     expect(p.get('sub')).toBe('1');
     expect(makeFilter(decodeUrlFilter(p).filter)).toEqual(f);
     expect(encodeUrlFilter(makeFilter({ folderId: 3 }), 'new').get('sub')).toBeNull();
+  });
+});
+
+describe('file type filter', () => {
+  it('round-trips through the url as type=, in a fixed order, ignoring unknown values', () => {
+    const f = makeFilter({ types: ['pdf', 'image'] });
+    const p = encodeUrlFilter(f, 'new');
+    expect(p.get('type')).toBe('image,pdf');
+    expect(decodeUrlFilter(p).filter.types).toEqual(['image', 'pdf']);
+    expect(decodeUrlFilter(new URLSearchParams('type=pdf,gif')).filter.types).toEqual(['pdf']);
+    expect(encodeUrlFilter(makeFilter(), 'new').has('type')).toBe(false);
+  });
+  it('drops the old project key from the url', () => {
+    const p = encodeUrlFilter(makeFilter(), 'new', new URLSearchParams('project=4&tab=x'));
+    expect(p.has('project')).toBe(false);
+    expect(p.get('tab')).toBe('x');
+  });
+  it('sends the enum names and leaves them out when off', () => {
+    expect(toPbFilter(makeFilter({ types: ['image', 'note'] })).types).toEqual([
+      'LIBRARY_FILE_TYPE_IMAGE',
+      'LIBRARY_FILE_TYPE_NOTE',
+    ]);
+    expect(toPbFilter(makeFilter()).types).toBeUndefined();
+    expect(toPbFilter(makeFilter()).kinds).toBeUndefined();
+  });
+  it('counts window groups and clears only the window', () => {
+    const f = makeFilter({
+      types: ['image'],
+      ratios: ['4:5'],
+      uploadedById: 2,
+      usage: 'free',
+      topicIds: [9],
+      folderId: 3,
+    });
+    expect(windowCount(f)).toBe(3);
+    expect(activeCount(f)).toBeGreaterThanOrEqual(4);
+    const c = clearWindow(f);
+    expect(windowCount(c)).toBe(0);
+    expect(c.topicIds).toEqual([9]);
+    expect(c.folderId).toBe(3);
+    expect(canonicalFilter(f)).not.toEqual(canonicalFilter(makeFilter({ ...f, types: [] })));
   });
 });
