@@ -46,7 +46,7 @@ import {
   translation,
   unionBox,
 } from './geom';
-import { drawnText, unconfirmedText } from './drawn';
+import { drawnText, SEAM_UNVERIFIED_WORD, unconfirmedText } from './drawn';
 
 /** L14: the annotation of a half on fold — what the drawing is, and how many units it cuts. */
 export function halfOnFoldText(piecesPerGarment: number): string {
@@ -449,6 +449,8 @@ export function planBlocks(
       if (drawnWord) annotation.push(drawnWord);
       const unconfirmedWord = unconfirmedText(s);
       if (unconfirmedWord) annotation.push(unconfirmedWord);
+      // stage 2 item 4: a derived seam written off its parallel — said on the piece
+      if (s.seamUnverified) annotation.push(SEAM_UNVERIFIED_WORD);
       const srcT = w.srcT.get(s0.rank) ?? IDENTITY;
       const size: PieceSizeSpec = {
         ...s,

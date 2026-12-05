@@ -15,18 +15,30 @@ import { hasCut } from './operator-cut';
 
 export type AbsentSizeEdit = Extract<PieceEdit, { kind: 'absent-size' }>;
 
-/** The edit for one open size; undefined for a size that has a cut (it is not absent). */
+/**
+ * The edit for one open size; undefined for a size that has a cut (it is not absent) — unless
+ * `overCut`: a size whose cut is read but whose allowance offset cannot be written (stage 2 item 4,
+ * the meaning step's offset block), which the operator may leave out of this piece all the same.
+ */
 export function absentSizeEdit(
   c: PieceCandidate,
   reason: AbsentReason,
+  overCut = false,
 ): AbsentSizeEdit | undefined {
-  if (hasCut(c)) return undefined;
-  return { kind: 'absent-size', seed: c.seed, rank: c.rank, reason };
+  if (hasCut(c) && !overCut) return undefined;
+  return {
+    kind: 'absent-size',
+    seed: c.seed,
+    rank: c.rank,
+    reason,
+    ...(overCut ? { overCut: true as const } : {}),
+  };
 }
 
 /**
  * Each pair's latest mark, laid on the families. A size that has a cut meanwhile (closed by a
- * reseed, rebuilt by the operator) keeps its cut: the mark no longer applies.
+ * reseed, rebuilt by the operator) keeps its cut: the mark no longer applies — except a mark made
+ * over the cut on purpose (`overCut`, an offset that cannot be written).
  */
 export function applyAbsentSizes(
   families: PieceFamily[],
@@ -38,7 +50,7 @@ export function applyAbsentSizes(
     let changed = false;
     const candidates = f.candidates.map((c) => {
       const m = marks.findLast((e) => e.seed === c.seed && e.rank === c.rank);
-      if (!m || hasCut(c)) return c;
+      if (!m || (hasCut(c) && !m.overCut)) return c;
       changed = true;
       return { ...c, operatorAbsent: { reason: m.reason } };
     });

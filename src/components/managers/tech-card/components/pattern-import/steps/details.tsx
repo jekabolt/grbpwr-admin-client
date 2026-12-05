@@ -89,8 +89,13 @@ import {
   useQuizSlot,
 } from '../ui-bits';
 import { plural } from '../stages';
-import { cutlistActions, detailsFamilies, foldMissActions } from './stop-actions';
-import { PIECES_REASONS, focusFromBlocked, type PieceFocus } from '../piece-focus';
+import {
+  cutlistActions,
+  detailsFamilies,
+  foldMissActions,
+  offsetBlockActions,
+} from './stop-actions';
+import { PIECES_REASONS, focusFromBlocked, offsetWhy, type PieceFocus } from '../piece-focus';
 import { bulkNames, codeBlocked } from '../bulk-names';
 import { principalAxis } from '../autopilot/grain';
 import { mappedRanks, outlineOf as exportOutlineOf } from '../autopilot/replay-record';
@@ -886,9 +891,46 @@ export function DetailsStep({
         break;
       case 'offset-hull':
       case 'offset-self-intersection':
-      case 'offset-topology':
-        body = say('check line & allowance, or the outline in pieces');
+      case 'offset-topology': {
+        // stage 2 item 4: the size and the worst place; the outline fixed there, or the size out
+        // of this piece — never «confirm»: such a line does not go to the file
+        const fam = families.find((f) => f.seed === seed);
+        const acts = b.offset
+          ? offsetBlockActions(
+              b,
+              fam?.candidates.find((c) => c.rank === b.offset!.rank),
+            )
+          : [];
+        body = acts.length ? (
+          <ChipRow>
+            {acts.map((a) =>
+              a.kind === 'fix-outline' ? (
+                <Chip
+                  key={a.kind}
+                  {...ask('details-blocked')}
+                  disabled={!onFixInPieces}
+                  onClick={() => fixInPieces(seed)}
+                  title={offsetWhy(b.offset!, b.detail)}
+                >
+                  ← fix the outline there
+                </Chip>
+              ) : (
+                <Chip
+                  key={a.kind}
+                  disabled={!!api.session.busy}
+                  onClick={() => void api.editPieces(a.edit)}
+                  title='the size leaves this piece: the manifest lists it as absent'
+                >
+                  not in this piece
+                </Chip>
+              ),
+            )}
+          </ChipRow>
+        ) : (
+          say('check line & allowance, or the outline in pieces')
+        );
         break;
+      }
       default:
         body = PIECES_REASONS.has(b.reason) ? (
           onFixInPieces ? (
@@ -906,7 +948,11 @@ export function DetailsStep({
         {sentence && b.reason !== 'no-grain' && (
           <Text size='micro' component='p' className='text-error'>
             ! {REASON[b.reason] ?? b.reason}
-            {b.reason === 'fold-unresolved' && foldMissOf(seed) ? '' : ` — ${b.detail}`}
+            {b.reason === 'fold-unresolved' && foldMissOf(seed)
+              ? ''
+              : b.offset
+                ? ` — size ${b.detail.split(':')[0]}: ${offsetWhy(b.offset, b.detail)}`
+                : ` — ${b.detail}`}
           </Text>
         )}
         {body}

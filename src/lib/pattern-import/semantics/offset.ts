@@ -59,6 +59,14 @@ export const HULL_RATIO_MAX = 0.995;
  */
 export const HULL_SOURCE_CONCAVE_MAX = 0.99;
 export const MAX_DEVIATION_MM = 0.2;
+
+/**
+ * Stage 2 item 4: the offset is one simple closed loop and failed only by its distance from a true
+ * parallel — no split, no hole, no self-crossing, no hull collapse. Only such a derived seam may be
+ * written as it came out and confirmed by the operator (marked SEAM LINE UNVERIFIED).
+ */
+const onlyDeviation = (reasons: readonly string[], dev: number) =>
+  reasons.length === 1 && Number.isFinite(dev) && !(dev <= MAX_DEVIATION_MM);
 /**
  * W2: a mitred allowance corner reaches at most this many × the allowance from the seam corner;
  * a sharper corner (turn past 120°) is square-cut at that distance, perpendicular to the corner's
@@ -544,7 +552,7 @@ export function parallelDeviation(
 }
 
 /** `parallelDeviation` and the sample of the result where it is reached (null when it is 0). */
-function parallelMeasure(
+export function parallelMeasure(
   result: readonly PtMm[],
   src: readonly PtMm[],
   d: number,
@@ -979,6 +987,7 @@ export function offsetContour(
       ...(dropped ? { dropped } : {}),
       ...(note ? { note } : {}),
       ...(reasons.length ? { reason: reasons.join('; ') } : {}),
+      ...(onlyDeviation(reasons, dev) ? { onlyDeviation: true as const } : {}),
     },
   };
 }
@@ -1115,6 +1124,7 @@ export function offsetAcrossFold(
       ...(measured?.at ? { worstAt: measured.at } : {}),
       ...(note ? { note } : {}),
       ...(reasons.length ? { reason: reasons.join('; ') } : {}),
+      ...(onlyDeviation(reasons, dev) ? { onlyDeviation: true as const } : {}),
     },
   };
 }

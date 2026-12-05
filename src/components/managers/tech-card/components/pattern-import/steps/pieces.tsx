@@ -278,6 +278,8 @@ const polyLen = (l: readonly PtMm[]) => {
   return n;
 };
 /** How far (mm) a cutting line's end may lie from an outline and still be ON it. */
+/** Stage 2 item 4: half the side of the view on a worst place another step named (mm). */
+const FOCUS_PLACE_MM = 40;
 const ON_OUTLINE_MM = 1.5;
 /**
  * A cutting line that may be drawn in the size `poly` is drawn in: both its ends lie on that
@@ -545,13 +547,19 @@ export function PiecesStep({
   const [fileAsk, setFileAsk] = useState<string | null>(null);
   const [sel, setSel] = useState<number | null>(() => focus?.items[0]?.seed ?? null);
   /** The box the sheet zooms to: a piece the operator was sent to, or picked in the note. */
-  const [zoomTo, setZoomTo] = useState<{ seed: number; rank: number | null } | null>(() =>
-    focus?.items[0] ? { seed: focus.items[0].seed, rank: focus.items[0].rank } : null,
+  const [zoomTo, setZoomTo] = useState<{
+    seed: number;
+    rank: number | null;
+    at?: PtMm;
+  } | null>(() =>
+    focus?.items[0]
+      ? { seed: focus.items[0].seed, rank: focus.items[0].rank, at: focus.items[0].at }
+      : null,
   );
-  const jump = (it: { seed: number; rank: number | null }) => {
+  const jump = (it: { seed: number; rank: number | null; at?: PtMm }) => {
     setSel(it.seed);
     if (it.rank != null) setRank(it.rank);
-    setZoomTo({ seed: it.seed, rank: it.rank });
+    setZoomTo({ seed: it.seed, rank: it.rank, at: it.at });
   };
   // a new "fix in pieces" while the step is open (the wizard keeps it mounted)
   const lastFocus = useRef(focus);
@@ -1379,7 +1387,19 @@ export function PiecesStep({
       ? zoomCand
       : zoomFam?.candidates.find((c) => c.outer.length > 4) ??
         (zoomCand && zoomCand.outer.length > 2 ? zoomCand : undefined);
-  const zoomBox = asideAt ? asideAt.box : zoomShape ? zoomShape.bbox : null;
+  // stage 2 item 4: a worst place named by the step that sent the operator here — the view on it
+  const zoomBox = asideAt
+    ? asideAt.box
+    : zoomTo?.at
+      ? {
+          minX: zoomTo.at.x - FOCUS_PLACE_MM,
+          maxX: zoomTo.at.x + FOCUS_PLACE_MM,
+          minY: zoomTo.at.y - FOCUS_PLACE_MM,
+          maxY: zoomTo.at.y + FOCUS_PLACE_MM,
+        }
+      : zoomShape
+        ? zoomShape.bbox
+        : null;
   const asides = out.setAside ?? [];
   // a size copy not proven a copy of a seeded piece (auto-advance provenCopy) is a guess: apart
   const asideKey = (a: SetAside) =>

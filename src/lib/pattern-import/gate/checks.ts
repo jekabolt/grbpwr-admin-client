@@ -63,7 +63,7 @@ import {
   MITER_LIMIT,
   hullPocketBlocks,
   hullPocketsOn,
-  parallelDeviation,
+  parallelMeasure,
 } from '../semantics/offset';
 import { glyphCellKey, undashed } from '../semantics/glyphs';
 import { samePrintedCurve } from '../pieces/printed-cut-curves';
@@ -190,6 +190,18 @@ export function writtenCutPrint(ctx: GateCtx, block: string): string | null {
     .filter((e) => (e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.closed)
     .map((e) => e.pts);
   return rings.length ? cutPrint(rings) : null;
+}
+/**
+ * Stage 2 item 4: the fingerprint of a block's written cut AND seam — a G6 confirmation is of the
+ * pair, so a changed cut or a changed seam asks again.
+ */
+export function writtenPairPrint(ctx: GateCtx, block: string): string | null {
+  const cut = writtenCutPrint(ctx, block);
+  if (!cut) return null;
+  const seam = onLayer(rawOf(ctx, block), LAYERS.seam)
+    .filter((e) => (e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.closed)
+    .map((e) => e.pts);
+  return seam.length ? `${cut}+${cutPrint(seam)}` : cut;
 }
 const onLayer = (ents: RawEntity[], layer: string) => ents.filter((e) => e.layer === layer);
 const rawCut = (ctx: GateCtx, block: string): PtMm[] | null =>
@@ -1120,6 +1132,10 @@ export function g6(ctx: GateCtx): GateCheck[] {
   const confirmed: string[] = [];
   const confirmedNotes: string[] = [];
   let worstDev = 0;
+  // stage 2 item 4: a derived seam the session wrote off its parallel (`seamUnverified`) — its
+  // distance is the operator's to confirm; every other failure of a block stays a fact
+  const hard = new Set<string>();
+  const places: GatePlace[] = [];
   // E1a (D3): a fold the sheet claims but nobody resolved blocks the whole file, not just the piece
   for (const q of ctx.expect.openFolds ?? []) {
     failed.push('*');
@@ -1129,12 +1145,18 @@ export function g6(ctx: GateCtx): GateCheck[] {
     const s = b.size;
     const spec = b.spec;
     if (!s || !spec) continue;
-    const bad = (why: string) => {
-      failed.push(b.block);
+    const soft = (why: string) => {
+      if (!failed.includes(b.block)) failed.push(b.block);
       notes.push(`${b.block}: ${why}`);
+    };
+    const bad = (why: string) => {
+      soft(why);
+      hard.add(b.block);
     };
     const cut = ctx.contours.get(b.block)?.get(LAYERS.cut) ?? null;
     const seam = ctx.contours.get(b.block)?.get(LAYERS.seam) ?? null;
+    /** The derived line is the seam and the session marked it unverified: its distance is soft. */
+    const seamSoft = !!s.seamUnverified && spec.allowance.meaning !== 'seam';
     // owner decision 8 + "fold edge offset 0": fold pieces are exported unfolded; the fold line
     // then spans the piece from cut line to cut line.
     if (s.fold && spec.halfFold) {
@@ -1191,11 +1213,16 @@ export function g6(ctx: GateCtx): GateCheck[] {
       bad('cut line derived from the seam line without an OffsetReport');
       continue;
     }
-    if (!r.ok) bad(`offset not ok${r.reason ? ` (${r.reason})` : ''}`);
+    if (!r.ok)
+      (seamSoft && r.onlyDeviation ? soft : bad)(
+        `offset not ok${r.reason ? ` (${r.reason})` : ''}`,
+      );
     if (r.loops !== 1) bad(`offset gave ${r.loops} loops`);
     if (r.selfIntersects) bad('offset self-intersects');
     if (r.maxDeviationMm > OFFSET_MAX_DEV_MM)
-      bad(`offset deviation ${r.maxDeviationMm.toFixed(3)} mm (semantics report)`);
+      (seamSoft && r.onlyDeviation ? soft : bad)(
+        `offset deviation ${r.maxDeviationMm.toFixed(3)} mm (semantics report)`,
+      );
     if (!cut || !seam) {
       bad('cut/seam pair missing — offset not verifiable');
       continue;
@@ -1220,16 +1247,21 @@ export function g6(ctx: GateCtx): GateCheck[] {
     // mitre (sides extended to their intersection) or, past MITER_LIMIT × allowance, its square cut.
     // A round join's arc stays inside the mitre and passes; a lobe or a corner overshoot does not.
     const allowance = spec.allowance.allowanceMm;
-    const dev = parallelDeviation(
+    const measured = parallelMeasure(
       derivedLine,
       baseLine,
       spec.allowance.meaning === 'seam' ? allowance : -allowance,
       // L13: a half on fold keeps no allowance across its fold line
       { lenient: true, fold: spec.halfFold && s.fold ? { a: s.fold.a, b: s.fold.b } : null },
     );
+    const dev = measured.dev;
     worstDev = Math.max(worstDev, dev);
-    if (dev > OFFSET_MAX_DEV_MM)
-      bad(`derived line deviates ${dev.toFixed(3)} mm from a ${allowance} mm parallel`);
+    if (dev > OFFSET_MAX_DEV_MM) {
+      if (seamSoft && Number.isFinite(dev)) {
+        soft(`seam line off the cut by up to ${dev.toFixed(2)} mm (SEAM LINE UNVERIFIED)`);
+        if (measured.at) places.push(placeOf(b.block, cut, measured.at, dev, SEAM_OFF_CUT));
+      } else bad(`derived line deviates ${dev.toFixed(3)} mm from a ${allowance} mm parallel`);
+    }
   }
   const warn = confirmed.length
     ? [
@@ -1243,19 +1275,28 @@ export function g6(ctx: GateCtx): GateCheck[] {
         ),
       ]
     : [];
+  const facts = failed.filter((b) => b === '*' || hard.has(b));
+  const main = check(
+    'G6-offset',
+    failed,
+    'block',
+    notes.join('; ') ||
+      'derived lines are mitred allowance offsets (1 loop, no hull collapse, sides parallel, corners = mitre or square cut)',
+    fmt(worstDev),
+    `1 loop, no self-intersection, hull < ${OFFSET_HULL_RATIO}, dev ≤ ${OFFSET_MAX_DEV_MM} mm from the mitred offset (limit ${MITER_LIMIT} × allowance)`,
+  );
   return [
-    check(
-      'G6-offset',
-      failed,
-      'block',
-      notes.join('; ') ||
-        'derived lines are mitred allowance offsets (1 loop, no hull collapse, sides parallel, corners = mitre or square cut)',
-      fmt(worstDev),
-      `1 loop, no self-intersection, hull < ${OFFSET_HULL_RATIO}, dev ≤ ${OFFSET_MAX_DEV_MM} mm from the mitred offset (limit ${MITER_LIMIT} × allowance)`,
-    ),
+    {
+      ...main,
+      ...(places.length ? { places } : {}),
+      ...(failed.length ? { facts } : {}),
+    },
     ...warn,
   ];
 }
+
+/** What the check step says at a G6 place of an unverified seam. */
+export const SEAM_OFF_CUT = 'seam line off the cut';
 
 // ── G7 ─────────────────────────────────────────────────────────────────────────────────────
 

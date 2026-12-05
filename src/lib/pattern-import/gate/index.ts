@@ -66,6 +66,7 @@ import {
   g9,
   sameManifest,
   writtenCutPrint,
+  writtenPairPrint,
 } from './checks';
 import { applyConfirmations } from './confirm';
 import { g5Shape } from './shape';
@@ -239,7 +240,9 @@ export function createRunGate(
       ...(expect.sheets ? [g23(ctx)] : []),
     ];
     // STAGE 5: the soft checks the operator confirmed on this very cut pass as warnings
-    const laid = applyConfirmations(checks, ctx.m.confirmations, (b) => writtenCutPrint(ctx, b));
+    const laid = applyConfirmations(checks, ctx.m.confirmations, (b, id) =>
+      id === 'G6-offset' ? writtenPairPrint(ctx, b) : writtenCutPrint(ctx, b),
+    );
     checks.splice(0, checks.length, ...laid);
     return {
       passed: passedOf(checks),

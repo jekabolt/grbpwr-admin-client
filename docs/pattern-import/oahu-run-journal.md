@@ -149,6 +149,20 @@ Stage 2, «this size is not here» (5 Dec):
   including design-callout-pos, design-strip and detail-slot-door, which now cover the stage 2
   interface changes.
 
+Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
+
+- A seam derived from the cut that is one simple loop and off its parallel only by distance is
+  written as it came out, marked SEAM LINE UNVERIFIED on the piece and in the manifest
+  (`seamUnverified`), and confirmed on the check step: G6 names the distance and the place, the
+  confirmation is of the cut and the seam (a change to either asks again). A seam with a loop or a
+  self-crossing, a hull collapse, or a derived cut off its parallel is never confirmable: the
+  meaning step names the size and the worst place, with «fix the outline there» (the pieces step
+  zooms to the place) and «not in this piece». Decision (а)/(г) is b9's; G1 and G27 unchanged.
+- Pass 25 (regression, the pass-18 decisions): the written geometry is identical to pass 18; the
+  manifest differs only in timestamps (createdAt, the three confirmations' `at`, gate duration).
+  Oahu has no offset block, so the new paths are covered by tests only
+  (`gate/seam-unverified.test.ts`, `steps/stop-actions.test.ts`).
+
 Known limits:
 
 - G28 catches an internal line lost, not one written twice: an edge line carried as internal

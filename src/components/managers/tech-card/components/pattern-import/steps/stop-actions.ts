@@ -2,10 +2,19 @@
 // A stop with no action is a dead end: the operator cannot pass the file (operator-closing plan,
 // stage 2). The cards render their buttons from these lists, so a test on a list is a test on the
 // card.
+import { absentSizeEdit, type AbsentSizeEdit } from 'lib/pattern-import/pieces/absent-size';
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import { hasCut } from 'lib/pattern-import/pieces/operator-cut';
 import { GRAIN_OUTSIDE } from 'lib/pattern-import/types';
-import type { FoldMiss, GateCheck, PieceFamily, SeedId } from 'lib/pattern-import/types';
+import type {
+  FoldMiss,
+  GateCheck,
+  OffsetBlock,
+  PieceCandidate,
+  PieceFamily,
+  PtMm,
+  SeedId,
+} from 'lib/pattern-import/types';
 
 /** The cutting list names pieces cut on fold that no piece is marked as. */
 export type CutlistAction =
@@ -83,8 +92,41 @@ export function checkFixActions(
   return out;
 }
 
+/**
+ * Stage 2 item 4: an allowance offset that cannot be written (meaning step) — a seam with a loop or
+ * a self-crossing, or a derived cut off its parallel. Never «confirm»: such a line does not go to
+ * the file under any mark. The outline is fixed at the worst place, or the size leaves the piece.
+ */
+export type OffsetBlockAction =
+  /** The pieces step, the pair selected, the view on the worst place (the corner tools). */
+  | { kind: 'fix-outline'; seed: SeedId; rank: number; at?: PtMm }
+  /** The size leaves this piece's cut (its cut is read, its offset is not writable). */
+  | { kind: 'not-in-piece'; edit: AbsentSizeEdit };
+
+export function offsetBlockActions(
+  b: { seed: SeedId; offset?: OffsetBlock },
+  c: PieceCandidate | undefined,
+): OffsetBlockAction[] {
+  if (!b.offset) return [];
+  const edit = c ? absentSizeEdit(c, 'not-in-piece', true) : undefined;
+  return [
+    {
+      kind: 'fix-outline',
+      seed: b.seed,
+      rank: b.offset.rank,
+      ...(b.offset.at ? { at: b.offset.at } : {}),
+    },
+    ...(edit ? [{ kind: 'not-in-piece' as const, edit }] : []),
+  ];
+}
+
 export type Stop =
   | { kind: 'cutlist'; pieces: readonly { seed: SeedId; unfolded: boolean }[] }
+  | {
+      kind: 'offset';
+      blocked: { seed: SeedId; offset?: OffsetBlock };
+      candidate: PieceCandidate | undefined;
+    }
   | { kind: 'fold-miss'; miss: Pick<FoldMiss, 'overrule'> }
   | {
       kind: 'check';
@@ -100,6 +142,8 @@ export function stopActions(stop: Stop): readonly { kind: string }[] {
       return cutlistActions(stop.pieces);
     case 'fold-miss':
       return foldMissActions(stop.miss);
+    case 'offset':
+      return offsetBlockActions(stop.blocked, stop.candidate);
     case 'check':
       return [
         ...confirmActions(stop.check, stop.identityOf ?? identityOfBlock),

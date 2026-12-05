@@ -52,6 +52,7 @@ import type {
   IRText,
   LineClass,
   NotchFeature,
+  OffsetBlock,
   OffsetReport,
   PairHand,
   CarryEvidence,
@@ -257,6 +258,14 @@ const AREA_PLATEAU_TOL = 0.005;
 
 const blockOffset = (r: OffsetReport): BlockReason =>
   r.loops !== 1 ? 'offset-topology' : r.selfIntersects ? 'offset-self-intersection' : 'offset-hull';
+
+/** Stage 2 item 4: the size, the derived line and its worst place, for the queue and its door. */
+const offsetBlockOf = (rank: number, line: OffsetBlock['line'], r: OffsetReport): OffsetBlock => ({
+  rank,
+  line,
+  ...(r.worstAt ? { at: r.worstAt } : {}),
+  mm: Number.isFinite(r.maxDeviationMm) ? Math.round(r.maxDeviationMm * 100) / 100 : 0,
+});
 
 /**
  * CODE lane: the source's own words for a piece whose name is refused — the DXF block name as the
@@ -852,8 +861,20 @@ function buildForMaterial(
     ungraded: boolean;
   };
   const preps: Prep[] = [];
-  const block = (seed: SeedId, reason: BlockReason, detail: string, name?: BlockedName) => {
-    blocked.push({ seed, reason, detail, ...(name ? { name } : {}) });
+  const block = (
+    seed: SeedId,
+    reason: BlockReason,
+    detail: string,
+    name?: BlockedName,
+    offset?: OffsetBlock,
+  ) => {
+    blocked.push({
+      seed,
+      reason,
+      detail,
+      ...(name ? { name } : {}),
+      ...(offset ? { offset } : {}),
+    });
   };
 
   for (const fam of families) {
@@ -1431,7 +1452,7 @@ function buildForMaterial(
     /** SILENT-TAIL: the drawn line each derived line was offset from, and by how much (±mm). */
     const derivedFrom = new Map<PieceSizeSpec, { base: PtMm[]; mm: number }>();
     const wallMaps: WallMap[] = [];
-    let blockedHere: { reason: BlockReason; detail: string } | null = null;
+    let blockedHere: { reason: BlockReason; detail: string; offset?: OffsetBlock } | null = null;
     /** 'fold-unresolved': where the answered fold fails (the details step asks again from it). */
     let missHere: Pick<FoldMiss, 'size' | 'kind' | 'problem' | 'picked' | 'overrule'> | null = null;
     /**
@@ -2023,6 +2044,7 @@ function buildForMaterial(
       let seam: PtMm[] | null;
       let offset: OffsetReport | null = null;
       let derived: { base: PtMm[]; mm: number } | null = null;
+      let seamUnverified: PieceSizeSpec['seamUnverified'];
       if (meaning === 'seam') {
         seam = outer;
         // L13: a half on fold keeps no allowance across its fold line
@@ -2036,9 +2058,11 @@ function buildForMaterial(
           `${card.token}: cut = seam + ${allowMm} mm, deviation ${r.report.maxDeviationMm.toFixed(3)} mm, hull ${r.report.hullRatio.toFixed(4)} (source ${r.sourceHullRatio.toFixed(4)})${r.report.dropped ? `, ${r.report.dropped.loops} offset remnant(s) dropped (≤ ${r.report.dropped.maxAreaMm2} mm²)` : ''}`,
         );
         if (!r.report.ok) {
+          // the derived line is the CUT — what is cut: never written off its parallel
           blockedHere = {
             reason: blockOffset(r.report),
             detail: `${card.token}: ${r.report.reason}`,
+            offset: offsetBlockOf(c.rank, 'cut', r.report),
           };
           break;
         }
@@ -2055,10 +2079,24 @@ function buildForMaterial(
           pieceNotes.push(
             `${card.token}: seam = cut − ${allowMm} mm, deviation ${r.report.maxDeviationMm.toFixed(3)} mm${r.report.dropped ? `, ${r.report.dropped.loops} offset remnant(s) dropped (≤ ${r.report.dropped.maxAreaMm2} mm²)` : ''}`,
           );
-          if (!r.report.ok) {
+          if (r.report.onlyDeviation) {
+            // stage 2 item 4 (b9, 5 Dec, (а)): the cut is as read and the seam one simple loop off
+            // its parallel by a distance — written as it came out, marked on the piece, confirmed
+            // on the check step (G6). The pair of layers 1 + 14 stays whole: no seam would make
+            // the card add the allowance again.
+            seamUnverified = {
+              maxDeviationMm: r.report.maxDeviationMm,
+              ...(r.report.worstAt ? { worstAt: r.report.worstAt } : {}),
+            };
+            pieceNotes.push(
+              `${card.token}: seam line unverified — off the cut's parallel by up to ${r.report.maxDeviationMm.toFixed(2)} mm (confirm on the check step)`,
+            );
+          } else if (!r.report.ok) {
+            // a split, a hole, a self-crossing or a hull collapse: no such seam goes to the file
             blockedHere = {
               reason: blockOffset(r.report),
               detail: `${card.token}: ${r.report.reason}`,
+              offset: offsetBlockOf(c.rank, 'seam', r.report),
             };
             break;
           }
@@ -2195,6 +2233,7 @@ function buildForMaterial(
         ...(c.rankFrom === 'continuity' ? { continuity: continuityRecord(c) } : {}),
         ...(sizeKinks.length ? { kinks: sizeKinks } : {}),
         ...(unconfirmedOf(c) ? { unconfirmed: unconfirmedOf(c) } : {}),
+        ...(seamUnverified ? { seamUnverified } : {}),
         ...(c.rankFrom === 'repair' && c.repair
           ? {
               // the pre-repair outline (sheet frame, audit pictures) stays on the candidate
@@ -2289,7 +2328,7 @@ function buildForMaterial(
       }
     }
     if (blockedHere) {
-      block(seed, blockedHere.reason, blockedHere.detail);
+      block(seed, blockedHere.reason, blockedHere.detail, undefined, blockedHere.offset);
       if (blockedHere.reason === 'fold-unresolved' && missHere)
         foldMisses.push({
           seed,

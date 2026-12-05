@@ -154,6 +154,9 @@ export function unconfirmedText(size: Pick<PieceSizeSpec, 'unconfirmed'>): strin
   return u.by === 'operator' ? 'OPERATOR ACCEPTED' : `DERIVED FROM ${u.fromTokens.join('-')}`;
 }
 
+/** Stage 2 item 4: a derived seam written off its parallel, confirmed by the operator. */
+export const SEAM_UNVERIFIED_WORD = 'SEAM LINE UNVERIFIED';
+
 /** The annotation word of a size whose line was (partly) drawn from the grade; null if none. */
 export function drawnText(size: Pick<PieceSizeSpec, 'repair'>): string | null {
   const r = size.repair;

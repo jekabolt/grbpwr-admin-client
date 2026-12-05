@@ -1664,7 +1664,17 @@ export type PieceEdit =
    * decided). A size the whole file does not draw is not this edit: it is left out on the sizes
    * step, for every piece at once.
    */
-  | { kind: 'absent-size'; seed: SeedId; rank: number; reason: AbsentReason }
+  | {
+      kind: 'absent-size';
+      seed: SeedId;
+      rank: number;
+      reason: AbsentReason;
+      /**
+       * Stage 2 item 4: the size has a cut, but its allowance offset cannot be written (a seam with
+       * a loop, a derived cut off its parallel) — the operator leaves it out of this piece anyway.
+       */
+      overCut?: true;
+    }
   | ({
       kind: 'corner';
       seed: SeedId;
@@ -1851,7 +1861,12 @@ export type OffsetReport = {
   note?: string;
   /** Raw-offset remnants dropped before counting loops (every vertex nearer than the allowance). */
   dropped?: { loops: number; maxAreaMm2: number };
+  /** Not ok only by the distance from a true parallel: one simple closed loop (stage 2 item 4). */
+  onlyDeviation?: true;
 };
+
+/** Where an offset failed: the size, which derived line, the worst place (sheet frame), how far. */
+export type OffsetBlock = { rank: number; line: 'seam' | 'cut'; at?: PtMm; mm: Mm };
 
 export type PairHand = 'L' | 'R';
 
@@ -1984,6 +1999,12 @@ export type PieceSizeSpec = {
   internal: InternalFeature[];
   fold: FoldFeature | null;
   offset: OffsetReport | null;
+  /**
+   * Stage 2 item 4: the seam was derived from the cut and is off a true parallel by up to
+   * `maxDeviationMm` (at `worstAt`, sheet frame) — one simple loop, the cut itself as read. Written
+   * as it came out, marked SEAM LINE UNVERIFIED on the piece; G6 asks the operator to confirm it.
+   */
+  seamUnverified?: { maxDeviationMm: Mm; worstAt?: PtMm };
   /** Wall chains the cut line came from — coverage/Hausdorff are computed against them. */
   walls: ChainId[];
   bbox: BoxMm;
@@ -2330,7 +2351,17 @@ export type SemanticsOutput = {
    */
   gradeRefusals?: Record<string, string>;
   /** Seeds that cannot be exported yet and why (no grain, offset failed, grammar). */
-  blocked: { seed: SeedId; reason: BlockReason; detail: string; name?: BlockedName }[];
+  blocked: {
+    seed: SeedId;
+    reason: BlockReason;
+    detail: string;
+    name?: BlockedName;
+    /**
+     * Stage 2 item 4: an offset block names its size, the line that came out wrong (the derived
+     * seam, or the derived cut) and the worst place (sheet frame).
+     */
+    offset?: OffsetBlock;
+  }[];
   warnings: string[];
   /** Open fold questions, one per seed blocked 'fold-question' (absent = none). */
   folds?: FoldAsk[];
@@ -2813,6 +2844,8 @@ export type ManifestBlock = {
   drills: number;
   internal: number;
   hasSeam: boolean;
+  /** Stage 2 item 4: the derived seam was written off a true parallel by up to this much (mm). */
+  seamUnverified?: { maxDeviationMm: Mm };
   /** G18 (A8): where the block's grain came from — absent on a manifest written before it. */
   grain?: { origin: GrainFeature['origin']; evidence: GrainEvidenceKind[] };
   /**

@@ -991,6 +991,9 @@ export function validateManifest(x: unknown): ConversionManifest {
       drills: b.drills as number,
       internal: b.internal as number,
       hasSeam: b.hasSeam,
+      ...(isObj(b.seamUnverified) && typeof b.seamUnverified.maxDeviationMm === 'number'
+        ? { seamUnverified: { maxDeviationMm: b.seamUnverified.maxDeviationMm } }
+        : {}),
       ...(isObj(b.grain)
         ? {
             grain: {

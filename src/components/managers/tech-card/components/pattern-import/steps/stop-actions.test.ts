@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { GRAIN_OUTSIDE } from 'lib/pattern-import/types';
 import type { PieceCandidate, PieceFamily } from 'lib/pattern-import/types';
-import { absentActions } from 'lib/pattern-import/pieces/absent-size';
+import { absentActions, applyAbsentSizes } from 'lib/pattern-import/pieces/absent-size';
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 
 import {
@@ -11,6 +11,7 @@ import {
   cutlistActions,
   detailsFamilies,
   foldMissActions,
+  offsetBlockActions,
   piecesToUse,
   stopActions,
   type Stop,
@@ -193,6 +194,33 @@ describe('stage 2: one answer to "does this size wait for the operator"', () => 
     expect(piece).toMatchObject({ kind: 'not-in-piece', edit: { kind: 'absent-size', rank: 4 } });
     expect(file).toEqual({ kind: 'not-in-file', rank: 4, to: 'sizes' });
     expect(absentActions(size(5))).toEqual([]);
+  });
+
+  it('an offset that cannot be written: fix the outline at the place, or the size out — never confirm (stage 2 item 4)', () => {
+    const cut = size(4);
+    const blocked = {
+      seed: cut.seed,
+      offset: { rank: 4, line: 'seam' as const, at: { x: 120, y: 340 }, mm: 3.1 },
+    };
+    const acts = offsetBlockActions(blocked, cut);
+    expect(acts.map((a) => a.kind)).toEqual(['fix-outline', 'not-in-piece']);
+    expect(acts[0]).toEqual({
+      kind: 'fix-outline',
+      seed: cut.seed,
+      rank: 4,
+      at: { x: 120, y: 340 },
+    });
+    expect(
+      stopActions({ kind: 'offset', blocked, candidate: cut }).map((a) => a.kind),
+    ).not.toContain('confirm');
+    // the size has a cut: «not in this piece» is made over it on purpose, and it holds
+    const edit = acts[1].kind === 'not-in-piece' ? acts[1].edit : undefined;
+    expect(edit).toMatchObject({ kind: 'absent-size', rank: 4, overCut: true });
+    const [f] = applyAbsentSizes([fam(cut, size(5))], [edit!]);
+    expect(f.candidates[0].operatorAbsent).toEqual({ reason: 'not-in-piece' });
+    // a plain mark (no overCut) on a size with a cut still does not apply
+    const [g] = applyAbsentSizes([fam(cut, size(5))], [{ ...edit!, overCut: undefined }]);
+    expect(g.candidates[0].operatorAbsent).toBeUndefined();
   });
 
   it('a size the operator marked absent waits for nobody: its region is used (stage 2)', () => {

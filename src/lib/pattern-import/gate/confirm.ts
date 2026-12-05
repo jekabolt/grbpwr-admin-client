@@ -3,7 +3,8 @@
 // operator looks at one piece's places and confirms them once for that piece. The unconditional
 // checks (G1, G2, sizes kept, a simple closed cut) and a geometric fact (no written line, a spike, a
 // notch or grain off the cut, a fold cut, a self-crossing) are never confirmable. A confirmation rides in the manifest with the
-// fingerprint of each block's written cut; a changed cut is asked again.
+// fingerprint of each block's written cut (for G6, the cut and the seam); a changed cut is asked
+// again.
 import type { CheckConfirmation, GateCheck, GateCheckId, GatePlace, PtMm } from '../types';
 
 export const SOFT_CHECKS: readonly GateCheckId[] = [
@@ -12,6 +13,9 @@ export const SOFT_CHECKS: readonly GateCheckId[] = [
   'G22-identity',
   'G5-features',
   'G28-internals-carried',
+  // stage 2 item 4: only a seam written off its parallel (seamUnverified) — every other G6 failure
+  // is a fact (`facts`), and a G6 confirmation is of the cut AND the seam (`writtenPairPrint`)
+  'G6-offset',
 ];
 
 /** The blocks of a failed check the operator may confirm; [] for a check that is not soft. */
@@ -45,7 +49,7 @@ export function cutPrint(rings: readonly (readonly PtMm[])[]): string {
 export function applyConfirmations(
   checks: readonly GateCheck[],
   confirmations: readonly CheckConfirmation[] | undefined,
-  printOf: (block: string) => string | null,
+  printOf: (block: string, check: GateCheckId) => string | null,
 ): GateCheck[] {
   return checks.map((c) => {
     const soft = confirmableBlocks(c);
@@ -53,7 +57,7 @@ export function applyConfirmations(
     const done = new Set(
       (confirmations ?? []).flatMap((k) =>
         k.checks.includes(c.id)
-          ? k.blocks.filter((b) => b.cut === printOf(b.block)).map((b) => b.block)
+          ? k.blocks.filter((b) => b.cut === printOf(b.block, c.id)).map((b) => b.block)
           : [],
       ),
     );
@@ -61,7 +65,7 @@ export function applyConfirmations(
     const left = soft
       .filter((b) => !done.has(b))
       .flatMap((block) => {
-        const cut = printOf(block);
+        const cut = printOf(block, c.id);
         return cut ? [{ block, cut }] : [];
       });
     if (confirmed.length === c.blocks.length)
@@ -103,7 +107,8 @@ export function piecesToConfirm(
       const id = identityOf(b.block);
       const row = out.get(id) ?? { identity: id, checks: [], blocks: [], items: [] };
       if (!row.checks.includes(c.id)) row.checks.push(c.id);
-      if (!row.blocks.some((x) => x.block === b.block)) row.blocks.push(b);
+      // one entry per print: G6 confirms the cut and the seam, the others the cut alone
+      if (!row.blocks.some((x) => x.block === b.block && x.cut === b.cut)) row.blocks.push(b);
       const places = (c.places ?? []).filter((p) => p.block === b.block);
       if (places.length)
         for (const place of places) row.items.push({ check: c.id, block: b.block, place });

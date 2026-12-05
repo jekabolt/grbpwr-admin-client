@@ -6,8 +6,10 @@ import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import type {
   BlockReason,
   GateCheck,
+  OffsetBlock,
   PieceFamily,
   PieceSpec,
+  PtMm,
   SeedId,
 } from 'lib/pattern-import/types';
 
@@ -27,6 +29,8 @@ export type PieceFocus = {
     /** The label already names the size (a block name: FP_L_M), so the note does not repeat it. */
     sized?: boolean;
     why: string;
+    /** Stage 2 item 4: the worst place (sheet frame) — the view goes there, not to the piece. */
+    at?: PtMm;
   }[];
 };
 
@@ -81,11 +85,26 @@ export const PIECES_REASONS: ReadonlySet<BlockReason> = new Set<BlockReason>([
 
 /** A row blocked on the details step → its piece, at the first size that is wrong. */
 export function focusFromBlocked(
-  b: { seed: SeedId; reason: BlockReason; detail: string },
+  b: { seed: SeedId; reason: BlockReason; detail: string; offset?: OffsetBlock },
   label: string,
   reasonWord: string,
   family: PieceFamily | undefined,
 ): PieceFocus {
+  // stage 2 item 4: an offset block names its size and its worst place
+  if (b.offset)
+    return {
+      from: `details · ${reasonWord}`,
+      kind: 'region',
+      items: [
+        {
+          seed: b.seed,
+          rank: b.offset.rank,
+          label,
+          why: offsetWhy(b.offset, b.detail),
+          ...(b.offset.at ? { at: b.offset.at } : {}),
+        },
+      ],
+    };
   const cands = [...(family?.candidates ?? [])].sort((x, y) => x.rank - y.rank);
   let rank: number | null = cands.find((c) => waitsForOperator(c, family))?.rank ?? null;
   if (rank == null && b.reason === 'non-monotone') {
@@ -101,4 +120,13 @@ export function focusFromBlocked(
     kind: b.reason === 'non-monotone' ? 'growth' : 'region',
     items: [{ seed: b.seed, rank, label, why: b.detail }],
   };
+}
+
+/** «the seam derived from the cut crosses itself — worst at (x, y) on the sheet»: the block, said. */
+export function offsetWhy(o: OffsetBlock, detail: string): string {
+  const line =
+    o.line === 'seam' ? 'the seam derived from the cut' : 'the cut derived from the seam';
+  const at = o.at ? ` — worst at (${o.at.x.toFixed(0)}, ${o.at.y.toFixed(0)}) on the sheet` : '';
+  const why = detail.replace(/^[^:]*:\s*/, '');
+  return `${line}: ${why}${at}`;
 }

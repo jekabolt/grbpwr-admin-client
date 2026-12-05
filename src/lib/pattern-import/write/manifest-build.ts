@@ -101,6 +101,10 @@ export function manifestBlock(b: PlannedBlock, sigPts?: number): ManifestBlock {
     drills: b.drills.length,
     internal: b.internal.length,
     hasSeam: !!b.seam,
+    // stage 2 item 4: a derived seam written off a true parallel, confirmed on the check step
+    ...(b.size.seamUnverified
+      ? { seamUnverified: { maxDeviationMm: r1(b.size.seamUnverified.maxDeviationMm) } }
+      : {}),
     // G18 (A8): which evidence the grain stands on, so the card (and a reader) can tell a found
     // grain from a drawn one
     ...(b.size.grain
