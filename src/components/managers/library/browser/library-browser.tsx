@@ -1717,7 +1717,7 @@ export function LibraryBrowser({
 
   const phoneStatus = bulk ? null : uploadStatus('h-10 shrink-0 px-2');
   const phoneLayout = (
-    <div className={`flex flex-col gap-2.5 ${bulk ? 'pb-16' : ''}`}>
+    <div className={`flex flex-col gap-2.5 ${bulk ? 'pb-20' : ''}`}>
       {headline}
       {page ? (
         <LibraryToolbar
@@ -1808,7 +1808,8 @@ export function LibraryBrowser({
             if (off !== null) void list.fetchUntil(off);
           }}
           insetTop={insetTop}
-          insetBottom={bulk && phone ? 56 : 0}
+          insetBottom={bulk && phone ? 66 : 0}
+          floorRef={gridRef}
         />
       )}
       {!page && (
