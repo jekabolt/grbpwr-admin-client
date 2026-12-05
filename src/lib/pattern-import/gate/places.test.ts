@@ -9,9 +9,10 @@ import { readRawDxf } from './reader';
 import { roundTrip } from './roundtrip';
 import { squareSpec, writeAndGate } from '.';
 
-function job(grainB?: PtMm): WriteJob {
+function job(grainB?: PtMm, cut?: PtMm[]): WriteJob {
   const piece = squareSpec();
   if (grainB) piece.sizes[0].grain = { ...piece.sizes[0].grain!, b: grainB };
+  if (cut) piece.sizes[0].cut = cut;
   return {
     techCardId: 0,
     scope: {
@@ -83,11 +84,13 @@ describe('a failed check says where in the piece it fails worst', () => {
     expect(c3.places![0].rel[1]).toBeGreaterThan(0.6);
   });
 
-  it('G4 ∞: a written point with no drawn wall within 20 mm is named, its distance null', async () => {
+  it('G4: a written point with no drawn wall within 20 mm is no print, not a deviation', async () => {
+    // the top drawn 30 mm lower: the top of the cut has no wall within 20 mm (no print there);
+    // the sides above the drawn top still run past walls that meet it, so G4 fails on them
     const [, c4] = g3g4(await ctxOf(job(), () => lowTop(30)));
-    expect(c4.note).toMatch(/max ∞ mm \(at/);
-    expect(c4.places![0].mm).toBeNull();
-    expect(c4.places![0].rel[1]).toBeGreaterThan(0.9);
+    expect(c4.ok).toBe(false);
+    expect(c4.note).toMatch(/no print under the cut: \d/);
+    expect(c4.places![0].mm).not.toBeNull();
   });
 
   it('G5 names the grainline end that leaves the cut', async () => {
@@ -108,5 +111,62 @@ describe('a failed check says where in the piece it fails worst', () => {
     const c4 = report.checks.find((c) => c.id === 'G4-hausdorff')!;
     expect(c4.places?.length).toBeGreaterThan(0);
     expect(report.checks.find((c) => c.id === 'G13-manifest')?.ok).toBe(true);
+  });
+});
+
+// a 100 mm square whose top-right corner's walls stop `short` mm before the corner
+const shortCorner = (short: number): PtMm[][] => [
+  [
+    { x: 0, y: 100 },
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 100 - short },
+  ],
+  [
+    { x: 0, y: 100 },
+    { x: 100 - short, y: 100 },
+  ],
+];
+const clipped = (c: number): PtMm[] => [
+  { x: 0, y: 0 },
+  { x: 100, y: 0 },
+  { x: 100, y: 100 - c },
+  { x: 100 - c, y: 100 },
+  { x: 0, y: 100 },
+];
+
+describe('G4 tells a cut off the print from a print that stops', () => {
+  it('walls stop 3 mm short of a right corner, the cut runs on to it: G4 passes, ~6 mm bare named', async () => {
+    const [, c4] = g3g4(await ctxOf(job(), () => shortCorner(3)));
+    expect(c4.ok).toBe(true);
+    expect(c4.note).toMatch(/no print under the cut: (5\.[5-9]|6\.0) mm/);
+  });
+
+  it('the same corner cut by a 3 mm chord inside the bare stretch: G4 cannot see it', async () => {
+    // the chord lies wholly where there is no print: every point of it is nearest a free end
+    const [, c4] = g3g4(await ctxOf(job(undefined, clipped(3)), () => shortCorner(3)));
+    expect(c4.ok).toBe(true);
+  });
+
+  it('a 6 mm chord leaves the walls where they are drawn: G4 fails', async () => {
+    const [, c4] = g3g4(await ctxOf(job(undefined, clipped(6)), () => shortCorner(3)));
+    expect(c4.ok).toBe(false);
+  });
+
+  it('two walls meeting at the corner are not free there: a 3 mm chord across it fails', async () => {
+    const met: PtMm[][] = [
+      [
+        { x: 0, y: 100 },
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+      ],
+      [
+        { x: 0, y: 100 },
+        { x: 100, y: 100 },
+      ],
+    ];
+    const [, c4] = g3g4(await ctxOf(job(undefined, clipped(3)), () => met));
+    expect(c4.ok).toBe(false);
   });
 });

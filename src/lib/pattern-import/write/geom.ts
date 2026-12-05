@@ -243,8 +243,15 @@ export function polylineLength(pts: readonly PtMm[], closed: boolean): number {
 export class SegmentIndex {
   private cells = new Map<string, number[]>();
   private segs: [PtMm, PtMm][] = [];
+  /** Per segment: its start / its end is the free end of an open line (`free` given). */
+  private freeEnds: [boolean, boolean][] = [];
   constructor(
-    lines: readonly { pts: readonly PtMm[]; closed: boolean }[],
+    lines: readonly {
+      pts: readonly PtMm[];
+      closed: boolean;
+      /** Open line only: [first point, last point] is a free end — nothing continues it. */
+      free?: readonly [boolean, boolean];
+    }[],
     private cell: number,
   ) {
     for (const l of lines) {
@@ -254,6 +261,10 @@ export class SegmentIndex {
         const a = l.pts[i];
         const b = l.pts[(i + 1) % n];
         const id = this.segs.push([a, b]) - 1;
+        this.freeEnds[id] = [
+          !l.closed && i === 0 && !!l.free?.[0],
+          !l.closed && i === segs - 1 && !!l.free?.[1],
+        ];
         const x0 = Math.floor(Math.min(a.x, b.x) / cell);
         const x1 = Math.floor(Math.max(a.x, b.x) / cell);
         const y0 = Math.floor(Math.min(a.y, b.y) / cell);
@@ -279,13 +290,17 @@ export class SegmentIndex {
     return this.nearestFoot(p, maxR).d;
   }
 
-  /** Nearest segment distance and the foot parameter t on it (0/1 = the foot is a vertex). */
-  nearestFoot(p: PtMm, maxR: number): { d: number; t: number } {
+  /**
+   * Nearest segment distance and the foot parameter t on it (0/1 = the foot is a vertex);
+   * `end` = the foot is a free end of its line (the point lies past where that line stops).
+   */
+  nearestFoot(p: PtMm, maxR: number): { d: number; t: number; end: boolean } {
     const cx = Math.floor(p.x / this.cell);
     const cy = Math.floor(p.y / this.cell);
     const rings = Math.ceil(maxR / this.cell) + 1;
     let best = Infinity;
     let bestT = 0;
+    let bestId = -1;
     const seen = new Set<number>();
     for (let r = 0; r <= rings; r++) {
       for (let x = cx - r; x <= cx + r; x++) {
@@ -301,6 +316,7 @@ export class SegmentIndex {
             if (r.d < best) {
               best = r.d;
               bestT = r.t;
+              bestId = id;
             }
           }
         }
@@ -308,7 +324,8 @@ export class SegmentIndex {
       // Anything in ring r+1 is at least r·cell away.
       if (best <= r * this.cell) break;
     }
-    return { d: best, t: bestT };
+    const fe = this.freeEnds[bestId];
+    return { d: best, t: bestT, end: !!fe && ((bestT === 0 && fe[0]) || (bestT === 1 && fe[1])) };
   }
 }
 

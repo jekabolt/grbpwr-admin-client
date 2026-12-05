@@ -322,6 +322,7 @@ export function g3g4(
   let spiked = 0;
   const places3: GatePlace[] = [];
   const places4: GatePlace[] = [];
+  const bareNotes: string[] = [];
   for (const b of ctx.blocks) {
     // a written ring that folds back on itself (a zero-width out-and-back spike) is a needle on
     // the line, whatever the walls say — checked on both written lines, walls or not
@@ -436,8 +437,9 @@ export function g3g4(
       );
     }
 
+    // a wall's end is free when no wall continues it (within G4's max): past it there is no print
     const wallIdx = new SegmentIndex(
-      walls.map((w) => ({ pts: w, closed: false })),
+      walls.map((w, i) => ({ pts: w, closed: false, free: freeEnds(walls, i) })),
       5,
     );
     // on a derived edge G15 passed, the written line is measured against the walls AND the drawn
@@ -455,8 +457,16 @@ export function g3g4(
     const d: number[] = [];
     let excused = 0;
     let far: { p: PtMm; d: number } | null = null;
-    for (const p of sampleAlong(line, true, 0.5)) {
-      let dw = wallIdx.nearest(p, 20);
+    /**
+     * Per sample: no print under the cut there — the nearest wall is one's free end (the written
+     * point lies past where the drawn line stops) or no wall within 20 mm. Not a deviation: not
+     * in p95/max; its length is named in the note and is G3's matter.
+     */
+    const bare: boolean[] = [];
+    const samples = sampleAlong(line, true, 0.5);
+    for (const p of samples) {
+      const foot = wallIdx.nearestFoot(p, 20);
+      let dw = foot.d;
       if (dw > snap && chordIdx && chordIdx.nearest(p, snap) <= snap) {
         excused++;
         continue;
@@ -471,15 +481,28 @@ export function g3g4(
           }
         }
       }
+      if (dw > snap && dw === foot.d && (foot.end || !Number.isFinite(dw))) {
+        bare.push(true);
+        continue;
+      }
+      bare.push(false);
       d.push(dw);
       if (!far || dw > far.d) far = { p, d: dw };
+    }
+    const noPrint = bareRuns(bare, samples.length);
+    if (noPrint.totalMm > 0) {
+      const mid = samples[noPrint.longestMid];
+      const pl = mid ? placeOf(b.block, line, mid, null, 'no print under the cut') : null;
+      bareNotes.push(
+        `${b.block}: no print under the cut: ${noPrint.totalMm.toFixed(1)} mm (longest ${noPrint.longestMm.toFixed(1)} mm${pl ? ` ${placeWords(pl)}` : ''})`,
+      );
     }
     if (excused) {
       excusedMm += excused * 0.5;
       excusedBlocks++;
     }
-    const p95 = quantile(d, 0.95);
-    const mx = Math.max(...d);
+    const p95 = d.length ? quantile(d, 0.95) : 0;
+    const mx = d.length ? Math.max(...d) : 0;
     worstP95 = Math.max(worstP95, p95);
     worstMax = Math.max(worstMax, mx);
     if (!(p95 <= p95Max) || !(mx <= PATIMPORT.hausdorffMaxMm)) {
@@ -508,6 +531,8 @@ export function g3g4(
   ];
   notes3.push(...unmeasured);
   notes4.push(...unmeasured);
+  // the bare stretches are named whether G4 passes or not: they are what G3 is about
+  notes4.push(...bareNotes);
   if (excusedMm)
     notes4.push(
       `≈ ${excusedMm.toFixed(1)} mm of written line in ${excusedBlocks} block(s) runs on derived edges G15 audited — not measured here`,
@@ -533,6 +558,58 @@ export function g3g4(
     places3.length ? { ...c3, places: places3 } : c3,
     places4.length ? { ...c4, places: places4 } : c4,
   ];
+}
+
+/**
+ * [first, last] of wall `i` is a free end: no other wall, and not its own other end, lies within
+ * G4's max of it. Two walls meeting at a corner are not free there, so a chord across that corner
+ * stays a deviation; a wall that stops short of a corner the other one never reaches is.
+ */
+function freeEnds(walls: readonly (readonly PtMm[])[], i: number): [boolean, boolean] {
+  const w = walls[i];
+  const tol = PATIMPORT.hausdorffMaxMm;
+  const free = (q: PtMm, other: PtMm) => {
+    if (dist(q, other) <= tol && w.length > 2) return false;
+    for (let j = 0; j < walls.length; j++) {
+      if (j === i || walls[j].length < 2) continue;
+      if (closestOnPolyline(q, walls[j], false).d <= tol) return false;
+    }
+    return true;
+  };
+  return w.length < 2 ? [false, false] : [free(w[0], w[w.length - 1]), free(w[w.length - 1], w[0])];
+}
+
+/** Of the closed loop of samples (0.5 mm apart): total and longest contiguous bare length. */
+function bareRuns(
+  bare: readonly boolean[],
+  n: number,
+): { totalMm: number; longestMm: number; longestMid: number } {
+  const step = 0.5;
+  const total = bare.filter(Boolean).length;
+  if (!total) return { totalMm: 0, longestMm: 0, longestMid: -1 };
+  if (total === bare.length) return { totalMm: total * step, longestMm: total * step, longestMid: 0 };
+  // start the walk just after a covered sample so a run across the seam is counted whole
+  const start = bare.findIndex((x) => !x) + 1;
+  let best = 0;
+  let bestFrom = 0;
+  let run = 0;
+  let from = 0;
+  for (let k = 0; k < bare.length; k++) {
+    const i = (start + k) % bare.length;
+    if (bare[i]) {
+      if (!run) from = i;
+      run++;
+      if (run > best) {
+        best = run;
+        bestFrom = from;
+      }
+    } else run = 0;
+  }
+  return {
+    totalMm: total * step,
+    longestMm: best * step,
+    longestMid: (bestFrom + Math.floor(best / 2)) % Math.max(1, n),
+  };
 }
 
 // ── G15 (F14b, Codex C1) ───────────────────────────────────────────────────────────────────
