@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Text } from 'ui';
+import { BackLink, Button, Text } from 'ui';
 import type { PieceCandidate, PieceEdit, PieceFamily, Seed } from 'lib/pattern-import/types';
 import {
   absentActions,
@@ -178,35 +178,10 @@ type LocationListProps = {
   onSelect: (target: Target) => void;
 };
 
-function awaitingReconstruction({ candidate: c }: ReviewRow) {
-  return !!c && !c.operatorCorner && !c.operatorSection && !c.cornerBase && !c.outer.length;
-}
-
+// Stage 2 item 5: no «Awaiting reconstruction» section — nothing reconstructs a size on its own
+// any more; a size with no outline is a row of the one queue, with its answers.
 function IssueButtons({ rows, selected, onSelect }: LocationListProps) {
-  const reconstruction = rows.filter(awaitingReconstruction);
-  return (
-    <>
-      <LocationList
-        rows={rows.filter((row) => !awaitingReconstruction(row))}
-        selected={selected}
-        onSelect={onSelect}
-      />
-      {reconstruction.length > 0 && (
-        <details
-          open={
-            reconstruction.some(
-              (r) => r.family.seed === selected?.seed && r.candidate?.rank === selected?.rank,
-            ) || undefined
-          }
-        >
-          <summary className='cursor-pointer px-2 py-1.5'>
-            Awaiting reconstruction ({reconstruction.length})
-          </summary>
-          <LocationList rows={reconstruction} selected={selected} onSelect={onSelect} />
-        </details>
-      )}
-    </>
-  );
+  return <LocationList rows={rows} selected={selected} onSelect={onSelect} />;
 }
 
 function LocationList({ rows, selected, onSelect }: LocationListProps) {
@@ -319,10 +294,24 @@ function ReviewWithoutBase({
       <p>{reason}</p>
       {base ? (
         <p>No specific point was identified for editing.</p>
-      ) : c.outer.length > 0 ? (
-        <p>The existing outline is shown for reference. No supported editing base is available.</p>
       ) : (
-        <p>No outer contour is available for this size.</p>
+        // stage 2 item 5: not a dead end — what the operator can do with a size that has no
+        // outline to edit here
+        <div className='grid gap-1'>
+          <p>
+            {c.outer.length > 0
+              ? 'This outline cannot be edited here: close it on the pieces step (try another spot, use line), or say the size is not here (at the right).'
+              : 'This size has no outline yet: close it on the pieces step (try another spot, use line), or say the size is not here (at the right).'}
+          </p>
+          <div>
+            <BackLink
+              disabled={!!api.session.busy}
+              onClick={() => void api.dispatch({ type: 'back', to: 'pieces' })}
+            >
+              close it on the pieces step
+            </BackLink>
+          </div>
+        </div>
       )}
       {reference && <p>{reference.description}</p>}
       {!reference && !at && context && <p>The sheet is centered on the piece region.</p>}
@@ -402,7 +391,7 @@ export function OutlineDetails({
       ? undefined
       : rows.find((r) => r.family.seed === wanted?.seed && r.candidate?.rank === wanted?.rank) ??
         rows.find((r) => r.family.seed === wanted?.seed) ??
-        rows.find((r) => !awaitingReconstruction(r) && !r.savedEdit) ??
+        rows.find((r) => !r.savedEdit) ??
         rows[0];
   const c = row?.candidate;
   const issue = row?.issues.length

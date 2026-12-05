@@ -427,7 +427,7 @@ function CornerEditor({
           : ambiguous
             ? 'Multiple printed routes fit. The importer could not establish a unique continuation.'
             : unresolved
-              ? 'Automatic tracing could not verify the continuation. This size stays open for reconstruction.'
+              ? 'Automatic tracing could not verify the continuation. Mark another section, or answer at the right: not in this piece, not in this file.'
               : result?.error ??
                 (result?.localOnly
                   ? 'The marked section is supported. Other parts still need review.'

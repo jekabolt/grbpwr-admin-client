@@ -70,11 +70,11 @@ export function outlineLocations(issues: Fault[], ring: readonly PtMm[]): Review
   });
 }
 
-/** Explain the first documented reason that this size could not be reconstructed. */
+/** Explain the first documented reason that this size has no closed cut. */
 export function leakReason(c: PieceCandidate): string {
   const why = c.gradeHint?.refusals[0] ?? c.gradeTryWhy?.[0];
   if (why === 'not-bracketed')
-    return 'Reconstruction needs a confirmed smaller and larger outline for this piece.';
+    return 'No smaller and larger outline of this piece is confirmed to derive this size from: close it on the pieces step, or say it is not here.';
   if (why?.startsWith('E1'))
     return 'Too little of the outline could be traced to lines for this size.';
   if (why?.startsWith('E2'))

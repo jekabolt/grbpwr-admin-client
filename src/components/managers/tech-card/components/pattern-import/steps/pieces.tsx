@@ -1432,7 +1432,7 @@ export function PiecesStep({
     if (c.adjacentGrade)
       return {
         short: 'derived',
-        full: `derived between sizes ${c.adjacentGrade.from.map(labelOf).join(' and ')} · separate DXF layer`,
+        full: `derived between sizes ${c.adjacentGrade.from.map(labelOf).join(' and ')} · written in the cut, marked DERIVED FROM on the piece`,
       };
     switch (c.outcome) {
       case 'refused': {

@@ -12,7 +12,7 @@ export function outlineReference(c: PieceCandidate, family: PieceFamily, run?: S
       description: [
         hint.extrapolated ? 'Extrapolated outline' : 'Estimated outline',
         sources.every(Boolean) ? 'from sizes ' + sources.join(' and ') : 'from neighbouring sizes',
-        '· compare with the printed strokes before reconstruction.',
+        '· a guide for tracing on the pieces step, not an outline that is written.',
       ].join(' '),
     };
   }
