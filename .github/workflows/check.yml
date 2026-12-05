@@ -3,6 +3,7 @@ name: Check
 on:
   pull_request:
     branches: [beta, master]
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [beta]
   workflow_dispatch:
@@ -36,10 +37,19 @@ jobs:
       - name: Install ast-grep
         run: npm install -g @ast-grep/cli@0.45.1 && ast-grep --version
       - name: Run quality gate
+        # Probes (~11 min) only with the `full-ci` label, a manual run or the nightly run (owner 05.12,
+        # optional until own runners). Build, tsc, eslint and the design lint always run.
+        env:
+          CI_PROBES: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && '1' || '0' }}
         run: ./scripts/ci-check.sh
 
   mannequin-beta:
     name: Mannequin beta gate
+    # Optional, off by default (owner 05.12). Runs only by hand (Actions → Check → Run workflow)
+    # or on a PR that carries the `mannequin` label.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mannequin'))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

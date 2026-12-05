@@ -19,7 +19,10 @@ run_step() {
 }
 
 run_step 'Install dependencies' yarn install --frozen-lockfile
-if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+# Probes are optional in CI (owner 05.12, until own runners): CI_PROBES=0 skips them. The workflow
+# sets 1 for the `full-ci` label, a manual run and the nightly run. Locally they always run.
+probes=${CI_PROBES:-1}
+if [[ ${GITHUB_ACTIONS:-} == true && $probes == 1 ]]; then
   run_step 'Install Playwright Chromium' yarn playwright install --with-deps chromium
 fi
 # The program outgrew node's default ~4 GB heap: tsc died in mark-compact (exit 134) on every
@@ -27,4 +30,8 @@ fi
 run_step 'TypeScript' env NODE_OPTIONS=--max-old-space-size=8192 yarn tsc --noEmit
 run_step 'ESLint' yarn lint
 run_step 'Design lint' yarn lint:design
-run_step 'Assert probes' yarn test
+if [[ $probes == 1 ]]; then
+  run_step 'Assert probes' yarn test
+else
+  echo 'Assert probes skipped (CI_PROBES=0; add the full-ci label or run the workflow by hand)'
+fi

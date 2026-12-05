@@ -10,7 +10,7 @@ import {
 
 /**
  * URL codec of the library filter. Keys:
- * kind, type, folder, sub, nofolder, q, topic, by, from, to, use, access, ratio, sort.
+ * kind, type, folder, sub, nofolder, q, topic, by, from, to, use, access, ratio, sort, view.
  *
  * - `kind`: comma list of `pictures`, `video`, `documents` (groups) or the refinements `image`,
  *   `vector`, `model`. `/files?kind=pictures,video` is the old media screen's redirect.
@@ -18,6 +18,7 @@ import {
  * - `project` is no longer read (projects became tags); an old link's key is dropped.
  * - `topic`, `ratio`: comma lists. `from`, `to`: `YYYY-MM-DD`, both inclusive.
  * - `sub=1` with `folder`: the folder filter (the folder and everything under it, flat).
+ * - `view`: `all` or `list`; grid is the default and is omitted.
  * - `accept` and `sources` are host props, not URL state.
  * - Defaults are never written, so an empty filter is an empty query string.
  */
@@ -40,6 +41,9 @@ const SINGLE_TOKEN: Partial<Record<LibraryKind, string>> = {
 };
 
 const SORTS: LibrarySortKey[] = ['new', 'old', 'name', 'size'];
+export type LibraryView = 'grid' | 'all' | 'list';
+export const DEFAULT_LIBRARY_VIEW: LibraryView = 'grid';
+const VIEWS: LibraryView[] = ['grid', 'all', 'list'];
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const RATIO_RE = /^(\d+:\d+|other)$/;
 
@@ -82,6 +86,7 @@ export function encodeKinds(kinds: LibraryKind[]): string {
 export function decodeUrlFilter(params: URLSearchParams): {
   filter: Partial<LibraryFilter>;
   sort: LibrarySortKey;
+  view: LibraryView;
 } {
   const filter: Partial<LibraryFilter> = {};
   const kinds = decodeKinds(params.get('kind'));
@@ -116,7 +121,9 @@ export function decodeUrlFilter(params: URLSearchParams): {
   if (ratios.length) filter.ratios = ratios;
   const rawSort = params.get('sort') as LibrarySortKey | null;
   const sort = rawSort && SORTS.includes(rawSort) ? rawSort : DEFAULT_SORT;
-  return { filter, sort };
+  const rawView = params.get('view') as LibraryView | null;
+  const view = rawView && VIEWS.includes(rawView) ? rawView : DEFAULT_LIBRARY_VIEW;
+  return { filter, sort, view };
 }
 
 const FILTER_KEYS = [
@@ -135,6 +142,7 @@ const FILTER_KEYS = [
   'access',
   'ratio',
   'sort',
+  'view',
 ] as const;
 
 /**
@@ -145,6 +153,7 @@ export function encodeUrlFilter(
   filter: LibraryFilter,
   sort: LibrarySortKey,
   base?: URLSearchParams,
+  view: LibraryView = DEFAULT_LIBRARY_VIEW,
 ): URLSearchParams {
   const p = new URLSearchParams(base);
   FILTER_KEYS.forEach((k) => p.delete(k));
@@ -166,5 +175,6 @@ export function encodeUrlFilter(
   if (filter.access) p.set('access', filter.access);
   if (filter.ratios.length) p.set('ratio', filter.ratios.join(','));
   if (sort !== DEFAULT_SORT) p.set('sort', sort);
+  if (view !== DEFAULT_LIBRARY_VIEW) p.set('view', view);
   return p;
 }

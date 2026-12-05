@@ -7,6 +7,7 @@ import {
   type LibraryFilter,
   type LibraryKind,
 } from '../api/types';
+import type { UploaderCount } from '../browser/uploaders';
 import { libraryKeys } from './keys';
 
 export type LibraryFacets = {
@@ -28,6 +29,11 @@ export type LibraryFacets = {
   /** Under the filter minus `ratios`, media only. `ratio` is a server key (`4:5`) or `other`. */
   ratios: { ratio: string; count: number }[];
   total: number;
+  /**
+   * Everyone with a row under the filter minus `uploadedById`, most rows first. Empty from a
+   * server without the facet: «uploaded by» then falls back to the listed rows.
+   */
+  uploaders: UploaderCount[];
 };
 
 export function useLibraryFacets(filter: LibraryFilter, opts?: { enabled?: boolean }) {
@@ -58,6 +64,9 @@ export function useLibraryFacets(filter: LibraryFilter, opts?: { enabled?: boole
           .map((r) => ({ ratio: r.ratio ?? '', count: r.count ?? 0 }))
           .filter((r) => !!r.ratio),
         total: res.total ?? 0,
+        uploaders: (res.uploaders ?? [])
+          .map((u) => ({ id: u.adminId ?? 0, username: u.username ?? '', count: u.count ?? 0 }))
+          .filter((u) => u.id > 0),
       };
     },
     enabled: opts?.enabled ?? true,

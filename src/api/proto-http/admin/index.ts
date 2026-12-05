@@ -21114,6 +21114,15 @@ export type LibraryRatioCount = {
   count: number | undefined;
 };
 
+// LibraryUploaderCount is one person of the «uploaded by» facet: every account that uploaded at
+// least one row under the filter minus uploaded_by_id. username is the account's handle (disabled
+// accounts included: they still uploaded); the picker does not depend on ListAdmins.
+export type LibraryUploaderCount = {
+  adminId: number | undefined;
+  username: string | undefined;
+  count: number | undefined;
+};
+
 export type GetLibraryFacetsRequest = {
   filter: LibraryItemFilter | undefined;
 };
@@ -21128,6 +21137,7 @@ export type GetLibraryFacetsResponse = {
   accessPrivate: number | undefined;
   accessPublic: number | undefined;
   types: LibraryFileTypeCount[] | undefined;
+  uploaders: LibraryUploaderCount[] | undefined;
 };
 
 export type LibraryFolder = {
@@ -21143,6 +21153,16 @@ export type LibraryFolder = {
   // matches: the folder itself passes the request filter's topic_ids / project_topic_id / search
   // (its own topics or name), whatever its item_count; false when the filter has none of these.
   matches: boolean | undefined;
+  // system_role marks a folder the server keeps for tech card files; "" = an ordinary user folder.
+  // One of: collection | item | dxf | moodboard | prototyping | fittings | fitting | other.
+  // While its tech card exists (a collection folder: while any card of that collection exists) a
+  // system folder cannot be renamed or deleted (FailedPrecondition `folder_system`); moving it,
+  // colour, topics and putting files into it all work. The server finds its folders by role and
+  // card, never by name, so a moved one is not created twice. When the card is deleted its folders
+  // become ordinary folders (system_role "", tech_card_id 0).
+  systemRole: string | undefined;
+  // tech_card_id is the card a system folder belongs to; 0 = none (user folders, collection folders).
+  techCardId: number | undefined;
 };
 
 export type ListLibraryFoldersRequest = {
@@ -21241,6 +21261,29 @@ export type CopyLibraryFileToMediaRequest = {
 export type CopyLibraryFileToMediaResponse = {
   media: common_MediaFull | undefined;
   existed: boolean | undefined;
+};
+
+export type FileTechCardsIntoLibraryRequest = {
+  // dry_run answers what would happen and writes nothing.
+  dryRun: boolean | undefined;
+};
+
+export type FileTechCardsIntoLibraryResponse = {
+  foldersCreated: number | undefined;
+  mediaFiled: number | undefined;
+  filesFiled: number | undefined;
+  patternsMirrored: number | undefined;
+  cards: number | undefined;
+  collections: FileTechCardsCollectionLine[] | undefined;
+};
+
+export type FileTechCardsCollectionLine = {
+  collection: string | undefined;
+  cards: number | undefined;
+  foldersCreated: number | undefined;
+  mediaFiled: number | undefined;
+  filesFiled: number | undefined;
+  patternsMirrored: number | undefined;
 };
 
 export interface AdminService {
@@ -23474,6 +23517,12 @@ export interface AdminService {
   // CopyLibraryFileToMedia turns a private library image/vector/video into a media row through
   // the normal upload pipeline (three sizes for raster). The file stays; dedup by sha256.
   CopyLibraryFileToMedia(request: CopyLibraryFileToMediaRequest): Promise<CopyLibraryFileToMediaResponse>;
+  // FileTechCardsIntoLibrary files every tech card of the team into its library folders:
+  // collection / item / {dxf, moodboard, prototyping, fittings / <date>, other}. Only files that sit
+  // out of every folder are filed; a file a human moved stays where it is. Pattern versions get a
+  // library file row each (same object, no copy) unless the user removed that row. dry_run counts
+  // and writes nothing. Saving a card files that card on its own; this call is the backfill.
+  FileTechCardsIntoLibrary(request: FileTechCardsIntoLibraryRequest): Promise<FileTechCardsIntoLibraryResponse>;
 }
 
 type RequestType = {
@@ -33488,6 +33537,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "CopyLibraryFileToMedia",
       }) as Promise<CopyLibraryFileToMediaResponse>;
+    },
+    FileTechCardsIntoLibrary(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/tech-cards/file`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "FileTechCardsIntoLibrary",
+      }) as Promise<FileTechCardsIntoLibraryResponse>;
     },
   };
 }

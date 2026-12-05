@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type RefObject, useEffect, useState } from 'react';
 import { TOP_JUMP_HOLD_MS, TOP_JUMP_ZONE, edgeScrollStep } from './drag';
 
 /**
@@ -6,23 +6,30 @@ import { TOP_JUMP_HOLD_MS, TOP_JUMP_ZONE, edgeScrollStep } from './drag';
  * (faster closer to it), and a pointer held in the top band for TOP_JUMP_HOLD_MS jumps to the
  * top, where the folders are. The bottom never jumps. Returns whether the top band is hot.
  */
-export function useDragAutoScroll(active: boolean, scroller: HTMLElement | null): boolean {
+export function useDragAutoScroll(
+  active: boolean,
+  scroller: HTMLElement | null,
+  input: 'drag' | 'pointer' = 'drag',
+  pointerY?: RefObject<number>,
+  onScroll?: () => void,
+): boolean {
   const [topHot, setTopHot] = useState(false);
   useEffect(() => {
     if (!active || !scroller) return;
     const isDoc = scroller === document.scrollingElement;
-    let y = -1;
+    let y = pointerY?.current ?? -1;
     let raf = 0;
     let holdSince = 0;
     let jumped = false;
     let hot = false;
-    const onOver = (e: DragEvent) => {
+    const onOver = (e: DragEvent | PointerEvent) => {
       y = e.clientY;
     };
     const tick = (now: number) => {
+      if (pointerY) y = pointerY.current;
       if (y >= 0) {
         const r = isDoc ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
-        const inTop = y - r.top < TOP_JUMP_ZONE;
+        const inTop = input === 'drag' && y - r.top < TOP_JUMP_ZONE;
         if (inTop !== hot) {
           hot = inTop;
           setTopHot(inTop);
@@ -38,17 +45,22 @@ export function useDragAutoScroll(active: boolean, scroller: HTMLElement | null)
           }
         }
         const step = edgeScrollStep(y, r.top, r.bottom);
-        if (step && !jumped) scroller.scrollTop += step;
+        if (step && !jumped) {
+          const before = scroller.scrollTop;
+          scroller.scrollTop += step;
+          if (scroller.scrollTop !== before) onScroll?.();
+        }
       }
       raf = requestAnimationFrame(tick);
     };
-    document.addEventListener('dragover', onOver, true);
+    const eventName = input === 'drag' ? 'dragover' : 'pointermove';
+    document.addEventListener(eventName, onOver, true);
     raf = requestAnimationFrame(tick);
     return () => {
-      document.removeEventListener('dragover', onOver, true);
+      document.removeEventListener(eventName, onOver, true);
       cancelAnimationFrame(raf);
       setTopHot(false);
     };
-  }, [active, scroller]);
+  }, [active, input, onScroll, pointerY, scroller]);
   return topHot;
 }

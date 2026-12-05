@@ -86,6 +86,12 @@ describe('url codec', () => {
   it('writes nothing for the default filter', () => {
     expect(encodeUrlFilter(makeFilter(), 'new').toString()).toBe('');
   });
+  it('round-trips the non-default library view', () => {
+    const p = encodeUrlFilter(makeFilter(), 'new', undefined, 'all');
+    expect(p.get('view')).toBe('all');
+    expect(decodeUrlFilter(p).view).toBe('all');
+    expect(decodeUrlFilter(new URLSearchParams('view=rows')).view).toBe('grid');
+  });
 });
 
 describe('upload routing', () => {
