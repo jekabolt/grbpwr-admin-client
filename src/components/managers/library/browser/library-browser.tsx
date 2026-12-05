@@ -855,7 +855,8 @@ export function LibraryBrowser({
   const selCount = selected.length + selectedFolders.length;
   const bulk = page && selCount > 0;
   // The toolbar's «folder» menu: only inside a real folder the user may edit.
-  const openFolder = page && mayWrite && !bulk && typeof loc === 'number' ? byId.get(loc) : undefined;
+  const openFolder =
+    page && mayWrite && !bulk && typeof loc === 'number' ? byId.get(loc) : undefined;
   const folderActions = openFolder
     ? {
         onRename: () => setRenaming(true),
