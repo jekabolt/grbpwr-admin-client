@@ -127,7 +127,6 @@ import { SelectionBar } from './selection-bar';
 import { FloatingMoveTargets, MoveTarget, UploadRow, UploadTile } from './upload-tiles';
 import { LibraryToolbar } from './library-toolbar';
 import { useDragAutoScroll } from './use-drag-scroll';
-import { LibraryViewSwitch } from './view-switch';
 
 /**
  * The contract between the library page (C1) and the pickers (C2). Frozen in P0 (02-DESIGN §6):
@@ -1372,6 +1371,8 @@ export function LibraryBrowser({
       onSearch={setSearch}
       sort={sort}
       onSort={setSort}
+      view={view}
+      onView={setView}
       facets={facets}
       items={items}
       showTags={showTags}
@@ -1381,7 +1382,6 @@ export function LibraryBrowser({
       onNewNote={onNewNote}
       folder={folderActions}
     >
-      <LibraryViewSwitch value={view} phone={false} onChange={setView} />
       {uploadStatus('h-8')}
     </LibraryToolbar>
   );
@@ -1728,6 +1728,8 @@ export function LibraryBrowser({
           onSearch={setSearch}
           sort={sort}
           onSort={setSort}
+          view={view}
+          onView={setView}
           facets={facets}
           items={items}
           showTags={showTags}
@@ -1737,7 +1739,6 @@ export function LibraryBrowser({
           onNewNote={onNewNote}
           folder={folderActions}
         >
-          <LibraryViewSwitch value={view} phone onChange={setView} />
           {phoneStatus}
         </LibraryToolbar>
       ) : (

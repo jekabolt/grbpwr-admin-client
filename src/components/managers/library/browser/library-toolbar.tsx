@@ -3,16 +3,18 @@ import { cn } from 'lib/utility';
 import { type ChangeEvent, type ReactNode, useState } from 'react';
 import { Button, GenericPopover, Input, PlusIcon, Toolbar, ToolbarSpacer } from 'ui';
 import type { LibraryFilter, LibrarySortKey } from '../api/types';
+import type { LibraryView } from '../api/url-filter';
 import type { LibraryFacets } from '../hooks/useLibraryFacets';
-import { BoxTrigger, FilterBox, SortBox, TagsBox } from './filter-chips';
+import { BoxTrigger, FilterBox, ViewBox } from './filter-chips';
 
 /** The open folder's actions, for the bar's «folder» menu (a real folder the user may edit). */
 export type FolderActions = { onRename: () => void; onMove: () => void; onDelete: () => void };
 
 /**
- * The library page's bar (owner OK 05.12, «2 · one +»): search · filter · tags · sort, then one
- * black square + that opens upload / folder / note. One row at one control height; on the phone
- * the same in one line, the search flexing. Inside a folder the user may edit, «folder» before the +
+ * The library page's bar (owner pick 05.12, «a — поиск в ряду»): search · filter · view, then one
+ * black square + that opens upload / folder / note. Tags and sort live inside filter; grid · all
+ * inside · list inside view. One row at one control height; on the phone the same in one line,
+ * the search flexing, filter and view as icon squares. Inside a folder the user may edit, «folder» before the +
  * opens rename · move · delete (owner OK 05.12, «3 toolbar»), on the phone too.
  */
 export function LibraryToolbar({
@@ -23,6 +25,8 @@ export function LibraryToolbar({
   onSearch,
   sort,
   onSort,
+  view,
+  onView,
   facets,
   items,
   showTags,
@@ -40,6 +44,8 @@ export function LibraryToolbar({
   onSearch: (q: string) => void;
   sort: LibrarySortKey;
   onSort: (s: LibrarySortKey) => void;
+  view: LibraryView;
+  onView: (v: LibraryView) => void;
   facets: LibraryFacets | undefined;
   /** The listed rows: «uploaded by» takes its recent people from them. */
   items: LibraryItem[];
@@ -50,7 +56,7 @@ export function LibraryToolbar({
   onNewNote?: () => void;
   /** Set only inside a real folder the user may edit. */
   folder?: FolderActions;
-  /** Controls the selection lane still keeps in the bar (the select button), before the +. */
+  /** Controls the bar still keeps before the + (the upload status). */
   children?: ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
@@ -86,10 +92,12 @@ export function LibraryToolbar({
         facets={facets}
         items={items}
         showAccess={showAccess}
+        showTags={showTags}
+        sort={sort}
+        onSort={onSort}
         phone={phone}
       />
-      {showTags && <TagsBox filter={filter} onChange={onChange} phone={phone} />}
-      <SortBox sort={sort} onSort={onSort} phone={phone} />
+      <ViewBox view={view} onView={onView} phone={phone} />
       {!phone && <ToolbarSpacer />}
       {children}
       {folder && (
