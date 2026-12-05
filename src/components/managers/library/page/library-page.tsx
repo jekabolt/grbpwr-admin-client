@@ -7,7 +7,8 @@ import {
   useMediaViewer,
 } from 'components/shared/media-viewer/media-viewer';
 import { ROUTES, SECTION } from 'constants/routes';
-import { useCallback, useMemo, useState } from 'react';
+import { startEarlyKeys } from 'lib/early-keys';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Text } from 'ui';
 import type { LibraryItem, LibraryRef } from '../api/types';
@@ -46,6 +47,11 @@ function Library() {
   const topics = allTopics.filter((t) => !isProjectTopic(t));
   const projects = allTopics.filter(isProjectTopic);
 
+  // The new-note editor is a lazy route: fetched ahead, «+ → note» opens it without a wait.
+  useEffect(() => {
+    if (writable) void import('components/managers/files/note/new-note-page').catch(() => {});
+  }, [writable]);
+
   const onSelectionChange = useCallback((refs: LibraryRef[]) => setSelected(refs), []);
   const onOpen = (item: LibraryItem) => {
     if (item.media) {
@@ -75,11 +81,13 @@ function Library() {
         onItemsChange={setItems}
         onNewNote={
           writable
-            ? (folder) =>
+            ? (folder) => {
+                startEarlyKeys();
                 navigate({
                   pathname: ROUTES.fileNewNote,
                   search: folder > 0 ? `?folder=${folder}` : '',
-                })
+                });
+              }
             : undefined
         }
       />
