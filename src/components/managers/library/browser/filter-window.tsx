@@ -2,28 +2,36 @@ import type { AdminRef, LibraryItem } from 'api/proto-http/admin';
 import { useCurrentAccount } from 'components/managers/accounts/utils/hooks';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { PersonAvatar } from 'components/people/person';
+import { isProjectTopic, useFileTopics } from 'components/managers/files/hooks/useFiles';
 import { cn } from 'lib/utility';
 import { type ChangeEvent, type ReactNode, useMemo, useRef, useState } from 'react';
 import { Button, Input } from 'ui';
-import { FILE_TYPES, type LibraryFileTypeKey, type LibraryFilter } from '../api/types';
+import {
+  FILE_TYPES,
+  type LibraryFileTypeKey,
+  type LibraryFilter,
+  type LibrarySortKey,
+} from '../api/types';
 import type { LibraryFacets } from '../hooks/useLibraryFacets';
 import { PERIODS, clearWindow, periodFrom, periodOf, toggleIn, windowCount } from './filters';
 import { type UploaderCount, uploaderList, uploadersOfItems } from './uploaders';
 
 /**
- * The filter window (owner OK 05.12, «caps · more»). Desktop: two columns — the sections KIND ·
- * UPLOADED BY · MORE on the left, the open section's values on the right — at a fixed height so
+ * The filter window (owner OK 05.12, «caps · more»; tags and sort moved in, «a — поиск в ряду»).
+ * Desktop: two columns — the sections KIND · UPLOADED BY · TAGS · SORT · MORE on the left, the open section's values on the right — at a fixed height so
  * it never jumps. Phone: the sections list, a tap opens that section's values under its name;
  * a tap on the name goes back. Everything applies at once.
  *
  * Spacing is one step: 12 on the desktop, 16 on the phone; rows are 28 / 44 high in both columns.
  */
 
-type SectionKey = 'kind' | 'who' | 'more';
+type SectionKey = 'kind' | 'who' | 'tags' | 'sort' | 'more';
 
 const SECTION_NAME: Record<SectionKey, string> = {
   kind: 'kind',
   who: 'uploaded by',
+  tags: 'tags',
+  sort: 'sort',
   more: 'more',
 };
 
@@ -41,6 +49,18 @@ const GEO = {
 type Geo = (typeof GEO)['desk'];
 
 const CAPS = 'text-nano uppercase tracking-group';
+
+const SORTS: { value: LibrarySortKey; label: string }[] = [
+  { value: 'new', label: 'new' },
+  { value: 'old', label: 'old' },
+  { value: 'name', label: 'name a–z' },
+  { value: 'size', label: 'size' },
+];
+
+/** The trigger's number: the window's groups, plus one when any tag is chosen. */
+export function filterCount(f: LibraryFilter): number {
+  return windowCount(f) + (f.topicIds.length > 0 ? 1 : 0);
+}
 
 /** One value: a 6px square (ink when chosen), the label, the facet count at the right. */
 function ValueRow({
@@ -164,11 +184,17 @@ export function FilterWindow({
   facets,
   items,
   showAccess,
+  showTags,
+  sort,
+  onSort,
   phone,
 }: {
   filter: LibraryFilter;
   onChange: (next: LibraryFilter) => void;
   facets: LibraryFacets | undefined;
+  showTags: boolean;
+  sort: LibrarySortKey;
+  onSort: (s: LibrarySortKey) => void;
   /** The listed rows: «uploaded by» falls back to them when the server sends no uploaders facet. */
   items: LibraryItem[];
   /** Private vs public needs both files and media in the list. */
@@ -345,25 +371,67 @@ export function FilterWindow({
   const moreSet = [!!(filter.createdFrom || filter.createdTo), !!filter.usage, !!filter.access];
   const moreCount = moreSet.filter(Boolean).length;
 
+  // ---- tags (topics, multi) ----
+  const allTopics = useFileTopics(false).data?.topics;
+  const topics = (allTopics ?? []).filter((t) => (t.id ?? 0) > 0 && !isProjectTopic(t));
+  const tagsShown = showTags && (topics.length > 0 || filter.topicIds.length > 0);
+  const tagValues = topics.map((t) => {
+    const id = t.id ?? 0;
+    return (
+      <ValueRow
+        key={id}
+        geo={geo}
+        label={t.name ?? ''}
+        count={t.filesCount ?? undefined}
+        on={filter.topicIds.includes(id)}
+        onClick={() => set({ topicIds: toggleIn(filter.topicIds, id) })}
+      />
+    );
+  });
+  const chosenTags = topics.filter((t) => filter.topicIds.includes(t.id ?? 0));
+  const nTags = filter.topicIds.length;
+  const tagsValue = !nTags
+    ? ''
+    : chosenTags[0]?.name
+      ? `${chosenTags[0].name}${nTags > 1 ? ` +${nTags - 1}` : ''}`
+      : String(nTags);
+
+  // ---- sort (single, always one) ----
+  const sortValues = SORTS.map((s) => (
+    <ValueRow
+      key={s.value}
+      geo={geo}
+      label={s.label}
+      on={s.value === sort}
+      onClick={() => onSort(s.value)}
+    />
+  ));
+
   const values: Record<SectionKey, ReactNode> = {
     kind: kindValues,
     who: whoValues,
+    tags: tagValues,
+    sort: sortValues,
     more: moreValues,
   };
   const sectionValue: Record<SectionKey, string> = {
     kind: kindOn ?? (filter.types.length > 1 ? String(filter.types.length) : ''),
     who: whoValue,
+    tags: tagsValue,
+    sort: sort === 'new' ? '' : SORTS.find((s) => s.value === sort)?.label ?? sort,
     more: moreCount ? String(moreCount) : '',
   };
-  const sections: SectionKey[] = ['kind', 'who', 'more'];
-  const anySet = windowCount(filter) > 0;
+  const sections: SectionKey[] = tagsShown
+    ? ['kind', 'who', 'tags', 'sort', 'more']
+    : ['kind', 'who', 'sort', 'more'];
+  const anySet = filterCount(filter) > 0;
 
   const footer = (
     <div className={cn('border-t border-hairline', phone ? 'p-4' : 'p-3')}>
       <Button
         variant='default'
         disabled={!anySet}
-        onClick={() => onChange(clearWindow(filter))}
+        onClick={() => onChange({ ...clearWindow(filter), topicIds: [] })}
         className='text-control text-labelColor disabled:text-borderColor disabled:opacity-100'
       >
         clear
