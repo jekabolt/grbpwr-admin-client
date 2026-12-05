@@ -62,7 +62,9 @@ import {
   g8,
   g9,
   sameManifest,
+  writtenCutPrint,
 } from './checks';
+import { applyConfirmations } from './confirm';
 import { g5Shape } from './shape';
 import { withShapeNotes } from '../passport/digest';
 import { countNotesOfBlocks, shapeFixNotes } from '../semantics/shape-check';
@@ -231,6 +233,9 @@ export function createRunGate(
       g25(ctx),
       ...(expect.sheets ? [g23(ctx)] : []),
     ];
+    // STAGE 5: the soft checks the operator confirmed on this very cut pass as warnings
+    const laid = applyConfirmations(checks, ctx.m.confirmations, (b) => writtenCutPrint(ctx, b));
+    checks.splice(0, checks.length, ...laid);
     return {
       passed: passedOf(checks),
       checks,
@@ -469,12 +474,22 @@ const changesFirst = (ns: { identity: string; note: string }[]) => [
 function embeddable(r: GateReport): GateReport {
   // the wizard's fields stay out of the file: the manifest reader keeps only its own keys, and the
   // places are said in the note (G13 compares what it reads back with what it wrote)
-  if (!r.checks.some((c) => c.shapeIssues || c.door || c.places)) return r;
+  const working = (c: GateCheck) =>
+    c.shapeIssues || c.door || c.places || c.facts || c.toConfirm || c.confirmed;
+  if (!r.checks.some(working)) return r;
   return {
     ...r,
     checks: r.checks.map((c) => {
-      if (!c.shapeIssues && !c.door && !c.places) return c;
-      const { shapeIssues: _i, door: _d, places: _p, ...plain } = c;
+      if (!working(c)) return c;
+      const {
+        shapeIssues: _i,
+        door: _d,
+        places: _p,
+        facts: _f,
+        toConfirm: _t,
+        confirmed: _c,
+        ...plain
+      } = c;
       return plain;
     }),
   };

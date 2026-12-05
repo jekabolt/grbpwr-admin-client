@@ -1,0 +1,175 @@
+import { describe, expect, it } from 'vitest';
+
+import { PATIMPORT, type CheckConfirmation, type PtMm, type WriteJob } from '../types';
+import { cardRules } from '../worker/card-rules';
+import { applyConfirmations, confirmableBlocks } from './confirm';
+import { squareSpec, writeAndGate } from '.';
+
+function job(over: { cut?: PtMm[]; grainB?: PtMm; confirmations?: CheckConfirmation[] } = {}) {
+  const piece = squareSpec();
+  if (over.cut) piece.sizes[0].cut = over.cut;
+  if (over.grainB) piece.sizes[0].grain = { ...piece.sizes[0].grain!, b: over.grainB };
+  const j: WriteJob = {
+    techCardId: 0,
+    scope: {
+      scopeKey: 'probe',
+      fabricPurpose: 'probe',
+      bomLineKey: '',
+      label: 'probe',
+      isInterlining: false,
+    },
+    pieces: [piece],
+    sizes: [{ token: 'M', sizeId: 1, name: 'm', sourceLabel: 'M', rank: 0 }],
+    source: {
+      files: [],
+      scale: { method: 'none', factor: 1, measuredMm: null, declaredMm: null },
+      sheet: { pages: 1, method: 'single', maxResidualMm: 0 },
+      sizeEncoding: 'single',
+      variant: null,
+    },
+    generator: 'test',
+    dialect: 'r2000',
+    ...(over.confirmations ? { confirmations: over.confirmations } : {}),
+  };
+  return j;
+}
+
+// the square's walls with its top drawn 12 mm lower: G4 (and G3) fail on the top
+const lowTop: PtMm[][] = [
+  [
+    { x: 0, y: 88 },
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 88 },
+  ],
+  [
+    { x: 0, y: 88 },
+    { x: 100, y: 88 },
+  ],
+];
+
+const gate = (j: WriteJob, walls = lowTop) =>
+  writeAndGate(j, {
+    rules: cardRules,
+    sizeTokens: new Set(['M']),
+    wallsOf: () => walls,
+    now: () => new Date(0),
+    hausdorffP95Mm: PATIMPORT.hausdorffP95VectorMm,
+  });
+
+/** The confirmation the operator's one click makes from a report: every check, every block. */
+function confirmAll(
+  checks: {
+    id: CheckConfirmation['checks'][number];
+    toConfirm?: { block: string; cut: string }[];
+  }[],
+): CheckConfirmation {
+  const blocks = new Map<string, string>();
+  for (const c of checks) for (const b of c.toConfirm ?? []) blocks.set(b.block, b.cut);
+  return {
+    identity: 'SQ',
+    checks: checks.filter((c) => c.toConfirm?.length).map((c) => c.id),
+    blocks: [...blocks].map(([block, cut]) => ({ block, cut })),
+    places: [],
+    at: '2026-12-05T00:00:00.000Z',
+  };
+}
+
+describe('stage 5: a soft check is confirmed by the operator, not a dead block', () => {
+  it('G4 off the print asks to confirm; confirmed on the same cut it passes as a warning', async () => {
+    const first = await gate(job());
+    const g4 = first.report.checks.find((c) => c.id === 'G4-hausdorff')!;
+    expect(g4.ok).toBe(false);
+    expect(g4.severity).toBe('block');
+    expect(g4.toConfirm?.map((b) => b.block)).toEqual(g4.blocks);
+    expect(first.report.passed).toBe(false);
+
+    const c = confirmAll(first.report.checks);
+    const second = await gate(job({ confirmations: [c] }));
+    const g4b = second.report.checks.find((x) => x.id === 'G4-hausdorff')!;
+    expect(g4b.severity).toBe('warn');
+    expect(g4b.confirmed).toEqual(g4.blocks);
+    expect(g4b.note).toMatch(/confirmed by the operator/);
+    // the confirmation reads back from the file and the report is embedded unchanged
+    expect(second.detail.manifest.confirmations).toEqual([c]);
+    expect(second.report.checks.find((x) => x.id === 'G13-manifest')?.ok).not.toBe(false);
+    for (const x of second.report.checks.filter(
+      (k) => k.id === 'G3-coverage' || k.id === 'G4-hausdorff',
+    ))
+      expect(x.severity).toBe('warn');
+  });
+
+  it('a changed cut asks again: the confirmation names the cut it was given on', async () => {
+    const first = await gate(job());
+    const c = confirmAll(first.report.checks);
+    const moved: PtMm[] = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 101 },
+      { x: 0, y: 101 },
+    ];
+    const again = await gate(job({ cut: moved, confirmations: [c] }));
+    const g4 = again.report.checks.find((x) => x.id === 'G4-hausdorff')!;
+    expect(g4.severity).toBe('block');
+    expect(g4.confirmed).toBeUndefined();
+    expect(g4.toConfirm?.length).toBeGreaterThan(0);
+  });
+
+  it('a grainline outside the cut (G5 feature) is a fact: nothing to confirm', async () => {
+    const r = await gate(job({ grainB: { x: 50, y: 130 } }), [
+      [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+        { x: 0, y: 0 },
+      ],
+    ]);
+    const g5 = r.report.checks.find((x) => x.id === 'G5-features' && !x.ok)!;
+    expect(g5.severity).toBe('block');
+    expect(confirmableBlocks(g5)).toEqual([]);
+    expect(g5.toConfirm).toBeUndefined();
+  });
+
+  it('a block failing for a fact keeps the check blocking even when the rest is confirmed', () => {
+    const c = {
+      id: 'G4-hausdorff' as const,
+      ok: false,
+      severity: 'block' as const,
+      value: null,
+      threshold: null,
+      blocks: ['A_M', 'B_M'],
+      note: 'x',
+      facts: ['B_M'],
+    };
+    const [out] = applyConfirmations(
+      [c],
+      [
+        {
+          identity: 'A',
+          checks: ['G4-hausdorff'],
+          blocks: [{ block: 'A_M', cut: 'p' }],
+          places: [],
+          at: 't',
+        },
+      ],
+      () => 'p',
+    );
+    expect(out.severity).toBe('block');
+    expect(out.confirmed).toEqual(['A_M']);
+    expect(out.toConfirm).toBeUndefined();
+  });
+
+  it('an unconditional check (G1) is never confirmable', () => {
+    const c = {
+      id: 'G1-roundtrip' as const,
+      ok: false,
+      severity: 'block' as const,
+      value: null,
+      threshold: null,
+      blocks: ['A_M'],
+      note: 'x',
+    };
+    expect(confirmableBlocks(c)).toEqual([]);
+  });
+});

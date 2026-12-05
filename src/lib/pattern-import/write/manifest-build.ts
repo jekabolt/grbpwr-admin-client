@@ -3,6 +3,7 @@
 
 import type {
   AbsentSize,
+  CheckConfirmation,
   ReplayRecord,
   AutopilotRecord,
   ConversionManifest,
@@ -208,6 +209,9 @@ export function buildManifest(
     pieces: specs.map(manifestPiece),
     blocks: blocks.map((b) => manifestBlock(b, contourSigCap(blocks.length))),
     ...(absent.length ? { absentSizes: absent } : {}),
+    ...(job.confirmations?.length
+      ? { confirmations: job.confirmations.map(confirmationForManifest) }
+      : {}),
     source: job.source,
     gate: null,
     ...(job.autopilot ? { autopilot: autopilotForManifest(job.autopilot) } : {}),
@@ -306,3 +310,20 @@ export function autopilotForManifest(r: AutopilotRecord): AutopilotRecord {
 export const AUTOPILOT_MAX = 400;
 /** A10: an assumption's replayable value is written up to this many JSON characters. */
 export const AUTOPILOT_VALUE_MAX = 2048;
+
+/** STAGE 5: a confirmation in the manifest's key order (the reader rebuilds the same order). */
+export function confirmationForManifest(c: CheckConfirmation): CheckConfirmation {
+  return {
+    identity: c.identity,
+    checks: [...c.checks],
+    blocks: c.blocks.map((b) => ({ block: b.block, cut: b.cut })),
+    places: c.places.map((p) => ({
+      block: p.block,
+      at: [p.at[0], p.at[1]],
+      rel: [p.rel[0], p.rel[1]],
+      mm: p.mm,
+      what: p.what,
+    })),
+    at: c.at,
+  };
+}

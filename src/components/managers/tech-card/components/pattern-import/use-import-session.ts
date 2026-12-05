@@ -56,6 +56,7 @@ import {
   shapeFixKey,
   type SemanticsInput,
   type ShapeFixAction,
+  type CheckConfirmation,
 } from 'lib/pattern-import/types';
 import { shapeIssueOf, shapeSeedOf, type ShapeMoveResult } from './shape-moves';
 import { sheetLegendQuestion, sheetQuestion } from 'lib/pattern-import/pieces/sheets';
@@ -252,6 +253,12 @@ export type Inputs = {
    * autopilot never sets it (D3/D5). Absent = none.
    */
   shapeFixes?: Record<string, ShapeFixAction>;
+  /**
+   * STAGE 5: the operator's soft-check confirmations, per scope key (one per piece). They ride in
+   * that scope's manifest; the gate counts a block only while its written cut is the one confirmed,
+   * so a changed cut asks again on its own. Kept across back / forward. Absent = none.
+   */
+  checkConfirmations?: Record<string, CheckConfirmation[]>;
   assignment: FabricAssignment | null;
   /**
    * S3: the fingerprint (sheet, grid, model, each piece's outline) the answers above were given
@@ -322,6 +329,7 @@ class StaleRun extends Error {
 const SHAPE_FIX_KEEPS = new Set<WizardEvent['type']>([
   'review-outlines',
   'shape-fix',
+  'check-confirm',
   'write',
   'write-storage',
   'fabrics',
@@ -1384,6 +1392,28 @@ export function useImportSession(deps: {
           await rewrite();
           return;
         }
+        case 'check-confirm': {
+          // STAGE 5: one piece's confirmation replaces that piece's earlier one in its scope; the
+          // check step's draft is written again (the gate reads it from the manifest)
+          const all = { ...(iRef.current.checkConfirmations ?? {}) };
+          all[ev.scopeKey] = [
+            ...(all[ev.scopeKey] ?? []).filter((c) => c.identity !== ev.confirmation.identity),
+            ev.confirmation,
+          ];
+          iRef.current = { ...iRef.current, checkConfirmations: all };
+          patchInputs({ checkConfirmations: all });
+          const s = sRef.current;
+          const held = applyLock.current;
+          const free = !held || held.draft !== s.draft || held.token === REWRITE;
+          if (s.step !== 'check' || !s.draft || !free) return;
+          if (rewriting.current) {
+            rewriteAgain.current = true;
+            return;
+          }
+          applyLock.current = { draft: s.draft, token: REWRITE, used: true };
+          await rewrite();
+          return;
+        }
         case 'write-storage': {
           // RULHOOK: the operator's storage choice; an unknown storage changes nothing
           const writeStorage = normWriteStorage(ev);
@@ -1470,6 +1500,10 @@ export function useImportSession(deps: {
             // AP-replay: every answer the run ends with, reproducible — a re-import of the same
             // files reuses them (autopilot/replay.ts); never a reason not to write
             ...replayOf(),
+            // STAGE 5: the operator's soft-check confirmations, each scope's into its manifest
+            ...(iRef.current.checkConfirmations
+              ? { confirmations: iRef.current.checkConfirmations }
+              : {}),
           });
           const draft = buildDraft(out, { card: rc(), semantics: sem });
           patch({ draft, gate: out.gate, step: 'check' });
@@ -2811,6 +2845,14 @@ export function useImportSession(deps: {
     clearShapeFix: (identity: string, size: string) => shapeMove(identity, size, 'clear'),
     /** SHAPE-KINK: the one-shape moves asked, `${seed}:${size}` → action. */
     shapeFixes: inputs.shapeFixes ?? {},
+    /**
+     * STAGE 5: confirm one piece's soft checks (G3, G4, G22, G5 shape) after looking at its
+     * places — recorded in the scope's manifest and the run's answers; the draft is written again.
+     */
+    confirmChecks: (scopeKey: string, confirmation: CheckConfirmation) =>
+      dispatch({ type: 'check-confirm', scopeKey, confirmation }),
+    /** STAGE 5: the confirmations given, per scope key. */
+    checkConfirmations: inputs.checkConfirmations ?? {},
     /** STOPFIX: write the check step's draft again with the storage chosen (after a failed one). */
     retryWrite: () =>
       dispatch({ type: 'write-storage', ...(iRef.current.writeStorage ?? { storage: 'blocks' }) }),

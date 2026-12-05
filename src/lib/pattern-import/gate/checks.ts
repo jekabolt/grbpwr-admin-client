@@ -46,6 +46,7 @@ import {
   blockNameOf,
 } from '../write/plan';
 import { identityProblem } from '../manifest/identity';
+import { cutPrint } from './confirm';
 import { f0Off } from '../pieces/identity';
 import { SIZE_RUN, sizeRunProblems } from '../pieces/gfit/silent';
 import { GFIT_REPAIR } from '../pieces/gfit/repair';
@@ -181,6 +182,14 @@ export function buildCtx(
 }
 
 const rawOf = (ctx: GateCtx, block: string): RawEntity[] => ctx.raw?.blocks.get(block) ?? [];
+
+/** STAGE 5: the fingerprint of a block's written cut (raw layer-1 rings); null = no cut there. */
+export function writtenCutPrint(ctx: GateCtx, block: string): string | null {
+  const rings = onLayer(rawOf(ctx, block), LAYERS.cut)
+    .filter((e) => (e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.closed)
+    .map((e) => e.pts);
+  return rings.length ? cutPrint(rings) : null;
+}
 const onLayer = (ents: RawEntity[], layer: string) => ents.filter((e) => e.layer === layer);
 const rawCut = (ctx: GateCtx, block: string): PtMm[] | null =>
   onLayer(rawOf(ctx, block), LAYERS.cut).find(
@@ -323,6 +332,8 @@ export function g3g4(
   const places3: GatePlace[] = [];
   const places4: GatePlace[] = [];
   const bareNotes: string[] = [];
+  /** Blocks failing for a geometric fact (no written line, a spike): never confirmable. */
+  const facts: string[] = [];
   for (const b of ctx.blocks) {
     // a written ring that folds back on itself (a zero-width out-and-back spike) is a needle on
     // the line, whatever the walls say — checked on both written lines, walls or not
@@ -337,6 +348,7 @@ export function g3g4(
       if (!sp.length) continue;
       spiked++;
       if (!hd.includes(b.block)) hd.push(b.block);
+      if (!facts.includes(b.block)) facts.push(b.block);
       const s0 = sp[0];
       notes4.push(
         `${b.block}: ${sp.length} zero-width spike(s) on layer ${lay} (at ${s0.at.x.toFixed(1)}, ${s0.at.y.toFixed(1)}: turns ${s0.turnDeg.toFixed(1)}°, ${s0.widthMm.toFixed(3)} mm wide)`,
@@ -355,6 +367,7 @@ export function g3g4(
     if (!line) {
       hard.push(b.block);
       if (!hd.includes(b.block)) hd.push(b.block);
+      if (!facts.includes(b.block)) facts.push(b.block);
       notes3.push(`${b.block}: no written line on layer ${layer}`);
       continue;
     }
@@ -554,9 +567,13 @@ export function g3g4(
     `p95 ${fmt(worstP95)} / max ${fmt(worstMax)}${spiked ? ` / ${spiked} spiked line(s)` : ''}`,
     `p95 ≤ ${p95Max}; max ≤ ${PATIMPORT.hausdorffMaxMm}; no line folding back ≥ ${SPIKE_GATE_TURN_DEG}° within ${SPIKE_GATE_WIDTH_MM} mm`,
   );
+  const withFacts = (c: GateCheck): GateCheck => {
+    const f = facts.filter((b) => c.blocks.includes(b));
+    return f.length ? { ...c, facts: f } : c;
+  };
   return [
-    places3.length ? { ...c3, places: places3 } : c3,
-    places4.length ? { ...c4, places: places4 } : c4,
+    withFacts(places3.length ? { ...c3, places: places3 } : c3),
+    withFacts(places4.length ? { ...c4, places: places4 } : c4),
   ];
 }
 
@@ -2370,6 +2387,7 @@ export function g22(ctx: GateCtx): GateCheck {
       : check('G22-identity', [], 'block', 'no identity-encoded size run — not evaluated');
   const failed: string[] = [...gradeFailed];
   const notes: string[] = [...gradeNotes];
+  const facts22: string[] = [];
   let worst = 1;
   let measured = 0;
   let kinked = 0;
@@ -2384,6 +2402,7 @@ export function g22(ctx: GateCtx): GateCheck {
     const { line, layer } = linesFor(ctx, b);
     if (!line) {
       failed.push(b.block);
+      facts22.push(b.block);
       notes.push(`${b.block}: no written line on layer ${layer}`);
       continue;
     }
@@ -2410,7 +2429,7 @@ export function g22(ctx: GateCtx): GateCheck {
       );
     }
   }
-  return check(
+  const c22 = check(
     'G22-identity',
     failed,
     'block',
@@ -2419,6 +2438,7 @@ export function g22(ctx: GateCtx): GateCheck {
     fmt(worst),
     `≥ ${IDENTITY_SHARE_MIN} (declared pen) / ${IDENTITY_SHARE_MIN_MEASURED} (measured) of own + another size's line on its own pen, ≥ ${IDENTITY_OWN_MIN} of the line; no stretch > ${KINK.runMm} mm off it by ≥ ${KINK.offMm} mm${kinked ? ` (${kinked} kinked)` : ''}`,
   );
+  return facts22.length ? { ...c22, facts: facts22 } : c22;
 }
 
 /** G24: an area step bigger than this × its neighbours' grade step is a face across two pieces. */

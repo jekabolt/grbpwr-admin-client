@@ -2395,6 +2395,9 @@ export class Session {
           ...(input.autopilot ? { autopilot: input.autopilot } : {}),
           ...(this.passportBound ? { passport: passportDigest(this.passportBound) } : {}),
           ...(input.replay ? { replay: input.replay } : {}),
+          ...(input.confirmations?.[scope.scopeKey]?.length
+            ? { confirmations: input.confirmations[scope.scopeKey] }
+            : {}),
         },
         {
           rules: cardRules,

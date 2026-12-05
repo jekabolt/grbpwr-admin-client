@@ -668,6 +668,16 @@ export function answerRecordOf(
       ) as ReplayAnswer['value'],
     });
   }
+  // STAGE 5: the operator's soft-check confirmations — the journal of what was looked at and passed.
+  // Step 'check': the replay asks nothing there, so a re-import never confirms anything by itself.
+  for (const [scopeKey, list] of Object.entries(i.checkConfirmations ?? {}))
+    for (const c of list)
+      push('check', 'check-confirm', `${c.identity}: ${c.places.length} places`, {
+        scopeKey,
+        checks: c.checks,
+        blocks: c.blocks.map((b) => b.block),
+        at: c.at,
+      });
   return out.some((a) => a.kind !== 'scope') ? { v: 1, answers: out } : undefined;
 }
 

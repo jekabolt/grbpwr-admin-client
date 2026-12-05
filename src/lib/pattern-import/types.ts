@@ -2990,6 +2990,34 @@ export type GateCheck = {
    * = on the check step itself (shapeIssues: api.fixShape / api.dropSize). Absent = the id's step.
    */
   door?: 'check';
+  /**
+   * STAGE 5: of `blocks`, those failing for a geometric fact (no written line, a zero-width spike):
+   * never confirmable, whatever the check (gate/confirm.ts).
+   */
+  facts?: string[];
+  /**
+   * STAGE 5: a soft check (G3, G4, G22, the G5 one-shape hold) failing where the operator may
+   * confirm it — per block, the fingerprint of the written cut it is confirmed on. The check still
+   * blocks until every block it names is confirmed (or fixed).
+   */
+  toConfirm?: { block: string; cut: string }[];
+  /** STAGE 5: the blocks the manifest's confirmations cover on this cut (gate/confirm.ts). */
+  confirmed?: string[];
+};
+
+/**
+ * STAGE 5: the operator's confirmation of the soft checks on one piece — after looking at its
+ * places. Rides in the manifest (`confirmations`); a block counts only while its written cut has
+ * the fingerprint it was confirmed on (a changed cut asks again).
+ */
+export type CheckConfirmation = {
+  identity: string;
+  checks: GateCheckId[];
+  blocks: { block: string; cut: string }[];
+  /** The places the operator was shown (written frame), as the check named them. */
+  places: GatePlace[];
+  /** ISO time of the confirmation. */
+  at: string;
 };
 
 /** G5's place of a grainline that leaves the cut: its answer is a new line (draw grainline). */
@@ -3054,6 +3082,8 @@ export type ConversionManifest = {
   blocks: ManifestBlock[];
   /** The piece × size pairs with no cut, and why (G25 counts them). Absent = none. */
   absentSizes?: AbsentSize[];
+  /** STAGE 5: the soft checks the operator confirmed, per piece. Absent = none. */
+  confirmations?: CheckConfirmation[];
   source: ManifestSource;
   gate: GateReport | null;
   /**
@@ -3153,6 +3183,8 @@ export type WriteJob = {
   replay?: ReplayRecord;
   /** The pairs the operator marked as not in the file (manifest `absentSizes`, why 'operator'). */
   absentSizes?: { identity: PieceKey; token: string }[];
+  /** STAGE 5: the operator's confirmations of soft checks (manifest `confirmations`). */
+  confirmations?: CheckConfirmation[];
 };
 
 export type WriteResult = { dxfText: string; manifest: ConversionManifest; warnings: string[] };
@@ -3624,6 +3656,8 @@ export type StageIO = {
       autopilot?: AutopilotRecord;
       /** AP-replay: the run's answers in a reproducible form → every manifest. */
       replay?: ReplayRecord;
+      /** STAGE 5: the operator's soft-check confirmations, per scope key → that scope's manifest. */
+      confirmations?: Record<string, CheckConfirmation[]>;
       /**
        * RUL (alternative storage): 'rul' ALSO packs every scope as base-size AAMA DXF + grade rule
        * table (`DraftScope.rul`), when its pieces are point-for-point gradable; the per-size DXF
@@ -3772,6 +3806,8 @@ export type WizardEvent =
    * only: never an autopilot / replay answer (in no step of ANSWERS).
    */
   | { type: 'shape-fix'; identity: string; size: string; action: ShapeFixAction | 'clear' }
+  /** STAGE 5: the operator confirms one piece's soft checks on the check step (scope's file). */
+  | { type: 'check-confirm'; scopeKey: string; confirmation: CheckConfirmation }
   /** `token`: the apply lock the caller took (`lockApply`) — the autopilot's gated path. */
   | { type: 'apply'; token?: number }
   | { type: 'download' }

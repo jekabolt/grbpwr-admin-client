@@ -41,6 +41,7 @@ import {
   REPLAY_MAX,
   REPLAY_VALUE_MAX,
   type AbsentSize,
+  type CheckConfirmation,
   type AutopilotAssumption,
   type AutopilotRecord,
   type AutopilotValue,
@@ -48,6 +49,8 @@ import {
   type ConversionManifest,
   type EmbedManifestFn,
   type GateCheck,
+  type GateCheckId,
+  type GatePlace,
   type GrainEvidenceKind,
   type GrainFeature,
   type GradeCountFeature,
@@ -80,7 +83,7 @@ export {
   type IdentityRules,
 } from './identity';
 import { contourSigShapeProblem } from './contour-sig';
-import { continuityOfBlock } from '../write/manifest-build';
+import { confirmationForManifest, continuityOfBlock } from '../write/manifest-build';
 
 /** SHAPE-KINK: ManifestBlock.kinkStraightened rules. */
 const KINK_RULES = new Set(['mark-wall', 'jitter', 'mark-detour', 'operator']);
@@ -1030,6 +1033,7 @@ export function validateManifest(x: unknown): ConversionManifest {
   const passport = readPassportDigest(x.passport);
   const replay = validateReplay(x.replay);
   const absentSizes = validateAbsentSizes(x.absentSizes);
+  const confirmations = readConfirmations(x.confirmations);
   return {
     v: MANIFEST_VERSION,
     generator: x.generator,
@@ -1044,6 +1048,7 @@ export function validateManifest(x: unknown): ConversionManifest {
     pieces,
     blocks,
     ...(absentSizes ? { absentSizes } : {}),
+    ...(confirmations ? { confirmations } : {}),
     source,
     gate,
     ...(autopilot ? { autopilot } : {}),
@@ -1069,6 +1074,46 @@ function validateAbsentSizes(x: unknown): AbsentSize[] | undefined {
       fail(`${p}.why`, 'not printed-range or operator');
     return { identity: a.identity, token: a.token, why: a.why };
   });
+}
+
+/**
+ * STAGE 5: the operator's soft-check confirmations (optional). Shape-tolerant: an entry that does
+ * not validate is left out — the check it confirmed asks again, the file still reads.
+ */
+function readConfirmations(x: unknown): CheckConfirmation[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  const pair = (v: unknown): v is [number, number] =>
+    Array.isArray(v) && v.length === 2 && num(v[0]) && num(v[1]);
+  const out = x.flatMap((c): CheckConfirmation[] => {
+    if (!isObj(c) || !isStr(c.identity) || !c.identity || !isStr(c.at)) return [];
+    if (!Array.isArray(c.checks) || !c.checks.every((k) => isStr(k) && /^G\d+-/.test(k)))
+      return [];
+    if (!Array.isArray(c.blocks) || !Array.isArray(c.places)) return [];
+    const blocks = c.blocks.filter(
+      (b): b is { block: string; cut: string } => isObj(b) && isStr(b.block) && isStr(b.cut),
+    );
+    const places = c.places.filter(
+      (p): p is GatePlace =>
+        isObj(p) &&
+        isStr(p.block) &&
+        pair(p.at) &&
+        pair(p.rel) &&
+        (p.mm === null || num(p.mm)) &&
+        isStr(p.what),
+    );
+    if (blocks.length !== c.blocks.length || places.length !== c.places.length) return [];
+    return [
+      confirmationForManifest({
+        identity: c.identity,
+        checks: c.checks as GateCheckId[],
+        blocks,
+        places,
+        at: c.at,
+      }),
+    ];
+  });
+  return out.length ? out : undefined;
 }
 
 // ── public API ──────────────────────────────────────────────────────────────────────────────────

@@ -1,0 +1,124 @@
+// STAGE 5 (operator-closing plan): the soft checks — G3 coverage, G4 distance, G22 identity and the
+// G5 one-shape hold — fail as "to confirm", not as a dead end: the operator looks at one piece's
+// places and confirms them once for that piece. The unconditional checks (G1, G2, sizes kept, a
+// simple closed cut) and a geometric fact (no written line, a spike, a notch or grain off the cut,
+// a fold cut, a self-crossing) are never confirmable. A confirmation rides in the manifest with the
+// fingerprint of each block's written cut; a changed cut is asked again.
+import type { CheckConfirmation, GateCheck, GateCheckId, GatePlace, PtMm } from '../types';
+
+export const SOFT_CHECKS: readonly GateCheckId[] = [
+  'G3-coverage',
+  'G4-hausdorff',
+  'G22-identity',
+  'G5-features',
+];
+
+/** The blocks of a failed check the operator may confirm; [] for a check that is not soft. */
+export function confirmableBlocks(c: GateCheck): string[] {
+  if (c.ok || c.severity !== 'block' || !SOFT_CHECKS.includes(c.id)) return [];
+  // G5: only the one-shape hold; the per-block features (notch, drill, grain) are facts
+  if (c.id === 'G5-features' && !c.shapeIssues) return [];
+  const facts = new Set(c.facts ?? []);
+  return c.blocks.filter((b) => b !== '*' && !facts.has(b));
+}
+
+/** The written cut's fingerprint: every vertex at 0.01 mm, FNV-1a over the text, hex. */
+export function cutPrint(rings: readonly (readonly PtMm[])[]): string {
+  let h = 0x811c9dc5;
+  const s = rings
+    .map((r) => r.map((p) => `${Math.round(p.x * 100)},${Math.round(p.y * 100)}`).join(';'))
+    .join('|');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${h.toString(16).padStart(8, '0')}:${s.length}`;
+}
+
+/**
+ * The checks with the manifest's confirmations laid on: a soft check whose every failing block is
+ * confirmed on its present cut passes as a warning (`confirmed`); otherwise it keeps blocking and
+ * lists what is left to confirm (`toConfirm`, with each block's cut print). `printOf` = the
+ * fingerprint of a block's written cut (null = no cut: nothing to confirm on).
+ */
+export function applyConfirmations(
+  checks: readonly GateCheck[],
+  confirmations: readonly CheckConfirmation[] | undefined,
+  printOf: (block: string) => string | null,
+): GateCheck[] {
+  return checks.map((c) => {
+    const soft = confirmableBlocks(c);
+    if (!soft.length) return c;
+    const done = new Set(
+      (confirmations ?? []).flatMap((k) =>
+        k.checks.includes(c.id)
+          ? k.blocks.filter((b) => b.cut === printOf(b.block)).map((b) => b.block)
+          : [],
+      ),
+    );
+    const confirmed = soft.filter((b) => done.has(b));
+    const left = soft
+      .filter((b) => !done.has(b))
+      .flatMap((block) => {
+        const cut = printOf(block);
+        return cut ? [{ block, cut }] : [];
+      });
+    if (confirmed.length === c.blocks.length)
+      return {
+        ...c,
+        severity: 'warn' as const,
+        confirmed,
+        note: `${c.note}; confirmed by the operator on the piece (${confirmed.join(', ')})`,
+      };
+    return {
+      ...c,
+      ...(confirmed.length ? { confirmed } : {}),
+      ...(left.length ? { toConfirm: left } : {}),
+    };
+  });
+}
+
+/** One piece's open confirmation on the check step: what its one button confirms. */
+export type PieceToConfirm = {
+  identity: string;
+  checks: GateCheckId[];
+  blocks: { block: string; cut: string }[];
+  /** Every place to look at: a check's named place, or the block itself where it names none. */
+  items: { check: GateCheckId; block: string; place: GatePlace | null }[];
+};
+
+/**
+ * The pieces with something left to confirm, in first-named order: one row per piece across every
+ * check of the report (`identityOf` = the piece a block is cut for). Only a check's `toConfirm`
+ * counts: a fact or an unconditional check never lands here.
+ */
+export function piecesToConfirm(
+  checks: readonly GateCheck[],
+  identityOf: (block: string) => string,
+): PieceToConfirm[] {
+  const out = new Map<string, PieceToConfirm>();
+  for (const c of checks)
+    for (const b of c.toConfirm ?? []) {
+      const id = identityOf(b.block);
+      const row = out.get(id) ?? { identity: id, checks: [], blocks: [], items: [] };
+      if (!row.checks.includes(c.id)) row.checks.push(c.id);
+      if (!row.blocks.some((x) => x.block === b.block)) row.blocks.push(b);
+      const places = (c.places ?? []).filter((p) => p.block === b.block);
+      if (places.length)
+        for (const place of places) row.items.push({ check: c.id, block: b.block, place });
+      else row.items.push({ check: c.id, block: b.block, place: null });
+      out.set(id, row);
+    }
+  return [...out.values()];
+}
+
+/** The confirmation one piece's button records. */
+export function confirmationOf(p: PieceToConfirm, at: Date): CheckConfirmation {
+  return {
+    identity: p.identity,
+    checks: [...p.checks],
+    blocks: p.blocks.map((b) => ({ ...b })),
+    places: p.items.flatMap((x) => (x.place ? [x.place] : [])),
+    at: at.toISOString(),
+  };
+}

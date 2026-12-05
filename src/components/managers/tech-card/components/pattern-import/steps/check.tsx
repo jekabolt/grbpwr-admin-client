@@ -44,7 +44,12 @@ import { STEPS } from '../use-import-session';
 import { plural } from '../stages';
 import { DebugFold, Fold, Panel, SplitStage, ask, fmtBytes, useQuizSlot } from '../ui-bits';
 import { focusFromGate, type PieceFocus } from '../piece-focus';
-import { checkFixActions, type CheckFixAction } from './stop-actions';
+import { checkFixActions, identityOfBlock, type CheckFixAction } from './stop-actions';
+import {
+  confirmationOf,
+  piecesToConfirm,
+  type PieceToConfirm,
+} from 'lib/pattern-import/gate/confirm';
 import { DroppedLabels, leftOut } from './not-in-file';
 import { GradeSizes, gradeRefusal, openGradeAsks } from './details-grade';
 import {
@@ -144,7 +149,16 @@ export function CheckStep({
   const { labels } = useContext(DroppedLabels);
 
   const blocking = (r = report) => r?.checks.filter((c) => !c.ok && c.severity === 'block') ?? [];
-  const failing = blocking();
+  // STAGE 5: a soft check whose every block is to confirm (or confirmed) is answered by the piece
+  // rows' confirm buttons, not by a question; the one-shape hold keeps its moves as a question too
+  const confirmOnly = (c: GateCheck) =>
+    !!c.toConfirm?.length &&
+    !c.shapeIssues &&
+    c.blocks.every((b) => c.toConfirm!.some((t) => t.block === b) || !!c.confirmed?.includes(b));
+  const failing = blocking().filter((c) => !confirmOnly(c));
+  const identityOf = (block: string) =>
+    scope?.manifest.blocks.find((b) => b.block === block)?.identity ?? identityOfBlock(block);
+  const toConfirm = report ? piecesToConfirm(report.checks, identityOf) : [];
   const gradeOpen = session.semantics ? openGradeAsks(session.semantics) : [];
   const open = openQuestions(scope?.target.scopeKey ?? null, failing, gradeOpen);
   const openKeys = new Set(open.map((q) => q.key));
@@ -278,6 +292,8 @@ export function CheckStep({
                 <Pill tone='mut' title={c.note}>
                   note
                 </Pill>
+              ) : c.toConfirm?.length ? (
+                <Pill tone='attention'>to confirm</Pill>
               ) : c.severity === 'block' ? (
                 <Pill tone='warn'>blocks export</Pill>
               ) : (
@@ -649,12 +665,33 @@ export function CheckStep({
           )}
           {scope && report && (
             <>
+              {toConfirm.length > 0 && (
+                <ConfirmPieces
+                  rows={toConfirm}
+                  name={(id) => pieceName(id, allPieces)}
+                  busy={busy}
+                  onOpen={(check, block, place) => {
+                    const c = report.checks.find((x) => x.id === check && x.blocks.includes(block));
+                    if (!c) return;
+                    const one: GateCheck = {
+                      ...c,
+                      blocks: [block],
+                      places: place ? [place] : [],
+                    };
+                    const f = onFixInPieces ? focusFromGate(one, CHECK[c.id].what, specs) : null;
+                    if (f) onFixInPieces!(f);
+                  }}
+                  onConfirm={(row) =>
+                    void api.confirmChecks(scope.target.scopeKey, confirmationOf(row, new Date()))
+                  }
+                />
+              )}
               {current ? (
                 <>
                   {dots}
                   {quiz(current)}
                 </>
-              ) : (
+              ) : toConfirm.length ? null : (
                 <>
                   <Text size='micro' component='p' data-testid='check-ready'>
                     ready
@@ -731,6 +768,72 @@ export function CheckStep({
         </Panel>
       }
     />
+  );
+}
+
+/**
+ * STAGE 5: the soft checks left to confirm — one row per piece («back: 4 places»), each place a door
+ * to the piece on the pieces step, one confirm per piece. Download stays shut until every row is
+ * confirmed (the gate keeps them blocking; a confirmation rides in the manifest).
+ */
+function ConfirmPieces({
+  rows,
+  name,
+  busy,
+  onOpen,
+  onConfirm,
+}: {
+  rows: readonly PieceToConfirm[];
+  name: (identity: string) => string;
+  busy: boolean;
+  onOpen: (
+    check: GateCheckId,
+    block: string,
+    place: PieceToConfirm['items'][number]['place'],
+  ) => void;
+  onConfirm: (row: PieceToConfirm) => void;
+}) {
+  return (
+    <span className='flex flex-col gap-3' data-testid='check-confirm-list'>
+      <Text size='micro' variant='label' component='p'>
+        look at the places, then confirm each piece
+      </Text>
+      {rows.map((r) => (
+        <span key={r.identity} className='flex flex-col gap-1' data-testid='check-confirm-piece'>
+          <Text size='micro' component='p'>
+            {r.identity} - {name(r.identity)}: {plural(r.items.length, 'place')}
+          </Text>
+          <span className='flex flex-col gap-0.5'>
+            {r.items.map((x, i) => (
+              <button
+                key={`${x.check}-${x.block}-${i}`}
+                type='button'
+                className='self-start text-left'
+                data-testid='check-confirm-place'
+                onClick={() => onOpen(x.check, x.block, x.place)}
+              >
+                <Text size='micro' variant='label' component='span' className='underline'>
+                  {x.check.split('-')[0]} · {x.block}
+                  {x.place
+                    ? ` · ${x.place.what} ${placeWords(x.place)}${x.place.mm == null ? '' : ` · ${x.place.mm} mm`}`
+                    : ''}
+                </Text>
+              </button>
+            ))}
+          </span>
+          <Button
+            variant='secondary'
+            size='sm'
+            className={ANSWER}
+            disabled={busy}
+            data-testid='check-confirm'
+            onClick={() => onConfirm(r)}
+          >
+            confirm {name(r.identity)}
+          </Button>
+        </span>
+      ))}
+    </span>
   );
 }
 

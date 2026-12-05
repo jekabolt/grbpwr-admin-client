@@ -5,6 +5,7 @@ import type { PieceCandidate, PieceFamily } from 'lib/pattern-import/types';
 
 import {
   checkFixActions,
+  confirmActions,
   cutlistActions,
   detailsFamilies,
   foldMissActions,
@@ -109,5 +110,33 @@ describe('a check answered on the details step opens on its piece', () => {
   it('another G5 failure (a notch off the line) selects the piece', () => {
     const check = { id: 'G5-features' as const, blocks: ['FP_26_28'] };
     expect(checkFixActions(check, seedOf)).toEqual([{ kind: 'open-piece', seed: 3 }]);
+  });
+});
+
+describe('stage 5: a soft check left to confirm', () => {
+  const seedOf = () => 1;
+  it('every to-confirm state has an action: confirm, one per piece', () => {
+    const check = {
+      id: 'G4-hausdorff' as const,
+      blocks: ['BP_00-0', 'BP_6-8', 'FP_2-4'],
+      toConfirm: [
+        { block: 'BP_00-0', cut: 'a' },
+        { block: 'BP_6-8', cut: 'b' },
+        { block: 'FP_2-4', cut: 'c' },
+      ],
+    };
+    const a = stopActions({ kind: 'check', check, seedOf });
+    expect(a.filter((x) => x.kind === 'confirm')).toEqual([
+      { kind: 'confirm', identity: 'BP' },
+      { kind: 'confirm', identity: 'FP' },
+    ]);
+  });
+
+  it('an unconditional block has no confirm action', () => {
+    const check = { id: 'G1-roundtrip' as const, blocks: ['BP_00-0'] };
+    expect(confirmActions(check, (b) => b).length).toBe(0);
+    expect(stopActions({ kind: 'check', check, seedOf }).some((x) => x.kind === 'confirm')).toBe(
+      false,
+    );
   });
 });

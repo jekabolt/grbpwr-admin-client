@@ -44,6 +44,20 @@ export function foldMissActions(m: Pick<FoldMiss, 'overrule'>): FoldMissAction[]
   ];
 }
 
+/**
+ * STAGE 5: a soft check left to confirm — one action per piece it names (the check step's piece row
+ * and its one button). An unconditional check or a fact never has one.
+ */
+export type ConfirmAction = { kind: 'confirm'; identity: string };
+
+export function confirmActions(
+  c: Pick<GateCheck, 'id' | 'toConfirm'>,
+  identityOf: (block: string) => string,
+): ConfirmAction[] {
+  const ids = [...new Set((c.toConfirm ?? []).map((b) => identityOf(b.block)))];
+  return ids.map((identity) => ({ kind: 'confirm', identity }));
+}
+
 /** A failed check whose answer is on the details step: the step opens on the piece it names. */
 export type CheckFixAction =
   /** G5: the grainline leaves this size's cut — draw it again on the piece (two clicks). */
@@ -73,8 +87,10 @@ export type Stop =
   | { kind: 'fold-miss'; miss: Pick<FoldMiss, 'overrule'> }
   | {
       kind: 'check';
-      check: Pick<GateCheck, 'id' | 'blocks' | 'places'>;
+      check: Pick<GateCheck, 'id' | 'blocks' | 'places' | 'toConfirm'>;
       seedOf: (block: string) => SeedId | null | undefined;
+      /** STAGE 5: the piece a block is cut for (absent = the block name before its size). */
+      identityOf?: (block: string) => string;
     };
 
 export function stopActions(stop: Stop): readonly { kind: string }[] {
@@ -84,7 +100,10 @@ export function stopActions(stop: Stop): readonly { kind: string }[] {
     case 'fold-miss':
       return foldMissActions(stop.miss);
     case 'check':
-      return checkFixActions(stop.check, stop.seedOf);
+      return [
+        ...confirmActions(stop.check, stop.identityOf ?? identityOfBlock),
+        ...checkFixActions(stop.check, stop.seedOf),
+      ];
   }
 }
 
@@ -98,3 +117,6 @@ export function detailsFamilies<F extends Pick<PieceFamily, 'candidates'>>(
 ): F[] {
   return families.filter((f) => f.candidates.every((c) => c.outcome !== 'tiny' || hasCut(c)));
 }
+
+/** A block's piece by its name: the identity before the last `_` (BP_6-8 → BP). */
+export const identityOfBlock = (block: string) => block.replace(/_[^_]*$/, '');
