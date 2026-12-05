@@ -856,7 +856,9 @@ function buildForMaterial(
     // an operator's ring (accepted as shown, or rebuilt at a corner) and a size derived from its
     // neighbours stay in the cut, marked where no ink confirms them (pieces/operator-cut)
     const mapped0 = sorted.flatMap((c0) => {
-      const c = cutOf(c0) as (PieceCandidate & DxfExtra) | undefined;
+      const c = cutOf(c0, { chains: set.chains, texts: sheet.texts }) as
+        | (PieceCandidate & DxfExtra)
+        | undefined;
       const card = cardOfRank.get(c0.rank);
       return c && card ? [{ c, card }] : [];
     });

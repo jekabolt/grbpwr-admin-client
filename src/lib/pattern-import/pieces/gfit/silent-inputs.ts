@@ -74,7 +74,7 @@ export function silentRead(
     // the cut as written (cutOf): an operator ring or a derived ring, not the fill it replaced —
     // the grade model judges the line the file carries
     const closed = f.candidates
-      .map(cutOf)
+      .map((c) => cutOf(c))
       .filter((c): c is PieceCandidate => !!c && c.outcome === 'closed' && c.outer.length > 2);
     if (!closed.length) continue;
     const box = bboxOf(closed.flatMap((c) => c.outer));

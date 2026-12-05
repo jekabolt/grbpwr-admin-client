@@ -12,8 +12,9 @@
 //   • an outline rebuilt at a corner — the stretches the operator's edits rebuilt;
 //   • a size derived from its two neighbours (gfit/adjacent) — the guard passed it on this size's
 //     ink, so only around the places it still warned about.
-import type { PieceCandidate, PtMm } from '../types';
+import type { Chain, IRText, PieceCandidate, PtMm } from '../types';
 import { bboxOf, signedArea } from './geom';
+import { ringContent } from './ring-content';
 
 export const UNCONFIRMED = {
   /** Around a guard warning (a point), this much of the ring either way is marked (mm). */
@@ -24,18 +25,30 @@ export const UNCONFIRMED = {
  * The candidate as the cut sees it: an operator ring or a derived ring becomes its closed outline.
  * Undefined when the size is no cut yet — a section accepted while the rest still needs review.
  */
-export function cutOf(c: PieceCandidate): PieceCandidate | undefined {
+export function cutOf(c: PieceCandidate, sheet?: RingScene): PieceCandidate | undefined {
   const ring = c.operatorCorner ?? c.adjacentGrade?.points;
   if (!ring) return c.operatorSection ? undefined : c;
   if (ring.length < 3) return undefined;
+  // What lies in the cut is read off the ring that is written. A ring that replaced the fill (a
+  // 'tiny' fill rescued by the operator, a size derived from its neighbours) holds what the fill
+  // never reached: Oahu BP 14-16's 20 internal lines, printed once for all sizes, were read off a
+  // near-empty fill and the size went out without its drills. Its walls stay the fill's.
+  const content = sheet && replacedFill(c) ? ringContent(ring, sheet.chains, sheet.texts) : {};
   return {
     ...c,
+    ...content,
     outer: ring,
     outcome: 'closed',
     areaMm2: Math.abs(signedArea(ring)),
     bbox: bboxOf(ring),
   };
 }
+
+/** The sheet a ring's content is read from (cutOf): its chains and texts. */
+export type RingScene = {
+  chains: readonly Pick<Chain, 'id' | 'pts'>[];
+  texts: readonly Pick<IRText, 'id' | 'bbox'>[];
+};
 
 /**
  * The size has a cut: read closed from its ink, confirmed or accepted by the operator, or derived

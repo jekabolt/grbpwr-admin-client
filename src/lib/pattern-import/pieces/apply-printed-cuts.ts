@@ -1,7 +1,8 @@
 import type { ChainSet, PieceCandidate, Seed, Sheet, SizeRun } from 'lib/pattern-import/types';
-import { bboxOf, pointInPoly, signedArea, segNearest } from './geom';
+import { bboxOf, signedArea, segNearest } from './geom';
 import { readLegendPolygons } from './legend-polygons';
 import { readPrintedCuts } from './printed-cut-ranges';
+import { ringContent } from './ring-content';
 
 /** Apply source-supported printed cuts to candidates still leaking after grade repair. */
 export function applyPrintedCuts(
@@ -38,31 +39,8 @@ export function applyPrintedCuts(
       const walls = touched.filter((c) => c.ranges.every((r) => paths.has(r.path)));
       if (!walls.length) continue;
       const wallIds = new Set(walls.map((c) => c.id));
-      const outer = g.outer,
-        bbox = bboxOf(outer);
-      const inside = set.chains
-        .filter(
-          (c) =>
-            !wallIds.has(c.id) &&
-            c.pts.length > 1 &&
-            c.pts.every(
-              (p) =>
-                p.x >= bbox.minX &&
-                p.x <= bbox.maxX &&
-                p.y >= bbox.minY &&
-                p.y <= bbox.maxY &&
-                pointInPoly(p, outer),
-            ),
-        )
-        .map((c) => c.id);
-      const textsInside = sheet.texts
-        .filter((t) =>
-          pointInPoly(
-            { x: (t.bbox.minX + t.bbox.maxX) / 2, y: (t.bbox.minY + t.bbox.maxY) / 2 },
-            outer,
-          ),
-        )
-        .map((t) => t.id);
+      const outer = g.outer;
+      const { inside, textsInside } = ringContent(outer, set.chains, sheet.texts, wallIds);
       const distances = outer
         .map((p) => {
           let nearest = Infinity;
@@ -78,7 +56,7 @@ export function applyPrintedCuts(
           walls: [...wallIds],
           inside,
           textsInside,
-          bbox,
+          bbox: bboxOf(outer),
           areaMm2: Math.abs(signedArea(outer)),
           rankFrom: g.polygonSource
             ? g.polygonSource.reference === g.label
