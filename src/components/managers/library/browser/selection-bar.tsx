@@ -66,7 +66,7 @@ export function SelectionBar({
     return (
       <div className='fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 overflow-x-auto border-t border-borderColor bg-bgColor p-2.5'>
         <Close aria-label='clear selection' disabled={busy} onClick={onClose} />
-        <Text size='control' component='span' className='shrink-0 tabular-nums'>
+        <Text size='control' component='span' className='shrink-0 pr-4 tabular-nums'>
           {count}
         </Text>
         <Button
