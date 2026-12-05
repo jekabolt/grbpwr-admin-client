@@ -236,6 +236,7 @@ const AiProviders = lazyRoute(() =>
 // The one library (photos, videos, documents); a project board still renders the files page.
 const FilesLibrary = lazyRoute(() => import('components/managers/library/page/library-page'));
 const FileNote = lazyRoute(() => import('components/managers/files/note/note-page'));
+const FileNewNote = lazyRoute(() => import('components/managers/files/note/new-note-page'));
 
 const Tasks = lazyRoute(() =>
   import('components/managers/tasks').then((m) => ({ default: m.Tasks })),
@@ -556,6 +557,7 @@ const app = (
                   />
                   {/* Заметка объявлена раньше `/files/:id` для читаемости; порядок и здесь ни
                       на что не влияет — маршруты различаются длиной, а не рангом сегмента. */}
+                  <Route path={ROUTES.fileNewNote} element={<FileNewNote />} />
                   <Route path={ROUTES.fileNote} element={<FileNote />} />
                   <Route path={ROUTES.file} element={<FilesLibrary />} />
                   <Route path={ROUTES.opex} element={<Opex />} />

@@ -502,7 +502,7 @@ export function ItemMenu({
           {view !== 'tags' && (
             <div className={cn(ROW, 'justify-between px-1.5')}>
               {(['', ...FOLDER_COLORS] as const).map((c) => {
-                const on = (bulk ? '' : color) === c;
+                const on = color === c;
                 return (
                   <Button
                     key={c || 'none'}
