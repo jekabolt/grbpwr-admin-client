@@ -17,6 +17,7 @@ import { ROUTES, SECTION } from 'constants/routes';
 import { wakeSeamHints } from 'lib/seam-hints/wake';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { inMemoryBlob } from 'lib/upload-body';
 import {
   BackLink,
   Button,
@@ -100,7 +101,8 @@ export function TechCardImport() {
   const upload = useMutation({
     mutationFn: async (file: File): Promise<UploadResult> => {
       const form = new FormData();
-      form.append('archive', file, file.name);
+      // Из памяти, а не с диска: Safari 26.5–26.6 теряет байты дискового File (lib/upload-body).
+      form.append('archive', await inMemoryBlob(file), file.name);
       const res = await fetch(endpoint(), {
         method: 'POST',
         headers: authHeaders(),

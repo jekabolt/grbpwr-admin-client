@@ -15,6 +15,7 @@
  * договором с чужим файлом, который никто не проверяет.
  */
 import { authHeaders } from 'api/auth-headers';
+import { inMemoryBlob } from 'lib/upload-body';
 import { buildPreview } from '../utils/preview';
 import { UploadError, type UploadTransport } from './engine';
 
@@ -61,7 +62,15 @@ function errorText(status: number, body: string): string {
 export const browserUploadTransport: UploadTransport<File, Blob> = {
   buildPreview: (source) => buildPreview(source),
 
-  upload({ source, name, preview, topicIds, newTopics, onProgress, signal }) {
+  async upload({ source, name, preview, topicIds, newTopics, onProgress, signal }) {
+    // Байты файла — из памяти, а не с диска: иначе Safari 26.5–26.6 шлёт multipart без
+    // содержимого файла и край отвечает 408 (см. lib/upload-body).
+    let body: Blob;
+    try {
+      body = await inMemoryBlob(source);
+    } catch {
+      throw new UploadError(400, "couldn't read the file");
+    }
     return new Promise((resolve, reject) => {
       const meta = JSON.stringify({
         file_name: name,
@@ -70,7 +79,7 @@ export const browserUploadTransport: UploadTransport<File, Blob> = {
       });
       const form = new FormData();
       form.append('meta', new Blob([meta], { type: 'application/json' }));
-      form.append('file', source, source.name);
+      form.append('file', body, source.name);
       if (preview) form.append('preview', preview, 'preview.webp');
 
       const xhr = new XMLHttpRequest();

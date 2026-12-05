@@ -235,9 +235,6 @@ const AiProviders = lazyRoute(() =>
 );
 // The one library (photos, videos, documents); a project board still renders the files page.
 const FilesLibrary = lazyRoute(() => import('components/managers/library/page/library-page'));
-const FileTopics = lazyRoute(() => import('components/managers/files/topics/topics-page'));
-const FilesShared = lazyRoute(() => import('components/managers/files/shared/shared-page'));
-const FileProjects = lazyRoute(() => import('components/managers/files/projects/projects-index'));
 const FileNote = lazyRoute(() => import('components/managers/files/note/note-page'));
 
 const Tasks = lazyRoute(() =>
@@ -543,15 +540,20 @@ const app = (
                   {/* Один компонент на оба адреса: /files/:id — это тот же экран с открытой
                       карточкой поверх сетки, а не отдельная страница. */}
                   <Route path={ROUTES.files} element={<FilesLibrary />} />
-                  {/* Объявлен раньше `/files/:id` для читаемости; порядок здесь ни на что не
-                      влияет — статический сегмент выигрывает у динамического по рангу. */}
-                  <Route path={ROUTES.fileTopics} element={<FileTopics />} />
-                  {/* Витрина открытого. Статический сегмент, как и «topics», поэтому «shared»
-                      никогда не разберётся как `/files/:id`. */}
-                  <Route path={ROUTES.filesShared} element={<FilesShared />} />
-                  {/* Индекс проектов — третий статический сегмент того же семейства: тридцать
-                      проектов ряд чипов не вмещает, а список сортируется и ищется. */}
-                  <Route path={ROUTES.filesProjects} element={<FileProjects />} />
+                  {/* Topics, shared and projects left the UI (05.12): old links land on the
+                      library. Static segments, so they never parse as `/files/:id`. */}
+                  <Route
+                    path={ROUTES.fileTopics}
+                    element={<Navigate to={ROUTES.files} replace />}
+                  />
+                  <Route
+                    path={ROUTES.filesShared}
+                    element={<Navigate to={ROUTES.files} replace />}
+                  />
+                  <Route
+                    path={ROUTES.filesProjects}
+                    element={<Navigate to={ROUTES.files} replace />}
+                  />
                   {/* Заметка объявлена раньше `/files/:id` для читаемости; порядок и здесь ни
                       на что не влияет — маршруты различаются длиной, а не рангом сегмента. */}
                   <Route path={ROUTES.fileNote} element={<FileNote />} />
