@@ -565,7 +565,8 @@ export function LibraryBrowser({
         : scroller.getBoundingClientRect().top,
     [scroller],
   );
-  const targetsMinTop = useCallback(() => viewTop() + insetTop, [viewTop, insetTop]);
+  // The shell nav is fixed on every width, so the targets sit below it, not only on the phone.
+  const targetsMinTop = useCallback(() => viewTop() + (page ? SHELL_BAR : 0), [viewTop, page]);
   const tiles = () =>
     Array.from(gridRef.current?.querySelectorAll<HTMLElement>('[data-offset]') ?? []);
   const labelAt = () => {
