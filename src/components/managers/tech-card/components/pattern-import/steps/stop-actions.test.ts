@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { GRAIN_OUTSIDE } from 'lib/pattern-import/types';
 import type { PieceCandidate, PieceFamily } from 'lib/pattern-import/types';
 
 import {
+  checkFixActions,
   cutlistActions,
   detailsFamilies,
   foldMissActions,
@@ -81,5 +83,31 @@ describe('details step: which pieces it lists', () => {
     const derived = family(2, [cand(0, 'tiny', { adjacentGrade: { points: ring, from: [0, 2] } })]);
     const section = family(3, [cand(0, 'tiny', { operatorSection: { pts: ring } })]);
     expect(detailsFamilies([derived, section]).map((f) => f.seed)).toEqual([2]);
+  });
+});
+
+describe('a check answered on the details step opens on its piece', () => {
+  const seedOf = (block: string) => ({ BLT_00_0: 7, BLT_2_4: 7, FP_26_28: 3 })[block];
+  it('G5 «grainline outside the cut»: draw grainline on that piece', () => {
+    const check = {
+      id: 'G5-features' as const,
+      blocks: ['BLT_00_0', 'BLT_2_4'],
+      places: [
+        {
+          block: 'BLT_00_0',
+          at: [1, 2] as [number, number],
+          rel: [0.5, 1.1] as [number, number],
+          mm: 3,
+          what: GRAIN_OUTSIDE,
+        },
+      ],
+    };
+    const a = stopActions({ kind: 'check', check, seedOf });
+    expect(a).toEqual([{ kind: 'draw-grain', seed: 7 }]);
+  });
+
+  it('another G5 failure (a notch off the line) selects the piece', () => {
+    const check = { id: 'G5-features' as const, blocks: ['FP_26_28'] };
+    expect(checkFixActions(check, seedOf)).toEqual([{ kind: 'open-piece', seed: 3 }]);
   });
 });

@@ -47,6 +47,7 @@ import { SizesStep } from './steps/sizes';
 import { ImportWorkerClient } from 'lib/pattern-import/worker/client';
 import { STEPS, stepIndex, useImportSession, type ImportSessionApi } from './use-import-session';
 import type { PieceFocus } from './piece-focus';
+import type { CheckFixAction } from './steps/stop-actions';
 import { DroppedLabels } from './steps/not-in-file';
 import { autopilotApply, resolverFor } from './autopilot/run';
 import {
@@ -468,7 +469,11 @@ function WizardBody({
   // while the pieces step is open and is dropped when the operator leaves it.
   const [focus, setFocus] = useState<PieceFocus | null>(null);
   // the footer's "N pieces are blocked" → the details step selects the first blocked row
-  const [detailsJump, setDetailsJump] = useState<{ seed: SeedId; n: number } | null>(null);
+  const [detailsJump, setDetailsJump] = useState<{
+    seed: SeedId;
+    n: number;
+    drawGrain?: boolean;
+  } | null>(null);
   const jumpSeed =
     session.step === 'meaning'
       ? firstBlockedSeed(session.semantics, session.pieces?.families ?? [])
@@ -495,6 +500,15 @@ function WizardBody({
   const fixInPieces = (f: PieceFocus) => {
     setFocus(f);
     void api.dispatch({ type: 'back', to: 'pieces' });
+  };
+  // a check answered on details: that piece selected, its grainline tool on when G5 asks for it
+  const fixInDetails = (a: CheckFixAction) => {
+    setDetailsJump((j) => ({
+      seed: a.seed,
+      n: (j?.n ?? 0) + 1,
+      drawGrain: a.kind === 'draw-grain',
+    }));
+    void api.dispatch({ type: 'back', to: 'meaning' });
   };
 
   const at = stepIndex(session.step);
@@ -779,7 +793,7 @@ function WizardBody({
       case 'fabrics':
         return <FabricsStep api={api} card={card} />;
       case 'check':
-        return <CheckStep api={api} onFixInPieces={fixInPieces} />;
+        return <CheckStep api={api} onFixInPieces={fixInPieces} onFixInDetails={fixInDetails} />;
       case 'apply':
         return (
           <ApplyStep

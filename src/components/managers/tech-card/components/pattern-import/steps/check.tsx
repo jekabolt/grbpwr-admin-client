@@ -23,7 +23,7 @@ import type {
   ShapeIssue,
   WizardStep,
 } from 'lib/pattern-import/types';
-import { PATIMPORT, shapeFixKey } from 'lib/pattern-import/types';
+import { PATIMPORT, placeWords, shapeFixKey } from 'lib/pattern-import/types';
 import type { PieceDTO } from 'lib/nesting/types';
 import {
   Button,
@@ -44,6 +44,7 @@ import { STEPS } from '../use-import-session';
 import { plural } from '../stages';
 import { DebugFold, Fold, Panel, SplitStage, ask, fmtBytes, useQuizSlot } from '../ui-bits';
 import { focusFromGate, type PieceFocus } from '../piece-focus';
+import { checkFixActions, type CheckFixAction } from './stop-actions';
 import { DroppedLabels, leftOut } from './not-in-file';
 import { GradeSizes, gradeRefusal, openGradeAsks } from './details-grade';
 import {
@@ -112,10 +113,13 @@ const SUGGESTED = 'border-2 !border-textColor';
 export function CheckStep({
   api,
   onFixInPieces,
+  onFixInDetails,
 }: {
   api: ImportSessionApi;
   /** "fix in pieces": the pieces step with the named blocks selected and the reason (M1). */
   onFixInPieces?: (f: PieceFocus) => void;
+  /** "fix in details": the details step with the piece selected and its answer open. */
+  onFixInDetails?: (a: CheckFixAction) => void;
 }) {
   const { session, inputs } = api;
   const scopes = session.draft?.scopes ?? [];
@@ -197,7 +201,14 @@ export function CheckStep({
   const warns = report?.checks.filter((c) => !c.ok && c.severity === 'warn' && !quiet(c)) ?? [];
   const fix = (c: GateCheck, to: WizardStep) => {
     const f = to === 'pieces' && onFixInPieces ? focusFromGate(c, CHECK[c.id].what, specs) : null;
+    // details: the first piece the check names, with the action its failure asks (stop-actions)
+    const items = focusFromGate(c, CHECK[c.id].what, specs)?.items ?? [];
+    const a =
+      to === 'meaning' && onFixInDetails
+        ? checkFixActions(c, (block) => items.find((i) => i.label === block)?.seed)[0]
+        : undefined;
     if (f) onFixInPieces!(f);
+    else if (a) onFixInDetails!(a);
     else void api.dispatch({ type: 'back', to });
   };
   const stepWord = (to: WizardStep) => STEPS.find((s) => s.id === to)?.label ?? to;
@@ -476,6 +487,18 @@ export function CheckStep({
             </Text>
           )}
         </Text>
+        {q.kind === 'check' && q.check.places?.length ? (
+          // (а): where it fails worst — the place in the piece, not only a number
+          <Text size='micro' variant='label' component='p' data-testid='check-place'>
+            {q.check.places
+              .slice(0, 3)
+              .map(
+                (p) =>
+                  `${p.block}: ${p.what} ${placeWords(p)}${p.mm == null ? ' (no drawn line within 20 mm)' : ''}`,
+              )
+              .join(' · ')}
+          </Text>
+        ) : null}
         <span className='flex flex-col items-stretch gap-2'>{answers}</span>
         {/* the operator's own shape moves stay undoable while another check blocks (a
             straightened size may surface a new blocker); the coach keeps this card's answer */}

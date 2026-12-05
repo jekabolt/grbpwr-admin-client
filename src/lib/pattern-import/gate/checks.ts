@@ -10,6 +10,7 @@ import type {
   DerivedEdgeKind,
   GateCheck,
   GateCheckId,
+  GatePlace,
   GateExpectation,
   GrainFeature,
   IdentityGeometry,
@@ -20,7 +21,7 @@ import type {
   ReadManifestFn,
   RoundTrip,
 } from '../types';
-import { PATIMPORT } from '../types';
+import { GRAIN_OUTSIDE, PATIMPORT, placeWords } from '../types';
 import { SPIKE_GATE_TURN_DEG, SPIKE_GATE_WIDTH_MM, findSpikes } from '../spikes';
 import {
   SegmentIndex,
@@ -114,6 +115,32 @@ function check(
     threshold,
     blocks: [...new Set(failed)].sort(),
     note,
+  };
+}
+
+/** The worst point of a block's failure, placed in the box of its written line. */
+export function placeOf(
+  block: string,
+  ring: readonly PtMm[] | undefined,
+  p: PtMm,
+  mm: number | null,
+  what: string,
+): GatePlace {
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  let rel: [number, number] = [0.5, 0.5];
+  if (ring?.length) {
+    const xs = ring.map((q) => q.x);
+    const ys = ring.map((q) => q.y);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    rel = [r2(x1 > x0 ? (p.x - x0) / (x1 - x0) : 0.5), r2(y1 > y0 ? (p.y - y0) / (y1 - y0) : 0.5)];
+  }
+  return {
+    block,
+    at: [r1(p.x), r1(p.y)],
+    rel,
+    mm: mm != null && Number.isFinite(mm) ? r1(mm) : null,
+    what,
   };
 }
 
@@ -293,6 +320,8 @@ export function g3g4(
   let excusedMm = 0;
   let excusedBlocks = 0;
   let spiked = 0;
+  const places3: GatePlace[] = [];
+  const places4: GatePlace[] = [];
   for (const b of ctx.blocks) {
     // a written ring that folds back on itself (a zero-width out-and-back spike) is a needle on
     // the line, whatever the walls say — checked on both written lines, walls or not
@@ -349,10 +378,14 @@ export function g3g4(
     // Longest contiguous stretch of wall off the written line (M7): a skipped corner or bump is
     // one run, and on a long piece its share alone may stay above the threshold.
     let gapMm = 0;
+    /** The longest run's first and last sample off the line. */
+    let gapFrom: PtMm | null = null;
+    let gapTo: PtMm | null = null;
     for (const w of used) {
       const s = sampleAlong(w, false, 0.5);
       let off: PtMm | null = null;
       let offLen = 0;
+      let runFrom: PtMm | null = null;
       let prev: PtMm | null = null;
       for (const p of s) {
         const on0 = lineIdx.nearest(p, snap) <= snap;
@@ -366,9 +399,16 @@ export function g3g4(
         if (on) near++;
         if (!on) {
           if (off && prev) offLen += Math.hypot(p.x - prev.x, p.y - prev.y);
-          else offLen = 0;
+          else {
+            offLen = 0;
+            runFrom = p;
+          }
           off = p;
-          gapMm = Math.max(gapMm, offLen);
+          if (offLen >= gapMm) {
+            gapMm = offLen;
+            gapFrom = runFrom;
+            gapTo = p;
+          }
         } else off = null;
         prev = p;
       }
@@ -378,10 +418,23 @@ export function g3g4(
     const gap = gapMm >= PATIMPORT.coverageGapMm;
     if (cov < PATIMPORT.coverageBlock || gap) hard.push(b.block);
     else if (cov < PATIMPORT.coverageWarn) soft.push(b.block);
-    if (cov < PATIMPORT.coverageWarn || gap)
+    if (cov < PATIMPORT.coverageWarn || gap) {
+      // the middle of the longest run of wall off the written line
+      const pl =
+        gapFrom && gapTo
+          ? placeOf(
+              b.block,
+              line,
+              { x: (gapFrom.x + gapTo.x) / 2, y: (gapFrom.y + gapTo.y) / 2 },
+              gapMm,
+              'longest run of wall off the line',
+            )
+          : null;
+      if (pl) places3.push(pl);
       notes3.push(
-        `${b.block}: ${(cov * 100).toFixed(1)} %${gap ? `, ${gapMm.toFixed(1)} mm of wall in one run off the line` : ''}`,
+        `${b.block}: ${(cov * 100).toFixed(1)} %${gap ? `, ${gapMm.toFixed(1)} mm of wall in one run off the line` : ''}${pl ? ` (${placeWords(pl)})` : ''}`,
       );
+    }
 
     const wallIdx = new SegmentIndex(
       walls.map((w) => ({ pts: w, closed: false })),
@@ -401,6 +454,7 @@ export function g3g4(
     }));
     const d: number[] = [];
     let excused = 0;
+    let far: { p: PtMm; d: number } | null = null;
     for (const p of sampleAlong(line, true, 0.5)) {
       let dw = wallIdx.nearest(p, 20);
       if (dw > snap && chordIdx && chordIdx.nearest(p, snap) <= snap) {
@@ -418,6 +472,7 @@ export function g3g4(
         }
       }
       d.push(dw);
+      if (!far || dw > far.d) far = { p, d: dw };
     }
     if (excused) {
       excusedMm += excused * 0.5;
@@ -429,8 +484,13 @@ export function g3g4(
     worstMax = Math.max(worstMax, mx);
     if (!(p95 <= p95Max) || !(mx <= PATIMPORT.hausdorffMaxMm)) {
       if (!hd.includes(b.block)) hd.push(b.block);
+      // the farthest written point; ∞ = no drawn wall within 20 mm of it
+      const pl = far
+        ? placeOf(b.block, line, far.p, far.d, 'farthest point of the written line')
+        : null;
+      if (pl) places4.push(pl);
       notes4.push(
-        `${b.block}: p95 ${p95.toFixed(3)} max ${Number.isFinite(mx) ? mx.toFixed(3) : '∞'} mm`,
+        `${b.block}: p95 ${p95.toFixed(3)} max ${Number.isFinite(mx) ? mx.toFixed(3) : '∞'} mm${pl ? ` (${placeWords(pl)})` : ''}`,
       );
     }
   }
@@ -469,7 +529,10 @@ export function g3g4(
     `p95 ${fmt(worstP95)} / max ${fmt(worstMax)}${spiked ? ` / ${spiked} spiked line(s)` : ''}`,
     `p95 ≤ ${p95Max}; max ≤ ${PATIMPORT.hausdorffMaxMm}; no line folding back ≥ ${SPIKE_GATE_TURN_DEG}° within ${SPIKE_GATE_WIDTH_MM} mm`,
   );
-  return [c3, c4];
+  return [
+    places3.length ? { ...c3, places: places3 } : c3,
+    places4.length ? { ...c4, places: places4 } : c4,
+  ];
 }
 
 // ── G15 (F14b, Codex C1) ───────────────────────────────────────────────────────────────────
@@ -721,6 +784,7 @@ const AAMA_DRILL_LAYER = '13';
 
 export function g5(ctx: GateCtx): GateCheck {
   const failed: string[] = [];
+  const places: GatePlace[] = [];
   const notes: string[] = [];
   const r12 = ctx.raw?.acadver === 'AC1009';
   if (!ctx.raw) return check('G5-features', ['*'], 'block', `own reader failed: ${ctx.rawError}`);
@@ -747,7 +811,11 @@ export function g5(ctx: GateCtx): GateCheck {
     for (const n of notches) {
       if (cut) {
         const d = closestOnPolyline(n.pts[0], cut, true).d;
-        if (d > PATIMPORT.snapMm) bad(`notch ${d.toFixed(2)} mm off the cut line`);
+        if (d > PATIMPORT.snapMm) {
+          const pl = placeOf(b.block, cut, n.pts[0], d, 'notch off the cut line');
+          places.push(pl);
+          bad(`notch ${d.toFixed(2)} mm off the cut line (${placeWords(pl)})`);
+        }
       }
       const depth = n.pts.length === 2 ? dist(n.pts[0], n.pts[1]) : 0;
       if (!(depth > 0 && depth < 10)) bad(`notch depth ${depth.toFixed(2)} mm (must be < 1 cm)`);
@@ -812,10 +880,17 @@ export function g5(ctx: GateCtx): GateCheck {
           );
       } else {
         const off = grainOutsideMm(g.a, g.b, [s.cut]);
-        if (off > 0)
+        if (off > 0) {
+          // the end the outside run is on (the source frame: the spec's own cut)
+          const mid = { x: (g.a.x + g.b.x) / 2, y: (g.a.y + g.b.y) / 2 };
+          const end =
+            grainOutsideMm(g.a, mid, [s.cut]) >= grainOutsideMm(mid, g.b, [s.cut]) ? g.a : g.b;
+          const pl = placeOf(b.block, s.cut, end, off, GRAIN_OUTSIDE);
+          places.push(pl);
           bad(
-            `grainline (${g.origin}${g.evidence?.length ? ` [${g.evidence.join('+')}]` : ''}) runs ${off.toFixed(1)} mm outside the cut line (> ${GRAIN_INSIDE_TOL_MM} mm off it)`,
+            `grainline (${g.origin}${g.evidence?.length ? ` [${g.evidence.join('+')}]` : ''}) runs ${off.toFixed(1)} mm outside the cut line (> ${GRAIN_INSIDE_TOL_MM} mm off it; ${placeWords(pl)})`,
           );
+        }
       }
     }
     if (!b.mb.hasGrain) bad('manifest hasGrain = false');
@@ -890,7 +965,7 @@ export function g5(ctx: GateCtx): GateCheck {
   // and the same cut-line structure (gate/shape.ts)
   // (SHAPE-KINK: the turn hold is its own G5 check with shapeIssues and the check-step door —
   // gate/shape.ts g5Shape; this check keeps the per-block feature findings)
-  return check(
+  const c = check(
     'G5-features',
     failed,
     'block',
@@ -899,6 +974,7 @@ export function g5(ctx: GateCtx): GateCheck {
     null,
     'exact',
   );
+  return places.length ? { ...c, places } : c;
 }
 
 // ── G6 ─────────────────────────────────────────────────────────────────────────────────────

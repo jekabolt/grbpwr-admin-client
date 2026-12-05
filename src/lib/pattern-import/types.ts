@@ -2978,6 +2978,11 @@ export type GateCheck = {
   /** Blocks (or identities) the check names. */
   blocks: string[];
   note: string;
+  /**
+   * Where each named block fails worst, in its written frame (G3 the longest run of wall off the
+   * line, G4 the farthest written point, G5 the notch or grain end off the cut). Said in `note` too.
+   */
+  places?: GatePlace[];
   /** SHAPE-KINK: the G5 one-shape hold, per held size (the check step's fixShape / dropSize). */
   shapeIssues?: ShapeIssue[];
   /**
@@ -2986,6 +2991,26 @@ export type GateCheck = {
    */
   door?: 'check';
 };
+
+/** G5's place of a grainline that leaves the cut: its answer is a new line (draw grainline). */
+export const GRAIN_OUTSIDE = 'grainline end outside the cut';
+
+/** The worst point of one block's failure (`GateCheck.places`). */
+export type GatePlace = {
+  block: string;
+  /** The point, written frame, mm (0.1). */
+  at: [Mm, Mm];
+  /** Its position in the block's cut box, 0..1 from the left / from the bottom (0.01). */
+  rel: [number, number];
+  /** How far off, mm (0.1); null = nothing within the search radius. */
+  mm: Mm | null;
+  what: string;
+};
+
+/** «at (x, y), 12 % across, 95 % up» — the place as the note says it. */
+export function placeWords(pl: GatePlace): string {
+  return `at (${pl.at[0].toFixed(1)}, ${pl.at[1].toFixed(1)}), ${Math.round(pl.rel[0] * 100)} % across, ${Math.round(pl.rel[1] * 100)} % up`;
+}
 
 /** One derived edge G15 accepted — the audited list the manifest carries (`GateReport.derived`). */
 export type DerivedEdgeAudit = {

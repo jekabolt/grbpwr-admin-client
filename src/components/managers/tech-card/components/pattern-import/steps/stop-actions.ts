@@ -3,7 +3,8 @@
 // stage 2). The cards render their buttons from these lists, so a test on a list is a test on the
 // card.
 import { hasCut } from 'lib/pattern-import/pieces/operator-cut';
-import type { FoldMiss, PieceFamily, SeedId } from 'lib/pattern-import/types';
+import { GRAIN_OUTSIDE } from 'lib/pattern-import/types';
+import type { FoldMiss, GateCheck, PieceFamily, SeedId } from 'lib/pattern-import/types';
 
 /** The cutting list names pieces cut on fold that no piece is marked as. */
 export type CutlistAction =
@@ -43,9 +44,38 @@ export function foldMissActions(m: Pick<FoldMiss, 'overrule'>): FoldMissAction[]
   ];
 }
 
+/** A failed check whose answer is on the details step: the step opens on the piece it names. */
+export type CheckFixAction =
+  /** G5: the grainline leaves this size's cut — draw it again on the piece (two clicks). */
+  | { kind: 'draw-grain'; seed: SeedId }
+  /** Any other details answer (a notch, the fold, a name): the piece selected, its actions shown. */
+  | { kind: 'open-piece'; seed: SeedId };
+
+/** One action per piece the check names, in block order; `seedOf` maps a block to its piece. */
+export function checkFixActions(
+  c: Pick<GateCheck, 'id' | 'blocks' | 'places'>,
+  seedOf: (block: string) => SeedId | null | undefined,
+): CheckFixAction[] {
+  const out: CheckFixAction[] = [];
+  for (const block of c.blocks) {
+    const seed = seedOf(block);
+    if (seed == null || out.some((a) => a.seed === seed)) continue;
+    const grain =
+      c.id === 'G5-features' &&
+      c.places?.some((p) => p.block === block && p.what === GRAIN_OUTSIDE);
+    out.push(grain ? { kind: 'draw-grain', seed } : { kind: 'open-piece', seed });
+  }
+  return out;
+}
+
 export type Stop =
   | { kind: 'cutlist'; pieces: readonly { seed: SeedId; unfolded: boolean }[] }
-  | { kind: 'fold-miss'; miss: Pick<FoldMiss, 'overrule'> };
+  | { kind: 'fold-miss'; miss: Pick<FoldMiss, 'overrule'> }
+  | {
+      kind: 'check';
+      check: Pick<GateCheck, 'id' | 'blocks' | 'places'>;
+      seedOf: (block: string) => SeedId | null | undefined;
+    };
 
 export function stopActions(stop: Stop): readonly { kind: string }[] {
   switch (stop.kind) {
@@ -53,6 +83,8 @@ export function stopActions(stop: Stop): readonly { kind: string }[] {
       return cutlistActions(stop.pieces);
     case 'fold-miss':
       return foldMissActions(stop.miss);
+    case 'check':
+      return checkFixActions(stop.check, stop.seedOf);
   }
 }
 

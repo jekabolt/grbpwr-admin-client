@@ -241,7 +241,7 @@ export function DetailsStep({
   /** Back to the pieces step with this piece selected and the reason on screen (M5). */
   onFixInPieces?: (f: PieceFocus) => void;
   /** The footer's "N pieces are blocked": select this row and focus its actions (a new `n` each click). */
-  jump?: { seed: SeedId; n: number } | null;
+  jump?: { seed: SeedId; n: number; drawGrain?: boolean } | null;
 }) {
   const { session, inputs, patchInputs } = api;
   const outlineView = useQuizSlot('details-outline-view', () => ({
@@ -337,7 +337,11 @@ export function DetailsStep({
   const [seenJump, setSeenJump] = useState(jump ?? null);
   if ((jump ?? null) !== seenJump) {
     setSeenJump(jump ?? null);
-    if (jump) showActions(jump.seed);
+    if (jump) {
+      showActions(jump.seed);
+      // the check step's G5 «grainline outside the cut»: the two-click tool is already on
+      if (jump.drawGrain) setDrawing(true);
+    }
   }
   useEffect(() => {
     if (!focusN) return;
