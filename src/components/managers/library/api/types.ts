@@ -1,4 +1,5 @@
 import type {
+  LibraryFileType,
   LibraryFolder,
   LibraryItem,
   LibraryItemFilter,
@@ -142,6 +143,53 @@ export const KIND_WORD: Record<LibraryKind, string> = {
   LIBRARY_KIND_DOCUMENT: 'document',
 };
 
+/** The file-type axis of the filter (proto `LibraryFileType`): the filter window's «kind». */
+export type LibraryFileTypeKey =
+  | 'image'
+  | 'video'
+  | 'pdf'
+  | 'note'
+  | 'table'
+  | 'archive'
+  | 'dxf'
+  | 'other';
+
+/** The window's order of the kinds. */
+export const FILE_TYPES: LibraryFileTypeKey[] = [
+  'image',
+  'video',
+  'pdf',
+  'note',
+  'table',
+  'archive',
+  'dxf',
+  'other',
+];
+
+const FILE_TYPE_TO_PB: Record<LibraryFileTypeKey, LibraryFileType> = {
+  image: 'LIBRARY_FILE_TYPE_IMAGE',
+  video: 'LIBRARY_FILE_TYPE_VIDEO',
+  pdf: 'LIBRARY_FILE_TYPE_PDF',
+  note: 'LIBRARY_FILE_TYPE_NOTE',
+  table: 'LIBRARY_FILE_TYPE_TABLE',
+  archive: 'LIBRARY_FILE_TYPE_ARCHIVE',
+  dxf: 'LIBRARY_FILE_TYPE_DXF',
+  other: 'LIBRARY_FILE_TYPE_OTHER',
+};
+
+export function fileTypeToPb(t: LibraryFileTypeKey): LibraryFileType {
+  return FILE_TYPE_TO_PB[t];
+}
+
+/** The key of a wire type; undefined for UNSPECIFIED or a value this client does not know. */
+export function fileTypeFromPb(t: LibraryFileType | undefined): LibraryFileTypeKey | undefined {
+  return FILE_TYPES.find((k) => FILE_TYPE_TO_PB[k] === t);
+}
+
+export function isFileTypeKey(v: string): v is LibraryFileTypeKey {
+  return (FILE_TYPES as string[]).includes(v);
+}
+
 export type LibraryAcceptKey = 'visual' | 'any';
 export type LibraryUsageKey = 'used' | 'free';
 /** `private` = files without a public twin; `public` = media rows. */
@@ -161,6 +209,8 @@ export const DEFAULT_SORT: LibrarySortKey = 'new';
  */
 export type LibraryFilter = {
   kinds: LibraryKind[];
+  /** File types (the toolbar's kind). The library toolbar sends these, not `kinds`. */
+  types: LibraryFileTypeKey[];
   accept: LibraryAcceptKey;
   sources: LibrarySourceKey[];
   folderId: number;
@@ -179,6 +229,7 @@ export type LibraryFilter = {
 
 export const EMPTY_FILTER: LibraryFilter = {
   kinds: [],
+  types: [],
   accept: 'any',
   sources: [],
   folderId: 0,
@@ -255,6 +306,7 @@ export function toPbFilter(f: LibraryFilter): LibraryItemFilter {
           ? 'LIBRARY_ACCESS_PUBLIC'
           : undefined,
     ratios: f.ratios.length ? f.ratios : undefined,
+    types: f.types.length ? f.types.map(fileTypeToPb) : undefined,
   };
 }
 
@@ -267,6 +319,7 @@ export function canonicalFilter(f: LibraryFilter): LibraryFilter {
   const str = <T extends string>(a: T[]) => [...new Set(a)].sort() as T[];
   return {
     kinds: str(f.kinds),
+    types: str(f.types),
     accept: f.accept,
     sources: str(f.sources),
     folderId: f.noFolder ? 0 : f.folderId,
