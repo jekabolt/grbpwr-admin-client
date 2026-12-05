@@ -119,3 +119,74 @@ export async function fetchShareMeta(token: string): Promise<ShareState> {
     return { phase: 'broken' };
   }
 }
+
+/** Строка публичного списка папки: файл библиотеки или фото, путь — от общей папки. */
+export type FolderShareItem = {
+  source?: 'file' | 'media';
+  id?: number;
+  file_name?: string;
+  content_type?: string;
+  size_bytes?: number;
+  path?: string;
+  /** The tile has a picture: a photo's thumbnail or a file's rendered preview. */
+  preview?: boolean;
+};
+
+export type FolderShareMeta = { folder_name?: string; items?: FolderShareItem[] };
+
+export type FolderShareState =
+  | { phase: 'loading' }
+  | { phase: 'invalid' }
+  | { phase: 'offline' }
+  | { phase: 'broken' }
+  | { phase: 'ready'; meta: FolderShareMeta };
+
+export function folderEndpoint(token: string): string {
+  return `${serverBase()}/api/fd/${encodeURIComponent(token)}`;
+}
+
+/** Адрес одного файла папки: `?file=` ведёт себя как `/api/f`, `?media=` отдаёт фото. */
+export function folderItemEndpoint(
+  token: string,
+  item: FolderShareItem,
+  download: boolean,
+): string {
+  const key = item.source === 'media' ? 'media' : 'file';
+  return `${folderEndpoint(token)}?${key}=${Number(item.id ?? 0)}${download ? '&dl=1' : ''}`;
+}
+
+/** The tile picture: `?media=ID&thumb=1` (thumbnail) or `?file=ID&preview=1` (rendered preview). */
+export function folderItemPicture(token: string, item: FolderShareItem): string {
+  if (!item.preview) return '';
+  const id = Number(item.id ?? 0);
+  return item.source === 'media'
+    ? `${folderEndpoint(token)}?media=${id}&thumb=1`
+    : `${folderEndpoint(token)}?file=${id}&preview=1`;
+}
+
+/** «download all»: one ZIP of everything the listing shows. */
+export function folderZipEndpoint(token: string): string {
+  return `${folderEndpoint(token)}?zip=1`;
+}
+
+export async function fetchFolderShare(token: string): Promise<FolderShareState> {
+  let res: Response;
+  try {
+    res = await fetch(folderEndpoint(token), {
+      headers: { Accept: 'application/json' },
+      credentials: 'omit',
+    });
+  } catch {
+    return { phase: 'offline' };
+  }
+  if (!res.ok) return { phase: 'invalid' };
+  try {
+    const data = (await res.json()) as FolderShareMeta;
+    if (!data || typeof data !== 'object' || !Array.isArray(data.items)) {
+      return { phase: 'broken' };
+    }
+    return { phase: 'ready', meta: data };
+  } catch {
+    return { phase: 'broken' };
+  }
+}
