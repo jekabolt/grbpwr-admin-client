@@ -208,6 +208,40 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
   - Until then a size on a shared stroke goes to the operator as is, with a false «worst
     25–29 mm» on a right outline — a known cost for stage 6: a sorted-by-worst list puts right
     outlines on top, which teaches confirming without looking.
+- Harrington, passes r2–r4 (5 Dec), measured against the raw printed ink of the size's own pen
+  (the session's `set.printedInk`, not the bridge preview; a scratch measure, not product code:
+  distance from 0.5 mm ring samples to the segments between neighbouring marks of one ink line).
+  Resolution: ~0.7 mm on size 38 (a dotted pen, one-point lines scattered ~0.5 mm); on 34, 40, 44,
+  48 and 52 the ink holds 109–129 lines against 5–11 thousand on the even sizes, so a max there is
+  a gap in the ink as often as a deviation — not measured until O4.
+  - CORRECTION (5 Dec) of «3 of 4 outlines accepted without looking are wrong» above: as is, HOOD
+    46 lies on its ink (max 0.65 mm) and BACK 46 too (max 0.90 mm). The HOOD 46 «zigzag 1.77» was
+    the guard's corner_blind number, not a distance from the print. The BACK 46 run (28–43 mm on
+    another size's line, 2.05 mm off) belonged to the r2 ring after a section was accepted on the
+    CF corner_over (`previewCorner` with `acceptLocal`) and then «Accept current outline»; the ring
+    as is has none. Which of the two actions brought it in was not separated. Finding for stage 3:
+    an accepted section can lead an outline onto another size's line.
+  - The one real deviation of the four: FRONT 38 at the corner, 1.59 mm over 3.5 mm. HOOD 40 after
+    the corner fix: 1.82 mm 6 mm from the corner on sparse ink — not established (a gap in the ink
+    or a kink the fix brought in); not to be confirmed as right on the check step.
+  - FRONT rings against their own ink (share within 1 mm / max / longest stretch over 1 mm): 36
+    0.999 / 1.11 / 0.5; 42 1.000 / 0.98 / 0; 46 0.999 / 1.05 / 0.5; 48 1.000 / 0.45 / 0; 50
+    1.000 / 1.34 / 0.5. G4's 25–29 mm on 36, 42 and 50 and 3.8 / 1.4 mm on 46 / 48 are false.
+  - HOOD corner: sizes 38 (0.65), 42 (0.65), 46 (0.61), 50 (0.45) lie on their ink there, so their
+    «ready» is right; HOOD 40's G5 difference comes from 40 itself.
+  - The operator's ring is measured against the print of its own size since 3a4933d0e (it left
+    G3/G4 before). G4 names a place per stretch over its limit since 21e132106: on r4 FRONT 38
+    names CF 28.8 mm and the corner (2.4 mm against the chains, 1.59 against the ink).
+  - G4 on Harrington r3 (four accepted as is): 31 blocks to confirm (21 piece × size); against the
+    ink 13 false, 3 likely false, 1 ambiguous (CUF 38, 1.59 mm over 2 mm on the dotted pen), 4 not
+    measurable (SL 34, WB 40, WB 52, CUF 52 — sparse ink); confirmed real: 0. The one real
+    deviation (FRONT 38's corner) was not named until 21e132106. With such a list a confirmation
+    per piece cannot work — the operator cannot tell; «what to measure with» is the owner's.
+  - The stretch under FRONT 36 that the gate reads as another size's: an r1 dump puts 142 mm of
+    it within 0.3 mm of a chain in an ignore row (not 40 / 44 as written above), with 36's own ink
+    0.45 mm away. Not re-checked on the current pass.
+  - The three set-aside «strips between sizes» are the grading bands under pieces 5, 6 and 7.
+  - No fabric step on the check run without the autopilot either: meaning went straight to check.
 
 Known limits:
 
