@@ -599,13 +599,16 @@ export function FolderTile({
       <span
         aria-hidden
         className={`pointer-events-none absolute -top-2.5 left-0 h-3 w-[44%] border-b-0 bg-bgColor ${
-          hot ? 'border-2 border-textColor' : 'border border-borderColor'
+          hot
+            ? 'border-2 border-textColor'
+            : 'border border-borderColor group-hover:border-textColor'
         }`}
       />
+      {/* Tab and body darken together on hover: one outline, no break at the tab. */}
       <Tile
         media={<FolderCollage node={node} filter={filter} scrollRoot={scrollRoot} />}
         name={folderName(node)}
-        title={node.name}
+        className='group-hover:border-textColor'
         sub={folderSubOrRail(node, topicNames, menu?.downloading)}
         selected={hot}
         pressed={selected === undefined ? undefined : selected}
