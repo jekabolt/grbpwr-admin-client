@@ -825,17 +825,17 @@ function NoPrintPieces({
               {r.identity} - {name(r.identity)}: {plural(r.places.length, 'place')}
             </Text>
             {r.places.map((p, i) => (
-              <button
+              <Button
                 key={`${p.block}-${i}`}
-                type='button'
-                className='self-start text-left'
+                variant='simpleReverse'
+                className='h-auto self-start whitespace-normal p-0 text-left'
                 data-testid='check-no-print-place'
                 onClick={() => onOpen(p)}
               >
                 <Text size='micro' variant='label' component='span' className='underline'>
                   {p.block} · {p.mm ?? '?'} mm {placeWords(p)}
                 </Text>
-              </button>
+              </Button>
             ))}
           </span>
         ))}
@@ -878,10 +878,10 @@ function ConfirmPieces({
           </Text>
           <span className='flex flex-col gap-0.5'>
             {r.items.map((x, i) => (
-              <button
+              <Button
                 key={`${x.check}-${x.block}-${i}`}
-                type='button'
-                className='self-start text-left'
+                variant='simpleReverse'
+                className='h-auto self-start whitespace-normal p-0 text-left'
                 data-testid='check-confirm-place'
                 onClick={() => onOpen(x.check, x.block, x.place)}
               >
@@ -891,7 +891,7 @@ function ConfirmPieces({
                     ? ` · ${x.place.what} ${placeWords(x.place)}${x.place.mm == null ? '' : ` · ${x.place.mm} mm`}`
                     : ''}
                 </Text>
-              </button>
+              </Button>
             ))}
           </span>
           <Button
