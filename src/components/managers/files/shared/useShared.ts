@@ -113,3 +113,44 @@ export function useCloseSharedFolderAccess() {
     },
   });
 }
+
+/** Every shared file id and every link-shared folder id, for the library's «shared» filter. */
+export type SharedIds = { files: Set<number>; folders: Set<number> };
+
+const SHARED_IDS_PAGE = 1000;
+
+/**
+ * All of the shared list, not a page: the library narrows its own rows by these ids. Pages of the
+ * server's maximum until `total` is reached; folders ride the first page only.
+ */
+export function useSharedIds(enabled: boolean) {
+  return useQuery({
+    queryKey: [...sharedKeys.all, 'ids'] as const,
+    queryFn: async (): Promise<SharedIds> => {
+      const files = new Set<number>();
+      const folders = new Set<number>();
+      for (let offset = 0; ; ) {
+        const res = await adminService.ListSharedLibraryFiles({
+          level: '',
+          limit: SHARED_IDS_PAGE,
+          offset,
+        });
+        const page = res.files ?? [];
+        for (const row of page) {
+          const id = Number(row.file?.id ?? 0);
+          if (id > 0) files.add(id);
+        }
+        for (const row of res.folders ?? []) {
+          const id = Number(row.folder?.id ?? 0);
+          if (id > 0) folders.add(id);
+        }
+        offset += page.length;
+        if (!page.length || offset >= Number(res.total ?? 0)) break;
+      }
+      return { files, folders };
+    },
+    staleTime: URL_SAFE_STALE_TIME,
+    retry: false,
+    enabled,
+  });
+}
