@@ -77,7 +77,7 @@ export function FolderShareViewerPage() {
       <Shell>
         <CalloutBox tone='error'>
           <Text component='p'>
-            <b>the link doesn't work</b>
+            <b>{"the link doesn't work"}</b>
           </Text>
         </CalloutBox>
       </Shell>
