@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // УТВЕРЖДАЕТ «один просмотрщик» (viewer-unify, мокап https://claude.ai/artifact/1PhkQ7Z6DSxXdapBBur5z3):
 //
-//   П1 — на телефоне полоса внизу ОДНА, значками: rotate · adjust · crop · expand · draw · details,
+//   П1 — на телефоне полоса внизу ОДНА, значками: rotate · adjust · crop · draw · details,
 //        видна и внутри режима (активный вывернут); ленты превью нет нигде;
 //   П2 — режим открывает панель ПОД снимком (снимок ужимается, ничего не висит поверх кадра), а
 //        сверху `cancel · <режим> · save`; adjust — три чипа, один большой ползунок и reset;
@@ -224,7 +224,7 @@ const words = (page, sel) =>
     els.map((e) => `${e.getAttribute('aria-label')}${(e.textContent ?? '').trim() ? '+text' : ''}`),
   );
   ck(
-    strip.join(' · ') === 'rotate 90° · adjust · crop · expand · draw · details',
+    strip.join(' · ') === 'rotate 90° · adjust · crop · draw · details',
     'П1 полоса — значки без подписей',
     strip.join(' · '),
   );
@@ -324,7 +324,11 @@ const words = (page, sel) =>
   await page.waitForSelector('[data-probe=viewer-image]');
   await page.waitForTimeout(300);
   await shot(page, 'desk-1-view');
-  for (const k of ['adjust', 'crop', 'expand', 'draw']) {
+  ck(
+    !(await page.$('[data-probe=viewer-mode-expand]')),
+    'П5 expand — не кнопка бара, а чип в режиме crop',
+  );
+  for (const k of ['adjust', 'crop', 'draw']) {
     ck(!!(await page.$(`[data-probe=viewer-mode-${k}]`)), `П5 кнопка режима ${k} наверху`);
   }
   await page.click('[data-probe=viewer-mode-adjust]');
@@ -396,9 +400,9 @@ const words = (page, sel) =>
       const loading = flash || busy();
       return { key, v, loading, ms: Math.round(performance.now() - t0) };
     };
-    return [await press('draw'), await press('crop'), await press('expand'), await press('adjust')];
+    return [await press('draw'), await press('crop'), await press('adjust')];
   });
-  const expect = { draw: 'draw', crop: 'frame', expand: 'frame', adjust: 'adjust' };
+  const expect = { draw: 'draw', crop: 'frame', adjust: 'adjust' };
   ck(
     switches.every((x) => x.v === expect[x.key] && !x.loading),
     'П9 каждый режим открыт за один кадр, без «loading»',
@@ -412,10 +416,18 @@ const words = (page, sel) =>
   await page.waitForTimeout(600);
   ck(reqs.length === 0, 'П9 без сетевых запросов', reqs.join(' '));
   await page.click('aside button:has-text("cancel")');
-  await page.click('[data-probe=viewer-mode-expand]');
+  await page.click('[data-probe=viewer-mode-crop]');
+  await page.click('aside[data-probe=viewer-mode-panel] button:has-text("expand")');
   await page.waitForTimeout(600);
   await shot(page, 'desk-3-expand');
   ck((await mode(page)) === 'frame', 'П5 expand открыт');
+  ck(
+    await page.$eval(
+      '[data-probe=viewer-mode-crop]',
+      (b) => b.getAttribute('aria-pressed') === 'true',
+    ),
+    'П5 кнопка рамки нажата и в expand',
+  );
 
   // П8: тянем левый верхний уголок вверх-влево и меряем его, ПОКА кнопка мыши зажата.
   await page.waitForSelector('[data-probe=handle-nw]');
