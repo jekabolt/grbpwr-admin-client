@@ -1,4 +1,4 @@
-import { absentSizeEdit } from 'lib/pattern-import/pieces/absent-size';
+import { absentActions, leaveOutConsequence } from 'lib/pattern-import/pieces/absent-size';
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import { guardLabels, leakReason, REFUSED_SHORT } from './outline-reasons';
 import { SharedOutlineDetails } from './shared-outline-review';
@@ -6,7 +6,6 @@ import { PiecesOutlineQueue } from './outline-details';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
-  AbsentReason,
   BoxMm,
   FillOutcome,
   PieceCandidate,
@@ -542,6 +541,8 @@ export function PiecesStep({
     () => focus?.items[0]?.rank ?? Math.min(2, Math.max(0, runSizes.length - 1)),
   );
   const [tool, setTool] = useState<Tool>('pan');
+  /** «not in this file» pressed once on this pair (`seed/rank`): the next press goes to sizes. */
+  const [fileAsk, setFileAsk] = useState<string | null>(null);
   const [sel, setSel] = useState<number | null>(() => focus?.items[0]?.seed ?? null);
   /** The box the sheet zooms to: a piece the operator was sent to, or picked in the note. */
   const [zoomTo, setZoomTo] = useState<{ seed: number; rank: number | null } | null>(() =>
@@ -1942,31 +1943,31 @@ export function PiecesStep({
     // stage 2: an open size with nothing to close — it leaves the cut, listed as absent (undo on
     // the quiet line)
     const size = sizeLabel(activeCand.rank);
-    const absent = (reason: AbsentReason, label: string, title: string): Answer[] => {
-      const edit = absentSizeEdit(activeCand, reason);
-      return edit
-        ? [
-            {
-              label,
-              how: `say size ${size} is not here`,
-              title,
-              onClick: () => void api.editPieces(edit),
+    const fileKey = `${activeCand.seed}/${activeCand.rank}`;
+    const notHere: Answer[] = absentActions(activeCand).map((a) =>
+      a.kind === 'not-in-piece'
+        ? {
+            label: 'not in this piece',
+            how: `say size ${size} is not in this piece`,
+            title: `this piece has no size ${size}: it leaves this piece's cut and is listed as absent`,
+            onClick: () => void api.editPieces(a.edit),
+          }
+        : fileAsk === fileKey
+          ? {
+              // the second press: the consequence was said on the first one
+              label: `leave out ${size} on sizes →`,
+              how: 'the sizes step reads the pieces again',
+              title: leaveOutConsequence(size),
+              pressed: true,
+              onClick: () => void api.dispatch({ type: 'back', to: a.to }),
+            }
+          : {
+              label: 'not in this file',
+              how: `leave size ${size} out of the file`,
+              title: leaveOutConsequence(size),
+              onClick: () => setFileAsk(fileKey),
             },
-          ]
-        : [];
-    };
-    const notHere = [
-      ...absent(
-        'not-in-piece',
-        'not in this piece',
-        `this piece has no size ${size}: it leaves the cut and is listed as absent`,
-      ),
-      ...absent(
-        'not-in-file',
-        'not in this file',
-        `the file does not draw size ${size} of this piece: it leaves the cut and is listed as absent`,
-      ),
-    ];
+    );
     switch (activeCand.outcome) {
       case 'leak':
         return [notThis, ...notHere];

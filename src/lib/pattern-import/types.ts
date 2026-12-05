@@ -1659,9 +1659,10 @@ export type PieceEdit =
    */
   | { kind: 'accept-outline'; seed: SeedId; rank: number; key: string; baseKind?: 'fill' }
   /**
-   * Stage 2: the operator says an open size has no outline to find — this piece has no such size
-   * (`not-in-piece`) or the file does not draw it (`not-in-file`). The size leaves the cut and is
-   * listed in the manifest's `absentSizes` with the reason (G25 takes it as decided).
+   * Stage 2: the operator says this piece has no such size (`not-in-piece`). The size leaves the
+   * piece's cut and is listed in the manifest's `absentSizes` with the reason (G25 takes it as
+   * decided). A size the whole file does not draw is not this edit: it is left out on the sizes
+   * step, for every piece at once.
    */
   | { kind: 'absent-size'; seed: SeedId; rank: number; reason: AbsentReason }
   | ({
@@ -2744,7 +2745,17 @@ export type ManifestSize = {
  * and the size is outside it (pieces/printed-size-scope); `operator` — the operator marked the pair.
  */
 /** Why the operator marked a size absent (PieceEdit 'absent-size'). */
-export type AbsentReason = 'not-in-piece' | 'not-in-file';
+export type AbsentReason = 'not-in-piece';
+
+/** The operator's journal of absent marks: each mark and each undo, in order (stage 2). */
+export type AbsentLogEntry = {
+  seed: SeedId;
+  rank: number;
+  reason: AbsentReason;
+  /** true = the mark was taken back (the size waits for the operator again). */
+  undone?: true;
+  at: string;
+};
 
 export type AbsentSize = {
   identity: PieceKey;

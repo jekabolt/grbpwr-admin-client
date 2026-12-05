@@ -124,6 +124,31 @@ fill (217 points, side on the 30-32 line at 27.9 / 61.1 / 28.8).
   1 of all 27 blocks identical to pass 16, no G4 36.1 mm item (G3 FP_26-28 unmeasured, as in
   pass 15).
 
+Pass 18 (after stage 2 items 1–3, regression): the written file is byte-identical to pass 17
+(`oahu-main-9c3a2ef5`).
+
+Stage 2, «this size is not here» (5 Dec):
+
+- Pass 19 — BP 14-16 marked «not in this piece» through the pair's card in Outline details
+  instead of confirming its corner: 26 blocks, no BP_14-16; G25 «listed as absent (1)»; manifest
+  `absentSizes` = BP 14-16, why `operator`, reason `not-in-piece`; layer 1 of the other 26 blocks
+  identical to pass 18. Found by the pass, not by a test: the queue row opens the pair's card on
+  the details step, where the two answers were missing (they were only on the pieces-step card).
+- Pass 20 — undo («Undo: the size is here»): no absent edit left, the size is open again (tiny,
+  unconfirmed) and waits for the operator.
+- Pass 21 / 23 — mark, undo, mark: the same file as pass 19; the check step's body names the size
+  («! left out «B - BACK» size 14-16 (marked not in piece)»), as the Download screen does; the
+  operator journal (manifest `replay`) holds three `pieces` / `absent-size` lines, the middle one
+  `undone`. Found by pass 21: the first mark had no line (the edit list was updated before the
+  handler compared it).
+- Pass 24 — «not in this file» on BP 14-16: the consequence is said, then the sizes step, «leave
+  out» 14-16: 24 blocks (no 14-16 for any piece), `absentSizes` empty, G25 / G27 / G28 ok, layer 1
+  of the 24 blocks identical to pass 18. The other decisions survived the return through sizes:
+  FP 26-28's accepted outline and BP 30-32's corner (edits and confirmations unchanged).
+- Probes: Playwright chromium 1234 installed (owner's word, relayed); `yarn test` 80 / 80,
+  including design-callout-pos, design-strip and detail-slot-door, which now cover the stage 2
+  interface changes.
+
 Known limits:
 
 - G28 catches an internal line lost, not one written twice: an edge line carried as internal

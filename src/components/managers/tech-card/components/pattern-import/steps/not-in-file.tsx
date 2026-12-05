@@ -17,7 +17,13 @@ export const DroppedLabels = createContext<{
   remember: (seed: SeedId, label: string) => void;
 }>({ labels: {}, remember: () => undefined });
 
-type Left = { what: string; why: string; to: WizardStep };
+type Left = {
+  what: string;
+  why: string;
+  to: WizardStep;
+  /** a size the operator marked «not in this piece» (named in the check step's body too) */
+  absent?: true;
+};
 
 export function leftOut(
   api: ImportSessionApi,
@@ -53,6 +59,7 @@ export function leftOut(
           what: `${nameOf(f.seed)} size ${label(c.rank)}`,
           why: `marked ${c.operatorAbsent.reason.replace(/-/g, ' ')}`,
           to: 'pieces',
+          absent: true,
         });
   // a built piece that no fabric file carries (no fabric proposed, or fused only)
   const inFiles = new Set(session.draft?.scopes.flatMap((s) => s.identities) ?? []);

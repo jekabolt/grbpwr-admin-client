@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { GRAIN_OUTSIDE } from 'lib/pattern-import/types';
 import type { PieceCandidate, PieceFamily } from 'lib/pattern-import/types';
+import { absentActions } from 'lib/pattern-import/pieces/absent-size';
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 
 import {
@@ -181,6 +182,17 @@ describe('stage 2: one answer to "does this size wait for the operator"', () => 
     expect(piecesToUse([back, front, belt])).toBe(3);
     expect(piecesToUse([fam(size(4, { outcome: 'tiny' })), front, belt])).toBe(2);
     expect(piecesToUse([fam(size(7, { guard: held })), belt])).toBe(1);
+  });
+
+  it('an open size has both answers, and they act on different things (stage 2)', () => {
+    const open = size(4, { outcome: 'leak' });
+    const acts = absentActions(open);
+    expect(acts.map((a) => a.kind)).toEqual(['not-in-piece', 'not-in-file']);
+    const [piece, file] = acts;
+    // this pair, by an edit — vs the whole file, on the sizes step
+    expect(piece).toMatchObject({ kind: 'not-in-piece', edit: { kind: 'absent-size', rank: 4 } });
+    expect(file).toEqual({ kind: 'not-in-file', rank: 4, to: 'sizes' });
+    expect(absentActions(size(5))).toEqual([]);
   });
 
   it('a size the operator marked absent waits for nobody: its region is used (stage 2)', () => {

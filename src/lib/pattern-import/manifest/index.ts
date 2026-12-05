@@ -1075,8 +1075,8 @@ function validateAbsentSizes(x: unknown): AbsentSize[] | undefined {
     if (!isStr(a.token) || !a.token) fail(`${p}.token`, 'empty');
     if (a.why !== 'printed-range' && a.why !== 'operator')
       fail(`${p}.why`, 'not printed-range or operator');
-    if (a.reason !== undefined && a.reason !== 'not-in-piece' && a.reason !== 'not-in-file')
-      fail(`${p}.reason`, 'not not-in-piece or not-in-file');
+    if (a.reason !== undefined && a.reason !== 'not-in-piece')
+      fail(`${p}.reason`, 'not not-in-piece');
     return {
       identity: a.identity,
       token: a.token,

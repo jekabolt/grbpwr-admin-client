@@ -679,6 +679,27 @@ export function answerRecordOf(
         blocks: c.blocks.map((b) => b.block),
         at: c.at,
       });
+  // STAGE 2: the operator's «not in this piece» marks and their undos, one line each, in order —
+  // the count of what the operator decided a size is not (the replay asks nothing from them: the
+  // edit itself rides in the piece edits above)
+  const sizeOf = (rank: number) =>
+    s.sizes?.run.sizes.find((z) => z.rank === rank)?.label || `#${rank + 1}`;
+  for (const e of i.absentLog ?? []) {
+    const piece = sem?.pieces.find((p) => p.seed === e.seed)?.identity ?? `piece ${e.seed}`;
+    push(
+      'pieces',
+      'absent-size',
+      `${piece} size ${sizeOf(e.rank)}: ${e.undone ? 'undo ' : ''}${e.reason}`,
+      {
+        seed: e.seed,
+        rank: e.rank,
+        size: sizeOf(e.rank),
+        reason: e.reason,
+        ...(e.undone ? { undone: true } : {}),
+        at: e.at,
+      },
+    );
+  }
   return out.some((a) => a.kind !== 'scope') ? { v: 1, answers: out } : undefined;
 }
 

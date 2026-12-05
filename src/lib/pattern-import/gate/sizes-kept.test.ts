@@ -85,11 +85,11 @@ describe('G25: no size leaves the export silently', () => {
 
   it("the operator's reason rides in the manifest and reads back (stage 2)", async () => {
     const { check, manifest } = await sizesKept(
-      job((_, j) => (j.absentSizes = [{ identity: 'SQ', token: 'L', reason: 'not-in-file' }])),
+      job((_, j) => (j.absentSizes = [{ identity: 'SQ', token: 'L', reason: 'not-in-piece' }])),
     );
     expect(check.ok).toBe(true);
     expect(manifest.absentSizes).toEqual([
-      { identity: 'SQ', token: 'L', why: 'operator', reason: 'not-in-file' },
+      { identity: 'SQ', token: 'L', why: 'operator', reason: 'not-in-piece' },
     ]);
   });
 

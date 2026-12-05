@@ -1,9 +1,16 @@
 // pieces/ — stage 2: the operator's "this size is not here". An open size of a piece (a fill that
-// leaked, stayed tiny, was refused) is either still to be closed or has nothing to close: the piece
-// has no such size, or the file does not draw it. The second answer is a decision, not a failure:
-// the size leaves the cut and the manifest lists it in `absentSizes` with the reason, so G25 reads
-// it as decided instead of as a size lost silently. Undo = the edit removed.
-import type { AbsentReason, PieceCandidate, PieceEdit, PieceFamily } from '../types';
+// leaked, stayed tiny, was refused) is either still to be closed or has nothing to close. Two
+// answers, two mechanisms: «not in this piece» is this edit — the size leaves this piece's cut and
+// the manifest lists it in `absentSizes` with the reason, so G25 reads it as decided instead of as a
+// size lost silently (undo = the edit removed); «not in this file» is the sizes step's «leave
+// out» for the whole file (`absentActions`).
+import type {
+  AbsentLogEntry,
+  AbsentReason,
+  PieceCandidate,
+  PieceEdit,
+  PieceFamily,
+} from '../types';
 import { hasCut } from './operator-cut';
 
 export type AbsentSizeEdit = Extract<PieceEdit, { kind: 'absent-size' }>;
@@ -55,3 +62,52 @@ export function absentPairs(
   }
   return out;
 }
+
+/**
+ * The two answers on an open size, by what they do: mark this pair absent (an edit), or go to the
+ * sizes step to leave the size out of the whole file. None for a size with a cut.
+ */
+export type AbsentAction =
+  | { kind: 'not-in-piece'; edit: AbsentSizeEdit }
+  | { kind: 'not-in-file'; rank: number; to: 'sizes' };
+
+export function absentActions(c: PieceCandidate): AbsentAction[] {
+  const edit = absentSizeEdit(c, 'not-in-piece');
+  if (!edit) return [];
+  return [
+    { kind: 'not-in-piece', edit },
+    { kind: 'not-in-file', rank: c.rank, to: 'sizes' },
+  ];
+}
+
+const pairKey = (e: { seed: number; rank: number }) => `${e.seed}/${e.rank}`;
+
+/**
+ * The journal lines one change of the edit list makes: a pair marked (in `next`, not in `prev`)
+ * and a pair taken back (in `prev`, not in `next`) — whichever way it was taken back (the quiet
+ * line's undo, the card's «Undo: the size is here»).
+ */
+export function absentLogStep(
+  prev: readonly PieceEdit[],
+  next: readonly PieceEdit[],
+  at: string,
+): AbsentLogEntry[] {
+  const marks = (es: readonly PieceEdit[]) => {
+    const m = new Map<string, AbsentSizeEdit>();
+    for (const e of es) if (e.kind === 'absent-size') m.set(pairKey(e), e);
+    return m;
+  };
+  const before = marks(prev);
+  const after = marks(next);
+  const out: AbsentLogEntry[] = [];
+  for (const [k, e] of after)
+    if (!before.has(k)) out.push({ seed: e.seed, rank: e.rank, reason: e.reason, at });
+  for (const [k, e] of before)
+    if (!after.has(k)) out.push({ seed: e.seed, rank: e.rank, reason: e.reason, undone: true, at });
+  return out;
+}
+
+/** What «not in this file» does, said before the operator is sent to the sizes step. */
+export const leaveOutConsequence = (size: string) =>
+  `the sizes step reads the pieces again: size ${size} leaves every piece of the file, and the ` +
+  `decisions about size ${size} on other pieces go with it; your other decisions stay`;

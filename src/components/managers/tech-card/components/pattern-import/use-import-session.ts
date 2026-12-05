@@ -58,7 +58,9 @@ import {
   type SemanticsInput,
   type ShapeFixAction,
   type CheckConfirmation,
+  type AbsentLogEntry,
 } from 'lib/pattern-import/types';
+import { absentLogStep } from 'lib/pattern-import/pieces/absent-size';
 import { shapeIssueOf, shapeSeedOf, type ShapeMoveResult } from './shape-moves';
 import { sheetLegendQuestion, sheetQuestion } from 'lib/pattern-import/pieces/sheets';
 import {
@@ -260,6 +262,8 @@ export type Inputs = {
    * so a changed cut asks again on its own. Kept across back / forward. Absent = none.
    */
   checkConfirmations?: Record<string, CheckConfirmation[]>;
+  /** STAGE 2: the operator's «not in this piece» marks and undos, in order (the journal). */
+  absentLog?: AbsentLogEntry[];
   assignment: FabricAssignment | null;
   /**
    * S3: the fingerprint (sheet, grid, model, each piece's outline) the answers above were given
@@ -1322,12 +1326,19 @@ export function useImportSession(deps: {
           const sharedReview = reviewEdits.some((e) => e.kind === 'shared-outline');
           const outlineChanged =
             sharedReview ||
-            reviewEdits.some((e) => e.kind === 'corner' || e.kind === 'accept-outline');
+            reviewEdits.some(
+              (e) => e.kind === 'corner' || e.kind === 'accept-outline' || e.kind === 'absent-size',
+            );
           const refreshDetails = !!sRef.current.semantics && outlineChanged;
-          const next = { ...iRef.current, edits: ev.edits };
+          // the operator's journal: each «not in this piece» mark and each undo of one, as a line
+          const logged = absentLogStep(iRef.current.edits, ev.edits, new Date().toISOString());
+          const absentLog = logged.length
+            ? [...(iRef.current.absentLog ?? []), ...logged]
+            : iRef.current.absentLog;
+          const next = { ...iRef.current, edits: ev.edits, ...(absentLog ? { absentLog } : {}) };
           const out = await run('pieces', piecesInput(next));
           iRef.current = next;
-          patchInputs({ edits: ev.edits });
+          patchInputs({ edits: ev.edits, ...(logged.length ? { absentLog } : {}) });
           patch({
             pieces: out,
             ...(outlineChanged ? { semantics: null, fabrics: null, draft: null, gate: {} } : {}),
@@ -2721,7 +2732,13 @@ export function useImportSession(deps: {
   async function editPiecesMove(e: PieceEdit | 'undo') {
     const cur = iRef.current.edits;
     const edits = e === 'undo' ? cur.slice(0, -1) : [...cur, e];
-    iRef.current = { ...iRef.current, edits };
+    // the journal line is taken here: the handler below compares against these edits already
+    const logged = absentLogStep(cur, edits, new Date().toISOString());
+    const absentLog = logged.length
+      ? [...(iRef.current.absentLog ?? []), ...logged]
+      : iRef.current.absentLog;
+    iRef.current = { ...iRef.current, edits, ...(absentLog ? { absentLog } : {}) };
+    if (logged.length) patchInputs({ absentLog });
     await dispatch({ type: 'piece-edits', edits });
   }
 

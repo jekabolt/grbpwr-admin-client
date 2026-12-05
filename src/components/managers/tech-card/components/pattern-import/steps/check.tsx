@@ -687,6 +687,19 @@ export function CheckStep({
           )}
           {scope && report && (
             <>
+              {/* STAGE 2: a size the operator let out of the file is said where pieces are
+                  confirmed, in the Download screen's words — not only in the folded warnings */}
+              {left.pieces.some((p) => p.absent) && (
+                <span className='flex flex-col gap-1' data-testid='check-left-out'>
+                  {left.pieces
+                    .filter((p) => p.absent)
+                    .map((p) => (
+                      <Text key={p.what} size='micro' component='p'>
+                        ! left out {p.what} ({p.why})
+                      </Text>
+                    ))}
+                </span>
+              )}
               {toConfirm.length > 0 && (
                 <ConfirmPieces
                   rows={toConfirm}

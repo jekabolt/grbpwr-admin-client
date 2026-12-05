@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Text } from 'ui';
-import type {
-  AbsentReason,
-  PieceCandidate,
-  PieceEdit,
-  PieceFamily,
-  Seed,
-} from 'lib/pattern-import/types';
-import { absentSizeEdit } from 'lib/pattern-import/pieces/absent-size';
+import type { PieceCandidate, PieceEdit, PieceFamily, Seed } from 'lib/pattern-import/types';
+import {
+  absentActions,
+  leaveOutConsequence,
+  type AbsentAction,
+} from 'lib/pattern-import/pieces/absent-size';
 import type { Fault } from 'lib/pattern-import/pieces/guard/geometry';
 import type { ImportSessionApi } from '../use-import-session';
 import { Panel, SplitStage, useQuizSlot } from '../ui-bits';
@@ -84,7 +82,7 @@ function reviewRows(session: Session, edits: PieceEdit[]): ReviewRow[] {
         candidate: c,
         label: `${name} · size ${labels.get(c.rank) ?? c.rank}${confirmed ? ' · operator confirmed' : ''}${c.operatorAbsent ? ` · ${absentWords(c.operatorAbsent.reason)}` : ''}`,
         reason: c.operatorAbsent
-          ? `Marked ${absentWords(c.operatorAbsent.reason)}: the size is left out of the file`
+          ? `Marked ${absentWords(c.operatorAbsent.reason)}: the size is left out of this piece's cut`
           : c.operatorSection
             ? 'Section confirmed · outline open'
             : !base && !c.outer.length
@@ -101,7 +99,7 @@ function reviewRows(session: Session, edits: PieceEdit[]): ReviewRow[] {
   return result;
 }
 
-const absentWords = (r: AbsentReason) =>
+const absentWords = (r: AbsentAction['kind']) =>
   r === 'not-in-piece' ? 'not in this piece' : 'not in this file';
 
 /**
@@ -116,6 +114,7 @@ function AbsentActions({
   candidate: PieceCandidate;
 }) {
   const busy = !!api.session.busy;
+  const [fileAsk, setFileAsk] = useState(false);
   if (c.operatorAbsent)
     return (
       <Button
@@ -132,16 +131,37 @@ function AbsentActions({
         Undo: the size is here
       </Button>
     );
-  const marks = (['not-in-piece', 'not-in-file'] as const).flatMap((reason) => {
-    const edit = absentSizeEdit(c, reason);
-    return edit ? [{ reason, edit }] : [];
-  });
-  if (!marks.length) return null;
+  const actions = absentActions(c);
+  if (!actions.length) return null;
+  const size =
+    api.session.sizes?.run.sizes.find((z) => z.rank === c.rank)?.label ?? `#${c.rank + 1}`;
+  if (fileAsk)
+    return (
+      <div className='flex flex-col items-end gap-1'>
+        <Text size='micro' component='p' role='note'>
+          {leaveOutConsequence(size)}
+        </Text>
+        <div className='flex gap-2'>
+          <Button disabled={busy} onClick={() => setFileAsk(false)}>
+            cancel
+          </Button>
+          <Button disabled={busy} onClick={() => void api.dispatch({ type: 'back', to: 'sizes' })}>
+            {`leave out ${size} on sizes`}
+          </Button>
+        </div>
+      </div>
+    );
   return (
     <div className='flex gap-2'>
-      {marks.map(({ reason, edit }) => (
-        <Button key={reason} disabled={busy} onClick={() => void api.editPieces(edit)}>
-          {absentWords(reason)}
+      {actions.map((a) => (
+        <Button
+          key={a.kind}
+          disabled={busy}
+          onClick={() =>
+            a.kind === 'not-in-piece' ? void api.editPieces(a.edit) : setFileAsk(true)
+          }
+        >
+          {absentWords(a.kind)}
         </Button>
       ))}
     </div>
