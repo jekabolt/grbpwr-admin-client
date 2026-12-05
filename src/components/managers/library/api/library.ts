@@ -3,6 +3,8 @@ import type {
   CopyLibraryFileToMediaResponse,
   CreateLibraryFolderZipLinkResponse,
   GetLibraryFacetsResponse,
+  LabelLibraryItemsRequest,
+  LabelLibraryItemsResponse,
   LibraryFolder,
   ListLibraryFoldersResponse,
   ListLibraryItemsResponse,
@@ -76,14 +78,11 @@ export async function deleteLibraryFolder(id: number): Promise<void> {
   await adminService.DeleteLibraryFolder({ id });
 }
 
-/** Replaces the folder's colour mark ('' = none) and topics in one write. */
-export async function setLibraryFolderLabels(
-  id: number,
-  color: string,
-  topicIds: number[],
-): Promise<LibraryFolder | undefined> {
-  const res = await adminService.SetLibraryFolderLabels({ id, color, topicIds });
-  return res.folder;
+/** Applies colour/topic deltas to private library files and folders; media ids never enter it. */
+export async function labelLibraryItems(
+  request: LabelLibraryItemsRequest,
+): Promise<LabelLibraryItemsResponse> {
+  return adminService.LabelLibraryItems(request);
 }
 
 /** A short-lived plain GET link that streams the folder, with its subfolders, as a zip. */

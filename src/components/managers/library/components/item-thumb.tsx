@@ -3,6 +3,8 @@ import { extensionOf, formatBytes } from 'components/managers/files/utils/format
 import { isVideo } from 'lib/features/filterContentType';
 import { Media, Pill, Placeholder, Tile } from 'ui';
 import { KIND_WORD, type LibraryItem } from '../api/types';
+import { FolderDot } from '../browser/folder-colors';
+import { TagsOnHover } from '../browser/tags-on-hover';
 
 /** The tile frame: one 4:5 cell for the whole grid, the picture fitted inside it. */
 export const FRAME_RATIO = '4/5';
@@ -89,6 +91,14 @@ export function ItemThumb({
   // Every tile carries a caption, so a row never mixes captioned tiles with empty bands: a
   // nameless old media row is named by its kind (ids are never shown).
   const name = item.name || KIND_WORD[kind];
+  const markedName = item.file?.color ? (
+    <>
+      <FolderDot color={item.file.color} />
+      {name}
+    </>
+  ) : (
+    name
+  );
   const size = Number(item.sizeBytes ?? 0);
   // Two caption lines on every tile: without a size the second line is the extension.
   const fallbackSub =
@@ -119,8 +129,17 @@ export function ItemThumb({
           )}
         </span>
       }
-      name={name}
-      sub={busy ? 'copying' : size > 0 ? formatBytes(size) : fallbackSub}
+      name={markedName}
+      sub={
+        busy ? (
+          'copying'
+        ) : (
+          <TagsOnHover
+            rest={size > 0 ? formatBytes(size) : fallbackSub}
+            tags={(item.file?.topics ?? []).flatMap((topic) => (topic.name ? [topic.name] : []))}
+          />
+        )
+      }
       title={name}
       selected={selected}
       pressed={onClick ? !!selected : undefined}

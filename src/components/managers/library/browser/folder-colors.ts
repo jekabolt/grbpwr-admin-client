@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { createElement, type CSSProperties } from 'react';
 
 /**
  * The folder colour marks, Finder's dots. The only coloured element of the library (the owner
@@ -34,4 +34,15 @@ export function isFolderColor(c: string): c is FolderColor {
 export function dotStyle(color: string): CSSProperties | undefined {
   if (!isFolderColor(color)) return undefined;
   return { backgroundColor: PAINT[color], borderRadius: '50%' };
+}
+
+/** The shared 8px colour mark before a folder or private file name. */
+export function FolderDot({ color }: { color: string }) {
+  const style = dotStyle(color);
+  if (!style) return null;
+  return createElement('span', {
+    'aria-hidden': true,
+    className: 'mr-1.5 inline-block size-2 align-middle',
+    style,
+  });
 }

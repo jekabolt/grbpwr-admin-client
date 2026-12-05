@@ -2,6 +2,7 @@ import { formatBytes } from 'components/managers/files/utils/format';
 import {
   type ChangeEvent,
   type DragEvent,
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
@@ -18,16 +19,31 @@ import {
   Input,
   PLACEHOLDER_SURFACE,
   Progress,
+  TILE_CORNER,
+  TILE_QUIET,
   Text,
   Tile,
 } from 'ui';
 import { LIBRARY_ERROR_WORD, libraryErrorCode } from '../api/library';
-import { type LibraryFilter, makeFilter, refKey, refOf } from '../api/types';
+import {
+  addTopicLabelDelta,
+  colorLabelDelta,
+  type LibraryFilter,
+  type LibraryLabelDelta,
+  makeFilter,
+  newTopicLabelDelta,
+  refKey,
+  refOf,
+  removeTopicLabelDelta,
+} from '../api/types';
 import { FRAME_RATIO, ItemPicture } from '../components/item-thumb';
 import { type FolderNode } from '../hooks/useLibraryFolders';
 import { LIBRARY_DRAG_TYPE } from './drag';
-import { FOLDER_COLORS, dotStyle } from './folder-colors';
+import { FOLDER_COLORS, FolderDot, dotStyle } from './folder-colors';
+import { TagsOnHover } from './tags-on-hover';
 import { useLibraryItems } from '../hooks/useLibraryItems';
+
+export { FolderDot } from './folder-colors';
 
 /** Where the browser stands: every row, the rows outside any folder, or one folder. */
 export type FolderLoc = 'all' | 'unfiled' | number;
@@ -93,6 +109,7 @@ export function FolderNameInput({
         aria-label={placeholder}
         aria-invalid={!!error || undefined}
         className={`min-w-0 flex-1 ${error ? 'border-error' : ''}`}
+        onFocus={(e: FocusEvent<HTMLInputElement>) => e.currentTarget.select()}
         onChange={(e: ChangeEvent<HTMLInputElement>) => {
           setValue(e.target.value);
           setError('');
@@ -107,7 +124,7 @@ export function FolderNameInput({
           }
         }}
         onBlur={() => {
-          if (!error && !busy && !value.trim()) onCancel();
+          if (!error && !busy) void save();
         }}
       />
       {error && (
@@ -199,23 +216,18 @@ function FolderCollage({
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 /** The folder's sub line: `N items · M folders · #topic`. */
-export function folderSub(node: FolderNode, topicNames?: Map<number, string>) {
+export function folderSub(node: FolderNode, topicNames?: Map<number, string>, withTags = true) {
   const kids = node.children.length;
-  const tags = node.topicIds
-    .map((id) => topicNames?.get(id))
-    .filter(Boolean)
-    .map((name) => `#${name}`)
-    .join(' ');
+  const tags = withTags
+    ? node.topicIds
+        .map((id) => topicNames?.get(id))
+        .filter(Boolean)
+        .map((name) => `#${name}`)
+        .join(' ')
+    : '';
   return [plural(deepCount(node), 'item'), kids ? plural(kids, 'folder') : '', tags]
     .filter(Boolean)
     .join(' · ');
-}
-
-/** The colour mark before a folder's name: an 8px dot; no mark, nothing. */
-export function FolderDot({ color }: { color: string }) {
-  const style = dotStyle(color);
-  if (!style) return null;
-  return <span aria-hidden className='mr-1.5 inline-block size-2 align-middle' style={style} />;
 }
 
 /** The folder's name with its colour dot. */
@@ -266,16 +278,21 @@ export function useFolderDrop(drop: FolderDrop | undefined) {
   };
 }
 
-/** What the folder's «⋯» menu does. */
-export type FolderMenuActions = {
-  /** File topics a folder can carry. */
-  topics: { id: number; name: string }[];
-  onLabels: (color: string, topicIds: number[]) => void;
-  onZip: () => void;
-  /** Total bytes of the folder's zip, once a link has told it. */
-  zipBytes?: number;
-  zipping?: boolean;
-  onDelete: () => void;
+export type LabelTopic = { id: number; name: string; filesCount?: number };
+
+/** The shared labels/actions menu for one folder, one file, or the bulk selection. */
+export type ItemMenuActions = {
+  name?: string;
+  color: string;
+  assignedTopics: LabelTopic[];
+  topics: LabelTopic[];
+  onLabels: (delta: LibraryLabelDelta) => void;
+  labeling?: boolean;
+  onDownload?: () => void;
+  downloadBytes?: number;
+  downloading?: boolean;
+  onDelete?: () => void;
+  deleteLabel?: string;
 };
 
 const ROUND = { borderRadius: '50%' } as const;
@@ -298,104 +315,226 @@ function ZipRail() {
 }
 
 function folderSubOrRail(node: FolderNode, topicNames?: Map<number, string>, zipping?: boolean) {
-  return zipping ? <ZipRail /> : folderSub(node, topicNames);
+  if (zipping) return <ZipRail />;
+  const tags = node.topicIds.flatMap((id) => {
+    const name = topicNames?.get(id);
+    return name ? [name] : [];
+  });
+  return <TagsOnHover rest={folderSub(node, topicNames, false)} tags={tags} />;
 }
 
-/** The «⋯» popover: colour dots (none first), topic chips, download (zip), delete. */
-export function FolderMenu({
-  node,
+/** Colour dots, assigned topics, search-to-add, then optional download/delete actions. */
+export function ItemMenu({
   actions,
-  className,
+  triggerClassName,
+  bulk,
+  buttonClassName,
+  disabled,
 }: {
-  node: FolderNode;
-  actions: FolderMenuActions;
-  className?: string;
+  actions: ItemMenuActions;
+  triggerClassName?: string;
+  bulk?: boolean;
+  buttonClassName?: string;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const { topics, onLabels, onZip, zipBytes, zipping, onDelete } = actions;
+  const [picking, setPicking] = useState(false);
+  const [query, setQuery] = useState('');
+  const {
+    name,
+    color,
+    assignedTopics,
+    topics,
+    onLabels,
+    labeling,
+    onDownload,
+    downloadBytes,
+    downloading,
+    onDelete,
+    deleteLabel = 'delete item',
+  } = actions;
+  const assignedIds = new Set(assignedTopics.map((topic) => topic.id));
+  const typed = query.trim();
+  const normalized = typed.toLocaleLowerCase();
+  const matches = topics.filter(
+    (topic) => !assignedIds.has(topic.id) && topic.name.toLocaleLowerCase().includes(normalized),
+  );
+  const exact = topics.find((topic) => topic.name.toLocaleLowerCase() === normalized);
   const ring = (on: boolean) => (on ? 'outline outline-2 outline-offset-2 outline-textColor' : '');
+  const finishPick = () => {
+    setQuery('');
+    setPicking(false);
+  };
+  const addTopic = (id: number) => {
+    onLabels(addTopicLabelDelta(id));
+    finishPick();
+  };
+  const addNewTopic = () => {
+    if (!typed || exact) return;
+    onLabels(newTopicLabelDelta(typed));
+    finishPick();
+  };
   return (
     <GenericPopover
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) finishPick();
+      }}
       noTail
-      triggerProps={{ 'aria-label': 'folder menu', className: className ?? 'flex items-center' }}
+      triggerProps={
+        bulk
+          ? { asChild: true }
+          : {
+              'aria-label': 'item menu',
+              className: `${TILE_CORNER} ${TILE_QUIET} flex size-5 items-center justify-center ${triggerClassName ?? ''}`,
+            }
+      }
       contentProps={{ align: 'end' }}
       openElement={
-        <span className='flex size-5 items-center justify-center bg-bgColor leading-none text-textColor'>
-          ⋯
-        </span>
+        bulk ? (
+          <Button variant='secondary' size='sm' className={buttonClassName} disabled={disabled}>
+            labels
+          </Button>
+        ) : (
+          <span aria-hidden>⋯</span>
+        )
       }
     >
       <div className='flex flex-col gap-2 py-0.5'>
+        {name && (
+          <Text size='micro' component='span' className='border-b border-hairline pb-1.5'>
+            {name}
+          </Text>
+        )}
         <div className='flex items-center gap-2'>
           {(['', ...FOLDER_COLORS] as const).map((c) => (
             <Button
               key={c || 'none'}
               variant='default'
               aria-label={c || 'no colour'}
-              aria-pressed={node.color === c}
-              className={`size-3.5 shrink-0 p-0 ${c ? 'border-0' : 'border border-borderColor'} ${ring(node.color === c)}`}
+              aria-pressed={(bulk ? '' : color) === c}
+              disabled={labeling}
+              className={`size-3.5 shrink-0 p-0 ${c ? 'border-0' : 'border border-borderColor'} ${ring((bulk ? '' : color) === c)}`}
               style={dotStyle(c) ?? ROUND}
               onClick={() => {
-                if (node.color !== c) onLabels(c, node.topicIds);
+                if (bulk || color !== c) onLabels(colorLabelDelta(c));
               }}
             >
               {null}
             </Button>
           ))}
         </div>
-        {topics.length > 0 && (
-          <ChipRow>
-            {topics.map((t) => {
-              const on = node.topicIds.includes(t.id);
-              return (
-                <Chip
-                  key={t.id}
-                  selected={on}
-                  pressed={on}
-                  onClick={() =>
-                    onLabels(
-                      node.color,
-                      on ? node.topicIds.filter((id) => id !== t.id) : [...node.topicIds, t.id],
-                    )
-                  }
-                >
-                  {t.name}
-                </Chip>
-              );
-            })}
-          </ChipRow>
-        )}
-        <div className='flex items-center gap-2 border-t border-hairline pt-2'>
-          <Button
-            variant='simple'
-            size='xs'
-            aria-label='download'
-            title='download'
-            disabled={zipping}
-            onClick={() => {
-              setOpen(false);
-              onZip();
-            }}
+        <ChipRow>
+          {assignedTopics.map((topic) => (
+            <Chip
+              key={topic.id}
+              selected={false}
+              className='border-textColor text-textColor'
+              disabled={labeling}
+              aria-label={`remove ${topic.name}`}
+              onClick={() => onLabels(removeTopicLabelDelta(topic.id))}
+            >
+              {topic.name}
+            </Chip>
+          ))}
+          <Chip
+            selected={false}
+            className='border-textColor text-textColor'
+            disabled={labeling}
+            aria-label='add topic'
+            onClick={() => setPicking((shown) => !shown)}
           >
-            <DownloadIcon className='size-3.5' />
-          </Button>
-          {!!zipBytes && (
-            <Text size='micro' variant='label' component='span' className='tabular-nums'>
-              {formatBytes(zipBytes)}
-            </Text>
-          )}
-          <Close
-            size='sm'
-            aria-label='delete folder'
-            className='ml-auto'
-            onClick={() => {
-              setOpen(false);
-              onDelete();
-            }}
-          />
-        </div>
+            +
+          </Chip>
+        </ChipRow>
+        {picking && (
+          <div className='border border-borderColor'>
+            <Input
+              autoFocus
+              value={query}
+              disabled={labeling}
+              aria-label='topic search'
+              placeholder='topic'
+              className='w-full border-0 border-b border-hairline'
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
+              onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  finishPick();
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (exact && !assignedIds.has(exact.id)) addTopic(exact.id);
+                  else addNewTopic();
+                }
+              }}
+            />
+            <div className='flex flex-col'>
+              {matches.map((topic) => (
+                <Button
+                  key={topic.id}
+                  variant='simpleReverse'
+                  className='flex w-full items-center px-2 py-1 text-left'
+                  disabled={labeling}
+                  onClick={() => addTopic(topic.id)}
+                >
+                  <span className='min-w-0 flex-1 truncate'>{topic.name}</span>
+                  {!!topic.filesCount && (
+                    <Text size='micro' variant='label' component='span' className='tabular-nums'>
+                      {topic.filesCount}
+                    </Text>
+                  )}
+                </Button>
+              ))}
+              {typed && !exact && (
+                <Button
+                  variant='simpleReverse'
+                  className='w-full truncate px-2 py-1 text-left'
+                  disabled={labeling}
+                  onClick={addNewTopic}
+                >
+                  + {typed}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+        {(onDownload || onDelete) && (
+          <div className='flex items-center gap-2 border-t border-hairline pt-2'>
+            {onDownload && (
+              <Button
+                variant='default'
+                size='xs'
+                className='p-0'
+                aria-label='download'
+                title='download'
+                disabled={downloading}
+                onClick={() => {
+                  setOpen(false);
+                  onDownload();
+                }}
+              >
+                <DownloadIcon className='size-3.5' />
+              </Button>
+            )}
+            {!!downloadBytes && (
+              <Text size='micro' variant='label' component='span' className='tabular-nums'>
+                {formatBytes(downloadBytes)}
+              </Text>
+            )}
+            {onDelete && (
+              <Close
+                size='sm'
+                aria-label={deleteLabel}
+                className='ml-auto'
+                onClick={() => {
+                  setOpen(false);
+                  onDelete();
+                }}
+              />
+            )}
+          </div>
+        )}
       </div>
     </GenericPopover>
   );
@@ -426,14 +565,14 @@ export function FolderTile({
   selected?: boolean;
   drop?: FolderDrop;
   drag?: FolderDrag;
-  menu?: FolderMenuActions;
+  menu?: ItemMenuActions;
   topicNames?: Map<number, string>;
 }) {
   const { over, handlers } = useFolderDrop(drop);
   const hot = over || !!selected;
   return (
     <div
-      className='relative h-full min-w-0'
+      className='group relative h-full min-w-0'
       draggable={drag ? true : undefined}
       onDragStart={drag?.onDragStart}
       onDragEnd={drag?.onDragEnd}
@@ -449,13 +588,13 @@ export function FolderTile({
         media={<FolderCollage node={node} filter={filter} scrollRoot={scrollRoot} />}
         name={folderName(node)}
         title={node.name}
-        sub={folderSubOrRail(node, topicNames, menu?.zipping)}
+        sub={folderSubOrRail(node, topicNames, menu?.downloading)}
         selected={hot}
         pressed={selected === undefined ? undefined : selected}
         onClick={onOpen}
         lowercase
       />
-      {menu && <FolderMenu node={node} actions={menu} className='absolute right-2.5 top-2.5' />}
+      {menu && <ItemMenu actions={menu} triggerClassName='absolute right-2.5 top-2.5 z-[1]' />}
     </div>
   );
 }
@@ -479,14 +618,14 @@ export function FolderRow({
   selected?: boolean;
   drop?: FolderDrop;
   drag?: FolderDrag;
-  menu?: FolderMenuActions;
+  menu?: ItemMenuActions;
   topicNames?: Map<number, string>;
 }) {
   const { over, handlers } = useFolderDrop(drop);
   const hot = over || !!selected;
   return (
     <div
-      className={`flex min-w-0 items-center gap-2 border-b pr-1 ${hot ? 'border-textColor' : 'border-hairline'}`}
+      className={`group flex min-w-0 items-center gap-2 border-b pr-1 ${hot ? 'border-textColor' : 'border-hairline'}`}
       draggable={drag ? true : undefined}
       onDragStart={drag?.onDragStart}
       onDragEnd={drag?.onDragEnd}
@@ -505,7 +644,7 @@ export function FolderRow({
           <Text size='small' component='span' className={`truncate ${hot ? 'underline' : ''}`}>
             {folderName(node)}
           </Text>
-          {menu?.zipping ? (
+          {menu?.downloading ? (
             <ZipRail />
           ) : (
             <Text size='micro' variant='label' component='span' className='truncate'>
@@ -514,7 +653,7 @@ export function FolderRow({
           )}
         </span>
       </Button>
-      {menu && <FolderMenu node={node} actions={menu} />}
+      {menu && <ItemMenu actions={menu} />}
     </div>
   );
 }
@@ -550,4 +689,9 @@ export function NewFolderTile({
       <FolderNameInput className='mt-1.5 w-full' onCancel={onCancel} onSave={onSave} />
     </Tile>
   );
+}
+
+/** The inline creation tile is always the first cell, before existing folders and files. */
+export function newFolderFirst<T>(newFolder: T | null | undefined | false, rest: T[]): T[] {
+  return newFolder ? [newFolder, ...rest] : rest;
 }
