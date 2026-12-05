@@ -687,9 +687,10 @@ export function CheckStep({
           )}
           {scope && report && (
             <>
-              {/* STAGE 2: a size the operator let out of the file is said where pieces are
-                  confirmed, in the Download screen's words — not only in the folded warnings */}
-              {left.pieces.some((p) => p.absent) && (
+              {/* STAGE 2: what the operator lets out of the file — a size marked «not in this
+                  piece», a size left out on the sizes step — is said where pieces are confirmed,
+                  in the Download screen's words, not only in the folded warnings */}
+              {(left.pieces.some((p) => p.absent) || left.sizes.length > 0) && (
                 <span className='flex flex-col gap-1' data-testid='check-left-out'>
                   {left.pieces
                     .filter((p) => p.absent)
@@ -698,6 +699,11 @@ export function CheckStep({
                         ! left out {p.what} ({p.why})
                       </Text>
                     ))}
+                  {left.sizes.length > 0 && (
+                    <Text size='micro' component='p'>
+                      ! left out {left.sizes.join(', ')} (no source)
+                    </Text>
+                  )}
                 </span>
               )}
               {toConfirm.length > 0 && (
