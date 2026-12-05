@@ -1,3 +1,4 @@
+import { fetchLost, noteTraffic, sendLargePost } from 'lib/large-post';
 import { reportApiError } from 'lib/observability';
 import { emitWorkspaceSignal, signalOf } from 'lib/workspace/events';
 import { authHeaders } from './auth-headers';
@@ -24,6 +25,9 @@ const OUTLIVES_THE_PAGE = new Set([
   'DeleteTechCardSeams',
 ]);
 const KEEPALIVE_MAX_CHARS = 20_000;
+// A picture as a data: URL in the JSON body: warmed after idle and sent once more if the network
+// ate it (real Safari 26 stalls large POSTs on a dead connection — lib/large-post).
+const LARGE_BODY_METHODS = new Set(['UploadContentImage']);
 const outlivesThePage = (meta: ProtoMetaParams | undefined, body: string | null): boolean =>
   !!meta && OUTLIVES_THE_PAGE.has(meta.method) && (body?.length ?? 0) <= KEEPALIVE_MAX_CHARS;
 
@@ -47,13 +51,19 @@ const send = async (
   try {
     const baseUrl = (import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '');
     const url = `${baseUrl}/${path}`;
-    const response = await fetch(url, {
-      method,
-      headers,
-      body,
-      signal,
-      keepalive: outlivesThePage(meta, body),
-    });
+    const go = () =>
+      fetch(url, {
+        method,
+        headers,
+        body,
+        signal,
+        keepalive: outlivesThePage(meta, body),
+      });
+    const response =
+      meta && LARGE_BODY_METHODS.has(meta.method)
+        ? await sendLargePost(body?.length ?? 0, go, { isLost: fetchLost, signal })
+        : await go();
+    noteTraffic();
 
     console.log('[BE] response: ', response.status, response.statusText);
 
