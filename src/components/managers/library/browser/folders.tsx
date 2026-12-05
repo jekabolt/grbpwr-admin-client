@@ -429,7 +429,10 @@ export function ItemMenu({
                 className: `${TILE_CORNER} ${TILE_QUIET} flex size-5 items-center justify-center ${triggerClassName ?? ''}`,
               }
         }
-        contentProps={{ align: 'end' }}
+        contentProps={{
+          align: 'end',
+          className: phone ? 'w-[min(20.5rem,calc(100vw-1rem))]' : 'w-60',
+        }}
         openElement={
           bulk ? (
             <Button variant='secondary' size='sm' className={buttonClassName} disabled={disabled}>
@@ -443,7 +446,7 @@ export function ItemMenu({
         <div
           className={cn(
             '-my-1.5 flex flex-col',
-            phone ? 'w-[min(20.5rem,calc(100vw-2.5rem))]' : 'w-60',
+            'w-full',
           )}
         >
           {name && (
