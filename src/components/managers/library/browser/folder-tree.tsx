@@ -293,35 +293,3 @@ export function FolderTree({
     </nav>
   );
 }
-
-/** Narrow layout: the current folder's children, or a leaf's siblings, in one scrolling row. */
-export function FolderLevel({
-  tree,
-  byId,
-  current,
-  onGo,
-}: {
-  tree: FolderNode[];
-  byId: Map<number, FolderNode>;
-  current: FolderLoc;
-  onGo: (loc: FolderLoc) => void;
-}) {
-  const node = typeof current === 'number' ? byId.get(current) : undefined;
-  const parent = node?.parentId ? byId.get(node.parentId) : undefined;
-  const folders = node?.children.length ? node.children : node ? parent?.children ?? tree : tree;
-  if (!folders.length || current === 'unfiled') return null;
-  return (
-    <div className='flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]'>
-      {folders.map((folder) => (
-        <Button
-          key={folder.id}
-          variant={current === folder.id ? 'main' : 'secondary'}
-          className='h-9 shrink-0 normal-case'
-          onClick={() => onGo(folder.id)}
-        >
-          {folder.name}
-        </Button>
-      ))}
-    </div>
-  );
-}

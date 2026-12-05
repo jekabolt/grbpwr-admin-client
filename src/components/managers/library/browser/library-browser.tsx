@@ -110,12 +110,7 @@ import {
   newFolderFirst,
 } from './folders';
 import { Headline } from './headline';
-import {
-  FolderLevel,
-  FolderTree,
-  readFolderTreeCollapsed,
-  writeFolderTreeCollapsed,
-} from './folder-tree';
+import { FolderTree, readFolderTreeCollapsed, writeFolderTreeCollapsed } from './folder-tree';
 import { LibraryListView } from './list-view';
 import {
   LONG_PRESS_MS,
@@ -129,7 +124,7 @@ import {
   type SelectionRect,
 } from './selection';
 import { SelectionBar } from './selection-bar';
-import { MoveTarget, UploadRow, UploadTile } from './upload-tiles';
+import { FloatingMoveTargets, MoveTarget, UploadRow, UploadTile } from './upload-tiles';
 import { LibraryToolbar } from './library-toolbar';
 import { useDragAutoScroll } from './use-drag-scroll';
 import { LibraryViewSwitch } from './view-switch';
@@ -570,6 +565,7 @@ export function LibraryBrowser({
         : scroller.getBoundingClientRect().top,
     [scroller],
   );
+  const targetsMinTop = useCallback(() => viewTop() + insetTop, [viewTop, insetTop]);
   const tiles = () =>
     Array.from(gridRef.current?.querySelectorAll<HTMLElement>('[data-offset]') ?? []);
   const labelAt = () => {
@@ -1416,17 +1412,15 @@ export function LibraryBrowser({
   const pendingTiles = pending.map((p) => (
     <UploadTile key={p.key} upload={p} onRemove={() => uploader.dismiss(p.key)} />
   ));
-  // A tile dragged inside the library: floating targets pinned over the bottom of the screen —
-  // a new folder, the last folder made, and one level up inside a folder. Nothing enters the grid.
+  // A tile dragged inside the library: two big targets laid over the top of the grid — a new
+  // folder and the last folder made. Nothing enters the grid's flow.
   const moveTargets: ReactElement[] = [];
   if (dragging && canDrag) {
-    const up = here ? here.parentId ?? 0 : undefined;
     if (loc !== 'unfiled' && !creatingFolder)
       moveTargets.push(
         <MoveTarget
           key='move-new'
           plus
-          phone={phone}
           label='new folder'
           drop={{
             accepts: () => !!draggingRef.current,
@@ -1442,33 +1436,18 @@ export function LibraryBrowser({
       );
     let last: FolderNode | undefined;
     for (const n of byId.values())
-      if (
-        n.id !== loc &&
-        n.id !== up &&
-        (!last || n.id > last.id) &&
-        canDropOn(dragging, n.id, parentOf)
-      )
+      if (n.id !== loc && (!last || n.id > last.id) && canDropOn(dragging, n.id, parentOf))
         last = n;
     if (last) {
       const id = last.id;
       moveTargets.push(
         <MoveTarget
           key='move-last'
-          phone={phone}
           label={last.name || 'folder'}
           drop={{ accepts: () => accepts(id), onDrop: () => void dropInto(id) }}
         />,
       );
     }
-    if (up !== undefined)
-      moveTargets.push(
-        <MoveTarget
-          key='move-up'
-          phone={phone}
-          label={`up · ${up ? libraryById.get(up)?.name ?? 'folder' : 'library'}`}
-          drop={{ accepts: () => accepts(up), onDrop: () => void dropInto(up) }}
-        />,
-      );
   }
   const uploadDoor = !page && canUpload && (
     <DoorTile key='upload-door' onClick={openPicker}>
@@ -1755,7 +1734,6 @@ export function LibraryBrowser({
       ) : (
         pickBar
       )}
-      {page && view === 'grid' && <FolderLevel tree={tree} byId={byId} current={loc} onGo={go} />}
       {collection}
       {page && bulk && selectionBar}
     </div>
@@ -1863,13 +1841,9 @@ export function LibraryBrowser({
         </>
       )}
       {moveTargets.length > 0 && (
-        <div
-          className={`pointer-events-none fixed z-[var(--z-popover)] flex justify-center gap-2 ${
-            phone ? 'inset-x-2 bottom-2' : 'inset-x-4 bottom-6'
-          }`}
-        >
+        <FloatingMoveTargets anchor={selectionSurfaceRef} minTop={targetsMinTop}>
           {moveTargets}
-        </div>
+        </FloatingMoveTargets>
       )}
       {/* Held at the top edge: a 2px rail says «hold to jump up». No line while idle. */}
       {dragging && topHot && (
