@@ -40,6 +40,11 @@ jobs:
 
   mannequin-beta:
     name: Mannequin beta gate
+    # Optional, off by default (owner 05.12). Runs only by hand (Actions → Check → Run workflow)
+    # or on a PR that carries the `mannequin` label.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mannequin'))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

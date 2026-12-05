@@ -21114,6 +21114,15 @@ export type LibraryRatioCount = {
   count: number | undefined;
 };
 
+// LibraryUploaderCount is one person of the «uploaded by» facet: every account that uploaded at
+// least one row under the filter minus uploaded_by_id. username is the account's handle (disabled
+// accounts included: they still uploaded); the picker does not depend on ListAdmins.
+export type LibraryUploaderCount = {
+  adminId: number | undefined;
+  username: string | undefined;
+  count: number | undefined;
+};
+
 export type GetLibraryFacetsRequest = {
   filter: LibraryItemFilter | undefined;
 };
@@ -21128,6 +21137,7 @@ export type GetLibraryFacetsResponse = {
   accessPrivate: number | undefined;
   accessPublic: number | undefined;
   types: LibraryFileTypeCount[] | undefined;
+  uploaders: LibraryUploaderCount[] | undefined;
 };
 
 export type LibraryFolder = {

@@ -8,6 +8,7 @@ import { Button, Input } from 'ui';
 import { FILE_TYPES, type LibraryFileTypeKey, type LibraryFilter } from '../api/types';
 import type { LibraryFacets } from '../hooks/useLibraryFacets';
 import { PERIODS, clearWindow, periodFrom, periodOf, toggleIn, windowCount } from './filters';
+import { type UploaderCount, uploaderList, uploadersOfItems } from './uploaders';
 
 /**
  * The filter window (owner OK 05.12, «caps · more»). Desktop: two columns — the sections KIND ·
@@ -133,38 +134,28 @@ function personWord(a: AdminRef | undefined): string {
 }
 
 /**
- * The people of «uploaded by»: you, then the three latest other uploaders of the listed rows
- * (newest first), topped up from the account list when the rows name fewer than three.
+ * The people of «uploaded by»: everyone who uploaded at least one row, you first, then most rows
+ * first. Server facet (filter minus the person), else the listed rows; the people list only adds
+ * names and avatars, so the section stands when it is empty.
  */
-function usePeople(items: LibraryItem[], chosenId: number) {
+function usePeople(items: LibraryItem[], facets: LibraryFacets | undefined, chosenId: number) {
   const admins = useAdmins().data?.admins;
   const myName = useCurrentAccount().data?.account?.username;
-  const people = useMemo(() => (admins ?? []).filter((a) => (a.id ?? 0) > 0), [admins]);
-  const me = people.find((a) => !!myName && a.username === myName);
-  // While one person is chosen the rows are only theirs: keep the list seen before the choice.
-  const kept = useRef<number[]>([]);
-  const recent = useMemo(() => {
+  const fromServer = facets?.uploaders;
+  // Fallback only: while one person is chosen the rows are only theirs, so keep the list seen
+  // before the choice. The facet ignores its own axis and needs no such memory.
+  const kept = useRef<UploaderCount[]>([]);
+  const counts = useMemo(() => {
+    if (fromServer?.length) return fromServer;
     if (chosenId > 0 && kept.current.length) return kept.current;
-    const ids: number[] = [];
-    const rows = [...items].sort((a, b) =>
-      String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')),
-    );
-    for (const row of rows) {
-      const id = row.uploadedById ?? 0;
-      if (id > 0 && id !== me?.id && !ids.includes(id) && people.some((p) => p.id === id)) {
-        ids.push(id);
-      }
-      if (ids.length === 3) break;
-    }
-    for (const p of people) {
-      if (ids.length === 3) break;
-      const id = p.id ?? 0;
-      if (id !== me?.id && !ids.includes(id)) ids.push(id);
-    }
-    kept.current = ids;
-    return ids;
-  }, [items, people, me, chosenId]);
-  return { people, me, recent };
+    kept.current = uploadersOfItems(items);
+    return kept.current;
+  }, [fromServer, items, chosenId]);
+  return useMemo(() => {
+    const { list, me } = uploaderList(counts, admins ?? [], myName);
+    const people = [...list.map((u) => u.ref), ...(admins ?? []).filter((a) => (a.id ?? 0) > 0)];
+    return { list, me, people };
+  }, [counts, admins, myName]);
 }
 
 export function FilterWindow({
@@ -178,7 +169,7 @@ export function FilterWindow({
   filter: LibraryFilter;
   onChange: (next: LibraryFilter) => void;
   facets: LibraryFacets | undefined;
-  /** The listed rows: the source of «recent» uploaders. */
+  /** The listed rows: «uploaded by» falls back to them when the server sends no uploaders facet. */
   items: LibraryItem[];
   /** Private vs public needs both files and media in the list. */
   showAccess: boolean;
@@ -189,7 +180,7 @@ export function FilterWindow({
   const [phoneOpen, setPhoneOpen] = useState<SectionKey | null>(null);
   const [query, setQuery] = useState('');
   const set = (patch: Partial<LibraryFilter>) => onChange({ ...filter, ...patch });
-  const { people, me, recent } = usePeople(items, filter.uploadedById);
+  const { list: uploaders, me, people } = usePeople(items, facets, filter.uploadedById);
   const byId = (id: number) => people.find((p) => p.id === id);
 
   // ---- kind ----
@@ -259,14 +250,13 @@ export function FilterWindow({
     />
   );
   const q = query.trim().toLowerCase();
-  const matches = q
-    ? people
-        .filter((a) => personWord(a).includes(q) || (a.username ?? '').toLowerCase().includes(q))
-        .slice(0, 5)
-    : [];
-  const quick = [me, ...recent.map(byId)].filter((a): a is AdminRef => !!a);
+  const shown = q
+    ? uploaders.filter(
+        ({ ref }) => personWord(ref).includes(q) || (ref.username ?? '').toLowerCase().includes(q),
+      )
+    : uploaders;
   const chosen = filter.uploadedById > 0 ? byId(filter.uploadedById) : undefined;
-  const chip = chosen && !quick.some((a) => a.id === chosen.id) ? chosen : undefined;
+  const chip = chosen && !uploaders.some((u) => u.ref.id === chosen.id) ? chosen : undefined;
   const whoValues = (
     <>
       <Input
@@ -277,9 +267,7 @@ export function FilterWindow({
         onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
         className={cn('shrink-0 border-0 border-b border-hairline bg-transparent', geo.search)}
       />
-      {q
-        ? matches.map((a) => personRow(a))
-        : quick.map((a) => personRow(a, a.id === me?.id ? 'you' : personWord(a)))}
+      {shown.map(({ ref }) => personRow(ref, ref.id === me?.id ? 'you' : personWord(ref)))}
       {!q && chip && (
         <div className={cn('flex shrink-0 items-center', geo.row, geo.lead)}>
           <Button
