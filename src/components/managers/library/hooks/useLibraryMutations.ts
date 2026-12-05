@@ -68,7 +68,7 @@ function applyLabels(qc: QueryClient, request: LabelLibraryItemsRequest, addedTo
         if (!folderIds.has(id)) return folder;
         return {
           ...folder,
-          color: request.setColor ? (request.color ?? '') : folder.color,
+          color: request.setColor ? request.color ?? '' : folder.color,
           topicIds: nextTopicIds(
             folder.topicIds ?? [],
             request,
@@ -95,7 +95,7 @@ function applyLabels(qc: QueryClient, request: LabelLibraryItemsRequest, addedTo
       (topics ?? []).flatMap((topic) => (topic.id ? ([[topic.id, topic]] as const) : [])),
     );
     return {
-      color: request.setColor ? (request.color ?? '') : color,
+      color: request.setColor ? request.color ?? '' : color,
       topics: ids.flatMap((id) => {
         const topic = current.get(id) ?? addedById.get(id);
         return topic ? [topic] : [];
