@@ -33,6 +33,7 @@ const folder = (id: number, parentId: number, name: string): LibraryFolder => ({
   matches: false,
   systemRole: '',
   techCardId: 0,
+  accessLevel: undefined,
 });
 
 describe('folder tree open state', () => {

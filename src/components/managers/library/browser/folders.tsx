@@ -308,6 +308,7 @@ export type ItemMenuActions = {
   onOpenCard?: () => void;
   onRename?: (name: string) => Promise<unknown>;
   onMove?: () => void;
+  onShare?: () => void;
   onDelete?: () => void;
   deleteLabel?: string;
 };
@@ -380,6 +381,7 @@ export function ItemMenu({
     onOpenCard,
     onRename,
     onMove,
+    onShare,
     onDelete,
     deleteLabel = 'delete item',
   } = actions;
@@ -494,6 +496,18 @@ export function ItemMenu({
                     }}
                   >
                     move
+                  </Button>
+                )}
+                {onShare && (
+                  <Button
+                    variant='simpleReverse'
+                    className={cn(ROW, 'w-full text-left')}
+                    onClick={() => {
+                      setOpen(false);
+                      onShare();
+                    }}
+                  >
+                    share
                   </Button>
                 )}
               </>

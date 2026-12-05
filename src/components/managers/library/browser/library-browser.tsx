@@ -1,4 +1,5 @@
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
+import { FileAccessSection } from 'components/managers/files/components/file-access-section';
 import { useFileTopics, useFilesMutations } from 'components/managers/files/hooks/useFiles';
 import { formatBytes } from 'components/managers/files/utils/format';
 import {
@@ -33,6 +34,7 @@ import { generatePath, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
   ChevronLeftIcon,
+  ConfirmationModal,
   ChevronRightIcon,
   DateScrubber,
   GroupLabel,
@@ -616,6 +618,7 @@ export function LibraryBrowser({
         })
     : undefined;
   const [moving, setMoving] = useState<{ folder?: FolderNode } | null>(null);
+  const [sharing, setSharing] = useState<FolderNode | null>(null);
   const [deletingItems, setDeletingItems] = useState<LibraryItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   /** Bulk `make public`: files done of the run's total; null when nothing runs. */
@@ -873,6 +876,7 @@ export function LibraryBrowser({
           : undefined,
       onRename: system ? undefined : (name) => renameFolder(n.id, name),
       onMove: () => setMoving({ folder: n }),
+      onShare: () => setSharing(n),
       onDelete: system ? undefined : () => setDeletingFolder(n),
       deleteLabel: 'delete folder',
     };
@@ -1872,6 +1876,21 @@ export function LibraryBrowser({
             onOpenChange={(next) => !next && setMoving(null)}
             onMove={(id) => void moveTo(id)}
           />
+          <ConfirmationModal
+            open={!!sharing}
+            onOpenChange={(next) => !next && setSharing(null)}
+            onConfirm={() => setSharing(null)}
+            title={sharing ? `share ${sharing.name}` : 'share'}
+            hideActions
+          >
+            {sharing && (
+              <FileAccessSection
+                folder={{ id: sharing.id, accessLevel: sharing.accessLevel }}
+                writable={mayWrite}
+                phone={phone}
+              />
+            )}
+          </ConfirmationModal>
           <DeleteDialog
             open={!!deletingItems}
             items={deletingItems ?? []}

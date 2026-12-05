@@ -1,8 +1,12 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { AdminRef, SharedLibraryFile } from 'api/proto-http/admin';
+import type { AdminRef, SharedLibraryFile, SharedLibraryFolder } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import { publicFilePageUrl, shareTokenOf } from 'components/file-share-viewer/link';
+import {
+  publicFilePageUrl,
+  publicFolderPageUrl,
+  shareTokenOf,
+} from 'components/file-share-viewer/link';
 import { ROUTES, SECTION } from 'constants/routes';
 import { useFilesModeStore, useFilesWritable } from 'lib/stores/files-mode';
 import { useSnackBarStore } from 'lib/stores/store';
@@ -31,6 +35,7 @@ import { plural } from '../upload/text';
 import {
   SHARED_PAGE_SIZE,
   useCloseSharedAccess,
+  useCloseSharedFolderAccess,
   useSharedCount,
   useSharedFiles,
   type SharedFilter,
@@ -66,6 +71,7 @@ export default function FilesSharedPage() {
   const [filter, setFilter] = useState<SharedFilter>('all');
   const [offset, setOffset] = useState(0);
   const [closing, setClosing] = useState<SharedLibraryFile | undefined>(undefined);
+  const [closingFolder, setClosingFolder] = useState<SharedLibraryFolder | undefined>(undefined);
 
   // Бросок на витрине принимает файлы БЕЗ ТЕМ, как на экране тем: чипов холста здесь нет,
   // наследовать нечего — пачка уезжает в «разобрать».
@@ -81,8 +87,10 @@ export default function FilesSharedPage() {
   const linkCount = useSharedCount('link', mayRead);
   const peopleCount = useSharedCount('people', mayRead);
   const closeAccess = useCloseSharedAccess();
+  const closeFolderAccess = useCloseSharedFolderAccess();
 
   const rows = pageQuery.data?.files ?? [];
+  const sharedFolders = filter === 'people' ? [] : pageQuery.data?.folders ?? [];
   /**
    * НЕИЗВЕСТНО — ЭТО НЕ НОЛЬ, и на этом экране разница дороже, чем где-либо ещё.
    *
@@ -123,6 +131,17 @@ export default function FilesSharedPage() {
   const me = account?.username ?? '';
 
   const doClose = async () => {
+    if (closingFolder) {
+      const folderName = closingFolder.folder?.name ?? '';
+      try {
+        await closeFolderAccess.mutateAsync(Number(closingFolder.folder?.id ?? 0));
+        setClosingFolder(undefined);
+        showMessage(`“${folderName}” is visible only to the team again`, 'success');
+      } catch (e) {
+        showMessage(failureText(e, "couldn't close the access"), 'error');
+      }
+      return;
+    }
     if (!closing) return;
     const name = closing.file?.fileName ?? '';
     try {
@@ -246,7 +265,7 @@ export default function FilesSharedPage() {
                   )}
                 </Text>
               </div>
-            ) : rows.length === 0 ? (
+            ) : rows.length === 0 && sharedFolders.length === 0 ? (
               <div className='space-y-2.5'>
                 <Text size='micro' variant='label'>
                   {/* ПУСТО У НЕ-СУПЕРА ГОВОРИТ МЕНЬШЕ, чем у супера, и обещать одинаково нельзя:
@@ -292,6 +311,19 @@ export default function FilesSharedPage() {
                     </tr>
                   </thead>
                   <tbody>
+                    {sharedFolders.map((row) => (
+                      <SharedFolderRow
+                        key={`folder-${row.folder?.id}`}
+                        row={row}
+                        writable={writable}
+                        onClose={() => setClosingFolder(row)}
+                        onCopied={(ok) =>
+                          ok
+                            ? showMessage('link copied', 'success')
+                            : showMessage('copy failed', 'error')
+                        }
+                      />
+                    ))}
                     {rows.map((row) => (
                       <SharedRow
                         key={row.file?.id}
@@ -369,20 +401,28 @@ export default function FilesSharedPage() {
       </SideRailLayout>
 
       <ConfirmationModal
-        open={!!closing}
-        onOpenChange={(o) => !o && setClosing(undefined)}
+        open={!!closing || !!closingFolder}
+        onOpenChange={(o) => {
+          if (o) return;
+          setClosing(undefined);
+          setClosingFolder(undefined);
+        }}
         onConfirm={doClose}
-        title={`close the access to “${stemOf(closing?.file?.fileName ?? '')}”`}
-        confirmLabel={closeAccess.isPending ? 'closing…' : 'close the access'}
+        title={`close the access to “${
+          closingFolder ? closingFolder.folder?.name ?? '' : stemOf(closing?.file?.fileName ?? '')
+        }”`}
+        confirmLabel={
+          closeAccess.isPending || closeFolderAccess.isPending ? 'closing…' : 'close the access'
+        }
         cancelLabel='cancel'
-        confirmDisabled={closeAccess.isPending}
+        confirmDisabled={closeAccess.isPending || closeFolderAccess.isPending}
         closeOnConfirm={false}
         width='sm'
       >
         <div className='flex flex-col gap-2'>
           <CalloutBox tone='error'>
             <Text size='micro' component='p'>
-              {closing?.file?.accessLevel === 'link' ? (
+              {closingFolder || closing?.file?.accessLevel === 'link' ? (
                 <>
                   <b>the issued link will die immediately.</b> for everyone it was forwarded to it
                   will stop opening — including those we don't know about.
@@ -395,10 +435,12 @@ export default function FilesSharedPage() {
               )}
             </Text>
           </CalloutBox>
-          <Text size='micro' variant='label'>
-            the list of people isn't wiped by this: if the file has to be restricted again, there
-            will be no need to pick them anew.
-          </Text>
+          {!closingFolder && (
+            <Text size='micro' variant='label'>
+              the list of people isn't wiped by this: if the file has to be restricted again, there
+              will be no need to pick them anew.
+            </Text>
+          )}
         </div>
       </ConfirmationModal>
 
@@ -424,6 +466,119 @@ export default function FilesSharedPage() {
           Тумблер режима она читает из стора сама, поэтому сюда уезжает ПРАВО, а не `writable`. */}
       <FilesUploadBar mayWrite={mayWrite} />
     </div>
+  );
+}
+
+/** Папка по ссылке — та же строка таблицы, что у файла, без людей. */
+function SharedFolderRow({
+  row,
+  writable,
+  onClose,
+  onCopied,
+}: {
+  row: SharedLibraryFolder;
+  writable: boolean;
+  onClose: () => void;
+  onCopied: (ok: boolean) => void;
+}) {
+  const name = row.folder?.name ?? '';
+  const count = Number(row.fileCount ?? 0);
+  const link = row.link;
+  const badge = ACCESS_LEVEL_BADGE.link;
+  const pageUrl = publicFolderPageUrl(link?.url);
+
+  const copy = () => {
+    if (!pageUrl) return;
+    if (!navigator.clipboard) {
+      onCopied(false);
+      return;
+    }
+    navigator.clipboard.writeText(pageUrl).then(
+      () => onCopied(true),
+      () => onCopied(false),
+    );
+  };
+
+  return (
+    <tr>
+      <td>
+        <div className='flex h-9 w-9 items-center justify-center overflow-hidden border border-hairline bg-pageBg'>
+          <Text size='nano' variant='label' component='span'>
+            dir
+          </Text>
+        </div>
+      </td>
+      <td data-align='left'>
+        <div className='flex flex-col items-start'>
+          <Text size='micro' component='span' className='block max-w-[32ch] truncate'>
+            {name}
+          </Text>
+          <Text size='nano' variant='label' component='span' className='tabular-nums'>
+            {count} {plural(count, 'file')}
+          </Text>
+        </div>
+      </td>
+      <td data-align='left'>
+        {badge && (
+          <Pill tone={badge.tone} title={badge.title}>
+            {badge.label}
+          </Pill>
+        )}
+      </td>
+      <td data-align='left'>
+        <Text size='micro' variant='label' component='span'>
+          anyone with the link
+        </Text>
+      </td>
+      <td data-align='left'>
+        {row.sharedBy ? (
+          <div className='flex flex-col items-start'>
+            <Text size='micro' component='span'>
+              {row.sharedBy}
+            </Text>
+            {row.sharedAt && (
+              <Text size='nano' variant='label' component='span' className='tabular-nums'>
+                {stamp(row.sharedAt)}
+              </Text>
+            )}
+          </div>
+        ) : (
+          <EmptyCell />
+        )}
+      </td>
+      <td data-align='left'>
+        <div className='flex flex-col items-start gap-0.5'>
+          {link?.expired ? (
+            <Pill tone='warn'>expired</Pill>
+          ) : link?.expiresAt ? (
+            <Text size='micro' component='span' className='whitespace-nowrap tabular-nums'>
+              until {day(link.expiresAt)}
+            </Text>
+          ) : (
+            <Text size='micro' component='span'>
+              no expiry
+            </Text>
+          )}
+          <Text size='nano' variant='label' component='span'>
+            {Number(link?.accessCount ?? 0) > 0
+              ? `opened ${Number(link?.accessCount)} ${plural(Number(link?.accessCount), 'time')}`
+              : 'not opened yet'}
+          </Text>
+        </div>
+      </td>
+      <td>
+        <div className='flex flex-wrap items-center justify-end gap-1.5'>
+          {pageUrl && (
+            <Button size='xs' variant='secondary' onClick={copy} title={pageUrl}>
+              copy the link
+            </Button>
+          )}
+          <Button size='xs' variant='secondary' disabled={!writable} onClick={onClose}>
+            close the access
+          </Button>
+        </div>
+      </td>
+    </tr>
   );
 }
 

@@ -85,3 +85,14 @@ export const accessService = {
       offset: args.offset ?? 0,
     }),
 };
+
+/** Папка открывается только целиком по ссылке: у неё нет уровня `people`. */
+export const FOLDER_ACCESS_LEVELS: AccessLevel[] = ['team', 'link'];
+
+/** Доступ к папке: та же форма ответа, что у файла, без списка людей. */
+export const folderAccessService = {
+  get: (folderId: number) => adminService.GetLibraryFolderAccess({ id: folderId }),
+  set: (args: { folderId: number; level: AccessLevel; linkTtl: number }) =>
+    adminService.SetLibraryFolderAccess(args),
+  rotate: (folderId: number) => adminService.RotateLibraryFolderLink({ folderId }),
+};
