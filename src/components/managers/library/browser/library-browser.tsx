@@ -1808,6 +1808,7 @@ export function LibraryBrowser({
           }}
           insetTop={insetTop}
           insetBottom={bulk && phone ? 56 : 0}
+          floorRef={gridRef}
         />
       )}
       {!page && (
