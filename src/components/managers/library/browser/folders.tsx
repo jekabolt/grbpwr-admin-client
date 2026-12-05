@@ -443,12 +443,7 @@ export function ItemMenu({
           )
         }
       >
-        <div
-          className={cn(
-            '-my-1.5 flex flex-col',
-            'w-full',
-          )}
-        >
+        <div className={cn('-my-1.5 flex flex-col', 'w-full')}>
           {name && (
             <Text size='micro' component='span' className={cn(ROW, 'truncate')}>
               {name}
