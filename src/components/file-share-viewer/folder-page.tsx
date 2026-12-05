@@ -1,19 +1,62 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { formatBytes } from 'components/managers/files/utils/format';
-import { Button, CalloutBox, Section, SectionStack, Text } from 'ui';
+import { extensionOf } from 'components/managers/files/utils/format';
+import {
+  BlurhashImage,
+  Button,
+  CalloutBox,
+  DownloadIcon,
+  Placeholder,
+  Section,
+  SectionStack,
+  Text,
+  Tile,
+  Tiles,
+} from 'ui';
 import {
   fetchFolderShare,
   folderItemEndpoint,
+  folderItemPicture,
+  folderZipEndpoint,
   type FolderShareItem,
   type FolderShareState,
 } from './components/meta';
 import { Shell } from './page';
 
+/** The tile frame of the library grid. */
+const FRAME_RATIO = '4/5';
+
+/** A tile picture: the photo thumbnail / file preview, else (none or failed) the extension plate. */
+function FolderTilePicture({ token, item }: { token: string; item: FolderShareItem }) {
+  const src = folderItemPicture(token, item);
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <Placeholder
+        label={extensionOf(item.file_name ?? '')}
+        className='w-full'
+        style={{ aspectRatio: FRAME_RATIO }}
+      />
+    );
+  }
+  return (
+    <span className='relative block w-full bg-pageBg' style={{ aspectRatio: FRAME_RATIO }}>
+      <BlurhashImage
+        src={src}
+        alt={item.file_name ?? ''}
+        onError={() => setFailed(true)}
+        className='absolute inset-0 block h-full w-full object-contain object-center'
+      />
+    </span>
+  );
+}
+
 /**
- * ПУБЛИЧНАЯ СТРАНИЦА ПАПКИ `/fd/{token}` — без логина. Те же примитивы, что у страницы файла:
- * шапка с именем папки, затем по блоку на подпапку (путь — заголовок блока), в блоке строки
- * «имя · размер · open · download». Каждая строка ведёт на те же байты, что и ссылка на файл.
+ * ПУБЛИЧНАЯ СТРАНИЦА ПАПКИ `/fd/{token}` — без логина (вариант «a · grid», выбор владельца 05.12).
+ * Шапка: имя папки, «N files», «download all» (один ZIP всего списка). Затем по блоку на путь
+ * (корень без заголовка, подпапка — путь заголовком), в блоке сетка плиток как в библиотеке:
+ * картинка (миниатюра фото / превью файла / плашка расширения) и имя в одну строку. Плитка
+ * открывает файл как ссылка на файл, значок — скачивает.
  */
 export function FolderShareViewerPage() {
   const { token = '' } = useParams<{ token: string }>();
@@ -111,53 +154,64 @@ export function FolderShareViewerPage() {
     <Shell>
       <SectionStack>
         <Section>
-          <div className='space-y-1'>
-            <Text component='h1' className='break-all font-bold'>
-              {name || 'folder'}
-            </Text>
-            <Text variant='label' component='p' className='tabular-nums'>
-              {count} {count === 1 ? 'file' : 'files'}
-            </Text>
+          <div className='flex flex-wrap items-end justify-between gap-2.5'>
+            <div className='min-w-0 space-y-1'>
+              <Text component='h1' className='break-all font-bold'>
+                {name || 'folder'}
+              </Text>
+              <Text variant='label' component='p' className='tabular-nums'>
+                {count} {count === 1 ? 'file' : 'files'}
+              </Text>
+            </div>
+            {count > 0 && (
+              <Button asChild variant='main' size='lg' className='min-h-11'>
+                <a href={folderZipEndpoint(token)} rel='noopener'>
+                  download all
+                </a>
+              </Button>
+            )}
           </div>
         </Section>
         {groups.map(([path, items]) => (
           <Section key={path || '.'} title={path || undefined}>
-            <div className='flex flex-col'>
+            <Tiles min={140}>
               {items.map((item) => {
-                const size = Number(item.size_bytes ?? 0);
+                const fileName = item.file_name || 'file';
                 return (
-                  <div
-                    key={`${item.source}-${item.id}`}
-                    className='flex flex-wrap items-center gap-2 border-b border-hairline py-1.5 last:border-b-0'
-                  >
-                    <div className='min-w-0 flex-1'>
-                      <Text component='p' className='break-all'>
-                        {item.file_name || 'file'}
-                      </Text>
-                      {size > 0 && (
-                        <Text size='micro' variant='label' component='p'>
-                          {formatBytes(size)}
-                        </Text>
-                      )}
-                    </div>
-                    <Button asChild variant='secondary' size='xs' className='min-h-11 lg:min-h-0'>
+                  <div key={`${item.source}-${item.id}`} className='relative'>
+                    <a
+                      href={folderItemEndpoint(token, item, false)}
+                      target='_blank'
+                      rel='noopener noreferrer'
+                      className='group block h-full'
+                    >
+                      <Tile
+                        media={<FolderTilePicture token={token} item={item} />}
+                        name={<span className='block truncate pr-9 lg:pr-7'>{fileName}</span>}
+                        title={fileName}
+                        lowercase
+                        className='group-hover:border-textColor'
+                      />
+                    </a>
+                    <Button
+                      asChild
+                      variant='secondary'
+                      size='xs'
+                      className='absolute bottom-1 right-1 h-9 w-9 p-0 lg:h-7 lg:w-7'
+                    >
                       <a
-                        href={folderItemEndpoint(token, item, false)}
-                        target='_blank'
-                        rel='noopener noreferrer'
+                        href={folderItemEndpoint(token, item, true)}
+                        rel='noopener'
+                        aria-label='download'
+                        title='download'
                       >
-                        open
-                      </a>
-                    </Button>
-                    <Button asChild variant='main' size='xs' className='min-h-11 lg:min-h-0'>
-                      <a href={folderItemEndpoint(token, item, true)} rel='noopener'>
-                        download
+                        <DownloadIcon />
                       </a>
                     </Button>
                   </div>
                 );
               })}
-            </div>
+            </Tiles>
           </Section>
         ))}
       </SectionStack>

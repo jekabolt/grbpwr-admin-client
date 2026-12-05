@@ -128,6 +128,8 @@ export type FolderShareItem = {
   content_type?: string;
   size_bytes?: number;
   path?: string;
+  /** The tile has a picture: a photo's thumbnail or a file's rendered preview. */
+  preview?: boolean;
 };
 
 export type FolderShareMeta = { folder_name?: string; items?: FolderShareItem[] };
@@ -151,6 +153,20 @@ export function folderItemEndpoint(
 ): string {
   const key = item.source === 'media' ? 'media' : 'file';
   return `${folderEndpoint(token)}?${key}=${Number(item.id ?? 0)}${download ? '&dl=1' : ''}`;
+}
+
+/** The tile picture: `?media=ID&thumb=1` (thumbnail) or `?file=ID&preview=1` (rendered preview). */
+export function folderItemPicture(token: string, item: FolderShareItem): string {
+  if (!item.preview) return '';
+  const id = Number(item.id ?? 0);
+  return item.source === 'media'
+    ? `${folderEndpoint(token)}?media=${id}&thumb=1`
+    : `${folderEndpoint(token)}?file=${id}&preview=1`;
+}
+
+/** «download all»: one ZIP of everything the listing shows. */
+export function folderZipEndpoint(token: string): string {
+  return `${folderEndpoint(token)}?zip=1`;
 }
 
 export async function fetchFolderShare(token: string): Promise<FolderShareState> {
