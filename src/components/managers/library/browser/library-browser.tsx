@@ -57,6 +57,8 @@ import {
   type LibrarySortKey,
   type RefKey,
   hasLabelTargets,
+  itemColor,
+  itemTopics,
   labelLibraryItemsRequest,
   makeFilter,
   refKey,
@@ -799,8 +801,8 @@ export function LibraryBrowser({
       const topic = topics.find((candidate) => candidate.id === id);
       return topic ? [topic] : [];
     });
-  const assignedFileTopics = (item: LibraryItem): LabelTopic[] =>
-    (item.file?.topics ?? []).flatMap((topic) =>
+  const assignedItemTopics = (item: LibraryItem): LabelTopic[] =>
+    itemTopics(item).flatMap((topic) =>
       (topic.id ?? 0) !== 0
         ? [
             {
@@ -811,8 +813,14 @@ export function LibraryBrowser({
           ]
         : [],
     );
+  // Photo labels need media write; without it a mixed selection labels only its files and folders.
+  const mayLabelMedia = canWrite(SECTION.media);
   const writeLabels = (refs: LibraryRef[], folderIds: number[], delta: LibraryLabelDelta) => {
-    const request = labelLibraryItemsRequest(refs, folderIds, delta);
+    const request = labelLibraryItemsRequest(
+      refs.filter((ref) => ref.source === 'file' || mayLabelMedia),
+      folderIds,
+      delta,
+    );
     if (!hasLabelTargets(request)) return;
     mutations.labelItems.mutate(
       { request, topics: topicList ?? [] },
@@ -861,12 +869,28 @@ export function LibraryBrowser({
   };
   const menuForItem = (item: LibraryItem): ItemMenuActions | undefined => {
     const ref = refOf(item);
-    if (!page || !mayWrite || bulk || ref?.source !== 'file' || !item.file) return undefined;
+    if (!page || !mayWrite || bulk || !ref) return undefined;
+    if (ref.source === 'media') {
+      const media = item.media;
+      if (!mayLabelMedia || !media) return undefined;
+      return {
+        name: item.name || 'photo',
+        color: itemColor(item),
+        assignedTopics: assignedItemTopics(item),
+        topics,
+        onLabels: (delta) => writeLabels([ref], [], delta),
+        labeling: mutations.labelItems.isPending,
+        onDownload: () => void downloadMediaOriginals([media]),
+        onDelete: () => setDeletingItems([item]),
+        deleteLabel: 'delete photo',
+      };
+    }
+    if (!item.file) return undefined;
     const url = item.file.downloadUrl || item.file.url;
     return {
       name: item.name || 'file',
-      color: item.file.color ?? '',
-      assignedTopics: assignedFileTopics(item),
+      color: itemColor(item),
+      assignedTopics: assignedItemTopics(item),
       topics,
       onLabels: (delta) => writeLabels([ref], [], delta),
       labeling: mutations.labelItems.isPending,
@@ -896,10 +920,11 @@ export function LibraryBrowser({
       }
     : undefined;
   const labelableCount =
-    selected.filter((ref) => ref.source === 'file').length + selectedFolders.length;
+    selected.filter((ref) => ref.source === 'file' || mayLabelMedia).length +
+    selectedFolders.length;
   const bulkTopics = new Map<number, LabelTopic>();
   for (const item of selectedItems) {
-    for (const topic of assignedFileTopics(item)) bulkTopics.set(topic.id, topic);
+    for (const topic of assignedItemTopics(item)) bulkTopics.set(topic.id, topic);
   }
   for (const id of selectedFolders) {
     const node = byId.get(id);
