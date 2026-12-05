@@ -4,9 +4,10 @@ import { uploadMediaInput } from 'components/managers/media/utils/useUploadMedia
 import { useSnackBarStore } from 'lib/stores/store';
 import { useUploadQueueStore } from 'lib/stores/upload-queue';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { moveLibraryItems, uploadFileName } from '../api/library';
+import { createLibraryFolder, moveLibraryItems, uploadFileName } from '../api/library';
 import { refKey, type LibraryRef, type RefKey } from '../api/types';
 import { invalidateLibrary } from '../hooks/useLibraryMutations';
+import { countFiles, freeName, pool, readTree, type DroppedTree } from './folder-tree';
 import { engineOf, type UploadAs } from './route';
 
 /**
@@ -24,7 +25,12 @@ export type PendingUpload = {
   exact: boolean;
   state: 'wait' | 'run' | 'done' | 'fail';
   reason?: string;
+  /** A dropped folder: one tile for the whole tree, files done of all. */
+  count?: { done: number; total: number };
 };
+
+/** Files of a dropped folder in flight at once. */
+const FOLDER_WIDTH = 3;
 
 /** How long a just-uploaded tile keeps its tick. */
 const FRESH_MS = 4000;
@@ -178,6 +184,103 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
     [qc, patch, showMessage],
   );
 
+  /**
+   * Folders dragged in from Finder: each becomes a library folder in the open place (« 2» when
+   * the name is taken there), with its subfolders, empty ones too; the files go up through the
+   * same doors as a plain drop, three at a time, and land in their folder. One tile per folder.
+   */
+  const uploadFolders = useCallback(
+    async (dirs: FileSystemDirectoryEntry[], siblingNames: string[]) => {
+      if (!dirs.length) return;
+      const { folderId: target, as: mode } = live.current;
+      const taken = [...siblingNames];
+      const jobs = dirs.map((dir) => ({ dir, key: `f${++seq.current}` }));
+      setPending((list) => [
+        ...jobs.map(({ dir, key }) => ({
+          key,
+          name: dir.name,
+          size: 0,
+          progress: 0,
+          exact: true,
+          state: 'wait' as const,
+          count: { done: 0, total: 0 },
+        })),
+        ...list,
+      ]);
+      const allRefs: LibraryRef[] = [];
+      for (const { dir, key } of jobs) {
+        let tree: DroppedTree;
+        try {
+          tree = await readTree(dir);
+        } catch {
+          patch(key, { state: 'fail', reason: "couldn't read" });
+          continue;
+        }
+        const total = countFiles(tree);
+        const name = freeName(tree.name, taken);
+        taken.push(name);
+        patch(key, { name, state: 'run', count: { done: 0, total } });
+        // Folders first, top down: every file knows where it lands before it leaves.
+        const files: { file: File; folderId: number }[] = [];
+        const make = async (node: DroppedTree, parentId: number, as: string) => {
+          const folder = await createLibraryFolder(parentId, as);
+          const id = Number(folder?.id ?? 0);
+          if (!id) throw new Error('not saved');
+          node.files.forEach((file) => files.push({ file, folderId: id }));
+          const inside: string[] = [];
+          for (const sub of node.dirs) {
+            const subName = freeName(sub.name, inside);
+            inside.push(subName);
+            await make(sub, id, subName);
+          }
+        };
+        try {
+          await make(tree, target > 0 ? target : 0, name);
+        } catch {
+          patch(key, { state: 'fail', reason: 'folder not made' });
+          continue;
+        }
+        let done = 0;
+        let failed = 0;
+        const byFolder = new Map<number, LibraryRef[]>();
+        await pool(files, FOLDER_WIDTH, async ({ file, folderId }) => {
+          const o =
+            engineOf(file, mode) === 'media'
+              ? await uploadMedia(file)
+              : await queueFile(file, () => {});
+          if (o.ok) byFolder.set(folderId, [...(byFolder.get(folderId) ?? []), o.ref]);
+          else failed += 1;
+          done += 1;
+          patch(key, { progress: total ? done / total : 1, count: { done, total } });
+        });
+        for (const [folderId, refs] of byFolder) {
+          try {
+            await moveLibraryItems(refs, folderId);
+            allRefs.push(...refs);
+          } catch {
+            failed += refs.length;
+          }
+        }
+        patch(
+          key,
+          failed ? { state: 'fail', reason: `${failed} failed` } : { state: 'done', progress: 1 },
+        );
+      }
+      await invalidateLibrary(qc);
+      if (!mounted.current) return;
+      const ended = new Set(jobs.map(({ key }) => key));
+      setPending((list) => list.filter((p) => !(ended.has(p.key) && p.state === 'done')));
+      if (allRefs.length) {
+        setFresh(new Set(allRefs.map(refKey)));
+        window.clearTimeout(freshTimer.current);
+        freshTimer.current = window.setTimeout(() => {
+          if (mounted.current) setFresh(new Set());
+        }, FRESH_MS);
+      }
+    },
+    [qc, patch],
+  );
+
   const dismiss = useCallback((key?: string) => {
     setPending((list) => list.filter((p) => (key ? p.key !== key : p.state !== 'fail')));
   }, []);
@@ -192,5 +295,14 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
     failed: pending.filter((p) => p.state === 'fail').length,
   };
 
-  return { upload, dismiss, pending, fresh, progress, counts, busy: running.length > 0 };
+  return {
+    upload,
+    uploadFolders,
+    dismiss,
+    pending,
+    fresh,
+    progress,
+    counts,
+    busy: running.length > 0,
+  };
 }
