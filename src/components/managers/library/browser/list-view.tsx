@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { Button, EmptyCell, FoldCaret, Text } from 'ui';
+import { Button, EmptyCell, Text } from 'ui';
 import {
   type LibraryFilter,
   type LibraryItem,
@@ -20,8 +20,8 @@ import { ItemPicture } from '../components/item-thumb';
 import { type FolderNode } from '../hooks/useLibraryFolders';
 import { useLibraryItems } from '../hooks/useLibraryItems';
 import { libraryKindWord, libraryModifiedDate, newestModifiedDate } from './all-inside';
-import { FolderDot } from './folder-colors';
-import { ItemMenu, type ItemMenuActions } from './folders';
+import { dotStyle } from './folder-colors';
+import { folderTriangle, ItemMenu, type ItemMenuActions } from './folders';
 
 export function toggleOpenFolder(before: ReadonlySet<number>, id: number): Set<number> {
   const next = new Set(before);
@@ -32,11 +32,25 @@ export function toggleOpenFolder(before: ReadonlySet<number>, id: number): Set<n
 
 const columns = (phone: boolean) =>
   phone
-    ? 'grid-cols-[minmax(0,1fr)_5.75rem] h-11 px-2'
-    : 'grid-cols-[minmax(0,1fr)_9.375rem_5.625rem_8.125rem] h-6.5 px-2.5';
+    ? 'grid-cols-[minmax(0,1fr)_5.75rem_1.75rem] h-11 px-2'
+    : 'grid-cols-[minmax(0,1fr)_9.375rem_5.625rem_8.125rem_1.75rem] h-6.5 px-2.5';
+
+const contentSpan = (phone: boolean) => (phone ? 'col-span-2' : 'col-span-4');
 
 function indent(level: number, phone: boolean): CSSProperties {
   return { paddingLeft: level * (phone ? 12 : 16) + 22 };
+}
+
+/** The folder tab reduced to the same 14px box as a file thumbnail. */
+function FolderListIcon({ color }: { color: string }) {
+  const paint = dotStyle(color);
+  return (
+    <span aria-hidden className='relative block size-3.5 shrink-0'>
+      <span className='absolute left-0 top-0 h-1 w-2 border border-b-0 border-borderColor bg-pageBg' />
+      <span className='absolute inset-x-0 bottom-0 h-3 border border-borderColor bg-pageBg' />
+      {paint && <span className='absolute bottom-0.5 right-0.5 size-1.5' style={paint} />}
+    </span>
+  );
 }
 
 function FolderListRow({
@@ -61,19 +75,19 @@ function FolderListRow({
   return (
     <div
       data-list-row
-      className='group relative border-b border-hairline last:border-b-0 hover:bg-pageBg'
+      className={`group relative grid items-center border-b border-hairline last:border-b-0 hover:bg-pageBg ${columns(phone)}`}
     >
       <Button
         variant='default'
-        className={`grid w-full items-center border-0 text-left normal-case ${columns(phone)}`}
+        className={`grid h-full w-full grid-cols-subgrid items-center border-0 text-left normal-case ${contentSpan(phone)}`}
         onClick={(event: MouseEvent<HTMLButtonElement>) => {
           if (phone || event.detail === 0) onOpen();
         }}
         onDoubleClick={phone ? undefined : onOpen}
       >
-        <span className='min-w-0 truncate' style={indent(level, phone)}>
-          <FolderDot color={node.color} />
-          {node.name}
+        <span className='flex min-w-0 items-center gap-1.5' style={indent(level, phone)}>
+          <FolderListIcon color={node.color} />
+          <span className='truncate'>{node.name}</span>
         </span>
         <span className='truncate text-labelColor'>{modified || <EmptyCell />}</span>
         {!phone && (
@@ -92,17 +106,13 @@ function FolderListRow({
         style={{ marginLeft: level * (phone ? 12 : 16) }}
         onClick={onToggle}
       >
-        <FoldCaret open={open} className='m-0' />
-      </Button>
-      {menu && (
-        <span
-          className='absolute right-1 top-1/2 -translate-y-1/2 bg-bgColor'
-          onClick={(event) => event.stopPropagation()}
-          onDoubleClick={(event) => event.stopPropagation()}
-        >
-          <ItemMenu actions={menu} />
+        <span aria-hidden className='text-control leading-none'>
+          {folderTriangle(open)}
         </span>
-      )}
+      </Button>
+      <span className='flex items-center justify-center'>
+        {menu && <ItemMenu actions={menu} />}
+      </span>
     </div>
   );
 }
@@ -125,11 +135,11 @@ function FileListRow({
   return (
     <div
       data-list-row
-      className='group relative border-b border-hairline last:border-b-0 hover:bg-pageBg'
+      className={`group relative grid items-center border-b border-hairline last:border-b-0 hover:bg-pageBg ${columns(phone)}`}
     >
       <Button
         variant='default'
-        className={`grid w-full items-center border-0 text-left normal-case ${columns(phone)} ${menu ? 'pr-8' : ''}`}
+        className={`grid h-full w-full grid-cols-subgrid items-center border-0 text-left normal-case ${contentSpan(phone)}`}
         onClick={onOpen}
       >
         <span className='flex min-w-0 items-center gap-1.5' style={indent(level, phone)}>
@@ -148,14 +158,9 @@ function FileListRow({
           </>
         )}
       </Button>
-      {menu && (
-        <span
-          className='absolute right-1 top-1/2 -translate-y-1/2 bg-bgColor'
-          onClick={(event) => event.stopPropagation()}
-        >
-          <ItemMenu actions={menu} />
-        </span>
-      )}
+      <span className='flex items-center justify-center'>
+        {menu && <ItemMenu actions={menu} />}
+      </span>
     </div>
   );
 }
@@ -302,6 +307,7 @@ export function LibraryListView({
               <span>kind</span>
             </>
           )}
+          <span aria-hidden />
         </div>
         <div className='[&>[data-list-row]:nth-child(even)]:bg-pageBg/40'>
           {folders.map((node) => (

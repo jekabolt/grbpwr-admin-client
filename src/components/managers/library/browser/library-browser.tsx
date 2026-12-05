@@ -1322,30 +1322,33 @@ export function LibraryBrowser({
     </>
   );
 
+  // Fixed row height: the «all inside» count must not push the toolbar down when the view changes.
   const headline = (
-    <Headline
-      loc={loc}
-      byId={byId}
-      phone={phone}
-      editable={page && mayWrite && !bulk}
-      onGo={go}
-      onRename={renameFolder}
-      onDelete={(id) => setDeletingFolder(byId.get(id) ?? null)}
-      onMove={(folder) => setMoving({ folder })}
-      drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
-      extra={
-        page && !bulk && (view === 'all' || headlineTools) ? (
-          <>
-            {view === 'all' && (
-              <Text size='micro' variant='label' component='span' className='tabular-nums'>
-                {list.total} files
-              </Text>
-            )}
-            {headlineTools}
-          </>
-        ) : undefined
-      }
-    />
+    <div className='flex h-6 flex-col justify-center'>
+      <Headline
+        loc={loc}
+        byId={byId}
+        phone={phone}
+        editable={page && mayWrite && !bulk}
+        onGo={go}
+        onRename={renameFolder}
+        onDelete={(id) => setDeletingFolder(byId.get(id) ?? null)}
+        onMove={(folder) => setMoving({ folder })}
+        drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
+        extra={
+          page && !bulk && (view === 'all' || headlineTools) ? (
+            <>
+              {view === 'all' && (
+                <Text size='micro' variant='label' component='span' className='tabular-nums'>
+                  {list.total} files
+                </Text>
+              )}
+              {headlineTools}
+            </>
+          ) : undefined
+        }
+      />
+    </div>
   );
 
   const phoneStatus = selecting ? null : uploadStatus('h-10 shrink-0 px-2');

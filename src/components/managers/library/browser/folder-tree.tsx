@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, FoldCaret, Text } from 'ui';
+import { Button, Text } from 'ui';
 import { type FolderNode, folderPath } from '../hooks/useLibraryFolders';
 import { FolderDot } from './folder-colors';
-import { deepCount, type FolderLoc } from './folders';
+import { deepCount, folderTriangle, type FolderLoc } from './folders';
 
 function TreeNodes({
   nodes,
@@ -28,15 +28,20 @@ function TreeNodes({
             selected ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg'
           }`}
         >
-          <Button
-            variant='default'
-            aria-label={`${expanded ? 'close' : 'open'} ${node.name}`}
-            disabled={!hasFolders}
-            className='flex size-7 shrink-0 items-center justify-center border-0 p-0 text-inherit disabled:text-transparent'
-            onClick={() => onToggle(node.id)}
-          >
-            <FoldCaret open={expanded} className='m-0' />
-          </Button>
+          {hasFolders ? (
+            <Button
+              variant='default'
+              aria-label={`${expanded ? 'close' : 'open'} ${node.name}`}
+              className='flex size-7 shrink-0 items-center justify-center border-0 p-0 text-inherit'
+              onClick={() => onToggle(node.id)}
+            >
+              <span aria-hidden className='text-control leading-none'>
+                {folderTriangle(expanded)}
+              </span>
+            </Button>
+          ) : (
+            <span aria-hidden className='block size-7 shrink-0' />
+          )}
           <Button
             variant='default'
             className='flex h-7 min-w-0 flex-1 items-center border-0 p-0 text-left text-inherit normal-case'
@@ -118,7 +123,9 @@ export function FolderTree({
         }`}
         onClick={() => onGo('all')}
       >
-        <FoldCaret open className='m-0 mr-2' />
+        <span aria-hidden className='mr-2 w-3.5 shrink-0 text-center text-control leading-none'>
+          {folderTriangle(true)}
+        </span>
         <Text component='span' className='truncate text-inherit'>
           library
         </Text>

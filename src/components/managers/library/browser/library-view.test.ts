@@ -1,6 +1,7 @@
 import type { LibraryFolder, LibraryItem } from '../api/types';
 import { buildTree, flattenTree } from '../hooks/useLibraryFolders';
 import { libraryKindWord, relativeFolderPath } from './all-inside';
+import { folderTriangle } from './folders';
 import { toggleOpenFolder } from './list-view';
 import { describe, expect, it } from 'vitest';
 
@@ -52,5 +53,12 @@ describe('list open state', () => {
     expect([...open]).toEqual([2, 3]);
     open = toggleOpenFolder(open, 2);
     expect([...open]).toEqual([3]);
+  });
+});
+
+describe('folder disclosure', () => {
+  it('points right while closed and down while open', () => {
+    expect(folderTriangle(false)).toBe('▸');
+    expect(folderTriangle(true)).toBe('▾');
   });
 });
