@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { FileTopic } from 'api/proto-http/admin';
 import { publicFilePageUrl } from 'components/file-share-viewer/link';
@@ -7,16 +15,19 @@ import { isPublishableType } from 'components/managers/library/api/library';
 import { useLibraryMutations } from 'components/managers/library/hooks/useLibraryMutations';
 import { copyFailureWord } from 'components/managers/library/picker/use-copy-to-media';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
-import { FilePdfPreview } from './file-pdf-preview';
 import {
   FileContentViewer,
   type FileContentControls,
 } from 'components/managers/tasks/task-detail/file-view/file-content-viewer';
-import { taskFileViewOf } from 'components/managers/tasks/task-detail/file-view/file-view';
+import {
+  bytesFromBase64,
+  decodeText,
+  taskFileViewOf,
+} from 'components/managers/tasks/task-detail/file-view/file-view';
 import { MediaViewer, useMediaViewer } from 'components/shared/media-viewer/media-viewer';
 import { notePath, SECTION } from 'constants/routes';
 import { useSnackBarStore } from 'lib/stores/store';
-import { Button, Chip, ChipRow, Close, ConfirmationModal, Drawer, Input, Row, Text } from 'ui';
+import { Button, Chip, ChipRow, Close, ConfirmationModal, GenericPopover, Input, Text } from 'ui';
 import { ACCESS_LEVEL_TITLE, accessService, asAccessLevel } from '../api/accessService';
 import {
   isProjectTopic,
@@ -26,15 +37,16 @@ import {
   useLibraryFile,
   useLibraryFileContent,
 } from '../hooks/useFiles';
-import { extensionOf, formatBytes, formatDay } from '../utils/format';
+import { MarkdownView } from '../note/markdown-view';
+import { extensionOf, formatBytes } from '../utils/format';
 import { isMarkdownNote, isReadablePdf } from '../utils/reader-find';
 import { FailureText } from './failure-text';
 import { FileAccessSection } from './file-access-section';
+import { FilePdfPreview } from './file-pdf-preview';
 import { FileReaderModal } from './file-reader';
 import { ProjectArchiveMark } from './topic-chips';
-import { usePeopleDirectory } from 'components/people/directory';
 
-type PhoneSheet = 'projects' | 'topics' | null;
+type MenuSection = 'projects' | 'topics' | 'access' | null;
 type ProjectRole = { id: number; name: string; role?: { roleId: number; roleName: string } };
 
 function ProjectRoleRow({
@@ -91,7 +103,7 @@ function ProjectRoleRow({
             className={phone ? 'min-h-11' : undefined}
             onClick={() => onPick(row.id, 0)}
           >
-            {row.role.roleName || `#${row.role.roleId}`}
+            {row.role.roleName || 'archived'}
           </Chip>
         )}
         {rolesQuery.isFetched && roles.length === 0 && !row.role?.roleId && (
@@ -117,7 +129,6 @@ export function FileCardModal({
   writable: boolean;
   onClose: () => void;
 }) {
-  const { who } = usePeopleDirectory();
   const phone = useMediaQuery(PHONE_QUERY);
   const { data, isLoading, error, refetch } = useLibraryFile(id);
   const { updateFile, deleteFile, setRoles } = useFilesMutations();
@@ -129,17 +140,15 @@ export function FileCardModal({
   const viewer = useMediaViewer();
 
   const [name, setName] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const renameSettled = useRef(true);
+  const nameInput = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<number[]>([]);
-  const [newTopics, setNewTopics] = useState<string[]>([]);
   const [topicSearch, setTopicSearch] = useState('');
-  const [projectsOpen, setProjectsOpen] = useState(false);
-  const [topicsOpen, setTopicsOpen] = useState(false);
-  const [accessOpen, setAccessOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuSection, setMenuSection] = useState<MenuSection>(null);
   const [accessUrl, setAccessUrl] = useState<string>();
-  const [phoneSheet, setPhoneSheet] = useState<PhoneSheet>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [confirmClose, setConfirmClose] = useState(false);
-  const [closeIntent, setCloseIntent] = useState<'close' | 'note'>('close');
   const [failure, setFailure] = useState<{ e: unknown; fallback: string }>();
   const [reading, setReading] = useState(false);
   const [madePublic, setMadePublic] = useState(false);
@@ -155,6 +164,15 @@ export function FileCardModal({
       fileView === 'html' ||
       fileView === 'text');
   const contentQuery = useLibraryFileContent(id, previewable);
+  const noteSource = useMemo(() => {
+    const content = contentQuery.data?.content;
+    if (!note || content === undefined || contentQuery.data?.tooLarge) return undefined;
+    try {
+      return decodeText(bytesFromBase64(content));
+    } catch {
+      return undefined;
+    }
+  }, [contentQuery.data, note]);
 
   const fileExtension = extensionOf(file?.fileName ?? '').toLowerCase();
   const imagePreview =
@@ -177,6 +195,7 @@ export function FileCardModal({
   const tasks = fileTasks?.tasks ?? [];
   const heldByTasks = tasks.length;
   const firstTaskId = Number(tasks[0]?.taskId ?? 0);
+  const firstTaskTitle = (tasks[0]?.title ?? '').trim();
 
   const carried = useMemo(() => (file?.topics ?? []) as FileTopic[], [file]);
   const merge = (dictionary: FileTopic[], want: (topic: FileTopic) => boolean) => {
@@ -222,40 +241,43 @@ export function FileCardModal({
   const shownTopics = normalizedTopicSearch
     ? topicChips.filter((topic) => (topic.name ?? '').toLowerCase().includes(normalizedTopicSearch))
     : topicChips;
-  const shownNewTopics = normalizedTopicSearch
-    ? newTopics.filter((topic) => topic.toLowerCase().includes(normalizedTopicSearch))
-    : newTopics;
   const canCreateTopic =
     writable &&
     !!normalizedTopicSearch &&
-    !topicChips.some(
-      (topic) => (topic.name ?? '').trim().toLowerCase() === normalizedTopicSearch,
-    ) &&
-    !newTopics.some((topic) => topic.toLowerCase() === normalizedTopicSearch);
-  const pendingTopics = useMemo(() => {
-    const typed = topicSearch.trim();
-    return canCreateTopic && typed ? [...newTopics, typed] : newTopics;
-  }, [canCreateTopic, newTopics, topicSearch]);
+    !topicChips.some((topic) => (topic.name ?? '').trim().toLowerCase() === normalizedTopicSearch);
 
   useEffect(() => {
     if (!file) return;
     setName(file.fileName ?? '');
     setSelected((file.topics ?? []).map((topic) => Number(topic.id)));
-    setNewTopics([]);
     setTopicSearch('');
-    setProjectsOpen(false);
-    setTopicsOpen(false);
-    setAccessOpen(false);
+    setRenaming(false);
+    setMenuOpen(false);
+    setMenuSection(null);
     setAccessUrl(undefined);
     setMadePublic(false);
-    setPhoneSheet(null);
     // The form resets only when another file opens, not on background revalidation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file?.id]);
 
   useEffect(() => {
-    setPhoneSheet(null);
-  }, [id, phone]);
+    if (!renaming) setName(file?.fileName ?? '');
+    // Only a fresh server name refills the header; the draft is never overwritten mid-edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file?.fileName]);
+
+  useEffect(() => {
+    if (!renaming) return;
+    const frame = window.requestAnimationFrame(() => {
+      nameInput.current?.focus();
+      nameInput.current?.select();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [renaming]);
+
+  useEffect(() => {
+    if (!menuOpen) setMenuSection(null);
+  }, [menuOpen]);
 
   useEffect(() => {
     return () => {
@@ -271,26 +293,49 @@ export function FileCardModal({
     };
   }, [phone]);
 
-  const dirty = useMemo(() => {
-    if (!file) return false;
-    const before = new Set((file.topics ?? []).map((topic) => Number(topic.id)));
-    const after = new Set(selected);
-    const sameTopics =
-      before.size === after.size && [...before].every((topicId) => after.has(topicId));
-    return name !== (file.fileName ?? '') || !sameTopics || pendingTopics.length > 0;
-  }, [file, name, pendingTopics, selected]);
+  // Every edit saves at once: the server's own topic set is the base, never a staged draft.
+  const serverTopicIds = () => (file?.topics ?? []).map((topic) => Number(topic.id));
+  const commit = async (
+    patch: { fileName?: string; topicIds?: number[]; newTopics?: string[] },
+    fallback: string,
+  ) => {
+    if (!file) return;
+    setFailure(undefined);
+    try {
+      await updateFile.mutateAsync({
+        id,
+        fileName: patch.fileName ?? file.fileName ?? '',
+        topicIds: patch.topicIds ?? serverTopicIds(),
+        newTopics: patch.newTopics ?? [],
+      });
+      const fresh = await refetch();
+      const saved = fresh.data?.file;
+      if (saved) {
+        setSelected((saved.topics ?? []).map((topic) => Number(topic.id)));
+        setName(saved.fileName ?? '');
+      } else {
+        showMessage('refresh needed', 'error');
+      }
+    } catch (saveError) {
+      setFailure({ e: saveError, fallback });
+      setSelected(serverTopicIds());
+      setName(file.fileName ?? '');
+    }
+  };
+
+  const toggleTopic = (topicId: number) => {
+    const next = selected.includes(topicId)
+      ? selected.filter((value) => value !== topicId)
+      : [...selected, topicId];
+    setSelected(next);
+    void commit({ topicIds: next }, "couldn't save");
+  };
 
   const addSearchedTopic = () => {
     const value = topicSearch.trim();
     if (!canCreateTopic || !value) return;
-    setNewTopics((current) => [...current, value]);
     setTopicSearch('');
-  };
-  const closeTopics = () => {
-    if (canCreateTopic) addSearchedTopic();
-    setTopicSearch('');
-    setTopicsOpen(false);
-    setPhoneSheet(null);
+    void commit({ topicIds: selected, newTopics: [value] }, "couldn't add topic");
   };
 
   const applyRole = async (projectTopicId: number, roleId: number) => {
@@ -303,47 +348,26 @@ export function FileCardModal({
     }
   };
 
-  const requestClose = () => {
-    if (dirty) {
-      setCloseIntent('close');
-      setConfirmClose(true);
-      return;
-    }
-    onClose();
+  const startRename = () => {
+    setName(file?.fileName ?? '');
+    renameSettled.current = false;
+    setMenuOpen(false);
+    setRenaming(true);
   };
-  const openNote = () => {
-    if (dirty) {
-      setCloseIntent('note');
-      setConfirmClose(true);
+  const finishRename = (save: boolean) => {
+    if (renameSettled.current) return;
+    renameSettled.current = true;
+    setRenaming(false);
+    const next = name.trim();
+    if (!save || !next || next === (file?.fileName ?? '')) {
+      setName(file?.fileName ?? '');
       return;
     }
-    navigate(notePath(id));
+    setName(next);
+    void commit({ fileName: next }, "couldn't rename");
   };
 
-  const save = async () => {
-    setFailure(undefined);
-    try {
-      await updateFile.mutateAsync({
-        id,
-        fileName: name.trim(),
-        topicIds: selected,
-        newTopics: pendingTopics,
-      });
-      const fresh = await refetch();
-      const saved = fresh.data?.file;
-      if (saved) {
-        setName(saved.fileName ?? '');
-        setSelected((saved.topics ?? []).map((topic) => Number(topic.id)));
-        setNewTopics([]);
-        setTopicSearch('');
-        showMessage('saved', 'success');
-      } else {
-        showMessage('refresh needed', 'error');
-      }
-    } catch (saveError) {
-      setFailure({ e: saveError, fallback: "couldn't save" });
-    }
-  };
+  const openNote = () => navigate(notePath(id));
 
   const remove = async () => {
     setFailure(undefined);
@@ -395,14 +419,14 @@ export function FileCardModal({
     }
   };
 
-  // The preview yields height first: the meta rows and the action bar always fit whole.
-  const previewHeight = phone ? 'h-80' : 'h-96';
+  // The preview takes every pixel the header, the filed line and the foot leave.
+  const previewBox = 'flex min-h-40 flex-1 flex-col';
   const filePlate = file ? (
     <div
-      className={`${previewHeight} flex min-h-40 shrink flex-col items-center justify-center gap-0.5 border-b border-borderColor bg-pageBg`}
+      className={`${previewBox} items-center justify-center gap-0.5 border-b border-borderColor bg-pageBg`}
     >
       <Text component='span' className='font-bold uppercase'>
-        {extensionOf(name || file.fileName || '')}
+        {extensionOf(file.fileName || '')}
       </Text>
       <Text size='micro' variant='label' component='span'>
         {formatBytes(Number(file.sizeBytes ?? 0))}
@@ -410,58 +434,55 @@ export function FileCardModal({
     </div>
   ) : null;
 
-  const rowClass = `${phone ? 'min-h-11' : ''} items-baseline py-2 [&>span:first-child]:min-w-0 [&>span:first-child]:flex-1`;
-  const actionClass = phone ? 'min-h-11 -my-2 px-2' : '';
+  const touch = phone ? 'min-h-11' : '';
+  // `Button asChild` renders an <a>: without its own flex box the label sits on the top edge.
+  const barButton = `!inline-flex items-center justify-center whitespace-nowrap ${touch}`;
 
-  // One strip for the card and the full view: sheet tabs scroll sideways on one line.
+  // Sheet tabs are quiet words on one line that scrolls sideways; the full view adds its close.
   const renderPreviewControls = (
     full: boolean,
     { tabs, activeTab, onTabChange, note: rowsNote }: FileContentControls,
-  ) => (
-    <div className='flex min-h-9 shrink-0 items-center gap-2 border-b border-hairline px-3 py-1.5'>
-      <div className='min-w-0 flex-1 overflow-x-auto'>
-        {tabs.length > 1 && (
-          <ChipRow className='flex-nowrap'>
-            {tabs.map((tab) => (
-              <Chip
-                key={tab.name}
-                selected={tab.index === activeTab}
-                pressed={tab.index === activeTab}
-                className={phone ? 'min-h-11' : undefined}
-                onClick={() => onTabChange(tab.index)}
-              >
-                {tab.name}
-              </Chip>
-            ))}
-          </ChipRow>
+  ) => {
+    const hasTabs = tabs.length > 1;
+    if (!full && !hasTabs && !rowsNote) return null;
+    return (
+      <div className='flex min-h-9 shrink-0 items-center gap-2 border-b border-hairline px-3'>
+        <div className='flex min-w-0 flex-1 flex-nowrap items-center gap-4 overflow-x-auto'>
+          {hasTabs &&
+            tabs.map((tab) => {
+              const active = tab.index === activeTab;
+              return (
+                <Button
+                  key={tab.name}
+                  size='xs'
+                  variant='underline'
+                  aria-pressed={active}
+                  className={`shrink-0 !px-0 whitespace-nowrap underline-offset-2 ${
+                    active ? 'text-textColor' : '!no-underline text-labelColor'
+                  } ${phone ? 'min-h-11' : 'min-h-8'}`}
+                  onClick={() => onTabChange(tab.index)}
+                >
+                  {tab.name}
+                </Button>
+              );
+            })}
+        </div>
+        {rowsNote && (
+          <Text size='micro' variant='label' component='span' className='shrink-0'>
+            {rowsNote}
+          </Text>
+        )}
+        {full && (
+          <Close
+            className={`${phone ? 'size-11 p-3.5' : ''} shrink-0`}
+            onClick={() => setFullView(false)}
+          />
         )}
       </div>
-      {rowsNote && (
-        <Text size='micro' variant='label' component='span' className='shrink-0'>
-          {rowsNote}
-        </Text>
-      )}
-      {full ? (
-        <Close
-          className={`${phone ? 'size-11 p-3.5' : ''} shrink-0`}
-          onClick={() => setFullView(false)}
-        />
-      ) : (
-        <Button
-          size='xs'
-          variant='underline'
-          className={`${actionClass} shrink-0`}
-          onClick={() => setFullView(true)}
-        >
-          full screen
-        </Button>
-      )}
-    </div>
-  );
-  const roleByProject = new Map(inProjects.map((project) => [project.id, project.role]));
-  const losingRoles = inProjects.filter(
-    (project) => !selected.includes(project.id) && project.role && project.role.roleId > 0,
-  );
+    );
+  };
+
+  const chipsBusy = !writable || updateFile.isPending;
 
   const projectsEditor = (
     <div className='flex flex-col gap-2'>
@@ -474,15 +495,9 @@ export function FileCardModal({
               key={projectId}
               selected={selectedProject}
               pressed={selectedProject}
-              disabled={!writable}
+              disabled={chipsBusy}
               className={phone ? 'min-h-11' : undefined}
-              onClick={() =>
-                setSelected((current) =>
-                  current.includes(projectId)
-                    ? current.filter((value) => value !== projectId)
-                    : [...current, projectId],
-                )
-              }
+              onClick={() => toggleTopic(projectId)}
             >
               {project.name}
               <ProjectArchiveMark project={project} />
@@ -495,11 +510,6 @@ export function FileCardModal({
           </Text>
         )}
       </ChipRow>
-      {!!losingRoles.length && (
-        <Text size='micro' variant='error'>
-          role drops
-        </Text>
-      )}
       {inProjects
         .filter((project) => selected.includes(project.id))
         .map((project) => (
@@ -539,33 +549,21 @@ export function FileCardModal({
               key={topicId}
               selected={selectedTopic}
               pressed={selectedTopic}
-              disabled={!writable}
+              disabled={chipsBusy}
               className={phone ? 'min-h-11' : undefined}
-              onClick={() =>
-                setSelected((current) =>
-                  current.includes(topicId)
-                    ? current.filter((value) => value !== topicId)
-                    : [...current, topicId],
-                )
-              }
+              onClick={() => toggleTopic(topicId)}
             >
               {topic.name}
             </Chip>
           );
         })}
-        {shownNewTopics.map((topic) => (
-          <Chip
-            key={topic}
-            selected
-            disabled={!writable}
-            className={phone ? 'min-h-11' : undefined}
-            onClick={() => setNewTopics((current) => current.filter((value) => value !== topic))}
-          >
-            {topic}
-          </Chip>
-        ))}
         {canCreateTopic && (
-          <Chip dashed className={phone ? 'min-h-11' : undefined} onClick={addSearchedTopic}>
+          <Chip
+            dashed
+            disabled={updateFile.isPending}
+            className={phone ? 'min-h-11' : undefined}
+            onClick={addSearchedTopic}
+          >
             + {topicSearch.trim()}
           </Chip>
         )}
@@ -573,23 +571,205 @@ export function FileCardModal({
     </div>
   );
 
-  const extension = extensionOf(name || file?.fileName || '').toLowerCase();
-  const meta = file
-    ? [
-        extension,
-        formatBytes(Number(file.sizeBytes ?? 0)),
-        file.uploadedBy ? who(file.uploadedBy).label : '',
-        formatDay(file.createdAt ?? undefined),
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : '';
+  const accessActions = (
+    <>
+      {publishable && !published && (
+        <Button
+          size='xs'
+          variant='underline'
+          className={`self-start ${touch}`}
+          disabled={copyToMedia.isPending}
+          onClick={() => void makePublic()}
+        >
+          {copyToMedia.isPending ? 'making public…' : 'make public'}
+        </Button>
+      )}
+    </>
+  );
+
+  const projectsWord = selectedProjects.map((project) => project.name).join(', ');
+  const topicsWord = selectedTopics.map((topic) => topic.name).join(', ');
+
+  // One menu line: the word on the left, its current value small on the right.
+  const itemClass = `!flex w-full items-center justify-between gap-3 !px-0 text-left ${
+    phone ? 'min-h-11' : 'min-h-8'
+  }`;
+  const itemValue = (value: string) => (
+    <Text size='micro' variant='label' component='span' className='min-w-0 truncate normal-case'>
+      {value}
+    </Text>
+  );
+  const menuEntry = (section: Exclude<MenuSection, null>, value: string, body: ReactNode) =>
+    writable ? (
+      <div key={section}>
+        <Button
+          size='sm'
+          variant='simpleReverse'
+          aria-expanded={menuSection === section}
+          className={itemClass}
+          onClick={() => setMenuSection((open) => (open === section ? null : section))}
+        >
+          <span>{section}</span>
+          {menuSection !== section && itemValue(value)}
+        </Button>
+        {menuSection === section && <div className='pb-2'>{body}</div>}
+      </div>
+    ) : (
+      <div key={section} className={`${itemClass} uppercase`}>
+        <Text size='micro' tracking='label' component='span'>
+          {section}
+        </Text>
+        {itemValue(value)}
+      </div>
+    );
+  const separator = <div className='my-1 border-t border-hairline' />;
+
+  const menu = file ? (
+    <div className='flex flex-col'>
+      {menuEntry('projects', projectsWord || 'none', projectsEditor)}
+      {menuEntry('topics', topicsWord || 'none', topicsEditor)}
+      {menuEntry(
+        'access',
+        accessWord,
+        <div className='flex flex-col gap-2'>
+          {accessActions}
+          <FileAccessSection
+            file={file}
+            writable={writable}
+            phone={phone}
+            onLinkChange={setAccessUrl}
+          />
+        </div>,
+      )}
+      {!writable && (accessLevel === 'link' || (publishable && !published)) && (
+        <div className='flex items-center gap-2 pb-1'>
+          {accessActions}
+          {accessLevel === 'link' && (
+            <Button size='xs' variant='underline' className={touch} onClick={copyKnownLink}>
+              copy link
+            </Button>
+          )}
+        </div>
+      )}
+      {writable && (
+        <>
+          {separator}
+          <Button size='sm' variant='simpleReverse' className={itemClass} onClick={startRename}>
+            <span>rename</span>
+          </Button>
+        </>
+      )}
+      {heldByTasks > 0 && firstTaskId > 0 && (
+        <Button asChild size='sm' variant='simpleReverse' className={itemClass}>
+          <Link to={`/tasks/${firstTaskId}`} target='_blank' rel='noopener noreferrer'>
+            <span className='min-w-0 truncate normal-case'>{firstTaskTitle || 'task'}</span>
+            {itemValue(heldByTasks > 1 ? `task +${heldByTasks - 1}` : 'task')}
+          </Link>
+        </Button>
+      )}
+      {writable && heldByTasks === 0 && (
+        <>
+          {separator}
+          <Button
+            size='sm'
+            variant='simpleReverse'
+            className={`${itemClass} !text-error`}
+            disabled={deleteFile.isPending}
+            onClick={() => {
+              setMenuOpen(false);
+              setConfirmDelete(true);
+            }}
+          >
+            <span>delete</span>
+          </Button>
+        </>
+      )}
+    </div>
+  ) : null;
+
+  // `open` does one thing per type; it is hidden when the file has nothing to open into.
+  const openAction = note
+    ? openNote
+    : readable
+      ? () => setReading(true)
+      : previewable
+        ? () => setFullView(true)
+        : imagePreview
+          ? () => viewer.openAt(0)
+          : undefined;
+  const openHref = !openAction && file?.url ? file.url : undefined;
+
+  const filed = [
+    ['projects', projectsWord],
+    ['topics', topicsWord],
+  ].filter(([, value]) => !!value);
+
+  let preview: ReactNode = filePlate;
+  if (file && note && noteSource !== undefined) {
+    preview = (
+      <div
+        className={`${previewBox} overflow-y-auto overscroll-contain border-b border-borderColor px-3 py-2`}
+      >
+        {noteSource.trim() ? (
+          <MarkdownView source={noteSource} />
+        ) : (
+          <Text size='micro' variant='label'>
+            empty
+          </Text>
+        )}
+      </div>
+    );
+  } else if (file && previewable) {
+    preview = (
+      <div className={`${previewBox} border-b border-borderColor`}>
+        <FileContentViewer
+          file={file}
+          content={contentQuery.data?.content}
+          tooLarge={contentQuery.data?.tooLarge}
+          isLoading={contentQuery.isLoading}
+          isError={contentQuery.isError}
+          isFetching={contentQuery.isFetching}
+          onRetry={() => contentQuery.refetch()}
+          bodyClassName='min-h-0 flex-1 overflow-auto bg-bgColor'
+          renderControls={(controls) => renderPreviewControls(false, controls)}
+        />
+      </div>
+    );
+  } else if (file && readable && file.url) {
+    preview = (
+      <FilePdfPreview
+        url={file.url}
+        urlsExpireAt={file.urlsExpireAt ?? null}
+        fallback={filePlate}
+        className='min-h-40 flex-1'
+        onOpen={() => setReading(true)}
+      />
+    );
+  } else if (file && imagePreview) {
+    preview = (
+      <Button
+        type='button'
+        variant='default'
+        aria-label='open picture'
+        onClick={() => viewer.openAt(0)}
+        className={`${previewBox} !flex w-full cursor-zoom-in items-center justify-center overflow-hidden border-b border-borderColor bg-pageBg`}
+      >
+        <img src={file.previewUrl} alt='' className='size-full min-h-0 object-contain' />
+      </Button>
+    );
+  }
 
   return (
     <ConfirmationModal
       open
       onOpenChange={(open) => {
-        if (!open) requestClose();
+        if (open) return;
+        // Esc while renaming cancels the rename, not the card.
+        if (renaming) {
+          finishRename(false);
+          return;
+        }
+        onClose();
       }}
       onConfirm={onClose}
       title={file?.fileName || 'file'}
@@ -623,398 +803,128 @@ export function FileCardModal({
         </div>
       ) : (
         <div
-          className={`${phone ? 'h-full' : '-m-2.5 max-h-[calc(90vh-2px)]'} flex min-h-0 flex-col bg-bgColor`}
+          className={`${phone ? 'h-full' : '-m-2.5 h-[calc(90vh-2px)]'} flex min-h-0 flex-col bg-bgColor`}
         >
           <div
-            className={`sticky top-0 z-[1] grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b border-borderColor bg-bgColor px-3 ${
-              phone
-                ? 'pt-[env(safe-area-inset-top)] pb-1.5'
-                : 'py-2 md:grid-cols-[minmax(0,1fr)_auto_auto]'
+            className={`flex shrink-0 items-center gap-2 border-b border-borderColor bg-bgColor px-3 ${
+              phone ? 'pt-[env(safe-area-inset-top)]' : 'py-1.5'
             }`}
           >
-            <Input
-              name='fileName'
-              value={name}
-              readOnly={!writable}
-              aria-label='file name'
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
-              className={`${phone ? 'min-h-11' : 'min-h-0'} border-0 border-b border-transparent bg-transparent px-0 py-0 font-bold focus:border-textColor read-only:text-labelColor`}
-            />
+            {renaming ? (
+              <Input
+                ref={nameInput}
+                name='fileName'
+                value={name}
+                aria-label='file name'
+                onChange={(event: ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
+                onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    finishRename(true);
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    finishRename(false);
+                  }
+                }}
+                onBlur={() => finishRename(true)}
+                className={`${phone ? 'min-h-11' : 'min-h-8'} min-w-0 flex-1 font-bold`}
+              />
+            ) : (
+              <Text
+                component='span'
+                title={name || file.fileName || ''}
+                className={`${phone ? 'min-h-11' : 'min-h-8'} flex min-w-0 flex-1 items-center font-bold`}
+              >
+                <span className='truncate'>{name || file.fileName}</span>
+              </Text>
+            )}
+            <GenericPopover
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
+              noTail
+              className={phone ? 'w-[min(360px,calc(100vw-16px))]' : 'w-[320px]'}
+              triggerProps={{
+                'aria-label': 'more',
+                className: `flex shrink-0 items-center justify-center ${phone ? 'size-11' : 'size-8'}`,
+              }}
+              contentProps={{
+                align: 'end',
+                sideOffset: 4,
+                // Rename takes the focus into the header field; the trigger must not steal it back.
+                onCloseAutoFocus: (event) => {
+                  if (renaming) event.preventDefault();
+                },
+              }}
+              openElement={
+                <Text component='span' aria-hidden className='leading-none'>
+                  ⋯
+                </Text>
+              }
+            >
+              {menu}
+            </GenericPopover>
+            <Close className={`${phone ? 'size-11 p-3.5' : ''} shrink-0`} onClick={onClose} />
+          </div>
+
+          {filed.length > 0 && (
             <Text
               size='micro'
               variant='label'
-              component='span'
-              className={`truncate ${phone ? 'col-span-2 row-start-2' : 'md:col-auto'}`}
+              tracking='label'
+              className='flex shrink-0 flex-wrap gap-x-1.5 px-3 pt-2 uppercase'
             >
-              {meta}
+              {filed.map(([label, value], index) => (
+                <span key={label} className='flex gap-1.5'>
+                  {index > 0 && <span>·</span>}
+                  <span>
+                    {label} <span className='text-textColor'>{value}</span>
+                  </span>
+                </span>
+              ))}
             </Text>
-            <Close
-              className={`${phone ? 'col-start-2 row-start-1 size-11 p-3.5' : ''} ml-auto`}
-              onClick={requestClose}
-            />
+          )}
+
+          <div className={`flex min-h-0 flex-1 flex-col ${filed.length > 0 ? 'pt-2' : ''}`}>
+            {preview}
           </div>
 
-          <div className='flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain'>
-            {previewable ? (
-              <div
-                className={`${phone ? 'h-[60vh]' : 'h-[70vh]'} flex min-h-40 shrink flex-col border-b border-borderColor`}
-              >
-                <FileContentViewer
-                  file={file}
-                  content={contentQuery.data?.content}
-                  tooLarge={contentQuery.data?.tooLarge}
-                  isLoading={contentQuery.isLoading}
-                  isError={contentQuery.isError}
-                  isFetching={contentQuery.isFetching}
-                  onRetry={() => contentQuery.refetch()}
-                  bodyClassName='min-h-0 flex-1 overflow-auto bg-bgColor'
-                  renderControls={(controls) => renderPreviewControls(false, controls)}
-                />
-              </div>
-            ) : readable && file.url ? (
-              <FilePdfPreview
-                url={file.url}
-                urlsExpireAt={file.urlsExpireAt ?? null}
-                fallback={filePlate}
-                className={`${previewHeight} min-h-40 shrink`}
-                onOpen={() => setReading(true)}
-              />
-            ) : imagePreview ? (
-              <Button
-                type='button'
-                variant='default'
-                aria-label='open picture'
-                onClick={() => viewer.openAt(0)}
-                className={`${previewHeight} flex min-h-40 w-full shrink cursor-zoom-in justify-center border-b border-borderColor bg-pageBg`}
-              >
-                <img src={file.previewUrl} alt='' className='size-full object-contain' />
-              </Button>
-            ) : (
-              filePlate
-            )}
-
-            <div className='shrink-0 bg-bgColor px-3'>
-              <Row
-                className={rowClass}
-                label={
-                  <div className='grid min-w-0 grid-cols-1 gap-1 md:flex md:items-baseline md:gap-2'>
-                    <Text
-                      size='micro'
-                      variant='label'
-                      tracking='label'
-                      component='span'
-                      className='uppercase md:w-16 md:flex-none'
-                    >
-                      projects
-                    </Text>
-                    <div className='min-w-0 md:flex-1'>
-                      {projectsOpen && !phone ? (
-                        projectsEditor
-                      ) : (
-                        <ChipRow>
-                          {selectedProjects.map((project) => {
-                            const projectId = Number(project.id);
-                            const role = roleByProject.get(projectId);
-                            return (
-                              <Chip key={projectId} selected>
-                                {project.name}
-                                {role?.roleId ? ` · ${role.roleName || `#${role.roleId}`}` : ''}
-                                <ProjectArchiveMark project={project} />
-                              </Chip>
-                            );
-                          })}
-                          {!selectedProjects.length && (
-                            <Text size='micro' variant='label' component='span'>
-                              none
-                            </Text>
-                          )}
-                        </ChipRow>
-                      )}
-                    </div>
-                  </div>
-                }
-                value={
-                  writable ? (
-                    <Button
-                      size='xs'
-                      variant='underline'
-                      className={actionClass}
-                      onClick={() =>
-                        phone ? setPhoneSheet('projects') : setProjectsOpen((open) => !open)
-                      }
-                    >
-                      {!phone && projectsOpen ? 'done' : 'edit'}
-                    </Button>
-                  ) : undefined
-                }
-              />
-
-              <Row
-                className={rowClass}
-                label={
-                  <div className='grid min-w-0 grid-cols-1 gap-1 md:flex md:items-baseline md:gap-2'>
-                    <Text
-                      size='micro'
-                      variant='label'
-                      tracking='label'
-                      component='span'
-                      className='uppercase md:w-16 md:flex-none'
-                    >
-                      topics
-                    </Text>
-                    <div className='min-w-0 md:flex-1'>
-                      {topicsOpen && !phone ? (
-                        topicsEditor
-                      ) : (
-                        <ChipRow>
-                          {selectedTopics.map((topic) => (
-                            <Chip key={topic.id} selected>
-                              {topic.name}
-                            </Chip>
-                          ))}
-                          {newTopics.map((topic) => (
-                            <Chip key={topic} selected>
-                              {topic}
-                            </Chip>
-                          ))}
-                          {!selectedTopics.length && !newTopics.length && (
-                            <Text size='micro' variant='label' component='span'>
-                              none
-                            </Text>
-                          )}
-                        </ChipRow>
-                      )}
-                    </div>
-                  </div>
-                }
-                value={
-                  writable ? (
-                    <Button
-                      size='xs'
-                      variant='underline'
-                      className={actionClass}
-                      onClick={() => {
-                        if (phone) {
-                          setPhoneSheet('topics');
-                        } else if (topicsOpen) {
-                          closeTopics();
-                        } else {
-                          setTopicsOpen(true);
-                        }
-                      }}
-                    >
-                      {!phone && topicsOpen ? 'done' : 'edit'}
-                    </Button>
-                  ) : undefined
-                }
-              />
-
-              <Row
-                className={rowClass}
-                label={
-                  <div className='grid min-w-0 grid-cols-1 gap-1 md:flex md:items-baseline md:gap-2'>
-                    <Text
-                      size='micro'
-                      variant='label'
-                      tracking='label'
-                      component='span'
-                      className='uppercase md:w-16 md:flex-none'
-                    >
-                      access
-                    </Text>
-                    <div className='min-w-0 md:flex-1'>
-                      {accessOpen ? (
-                        <FileAccessSection
-                          file={file}
-                          writable={writable}
-                          phone={phone}
-                          onLinkChange={setAccessUrl}
-                        />
-                      ) : (
-                        <Text size='micro' component='span'>
-                          {accessWord}
-                        </Text>
-                      )}
-                    </div>
-                  </div>
-                }
-                value={
-                  writable || accessLevel === 'link' || (publishable && !published) ? (
-                    <div className='flex items-baseline gap-2'>
-                      {publishable && !published && (
-                        <Button
-                          size='xs'
-                          variant='underline'
-                          className={actionClass}
-                          disabled={copyToMedia.isPending}
-                          onClick={() => void makePublic()}
-                        >
-                          {copyToMedia.isPending ? 'making public…' : 'make public'}
-                        </Button>
-                      )}
-                      {accessLevel === 'link' && (
-                        <Button
-                          size='xs'
-                          variant='underline'
-                          className={actionClass}
-                          onClick={copyKnownLink}
-                        >
-                          copy link
-                        </Button>
-                      )}
-                      {writable && (
-                        <Button
-                          size='xs'
-                          variant='underline'
-                          className={actionClass}
-                          onClick={() => setAccessOpen((open) => !open)}
-                        >
-                          {accessOpen ? 'done' : 'edit'}
-                        </Button>
-                      )}
-                    </div>
-                  ) : undefined
-                }
-              />
+          {failure && (
+            <div className='mx-3 mt-2 shrink-0 border border-error px-2.5 py-2'>
+              <Text size='micro'>
+                <FailureText e={failure.e} fallback={failure.fallback} />
+              </Text>
             </div>
-
-            {failure && (
-              <div className='mx-3 mb-3 shrink-0 border border-error px-2.5 py-2'>
-                <Text size='micro'>
-                  <FailureText e={failure.e} fallback={failure.fallback} />
-                </Text>
-              </div>
-            )}
-          </div>
+          )}
 
           <div
-            className={`sticky bottom-0 flex shrink-0 flex-wrap items-center gap-1.5 border-t border-borderColor bg-bgColor px-3 pt-2 ${
+            className={`flex shrink-0 items-center gap-2 border-t border-borderColor bg-bgColor px-3 pt-2 ${
               phone ? 'pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'pb-2'
             }`}
           >
-            {file.downloadUrl ? (
-              <Button asChild size='sm' variant='main' className={phone ? 'min-h-11' : undefined}>
-                <a href={file.downloadUrl}>download</a>
+            {openAction ? (
+              <Button size='sm' variant='underline' className={barButton} onClick={openAction}>
+                open
               </Button>
-            ) : (
-              <Button size='sm' variant='main' disabled className={phone ? 'min-h-11' : undefined}>
-                download
-              </Button>
-            )}
-            {readable && (
-              <Button
-                size='sm'
-                variant='secondary'
-                className={phone ? 'min-h-11' : undefined}
-                onClick={() => setReading(true)}
-              >
-                read
-              </Button>
-            )}
-            {note && (
-              <Button
-                size='sm'
-                variant='secondary'
-                className={phone ? 'min-h-11' : undefined}
-                onClick={openNote}
-              >
-                open the note
-              </Button>
-            )}
-            {file.url && (
-              <Button
-                asChild
-                size='sm'
-                variant='secondary'
-                className={phone ? 'min-h-11' : undefined}
-              >
-                <a href={file.url} target='_blank' rel='noopener noreferrer'>
+            ) : openHref ? (
+              <Button asChild size='sm' variant='underline' className={barButton}>
+                <a href={openHref} target='_blank' rel='noopener noreferrer'>
                   open
                 </a>
               </Button>
-            )}
-            {writable && dirty && (
-              <Button
-                size='sm'
-                variant='secondary'
-                className={phone ? 'min-h-11' : undefined}
-                disabled={updateFile.isPending}
-                onClick={save}
-              >
-                {updateFile.isPending ? 'saving…' : 'save'}
-              </Button>
-            )}
-            <div className='ml-auto flex items-center gap-1.5'>
-              {!writable && (
-                <Text size='micro' variant='label' component='span'>
-                  read-only
-                </Text>
-              )}
-              {writable && heldByTasks > 0 && firstTaskId > 0 && (
-                <Button
-                  asChild
-                  size='sm'
-                  variant='secondary'
-                  className={phone ? 'min-h-11' : undefined}
-                >
-                  <Link to={`/tasks/${firstTaskId}`} target='_blank' rel='noopener noreferrer'>
-                    in task #{firstTaskId}
-                    {heldByTasks > 1 ? ` +${heldByTasks - 1}` : ''}
-                  </Link>
+            ) : null}
+            <div className='ml-auto'>
+              {file.downloadUrl ? (
+                <Button asChild size='sm' variant='main' className={barButton}>
+                  <a href={file.downloadUrl}>download</a>
                 </Button>
-              )}
-              {writable && (
-                <Button
-                  size='sm'
-                  variant='secondary'
-                  className={phone ? 'min-h-11' : undefined}
-                  disabled={deleteFile.isPending || heldByTasks > 0}
-                  title={heldByTasks > 0 ? 'file in task' : undefined}
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  delete
+              ) : (
+                <Button size='sm' variant='main' disabled className={barButton}>
+                  download
                 </Button>
               )}
             </div>
           </div>
         </div>
-      )}
-
-      {phone && file && (
-        <>
-          <Drawer
-            side='bottom'
-            open={phoneSheet === 'projects'}
-            onOpenChange={(open) => !open && setPhoneSheet(null)}
-            title='projects'
-            footer={
-              <Button
-                variant='main'
-                className='min-h-11 flex-1'
-                onClick={() => setPhoneSheet(null)}
-              >
-                done
-              </Button>
-            }
-          >
-            {projectsEditor}
-          </Drawer>
-          <Drawer
-            side='bottom'
-            open={phoneSheet === 'topics'}
-            onOpenChange={(open) => {
-              if (!open) closeTopics();
-            }}
-            title='topics'
-            footer={
-              <Button variant='main' className='min-h-11 flex-1' onClick={closeTopics}>
-                done
-              </Button>
-            }
-          >
-            {topicsEditor}
-          </Drawer>
-        </>
       )}
 
       {previewable && file && (
@@ -1053,18 +963,6 @@ export function FileCardModal({
           onIndexChange={viewer.onIndexChange}
         />
       )}
-
-      <ConfirmationModal
-        open={confirmClose}
-        onOpenChange={setConfirmClose}
-        onConfirm={() => (closeIntent === 'note' ? navigate(notePath(id)) : onClose())}
-        title='close without saving'
-        confirmLabel={closeIntent === 'note' ? 'open the note' : 'close'}
-        cancelLabel='stay'
-        width='sm'
-      >
-        <Text>Unsaved changes will be lost.</Text>
-      </ConfirmationModal>
 
       <ConfirmationModal
         open={confirmDelete}
