@@ -691,6 +691,9 @@ export function LibraryBrowser({
   const renameFolder = (id: number, name: string) =>
     mutations.renameFolder.mutateAsync({ id, name });
   const [deletingFolder, setDeletingFolder] = useState<FolderNode | null>(null);
+  // The toolbar's «folder · rename» opens the name field in the headline; leaving the folder closes it.
+  const [renaming, setRenaming] = useState(false);
+  useEffect(() => setRenaming(false), [loc]);
   const deleteFolder = async (id: number) => {
     const parent = byId.get(id)?.parentId ?? 0;
     setBusy(true);
@@ -851,6 +854,16 @@ export function LibraryBrowser({
   const pending = uploader.pending;
   const selCount = selected.length + selectedFolders.length;
   const bulk = page && selCount > 0;
+  // The toolbar's «folder» menu: only inside a real folder the user may edit.
+  const openFolder =
+    page && mayWrite && !bulk && typeof loc === 'number' ? byId.get(loc) : undefined;
+  const folderActions = openFolder
+    ? {
+        onRename: () => setRenaming(true),
+        onMove: () => setMoving({ folder: openFolder }),
+        onDelete: () => setDeletingFolder(openFolder),
+      }
+    : undefined;
   const labelableCount =
     selected.filter((ref) => ref.source === 'file').length + selectedFolders.length;
   const bulkTopics = new Map<number, LabelTopic>();
@@ -1335,6 +1348,7 @@ export function LibraryBrowser({
       onUpload={canUpload ? openPicker : undefined}
       onNewFolder={canNewFolder ? startNewFolder : undefined}
       onNewNote={onNewNote}
+      folder={folderActions}
     >
       {uploadStatus('h-8')}
     </LibraryToolbar>
@@ -1632,11 +1646,10 @@ export function LibraryBrowser({
       loc={loc}
       byId={byId}
       phone={phone}
-      editable={page && mayWrite && !bulk}
+      renaming={renaming && !!openFolder}
+      onRenamingChange={setRenaming}
       onGo={go}
       onRename={renameFolder}
-      onDelete={(id) => setDeletingFolder(byId.get(id) ?? null)}
-      onMove={(folder) => setMoving({ folder })}
       drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
       extra={page && !bulk ? headlineTools : undefined}
     />
@@ -1662,6 +1675,7 @@ export function LibraryBrowser({
           onUpload={canUpload ? openPicker : undefined}
           onNewFolder={canNewFolder ? startNewFolder : undefined}
           onNewNote={onNewNote}
+          folder={folderActions}
         >
           {phoneStatus}
         </LibraryToolbar>
