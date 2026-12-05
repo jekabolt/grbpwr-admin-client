@@ -402,6 +402,12 @@ interface MediaViewerProps {
    * и `save` сразу кладёт копию.
    */
   onReplace?: (dataUrl: string, item: MediaViewerItem) => Promise<void>;
+  /**
+   * Rotate saves over the picture itself, without waiting: the viewer hands over the turned bytes
+   * and closes at once; the owner shows them and uploads in the background (the library). Absent:
+   * rotate goes to `onReplace` (no copy/replace question), else to a copy.
+   */
+  onRotate?: (dataUrl: string, item: MediaViewerItem) => void;
   /** A copy landed in the library (no `onSaveAsPicture`): the new media, for the owner's «saved». */
   onCopySaved?: (media: common_MediaFull, item: MediaViewerItem) => void;
   /** The picture's callouts (see `ViewerCallouts`); the viewer opens on them. */
@@ -519,6 +525,7 @@ export function MediaViewer({
   onUsageNavigate,
   onSaveAsPicture,
   onReplace,
+  onRotate,
   onCopySaved,
   callouts,
 }: MediaViewerProps) {
@@ -767,7 +774,7 @@ export function MediaViewer({
     [leaveMode, showMessage],
   );
 
-  const runSave = async (bake: () => Promise<string | null>) => {
+  const runSave = async (bake: () => Promise<string | null>, rotate = false) => {
     const item = items[safeIndex];
     if (!item || saving) return;
     setSaving(true);
@@ -783,12 +790,23 @@ export function MediaViewer({
       leaveMode();
       return;
     }
+    const baked = dataUrl;
+    // A turn is not an edit to keep a copy of: it replaces the picture (owner, 05.12).
+    if (rotate && onRotate) {
+      onRotate(baked, item);
+      leaveMode();
+      onOpenChange(false);
+      return;
+    }
+    if (rotate && onReplace) {
+      await settle(() => onReplace(baked, item));
+      return;
+    }
     if (onReplace) {
       setSaving(false);
       setChoice({ dataUrl, item });
       return;
     }
-    const baked = dataUrl;
     await settle(() => saveCopy(baked, item));
   };
 
@@ -797,7 +815,7 @@ export function MediaViewer({
     const item = items[safeIndex];
     if (!item) return;
     if (mode === 'rotate') {
-      void runSave(() => bakeRotation(item.src, rotation));
+      void runSave(() => bakeRotation(item.src, rotation), true);
       return;
     }
     void runSave(() =>

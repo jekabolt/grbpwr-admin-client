@@ -79,6 +79,11 @@ import {
   LIBRARY_ERROR_WORD,
 } from '../api/library';
 import { ItemThumb } from '../components/item-thumb';
+import {
+  usePendingPictures,
+  useReplacePicture,
+  withPendingPictures,
+} from '../hooks/useReplacePicture';
 import { useLibraryFacets } from '../hooks/useLibraryFacets';
 import { type FolderNode, isSystemFolder } from '../hooks/useLibraryFolders';
 import { useLibraryFolders } from '../hooks/useLibraryFolders';
@@ -443,7 +448,12 @@ export function LibraryBrowser({
   // Pick mode: «open» on a tile previews it without choosing it (host's onOpen, else our viewer).
   const viewer = useMediaViewer();
   const viewerMedia = useMemo(() => items.flatMap((i) => (i.media ? [i.media] : [])), [items]);
-  const viewerItems = useMemo(() => mediaFullListToViewerItems(viewerMedia), [viewerMedia]);
+  const pendingPictures = usePendingPictures();
+  const viewerItems = useMemo(
+    () => withPendingPictures(mediaFullListToViewerItems(viewerMedia), pendingPictures),
+    [viewerMedia, pendingPictures],
+  );
+  const replacePicture = useReplacePicture();
   const preview = (item: LibraryItem) => {
     if (onOpen) return onOpen(item);
     if (item.media) {
@@ -1845,6 +1855,7 @@ export function LibraryBrowser({
           open={viewer.open}
           onOpenChange={viewer.onOpenChange}
           onIndexChange={viewer.onIndexChange}
+          onRotate={(dataUrl, item) => item.meta?.id && replacePicture(item.meta.id, dataUrl)}
         />
       )}
       {page && (
