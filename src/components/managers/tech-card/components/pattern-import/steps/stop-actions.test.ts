@@ -182,4 +182,10 @@ describe('stage 2: one answer to "does this size wait for the operator"', () => 
     expect(piecesToUse([fam(size(4, { outcome: 'tiny' })), front, belt])).toBe(2);
     expect(piecesToUse([fam(size(7, { guard: held })), belt])).toBe(1);
   });
+
+  it('a size the operator marked absent waits for nobody: its region is used (stage 2)', () => {
+    const absent = size(4, { outcome: 'leak', operatorAbsent: { reason: 'not-in-piece' } });
+    expect(waitsForOperator(absent)).toBe(false);
+    expect(piecesToUse([fam(absent, size(5))])).toBe(1);
+  });
 });

@@ -1228,6 +1228,8 @@ export type PieceCandidate = {
    * acceptance overwrites for drawing.
    */
   ringOrigin?: 'fill' | 'ring';
+  /** The operator marked this size absent (PieceEdit 'absent-size'): no cut, nothing to wait for. */
+  operatorAbsent?: { reason: AbsentReason };
   /**
    * The stretches the operator's corner edits rebuilt (sheet frame), in order. Not read from the
    * PDF: marked in the DXF (pieces/operator-cut `unconfirmedStretches`).
@@ -1656,6 +1658,12 @@ export type PieceEdit =
    * geometry and warnings; `baseKind: 'fill'` = the fill outline the review switched to.
    */
   | { kind: 'accept-outline'; seed: SeedId; rank: number; key: string; baseKind?: 'fill' }
+  /**
+   * Stage 2: the operator says an open size has no outline to find — this piece has no such size
+   * (`not-in-piece`) or the file does not draw it (`not-in-file`). The size leaves the cut and is
+   * listed in the manifest's `absentSizes` with the reason (G25 takes it as decided).
+   */
+  | { kind: 'absent-size'; seed: SeedId; rank: number; reason: AbsentReason }
   | ({
       kind: 'corner';
       seed: SeedId;
@@ -2735,7 +2743,16 @@ export type ManifestSize = {
  * card size of a piece is a cut or is listed here. `printed-range` — the region prints «sizes X–Y»
  * and the size is outside it (pieces/printed-size-scope); `operator` — the operator marked the pair.
  */
-export type AbsentSize = { identity: PieceKey; token: string; why: 'printed-range' | 'operator' };
+/** Why the operator marked a size absent (PieceEdit 'absent-size'). */
+export type AbsentReason = 'not-in-piece' | 'not-in-file';
+
+export type AbsentSize = {
+  identity: PieceKey;
+  token: string;
+  why: 'printed-range' | 'operator';
+  /** The operator's reason (why 'operator' only). */
+  reason?: AbsentReason;
+};
 
 export type ManifestPiece = {
   identity: PieceKey;
@@ -3216,7 +3233,7 @@ export type WriteJob = {
   /** AP-replay: the run's answers, reproducible (manifest `replay`). */
   replay?: ReplayRecord;
   /** The pairs the operator marked as not in the file (manifest `absentSizes`, why 'operator'). */
-  absentSizes?: { identity: PieceKey; token: string }[];
+  absentSizes?: { identity: PieceKey; token: string; reason?: AbsentReason }[];
   /** STAGE 5: the operator's confirmations of soft checks (manifest `confirmations`). */
   confirmations?: CheckConfirmation[];
 };

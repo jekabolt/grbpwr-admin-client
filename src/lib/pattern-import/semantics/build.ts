@@ -864,6 +864,9 @@ function buildForMaterial(
     // an operator's ring (accepted as shown, or rebuilt at a corner) and a size derived from its
     // neighbours stay in the cut, marked where no ink confirms them (pieces/operator-cut)
     const mapped0 = sorted.flatMap((c0) => {
+      // a size the operator marked absent is no cut and no hole: it leaves this piece (G25 reads
+      // it from the manifest's absentSizes)
+      if (c0.operatorAbsent) return [];
       const c = cutOf(c0, { chains: set.chains, texts: sheet.texts }) as
         | (PieceCandidate & DxfExtra)
         | undefined;

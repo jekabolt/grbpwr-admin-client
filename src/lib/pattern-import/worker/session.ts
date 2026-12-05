@@ -166,6 +166,7 @@ import { selectPrintedContours } from '../pieces/ink-contour/select';
 import { applySharedOutlineChoices, reviewSharedOutlines } from '../pieces/shared-outline';
 import { verifySelectedCorners } from '../pieces/guard/ordered-corner';
 import { applyOutlineAcceptances } from '../pieces/accept-outline';
+import { absentPairs, applyAbsentSizes } from '../pieces/absent-size';
 import { judgePdfFamilies } from '../pieces/guard';
 import {
   applyPrintedSizes,
@@ -1596,11 +1597,14 @@ export class Session {
     // Review decisions (a shared outline, an accepted held outline) change no geometry: they apply
     // on the last fill's families, which stay cached while the other inputs are the same.
     const geometryEdits = input.edits.filter(
-      (e) => e.kind !== 'shared-outline' && e.kind !== 'accept-outline',
+      (e) => e.kind !== 'shared-outline' && e.kind !== 'accept-outline' && e.kind !== 'absent-size',
     );
     const geometryKey = () => JSON.stringify({ ...input, edits: geometryEdits });
     const decide = (families: PieceFamily[]) =>
-      applyOutlineAcceptances(applySharedOutlineChoices(families, input.edits), input.edits);
+      applyAbsentSizes(
+        applyOutlineAcceptances(applySharedOutlineChoices(families, input.edits), input.edits),
+        input.edits,
+      );
     const cached = this.sharedReviewBase;
     if (cached && cached.input === geometryKey()) {
       ctx.checkCancel();
@@ -2389,6 +2393,12 @@ export class Session {
         return wallsUsedBy(walls, spec.allowance.meaning === 'seam' ? size.seam : size.cut);
       };
       ctx.progress(k++, plan.scopes.length, scope.label);
+      // stage 2: the sizes the operator marked absent, listed for G25 with their reason
+      const absent = absentPairs(
+        sp.specs.map((p) => ({ identity: p.identity, seed: p.seed })),
+        this.families ?? [],
+        (rank) => input.sizes.find((s) => s.rank === rank)?.token,
+      );
       const res = await writeAndGate(
         {
           techCardId: input.techCardId,
@@ -2404,6 +2414,7 @@ export class Session {
           ...(input.confirmations?.[scope.scopeKey]?.length
             ? { confirmations: input.confirmations[scope.scopeKey] }
             : {}),
+          ...(absent.length ? { absentSizes: absent } : {}),
         },
         {
           rules: cardRules,

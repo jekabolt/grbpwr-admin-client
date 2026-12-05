@@ -51,6 +51,7 @@ export function waitsForOperator(
   c: PieceCandidate,
   family?: Pick<PieceFamily, 'sharedOutline'>,
 ): boolean {
+  if (c.operatorAbsent) return false;
   if (!hasCut(c)) return true;
   return needsOutlineReview(c) && !family?.sharedOutline?.confirmed;
 }

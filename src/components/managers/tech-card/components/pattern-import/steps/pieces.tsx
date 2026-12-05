@@ -1,3 +1,4 @@
+import { absentSizeEdit } from 'lib/pattern-import/pieces/absent-size';
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import { guardLabels, leakReason, REFUSED_SHORT } from './outline-reasons';
 import { SharedOutlineDetails } from './shared-outline-review';
@@ -5,6 +6,7 @@ import { PiecesOutlineQueue } from './outline-details';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  AbsentReason,
   BoxMm,
   FillOutcome,
   PieceCandidate,
@@ -1937,9 +1939,37 @@ export function PiecesStep({
       }));
     }
     if (!activeFam || !activeCand || !notThis) return [];
+    // stage 2: an open size with nothing to close — it leaves the cut, listed as absent (undo on
+    // the quiet line)
+    const size = sizeLabel(activeCand.rank);
+    const absent = (reason: AbsentReason, label: string, title: string): Answer[] => {
+      const edit = absentSizeEdit(activeCand, reason);
+      return edit
+        ? [
+            {
+              label,
+              how: `say size ${size} is not here`,
+              title,
+              onClick: () => void api.editPieces(edit),
+            },
+          ]
+        : [];
+    };
+    const notHere = [
+      ...absent(
+        'not-in-piece',
+        'not in this piece',
+        `this piece has no size ${size}: it leaves the cut and is listed as absent`,
+      ),
+      ...absent(
+        'not-in-file',
+        'not in this file',
+        `the file does not draw size ${size} of this piece: it leaves the cut and is listed as absent`,
+      ),
+    ];
     switch (activeCand.outcome) {
       case 'leak':
-        return [notThis];
+        return [notThis, ...notHere];
       case 'merged':
         // the touch card draws its own answers (pictures + «isn't a piece» chips)
         return [];
@@ -1953,6 +1983,7 @@ export function PiecesStep({
             pressed: tool === 'reseed' && sel === activeFam.seed,
             onClick: () => arm('reseed'),
           },
+          ...notHere,
         ];
       case 'refused':
         return [
@@ -1970,9 +2001,10 @@ export function PiecesStep({
                 onClick: () => arm('reseed'),
               },
           notThis,
+          ...notHere,
         ];
       default:
-        return [notThis];
+        return [notThis, ...notHere];
     }
   })();
   /** A drawing tool is on: the banner over the sheet says what to do, in one line. */

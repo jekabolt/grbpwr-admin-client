@@ -83,6 +83,16 @@ describe('G25: no size leaves the export silently', () => {
     expect(check.note).toContain('listed as absent (1)');
   });
 
+  it("the operator's reason rides in the manifest and reads back (stage 2)", async () => {
+    const { check, manifest } = await sizesKept(
+      job((_, j) => (j.absentSizes = [{ identity: 'SQ', token: 'L', reason: 'not-in-file' }])),
+    );
+    expect(check.ok).toBe(true);
+    expect(manifest.absentSizes).toEqual([
+      { identity: 'SQ', token: 'L', why: 'operator', reason: 'not-in-file' },
+    ]);
+  });
+
   it("passes when the size is outside the region's printed range", async () => {
     const { check, manifest } = await sizesKept(job((p) => (p.printedSizeRange = [0, 0])));
     expect(check.ok).toBe(true);
