@@ -361,7 +361,8 @@ export function ItemMenu({
   buttonClassName?: string;
   disabled?: boolean;
   buttonLabel?: string;
-  view?: 'all' | 'tags' | 'colour';
+  /** `labels` = colour row + tags, nothing else (the phone select bar's one button). */
+  view?: 'all' | 'labels' | 'tags' | 'colour';
 }) {
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
