@@ -61,12 +61,13 @@ export function activeCount(f: LibraryFilter): number {
     f.projectTopicId > 0,
     f.topicIds.length > 0,
     f.ratios.length > 0,
+    f.shared,
   ].filter(Boolean).length;
 }
 
 /**
  * The filter box's number: how many of the window's groups are set — kind (with its ratio),
- * uploaded by, period, usage, access. Tags, search and folders are not counted.
+ * uploaded by, period, usage, access, shared. Tags, search and folders are not counted.
  */
 export function windowCount(f: LibraryFilter): number {
   return [
@@ -75,10 +76,11 @@ export function windowCount(f: LibraryFilter): number {
     !!(f.createdFrom || f.createdTo),
     !!f.usage,
     !!f.access,
+    f.shared,
   ].filter(Boolean).length;
 }
 
-/** The window's groups off (kind, ratio, uploaded by, period, usage, access); the rest stays. */
+/** The window's groups off (kind, ratio, uploaded by, period, usage, access, shared). */
 export function clearWindow(f: LibraryFilter): LibraryFilter {
   return {
     ...f,
@@ -90,6 +92,7 @@ export function clearWindow(f: LibraryFilter): LibraryFilter {
     createdTo: '',
     usage: undefined,
     access: undefined,
+    shared: false,
   };
 }
 

@@ -237,6 +237,8 @@ export type LibraryFilter = {
   usage: LibraryUsageKey | undefined;
   access: LibraryAccessKey | undefined;
   ratios: string[];
+  /** Client-only: just the shared files and folders (the shared list's ids); not on the wire. */
+  shared: boolean;
 };
 
 export const EMPTY_FILTER: LibraryFilter = {
@@ -256,6 +258,7 @@ export const EMPTY_FILTER: LibraryFilter = {
   usage: undefined,
   access: undefined,
   ratios: [],
+  shared: false,
 };
 
 export function makeFilter(partial?: Partial<LibraryFilter>): LibraryFilter {
@@ -346,6 +349,8 @@ export function canonicalFilter(f: LibraryFilter): LibraryFilter {
     usage: f.usage,
     access: f.access,
     ratios: str(f.ratios),
+    // Not sent to the server, so not part of the question either.
+    shared: false,
   };
 }
 

@@ -188,3 +188,22 @@ describe('file type filter', () => {
     expect(canonicalFilter(f)).not.toEqual(canonicalFilter(makeFilter({ ...f, types: [] })));
   });
 });
+
+describe('shared filter', () => {
+  it('lives in the url as shared=1 and nowhere on the wire', () => {
+    const f = makeFilter({ shared: true });
+    const p = encodeUrlFilter(f, 'new');
+    expect(p.get('shared')).toBe('1');
+    expect(decodeUrlFilter(p).filter.shared).toBe(true);
+    expect(decodeUrlFilter(new URLSearchParams('shared=0')).filter.shared).toBeUndefined();
+    expect(toPbFilter(f)).toEqual(toPbFilter(makeFilter()));
+    expect(canonicalFilter(f)).toEqual(canonicalFilter(makeFilter()));
+  });
+  it('counts like the other window groups and clears with them', () => {
+    const f = makeFilter({ shared: true });
+    expect(windowCount(f)).toBe(1);
+    expect(activeCount(f)).toBe(1);
+    expect(clearWindow(f).shared).toBe(false);
+    expect(clearFilters(f).shared).toBe(false);
+  });
+});
