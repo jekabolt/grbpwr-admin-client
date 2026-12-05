@@ -61,7 +61,10 @@ Passed:
   0.00°, across the strip, in all 9. The operator's grain is 49.6 mm, inside the 70 mm strip; the
   written arrow is 180 mm. Format property, not a finding: the grain arrow is a fixed 180 mm shaft
   (write/plan.ts grainArrow, G5) and may run past the cut of a short piece; its middle must lie on
-  the piece. Changing it is the owner's call (export format, CLO).
+  the piece. Decided 5 Dec: keep; reopen only on a concrete failure in CLO or in the layout. The
+  layout packs the cut ring only (nest/index.ts `variantPoly(dto.poly)`, bbox from the poly in
+  geom/seam-allowance.ts applySeamAllowance); the arrow rides in `grain` / `inner`
+  (dxf/pieces.ts groupToPieces) and widens no piece.
 - Seam (layer 14) = cut − 9.5 mm: p50 9.50 in all 27 blocks; BP and belt 9.49–9.52 everywhere. FRONT
   departs at one point per size only — the seam's vertex on the fold axis at the neckline V
   (y ≈ 580), 9.59–10.93 mm: the join of a concave cut corner, not a drift. Known property.
@@ -102,8 +105,25 @@ chains no longer counted), all carried. Layer 1 of all 27 blocks identical to pa
 13: BP 00-0…10-12 31 / 14, BP 14-16…30-32 37 / 14, FP the same pattern (31 / 37, 14), belt
 unchanged.
 
+Pass 16 (FP_26-28 accepted through the UI: queue row → review → "Accept current outline" →
+back → Download): gate passed; layer 1 identical to pass 15 in 26 blocks, FP_26-28 differs by
+≤ 0.57 mm. The accepted ring is the review's assembly from printed marks (`cornerBase`, side at
+x 55.0 / 90.0 / 57.4 for y 300 / 450 / 600, on its own line between 22-24 and 30-32), not the held
+fill (217 points, side on the 30-32 line at 27.9 / 61.1 / 28.8).
+
+- Found (product, open): an accepted outline writes its side edges as internal lines — FP_26-28
+  layer 8 37 → 39, 2 × 373 mm along the cut (every vertex ≤ 0.6 mm from the ring).
+  `applyOutlineAcceptances` (pieces/accept-outline.ts) sets `outer` to the accepted ring as well
+  as `operatorCorner`, so `replacedFill` (pieces/operator-cut.ts) sees no replacement and `cutOf`
+  keeps the held fill's `inside` and `walls` — read for the fill on the 30-32 line. The 26-28
+  edge lies inside that fill, so it is "inside"; it is not a wall because the fill's walls are
+  the 30-32 line. The same walls make G4 read FP_26-28 as 36.1 mm off (confirmed in the run). Fix
+  after the diagnosis is accepted.
+
 Known limits:
 
+- G28 catches an internal line lost, not one written twice: an edge line carried as internal
+  counts as carried.
 - The written file holds no trace of which sheet lines an internal mark came from, so G28 is fed
   by the session (`carryOf`), not by a read-back of the file.
 
