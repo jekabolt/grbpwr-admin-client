@@ -47,7 +47,7 @@ import { SizesStep } from './steps/sizes';
 import { ImportWorkerClient } from 'lib/pattern-import/worker/client';
 import { STEPS, stepIndex, useImportSession, type ImportSessionApi } from './use-import-session';
 import type { PieceFocus } from './piece-focus';
-import type { CheckFixAction } from './steps/stop-actions';
+import { piecesToUse, type CheckFixAction } from './steps/stop-actions';
 import { DroppedLabels } from './steps/not-in-file';
 import { autopilotApply, resolverFor } from './autopilot/run';
 import {
@@ -718,9 +718,7 @@ function WizardBody({
       }
       case 'pieces': {
         // the regions closed in every size: what goes on as pieces (a leak / tiny one does not)
-        const n = (s.pieces?.families ?? []).filter((f) =>
-          f.candidates.every((c) => c.adjacentGrade || c.outcome === 'closed'),
-        ).length;
+        const n = piecesToUse(s.pieces?.families ?? []);
         return n ? `use ${plural(n, 'piece')}` : null;
       }
       case 'meaning': {

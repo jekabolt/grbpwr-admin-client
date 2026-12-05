@@ -77,6 +77,7 @@ export function replacedFill(c: PieceCandidate): boolean {
   const ring = c.operatorCorner ?? c.adjacentGrade?.points;
   if (!ring) return false;
   if (c.ringOrigin) return c.ringOrigin === 'ring';
+  // only for candidates saved before ringOrigin existed: every place that sets a ring writes it
   return (
     ring.length !== c.outer.length ||
     ring.some((p, i) => Math.abs(p.x - c.outer[i].x) > 1e-6 || Math.abs(p.y - c.outer[i].y) > 1e-6)

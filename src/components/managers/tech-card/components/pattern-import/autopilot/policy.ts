@@ -13,6 +13,7 @@
 // gate and the manifest see ordinary answers and no check is weakened. One question, one answer:
 // the step is checked again on the new outputs — a fixpoint (no question → the step's next) or a
 // stop.
+import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import type {
   HoleCell,
   AllowanceDecision,
@@ -1389,9 +1390,7 @@ function piecesStep(snap: Snap): AutopilotDecision {
   const open = openPass
     ? []
     : fams.filter((f) =>
-        f.candidates.some(
-          (c) => (!mapped || mapped.has(c.rank)) && !c.adjacentGrade && c.outcome !== 'closed',
-        ),
+        f.candidates.some((c) => (!mapped || mapped.has(c.rank)) && waitsForOperator(c, f)),
       );
   // Codex #3: a region of piece size that does not close (or whose sizes are held back) is never
   // made "not a piece" to silence the question — it is a stop
@@ -1399,7 +1398,7 @@ function piecesStep(snap: Snap): AutopilotDecision {
     const what = open
       .slice(0, 4)
       .map((f) => {
-        const c = f.candidates.find((x) => !x.adjacentGrade && x.outcome !== 'closed');
+        const c = f.candidates.find((x) => waitsForOperator(x, f));
         return `${labelOf(seeds, f.seed) ?? `seed ${f.seed}`}: ${c?.outcome}${c?.gradeRefusal ? ` (${c.gradeRefusal})` : ''}`;
       })
       .join('; ');

@@ -2,6 +2,7 @@
 // failing piece and size selected and the reason on screen, instead of on a sheet of green regions
 // with no pointer. Built from a gate check (Check) or a blocked row (Details); the pieces step
 // reads it once on mount and keeps the note until it is dismissed or the step is left.
+import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import type {
   BlockReason,
   GateCheck,
@@ -86,7 +87,7 @@ export function focusFromBlocked(
   family: PieceFamily | undefined,
 ): PieceFocus {
   const cands = [...(family?.candidates ?? [])].sort((x, y) => x.rank - y.rank);
-  let rank: number | null = cands.find((c) => c.outcome !== 'closed')?.rank ?? null;
+  let rank: number | null = cands.find((c) => waitsForOperator(c, family))?.rank ?? null;
   if (rank == null && b.reason === 'non-monotone') {
     // the first size that is not larger than the one below it
     for (let i = 1; i < cands.length; i++)

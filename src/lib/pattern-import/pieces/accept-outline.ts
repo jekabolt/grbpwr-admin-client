@@ -3,6 +3,7 @@ import { fingerprint } from '../fabrics/draft';
 import type { CornerBase } from './ink-contour/corner';
 import { simpleOuterRing } from './shared-outline';
 import { bboxOf, signedArea } from './geom';
+import { hasCut } from './operator-cut';
 
 /** Which held outline the review shows: the assembled base, or the fill when the operator picked it. */
 export type AcceptBaseKind = 'fill' | undefined;
@@ -37,6 +38,21 @@ export function needsOutlineReview(c: PieceCandidate): boolean {
     !c.adjacentGrade &&
     !c.hole
   );
+}
+
+/**
+ * The size still waits for the operator: it has no cut (an open or tiny fill, a section alone),
+ * or its closed fill was held by the guard and nobody decided on it. One answer for every reader —
+ * the step's blocker, the autopilot, the piece rows, "use N pieces" — so a size the operator
+ * rescued is never counted open in one place and closed in another. A confirmed shared outline
+ * is the decision for its whole family.
+ */
+export function waitsForOperator(
+  c: PieceCandidate,
+  family?: Pick<PieceFamily, 'sharedOutline'>,
+): boolean {
+  if (!hasCut(c)) return true;
+  return needsOutlineReview(c) && !family?.sharedOutline?.confirmed;
 }
 
 /** The held outline the review shows: a confirmed section, the fill when picked or when it is

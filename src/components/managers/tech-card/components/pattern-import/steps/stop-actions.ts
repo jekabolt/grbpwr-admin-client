@@ -2,6 +2,7 @@
 // A stop with no action is a dead end: the operator cannot pass the file (operator-closing plan,
 // stage 2). The cards render their buttons from these lists, so a test on a list is a test on the
 // card.
+import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import { hasCut } from 'lib/pattern-import/pieces/operator-cut';
 import { GRAIN_OUTSIDE } from 'lib/pattern-import/types';
 import type { FoldMiss, GateCheck, PieceFamily, SeedId } from 'lib/pattern-import/types';
@@ -120,3 +121,14 @@ export function detailsFamilies<F extends Pick<PieceFamily, 'candidates'>>(
 
 /** A block's piece by its name: the identity before the last `_` (BP_6-8 → BP). */
 export const identityOfBlock = (block: string) => block.replace(/_[^_]*$/, '');
+
+/**
+ * «use N pieces» on the pieces step: the regions none of whose sizes waits for the operator — a
+ * size the operator confirmed or one derived from its neighbours counts, a held fill does not
+ * (the same answer as the step's blocker, `waitsForOperator`).
+ */
+export function piecesToUse(
+  families: readonly Pick<PieceFamily, 'candidates' | 'sharedOutline'>[],
+): number {
+  return families.filter((f) => f.candidates.every((c) => !waitsForOperator(c, f))).length;
+}

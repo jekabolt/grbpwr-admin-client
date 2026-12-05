@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { GRAIN_OUTSIDE } from 'lib/pattern-import/types';
 import type { PieceCandidate, PieceFamily } from 'lib/pattern-import/types';
+import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 
 import {
   checkFixActions,
@@ -9,6 +10,7 @@ import {
   cutlistActions,
   detailsFamilies,
   foldMissActions,
+  piecesToUse,
   stopActions,
   type Stop,
 } from './stop-actions';
@@ -138,5 +140,46 @@ describe('stage 5: a soft check left to confirm', () => {
     expect(stopActions({ kind: 'check', check, seedOf }).some((x) => x.kind === 'confirm')).toBe(
       false,
     );
+  });
+});
+
+describe('stage 2: one answer to "does this size wait for the operator"', () => {
+  const ring = [
+    { x: 0, y: 0 },
+    { x: 10, y: 0 },
+    { x: 10, y: 10 },
+  ];
+  const size = (rank: number, extra: Partial<PieceCandidate> = {}) =>
+    ({ seed: 1, rank, outcome: 'closed', outer: ring, ...extra }) as PieceCandidate;
+  const held = { status: 'held', issues: [] } as unknown as PieceCandidate['guard'];
+  const fam = (...candidates: PieceCandidate[]) =>
+    ({ seed: 1, candidates }) as unknown as PieceFamily;
+
+  it('a tiny fill the operator rebuilt at a corner no longer waits (the autopilot used to call it open)', () => {
+    expect(waitsForOperator(size(1, { outcome: 'tiny' }))).toBe(true);
+    expect(waitsForOperator(size(1, { outcome: 'tiny', operatorCorner: ring }))).toBe(false);
+  });
+
+  it('a closed fill the guard held waits until a decision (the autopilot used to call it closed)', () => {
+    expect(waitsForOperator(size(1, { guard: held }))).toBe(true);
+    expect(waitsForOperator(size(1, { guard: held, operatorCorner: ring }))).toBe(false);
+    const shared = { ...fam(size(1, { guard: held })), sharedOutline: { confirmed: true } };
+    expect(waitsForOperator(shared.candidates[0], shared as PieceFamily)).toBe(false);
+  });
+
+  it('a size derived from its neighbours and a section alone', () => {
+    const derived = size(1, { outcome: 'leak', adjacentGrade: { points: ring } as never });
+    expect(waitsForOperator(derived)).toBe(false);
+    const section = size(1, { outcome: 'leak', operatorSection: { points: ring } as never });
+    expect(waitsForOperator(section)).toBe(true);
+  });
+
+  it('«use N pieces» counts a region whose open size the operator confirmed (Oahu: 3, not 2)', () => {
+    const back = fam(size(4, { outcome: 'tiny', operatorCorner: ring }), size(5));
+    const front = fam(size(7, { guard: held, operatorCorner: ring }), size(8));
+    const belt = fam(size(1), size(2));
+    expect(piecesToUse([back, front, belt])).toBe(3);
+    expect(piecesToUse([fam(size(4, { outcome: 'tiny' })), front, belt])).toBe(2);
+    expect(piecesToUse([fam(size(7, { guard: held })), belt])).toBe(1);
   });
 });
