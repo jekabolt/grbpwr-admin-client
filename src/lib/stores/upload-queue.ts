@@ -109,6 +109,21 @@ export function noteUploadBarMounted(): () => void {
   };
 }
 
+/**
+ * The library grid draws each file as a tile with its own rail and state, so while it is on
+ * screen the job toast would only repeat it. The inbox still gets the job; leave the grid and the
+ * toasts come back.
+ */
+let tilesMounted = 0;
+
+/** The library grid declares itself on screen. Returns the undo, for an effect's cleanup. */
+export function noteUploadTilesMounted(): () => void {
+  tilesMounted += 1;
+  return () => {
+    tilesMounted -= 1;
+  };
+}
+
 /* ONE JOB PER BATCH. A batch starts when the queue goes live and ends when it settles; it holds
    the rows that were new or went live in between (a retried old row too), not the whole queue. */
 interface Batch {
@@ -140,7 +155,7 @@ function trackJob(queue: QueueState): void {
   const rows = queue.rows.filter((r) => !b.prior.has(r.id) || b.touched.has(r.id));
   const { collapsed, hidden, topicNames } = useUploadQueueStore.getState();
   // No toast while the expanded bar already prints it; the inbox gets the job either way.
-  const toast = !(barsMounted > 0 && !collapsed && !hidden);
+  const toast = !(tilesMounted > 0 || (barsMounted > 0 && !collapsed && !hidden));
 
   if (live) {
     const { input } = uploadJob(rows, []);

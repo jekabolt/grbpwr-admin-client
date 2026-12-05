@@ -1,7 +1,9 @@
 import { extensionOf, formatBytes } from 'components/managers/files/utils/format';
 import { cn } from 'lib/utility';
+import type { ReactNode } from 'react';
 import { Button, Media, Placeholder, Text } from 'ui';
 import { KIND_WORD, type LibraryItem } from '../api/types';
+import { FolderDot } from '../browser/folder-colors';
 import { usePeopleDirectory } from 'components/people/directory';
 
 function day(item: LibraryItem): string {
@@ -17,10 +19,12 @@ export function ItemRow({
   item,
   selected,
   onClick,
+  menu,
 }: {
   item: LibraryItem;
   selected?: boolean;
   onClick?: () => void;
+  menu?: ReactNode;
 }) {
   const { who } = usePeopleDirectory();
   const kind = item.kind ?? 'LIBRARY_KIND_UNSPECIFIED';
@@ -40,46 +44,52 @@ export function ItemRow({
     .join(' · ');
 
   return (
-    <Button
-      variant='simpleReverse'
-      onClick={onClick}
-      aria-pressed={onClick ? !!selected : undefined}
+    <div
       className={cn(
-        'flex h-auto w-full min-w-0 items-center justify-start gap-2.5 border-0 border-b border-hairline px-1 py-1 text-left normal-case',
-        selected ? 'border-textColor' : 'hover:text-textColor',
+        'group flex min-w-0 items-center border-b border-hairline pr-1',
+        selected && 'border-textColor',
       )}
     >
-      <span className='block size-10 shrink-0 bg-pageBg'>
-        {thumb ? (
-          <Media
-            src={thumb}
-            type='image'
-            alt={name}
-            pixelPreview={item.media?.media?.pixelPreview}
-            blurhash={item.media?.media?.blurhash}
-            aspectRatio='1/1'
-            fit='contain'
-          />
-        ) : (
-          <Placeholder label={extensionOf(item.name ?? '')} className='size-10' />
+      <Button
+        variant='simpleReverse'
+        onClick={onClick}
+        aria-pressed={onClick ? !!selected : undefined}
+        className='flex h-auto min-w-0 flex-1 items-center justify-start gap-2.5 border-0 px-1 py-1 text-left normal-case hover:text-textColor'
+      >
+        <span className='block size-10 shrink-0 bg-pageBg'>
+          {thumb ? (
+            <Media
+              src={thumb}
+              type='image'
+              alt={name}
+              pixelPreview={item.media?.media?.pixelPreview}
+              blurhash={item.media?.media?.blurhash}
+              aspectRatio='1/1'
+              fit='contain'
+            />
+          ) : (
+            <Placeholder label={extensionOf(item.name ?? '')} className='size-10' />
+          )}
+        </span>
+        <span className='flex min-w-0 flex-1 flex-col'>
+          <Text size='small' component='span' className={cn('truncate', selected && 'underline')}>
+            <FolderDot color={item.file?.color ?? ''} />
+            {name}
+          </Text>
+          <Text size='micro' variant='label' component='span' className='truncate'>
+            {meta}
+          </Text>
+        </span>
+        {item.uploadedBy && (
+          <Text size='micro' variant='label' component='span' className='hidden shrink-0 lg:inline'>
+            {who(item.uploadedBy).label}
+          </Text>
         )}
-      </span>
-      <span className='flex min-w-0 flex-1 flex-col'>
-        <Text size='small' component='span' className={cn('truncate', selected && 'underline')}>
-          {name}
+        <Text size='micro' variant='label' component='span' className='w-8 shrink-0 text-right'>
+          {item.inUse ? 'used' : 'free'}
         </Text>
-        <Text size='micro' variant='label' component='span' className='truncate'>
-          {meta}
-        </Text>
-      </span>
-      {item.uploadedBy && (
-        <Text size='micro' variant='label' component='span' className='hidden shrink-0 lg:inline'>
-          {who(item.uploadedBy).label}
-        </Text>
-      )}
-      <Text size='micro' variant='label' component='span' className='w-8 shrink-0 text-right'>
-        {item.inUse ? 'used' : 'free'}
-      </Text>
-    </Button>
+      </Button>
+      {menu}
+    </div>
   );
 }

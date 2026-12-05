@@ -217,6 +217,21 @@ export type LibraryKind =
   | "LIBRARY_KIND_VECTOR"
   | "LIBRARY_KIND_MODEL"
   | "LIBRARY_KIND_DOCUMENT";
+// LibraryFileType is the file-type axis of the library filter (the toolbar's «type» group). Media:
+// image and vector = IMAGE, video = VIDEO, model = OTHER. Files by content type, the file name's
+// extension deciding when the content type is generic (empty, application/octet-stream, text/plain):
+// dxf = DXF, pdf = PDF, markdown = NOTE, xlsx/xls/csv/ods/numbers = TABLE, zip/rar/7z/gzip/tar =
+// ARCHIVE, image/* (svg too) = IMAGE, video/* = VIDEO, the rest = OTHER. Additive to LibraryKind.
+export type LibraryFileType =
+  | "LIBRARY_FILE_TYPE_UNSPECIFIED"
+  | "LIBRARY_FILE_TYPE_IMAGE"
+  | "LIBRARY_FILE_TYPE_VIDEO"
+  | "LIBRARY_FILE_TYPE_PDF"
+  | "LIBRARY_FILE_TYPE_NOTE"
+  | "LIBRARY_FILE_TYPE_TABLE"
+  | "LIBRARY_FILE_TYPE_ARCHIVE"
+  | "LIBRARY_FILE_TYPE_DXF"
+  | "LIBRARY_FILE_TYPE_OTHER";
 export type LibraryAccept =
   | "LIBRARY_ACCEPT_UNSPECIFIED"
   | "LIBRARY_ACCEPT_ANY"
@@ -5875,6 +5890,9 @@ export type LibraryFile = {
   // without media read access. Filled by GetLibraryFile, ListLibraryFiles and the file rows of
   // ListLibraryItems; 0 everywhere else.
   publicMediaId: number | undefined;
+  // color is the file's mark, the same words as LibraryFolder.color: "" (none) | red | orange |
+  // yellow | green | blue | purple | grey. Set through LabelLibraryItems.
+  color: string | undefined;
 };
 
 // FileTopic is a topic LABEL, not a folder.
@@ -21047,6 +21065,7 @@ export type LibraryItemFilter = {
   usage: LibraryUsage | undefined;
   ratios: string[] | undefined;
   access: LibraryAccess | undefined;
+  types: LibraryFileType[] | undefined;
 };
 
 export type LibraryItem = {
@@ -21064,6 +21083,7 @@ export type LibraryItem = {
   file: LibraryFile | undefined;
   width: number | undefined;
   height: number | undefined;
+  type: LibraryFileType | undefined;
 };
 
 export type ListLibraryItemsRequest = {
@@ -21081,6 +21101,11 @@ export type ListLibraryItemsResponse = {
 
 export type LibraryKindCount = {
   kind: LibraryKind | undefined;
+  count: number | undefined;
+};
+
+export type LibraryFileTypeCount = {
+  type: LibraryFileType | undefined;
   count: number | undefined;
 };
 
@@ -21102,6 +21127,7 @@ export type GetLibraryFacetsResponse = {
   total: number | undefined;
   accessPrivate: number | undefined;
   accessPublic: number | undefined;
+  types: LibraryFileTypeCount[] | undefined;
 };
 
 export type LibraryFolder = {
@@ -21180,6 +21206,23 @@ export type CreateLibraryFolderZipLinkResponse = {
   expiresAt: wellKnownTimestamp | undefined;
   totalBytes: number | undefined;
   fileCount: number | undefined;
+};
+
+export type LabelLibraryItemsRequest = {
+  fileIds: number[] | undefined;
+  folderIds: number[] | undefined;
+  setColor: boolean | undefined;
+  color: string | undefined;
+  addTopicIds: number[] | undefined;
+  // new_topics are names typed on the fly, added like add_topic_ids; an existing name resolves
+  // to the existing topic instead of failing.
+  newTopics: string[] | undefined;
+  removeTopicIds: number[] | undefined;
+};
+
+export type LabelLibraryItemsResponse = {
+  // new_topic_ids are the ids new_topics resolved to, in the same order.
+  newTopicIds: number[] | undefined;
 };
 
 export type MoveLibraryItemsRequest = {
@@ -23418,6 +23461,14 @@ export interface AdminService {
   // ` (2)` before its extension). The link is a plain GET, so the browser downloads it natively;
   // it carries its own signed token and expires at expires_at.
   CreateLibraryFolderZipLink(request: CreateLibraryFolderZipLinkRequest): Promise<CreateLibraryFolderZipLinkResponse>;
+  // LabelLibraryItems puts the same labels on a set of library files and folders in one
+  // transaction, all or nothing: the «⋯» menu of one tile and the select bar's colour / topic for
+  // many. It carries DELTAS, never sets — a bulk action has not seen every item's labels (see
+  // AssignLibraryFileTopics), so add_topic_ids / remove_topic_ids touch only the named topics and
+  // set_color = false leaves every colour alone. Unknown file, folder or topic ids refuse with
+  // InvalidArgument (`file_not_found`, `folder_not_found`, `topic_not_found`); an unknown colour
+  // word with `bad_color`. Media items carry no labels and are not accepted.
+  LabelLibraryItems(request: LabelLibraryItemsRequest): Promise<LabelLibraryItemsResponse>;
   // MoveLibraryItems puts items into a folder (0 = out of every folder), all or nothing.
   MoveLibraryItems(request: MoveLibraryItemsRequest): Promise<MoveLibraryItemsResponse>;
   // CopyLibraryFileToMedia turns a private library image/vector/video into a media row through
@@ -33386,6 +33437,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "CreateLibraryFolderZipLink",
       }) as Promise<CreateLibraryFolderZipLinkResponse>;
+    },
+    LabelLibraryItems(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/items/labels`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "LabelLibraryItems",
+      }) as Promise<LabelLibraryItemsResponse>;
     },
     MoveLibraryItems(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/library/items/move`; // eslint-disable-line quotes

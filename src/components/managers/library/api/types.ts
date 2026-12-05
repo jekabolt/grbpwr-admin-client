@@ -1,9 +1,11 @@
 import type {
+  LibraryFileType,
   LibraryFolder,
   LibraryItem,
   LibraryItemFilter,
   LibraryItemRef,
   LibraryKind,
+  LabelLibraryItemsRequest,
   LibrarySort,
   LibrarySource,
 } from 'api/proto-http/admin';
@@ -15,6 +17,59 @@ export type LibrarySourceKey = 'media' | 'file';
 
 /** The row key of the unified library on the client. */
 export type LibraryRef = { source: LibrarySourceKey; id: number };
+
+/** One labels write. Missing fields are unchanged; `setColor` is the explicit colour delta. */
+export type LibraryLabelDelta = {
+  setColor?: boolean;
+  color?: string;
+  addTopicIds?: number[];
+  newTopics?: string[];
+  removeTopicIds?: number[];
+};
+
+export function colorLabelDelta(color: string): LibraryLabelDelta {
+  return { setColor: true, color };
+}
+
+export function addTopicLabelDelta(id: number): LibraryLabelDelta {
+  return { addTopicIds: [id] };
+}
+
+export function newTopicLabelDelta(name: string): LibraryLabelDelta {
+  return { newTopics: [name.trim()] };
+}
+
+export function removeTopicLabelDelta(id: number): LibraryLabelDelta {
+  return { removeTopicIds: [id] };
+}
+
+/**
+ * Turns the browser's mixed selection into the label RPC payload. Media refs are deliberately
+ * absent: labels belong only to private library files and folders.
+ */
+export function labelLibraryItemsRequest(
+  refs: LibraryRef[],
+  folderIds: number[],
+  delta: LibraryLabelDelta,
+): LabelLibraryItemsRequest {
+  const fileIds = [...new Set(refs.filter((r) => r.source === 'file').map((r) => r.id))].filter(
+    (id) => id > 0,
+  );
+  const folders = [...new Set(folderIds)].filter((id) => id > 0);
+  return {
+    fileIds: fileIds.length ? fileIds : undefined,
+    folderIds: folders.length ? folders : undefined,
+    setColor: delta.setColor || undefined,
+    color: delta.setColor ? delta.color ?? '' : undefined,
+    addTopicIds: delta.addTopicIds?.length ? delta.addTopicIds : undefined,
+    newTopics: delta.newTopics?.map((name) => name.trim()).filter(Boolean),
+    removeTopicIds: delta.removeTopicIds?.length ? delta.removeTopicIds : undefined,
+  };
+}
+
+export function hasLabelTargets(request: LabelLibraryItemsRequest): boolean {
+  return !!request.fileIds?.length || !!request.folderIds?.length;
+}
 
 /** String form of a ref, for maps, sets and React keys: `m:12` | `f:7`. */
 export type RefKey = `m:${number}` | `f:${number}`;
@@ -88,6 +143,53 @@ export const KIND_WORD: Record<LibraryKind, string> = {
   LIBRARY_KIND_DOCUMENT: 'document',
 };
 
+/** The file-type axis of the filter (proto `LibraryFileType`): the filter window's «kind». */
+export type LibraryFileTypeKey =
+  | 'image'
+  | 'video'
+  | 'pdf'
+  | 'note'
+  | 'table'
+  | 'archive'
+  | 'dxf'
+  | 'other';
+
+/** The window's order of the kinds. */
+export const FILE_TYPES: LibraryFileTypeKey[] = [
+  'image',
+  'video',
+  'pdf',
+  'note',
+  'table',
+  'archive',
+  'dxf',
+  'other',
+];
+
+const FILE_TYPE_TO_PB: Record<LibraryFileTypeKey, LibraryFileType> = {
+  image: 'LIBRARY_FILE_TYPE_IMAGE',
+  video: 'LIBRARY_FILE_TYPE_VIDEO',
+  pdf: 'LIBRARY_FILE_TYPE_PDF',
+  note: 'LIBRARY_FILE_TYPE_NOTE',
+  table: 'LIBRARY_FILE_TYPE_TABLE',
+  archive: 'LIBRARY_FILE_TYPE_ARCHIVE',
+  dxf: 'LIBRARY_FILE_TYPE_DXF',
+  other: 'LIBRARY_FILE_TYPE_OTHER',
+};
+
+export function fileTypeToPb(t: LibraryFileTypeKey): LibraryFileType {
+  return FILE_TYPE_TO_PB[t];
+}
+
+/** The key of a wire type; undefined for UNSPECIFIED or a value this client does not know. */
+export function fileTypeFromPb(t: LibraryFileType | undefined): LibraryFileTypeKey | undefined {
+  return FILE_TYPES.find((k) => FILE_TYPE_TO_PB[k] === t);
+}
+
+export function isFileTypeKey(v: string): v is LibraryFileTypeKey {
+  return (FILE_TYPES as string[]).includes(v);
+}
+
 export type LibraryAcceptKey = 'visual' | 'any';
 export type LibraryUsageKey = 'used' | 'free';
 /** `private` = files without a public twin; `public` = media rows. */
@@ -107,6 +209,8 @@ export const DEFAULT_SORT: LibrarySortKey = 'new';
  */
 export type LibraryFilter = {
   kinds: LibraryKind[];
+  /** File types (the toolbar's kind). The library toolbar sends these, not `kinds`. */
+  types: LibraryFileTypeKey[];
   accept: LibraryAcceptKey;
   sources: LibrarySourceKey[];
   folderId: number;
@@ -125,6 +229,7 @@ export type LibraryFilter = {
 
 export const EMPTY_FILTER: LibraryFilter = {
   kinds: [],
+  types: [],
   accept: 'any',
   sources: [],
   folderId: 0,
@@ -201,6 +306,7 @@ export function toPbFilter(f: LibraryFilter): LibraryItemFilter {
           ? 'LIBRARY_ACCESS_PUBLIC'
           : undefined,
     ratios: f.ratios.length ? f.ratios : undefined,
+    types: f.types.length ? f.types.map(fileTypeToPb) : undefined,
   };
 }
 
@@ -213,6 +319,7 @@ export function canonicalFilter(f: LibraryFilter): LibraryFilter {
   const str = <T extends string>(a: T[]) => [...new Set(a)].sort() as T[];
   return {
     kinds: str(f.kinds),
+    types: str(f.types),
     accept: f.accept,
     sources: str(f.sources),
     folderId: f.noFolder ? 0 : f.folderId,

@@ -1,5 +1,7 @@
 import {
   DEFAULT_SORT,
+  FILE_TYPES,
+  isFileTypeKey,
   KIND_GROUPS,
   type LibraryFilter,
   type LibraryKind,
@@ -8,10 +10,12 @@ import {
 
 /**
  * URL codec of the library filter. Keys:
- * kind, folder, sub, nofolder, q, project, topic, by, from, to, use, access, ratio, sort.
+ * kind, type, folder, sub, nofolder, q, topic, by, from, to, use, access, ratio, sort.
  *
  * - `kind`: comma list of `pictures`, `video`, `documents` (groups) or the refinements `image`,
  *   `vector`, `model`. `/files?kind=pictures,video` is the old media screen's redirect.
+ * - `type`: comma list of file types (`image`, `pdf`, `dxf`, ...), the toolbar's kind.
+ * - `project` is no longer read (projects became tags); an old link's key is dropped.
  * - `topic`, `ratio`: comma lists. `from`, `to`: `YYYY-MM-DD`, both inclusive.
  * - `sub=1` with `folder`: the folder filter (the folder and everything under it, flat).
  * - `accept` and `sources` are host props, not URL state.
@@ -92,8 +96,10 @@ export function decodeUrlFilter(params: URLSearchParams): {
   }
   const q = (params.get('q') ?? '').trim();
   if (q) filter.search = q;
-  const project = posInt(params.get('project'));
-  if (project) filter.projectTopicId = project;
+  const types = [...new Set(list(params.get('type')).map((t) => t.toLowerCase()))].filter(
+    isFileTypeKey,
+  );
+  if (types.length) filter.types = FILE_TYPES.filter((t) => types.includes(t));
   const topics = list(params.get('topic')).map(posInt).filter(Boolean);
   if (topics.length) filter.topicIds = topics;
   const by = posInt(params.get('by'));
@@ -115,6 +121,7 @@ export function decodeUrlFilter(params: URLSearchParams): {
 
 const FILTER_KEYS = [
   'kind',
+  'type',
   'folder',
   'sub',
   'nofolder',
@@ -143,13 +150,14 @@ export function encodeUrlFilter(
   FILTER_KEYS.forEach((k) => p.delete(k));
   const kind = encodeKinds(filter.kinds);
   if (kind) p.set('kind', kind);
+  if (filter.types.length)
+    p.set('type', FILE_TYPES.filter((t) => filter.types.includes(t)).join(','));
   if (filter.noFolder) p.set('nofolder', '1');
   else if (filter.folderId > 0) {
     p.set('folder', String(filter.folderId));
     if (filter.includeSubfolders) p.set('sub', '1');
   }
   if (filter.search.trim()) p.set('q', filter.search.trim());
-  if (filter.projectTopicId > 0) p.set('project', String(filter.projectTopicId));
   if (filter.topicIds.length) p.set('topic', filter.topicIds.join(','));
   if (filter.uploadedById > 0) p.set('by', String(filter.uploadedById));
   if (DAY_RE.test(filter.createdFrom)) p.set('from', filter.createdFrom);

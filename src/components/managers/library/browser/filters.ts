@@ -53,6 +53,7 @@ export function toggleGroup(kinds: LibraryKind[], g: KindGroup): LibraryKind[] {
 export function activeCount(f: LibraryFilter): number {
   return [
     f.kinds.length > 0,
+    f.types.length > 0,
     !!f.usage,
     !!f.access,
     f.uploadedById > 0,
@@ -61,6 +62,35 @@ export function activeCount(f: LibraryFilter): number {
     f.topicIds.length > 0,
     f.ratios.length > 0,
   ].filter(Boolean).length;
+}
+
+/**
+ * The filter box's number: how many of the window's groups are set — kind (with its ratio),
+ * uploaded by, period, usage, access. Tags, search and folders are not counted.
+ */
+export function windowCount(f: LibraryFilter): number {
+  return [
+    f.types.length > 0 || f.kinds.length > 0 || f.ratios.length > 0,
+    f.uploadedById > 0,
+    !!(f.createdFrom || f.createdTo),
+    !!f.usage,
+    !!f.access,
+  ].filter(Boolean).length;
+}
+
+/** The window's groups off (kind, ratio, uploaded by, period, usage, access); the rest stays. */
+export function clearWindow(f: LibraryFilter): LibraryFilter {
+  return {
+    ...f,
+    kinds: [],
+    types: [],
+    ratios: [],
+    uploadedById: 0,
+    createdFrom: '',
+    createdTo: '',
+    usage: undefined,
+    access: undefined,
+  };
 }
 
 /** The folder filter is on: one folder and everything under it, listed flat. */
