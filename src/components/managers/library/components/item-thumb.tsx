@@ -75,6 +75,7 @@ export function ItemThumb({
   load = true,
   mark,
   busy,
+  fresh,
 }: {
   item: LibraryItem;
   selected?: boolean;
@@ -86,6 +87,8 @@ export function ItemThumb({
   mark?: string;
   /** The row is being worked on (a copy runs): dimmed, «copying» under the name. */
   busy?: boolean;
+  /** Just uploaded: a tick before the size for a moment. */
+  fresh?: boolean;
 }) {
   const kind = item.kind ?? 'LIBRARY_KIND_UNSPECIFIED';
   // Every tile carries a caption, so a row never mixes captioned tiles with empty bands: a
@@ -133,6 +136,10 @@ export function ItemThumb({
       sub={
         busy ? (
           'copying'
+        ) : fresh ? (
+          <>
+            <span className='text-success'>✓</span> {size > 0 ? formatBytes(size) : fallbackSub}
+          </>
         ) : (
           <TagsOnHover
             rest={size > 0 ? formatBytes(size) : fallbackSub}
