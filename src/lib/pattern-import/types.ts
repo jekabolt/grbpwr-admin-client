@@ -1826,6 +1826,8 @@ export type OffsetReport = {
   hullRatio: number;
   /** Max deviation between result and the expected parallel curve, mm. */
   maxDeviationMm: Mm;
+  /** Where on the result `maxDeviationMm` is reached (absent when it is 0 or there is no result). */
+  worstAt?: PtMm;
   reason?: string;
   /** OFFSET_HULL_POCKETS: a hull collapse that was only narrow bays, kept as a note. */
   note?: string;

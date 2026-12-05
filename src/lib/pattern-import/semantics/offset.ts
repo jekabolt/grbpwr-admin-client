@@ -29,6 +29,7 @@
 
 import { Clipper, FillRule, Path64, Paths64, Point64 } from 'clipper2-js';
 import type { OffsetReport, PtMm } from '../types';
+import { removeRetracedTips } from '../pieces/geom';
 import {
   SegIndex,
   applyAffine,
@@ -128,6 +129,31 @@ const fromPath = (p: Path64): PtMm[] => {
   for (const q of p) out.push({ x: q.x / OFFSET_SCALE, y: q.y / OFFSET_SCALE });
   return out;
 };
+
+/**
+ * A result loop of the offset with every EXACT out-and-back removed, in Clipper's integer units
+ * (1 µm): a vertex the path leaves and comes back to along the same line (`removeRetracedTips`,
+ * repeated until none is left). On a straight edge drawn as many nearly collinear vertices the raw
+ * offset turns back at each of them (perp, vertex, perp) by a few nanometres; the union can hand
+ * such a turn back as a needle of zero width, which the deviation check then reads as millimetres
+ * off the parallel — and the writer would put on the seam layer. Zero width only: a needle with
+ * any width left, however small, is not touched here and is still measured.
+ */
+export function loopWithoutRetraces(p: Path64): PtMm[] {
+  let ring: PtMm[] = [];
+  for (const q of p) ring.push({ x: q.x, y: q.y });
+  for (;;) {
+    const distinct = ring.filter((q, i) => {
+      const r = ring[(i - 1 + ring.length) % ring.length];
+      return q.x !== r.x || q.y !== r.y;
+    });
+    const next = removeRetracedTips(distinct);
+    ring = distinct;
+    if (next.length === distinct.length) break;
+    ring = next;
+  }
+  return ring.map((q) => ({ x: q.x / OFFSET_SCALE, y: q.y / OFFSET_SCALE }));
+}
 
 type Vec = { x: number; y: number };
 const dot = (a: Vec, b: Vec) => a.x * b.x + a.y * b.y;
@@ -497,21 +523,33 @@ function outsideOf(q: PtMm, poly: readonly PtMm[]): number {
  * mitre on a step or a lost side shows as a deviation. `join: 'round'` allows no reach past |d|;
  * `lenient` lets every convex turn in range be a corner (the gate reads a file whose writer decided).
  */
+type ParallelOpts = {
+  limit?: number;
+  join?: OffsetJoin;
+  lenient?: boolean;
+  /**
+   * L13: a half on fold — no allowance across the fold line a..b: the result's samples ON it and
+   * the source's segments along it are left out (the derived line runs on the fold there).
+   */
+  fold?: { a: PtMm; b: PtMm; tolMm?: number } | null;
+};
+
 export function parallelDeviation(
   result: readonly PtMm[],
   src: readonly PtMm[],
   d: number,
-  opts: {
-    limit?: number;
-    join?: OffsetJoin;
-    lenient?: boolean;
-    /**
-     * L13: a half on fold — no allowance across the fold line a..b: the result's samples ON it and
-     * the source's segments along it are left out (the derived line runs on the fold there).
-     */
-    fold?: { a: PtMm; b: PtMm; tolMm?: number } | null;
-  } = {},
+  opts: ParallelOpts = {},
 ): number {
+  return parallelMeasure(result, src, d, opts).dev;
+}
+
+/** `parallelDeviation` and the sample of the result where it is reached (null when it is 0). */
+function parallelMeasure(
+  result: readonly PtMm[],
+  src: readonly PtMm[],
+  d: number,
+  opts: ParallelOpts = {},
+): { dev: number; at: PtMm | null } {
   const limit = opts.limit ?? MITER_LIMIT;
   const ad = Math.abs(d);
   const onFold = foldTest(opts.fold ?? null);
@@ -543,17 +581,24 @@ export function parallelDeviation(
   };
   const far = ad * limit * 1.5 + 10;
   let dev = 0;
+  let at: PtMm | null = null;
+  const worse = (v: number, q: PtMm) => {
+    if (v > dev) {
+      dev = v;
+      at = q;
+    }
+  };
   for (const q of sampleAlong(result, true, 0.5)) {
     if (onFold && onFold(q)) continue;
     const e = idx.nearest(q, far);
     if (!Number.isFinite(e)) {
-      dev = Math.max(dev, far);
+      worse(far, q);
       continue;
     }
-    if (e < ad) dev = Math.max(dev, ad - e);
-    else if (e > ad) dev = Math.max(dev, pastJoins(q, e));
+    if (e < ad) worse(ad - e, q);
+    else if (e > ad) worse(pastJoins(q, e), q);
   }
-  return dev;
+  return { dev, at };
 }
 
 /** L13: "p lies on the fold segment" (within tol across, ±tol past its ends), or null. */
@@ -895,7 +940,7 @@ export function offsetContour(
   const loops: PtMm[][] = [];
   let holes = 0;
   for (const p of solution) {
-    const q = dedupe(fromPath(p), true, 1e-9);
+    const q = dedupe(loopWithoutRetraces(p), true, 1e-9);
     if (q.length < 3) continue;
     if (signedArea(q) > 0) loops.push(q);
     else holes++;
@@ -917,7 +962,8 @@ export function offsetContour(
     if (!hullPocketsOn() || hullPocketBlocks(src, best, mm)) reasons.push(msg);
     else note = msg;
   }
-  const dev = best.length ? parallelDeviation(best, src, mm, { limit, join }) : Infinity;
+  const measured = best.length ? parallelMeasure(best, src, mm, { limit, join }) : null;
+  const dev = measured ? measured.dev : Infinity;
   if (!(dev <= MAX_DEVIATION_MM))
     reasons.push(`deviation ${dev.toFixed(3)} mm from a true parallel`);
   return {
@@ -929,6 +975,7 @@ export function offsetContour(
       selfIntersects: si,
       hullRatio: hr,
       maxDeviationMm: dev,
+      ...(measured?.at ? { worstAt: measured.at } : {}),
       ...(dropped ? { dropped } : {}),
       ...(note ? { note } : {}),
       ...(reasons.length ? { reason: reasons.join('; ') } : {}),
@@ -1026,7 +1073,7 @@ export function offsetAcrossFold(
   const loops: PtMm[][] = [];
   let holes = 0;
   for (const p of cutBack) {
-    const q = dedupe(fromPath(p), true, 1e-9);
+    const q = dedupe(loopWithoutRetraces(p), true, 1e-9);
     if (q.length < 3) continue;
     if (signedArea(q) > 0) loops.push(q);
     else holes++;
@@ -1048,11 +1095,12 @@ export function offsetAcrossFold(
   }
   // the derived line's own run on the fold line reaches past the edge's ends (a seam-meaning cut
   // line by the allowance, a slanted side's by its mitre): the whole reach is left out
-  const dev = best.length
-    ? parallelDeviation(best, src, mm, {
+  const measured = best.length
+    ? parallelMeasure(best, src, mm, {
         fold: { a: P(-reach, 0), b: P(L + reach, 0), tolMm: 0.05 },
       })
-    : Infinity;
+    : null;
+  const dev = measured ? measured.dev : Infinity;
   if (!(dev <= MAX_DEVIATION_MM))
     reasons.push(`deviation ${dev.toFixed(3)} mm from a true parallel (no allowance at the fold)`);
   return {
@@ -1064,6 +1112,7 @@ export function offsetAcrossFold(
       selfIntersects: si,
       hullRatio: hr,
       maxDeviationMm: dev,
+      ...(measured?.at ? { worstAt: measured.at } : {}),
       ...(note ? { note } : {}),
       ...(reasons.length ? { reason: reasons.join('; ') } : {}),
     },
