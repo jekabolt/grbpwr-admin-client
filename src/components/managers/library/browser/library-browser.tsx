@@ -18,6 +18,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   type ChangeEvent,
   type DragEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent,
   type ReactElement,
   type ReactNode,
   useCallback,
@@ -36,8 +38,6 @@ import {
   Placeholder,
   Text,
   Tiles,
-  Toolbar,
-  ToolbarSpacer,
   ViewSwitch,
   type ScrubMonth,
   useMonthIndex,
@@ -103,20 +103,21 @@ import {
   newFolderFirst,
 } from './folders';
 import { Headline } from './headline';
-import { DropGhost, MoveTarget, UploadRow, UploadTile } from './upload-tiles';
+import {
+  LONG_PRESS_MS,
+  longPressTransition,
+  marqueeSelection,
+  rangeSelection,
+  selectionRect,
+  toggleSelection,
+  type LongPressState,
+  type SelectionPoint,
+  type SelectionRect,
+} from './selection';
+import { SelectionBar } from './selection-bar';
+import { MoveTarget, UploadRow, UploadTile } from './upload-tiles';
 import { LibraryToolbar } from './library-toolbar';
 import { useDragAutoScroll } from './use-drag-scroll';
-
-/** While files are held over, everything after the N ghosts steps back (static for Tailwind). */
-const DIM_AFTER = [
-  '',
-  '[&>*:nth-child(n+2)]:opacity-40',
-  '[&>*:nth-child(n+3)]:opacity-40',
-  '[&>*:nth-child(n+4)]:opacity-40',
-  '[&>*:nth-child(n+5)]:opacity-40',
-  '[&>*:nth-child(n+6)]:opacity-40',
-  '[&>*:nth-child(n+7)]:opacity-40',
-];
 
 /**
  * The contract between the library page (C1) and the pickers (C2). Frozen in P0 (02-DESIGN §6):
@@ -151,11 +152,21 @@ export type LibraryBrowserProps = {
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
-/** Phone bulk bar: widths follow the words, so `make public` stays on one line beside `move`. */
-const PHONE_BULK = 'flex-auto whitespace-nowrap';
 /** The app shell's sticky top bar on the phone: the scrubber pill stays under it. */
 const SHELL_BAR = 56;
 const NO_MONTHS: ScrubMonth[] = [];
+const ITEM_SELECTION_PREFIX = 'item:';
+const FOLDER_SELECTION_PREFIX = 'folder:';
+const MARQUEE_START_PX = 3;
+
+type MarqueeDrag = {
+  pointerId: number;
+  origin: SelectionPoint;
+  current: SelectionPoint;
+  base: Set<string>;
+  additive: boolean;
+  active: boolean;
+};
 
 type ViewKey = 'grid' | 'list';
 
@@ -206,6 +217,17 @@ function saveFile(url: string) {
   a.remove();
 }
 
+const itemSelectionKey = (ref: LibraryRef) => `${ITEM_SELECTION_PREFIX}${refKey(ref)}`;
+const folderSelectionKey = (id: number) => `${FOLDER_SELECTION_PREFIX}${id}`;
+const pointerPoint = (event: PointerEvent): SelectionPoint => ({
+  x: event.clientX,
+  y: event.clientY,
+});
+
+function domRect(rect: DOMRect): SelectionRect {
+  return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+}
+
 /**
  * The unified library: folder rail, server filters, sort and view, the grid, selection, upload.
  * `page` adds the path headline, select mode with move / download / delete, and folder edits;
@@ -234,6 +256,10 @@ export function LibraryBrowser({
 }: LibraryBrowserProps) {
   const page = mode === 'page';
   const phone = useIsMobile();
+  const coarsePointer = useMemo(
+    () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches,
+    [],
+  );
   const qc = useQueryClient();
   const { showMessage } = useSnackBarStore();
   const { canWrite } = usePermissions();
@@ -382,20 +408,14 @@ export function LibraryBrowser({
     },
     [multiple, selected, selectedKeys, emit],
   );
-  const [selecting, setSelecting] = useState(false);
-  // Folders picked in select mode: they travel with the selected rows in one drag or one move.
+  // Folders travel with selected rows in one drag or move.
   const [selectedFolders, setSelectedFolders] = useState<number[]>([]);
-  const toggleFolder = (id: number) =>
-    setSelectedFolders((ids) => (ids.includes(id) ? ids.filter((f) => f !== id) : [...ids, id]));
-  const exitSelect = () => {
-    setSelecting(false);
+  const selectionAnchor = useRef<string | null>(null);
+  const exitSelect = useCallback(() => {
+    selectionAnchor.current = null;
     setSelectedFolders([]);
     emit([]);
-  };
-  const handleClick = (item: LibraryItem) => {
-    if (page && !selecting && onOpen) onOpen(item);
-    else toggle(item);
-  };
+  }, [emit]);
   // Pick mode: «open» on a tile previews it without choosing it (host's onOpen, else our viewer).
   const viewer = useMediaViewer();
   const viewerMedia = useMemo(() => items.flatMap((i) => (i.media ? [i.media] : [])), [items]);
@@ -508,6 +528,8 @@ export function LibraryBrowser({
 
   // ---- scrubber (touch only; the primitive renders nothing on a fine pointer) ----
   const gridRef = useRef<HTMLDivElement>(null);
+  const selectionSurfaceRef = useRef<HTMLDivElement>(null);
+  const marqueePointerY = useRef(-1);
   const scroller: HTMLElement | null = page
     ? ((typeof document !== 'undefined' ? document.scrollingElement : null) as HTMLElement | null)
     : scrollEl ?? null;
@@ -685,7 +707,9 @@ export function LibraryBrowser({
   };
 
   // ---- drag tiles and folders onto a folder or a crumb ----
-  const canDrag = page && mayWrite && !phone;
+  // Narrow windows too (owner 05.12): the targets float at the bottom. On a touch screen a long
+  // press selects (selection), so the tiles are not draggable there.
+  const canDrag = page && mayWrite && !(phone && coarsePointer);
   const parentOf = useCallback((id: number) => byId.get(id)?.parentId, [byId]);
   /** Rows by one move, folders one by one; answers how many things moved. */
   const movePayload = async (payload: DragPayload, target: number) => {
@@ -825,8 +849,8 @@ export function LibraryBrowser({
   const shown = itemFilter ? (hasNextPage ? undefined : items.length) : list.total;
   const countLabel = shown === undefined ? '' : `${shown} ${shown === 1 ? 'item' : 'items'}`;
   const pending = uploader.pending;
-  const bulk = page && selecting;
   const selCount = selected.length + selectedFolders.length;
+  const bulk = page && selCount > 0;
   const labelableCount =
     selected.filter((ref) => ref.source === 'file').length + selectedFolders.length;
   const bulkTopics = new Map<number, LabelTopic>();
@@ -857,9 +881,312 @@ export function LibraryBrowser({
     : page
       ? hereFolders
       : hereFolders.filter((n) => deepCount(n) > 0);
+
+  const displaySelectionEntries = useMemo(
+    () => [
+      ...shownFolders.map((folder) => ({
+        key: folderSelectionKey(folder.id),
+        folderId: folder.id,
+      })),
+      ...items.flatMap((item) => {
+        const ref = refOf(item);
+        return ref ? [{ key: itemSelectionKey(ref), ref }] : [];
+      }),
+    ],
+    [items, shownFolders],
+  );
+  const displaySelectionOrder = useMemo(
+    () => displaySelectionEntries.map((entry) => entry.key),
+    [displaySelectionEntries],
+  );
+  const refBySelectionKey = useMemo(() => {
+    const map = new Map(selected.map((ref) => [itemSelectionKey(ref), ref]));
+    for (const entry of displaySelectionEntries) {
+      if ('ref' in entry) map.set(entry.key, entry.ref);
+    }
+    return map;
+  }, [displaySelectionEntries, selected]);
+  const unifiedSelection = useMemo(
+    () => new Set([...selected.map(itemSelectionKey), ...selectedFolders.map(folderSelectionKey)]),
+    [selected, selectedFolders],
+  );
+  const applySelectionKeys = useCallback(
+    (keys: ReadonlySet<string>) => {
+      const refs: LibraryRef[] = [];
+      const folderIds: number[] = [];
+      for (const key of keys) {
+        if (key.startsWith(FOLDER_SELECTION_PREFIX)) {
+          const id = Number(key.slice(FOLDER_SELECTION_PREFIX.length));
+          if (Number.isInteger(id) && id > 0) folderIds.push(id);
+          continue;
+        }
+        const ref = refBySelectionKey.get(key);
+        if (ref) refs.push(ref);
+      }
+      setSelectedFolders(folderIds);
+      emit(refs);
+    },
+    [emit, refBySelectionKey],
+  );
+
+  const clickModifiers = useRef({ additive: false, shift: false });
+  const suppressClick = useRef(false);
+  const suppressNextClick = useCallback(() => {
+    suppressClick.current = true;
+    window.setTimeout(() => {
+      suppressClick.current = false;
+    }, 0);
+  }, []);
+  const selectOrOpen = useCallback(
+    (key: string, open: () => void) => {
+      const { additive, shift } = clickModifiers.current;
+      if (shift) {
+        applySelectionKeys(
+          rangeSelection(
+            displaySelectionOrder,
+            selectionAnchor.current,
+            key,
+            unifiedSelection,
+            additive,
+          ),
+        );
+        if (!selectionAnchor.current) selectionAnchor.current = key;
+        return;
+      }
+      if (additive || bulk) {
+        selectionAnchor.current = key;
+        applySelectionKeys(toggleSelection(unifiedSelection, key));
+        return;
+      }
+      open();
+    },
+    [applySelectionKeys, bulk, displaySelectionOrder, unifiedSelection],
+  );
+  const handleItemClick = (item: LibraryItem, key: string) => {
+    if (!page) {
+      toggle(item);
+      return;
+    }
+    selectOrOpen(key, () => {
+      if (onOpen) onOpen(item);
+      else toggle(item);
+    });
+  };
+
+  useEffect(() => {
+    if (!bulk) return;
+    const clearOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      exitSelect();
+    };
+    window.addEventListener('keydown', clearOnEscape);
+    return () => window.removeEventListener('keydown', clearOnEscape);
+  }, [bulk, exitSelect]);
+
+  const [marqueeRect, setMarqueeRect] = useState<SelectionRect | null>(null);
+  const marqueeDrag = useRef<MarqueeDrag | null>(null);
+  const updateMarqueeRef = useRef<() => void>(() => undefined);
+  const updateMarquee = useCallback(() => {
+    const drag = marqueeDrag.current;
+    const surface = selectionSurfaceRef.current;
+    if (!drag?.active || !surface) return;
+    const surfaceBox = surface.getBoundingClientRect();
+    const current = { x: drag.current.x - surfaceBox.left, y: drag.current.y - surfaceBox.top };
+    const visual = selectionRect(drag.origin, current);
+    const originInViewport = {
+      x: surfaceBox.left + drag.origin.x,
+      y: surfaceBox.top + drag.origin.y,
+    };
+    const marqueeInViewport = selectionRect(originInViewport, drag.current);
+    const targets = Array.from(
+      surface.querySelectorAll<HTMLElement>('[data-selection-key]'),
+      (element) => ({
+        key: element.dataset.selectionKey ?? '',
+        rect: domRect(element.getBoundingClientRect()),
+      }),
+    ).filter((target) => target.key);
+    applySelectionKeys(
+      marqueeSelection(targets, marqueeInViewport, drag.additive ? drag.base : undefined),
+    );
+    setMarqueeRect(visual);
+  }, [applySelectionKeys]);
+  updateMarqueeRef.current = updateMarquee;
+  const updateMarqueeAfterScroll = useCallback(() => updateMarqueeRef.current(), []);
+  useDragAutoScroll(!!marqueeRect, scroller, 'pointer', marqueePointerY, updateMarqueeAfterScroll);
+
+  const longPress = useRef<LongPressState>({ phase: 'idle' });
+  const longPressKey = useRef<string | null>(null);
+  const longPressTimer = useRef<number | null>(null);
+  const longPressVisited = useRef(new Set<string>());
+  const [touchSelecting, setTouchSelecting] = useState(false);
+  const clearLongPressTimer = useCallback(() => {
+    if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
+    longPressTimer.current = null;
+  }, []);
+  useEffect(() => () => clearLongPressTimer(), [clearLongPressTimer]);
+  // iOS ignores a touch-action change mid-gesture: block the scroll while the slide selects.
+  useEffect(() => {
+    const surface = selectionSurfaceRef.current;
+    if (!surface) return;
+    const block = (e: TouchEvent) => {
+      if (longPress.current.phase === 'active') e.preventDefault();
+    };
+    surface.addEventListener('touchmove', block, { passive: false });
+    return () => surface.removeEventListener('touchmove', block);
+  }, []);
+
+  const onSelectionPointerDownCapture = (event: PointerEvent<HTMLDivElement>) => {
+    if (!page || event.pointerType !== 'touch' || bulk || event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('[data-selection-ignore]')) return;
+    const selectable = target.closest<HTMLElement>('[data-selection-key]');
+    const key = selectable?.dataset.selectionKey;
+    if (!key) return;
+    clearLongPressTimer();
+    longPress.current = longPressTransition(
+      { phase: 'idle' },
+      { type: 'start', pointerId: event.pointerId, point: pointerPoint(event) },
+    );
+    longPressKey.current = key;
+    const pointerId = event.pointerId;
+    longPressTimer.current = window.setTimeout(() => {
+      const next = longPressTransition(longPress.current, {
+        type: 'fire',
+        pointerId,
+      });
+      longPress.current = next;
+      if (next.phase !== 'active' || !longPressKey.current) return;
+      selectionAnchor.current = longPressKey.current;
+      longPressVisited.current = new Set([longPressKey.current]);
+      applySelectionKeys(longPressVisited.current);
+      setTouchSelecting(true);
+      try {
+        selectionSurfaceRef.current?.setPointerCapture(pointerId);
+      } catch {
+        /* The native gesture won just before the timer fired. */
+      }
+    }, LONG_PRESS_MS);
+  };
+
+  const onSelectionPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!page || event.pointerType === 'touch' || event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (
+      target.closest('[data-selection-key]') ||
+      target.closest('[data-selection-ignore], button, input, textarea, select')
+    )
+      return;
+    const surface = selectionSurfaceRef.current;
+    if (!surface) return;
+    const box = surface.getBoundingClientRect();
+    const origin = { x: event.clientX - box.left, y: event.clientY - box.top };
+    marqueePointerY.current = event.clientY;
+    marqueeDrag.current = {
+      pointerId: event.pointerId,
+      origin,
+      current: pointerPoint(event),
+      base: new Set(unifiedSelection),
+      additive: event.metaKey || event.ctrlKey,
+      active: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const onSelectionPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const press = longPress.current;
+    if (press.phase !== 'idle' && press.pointerId === event.pointerId) {
+      const next = longPressTransition(press, {
+        type: 'move',
+        pointerId: event.pointerId,
+        point: pointerPoint(event),
+      });
+      longPress.current = next;
+      if (next.phase === 'idle') {
+        clearLongPressTimer();
+        longPressKey.current = null;
+      } else if (next.phase === 'active') {
+        event.preventDefault();
+        const element = document.elementFromPoint(
+          event.clientX,
+          event.clientY,
+        ) as HTMLElement | null;
+        const key = element?.closest<HTMLElement>('[data-selection-key]')?.dataset.selectionKey;
+        if (key && !longPressVisited.current.has(key)) {
+          longPressVisited.current.add(key);
+          applySelectionKeys(longPressVisited.current);
+        }
+      }
+      return;
+    }
+
+    const drag = marqueeDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag.current = pointerPoint(event);
+    marqueePointerY.current = event.clientY;
+    if (!drag.active) {
+      const surface = selectionSurfaceRef.current;
+      if (!surface) return;
+      const box = surface.getBoundingClientRect();
+      const local = { x: event.clientX - box.left, y: event.clientY - box.top };
+      if (Math.hypot(local.x - drag.origin.x, local.y - drag.origin.y) <= MARQUEE_START_PX) return;
+      drag.active = true;
+    }
+    event.preventDefault();
+    updateMarquee();
+  };
+
+  const finishSelectionPointer = (event: PointerEvent<HTMLDivElement>, cancelled = false) => {
+    const press = longPress.current;
+    if (press.phase !== 'idle' && press.pointerId === event.pointerId) {
+      const wasActive = press.phase === 'active';
+      longPress.current = longPressTransition(press, {
+        type: cancelled ? 'cancel' : 'end',
+        pointerId: event.pointerId,
+      });
+      clearLongPressTimer();
+      longPressKey.current = null;
+      longPressVisited.current.clear();
+      setTouchSelecting(false);
+      if (wasActive) suppressNextClick();
+    }
+    const drag = marqueeDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.active) suppressNextClick();
+    marqueeDrag.current = null;
+    marqueePointerY.current = -1;
+    setMarqueeRect(null);
+  };
+
+  const onSelectionClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    clickModifiers.current = {
+      additive: event.metaKey || event.ctrlKey,
+      shift: event.shiftKey,
+    };
+  };
+
+  const onSelectionClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!bulk || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    const target = event.target as HTMLElement;
+    if (
+      target.closest('[data-selection-key]') ||
+      target.closest('[data-selection-ignore], button, input, textarea, select')
+    )
+      return;
+    exitSelect();
+  };
+
   const canNewFolder = page && mayWrite && !bulk && !narrowed && loc !== 'unfiled';
   const canNewFolderFromSelection = page && mayWrite && loc !== 'unfiled';
   const [creatingFolder, setCreatingFolder] = useState<'empty' | 'move' | null>(null);
+  const startNewFolder = () => setCreatingFolder('empty');
+  const startNewFolderFromSelection = () => setCreatingFolder('move');
   /** A tile dropped on «new folder»: it moves in once the folder is named. */
   const [folderFor, setFolderFor] = useState<DragPayload | null>(null);
   const newFolderTile = creatingFolder && createFolder && (
@@ -888,19 +1215,25 @@ export function LibraryBrowser({
       }}
     />
   );
-  const folderProps = (n: FolderNode) => ({
-    node: n,
-    filter,
-    scrollRoot: page ? null : scrollEl,
-    onOpen: () => (bulk ? toggleFolder(n.id) : go(n.id)),
-    selected: bulk ? selectedFolders.includes(n.id) : undefined,
-    drop: canDrag ? { accepts: () => accepts(n.id), onDrop: () => void dropInto(n.id) } : undefined,
-    drag: canDrag
-      ? { onDragStart: (e: DragEvent) => startDrag(e, { folderId: n.id }), onDragEnd: endDrag }
-      : undefined,
-    menu: menuFor(n),
-    topicNames,
-  });
+  const folderProps = (n: FolderNode) => {
+    const key = folderSelectionKey(n.id);
+    return {
+      node: n,
+      filter,
+      scrollRoot: page ? null : scrollEl,
+      onOpen: () => (page ? selectOrOpen(key, () => go(n.id)) : go(n.id)),
+      selected: page ? selectedFolders.includes(n.id) : undefined,
+      selectionKey: page ? key : undefined,
+      drop: canDrag
+        ? { accepts: () => accepts(n.id), onDrop: () => void dropInto(n.id) }
+        : undefined,
+      drag: canDrag
+        ? { onDragStart: (e: DragEvent) => startDrag(e, { folderId: n.id }), onDragEnd: endDrag }
+        : undefined,
+      menu: menuFor(n),
+      topicNames,
+    };
+  };
   const folderTiles = shownFolders.map((n) => (
     <FolderTile key={`folder-${n.id}`} {...folderProps(n)} />
   ));
@@ -915,7 +1248,6 @@ export function LibraryBrowser({
     here.children.length === 0 &&
     !narrowed &&
     !pending.length &&
-    !dropCount &&
     !creatingFolder;
 
   const searchInput = (
@@ -987,88 +1319,7 @@ export function LibraryBrowser({
     </div>
   );
 
-  const publishButton = mayPublish && (
-    <Button
-      variant='secondary'
-      size='sm'
-      className={phone ? `${PHONE_BULK} tabular-nums` : 'tabular-nums'}
-      disabled={!!publishing || !publishable.length}
-      onClick={() => void makePublic()}
-    >
-      {publishing ? `${publishing.done} / ${publishing.total}` : 'make public'}
-    </Button>
-  );
-
-  const toolbar = bulk ? (
-    <Toolbar>
-      <Text size='micro' component='span' className='uppercase tracking-label'>
-        {selCount} selected
-      </Text>
-      <Button
-        variant='underline'
-        size='xs'
-        onClick={() => {
-          emit(items.flatMap((i) => refOf(i) ?? []));
-          setSelectedFolders(shownFolders.map((n) => n.id));
-        }}
-      >
-        all
-      </Button>
-      <Button
-        variant='underline'
-        size='xs'
-        onClick={() => {
-          emit([]);
-          setSelectedFolders([]);
-        }}
-      >
-        none
-      </Button>
-      <ToolbarSpacer />
-      <Button
-        variant='secondary'
-        size='sm'
-        disabled={!selCount || !!publishing}
-        onClick={() => setMoving({})}
-      >
-        to folder
-      </Button>
-      <Button
-        variant='secondary'
-        size='sm'
-        disabled={!selCount || !canNewFolderFromSelection || !!creatingFolder || !!publishing}
-        onClick={() => setCreatingFolder('move')}
-      >
-        to new folder
-      </Button>
-      <ItemMenu
-        bulk
-        actions={bulkMenuActions}
-        disabled={!labelableCount || !!publishing || mutations.labelItems.isPending}
-      />
-      <Button
-        variant='secondary'
-        size='sm'
-        disabled={!selected.length || !!publishing}
-        onClick={() => void download()}
-      >
-        download
-      </Button>
-      {publishButton}
-      <Button
-        variant='secondary'
-        size='sm'
-        className='border-error text-error'
-        disabled={!selected.length || !!publishing}
-        onClick={() => setDeletingItems(selectedItems)}
-      >
-        delete
-      </Button>
-      <Button variant='main' size='sm' disabled={!!publishing} onClick={exitSelect}>
-        done
-      </Button>
-    </Toolbar>
-  ) : (
+  const libraryToolbar = (
     <LibraryToolbar
       phone={false}
       filter={state.filter}
@@ -1082,33 +1333,59 @@ export function LibraryBrowser({
       showTags={showTags}
       showAccess={showAccess}
       onUpload={canUpload ? openPicker : undefined}
-      onNewFolder={canNewFolder ? () => setCreatingFolder('empty') : undefined}
+      onNewFolder={canNewFolder ? startNewFolder : undefined}
       onNewNote={onNewNote}
     >
       {uploadStatus('h-8')}
-      {mayWrite && (
-        <Button variant='secondary' size='sm' className='h-8' onClick={() => setSelecting(true)}>
-          select
-        </Button>
-      )}
     </LibraryToolbar>
+  );
+
+  const selectionBar = (
+    <SelectionBar
+      phone={phone}
+      count={selCount}
+      itemCount={selected.length}
+      labelableCount={mayWrite ? labelableCount : 0}
+      busy={!!publishing}
+      canMove={mayWrite}
+      canDelete={mayWrite}
+      canNewFolder={canNewFolderFromSelection}
+      creatingFolder={!!creatingFolder}
+      labeling={mutations.labelItems.isPending}
+      menuActions={bulkMenuActions}
+      publish={
+        mayPublish
+          ? {
+              label: publishing ? `${publishing.done} / ${publishing.total}` : 'make public',
+              disabled: !!publishing || !publishable.length,
+              onClick: () => void makePublic(),
+            }
+          : undefined
+      }
+      onAll={() => applySelectionKeys(new Set(displaySelectionOrder))}
+      onNone={exitSelect}
+      onMove={() => setMoving({})}
+      onNewFolder={startNewFolderFromSelection}
+      onDownload={() => void download()}
+      onDelete={() => setDeletingItems(selectedItems)}
+      onClose={exitSelect}
+    />
   );
 
   const pendingTiles = pending.map((p) => (
     <UploadTile key={p.key} upload={p} onRemove={() => uploader.dismiss(p.key)} />
   ));
-  // Held over: where the files will land, before the grid, the rest of it stepping back.
-  const dropGhosts = Array.from({ length: Math.min(dropCount, phone ? 2 : 6) }, (_, i) => (
-    <DropGhost key={`drop-${i}`} />
-  ));
-  // A tile dragged inside the library: a new folder, and one level up when inside a folder.
+  // A tile dragged inside the library: floating targets pinned over the bottom of the screen —
+  // a new folder, the last folder made, and one level up inside a folder. Nothing enters the grid.
   const moveTargets: ReactElement[] = [];
   if (dragging && canDrag) {
+    const up = here ? here.parentId ?? 0 : undefined;
     if (loc !== 'unfiled' && !creatingFolder)
       moveTargets.push(
         <MoveTarget
           key='move-new'
           plus
+          phone={phone}
           label='new folder'
           drop={{
             accepts: () => !!draggingRef.current,
@@ -1122,16 +1399,35 @@ export function LibraryBrowser({
           }}
         />,
       );
-    if (here) {
-      const up = here.parentId ?? 0;
+    let last: FolderNode | undefined;
+    for (const n of byId.values())
+      if (
+        n.id !== loc &&
+        n.id !== up &&
+        (!last || n.id > last.id) &&
+        canDropOn(dragging, n.id, parentOf)
+      )
+        last = n;
+    if (last) {
+      const id = last.id;
+      moveTargets.push(
+        <MoveTarget
+          key='move-last'
+          phone={phone}
+          label={last.name || 'folder'}
+          drop={{ accepts: () => accepts(id), onDrop: () => void dropInto(id) }}
+        />,
+      );
+    }
+    if (up !== undefined)
       moveTargets.push(
         <MoveTarget
           key='move-up'
+          phone={phone}
           label={`up · ${up ? byId.get(up)?.name ?? 'folder' : 'library'}`}
           drop={{ accepts: () => accepts(up), onDrop: () => void dropInto(up) }}
         />,
       );
-    }
   }
   const uploadDoor = !page && canUpload && (
     <DoorTile key='upload-door' onClick={openPicker}>
@@ -1147,6 +1443,7 @@ export function LibraryBrowser({
       <div
         key={key}
         data-offset={i}
+        data-selection-key={page ? itemSelectionKey(ref) : undefined}
         className='group relative min-w-0'
         draggable={canDrag || undefined}
         onDragStart={canDrag ? (e) => startDrag(e, { ref }) : undefined}
@@ -1159,13 +1456,14 @@ export function LibraryBrowser({
           mark={errors?.[key]}
           busy={busySet.has(key)}
           fresh={uploader.fresh.has(key)}
-          onClick={() => handleClick(item)}
+          onClick={() => handleItemClick(item, itemSelectionKey(ref))}
         />
         {menu && <ItemMenu actions={menu} triggerClassName='absolute right-2.5 top-2.5 z-[1]' />}
         {!page && (
           <Button
             variant='underline'
             size='xs'
+            data-selection-ignore
             className='absolute right-1 top-1 bg-bgColor px-1'
             onClick={() => preview(item)}
           >
@@ -1189,6 +1487,7 @@ export function LibraryBrowser({
           <div
             key={key}
             data-offset={i}
+            data-selection-key={page ? itemSelectionKey(ref) : undefined}
             draggable={canDrag || undefined}
             onDragStart={canDrag ? (e) => startDrag(e, { ref }) : undefined}
             onDragEnd={canDrag ? endDrag : undefined}
@@ -1196,7 +1495,7 @@ export function LibraryBrowser({
             <ItemRow
               item={item}
               selected={selectedKeys.has(key)}
-              onClick={() => handleClick(item)}
+              onClick={() => handleItemClick(item, itemSelectionKey(ref))}
               menu={menu ? <ItemMenu actions={menu} /> : undefined}
             />
           </div>
@@ -1226,8 +1525,6 @@ export function LibraryBrowser({
     const tabRoom = folderTiles.length ? 'gap-y-4 pt-2.5' : undefined;
     if (view === 'list') {
       const doors = [
-        ...dropGhosts,
-        ...moveTargets,
         ...newFolderFirst(
           newFolderTile,
           [uploadDoor].filter((item): item is ReactElement => !!item),
@@ -1250,12 +1547,10 @@ export function LibraryBrowser({
       newFolderTile,
       [...folderTiles, uploadDoor].filter((item): item is ReactElement => !!item),
     );
-    const ahead = [...dropGhosts, ...moveTargets];
-    if (noRows && !lead.length && !ahead.length) return narrowed ? nothing : null;
+    if (noRows && !lead.length) return narrowed ? nothing : null;
     return (
       <div ref={gridRef} className='flex flex-col gap-3'>
-        <Tiles min={gridMin} className={`${tabRoom ?? ''} ${DIM_AFTER[dropGhosts.length] ?? ''}`}>
-          {ahead}
+        <Tiles min={gridMin} className={tabRoom}>
           {lead}
           {pendingTiles}
           {itemTiles}
@@ -1299,6 +1594,39 @@ export function LibraryBrowser({
     </>
   );
 
+  const collection = (
+    <div
+      ref={selectionSurfaceRef}
+      className={`relative ${touchSelecting ? 'select-none' : ''}`}
+      style={touchSelecting ? { touchAction: 'none' } : undefined}
+      onPointerDownCapture={onSelectionPointerDownCapture}
+      onPointerDown={onSelectionPointerDown}
+      onPointerMove={onSelectionPointerMove}
+      onPointerUp={finishSelectionPointer}
+      onPointerCancel={(event) => finishSelectionPointer(event, true)}
+      onClickCapture={onSelectionClickCapture}
+      onClick={onSelectionClick}
+      onContextMenu={(event) => {
+        if (longPress.current.phase !== 'idle') event.preventDefault();
+      }}
+    >
+      {body}
+      {tail}
+      {marqueeRect && (
+        <div
+          aria-hidden
+          className='pointer-events-none absolute z-10 border border-textColor/40 bg-textColor/5'
+          style={{
+            left: marqueeRect.left,
+            top: marqueeRect.top,
+            width: marqueeRect.right - marqueeRect.left,
+            height: marqueeRect.bottom - marqueeRect.top,
+          }}
+        />
+      )}
+    </div>
+  );
+
   const headline = (
     <Headline
       loc={loc}
@@ -1314,7 +1642,7 @@ export function LibraryBrowser({
     />
   );
 
-  const phoneStatus = selecting ? null : uploadStatus('h-10 shrink-0 px-2');
+  const phoneStatus = bulk ? null : uploadStatus('h-10 shrink-0 px-2');
   const phoneLayout = (
     <div className={`flex flex-col gap-2.5 ${bulk ? 'pb-16' : ''}`}>
       {headline}
@@ -1332,88 +1660,24 @@ export function LibraryBrowser({
           showTags={showTags}
           showAccess={showAccess}
           onUpload={canUpload ? openPicker : undefined}
-          onNewFolder={canNewFolder ? () => setCreatingFolder('empty') : undefined}
+          onNewFolder={canNewFolder ? startNewFolder : undefined}
           onNewNote={onNewNote}
         >
-          {/* The phone row is full: while files go, their state takes the place of «select». */}
-          {phoneStatus ??
-            (mayWrite && (
-              <Button
-                variant='secondary'
-                size='sm'
-                className='h-10 shrink-0 px-2'
-                onClick={() => (selecting ? exitSelect() : setSelecting(true))}
-              >
-                {selecting ? 'done' : 'select'}
-              </Button>
-            ))}
+          {phoneStatus}
         </LibraryToolbar>
       ) : (
         pickBar
       )}
-      {body}
-      {tail}
-      {page && bulk && (
-        <div className='fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 overflow-x-auto border-t border-borderColor bg-bgColor p-2.5'>
-          <>
-            <Text size='micro' component='span' className='tabular-nums'>
-              {selCount}
-            </Text>
-            <Button
-              variant='secondary'
-              size='sm'
-              className={PHONE_BULK}
-              disabled={!selCount || !!publishing}
-              onClick={() => setMoving({})}
-            >
-              to folder
-            </Button>
-            <Button
-              variant='secondary'
-              size='sm'
-              className={PHONE_BULK}
-              disabled={!selCount || !canNewFolderFromSelection || !!creatingFolder || !!publishing}
-              onClick={() => setCreatingFolder('move')}
-            >
-              to new folder
-            </Button>
-            <ItemMenu
-              bulk
-              actions={bulkMenuActions}
-              buttonClassName={PHONE_BULK}
-              disabled={!labelableCount || !!publishing || mutations.labelItems.isPending}
-            />
-            <Button
-              variant='secondary'
-              size='sm'
-              className={PHONE_BULK}
-              disabled={!selected.length || !!publishing}
-              onClick={() => void download()}
-            >
-              download
-            </Button>
-            {publishButton}
-            <Button
-              variant='secondary'
-              size='sm'
-              className={`${PHONE_BULK} border-error text-error`}
-              disabled={!selected.length || !!publishing}
-              onClick={() => setDeletingItems(selectedItems)}
-            >
-              delete
-            </Button>
-          </>
-        </div>
-      )}
+      {collection}
+      {page && bulk && selectionBar}
     </div>
   );
 
   const desktopLayout = (
     <div className='flex flex-col gap-2.5'>
       {headline}
-      {page ? toolbar : pickBar}
-      {body}
-      {tail}
+      {page ? (bulk ? selectionBar : libraryToolbar) : pickBar}
+      {collection}
     </div>
   );
 
@@ -1488,12 +1752,20 @@ export function LibraryBrowser({
           />
         </>
       )}
-      {dragging && (
+      {moveTargets.length > 0 && (
+        <div
+          className={`pointer-events-none fixed z-[var(--z-popover)] flex justify-center gap-2 ${
+            phone ? 'inset-x-2 bottom-2' : 'inset-x-4 bottom-6'
+          }`}
+        >
+          {moveTargets}
+        </div>
+      )}
+      {/* Held at the top edge: a 2px rail says «hold to jump up». No line while idle. */}
+      {dragging && topHot && (
         <span
           aria-hidden
-          className={`pointer-events-none fixed inset-x-0 top-0 z-50 h-9 ${
-            topHot ? 'border-2 border-textColor' : 'border-b border-dashed border-borderColor'
-          }`}
+          className='pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 bg-highlightColor'
         />
       )}
     </div>
