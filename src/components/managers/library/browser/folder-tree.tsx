@@ -7,6 +7,7 @@ import {
   folderTriangle,
   type FolderDrop,
   type FolderLoc,
+  SystemFolderMark,
   useFolderDrop,
 } from './folders';
 
@@ -153,6 +154,7 @@ function TreeNode({
           onClick={() => onGo(node.id)}
         >
           <span className='min-w-0 flex-1 truncate'>
+            <SystemFolderMark role={node.systemRole} />
             <FolderDot color={node.color} />
             {node.name}
           </span>

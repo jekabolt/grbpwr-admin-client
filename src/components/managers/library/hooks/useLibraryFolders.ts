@@ -18,10 +18,18 @@ export type FolderNode = {
   topicIds: number[];
   /** The folder itself passes the filter's search / topic / project (its name or topics). */
   matches: boolean;
+  /** Server-managed tech card folder role; empty for an ordinary folder. */
+  systemRole: string;
+  /** Owning tech card for an item folder; 0 when the folder is not card-specific. */
+  techCardId: number;
   /** 0 for a root folder. */
   depth: number;
   children: FolderNode[];
 };
+
+export function isSystemFolder(folder: Pick<FolderNode, 'systemRole'>): boolean {
+  return folder.systemRole.trim().length > 0;
+}
 
 const byName = (a: FolderNode, b: FolderNode) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
@@ -44,6 +52,8 @@ export function buildTree(folders: LibraryFolder[]): FolderNode[] {
       color: f.color ?? '',
       topicIds: f.topicIds ?? [],
       matches: !!f.matches,
+      systemRole: f.systemRole ?? '',
+      techCardId: f.techCardId ?? 0,
       depth: 0,
       children: [],
     });

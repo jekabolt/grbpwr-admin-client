@@ -21,7 +21,7 @@ import { type FolderNode } from '../hooks/useLibraryFolders';
 import { useLibraryItems } from '../hooks/useLibraryItems';
 import { libraryKindWord, libraryModifiedDate, newestModifiedDate } from './all-inside';
 import { dotStyle } from './folder-colors';
-import { folderTriangle, ItemMenu, type ItemMenuActions } from './folders';
+import { folderTriangle, ItemMenu, type ItemMenuActions, SystemFolderMark } from './folders';
 
 export function toggleOpenFolder(before: ReadonlySet<number>, id: number): Set<number> {
   const next = new Set(before);
@@ -87,6 +87,7 @@ function FolderListRow({
       >
         <span className='flex min-w-0 items-center gap-1.5' style={indent(level, phone)}>
           <FolderListIcon color={node.color} />
+          <SystemFolderMark role={node.systemRole} />
           <span className='truncate'>{node.name}</span>
         </span>
         <span className='truncate text-labelColor'>{modified || <EmptyCell />}</span>

@@ -12,7 +12,7 @@ import {
   mediaFullListToViewerItems,
   useMediaViewer,
 } from 'components/shared/media-viewer/media-viewer';
-import { SECTION } from 'constants/routes';
+import { ROUTES, SECTION } from 'constants/routes';
 import { useSnackBarStore } from 'lib/stores/store';
 import { noteUploadTilesMounted } from 'lib/stores/upload-queue';
 import { useQueryClient } from '@tanstack/react-query';
@@ -29,7 +29,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { generatePath, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
   ChevronLeftIcon,
@@ -78,7 +78,7 @@ import {
 } from '../api/library';
 import { ItemThumb } from '../components/item-thumb';
 import { useLibraryFacets } from '../hooks/useLibraryFacets';
-import { type FolderNode } from '../hooks/useLibraryFolders';
+import { type FolderNode, isSystemFolder } from '../hooks/useLibraryFolders';
 import { useLibraryFolders } from '../hooks/useLibraryFolders';
 import { useLibraryItems } from '../hooks/useLibraryItems';
 import { invalidateLibrary, useLibraryMutations } from '../hooks/useLibraryMutations';
@@ -270,6 +270,7 @@ export function LibraryBrowser({
     [],
   );
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { showMessage } = useSnackBarStore();
   const { canWrite } = usePermissions();
   const mayWrite = canWrite(SECTION.media) || canWrite(SECTION.files);
@@ -836,22 +837,29 @@ export function LibraryBrowser({
       setZipping((ids) => ids.filter((z) => z !== id));
     }
   };
-  const menuFor = (n: FolderNode): ItemMenuActions | undefined =>
-    page && mayWrite && !bulk
-      ? {
-          name: n.name,
-          color: n.color,
-          assignedTopics: assignedFolderTopics(n),
-          topics,
-          onLabels: (delta) => writeLabels([], [n.id], delta),
-          labeling: mutations.labelItems.isPending,
-          onDownload: () => void zipFolder(n.id),
-          downloadBytes: zipBytes[n.id],
-          downloading: zipping.includes(n.id),
-          onDelete: () => setDeletingFolder(n),
-          deleteLabel: 'delete folder',
-        }
-      : undefined;
+  const menuFor = (n: FolderNode): ItemMenuActions | undefined => {
+    if (!page || !mayWrite || bulk) return undefined;
+    const system = isSystemFolder(n);
+    return {
+      name: n.name,
+      color: n.color,
+      assignedTopics: assignedFolderTopics(n),
+      topics,
+      onLabels: (delta) => writeLabels([], [n.id], delta),
+      labeling: mutations.labelItems.isPending,
+      onDownload: () => void zipFolder(n.id),
+      downloadBytes: zipBytes[n.id],
+      downloading: zipping.includes(n.id),
+      onOpenCard:
+        n.systemRole === 'item' && n.techCardId > 0
+          ? () => navigate(generatePath(ROUTES.singleTechCard, { id: String(n.techCardId) }))
+          : undefined,
+      onRename: system ? undefined : (name) => renameFolder(n.id, name),
+      onMove: () => setMoving({ folder: n }),
+      onDelete: system ? undefined : () => setDeletingFolder(n),
+      deleteLabel: 'delete folder',
+    };
+  };
   const menuForItem = (item: LibraryItem): ItemMenuActions | undefined => {
     const ref = refOf(item);
     if (!page || !mayWrite || bulk || ref?.source !== 'file' || !item.file) return undefined;

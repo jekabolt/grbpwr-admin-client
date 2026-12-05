@@ -31,6 +31,8 @@ const folder = (id: number, parentId: number, name: string): LibraryFolder => ({
   color: '',
   topicIds: [],
   matches: false,
+  systemRole: '',
+  techCardId: 0,
 });
 
 describe('folder tree open state', () => {
