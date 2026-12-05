@@ -43,6 +43,17 @@ export function leftOut(
     seen.add(b.seed);
     pieces.push({ what: nameOf(b.seed), why: `blocked: ${b.detail}`, to: 'meaning' });
   }
+  // stage 2: a size the operator said is not there — out of the file on purpose, named here
+  const label = (rank: number) =>
+    session.sizes?.run.sizes.find((z) => z.rank === rank)?.label || `#${rank + 1}`;
+  for (const f of session.pieces?.families ?? [])
+    for (const c of f.candidates)
+      if (c.operatorAbsent)
+        pieces.push({
+          what: `${nameOf(f.seed)} size ${label(c.rank)}`,
+          why: `marked ${c.operatorAbsent.reason.replace(/-/g, ' ')}`,
+          to: 'pieces',
+        });
   // a built piece that no fabric file carries (no fabric proposed, or fused only)
   const inFiles = new Set(session.draft?.scopes.flatMap((s) => s.identities) ?? []);
   if (session.draft)

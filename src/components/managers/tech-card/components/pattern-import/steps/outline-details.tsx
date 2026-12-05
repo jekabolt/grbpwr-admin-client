@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Text } from 'ui';
-import type { PieceCandidate, PieceEdit, PieceFamily, Seed } from 'lib/pattern-import/types';
+import type {
+  AbsentReason,
+  PieceCandidate,
+  PieceEdit,
+  PieceFamily,
+  Seed,
+} from 'lib/pattern-import/types';
+import { absentSizeEdit } from 'lib/pattern-import/pieces/absent-size';
 import type { Fault } from 'lib/pattern-import/pieces/guard/geometry';
 import type { ImportSessionApi } from '../use-import-session';
 import { Panel, SplitStage, useQuizSlot } from '../ui-bits';
@@ -75,14 +82,16 @@ function reviewRows(session: Session, edits: PieceEdit[]): ReviewRow[] {
         family,
         seed,
         candidate: c,
-        label: `${name} · size ${labels.get(c.rank) ?? c.rank}${confirmed ? ' · operator confirmed' : ''}`,
-        reason: c.operatorSection
-          ? 'Section confirmed · outline open'
-          : !base && !c.outer.length
-            ? c.gradeHint?.pred.length
-              ? 'Inspect grade estimate'
-              : 'Outer contour unavailable'
-            : outlineReason(c),
+        label: `${name} · size ${labels.get(c.rank) ?? c.rank}${confirmed ? ' · operator confirmed' : ''}${c.operatorAbsent ? ` · ${absentWords(c.operatorAbsent.reason)}` : ''}`,
+        reason: c.operatorAbsent
+          ? `Marked ${absentWords(c.operatorAbsent.reason)}: the size is left out of the file`
+          : c.operatorSection
+            ? 'Section confirmed · outline open'
+            : !base && !c.outer.length
+              ? c.gradeHint?.pred.length
+                ? 'Inspect grade estimate'
+                : 'Outer contour unavailable'
+              : outlineReason(c),
         issues,
         locations: outlineLocations(issues, base?.points ?? c.outer),
         savedEdit,
@@ -90,6 +99,53 @@ function reviewRows(session: Session, edits: PieceEdit[]): ReviewRow[] {
     }
   }
   return result;
+}
+
+const absentWords = (r: AbsentReason) =>
+  r === 'not-in-piece' ? 'not in this piece' : 'not in this file';
+
+/**
+ * Stage 2: an open size with nothing to close — «not in this piece» / «not in this file» on the
+ * pair's card; on a size already marked, the undo (the size waits for the operator again).
+ */
+function AbsentActions({
+  api,
+  candidate: c,
+}: {
+  api: ImportSessionApi;
+  candidate: PieceCandidate;
+}) {
+  const busy = !!api.session.busy;
+  if (c.operatorAbsent)
+    return (
+      <Button
+        disabled={busy}
+        onClick={() =>
+          void api.dispatch({
+            type: 'piece-edits',
+            edits: api.inputs.edits.filter(
+              (e) => !(e.kind === 'absent-size' && e.seed === c.seed && e.rank === c.rank),
+            ),
+          })
+        }
+      >
+        Undo: the size is here
+      </Button>
+    );
+  const marks = (['not-in-piece', 'not-in-file'] as const).flatMap((reason) => {
+    const edit = absentSizeEdit(c, reason);
+    return edit ? [{ reason, edit }] : [];
+  });
+  if (!marks.length) return null;
+  return (
+    <div className='flex gap-2'>
+      {marks.map(({ reason, edit }) => (
+        <Button key={reason} disabled={busy} onClick={() => void api.editPieces(edit)}>
+          {absentWords(reason)}
+        </Button>
+      ))}
+    </div>
+  );
 }
 
 export function hasOutlineReview(session: Session, edits: PieceEdit[] = []) {
@@ -349,7 +405,11 @@ export function OutlineDetails({
   return (
     <SplitStage
       canvas={
-        <Panel title={row?.label ?? 'Outline details'} className='h-full'>
+        <Panel
+          title={row?.label ?? 'Outline details'}
+          className='h-full'
+          aside={c && !shared && <AbsentActions api={api} candidate={c} />}
+        >
           {row && shared ? (
             <SharedOutlineReviewForm
               key={shared.key}
