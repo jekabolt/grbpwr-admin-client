@@ -12,6 +12,7 @@ import { selfIntersects } from '../gfit/checks';
 import { interiorFoldEdges, printedFoldGuides } from './fold-guide';
 import {
   PATIMPORT,
+  type ChainId,
   type ChainSet,
   type PieceFamily,
   type Sheet,
@@ -67,6 +68,42 @@ function containsPoint(ring: PtMm[]) {
   };
 }
 
+/** Per 0.5 mm sample of the closed ring, the nearest indexed line within 3 mm. */
+function ringHits(outer: PtMm[], index: LineIndex) {
+  return resample(outer, 0.5, true).map((p) => index.nearest(p, 3));
+}
+
+/** The chains the ring runs on: those a sample lies within `snap` of. */
+function wallsOnHits(hits: { d: number; chain: ChainId }[], snap: number): ChainId[] {
+  return [...new Set(hits.filter((h) => h.d <= snap).map((h) => h.chain))];
+}
+
+/**
+ * The walls of a ring on the print of its own size: the chains of the size's own class and the
+ * common class it runs on within `snap` — the calculation `candidate` makes for a printed ring.
+ * The gate measures a ring the operator set (a corner fix, an accepted assembly, a size derived
+ * from its neighbours) against them (`semantics/build.ts` `wallsOf`); empty = no print of its
+ * size under it.
+ */
+export function ringWalls(
+  outer: PtMm[],
+  set: ChainSet,
+  classId: number | null,
+  snap: number,
+): ChainId[] {
+  const byId = new Map(set.chains.map((c) => [c.id, c]));
+  const index = new LineIndex(
+    set.classes
+      .filter((cl) => cl.role === 'common' || cl.id === classId)
+      .flatMap((cl) => cl.chains)
+      .flatMap((id) => {
+        const chain = byId.get(id);
+        return chain ? [{ chain: id, pts: chain.pts, closed: chain.closed }] : [];
+      }),
+  );
+  return wallsOnHits(ringHits(outer, index), snap);
+}
+
 function candidate(
   c: PieceCandidate,
   outline: { points: PtMm[]; source?: Outline['source'] },
@@ -80,10 +117,8 @@ function candidate(
   const outer = outline.points;
   const bbox = bboxOf(outer),
     contains = containsPoint(outer);
-  const hits = resample(outer, 0.5, true).map((p) => index.nearest(p, 3));
-  const walls = new Set(
-    outline.source ? hits.filter((h) => h.d <= snap).map((h) => h.chain) : c.walls,
-  );
+  const hits = ringHits(outer, index);
+  const walls = new Set(outline.source ? wallsOnHits(hits, snap) : c.walls);
   return {
     seed: c.seed,
     rank: c.rank,

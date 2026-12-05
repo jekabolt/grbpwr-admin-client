@@ -59,12 +59,7 @@ import {
   pointOnRings,
 } from '../semantics/grain-inside';
 import { drillMarkKey, drillMarkKeyOf, drillMarkOf } from './drill-mark';
-import {
-  MITER_LIMIT,
-  hullPocketBlocks,
-  hullPocketsOn,
-  parallelMeasure,
-} from '../semantics/offset';
+import { MITER_LIMIT, hullPocketBlocks, hullPocketsOn, parallelMeasure } from '../semantics/offset';
 import { glyphCellKey, undashed } from '../semantics/glyphs';
 import { samePrintedCurve } from '../pieces/printed-cut-curves';
 import { CHROME_GATE, ChromeIndex, hairpins, onChrome } from './chrome';
@@ -578,10 +573,15 @@ export function g3g4(
     fmt(worstCov, 4),
     `≥ ${PATIMPORT.coverageWarn} (block < ${PATIMPORT.coverageBlock} or a ${PATIMPORT.coverageGapMm} mm run off)`,
   );
+  // A ring the operator set (or a size derived from its neighbours) with no print of its own size
+  // under it at all is not measured: the operator's to confirm on the piece, never a header warning
+  // (it was the way out of both measuring checks).
+  const unmeasuredRing = [...byOperator, ...byGrade].filter((b) => !hd.includes(b));
+  const g4Blocks = [...hd, ...unmeasuredRing];
   const c4 = check(
     'G4-hausdorff',
-    unverified.length && !hd.length ? unverified : hd,
-    hd.length ? 'block' : unverified.length ? 'warn' : 'block',
+    unverified.length && !g4Blocks.length ? unverified : g4Blocks,
+    g4Blocks.length ? 'block' : unverified.length ? 'warn' : 'block',
     notes4.join('; ') || `p95 ≤ ${p95Max} mm, max ≤ ${PATIMPORT.hausdorffMaxMm} mm`,
     `p95 ${fmt(worstP95)} / max ${fmt(worstMax)}${spiked ? ` / ${spiked} spiked line(s)` : ''}`,
     `p95 ≤ ${p95Max}; max ≤ ${PATIMPORT.hausdorffMaxMm}; no line folding back ≥ ${SPIKE_GATE_TURN_DEG}° within ${SPIKE_GATE_WIDTH_MM} mm`,

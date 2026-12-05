@@ -109,6 +109,7 @@ import { oneSizeRead } from './one-size';
 import { drawnProposal, proposeGrain } from './grain-propose';
 import { cutOf, replacedFill, unconfirmedBy, unconfirmedStretches } from '../pieces/operator-cut';
 import { ringContent } from '../pieces/ring-content';
+import { ringWalls } from '../pieces/ink-contour/select';
 import { fitGrainInside, grainOutsideMm, vetProposal } from './grain-inside';
 import {
   FOLD_TEXT_MAX_MM,
@@ -2847,19 +2848,32 @@ function buildForMaterial(
   const wallsOf = (identity: string, rank: number): PtMm[][] | undefined => {
     const src = sourceOf(identity, rank);
     if (!src) return undefined;
-    // The walls are the fill's: an outline that replaced the fill (the operator's ring, a size
-    // derived from its neighbours) is not measured against them — G3/G4 report it unmeasured
-    if (replacedFill(src.cand)) return undefined;
+    // An outline that replaced the fill (the operator's ring, a size derived from its neighbours)
+    // is not measured against the fill's walls but against the print of its own size it runs on —
+    // the walls a printed ring gets (`ringWalls`). Gate only: `cand.walls`, which the notches,
+    // features, allowance and content read, stays as it was. None = no print of its size under
+    // the ring: unmeasured, the operator's to confirm.
+    const replaced = replacedFill(src.cand);
+    const ring = replaced ? src.cand.operatorCorner ?? src.cand.adjacentGrade?.points : undefined;
+    const wallIds = ring
+      ? ringWalls(
+          ring,
+          set,
+          run.sizes.find((z) => z.rank === src.cand.rank)?.classId ?? null,
+          PATIMPORT.snapMm,
+        )
+      : src.cand.walls;
+    if (replaced && !wallIds.length) return undefined;
     // a closed chain's polyline does not repeat its first vertex: close it, or the gate's walls
     // (open polylines) miss the closing edge
-    let lines = src.cand.walls
+    let lines = wallIds
       .map((id) => set.chains[id])
       .filter((ch) => !!ch && ch.pts.length > 1)
       .map((ch) => (ch.closed ? [...ch.pts, ch.pts[0]] : ch.pts));
     // Source chains ONLY (F14b, Codex C1): the outline's derived stretches (an auto or operator
     // bridge, a band cut) are never walls — measured against them, G3/G4 certified edges the
     // pipeline itself drew. They go to the gate separately (`derivedOf` → G15).
-    if (src.cand.materialMarkPaths?.length)
+    if (!replaced && src.cand.materialMarkPaths?.length)
       lines = src.cand.materialMarkPaths.flatMap((id) => {
         const p = materialInk?.get(id);
         if (!p) return [];
