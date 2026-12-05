@@ -125,6 +125,30 @@ export function confirmationOf(p: PieceToConfirm, at: Date): CheckConfirmation {
   };
 }
 
+type RowItem = PieceToConfirm['items'][number];
+
+/** How far off an item is, for ordering: a place's mm; nothing within reach = Infinity; a block
+ * item (no place) = -1, after every place. */
+const howFar = (x: RowItem) => (x.place ? x.place.mm ?? Infinity : -1);
+
+/**
+ * The row's items for the eye, the worst first: 36 mm among items of 1–3 mm leads the list. Only
+ * the order on screen — the confirmation records the items as `piecesToConfirm` listed them.
+ */
+export function worstFirst(items: readonly RowItem[]): RowItem[] {
+  return items
+    .map((x, i) => ({ x, i }))
+    .sort((a, b) => howFar(b.x) - howFar(a.x) || a.i - b.i)
+    .map((o) => o.x);
+}
+
+/** The row's largest distance: «worst 36.1 mm», «worst: nothing within reach»; '' without one. */
+export function worstLabel(p: PieceToConfirm): string {
+  const far = Math.max(-1, ...p.items.map(howFar));
+  if (far < 0) return '';
+  return far === Infinity ? 'worst: nothing within reach' : `worst ${far} mm`;
+}
+
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /**

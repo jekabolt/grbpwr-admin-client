@@ -10,6 +10,9 @@ import {
   itemsLabel,
   piecesToConfirm,
   rowCounts,
+  worstFirst,
+  worstLabel,
+  type PieceToConfirm,
 } from './confirm';
 import { squareSpec, writeAndGate } from '.';
 
@@ -228,5 +231,55 @@ describe('stage 5: the confirmation signs exactly what the piece row showed', ()
       { check: 'G3-coverage', block: 'BP_14-16' },
       { check: 'G22-identity', block: 'BP_2-4' },
     ]);
+  });
+});
+
+describe('a piece row shows its worst place first', () => {
+  const place = (block: string, mm: number | null) => ({
+    block,
+    at: [0, 0] as [number, number],
+    rel: [0, 0] as [number, number],
+    mm,
+    what: 'farthest point',
+  });
+  // Oahu pass 16: FP's row hid a 36.1 mm G4 among places of 1–5 mm
+  const row: PieceToConfirm = {
+    identity: 'FP',
+    checks: ['G3-coverage', 'G4-hausdorff'],
+    blocks: [],
+    items: [
+      { check: 'G3-coverage', block: 'FP_6-8', place: place('FP_6-8', 5) },
+      { check: 'G3-coverage', block: 'FP_26-28', place: null },
+      { check: 'G4-hausdorff', block: 'FP_18-20', place: place('FP_18-20', 1.4) },
+      { check: 'G4-hausdorff', block: 'FP_26-28', place: place('FP_26-28', 36.1) },
+      { check: 'G4-hausdorff', block: 'FP_2-4', place: place('FP_2-4', 1.9) },
+    ],
+  };
+
+  it('the largest distance leads, a block item without a place comes last; the row says the worst', () => {
+    expect(worstFirst(row.items).map((x) => x.block)).toEqual([
+      'FP_26-28',
+      'FP_6-8',
+      'FP_2-4',
+      'FP_18-20',
+      'FP_26-28',
+    ]);
+    expect(worstFirst(row.items).at(-1)!.place).toBe(null);
+    expect(worstLabel(row)).toBe('worst 36.1 mm');
+  });
+
+  it('nothing within reach is the worst of all; a row of block items alone names no worst', () => {
+    const far = {
+      ...row,
+      items: [...row.items, { ...row.items[0], place: place('FP_6-8', null) }],
+    };
+    expect(worstFirst(far.items)[0].place?.mm).toBe(null);
+    expect(worstLabel(far)).toBe('worst: nothing within reach');
+    expect(worstLabel({ ...row, items: [row.items[1]] })).toBe('');
+  });
+
+  it('the confirmation still records the items in the order the gate listed them', () => {
+    worstFirst(row.items);
+    expect(confirmationOf(row, new Date(0)).places.map((p) => p.mm)).toEqual([5, 1.4, 36.1, 1.9]);
   });
 });

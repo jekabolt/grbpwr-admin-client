@@ -51,6 +51,8 @@ import {
   itemsLabel,
   piecesToConfirm,
   rowCounts,
+  worstFirst,
+  worstLabel,
   type PieceToConfirm,
 } from 'lib/pattern-import/gate/confirm';
 import { DroppedLabels, leftOut } from './not-in-file';
@@ -875,9 +877,10 @@ function ConfirmPieces({
         <span key={r.identity} className='flex flex-col gap-1' data-testid='check-confirm-piece'>
           <Text size='micro' component='p'>
             {r.identity} - {name(r.identity)}: {itemsLabel(rowCounts(r))}
+            {worstLabel(r) && ` · ${worstLabel(r)}`}
           </Text>
           <span className='flex flex-col gap-0.5'>
-            {r.items.map((x, i) => (
+            {worstFirst(r.items).map((x, i) => (
               <Button
                 key={`${x.check}-${x.block}-${i}`}
                 variant='simpleReverse'
