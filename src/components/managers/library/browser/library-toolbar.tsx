@@ -55,7 +55,7 @@ export function LibraryToolbar({
   const height = phone ? 'h-10' : 'h-8';
 
   return (
-    <Toolbar className={cn('flex-nowrap', phone && 'gap-1.5 px-2')}>
+    <Toolbar className={cn(!phone && 'flex-nowrap', phone && 'gap-1.5 px-2')}>
       <Input
         type='text'
         value={search}

@@ -1,6 +1,7 @@
 import { matchesSlotRatio } from 'components/managers/media/utils/calculate-aspect';
 import { extensionOf, formatBytes } from 'components/managers/files/utils/format';
 import { isVideo } from 'lib/features/filterContentType';
+import type { ReactNode } from 'react';
 import { Media, Pill, Placeholder, Tile } from 'ui';
 import { KIND_WORD, type LibraryItem } from '../api/types';
 import { FolderDot } from '../browser/folder-colors';
@@ -76,6 +77,7 @@ export function ItemThumb({
   mark,
   busy,
   fresh,
+  sub,
 }: {
   item: LibraryItem;
   selected?: boolean;
@@ -89,6 +91,8 @@ export function ItemThumb({
   busy?: boolean;
   /** Just uploaded: a tick before the size for a moment. */
   fresh?: boolean;
+  /** Optional view-specific second line (all-inside uses the relative folder path). */
+  sub?: ReactNode;
 }) {
   const kind = item.kind ?? 'LIBRARY_KIND_UNSPECIFIED';
   // Every tile carries a caption, so a row never mixes captioned tiles with empty bands: a
@@ -134,7 +138,8 @@ export function ItemThumb({
       }
       name={markedName}
       sub={
-        busy ? (
+        sub ??
+        (busy ? (
           'copying'
         ) : fresh ? (
           <>
@@ -145,7 +150,7 @@ export function ItemThumb({
             rest={size > 0 ? formatBytes(size) : fallbackSub}
             tags={(item.file?.topics ?? []).flatMap((topic) => (topic.name ? [topic.name] : []))}
           />
-        )
+        ))
       }
       title={name}
       selected={selected}
