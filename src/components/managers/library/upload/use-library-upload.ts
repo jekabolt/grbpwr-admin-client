@@ -5,16 +5,29 @@ import { useSnackBarStore } from 'lib/stores/store';
 import { useUploadQueueStore } from 'lib/stores/upload-queue';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { moveLibraryItems, uploadFileName } from '../api/library';
-import type { LibraryRef } from '../api/types';
+import { refKey, type LibraryRef, type RefKey } from '../api/types';
 import { invalidateLibrary } from '../hooks/useLibraryMutations';
 import { engineOf, type UploadAs } from './route';
 
 /**
- * A file on its way: the grid draws it as a hatched tile. `exact` is true only where a real byte
- * count stands behind `progress` (the files queue); the media doors send one request with no
- * progress events, so their tile shows no percent, only the bar.
+ * A file on its way: the grid draws it as a tile with a rail under the picture. `exact` is true
+ * only where a real byte count stands behind `progress` (the files queue); the media doors send
+ * one request with no progress events, so their tile shows no percent. A refused file stays as a
+ * `fail` tile with its reason until it is removed; a finished one leaves when its batch ends and
+ * the real tile takes its place.
  */
-export type PendingUpload = { key: string; name: string; progress: number; exact: boolean };
+export type PendingUpload = {
+  key: string;
+  name: string;
+  size: number;
+  progress: number;
+  exact: boolean;
+  state: 'wait' | 'run' | 'done' | 'fail';
+  reason?: string;
+};
+
+/** How long a just-uploaded tile keeps its tick. */
+const FRESH_MS = 4000;
 
 type Outcome = { ok: true; ref: LibraryRef } | { ok: false; reason: string };
 
@@ -63,7 +76,9 @@ async function uploadMedia(file: File): Promise<Outcome> {
     const id = media.id ?? 0;
     return id > 0 ? { ok: true, ref: { source: 'media', id } } : { ok: false, reason: 'failed' };
   } catch (e) {
-    return { ok: false, reason: e instanceof Error ? e.message : 'failed' };
+    // The server's message is a sentence; the tile has room for two words.
+    const status = (e as { status?: number } | null)?.status;
+    return { ok: false, reason: status === 413 ? 'too big' : 'upload failed' };
   }
 }
 
@@ -76,20 +91,23 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
   const qc = useQueryClient();
   const { showMessage } = useSnackBarStore();
   const [pending, setPending] = useState<PendingUpload[]>([]);
+  const [fresh, setFresh] = useState<ReadonlySet<RefKey>>(() => new Set());
   const seq = useRef(0);
   const mounted = useRef(true);
+  const freshTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      window.clearTimeout(freshTimer.current);
     };
   }, []);
   const live = useRef({ folderId, as });
   live.current = { folderId, as };
 
-  const setProgress = useCallback((key: string, progress: number) => {
+  const patch = useCallback((key: string, change: Partial<PendingUpload>) => {
     if (!mounted.current) return;
-    setPending((list) => list.map((p) => (p.key === key ? { ...p, progress } : p)));
+    setPending((list) => list.map((p) => (p.key === key ? { ...p, ...change } : p)));
   }, []);
 
   const upload = useCallback(
@@ -101,15 +119,16 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
         ...batch.map(({ file, key }) => ({
           key,
           name: file.name,
+          size: file.size,
           progress: 0,
           exact: engineOf(file, mode) === 'file',
+          state: 'wait' as const,
         })),
         ...list,
       ]);
 
-      const done = (key: string) => {
-        if (mounted.current) setPending((list) => list.filter((p) => p.key !== key));
-      };
+      const settle = (key: string, o: Outcome) =>
+        patch(key, o.ok ? { state: 'done', progress: 1 } : { state: 'fail', reason: o.reason });
 
       const mediaJobs = batch.filter(({ file }) => engineOf(file, mode) === 'media');
       const fileJobs = batch.filter(({ file }) => engineOf(file, mode) === 'file');
@@ -117,19 +136,25 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
       const mediaRun = (async () => {
         const out: Outcome[] = [];
         for (const { file, key } of mediaJobs) {
-          setProgress(key, 0.1);
-          out.push(await uploadMedia(file));
-          setProgress(key, 1);
+          patch(key, { state: 'run', progress: 0.1 });
+          const o = await uploadMedia(file);
+          settle(key, o);
+          out.push(o);
         }
         return out;
       })();
       const fileRun = Promise.all(
-        fileJobs.map(({ file, key }) => queueFile(file, (p) => setProgress(key, p))),
+        fileJobs.map(async ({ file, key }) => {
+          const o = await queueFile(file, (p) =>
+            patch(key, p > 0 ? { state: 'run', progress: p } : { progress: p }),
+          );
+          settle(key, o);
+          return o;
+        }),
       );
       const outcomes = [...(await mediaRun), ...(await fileRun)];
 
       const refs = outcomes.flatMap((o) => (o.ok ? [o.ref] : []));
-      const failed = outcomes.filter((o) => !o.ok).length;
       if (target > 0 && refs.length) {
         try {
           await moveLibraryItems(refs, target);
@@ -138,16 +163,34 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
         }
       }
       await invalidateLibrary(qc);
-      batch.forEach(({ key }) => done(key));
-      if (failed) showMessage(`${failed} failed`, 'error');
-      else showMessage(`uploaded ${refs.length}`, 'success');
+      if (!mounted.current) return;
+      // The finished tiles give way to the real ones; the refused stay until removed.
+      const ended = new Set(batch.map(({ key }) => key));
+      setPending((list) => list.filter((p) => !(ended.has(p.key) && p.state === 'done')));
+      if (refs.length) {
+        setFresh(new Set(refs.map(refKey)));
+        window.clearTimeout(freshTimer.current);
+        freshTimer.current = window.setTimeout(() => {
+          if (mounted.current) setFresh(new Set());
+        }, FRESH_MS);
+      }
     },
-    [qc, setProgress, showMessage],
+    [qc, patch, showMessage],
   );
 
-  const progress = pending.length
-    ? pending.reduce((sum, p) => sum + p.progress, 0) / pending.length
-    : 0;
+  const dismiss = useCallback((key?: string) => {
+    setPending((list) => list.filter((p) => (key ? p.key !== key : p.state !== 'fail')));
+  }, []);
 
-  return { upload, pending, progress, busy: pending.length > 0 };
+  const running = pending.filter((p) => p.state === 'wait' || p.state === 'run');
+  const progress = pending.length
+    ? pending.reduce((sum, p) => sum + (p.state === 'fail' ? 1 : p.progress), 0) / pending.length
+    : 0;
+  const counts = {
+    total: pending.length,
+    done: pending.filter((p) => p.state === 'done').length,
+    failed: pending.filter((p) => p.state === 'fail').length,
+  };
+
+  return { upload, dismiss, pending, fresh, progress, counts, busy: running.length > 0 };
 }
