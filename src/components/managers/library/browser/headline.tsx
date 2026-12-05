@@ -1,5 +1,5 @@
-import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Button, Close, Text } from 'ui';
+import { Fragment, type ReactNode, useEffect, useRef } from 'react';
+import { Button, Text } from 'ui';
 import { type FolderNode, folderPath } from '../hooks/useLibraryFolders';
 import { TOP_JUMP_HOLD_MS } from './drag';
 import { type FolderLoc, FolderNameInput, useFolderDrop } from './folders';
@@ -12,7 +12,8 @@ export type CrumbDrop = {
 
 /** An earlier part of the path: the title's type, grey, inks on hover. */
 const CRUMB =
-  'h-auto shrink-0 border-0 p-0 font-bold normal-case text-labelColor hover:text-textColor';
+  'h-auto shrink-0 border-0 p-0 text-lg font-bold normal-case text-labelColor hover:text-textColor';
+const SLASH = 'text-lg text-borderColor';
 
 /**
  * An earlier part of the path. During a library drag it is a drop target (hot = 2px ink
@@ -57,73 +58,54 @@ function Crumb({
 }
 
 /**
- * The page title as a path: `library / lookbook / ss27`. The last segment is the open folder:
- * click it to rename (Enter saves, Esc cancels); × deletes it (its contents go up a level or to unfiled); «move» puts it
- * under another folder. Phone: the same path on one line that scrolls sideways.
+ * The page title as a path: `library / lookbook / ss27`, nothing else (owner OK 05.12, «3 toolbar»):
+ * the open folder's rename / move / delete live in the toolbar's «folder» menu. While `renaming`,
+ * the last segment is the name field (Enter saves, Esc cancels). Phone: one line that scrolls sideways.
  */
 export function Headline({
   loc,
   byId,
   phone,
-  editable,
+  renaming,
+  onRenamingChange,
   onGo,
   onRename,
-  onDelete,
-  onMove,
   drop,
   extra,
 }: {
   loc: FolderLoc;
   byId: Map<number, FolderNode>;
   phone: boolean;
-  editable: boolean;
+  /** The toolbar's «folder · rename» turns the last segment into the name field. */
+  renaming: boolean;
+  onRenamingChange: (on: boolean) => void;
   onGo: (loc: FolderLoc) => void;
   onRename: (id: number, name: string) => Promise<unknown>;
-  onDelete: (id: number) => void;
-  onMove: (node: FolderNode) => void;
   /** During a library drag: every earlier crumb takes the drop. */
   drop?: CrumbDrop;
   /** Right end of the title row: the section's other doors. */
   extra?: ReactNode;
 }) {
-  const [editing, setEditing] = useState(false);
   const path = typeof loc === 'number' ? folderPath(byId, loc) : [];
   const folder = path[path.length - 1];
   const title = loc === 'unfiled' ? 'unfiled' : folder ? folder.name : 'library';
 
   const current =
-    folder && editable && editing ? (
+    folder && renaming ? (
       <FolderNameInput
         initial={folder.name}
         className='min-w-0 max-w-sm flex-1'
-        onCancel={() => setEditing(false)}
+        onCancel={() => onRenamingChange(false)}
         onSave={async (name) => {
           await onRename(folder.id, name);
-          setEditing(false);
+          onRenamingChange(false);
         }}
       />
-    ) : folder && editable ? (
-      <Button
-        variant='default'
-        className='h-auto border-0 p-0 font-bold normal-case'
-        onClick={() => setEditing(true)}
-      >
-        {title}
-      </Button>
     ) : (
-      <Text component='h1' className='font-bold'>
+      <Text component='h1' size='large' className='font-bold'>
         {title}
       </Text>
     );
-
-  const tools = folder && editable && !editing && (
-    <>
-      <Close aria-label='delete folder' onClick={() => onDelete(folder.id)} />
-      <Button variant='underline' size='xs' onClick={() => onMove(folder)}>
-        move
-      </Button>
-    </>
-  );
 
   return (
     <div
@@ -134,17 +116,16 @@ export function Headline({
       {loc !== 'all' && (
         <>
           <Crumb label='library' target={0} drop={drop} onGo={() => onGo('all')} />
-          <span className='text-borderColor'>/</span>
+          <span className={SLASH}>/</span>
         </>
       )}
       {path.slice(0, -1).map((n) => (
         <Fragment key={n.id}>
           <Crumb label={n.name} target={n.id} drop={drop} onGo={() => onGo(n.id)} />
-          <span className='text-borderColor'>/</span>
+          <span className={SLASH}>/</span>
         </Fragment>
       ))}
       {current}
-      {tools}
       {extra && <span className='ml-auto flex shrink-0 items-center gap-2.5'>{extra}</span>}
     </div>
   );

@@ -122,21 +122,10 @@ import {
   type SelectionRect,
 } from './selection';
 import { SelectionBar } from './selection-bar';
-import { DropGhost, MoveTarget, UploadRow, UploadTile } from './upload-tiles';
+import { MoveTarget, UploadRow, UploadTile } from './upload-tiles';
 import { LibraryToolbar } from './library-toolbar';
 import { useDragAutoScroll } from './use-drag-scroll';
 import { LibraryViewSwitch } from './view-switch';
-
-/** While files are held over, everything after the N ghosts steps back (static for Tailwind). */
-const DIM_AFTER = [
-  '',
-  '[&>*:nth-child(n+2)]:opacity-40',
-  '[&>*:nth-child(n+3)]:opacity-40',
-  '[&>*:nth-child(n+4)]:opacity-40',
-  '[&>*:nth-child(n+5)]:opacity-40',
-  '[&>*:nth-child(n+6)]:opacity-40',
-  '[&>*:nth-child(n+7)]:opacity-40',
-];
 
 /**
  * The contract between the library page (C1) and the pickers (C2). Frozen in P0 (02-DESIGN §6):
@@ -273,6 +262,10 @@ export function LibraryBrowser({
 }: LibraryBrowserProps) {
   const page = mode === 'page';
   const phone = useIsMobile();
+  const coarsePointer = useMemo(
+    () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches,
+    [],
+  );
   const qc = useQueryClient();
   const { showMessage } = useSnackBarStore();
   const { canWrite } = usePermissions();
@@ -711,6 +704,9 @@ export function LibraryBrowser({
   const renameFolder = (id: number, name: string) =>
     mutations.renameFolder.mutateAsync({ id, name });
   const [deletingFolder, setDeletingFolder] = useState<FolderNode | null>(null);
+  // The toolbar's «folder · rename» opens the name field in the headline; leaving the folder closes it.
+  const [renaming, setRenaming] = useState(false);
+  useEffect(() => setRenaming(false), [loc]);
   const deleteFolder = async (id: number) => {
     const parent = byId.get(id)?.parentId ?? 0;
     setBusy(true);
@@ -727,7 +723,9 @@ export function LibraryBrowser({
   };
 
   // ---- drag tiles and folders onto a folder or a crumb ----
-  const canDrag = page && mayWrite && !phone;
+  // Narrow windows too (owner 05.12): the targets float at the bottom. On a touch screen a long
+  // press selects (selection), so the tiles are not draggable there.
+  const canDrag = page && mayWrite && !(phone && coarsePointer);
   const parentOf = useCallback((id: number) => byId.get(id)?.parentId, [byId]);
   /** Rows by one move, folders one by one; answers how many things moved. */
   const movePayload = async (payload: DragPayload, target: number) => {
@@ -869,6 +867,16 @@ export function LibraryBrowser({
   const pending = uploader.pending;
   const selCount = selected.length + selectedFolders.length;
   const bulk = page && selCount > 0;
+  // The toolbar's «folder» menu: only inside a real folder the user may edit.
+  const openFolder =
+    page && mayWrite && !bulk && typeof loc === 'number' ? byId.get(loc) : undefined;
+  const folderActions = openFolder
+    ? {
+        onRename: () => setRenaming(true),
+        onMove: () => setMoving({ folder: openFolder }),
+        onDelete: () => setDeletingFolder(openFolder),
+      }
+    : undefined;
   const labelableCount =
     selected.filter((ref) => ref.source === 'file').length + selectedFolders.length;
   const bulkTopics = new Map<number, LabelTopic>();
@@ -1265,7 +1273,6 @@ export function LibraryBrowser({
     (view === 'all' || here?.children.length === 0) &&
     !narrowed &&
     !pending.length &&
-    !dropCount &&
     !creatingFolder;
 
   const searchInput = (
@@ -1353,6 +1360,7 @@ export function LibraryBrowser({
       onUpload={canUpload ? openPicker : undefined}
       onNewFolder={canNewFolder ? startNewFolder : undefined}
       onNewNote={onNewNote}
+      folder={folderActions}
     >
       <LibraryViewSwitch value={view} phone={false} onChange={setView} />
       {uploadStatus('h-8')}
@@ -1394,18 +1402,17 @@ export function LibraryBrowser({
   const pendingTiles = pending.map((p) => (
     <UploadTile key={p.key} upload={p} onRemove={() => uploader.dismiss(p.key)} />
   ));
-  // Held over: where the files will land, before the grid, the rest of it stepping back.
-  const dropGhosts = Array.from({ length: Math.min(dropCount, phone ? 2 : 6) }, (_, i) => (
-    <DropGhost key={`drop-${i}`} />
-  ));
-  // A tile dragged inside the library: a new folder, and one level up when inside a folder.
+  // A tile dragged inside the library: floating targets pinned over the bottom of the screen —
+  // a new folder, the last folder made, and one level up inside a folder. Nothing enters the grid.
   const moveTargets: ReactElement[] = [];
   if (dragging && canDrag) {
+    const up = here ? here.parentId ?? 0 : undefined;
     if (loc !== 'unfiled' && !creatingFolder)
       moveTargets.push(
         <MoveTarget
           key='move-new'
           plus
+          phone={phone}
           label='new folder'
           drop={{
             accepts: () => !!draggingRef.current,
@@ -1419,16 +1426,35 @@ export function LibraryBrowser({
           }}
         />,
       );
-    if (here) {
-      const up = here.parentId ?? 0;
+    let last: FolderNode | undefined;
+    for (const n of byId.values())
+      if (
+        n.id !== loc &&
+        n.id !== up &&
+        (!last || n.id > last.id) &&
+        canDropOn(dragging, n.id, parentOf)
+      )
+        last = n;
+    if (last) {
+      const id = last.id;
+      moveTargets.push(
+        <MoveTarget
+          key='move-last'
+          phone={phone}
+          label={last.name || 'folder'}
+          drop={{ accepts: () => accepts(id), onDrop: () => void dropInto(id) }}
+        />,
+      );
+    }
+    if (up !== undefined)
       moveTargets.push(
         <MoveTarget
           key='move-up'
+          phone={phone}
           label={`up · ${up ? byId.get(up)?.name ?? 'folder' : 'library'}`}
           drop={{ accepts: () => accepts(up), onDrop: () => void dropInto(up) }}
         />,
       );
-    }
   }
   const uploadDoor = !page && canUpload && (
     <DoorTile key='upload-door' onClick={openPicker}>
@@ -1514,8 +1540,6 @@ export function LibraryBrowser({
     const tabRoom = visibleFolderTiles.length ? 'gap-y-4 pt-2.5' : undefined;
     if (view === 'list') {
       const doors = [
-        ...dropGhosts,
-        ...moveTargets,
         ...newFolderFirst(
           newFolderTile,
           [uploadDoor].filter((item): item is ReactElement => !!item),
@@ -1559,12 +1583,10 @@ export function LibraryBrowser({
       newFolderTile,
       [...visibleFolderTiles, uploadDoor].filter((item): item is ReactElement => !!item),
     );
-    const ahead = [...dropGhosts, ...moveTargets];
-    if (noRows && !lead.length && !ahead.length) return narrowed ? nothing : null;
+    if (noRows && !lead.length) return narrowed ? nothing : null;
     return (
       <div ref={gridRef} className='flex flex-col gap-3'>
-        <Tiles min={gridMin} className={`${tabRoom ?? ''} ${DIM_AFTER[dropGhosts.length] ?? ''}`}>
-          {ahead}
+        <Tiles min={gridMin} className={tabRoom}>
           {lead}
           {pendingTiles}
           {itemTiles}
@@ -1648,11 +1670,10 @@ export function LibraryBrowser({
         loc={loc}
         byId={byId}
         phone={phone}
-        editable={page && mayWrite && !bulk}
+        renaming={renaming && !!openFolder}
+        onRenamingChange={setRenaming}
         onGo={go}
         onRename={renameFolder}
-        onDelete={(id) => setDeletingFolder(byId.get(id) ?? null)}
-        onMove={(folder) => setMoving({ folder })}
         drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
         extra={
           page && !bulk && (view === 'all' || headlineTools) ? (
@@ -1690,6 +1711,7 @@ export function LibraryBrowser({
           onUpload={canUpload ? openPicker : undefined}
           onNewFolder={canNewFolder ? startNewFolder : undefined}
           onNewNote={onNewNote}
+          folder={folderActions}
         >
           <LibraryViewSwitch value={view} phone onChange={setView} />
           {phoneStatus}
@@ -1789,12 +1811,20 @@ export function LibraryBrowser({
           />
         </>
       )}
-      {dragging && (
+      {moveTargets.length > 0 && (
+        <div
+          className={`pointer-events-none fixed z-[var(--z-popover)] flex justify-center gap-2 ${
+            phone ? 'inset-x-2 bottom-2' : 'inset-x-4 bottom-6'
+          }`}
+        >
+          {moveTargets}
+        </div>
+      )}
+      {/* Held at the top edge: a 2px rail says «hold to jump up». No line while idle. */}
+      {dragging && topHot && (
         <span
           aria-hidden
-          className={`pointer-events-none fixed inset-x-0 top-0 z-50 h-9 ${
-            topHot ? 'border-2 border-textColor' : 'border-b border-dashed border-borderColor'
-          }`}
+          className='pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 bg-highlightColor'
         />
       )}
     </div>
