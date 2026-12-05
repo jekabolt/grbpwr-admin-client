@@ -235,10 +235,19 @@ export function folderSub(node: FolderNode, topicNames?: Map<number, string>, wi
     .join(' · ');
 }
 
-/** The folder's name with its colour dot. */
+/** The ink square before every server-managed tech card folder. */
+export function SystemFolderMark({ role }: { role: string }) {
+  if (!role) return null;
+  return (
+    <span aria-hidden className='mr-1.5 inline-block size-1.5 shrink-0 bg-current align-middle' />
+  );
+}
+
+/** The folder's name with its system mark and colour dot. */
 function folderName(node: FolderNode): ReactNode {
   return (
     <>
+      <SystemFolderMark role={node.systemRole} />
       <FolderDot color={node.color} />
       {node.name}
     </>
@@ -296,6 +305,9 @@ export type ItemMenuActions = {
   onDownload?: () => void;
   downloadBytes?: number;
   downloading?: boolean;
+  onOpenCard?: () => void;
+  onRename?: (name: string) => Promise<unknown>;
+  onMove?: () => void;
   onDelete?: () => void;
   deleteLabel?: string;
 };
@@ -348,6 +360,7 @@ export function ItemMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const [query, setQuery] = useState('');
   const {
     name,
@@ -359,6 +372,9 @@ export function ItemMenu({
     onDownload,
     downloadBytes,
     downloading,
+    onOpenCard,
+    onRename,
+    onMove,
     onDelete,
     deleteLabel = 'delete item',
   } = actions;
@@ -389,7 +405,10 @@ export function ItemMenu({
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
-          if (!next) finishPick();
+          if (!next) {
+            finishPick();
+            setRenaming(false);
+          }
         }}
         noTail
         triggerProps={
@@ -416,6 +435,57 @@ export function ItemMenu({
             <Text size='micro' component='span' className='border-b border-hairline pb-1.5'>
               {name}
             </Text>
+          )}
+          {view === 'all' && renaming && onRename ? (
+            <div className='border-b border-hairline pb-2'>
+              <FolderNameInput
+                initial={name}
+                onCancel={() => setRenaming(false)}
+                onSave={async (next) => {
+                  await onRename(next);
+                  setOpen(false);
+                }}
+              />
+            </div>
+          ) : (
+            view === 'all' &&
+            (onOpenCard || onRename || onMove) && (
+              <div className='flex flex-col border-b border-hairline pb-1.5'>
+                {onOpenCard && (
+                  <Button
+                    variant='simpleReverse'
+                    className='h-7 w-full px-1 text-left'
+                    onClick={() => {
+                      setOpen(false);
+                      onOpenCard();
+                    }}
+                  >
+                    open card
+                  </Button>
+                )}
+                {onRename && (
+                  <Button
+                    variant='simpleReverse'
+                    className='h-7 w-full px-1 text-left'
+                    onClick={() => setRenaming(true)}
+                  >
+                    rename
+                  </Button>
+                )}
+                {onMove && (
+                  <Button
+                    variant='simpleReverse'
+                    className='h-7 w-full px-1 text-left'
+                    onClick={() => {
+                      setOpen(false);
+                      onMove();
+                    }}
+                  >
+                    move
+                  </Button>
+                )}
+              </div>
+            )
           )}
           {view !== 'tags' && (
             <div className='flex items-center gap-2'>

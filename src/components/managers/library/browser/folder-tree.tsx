@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Text } from 'ui';
 import { type FolderNode, folderPath } from '../hooks/useLibraryFolders';
 import { FolderDot } from './folder-colors';
-import { deepCount, folderTriangle, type FolderLoc } from './folders';
+import { deepCount, folderTriangle, type FolderLoc, SystemFolderMark } from './folders';
 
 function TreeNodes({
   nodes,
@@ -48,6 +48,7 @@ function TreeNodes({
             onClick={() => onGo(node.id)}
           >
             <span className='min-w-0 flex-1 truncate'>
+              <SystemFolderMark role={node.systemRole} />
               <FolderDot color={node.color} />
               {node.name}
             </span>
@@ -168,6 +169,7 @@ export function FolderLevel({
           className='h-9 shrink-0 normal-case'
           onClick={() => onGo(folder.id)}
         >
+          <SystemFolderMark role={folder.systemRole} />
           {folder.name}
         </Button>
       ))}
