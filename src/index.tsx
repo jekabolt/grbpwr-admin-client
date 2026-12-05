@@ -304,6 +304,11 @@ const RunPackViewerPage = lazyRoute(() =>
 const FileShareViewerPage = lazyRoute(() =>
   import('components/file-share-viewer/page').then((m) => ({ default: m.FileShareViewerPage })),
 );
+const FolderShareViewerPage = lazyRoute(() =>
+  import('components/file-share-viewer/folder-page').then((m) => ({
+    default: m.FolderShareViewerPage,
+  })),
+);
 // Стенд печати: обе бумаги на синтетических данных, без бэкенда и без логина. Существует потому,
 // что между «код компилируется» и «компонент выполняется» лежит целый класс ошибок — печать уже
 // роняли TDZ-ошибкой, которую пропустили и tsc, и четыре прохода ревью, а поймал бы один рендер.
@@ -642,6 +647,7 @@ const app = (
                     DictionaryProvider). Всё, что странице нужно, приезжает с публичного
                     `/api/f/{token}?mode=json`. */}
                 <Route path={ROUTES.publicFile} element={<FileShareViewerPage />} />
+                <Route path={ROUTES.publicFolder} element={<FolderShareViewerPage />} />
                 {/* PUBLIC ui-kit: every primitive from 'ui' on one static page, no fetch, no JWT.
                     Public so the screenshot test (yarn test:ui-kit) opens it without a backend. */}
                 <Route path={ROUTES.uiKit} element={<UiKitPage />} />

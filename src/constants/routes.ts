@@ -140,6 +140,8 @@ export enum ROUTES {
   // файл сразу; отличие в том, что сюда можно прийти по мёртвой ссылке и прочитать об этом
   // фразу вместо голого 404 браузера.
   publicFile = '/f/:token',
+  // Публичная страница папки по ссылке (`/api/fd/{token}`, скоуп 'd'): список всех файлов.
+  publicFolder = '/fd/:token',
   // PUBLIC kit of every ui primitive: static, no data, no login (screenshot-tested).
   uiKit = '/ui-kit',
   materials = '/materials',
