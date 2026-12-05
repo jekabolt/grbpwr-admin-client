@@ -89,7 +89,7 @@ import {
   useQuizSlot,
 } from '../ui-bits';
 import { plural } from '../stages';
-import { cutlistActions } from './stop-actions';
+import { cutlistActions, detailsFamilies } from './stop-actions';
 import { PIECES_REASONS, focusFromBlocked, type PieceFocus } from '../piece-focus';
 import { bulkNames, codeBlocked } from '../bulk-names';
 import { principalAxis } from '../autopilot/grain';
@@ -192,7 +192,7 @@ export function firstBlockedSeed(
 ): SeedId | null {
   const blocked = sem?.blocked ?? [];
   if (!blocked.length) return null;
-  const order = families.filter((f) => f.candidates.every((c) => c.outcome !== 'tiny'));
+  const order = detailsFamilies(families);
   const first = (ok: (r: string) => boolean) =>
     order.find((f) => blocked.some((b) => b.seed === f.seed && ok(b.reason)))?.seed ??
     blocked.find((b) => ok(b.reason))?.seed ??
@@ -587,7 +587,7 @@ export function DetailsStep({
       : null;
   const selProposal = sel != null && !selGrain ? proposalOf(sel) : undefined;
 
-  const rows = families.filter((f) => f.candidates.every((c) => c.outcome !== 'tiny'));
+  const rows = detailsFamilies(families);
   const startGrain = (seed: SeedId) => {
     setSel(seed);
     setPickingFold(false);

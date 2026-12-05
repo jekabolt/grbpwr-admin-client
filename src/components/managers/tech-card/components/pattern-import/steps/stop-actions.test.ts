@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { cutlistActions, stopActions, type Stop } from './stop-actions';
+import type { PieceCandidate, PieceFamily } from 'lib/pattern-import/types';
+
+import { cutlistActions, detailsFamilies, stopActions, type Stop } from './stop-actions';
 
 const stops: Stop[] = [
   { kind: 'cutlist', pieces: [] },
@@ -30,5 +32,34 @@ describe('stop → actions', () => {
       { kind: 'unfold', seed: 1, on: true },
       { kind: 'list-right' },
     ]);
+  });
+});
+
+const ring = [
+  { x: 0, y: 0 },
+  { x: 100, y: 0 },
+  { x: 100, y: 80 },
+  { x: 0, y: 80 },
+];
+const cand = (rank: number, outcome: PieceCandidate['outcome'], extra = {}) =>
+  ({ rank, outcome, outer: ring, areaMm2: 8000, ...extra }) as unknown as PieceCandidate;
+const family = (seed: number, candidates: PieceCandidate[]) =>
+  ({ seed, candidates }) as unknown as PieceFamily;
+
+describe('details step: which pieces it lists', () => {
+  it('lists a piece whose tiny size the operator rescued, and offers its unfold tick', () => {
+    const rescued = family(1, [cand(0, 'closed'), cand(1, 'tiny', { operatorCorner: ring })]);
+    const scrap = family(5, [cand(0, 'closed'), cand(1, 'tiny')]);
+    const shown = detailsFamilies([family(0, [cand(0, 'closed')]), rescued, scrap]);
+    expect(shown.map((f) => f.seed)).toEqual([0, 1]);
+    const a = cutlistActions(shown.map((f) => ({ seed: f.seed, unfolded: false })));
+    expect(a).toContainEqual({ kind: 'unfold', seed: 1, on: false });
+    expect(a.some((x) => x.kind === 'unfold' && x.seed === 5)).toBe(false);
+  });
+
+  it('a size derived from its neighbours is a cut as well; an accepted section alone is not', () => {
+    const derived = family(2, [cand(0, 'tiny', { adjacentGrade: { points: ring, from: [0, 2] } })]);
+    const section = family(3, [cand(0, 'tiny', { operatorSection: { pts: ring } })]);
+    expect(detailsFamilies([derived, section]).map((f) => f.seed)).toEqual([2]);
   });
 });

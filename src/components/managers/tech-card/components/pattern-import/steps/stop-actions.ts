@@ -2,7 +2,8 @@
 // A stop with no action is a dead end: the operator cannot pass the file (operator-closing plan,
 // stage 2). The cards render their buttons from these lists, so a test on a list is a test on the
 // card.
-import type { SeedId } from 'lib/pattern-import/types';
+import { hasCut } from 'lib/pattern-import/pieces/operator-cut';
+import type { PieceFamily, SeedId } from 'lib/pattern-import/types';
 
 /** The cutting list names pieces cut on fold that no piece is marked as. */
 export type CutlistAction =
@@ -27,4 +28,15 @@ export function stopActions(stop: Stop): readonly { kind: string }[] {
     case 'cutlist':
       return cutlistActions(stop.pieces);
   }
+}
+
+/**
+ * The pieces the details step lists (its table, its questions, the cutting-list card): every family
+ * but a scrap — a region with a 'tiny' size that has no cut. A size the operator rescued (a 'tiny'
+ * fill with a confirmed outline) is a cut, so its piece stays listed.
+ */
+export function detailsFamilies<F extends Pick<PieceFamily, 'candidates'>>(
+  families: readonly F[],
+): F[] {
+  return families.filter((f) => f.candidates.every((c) => c.outcome !== 'tiny' || hasCut(c)));
 }

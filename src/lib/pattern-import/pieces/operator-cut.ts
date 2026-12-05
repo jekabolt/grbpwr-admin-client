@@ -37,6 +37,16 @@ export function cutOf(c: PieceCandidate): PieceCandidate | undefined {
   };
 }
 
+/**
+ * The size has a cut: read closed from its ink, confirmed or accepted by the operator, or derived
+ * from its neighbours. The same test semantics/build.ts makes (`cutOf`, then 'closed'), so a size
+ * the operator rescued counts as present wherever this is asked; its raw `outcome` (tiny, leak)
+ * stays the record of what the ink gave. An accepted section alone is no cut yet.
+ */
+export function hasCut(c: PieceCandidate): boolean {
+  return cutOf(c)?.outcome === 'closed';
+}
+
 /** Whose word the cut is, for the piece annotation; undefined for a size read from its ink. */
 export function unconfirmedBy(
   c: PieceCandidate,
