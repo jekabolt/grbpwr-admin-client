@@ -1220,6 +1220,15 @@ export type PieceCandidate = {
   cornerBase?: import('./pieces/ink-contour/corner').CornerBase;
   operatorCorner?: PtMm[];
   /**
+   * Where the cut ring (`operatorCorner` / `adjacentGrade.points`) came from, set by whoever set
+   * the ring: 'fill' = the fill itself taken as shown, its walls and content stay the evidence;
+   * 'ring' = another outline (a corner rebuild, an accepted assembly or section, a size derived
+   * from its neighbours) — what lies in the cut is read off the ring, the fill's walls are not its
+   * own. Read by pieces/operator-cut `replacedFill`; never inferred from `outer`, which an
+   * acceptance overwrites for drawing.
+   */
+  ringOrigin?: 'fill' | 'ring';
+  /**
    * The stretches the operator's corner edits rebuilt (sheet frame), in order. Not read from the
    * PDF: marked in the DXF (pieces/operator-cut `unconfirmedStretches`).
    */

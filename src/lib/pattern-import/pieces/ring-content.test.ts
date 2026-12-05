@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { classifyFeatures } from '../semantics/features';
 import type { Chain, ChainSet, LineClass, PieceCandidate, PtMm } from '../types';
-import { cutOf } from './operator-cut';
+import { acceptOutlineEdit, applyOutlineAcceptances } from './accept-outline';
+import type { GuardVerdict } from './guard';
+import { cutOf, replacedFill } from './operator-cut';
 import { ringContent } from './ring-content';
 
 const pt = (x: number, y: number): PtMm => ({ x, y });
@@ -83,9 +85,55 @@ describe('a ring that replaced the fill holds what lies inside it', () => {
     expect(cutOf(tiny, scene)).toBe(tiny);
   });
 
-  it('the fill accepted as shown (the ring is the fill): its inside is kept', () => {
-    const shown = { ...tiny, outer: piece, inside: [3], operatorCorner: piece };
-    expect(cutOf(shown, scene)!.inside).toEqual([3]);
+  // A held fill: closed, the guard warned. Accepted through "Accept current outline".
+  const warned: GuardVerdict = {
+    status: 'held',
+    issues: [{ kind: 'corner_miss', at: pt(0, 0) } as never],
+  };
+  const accept = (c: PieceCandidate, kind: 'fill' | undefined) =>
+    applyOutlineAcceptances(
+      [{ seed: c.seed, candidates: [c] } as never],
+      [acceptOutlineEdit(c, kind)!],
+    )[0].candidates[0];
+
+  it('the fill accepted as shown (the ring is the fill): its inside and walls are kept', () => {
+    const fill = {
+      ...tiny,
+      outcome: 'closed',
+      outer: piece,
+      inside: [3],
+      walls: [7],
+      guard: warned,
+    };
+    const cut = accept(fill as PieceCandidate, 'fill');
+    expect(cut.operatorCorner).toEqual(piece);
+    expect(replacedFill(cut)).toBe(false);
+    expect(cutOf(cut, scene)!.inside).toEqual([3]);
+    expect(cutOf(cut, scene)!.walls).toEqual([7]);
+  });
+
+  it("an assembly accepted over a fill held on another size's line: the ring's own content, no fill walls", () => {
+    // Oahu FP 26-28: the held fill ran along the 30-32 line (side x = 0); the assembly from the
+    // printed marks lies on its own line (side x = 20). The 26-28 side edge lies inside the fill.
+    const ownEdge = { ...chains[0], id: 30, pts: [pt(20.2, 5), pt(20.2, 195)], closed: false };
+    const sceneE = { chains: [...chains, ownEdge], texts: [] };
+    const own = rect(20, 0, 200, 200);
+    const fill = {
+      ...tiny,
+      outcome: 'closed',
+      outer: piece,
+      inside: [...chains.map((c) => c.id), ownEdge.id],
+      walls: [99],
+      guard: warned,
+      cornerBase: { points: own, guard: warned },
+    } as PieceCandidate;
+    const cut = accept(fill, undefined);
+    expect(cut.operatorCorner).toEqual(own);
+    expect(cut.outer).toEqual(own); // overwritten for drawing — not what decides
+    expect(replacedFill(cut)).toBe(true);
+    const written = cutOf(cut, sceneE)!;
+    expect(written.inside).not.toContain(ownEdge.id);
+    expect(written.inside).toEqual(chains.map((c) => c.id));
   });
 
   it('without the sheet (hasCut, silent inputs) the content is not read', () => {

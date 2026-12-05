@@ -208,6 +208,7 @@ export function deriveAdjacent(
     if (verdict.status === 'ready')
       replacements.set(c.rank, {
         ...c,
+        ringOrigin: 'ring',
         adjacentGrade: {
           status: 'derived',
           points,

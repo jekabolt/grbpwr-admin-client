@@ -42,11 +42,23 @@ export function needsOutlineReview(c: PieceCandidate): boolean {
 /** The held outline the review shows: a confirmed section, the fill when picked or when it is
  * the only one, else the assembly from printed marks. */
 export function shownBase(c: PieceCandidate, baseKind: AcceptBaseKind): CornerBase | undefined {
-  const fill =
-    c.outcome === 'closed' && c.guard?.status === 'held'
-      ? { points: c.outer, guard: c.guard }
-      : undefined;
-  return c.operatorSection ?? (baseKind === 'fill' ? fill : c.cornerBase ?? fill);
+  const kind = shownBaseKind(c, baseKind);
+  if (kind === 'section') return c.operatorSection;
+  if (kind === 'assembly') return c.cornerBase;
+  if (kind === 'fill') return { points: c.outer, guard: c.guard! };
+  return undefined;
+}
+
+/** Which outline `shownBase` shows: the operator's section, the fill, the assembly, or none. */
+export function shownBaseKind(
+  c: PieceCandidate,
+  baseKind: AcceptBaseKind,
+): 'section' | 'fill' | 'assembly' | undefined {
+  if (c.operatorSection) return 'section';
+  const fill = c.outcome === 'closed' && c.guard?.status === 'held';
+  if (baseKind === 'fill') return fill ? 'fill' : undefined;
+  if (c.cornerBase) return 'assembly';
+  return fill ? 'fill' : undefined;
 }
 
 /** Why "Accept current outline" is off for this pair; undefined when it can be accepted. */
@@ -126,6 +138,9 @@ export function applyOutlineAcceptances(
         ...c,
         ...cut,
         operatorCorner: base.points,
+        // the fill taken as shown keeps its evidence; an assembly or a section replaced it
+        ringOrigin:
+          shownBaseKind(c, edit.baseKind) === 'fill' ? ('fill' as const) : ('ring' as const),
         operatorAccepted: {
           key: edit.key,
           guard: base.guard,

@@ -560,6 +560,7 @@ export function replayCornerChoices(
       };
     } else {
       next.operatorCorner = preview.points;
+      next.ringOrigin = 'ring';
       delete next.operatorSection;
       break;
     }

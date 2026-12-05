@@ -67,11 +67,16 @@ export function hasCut(c: PieceCandidate): boolean {
 
 /**
  * The cut is not the fill's outline: the operator's ring or a ring derived from the neighbours
- * replaced it (cutOf). The candidate's walls belong to the fill, never to such a ring.
+ * replaced it (cutOf). The candidate's walls belong to the fill, never to such a ring. Read from
+ * `ringOrigin`, set where the ring is set: an acceptance overwrites `outer` with the accepted ring,
+ * so comparing the two said "the fill" for an assembly accepted over a fill on another size's line
+ * (Oahu FP 26-28: the 30-32 walls and the 26-28 edge written inside). A candidate built without
+ * the field (a hand-made test case, an old snapshot) falls back to that comparison.
  */
 export function replacedFill(c: PieceCandidate): boolean {
   const ring = c.operatorCorner ?? c.adjacentGrade?.points;
   if (!ring) return false;
+  if (c.ringOrigin) return c.ringOrigin === 'ring';
   return (
     ring.length !== c.outer.length ||
     ring.some((p, i) => Math.abs(p.x - c.outer[i].x) > 1e-6 || Math.abs(p.y - c.outer[i].y) > 1e-6)

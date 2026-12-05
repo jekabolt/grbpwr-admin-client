@@ -117,8 +117,12 @@ fill (217 points, side on the 30-32 line at 27.9 / 61.1 / 28.8).
   as `operatorCorner`, so `replacedFill` (pieces/operator-cut.ts) sees no replacement and `cutOf`
   keeps the held fill's `inside` and `walls` — read for the fill on the 30-32 line. The 26-28
   edge lies inside that fill, so it is "inside"; it is not a wall because the fill's walls are
-  the 30-32 line. The same walls make G4 read FP_26-28 as 36.1 mm off (confirmed in the run). Fix
-  after the diagnosis is accepted.
+  the 30-32 line. The same walls make G4 read FP_26-28 as 36.1 mm off (confirmed in the run).
+  Found by the pass through the real UI, not by a test: no test accepted an assembly over a held
+  fill. Fixed: the ring's origin is recorded where the ring is set (`ringOrigin`: accept,
+  corner replay, derived size) and `replacedFill` reads it. Pass 17: FP_26-28 layer 8 37, layer
+  1 of all 27 blocks identical to pass 16, no G4 36.1 mm item (G3 FP_26-28 unmeasured, as in
+  pass 15).
 
 Known limits:
 
