@@ -187,7 +187,27 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
     1.02 mm off, the rest within 1 mm). 10 % of the ring runs on chains the classes gave to sizes
     40 and 44 (a stroke printed once for several sizes); the walls of an accepted printed ring take
     only its own and common classes (`ink-contour/select.ts` `candidate` / `wallIndex`), so G4 and
-    G25 measure that stretch as off. Fix under discussion.
+    G25 measure that stretch as off. Measured on the bridge's ink preview (see below: simplified,
+    so «within 1 mm» is the honest resolution).
+  - Proposed and deferred (owner, 5 Dec: «останови правку общих штрихов до третьего файла»):
+    `inkShared` — chains of other size classes the printed ring runs on where the size's own
+    printed ink lies within the snap — fed to G4 (walls ∪ shared) and to G22/G25's own pen, never
+    to `walls`. Kept outside the branch as a patch + test (`ink-shared.patch`, 5 tests). Deferred
+    because the rule comes from one file with one size of five measured, and it loosens a check.
+    What is already known: (1) it cannot go into `walls` — notch-marks, features, allowance,
+    `inside` and the build read them (`git grep "\.walls\b" src/lib/pattern-import`); (2) it must
+    not reach G3 — fed through `wallsOf`, Oahu pass 28 grew a G3 block (BLT_22-24, 68.6 mm of the
+    other size's chain past the split, via wallsUsedBy); G4-only, pass 29 kept layer 1, G3, G22
+    and the items to confirm as in pass 27; (3) on Oahu it does not touch the four G22 blocks: on
+    BLT_6-8 (52 mm, 31.8 mm off its walls) and FP_6-8 the ring lies on chains of sizes 2-4 / 14-16
+    and an ignore-row chain, with the 6-8 ink within ~1 mm on the preview, but the session's real
+    6-8 ink is not within the 0.3 mm snap there (the function ran with the ink, found none). So
+    those blocks are not «a shared stroke with its own ink under it» at snap resolution; they stay
+    the operator's to confirm. Return condition: a third file where the same false G4/G22 class
+    reproduces, with every affected size measured.
+  - Until then a size on a shared stroke goes to the operator as is, with a false «worst
+    25–29 mm» on a right outline — a known cost for stage 6: a sorted-by-worst list puts right
+    outlines on top, which teaches confirming without looking.
 
 Known limits:
 
@@ -206,6 +226,15 @@ Known limits:
   preview before the confirm; the rebuilt side follows the size's own ink — correct behaviour.
 
 ## Test infrastructure
+
+- `yarn test` (the probes, the only CI test step: `scripts/ci-check.sh` → `yarn test`, no heap
+  flag) runs out of heap on this machine with node's default limit — on today's HEAD, on
+  7f7470243 and on master (95139844d) alike, so not a regression of 5 Dec. With
+  `NODE_OPTIONS=--max-old-space-size=8192` it passes (80/80). CI's runner may have a different
+  default; a red CI on the probes is worth checking against this first.
+- The bridge's `chains.printedInk` is a preview (`worker/preview.ts` `printedPreviewOf`, simplified
+  at `max(0.05, extent/4000)` mm — ≈ 0.4 mm on the Oahu sheet). Measure against it at ~1 mm, never
+  at the 0.3 mm snap.
 
 - `pieces/raster.test.ts` «dilations and the mask box match the naive versions» fails under a
   loaded parallel run (seen on two commits that do not touch raster) and passes alone 3/3 — flaky
