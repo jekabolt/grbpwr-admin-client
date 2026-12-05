@@ -174,7 +174,7 @@ export function FolderShareViewerPage() {
         </Section>
         {groups.map(([path, items]) => (
           <Section key={path || '.'} title={path || undefined}>
-            <Tiles min={140}>
+            <Tiles min={120}>
               {items.map((item) => {
                 const fileName = item.file_name || 'file';
                 return (
@@ -187,7 +187,7 @@ export function FolderShareViewerPage() {
                     >
                       <Tile
                         media={<FolderTilePicture token={token} item={item} />}
-                        name={<span className='block truncate pr-9 lg:pr-7'>{fileName}</span>}
+                        name={<span className='block truncate pr-7'>{fileName}</span>}
                         title={fileName}
                         lowercase
                         className='group-hover:border-textColor'
@@ -197,7 +197,7 @@ export function FolderShareViewerPage() {
                       asChild
                       variant='secondary'
                       size='xs'
-                      className='absolute bottom-1 right-1 h-9 w-9 p-0 lg:h-7 lg:w-7'
+                      className='absolute bottom-1 right-1 h-7 w-7 p-0'
                     >
                       <a
                         href={folderItemEndpoint(token, item, true)}
