@@ -566,7 +566,7 @@ export function LibraryBrowser({
   const marqueePointerY = useRef(-1);
   const scroller: HTMLElement | null = page
     ? ((typeof document !== 'undefined' ? document.scrollingElement : null) as HTMLElement | null)
-    : (scrollEl ?? null);
+    : scrollEl ?? null;
   const insetTop = page && phone ? SHELL_BAR : 0;
   const topHot = useDragAutoScroll(!!dragging, scroller);
   const monthIndex = useMonthIndex(months);
@@ -785,7 +785,7 @@ export function LibraryBrowser({
       const n = await movePayload(payload, target);
       if (!n) return;
       showMessage(
-        `moved ${n} · ${target ? (libraryById.get(target)?.name ?? 'folder') : 'library'}`,
+        `moved ${n} · ${target ? libraryById.get(target)?.name ?? 'folder' : 'library'}`,
         'success',
       );
       if (payload.refs === selected && payload.folderIds === selectedFolders) exitSelect();
@@ -953,7 +953,7 @@ export function LibraryBrowser({
   // Folder tiles of the open place. Narrowed (or in a picker), a folder with nothing to show
   // is left out; the counts are the server's, under the same filter.
   const hereFolders =
-    loc === 'all' ? tree : typeof loc === 'number' ? (byId.get(loc)?.children ?? []) : [];
+    loc === 'all' ? tree : typeof loc === 'number' ? byId.get(loc)?.children ?? [] : [];
   // Narrowed, a folder shows when it holds a match or matches itself (its name or topics).
   const shownFolders = narrowed
     ? hereFolders.filter((n) => n.matches || deepCount(n) > 0)
