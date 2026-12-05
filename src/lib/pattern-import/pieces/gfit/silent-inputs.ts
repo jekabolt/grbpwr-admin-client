@@ -2,10 +2,18 @@
 // closed sizes and the wall model's size lines near each family → `gradeVerdicts` (silent.ts), and
 // whether a size draws its own line beside its outline (the drawing grades it there). One reading
 // per sheet, used by the semantics stage (→ the gate's `gradeByBlock`) and by the archive probe.
-import type { ChainId, ChainSet, GradeEvidence, PieceFamily, PtMm } from 'lib/pattern-import/types';
+import type {
+  ChainId,
+  ChainSet,
+  GradeEvidence,
+  PieceCandidate,
+  PieceFamily,
+  PtMm,
+} from 'lib/pattern-import/types';
 
 import { isAnchor } from '../fill';
 import { bboxOf, pointInPoly, segNearest, SegGrid } from '../geom';
+import { cutOf } from '../operator-cut';
 import type { WallModel } from '../walls';
 import { gradeVerdicts, silentOff, type GradeFamilyIn, type GradeResult } from './silent';
 
@@ -63,7 +71,11 @@ export function silentRead(
   const boxes = new Map<number, Box>();
   const ins: GradeFamilyIn[] = [];
   for (const f of families) {
-    const closed = f.candidates.filter((c) => c.outcome === 'closed' && c.outer.length > 2);
+    // the cut as written (cutOf): an operator ring or a derived ring, not the fill it replaced —
+    // the grade model judges the line the file carries
+    const closed = f.candidates
+      .map(cutOf)
+      .filter((c): c is PieceCandidate => !!c && c.outcome === 'closed' && c.outer.length > 2);
     if (!closed.length) continue;
     const box = bboxOf(closed.flatMap((c) => c.outer));
     boxes.set(f.seed, box);
@@ -112,7 +124,8 @@ export function silentRead(
     const key = `${seed}:${rank}`;
     if (drawsMemo.has(key)) return drawsMemo.get(key);
     const box = boxes.get(seed);
-    const cand = famBy.get(seed)?.candidates.find((c) => c.rank === rank);
+    const raw = famBy.get(seed)?.candidates.find((c) => c.rank === rank);
+    const cand = raw && cutOf(raw);
     if (!box || !cand || cand.outcome !== 'closed' || cand.outer.length < 3) return undefined;
     const ring = cand.outer;
     const g = new SegGrid(4);

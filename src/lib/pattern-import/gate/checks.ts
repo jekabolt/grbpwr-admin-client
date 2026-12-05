@@ -281,6 +281,9 @@ export function g3g4(
   const hard: string[] = [];
   const soft: string[] = [];
   const unverified: string[] = [];
+  /** Of `unverified`: the cut is an outline that replaced the fill — its walls are not its own. */
+  const byOperator: string[] = [];
+  const byGrade: string[] = [];
   const hd: string[] = [];
   let worstCov = 1;
   let worstP95 = 0;
@@ -314,6 +317,9 @@ export function g3g4(
     const { line, layer } = linesFor(ctx, b);
     if (!walls?.length) {
       unverified.push(b.block);
+      const by = b.size?.unconfirmed?.by;
+      if (by === 'operator') byOperator.push(b.block);
+      else if (by === 'grade') byGrade.push(b.block);
       continue;
     }
     if (!line) {
@@ -428,10 +434,20 @@ export function g3g4(
       );
     }
   }
-  if (unverified.length) {
-    notes3.push(`no source walls for ${unverified.length} block(s) — not verified`);
-    notes4.push(`no source walls for ${unverified.length} block(s) — not verified`);
-  }
+  const plain = unverified.length - byOperator.length - byGrade.length;
+  const unmeasured = [
+    ...(byOperator.length
+      ? [`${byOperator.join(', ')}: outline set by the operator — not measured against the print`]
+      : []),
+    ...(byGrade.length
+      ? [
+          `${byGrade.join(', ')}: outline derived from the neighbour sizes — not measured against the print`,
+        ]
+      : []),
+    ...(plain ? [`no source walls for ${plain} block(s) — not verified`] : []),
+  ];
+  notes3.push(...unmeasured);
+  notes4.push(...unmeasured);
   if (excusedMm)
     notes4.push(
       `≈ ${excusedMm.toFixed(1)} mm of written line in ${excusedBlocks} block(s) runs on derived edges G15 audited — not measured here`,

@@ -47,6 +47,19 @@ export function hasCut(c: PieceCandidate): boolean {
   return cutOf(c)?.outcome === 'closed';
 }
 
+/**
+ * The cut is not the fill's outline: the operator's ring or a ring derived from the neighbours
+ * replaced it (cutOf). The candidate's walls belong to the fill, never to such a ring.
+ */
+export function replacedFill(c: PieceCandidate): boolean {
+  const ring = c.operatorCorner ?? c.adjacentGrade?.points;
+  if (!ring) return false;
+  return (
+    ring.length !== c.outer.length ||
+    ring.some((p, i) => Math.abs(p.x - c.outer[i].x) > 1e-6 || Math.abs(p.y - c.outer[i].y) > 1e-6)
+  );
+}
+
 /** Whose word the cut is, for the piece annotation; undefined for a size read from its ink. */
 export function unconfirmedBy(
   c: PieceCandidate,

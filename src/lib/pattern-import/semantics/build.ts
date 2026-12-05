@@ -105,7 +105,7 @@ import {
 import { facingFolds, type FoldChord } from './facing';
 import { oneSizeRead } from './one-size';
 import { drawnProposal, proposeGrain } from './grain-propose';
-import { cutOf, unconfirmedBy, unconfirmedStretches } from '../pieces/operator-cut';
+import { cutOf, replacedFill, unconfirmedBy, unconfirmedStretches } from '../pieces/operator-cut';
 import { fitGrainInside, grainOutsideMm, vetProposal } from './grain-inside';
 import {
   FOLD_TEXT_MAX_MM,
@@ -2794,6 +2794,9 @@ function buildForMaterial(
   const wallsOf = (identity: string, rank: number): PtMm[][] | undefined => {
     const src = sourceOf(identity, rank);
     if (!src) return undefined;
+    // The walls are the fill's: an outline that replaced the fill (the operator's ring, a size
+    // derived from its neighbours) is not measured against them — G3/G4 report it unmeasured
+    if (replacedFill(src.cand)) return undefined;
     // a closed chain's polyline does not repeat its first vertex: close it, or the gate's walls
     // (open polylines) miss the closing edge
     let lines = src.cand.walls
