@@ -17,7 +17,8 @@
 import { authHeaders } from 'api/auth-headers';
 import { inMemoryBlob } from 'lib/upload-body';
 import { buildPreview } from '../utils/preview';
-import { UploadError, type UploadTransport } from './engine';
+import { sendLargePost } from 'lib/large-post';
+import { UploadError, type UploadOutcome, type UploadTransport } from './engine';
 
 const UPLOAD_PATH = '/api/files/upload';
 
@@ -71,94 +72,110 @@ export const browserUploadTransport: UploadTransport<File, Blob> = {
     } catch {
       throw new UploadError(400, "couldn't read the file");
     }
-    return new Promise((resolve, reject) => {
-      const meta = JSON.stringify({
-        file_name: name,
-        topic_ids: topicIds,
-        new_topics: newTopics,
-      });
-      const form = new FormData();
-      form.append('meta', new Blob([meta], { type: 'application/json' }));
-      form.append('file', body, source.name);
-      if (preview) form.append('preview', preview, 'preview.webp');
-
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', endpoint(), true);
-      // Раньше `ontimeout` стоял, а `timeout` не выставлялся — обработчик был мёртвым кодом,
-      // и зависший запрос держал единственный канал очереди столько, сколько открыта вкладка.
-      xhr.timeout = HARD_TIMEOUT_MS;
-      Object.entries(authHeaders()).forEach(([k, v]) => xhr.setRequestHeader(k, v));
-
-      // Сторож молчания. Взводится на отправке и перевзводится каждым куском; как только
-      // тело ушло целиком — снимается: ожидание ответа сервера идёт без прогресса и под
-      // сторожем считалось бы обрывом.
-      let stall: ReturnType<typeof setTimeout> | null = null;
-      let stalled = false;
-      const disarm = () => {
-        if (stall) clearTimeout(stall);
-        stall = null;
-      };
-      const arm = () => {
-        disarm();
-        stall = setTimeout(() => {
-          stalled = true;
-          xhr.abort();
-        }, STALL_MS);
-      };
-
-      xhr.upload.onprogress = (e) => {
-        arm();
-        if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
-      };
-      xhr.upload.onloadend = disarm;
-      xhr.onload = () => {
-        disarm();
-        if (xhr.status < 200 || xhr.status >= 300) {
-          reject(new UploadError(xhr.status, errorText(xhr.status, xhr.responseText)));
-          return;
-        }
-        let parsed: UploadResponse;
-        try {
-          parsed = JSON.parse(xhr.responseText) as UploadResponse;
-        } catch {
-          // Ответ пришёл, но прочитать его нечем: файл, возможно, лежит. Это отказ сервера,
-          // а не обрыв — повтор упрётся в дубликат, и это честнее, чем молчание.
-          reject(
-            new UploadError(xhr.status, "the server answered with something the app couldn't read"),
-          );
-          return;
-        }
-        resolve({
-          fileId: Number(parsed.file?.id ?? 0),
-          duplicates: (parsed.duplicates ?? [])
-            .filter((d) => Number(d.id) > 0)
-            .map((d) => ({ id: Number(d.id), name: d.file_name ?? '' })),
+    // One XHR. `sentAll` says the whole body left: after that a lost answer may still mean a saved
+    // file, so it is not sent again (lib/large-post retries only a body that never fully left).
+    let sentAll = false;
+    const once = () =>
+      new Promise<UploadOutcome>((resolve, reject) => {
+        sentAll = false;
+        const meta = JSON.stringify({
+          file_name: name,
+          topic_ids: topicIds,
+          new_topics: newTopics,
         });
-      };
-      // status 0: связь оборвалась. Тот же код приходит на потолок размера тела в
-      // инфраструктуре — поэтому у `lost` в тексте оставлено место обеим причинам.
-      xhr.onerror = () => {
-        disarm();
-        reject(new UploadError(0, 'connection dropped'));
-      };
-      xhr.ontimeout = () => {
-        disarm();
-        reject(new UploadError(0, 'connection timed out'));
-      };
-      // Отмена по сторожу молчания — это ОБРЫВ, а не отмена человеком: `signal` при ней не
-      // взведён, поэтому движок покажет строку как «связь оборвалась» и предложит повторить.
-      xhr.onabort = () => {
-        disarm();
-        reject(new UploadError(0, stalled ? 'connection went silent' : 'aborted'));
-      };
+        const form = new FormData();
+        form.append('meta', new Blob([meta], { type: 'application/json' }));
+        form.append('file', body, source.name);
+        if (preview) form.append('preview', preview, 'preview.webp');
 
-      if (signal.aborted) {
-        reject(new UploadError(0, 'aborted'));
-        return;
-      }
-      signal.addEventListener('abort', () => xhr.abort(), { once: true });
-      arm();
-      xhr.send(form);
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', endpoint(), true);
+        // Раньше `ontimeout` стоял, а `timeout` не выставлялся — обработчик был мёртвым кодом,
+        // и зависший запрос держал единственный канал очереди столько, сколько открыта вкладка.
+        xhr.timeout = HARD_TIMEOUT_MS;
+        Object.entries(authHeaders()).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+
+        // Сторож молчания. Взводится на отправке и перевзводится каждым куском; как только
+        // тело ушло целиком — снимается: ожидание ответа сервера идёт без прогресса и под
+        // сторожем считалось бы обрывом.
+        let stall: ReturnType<typeof setTimeout> | null = null;
+        let stalled = false;
+        const disarm = () => {
+          if (stall) clearTimeout(stall);
+          stall = null;
+        };
+        const arm = () => {
+          disarm();
+          stall = setTimeout(() => {
+            stalled = true;
+            xhr.abort();
+          }, STALL_MS);
+        };
+
+        xhr.upload.onprogress = (e) => {
+          arm();
+          if (e.lengthComputable && e.total > 0) {
+            if (e.loaded >= e.total) sentAll = true;
+            onProgress(e.loaded / e.total);
+          }
+        };
+        xhr.upload.onloadend = disarm;
+        xhr.onload = () => {
+          disarm();
+          if (xhr.status < 200 || xhr.status >= 300) {
+            reject(new UploadError(xhr.status, errorText(xhr.status, xhr.responseText)));
+            return;
+          }
+          let parsed: UploadResponse;
+          try {
+            parsed = JSON.parse(xhr.responseText) as UploadResponse;
+          } catch {
+            // Ответ пришёл, но прочитать его нечем: файл, возможно, лежит. Это отказ сервера,
+            // а не обрыв — повтор упрётся в дубликат, и это честнее, чем молчание.
+            reject(
+              new UploadError(
+                xhr.status,
+                "the server answered with something the app couldn't read",
+              ),
+            );
+            return;
+          }
+          resolve({
+            fileId: Number(parsed.file?.id ?? 0),
+            duplicates: (parsed.duplicates ?? [])
+              .filter((d) => Number(d.id) > 0)
+              .map((d) => ({ id: Number(d.id), name: d.file_name ?? '' })),
+          });
+        };
+        // status 0: связь оборвалась. Тот же код приходит на потолок размера тела в
+        // инфраструктуре — поэтому у `lost` в тексте оставлено место обеим причинам.
+        xhr.onerror = () => {
+          disarm();
+          reject(new UploadError(0, 'connection dropped'));
+        };
+        xhr.ontimeout = () => {
+          disarm();
+          reject(new UploadError(0, 'connection timed out'));
+        };
+        // Отмена по сторожу молчания — это ОБРЫВ, а не отмена человеком: `signal` при ней не
+        // взведён, поэтому движок покажет строку как «связь оборвалась» и предложит повторить.
+        xhr.onabort = () => {
+          disarm();
+          reject(new UploadError(0, stalled ? 'connection went silent' : 'aborted'));
+        };
+
+        if (signal.aborted) {
+          reject(new UploadError(0, 'aborted'));
+          return;
+        }
+        signal.addEventListener('abort', () => xhr.abort(), { once: true });
+        arm();
+        xhr.send(form);
+      });
+    return sendLargePost(body.size, once, {
+      signal,
+      isLost: (e) =>
+        e instanceof UploadError && e.status === 0 && e.message !== 'aborted' && !sentAll,
     });
   },
 };

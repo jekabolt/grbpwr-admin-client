@@ -17,6 +17,7 @@ import { ROUTES, SECTION } from 'constants/routes';
 import { wakeSeamHints } from 'lib/seam-hints/wake';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { fetchLost, sendLargePost } from 'lib/large-post';
 import { inMemoryBlob } from 'lib/upload-body';
 import {
   BackLink,
@@ -102,12 +103,15 @@ export function TechCardImport() {
     mutationFn: async (file: File): Promise<UploadResult> => {
       const form = new FormData();
       // Из памяти, а не с диска: Safari 26.5–26.6 теряет байты дискового File (lib/upload-body).
-      form.append('archive', await inMemoryBlob(file), file.name);
-      const res = await fetch(endpoint(), {
-        method: 'POST',
-        headers: authHeaders(),
-        body: form,
-      });
+      const archive = await inMemoryBlob(file);
+      form.append('archive', archive, file.name);
+      // Warmed after idle, once more only if no answer came back (lib/large-post) — a server
+      // refusal is never repeated, see `retry: false` below.
+      const res = await sendLargePost(
+        archive.size,
+        () => fetch(endpoint(), { method: 'POST', headers: authHeaders(), body: form }),
+        { isLost: fetchLost },
+      );
       if (!res.ok) throw new Error(await uploadFailure(res));
       const body = (await res.json()) as {
         import_id?: string;
