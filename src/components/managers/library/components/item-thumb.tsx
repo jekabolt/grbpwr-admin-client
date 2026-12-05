@@ -3,7 +3,7 @@ import { extensionOf, formatBytes } from 'components/managers/files/utils/format
 import { isVideo } from 'lib/features/filterContentType';
 import type { ReactNode } from 'react';
 import { Media, Pill, Placeholder, Tile } from 'ui';
-import { KIND_WORD, type LibraryItem } from '../api/types';
+import { KIND_WORD, itemColor, itemTopics, type LibraryItem } from '../api/types';
 import { FolderDot } from '../browser/folder-colors';
 import { TagsOnHover } from '../browser/tags-on-hover';
 
@@ -98,9 +98,10 @@ export function ItemThumb({
   // Every tile carries a caption, so a row never mixes captioned tiles with empty bands: a
   // nameless old media row is named by its kind (ids are never shown).
   const name = item.name || KIND_WORD[kind];
-  const markedName = item.file?.color ? (
+  const color = itemColor(item);
+  const markedName = color ? (
     <>
-      <FolderDot color={item.file.color} />
+      <FolderDot color={color} />
       {name}
     </>
   ) : (
@@ -148,7 +149,7 @@ export function ItemThumb({
         ) : (
           <TagsOnHover
             rest={size > 0 ? formatBytes(size) : fallbackSub}
-            tags={(item.file?.topics ?? []).flatMap((topic) => (topic.name ? [topic.name] : []))}
+            tags={itemTopics(item).flatMap((topic) => (topic.name ? [topic.name] : []))}
           />
         ))
       }

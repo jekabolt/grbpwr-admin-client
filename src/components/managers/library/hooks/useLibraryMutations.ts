@@ -80,10 +80,28 @@ function applyLabels(qc: QueryClient, request: LabelLibraryItemsRequest, addedTo
   }
 
   const fileIds = new Set(request.fileIds ?? []);
-  if (!fileIds.size) return;
+  const mediaIds = new Set(request.mediaIds ?? []);
+  if (!fileIds.size && !mediaIds.size) return;
   const addedById = new Map(
     addedTopics.flatMap((topic) => (topic.id ? ([[topic.id, topic]] as const) : [])),
   );
+  const relabel = (color: string | undefined, topics: FileTopic[] | undefined) => {
+    const ids = nextTopicIds(
+      (topics ?? []).flatMap((topic) => (topic.id ? [topic.id] : [])),
+      request,
+      [...addedById.keys()],
+    );
+    const current = new Map(
+      (topics ?? []).flatMap((topic) => (topic.id ? ([[topic.id, topic]] as const) : [])),
+    );
+    return {
+      color: request.setColor ? request.color ?? '' : color,
+      topics: ids.flatMap((id) => {
+        const topic = current.get(id) ?? addedById.get(id);
+        return topic ? [topic] : [];
+      }),
+    };
+  };
   qc.setQueriesData<CachedLibraryList>({ queryKey: libraryKeys.lists() }, (old) => {
     if (!old) return old;
     return {
@@ -92,28 +110,11 @@ function applyLabels(qc: QueryClient, request: LabelLibraryItemsRequest, addedTo
         ...page,
         items: page.items.map((item) => {
           const ref = refOf(item);
+          if (ref?.source === 'media' && mediaIds.has(ref.id)) {
+            return { ...item, ...relabel(item.color, item.topics) };
+          }
           if (ref?.source !== 'file' || !fileIds.has(ref.id) || !item.file) return item;
-          const ids = nextTopicIds(
-            (item.file.topics ?? []).flatMap((topic) => (topic.id ? [topic.id] : [])),
-            request,
-            [...addedById.keys()],
-          );
-          const current = new Map(
-            (item.file.topics ?? []).flatMap((topic) =>
-              topic.id ? ([[topic.id, topic]] as const) : [],
-            ),
-          );
-          return {
-            ...item,
-            file: {
-              ...item.file,
-              color: request.setColor ? request.color ?? '' : item.file.color,
-              topics: ids.flatMap((id) => {
-                const topic = current.get(id) ?? addedById.get(id);
-                return topic ? [topic] : [];
-              }),
-            },
-          };
+          return { ...item, file: { ...item.file, ...relabel(item.file.color, item.file.topics) } };
         }),
       })),
     };

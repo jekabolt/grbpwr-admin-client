@@ -21084,6 +21084,10 @@ export type LibraryItem = {
   width: number | undefined;
   height: number | undefined;
   type: LibraryFileType | undefined;
+  // color and topics are a photo's labels (LabelLibraryItems media_ids), set iff source = MEDIA;
+  // a file carries its own in file.color / file.topics. color uses the LibraryFolder.color words.
+  color: string | undefined;
+  topics: FileTopic[] | undefined;
 };
 
 export type ListLibraryItemsRequest = {
@@ -21238,6 +21242,7 @@ export type LabelLibraryItemsRequest = {
   // to the existing topic instead of failing.
   newTopics: string[] | undefined;
   removeTopicIds: number[] | undefined;
+  mediaIds: number[] | undefined;
 };
 
 export type LabelLibraryItemsResponse = {
@@ -23504,13 +23509,14 @@ export interface AdminService {
   // ` (2)` before its extension). The link is a plain GET, so the browser downloads it natively;
   // it carries its own signed token and expires at expires_at.
   CreateLibraryFolderZipLink(request: CreateLibraryFolderZipLinkRequest): Promise<CreateLibraryFolderZipLinkResponse>;
-  // LabelLibraryItems puts the same labels on a set of library files and folders in one
-  // transaction, all or nothing: the «⋯» menu of one tile and the select bar's colour / topic for
-  // many. It carries DELTAS, never sets — a bulk action has not seen every item's labels (see
-  // AssignLibraryFileTopics), so add_topic_ids / remove_topic_ids touch only the named topics and
-  // set_color = false leaves every colour alone. Unknown file, folder or topic ids refuse with
-  // InvalidArgument (`file_not_found`, `folder_not_found`, `topic_not_found`); an unknown colour
-  // word with `bad_color`. Media items carry no labels and are not accepted.
+  // LabelLibraryItems puts the same labels on a set of library files, photos (media) and folders
+  // in one transaction, all or nothing: the «⋯» menu of one tile and the select bar's colour /
+  // topic for many. It carries DELTAS, never sets — a bulk action has not seen every item's labels
+  // (see AssignLibraryFileTopics), so add_topic_ids / remove_topic_ids touch only the named topics
+  // and set_color = false leaves every colour alone. Unknown file, media, folder or topic ids
+  // refuse with InvalidArgument (`file_not_found`, `media_not_found`, `folder_not_found`,
+  // `topic_not_found`); an unknown colour word with `bad_color`. media_ids need media write
+  // access, file_ids and new_topics need files write access.
   LabelLibraryItems(request: LabelLibraryItemsRequest): Promise<LabelLibraryItemsResponse>;
   // MoveLibraryItems puts items into a folder (0 = out of every folder), all or nothing.
   MoveLibraryItems(request: MoveLibraryItemsRequest): Promise<MoveLibraryItemsResponse>;
