@@ -121,7 +121,16 @@ function applyLabels(qc: QueryClient, request: LabelLibraryItemsRequest, addedTo
   });
 }
 
-function applyTopicDictionary(qc: QueryClient, removedIds: number[], addedTopics: FileTopic[]) {
+/**
+ * Updates the cached tag lists: drops `removedIds`, adds `addedTopics`, and moves the added and
+ * `touchedIds` tags to the front — the server lists tags by last use, newest first.
+ */
+function applyTopicDictionary(
+  qc: QueryClient,
+  removedIds: number[],
+  addedTopics: FileTopic[],
+  touchedIds: number[] = [],
+) {
   const removed = new Set(removedIds);
   qc.setQueriesData<ListFileTopicsResponse>({ queryKey: [...filesKeys.all, 'topics'] }, (old) => {
     if (!old) return old;
@@ -133,7 +142,16 @@ function applyTopicDictionary(qc: QueryClient, removedIds: number[], addedTopics
     for (const topic of addedTopics) {
       if (topic.id) topics.set(topic.id, topic);
     }
-    return { ...old, topics: [...topics.values()] };
+    const frontIds = new Set([
+      ...addedTopics.flatMap((topic) => (topic.id ? [topic.id] : [])),
+      ...touchedIds,
+    ]);
+    const front = [...frontIds].flatMap((id) => {
+      const topic = topics.get(id);
+      return topic ? [topic] : [];
+    });
+    const rest = [...topics.values()].filter((topic) => !frontIds.has(topic.id ?? 0));
+    return { ...old, topics: [...front, ...rest] };
   });
 }
 
@@ -183,7 +201,10 @@ export function useLibraryMutations() {
         topicStub(temporaryTopicId--, name),
       );
       applyLabels(qc, v.request, [...existing, ...temporary]);
-      applyTopicDictionary(qc, [], temporary);
+      applyTopicDictionary(qc, [], temporary, [
+        ...(v.request.addTopicIds ?? []),
+        ...(v.request.removeTopicIds ?? []),
+      ]);
       return { temporary };
     },
     onSuccess: (response, v, context) => {
