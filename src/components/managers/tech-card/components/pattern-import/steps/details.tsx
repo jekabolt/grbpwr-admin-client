@@ -89,6 +89,7 @@ import {
   useQuizSlot,
 } from '../ui-bits';
 import { plural } from '../stages';
+import { cutlistActions } from './stop-actions';
 import { PIECES_REASONS, focusFromBlocked, type PieceFocus } from '../piece-focus';
 import { bulkNames, codeBlocked } from '../bulk-names';
 import { principalAxis } from '../autopilot/grain';
@@ -543,6 +544,15 @@ export function DetailsStep({
         [seed]: { ...(inputs.overrides[seed] ?? {}), unfoldedFold: false },
       },
     });
+  };
+  /** Untick on the cutting-list card: the piece goes back to what the file reads (no override). */
+  const unFold = (seed: SeedId) => {
+    setPickingFold(false);
+    const operatorFold = { ...inputs.operatorFold };
+    delete operatorFold[seed];
+    const rest = { ...(inputs.overrides[seed] ?? {}) };
+    delete rest.unfoldedFold;
+    return rerun({ operatorFold, overrides: { ...inputs.overrides, [seed]: rest } });
   };
   const confirm = (seed: SeedId) =>
     patchInputs((i) => ({ confirmedNames: [...new Set([...i.confirmedNames, seed])] }));
@@ -1603,29 +1613,59 @@ export function DetailsStep({
       why = foldAskOf(seed)?.why ?? null;
       answers = foldAskActions(seed, false);
     } else if (p.kind === 'cutlist' && sem.foldList) {
-      why = `the list says ${sem.foldList.entries.map((e) => `«${e}»`).join(', ')} is cut on fold; no piece here is marked so: tick unfold on it in all pieces${
+      why = `the list says ${sem.foldList.entries.map((e) => `«${e}»`).join(', ')} is cut on fold; no piece here is marked so: tick unfold below on each piece cut on fold, then confirm the list${
         sem.foldList.bound.length
           ? ` · ${sem.foldList.bound.length} other ${sem.foldList.bound.length === 1 ? 'entry is' : 'entries are'} asked on ${sem.foldList.bound.length === 1 ? 'its piece' : 'their pieces'}`
           : ''
       }`;
+      const actions = cutlistActions(
+        rows.map((f) => ({ seed: f.seed, unfolded: !!rowData(f.seed).unfolded })),
+      );
       answers = (
-        <Button
-          {...ask('details-fold-list')}
-          {...hint('tick unfold, or confirm the list')}
-          variant='secondary'
-          size='xs'
-          onClick={() =>
-            answer(
-              rerun({
-                foldListChecked: [
-                  ...new Set([...inputs.foldListChecked, ...sem.foldList!.entries]),
-                ],
-              }),
-            )
-          }
-        >
-          list is right
-        </Button>
+        <span className='flex flex-col items-stretch gap-1.5'>
+          {actions.map((a) =>
+            a.kind === 'unfold' ? (
+              <label key={a.seed} className='flex items-center gap-1.5'>
+                <MarkBox n={mark(a.seed)} />
+                <Text size='micro' component='span' className='min-w-0 flex-1 truncate'>
+                  {pieceWord(a.seed)}
+                </Text>
+                <CheckboxCommon
+                  name={`cutlist-fold-${a.seed}`}
+                  checked={a.on}
+                  disabled={busy}
+                  onChange={(v) => {
+                    if (!v) return void unFold(a.seed);
+                    override(a.seed, { unfoldedFold: true });
+                    startFold(a.seed);
+                  }}
+                />
+                <Text size='micro' variant='label' component='span'>
+                  unfold
+                </Text>
+              </label>
+            ) : (
+              <Button
+                key='list-right'
+                {...ask('details-fold-list')}
+                {...hint('tick unfold, or confirm the list')}
+                variant='secondary'
+                size='xs'
+                onClick={() =>
+                  answer(
+                    rerun({
+                      foldListChecked: [
+                        ...new Set([...inputs.foldListChecked, ...sem.foldList!.entries]),
+                      ],
+                    }),
+                  )
+                }
+              >
+                list is right
+              </Button>
+            ),
+          )}
+        </span>
       );
     } else if (p.kind === 'qty' && seed != null) {
       const d = rowData(seed);
