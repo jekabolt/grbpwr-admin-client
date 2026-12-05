@@ -531,6 +531,41 @@ export function readPdfLayers(
   return ink;
 }
 
+/**
+ * The printed layers a size row keeps after the operator's answers. A layer is read by the row's
+ * legend pen (`readPdfLayers` on the proposed set), not by its chains. A renamed row keeps it. A
+ * row the operator split or moved (legend edits) drops it: which pen is that row is open again. A
+ * row whose chains changed only by per-line answers (LINEFIX, chains/assign.ts) keeps it — one
+ * line put into a size is not a new pen. `legend` = the set after the legend edits and before the
+ * line answers; `current` = after both.
+ */
+export function keptPrintedInk(
+  run: Pick<SizeRun, 'sizes'>,
+  layers: ReadonlyMap<string, PtMm[][]>,
+  proposed: Pick<ChainSet, 'classes'>,
+  legend: Pick<ChainSet, 'classes'>,
+  current: Pick<ChainSet, 'classes'>,
+): NonNullable<ChainSet['printedInk']> {
+  const now = new Map(current.classes.map((c) => [c.id, c]));
+  const edited = new Map(legend.classes.map((c) => [c.id, c]));
+  const initial = new Map(proposed.classes.map((c) => [c.id, c]));
+  return run.sizes.flatMap((s) => {
+    if (s.classId == null) return [];
+    const row = now.get(s.classId),
+      byLegend = edited.get(s.classId),
+      prior = initial.get(s.classId),
+      lines = layers.get(s.label);
+    return lines?.length &&
+      row?.role === 'size' &&
+      byLegend &&
+      prior &&
+      byLegend.chains.length === prior.chains.length &&
+      byLegend.chains.every((c, i) => prior.chains[i] === c)
+      ? [{ classId: row.id, sourceLabel: s.label, lines }]
+      : [];
+  });
+}
+
 export function readDashInk(...args: Parameters<typeof readPdfLayers>) {
   return new Map([...readPdfLayers(...args)].map(([size, lines]) => [size, lines.flat()]));
 }

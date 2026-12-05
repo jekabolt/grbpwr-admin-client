@@ -171,6 +171,7 @@ import { judgePdfFamilies } from '../pieces/guard';
 import {
   applyPrintedSizes,
   collectGuardPages,
+  keptPrintedInk,
   readPdfLayers,
   type GuardPage,
 } from '../pieces/guard/pdf-ink';
@@ -1312,6 +1313,7 @@ export class Session {
     // LINEFIX: the operator's per-line answers, after the legend — everything downstream (faces,
     // fill, gates) reads the lines where he put them
     let lineAssign: StageIO['chains']['out']['lineAssign'];
+    const legendSet = set;
     if (input.chainAssign?.length) {
       if (this.fast)
         lineAssign = {
@@ -1336,23 +1338,8 @@ export class Session {
     if (proposed) {
       const run = detectSizeRun(sheet, proposed, this.files);
       const layers = readPdfLayers(this.guardPages, sheet, proposed, run);
-      // A renamed row keeps its ink. A split or manual move is authoritative:
-      // show the edited chains of those rows and retain the other printed layers.
-      const current = new Map(set.classes.map((c) => [c.id, c]));
-      const initial = new Map(proposed.classes.map((c) => [c.id, c]));
-      set.printedInk = run.sizes.flatMap((s) => {
-        if (s.classId == null) return [];
-        const row = current.get(s.classId),
-          prior = initial.get(s.classId),
-          lines = layers.get(s.label);
-        return lines?.length &&
-          row?.role === 'size' &&
-          prior &&
-          row.chains.length === prior.chains.length &&
-          row.chains.every((c, i) => prior.chains[i] === c)
-          ? [{ classId: row.id, sourceLabel: s.label, lines }]
-          : [];
-      });
+      // A renamed row keeps its ink; a split or manual move drops it; a per-line answer keeps it
+      set.printedInk = keptPrintedInk(run, layers, proposed, legendSet, set);
     }
     this.chains = set;
     // SHOWN ONLY: `this.chains` is what every later stage reads and it is not touched. The rows go
