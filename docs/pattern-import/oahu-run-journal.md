@@ -162,6 +162,32 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
   manifest differs only in timestamps (createdAt, the three confirmations' `at`, gate duration).
   Oahu has no offset block, so the new paths are covered by tests only
   (`gate/seam-unverified.test.ts`, `steps/stop-actions.test.ts`).
+- Stage 2 item 5 (texts): the dead-end phrases of the outline review are replaced with what to do
+  and a link back to the pieces step; the «awaiting reconstruction» split of the issue list is gone.
+- Stage 2 dead code: `gapRecovery` / `gapOptions` dropped — nothing set them. `findGap` stays: the
+  autopilot metric runner calls it.
+- Stage 2 item 6: «skip — decide for me» is shown only where skip has an answer (an untried
+  registered guess, or only an offer left). Pass 26 (pairs 1:4, 1:8, 2:7): skip is gone from
+  fabrics, stays on sizes, pieces and meaning; the DXF equals pass 25 but for timestamps.
+- Stage 2: `repairPrintedMitres` removed (2ef901294). Pass 27: layer 1 unchanged.
+- Harrington (MDF502 hoodie, 44 pages, 10 sizes 34–52), first pass to the check step, 5 Dec:
+  - Offset: on 27 Nov it blocked as offset-hull on 3 pieces; now G6 passes on all 100 blocks and
+    nothing is SEAM LINE UNVERIFIED, so the item-4 branches stay test-only. The fix that removed
+    it is not identified (b2cfe018b, needles in the seam, is a guess, not checked).
+  - Meaning: 17 questions. 1 fold (cutting list), the program's pre-tick right by the sheet
+    (A BACK cut 1 on fold); 0 grain, 0 fabric; 16 grade asks (7 notch counts, 5 internal-line
+    counts, 4 lone notches) offer no answer — noise for stage 6: a question that cannot be
+    answered is not a question.
+  - The pass is not clean: skip on «none of these is a piece» turned the autopilot on and it
+    answered meaning and fabrics itself; the «no fabric question» finding (rib knit for cuffs and
+    waistband) waits for a pass without the autopilot.
+  - Of 4 outlines accepted without looking, 3 are wrong on the sheet (FRONT 38 a 2 mm spur on CF,
+    BACK 46 a missed corner, HOOD 46 a zigzag); the gate blocked one of them (BACK 46, G5).
+  - G4 blocks 25–29 mm on FRONT outlines that lie on their own size's ink (FRONT 36: one sample
+    1.02 mm off, the rest within 1 mm). 10 % of the ring runs on chains the classes gave to sizes
+    40 and 44 (a stroke printed once for several sizes); the walls of an accepted printed ring take
+    only its own and common classes (`ink-contour/select.ts` `candidate` / `wallIndex`), so G4 and
+    G25 measure that stretch as off. Fix under discussion.
 
 Known limits:
 
