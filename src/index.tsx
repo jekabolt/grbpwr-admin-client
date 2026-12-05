@@ -10,6 +10,7 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { ContextProvider } from 'context';
 import { initObservability, observabilityEnabled, reportBoundaryError } from 'lib/observability';
+import { startEarlyKeys } from 'lib/early-keys';
 import { DictionaryProvider } from 'lib/providers/dictionary-provider';
 import { recoverStaleBuild, registerStaleBuildProbe } from 'lib/stale-reload';
 import { lazy, StrictMode, Suspense, type ComponentType, type ReactNode } from 'react';
@@ -57,6 +58,11 @@ function isStaleChunkError(e: unknown): boolean {
   return /dynamically imported module|MIME type|module script failed|Loading chunk|error loading/i.test(
     msg,
   );
+}
+
+// A fresh load of the new-note page: keys typed before its chunk arrives go into the note.
+if (typeof window !== 'undefined' && window.location.pathname === ROUTES.fileNewNote) {
+  startEarlyKeys();
 }
 
 // Lazy load routes for code splitting
