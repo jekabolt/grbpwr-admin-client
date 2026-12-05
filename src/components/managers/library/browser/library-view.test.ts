@@ -17,6 +17,7 @@ const folder = (id: number, parentId: number, name: string): LibraryFolder => ({
   matches: false,
   systemRole: undefined,
   techCardId: undefined,
+  accessLevel: undefined,
 });
 
 const folders = [folder(1, 0, 'pants'), folder(2, 1, 'fittings'), folder(3, 2, '2026-09-01')];

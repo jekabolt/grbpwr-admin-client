@@ -36,8 +36,7 @@ export function useSharedFiles(filter: SharedFilter, offset: number, enabled = t
   const level = levelParam(filter);
   return useQuery({
     queryKey: sharedKeys.page(level, offset),
-    queryFn: () =>
-      adminService.ListSharedLibraryFiles({ level, limit: SHARED_PAGE_SIZE, offset }),
+    queryFn: () => adminService.ListSharedLibraryFiles({ level, limit: SHARED_PAGE_SIZE, offset }),
     staleTime: URL_SAFE_STALE_TIME,
     // Тот же `retry: false`, что у трёх секций карточки, и по той же причине: до выката шлюз
     // отвечает Unimplemented (501), а на 403 и 501 повтор не меняет ничего — он лишь удваивает
@@ -98,5 +97,19 @@ export function useCloseSharedAccess() {
     // карточку — перечислять их поимённо значит однажды забыть одну. Плюс корень задач: бейдж
     // уровня едет и на плитке вложения задачи — см. `invalidateFileViews`.
     onSuccess: () => invalidateFileViews(qc),
+  });
+}
+
+/** Закрыть ссылку папки — вернуть её уровню команды; старый адрес умирает сразу. */
+export function useCloseSharedFolderAccess() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (folderId: number) =>
+      adminService.SetLibraryFolderAccess({ folderId, level: 'team', linkTtl: 0 }),
+    retry: 0,
+    onSuccess: () => {
+      invalidateFileViews(qc);
+      qc.invalidateQueries({ queryKey: ['library'] });
+    },
   });
 }

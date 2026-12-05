@@ -22,6 +22,8 @@ export type FolderNode = {
   systemRole: string;
   /** Owning tech card for an item folder; 0 when the folder is not card-specific. */
   techCardId: number;
+  /** Share level: team | link. */
+  accessLevel?: string;
   /** 0 for a root folder. */
   depth: number;
   children: FolderNode[];
@@ -54,6 +56,7 @@ export function buildTree(folders: LibraryFolder[]): FolderNode[] {
       matches: !!f.matches,
       systemRole: f.systemRole ?? '',
       techCardId: f.techCardId ?? 0,
+      accessLevel: f.accessLevel ?? 'team',
       depth: 0,
       children: [],
     });
