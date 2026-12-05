@@ -217,6 +217,21 @@ export type LibraryKind =
   | "LIBRARY_KIND_VECTOR"
   | "LIBRARY_KIND_MODEL"
   | "LIBRARY_KIND_DOCUMENT";
+// LibraryFileType is the file-type axis of the library filter (the toolbar's «type» group). Media:
+// image and vector = IMAGE, video = VIDEO, model = OTHER. Files by content type, the file name's
+// extension deciding when the content type is generic (empty, application/octet-stream, text/plain):
+// dxf = DXF, pdf = PDF, markdown = NOTE, xlsx/xls/csv/ods/numbers = TABLE, zip/rar/7z/gzip/tar =
+// ARCHIVE, image/* (svg too) = IMAGE, video/* = VIDEO, the rest = OTHER. Additive to LibraryKind.
+export type LibraryFileType =
+  | "LIBRARY_FILE_TYPE_UNSPECIFIED"
+  | "LIBRARY_FILE_TYPE_IMAGE"
+  | "LIBRARY_FILE_TYPE_VIDEO"
+  | "LIBRARY_FILE_TYPE_PDF"
+  | "LIBRARY_FILE_TYPE_NOTE"
+  | "LIBRARY_FILE_TYPE_TABLE"
+  | "LIBRARY_FILE_TYPE_ARCHIVE"
+  | "LIBRARY_FILE_TYPE_DXF"
+  | "LIBRARY_FILE_TYPE_OTHER";
 export type LibraryAccept =
   | "LIBRARY_ACCEPT_UNSPECIFIED"
   | "LIBRARY_ACCEPT_ANY"
@@ -21050,6 +21065,7 @@ export type LibraryItemFilter = {
   usage: LibraryUsage | undefined;
   ratios: string[] | undefined;
   access: LibraryAccess | undefined;
+  types: LibraryFileType[] | undefined;
 };
 
 export type LibraryItem = {
@@ -21067,6 +21083,7 @@ export type LibraryItem = {
   file: LibraryFile | undefined;
   width: number | undefined;
   height: number | undefined;
+  type: LibraryFileType | undefined;
 };
 
 export type ListLibraryItemsRequest = {
@@ -21084,6 +21101,11 @@ export type ListLibraryItemsResponse = {
 
 export type LibraryKindCount = {
   kind: LibraryKind | undefined;
+  count: number | undefined;
+};
+
+export type LibraryFileTypeCount = {
+  type: LibraryFileType | undefined;
   count: number | undefined;
 };
 
@@ -21105,6 +21127,7 @@ export type GetLibraryFacetsResponse = {
   total: number | undefined;
   accessPrivate: number | undefined;
   accessPublic: number | undefined;
+  types: LibraryFileTypeCount[] | undefined;
 };
 
 export type LibraryFolder = {
