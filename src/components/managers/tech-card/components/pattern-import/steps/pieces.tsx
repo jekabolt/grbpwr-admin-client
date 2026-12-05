@@ -39,7 +39,6 @@ import {
   Panel,
   SplitStage,
   ask,
-  debugUi,
   fmtMm,
   fmtPct,
   useAnsweredAndGo,
@@ -653,8 +652,6 @@ export function PiecesStep({
   };
   const [hot, setHot] = useState<Hot>(null);
   const [, bump] = useState(0);
-  /** The tools strip is for ?debug=1 only: an answer starts the tool it needs. */
-  const debug = debugUi();
   /** The answer just clicked, shown as working while the run is busy (no silent click). */
   const [doing, setDoing] = useState<string | null>(null);
   useEffect(() => {
@@ -2475,83 +2472,81 @@ export function PiecesStep({
         <Panel
           title='pieces on the sheet'
           aside={
-            debug && (
-              <span className='flex flex-wrap items-center gap-1'>
-                {TOOLS.filter(([t]) => allTools || ctxTools.has(t)).map(([t, word, title]) => (
-                  <Chip
-                    {...ask('pieces-seed', t === 'seed' && !families.length)}
-                    quiet
-                    key={t}
-                    selected={tool === t}
-                    pressed={tool === t}
-                    onClick={() => pickTool(t)}
-                    title={t === 'pan' ? HINT.pan : title}
-                  >
-                    {word}
-                  </Chip>
-                ))}
+            // the operator's own tools (stage 2): an answer still starts the tool it needs, but the
+            // strip is there without ?debug — the tools of the selected region, more on request
+            <span className='flex flex-wrap items-center gap-1'>
+              {TOOLS.filter(([t]) => allTools || ctxTools.has(t)).map(([t, word, title]) => (
                 <Chip
+                  {...ask('pieces-seed', t === 'seed' && !families.length)}
                   quiet
-                  onClick={() => setAllTools((a) => !a)}
-                  title={allTools ? 'only the tools for the selected region' : 'every tool'}
+                  key={t}
+                  selected={tool === t}
+                  pressed={tool === t}
+                  onClick={() => pickTool(t)}
+                  title={t === 'pan' ? HINT.pan : title}
                 >
-                  {allTools ? 'fewer tools' : 'more tools'}
+                  {word}
                 </Chip>
-              </span>
-            )
+              ))}
+              <Chip
+                quiet
+                onClick={() => setAllTools((a) => !a)}
+                title={allTools ? 'only the tools for the selected region' : 'every tool'}
+              >
+                {allTools ? 'fewer tools' : 'more tools'}
+              </Chip>
+            </span>
           }
           bodyClassName='p-0 flex flex-col'
         >
-          {debug && (
-            <div className='flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-2 py-1'>
-              <Text
-                size='micro'
-                variant='label'
-                tracking='label'
-                component='span'
-                className='uppercase'
-              >
-                size
-              </Text>
-              <ChipRow>
-                {runSizes.map((s) => (
-                  <Chip
-                    key={s.rank}
-                    selected={rank === s.rank}
-                    pressed={rank === s.rank}
-                    onClick={() => setRank(s.rank)}
-                  >
-                    {labelOf(s.rank)}
-                  </Chip>
-                ))}
+          <div className='flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-2 py-1'>
+            <Text
+              size='micro'
+              variant='label'
+              tracking='label'
+              component='span'
+              className='uppercase'
+            >
+              size
+            </Text>
+            <ChipRow>
+              {runSizes.map((s) => (
+                <Chip
+                  key={s.rank}
+                  selected={rank === s.rank}
+                  pressed={rank === s.rank}
+                  onClick={() => setRank(s.rank)}
+                >
+                  {labelOf(s.rank)}
+                </Chip>
+              ))}
+            </ChipRow>
+            {tool === 'wall' && (
+              <ChipRow className='ml-3'>
+                <Chip
+                  selected={!allSizes}
+                  pressed={!allSizes}
+                  onClick={() => setAllSizes(false)}
+                  title='the line bounds this size only'
+                >
+                  size {labelOf(rank)}
+                </Chip>
+                <Chip
+                  selected={allSizes}
+                  pressed={allSizes}
+                  onClick={() => setAllSizes(true)}
+                  title='the line bounds every size'
+                >
+                  all sizes
+                </Chip>
               </ChipRow>
-              {tool === 'wall' && (
-                <ChipRow className='ml-3'>
-                  <Chip
-                    selected={!allSizes}
-                    pressed={!allSizes}
-                    onClick={() => setAllSizes(false)}
-                    title='the line bounds this size only'
-                  >
-                    size {labelOf(rank)}
-                  </Chip>
-                  <Chip
-                    selected={allSizes}
-                    pressed={allSizes}
-                    onClick={() => setAllSizes(true)}
-                    title='the line bounds every size'
-                  >
-                    all sizes
-                  </Chip>
-                </ChipRow>
-              )}
-              {tool !== 'pan' && (
-                <Text size='micro' variant='label' component='span' className='ml-auto'>
-                  {HINT[tool]}
-                </Text>
-              )}
-            </div>
-          )}
+            )}
+            {tool !== 'pan' && (
+              <Text size='micro' variant='label' component='span' className='ml-auto'>
+                {HINT[tool]}
+              </Text>
+            )}
+          </div>
           {/* while an answer is drawn on the sheet, the sheet is where the coach points */}
           <div
             className='relative min-h-0 flex-1'
