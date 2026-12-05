@@ -88,7 +88,6 @@ import {
   encodePayload,
   planDrop,
 } from './drag';
-import { FilterChips, PhoneFilterChips, useFilterGroups } from './filter-chips';
 import { activeCount, clearFilters, folderFilterOn, groupOn, visibleGroups } from './filters';
 import {
   DoorTile,
@@ -105,6 +104,7 @@ import {
   newFolderFirst,
 } from './folders';
 import { Headline } from './headline';
+import { LibraryToolbar } from './library-toolbar';
 import { useDragAutoScroll } from './use-drag-scroll';
 
 /**
@@ -133,8 +133,10 @@ export type LibraryBrowserProps = {
   busyKeys?: RefKey[];
   /** C1 for C2: client-side narrowing of the loaded rows (e.g. printable only). */
   itemFilter?: (item: LibraryItem) => boolean;
-  /** Page: the section's other doors (note, topics, shared, projects) on the headline row. */
+  /** Page: tools on the headline row beside the path. */
   headlineTools?: ReactNode;
+  /** Page: «note» in the toolbar's + menu. */
+  onNewNote?: () => void;
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -145,33 +147,6 @@ const SHELL_BAR = 56;
 const NO_MONTHS: ScrubMonth[] = [];
 
 type ViewKey = 'grid' | 'list';
-const VIEW_KEY = 'library.view';
-const SORTS: { value: LibrarySortKey; label: string }[] = [
-  { value: 'new', label: 'new' },
-  { value: 'old', label: 'old' },
-  { value: 'name', label: 'name' },
-  { value: 'size', label: 'size' },
-];
-const VIEWS: { value: ViewKey; label: string }[] = [
-  { value: 'grid', label: 'grid' },
-  { value: 'list', label: 'list' },
-];
-
-function readView(): ViewKey {
-  try {
-    return window.localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid';
-  } catch {
-    return 'grid';
-  }
-}
-
-function writeView(v: ViewKey) {
-  try {
-    window.localStorage.setItem(VIEW_KEY, v);
-  } catch {
-    /* private window: the view simply is not remembered */
-  }
-}
 
 /** The host's field narrowing wins: a URL or initial kind outside it is dropped. */
 function narrowKinds(asked: LibraryKind[], allowed: LibraryKind[] | undefined): LibraryKind[] {
@@ -244,6 +219,7 @@ export function LibraryBrowser({
   busyKeys,
   itemFilter,
   headlineTools,
+  onNewNote,
 }: LibraryBrowserProps) {
   const page = mode === 'page';
   const phone = useIsMobile();
@@ -297,11 +273,8 @@ export function LibraryBrowser({
     setSearch((q) => (next.search !== q ? next.search : q));
   }, []);
   const setSort = (sort: LibrarySortKey) => setState((s) => ({ ...s, sort }));
-  const [view, setViewState] = useState<ViewKey>(readView);
-  const setView = (v: ViewKey) => {
-    setViewState(v);
-    writeView(v);
-  };
+  // The grid/list switch left the bar (owner OK 05.12): the library is the grid.
+  const [view] = useState<ViewKey>('grid');
 
   const kindsKey = (kinds ?? []).join(',');
   const sourcesKey = (sources ?? []).join(',');
@@ -361,17 +334,10 @@ export function LibraryBrowser({
     onItemsChange?.(items);
   }, [items, onItemsChange]);
 
-  const groups = useFilterGroups({
-    filter: state.filter,
-    onChange: setFilter,
-    facets,
-    allowedKinds: kinds,
-    showFileGroups: accept === 'any' && (!sources?.length || sources.includes('file')),
-    showAccess:
-      accept === 'any' &&
-      (!sources?.length || (sources.includes('file') && sources.includes('media'))),
-    folders: page ? tree : undefined,
-  });
+  const showTags = accept === 'any' && (!sources?.length || sources.includes('file'));
+  const showAccess =
+    accept === 'any' &&
+    (!sources?.length || (sources.includes('file') && sources.includes('media')));
 
   // ---- selection ----
   const known = useRef(new Map<RefKey, LibraryItem>());
@@ -940,21 +906,6 @@ export function LibraryBrowser({
       }
     />
   );
-  const uploadButton = canUpload && (
-    <Button variant='main' size='sm' onClick={openPicker}>
-      + upload
-    </Button>
-  );
-  const folderButton = canNewFolder && (
-    <Button
-      variant='secondary'
-      size='sm'
-      disabled={!!creatingFolder}
-      onClick={() => setCreatingFolder('empty')}
-    >
-      + folder
-    </Button>
-  );
 
   // Picker: one line, search and the kind switch, the count at the right (the mockup's picker).
   const kindGroups = visibleGroups(kinds);
@@ -1068,20 +1019,28 @@ export function LibraryBrowser({
       </Button>
     </Toolbar>
   ) : (
-    <Toolbar>
-      {searchInput}
-      <FilterChips groups={groups} />
-      <ToolbarSpacer />
-      <ViewSwitch quiet label='sort' value={sort} options={SORTS} onChange={setSort} />
-      <ViewSwitch label='view' value={view} options={VIEWS} onChange={setView} />
+    <LibraryToolbar
+      phone={false}
+      filter={state.filter}
+      onChange={setFilter}
+      search={search}
+      onSearch={setSearch}
+      sort={sort}
+      onSort={setSort}
+      facets={facets}
+      items={items}
+      showTags={showTags}
+      showAccess={showAccess}
+      onUpload={canUpload ? openPicker : undefined}
+      onNewFolder={canNewFolder ? () => setCreatingFolder('empty') : undefined}
+      onNewNote={onNewNote}
+    >
       {mayWrite && (
-        <Button variant='secondary' size='sm' onClick={() => setSelecting(true)}>
+        <Button variant='secondary' size='sm' className='h-8' onClick={() => setSelecting(true)}>
           select
         </Button>
       )}
-      {folderButton}
-      {uploadButton}
-    </Toolbar>
+    </LibraryToolbar>
   );
 
   const pendingTiles = pending.map((p) => (
@@ -1276,111 +1235,92 @@ export function LibraryBrowser({
   );
 
   const phoneLayout = (
-    <div className={`flex flex-col gap-2.5 ${page ? 'pb-16' : ''}`}>
+    <div className={`flex flex-col gap-2.5 ${bulk ? 'pb-16' : ''}`}>
       {headline}
       {page ? (
-        <>
-          <div className='flex min-w-0 items-center gap-2'>
-            {searchInput}
-            {mayWrite && (
-              <Button
-                variant='secondary'
-                size='sm'
-                onClick={() => (selecting ? exitSelect() : setSelecting(true))}
-              >
-                {selecting ? 'done' : 'select'}
-              </Button>
-            )}
-          </div>
-          <PhoneFilterChips
-            groups={groups}
-            sort={sort}
-            sorts={SORTS}
-            onSort={setSort}
-            view={view}
-            views={VIEWS}
-            onView={setView}
-          />
-        </>
+        <LibraryToolbar
+          phone
+          filter={state.filter}
+          onChange={setFilter}
+          search={search}
+          onSearch={setSearch}
+          sort={sort}
+          onSort={setSort}
+          facets={facets}
+          items={items}
+          showTags={showTags}
+          showAccess={showAccess}
+          onUpload={canUpload ? openPicker : undefined}
+          onNewFolder={canNewFolder ? () => setCreatingFolder('empty') : undefined}
+          onNewNote={onNewNote}
+        >
+          {mayWrite && (
+            <Button
+              variant='secondary'
+              size='sm'
+              className='h-10 shrink-0 px-2'
+              onClick={() => (selecting ? exitSelect() : setSelecting(true))}
+            >
+              {selecting ? 'done' : 'select'}
+            </Button>
+          )}
+        </LibraryToolbar>
       ) : (
         pickBar
       )}
       {uploader.busy && <Progress value={uploader.progress * 100} />}
       {body}
       {tail}
-      {page && (bulk || canUpload || canNewFolder) && (
+      {page && bulk && (
         <div className='fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 overflow-x-auto border-t border-borderColor bg-bgColor p-2.5'>
-          {bulk ? (
-            <>
-              <Text size='micro' component='span' className='tabular-nums'>
-                {selCount}
-              </Text>
-              <Button
-                variant='secondary'
-                size='sm'
-                className={PHONE_BULK}
-                disabled={!selCount || !!publishing}
-                onClick={() => setMoving({})}
-              >
-                to folder
-              </Button>
-              <Button
-                variant='secondary'
-                size='sm'
-                className={PHONE_BULK}
-                disabled={
-                  !selCount || !canNewFolderFromSelection || !!creatingFolder || !!publishing
-                }
-                onClick={() => setCreatingFolder('move')}
-              >
-                to new folder
-              </Button>
-              <ItemMenu
-                bulk
-                actions={bulkMenuActions}
-                buttonClassName={PHONE_BULK}
-                disabled={!labelableCount || !!publishing || mutations.labelItems.isPending}
-              />
-              <Button
-                variant='secondary'
-                size='sm'
-                className={PHONE_BULK}
-                disabled={!selected.length || !!publishing}
-                onClick={() => void download()}
-              >
-                download
-              </Button>
-              {publishButton}
-              <Button
-                variant='secondary'
-                size='sm'
-                className={`${PHONE_BULK} border-error text-error`}
-                disabled={!selected.length || !!publishing}
-                onClick={() => setDeletingItems(selectedItems)}
-              >
-                delete
-              </Button>
-            </>
-          ) : (
-            <>
-              {canNewFolder && (
-                <Button
-                  variant='secondary'
-                  size='sm'
-                  className='flex-1'
-                  disabled={!!creatingFolder}
-                  onClick={() => setCreatingFolder('empty')}
-                >
-                  + folder
-                </Button>
-              )}
-              {canUpload && (
-                <Button variant='main' size='sm' className='flex-1' onClick={openPicker}>
-                  + upload
-                </Button>
-              )}
-            </>
-          )}
+          <>
+            <Text size='micro' component='span' className='tabular-nums'>
+              {selCount}
+            </Text>
+            <Button
+              variant='secondary'
+              size='sm'
+              className={PHONE_BULK}
+              disabled={!selCount || !!publishing}
+              onClick={() => setMoving({})}
+            >
+              to folder
+            </Button>
+            <Button
+              variant='secondary'
+              size='sm'
+              className={PHONE_BULK}
+              disabled={!selCount || !canNewFolderFromSelection || !!creatingFolder || !!publishing}
+              onClick={() => setCreatingFolder('move')}
+            >
+              to new folder
+            </Button>
+            <ItemMenu
+              bulk
+              actions={bulkMenuActions}
+              buttonClassName={PHONE_BULK}
+              disabled={!labelableCount || !!publishing || mutations.labelItems.isPending}
+            />
+            <Button
+              variant='secondary'
+              size='sm'
+              className={PHONE_BULK}
+              disabled={!selected.length || !!publishing}
+              onClick={() => void download()}
+            >
+              download
+            </Button>
+            {publishButton}
+            <Button
+              variant='secondary'
+              size='sm'
+              className={`${PHONE_BULK} border-error text-error`}
+              disabled={!selected.length || !!publishing}
+              onClick={() => setDeletingItems(selectedItems)}
+            >
+              delete
+            </Button>
+          </>
         </div>
       )}
     </div>
@@ -1428,7 +1368,7 @@ export function LibraryBrowser({
             if (off !== null) void list.fetchUntil(off);
           }}
           insetTop={insetTop}
-          insetBottom={page && phone ? 56 : 0}
+          insetBottom={bulk && phone ? 56 : 0}
         />
       )}
       {!page && (
