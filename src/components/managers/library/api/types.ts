@@ -4,6 +4,7 @@ import type {
   LibraryItemFilter,
   LibraryItemRef,
   LibraryKind,
+  LabelLibraryItemsRequest,
   LibrarySort,
   LibrarySource,
 } from 'api/proto-http/admin';
@@ -15,6 +16,59 @@ export type LibrarySourceKey = 'media' | 'file';
 
 /** The row key of the unified library on the client. */
 export type LibraryRef = { source: LibrarySourceKey; id: number };
+
+/** One labels write. Missing fields are unchanged; `setColor` is the explicit colour delta. */
+export type LibraryLabelDelta = {
+  setColor?: boolean;
+  color?: string;
+  addTopicIds?: number[];
+  newTopics?: string[];
+  removeTopicIds?: number[];
+};
+
+export function colorLabelDelta(color: string): LibraryLabelDelta {
+  return { setColor: true, color };
+}
+
+export function addTopicLabelDelta(id: number): LibraryLabelDelta {
+  return { addTopicIds: [id] };
+}
+
+export function newTopicLabelDelta(name: string): LibraryLabelDelta {
+  return { newTopics: [name.trim()] };
+}
+
+export function removeTopicLabelDelta(id: number): LibraryLabelDelta {
+  return { removeTopicIds: [id] };
+}
+
+/**
+ * Turns the browser's mixed selection into the label RPC payload. Media refs are deliberately
+ * absent: labels belong only to private library files and folders.
+ */
+export function labelLibraryItemsRequest(
+  refs: LibraryRef[],
+  folderIds: number[],
+  delta: LibraryLabelDelta,
+): LabelLibraryItemsRequest {
+  const fileIds = [...new Set(refs.filter((r) => r.source === 'file').map((r) => r.id))].filter(
+    (id) => id > 0,
+  );
+  const folders = [...new Set(folderIds)].filter((id) => id > 0);
+  return {
+    fileIds: fileIds.length ? fileIds : undefined,
+    folderIds: folders.length ? folders : undefined,
+    setColor: delta.setColor || undefined,
+    color: delta.setColor ? delta.color ?? '' : undefined,
+    addTopicIds: delta.addTopicIds?.length ? delta.addTopicIds : undefined,
+    newTopics: delta.newTopics?.map((name) => name.trim()).filter(Boolean),
+    removeTopicIds: delta.removeTopicIds?.length ? delta.removeTopicIds : undefined,
+  };
+}
+
+export function hasLabelTargets(request: LabelLibraryItemsRequest): boolean {
+  return !!request.fileIds?.length || !!request.folderIds?.length;
+}
 
 /** String form of a ref, for maps, sets and React keys: `m:12` | `f:7`. */
 export type RefKey = `m:${number}` | `f:${number}`;

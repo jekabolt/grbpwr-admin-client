@@ -17,6 +17,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   type ChangeEvent,
   type DragEvent,
+  type ReactElement,
   type ReactNode,
   useCallback,
   useEffect,
@@ -49,9 +50,12 @@ import {
   type LibraryFilter,
   type LibraryItem,
   type LibraryKind,
+  type LibraryLabelDelta,
   type LibraryRef,
   type LibrarySortKey,
   type RefKey,
+  hasLabelTargets,
+  labelLibraryItemsRequest,
   makeFilter,
   refKey,
   refOf,
@@ -88,14 +92,17 @@ import { FilterChips, PhoneFilterChips, useFilterGroups } from './filter-chips';
 import { activeCount, clearFilters, folderFilterOn, groupOn, visibleGroups } from './filters';
 import {
   DoorTile,
-  type FolderMenuActions,
   FolderRow,
   FolderTile,
   type FolderLoc,
+  ItemMenu,
+  type ItemMenuActions,
+  type LabelTopic,
   NewFolderTile,
   deepCount,
   folderErrorWord,
   locOf,
+  newFolderFirst,
 } from './folders';
 import { Headline } from './headline';
 import { useDragAutoScroll } from './use-drag-scroll';
@@ -566,7 +573,7 @@ export function LibraryBrowser({
         })
     : undefined;
   const [moving, setMoving] = useState<{ folder?: FolderNode } | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [deletingItems, setDeletingItems] = useState<LibraryItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   /** Bulk `make public`: files done of the run's total; null when nothing runs. */
   const [publishing, setPublishing] = useState<{ done: number; total: number } | null>(null);
@@ -631,7 +638,7 @@ export function LibraryBrowser({
     } finally {
       await invalidateLibrary(qc);
       setBusy(false);
-      setDeleting(false);
+      setDeletingItems(null);
       exitSelect();
       showMessage(
         failed ? `deleted ${deleted} · ${failed} kept` : `deleted ${deleted}`,
@@ -739,16 +746,43 @@ export function LibraryBrowser({
     }
   };
 
-  // ---- folder menu: colour, topics, zip, delete ----
+  // ---- item menu: colour/topic deltas, download, delete ----
   const topicList = useFileTopics(false, page).data?.topics;
-  const topics = useMemo(
+  const topics = useMemo<LabelTopic[]>(
     () =>
       (topicList ?? []).flatMap((t) =>
-        (t.id ?? 0) > 0 ? [{ id: t.id ?? 0, name: t.name ?? '' }] : [],
+        (t.id ?? 0) !== 0
+          ? [{ id: t.id ?? 0, name: t.name ?? '', filesCount: t.filesCount ?? 0 }]
+          : [],
       ),
     [topicList],
   );
   const topicNames = useMemo(() => new Map(topics.map((t) => [t.id, t.name])), [topics]);
+  const assignedFolderTopics = (node: FolderNode) =>
+    node.topicIds.flatMap((id) => {
+      const topic = topics.find((candidate) => candidate.id === id);
+      return topic ? [topic] : [];
+    });
+  const assignedFileTopics = (item: LibraryItem): LabelTopic[] =>
+    (item.file?.topics ?? []).flatMap((topic) =>
+      (topic.id ?? 0) !== 0
+        ? [
+            {
+              id: topic.id ?? 0,
+              name: topic.name ?? '',
+              filesCount: topic.filesCount ?? 0,
+            },
+          ]
+        : [],
+    );
+  const writeLabels = (refs: LibraryRef[], folderIds: number[], delta: LibraryLabelDelta) => {
+    const request = labelLibraryItemsRequest(refs, folderIds, delta);
+    if (!hasLabelTargets(request)) return;
+    mutations.labelItems.mutate(
+      { request, topics: topicList ?? [] },
+      { onError: (e) => showMessage(folderErrorWord(e), 'error') },
+    );
+  };
   const [zipping, setZipping] = useState<number[]>([]);
   const [zipBytes, setZipBytes] = useState<Record<number, number>>({});
   const zipFolder = async (id: number) => {
@@ -766,21 +800,38 @@ export function LibraryBrowser({
       setZipping((ids) => ids.filter((z) => z !== id));
     }
   };
-  const menuFor = (n: FolderNode): FolderMenuActions | undefined =>
+  const menuFor = (n: FolderNode): ItemMenuActions | undefined =>
     page && mayWrite && !bulk
       ? {
+          name: n.name,
+          color: n.color,
+          assignedTopics: assignedFolderTopics(n),
           topics,
-          onLabels: (color, topicIds) =>
-            mutations.setFolderLabels.mutate(
-              { id: n.id, color, topicIds },
-              { onError: (e) => showMessage(folderErrorWord(e), 'error') },
-            ),
-          onZip: () => void zipFolder(n.id),
-          zipBytes: zipBytes[n.id],
-          zipping: zipping.includes(n.id),
+          onLabels: (delta) => writeLabels([], [n.id], delta),
+          labeling: mutations.labelItems.isPending,
+          onDownload: () => void zipFolder(n.id),
+          downloadBytes: zipBytes[n.id],
+          downloading: zipping.includes(n.id),
           onDelete: () => setDeletingFolder(n),
+          deleteLabel: 'delete folder',
         }
       : undefined;
+  const menuForItem = (item: LibraryItem): ItemMenuActions | undefined => {
+    const ref = refOf(item);
+    if (!page || !mayWrite || bulk || ref?.source !== 'file' || !item.file) return undefined;
+    const url = item.file.downloadUrl || item.file.url;
+    return {
+      name: item.name || 'file',
+      color: item.file.color ?? '',
+      assignedTopics: assignedFileTopics(item),
+      topics,
+      onLabels: (delta) => writeLabels([ref], [], delta),
+      labeling: mutations.labelItems.isPending,
+      onDownload: url ? () => downloadLink(url) : undefined,
+      onDelete: () => setDeletingItems([item]),
+      deleteLabel: 'delete file',
+    };
+  };
 
   // ---- pieces ----
   const onClear = narrowed ? () => setFilter(clearFilters(state.filter)) : undefined;
@@ -791,6 +842,24 @@ export function LibraryBrowser({
   const pending = uploader.pending;
   const bulk = page && selecting;
   const selCount = selected.length + selectedFolders.length;
+  const labelableCount =
+    selected.filter((ref) => ref.source === 'file').length + selectedFolders.length;
+  const bulkTopics = new Map<number, LabelTopic>();
+  for (const item of selectedItems) {
+    for (const topic of assignedFileTopics(item)) bulkTopics.set(topic.id, topic);
+  }
+  for (const id of selectedFolders) {
+    const node = byId.get(id);
+    if (!node) continue;
+    for (const topic of assignedFolderTopics(node)) bulkTopics.set(topic.id, topic);
+  }
+  const bulkMenuActions: ItemMenuActions = {
+    color: '',
+    assignedTopics: [...bulkTopics.values()],
+    topics,
+    onLabels: (delta) => writeLabels(selected, selectedFolders, delta),
+    labeling: mutations.labelItems.isPending,
+  };
   const gridMin = page ? (phone ? 140 : 184) : phone ? 96 : 118;
 
   // Folder tiles of the open place. Narrowed (or in a picker), a folder with nothing to show
@@ -804,14 +873,25 @@ export function LibraryBrowser({
       ? hereFolders
       : hereFolders.filter((n) => deepCount(n) > 0);
   const canNewFolder = page && mayWrite && !bulk && !narrowed && loc !== 'unfiled';
-  const [creatingFolder, setCreatingFolder] = useState(false);
+  const canNewFolderFromSelection = page && mayWrite && loc !== 'unfiled';
+  const [creatingFolder, setCreatingFolder] = useState<'empty' | 'move' | null>(null);
   const newFolderTile = creatingFolder && createFolder && (
     <NewFolderTile
       key='new-folder'
-      onCancel={() => setCreatingFolder(false)}
+      onCancel={() => setCreatingFolder(null)}
       onSave={async (name) => {
-        await createFolder(name);
-        setCreatingFolder(false);
+        const mode = creatingFolder;
+        const folder = await createFolder(name);
+        if (!folder?.id) throw new Error('not saved');
+        setCreatingFolder(null);
+        if (mode !== 'move') return;
+        try {
+          const n = await movePayload({ refs: selected, folderIds: selectedFolders }, folder.id);
+          showMessage(`moved ${n} · ${folder.name ?? name}`, 'success');
+          exitSelect();
+        } catch (e) {
+          showMessage(folderErrorWord(e), 'error');
+        }
       }}
     />
   );
@@ -863,6 +943,16 @@ export function LibraryBrowser({
   const uploadButton = canUpload && (
     <Button variant='main' size='sm' onClick={openPicker}>
       + upload
+    </Button>
+  );
+  const folderButton = canNewFolder && (
+    <Button
+      variant='secondary'
+      size='sm'
+      disabled={!!creatingFolder}
+      onClick={() => setCreatingFolder('empty')}
+    >
+      + folder
     </Button>
   );
 
@@ -940,8 +1030,21 @@ export function LibraryBrowser({
         disabled={!selCount || !!publishing}
         onClick={() => setMoving({})}
       >
-        move
+        to folder
       </Button>
+      <Button
+        variant='secondary'
+        size='sm'
+        disabled={!selCount || !canNewFolderFromSelection || !!creatingFolder || !!publishing}
+        onClick={() => setCreatingFolder('move')}
+      >
+        to new folder
+      </Button>
+      <ItemMenu
+        bulk
+        actions={bulkMenuActions}
+        disabled={!labelableCount || !!publishing || mutations.labelItems.isPending}
+      />
       <Button
         variant='secondary'
         size='sm'
@@ -956,7 +1059,7 @@ export function LibraryBrowser({
         size='sm'
         className='border-error text-error'
         disabled={!selected.length || !!publishing}
-        onClick={() => setDeleting(true)}
+        onClick={() => setDeletingItems(selectedItems)}
       >
         delete
       </Button>
@@ -976,6 +1079,7 @@ export function LibraryBrowser({
           select
         </Button>
       )}
+      {folderButton}
       {uploadButton}
     </Toolbar>
   );
@@ -1004,11 +1108,12 @@ export function LibraryBrowser({
     const ref = refOf(item);
     if (!ref) return null;
     const key = refKey(ref);
+    const menu = menuForItem(item);
     return (
       <div
         key={key}
         data-offset={i}
-        className='relative min-w-0'
+        className='group relative min-w-0'
         draggable={canDrag || undefined}
         onDragStart={canDrag ? (e) => startDrag(e, { ref }) : undefined}
         onDragEnd={canDrag ? endDrag : undefined}
@@ -1021,6 +1126,7 @@ export function LibraryBrowser({
           busy={busySet.has(key)}
           onClick={() => handleClick(item)}
         />
+        {menu && <ItemMenu actions={menu} triggerClassName='absolute right-2.5 top-2.5 z-[1]' />}
         {!page && (
           <Button
             variant='underline'
@@ -1045,6 +1151,7 @@ export function LibraryBrowser({
         const ref = refOf(item);
         if (!ref) return null;
         const key = refKey(ref);
+        const menu = menuForItem(item);
         return (
           <div
             key={key}
@@ -1057,6 +1164,7 @@ export function LibraryBrowser({
               item={item}
               selected={selectedKeys.has(key)}
               onClick={() => handleClick(item)}
+              menu={menu ? <ItemMenu actions={menu} /> : undefined}
             />
           </div>
         );
@@ -1081,17 +1189,13 @@ export function LibraryBrowser({
   const itemsBlock = () => {
     if (list.isLoading) return <Loader />;
     if (list.isError) return <Text variant='label'>not loaded</Text>;
-    const door = canNewFolder
-      ? newFolderTile || (
-          <DoorTile key='folder-door' onClick={() => setCreatingFolder(true)}>
-            folder
-          </DoorTile>
-        )
-      : null;
     // The folder tab stands above the tile: the grid leaves it room on every row.
     const tabRoom = folderTiles.length ? 'gap-y-4 pt-2.5' : undefined;
     if (view === 'list') {
-      const doors = [door, uploadDoor].filter(Boolean);
+      const doors = newFolderFirst(
+        newFolderTile,
+        [uploadDoor].filter((item): item is ReactElement => !!item),
+      );
       return (
         <div className='flex flex-col gap-3'>
           {doors.length > 0 && <Tiles min={gridMin}>{doors}</Tiles>}
@@ -1105,7 +1209,10 @@ export function LibraryBrowser({
         </div>
       );
     }
-    const lead = [...folderTiles, door, uploadDoor].filter(Boolean);
+    const lead = newFolderFirst(
+      newFolderTile,
+      [...folderTiles, uploadDoor].filter((item): item is ReactElement => !!item),
+    );
     if (noRows && !lead.length) return narrowed ? nothing : null;
     return (
       <div ref={gridRef} className='flex flex-col gap-3'>
@@ -1129,11 +1236,6 @@ export function LibraryBrowser({
           {canUpload && (
             <Button variant='secondary' size='sm' onClick={openPicker}>
               + upload
-            </Button>
-          )}
-          {canNewFolder && (
-            <Button variant='secondary' size='sm' onClick={() => setCreatingFolder(true)}>
-              + folder
             </Button>
           )}
         </div>
@@ -1206,8 +1308,8 @@ export function LibraryBrowser({
       {uploader.busy && <Progress value={uploader.progress * 100} />}
       {body}
       {tail}
-      {page && (
-        <div className='fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 border-t border-borderColor bg-bgColor p-2.5'>
+      {page && (bulk || canUpload || canNewFolder) && (
+        <div className='fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 overflow-x-auto border-t border-borderColor bg-bgColor p-2.5'>
           {bulk ? (
             <>
               <Text size='micro' component='span' className='tabular-nums'>
@@ -1220,8 +1322,25 @@ export function LibraryBrowser({
                 disabled={!selCount || !!publishing}
                 onClick={() => setMoving({})}
               >
-                move
+                to folder
               </Button>
+              <Button
+                variant='secondary'
+                size='sm'
+                className={PHONE_BULK}
+                disabled={
+                  !selCount || !canNewFolderFromSelection || !!creatingFolder || !!publishing
+                }
+                onClick={() => setCreatingFolder('move')}
+              >
+                to new folder
+              </Button>
+              <ItemMenu
+                bulk
+                actions={bulkMenuActions}
+                buttonClassName={PHONE_BULK}
+                disabled={!labelableCount || !!publishing || mutations.labelItems.isPending}
+              />
               <Button
                 variant='secondary'
                 size='sm'
@@ -1237,17 +1356,30 @@ export function LibraryBrowser({
                 size='sm'
                 className={`${PHONE_BULK} border-error text-error`}
                 disabled={!selected.length || !!publishing}
-                onClick={() => setDeleting(true)}
+                onClick={() => setDeletingItems(selectedItems)}
               >
                 delete
               </Button>
             </>
           ) : (
-            canUpload && (
-              <Button variant='main' size='sm' className='flex-1' onClick={openPicker}>
-                + upload
-              </Button>
-            )
+            <>
+              {canNewFolder && (
+                <Button
+                  variant='secondary'
+                  size='sm'
+                  className='flex-1'
+                  disabled={!!creatingFolder}
+                  onClick={() => setCreatingFolder('empty')}
+                >
+                  + folder
+                </Button>
+              )}
+              {canUpload && (
+                <Button variant='main' size='sm' className='flex-1' onClick={openPicker}>
+                  + upload
+                </Button>
+              )}
+            </>
           )}
         </div>
       )}
@@ -1324,10 +1456,10 @@ export function LibraryBrowser({
             onMove={(id) => void moveTo(id)}
           />
           <DeleteDialog
-            open={deleting}
-            items={selectedItems}
+            open={!!deletingItems}
+            items={deletingItems ?? []}
             busy={busy}
-            onOpenChange={setDeleting}
+            onOpenChange={(next) => !next && setDeletingItems(null)}
             onDelete={(going) => void remove(going)}
           />
           <DeleteFolderDialog
