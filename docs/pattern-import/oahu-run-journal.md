@@ -319,6 +319,45 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
   read from the PDF. Two check-step wordings for stage 6: FRONT's header «worst 50 mm» is G22's
   place on FRONT 36 (172 mm long, 50 mm off, turning 0°; where it lies was not examined), BACK's
   is «worst: nothing within reach».
+- O3 fixed (da0cc8cdb, 6 Dec): `ribbed ` is a rib stem. Harrington to the fabrics step (r9): pieces
+  4 and 5 (waistband, cuffs) get the rib proposal (CONTRAST, 0.85, both sheet labels as evidence)
+  and the question «2 pieces: which fabric on the BOM?»; the BOM has no rib knit line, so the step
+  holds until the operator adds one or ticks another fabric. Stage-6 wording: the proposal is
+  labelled with the raw sheet string «RIBBED KNIT FABRIC Cut 1».
+- R2, a line answer destroyed its size (r10, 6 Dec; states before / after in
+  `scratchpad/harr/r10`, rings compared point-to-segment at 0.5 mm): chain 1437 (armhole, 251 mm,
+  36's pen, in ignore row 14) put into size 36 on the sizes step (`line-assign`, applied exact).
+  Size 36's printed layer vanished (10 layers → 9) and all seven 36 outlines lost their
+  printed-marks source: 3 leaks, 4 not-judged moved 0.35–1.53 mm; 20 pairs of the sparse-ink sizes
+  moved ≤ 0.03 mm. A control (back to sizes and forward with no answer) changed 0 of 70 pairs.
+  Cause: `worker/session.ts` dropped a size row's layer when the row's chains differed from the
+  proposed set — written (2f09c0963, 1 Dec) for a legend split or move, where the row's pen is in
+  question; line answers (LINEFIX, since 16 Oct) are applied before that comparison and fell under
+  it. The layer is read by the legend pen (`readPdfLayers` on the proposed set), not by the row's
+  chains. Fixed: `keptPrintedInk` (pieces/guard/pdf-ink.ts) compares the row after the legend
+  edits and before the line answers. Accepted on r11: 10 layers; the seven 36 outlines identical
+  to before; 69 of 70 pairs identical, pair 0:6 (a fill outline) lost one collinear vertex
+  (8e-14 mm off its chord) at the end of 1437; the 20 small shifts of r10 are gone, so they came
+  from the missing 36 layer.
+- R3, for stage 6 (not fixed): a line answer resets the answers given per piece and per file, and
+  the operator is not told. On r10/r11 the file allowance went from the default answer to unset,
+  and on r11 the walk forward stopped on the details step at question 5 of 21 («cutting list folds
+  right?»); without the answer the same walk passed details (what each of the 21 was before was
+  not dumped, so which answers were dropped is read off the code, not measured). The
+  mechanism read in code: `legendRevOf` (answers.ts) puts the line answers into the answers'
+  scope, and `liveAnswers` drops everything bound to the old scope. The six pieces-step edits
+  (4 corners, 2 accepted outlines) survived.
+- (iii), a shared line as the operator's evidence — project, waits for the owner (whether his
+  5 Dec stop on shared strokes covers an operator's decision). A click «this line: all sizes» on
+  the pieces step moves no line between rows and touches no outline or answer; it is a new target
+  of the same `ChainAssign` (`{ cls: 'shared', ranks }`), so the same line key and replay. Read
+  only by G4 (walls ∪ declared line) and by G22's own pen — the wiring of the parked
+  `ink-shared.patch` with the operator's list in place of `sharedChains`. Conditions: each stretch
+  measured against a declared line stays on the check step with its place, length and distance to
+  the size's own ink, marked where no own ink lies under it (Oahu's G22 blocks are that case); one
+  manifest line per answer (key, sizes, mm). Hole it must not hide: an operator can declare a real
+  departure onto another size's line; G3 is untouched, G4 stops seeing it there. Not covered: a
+  line in ignore cannot be returned to an outline this way (item б), which stays with `line-assign`.
 
 Known limits:
 
