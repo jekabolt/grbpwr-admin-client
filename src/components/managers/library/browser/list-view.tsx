@@ -103,7 +103,7 @@ function FolderListRow({
       <Button
         variant='default'
         aria-label={`${open ? 'close' : 'open'} ${node.name}`}
-        className='absolute left-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center border-0 p-0 text-labelColor hover:text-textColor'
+        className='absolute inset-y-0 left-1 my-auto flex size-5 items-center justify-center border-0 p-0 text-labelColor hover:text-textColor'
         style={{ marginLeft: level * (phone ? 12 : 16) }}
         onClick={onToggle}
       >
