@@ -266,16 +266,6 @@ export function CropGlyph({ className }: { className?: string }) {
  */
 const glyphStroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6 } as const;
 
-/** Expand: the photo, its corners pushed outward. */
-export function ExpandGlyph({ className }: { className?: string }) {
-  return (
-    <svg viewBox='0 0 24 24' aria-hidden className={cn('size-5', className)}>
-      <rect x='8' y='8' width='8' height='8' {...glyphStroke} />
-      <path d='M2 7V2h5M17 2h5v5M22 17v5h-5M7 22H2v-5' {...glyphStroke} />
-    </svg>
-  );
-}
-
 /** Adjust: three sliders. */
 function AdjustGlyph({ className }: { className?: string }) {
   return (
@@ -457,17 +447,17 @@ async function bakeRotation(src: string, rotation: number): Promise<string | nul
   return getCroppedImg(dataUrl, { x: 0, y: 0, width, height }, undefined, undefined, rotation);
 }
 
-/** Rotate: the picture and its turned outline — straight lines, sharp corners. */
+/**
+ * Rotate: the picture as a square, a small arc-arrow over its top-right corner turning left — the
+ * owner's own sample (the old two squares read as «copy»). The square keeps sharp corners; the arc
+ * stays round, as he drew it.
+ */
 function RotateGlyph({ className }: { className?: string }) {
   return (
-    <svg viewBox='0 0 15 15' aria-hidden className={cn('size-4', className)}>
-      <path
-        d='M3 4.5h7v8H3zM3 2.5h9v8'
-        fill='none'
-        stroke='currentColor'
-        strokeWidth='1'
-        strokeLinecap='square'
-      />
+    <svg viewBox='0 0 24 24' aria-hidden className={cn('size-5', className)}>
+      <path d='M3 9h12v12H3z' {...glyphStroke} strokeLinejoin='miter' />
+      <path d='M19 9V7.5A3.5 3.5 0 0 0 15.5 4H12' {...glyphStroke} />
+      <path d='M14.5 1.5L12 4l2.5 2.5' {...glyphStroke} strokeLinejoin='miter' />
     </svg>
   );
 }
@@ -919,12 +909,9 @@ export function MediaViewer({
    * Режимы — одни и те же на десктопе и в полосе телефона: квадратная кнопка-значок, открытый
    * режим вывернут и сам себе выход. Из любого режима в любой — одним нажатием.
    */
-  const frameToggle = (kind: FrameEditorKind) =>
-    mode === 'frame'
-      ? frameKind === kind
-        ? leaveMode()
-        : setFrameKind(kind)
-      : enterMode('frame', kind);
+  // ONE frame button (mockup https://claude.ai/artifact/QgqujHT5sZWahePWpdJkTy, b): it opens the
+  // frame mode on `crop`, and `crop | expand` is switched inside the mode, in its panel.
+  const frameToggle = () => (mode === 'frame' ? leaveMode() : enterMode('frame', 'crop'));
   const modes: {
     key: string;
     word: string;
@@ -950,15 +937,8 @@ export function MediaViewer({
       key: 'crop',
       word: 'crop',
       icon: <CropGlyph />,
-      active: mode === 'frame' && frameKind === 'crop',
-      onClick: () => frameToggle('crop'),
-    },
-    {
-      key: 'expand',
-      word: 'expand',
-      icon: <ExpandGlyph />,
-      active: mode === 'frame' && frameKind === 'expand',
-      onClick: () => frameToggle('expand'),
+      active: mode === 'frame',
+      onClick: frameToggle,
     },
     {
       key: 'draw',
@@ -1402,7 +1382,7 @@ export function MediaViewer({
             </>
           )}
 
-          {/* Phone tool bar: rotate · adjust · crop · expand · draw · details as icons, on every
+          {/* Phone tool bar: rotate · adjust · crop · draw · details as icons, on every
               screen — inside a mode too, so the next mode is one tap away (mockup B). */}
           <div
             role='toolbar'
