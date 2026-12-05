@@ -1,4 +1,5 @@
 import { formatBytes } from 'components/managers/files/utils/format';
+import { cn } from 'lib/utility';
 import { Button, Placeholder, Progress, Text, Tile } from 'ui';
 import type { PendingUpload } from '../upload/use-library-upload';
 import { type FolderDrop, useFolderDrop } from './folders';
@@ -58,17 +59,6 @@ export function UploadRow({ upload, onRemove }: { upload: PendingUpload; onRemov
   );
 }
 
-/** A file held over the library: where it will land, before it is let go. */
-export function DropGhost() {
-  return (
-    <Tile
-      dashed
-      className='border-highlightColor'
-      media={<Placeholder dashed className='w-full' style={FRAME} />}
-    />
-  );
-}
-
 /** The folder glyph of the move targets: straight lines, sharp corners. */
 function FolderGlyph({ plus }: { plus?: boolean }) {
   return (
@@ -80,36 +70,36 @@ function FolderGlyph({ plus }: { plus?: boolean }) {
 }
 
 /**
- * A place a dragged tile can go that is not a folder in the grid: a new folder, or one level up.
- * Shown only while a library tile is dragged.
+ * A place a dragged tile can go that is not a folder in the grid: a new folder, the last folder
+ * made, one level up. It floats over the page (the caller pins the bar), never in the grid's flow.
  */
 export function MoveTarget({
   label,
   plus,
+  phone,
   drop,
 }: {
   label: string;
   plus?: boolean;
+  phone?: boolean;
   drop: FolderDrop;
 }) {
   const { over, handlers } = useFolderDrop(drop);
   return (
-    <div className='h-full min-w-0' {...handlers}>
-      <Tile
-        dashed
-        className={`min-h-32 items-center justify-center gap-2 ${
-          over ? 'border-highlightColor text-highlightColor' : ''
-        }`}
-      >
+    <div
+      {...handlers}
+      className={cn(
+        'pointer-events-auto flex min-w-0 items-center justify-center gap-2 border bg-bgColor px-3',
+        phone ? 'h-15 flex-1' : 'h-13 min-w-44 max-w-64',
+        over ? 'border-highlightColor text-highlightColor' : 'border-borderColor text-textColor',
+      )}
+    >
+      <span className='shrink-0'>
         <FolderGlyph plus={plus} />
-        <Text
-          size='small'
-          component='span'
-          className={`truncate ${over ? 'text-highlightColor' : ''}`}
-        >
-          {label}
-        </Text>
-      </Tile>
+      </span>
+      <Text size='small' component='span' className={cn('truncate', over && 'text-highlightColor')}>
+        {label}
+      </Text>
     </div>
   );
 }
