@@ -180,7 +180,13 @@ async function decodeSourcePixels(url: string): Promise<SourcePixels> {
     // Та же лестница качества, что у кроппера (`getCropped.ts`): webp пишется без потерь,
     // остальное на 0.95. Расхождение здесь означало бы, что два соседних органа медиатеки
     // отдают разный вес на одном и том же снимке.
-    return out.toDataURL(format, format === 'image/webp' ? 1.0 : 0.95);
+    const written = out.toDataURL(format, format === 'image/webp' ? 1.0 : 0.95);
+    // Safari writes no webp and silently hands back a lossless PNG (~4× the weight, 408 at the
+    // edge on a big photo). The canvas is filled, so it is opaque: JPEG loses nothing it has.
+    if (format === 'image/webp' && !written.startsWith('data:image/webp')) {
+      return out.toDataURL('image/jpeg', 0.95);
+    }
+    return written;
   };
 
   return { dataUrl, width, height, sampleAt, expand };

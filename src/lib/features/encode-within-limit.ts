@@ -41,9 +41,16 @@ export function encodeWithinLimit(
   limit: number,
 ): string {
   const first = encode(wanted, wanted === 'image/jpeg' ? 0.95 : qualityOf(wanted));
+  const wrote = dataUrlFormat(first);
+  // Safari writes no webp: asked for it, it silently hands back a lossless PNG — a 3024² photo is
+  // ~19 MB of base64 against ~5 MB as JPEG, and an upload that heavy dies at the DO edge with 408
+  // (prod, rotate). Under the limit is not enough then: an opaque picture goes JPEG.
+  if (wanted === 'image/webp' && wrote !== wanted && !hasAlpha()) {
+    const jpeg = encode('image/jpeg', JPEG_QUALITY);
+    if (dataUrlFormat(jpeg) === 'image/jpeg' && dataUrlBytes(jpeg) <= limit) return jpeg;
+  }
   if (dataUrlBytes(first) <= limit) return first;
 
-  const wrote = dataUrlFormat(first);
   const fits = (type: string) => {
     const out = encode(type, qualityOf(type));
     return dataUrlFormat(out) === type && dataUrlBytes(out) <= limit ? out : undefined;

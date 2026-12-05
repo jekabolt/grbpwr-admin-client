@@ -35,6 +35,16 @@ describe('encodeWithinLimit', () => {
     expect(calls.filter((c) => c === 'image/webp')).toHaveLength(1);
   });
 
+  it('Safari: webp written as png UNDER the limit → still jpeg for an opaque picture', () => {
+    const { encode } = encoder({ 'image/png': 19, 'image/jpeg': 5 }, { 'image/webp': 'image/png' });
+    expect(head(encodeWithinLimit(encode, 'image/webp', () => false, LIMIT))).toBe('image/jpeg');
+  });
+
+  it('Safari: webp written as png with alpha → png kept', () => {
+    const { encode } = encoder({ 'image/png': 19, 'image/jpeg': 5 }, { 'image/webp': 'image/png' });
+    expect(head(encodeWithinLimit(encode, 'image/webp', () => true, LIMIT))).toBe('image/png');
+  });
+
   it('png past the limit → webp where the engine writes webp (alpha kept)', () => {
     const { encode } = encoder({ 'image/png': 40, 'image/webp': 8 });
     expect(head(encodeWithinLimit(encode, 'image/png', () => true, LIMIT))).toBe('image/webp');
