@@ -426,7 +426,11 @@ interface MediaViewerProps {
  */
 export type ViewerMode = 'adjust' | 'frame' | 'draw' | 'rotate' | 'callouts';
 
-/** Clockwise, by 90° a tap. */
+/**
+ * Counter-clockwise, by 90° a tap — the owner's call, as in Photos on the Mac. `rotation` itself
+ * stays in clockwise degrees (the screen's CSS turn and the bake read it the same way), so a tap
+ * subtracts the step.
+ */
 const ROTATE_STEP = 90;
 
 /**
@@ -711,11 +715,11 @@ export function MediaViewer({
     setSaving(false);
   }, [adjust, annotate, home]);
 
-  /** ↻: the first tap opens `rotate` already turned; each next tap turns 90° more. */
+  /** ↺: the first tap opens `rotate` already turned; each next tap turns 90° more. */
   const rotateStep = useCallback(() => {
     if (!stageLive) return;
     if (mode !== 'rotate') enterMode('rotate');
-    setRotation((r) => (r + ROTATE_STEP) % 360);
+    setRotation((r) => (r + 360 - ROTATE_STEP) % 360);
   }, [stageLive, mode, enterMode]);
 
   /**
