@@ -4,6 +4,7 @@ import { isVideo } from 'lib/features/filterContentType';
 import { Media, Pill, Placeholder, Tile } from 'ui';
 import { KIND_WORD, type LibraryItem } from '../api/types';
 import { FolderDot } from '../browser/folder-colors';
+import { TagsOnHover } from '../browser/tags-on-hover';
 
 /** The tile frame: one 4:5 cell for the whole grid, the picture fitted inside it. */
 export const FRAME_RATIO = '4/5';
@@ -129,7 +130,16 @@ export function ItemThumb({
         </span>
       }
       name={markedName}
-      sub={busy ? 'copying' : size > 0 ? formatBytes(size) : fallbackSub}
+      sub={
+        busy ? (
+          'copying'
+        ) : (
+          <TagsOnHover
+            rest={size > 0 ? formatBytes(size) : fallbackSub}
+            tags={(item.file?.topics ?? []).flatMap((topic) => (topic.name ? [topic.name] : []))}
+          />
+        )
+      }
       title={name}
       selected={selected}
       pressed={onClick ? !!selected : undefined}

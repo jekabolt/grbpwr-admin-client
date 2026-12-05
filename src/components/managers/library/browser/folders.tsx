@@ -40,6 +40,7 @@ import { FRAME_RATIO, ItemPicture } from '../components/item-thumb';
 import { type FolderNode } from '../hooks/useLibraryFolders';
 import { LIBRARY_DRAG_TYPE } from './drag';
 import { FOLDER_COLORS, FolderDot, dotStyle } from './folder-colors';
+import { TagsOnHover } from './tags-on-hover';
 import { useLibraryItems } from '../hooks/useLibraryItems';
 
 export { FolderDot } from './folder-colors';
@@ -215,13 +216,15 @@ function FolderCollage({
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 /** The folder's sub line: `N items · M folders · #topic`. */
-export function folderSub(node: FolderNode, topicNames?: Map<number, string>) {
+export function folderSub(node: FolderNode, topicNames?: Map<number, string>, withTags = true) {
   const kids = node.children.length;
-  const tags = node.topicIds
-    .map((id) => topicNames?.get(id))
-    .filter(Boolean)
-    .map((name) => `#${name}`)
-    .join(' ');
+  const tags = withTags
+    ? node.topicIds
+        .map((id) => topicNames?.get(id))
+        .filter(Boolean)
+        .map((name) => `#${name}`)
+        .join(' ')
+    : '';
   return [plural(deepCount(node), 'item'), kids ? plural(kids, 'folder') : '', tags]
     .filter(Boolean)
     .join(' · ');
@@ -312,7 +315,12 @@ function ZipRail() {
 }
 
 function folderSubOrRail(node: FolderNode, topicNames?: Map<number, string>, zipping?: boolean) {
-  return zipping ? <ZipRail /> : folderSub(node, topicNames);
+  if (zipping) return <ZipRail />;
+  const tags = node.topicIds.flatMap((id) => {
+    const name = topicNames?.get(id);
+    return name ? [name] : [];
+  });
+  return <TagsOnHover rest={folderSub(node, topicNames, false)} tags={tags} />;
 }
 
 /** Colour dots, assigned topics, search-to-add, then optional download/delete actions. */
