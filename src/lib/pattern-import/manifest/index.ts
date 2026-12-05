@@ -1089,8 +1089,7 @@ function readConfirmations(x: unknown): CheckConfirmation[] | undefined {
     Array.isArray(v) && v.length === 2 && num(v[0]) && num(v[1]);
   const out = x.flatMap((c): CheckConfirmation[] => {
     if (!isObj(c) || !isStr(c.identity) || !c.identity || !isStr(c.at)) return [];
-    if (!Array.isArray(c.checks) || !c.checks.every((k) => isStr(k) && /^G\d+-/.test(k)))
-      return [];
+    if (!Array.isArray(c.checks) || !c.checks.every((k) => isStr(k) && /^G\d+-/.test(k))) return [];
     if (!Array.isArray(c.blocks) || !Array.isArray(c.places)) return [];
     const blocks = c.blocks.filter(
       (b): b is { block: string; cut: string } => isObj(b) && isStr(b.block) && isStr(b.cut),
@@ -1104,13 +1103,24 @@ function readConfirmations(x: unknown): CheckConfirmation[] | undefined {
         (p.mm === null || num(p.mm)) &&
         isStr(p.what),
     );
-    if (blocks.length !== c.blocks.length || places.length !== c.places.length) return [];
+    const rawItems: unknown[] = Array.isArray(c.blockItems) ? c.blockItems : [];
+    const blockItems = rawItems.filter(
+      (b): b is { check: GateCheckId; block: string } =>
+        isObj(b) && isStr(b.check) && /^G\d+-/.test(b.check) && isStr(b.block),
+    );
+    if (
+      blocks.length !== c.blocks.length ||
+      places.length !== c.places.length ||
+      blockItems.length !== rawItems.length
+    )
+      return [];
     return [
       confirmationForManifest({
         identity: c.identity,
         checks: c.checks as GateCheckId[],
         blocks,
         places,
+        blockItems,
         at: c.at,
       }),
     ];

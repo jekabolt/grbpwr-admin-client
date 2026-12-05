@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { PATIMPORT, type CheckConfirmation, type PtMm, type WriteJob } from '../types';
 import { cardRules } from '../worker/card-rules';
-import { applyConfirmations, confirmableBlocks } from './confirm';
+import {
+  applyConfirmations,
+  confirmableBlocks,
+  confirmationCounts,
+  confirmationOf,
+  itemsLabel,
+  piecesToConfirm,
+  rowCounts,
+} from './confirm';
 import { squareSpec, writeAndGate } from '.';
 
 function job(over: { cut?: PtMm[]; grainB?: PtMm; confirmations?: CheckConfirmation[] } = {}) {
@@ -71,6 +79,7 @@ function confirmAll(
     checks: checks.filter((c) => c.toConfirm?.length).map((c) => c.id),
     blocks: [...blocks].map(([block, cut]) => ({ block, cut })),
     places: [],
+    blockItems: [],
     at: '2026-12-05T00:00:00.000Z',
   };
 }
@@ -150,6 +159,7 @@ describe('stage 5: a soft check is confirmed by the operator, not a dead block',
           checks: ['G4-hausdorff'],
           blocks: [{ block: 'A_M', cut: 'p' }],
           places: [],
+          blockItems: [],
           at: 't',
         },
       ],
@@ -171,5 +181,52 @@ describe('stage 5: a soft check is confirmed by the operator, not a dead block',
       note: 'x',
     };
     expect(confirmableBlocks(c)).toEqual([]);
+  });
+});
+
+describe('stage 5: the confirmation signs exactly what the piece row showed', () => {
+  it('places and block items: the count shown equals the count recorded', () => {
+    const place = (block: string) => ({
+      block,
+      at: [1, 2] as [number, number],
+      rel: [0.1, 0.2] as [number, number],
+      mm: 2.5,
+      what: 'x',
+    });
+    const checks = [
+      {
+        id: 'G3-coverage' as const,
+        ok: false,
+        severity: 'block' as const,
+        value: null,
+        threshold: null,
+        blocks: ['BP_6-8', 'BP_14-16'],
+        note: 'x',
+        places: [place('BP_6-8')],
+        toConfirm: [
+          { block: 'BP_6-8', cut: 'a' },
+          { block: 'BP_14-16', cut: 'b' },
+        ],
+      },
+      {
+        id: 'G22-identity' as const,
+        ok: false,
+        severity: 'block' as const,
+        value: null,
+        threshold: null,
+        blocks: ['BP_2-4'],
+        note: 'x',
+        toConfirm: [{ block: 'BP_2-4', cut: 'c' }],
+      },
+    ];
+    const [row] = piecesToConfirm(checks, (b) => b.split('_')[0]);
+    const c = confirmationOf(row, new Date(0));
+    expect(c.places.length + c.blockItems.length).toBe(row.items.length);
+    expect(itemsLabel(rowCounts(row))).toBe('1 place, 2 blocks');
+    expect(itemsLabel(confirmationCounts(c))).toBe(itemsLabel(rowCounts(row)));
+    expect(c.blockItems).toEqual([
+      { check: 'G3-coverage', block: 'BP_14-16' },
+      { check: 'G22-identity', block: 'BP_2-4' },
+    ]);
   });
 });

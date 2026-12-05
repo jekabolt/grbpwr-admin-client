@@ -39,6 +39,7 @@ import {
   weakAsides,
 } from '../auto-advance';
 import { SHEET_LAYOUT, layoutValue } from './replay-sheets';
+import { confirmationCounts, itemsLabel } from 'lib/pattern-import/gate/confirm';
 import type { Assumption } from './types';
 
 /** The rule every replayed assumption carries first ("replay of <sheet> · <date>"). */
@@ -672,7 +673,7 @@ export function answerRecordOf(
   // Step 'check': the replay asks nothing there, so a re-import never confirms anything by itself.
   for (const [scopeKey, list] of Object.entries(i.checkConfirmations ?? {}))
     for (const c of list)
-      push('check', 'check-confirm', `${c.identity}: ${c.places.length} places`, {
+      push('check', 'check-confirm', `${c.identity}: ${itemsLabel(confirmationCounts(c))}`, {
         scopeKey,
         checks: c.checks,
         blocks: c.blocks.map((b) => b.block),

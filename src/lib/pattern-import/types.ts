@@ -3028,6 +3028,11 @@ export type CheckConfirmation = {
   blocks: { block: string; cut: string }[];
   /** The places the operator was shown (written frame), as the check named them. */
   places: GatePlace[];
+  /**
+   * The items the operator was shown with no point — a check on a whole block (G22, an outline set
+   * by the operator). With `places` it is everything the piece row listed: one signature, one count.
+   */
+  blockItems: { check: GateCheckId; block: string }[];
   /** ISO time of the confirmation. */
   at: string;
 };

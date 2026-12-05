@@ -324,6 +324,7 @@ export function confirmationForManifest(c: CheckConfirmation): CheckConfirmation
       mm: p.mm,
       what: p.what,
     })),
+    blockItems: (c.blockItems ?? []).map((b) => ({ check: b.check, block: b.block })),
     at: c.at,
   };
 }

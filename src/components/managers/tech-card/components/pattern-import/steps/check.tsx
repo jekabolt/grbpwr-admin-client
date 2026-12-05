@@ -48,7 +48,9 @@ import { focusFromGate, type PieceFocus } from '../piece-focus';
 import { checkFixActions, identityOfBlock, type CheckFixAction } from './stop-actions';
 import {
   confirmationOf,
+  itemsLabel,
   piecesToConfirm,
+  rowCounts,
   type PieceToConfirm,
 } from 'lib/pattern-import/gate/confirm';
 import { DroppedLabels, leftOut } from './not-in-file';
@@ -868,7 +870,7 @@ function ConfirmPieces({
       {rows.map((r) => (
         <span key={r.identity} className='flex flex-col gap-1' data-testid='check-confirm-piece'>
           <Text size='micro' component='p'>
-            {r.identity} - {name(r.identity)}: {plural(r.items.length, 'place')}
+            {r.identity} - {name(r.identity)}: {itemsLabel(rowCounts(r))}
           </Text>
           <span className='flex flex-col gap-0.5'>
             {r.items.map((x, i) => (

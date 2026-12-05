@@ -112,13 +112,40 @@ export function piecesToConfirm(
   return [...out.values()];
 }
 
-/** The confirmation one piece's button records. */
+/** The confirmation one piece's button records: every item the row showed, nothing more. */
 export function confirmationOf(p: PieceToConfirm, at: Date): CheckConfirmation {
   return {
     identity: p.identity,
     checks: [...p.checks],
     blocks: p.blocks.map((b) => ({ ...b })),
     places: p.items.flatMap((x) => (x.place ? [x.place] : [])),
+    blockItems: p.items.flatMap((x) => (x.place ? [] : [{ check: x.check, block: x.block }])),
     at: at.toISOString(),
   };
 }
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/**
+ * What a piece row lists, said the same way on the screen and in the journal: «5 places, 3 blocks»
+ * — a place has a point, a block item is a check on the whole block. The confirmation is a
+ * signature under exactly this.
+ */
+export function itemsLabel(n: { places: number; blocks: number }): string {
+  return (
+    [
+      ...(n.places ? [count(n.places, 'place')] : []),
+      ...(n.blocks ? [count(n.blocks, 'block')] : []),
+    ].join(', ') || 'nothing'
+  );
+}
+
+export const rowCounts = (p: PieceToConfirm) => ({
+  places: p.items.filter((x) => x.place).length,
+  blocks: p.items.filter((x) => !x.place).length,
+});
+
+export const confirmationCounts = (c: CheckConfirmation) => ({
+  places: c.places.length,
+  blocks: c.blockItems?.length ?? 0,
+});
