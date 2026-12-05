@@ -985,6 +985,16 @@ export function LibraryBrowser({
     loc === 'all' ? tree : typeof loc === 'number' ? byId.get(loc)?.children ?? [] : [];
   // Narrowed, a folder shows when it holds a match or matches itself (its name or topics).
   // Shared: every shared folder in the scope, however deep — a filter lists the whole scope.
+  // The other filters still apply to it as they do without shared: a match or a match inside.
+  const otherNarrowed =
+    activeCount({ ...state.filter, shared: false }) > 0 ||
+    !!state.filter.search.trim() ||
+    folderFilterOn(state.filter);
+  const passesOthers = (id: number) => {
+    if (!otherNarrowed) return true;
+    const node = byId.get(id);
+    return !!node && (node.matches || deepCount(node) > 0);
+  };
   const sharedFolders = sharedOn
     ? flattenTree(libraryTree).filter(
         (n) =>
@@ -992,7 +1002,8 @@ export function LibraryBrowser({
           (loc === 'all' ||
             (typeof loc === 'number' &&
               n.id !== loc &&
-              folderPath(libraryById, n.id).some((a) => a.id === loc))),
+              folderPath(libraryById, n.id).some((a) => a.id === loc))) &&
+          passesOthers(n.id),
       )
     : undefined;
   const shownFolders = sharedFolders
