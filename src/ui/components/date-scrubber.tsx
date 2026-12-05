@@ -1,5 +1,12 @@
 import { cn } from 'lib/utility';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useMonthIndex, type ScrubMonth } from '../hooks/use-month-index';
 import { Drawer } from './drawer';
@@ -92,6 +99,8 @@ export interface DateScrubberProps {
   /** Sticky chrome over the scroller (px) the pill must not travel under. */
   insetTop?: number;
   insetBottom?: number;
+  /** The content's top edge: at rest the pill never rides above it (it starts on the first row). */
+  floorRef?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -117,6 +126,7 @@ function Scrubber({
   onDragStateChange,
   insetTop = 0,
   insetBottom = 0,
+  floorRef,
 }: DateScrubberProps & { scrollEl: HTMLElement }) {
   const index = useMonthIndex(months);
   // Inside a modal the pill must live in the dialog: a tap outside it would dismiss the modal.
@@ -134,8 +144,17 @@ function Scrubber({
     insetTop,
     insetBottom,
     sheetOpen,
+    floorRef,
   });
-  live.current = { labelAt, onDragStateChange, disabledJump, insetTop, insetBottom, sheetOpen };
+  live.current = {
+    labelAt,
+    onDragStateChange,
+    disabledJump,
+    insetTop,
+    insetBottom,
+    sheetOpen,
+    floorRef,
+  };
 
   // Imperative state: scroll and drag update the DOM directly, never through a React render.
   const s = useRef({
@@ -234,7 +253,10 @@ function Scrubber({
     const box = fixedBox(host);
     pill.style.right = `${box.x + box.width - v.right + EDGE}px`;
     if (!s.dragging) {
-      pill.style.top = `${min + (Math.min(top, room) / room) * (max - min) - box.y}px`;
+      let at = min + (Math.min(top, room) / room) * (max - min);
+      const floor = live.current.floorRef?.current?.getBoundingClientRect().top;
+      if (floor !== undefined) at = Math.max(at, Math.min(max, floor + GUTTER));
+      pill.style.top = `${at - box.y}px`;
     }
     const before = s.cur;
     const at = live.current.labelAt(top);

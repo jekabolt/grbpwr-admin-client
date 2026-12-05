@@ -1370,21 +1370,7 @@ export function MediaViewer({
             </>
           )}
 
-          {!editing && (
-            <>
-              {notice && <div className={cn('shrink-0', chromeClass)}>{notice}</div>}
-
-              {/* Phone: the size right above the tool bar. */}
-              <div
-                className={cn(
-                  'flex shrink-0 items-baseline justify-end gap-2 px-4 pt-2 text-micro uppercase tracking-label tabular-nums lg:hidden',
-                  chromeClass,
-                )}
-              >
-                <span className='text-bgColor/70'>{currentSize}</span>
-              </div>
-            </>
-          )}
+          {!editing && notice && <div className={cn('shrink-0', chromeClass)}>{notice}</div>}
 
           {/* Phone tool bar: rotate · adjust · crop · draw · details as icons, on every
               screen — inside a mode too, so the next mode is one tap away (mockup B). */}
