@@ -37,7 +37,6 @@ import {
 import { LineIndex } from '../tails';
 import { prepareContourBuilder, type Outline } from './build';
 
-import { mitreSources, repairPrintedMitres } from './mitres';
 import { nearbyRows, bracketedRowRepair } from './bracketed-row';
 import { printedTurnRestorer } from './printed-turn';
 import { replayCornerChoices, type CornerBase } from './corner';
@@ -167,7 +166,6 @@ export function selectPrintedContours(
   }));
   const build = prepareContourBuilder(layers, paths, sources.unnamed);
   const crossings = new Map<string, ReturnType<typeof printedCrossings>>();
-  let mitres: ReturnType<typeof mitreSources> | undefined;
   let ordered: ReturnType<typeof orderedRuns> | undefined;
   const judge = prepareGuard(sheet, set, run, orderedLayers);
   const indices = new Map<number, LineIndex>();
@@ -465,7 +463,7 @@ export function selectPrintedContours(
       ? { ...f, candidates, monotone: isMonotone(candidates) }
       : f;
     if (fromRegion) return { family: selected, located: true };
-    return { family: selected, rings, accept, heldAssembly, inputs, folds };
+    return { family: selected, rings, accept, heldAssembly };
   });
   const scoped = scopePrintedSizes(
     assembled.map((row) => row.family),
@@ -473,7 +471,7 @@ export function selectPrintedContours(
     run,
     renamed,
   );
-  return assembled.map(({ family, located, rings, accept, heldAssembly, inputs, folds }, index) => {
+  return assembled.map(({ family, located, rings, accept, heldAssembly }, index) => {
     if (located) return scoped[index];
     if (!rings || !accept || !heldAssembly) return family;
     const scopedFamily = scoped[index];
@@ -784,62 +782,6 @@ export function selectPrintedContours(
       }
       return replayCornerChoices({ ...c, cornerBase: base }, sheet, set, run, pages, edits);
     });
-    // A missing row may surround an interior marking when the walk uses the mean of a
-    // fill's vertices. Retry only absent variants, after the normal selection and grading.
-    const empty = reviewed.filter(
-      (c) =>
-        c.outcome === 'leak' &&
-        !c.outer.length &&
-        !c.cornerBase &&
-        !c.hole &&
-        !c.adjacentGrade &&
-        !c.operatorCorner &&
-        !c.foldPanelAlternatives?.length &&
-        !edits.some((e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank),
-    );
-    const seed = seeds.find((s) => s.id === family.seed);
-    const owned = (p: PtMm[]) =>
-      !!seed &&
-      pointInPoly(seed.at, p) &&
-      !seeds.some((s) => s.id !== seed.id && pointInPoly(s.at, p));
-    const ready = reviewed.filter((c) => c.guard?.status === 'ready');
-    if (
-      empty.length &&
-      seed?.origin === 'text' &&
-      seed.text &&
-      ready.length &&
-      ready.every((c) => owned(c.outer)) &&
-      !families.some(
-        (f) =>
-          f.seed !== seed.id &&
-          f.candidates.some((c) => c.guard?.status === 'ready' && pointInPoly(seed.at, c.outer)),
-      )
-    ) {
-      try {
-        const located = build(inputs, check, folds, seed.at);
-        for (const c of empty) {
-          const size = ranks.get(c.rank),
-            ring = size && located.get(size.label);
-          if (!size || !ring || ring.source !== 'printed-marks' || !owned(ring.points)) continue;
-          const points = signedArea(ring.points) < 0 ? ring.points.slice().reverse() : ring.points;
-          const verdict = judge(points, size.label);
-          if (verdict.status !== 'held') continue;
-          const layer = set.printedInk?.find((l) => l.classId === size.classId);
-          if (!layer) continue;
-          mitres ??= mitreSources(sheet, pages);
-          const repaired = repairPrintedMitres(
-            points,
-            verdict.issues,
-            mitres(layer.sourceLabel ?? size.label),
-          );
-          if (!repaired || !owned(repaired) || judge(repaired, size.label).status !== 'ready')
-            continue;
-          reviewed[reviewed.indexOf(c)] = accept(c, { source: ring.source, points: repaired });
-        }
-      } catch (error) {
-        if (!(error instanceof Error && error.name === 'InputTooLarge')) throw error;
-      }
-    }
     return reviewed.some((c, i) => c !== graded.candidates[i])
       ? { ...graded, candidates: reviewed, monotone: isMonotone(reviewed) }
       : graded;
