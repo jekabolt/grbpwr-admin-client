@@ -85,7 +85,7 @@ async function postJson<T>(path: string, payload: unknown, signal?: AbortSignal)
   return (await res.json()) as T;
 }
 
-/** A signed PUT address for one object. 404/405/501: this API has no direct road. */
+/** A signed PUT address for one object. 404/405/501/503: this API has no direct road (or it is not configured). */
 export async function presign(
   kind: DirectKind,
   file: { name: string; type: string; size: number },
@@ -105,7 +105,7 @@ export async function presign(
     if (!t.url || !t.token) throw new DirectUnavailable('presign gave no address');
     return { url: t.url, token: t.token, headers: t.headers ?? {} };
   } catch (e) {
-    if (e instanceof DirectError && [404, 405, 501].includes(e.status)) {
+    if (e instanceof DirectError && [404, 405, 501, 503].includes(e.status)) {
       throw new DirectUnavailable(`presign ${e.status}`);
     }
     throw e;
