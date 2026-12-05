@@ -97,4 +97,42 @@ describe('a ring that replaced the fill holds what lies inside it', () => {
     const r = ringContent(piece, [...chains, cross], [], new Set([0]));
     expect(r.inside).toEqual(chains.slice(1).map((c) => c.id));
   });
+
+  // the edge of the piece: a notch across it, and an L tick with one leg on it (the fold-top mark)
+  const edge = (id: number, pts: PtMm[]): Chain => ({
+    id,
+    pts,
+    closed: false,
+    style: 0,
+    motif: null,
+    ranges: [{ path: id, from: 0, to: 1 }],
+    lengthMm: len(pts),
+  });
+  const notch = edge(20, [pt(100, -2), pt(100, 3)]);
+  const tick = edge(21, [pt(0, 30), pt(0, 25.2), pt(4.7, 25.2)]);
+  const edgeSet: ChainSet = {
+    chains: [...chains, notch, tick],
+    classes: [
+      { ...internal, chains: [...internal.chains, tick.id] },
+      { ...internal, id: 1, role: 'notch', chains: [notch.id] },
+    ],
+    bundles: [],
+    orphans: [],
+    warnings: [],
+  };
+  const edgeScene = { chains: edgeSet.chains, texts: [] };
+
+  it("an operator's ring: a short mark across its edge is still the size's notch", () => {
+    const cut = cutOf({ ...tiny, operatorCorner: piece }, edgeScene)!;
+    const f = classifyFeatures(cut, edgeSet);
+    expect(f.filter((x) => x.kind === 'notch')).toHaveLength(1);
+  });
+
+  it('an L tick with a leg on the ring (the fold line) is not inside and not a mark', () => {
+    const cut = cutOf({ ...tiny, operatorCorner: piece }, edgeScene)!;
+    expect(cut.inside).not.toContain(tick.id);
+    expect(cut.inside).toHaveLength(14);
+    const marks = classifyFeatures(cut, edgeSet).filter((x) => x.kind === 'internal');
+    expect(marks.some((x) => x.ranges.some((r) => r.path === tick.id))).toBe(false);
+  });
 });

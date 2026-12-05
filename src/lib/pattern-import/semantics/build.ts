@@ -3067,7 +3067,7 @@ function buildForMaterial(
     const ring = cutOf(src.cand)?.outer;
     if (!size || !ring || ring.length < 3) return undefined;
     const walls = new Set(replacedFill(src.cand) ? [] : src.cand.walls);
-    const lines = ringContent(ring, set.chains, [], walls)
+    const lines = ringContent(ring, set.chains, [], walls, PATIMPORT.snapMm)
       .inside.map((id) => set.chains[id])
       .filter((ch) => ch && (roleOf.get(ch.id) === 'internal' || roleOf.get(ch.id) === 'common'));
     if (!lines.length) return undefined;

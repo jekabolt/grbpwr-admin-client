@@ -12,6 +12,7 @@
 //   • an outline rebuilt at a corner — the stretches the operator's edits rebuilt;
 //   • a size derived from its two neighbours (gfit/adjacent) — the guard passed it on this size's
 //     ink, so only around the places it still warned about.
+import { PATIMPORT } from '../types';
 import type { Chain, IRText, PieceCandidate, PtMm } from '../types';
 import { bboxOf, signedArea } from './geom';
 import { ringContent } from './ring-content';
@@ -32,8 +33,12 @@ export function cutOf(c: PieceCandidate, sheet?: RingScene): PieceCandidate | un
   // What lies in the cut is read off the ring that is written. A ring that replaced the fill (a
   // 'tiny' fill rescued by the operator, a size derived from its neighbours) holds what the fill
   // never reached: Oahu BP 14-16's 20 internal lines, printed once for all sizes, were read off a
-  // near-empty fill and the size went out without its drills. Its walls stay the fill's.
-  const content = sheet && replacedFill(c) ? ringContent(ring, sheet.chains, sheet.texts) : {};
+  // near-empty fill and the size went out without its drills. Its walls stay the fill's; a chain
+  // on the ring itself (within the snap) belongs to the cut, not inside it.
+  const content =
+    sheet && replacedFill(c)
+      ? ringContent(ring, sheet.chains, sheet.texts, undefined, PATIMPORT.snapMm)
+      : {};
   return {
     ...c,
     ...content,
