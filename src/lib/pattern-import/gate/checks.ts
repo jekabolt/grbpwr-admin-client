@@ -2596,6 +2596,7 @@ export function g22(ctx: GateCtx): GateCheck {
   let worst = 1;
   let measured = 0;
   let kinked = 0;
+  const places22: GatePlace[] = [];
   for (const b of ctx.blocks) {
     const g = by[b.block];
     if (!g) continue;
@@ -2621,6 +2622,8 @@ export function g22(ctx: GateCtx): GateCheck {
       notes.push(
         `${b.block}: ${kinks.length} bend${kinks.length > 1 ? 's' : ''} off its own line (${g.pen}) the drawing does not make — worst ${k0.lengthMm.toFixed(1)} mm long, ${k0.offMm.toFixed(1)} mm off, turning ${k0.turnDeg.toFixed(0)}°`,
       );
+      // the place: the worst bend (length × offset), the one the note names
+      places22.push(placeOf(b.block, line, k0.at, k0.offMm, 'worst bend off its own line'));
     }
     const { share, ownAll, foreignAll } = identityShare(line, g);
     if (share == null) continue;
@@ -2643,7 +2646,8 @@ export function g22(ctx: GateCtx): GateCheck {
     fmt(worst),
     `≥ ${IDENTITY_SHARE_MIN} (declared pen) / ${IDENTITY_SHARE_MIN_MEASURED} (measured) of own + another size's line on its own pen, ≥ ${IDENTITY_OWN_MIN} of the line; no stretch > ${KINK.runMm} mm off it by ≥ ${KINK.offMm} mm${kinked ? ` (${kinked} kinked)` : ''}`,
   );
-  return facts22.length ? { ...c22, facts: facts22 } : c22;
+  const withPlaces = places22.length ? { ...c22, places: places22 } : c22;
+  return facts22.length ? { ...withPlaces, facts: facts22 } : withPlaces;
 }
 
 /** G24: an area step bigger than this × its neighbours' grade step is a face across two pieces. */

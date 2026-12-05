@@ -8,7 +8,7 @@
 // report the manifest carries) — it holds only with SHAPE_COUNTS_HOLD=1 (soft rule, 17.10).
 //   probe switch (node only): SHAPE_GATE_OFF=1 — not evaluated (the "before" column)
 
-import type { GateCheck, PtMm, ShapeIssue } from '../types';
+import type { GateCheck, GatePlace, PtMm, ShapeIssue } from '../types';
 import { repairMinorityKinks } from '../semantics/kink-repair';
 import {
   countMismatch,
@@ -22,7 +22,7 @@ import {
 import { bboxOf } from '../write/geom';
 import { LAYERS } from '../write/manifest-build';
 import { UNI_TOKEN } from '../write/plan';
-import type { GateCtx } from './checks';
+import { placeOf, type GateCtx } from './checks';
 import { drillMarkOf } from './drill-mark';
 
 export function shapeGateOff(): boolean {
@@ -41,13 +41,16 @@ export function shapeFamilies(ctx: GateCtx): {
   warnNotes: string[];
   /** SHAPE-KINK: per held size, the structured failure (the check step's one-click moves) */
   issues: ShapeIssue[];
+  /** each held size's place: the point of the turn it has or lacks, on its written cut */
+  places: GatePlace[];
 } {
   const failed: string[] = [];
   const notes: string[] = [];
   const warned: string[] = [];
   const warnNotes: string[] = [];
   const issues: ShapeIssue[] = [];
-  if (shapeGateOff() || !ctx.raw) return { failed, notes, warned, warnNotes, issues };
+  const places: GatePlace[] = [];
+  if (shapeGateOff() || !ctx.raw) return { failed, notes, warned, warnNotes, issues, places };
   const rankOf = new Map(ctx.m.sizes.map((s) => [s.token, s.rank]));
   const byId = new Map<string, typeof ctx.blocks>();
   for (const b of ctx.blocks) {
@@ -119,12 +122,28 @@ export function shapeFamilies(ctx: GateCtx): {
     if (h) {
       const t = h.first;
       failed.push(...h.held.map((i) => rows[i].block));
+      const held = issuesOf(identity, bs[0].spec?.seed ?? null, rows, h, free ?? sh);
       issues.push(
-        ...issuesOf(identity, bs[0].spec?.seed ?? null, rows, h, free ?? sh).map((issue) => ({
+        ...held.map((issue) => ({
           ...issue,
           seed: bs.find((b) => b.mb.sizeToken === issue.size)?.size?.sourceSeed ?? issue.seed,
         })),
       );
+      for (const issue of held) {
+        const row = rows.find((r) => r.token === issue.size);
+        if (row)
+          places.push(
+            placeOf(
+              row.block,
+              row.cut,
+              issue.at,
+              issue.mm || null,
+              issue.kind === 'extra-turn'
+                ? 'the extra turn'
+                : 'where the turn the others make is missing',
+            ),
+          );
+      }
       const why = `(${t.what.slice(8)}: a bump, dip, step or kink in one size only)`;
       if (!h.canonical)
         notes.push(
@@ -158,7 +177,7 @@ export function shapeFamilies(ctx: GateCtx): {
       }
     }
   }
-  return { failed, notes, warned, warnNotes, issues };
+  return { failed, notes, warned, warnNotes, issues, places };
 }
 
 /**
@@ -230,6 +249,7 @@ export function g5Shape(ctx: GateCtx): GateCheck[] {
       note: f.notes.join('; '),
       shapeIssues: f.issues,
       door: 'check',
+      ...(f.places.length ? { places: f.places } : {}),
     });
   return [...out, ...countsCheck(f)];
 }
