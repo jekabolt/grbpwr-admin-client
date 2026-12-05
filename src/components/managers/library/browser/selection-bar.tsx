@@ -3,6 +3,8 @@ import { Button, Close, GenericPopover, Text, Toolbar, ToolbarSpacer } from 'ui'
 import { ItemMenu, type ItemMenuActions } from './folders';
 
 const PHONE_ACTION = 'w-full px-1 py-1 text-left';
+/** Phone bar: a thumb-sized 44px target on every control. */
+const PHONE_BAR_BUTTON = 'min-h-11 flex-auto whitespace-nowrap px-3';
 
 type PublishAction = {
   label: string;
@@ -63,14 +65,14 @@ export function SelectionBar({
     };
     return (
       <div className='fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 overflow-x-auto border-t border-borderColor bg-bgColor p-2.5'>
-        <Close size='sm' aria-label='clear selection' disabled={busy} onClick={onClose} />
-        <Text size='micro' component='span' className='shrink-0 tabular-nums'>
+        <Close aria-label='clear selection' disabled={busy} onClick={onClose} />
+        <Text size='control' component='span' className='shrink-0 tabular-nums'>
           {count}
         </Text>
         <Button
           variant='secondary'
           size='sm'
-          className='flex-auto whitespace-nowrap'
+          className={PHONE_BAR_BUTTON}
           disabled={!count || !canNewFolder || creatingFolder || busy}
           onClick={onNewFolder}
         >
@@ -79,7 +81,7 @@ export function SelectionBar({
         <ItemMenu
           bulk
           actions={menuActions}
-          buttonClassName='flex-auto whitespace-nowrap'
+          buttonClassName={PHONE_BAR_BUTTON}
           disabled={!labelableCount || busy || labeling}
           buttonLabel='tags'
           view='tags'
@@ -87,7 +89,7 @@ export function SelectionBar({
         <ItemMenu
           bulk
           actions={menuActions}
-          buttonClassName='flex-auto whitespace-nowrap'
+          buttonClassName={PHONE_BAR_BUTTON}
           disabled={!labelableCount || busy || labeling}
           buttonLabel='colour'
           view='colour'
@@ -99,7 +101,12 @@ export function SelectionBar({
           contentProps={{ align: 'end', side: 'top' }}
           triggerProps={{ asChild: true }}
           openElement={
-            <Button variant='secondary' size='sm' aria-label='more actions'>
+            <Button
+              variant='secondary'
+              size='sm'
+              className='min-h-11 min-w-11'
+              aria-label='more actions'
+            >
               ⋯
             </Button>
           }

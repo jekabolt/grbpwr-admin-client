@@ -1,26 +1,29 @@
 import type { LibraryItem } from 'api/proto-http/admin';
-import { isProjectTopic, useFileTopics } from 'components/managers/files/hooks/useFiles';
 import { cn } from 'lib/utility';
 import { type ReactNode, useState } from 'react';
-import { Button, GenericPopover } from 'ui';
+import { Button, GenericPopover, LINE } from 'ui';
 import type { LibraryFilter, LibrarySortKey } from '../api/types';
+import type { LibraryView } from '../api/url-filter';
 import type { LibraryFacets } from '../hooks/useLibraryFacets';
-import { FilterWindow } from './filter-window';
-import { toggleIn, windowCount } from './filters';
+import { FilterWindow, filterCount } from './filter-window';
 
 /**
- * The toolbar's boxes: `filter` (the filter window), `tags` (topics, multi) and the sort box.
- * Each is a Select-look box at the bar's one control height; chosen, its words turn ink.
+ * The toolbar's two boxes (owner pick 05.12, «a — поиск в ряду»): `filter` — the filter window,
+ * with tags and sort inside — and `view`, one box for grid · all inside · list. Desktop: words at
+ * the bar's control height. Phone: 40px squares with a line icon, the filter's number in the
+ * corner, so the search keeps the row.
  */
 
 export function BoxTrigger({
   on,
   phone,
+  className,
   children,
   ...rest
 }: {
   on: boolean;
   phone: boolean;
+  className?: string;
   children: ReactNode;
   [k: string]: unknown;
 }) {
@@ -33,6 +36,7 @@ export function BoxTrigger({
         'flex shrink-0 items-center gap-2 whitespace-nowrap',
         phone ? 'h-10 px-2' : 'h-8',
         on ? 'text-textColor' : 'text-labelColor',
+        className,
       )}
     >
       {children}
@@ -40,36 +44,55 @@ export function BoxTrigger({
   );
 }
 
-/** The menu rows of the tags and sort boxes: the filter window's value look, one surface. */
-function MenuRow({
+/** Straight lines, square ends (the owner's icon rule). */
+const STROKE = { ...LINE, strokeLinecap: 'square', strokeLinejoin: 'miter' } as const;
+
+function Icon({ d }: { d: string }) {
+  return (
+    <svg aria-hidden viewBox='0 0 16 16' className='size-4 shrink-0'>
+      <path {...STROKE} d={d} />
+    </svg>
+  );
+}
+
+const FILTER_D = 'M2 3.5h12M4.5 8h7M7 12.5h2';
+const VIEW_D: Record<LibraryView, string> = {
+  grid: 'M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5H9z',
+  all: 'M2.5 2.5h3v3h-3zM6.5 2.5h3v3h-3zM10.5 2.5h3v3h-3zM2.5 6.5h3v3h-3zM6.5 6.5h3v3h-3zM10.5 6.5h3v3h-3zM2.5 10.5h3v3h-3zM6.5 10.5h3v3h-3zM10.5 10.5h3v3h-3z',
+  list: 'M2.5 3.5h11M2.5 8h11M2.5 12.5h11',
+};
+
+/** A phone square: the icon centred, an optional number in the top-right corner. */
+function SquareTrigger({
   on,
   label,
+  d,
   count,
-  phone,
-  onClick,
+  ...rest
 }: {
   on: boolean;
   label: string;
+  d: string;
   count?: number;
-  phone: boolean;
-  onClick: () => void;
+  [k: string]: unknown;
 }) {
   return (
     <Button
-      variant='default'
-      aria-pressed={on}
-      onClick={onClick}
+      variant='simpleReverseWithBorder'
+      size='sm'
+      aria-label={label}
+      {...rest}
       className={cn(
-        'flex w-full items-center gap-2 text-left',
-        phone ? 'h-11 px-2' : 'h-7 px-1',
-        on ? 'text-textColor' : 'text-labelColor',
+        'relative flex size-10 shrink-0 items-center justify-center p-0 text-textColor',
+        on && 'border-textColor',
       )}
     >
-      <span aria-hidden className={cn('size-1.5 shrink-0', on && 'bg-textColor')} />
-      <span className='min-w-0 truncate'>{label}</span>
-      {count !== undefined && (
-        <span className='ml-auto text-micro tabular-nums text-labelColor'>{count}</span>
-      )}
+      <Icon d={d} />
+      {count ? (
+        <span className='absolute right-1 top-0.5 text-nano tabular-nums leading-none'>
+          {count}
+        </span>
+      ) : null}
     </Button>
   );
 }
@@ -82,6 +105,9 @@ export function FilterBox({
   facets,
   items,
   showAccess,
+  showTags,
+  sort,
+  onSort,
   phone,
 }: {
   filter: LibraryFilter;
@@ -89,19 +115,30 @@ export function FilterBox({
   facets: LibraryFacets | undefined;
   items: LibraryItem[];
   showAccess: boolean;
+  showTags: boolean;
+  sort: LibrarySortKey;
+  onSort: (s: LibrarySortKey) => void;
   phone: boolean;
 }) {
-  const n = windowCount(filter);
+  const [open, setOpen] = useState(false);
+  const n = filterCount(filter);
   return (
     <GenericPopover
       noTail
+      open={open}
+      onOpenChange={setOpen}
       triggerProps={{ asChild: true }}
       contentProps={{ sideOffset: 4, collisionPadding: 10 }}
       className={phone ? PHONE_POP : 'w-110'}
       openElement={
-        <BoxTrigger on={n > 0} phone={phone}>
-          {n ? `filter · ${n}` : 'filter'}
-        </BoxTrigger>
+        phone ? (
+          <SquareTrigger on={open || n > 0} label='filter' d={FILTER_D} count={n} />
+        ) : (
+          <BoxTrigger on={n > 0} phone={false}>
+            <Icon d={FILTER_D} />
+            {n ? `filter · ${n}` : 'filter'}
+          </BoxTrigger>
+        )
       }
     >
       <FilterWindow
@@ -110,103 +147,71 @@ export function FilterBox({
         facets={facets}
         items={items}
         showAccess={showAccess}
+        showTags={showTags}
+        sort={sort}
+        onSort={onSort}
         phone={phone}
       />
     </GenericPopover>
   );
 }
 
-export function TagsBox({
-  filter,
-  onChange,
-  phone,
-}: {
-  filter: LibraryFilter;
-  onChange: (next: LibraryFilter) => void;
-  phone: boolean;
-}) {
-  const topics = (useFileTopics(false).data?.topics ?? []).filter(
-    (t) => (t.id ?? 0) > 0 && !isProjectTopic(t),
-  );
-  const chosen = topics.filter((t) => filter.topicIds.includes(t.id ?? 0));
-  const n = filter.topicIds.length;
-  const first = chosen[0]?.name ?? '';
-  const label = !n ? 'tags' : first ? `${first}${n > 1 ? ` +${n - 1}` : ''}` : `tags · ${n}`;
-  if (!topics.length && !n) return null;
-  return (
-    <GenericPopover
-      noTail
-      triggerProps={{ asChild: true }}
-      contentProps={{ sideOffset: 4, collisionPadding: 10 }}
-      className={phone ? PHONE_POP : 'w-60'}
-      openElement={
-        <BoxTrigger on={n > 0} phone={phone}>
-          <span className='max-w-24 truncate'>{label}</span>
-        </BoxTrigger>
-      }
-    >
-      <div className='flex flex-col'>
-        {topics.map((t) => {
-          const id = t.id ?? 0;
-          return (
-            <MenuRow
-              key={id}
-              phone={phone}
-              label={t.name ?? ''}
-              count={t.filesCount ?? undefined}
-              on={filter.topicIds.includes(id)}
-              onClick={() => onChange({ ...filter, topicIds: toggleIn(filter.topicIds, id) })}
-            />
-          );
-        })}
-      </div>
-    </GenericPopover>
-  );
-}
-
-const SORTS: { value: LibrarySortKey; label: string; menu: string }[] = [
-  { value: 'new', label: 'new', menu: 'new' },
-  { value: 'old', label: 'old', menu: 'old' },
-  { value: 'name', label: 'name', menu: 'name a–z' },
-  { value: 'size', label: 'size', menu: 'size' },
+const VIEWS: { value: LibraryView; label: string }[] = [
+  { value: 'grid', label: 'grid' },
+  { value: 'all', label: 'all inside' },
+  { value: 'list', label: 'list' },
 ];
 
-export function SortBox({
-  sort,
-  onSort,
+/** One box for the view; its menu rows carry the same icons. Fixed width, so it never jumps. */
+export function ViewBox({
+  view,
+  onView,
   phone,
 }: {
-  sort: LibrarySortKey;
-  onSort: (s: LibrarySortKey) => void;
+  view: LibraryView;
+  onView: (v: LibraryView) => void;
   phone: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const current = VIEWS.find((v) => v.value === view) ?? VIEWS[0];
   return (
     <GenericPopover
       noTail
       open={open}
       onOpenChange={setOpen}
-      triggerProps={{ asChild: true, 'aria-label': 'sort' }}
-      contentProps={{ sideOffset: 4, collisionPadding: 10, align: 'end' }}
-      className='w-36'
+      triggerProps={{ asChild: true }}
+      contentProps={{ sideOffset: 4, collisionPadding: 10, align: phone ? 'end' : 'start' }}
+      className='w-44'
       openElement={
-        <BoxTrigger on phone={phone}>
-          {SORTS.find((s) => s.value === sort)?.label ?? sort}
-        </BoxTrigger>
+        phone ? (
+          <SquareTrigger on={open} label='view' d={VIEW_D[current.value]} />
+        ) : (
+          <BoxTrigger on phone={false} aria-label='view' className='w-31'>
+            <Icon d={VIEW_D[current.value]} />
+            {current.label}
+          </BoxTrigger>
+        )
       }
     >
       <div className='flex flex-col'>
-        {SORTS.map((s) => (
-          <MenuRow
-            key={s.value}
-            phone={phone}
-            label={s.menu}
-            on={s.value === sort}
+        {VIEWS.map((v) => (
+          <Button
+            key={v.value}
+            variant='default'
+            aria-pressed={v.value === view}
             onClick={() => {
-              onSort(s.value);
+              onView(v.value);
               setOpen(false);
             }}
-          />
+            className={cn(
+              'flex w-full items-center gap-2.5 text-left',
+              phone ? 'h-11 px-2' : 'h-7 px-1',
+              v.value === view ? 'text-textColor underline underline-offset-3' : 'text-labelColor',
+            )}
+          >
+            <Icon d={VIEW_D[v.value]} />
+            {v.label}
+          </Button>
         ))}
       </div>
     </GenericPopover>
