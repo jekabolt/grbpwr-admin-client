@@ -2,6 +2,7 @@
 // `ImportSession` is the latest stage output, and `inputs` are what the operator decided — kept
 // across `back`, so re-entering a step re-runs it with the previous answers (contract: "back{to}
 // re-enters a step with its previous inputs; outputs after it are dropped").
+import { needsOutlineReview } from 'lib/pattern-import/pieces/accept-outline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AiPageHint,
@@ -1319,7 +1320,9 @@ export function useImportSession(deps: {
         case 'piece-edits': {
           const reviewEdits = [...ev.edits, ...iRef.current.edits];
           const sharedReview = reviewEdits.some((e) => e.kind === 'shared-outline');
-          const outlineChanged = sharedReview || reviewEdits.some((e) => e.kind === 'corner');
+          const outlineChanged =
+            sharedReview ||
+            reviewEdits.some((e) => e.kind === 'corner' || e.kind === 'accept-outline');
           const refreshDetails = !!sRef.current.semantics && outlineChanged;
           const next = { ...iRef.current, edits: ev.edits };
           const out = await run('pieces', piecesInput(next));
@@ -2101,7 +2104,10 @@ export function useImportSession(deps: {
                   (!mapped || mapped.has(c.rank)) &&
                   !c.adjacentGrade &&
                   !c.operatorCorner &&
-                  c.outcome !== 'closed',
+                  (c.outcome !== 'closed' ||
+                    // a closed fill the guard held waits for the operator (owner, 4 Dec 2026);
+                    // a confirmed shared outline is that decision for its family
+                    (needsOutlineReview(c) && !f.sharedOutline?.confirmed)),
               ),
             );
         if (!fams.length) return 'no pieces — click inside a piece to seed it';

@@ -63,7 +63,9 @@ function reviewRows(session: Session, edits: PieceEdit[]): ReviewRow[] {
         !confirmed &&
         !c.operatorSection &&
         !savedEdit &&
-        (c.adjacentGrade || c.guard?.status === 'ready' || (!printed && c.outcome === 'closed'))
+        (c.adjacentGrade ||
+          c.guard?.status === 'ready' ||
+          (!printed && c.outcome === 'closed' && c.guard?.status !== 'held'))
       )
         continue;
       const base = c.operatorSection ?? c.cornerBase;
@@ -248,6 +250,12 @@ function ReviewWithoutBase({
       )}
       {reference && <p>{reference.description}</p>}
       {!reference && !at && context && <p>The sheet is centered on the piece region.</p>}
+      {/* the accept button lives only on a closed outline; say why it is missing here */}
+      <p role='note'>
+        {c.gradeHint?.pred.length
+          ? 'Accept current outline is not available: this size has no closed outline yet. The grade estimate is a guide for tracing, not an outline that can be saved.'
+          : 'Accept current outline is not available: this size has no closed outline yet.'}
+      </p>
       {!!api.session.sheet && (
         <OutlineCanvas
           sheet={api.session.sheet}

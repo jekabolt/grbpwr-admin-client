@@ -422,6 +422,10 @@ type AsideAnswer = 'yes' | 'no' | { join: number };
 type SeenRow = { order: number; label: string; seed?: number };
 
 function guardSummary(c: PieceCandidate) {
+  // A manual decision, never the automatic "ready": the operator took the held outline as shown
+  if (c.operatorAccepted)
+    return `operator confirmed · ${plural(c.operatorAccepted.guard.issues.length, 'warning')} accepted`;
+  if (c.operatorCorner) return 'operator confirmed';
   if (c.guard?.status !== 'held') return '';
   const counts = new Map<string, number>();
   for (const issue of c.guard.issues) {

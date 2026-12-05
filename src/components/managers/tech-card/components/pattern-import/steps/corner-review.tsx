@@ -8,6 +8,12 @@ import {
   type ElasticGesture,
 } from 'lib/pattern-import/pieces/ink-contour/elastic-path';
 import { fingerprint } from 'lib/pattern-import/fabrics/draft';
+import {
+  acceptOutlineEdit,
+  whyNotAcceptable,
+  withOutlineAcceptance,
+} from 'lib/pattern-import/pieces/accept-outline';
+import type { Fault } from 'lib/pattern-import/pieces/guard/geometry';
 import type { CornerDraft, ImportSessionApi } from '../use-import-session';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
 import { guardLabels, outlineLocations } from './outline-reasons';
@@ -38,6 +44,20 @@ export function CornerReview(props: Props) {
   return <CornerEditor key={draftKey} {...props} draftKey={draftKey} />;
 }
 
+function WarningList({ issues, title }: { issues: Fault[]; title: string }) {
+  if (!issues.length) return null;
+  return (
+    <div>
+      {title} ({issues.length}):
+      <ol className='list-decimal pl-5'>
+        {issues.map((issue, i) => (
+          <li key={i}>{guardLabels[issue.kind]}</li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function CornerEditor({
   api,
   candidate: c,
@@ -61,6 +81,7 @@ function CornerEditor({
   const [gestures, setGestures] = useState<ElasticGesture[]>(saved?.gestures ?? []);
   const [proposal, setProposal] = useState<Proposal>();
   const [checked, setChecked] = useState<CornerPreview>();
+  const [acceptPreview, setAcceptPreview] = useState(false);
   const preview = useRef(api.previewCorner);
   preview.current = api.previewCorner;
   const both = useMemo(
@@ -72,16 +93,25 @@ function CornerEditor({
       !sameReviewOutline(c.cornerBase.points, c.outer),
     [c, section],
   );
-  const base =
-    section ?? (fill && both && c.guard ? { points: c.outer, guard: c.guard } : c.cornerBase);
+  // a closed fill the guard held with no assembly beside it is reviewed as the fill
+  const fillOnly =
+    !section && !c.cornerBase && c.outcome === 'closed' && c.guard?.status === 'held';
+  const onFill = (fill && both) || fillOnly;
+  const base = section ?? (onFill && c.guard ? { points: c.outer, guard: c.guard } : c.cornerBase);
   const issue = base?.guard.issues[issueIndex] ?? base?.guard.issues[0];
   const fillLocations = useMemo(
     () => (fill && both && c.guard ? outlineLocations(c.guard.issues, c.outer) : []),
     [fill, both, c.guard, c.outer],
   );
   const at = issue?.at;
+  const sizeLabel = api.session.sizes?.run.sizes.find((s) => s.rank === c.rank)?.label ?? c.rank;
+  const acceptKind = !section && onFill ? 'fill' : undefined;
+  const acceptEdit = useMemo(() => acceptOutlineEdit(c, acceptKind), [c, acceptKind]);
   const editIndex = api.inputs.edits.findLastIndex(
-    (e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank,
+    (e) =>
+      (e.kind === 'corner' || (e.kind === 'accept-outline' && c.operatorAccepted)) &&
+      e.seed === c.seed &&
+      e.rank === c.rank,
   );
   const undo = () =>
     void api.dispatch({
@@ -98,7 +128,7 @@ function CornerEditor({
         issue: at,
         pin: pin ?? at,
         handles,
-        baseKind: fill ? 'fill' : undefined,
+        baseKind: fill || fillOnly ? 'fill' : undefined,
       };
       const run = (s: CornerSelection) =>
         preview.current({ kind: 'corner', seed: c.seed, rank: c.rank, ...s });
@@ -148,7 +178,7 @@ function CornerEditor({
     return () => {
       live = false;
     };
-  }, [at, c.seed, c.rank, c.operatorCorner, section, manual, pin, handles, fill]);
+  }, [at, c.seed, c.rank, c.operatorCorner, section, manual, pin, handles, fill, fillOnly]);
 
   useEffect(() => {
     let live = true;
@@ -193,17 +223,30 @@ function CornerEditor({
   );
   if (c.operatorCorner)
     return (
-      <div>
+      <div className='grid min-w-0 gap-2'>
         <OutlineCanvas
           sheet={api.session.sheet}
           renderPage={api.outlinePage}
+          sizeLayers={sizeLayers}
           after={c.operatorCorner}
           afterClosed
         />
-        Operator-confirmed outline{' '}
-        <Button variant='secondary' size='xs' disabled={!!api.session.busy} onClick={undo}>
-          Undo last edit
-        </Button>
+        <p>Blue: the outline confirmed for size {sizeLabel}.</p>
+        <p role='status'>
+          Operator confirmed
+          {c.operatorAccepted && ' · accepted as shown, without a change to the outline'}
+        </p>
+        {c.operatorAccepted && (
+          <WarningList
+            issues={c.operatorAccepted.guard.issues}
+            title='Warnings reviewed and accepted'
+          />
+        )}
+        <div>
+          <Button variant='secondary' size='xs' disabled={!!api.session.busy} onClick={undo}>
+            {c.operatorAccepted ? 'Undo acceptance' : 'Undo last edit'}
+          </Button>
+        </div>
       </div>
     );
   if (!base || !issue || !at) return null;
@@ -247,6 +290,22 @@ function CornerEditor({
     setPointsOpen(false);
     setFill(section?.baseKind === 'fill');
     setIssueIndex(initialIssue);
+  };
+  // A blue route on the canvas (a proposal or a drag) is not what "Accept current outline" saves:
+  // the first click hides it and shows the outline that will be saved, the second one saves it.
+  const variantShown = !!after && !unresolved;
+  const previewing = acceptPreview && variantShown;
+  const acceptCurrent = () => {
+    if (!acceptEdit || api.session.busy) return;
+    if (variantShown && !acceptPreview) {
+      setAcceptPreview(true);
+      return;
+    }
+    setAcceptPreview(false);
+    void api.dispatch({
+      type: 'piece-edits',
+      edits: withOutlineAcceptance(api.inputs.edits, acceptEdit),
+    });
   };
   const confirm = () => {
     if (!enabled || !proposal || !result) return;
@@ -338,14 +397,14 @@ function CornerEditor({
         issue={at}
         issueLabel={guardLabels[issue.kind]}
         before={base.points}
-        after={unresolved ? undefined : after}
+        after={unresolved || previewing ? undefined : after}
         own={raw?.own}
-        handles={pointsOpen ? raw?.handles : undefined}
-        vertex={unresolved || gestures.length ? undefined : raw?.vertex}
-        pin={pointsOpen ? proposal?.selection.pin : undefined}
-        onPick={pointsOpen ? choose : undefined}
+        handles={pointsOpen && !previewing ? raw?.handles : undefined}
+        vertex={unresolved || previewing || gestures.length ? undefined : raw?.vertex}
+        pin={pointsOpen && !previewing ? proposal?.selection.pin : undefined}
+        onPick={pointsOpen && !previewing ? choose : undefined}
         onDrag={
-          after && result && !unresolved
+          after && result && !unresolved && !previewing
             ? (from, to, radiusMm) => {
                 setChecked(undefined);
                 setGestures((old) => [...old, { from, to, radiusMm }]);
@@ -353,6 +412,15 @@ function CornerEditor({
             : undefined
         }
       />
+      <p>
+        Red dashed: current outline of size {sizeLabel}
+        {previewing ? ' — this is what will be saved.' : '.'}
+        {variantShown && !previewing && ' Blue: proposed change, not saved.'}
+        {sizeLayers
+          ? ` Isolate size ${sizeLabel} to see its printed stroke in green.`
+          : ` No confirmed printed stroke of size ${sizeLabel} is available here — compare the red outline with the source PDF ("Source only").`}
+      </p>
+      <WarningList issues={base.guard.issues} title='Warnings on this outline' />
       <p role='status'>
         {busy
           ? 'Checking the proposed stroke…'
@@ -450,15 +518,29 @@ function CornerEditor({
             Discard draft
           </Button>
         )}
-        <Button variant='main' size='xs' disabled={!enabled} onClick={confirm}>
+        <Button variant='main' size='xs' disabled={!enabled || previewing} onClick={confirm}>
           {result?.localOnly ? 'Save section' : 'Confirm outline'}
         </Button>
+        <Button
+          variant={previewing ? 'main' : 'secondary'}
+          size='xs'
+          disabled={!acceptEdit || !!api.session.busy}
+          onClick={acceptCurrent}
+        >
+          {previewing ? 'Accept this outline' : 'Accept current outline'}
+        </Button>
+        {previewing && (
+          <Button variant='secondary' size='xs' onClick={() => setAcceptPreview(false)}>
+            Back to proposal
+          </Button>
+        )}
         {onLeave && (
           <Button variant='secondary' size='xs' onClick={onLeave}>
             Leave open
           </Button>
         )}
       </div>
+      {!acceptEdit && <p role='note'>{whyNotAcceptable(c, acceptKind)}</p>}
     </div>
   );
 }
