@@ -2,10 +2,11 @@ import { matchesSlotRatio } from 'components/managers/media/utils/calculate-aspe
 import { extensionOf, formatBytes } from 'components/managers/files/utils/format';
 import { isVideo } from 'lib/features/filterContentType';
 import type { ReactNode } from 'react';
-import { Media, Pill, Placeholder, Tile } from 'ui';
+import { Media, Pill, Placeholder, Progress, Tile } from 'ui';
 import { KIND_WORD, itemColor, itemTopics, type LibraryItem } from '../api/types';
 import { FolderDot } from '../browser/folder-colors';
 import { TagsOnHover } from '../browser/tags-on-hover';
+import { usePendingPicture } from '../hooks/useReplacePicture';
 
 /** The tile frame: one 4:5 cell for the whole grid, the picture fitted inside it. */
 export const FRAME_RATIO = '4/5';
@@ -21,6 +22,21 @@ export function ItemPicture({
   /** `cover` fills the frame (a folder's collage cell); `contain` shows the whole picture. */
   fit?: 'contain' | 'cover';
 }) {
+  // A turned photo on its way up: its baked bytes until the server answers.
+  const pending = usePendingPicture(item.media?.id);
+  if (pending) {
+    return (
+      <Media
+        src={pending}
+        type='image'
+        alt={item.name || KIND_WORD[item.kind ?? 'LIBRARY_KIND_UNSPECIFIED']}
+        load
+        aspectRatio={FRAME_RATIO}
+        fit={fit}
+        className='h-full w-full bg-pageBg'
+      />
+    );
+  }
   if (item.media) {
     const src = item.media.media?.thumbnail?.mediaUrl ?? '';
     return (
@@ -95,6 +111,7 @@ export function ItemThumb({
   sub?: ReactNode;
 }) {
   const kind = item.kind ?? 'LIBRARY_KIND_UNSPECIFIED';
+  const replacing = !!usePendingPicture(item.media?.id);
   // Every tile carries a caption, so a row never mixes captioned tiles with empty bands: a
   // nameless old media row is named by its kind (ids are never shown).
   const name = item.name || KIND_WORD[kind];
@@ -125,6 +142,8 @@ export function ItemThumb({
       media={
         <span className={`relative block w-full bg-pageBg ${busy ? 'opacity-50' : ''}`}>
           <ItemPicture item={item} load={load} />
+          {/* The upload tile's rail: one request, no byte count (see `UploadTile`). */}
+          {replacing && <Progress value={10} className='absolute inset-x-0 bottom-0 h-0.5' />}
           {mark && (
             <Pill tone='warn' lowercase className='absolute left-1 top-1 bg-bgColor'>
               {mark}
@@ -142,6 +161,8 @@ export function ItemThumb({
         sub ??
         (busy ? (
           'copying'
+        ) : replacing ? (
+          'uploading'
         ) : fresh ? (
           <>
             <span className='text-success'>✓</span> {size > 0 ? formatBytes(size) : fallbackSub}

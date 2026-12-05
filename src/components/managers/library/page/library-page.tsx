@@ -12,7 +12,9 @@ import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Text } from 'ui';
 import type { LibraryItem, LibraryRef } from '../api/types';
+import { withPendingPictures } from '../hooks/useReplacePicture';
 import { LibraryBrowser } from '../browser/library-browser';
+import { useReplacePicture, usePendingPictures } from '../hooks/useReplacePicture';
 
 /**
  * `/files`: the one library. Photos, videos and documents in one grid with folders and server
@@ -36,7 +38,12 @@ function Library() {
   const [newNote, setNewNote] = useState(false);
   const writable = canWrite(SECTION.files);
   const media = useMemo(() => items.flatMap((i) => (i.media ? [i.media] : [])), [items]);
-  const viewerItems = useMemo(() => mediaFullListToViewerItems(media), [media]);
+  const pending = usePendingPictures();
+  const viewerItems = useMemo(
+    () => withPendingPictures(mediaFullListToViewerItems(media), pending),
+    [media, pending],
+  );
+  const replacePicture = useReplacePicture();
   const allTopics = useFileTopics(false, !!id || newNote).data?.topics ?? [];
   const topics = allTopics.filter((t) => !isProjectTopic(t));
   const projects = allTopics.filter(isProjectTopic);
@@ -76,6 +83,7 @@ function Library() {
         open={viewer.open}
         onOpenChange={viewer.onOpenChange}
         onIndexChange={viewer.onIndexChange}
+        onRotate={(dataUrl, item) => item.meta?.id && replacePicture(item.meta.id, dataUrl)}
       />
       {id && (
         <FileCardModal
