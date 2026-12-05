@@ -24,9 +24,10 @@ function uploadSub(p: PendingUpload, onRemove: () => void) {
   if (p.state === 'done')
     return (
       <>
-        <span className='text-success'>✓</span> {formatBytes(p.size)}
+        <span className='text-success'>✓</span> {p.count ? p.count.total : formatBytes(p.size)}
       </>
     );
+  if (p.count && p.state === 'run') return `${p.count.done}/${p.count.total}`;
   if (p.state === 'wait') return 'waiting';
   return p.exact ? `${Math.round(p.progress * 100)}%` : 'uploading';
 }
@@ -37,8 +38,13 @@ export function UploadTile({ upload, onRemove }: { upload: PendingUpload; onRemo
   return (
     <Tile
       media={
-        <span className='block w-full'>
+        <span className='relative block w-full'>
           <Placeholder className='w-full' style={FRAME} />
+          {upload.count && (
+            <span className='absolute inset-0 flex items-center justify-center text-labelColor'>
+              <FolderGlyph />
+            </span>
+          )}
           <Progress value={rail} className='h-0.5' />
         </span>
       }

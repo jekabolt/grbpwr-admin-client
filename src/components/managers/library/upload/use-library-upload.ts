@@ -244,12 +244,16 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
         let failed = 0;
         const byFolder = new Map<number, LibraryRef[]>();
         await pool(files, FOLDER_WIDTH, async ({ file, folderId }) => {
-          const o =
-            engineOf(file, mode) === 'media'
-              ? await uploadMedia(file)
-              : await queueFile(file, () => {});
-          if (o.ok) byFolder.set(folderId, [...(byFolder.get(folderId) ?? []), o.ref]);
-          else failed += 1;
+          try {
+            const o =
+              engineOf(file, mode) === 'media'
+                ? await uploadMedia(file)
+                : await queueFile(file, () => {});
+            if (o.ok) byFolder.set(folderId, [...(byFolder.get(folderId) ?? []), o.ref]);
+            else failed += 1;
+          } catch {
+            failed += 1;
+          }
           done += 1;
           patch(key, { progress: total ? done / total : 1, count: { done, total } });
         });
