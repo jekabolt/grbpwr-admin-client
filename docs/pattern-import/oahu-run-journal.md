@@ -13,6 +13,8 @@ per fact; product findings and driver properties are kept apart.
 - Open (stage 5): the FRONT CF notch is neither printed nor read in six sizes, read as a mark in
   26-28, and straightened with the fold nick in 14-16 and 30-32. One notch, three outcomes; which
   of them the written card should carry is undecided.
+- Known property: FP_14-16 is written turned 0.047° against its neighbours — its straightened fold
+  edge's upper end sits 0.45 mm off the vertical; within G5's 0.5°.
 - G4 on Oahu (22 places) is the own ink stopping 0.1–4.8 mm short of a printed corner, not a cut
   off the print: within 12 mm of every measured apex the cut lies on the extended printed legs
   (≤ 0.92 mm, mostly ≤ 0.4 mm). The walls end where the ink ends, so G4 reads the gap. Four FRONT
@@ -53,21 +55,25 @@ Passed:
   "cut 2" = `piecesPerGarment` 2.
 - Corners: the ring passes every measured apex — belt 0.01–0.04 mm, FRONT top corners 0.03–0.62 mm
   (worst 14-16, at the y ≈ 800 tile join).
-- FP / BP unfolded: mirror mismatch about the fold axis ≤ 0.16 mm in 17 of 18 blocks; width = 2 ×
-  the session's half within 0.08 mm in the same 17.
+- FP / BP unfolded: mirror mismatch about each size's own fold line ≤ 0.010 mm in all 18 blocks;
+  width = 2 × the session's half within 0.08 mm in the 17 whose fold is vertical.
 - Grain: FP / BP 89.95° in all 18 blocks — 0.05° off the fold axis, centred inside the cut. Belt:
-  0.00°, across the strip, in all 9; it is the 180 mm fixed shaft centred on a 70 mm strip, so its
-  ends lie outside the cut by design (the G5 rule for a source's arrow: its middle on the piece).
+  0.00°, across the strip, in all 9. The operator's grain is 49.6 mm, inside the 70 mm strip; the
+  written arrow is 180 mm. Format property, not a finding: the grain arrow is a fixed 180 mm shaft
+  (write/plan.ts grainArrow, G5) and may run past the cut of a short piece; its middle must lie on
+  the piece. Changing it is the owner's call (export format, CLO).
 - Seam (layer 14) = cut − 9.5 mm: p50 9.50 in all 27 blocks; BP and belt 9.49–9.52 everywhere. FRONT
   departs at one point per size only — the seam's vertex on the fold axis at the neckline V
-  (y ≈ 580), 9.59–10.93 mm: the join of a concave cut corner, not a drift.
+  (y ≈ 580), 9.59–10.93 mm: the join of a concave cut corner, not a drift. Known property.
 
 Found:
 
-- FP_14-16 is not mirror-exact: 0.95 mm at the top strap corners (y ≈ 48–52), width 0.50 mm
-  under 2 × half. The other eight FRONT sizes are ≤ 0.16 mm. Something after the unfold changed one
-  side of this size only; this is the size whose CF notch was straightened with the fold nick.
-  Deferred to stage 5 with the CF-notch question.
+- FP_14-16's fold line is tilted 0.047° (spec fold (384.816, 55.3)–(384.361, 608.0): its upper end
+  sits 0.45 mm off the vertical; the size whose fold edge was straightened). About its own fold line
+  the cut is mirror-exact (0.000 mm, as every FP / BP size: ≤ 0.010 mm). The 0.95 mm "asymmetry" and
+  the −0.50 mm width read first were measured against the vertical, not against the unfold axis.
+  Consequence: the size is written turned 0.047° against its neighbours; its grain is 0.1° off the
+  fold axis (G5 allows 0.5°).
 - BP_14-16 lost its internals: layer 8 1 line (31–37 in the other sizes), layer 13 no drill
   points (14 elsewhere). The 20 internal lines are printed once for all sizes and lie inside its
   ring. Cause: `cutOf` (pieces/operator-cut.ts) gave the operator's ring to `outer` but kept the
@@ -85,11 +91,16 @@ Layers 8 / 13:
 - FP_26-28 39 → 37, now equal to its neighbours: the fill's content held two 370 mm lines lying on
   the cut itself (the side edge, both halves), written as internal lines. The ring's content does
   not hold them.
-- BP_30-32 37 → 39: it gained the mirrored pair of a 'common' L tick (two 4.8 mm legs) at the top
-  of the fold. One leg lies on the fold line, so the ring's own edge runs through it. A fill keeps
-  such a chain among its walls; a replaced ring has no walls, and floating-point position decides
-  whether the chain is "inside". Open: how a ring that replaced the fill treats a chain on its own
-  edge.
+- BP_30-32 37 → 39 in pass 14: the mirrored pair of a 'common' L tick (legs 4.8 / 4.7 mm) at the top
+  of the fold, one leg on the fold line. A replaced ring has no walls to leave it out by, so
+  floating point decided "inside". Fixed: a chain with a vertex within the snap (0.3 mm) of the
+  ring lies on the cut, not inside it — for cutOf and G28 alike; notches are read apart from
+  `inside` and stay.
+
+Pass 15 (after that fix): gate passed; G28 ok, 453 lines inside the 27 cuts (32 edge-touching
+chains no longer counted), all carried. Layer 1 of all 27 blocks identical to pass 14. Layer 8 /
+13: BP 00-0…10-12 31 / 14, BP 14-16…30-32 37 / 14, FP the same pattern (31 / 37, 14), belt
+unchanged.
 
 Known limits:
 
