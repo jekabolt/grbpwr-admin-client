@@ -18,7 +18,6 @@ import {
   DownloadIcon,
   GenericPopover,
   Input,
-  PLACEHOLDER_SURFACE,
   Progress,
   TILE_CORNER,
   TILE_QUIET,
@@ -796,7 +795,7 @@ export function DoorTile({ children, onClick }: { children: string; onClick: () 
   );
 }
 
-/** The new folder's tile: a hatched frame and its name field. */
+/** The new folder's tile: the same tab and empty body as an empty folder, plus its name field. */
 export function NewFolderTile({
   onSave,
   onCancel,
@@ -805,18 +804,22 @@ export function NewFolderTile({
   onCancel: () => void;
 }) {
   return (
-    <Tile
-      media={
-        <span
-          aria-hidden
-          className='block w-full'
-          style={{ ...PLACEHOLDER_SURFACE, aspectRatio: FRAME_RATIO }}
-        />
-      }
-      lowercase
-    >
-      <FolderNameInput className='mt-1.5 w-full' onCancel={onCancel} onSave={onSave} />
-    </Tile>
+    <div className='relative h-full min-w-0'>
+      <span
+        aria-hidden
+        className='pointer-events-none absolute -top-2.25 left-0 z-[1] h-2.5 w-[44%] border border-b-0 border-borderColor bg-bgColor'
+      />
+      <Tile
+        media={
+          <div className='w-full' style={{ aspectRatio: FRAME_RATIO }}>
+            <span aria-hidden className='block h-full w-full bg-pageBg' />
+          </div>
+        }
+        lowercase
+      >
+        <FolderNameInput className='mt-1.5 w-full' onCancel={onCancel} onSave={onSave} />
+      </Tile>
+    </div>
   );
 }
 
