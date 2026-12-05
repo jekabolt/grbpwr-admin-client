@@ -1,6 +1,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright');
 const lab=path.dirname(__dirname),out=path.join(__dirname,'ablations-audited');fs.mkdirSync(out,{recursive:true});
+const selectedKeys=process.env.ABLATION_KEYS ? new Set(process.env.ABLATION_KEYS.split(',')) : null;
 const stages=['bracketedRowRepair','interiorFoldEdges','pairedGlyphCorner','printedTurnRestorer','repairPrintedMitres','replayCornerChoices','restoreCrossingMarks','restoreNativeTurns','restoreOrderedStroke','restoreRetracedCorner','splicePrintedSpans'];
 async function replay(browser,group,key,stage){
  const page=await browser.newPage();
@@ -11,14 +12,16 @@ async function replay(browser,group,key,stage){
  }),{group,key,stage});
  }finally{await page.close();}
 }
-(async()=>{for(const group of (process.env.ABLATION_SMALL_A==='1'?['A']:['work32','A'])){
+(async()=>{for(const group of (process.env.ABLATION_GROUP==='work32'?['work32']:process.env.ABLATION_SMALL_A==='1'?['A']:['work32','A'])){
  const folder=path.join(lab,'snap-'+group);for(const key of fs.readdirSync(folder).sort()){
+ if(selectedKeys && !selectedKeys.has(key))continue;
  if(!fs.existsSync(path.join(folder,key,'browser-input.json')))continue;
  if(process.env.ABLATION_SMALL_A==='1'){
    const mb=fs.statSync(path.join(folder,key,'browser.wire.gz')).size/1024/1024;
    if(mb<=Number(process.env.ABLATION_MIN_MB??0)||mb>Number(process.env.ABLATION_MAX_MB??2))continue;
  }
- const dir=path.join(out,group,key);fs.mkdirSync(dir,{recursive:true});const write=(name,v)=>{const f=path.join(dir,name+'.json');fs.writeFileSync(f+'.partial',JSON.stringify(v));fs.renameSync(f+'.partial',f)};
+ const dir=path.join(out,group,key);fs.mkdirSync(dir,{recursive:true});const write=(name,v)=>{const f=path.join(dir,name+'.json');const tmp=f+'.'+process.pid+'.partial';fs.writeFileSync(tmp,JSON.stringify(v));fs.renameSync(tmp,f)};
+ if(stages.every(s=>fs.existsSync(path.join(dir,s+'.json'))))continue;
  const browser=await chromium.launch(fs.existsSync(chromium.executablePath()) ? {} : {channel:'chrome'});
  try{const refFile=path.join(dir,'reference.json');const ref=fs.existsSync(refFile)?JSON.parse(fs.readFileSync(refFile)):await replay(browser,group,key,null);if(!fs.existsSync(refFile))write('reference',ref);
  const tasks=stages.filter(s=>!fs.existsSync(path.join(dir,s+'.json')));
@@ -33,7 +36,7 @@ async function replay(browser,group,key,stage){
    if(keys.length)familyChanges[seed]=keys;
  }
  write(s,{called:true,changes,familyChanges});}
- const width=process.env.ABLATION_SMALL_A==='1'?1:fs.statSync(path.join(folder,key,'browser.wire.gz')).size>=30*1024*1024?1:2;
+ const width=selectedKeys || process.env.ABLATION_SMALL_A==='1'?1:fs.statSync(path.join(folder,key,'browser.wire.gz')).size>=30*1024*1024?1:2;
  for(let i=0;i<tasks.length;i+=width){
    const batch=tasks.slice(i,i+width),done=await Promise.allSettled(batch.map(one));
    for(const [j,result] of done.entries()){

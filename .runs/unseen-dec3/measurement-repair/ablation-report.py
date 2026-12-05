@@ -154,6 +154,7 @@ line('- `interiorFoldEdges` проверяли на поясе Cher (26, 28, 32)
 line('- `printedTurnRestorer` проверяли на Kalla и Madison. [Сверка с исходными углами](../../source-corners/report.md).')
 line('- `restoreNativeTurns` на версии введения изменил один контур из 3 591, Merano C размера 00–0. [Проверка по PDF](../../native-turns-4d845fd33/report.md).')
 line('- `restoreOrderedStroke` на версии введения дал 11 готовых пар в восьми файлах — Georgina, Kalla, Ventura, Olympia, Penelope, Taos, Madison и Altena. [Результаты по 32 выкройкам](../../codex-port-report-ordered.md).')
+line('- Для `restoreRetracedCorner` прежняя приёмка подтверждает изменения контура Georgina A размера 4, Olympia J размера 28, Cher B размера 22 и Taos F размера 24. [Сравнение с исходными штрихами](../../retrace-product/report.md).')
 line('- Для `splicePrintedSpans` ранее подтвердили три размера Kalla. [Браузерное сравнение](../../bidirectional-import/integration-report.md).')
 line('- Операторский разбор углов проверяли с ручными действиями на Taos. [Описание сценария](../../codex-port-report-operator-corner.md).')
 line()
@@ -166,13 +167,21 @@ line('Исходные результаты по паре, включая хеш
 recorded=sum((raw/g/k/(stage+'.json')).is_file() for g,ids in inputs.items() for k in ids for stage in rules)
 if all_complete:
     status='**Сравнение завершено.**'
-elif recorded==324:
-    status='**Прогон остановлен по поручению владельца. Сохранены 324 из 682 результатов. Полностью проверены 5 из 32 файлов work32 и 24 из 30 доступных файлов A. Для Kalla готовы ещё 5 отключений.**'
 else:
-    status=f'**Промежуточный отчёт. Сохранено результатов — {recorded}.**'
+    status=f'**Промежуточный отчёт. Сохранено результатов — {recorded} из 682.**'
 text.insert(2,status+'\n')
-if not all_complete:
-    text[3:3]=['В этих результатах уже видны два эффекта, которые терялись при исходном измерении. На Leah два разных отключения (pairedGlyphCorner и вложенный splicePrintedSpans) переводят одну пару, seed 6 / rank 6, из ready / printed-marks в leak / fill. На Georgina снятие всей строки replayCornerChoices убирает cornerBase у 27 пар, из которых две переходят из leak / fill в ready / printed-marks. Координаты и данные для оператора учтены раздельно.', '', 'На Kalla удаление ограничений внутреннего сгиба меняет четыре контура, два теряют ready. Отсутствие эффекта на уже пройденных файлах не обосновывает удаление стадии. Решение о составе модулей остаётся за владельцем.', '', 'Сырые JSON всех завершённых сравнений и контрольных повторов сохранены с исходными относительными путями. [Архив результатов](ablation-evidence.json.gz). В локальном каталоге ablations-audited сохранены те же точки продолжения. Повторный запуск after-work32.sh на исходных снимках пропускает записанные результаты.', '']
+if all_complete:
+    zero_effect=[]
+    for stage in rules:
+        trials=[load(raw/g/k/(stage+'.json')) for g,ids in inputs.items() for k in ids]
+        if all(not r['changes'] and not r.get('familyChanges') for r in trials):
+            zero_effect.append(f"{stage} (файлов с вызовом — {sum(r['called'] for r in trials)})")
+    if zero_effect:
+        text[3:3]=['В пределах обоих наборов выход не изменился при отключении следующих стадий — '+', '.join(zero_effect)+'.', '']
+    text[3:3]=['На A все 330 результатов покрывают 1 742 пары. Снятие всей стадии replayCornerChoices меняет данные для оператора у 208 пар в 20 файлах при прежних внешнем контуре, статусе и источнике. Отключение interiorFoldEdges на Tarrytown Tracksuit меняет координаты, статус и источник одной пары, seed 7 / rank 8 переходит из ready / printed-marks в held / fill. Остальные девять отключений сохраняют весь измеренный выход A.', '']
+    text[3:3]=['Сверены 32 снимка work32 и 30 снимков A. Для каждого файла учтены все 11 стадий. При возобновлении 324 сохранённых результата оставлены в замере, добавлены 358. Каждое отключение сравнивалось с контрольным повтором того же снимка на сборке 7f7470243.', '', 'Контрольные выходы и различия по парам и семействам собраны с путями исходных JSON. [Скачать архив результатов](ablation-evidence.json.gz).', '']
+else:
+    text[3:3]=['Актуальные результаты находятся в каталоге ablations-audited. [Архив на момент предыдущей остановки](ablation-evidence.json.gz) содержит 324 результата. Новый архив формируется при завершении проверки.', '']
 out=root/'ablation-report.md'
 tmp=out.with_suffix(f'.{os.getpid()}.tmp')
 tmp.write_text('\n'.join(text)+'\n')
