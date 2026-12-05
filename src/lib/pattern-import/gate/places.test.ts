@@ -7,7 +7,7 @@ import { writeDxfDetailed } from '../write';
 import { buildCtx, g3g4, g5 } from './checks';
 import { readRawDxf } from './reader';
 import { roundTrip } from './roundtrip';
-import { squareSpec } from '.';
+import { squareSpec, writeAndGate } from '.';
 
 function job(grainB?: PtMm): WriteJob {
   const piece = squareSpec();
@@ -96,5 +96,17 @@ describe('a failed check says where in the piece it fails worst', () => {
     const p = c.places!.find((q) => q.what === GRAIN_OUTSIDE)!;
     expect(p.rel[1]).toBeGreaterThan(1);
     expect(c.note).toMatch(/outside the cut line .*% up/);
+  });
+
+  it('the places stay in the wizard: the embedded report reads back (G13) and the note keeps them', async () => {
+    const { report } = await writeAndGate(job(), {
+      rules: cardRules,
+      sizeTokens: new Set(['M']),
+      wallsOf: () => lowTop(12),
+      now: () => new Date(0),
+    });
+    const c4 = report.checks.find((c) => c.id === 'G4-hausdorff')!;
+    expect(c4.places?.length).toBeGreaterThan(0);
+    expect(report.checks.find((c) => c.id === 'G13-manifest')?.ok).toBe(true);
   });
 });

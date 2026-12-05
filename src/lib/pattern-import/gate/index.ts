@@ -467,12 +467,14 @@ const changesFirst = (ns: { identity: string; note: string }[]) => [
 ];
 
 function embeddable(r: GateReport): GateReport {
-  if (!r.checks.some((c) => c.shapeIssues || c.door)) return r;
+  // the wizard's fields stay out of the file: the manifest reader keeps only its own keys, and the
+  // places are said in the note (G13 compares what it reads back with what it wrote)
+  if (!r.checks.some((c) => c.shapeIssues || c.door || c.places)) return r;
   return {
     ...r,
     checks: r.checks.map((c) => {
-      if (!c.shapeIssues && !c.door) return c;
-      const { shapeIssues: _i, door: _d, ...plain } = c;
+      if (!c.shapeIssues && !c.door && !c.places) return c;
+      const { shapeIssues: _i, door: _d, places: _p, ...plain } = c;
       return plain;
     }),
   };
