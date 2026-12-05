@@ -18,7 +18,6 @@ import {
   DownloadIcon,
   GenericPopover,
   Input,
-  PLACEHOLDER_SURFACE,
   Progress,
   TILE_CORNER,
   TILE_QUIET,
@@ -309,6 +308,7 @@ export type ItemMenuActions = {
   onOpenCard?: () => void;
   onRename?: (name: string) => Promise<unknown>;
   onMove?: () => void;
+  onShare?: () => void;
   onDelete?: () => void;
   deleteLabel?: string;
 };
@@ -361,7 +361,8 @@ export function ItemMenu({
   buttonClassName?: string;
   disabled?: boolean;
   buttonLabel?: string;
-  view?: 'all' | 'tags' | 'colour';
+  /** `labels` = colour row + tags, nothing else (the phone select bar's one button). */
+  view?: 'all' | 'labels' | 'tags' | 'colour';
 }) {
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -380,6 +381,7 @@ export function ItemMenu({
     onOpenCard,
     onRename,
     onMove,
+    onShare,
     onDelete,
     deleteLabel = 'delete item',
   } = actions;
@@ -429,7 +431,10 @@ export function ItemMenu({
                 className: `${TILE_CORNER} ${TILE_QUIET} flex size-5 items-center justify-center ${triggerClassName ?? ''}`,
               }
         }
-        contentProps={{ align: 'end' }}
+        contentProps={{
+          align: 'end',
+          className: phone ? 'w-[min(20.5rem,calc(100vw-1rem))]' : 'w-60',
+        }}
         openElement={
           bulk ? (
             <Button variant='secondary' size='sm' className={buttonClassName} disabled={disabled}>
@@ -440,12 +445,7 @@ export function ItemMenu({
           )
         }
       >
-        <div
-          className={cn(
-            '-my-1.5 flex flex-col',
-            phone ? 'w-[min(20.5rem,calc(100vw-2.5rem))]' : 'w-60',
-          )}
-        >
+        <div className={cn('-my-1.5 flex flex-col', 'w-full')}>
           {name && (
             <Text size='micro' component='span' className={cn(ROW, 'truncate')}>
               {name}
@@ -498,13 +498,25 @@ export function ItemMenu({
                     move
                   </Button>
                 )}
+                {onShare && (
+                  <Button
+                    variant='simpleReverse'
+                    className={cn(ROW, 'w-full text-left')}
+                    onClick={() => {
+                      setOpen(false);
+                      onShare();
+                    }}
+                  >
+                    share
+                  </Button>
+                )}
               </>
             )
           )}
           {view !== 'tags' && (
             <div className={cn(ROW, 'justify-between px-1.5')}>
               {(['', ...FOLDER_COLORS] as const).map((c) => {
-                const on = (bulk ? '' : color) === c;
+                const on = color === c;
                 return (
                   <Button
                     key={c || 'none'}
@@ -797,7 +809,7 @@ export function DoorTile({ children, onClick }: { children: string; onClick: () 
   );
 }
 
-/** The new folder's tile: a hatched frame and its name field. */
+/** The new folder's tile: the same tab and empty body as an empty folder, plus its name field. */
 export function NewFolderTile({
   onSave,
   onCancel,
@@ -806,18 +818,22 @@ export function NewFolderTile({
   onCancel: () => void;
 }) {
   return (
-    <Tile
-      media={
-        <span
-          aria-hidden
-          className='block w-full'
-          style={{ ...PLACEHOLDER_SURFACE, aspectRatio: FRAME_RATIO }}
-        />
-      }
-      lowercase
-    >
-      <FolderNameInput className='mt-1.5 w-full' onCancel={onCancel} onSave={onSave} />
-    </Tile>
+    <div className='relative h-full min-w-0'>
+      <span
+        aria-hidden
+        className='pointer-events-none absolute -top-2.25 left-0 z-[1] h-2.5 w-[44%] border border-b-0 border-borderColor bg-bgColor'
+      />
+      <Tile
+        media={
+          <div className='w-full' style={{ aspectRatio: FRAME_RATIO }}>
+            <span aria-hidden className='block h-full w-full bg-pageBg' />
+          </div>
+        }
+        lowercase
+      >
+        <FolderNameInput className='mt-1.5 w-full' onCancel={onCancel} onSave={onSave} />
+      </Tile>
+    </div>
   );
 }
 

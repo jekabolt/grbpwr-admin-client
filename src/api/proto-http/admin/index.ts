@@ -721,6 +721,17 @@ export type ListObjectsPagedResponse = {
   list: common_MediaFull[] | undefined;
 };
 
+export type ReplaceMediaPictureRequest = {
+  mediaId: number | undefined;
+  // data:[mediatype];base64,[data] — exactly UploadContentImageRequest.raw_b64_image.
+  rawB64Image: string | undefined;
+};
+
+export type ReplaceMediaPictureResponse = {
+  // The same id with its new urls, sizes, blurhash and content hash.
+  media: common_MediaFull | undefined;
+};
+
 export type DeleteFromBucketRequest = {
   id: number | undefined;
 };
@@ -6720,6 +6731,45 @@ export type ListSharedLibraryFilesRequest = {
 export type ListSharedLibraryFilesResponse = {
   files: SharedLibraryFile[] | undefined;
   total: number | undefined;
+  // folders open by link — only on the first page (offset 0) and for level "" or "link"; not in
+  // total. A folder has no `people` level.
+  folders: SharedLibraryFolder[] | undefined;
+};
+
+// SharedLibraryFolder is a folder open by link on the shared screen.
+export type SharedLibraryFolder = {
+  folder: LibraryFolder | undefined;
+  link: LibraryFilePublicLink | undefined;
+  sharedBy: string | undefined;
+  sharedAt: wellKnownTimestamp | undefined;
+  fileCount: number | undefined;
+};
+
+export type LibraryFolder = {
+  id: number | undefined;
+  parentId: number | undefined;
+  name: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  itemCount: number | undefined;
+  childCount: number | undefined;
+  // color is the folder's mark: "" (none) | red | orange | yellow | green | blue | purple | grey.
+  color: string | undefined;
+  topicIds: number[] | undefined;
+  // matches: the folder itself passes the request filter's topic_ids / project_topic_id / search
+  // (its own topics or name), whatever its item_count; false when the filter has none of these.
+  matches: boolean | undefined;
+  // system_role marks a folder the server keeps for tech card files; "" = an ordinary user folder.
+  // One of: collection | item | dxf | moodboard | prototyping | fittings | fitting | other.
+  // While its tech card exists (a collection folder: while any card of that collection exists) a
+  // system folder cannot be renamed or deleted (FailedPrecondition `folder_system`); moving it,
+  // colour, topics and putting files into it all work. The server finds its folders by role and
+  // card, never by name, so a moved one is not created twice. When the card is deleted its folders
+  // become ordinary folders (system_role "", tech_card_id 0).
+  systemRole: string | undefined;
+  // tech_card_id is the card a system folder belongs to; 0 = none (user folders, collection folders).
+  techCardId: number | undefined;
+  // access_level is team | link (see SetLibraryFolderAccess).
+  accessLevel: string | undefined;
 };
 
 export type CreateLibraryNoteRequest = {
@@ -21084,6 +21134,10 @@ export type LibraryItem = {
   width: number | undefined;
   height: number | undefined;
   type: LibraryFileType | undefined;
+  // color and topics are a photo's labels (LabelLibraryItems media_ids), set iff source = MEDIA;
+  // a file carries its own in file.color / file.topics. color uses the LibraryFolder.color words.
+  color: string | undefined;
+  topics: FileTopic[] | undefined;
 };
 
 export type ListLibraryItemsRequest = {
@@ -21138,31 +21192,6 @@ export type GetLibraryFacetsResponse = {
   accessPublic: number | undefined;
   types: LibraryFileTypeCount[] | undefined;
   uploaders: LibraryUploaderCount[] | undefined;
-};
-
-export type LibraryFolder = {
-  id: number | undefined;
-  parentId: number | undefined;
-  name: string | undefined;
-  createdAt: wellKnownTimestamp | undefined;
-  itemCount: number | undefined;
-  childCount: number | undefined;
-  // color is the folder's mark: "" (none) | red | orange | yellow | green | blue | purple | grey.
-  color: string | undefined;
-  topicIds: number[] | undefined;
-  // matches: the folder itself passes the request filter's topic_ids / project_topic_id / search
-  // (its own topics or name), whatever its item_count; false when the filter has none of these.
-  matches: boolean | undefined;
-  // system_role marks a folder the server keeps for tech card files; "" = an ordinary user folder.
-  // One of: collection | item | dxf | moodboard | prototyping | fittings | fitting | other.
-  // While its tech card exists (a collection folder: while any card of that collection exists) a
-  // system folder cannot be renamed or deleted (FailedPrecondition `folder_system`); moving it,
-  // colour, topics and putting files into it all work. The server finds its folders by role and
-  // card, never by name, so a moved one is not created twice. When the card is deleted its folders
-  // become ordinary folders (system_role "", tech_card_id 0).
-  systemRole: string | undefined;
-  // tech_card_id is the card a system folder belongs to; 0 = none (user folders, collection folders).
-  techCardId: number | undefined;
 };
 
 export type ListLibraryFoldersRequest = {
@@ -21228,6 +21257,35 @@ export type CreateLibraryFolderZipLinkResponse = {
   fileCount: number | undefined;
 };
 
+export type GetLibraryFolderAccessRequest = {
+  id: number | undefined;
+};
+
+export type GetLibraryFolderAccessResponse = {
+  // The file's access shape: level team | link, people always empty, link as for a file (url empty
+  // unless the folder is at level `link`).
+  access: LibraryFileAccess | undefined;
+};
+
+export type SetLibraryFolderAccessRequest = {
+  folderId: number | undefined;
+  level: string | undefined;
+  // link_ttl: life of the public link in hours, 24 / 168 / 720, 0 = no expiry. Read only at `link`.
+  linkTtl: number | undefined;
+};
+
+export type SetLibraryFolderAccessResponse = {
+  access: LibraryFileAccess | undefined;
+};
+
+export type RotateLibraryFolderLinkRequest = {
+  folderId: number | undefined;
+};
+
+export type RotateLibraryFolderLinkResponse = {
+  link: LibraryFilePublicLink | undefined;
+};
+
 export type LabelLibraryItemsRequest = {
   fileIds: number[] | undefined;
   folderIds: number[] | undefined;
@@ -21238,6 +21296,7 @@ export type LabelLibraryItemsRequest = {
   // to the existing topic instead of failing.
   newTopics: string[] | undefined;
   removeTopicIds: number[] | undefined;
+  mediaIds: number[] | undefined;
 };
 
 export type LabelLibraryItemsResponse = {
@@ -21377,6 +21436,14 @@ export interface AdminService {
   // threed ones. So nothing here can make a hand-uploaded model reach a paid provider call.
   // NOTHING IS SPENT HERE. This verb calls no generator; it puts bytes on a shelf.
   UploadContentModel(request: UploadContentModelRequest): Promise<UploadContentModelResponse>;
+  // ReplaceMediaPicture puts a new picture into an EXISTING media row (a rotated photo): the same
+  // data URL UploadContentImage takes, the same re-encode into full-size / compressed / thumbnail,
+  // blurhash, pixel preview and content hash — written into the row in place. The id, created_at,
+  // folder, file name, colour and topics stay, so every tech card, fitting, model and product that
+  // points at the id shows the new picture. The objects are new keys (the CDN caches the old ones);
+  // the old objects are left in the bucket. Only a raster image row can be replaced: a video, an
+  // SVG or a model is FailedPrecondition. Unknown id (another team's included) is NotFound.
+  ReplaceMediaPicture(request: ReplaceMediaPictureRequest): Promise<ReplaceMediaPictureResponse>;
   // DeleteFromBucket deletes objects specified by their keys.
   DeleteFromBucket(request: DeleteFromBucketRequest): Promise<DeleteFromBucketResponse>;
   // ListObjectsPaged lists all objects in the base folder.
@@ -23504,13 +23571,25 @@ export interface AdminService {
   // ` (2)` before its extension). The link is a plain GET, so the browser downloads it natively;
   // it carries its own signed token and expires at expires_at.
   CreateLibraryFolderZipLink(request: CreateLibraryFolderZipLinkRequest): Promise<CreateLibraryFolderZipLinkResponse>;
-  // LabelLibraryItems puts the same labels on a set of library files and folders in one
-  // transaction, all or nothing: the «⋯» menu of one tile and the select bar's colour / topic for
-  // many. It carries DELTAS, never sets — a bulk action has not seen every item's labels (see
-  // AssignLibraryFileTopics), so add_topic_ids / remove_topic_ids touch only the named topics and
-  // set_color = false leaves every colour alone. Unknown file, folder or topic ids refuse with
-  // InvalidArgument (`file_not_found`, `folder_not_found`, `topic_not_found`); an unknown colour
-  // word with `bad_color`. Media items carry no labels and are not accepted.
+  // FOLDER LINK — a folder shared like a file (folder-share lane). Levels are team | link only:
+  // `people` would hide the folder inside the team, a visibility rule folders do not have. `link`
+  // opens /api/fd/{token}: a public listing of every library file and photo in the folder and its
+  // subfolders, read live (files added later appear, files moved out disappear). Files at level
+  // `people` and tech card pattern mirrors are never listed: sharing a folder does not change a
+  // file's own access. Same epoch model as RotateLibraryFileLink. A folder of another team does not
+  // exist for the caller (NotFound).
+  // Get needs files:read; Set / Rotate need files:write AND the folder's creator or a super admin.
+  GetLibraryFolderAccess(request: GetLibraryFolderAccessRequest): Promise<GetLibraryFolderAccessResponse>;
+  SetLibraryFolderAccess(request: SetLibraryFolderAccessRequest): Promise<SetLibraryFolderAccessResponse>;
+  RotateLibraryFolderLink(request: RotateLibraryFolderLinkRequest): Promise<RotateLibraryFolderLinkResponse>;
+  // LabelLibraryItems puts the same labels on a set of library files, photos (media) and folders
+  // in one transaction, all or nothing: the «⋯» menu of one tile and the select bar's colour /
+  // topic for many. It carries DELTAS, never sets — a bulk action has not seen every item's labels
+  // (see AssignLibraryFileTopics), so add_topic_ids / remove_topic_ids touch only the named topics
+  // and set_color = false leaves every colour alone. Unknown file, media, folder or topic ids
+  // refuse with InvalidArgument (`file_not_found`, `media_not_found`, `folder_not_found`,
+  // `topic_not_found`); an unknown colour word with `bad_color`. media_ids need media write
+  // access, file_ids and new_topics need files write access.
   LabelLibraryItems(request: LabelLibraryItemsRequest): Promise<LabelLibraryItemsResponse>;
   // MoveLibraryItems puts items into a folder (0 = out of every folder), all or nothing.
   MoveLibraryItems(request: MoveLibraryItemsRequest): Promise<MoveLibraryItemsResponse>;
@@ -23638,6 +23717,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "UploadContentModel",
       }) as Promise<UploadContentModelResponse>;
+    },
+    ReplaceMediaPicture(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/content/image/replace`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ReplaceMediaPicture",
+      }) as Promise<ReplaceMediaPictureResponse>;
     },
     DeleteFromBucket(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/content`; // eslint-disable-line quotes
@@ -33486,6 +33582,60 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "CreateLibraryFolderZipLink",
       }) as Promise<CreateLibraryFolderZipLinkResponse>;
+    },
+    GetLibraryFolderAccess(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/library/folders/${request.id}/access`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetLibraryFolderAccess",
+      }) as Promise<GetLibraryFolderAccessResponse>;
+    },
+    SetLibraryFolderAccess(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/access/set`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetLibraryFolderAccess",
+      }) as Promise<SetLibraryFolderAccessResponse>;
+    },
+    RotateLibraryFolderLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/access/rotate`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "RotateLibraryFolderLink",
+      }) as Promise<RotateLibraryFolderLinkResponse>;
     },
     LabelLibraryItems(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/library/items/labels`; // eslint-disable-line quotes

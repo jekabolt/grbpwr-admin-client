@@ -10,7 +10,7 @@ import {
 
 /**
  * URL codec of the library filter. Keys:
- * kind, type, folder, sub, nofolder, q, topic, by, from, to, use, access, ratio, sort, view.
+ * kind, type, folder, sub, nofolder, q, topic, by, from, to, use, access, ratio, shared, sort, view.
  *
  * - `kind`: comma list of `pictures`, `video`, `documents` (groups) or the refinements `image`,
  *   `vector`, `model`. `/files?kind=pictures,video` is the old media screen's redirect.
@@ -18,6 +18,7 @@ import {
  * - `project` is no longer read (projects became tags); an old link's key is dropped.
  * - `topic`, `ratio`: comma lists. `from`, `to`: `YYYY-MM-DD`, both inclusive.
  * - `sub=1` with `folder`: the folder filter (the folder and everything under it, flat).
+ * - `shared=1`: only shared files and folders (client-side, by the shared list).
  * - `view`: `all` or `list`; grid is the default and is omitted.
  * - `accept` and `sources` are host props, not URL state.
  * - Defaults are never written, so an empty filter is an empty query string.
@@ -119,6 +120,7 @@ export function decodeUrlFilter(params: URLSearchParams): {
   if (access === 'private' || access === 'public') filter.access = access;
   const ratios = list(params.get('ratio')).filter((r) => RATIO_RE.test(r));
   if (ratios.length) filter.ratios = ratios;
+  if (params.get('shared') === '1') filter.shared = true;
   const rawSort = params.get('sort') as LibrarySortKey | null;
   const sort = rawSort && SORTS.includes(rawSort) ? rawSort : DEFAULT_SORT;
   const rawView = params.get('view') as LibraryView | null;
@@ -141,6 +143,7 @@ const FILTER_KEYS = [
   'use',
   'access',
   'ratio',
+  'shared',
   'sort',
   'view',
 ] as const;
@@ -174,6 +177,7 @@ export function encodeUrlFilter(
   if (filter.usage) p.set('use', filter.usage);
   if (filter.access) p.set('access', filter.access);
   if (filter.ratios.length) p.set('ratio', filter.ratios.join(','));
+  if (filter.shared) p.set('shared', '1');
   if (sort !== DEFAULT_SORT) p.set('sort', sort);
   if (view !== DEFAULT_LIBRARY_VIEW) p.set('view', view);
   return p;

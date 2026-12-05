@@ -360,6 +360,20 @@ export function FilterWindow({
       )),
     });
   }
+  // Shared is about library files and folders, so it stands where files are listed.
+  if (showTags) {
+    groups.push({
+      key: 'sharing',
+      rows: (
+        <ValueRow
+          geo={geo}
+          label='shared'
+          on={filter.shared}
+          onClick={() => set({ shared: !filter.shared })}
+        />
+      ),
+    });
+  }
   const moreValues = groups.map((g, i) => (
     <div key={g.key} className='flex flex-col'>
       <SubHeading geo={geo} first={i === 0}>
@@ -368,7 +382,12 @@ export function FilterWindow({
       {g.rows}
     </div>
   ));
-  const moreSet = [!!(filter.createdFrom || filter.createdTo), !!filter.usage, !!filter.access];
+  const moreSet = [
+    !!(filter.createdFrom || filter.createdTo),
+    !!filter.usage,
+    !!filter.access,
+    filter.shared,
+  ];
   const moreCount = moreSet.filter(Boolean).length;
 
   // ---- tags (topics, multi) ----

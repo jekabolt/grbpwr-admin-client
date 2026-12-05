@@ -1,4 +1,5 @@
 import type {
+  FileTopic,
   LibraryFileType,
   LibraryFolder,
   LibraryItem,
@@ -43,10 +44,7 @@ export function removeTopicLabelDelta(id: number): LibraryLabelDelta {
   return { removeTopicIds: [id] };
 }
 
-/**
- * Turns the browser's mixed selection into the label RPC payload. Media refs are deliberately
- * absent: labels belong only to private library files and folders.
- */
+/** Turns the browser's mixed selection (files, photos, folders) into the label RPC payload. */
 export function labelLibraryItemsRequest(
   refs: LibraryRef[],
   folderIds: number[],
@@ -55,9 +53,13 @@ export function labelLibraryItemsRequest(
   const fileIds = [...new Set(refs.filter((r) => r.source === 'file').map((r) => r.id))].filter(
     (id) => id > 0,
   );
+  const mediaIds = [...new Set(refs.filter((r) => r.source === 'media').map((r) => r.id))].filter(
+    (id) => id > 0,
+  );
   const folders = [...new Set(folderIds)].filter((id) => id > 0);
   return {
     fileIds: fileIds.length ? fileIds : undefined,
+    mediaIds: mediaIds.length ? mediaIds : undefined,
     folderIds: folders.length ? folders : undefined,
     setColor: delta.setColor || undefined,
     color: delta.setColor ? delta.color ?? '' : undefined,
@@ -68,7 +70,17 @@ export function labelLibraryItemsRequest(
 }
 
 export function hasLabelTargets(request: LabelLibraryItemsRequest): boolean {
-  return !!request.fileIds?.length || !!request.folderIds?.length;
+  return !!request.fileIds?.length || !!request.mediaIds?.length || !!request.folderIds?.length;
+}
+
+/** The colour mark of a row: a file keeps it on its file, a photo on the item itself. */
+export function itemColor(item: LibraryItem): string {
+  return (item.file ? item.file.color : item.color) ?? '';
+}
+
+/** The topics of a row: a file keeps them on its file, a photo on the item itself. */
+export function itemTopics(item: LibraryItem): FileTopic[] {
+  return (item.file ? item.file.topics : item.topics) ?? [];
 }
 
 /** String form of a ref, for maps, sets and React keys: `m:12` | `f:7`. */
@@ -225,6 +237,8 @@ export type LibraryFilter = {
   usage: LibraryUsageKey | undefined;
   access: LibraryAccessKey | undefined;
   ratios: string[];
+  /** Client-only: just the shared files and folders (the shared list's ids); not on the wire. */
+  shared: boolean;
 };
 
 export const EMPTY_FILTER: LibraryFilter = {
@@ -244,6 +258,7 @@ export const EMPTY_FILTER: LibraryFilter = {
   usage: undefined,
   access: undefined,
   ratios: [],
+  shared: false,
 };
 
 export function makeFilter(partial?: Partial<LibraryFilter>): LibraryFilter {
@@ -334,6 +349,8 @@ export function canonicalFilter(f: LibraryFilter): LibraryFilter {
     usage: f.usage,
     access: f.access,
     ratios: str(f.ratios),
+    // Not sent to the server, so not part of the question either.
+    shared: false,
   };
 }
 

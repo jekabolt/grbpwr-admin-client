@@ -358,6 +358,6 @@ export function FileShareViewerPage() {
 //
 // /r/:token и /p/:token остаются 16-пиксельными исключениями, названными в DESIGN.md: про них
 // не просили, и в этой правке их нет.
-function Shell({ children }: { children: React.ReactNode }) {
+export function Shell({ children }: { children: React.ReactNode }) {
   return <div className='mx-auto w-full max-w-3xl px-2.5 py-4 lg:px-4 lg:py-6'>{children}</div>;
 }

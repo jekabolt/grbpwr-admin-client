@@ -1,5 +1,7 @@
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
+import { FileAccessSection } from 'components/managers/files/components/file-access-section';
 import { useFileTopics, useFilesMutations } from 'components/managers/files/hooks/useFiles';
+import { useSharedIds } from 'components/managers/files/shared/useShared';
 import { formatBytes } from 'components/managers/files/utils/format';
 import {
   downloadMediaOriginals,
@@ -33,6 +35,7 @@ import { generatePath, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
   ChevronLeftIcon,
+  ConfirmationModal,
   ChevronRightIcon,
   DateScrubber,
   GroupLabel,
@@ -57,6 +60,8 @@ import {
   type LibrarySortKey,
   type RefKey,
   hasLabelTargets,
+  itemColor,
+  itemTopics,
   labelLibraryItemsRequest,
   makeFilter,
   refKey,
@@ -77,8 +82,18 @@ import {
   LIBRARY_ERROR_WORD,
 } from '../api/library';
 import { ItemThumb } from '../components/item-thumb';
+import {
+  usePendingPictures,
+  useReplacePicture,
+  withPendingPictures,
+} from '../hooks/useReplacePicture';
 import { useLibraryFacets } from '../hooks/useLibraryFacets';
-import { type FolderNode, isSystemFolder } from '../hooks/useLibraryFolders';
+import {
+  type FolderNode,
+  flattenTree,
+  folderPath,
+  isSystemFolder,
+} from '../hooks/useLibraryFolders';
 import { useLibraryFolders } from '../hooks/useLibraryFolders';
 import { useLibraryItems } from '../hooks/useLibraryItems';
 import { invalidateLibrary, useLibraryMutations } from '../hooks/useLibraryMutations';
@@ -157,7 +172,7 @@ export type LibraryBrowserProps = {
   /** Page: tools on the headline row beside the path. */
   headlineTools?: ReactNode;
   /** Page: «note» in the toolbar's + menu. */
-  onNewNote?: () => void;
+  onNewNote?: (folderId: number) => void;
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -367,10 +382,6 @@ export function LibraryBrowser({
   // ---- data ----
   const list = useLibraryItems(filter, sort);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
-  const items = useMemo(
-    () => (itemFilter ? list.items.filter(itemFilter) : list.items),
-    [list.items, itemFilter],
-  );
   const busySet = useMemo(() => new Set(busyKeys ?? []), [busyKeys]);
   const facets = useLibraryFacets(deepFilter).data;
   // The scrubber indexes the listed rows, so its months come from the list's own filter.
@@ -385,6 +396,28 @@ export function LibraryBrowser({
   const wholeLibraryFolders = useLibraryFolders(wholeLibraryFilter, { enabled: page });
   const libraryTree = page ? wholeLibraryFolders.tree : tree;
   const libraryById = page ? wholeLibraryFolders.byId : byId;
+
+  // ---- shared: the shared list's ids narrow the rows on the client ----
+  // Inside a link-shared folder everything is shared through it, so the narrowing stops there.
+  const sharedQuery = useSharedIds(state.filter.shared);
+  const sharedIds = sharedQuery.data;
+  const insideShared =
+    typeof loc === 'number' &&
+    !!sharedIds &&
+    folderPath(libraryById, loc).some((n) => sharedIds.folders.has(n.id));
+  const sharedOn = state.filter.shared && !insideShared;
+  const listItemFilter = useMemo(() => {
+    if (!sharedOn) return itemFilter;
+    return (item: LibraryItem) => {
+      if (itemFilter && !itemFilter(item)) return false;
+      const ref = refOf(item);
+      return !!sharedIds && ref?.source === 'file' && sharedIds.files.has(ref.id);
+    };
+  }, [sharedOn, sharedIds, itemFilter]);
+  const items = useMemo(
+    () => (listItemFilter ? list.items.filter(listItemFilter) : list.items),
+    [list.items, listItemFilter],
+  );
   const mutations = useLibraryMutations();
   const deleteMedia = useDeleteManyMedia();
   const { deleteFile } = useFilesMutations();
@@ -441,7 +474,12 @@ export function LibraryBrowser({
   // Pick mode: «open» on a tile previews it without choosing it (host's onOpen, else our viewer).
   const viewer = useMediaViewer();
   const viewerMedia = useMemo(() => items.flatMap((i) => (i.media ? [i.media] : [])), [items]);
-  const viewerItems = useMemo(() => mediaFullListToViewerItems(viewerMedia), [viewerMedia]);
+  const pendingPictures = usePendingPictures();
+  const viewerItems = useMemo(
+    () => withPendingPictures(mediaFullListToViewerItems(viewerMedia), pendingPictures),
+    [viewerMedia, pendingPictures],
+  );
+  const replacePicture = useReplacePicture();
   const preview = (item: LibraryItem) => {
     if (onOpen) return onOpen(item);
     if (item.media) {
@@ -464,6 +502,7 @@ export function LibraryBrowser({
     as: accept === 'visual' ? 'auto' : 'document',
   });
   const canUpload = !!onFilesPicked || mayWrite;
+  const newNoteHere = onNewNote ? () => onNewNote(typeof loc === 'number' ? loc : 0) : undefined;
   const pickerRef = useRef<HTMLInputElement>(null);
   const intake = useCallback(
     (files: File[], folders = 0) => {
@@ -604,6 +643,7 @@ export function LibraryBrowser({
         })
     : undefined;
   const [moving, setMoving] = useState<{ folder?: FolderNode } | null>(null);
+  const [sharing, setSharing] = useState<FolderNode | null>(null);
   const [deletingItems, setDeletingItems] = useState<LibraryItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   /** Bulk `make public`: files done of the run's total; null when nothing runs. */
@@ -799,8 +839,8 @@ export function LibraryBrowser({
       const topic = topics.find((candidate) => candidate.id === id);
       return topic ? [topic] : [];
     });
-  const assignedFileTopics = (item: LibraryItem): LabelTopic[] =>
-    (item.file?.topics ?? []).flatMap((topic) =>
+  const assignedItemTopics = (item: LibraryItem): LabelTopic[] =>
+    itemTopics(item).flatMap((topic) =>
       (topic.id ?? 0) !== 0
         ? [
             {
@@ -811,8 +851,14 @@ export function LibraryBrowser({
           ]
         : [],
     );
+  // Photo labels need media write; without it a mixed selection labels only its files and folders.
+  const mayLabelMedia = canWrite(SECTION.media);
   const writeLabels = (refs: LibraryRef[], folderIds: number[], delta: LibraryLabelDelta) => {
-    const request = labelLibraryItemsRequest(refs, folderIds, delta);
+    const request = labelLibraryItemsRequest(
+      refs.filter((ref) => ref.source === 'file' || mayLabelMedia),
+      folderIds,
+      delta,
+    );
     if (!hasLabelTargets(request)) return;
     mutations.labelItems.mutate(
       { request, topics: topicList ?? [] },
@@ -855,18 +901,35 @@ export function LibraryBrowser({
           : undefined,
       onRename: system ? undefined : (name) => renameFolder(n.id, name),
       onMove: () => setMoving({ folder: n }),
+      onShare: () => setSharing(n),
       onDelete: system ? undefined : () => setDeletingFolder(n),
       deleteLabel: 'delete folder',
     };
   };
   const menuForItem = (item: LibraryItem): ItemMenuActions | undefined => {
     const ref = refOf(item);
-    if (!page || !mayWrite || bulk || ref?.source !== 'file' || !item.file) return undefined;
+    if (!page || !mayWrite || bulk || !ref) return undefined;
+    if (ref.source === 'media') {
+      const media = item.media;
+      if (!mayLabelMedia || !media) return undefined;
+      return {
+        name: item.name || 'photo',
+        color: itemColor(item),
+        assignedTopics: assignedItemTopics(item),
+        topics,
+        onLabels: (delta) => writeLabels([ref], [], delta),
+        labeling: mutations.labelItems.isPending,
+        onDownload: () => void downloadMediaOriginals([media]),
+        onDelete: () => setDeletingItems([item]),
+        deleteLabel: 'delete photo',
+      };
+    }
+    if (!item.file) return undefined;
     const url = item.file.downloadUrl || item.file.url;
     return {
       name: item.name || 'file',
-      color: item.file.color ?? '',
-      assignedTopics: assignedFileTopics(item),
+      color: itemColor(item),
+      assignedTopics: assignedItemTopics(item),
       topics,
       onLabels: (delta) => writeLabels([ref], [], delta),
       labeling: mutations.labelItems.isPending,
@@ -880,7 +943,7 @@ export function LibraryBrowser({
   const onClear = narrowed ? () => setFilter(clearFilters(state.filter)) : undefined;
   // With a client-side narrowing (labels: printable only) the server total counts rows that are
   // not listed. Count what is shown, and only once every page is in; until then, no count.
-  const shown = itemFilter ? (hasNextPage ? undefined : items.length) : list.total;
+  const shown = listItemFilter ? (hasNextPage ? undefined : items.length) : list.total;
   const countLabel = shown === undefined ? '' : `${shown} ${shown === 1 ? 'item' : 'items'}`;
   const pending = uploader.pending;
   const selCount = selected.length + selectedFolders.length;
@@ -896,10 +959,11 @@ export function LibraryBrowser({
       }
     : undefined;
   const labelableCount =
-    selected.filter((ref) => ref.source === 'file').length + selectedFolders.length;
+    selected.filter((ref) => ref.source === 'file' || mayLabelMedia).length +
+    selectedFolders.length;
   const bulkTopics = new Map<number, LabelTopic>();
   for (const item of selectedItems) {
-    for (const topic of assignedFileTopics(item)) bulkTopics.set(topic.id, topic);
+    for (const topic of assignedItemTopics(item)) bulkTopics.set(topic.id, topic);
   }
   for (const id of selectedFolders) {
     const node = byId.get(id);
@@ -920,11 +984,24 @@ export function LibraryBrowser({
   const hereFolders =
     loc === 'all' ? tree : typeof loc === 'number' ? byId.get(loc)?.children ?? [] : [];
   // Narrowed, a folder shows when it holds a match or matches itself (its name or topics).
-  const shownFolders = narrowed
-    ? hereFolders.filter((n) => n.matches || deepCount(n) > 0)
-    : page
-      ? hereFolders
-      : hereFolders.filter((n) => deepCount(n) > 0);
+  // Shared: every shared folder in the scope, however deep — a filter lists the whole scope.
+  const sharedFolders = sharedOn
+    ? flattenTree(libraryTree).filter(
+        (n) =>
+          !!sharedIds?.folders.has(n.id) &&
+          (loc === 'all' ||
+            (typeof loc === 'number' &&
+              n.id !== loc &&
+              folderPath(libraryById, n.id).some((a) => a.id === loc))),
+      )
+    : undefined;
+  const shownFolders = sharedFolders
+    ? sharedFolders
+    : narrowed
+      ? hereFolders.filter((n) => n.matches || deepCount(n) > 0)
+      : page
+        ? hereFolders
+        : hereFolders.filter((n) => deepCount(n) > 0);
   const folderVisible = (node: FolderNode) =>
     narrowed ? node.matches || deepCount(node) > 0 : page || deepCount(node) > 0;
 
@@ -1379,7 +1456,7 @@ export function LibraryBrowser({
       showAccess={showAccess}
       onUpload={canUpload ? openPicker : undefined}
       onNewFolder={canNewFolder ? startNewFolder : undefined}
-      onNewNote={onNewNote}
+      onNewNote={newNoteHere}
       folder={folderActions}
     >
       {uploadStatus('h-8')}
@@ -1535,8 +1612,9 @@ export function LibraryBrowser({
    * uploads and the files. The list view puts the folder rows before the file rows.
    */
   const itemsBlock = () => {
-    if (list.isLoading) return <Loader />;
-    if (list.isError) return <Text variant='label'>not loaded</Text>;
+    if (list.isLoading || (sharedOn && sharedQuery.isPending)) return <Loader />;
+    if (list.isError || (sharedOn && sharedQuery.isError))
+      return <Text variant='label'>not loaded</Text>;
     // The folder tab stands above the tile: the grid leaves it room on every row.
     const visibleFolderTiles = view === 'grid' ? folderTiles : [];
     const tabRoom = visibleFolderTiles.length ? 'gap-y-4 pt-2.5' : undefined;
@@ -1736,7 +1814,7 @@ export function LibraryBrowser({
           showAccess={showAccess}
           onUpload={canUpload ? openPicker : undefined}
           onNewFolder={canNewFolder ? startNewFolder : undefined}
-          onNewNote={onNewNote}
+          onNewNote={newNoteHere}
           folder={folderActions}
         >
           {phoneStatus}
@@ -1819,6 +1897,7 @@ export function LibraryBrowser({
           open={viewer.open}
           onOpenChange={viewer.onOpenChange}
           onIndexChange={viewer.onIndexChange}
+          onRotate={(dataUrl, item) => item.meta?.id && replacePicture(item.meta.id, dataUrl)}
         />
       )}
       {page && (
@@ -1836,6 +1915,21 @@ export function LibraryBrowser({
             onOpenChange={(next) => !next && setMoving(null)}
             onMove={(id) => void moveTo(id)}
           />
+          <ConfirmationModal
+            open={!!sharing}
+            onOpenChange={(next) => !next && setSharing(null)}
+            onConfirm={() => setSharing(null)}
+            title={sharing ? `share ${sharing.name}` : 'share'}
+            hideActions
+          >
+            {sharing && (
+              <FileAccessSection
+                folder={{ id: sharing.id, accessLevel: sharing.accessLevel }}
+                writable={mayWrite}
+                phone={phone}
+              />
+            )}
+          </ConfirmationModal>
           <DeleteDialog
             open={!!deletingItems}
             items={deletingItems ?? []}

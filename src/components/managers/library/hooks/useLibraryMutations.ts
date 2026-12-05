@@ -80,10 +80,28 @@ function applyLabels(qc: QueryClient, request: LabelLibraryItemsRequest, addedTo
   }
 
   const fileIds = new Set(request.fileIds ?? []);
-  if (!fileIds.size) return;
+  const mediaIds = new Set(request.mediaIds ?? []);
+  if (!fileIds.size && !mediaIds.size) return;
   const addedById = new Map(
     addedTopics.flatMap((topic) => (topic.id ? ([[topic.id, topic]] as const) : [])),
   );
+  const relabel = (color: string | undefined, topics: FileTopic[] | undefined) => {
+    const ids = nextTopicIds(
+      (topics ?? []).flatMap((topic) => (topic.id ? [topic.id] : [])),
+      request,
+      [...addedById.keys()],
+    );
+    const current = new Map(
+      (topics ?? []).flatMap((topic) => (topic.id ? ([[topic.id, topic]] as const) : [])),
+    );
+    return {
+      color: request.setColor ? request.color ?? '' : color,
+      topics: ids.flatMap((id) => {
+        const topic = current.get(id) ?? addedById.get(id);
+        return topic ? [topic] : [];
+      }),
+    };
+  };
   qc.setQueriesData<CachedLibraryList>({ queryKey: libraryKeys.lists() }, (old) => {
     if (!old) return old;
     return {
@@ -92,35 +110,27 @@ function applyLabels(qc: QueryClient, request: LabelLibraryItemsRequest, addedTo
         ...page,
         items: page.items.map((item) => {
           const ref = refOf(item);
+          if (ref?.source === 'media' && mediaIds.has(ref.id)) {
+            return { ...item, ...relabel(item.color, item.topics) };
+          }
           if (ref?.source !== 'file' || !fileIds.has(ref.id) || !item.file) return item;
-          const ids = nextTopicIds(
-            (item.file.topics ?? []).flatMap((topic) => (topic.id ? [topic.id] : [])),
-            request,
-            [...addedById.keys()],
-          );
-          const current = new Map(
-            (item.file.topics ?? []).flatMap((topic) =>
-              topic.id ? ([[topic.id, topic]] as const) : [],
-            ),
-          );
-          return {
-            ...item,
-            file: {
-              ...item.file,
-              color: request.setColor ? request.color ?? '' : item.file.color,
-              topics: ids.flatMap((id) => {
-                const topic = current.get(id) ?? addedById.get(id);
-                return topic ? [topic] : [];
-              }),
-            },
-          };
+          return { ...item, file: { ...item.file, ...relabel(item.file.color, item.file.topics) } };
         }),
       })),
     };
   });
 }
 
-function applyTopicDictionary(qc: QueryClient, removedIds: number[], addedTopics: FileTopic[]) {
+/**
+ * Updates the cached tag lists: drops `removedIds`, adds `addedTopics`, and moves the added and
+ * `touchedIds` tags to the front — the server lists tags by last use, newest first.
+ */
+function applyTopicDictionary(
+  qc: QueryClient,
+  removedIds: number[],
+  addedTopics: FileTopic[],
+  touchedIds: number[] = [],
+) {
   const removed = new Set(removedIds);
   qc.setQueriesData<ListFileTopicsResponse>({ queryKey: [...filesKeys.all, 'topics'] }, (old) => {
     if (!old) return old;
@@ -132,7 +142,16 @@ function applyTopicDictionary(qc: QueryClient, removedIds: number[], addedTopics
     for (const topic of addedTopics) {
       if (topic.id) topics.set(topic.id, topic);
     }
-    return { ...old, topics: [...topics.values()] };
+    const frontIds = new Set([
+      ...addedTopics.flatMap((topic) => (topic.id ? [topic.id] : [])),
+      ...touchedIds,
+    ]);
+    const front = [...frontIds].flatMap((id) => {
+      const topic = topics.get(id);
+      return topic ? [topic] : [];
+    });
+    const rest = [...topics.values()].filter((topic) => !frontIds.has(topic.id ?? 0));
+    return { ...old, topics: [...front, ...rest] };
   });
 }
 
@@ -182,7 +201,10 @@ export function useLibraryMutations() {
         topicStub(temporaryTopicId--, name),
       );
       applyLabels(qc, v.request, [...existing, ...temporary]);
-      applyTopicDictionary(qc, [], temporary);
+      applyTopicDictionary(qc, [], temporary, [
+        ...(v.request.addTopicIds ?? []),
+        ...(v.request.removeTopicIds ?? []),
+      ]);
       return { temporary };
     },
     onSuccess: (response, v, context) => {

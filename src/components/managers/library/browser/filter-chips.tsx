@@ -1,9 +1,12 @@
 import type { LibraryItem } from 'api/proto-http/admin';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
+import { filesKeys } from 'components/managers/files/hooks/useFiles';
 import { cn } from 'lib/utility';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Button, GenericPopover, LINE } from 'ui';
 import type { LibraryFilter, LibrarySortKey } from '../api/types';
 import type { LibraryView } from '../api/url-filter';
+import { libraryKeys } from '../hooks/keys';
 import type { LibraryFacets } from '../hooks/useLibraryFacets';
 import { FilterWindow, filterCount } from './filter-window';
 
@@ -99,6 +102,25 @@ function SquareTrigger({
 
 const PHONE_POP = 'w-[calc(100vw-1.25rem)]';
 
+// The filtered list request is what moves a picked tag to the top on the server. Refetch the tag
+// list only after it has finished, so a quick pick and close still sees the new order.
+function refetchTagsAfterList(qc: QueryClient) {
+  const listKey = libraryKeys.lists();
+  let done = false;
+  const refetch = () => {
+    if (done) return;
+    done = true;
+    unsubscribe();
+    clearTimeout(timer);
+    void qc.invalidateQueries({ queryKey: [...filesKeys.all, 'topics'] });
+  };
+  const unsubscribe = qc.getQueryCache().subscribe(() => {
+    if (qc.isFetching({ queryKey: listKey }) === 0) refetch();
+  });
+  const timer = setTimeout(refetch, 10_000);
+  if (qc.isFetching({ queryKey: listKey }) === 0) refetch();
+}
+
 export function FilterBox({
   filter,
   onChange,
@@ -122,11 +144,23 @@ export function FilterBox({
 }) {
   const [open, setOpen] = useState(false);
   const n = filterCount(filter);
+  const qc = useQueryClient();
+  // A tag picked in the filter moves to the top of the tag lists on the server; refetch them when
+  // the window closes, so the rows do not jump while it is open.
+  const tagsAtOpen = useRef('');
+  const onOpenChange = (next: boolean) => {
+    const tags = filter.topicIds.join(',');
+    if (next) tagsAtOpen.current = tags;
+    else if (tags && tags !== tagsAtOpen.current) {
+      refetchTagsAfterList(qc);
+    }
+    setOpen(next);
+  };
   return (
     <GenericPopover
       noTail
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={onOpenChange}
       triggerProps={{ asChild: true }}
       contentProps={{ sideOffset: 4, collisionPadding: 10 }}
       className={phone ? PHONE_POP : 'w-110'}

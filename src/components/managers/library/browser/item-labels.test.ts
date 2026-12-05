@@ -3,9 +3,13 @@ import { labelLibraryItems } from '../api/library';
 import {
   addTopicLabelDelta,
   colorLabelDelta,
+  hasLabelTargets,
+  itemColor,
+  itemTopics,
   labelLibraryItemsRequest,
   newTopicLabelDelta,
   removeTopicLabelDelta,
+  type LibraryItem,
   type LibraryRef,
 } from '../api/types';
 import { newFolderFirst } from './folders';
@@ -54,14 +58,40 @@ describe('library label deltas', () => {
     });
   });
 
-  it('skips media in a mixed bulk payload', () => {
+  it('sends photos beside files and folders in a mixed bulk payload', () => {
     expect(
       labelLibraryItemsRequest(
-        [file(7), media(7), file(8), file(7)],
+        [file(7), media(7), file(8), file(7), media(7), media(2)],
         [3, 4, 3],
         addTopicLabelDelta(9),
       ),
-    ).toMatchObject({ fileIds: [7, 8], folderIds: [3, 4], addTopicIds: [9] });
+    ).toMatchObject({ fileIds: [7, 8], mediaIds: [7, 2], folderIds: [3, 4], addTopicIds: [9] });
+  });
+
+  it('labels a photo alone', () => {
+    const request = labelLibraryItemsRequest([media(5)], [], colorLabelDelta('red'));
+    expect(request).toMatchObject({
+      fileIds: undefined,
+      mediaIds: [5],
+      folderIds: undefined,
+      setColor: true,
+      color: 'red',
+    });
+    expect(hasLabelTargets(request)).toBe(true);
+    expect(hasLabelTargets(labelLibraryItemsRequest([], [], colorLabelDelta('red')))).toBe(false);
+  });
+
+  it('reads a photo label from the item and a file label from its file', () => {
+    const photo = { color: 'green', topics: [{ id: 4, name: 'look' }] } as LibraryItem;
+    const doc = {
+      file: { color: 'blue', topics: [{ id: 6, name: 'fabric' }] },
+      color: 'green',
+    } as LibraryItem;
+    expect(itemColor(photo)).toBe('green');
+    expect(itemTopics(photo).map((t) => t.name)).toEqual(['look']);
+    expect(itemColor(doc)).toBe('blue');
+    expect(itemTopics(doc).map((t) => t.name)).toEqual(['fabric']);
+    expect(itemColor({} as LibraryItem)).toBe('');
   });
 
   it('passes the delta to LabelLibraryItems', async () => {

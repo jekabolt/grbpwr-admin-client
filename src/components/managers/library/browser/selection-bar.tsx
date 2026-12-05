@@ -66,7 +66,7 @@ export function SelectionBar({
     return (
       <div className='fixed inset-x-0 bottom-0 z-10 flex items-center gap-2 overflow-x-auto border-t border-borderColor bg-bgColor p-2.5'>
         <Close aria-label='clear selection' disabled={busy} onClick={onClose} />
-        <Text size='control' component='span' className='shrink-0 tabular-nums'>
+        <Text size='control' component='span' className='shrink-0 pr-4 tabular-nums'>
           {count}
         </Text>
         <Button
@@ -83,16 +83,8 @@ export function SelectionBar({
           actions={menuActions}
           buttonClassName={PHONE_BAR_BUTTON}
           disabled={!labelableCount || busy || labeling}
-          buttonLabel='tags'
-          view='tags'
-        />
-        <ItemMenu
-          bulk
-          actions={menuActions}
-          buttonClassName={PHONE_BAR_BUTTON}
-          disabled={!labelableCount || busy || labeling}
-          buttonLabel='colour'
-          view='colour'
+          buttonLabel='labels'
+          view='labels'
         />
         <GenericPopover
           open={more}
@@ -104,10 +96,14 @@ export function SelectionBar({
             <Button
               variant='secondary'
               size='sm'
-              className='min-h-11 min-w-11'
+              className='min-h-11 min-w-11 justify-center px-0'
               aria-label='more actions'
             >
-              ⋯
+              <span aria-hidden className='flex items-center gap-0.75'>
+                <span className='size-0.75 bg-current' />
+                <span className='size-0.75 bg-current' />
+                <span className='size-0.75 bg-current' />
+              </span>
             </Button>
           }
         >

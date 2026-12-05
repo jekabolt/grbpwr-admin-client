@@ -236,6 +236,7 @@ const AiProviders = lazyRoute(() =>
 // The one library (photos, videos, documents); a project board still renders the files page.
 const FilesLibrary = lazyRoute(() => import('components/managers/library/page/library-page'));
 const FileNote = lazyRoute(() => import('components/managers/files/note/note-page'));
+const FileNewNote = lazyRoute(() => import('components/managers/files/note/new-note-page'));
 
 const Tasks = lazyRoute(() =>
   import('components/managers/tasks').then((m) => ({ default: m.Tasks })),
@@ -303,6 +304,11 @@ const RunPackViewerPage = lazyRoute(() =>
 );
 const FileShareViewerPage = lazyRoute(() =>
   import('components/file-share-viewer/page').then((m) => ({ default: m.FileShareViewerPage })),
+);
+const FolderShareViewerPage = lazyRoute(() =>
+  import('components/file-share-viewer/folder-page').then((m) => ({
+    default: m.FolderShareViewerPage,
+  })),
 );
 // Стенд печати: обе бумаги на синтетических данных, без бэкенда и без логина. Существует потому,
 // что между «код компилируется» и «компонент выполняется» лежит целый класс ошибок — печать уже
@@ -556,6 +562,7 @@ const app = (
                   />
                   {/* Заметка объявлена раньше `/files/:id` для читаемости; порядок и здесь ни
                       на что не влияет — маршруты различаются длиной, а не рангом сегмента. */}
+                  <Route path={ROUTES.fileNewNote} element={<FileNewNote />} />
                   <Route path={ROUTES.fileNote} element={<FileNote />} />
                   <Route path={ROUTES.file} element={<FilesLibrary />} />
                   <Route path={ROUTES.opex} element={<Opex />} />
@@ -642,6 +649,7 @@ const app = (
                     DictionaryProvider). Всё, что странице нужно, приезжает с публичного
                     `/api/f/{token}?mode=json`. */}
                 <Route path={ROUTES.publicFile} element={<FileShareViewerPage />} />
+                <Route path={ROUTES.publicFolder} element={<FolderShareViewerPage />} />
                 {/* PUBLIC ui-kit: every primitive from 'ui' on one static page, no fetch, no JWT.
                     Public so the screenshot test (yarn test:ui-kit) opens it without a backend. */}
                 <Route path={ROUTES.uiKit} element={<UiKitPage />} />

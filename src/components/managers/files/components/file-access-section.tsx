@@ -3,25 +3,23 @@ import { usePeopleDirectory } from 'components/people/directory';
 import { PersonAvatar, PersonLabel } from 'components/people/person';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LibraryFile, LibraryFileAccess } from 'api/proto-http/admin';
-import { publicFilePageUrl, shareTokenOf } from 'components/file-share-viewer/link';
+import {
+  folderShareTokenOf,
+  publicFilePageUrl,
+  publicFolderPageUrl,
+  shareTokenOf,
+} from 'components/file-share-viewer/link';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { useSnackBarStore } from 'lib/stores/store';
-import {
-  Button,
-  CalloutBox,
-  Chip,
-  ChipRow,
-  ConfirmationModal,
-  Input,
-  Pill,
-  Text,
-} from 'ui';
+import { Button, CalloutBox, Chip, ChipRow, ConfirmationModal, Input, Pill, Text } from 'ui';
 import {
   ACCESS_LEVEL_TITLE,
   ACCESS_LEVELS,
   accessService,
   asAccessLevel,
+  FOLDER_ACCESS_LEVELS,
+  folderAccessService,
   LINK_TTLS,
   type AccessLevel,
 } from '../api/accessService';
@@ -31,8 +29,12 @@ import { plural } from '../upload/text';
 import { formatWhen, formatWhenShort } from '../utils/format';
 import { FailureText } from './failure-text';
 
+const EMPTY_FILE: LibraryFile = {} as LibraryFile;
+
 export const accessKeys = {
   ofFile: (fileId: number) => [...filesKeys.file(fileId), 'access'] as const,
+  // Под `['library']`: обновление списка папок после смены доступа накрывает и этот ключ.
+  ofFolder: (folderId: number) => ['library', 'folderAccess', folderId] as const,
 };
 
 export function useFileAccess(fileId: number, enabled = true) {
@@ -45,14 +47,31 @@ export function useFileAccess(fileId: number, enabled = true) {
   });
 }
 
+/** Папка как цель того же редактора доступа: уровни team | link, без людей. */
+export type FolderAccessTarget = { id: number; accessLevel?: string };
+
+function useFolderAccess(folderId: number, enabled = true) {
+  return useQuery({
+    queryKey: accessKeys.ofFolder(folderId),
+    queryFn: () => folderAccessService.get(folderId),
+    enabled: enabled && folderId > 0,
+    retry: false,
+    staleTime: 60 * 1000,
+  });
+}
+
+// Доступ папки — ТОТ ЖЕ редактор, что у файла (проп `folder`), а не второй. Круг правки (автор
+// папки или супер-админ) проверяет сервер; отказ показывается той же строкой ошибки.
 /** Access editor mounted only while the card's access row is open. */
 export function FileAccessSection({
-  file,
+  file = EMPTY_FILE,
+  folder,
   writable,
   phone,
   onLinkChange,
 }: {
-  file: LibraryFile;
+  file?: LibraryFile;
+  folder?: FolderAccessTarget;
   writable: boolean;
   phone: boolean;
   onLinkChange?: (url?: string) => void;
@@ -61,15 +80,22 @@ export function FileAccessSection({
   const { account, isSuper, resolved } = usePermissions();
   const { data: adminsData } = useAdmins();
   const { showMessage } = useSnackBarStore();
-  const fileId = Number(file.id ?? 0);
-  const { data, isLoading, isError, error } = useFileAccess(fileId);
+  const isFolder = !!folder;
+  const folderId = Number(folder?.id ?? 0);
+  const fileId = isFolder ? 0 : Number(file.id ?? 0);
+  const fileQuery = useFileAccess(fileId, !isFolder);
+  const folderQuery = useFolderAccess(folderId, isFolder);
+  const { data, isLoading, isError, error } = isFolder ? folderQuery : fileQuery;
+  const levels = isFolder ? FOLDER_ACCESS_LEVELS : ACCESS_LEVELS;
 
   const [applied, setApplied] = useState<LibraryFileAccess>();
   useEffect(() => setApplied(undefined), [data]);
 
   const access = applied ?? data?.access;
   const level: AccessLevel =
-    asAccessLevel(access?.level) ?? asAccessLevel(file.accessLevel) ?? 'team';
+    asAccessLevel(access?.level) ??
+    asAccessLevel(isFolder ? folder?.accessLevel : file.accessLevel) ??
+    'team';
   const link = access?.link;
   const people = useMemo(() => access?.people ?? [], [access]);
   const peopleIds = useMemo(
@@ -86,7 +112,7 @@ export function FileAccessSection({
     isSuper ||
     (!!me &&
       ((me === uploaderName && uploaderId > 0) || owners.some((owner) => owner.username === me)));
-  const mayEdit = writable && inCircle;
+  const mayEdit = writable && (isFolder || inCircle);
 
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<number[]>([]);
@@ -96,10 +122,15 @@ export function FileAccessSection({
   const [confirmForever, setConfirmForever] = useState(false);
   const [chosenTtl, setChosenTtl] = useState<number>();
 
-  const invalidate = () => invalidateFileViews(qc);
+  const invalidate = () => {
+    invalidateFileViews(qc);
+    if (isFolder) qc.invalidateQueries({ queryKey: ['library'] });
+  };
   const setAccess = useMutation({
     mutationFn: (args: { level: AccessLevel; adminIds: number[]; linkTtl: number }) =>
-      accessService.set({ fileId, ...args }),
+      isFolder
+        ? folderAccessService.set({ folderId, level: args.level, linkTtl: args.linkTtl })
+        : accessService.set({ fileId, ...args }),
     retry: 0,
     onSuccess: (response, variables) => {
       setApplied(response.access ?? undefined);
@@ -113,7 +144,8 @@ export function FileAccessSection({
     },
   });
   const rotate = useMutation({
-    mutationFn: () => accessService.rotate(fileId),
+    mutationFn: () =>
+      isFolder ? folderAccessService.rotate(folderId) : accessService.rotate(fileId),
     retry: 0,
     onSuccess: (response) => {
       setApplied((current) => {
@@ -137,8 +169,8 @@ export function FileAccessSection({
   const applyLevel = (next: AccessLevel) =>
     setAccess.mutate({ level: next, adminIds: adminIdsFor(next), linkTtl: linkTtlFor(next) });
 
-  const shownUrl = publicFilePageUrl(link?.url);
-  const shareToken = shareTokenOf(link?.url);
+  const shownUrl = isFolder ? publicFolderPageUrl(link?.url) : publicFilePageUrl(link?.url);
+  const shareToken = isFolder ? folderShareTokenOf(link?.url) : shareTokenOf(link?.url);
   useEffect(() => onLinkChange?.(shownUrl || undefined), [onLinkChange, shownUrl]);
 
   const copyLink = async () => {
@@ -226,7 +258,7 @@ export function FileAccessSection({
   return (
     <div className='flex flex-col gap-2'>
       <ChipRow>
-        {ACCESS_LEVELS.map((candidate) => {
+        {levels.map((candidate) => {
           const selected = level === candidate;
           return (
             <Chip
@@ -377,8 +409,14 @@ export function FileAccessSection({
         width='sm'
       >
         <div className='flex flex-col gap-2'>
-          {pendingLevel === 'link' && (
+          {pendingLevel === 'link' && !isFolder && (
             <Text>Anyone with the link can open the file. Expiry: {pendingTtlLabel}.</Text>
+          )}
+          {pendingLevel === 'link' && isFolder && (
+            <>
+              <Text>Every file inside goes public.</Text>
+              <Text>Expiry: {pendingTtlLabel}.</Text>
+            </>
           )}
           {pendingLevel === 'people' && (
             <Text>

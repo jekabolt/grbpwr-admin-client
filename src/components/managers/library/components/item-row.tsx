@@ -2,7 +2,7 @@ import { extensionOf, formatBytes } from 'components/managers/files/utils/format
 import { cn } from 'lib/utility';
 import type { ReactNode } from 'react';
 import { Button, Media, Placeholder, Text } from 'ui';
-import { KIND_WORD, type LibraryItem } from '../api/types';
+import { KIND_WORD, itemColor, type LibraryItem } from '../api/types';
 import { FolderDot } from '../browser/folder-colors';
 import { usePeopleDirectory } from 'components/people/directory';
 
@@ -73,7 +73,7 @@ export function ItemRow({
         </span>
         <span className='flex min-w-0 flex-1 flex-col'>
           <Text size='small' component='span' className={cn('truncate', selected && 'underline')}>
-            <FolderDot color={item.file?.color ?? ''} />
+            <FolderDot color={itemColor(item)} />
             {name}
           </Text>
           <Text size='micro' variant='label' component='span' className='truncate'>
