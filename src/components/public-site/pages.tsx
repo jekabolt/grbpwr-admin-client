@@ -4,6 +4,7 @@ import { Button, Input, PLACEHOLDER_SURFACE, Section } from 'ui';
 
 import receiveRun from './receive-run.webp';
 import runPlan from './run-plan.webp';
+import { PatternStudy } from './pattern-study';
 import { CONTACT } from './site-shell';
 import techCard from './tech-card.webp';
 
@@ -25,7 +26,7 @@ const workflow = [
   },
 ];
 
-export function Landing() {
+export function Landing({ signedIn }: { signedIn: boolean }) {
   const [email, setEmail] = useState('');
 
   function requestNewsletter(event: FormEvent<HTMLFormElement>) {
@@ -38,19 +39,28 @@ export function Landing() {
 
   return (
     <main>
-      <section className='lk-hero' aria-labelledby='lk-title'>
-        <div>
-          <p className='lk-kicker'>Apparel development &amp; production</p>
+      <section className='lk-pattern-hero' aria-labelledby='lk-title'>
+        <div className='lk-pattern-hero-copy'>
           <h1 id='lk-title'>
             <span>From tech card</span> <span>to production.</span>
           </h1>
+          <p>Develop styles, approve samples, and run production in one workspace.</p>
+          <div className='lk-pattern-hero-actions'>
+            <Button asChild variant='simpleReverse' size='lg'>
+              <Link to={signedIn ? '/new' : '/signup'}>Create workspace</Link>
+            </Button>
+            <Link to='#production-workflow'>See the production run ↓</Link>
+          </div>
         </div>
-        <div className='lk-hero-intro'>
-          <p>
-            Develop styles, approve samples, and run production with patterns, materials, and costs
-            in one workspace.
-          </p>
-        </div>
+        <PatternStudy />
+      </section>
+      <div className='lk-pattern-spacer' aria-hidden='true' />
+      <section
+        className='lk-pattern-workflow'
+        id='production-workflow'
+        aria-labelledby='lk-workflow-title'
+      >
+        <h2 id='lk-workflow-title'>Inside Lekalo Studio</h2>
         <div className='lk-hero-workflow'>
           <ol aria-label='From tech card to batch receipt'>
             {workflow.map(({ label, image, alt }) => (
@@ -106,8 +116,14 @@ function PublicArticle({ title, children }: { title: string; children: ReactNode
 export function HelpCenter({ signedIn }: { signedIn: boolean }) {
   return (
     <PublicArticle title='Help Center'>
+      <nav className='lk-help-nav' aria-label='Help topics'>
+        <Link to='#account-and-workspaces'>Account and workspaces</Link>
+        <Link to='#tech-card-setup'>Tech cards</Link>
+        <Link to='#production-run'>Production runs</Link>
+        <Link to='#contact-support'>Contact support</Link>
+      </nav>
       <div className='lk-help-grid'>
-        <Section title='Account and workspaces'>
+        <Section title='Account and workspaces' id='account-and-workspaces'>
           <p>
             <Link to={signedIn ? '/new' : '/signup'}>Create a workspace</Link> and confirm your
             email to get started. If you already have an account, <Link to='/login'>log in</Link>{' '}
@@ -117,7 +133,7 @@ export function HelpCenter({ signedIn }: { signedIn: boolean }) {
             <Link to='/reset'>Reset your password</Link> if you cannot sign in.
           </p>
         </Section>
-        <Section title='Set up a tech card'>
+        <Section title='Set up a tech card' id='tech-card-setup'>
           <p>
             Create a tech card for each style. Add its flats, measurements, bill of materials, and
             pattern files. Keep fitting notes and sample changes on the card as you develop the
@@ -138,7 +154,7 @@ export function HelpCenter({ signedIn }: { signedIn: boolean }) {
           <li>Receive the finished batch into stock and record its actual costs.</li>
         </ol>
       </Section>
-      <Section title='Contact support'>
+      <Section title='Contact support' id='contact-support'>
         <p>
           Write to <a href={`mailto:${CONTACT}`}>{CONTACT}</a>. Include your workspace address and
           the step you were on.

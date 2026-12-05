@@ -50,9 +50,11 @@ export default function RootApp() {
       <Routes>
         <Route
           path='/'
-          element={publicPage(signedIn ? <MyTeams session={session} /> : <Landing />)}
+          element={publicPage(
+            signedIn ? <MyTeams session={session} /> : <Landing signedIn={signedIn} />,
+          )}
         />
-        <Route path='/overview' element={publicPage(<Landing />)} />
+        <Route path='/overview' element={publicPage(<Landing signedIn={signedIn} />)} />
         <Route path='/pricing' element={publicPage(<Pricing />)} />
         <Route path='/help' element={publicPage(<HelpCenter signedIn={signedIn} />)} />
         <Route path='/our-story' element={publicPage(<OurStory signedIn={signedIn} />)} />

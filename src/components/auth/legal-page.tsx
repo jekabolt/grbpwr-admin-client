@@ -44,12 +44,9 @@ export function LegalPage({ doc }: { doc: keyof typeof DOCS }) {
   const blocks = parseLegal(DOCS[doc]);
   const title = blocks.find((b) => b.kind === 'title');
   return (
-    <main className='min-h-screen bg-pageBg px-2.5 py-4 sm:py-[8vh]'>
-      <Section
-        title={title?.kind === 'title' ? title.text : doc}
-        headerClassName='[&_*]:normal-case'
-        className='mx-auto max-w-[48.75rem]'
-      >
+    <main className='lk-article lk-legal'>
+      <h1>{title?.kind === 'title' ? title.text : doc}</h1>
+      <Section className='lk-article-content'>
         <div className='flex flex-col gap-3'>
           {blocks.map((b, i) => {
             if (b.kind === 'title') return null;
