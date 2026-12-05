@@ -32,6 +32,8 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import {
   Button,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   DateScrubber,
   GroupLabel,
   Input,
@@ -108,7 +110,7 @@ import {
   newFolderFirst,
 } from './folders';
 import { Headline } from './headline';
-import { FolderLevel, FolderTree } from './folder-tree';
+import { FolderTree, readFolderTreeCollapsed, writeFolderTreeCollapsed } from './folder-tree';
 import { LibraryListView } from './list-view';
 import {
   LONG_PRESS_MS,
@@ -122,7 +124,7 @@ import {
   type SelectionRect,
 } from './selection';
 import { SelectionBar } from './selection-bar';
-import { MoveTarget, UploadRow, UploadTile } from './upload-tiles';
+import { FloatingMoveTargets, MoveTarget, UploadRow, UploadTile } from './upload-tiles';
 import { LibraryToolbar } from './library-toolbar';
 import { useDragAutoScroll } from './use-drag-scroll';
 import { LibraryViewSwitch } from './view-switch';
@@ -262,6 +264,7 @@ export function LibraryBrowser({
 }: LibraryBrowserProps) {
   const page = mode === 'page';
   const phone = useIsMobile();
+  const [treeCollapsed, setTreeCollapsed] = useState(readFolderTreeCollapsed);
   const coarsePointer = useMemo(
     () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches,
     [],
@@ -376,6 +379,12 @@ export function LibraryBrowser({
   const folderFilter = useMemo(() => withoutFolder(filter), [filter]);
   const folders = useLibraryFolders(folderFilter);
   const { tree, byId } = folders;
+  // The content tree keeps the active narrowing for tiles and the phone row. Desktop navigation
+  // is the whole library, so system and otherwise filtered folders never disappear from the rail.
+  const wholeLibraryFilter = useMemo(() => makeFilter(), []);
+  const wholeLibraryFolders = useLibraryFolders(wholeLibraryFilter, { enabled: page });
+  const libraryTree = page ? wholeLibraryFolders.tree : tree;
+  const libraryById = page ? wholeLibraryFolders.byId : byId;
   const mutations = useLibraryMutations();
   const deleteMedia = useDeleteManyMedia();
   const { deleteFile } = useFilesMutations();
@@ -556,6 +565,8 @@ export function LibraryBrowser({
         : scroller.getBoundingClientRect().top,
     [scroller],
   );
+  // The shell nav is fixed on every width, so the targets sit below it, not only on the phone.
+  const targetsMinTop = useCallback(() => viewTop() + (page ? SHELL_BAR : 0), [viewTop, page]);
   const tiles = () =>
     Array.from(gridRef.current?.querySelectorAll<HTMLElement>('[data-offset]') ?? []);
   const labelAt = () => {
@@ -614,7 +625,7 @@ export function LibraryBrowser({
     try {
       if (moving.folder) {
         await mutations.moveFolder.mutateAsync({ id: moving.folder.id, newParentId: folderId });
-        showMessage(`moved · ${byId.get(folderId)?.name ?? 'top'}`, 'success');
+        showMessage(`moved · ${libraryById.get(folderId)?.name ?? 'top'}`, 'success');
       } else {
         const payload = { refs: selected, folderIds: selectedFolders };
         if (!canDropOn(payload, folderId, parentOf)) {
@@ -622,7 +633,7 @@ export function LibraryBrowser({
           return;
         }
         const n = await movePayload(payload, folderId);
-        showMessage(`moved ${n} · ${byId.get(folderId)?.name ?? 'unfiled'}`, 'success');
+        showMessage(`moved ${n} · ${libraryById.get(folderId)?.name ?? 'unfiled'}`, 'success');
         exitSelect();
       }
       setMoving(null);
@@ -708,7 +719,7 @@ export function LibraryBrowser({
   const [renaming, setRenaming] = useState(false);
   useEffect(() => setRenaming(false), [loc]);
   const deleteFolder = async (id: number) => {
-    const parent = byId.get(id)?.parentId ?? 0;
+    const parent = libraryById.get(id)?.parentId ?? 0;
     setBusy(true);
     try {
       await mutations.deleteFolder.mutateAsync({ id });
@@ -726,7 +737,7 @@ export function LibraryBrowser({
   // Narrow windows too (owner 05.12): the targets float at the bottom. On a touch screen a long
   // press selects (selection), so the tiles are not draggable there.
   const canDrag = page && mayWrite && !(phone && coarsePointer);
-  const parentOf = useCallback((id: number) => byId.get(id)?.parentId, [byId]);
+  const parentOf = useCallback((id: number) => libraryById.get(id)?.parentId, [libraryById]);
   /** Rows by one move, folders one by one; answers how many things moved. */
   const movePayload = async (payload: DragPayload, target: number) => {
     const plan = planDrop(payload, target, parentOf);
@@ -762,7 +773,7 @@ export function LibraryBrowser({
       const n = await movePayload(payload, target);
       if (!n) return;
       showMessage(
-        `moved ${n} · ${target ? byId.get(target)?.name ?? 'folder' : 'library'}`,
+        `moved ${n} · ${target ? libraryById.get(target)?.name ?? 'folder' : 'library'}`,
         'success',
       );
       if (payload.refs === selected && payload.folderIds === selectedFolders) exitSelect();
@@ -1402,17 +1413,15 @@ export function LibraryBrowser({
   const pendingTiles = pending.map((p) => (
     <UploadTile key={p.key} upload={p} onRemove={() => uploader.dismiss(p.key)} />
   ));
-  // A tile dragged inside the library: floating targets pinned over the bottom of the screen —
-  // a new folder, the last folder made, and one level up inside a folder. Nothing enters the grid.
+  // A tile dragged inside the library: two big targets laid over the top of the grid — a new
+  // folder and the last folder made. Nothing enters the grid's flow.
   const moveTargets: ReactElement[] = [];
   if (dragging && canDrag) {
-    const up = here ? here.parentId ?? 0 : undefined;
     if (loc !== 'unfiled' && !creatingFolder)
       moveTargets.push(
         <MoveTarget
           key='move-new'
           plus
-          phone={phone}
           label='new folder'
           drop={{
             accepts: () => !!draggingRef.current,
@@ -1428,33 +1437,18 @@ export function LibraryBrowser({
       );
     let last: FolderNode | undefined;
     for (const n of byId.values())
-      if (
-        n.id !== loc &&
-        n.id !== up &&
-        (!last || n.id > last.id) &&
-        canDropOn(dragging, n.id, parentOf)
-      )
+      if (n.id !== loc && (!last || n.id > last.id) && canDropOn(dragging, n.id, parentOf))
         last = n;
     if (last) {
       const id = last.id;
       moveTargets.push(
         <MoveTarget
           key='move-last'
-          phone={phone}
           label={last.name || 'folder'}
           drop={{ accepts: () => accepts(id), onDrop: () => void dropInto(id) }}
         />,
       );
     }
-    if (up !== undefined)
-      moveTargets.push(
-        <MoveTarget
-          key='move-up'
-          phone={phone}
-          label={`up · ${up ? byId.get(up)?.name ?? 'folder' : 'library'}`}
-          drop={{ accepts: () => accepts(up), onDrop: () => void dropInto(up) }}
-        />,
-      );
   }
   const uploadDoor = !page && canUpload && (
     <DoorTile key='upload-door' onClick={openPicker}>
@@ -1466,7 +1460,7 @@ export function LibraryBrowser({
     if (!ref) return null;
     const key = refKey(ref);
     const menu = menuForItem(item);
-    const allPath = view === 'all' ? relativeFolderPath(byId, loc, item.folderId) : '';
+    const allPath = view === 'all' ? relativeFolderPath(libraryById, loc, item.folderId) : '';
     const allMeta = [
       String(item.createdAt ?? '').slice(0, 10),
       Number(item.sizeBytes) > 0 ? formatBytes(item.sizeBytes) : '',
@@ -1665,29 +1659,51 @@ export function LibraryBrowser({
 
   // Fixed row height: the «all inside» count must not push the toolbar down when the view changes.
   const headline = (
-    <div className='flex h-6 flex-col justify-center'>
-      <Headline
-        loc={loc}
-        byId={byId}
-        phone={phone}
-        renaming={renaming && !!openFolder}
-        onRenamingChange={setRenaming}
-        onGo={go}
-        onRename={renameFolder}
-        drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
-        extra={
-          page && !bulk && (view === 'all' || headlineTools) ? (
-            <>
-              {view === 'all' && (
-                <Text size='micro' variant='label' component='span' className='tabular-nums'>
-                  {list.total} files
-                </Text>
-              )}
-              {headlineTools}
-            </>
-          ) : undefined
-        }
-      />
+    <div className='flex h-6 min-w-0 items-center gap-1.5'>
+      {page && !phone && (
+        <Button
+          variant='default'
+          aria-label={treeCollapsed ? 'show folders' : 'hide folders'}
+          title={treeCollapsed ? 'show folders' : 'hide folders'}
+          className='flex size-5 shrink-0 items-center justify-center border-0 p-0'
+          onClick={() =>
+            setTreeCollapsed((before) => {
+              writeFolderTreeCollapsed(!before);
+              return !before;
+            })
+          }
+        >
+          {treeCollapsed ? (
+            <ChevronRightIcon className='size-3.5' />
+          ) : (
+            <ChevronLeftIcon className='size-3.5' />
+          )}
+        </Button>
+      )}
+      <div className='min-w-0 flex-1'>
+        <Headline
+          loc={loc}
+          byId={libraryById}
+          phone={phone}
+          renaming={renaming && !!openFolder}
+          onRenamingChange={setRenaming}
+          onGo={go}
+          onRename={renameFolder}
+          drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
+          extra={
+            page && !bulk && (view === 'all' || headlineTools) ? (
+              <>
+                {view === 'all' && (
+                  <Text size='micro' variant='label' component='span' className='tabular-nums'>
+                    {list.total} files
+                  </Text>
+                )}
+                {headlineTools}
+              </>
+            ) : undefined
+          }
+        />
+      </div>
     </div>
   );
 
@@ -1719,7 +1735,6 @@ export function LibraryBrowser({
       ) : (
         pickBar
       )}
-      {page && view === 'grid' && <FolderLevel tree={tree} byId={byId} current={loc} onGo={go} />}
       {collection}
       {page && bulk && selectionBar}
     </div>
@@ -1730,8 +1745,23 @@ export function LibraryBrowser({
       {headline}
       {page ? (bulk ? selectionBar : libraryToolbar) : pickBar}
       {page ? (
-        <div className='grid min-w-0 grid-cols-[15rem_minmax(0,1fr)] items-start gap-2'>
-          <FolderTree tree={tree} byId={byId} current={loc} onGo={go} />
+        <div
+          className={
+            treeCollapsed
+              ? 'min-w-0'
+              : 'grid min-w-0 grid-cols-[15rem_minmax(0,1fr)] items-start gap-2'
+          }
+        >
+          <div className={treeCollapsed ? 'hidden' : undefined}>
+            <FolderTree
+              tree={libraryTree}
+              byId={libraryById}
+              current={loc}
+              ready={wholeLibraryFolders.isFetched}
+              drop={dragging ? { accepts, onDrop: (target) => void dropInto(target) } : undefined}
+              onGo={go}
+            />
+          </div>
           <div className='min-w-0'>{collection}</div>
         </div>
       ) : (
@@ -1786,10 +1816,10 @@ export function LibraryBrowser({
           <MoveDialog
             open={!!moving}
             title={moving?.folder ? `move ${moving.folder.name}` : `move ${selCount}`}
-            tree={tree}
+            tree={libraryTree}
             exclude={
               moving?.folder ??
-              (selectedFolders.length === 1 ? byId.get(selectedFolders[0]) : undefined)
+              (selectedFolders.length === 1 ? libraryById.get(selectedFolders[0]) : undefined)
             }
             rootLabel={moving?.folder ? 'top' : 'unfiled'}
             busy={busy}
@@ -1812,13 +1842,9 @@ export function LibraryBrowser({
         </>
       )}
       {moveTargets.length > 0 && (
-        <div
-          className={`pointer-events-none fixed z-[var(--z-popover)] flex justify-center gap-2 ${
-            phone ? 'inset-x-2 bottom-2' : 'inset-x-4 bottom-6'
-          }`}
-        >
+        <FloatingMoveTargets anchor={selectionSurfaceRef} minTop={targetsMinTop}>
           {moveTargets}
-        </div>
+        </FloatingMoveTargets>
       )}
       {/* Held at the top edge: a 2px rail says «hold to jump up». No line while idle. */}
       {dragging && topHot && (

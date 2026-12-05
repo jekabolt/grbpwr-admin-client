@@ -1,5 +1,6 @@
 import { formatBytes } from 'components/managers/files/utils/format';
 import { cn } from 'lib/utility';
+import { type ReactNode, type RefObject, useLayoutEffect, useState } from 'react';
 import { Button, Placeholder, Progress, Text, Tile } from 'ui';
 import type { PendingUpload } from '../upload/use-library-upload';
 import { type FolderDrop, useFolderDrop } from './folders';
@@ -70,36 +71,79 @@ function FolderGlyph({ plus }: { plus?: boolean }) {
 }
 
 /**
- * A place a dragged tile can go that is not a folder in the grid: a new folder, the last folder
- * made, one level up. It floats over the page (the caller pins the bar), never in the grid's flow.
+ * A place a dragged tile can go that is not a folder in the grid: a new folder (filled) or the
+ * last folder made (dashed). Two big tiles over the top of the grid, never in the grid's flow.
  */
 export function MoveTarget({
   label,
   plus,
-  phone,
   drop,
 }: {
   label: string;
   plus?: boolean;
-  phone?: boolean;
   drop: FolderDrop;
 }) {
   const { over, handlers } = useFolderDrop(drop);
+  const filled = plus || over;
   return (
     <div
       {...handlers}
       className={cn(
-        'pointer-events-auto flex min-w-0 items-center justify-center gap-2 border bg-bgColor px-3',
-        phone ? 'h-15 flex-1' : 'h-13 min-w-44 max-w-64',
-        over ? 'border-highlightColor text-highlightColor' : 'border-borderColor text-textColor',
+        'pointer-events-auto flex h-28 min-w-0 flex-col items-center justify-center gap-1.5 border px-3',
+        filled
+          ? 'border-highlightColor bg-highlightColor text-bgColor'
+          : 'border-dashed border-highlightColor bg-bgColor text-highlightColor',
+        plus && over && 'outline outline-2 outline-offset-2 outline-highlightColor',
       )}
     >
-      <span className='shrink-0'>
-        <FolderGlyph plus={plus} />
-      </span>
-      <Text size='small' component='span' className={cn('truncate', over && 'text-highlightColor')}>
+      <FolderGlyph plus={plus} />
+      <Text
+        size='small'
+        component='span'
+        className={cn('max-w-full truncate', filled ? 'text-bgColor' : 'text-highlightColor')}
+      >
         {label}
       </Text>
+    </div>
+  );
+}
+
+/**
+ * Pins the move targets over the grid: at the grid's top edge while it is on screen, at the top
+ * of the window (below `minTop`) once scrolled past. Same width as the grid; the grid never moves.
+ */
+export function FloatingMoveTargets({
+  anchor,
+  minTop,
+  children,
+}: {
+  anchor: RefObject<HTMLElement | null>;
+  minTop: () => number;
+  children: ReactNode;
+}) {
+  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = anchor.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      setBox({ top: Math.max(r.top, minTop() + 8), left: r.left, width: r.width });
+    };
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [anchor, minTop]);
+  if (!box) return null;
+  return (
+    <div
+      className='pointer-events-none fixed z-[var(--z-popover)] grid grid-cols-2 gap-2'
+      style={{ top: box.top, left: box.left, width: box.width }}
+    >
+      {children}
     </div>
   );
 }
