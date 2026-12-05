@@ -303,6 +303,22 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
       needs the grade tracks from `gradeNotches`; not done.
   - The three set-aside «strips between sizes» are the grading bands under pieces 5, 6 and 7.
   - No fabric step on the check run without the autopilot either: meaning went straight to check.
+  - O3, cause (5 Dec; the function run on the sheet's own strings, labels seen on pages 10 (A7) and
+    23 (C6) rendered at 4400 px): the WAISTBAND and CUFFS labels read «RIBBED KNIT FABRIC Cut 1» /
+    «… Cut 2», not «RIB KNIT». `fabricKindsIn` (fabrics/lexicon.ts) returns nothing for them — the
+    rib stems are `rib ` (whole word), `ribs `, `ribbing`, `rib knit`, `ribknit`, and «ribbed»
+    matches none — so every piece stays main cloth and no fabric question is asked. Not fixed.
+- Pass r8 to Download (5 Dec), an exercise of the pipeline on a second file, not a result: the
+  outlines are as in r2 (BACK 46 and FRONT 38 wrong, above); the driver confirmed all ten piece
+  rows without looking (31 G4, 12 G5-form, 15 G22 blocks). Read off the written DXF
+  (`harrington-main-b53a08e2.dxf`, 100 blocks, 2.7 MB): 310 pieces read, 0 failed; G1, G2, G25,
+  G27 (100 simple rings), G28 ok, gate passed; every block one closed cut (layer 1) with 0
+  crossings and 0 retraces, one seam (14), one grain (7); ten confirmations in the manifest with
+  cut hashes and places. Layer 4 equals the semantics notches per size; `GRADE_DRAWN` in FRONT
+  38 (2), HOOD 40 / 46 (1), BACK 46 (4) — stretches drawn from the grade (write/drawn.ts), not
+  read from the PDF. Two check-step wordings for stage 6: FRONT's header «worst 50 mm» is G22's
+  place on FRONT 36 (172 mm long, 50 mm off, turning 0°; where it lies was not examined), BACK's
+  is «worst: nothing within reach».
 
 Known limits:
 
