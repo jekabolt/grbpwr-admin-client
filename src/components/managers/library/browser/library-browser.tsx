@@ -159,7 +159,7 @@ export type LibraryBrowserProps = {
   /** Page: tools on the headline row beside the path. */
   headlineTools?: ReactNode;
   /** Page: «note» in the toolbar's + menu. */
-  onNewNote?: () => void;
+  onNewNote?: (folderId: number) => void;
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -466,6 +466,7 @@ export function LibraryBrowser({
     as: accept === 'visual' ? 'auto' : 'document',
   });
   const canUpload = !!onFilesPicked || mayWrite;
+  const newNoteHere = onNewNote ? () => onNewNote(typeof loc === 'number' ? loc : 0) : undefined;
   const pickerRef = useRef<HTMLInputElement>(null);
   const intake = useCallback(
     (files: File[], folders = 0) => {
@@ -1404,7 +1405,7 @@ export function LibraryBrowser({
       showAccess={showAccess}
       onUpload={canUpload ? openPicker : undefined}
       onNewFolder={canNewFolder ? startNewFolder : undefined}
-      onNewNote={onNewNote}
+      onNewNote={newNoteHere}
       folder={folderActions}
     >
       {uploadStatus('h-8')}
@@ -1761,7 +1762,7 @@ export function LibraryBrowser({
           showAccess={showAccess}
           onUpload={canUpload ? openPicker : undefined}
           onNewFolder={canNewFolder ? startNewFolder : undefined}
-          onNewNote={onNewNote}
+          onNewNote={newNoteHere}
           folder={folderActions}
         >
           {phoneStatus}

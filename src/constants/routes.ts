@@ -171,6 +171,8 @@ export enum ROUTES {
   // выигрывает у `/files/:id` по рангу react-router, поэтому «projects» никогда не разберётся
   // как идентификатор файла.
   filesProjects = '/files/projects',
+  // A new note opens straight in the editor; the file is created on the first save.
+  fileNewNote = '/files/new-note',
   file = '/files/:id',
   // Заметка — ОТДЕЛЬНЫЙ экран, а не режим карточки: она открывается чтением во всю ширину,
   // а карточка это модалка поверх сетки. Сегмент `note` стоит ПОСЛЕ `:id`, поэтому со

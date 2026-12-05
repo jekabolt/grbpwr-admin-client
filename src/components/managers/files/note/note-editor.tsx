@@ -222,6 +222,10 @@ export function NoteEditor({
   banners,
   wrapLines: wrapProp,
   onWrapLinesChange,
+  extra,
+  leaveLabel,
+  fresh,
+  namePlaceholder,
 }: {
   handleRef?: RefObject<NoteEditorHandle | null>;
   name: string;
@@ -244,6 +248,13 @@ export function NoteEditor({
    * pre` и прокрутка вбок; текст не меняется. */
   wrapLines?: boolean;
   onWrapLinesChange?: (next: boolean) => void;
+  /** Header controls before save (the new note's «labels»). */
+  extra?: React.ReactNode;
+  /** The leave button's word: «done» / «finish editing» by default, «×» on a new note. */
+  leaveLabel?: string;
+  /** A note that does not exist yet: no «saved» pill until something is typed. */
+  fresh?: boolean;
+  namePlaceholder?: string;
 }) {
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const { showMessage } = useSnackBarStore();
@@ -658,11 +669,12 @@ export function NoteEditor({
   }, [syncPreview]);
 
   const tidy = () => assistant.run(buildRequest());
-  const savePill = dirty ? (
-    <Pill tone='attention'>not saved</Pill>
-  ) : (
-    <Pill tone='ok'>{savedLabel ? `saved${phone ? '' : ' at'} ${savedLabel}` : 'saved'}</Pill>
-  );
+  const savePill =
+    fresh && !dirty ? null : dirty ? (
+      <Pill tone='attention'>not saved</Pill>
+    ) : (
+      <Pill tone='ok'>{savedLabel ? `saved${phone ? '' : ' at'} ${savedLabel}` : 'saved'}</Pill>
+    );
 
   /** Пункты «•••» телефонной полосы, которыми владеет редактор, а не полоса. */
   const menuLead: FormatMenuItem[] = [
@@ -684,15 +696,22 @@ export function NoteEditor({
         // ОДНА СТРОКА: выход слева, что правится и в каком оно состоянии — по центру, запись
         // справа. Подсказок про ⌘ на телефоне нет: клавиш там нет.
         <Toolbar className='gap-2 px-1.5 py-1'>
-          <Button size='sm' variant='underline' className='min-h-11 shrink-0' onClick={onLeaveEdit}>
-            done
+          <Button
+            size='sm'
+            variant='underline'
+            className='min-h-11 shrink-0'
+            onClick={onLeaveEdit}
+            aria-label={leaveLabel ? 'close' : undefined}
+          >
+            {leaveLabel ?? 'done'}
           </Button>
           <div className='flex min-w-0 flex-1 flex-col items-center gap-0.5'>
             <Text component='span' className='max-w-full truncate font-bold'>
-              {name || 'note'}
+              {name || namePlaceholder || 'note'}
             </Text>
             {savePill}
           </div>
+          {extra}
           <Button
             size='sm'
             variant='main'
@@ -718,6 +737,7 @@ export function NoteEditor({
               name='noteName'
               value={name}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => onNameChange(e.target.value)}
+              placeholder={namePlaceholder}
               className='w-[280px]'
             />
           </label>
@@ -736,8 +756,14 @@ export function NoteEditor({
           <ToolbarSpacer />
 
           {savePill}
-          <Button size='sm' variant='secondary' onClick={onLeaveEdit}>
-            finish editing
+          {extra}
+          <Button
+            size='sm'
+            variant='secondary'
+            onClick={onLeaveEdit}
+            aria-label={leaveLabel ? 'close' : undefined}
+          >
+            {leaveLabel ?? 'finish editing'}
           </Button>
           <Button size='sm' variant='main' onClick={onSave} disabled={!canSave || saving}>
             {saving ? 'saving…' : 'save ⌘s'}
