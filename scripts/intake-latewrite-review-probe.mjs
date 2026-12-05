@@ -165,6 +165,16 @@ await page.route('http://probe.local/**', (route) =>
 let uploadN = 0;
 let uploadDelays = [];
 await page.route('http://stub.invalid/**', async (route) => {
+  // Большой кадр едет прямо в бакет (lib/direct-upload): presign и сам PUT — служебные шаги, а
+  // не отправка кадра. Считается то, что создаёт медиа: RPC или image-complete.
+  const path = new URL(route.request().url()).pathname;
+  if (path === '/api/uploads/presign') {
+    return route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ url: 'http://stub.invalid/bucket/obj', token: 't', headers: {} }),
+    });
+  }
+  if (path.startsWith('/bucket/')) return route.fulfill({ status: 200, body: '' });
   uploadN += 1;
   const d = uploadDelays[uploadN - 1] ?? 0;
   if (d) await new Promise((r) => setTimeout(r, d));

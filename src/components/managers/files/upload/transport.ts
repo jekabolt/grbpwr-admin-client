@@ -15,9 +15,23 @@
  * договором с чужим файлом, который никто не проверяет.
  */
 import { authHeaders } from 'api/auth-headers';
+import {
+  blobBase64,
+  complete,
+  DIRECT_MIN_BYTES,
+  DirectError,
+  DirectUnavailable,
+  presign,
+  putToBucket,
+} from 'lib/direct-upload';
 import { inMemoryBlob } from 'lib/upload-body';
 import { buildPreview } from '../utils/preview';
-import { UploadError, type UploadTransport } from './engine';
+import {
+  UploadError,
+  type UploadOutcome,
+  type UploadRequest,
+  type UploadTransport,
+} from './engine';
 
 const UPLOAD_PATH = '/api/files/upload';
 
@@ -49,6 +63,54 @@ interface UploadResponse {
   duplicates?: { id?: number; file_name?: string }[];
 }
 
+type UploadResult = UploadOutcome;
+
+function resultOf(parsed: UploadResponse): UploadResult {
+  return {
+    fileId: Number(parsed.file?.id ?? 0),
+    duplicates: (parsed.duplicates ?? [])
+      .filter((d) => Number(d.id) > 0)
+      .map((d) => ({ id: Number(d.id), name: d.file_name ?? '' })),
+  };
+}
+
+/**
+ * A large file goes straight to the bucket (lib/direct-upload): Safari stalls large POSTs to the
+ * API. `null` = the direct road is closed here (old API, bucket refuses the origin) and nothing
+ * was recorded: the caller sends the old multipart POST.
+ */
+async function uploadDirect(
+  body: Blob,
+  args: UploadRequest<File, Blob>,
+): Promise<UploadResult | null> {
+  const { source, name, preview, topicIds, newTopics, onProgress, signal } = args;
+  try {
+    const ticket = await presign(
+      'library',
+      { name, type: source.type || body.type, size: body.size },
+      signal,
+    );
+    await putToBucket(ticket, body, { onProgress, signal });
+    const parsed = await complete<UploadResponse>(
+      '/api/files/upload-complete',
+      {
+        token: ticket.token,
+        file_name: name,
+        topic_ids: topicIds,
+        new_topics: newTopics,
+        ...(preview ? { preview_b64: await blobBase64(preview) } : {}),
+      },
+      signal,
+    );
+    return resultOf(parsed);
+  } catch (e) {
+    if (e instanceof DirectUnavailable) return null;
+    if (signal.aborted) throw new UploadError(0, 'aborted');
+    if (e instanceof DirectError) throw new UploadError(e.status, e.message);
+    throw new UploadError(0, 'connection dropped');
+  }
+}
+
 function errorText(status: number, body: string): string {
   try {
     const parsed = JSON.parse(body) as { error?: string };
@@ -62,7 +124,8 @@ function errorText(status: number, body: string): string {
 export const browserUploadTransport: UploadTransport<File, Blob> = {
   buildPreview: (source) => buildPreview(source),
 
-  async upload({ source, name, preview, topicIds, newTopics, onProgress, signal }) {
+  async upload(args) {
+    const { source, name, preview, topicIds, newTopics, onProgress, signal } = args;
     // Байты файла — из памяти, а не с диска: иначе Safari 26.5–26.6 шлёт multipart без
     // содержимого файла и край отвечает 408 (см. lib/upload-body).
     let body: Blob;
@@ -70,6 +133,10 @@ export const browserUploadTransport: UploadTransport<File, Blob> = {
       body = await inMemoryBlob(source);
     } catch {
       throw new UploadError(400, "couldn't read the file");
+    }
+    if (body.size >= DIRECT_MIN_BYTES) {
+      const direct = await uploadDirect(body, args);
+      if (direct) return direct;
     }
     return new Promise((resolve, reject) => {
       const meta = JSON.stringify({
@@ -128,12 +195,7 @@ export const browserUploadTransport: UploadTransport<File, Blob> = {
           );
           return;
         }
-        resolve({
-          fileId: Number(parsed.file?.id ?? 0),
-          duplicates: (parsed.duplicates ?? [])
-            .filter((d) => Number(d.id) > 0)
-            .map((d) => ({ id: Number(d.id), name: d.file_name ?? '' })),
-        });
+        resolve(resultOf(parsed));
       };
       // status 0: связь оборвалась. Тот же код приходит на потолок размера тела в
       // инфраструктуре — поэтому у `lost` в тексте оставлено место обеим причинам.
