@@ -116,6 +116,31 @@ function check(
 }
 
 /** The worst point of a block's failure, placed in the box of its written line. */
+/**
+ * The stretches of a closed ring's samples over `limit` (−1 = not measured, a break), each by
+ * the index of its worst sample, worst first. A stretch across the ring's seam is one.
+ */
+export function overRuns(dev: readonly number[], limit: number): number[] {
+  const n = dev.length;
+  const isOver = (i: number) => dev[i] > limit;
+  if (!n || !dev.some((_, i) => isOver(i))) return [];
+  // start just after a sample not over the limit, so no stretch is cut at the seam
+  const start = dev.every((_, i) => isOver(i)) ? 0 : (dev.findIndex((_, i) => !isOver(i)) + 1) % n;
+  const worst: number[] = [];
+  let cur = -1;
+  for (let k = 0; k < n; k++) {
+    const i = (start + k) % n;
+    if (isOver(i)) {
+      if (cur < 0 || dev[i] > dev[cur]) cur = i;
+    } else if (cur >= 0) {
+      worst.push(cur);
+      cur = -1;
+    }
+  }
+  if (cur >= 0) worst.push(cur);
+  return worst.sort((a, b) => dev[b] - dev[a]);
+}
+
 export function placeOf(
   block: string,
   ring: readonly PtMm[] | undefined,
@@ -485,8 +510,11 @@ export function g3g4(
      * in p95/max; its length is named in the note and is G3's matter.
      */
     const bare: boolean[] = [];
+    // per sample, its measured distance; −1 where it is not measured (excused, no print)
+    const dev: number[] = [];
     const samples = sampleAlong(line, true, 0.5);
     for (const p of samples) {
+      dev.push(-1);
       const foot = wallIdx.nearestFoot(p, 20);
       let dw = foot.d;
       if (dw > snap && chordIdx && chordIdx.nearest(p, snap) <= snap) {
@@ -508,6 +536,7 @@ export function g3g4(
         continue;
       }
       bare.push(false);
+      dev[dev.length - 1] = dw;
       d.push(dw);
       if (!far || dw > far.d) far = { p, d: dw };
     }
@@ -534,13 +563,24 @@ export function g3g4(
     worstMax = Math.max(worstMax, mx);
     if (!(p95 <= p95Max) || !(mx <= PATIMPORT.hausdorffMaxMm)) {
       if (!hd.includes(b.block)) hd.push(b.block);
-      // the farthest written point; ∞ = no drawn wall within 20 mm of it
-      const pl = far
-        ? placeOf(b.block, line, far.p, far.d, 'farthest point of the written line')
-        : null;
-      if (pl) places4.push(pl);
+      // One place per stretch of the cut over the limit, worst first: a false far value on one
+      // edge must not hide a real one elsewhere (Harrington FP 38: 28.8 mm on CF over a 1.6 mm
+      // corner). Only p95 over its limit: the farthest written point. ∞ = no drawn wall within
+      // 20 mm of it.
+      const over = overRuns(dev, PATIMPORT.hausdorffMaxMm);
+      const spots = over.length
+        ? over.map((i) => ({ p: samples[i], d: dev[i] }))
+        : far
+          ? [far]
+          : [];
+      const pls = spots.flatMap((f) => {
+        const pl = placeOf(b.block, line, f.p, f.d, 'farthest point of the written line');
+        return pl ? [pl] : [];
+      });
+      places4.push(...pls);
+      const pl = pls[0];
       notes4.push(
-        `${b.block}: p95 ${p95.toFixed(3)} max ${Number.isFinite(mx) ? mx.toFixed(3) : '∞'} mm${pl ? ` (${placeWords(pl)})` : ''}`,
+        `${b.block}: p95 ${p95.toFixed(3)} max ${Number.isFinite(mx) ? mx.toFixed(3) : '∞'} mm${pl ? ` (${placeWords(pl)})` : ''}${pls.length > 1 ? `, ${pls.length} places over ${PATIMPORT.hausdorffMaxMm} mm` : ''}`,
       );
     }
   }
