@@ -140,6 +140,11 @@ describe('G4 tells a cut off the print from a print that stops', () => {
     const [, c4] = g3g4(await ctxOf(job(), () => shortCorner(3)));
     expect(c4.ok).toBe(true);
     expect(c4.note).toMatch(/no print under the cut: (5\.[5-9]|6\.0) mm/);
+    // the stretch is a place for the eye even though G4 passed: its length and its middle
+    expect(c4.noPrint?.length).toBe(1);
+    expect(c4.noPrint![0].mm).toBeGreaterThanOrEqual(5.5);
+    expect(c4.noPrint![0].what).toBe('no print under the cut');
+    expect(c4.toConfirm).toBeUndefined();
   });
 
   it('the same corner cut by a 3 mm chord inside the bare stretch: G4 cannot see it', async () => {

@@ -54,6 +54,7 @@ import {
   g23,
   g24,
   g25,
+  g27,
   g2From,
   g3g4,
   g5,
@@ -231,6 +232,7 @@ export function createRunGate(
       g22(ctx),
       g24(ctx),
       g25(ctx),
+      g27(ctx),
       ...(expect.sheets ? [g23(ctx)] : []),
     ];
     // STAGE 5: the soft checks the operator confirmed on this very cut pass as warnings
@@ -475,7 +477,7 @@ function embeddable(r: GateReport): GateReport {
   // the wizard's fields stay out of the file: the manifest reader keeps only its own keys, and the
   // places are said in the note (G13 compares what it reads back with what it wrote)
   const working = (c: GateCheck) =>
-    c.shapeIssues || c.door || c.places || c.facts || c.toConfirm || c.confirmed;
+    c.shapeIssues || c.door || c.places || c.noPrint || c.facts || c.toConfirm || c.confirmed;
   if (!r.checks.some(working)) return r;
   return {
     ...r,
@@ -485,6 +487,7 @@ function embeddable(r: GateReport): GateReport {
         shapeIssues: _i,
         door: _d,
         places: _p,
+        noPrint: _n,
         facts: _f,
         toConfirm: _t,
         confirmed: _c,

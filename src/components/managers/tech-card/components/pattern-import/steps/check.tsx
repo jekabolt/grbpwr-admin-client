@@ -17,6 +17,7 @@ import type {
   DraftScope,
   GateCheck,
   GateCheckId,
+  GatePlace,
   GradeAnswer,
   GradeAsk,
   PieceSpec,
@@ -98,6 +99,10 @@ const CHECK: Record<GateCheckId, { what: string; fix: WizardStep | null }> = {
     what: 'every size of every piece is in the export, or is listed as not in the file',
     fix: 'pieces',
   },
+  'G27-simple-cut': {
+    what: 'every written cut is one closed outline that never crosses or touches itself',
+    fix: 'pieces',
+  },
   'G23-sheets': {
     what: 'every tile sheet of the file is in the export — no piece left out, twice or in halves',
     fix: 'pieces',
@@ -159,6 +164,15 @@ export function CheckStep({
   const identityOf = (block: string) =>
     scope?.manifest.blocks.find((b) => b.block === block)?.identity ?? identityOfBlock(block);
   const toConfirm = report ? piecesToConfirm(report.checks, identityOf) : [];
+  // G4's stretches with no print under the cut, by piece — for the eye, passed or not
+  const noPrint = noPrintByPiece(report?.checks ?? [], identityOf);
+  const openPlace = (check: GateCheckId, block: string, place: GatePlace | null) => {
+    const c = report?.checks.find((x) => x.id === check && (x.blocks.includes(block) || x.noPrint));
+    if (!c || !onFixInPieces) return;
+    const one: GateCheck = { ...c, blocks: [block], places: place ? [place] : [] };
+    const f = focusFromGate(one, CHECK[c.id].what, specs);
+    if (f) onFixInPieces(f);
+  };
   const gradeOpen = session.semantics ? openGradeAsks(session.semantics) : [];
   const open = openQuestions(scope?.target.scopeKey ?? null, failing, gradeOpen);
   const openKeys = new Set(open.map((q) => q.key));
@@ -670,20 +684,17 @@ export function CheckStep({
                   rows={toConfirm}
                   name={(id) => pieceName(id, allPieces)}
                   busy={busy}
-                  onOpen={(check, block, place) => {
-                    const c = report.checks.find((x) => x.id === check && x.blocks.includes(block));
-                    if (!c) return;
-                    const one: GateCheck = {
-                      ...c,
-                      blocks: [block],
-                      places: place ? [place] : [],
-                    };
-                    const f = onFixInPieces ? focusFromGate(one, CHECK[c.id].what, specs) : null;
-                    if (f) onFixInPieces!(f);
-                  }}
+                  onOpen={openPlace}
                   onConfirm={(row) =>
                     void api.confirmChecks(scope.target.scopeKey, confirmationOf(row, new Date()))
                   }
+                />
+              )}
+              {noPrint.length > 0 && (
+                <NoPrintPieces
+                  rows={noPrint}
+                  name={(id) => pieceName(id, allPieces)}
+                  onOpen={(place) => openPlace('G4-hausdorff', place.block, place)}
                 />
               )}
               {current ? (
@@ -768,6 +779,62 @@ export function CheckStep({
         </Panel>
       }
     />
+  );
+}
+
+/** G4's no-print stretches grouped by piece, in first-named order. */
+function noPrintByPiece(
+  checks: readonly GateCheck[],
+  identityOf: (block: string) => string,
+): { identity: string; places: GatePlace[] }[] {
+  const out = new Map<string, GatePlace[]>();
+  for (const c of checks)
+    for (const p of c.noPrint ?? []) {
+      const id = identityOf(p.block);
+      out.set(id, [...(out.get(id) ?? []), p]);
+    }
+  return [...out].map(([identity, places]) => ({ identity, places }));
+}
+
+/**
+ * Where the print stops under the written cut, per piece — information, not a block nor a thing to
+ * confirm. A corner clipped inside such a stretch is invisible to every distance check, so the
+ * operator's eye is shown where to look (b9, 5 Dec 2026).
+ */
+function NoPrintPieces({
+  rows,
+  name,
+  onOpen,
+}: {
+  rows: readonly { identity: string; places: GatePlace[] }[];
+  name: (identity: string) => string;
+  onOpen: (place: GatePlace) => void;
+}) {
+  return (
+    <Fold label={`no print under the cut · ${plural(rows.length, 'piece')}`}>
+      <span className='flex flex-col gap-2' data-testid='check-no-print'>
+        {rows.map((r) => (
+          <span key={r.identity} className='flex flex-col gap-0.5'>
+            <Text size='micro' component='p'>
+              {r.identity} - {name(r.identity)}: {plural(r.places.length, 'place')}
+            </Text>
+            {r.places.map((p, i) => (
+              <button
+                key={`${p.block}-${i}`}
+                type='button'
+                className='self-start text-left'
+                data-testid='check-no-print-place'
+                onClick={() => onOpen(p)}
+              >
+                <Text size='micro' variant='label' component='span' className='underline'>
+                  {p.block} · {p.mm ?? '?'} mm {placeWords(p)}
+                </Text>
+              </button>
+            ))}
+          </span>
+        ))}
+      </span>
+    </Fold>
   );
 }
 

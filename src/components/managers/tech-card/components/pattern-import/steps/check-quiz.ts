@@ -194,5 +194,6 @@ export const CHECK_ASK: Record<GateCheckId, string> = {
   'G22-identity': 'size off its line',
   'G24-one-piece': 'two pieces, one outline',
   'G25-sizes-kept': 'size missing from a piece',
+  'G27-simple-cut': 'cut crosses itself',
   'G23-sheets': 'tile sheet missing',
 };

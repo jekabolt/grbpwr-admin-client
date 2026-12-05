@@ -47,6 +47,7 @@ import {
 } from '../write/plan';
 import { identityProblem } from '../manifest/identity';
 import { cutPrint } from './confirm';
+import { ringSelfHits } from './simple-ring';
 import { f0Off } from '../pieces/identity';
 import { SIZE_RUN, sizeRunProblems } from '../pieces/gfit/silent';
 import { GFIT_REPAIR } from '../pieces/gfit/repair';
@@ -332,6 +333,7 @@ export function g3g4(
   const places3: GatePlace[] = [];
   const places4: GatePlace[] = [];
   const bareNotes: string[] = [];
+  const noPrint4: GatePlace[] = [];
   /** Blocks failing for a geometric fact (no written line, a spike): never confirmable. */
   const facts: string[] = [];
   for (const b of ctx.blocks) {
@@ -509,6 +511,11 @@ export function g3g4(
       bareNotes.push(
         `${b.block}: no print under the cut: ${noPrint.totalMm.toFixed(1)} mm (longest ${noPrint.longestMm.toFixed(1)} mm${pl ? ` ${placeWords(pl)}` : ''})`,
       );
+      for (const r of noPrint.runs) {
+        const at = samples[r.mid];
+        const p = at ? placeOf(b.block, line, at, r.mm, 'no print under the cut') : null;
+        if (p) noPrint4.push(p);
+      }
     }
     if (excused) {
       excusedMm += excused * 0.5;
@@ -573,7 +580,11 @@ export function g3g4(
   };
   return [
     withFacts(places3.length ? { ...c3, places: places3 } : c3),
-    withFacts(places4.length ? { ...c4, places: places4 } : c4),
+    withFacts({
+      ...c4,
+      ...(places4.length ? { places: places4 } : {}),
+      ...(noPrint4.length ? { noPrint: noPrint4 } : {}),
+    }),
   ];
 }
 
@@ -596,21 +607,39 @@ function freeEnds(walls: readonly (readonly PtMm[])[], i: number): [boolean, boo
   return w.length < 2 ? [false, false] : [free(w[0], w[w.length - 1]), free(w[w.length - 1], w[0])];
 }
 
-/** Of the closed loop of samples (0.5 mm apart): total and longest contiguous bare length. */
+/**
+ * Of the closed loop of samples (0.5 mm apart): total and longest contiguous bare length, and every
+ * run (its length and middle sample), longest first.
+ */
 function bareRuns(
   bare: readonly boolean[],
   n: number,
-): { totalMm: number; longestMm: number; longestMid: number } {
+): {
+  totalMm: number;
+  longestMm: number;
+  longestMid: number;
+  runs: { mm: number; mid: number }[];
+} {
   const step = 0.5;
   const total = bare.filter(Boolean).length;
-  if (!total) return { totalMm: 0, longestMm: 0, longestMid: -1 };
-  if (total === bare.length) return { totalMm: total * step, longestMm: total * step, longestMid: 0 };
+  if (!total) return { totalMm: 0, longestMm: 0, longestMid: -1, runs: [] };
+  if (total === bare.length)
+    return {
+      totalMm: total * step,
+      longestMm: total * step,
+      longestMid: 0,
+      runs: [{ mm: total * step, mid: 0 }],
+    };
   // start the walk just after a covered sample so a run across the seam is counted whole
   const start = bare.findIndex((x) => !x) + 1;
   let best = 0;
   let bestFrom = 0;
   let run = 0;
   let from = 0;
+  const runs: { mm: number; mid: number }[] = [];
+  const close = () => {
+    if (run) runs.push({ mm: run * step, mid: (from + Math.floor(run / 2)) % Math.max(1, n) });
+  };
   for (let k = 0; k < bare.length; k++) {
     const i = (start + k) % bare.length;
     if (bare[i]) {
@@ -620,12 +649,17 @@ function bareRuns(
         best = run;
         bestFrom = from;
       }
-    } else run = 0;
+    } else {
+      close();
+      run = 0;
+    }
   }
+  close();
   return {
     totalMm: total * step,
     longestMm: best * step,
     longestMid: (bestFrom + Math.floor(best / 2)) % Math.max(1, n),
+    runs: runs.sort((a, b) => b.mm - a.mm),
   };
 }
 
@@ -1502,6 +1536,62 @@ export function g25(ctx: GateCtx): GateCheck {
     pairs,
     null,
   );
+}
+
+// ── G27 ────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * G27 (owner's plan, stage 5 — unconditional, never confirmable): every block's layer 1 is ONE
+ * closed polyline that neither crosses nor touches itself, on the raw vertices of the file (the
+ * card's parse would hide a self-crossing loop — gate/simple-ring.ts). A block with nothing on
+ * layer 1 is G25's matter.
+ */
+export function g27(ctx: GateCtx): GateCheck {
+  const failed: string[] = [];
+  const notes: string[] = [];
+  const places: GatePlace[] = [];
+  let rings = 0;
+  for (const b of ctx.blocks) {
+    // lines only: the AAMA text of the block (name, size, quantity) sits on layer 1 too
+    const ents = onLayer(rawOf(ctx, b.block), LAYERS.cut).filter(
+      (e) => isPoly(e) || e.type === 'LINE',
+    );
+    if (!ents.length) continue;
+    const closed = ents.filter((e) => isPoly(e) && e.closed);
+    rings += closed.length;
+    if (ents.length !== 1 || closed.length !== 1) {
+      failed.push(b.block);
+      notes.push(
+        `${b.block}: layer 1 holds ${ents.length} line(s), ${closed.length} closed — one closed ring expected`,
+      );
+      continue;
+    }
+    const ring = closed[0].pts;
+    const hits = ringSelfHits(ring);
+    if (!hits.length) continue;
+    failed.push(b.block);
+    const h = hits[0];
+    const pl = placeOf(
+      b.block,
+      ring,
+      h.at,
+      null,
+      `the cut ${h.kind === 'cross' ? 'crosses' : h.kind === 'fold' ? 'folds back on' : 'touches'} itself`,
+    );
+    places.push(pl);
+    notes.push(
+      `${b.block}: the cut is not a simple ring — ${hits.length}${hits.length >= 5 ? '+' : ''} place(s), first ${h.kind} ${placeWords(pl)} (segments ${h.i}, ${h.j} of ${ring.length} vertices)`,
+    );
+  }
+  const c = check(
+    'G27-simple-cut',
+    failed,
+    'block',
+    notes.join('; ') || `every written cut is one simple closed ring (${rings})`,
+    rings,
+    null,
+  );
+  return places.length ? { ...c, places } : c;
 }
 
 // ── G10 ────────────────────────────────────────────────────────────────────────────────────

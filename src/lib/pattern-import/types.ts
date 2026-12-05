@@ -2924,7 +2924,12 @@ export type GateCheckId =
    * Owner's plan (4 Dec 2026), stage 1 — unconditional: every size of the file is, for every
    * graded piece, a cut on layer 1 read back from the DXF, or listed in `absentSizes`.
    */
-  | 'G25-sizes-kept';
+  | 'G25-sizes-kept'
+  /**
+   * Owner's plan, stage 5 — unconditional: every written cut is one simple closed ring on the raw
+   * vertices of the file (the card parser unions a self-crossing loop away; gate/simple-ring.ts).
+   */
+  | 'G27-simple-cut';
 
 /**
  * SILENT (G26, inside G22 / G8): the pieces-stage grade evidence of one written size block.
@@ -2983,6 +2988,13 @@ export type GateCheck = {
    * line, G4 the farthest written point, G5 the notch or grain end off the cut). Said in `note` too.
    */
   places?: GatePlace[];
+  /**
+   * G4: every stretch of written cut with no print under it (the drawn line stops, or nothing
+   * within 20 mm), passed or not — `mm` = the stretch's length, `at` = its middle. Information for
+   * the operator's eye, never a block nor a thing to confirm: a corner clipped inside such a
+   * stretch is invisible to G4 (oahu-run-journal.md).
+   */
+  noPrint?: GatePlace[];
   /** SHAPE-KINK: the G5 one-shape hold, per held size (the check step's fixShape / dropSize). */
   shapeIssues?: ShapeIssue[];
   /**
