@@ -103,20 +103,9 @@ import {
   newFolderFirst,
 } from './folders';
 import { Headline } from './headline';
-import { DropGhost, MoveTarget, UploadRow, UploadTile } from './upload-tiles';
+import { MoveTarget, UploadRow, UploadTile } from './upload-tiles';
 import { LibraryToolbar } from './library-toolbar';
 import { useDragAutoScroll } from './use-drag-scroll';
-
-/** While files are held over, everything after the N ghosts steps back (static for Tailwind). */
-const DIM_AFTER = [
-  '',
-  '[&>*:nth-child(n+2)]:opacity-40',
-  '[&>*:nth-child(n+3)]:opacity-40',
-  '[&>*:nth-child(n+4)]:opacity-40',
-  '[&>*:nth-child(n+5)]:opacity-40',
-  '[&>*:nth-child(n+6)]:opacity-40',
-  '[&>*:nth-child(n+7)]:opacity-40',
-];
 
 /**
  * The contract between the library page (C1) and the pickers (C2). Frozen in P0 (02-DESIGN §6):
@@ -685,7 +674,8 @@ export function LibraryBrowser({
   };
 
   // ---- drag tiles and folders onto a folder or a crumb ----
-  const canDrag = page && mayWrite && !phone;
+  // The phone too (owner 05.12): a long press lifts the tile, the targets float at the bottom.
+  const canDrag = page && mayWrite;
   const parentOf = useCallback((id: number) => byId.get(id)?.parentId, [byId]);
   /** Rows by one move, folders one by one; answers how many things moved. */
   const movePayload = async (payload: DragPayload, target: number) => {
@@ -915,7 +905,6 @@ export function LibraryBrowser({
     here.children.length === 0 &&
     !narrowed &&
     !pending.length &&
-    !dropCount &&
     !creatingFolder;
 
   const searchInput = (
@@ -1097,18 +1086,17 @@ export function LibraryBrowser({
   const pendingTiles = pending.map((p) => (
     <UploadTile key={p.key} upload={p} onRemove={() => uploader.dismiss(p.key)} />
   ));
-  // Held over: where the files will land, before the grid, the rest of it stepping back.
-  const dropGhosts = Array.from({ length: Math.min(dropCount, phone ? 2 : 6) }, (_, i) => (
-    <DropGhost key={`drop-${i}`} />
-  ));
-  // A tile dragged inside the library: a new folder, and one level up when inside a folder.
+  // A tile dragged inside the library: floating targets pinned over the bottom of the screen —
+  // a new folder, the last folder made, and one level up inside a folder. Nothing enters the grid.
   const moveTargets: ReactElement[] = [];
   if (dragging && canDrag) {
+    const up = here ? here.parentId ?? 0 : undefined;
     if (loc !== 'unfiled' && !creatingFolder)
       moveTargets.push(
         <MoveTarget
           key='move-new'
           plus
+          phone={phone}
           label='new folder'
           drop={{
             accepts: () => !!draggingRef.current,
@@ -1122,16 +1110,35 @@ export function LibraryBrowser({
           }}
         />,
       );
-    if (here) {
-      const up = here.parentId ?? 0;
+    let last: FolderNode | undefined;
+    for (const n of byId.values())
+      if (
+        n.id !== loc &&
+        n.id !== up &&
+        (!last || n.id > last.id) &&
+        canDropOn(dragging, n.id, parentOf)
+      )
+        last = n;
+    if (last) {
+      const id = last.id;
+      moveTargets.push(
+        <MoveTarget
+          key='move-last'
+          phone={phone}
+          label={last.name || 'folder'}
+          drop={{ accepts: () => accepts(id), onDrop: () => void dropInto(id) }}
+        />,
+      );
+    }
+    if (up !== undefined)
       moveTargets.push(
         <MoveTarget
           key='move-up'
+          phone={phone}
           label={`up · ${up ? byId.get(up)?.name ?? 'folder' : 'library'}`}
           drop={{ accepts: () => accepts(up), onDrop: () => void dropInto(up) }}
         />,
       );
-    }
   }
   const uploadDoor = !page && canUpload && (
     <DoorTile key='upload-door' onClick={openPicker}>
@@ -1226,8 +1233,6 @@ export function LibraryBrowser({
     const tabRoom = folderTiles.length ? 'gap-y-4 pt-2.5' : undefined;
     if (view === 'list') {
       const doors = [
-        ...dropGhosts,
-        ...moveTargets,
         ...newFolderFirst(
           newFolderTile,
           [uploadDoor].filter((item): item is ReactElement => !!item),
@@ -1250,12 +1255,10 @@ export function LibraryBrowser({
       newFolderTile,
       [...folderTiles, uploadDoor].filter((item): item is ReactElement => !!item),
     );
-    const ahead = [...dropGhosts, ...moveTargets];
-    if (noRows && !lead.length && !ahead.length) return narrowed ? nothing : null;
+    if (noRows && !lead.length) return narrowed ? nothing : null;
     return (
       <div ref={gridRef} className='flex flex-col gap-3'>
-        <Tiles min={gridMin} className={`${tabRoom ?? ''} ${DIM_AFTER[dropGhosts.length] ?? ''}`}>
-          {ahead}
+        <Tiles min={gridMin} className={tabRoom}>
           {lead}
           {pendingTiles}
           {itemTiles}
@@ -1487,6 +1490,15 @@ export function LibraryBrowser({
             onDelete={(f) => void deleteFolder(f.id)}
           />
         </>
+      )}
+      {moveTargets.length > 0 && (
+        <div
+          className={`pointer-events-none fixed z-[var(--z-popover)] flex justify-center gap-2 ${
+            phone ? 'inset-x-2 bottom-2' : 'inset-x-4 bottom-6'
+          }`}
+        >
+          {moveTargets}
+        </div>
       )}
       {/* Held at the top edge: a 2px rail says «hold to jump up». No line while idle. */}
       {dragging && topHot && (
