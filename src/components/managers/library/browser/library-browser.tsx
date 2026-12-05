@@ -1314,6 +1314,7 @@ export function LibraryBrowser({
     />
   );
 
+  const phoneStatus = selecting ? null : uploadStatus('h-10 shrink-0 px-2');
   const phoneLayout = (
     <div className={`flex flex-col gap-2.5 ${bulk ? 'pb-16' : ''}`}>
       {headline}
@@ -1334,17 +1335,18 @@ export function LibraryBrowser({
           onNewFolder={canNewFolder ? () => setCreatingFolder('empty') : undefined}
           onNewNote={onNewNote}
         >
-          {uploadStatus('h-10 shrink-0 px-2')}
-          {mayWrite && (
-            <Button
-              variant='secondary'
-              size='sm'
-              className='h-10 shrink-0 px-2'
-              onClick={() => (selecting ? exitSelect() : setSelecting(true))}
-            >
-              {selecting ? 'done' : 'select'}
-            </Button>
-          )}
+          {/* The phone row is full: while files go, their state takes the place of «select». */}
+          {phoneStatus ??
+            (mayWrite && (
+              <Button
+                variant='secondary'
+                size='sm'
+                className='h-10 shrink-0 px-2'
+                onClick={() => (selecting ? exitSelect() : setSelecting(true))}
+              >
+                {selecting ? 'done' : 'select'}
+              </Button>
+            ))}
         </LibraryToolbar>
       ) : (
         pickBar
