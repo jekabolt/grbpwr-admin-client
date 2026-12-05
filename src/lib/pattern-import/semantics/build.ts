@@ -2072,11 +2072,12 @@ function buildForMaterial(
       // the operator's two clicks win over a found grain (the details step shows theirs, and a
       // found grain the gate refuses — G18, lettering — has no other way out)
       let grain: GrainFeature | null = null;
-      if (opGrain)
+      const opFit = opGrain ? operatorGrainOn(opGrain, cut) : null;
+      if (opGrain && opFit)
         grain = {
           kind: 'grain',
-          a: opGrain.a,
-          b: opGrain.b,
+          a: opFit[0],
+          b: opFit[1],
           angleDeg:
             (Math.atan2(opGrain.b.y - opGrain.a.y, opGrain.b.x - opGrain.a.x) * 180) / Math.PI,
           origin: 'operator',
@@ -3188,3 +3189,14 @@ export const buildPieceSpecs: BuildPieceSpecsFn = (input, progress) =>
 
 /** Closest point helper re-exported for the probe (notch-on-cut checks). */
 export { closestOnPolyline };
+
+/**
+ * The operator's grainline on one size: the direction is theirs, the place is this size's cut. A
+ * line set on one size (the one-click axis goes through the largest) moves across this size's cut
+ * as the family grain does (fitGrainInside) — nested sizes do not share one place (Oahu belt: the
+ * strips of 00-0 and 2-4 end below the largest strip's middle). A line no fit keeps is left as set,
+ * for G5 to name.
+ */
+export function operatorGrainOn(line: { a: PtMm; b: PtMm }, cut: readonly PtMm[]): [PtMm, PtMm] {
+  return fitGrainInside(line.a, line.b, [cut]) ?? [line.a, line.b];
+}
