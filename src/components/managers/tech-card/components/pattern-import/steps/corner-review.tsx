@@ -435,6 +435,17 @@ function CornerEditor({
         {result?.remaining != null &&
           ` · Preview issues ${base.guard.issues.length} → ${result.remaining}`}
       </p>
+      {!busy && !!result?.left?.length && (
+        <p>
+          Not kept because of:{' '}
+          {result.left
+            .map(
+              (f) =>
+                `${guardLabels[f.kind]}${f.mm != null ? ` ${f.mm.toFixed(2)} mm` : ''} (${f.why})`,
+            )
+            .join('; ')}
+        </p>
+      )}
       <div className='flex flex-wrap gap-2'>
         <Button
           variant='secondary'

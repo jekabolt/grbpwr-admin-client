@@ -1,6 +1,6 @@
 import type { PieceCandidate, PtMm } from 'lib/pattern-import/types';
 import { segNearest } from 'lib/pattern-import/pieces/geom';
-import type { Fault } from 'lib/pattern-import/pieces/guard/geometry';
+import { faultWords, type Fault } from 'lib/pattern-import/pieces/guard/geometry';
 
 /** A refusal in a row's few words; the whole of REFUSED is the row's title. */
 export const REFUSED_SHORT: Record<NonNullable<PieceCandidate['gradeRefusal']>, string> = {
@@ -9,15 +9,7 @@ export const REFUSED_SHORT: Record<NonNullable<PieceCandidate['gradeRefusal']>, 
   'grade-ambiguous': 'two size layouts fit',
 };
 
-export const guardLabels = {
-  corner_miss: 'missed corner',
-  corner_over: 'corner overshoot',
-  corner_blind: 'verify size at corner',
-  jump: 'on another size',
-  own: 'verify stroke ownership',
-  spur: 'sharp turns',
-  jog: 'sideways step',
-};
+export const guardLabels = faultWords;
 
 type ReviewLocation = { issue: number; indices: number[]; label: string };
 

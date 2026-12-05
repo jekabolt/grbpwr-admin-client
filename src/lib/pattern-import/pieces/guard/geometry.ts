@@ -10,6 +10,19 @@ export type Fault = {
   mm?: number;
 };
 
+/** A fault in the operator's few words (the review list and a refused section say the same). */
+export const faultWords: Record<Fault['kind'], string> = {
+  corner_miss: 'missed corner',
+  corner_over: 'corner overshoot',
+  corner_blind: 'verify size at corner',
+  jump: 'on another size',
+  own: 'verify stroke ownership',
+  spur: 'sharp turns',
+  jog: 'sideways step',
+};
+export const describeFault = (f: Fault) =>
+  `${faultWords[f.kind]}${f.mm != null ? ` ${f.mm.toFixed(2)} mm` : ''} at (${f.at.x.toFixed(1)}, ${f.at.y.toFixed(1)})`;
+
 // Keep every source vertex. The frozen measure divides each segment independently.
 export function samples(line: readonly PtMm[], step: number, closed: boolean) {
   const out: PtMm[] = [];

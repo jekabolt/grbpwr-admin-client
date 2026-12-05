@@ -15,6 +15,7 @@ import { holeHit, holeCuts } from '../holes';
 import { signedArea, segIntersect, segNearest } from '../geom';
 import { cross, dist, median, sub, unit } from '../grade/vec';
 import { prepareGuard, type GuardVerdict } from '../guard';
+import { describeFault, type Fault } from '../guard/geometry';
 
 export type CornerBase = { points: PtMm[]; guard: GuardVerdict };
 export type CornerSelection = {
@@ -42,7 +43,41 @@ export type CornerPreview = {
   vertex?: PtMm;
   remaining?: number;
   strokeCount?: number;
+  /** Why a checked section is not kept: the faults that stop it, each with why it counts. */
+  left?: LeftFault[];
 };
+
+/** A fault that keeps a checked section out: it lies in the new section, it was not on the
+ *  outline before, or it is the very fault the section was drawn for. */
+export type LeftFault = Fault & { why: 'in the new section' | 'new' | 'the marked one' };
+
+/** A checked section that is not kept says why: the faults that stop it (in the new section,
+ *  new on the outline, or the marked fault still there), the first named with its size and place. */
+export function refusal(
+  verdict: GuardVerdict,
+  prior: Fault[],
+  patch: PtMm[],
+  issue: PtMm,
+): { remaining: number; left: LeftFault[]; error: string } {
+  const snap = PATIMPORT.snapMm;
+  const inPatch = (at: PtMm) =>
+    patch.slice(1).some((q, i) => segNearest(at, patch[i], q).d <= snap);
+  const left = verdict.issues.flatMap((f): LeftFault[] => {
+    if (inPatch(f.at)) return [{ ...f, why: 'in the new section' }];
+    const before = prior.filter((g) => g.kind === f.kind && dist(g.at, f.at) <= snap);
+    if (!before.length) return [{ ...f, why: 'new' }];
+    return before.every((g) => dist(g.at, issue) <= 1e-6) ? [{ ...f, why: 'the marked one' }] : [];
+  });
+  const remaining = verdict.issues.length;
+  const named = left[0];
+  const head = 'The whole outline still needs review';
+  const error = named
+    ? `${head}: ${describeFault(named)}, ${named.why}${left.length > 1 ? `; ${left.length - 1} more` : ''}.`
+    : verdict.status === 'not-judged'
+      ? `${head}: the outline could not be judged.`
+      : `${head}: ${remaining} of ${prior.length} warnings remain.`;
+  return { remaining, left, error };
+}
 
 export function nearestOnRing(ring: PtMm[], p: PtMm) {
   let index = 0,
@@ -388,7 +423,7 @@ export function previewCorner(
       )
     )
       return { ...view, points, verdict, remaining, localOnly: true };
-    return { ...view, remaining, error: 'The whole outline still needs review.' };
+    return { ...view, ...refusal(verdict, priorIssues, patch, selection.issue) };
   }
   if (selection.printed) {
     if (!layer) return empty;
