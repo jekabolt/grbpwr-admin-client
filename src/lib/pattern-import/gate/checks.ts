@@ -48,7 +48,7 @@ import { identityProblem } from '../manifest/identity';
 import { f0Off } from '../pieces/identity';
 import { SIZE_RUN, sizeRunProblems } from '../pieces/gfit/silent';
 import { GFIT_REPAIR } from '../pieces/gfit/repair';
-import { foldShapeProblem } from '../semantics/fold';
+import { foldShapeIssue } from '../semantics/fold';
 import {
   GRAIN_INSIDE_TOL_MM,
   GRAIN_PROPOSAL_MIN_MM,
@@ -893,9 +893,12 @@ export const OFFSET_HULL_RATIO = 0.995;
 export const OFFSET_HULL_SOURCE_MAX = 0.99;
 export const OFFSET_MAX_DEV_MM = 0.2;
 
-export function g6(ctx: GateCtx): GateCheck {
+export function g6(ctx: GateCtx): GateCheck[] {
   const failed: string[] = [];
   const notes: string[] = [];
+  /** Stage 2: 'run' refusals the operator overruled («unfold anyway») — a warning, not a block. */
+  const confirmed: string[] = [];
+  const confirmedNotes: string[] = [];
   let worstDev = 0;
   // E1a (D3): a fold the sheet claims but nobody resolved blocks the whole file, not just the piece
   for (const q of ctx.expect.openFolds ?? []) {
@@ -948,8 +951,16 @@ export function g6(ctx: GateCtx): GateCheck {
           bad(`fold line ends ${da.toFixed(2)}/${db.toFixed(2)} mm off the cut line`);
         // E1a: the written whole must be a believable unfold — symmetric about its fold line, simple,
         // no slot along the fold (a half mirrored across the wrong edge)
-        const why = foldShapeProblem(cut, [s.fold.a, s.fold.b]);
-        if (why) bad(`unfold: ${why}`);
+        const why = foldShapeIssue(cut, [s.fold.a, s.fold.b]);
+        // 'run' is the last test of foldShapeIssue: reaching it, every other shape test passed
+        if (
+          why?.kind === 'run' &&
+          spec.foldOverrule?.kind === 'run' &&
+          spec.foldOverrule.sizes.includes(s.sizeToken)
+        ) {
+          confirmed.push(b.block);
+          confirmedNotes.push(`${b.block}: unfold: ${why.detail} — confirmed by the operator`);
+        } else if (why) bad(`unfold: ${why.detail}`);
       }
     } else if (spec.unfoldedFold) bad('marked unfolded but carries no fold line');
     else if (spec.halfFold) bad('a half on fold carries no fold line');
@@ -1000,15 +1011,30 @@ export function g6(ctx: GateCtx): GateCheck {
     if (dev > OFFSET_MAX_DEV_MM)
       bad(`derived line deviates ${dev.toFixed(3)} mm from a ${allowance} mm parallel`);
   }
-  return check(
-    'G6-offset',
-    failed,
-    'block',
-    notes.join('; ') ||
-      'derived lines are mitred allowance offsets (1 loop, no hull collapse, sides parallel, corners = mitre or square cut)',
-    fmt(worstDev),
-    `1 loop, no self-intersection, hull < ${OFFSET_HULL_RATIO}, dev ≤ ${OFFSET_MAX_DEV_MM} mm from the mitred offset (limit ${MITER_LIMIT} × allowance)`,
-  );
+  const warn = confirmed.length
+    ? [
+        check(
+          'G6-offset',
+          confirmed,
+          'warn',
+          confirmedNotes.join('; '),
+          null,
+          "the operator's «unfold anyway» lifts only the 'run' check",
+        ),
+      ]
+    : [];
+  return [
+    check(
+      'G6-offset',
+      failed,
+      'block',
+      notes.join('; ') ||
+        'derived lines are mitred allowance offsets (1 loop, no hull collapse, sides parallel, corners = mitre or square cut)',
+      fmt(worstDev),
+      `1 loop, no self-intersection, hull < ${OFFSET_HULL_RATIO}, dev ≤ ${OFFSET_MAX_DEV_MM} mm from the mitred offset (limit ${MITER_LIMIT} × allowance)`,
+    ),
+    ...warn,
+  ];
 }
 
 // ── G7 ─────────────────────────────────────────────────────────────────────────────────────

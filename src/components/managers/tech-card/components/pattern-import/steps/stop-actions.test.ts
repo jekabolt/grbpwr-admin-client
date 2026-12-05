@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { PieceCandidate, PieceFamily } from 'lib/pattern-import/types';
 
-import { cutlistActions, detailsFamilies, stopActions, type Stop } from './stop-actions';
+import {
+  cutlistActions,
+  detailsFamilies,
+  foldMissActions,
+  stopActions,
+  type Stop,
+} from './stop-actions';
 
 const stops: Stop[] = [
   { kind: 'cutlist', pieces: [] },
@@ -15,6 +21,8 @@ const stops: Stop[] = [
       { seed: 2, unfolded: false },
     ],
   },
+  { kind: 'fold-miss', miss: {} },
+  { kind: 'fold-miss', miss: { overrule: { kind: 'run', sizes: ['00-0'] } } },
 ];
 
 describe('stop → actions', () => {
@@ -32,6 +40,18 @@ describe('stop → actions', () => {
       { kind: 'unfold', seed: 1, on: true },
       { kind: 'list-right' },
     ]);
+  });
+});
+
+describe('the picked fold does not unfold', () => {
+  it("only the 'run' guess refused: the operator may unfold anyway, in every refused size", () => {
+    const a = foldMissActions({ overrule: { kind: 'run', sizes: ['00-0', '2-4'] } });
+    expect(a.map((x) => x.kind)).toEqual(['pick-again', 'not-fold', 'unfold-anyway']);
+    expect(a[2]).toEqual({ kind: 'unfold-anyway', sizes: ['00-0', '2-4'] });
+  });
+
+  it('a self-crossing unfold (no overrule) offers no unfold anyway', () => {
+    expect(foldMissActions({}).map((x) => x.kind)).toEqual(['pick-again', 'not-fold']);
   });
 });
 

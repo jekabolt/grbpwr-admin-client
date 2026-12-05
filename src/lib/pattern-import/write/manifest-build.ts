@@ -48,6 +48,9 @@ export function manifestPiece(p: PieceSpec): ManifestPiece {
   if (p.shapeFixes?.length) m.shapeFixes = p.shapeFixes.map((f) => ({ ...f }));
   // L13: the half on fold (its mirror line is in the block) — the card cuts it on the fold
   if (p.halfFold) m.halfFold = true;
+  // stage 2: the operator's «unfold anyway» against the 'run' check
+  if (p.foldOverrule)
+    m.foldOverrule = { kind: p.foldOverrule.kind, sizes: [...p.foldOverrule.sizes] };
   return m;
 }
 

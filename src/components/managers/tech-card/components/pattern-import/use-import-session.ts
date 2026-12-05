@@ -51,7 +51,12 @@ import {
   withAiNames,
 } from 'lib/pattern-import/ai/dxf-names';
 import { isKnownCode } from 'lib/pattern-import/dictionary/codes';
-import { PATIMPORT, shapeFixKey, type ShapeFixAction } from 'lib/pattern-import/types';
+import {
+  PATIMPORT,
+  shapeFixKey,
+  type SemanticsInput,
+  type ShapeFixAction,
+} from 'lib/pattern-import/types';
 import { shapeIssueOf, shapeSeedOf, type ShapeMoveResult } from './shape-moves';
 import { sheetLegendQuestion, sheetQuestion } from 'lib/pattern-import/pieces/sheets';
 import {
@@ -221,7 +226,7 @@ export type Inputs = {
    * Fold edges the operator picked (E1a); "not a fold" lives in `overrides[seed].unfoldedFold`.
    * `half`: export the half as drawn with the fold line marked (L13, owner decision 19.10 a).
    */
-  operatorFold: Partial<Record<SeedId, { a: PtMm; b: PtMm; half?: true }>>;
+  operatorFold: NonNullable<SemanticsInput['operatorFold']>;
   /** The unbound cutting-list entries the operator has seen named and checked (S5). */
   foldListChecked: string[];
   /** Names the operator confirmed or typed (AI suggestions below the threshold need one of the two). */

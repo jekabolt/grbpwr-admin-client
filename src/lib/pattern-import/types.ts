@@ -1879,6 +1879,13 @@ export type PieceSpec = {
    * Never set with `unfoldedFold`. In the manifest as `halfFold: true` (the card cuts it on the fold).
    */
   halfFold?: { evidence: string[] };
+  /**
+   * Stage 2: the operator unfolded across their picked fold although the 'run' check (fold.ts
+   * foldShapeIssue — the outline runs along the fold line past its end) refuses it, in `sizes`.
+   * G6 reports exactly that refusal as a warning «confirmed by the operator»; every other fold
+   * shape failure still blocks. In the manifest as `foldOverrule`.
+   */
+  foldOverrule?: { kind: 'run'; sizes: string[] };
   /** Number of this identity in one garment (both hands of a pair count 1 each). */
   piecesPerGarment: number;
   allowance: AllowanceDecision;
@@ -2072,7 +2079,22 @@ export type SemanticsInput = {
    * `FoldAsk.half`): no unfold — the half is exported as drawn with its fold edge (the edge matching
    * a..b in each size) as the mirror line.
    */
-  operatorFold?: Partial<Record<SeedId, { a: PtMm; b: PtMm; half?: true }>>;
+  operatorFold?: Partial<
+    Record<
+      SeedId,
+      {
+        a: PtMm;
+        b: PtMm;
+        half?: true;
+        /**
+         * Stage 2: unfold across this pick although the 'run' check (an outline running along the
+         * fold line past its end — "the wrong edge?") refuses it. Only offered when every size's
+         * unfold is otherwise a simple closed outline (`FoldMiss.overrule`).
+         */
+        despite?: 'run';
+      }
+    >
+  >;
   /**
    * Seeds the AI, reading the drawing, says are cut on fold (F10 `suggestion.onFold`) — the sheet's
    * words may be curves. Asked, never unfolded on that alone (E1a, D3).
@@ -2188,14 +2210,24 @@ export type FoldMiss = {
   refSize: string;
   /** The first size the fold does not hold in (sizes are checked in order; the check stops there). */
   size: string;
-  /** no-edge: no straight edge there matches (the loose match was tried); unfold: the unfold fails. */
-  kind: 'no-edge' | 'unfold';
+  /**
+   * no-edge: no straight edge there matches (the loose match was tried); unfold: the unfold fails;
+   * fold-cut: the picked edge has a cut deeper than FOLD_LOOSE_TOL_MM between its ends (`problem`
+   * says how deep and where) — a fold is straight, so not this edge.
+   */
+  kind: 'no-edge' | 'unfold' | 'fold-cut';
   /** unfold: why the unfold is not a believable piece. */
   problem: string | null;
   /** The operator's pick; null = the fold line is drawn in the source (a pick does not replace it). */
   picked: { a: PtMm; b: PtMm } | null;
   /** Straight outline edges of the reference size a half could be unfolded across, longest first. */
   edges: FoldAsk['edges'];
+  /**
+   * Stage 2: only the 'run' heuristic refuses the pick, in these sizes; every size unfolds to a
+   * simple closed outline — the operator may unfold anyway (`operatorFold[seed].despite`). Absent
+   * for any other refusal (a self-crossing unfold is never overruled).
+   */
+  overrule?: { kind: 'run'; sizes: string[] };
 };
 
 /**
@@ -2717,6 +2749,8 @@ export type ManifestPiece = {
   shapeFixes?: ShapeFixRecord[];
   /** L13: the half is drawn, its fold line the block's mirror line — the card cuts it on the fold. */
   halfFold?: true;
+  /** Stage 2: the operator unfolded across the pick despite the 'run' check (PieceSpec). */
+  foldOverrule?: { kind: 'run'; sizes: string[] };
 };
 
 export type ManifestBlock = {

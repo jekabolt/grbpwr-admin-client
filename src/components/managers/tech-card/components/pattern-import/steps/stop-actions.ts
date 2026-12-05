@@ -3,7 +3,7 @@
 // stage 2). The cards render their buttons from these lists, so a test on a list is a test on the
 // card.
 import { hasCut } from 'lib/pattern-import/pieces/operator-cut';
-import type { PieceFamily, SeedId } from 'lib/pattern-import/types';
+import type { FoldMiss, PieceFamily, SeedId } from 'lib/pattern-import/types';
 
 /** The cutting list names pieces cut on fold that no piece is marked as. */
 export type CutlistAction =
@@ -21,12 +21,38 @@ export function cutlistActions(
   ];
 }
 
-export type Stop = { kind: 'cutlist'; pieces: readonly { seed: SeedId; unfolded: boolean }[] };
+/** The fold the operator picked does not unfold (`FoldMiss`). */
+export type FoldMissAction =
+  /** Click another edge on the piece. */
+  | { kind: 'pick-again' }
+  /** The outline is the whole piece, cut as drawn. */
+  | { kind: 'not-fold' }
+  /**
+   * Unfold across the pick although the 'run' check refuses it: only when that guess is the one
+   * refusal and every size unfolds to a simple outline (never for a self-crossing unfold).
+   */
+  | { kind: 'unfold-anyway'; sizes: readonly string[] };
+
+export function foldMissActions(m: Pick<FoldMiss, 'overrule'>): FoldMissAction[] {
+  return [
+    { kind: 'pick-again' },
+    { kind: 'not-fold' },
+    ...(m.overrule?.kind === 'run'
+      ? [{ kind: 'unfold-anyway' as const, sizes: m.overrule.sizes }]
+      : []),
+  ];
+}
+
+export type Stop =
+  | { kind: 'cutlist'; pieces: readonly { seed: SeedId; unfolded: boolean }[] }
+  | { kind: 'fold-miss'; miss: Pick<FoldMiss, 'overrule'> };
 
 export function stopActions(stop: Stop): readonly { kind: string }[] {
   switch (stop.kind) {
     case 'cutlist':
       return cutlistActions(stop.pieces);
+    case 'fold-miss':
+      return foldMissActions(stop.miss);
   }
 }
 

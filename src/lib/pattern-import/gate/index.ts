@@ -212,7 +212,7 @@ export function createRunGate(
       ...g3g4(ctx, derived.ok),
       g5(ctx),
       ...g5Shape(ctx),
-      g6(ctx),
+      ...g6(ctx),
       g7(ctx),
       g8(ctx),
       ...g9(ctx),

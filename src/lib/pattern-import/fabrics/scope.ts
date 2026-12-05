@@ -272,6 +272,14 @@ export function planScopes(
           ...(first.halfFold
             ? { halfFold: { evidence: group.flatMap((s) => s.halfFold?.evidence ?? []) } }
             : {}),
+          ...(group.some((s) => s.foldOverrule)
+            ? {
+                foldOverrule: {
+                  kind: 'run' as const,
+                  sizes: group.flatMap((s) => s.foldOverrule?.sizes ?? []),
+                },
+              }
+            : {}),
         });
         continue;
       }

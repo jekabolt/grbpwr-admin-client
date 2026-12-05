@@ -50,7 +50,85 @@ export type Unfolded = {
   pts: PtMm[];
   /** The fold edge as it lay on the contour (its two end vertices), on the line exactly. */
   edge: [PtMm, PtMm];
+  /**
+   * A known fold edge (`span`): the farthest a vertex between its ends lay off the fold line, mm,
+   * and where — what the unfold took into the piece (a nick, a wobble). Absent when nothing did.
+   */
+  straightened?: { mm: number; at: PtMm };
 };
+
+/**
+ * The stretch of the outline along a KNOWN fold edge (the operator's pick, an edge the printed FOLD
+ * points at): from the first to the last vertex on the line (≤ FOLD_TOL_MM) within the edge's
+ * extent, as indices into `src` (ccw) going forward i0 → i1, and the vertex farthest off the line
+ * between them. A fold is straight by definition: all of that lies inside the unfolded piece.
+ * Null when fewer than two vertices lie on the line there.
+ */
+function spanAlong(
+  src: readonly PtMm[],
+  fold: FoldLine,
+): { i0: number; i1: number; deepest: { mm: number; at: PtMm } | null } | null {
+  const n = src.length;
+  const L = dist(fold.a, fold.b);
+  const on: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = along(fold, src[i]);
+    if (Math.abs(sideOf(fold, src[i])) <= FOLD_TOL_MM && t >= -FOLD_TOL_MM && t <= L + FOLD_TOL_MM)
+      on.push(i);
+  }
+  if (on.length < 2) return null;
+  let lo = on[0];
+  let hi = on[0];
+  for (const i of on) {
+    if (along(fold, src[i]) < along(fold, src[lo])) lo = i;
+    if (along(fold, src[i]) > along(fold, src[hi])) hi = i;
+  }
+  if (lo === hi) return null;
+  // of the two ways round from one end to the other, the fold stretch is the one nearer the line
+  const way = (i0: number, i1: number) => {
+    let worst = 0;
+    let at: PtMm | null = null;
+    for (let k = i0; k !== i1; k = (k + 1) % n) {
+      const d = Math.abs(sideOf(fold, src[k]));
+      if (d > worst) {
+        worst = d;
+        at = src[k];
+      }
+    }
+    return { i0, i1, worst, at };
+  };
+  const w1 = way(lo, hi);
+  const w2 = way(hi, lo);
+  const w = w1.worst <= w2.worst ? w1 : w2;
+  // the edge's ends are hull vertices; the straight run on the line may go on past them (a wobble
+  // inside the tolerance): it is fold too, as the longest run takes it
+  const onLine = (k: number) => Math.abs(sideOf(fold, src[k])) <= FOLD_TOL_MM;
+  let i0 = w.i0;
+  let i1 = w.i1;
+  for (let k = 0; k < n && onLine((i0 - 1 + n) % n) && (i0 - 1 + n) % n !== i1; k++)
+    i0 = (i0 - 1 + n) % n;
+  for (let k = 0; k < n && onLine((i1 + 1) % n) && (i1 + 1) % n !== i0; k++) i1 = (i1 + 1) % n;
+  return {
+    i0,
+    i1,
+    deepest: w.worst > FOLD_TOL_MM && w.at ? { mm: w.worst, at: w.at } : null,
+  };
+}
+
+/**
+ * A known fold edge with a cut deeper than FOLD_LOOSE_TOL_MM between its ends (a slit, a notch cut
+ * into the fold): how deep, where (mm along the edge from `fold.a`, and the point). Null when the
+ * edge is straight within that.
+ */
+export function foldEdgeCut(
+  pts: readonly PtMm[],
+  fold: FoldLine,
+): { depthMm: number; alongMm: number; at: PtMm } | null {
+  const sp = spanAlong(ccw([...pts]), fold);
+  const d = sp?.deepest;
+  if (!d || d.mm <= FOLD_LOOSE_TOL_MM) return null;
+  return { depthMm: d.mm, alongMm: along(fold, d.at), at: d.at };
+}
 
 /**
  * Mirror a closed half outline across its fold edge into the whole outline. Null when the line is
@@ -61,11 +139,53 @@ export function unfold(
   fold: FoldLine,
   /** On-line tolerance; above FOLD_TOL_MM the vertices within it are snapped onto the line (E4). */
   tol = FOLD_TOL_MM,
+  /**
+   * `fold` is a known edge of this outline (the operator's pick, the edge the printed FOLD points
+   * at): the fold runs between its first and last vertex on the line within the edge's extent, and
+   * whatever lies between them off the line (≤ FOLD_LOOSE_TOL_MM, a 1 mm nick) goes inside the
+   * piece. Deeper is refused (`foldEdgeCut` says where). Without it the fold is the longest run of
+   * vertices on the line, as before.
+   */
+  span = false,
 ): Unfolded | null {
   if (!(dist(fold.a, fold.b) > 0)) return null;
   let src = ccw([...pts]);
   const n = src.length;
   if (n < 3) return null;
+  if (span) {
+    const sp = spanAlong(src, fold);
+    if (sp && !(sp.deepest && sp.deepest.mm > FOLD_LOOSE_TOL_MM)) {
+      const sd = src.map((p) => sideOf(fold, p));
+      // the half lies on one side: the far side within the span is folded in, outside it as before
+      const inSpan = (i: number) =>
+        sp.i0 <= sp.i1 ? i >= sp.i0 && i <= sp.i1 : i >= sp.i0 || i <= sp.i1;
+      const rest = sd.filter((_, i) => !inSpan(i));
+      const hi = Math.max(...rest);
+      const lo = Math.min(...rest);
+      if (!(hi > FOLD_TOL_MM && lo < -FOLD_TOL_MM)) {
+        const Q: PtMm[] = [];
+        for (let k = sp.i1; ; k = (k + 1) % n) {
+          Q.push(src[k]);
+          if (k === sp.i0) break;
+        }
+        if (Q.length >= 3) {
+          Q[0] = onLine(fold, Q[0]);
+          Q[Q.length - 1] = onLine(fold, Q[Q.length - 1]);
+          if (dist(Q[0], Q[Q.length - 1]) >= FOLD_MIN_MM) {
+            const M = reflection(fold.a, fold.b);
+            const back: PtMm[] = [];
+            for (let k = Q.length - 2; k >= 1; k--) back.push(applyAffine(M, Q[k]));
+            return {
+              pts: ccw([...Q, ...back]),
+              edge: [Q[Q.length - 1], Q[0]],
+              ...(sp.deepest ? { straightened: sp.deepest } : {}),
+            };
+          }
+        }
+      }
+    }
+    if (sp?.deepest && sp.deepest.mm > FOLD_LOOSE_TOL_MM) return null;
+  }
   // a hand-drawn or scanned fold edge wanders by a millimetre or two (redcafe 44: a 2 mm notch
   // bump and a 0.3° drift); it becomes interior once unfolded, so it is straightened onto the line
   // Only the edge's own run is straightened: vertices within tol inside its span; at its ends only

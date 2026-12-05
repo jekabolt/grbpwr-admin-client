@@ -122,7 +122,8 @@ import {
   quantityListEntries,
   foldListEntries,
   normFoldLine,
-  foldShapeProblem,
+  foldEdgeCut,
+  foldShapeIssue,
   FOLD_LOOSE_TOL_MM,
   FOLD_MATCH_ANGLE_DEG,
   type FoldBracket,
@@ -653,22 +654,50 @@ function foldAlternative(outline: readonly PtMm[]): FoldEdge | null {
 }
 
 /** Unfold `outer` across `fold`, or say why that does not give a believable whole piece. */
-function tryUnfold(
+export function tryUnfold(
   outer: PtMm[],
   fold: FoldLine,
   edgeLen: number | null,
   tol?: number,
-): { u: NonNullable<ReturnType<typeof unfold>>; problem: null } | { u: null; problem: string } {
-  const u = unfold(outer, fold, tol);
-  if (!u) return { u: null, problem: 'the fold line is not an edge of the outline' };
+  /** `fold` is a known edge of this outline (the operator's pick, the printed FOLD's edge). */
+  span = false,
+):
+  | { u: NonNullable<ReturnType<typeof unfold>>; problem: null }
+  | {
+      u: null;
+      problem: string;
+      /**
+       * Only the 'run' heuristic refused (stage 2): the unfold itself, a simple closed outline the
+       * operator may take across their pick anyway.
+       */
+      runOnly?: NonNullable<ReturnType<typeof unfold>>;
+      /** A known fold edge with a cut deeper than FOLD_LOOSE_TOL_MM between its ends. */
+      cut?: { depthMm: number; alongMm: number; at: PtMm };
+    } {
+  const u = unfold(outer, fold, tol, span);
+  if (!u) {
+    const cut = span ? foldEdgeCut(outer, fold) : null;
+    return cut
+      ? {
+          u: null,
+          problem: `the fold edge is cut ${cut.depthMm.toFixed(1)} mm deep ${cut.alongMm.toFixed(0)} mm along it (at ${cut.at.x.toFixed(1)}, ${cut.at.y.toFixed(1)}) — a fold is straight`,
+          cut,
+        }
+      : { u: null, problem: 'the fold line is not an edge of the outline' };
+  }
   const run = Math.hypot(u.edge[1].x - u.edge[0].x, u.edge[1].y - u.edge[0].y);
   if (edgeLen != null && run < 0.8 * edgeLen)
     return {
       u: null,
       problem: `the outline follows only ${run.toFixed(0)} of the ${edgeLen.toFixed(0)} mm edge`,
     };
-  const problem = foldShapeProblem(u.pts, u.edge, outer);
-  return problem ? { u: null, problem } : { u, problem: null };
+  const issue = foldShapeIssue(u.pts, u.edge, outer);
+  if (!issue) return { u, problem: null };
+  // the checks before 'run' (self-cross, area, size, symmetry, slot) all passed: the unfold is a
+  // simple closed outline, symmetric about the fold
+  return issue.kind === 'run'
+    ? { u: null, problem: issue.detail, runOnly: u }
+    : { u: null, problem: issue.detail };
 }
 
 /**
@@ -1391,7 +1420,13 @@ function buildForMaterial(
     const wallMaps: WallMap[] = [];
     let blockedHere: { reason: BlockReason; detail: string } | null = null;
     /** 'fold-unresolved': where the answered fold fails (the details step asks again from it). */
-    let missHere: Pick<FoldMiss, 'size' | 'kind' | 'problem' | 'picked'> | null = null;
+    let missHere: Pick<FoldMiss, 'size' | 'kind' | 'problem' | 'picked' | 'overrule'> | null = null;
+    /**
+     * Stage 2: the sizes whose unfold across the operator's pick only the 'run' heuristic refuses
+     * (fold.ts foldShapeIssue — "unfolded across the wrong edge?"). Each still unfolds, so every size
+     * is checked; after the loop the piece asks unless the operator overruled it.
+     */
+    const runRefused: { size: string; problem: string }[] = [];
     let anyFold = false;
     /** L13: the sizes exported as a half on fold, each with why it cannot be unfolded. */
     const halfSizes: string[] = [];
@@ -1892,7 +1927,15 @@ function buildForMaterial(
         });
       if (fold) {
         const half = outer;
-        const t = tryUnfold(half, fold, edgeLen, foldTol);
+        // a known edge (the pick, the printed FOLD's edge): the fold spans it, a nick goes inside
+        const t0 = tryUnfold(half, fold, edgeLen, foldTol, !foldFeat && !!refEdge);
+        // the operator's pick (not a fold line drawn in the source): a 'run' refusal is a guess
+        // the operator may overrule, so the size unfolds and the refusal is held until the end
+        const t =
+          !t0.u && t0.runOnly && opFold && !foldFeat
+            ? (runRefused.push({ size: card.token, problem: t0.problem }),
+              { u: t0.runOnly, problem: null })
+            : t0;
         if (!t.u) {
           if (foldFeat || opFold) {
             blockedHere = {
@@ -1902,7 +1945,7 @@ function buildForMaterial(
             // a fold line drawn in the source wins over any pick (see `fold` above)
             missHere = {
               size: card.token,
-              kind: 'unfold',
+              kind: 'cut' in t && t.cut ? 'fold-cut' : 'unfold',
               problem: t.problem,
               picked: foldFeat ? null : opFold,
             };
@@ -1919,6 +1962,10 @@ function buildForMaterial(
           outer = u.pts;
           foldEdge = u.edge;
           anyFold = true;
+          if (u.straightened)
+            pieceNotes.push(
+              `${card.token}: the fold edge straightened — ${u.straightened.mm.toFixed(2)} mm off the fold line at (${u.straightened.at.x.toFixed(1)}, ${u.straightened.at.y.toFixed(1)}) taken inside the piece`,
+            );
           if (drawnSeam) {
             const us = unfold(drawnSeam, fold, foldTol);
             drawnSeam = us ? us.pts : null;
@@ -2205,6 +2252,28 @@ function buildForMaterial(
         };
       }
     }
+    if (runRefused.length && opFold) {
+      const first = runRefused[0];
+      if (opFold.despite === 'run') {
+        if (!blockedHere)
+          pieceNotes.push(
+            `unfolded across your pick despite the check (${runRefused.length} size${runRefused.length > 1 ? 's' : ''}): ${first.size} — ${first.problem}`,
+          );
+      } else if (!blockedHere) {
+        // every size unfolds to a simple outline; only the heuristic refuses: the operator decides
+        blockedHere = {
+          reason: 'fold-unresolved',
+          detail: `${first.size}: cannot unfold — ${first.problem}`,
+        };
+        missHere = {
+          size: first.size,
+          kind: 'unfold',
+          problem: first.problem,
+          picked: opFold,
+          overrule: { kind: 'run', sizes: runRefused.map((r) => r.size) },
+        };
+      }
+    }
     if (blockedHere) {
       block(seed, blockedHere.reason, blockedHere.detail);
       if (blockedHere.reason === 'fold-unresolved' && missHere)
@@ -2486,6 +2555,9 @@ function buildForMaterial(
       ungraded: p.ungraded,
       ...(intendedHere.length ? { gradeIntended: intendedHere } : {}),
       ...(shapeFixes.length ? { shapeFixes } : {}),
+      ...(runRefused.length && opFold?.despite === 'run' && anyFold
+        ? { foldOverrule: { kind: 'run' as const, sizes: runRefused.map((r) => r.size) } }
+        : {}),
     };
     const out: PieceSpec[] = [];
     if (mode === 'derived') {

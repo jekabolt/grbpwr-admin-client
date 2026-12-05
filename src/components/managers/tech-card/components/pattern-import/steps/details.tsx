@@ -89,7 +89,7 @@ import {
   useQuizSlot,
 } from '../ui-bits';
 import { plural } from '../stages';
-import { cutlistActions, detailsFamilies } from './stop-actions';
+import { cutlistActions, detailsFamilies, foldMissActions } from './stop-actions';
 import { PIECES_REASONS, focusFromBlocked, type PieceFocus } from '../piece-focus';
 import { bulkNames, codeBlocked } from '../bulk-names';
 import { principalAxis } from '../autopilot/grain';
@@ -534,6 +534,12 @@ export function DetailsStep({
       },
     });
   };
+  /** Stage 2: unfold across the pick the 'run' check refuses (`FoldMiss.overrule`). */
+  const unfoldAnyway = (seed: SeedId) => {
+    const pick = inputs.operatorFold[seed];
+    if (!pick) return Promise.resolve(null);
+    return rerun({ operatorFold: { ...inputs.operatorFold, [seed]: { ...pick, despite: 'run' } } });
+  };
   const notFold = (seed: SeedId) => {
     setPickingFold(false);
     const { [seed]: _drop, ...operatorFold } = inputs.operatorFold;
@@ -681,6 +687,19 @@ export function DetailsStep({
               >
                 not a fold
               </Chip>
+              {m &&
+                foldMissActions(m).map((a) =>
+                  a.kind === 'unfold-anyway' ? (
+                    <Chip
+                      key={a.kind}
+                      {...ask('details-blocked')}
+                      onClick={() => answer(unfoldAnyway(seed))}
+                      title={`every size unfolds to a simple outline; only the check refuses it in ${a.sizes.length} size${a.sizes.length > 1 ? 's' : ''} (${a.sizes.join(', ')}) — unfold across this edge as you picked it`}
+                    >
+                      unfold anyway
+                    </Chip>
+                  ) : null,
+                )}
             </ChipRow>
             {noPick && say(noPick)}
           </>

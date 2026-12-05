@@ -772,6 +772,20 @@ export function validateManifest(x: unknown): ConversionManifest {
     if (pc.halfFold !== undefined && pc.halfFold !== true) fail(`${p}.halfFold`, 'not true');
     if (pc.halfFold === true && pc.unfoldedFold === true)
       fail(p, 'halfFold and unfoldedFold cannot both be set');
+    // stage 2: optional, the operator's «unfold anyway» against the 'run' check — on an unfold only
+    const fo = pc.foldOverrule as { kind?: unknown; sizes?: unknown } | undefined;
+    if (
+      fo !== undefined &&
+      !(
+        fo &&
+        fo.kind === 'run' &&
+        Array.isArray(fo.sizes) &&
+        fo.sizes.every((s) => typeof s === 'string')
+      )
+    )
+      fail(`${p}.foldOverrule`, "not { kind: 'run', sizes: string[] }");
+    if (fo !== undefined && pc.unfoldedFold !== true)
+      fail(p, 'foldOverrule on a piece that is not unfolded');
     const ci = pc.identity.trim().toLowerCase();
     if (pieceByIdentity.has(ci)) fail(`${p}.identity`, `duplicate "${pc.identity}"`);
     pieceByIdentity.set(ci, pc);
@@ -800,6 +814,8 @@ export function validateManifest(x: unknown): ConversionManifest {
         ...(f.mm !== undefined ? { mm: f.mm } : {}),
       }));
     if (pc.halfFold === true) out.halfFold = true;
+    if (fo?.kind === 'run' && Array.isArray(fo.sizes))
+      out.foldOverrule = { kind: 'run', sizes: [...(fo.sizes as string[])] };
     return out;
   });
   // A pair is two identities naming each other, one per hand. Anything else is not a pair the card
