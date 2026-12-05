@@ -126,6 +126,32 @@ export function useLikelySlot(id: string): { current: LikelyGuess | null } {
   useEffect(() => reg?.register(id, () => ref.current), [reg, id]);
   return ref;
 }
+/** The token of one guess tried on one step: a guess is tried once per (session, step, sig). */
+export const skipToken = (sessionId: number, step: string, id: string, sig = '') =>
+  `${sessionId}|${step}|${id}|${sig}`;
+
+/**
+ * Stage 2 item 6: skip has an answer on the step on screen — a registered guess not yet tried
+ * there, or only an offer left to go on past (the wizard's skipStep, without applying). Without one
+ * «skip — decide for me» is not shown: it would turn the autopilot on, find nothing and drive in
+ * circles.
+ */
+export function skipHasAnswer(x: {
+  sessionId: number | null;
+  step: string;
+  idle: boolean;
+  blocker: boolean;
+  offer: string | null | undefined;
+  guesses: readonly (readonly [string, LikelyGuess | null])[];
+  tried: ReadonlySet<string>;
+}): boolean {
+  if (!x.idle || x.sessionId == null) return false;
+  const sid = x.sessionId;
+  if (x.guesses.some(([id, g]) => g && !x.tried.has(skipToken(sid, x.step, id, g.sig))))
+    return true;
+  return !x.blocker && !!x.offer && !x.tried.has(skipToken(sid, x.step, 'offer', x.offer));
+}
+
 /** The shell's "skip — decide for me" (null outside a wizard): the quiz panels show it. */
 export const SkipQuizContext = createContext<(() => void) | null>(null);
 

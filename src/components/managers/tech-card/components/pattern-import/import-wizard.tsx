@@ -76,6 +76,8 @@ import {
   QuizHistoryContext,
   SkipQuiz,
   SkipQuizContext,
+  skipHasAnswer,
+  skipToken,
   clickAskFix,
   currentAskKey,
   firstAsk,
@@ -377,7 +379,7 @@ function WizardBody({
     });
     all.sort((x, y) => Number(y.g.key === now) - Number(x.g.key === now));
     for (const { id, g } of all) {
-      const token = `${s.sessionId}|${step}|${id}|${g.sig ?? ''}`;
+      const token = skipToken(s.sessionId, step, id, g.sig);
       if (skipTried.current.has(token)) continue;
       const p = g.likely();
       if (!p) continue;
@@ -398,7 +400,7 @@ function WizardBody({
     }
     // nothing blocks, only an offer is left: going on as it is (the primary's «go on») is the guess
     if (!a.blocker && a.offer) {
-      const token = `${s.sessionId}|${step}|offer|${a.offer}`;
+      const token = skipToken(s.sessionId, step, 'offer', a.offer);
       if (!skipTried.current.has(token)) {
         skipTried.current.add(token);
         noteGuess({ step, what: a.offer, answer: 'left as it is' });
@@ -419,6 +421,31 @@ function WizardBody({
     }
     if (did || always) resumeRef.current();
   };
+  /**
+   * Stage 2 item 6: does skip have an answer here — a registered guess not yet tried on this step,
+   * or only an offer left to go on past? (skipStep's own test, without applying.) Without one the
+   * link is not shown: it would turn the autopilot on, find nothing and drive in circles (seen on
+   * «cutting list folds right?» and on fabrics). Read after the steps rendered their guesses.
+   */
+  const skipHere = (): boolean => {
+    const a = apiRef.current;
+    const s = a.session;
+    return skipHasAnswer({
+      sessionId: s.sessionId ?? null,
+      step: s.step,
+      idle: !s.busy && !s.error,
+      blocker: !!a.blocker,
+      offer: a.offer,
+      guesses: [...likelyReg.current].map(([id, get]) => [id, get()] as const),
+      tried: skipTried.current,
+    });
+  };
+  const [skipHas, setSkipHas] = useState(false);
+  // after every commit: the steps set their guess slots during their render (a same value is no
+  // new render)
+  useEffect(() => {
+    setSkipHas(skipHere());
+  });
   /** The button: the autopilot on, this step's guess applied, the drive goes on. */
   const skipQuiz = () => {
     const sid = apiRef.current.session.sessionId;
@@ -1006,7 +1033,7 @@ function WizardBody({
                       <AnsweredAndGoContext.Provider value={answeredAndGo}>
                         <AutoAnswerContext.Provider value={autoAnswer}>
                           <LikelyContext.Provider value={likelyCtx}>
-                            <SkipQuizContext.Provider value={skipQuiz}>
+                            <SkipQuizContext.Provider value={skipHas ? skipQuiz : null}>
                               {session.busy ? (
                                 // the last picture the run has, dimmed and out of reach while it works
                                 <div className='h-full opacity-40' inert aria-hidden>
@@ -1088,12 +1115,15 @@ function WizardBody({
                     >
                       {askKind === 'offer' ? askShown : `! ${askShown}`}
                     </button>
-                    {!applied && session.step !== 'check' && session.step !== 'apply' && (
-                      <>
-                        {' · '}
-                        <SkipQuiz onSkip={skipQuiz} />
-                      </>
-                    )}
+                    {!applied &&
+                      skipHas &&
+                      session.step !== 'check' &&
+                      session.step !== 'apply' && (
+                        <>
+                          {' · '}
+                          <SkipQuiz onSkip={skipQuiz} />
+                        </>
+                      )}
                   </Text>
                 ) : null}
               </div>
