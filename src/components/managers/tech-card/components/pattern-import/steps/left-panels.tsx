@@ -148,6 +148,8 @@ export function PenChoice({
 }) {
   const own = `size ${size}`;
   const taken = all.rows.filter((r) => r.row !== own);
+  // palto, 8 Dec: without this the operator cannot see whether the look holds the size at all
+  const already = all.rows.find((r) => r.row === own);
   const kind = (k: PenLook['mode']) =>
     k === 'dash' ? 'one PDF dash pattern' : 'one rhythm of separate strokes';
   return (
@@ -163,6 +165,11 @@ export function PenChoice({
       </Text>
       <Text size='micro' component='p' data-testid='pen-piece'>
         {`On this piece: ${plural(piece.chains.length, 'line')}, ${m(piece.lengthMm)}`}
+      </Text>
+      <Text size='micro' component='p' data-testid='pen-already'>
+        {already
+          ? `already read as size ${size}: ${plural(already.n, 'line')}, ${m(already.mm)}`
+          : `none of them is read as size ${size} now`}
       </Text>
       {taken.map((r) => (
         <Text key={r.row} size='micro' component='p' data-testid='pen-taken'>

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { PieceCandidate, PieceEdit, PieceFamily, PtMm } from '../types';
 import { cutOf, hasCut, unconfirmedBy, unconfirmedStretches } from './operator-cut';
-import { applyShapeFrom, measureShape, shapeFromEdit, shapeFromPrediction } from './shape-from';
+import {
+  applyShapeFrom,
+  hasOperatorDecision,
+  measureShape,
+  shapeFromEdit,
+  shapeFromPrediction,
+} from './shape-from';
 import { unconfirmedText } from '../write/drawn';
 
 const square = (x0: number, y0: number, s: number): PtMm[] => [
@@ -93,5 +99,14 @@ describe('stage 3: take the shape from size M', () => {
     const moved = leak({ gradeHint: { pred: square(1, 0, 100), from: [1, 2], refusals: [] } });
     const [f] = applyShapeFrom([family(moved)], [e as PieceEdit]);
     expect(hasCut(f.candidates[0])).toBe(false);
+  });
+
+  it('the fill lays the decision on even when nothing else is under review', () => {
+    const e = shapeFromEdit(leak(), m)!;
+    expect(hasOperatorDecision([e])).toBe(true);
+    expect(hasOperatorDecision([{ kind: 'absent-size', seed: 3, rank: 0 } as PieceEdit])).toBe(
+      true,
+    );
+    expect(hasOperatorDecision([])).toBe(false);
   });
 });

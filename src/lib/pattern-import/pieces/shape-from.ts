@@ -185,3 +185,12 @@ export function applyShapeFrom(
     return changed ? { ...f, candidates } : f;
   });
 }
+
+/**
+ * The operator's decisions laid on the filled families (`decide` in the worker): a shape taken, a
+ * size left out. The fill must lay them on even when nothing else is under review — palto, 8 Dec:
+ * a file with no held / shared outline never reached `decide`, and both edits were dropped.
+ */
+export function hasOperatorDecision(edits: readonly PieceEdit[]): boolean {
+  return edits.some((e) => e.kind === 'shape-from' || e.kind === 'absent-size');
+}

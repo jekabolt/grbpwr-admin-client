@@ -1384,7 +1384,11 @@ export function useImportSession(deps: {
           const outlineChanged =
             sharedReview ||
             reviewEdits.some(
-              (e) => e.kind === 'corner' || e.kind === 'accept-outline' || e.kind === 'absent-size',
+              (e) =>
+                e.kind === 'corner' ||
+                e.kind === 'accept-outline' ||
+                e.kind === 'absent-size' ||
+                e.kind === 'shape-from',
             );
           const refreshDetails = !!sRef.current.semantics && outlineChanged;
           // the operator's journal: each «not in this piece» mark and each undo of one, as a line

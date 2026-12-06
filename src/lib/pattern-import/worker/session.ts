@@ -169,7 +169,7 @@ import { selectPrintedContours } from '../pieces/ink-contour/select';
 import { applySharedOutlineChoices, reviewSharedOutlines } from '../pieces/shared-outline';
 import { verifySelectedCorners } from '../pieces/guard/ordered-corner';
 import { applyOutlineAcceptances } from '../pieces/accept-outline';
-import { applyShapeFrom } from '../pieces/shape-from';
+import { applyShapeFrom, hasOperatorDecision } from '../pieces/shape-from';
 import { outlinesOn, penPick, pieceBox, piecesOn } from '../pieces/size-pen';
 import { absentPairs, applyAbsentSizes } from '../pieces/absent-size';
 import {
@@ -2040,6 +2040,8 @@ export class Session {
     if (
       // 5a: a place edit is a decision on the filled families too
       input.edits.some((e) => e.kind === 'corner' && e.baseKind === 'place') ||
+      // stage 3: so are a shape taken and a size left out
+      hasOperatorDecision(input.edits) ||
       families.some(
         (f) =>
           f.sharedOutline ||
