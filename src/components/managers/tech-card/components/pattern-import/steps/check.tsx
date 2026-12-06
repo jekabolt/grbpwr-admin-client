@@ -69,6 +69,7 @@ import {
   type CheckQ,
 } from './check-quiz';
 import { writtenTokens } from '../write-storage';
+import { CheckBoard } from './check-board';
 
 const CHECK: Record<GateCheckId, { what: string; fix: WizardStep | null }> = {
   'G1-roundtrip': { what: 'reads back through the card parser', fix: null },
@@ -598,217 +599,213 @@ export function CheckStep({
     allPieces.find((p) => p.identity === g.identity) ?? allPieces.find((p) => p.seed === g.seed);
   const gradeAsk = current?.kind === 'grade' ? current.ask : null;
 
-  return (
-    <SplitStage
-      sideWidth={380}
-      canvas={
-        gradeAsk ? (
-          <Panel
-            title={pieceName(gradeAsk.identity, allPieces)}
-            bodyClassName='flex flex-col gap-2'
-          >
-            <span className='[&_svg]:size-40'>
-              <GradeSizes ask={gradeAsk} spec={gradeSpec(gradeAsk)} />
-            </span>
-          </Panel>
-        ) : (
-          <Panel
-            title='what the card will see'
-            bodyClassName='flex flex-col gap-2'
-            aside={
-              <ChipRow>
-                {tokens.map((t) => (
-                  <Chip
-                    key={t}
-                    quiet
-                    selected={t === size}
-                    onClick={() => setTokenPick({ q: qKey, t })}
-                  >
-                    {t}
-                  </Chip>
-                ))}
-              </ChipRow>
-            }
-          >
-            {scope && <ScopeSummary scope={scope} />}
-            {dtos.length > 0 && (
-              <PieceSheet
-                pieces={dtos}
-                keyOf={(p) => (p.blockName ?? '').toLowerCase()}
-                markOf={() => 'mapped'}
-                labelOf={(p) => p.blockName ?? p.name}
-                selectedKey={picked}
-                onPick={(k) => setPick({ q: qKey, b: k === picked ? null : k })}
-                grainLayer='7'
-                innerLayers={new Set(['14'])}
-                focus={focus?.box ?? null}
-                focusMark={focus?.mark ?? null}
-              />
-            )}
-          </Panel>
-        )
+  // 5a: places to look at (or looked at and confirmed) in this file: the pictures board
+  const given = scope ? api.checkConfirmations[scope.target.scopeKey] ?? [] : [];
+  const board = !!scope && !!report && (toConfirm.length > 0 || given.length > 0);
+  const canvas = gradeAsk ? (
+    <Panel title={pieceName(gradeAsk.identity, allPieces)} bodyClassName='flex flex-col gap-2'>
+      <span className='[&_svg]:size-40'>
+        <GradeSizes ask={gradeAsk} spec={gradeSpec(gradeAsk)} />
+      </span>
+    </Panel>
+  ) : (
+    <Panel
+      title='what the card will see'
+      bodyClassName='flex flex-col gap-2'
+      aside={
+        <ChipRow>
+          {tokens.map((t) => (
+            <Chip key={t} quiet selected={t === size} onClick={() => setTokenPick({ q: qKey, t })}>
+              {t}
+            </Chip>
+          ))}
+        </ChipRow>
       }
-      side={
-        <Panel
-          title='check'
-          bodyClassName='flex flex-col gap-4'
-          aside={<HeaderWarnings items={warnings} />}
-        >
-          {scopes.length > 1 && (
-            <span data-ask-zone=''>
-              <ChipRow>
-                {scopes.map((s) => {
-                  const bad = blocking(session.gate[s.target.scopeKey]).length;
-                  const here = s.target.scopeKey === scope?.target.scopeKey;
-                  return (
-                    <Chip
-                      // this file's own failing checks answer first; another file's chip only
-                      // when this one is clean
-                      {...ask(
-                        'check-scope',
-                        !!bad && !here && !failing.length,
-                        'open the file whose checks block',
-                      )}
-                      key={s.target.scopeKey}
-                      quiet
-                      selected={here}
-                      tone={bad ? 'error' : 'default'}
-                      title={s.target.label}
-                      onClick={() => {
-                        setKey(s.target.scopeKey);
-                        setRevisit(null);
-                      }}
-                    >
-                      {bad ? '! ' : ''}
-                      {s.filename}
-                    </Chip>
-                  );
-                })}
-              </ChipRow>
-            </span>
-          )}
-          {scope && report && (
-            <>
-              {/* STAGE 2: what the operator lets out of the file — a size marked «not in this
+    >
+      {scope && <ScopeSummary scope={scope} />}
+      {dtos.length > 0 && (
+        <PieceSheet
+          pieces={dtos}
+          keyOf={(p) => (p.blockName ?? '').toLowerCase()}
+          markOf={() => 'mapped'}
+          labelOf={(p) => p.blockName ?? p.name}
+          selectedKey={picked}
+          onPick={(k) => setPick({ q: qKey, b: k === picked ? null : k })}
+          grainLayer='7'
+          innerLayers={new Set(['14'])}
+          focus={focus?.box ?? null}
+          focusMark={focus?.mark ?? null}
+        />
+      )}
+    </Panel>
+  );
+  const sidePanel = (
+    <Panel
+      title='check'
+      bodyClassName='flex flex-col gap-4'
+      aside={<HeaderWarnings items={warnings} />}
+    >
+      {scopes.length > 1 && (
+        <span data-ask-zone=''>
+          <ChipRow>
+            {scopes.map((s) => {
+              const bad = blocking(session.gate[s.target.scopeKey]).length;
+              const here = s.target.scopeKey === scope?.target.scopeKey;
+              return (
+                <Chip
+                  // this file's own failing checks answer first; another file's chip only
+                  // when this one is clean
+                  {...ask(
+                    'check-scope',
+                    !!bad && !here && !failing.length,
+                    'open the file whose checks block',
+                  )}
+                  key={s.target.scopeKey}
+                  quiet
+                  selected={here}
+                  tone={bad ? 'error' : 'default'}
+                  title={s.target.label}
+                  onClick={() => {
+                    setKey(s.target.scopeKey);
+                    setRevisit(null);
+                  }}
+                >
+                  {bad ? '! ' : ''}
+                  {s.filename}
+                </Chip>
+              );
+            })}
+          </ChipRow>
+        </span>
+      )}
+      {scope && report && (
+        <>
+          {/* STAGE 2: what the operator lets out of the file — a size marked «not in this
                   piece», a size left out on the sizes step — is said where pieces are confirmed,
                   in the Download screen's words, not only in the folded warnings */}
-              {(left.pieces.some((p) => p.absent) || left.sizes.length > 0) && (
-                <span className='flex flex-col gap-1' data-testid='check-left-out'>
-                  {left.pieces
-                    .filter((p) => p.absent)
-                    .map((p) => (
-                      <Text key={p.what} size='micro' component='p'>
-                        ! left out {p.what} ({p.why})
-                      </Text>
-                    ))}
-                  {left.sizes.length > 0 && (
-                    <Text size='micro' component='p'>
-                      ! left out {left.sizes.join(', ')} (no source)
-                    </Text>
-                  )}
-                </span>
-              )}
-              {toConfirm.length > 0 && (
-                <ConfirmPieces
-                  rows={toConfirm}
-                  name={(id) => pieceName(id, allPieces)}
-                  busy={busy}
-                  onOpen={openPlace}
-                  onConfirm={(row) =>
-                    void api.confirmChecks(scope.target.scopeKey, confirmationOf(row, new Date()))
-                  }
-                />
-              )}
-              {noPrint.length > 0 && (
-                <NoPrintPieces
-                  rows={noPrint}
-                  name={(id) => pieceName(id, allPieces)}
-                  onOpen={(place) => openPlace('G4-hausdorff', place.block, place)}
-                />
-              )}
-              {current ? (
-                <>
-                  {dots}
-                  {quiz(current)}
-                </>
-              ) : toConfirm.length ? null : (
-                <>
-                  <Text size='micro' component='p' data-testid='check-ready'>
-                    ready
+          {(left.pieces.some((p) => p.absent) || left.sizes.length > 0) && (
+            <span className='flex flex-col gap-1' data-testid='check-left-out'>
+              {left.pieces
+                .filter((p) => p.absent)
+                .map((p) => (
+                  <Text key={p.what} size='micro' component='p'>
+                    ! left out {p.what} ({p.why})
                   </Text>
-                  <WriteStorageChoice
-                    api={api}
-                    scope={scope}
-                    onGrade={(k) => setRevisit(`g:${k}`)}
-                  />
-                  <span className='flex flex-col gap-1'>
-                    {scopes
-                      .flatMap((s) => [
-                        s.filename,
-                        ...(rulOn && s.rul?.ok
-                          ? [`${s.rul.dxfFilename} + ${s.rul.rulFilename}`]
-                          : []),
-                      ])
-                      .map((f) => (
-                        <Text
-                          key={f}
-                          size='micro'
-                          variant='label'
-                          component='p'
-                          className='break-words'
-                        >
-                          {f}
-                        </Text>
-                      ))}
-                  </span>
-                  {passing.length > 0 && (
-                    <Fold label={`${plural(passing.length, 'check')} pass`}>
-                      <DataTable>
-                        <tbody>{passing.map((c, i) => checkRow(c, i, false))}</tbody>
-                      </DataTable>
-                    </Fold>
-                  )}
-                  {answered > 0 && firstReversible && (
-                    <button
-                      type='button'
-                      data-testid='check-change'
-                      className='self-start text-left'
-                      onClick={() => setRevisit(firstReversible.key)}
-                    >
-                      <Text size='micro' variant='label' component='span' className='underline'>
-                        {plural(answered, 'answer')} · change
-                      </Text>
-                    </button>
-                  )}
-                </>
-              )}
-              <DebugFold>
-                <Text size='micro' variant='label' component='p'>
-                  {report.durationMs} ms
+                ))}
+              {left.sizes.length > 0 && (
+                <Text size='micro' component='p'>
+                  ! left out {left.sizes.join(', ')} (no source)
                 </Text>
-                <Button variant='underline' size='xs' onClick={api.downloadReport}>
-                  download report
-                </Button>
-                <DataTable>
-                  <thead>
-                    <tr>
-                      <th>check</th>
-                      <th data-align='left'>what</th>
-                      <th data-align='left'>result</th>
-                      <th>value</th>
-                      <th>limit</th>
-                    </tr>
-                  </thead>
-                  {/* the gate may report one id twice (G9: the block check + the card-split warning) */}
-                  <tbody>{report.checks.map((c, i) => checkRow(c, i, true))}</tbody>
-                </DataTable>
-              </DebugFold>
+              )}
+            </span>
+          )}
+          {!board && toConfirm.length > 0 && (
+            <ConfirmPieces
+              rows={toConfirm}
+              name={(id) => pieceName(id, allPieces)}
+              busy={busy}
+              onOpen={openPlace}
+              onConfirm={(row) =>
+                void api.confirmChecks(scope.target.scopeKey, confirmationOf(row, new Date()))
+              }
+            />
+          )}
+          {!board && noPrint.length > 0 && (
+            <NoPrintPieces
+              rows={noPrint}
+              name={(id) => pieceName(id, allPieces)}
+              onOpen={(place) => openPlace('G4-hausdorff', place.block, place)}
+            />
+          )}
+          {current ? (
+            <>
+              {dots}
+              {quiz(current)}
+            </>
+          ) : toConfirm.length ? null : (
+            <>
+              <Text size='micro' component='p' data-testid='check-ready'>
+                ready
+              </Text>
+              <WriteStorageChoice api={api} scope={scope} onGrade={(k) => setRevisit(`g:${k}`)} />
+              <span className='flex flex-col gap-1'>
+                {scopes
+                  .flatMap((s) => [
+                    s.filename,
+                    ...(rulOn && s.rul?.ok ? [`${s.rul.dxfFilename} + ${s.rul.rulFilename}`] : []),
+                  ])
+                  .map((f) => (
+                    <Text
+                      key={f}
+                      size='micro'
+                      variant='label'
+                      component='p'
+                      className='break-words'
+                    >
+                      {f}
+                    </Text>
+                  ))}
+              </span>
+              {passing.length > 0 && (
+                <Fold label={`${plural(passing.length, 'check')} pass`}>
+                  <DataTable>
+                    <tbody>{passing.map((c, i) => checkRow(c, i, false))}</tbody>
+                  </DataTable>
+                </Fold>
+              )}
+              {answered > 0 && firstReversible && (
+                <button
+                  type='button'
+                  data-testid='check-change'
+                  className='self-start text-left'
+                  onClick={() => setRevisit(firstReversible.key)}
+                >
+                  <Text size='micro' variant='label' component='span' className='underline'>
+                    {plural(answered, 'answer')} · change
+                  </Text>
+                </button>
+              )}
             </>
           )}
-        </Panel>
-      }
-    />
+          <DebugFold>
+            <Text size='micro' variant='label' component='p'>
+              {report.durationMs} ms
+            </Text>
+            <Button variant='underline' size='xs' onClick={api.downloadReport}>
+              download report
+            </Button>
+            <DataTable>
+              <thead>
+                <tr>
+                  <th>check</th>
+                  <th data-align='left'>what</th>
+                  <th data-align='left'>result</th>
+                  <th>value</th>
+                  <th>limit</th>
+                </tr>
+              </thead>
+              {/* the gate may report one id twice (G9: the block check + the card-split warning) */}
+              <tbody>{report.checks.map((c, i) => checkRow(c, i, true))}</tbody>
+            </DataTable>
+          </DebugFold>
+        </>
+      )}
+    </Panel>
   );
+  if (board)
+    return (
+      <CheckBoard
+        api={api}
+        scope={scope}
+        report={report}
+        rows={toConfirm}
+        name={(id) => pieceName(id, allPieces)}
+        noPrint={noPrint}
+        warns={warns}
+        side={sidePanel}
+      />
+    );
+  return <SplitStage sideWidth={380} canvas={canvas} side={sidePanel} />;
 }
 
 /** G4's no-print stretches grouped by piece, in first-named order. */

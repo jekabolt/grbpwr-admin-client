@@ -486,3 +486,5 @@ Known limits:
 - `pieces/raster.test.ts` «dilations and the mask box match the naive versions» fails under a
   loaded parallel run (seen on two commits that do not touch raster) and passes alone 3/3 — flaky
   under load, not a regression.
+
+- 6 Dec (5a, finding, no rule): a closed outline that cuts off part of a piece is caught only by G8-monotone (area/perimeter across sizes). G3/G4 measure the cut against the walls it was built from, so a dropped part has no walls in `cand.walls`; the pieces guard does not compare areas. For stage 6/8.

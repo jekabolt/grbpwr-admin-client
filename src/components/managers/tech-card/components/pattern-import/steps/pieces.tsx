@@ -2,7 +2,8 @@ import { absentActions, leaveOutConsequence } from 'lib/pattern-import/pieces/ab
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import { guardLabels, leakReason, REFUSED_SHORT } from './outline-reasons';
 import { SharedOutlineDetails } from './shared-outline-review';
-import { PiecesOutlineQueue } from './outline-details';
+import { PiecesLeft, PiecesPlaceWindow, piecesLeft, undoWords } from './pieces-left';
+import { decidedWords } from './place-view';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -56,6 +57,7 @@ import { modelFromCard } from '../autopilot/card-match';
 import { provenCopy, weakAsides } from '../auto-advance';
 import type { CardContext } from '../client';
 import { DroppedLabels } from './not-in-file';
+import { linesNear, nearestLine } from './line-pick';
 import {
   AsideSilhouette,
   ModelThumb,
@@ -87,16 +89,16 @@ const HINT: Record<Tool, string> = {
 /** The toolbar: tool, word, what it does. */
 const TOOLS = [
   ['pan', 'pan', 'pan and select'],
-  ['seed', '+ piece', 'click inside a piece the sheet did not number'],
+  ['seed', 'fill from a spot', 'click inside a piece the sheet did not number'],
   [
     'bridge',
-    'draw stretch',
+    'draw a stretch',
     'clicks from one free end to the other: a stretch the file does not draw',
   ],
-  ['wall', 'use line', 'a drawn line the fill should treat as an outline'],
-  ['ignore', 'ignore line', 'a line that is not an outline'],
-  ['shared', 'shared line', 'a line printed once for several sizes of the selected piece'],
-  ['lasso', 'lasso', 'join pieces, or split two pieces that touch'],
+  ['wall', 'follow this line', 'a drawn line the fill should treat as an outline'],
+  ['ignore', 'ignore this line', 'a line that is not an outline'],
+  ['shared', 'line shared by sizes', 'a line printed once for several sizes of the selected piece'],
+  ['lasso', 'join / split', 'join pieces, or split two pieces that touch'],
 ] as const satisfies readonly (readonly [Tool, string, string])[];
 
 type Bridge = Extract<PieceEdit, { kind: 'bridge' }>;
@@ -124,60 +126,8 @@ function landOn(previews: readonly Float32Array[], p: PtMm, skip: ReadonlySet<nu
   return n ? n.at : p;
 }
 
-/** The preview line nearest to `p` within `reach` mm (index = ChainId). */
-function nearestLine(
-  previews: readonly Float32Array[],
-  p: PtMm,
-  reach: number,
-  skip: ReadonlySet<number> = new Set(),
-): { id: number; at: PtMm } | null {
-  let best: { id: number; at: PtMm } | null = null;
-  let bd = reach;
-  previews.forEach((a, id) => {
-    if (skip.has(id)) return;
-    for (let i = 0; i + 3 < a.length; i += 2) {
-      const ax = a[i];
-      const ay = a[i + 1];
-      const dx = a[i + 2] - ax;
-      const dy = a[i + 3] - ay;
-      const l2 = dx * dx + dy * dy;
-      const t = l2 ? Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / l2)) : 0;
-      const q = { x: ax + t * dx, y: ay + t * dy };
-      const d = Math.hypot(q.x - p.x, q.y - p.y);
-      if (d <= bd) {
-        bd = d;
-        best = { id, at: q };
-      }
-    }
-  });
-  return best;
-}
-
 const SHARED_NOT_STRAIGHT =
   'this line is not straight — only a straight line can be declared shared';
-
-/** Every line within `reach` of `p`, nearest first, with its distance (the shared-line click). */
-function linesNear(
-  previews: readonly Float32Array[],
-  p: PtMm,
-  reach: number,
-): { id: number; d: number }[] {
-  const out: { id: number; d: number }[] = [];
-  previews.forEach((a, id) => {
-    let bd = Infinity;
-    for (let i = 0; i + 3 < a.length; i += 2) {
-      const ax = a[i];
-      const ay = a[i + 1];
-      const dx = a[i + 2] - ax;
-      const dy = a[i + 3] - ay;
-      const l2 = dx * dx + dy * dy;
-      const t = l2 ? Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / l2)) : 0;
-      bd = Math.min(bd, Math.hypot(ax + t * dx - p.x, ay + t * dy - p.y));
-    }
-    if (bd <= reach) out.push({ id, d: bd });
-  });
-  return out.sort((x, y) => x.d - y.d);
-}
 
 const OUTCOME: Record<FillOutcome, { word: string; tone: 'ok' | 'warn' | 'attention' | 'mut' }> = {
   closed: { word: 'closed', tone: 'ok' },
@@ -607,6 +557,9 @@ export function PiecesStep({
   /** «not in this file» pressed once on this pair (`seed/rank`): the next press goes to sizes. */
   const [fileAsk, setFileAsk] = useState<string | null>(null);
   const [sel, setSel] = useState<number | null>(() => focus?.items[0]?.seed ?? null);
+  // 5a: the «left» list's open card, and the place window opened from it
+  const [leftOpen, setLeftOpen] = useState<string | null>(null);
+  const [looking, setLooking] = useState<string | null>(null);
   /** The box the sheet zooms to: a piece the operator was sent to, or picked in the note. */
   const [zoomTo, setZoomTo] = useState<{
     seed: number;
@@ -635,7 +588,6 @@ export function PiecesStep({
   const [lassoSplit, setLassoSplit] = useState(false);
 
   /** Every tool on the toolbar, not only the ones the selected region's problem needs. */
-  const [allTools, setAllTools] = useState(false);
   /** The closed regions' list, opened by hand (a closed region picked on the sheet opens it too). */
   const [closedOpen, setClosedOpen] = useState(false);
   /** A2: the set-aside group opened in the list, and the outline the sheet zooms to. */
@@ -1547,7 +1499,8 @@ export function PiecesStep({
   const derivedSizes = selected?.candidates.filter((c) => c.adjacentGrade) ?? [];
   const heldSizes =
     selected?.candidates.filter(
-      (c) => !c.adjacentGrade && (c.cornerBase || c.guard?.status === 'held'),
+      // 5a (b9 (a)): a size the operator decided is not «to check» any more
+      (c) => !c.adjacentGrade && !decidedWords(c) && (c.cornerBase || c.guard?.status === 'held'),
     ) ?? [];
   const refusedSel = !!selected && cand(selected).outcome === 'refused';
   // the drawn stretch ends with its tool (Esc, another tool, an answer)
@@ -1650,10 +1603,6 @@ export function PiecesStep({
     setSel(null);
     return p;
   };
-  // at rest the toolbar is pan (and the tool in hand): the card arms what its answer needs; the
-  // rest is behind "more tools". A sheet with no pieces at all asks for a seed, so that one shows.
-  const ctxTools = new Set<Tool>(['pan', tool]);
-  if (!families.length) ctxTools.add('seed');
   const editsLine = [
     plural(inputs.edits.length, 'edit'),
     bridges.length && `${plural(bridges.length, 'gap')} closed`,
@@ -2182,18 +2131,30 @@ export function PiecesStep({
       case 'merged':
         // the touch card draws its own answers (pictures + «isn't a piece» chips)
         return [];
-      case 'tiny':
+      case 'tiny': {
+        // 5a (b9): a sliver is not «a piece or not» — the size has no outline; say how to get one
+        const inPiece = notHere.filter((a) => a.label === 'not in this piece');
+        const rest = notHere.filter((a) => a.label !== 'not in this piece');
         return [
-          notThis,
           {
-            label: 'yes, keep',
-            how: 'click inside the piece',
+            label: 'fill from another spot',
+            how: 'click another spot inside the piece',
             title: 'click inside the piece: the fill starts again from there',
             pressed: tool === 'reseed' && sel === activeFam.seed,
             onClick: () => arm('reseed'),
           },
-          ...notHere,
+          {
+            label: 'draw the missing stretch',
+            how: 'click from one free end to the other',
+            title: HINT.bridge,
+            pressed: tool === 'bridge' && sel === activeFam.seed,
+            onClick: () => arm('bridge'),
+          },
+          ...inPiece.map((a) => ({ ...a, label: `size ${size} is not in this piece` })),
+          { ...notThis, label: 'this is not a piece' },
+          ...rest,
         ];
+      }
       case 'refused':
         return [
           activeCand.gradeRefusal === 'size-count'
@@ -2256,7 +2217,8 @@ export function PiecesStep({
         : active.kind === 'model'
           ? 'which garment is this card?'
           : active.kind === 'aside'
-            ? asideQ
+            ? // 5a (b9): the set-aside quiz never holds the file — it says so
+              `optional · ${asideQ}`
             : active.kind === 'sheet'
               ? sheetQ?.text ?? 'how do these sheets relate?'
               : activeCand?.outcome === 'leak'
@@ -2264,7 +2226,7 @@ export function PiecesStep({
                 : activeCand?.outcome === 'merged'
                   ? 'one piece or two parts?'
                   : activeCand?.outcome === 'tiny'
-                    ? 'is this a piece?'
+                    ? `the fill found only a sliver of ${Math.max(1, Math.round(activeCand.areaMm2 / 100))} cm², so size ${labelOf(activeCand.rank)} has no outline`
                     : 'sizes unclear — try elsewhere?';
   const qIndex = active ? checklist.findIndex(([k]) => k === active.key) : -1;
   /** A quiet «2 of 4» beside the question, only when there are several. */
@@ -2715,16 +2677,33 @@ export function PiecesStep({
     );
   };
 
+  // ── 5a: what is left, and the place window on one of them ──
+  const left = piecesLeft(session);
+  const titleOf = (seed: number) =>
+    out.seeds.find((x) => x.id === seed)?.text?.text || `piece ${nameOf(seed)}`;
+  const lookingAt = looking ? left.find((it) => it.key === looking) : undefined;
+  if (lookingAt)
+    return (
+      <PiecesPlaceWindow
+        key={lookingAt.key}
+        api={api}
+        item={lookingAt}
+        name={titleOf(lookingAt.family.seed)}
+        size={labelOf(lookingAt.candidate.rank)}
+        onBack={() => setLooking(null)}
+      />
+    );
+
   return (
     <SplitStage
       canvas={
         <Panel
           title='pieces on the sheet'
           aside={
-            // the operator's own tools (stage 2): an answer still starts the tool it needs, but the
-            // strip is there without ?debug — the tools of the selected region, more on request
-            <span className='flex flex-wrap items-center gap-1'>
-              {TOOLS.filter(([t]) => allTools || ctxTools.has(t)).map(([t, word, title]) => (
+            // the operator's own tools: an answer still starts the tool it needs; 5a (b9) every
+            // tool in one row, nothing behind «more tools»
+            <span className='flex flex-wrap items-center gap-1' data-testid='pieces-tools'>
+              {TOOLS.map(([t, word, title]) => (
                 <Chip
                   {...ask('pieces-seed', t === 'seed' && !families.length)}
                   quiet
@@ -2737,13 +2716,6 @@ export function PiecesStep({
                   {word}
                 </Chip>
               ))}
-              <Chip
-                quiet
-                onClick={() => setAllTools((a) => !a)}
-                title={allTools ? 'only the tools for the selected region' : 'every tool'}
-              >
-                {allTools ? 'fewer tools' : 'more tools'}
-              </Chip>
             </span>
           }
           bodyClassName='p-0 flex flex-col'
@@ -2798,11 +2770,6 @@ export function PiecesStep({
                 </Chip>
               </ChipRow>
             )}
-            {tool !== 'pan' && (
-              <Text size='micro' variant='label' component='span' className='ml-auto'>
-                {HINT[tool]}
-              </Text>
-            )}
           </div>
           {/* while an answer is drawn on the sheet, the sheet is where the coach points */}
           <div
@@ -2826,34 +2793,37 @@ export function PiecesStep({
                     <span>
                       {`one straight line · ${plural(sharedPending.chains.length, 'piece')} lit`}
                     </span>
-                    <button
-                      type='button'
+                    <Button
+                      variant='underlineReverse'
+                      size='xs'
                       disabled={!!session.busy}
                       onClick={() => void confirmShared()}
-                      className='underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                      className='h-auto px-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
                     >
                       declare shared by all sizes
-                    </button>
-                    <button
-                      type='button'
+                    </Button>
+                    <Button
+                      variant='underlineReverse'
+                      size='xs'
                       onClick={() => setSharedPending(null)}
-                      className='underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                      className='h-auto px-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
                     >
                       cancel
-                    </button>
+                    </Button>
                   </span>
                 ) : (
                   <span className='min-w-0 flex-1' data-shared-refused={sharedRefused || undefined}>
                     {tool === 'shared' && sharedRefused ? SHARED_NOT_STRAIGHT : banner}
                   </span>
                 )}
-                <button
-                  type='button'
+                <Button
+                  variant='underlineReverse'
+                  size='xs'
                   onClick={() => pickTool('pan')}
-                  className='shrink-0 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                  className='h-auto shrink-0 px-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
                 >
                   cancel · esc
-                </button>
+                </Button>
               </div>
             )}
             {brokenShared.length > 0 && (
@@ -2867,21 +2837,23 @@ export function PiecesStep({
                     <span className='min-w-0 flex-1'>
                       {`piece ${nameOf(e.seed)} · shared line: ${why} — the piece is measured on its own lines there`}
                     </span>
-                    <button
-                      type='button'
+                    <Button
+                      variant='underlineReverse'
+                      size='xs'
                       onClick={() => setSel(e.seed)}
-                      className='underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                      className='h-auto px-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
                     >
                       show piece
-                    </button>
-                    <button
-                      type='button'
+                    </Button>
+                    <Button
+                      variant='underlineReverse'
+                      size='xs'
                       disabled={!!session.busy}
                       onClick={() => void setEdits(inputs.edits.filter((x) => x !== e))}
-                      className='underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                      className='h-auto px-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
                     >
                       remove answer
-                    </button>
+                    </Button>
                   </span>
                 ))}
               </div>
@@ -3112,6 +3084,7 @@ export function PiecesStep({
                     </g>
                   )}
                   {!selectedSize?.adjacentGrade &&
+                    !decidedWords(selectedSize) &&
                     selectedSize?.guard?.issues.map((issue, i) => (
                       <circle
                         key={i}
@@ -3342,7 +3315,19 @@ export function PiecesStep({
             />
           }
         >
-          <PiecesOutlineQueue api={api} />
+          <PiecesLeft
+            api={api}
+            items={left}
+            nameOf={titleOf}
+            labelOf={labelOf}
+            selected={leftOpen}
+            onSelect={(it) => {
+              setLeftOpen(leftOpen === it.key ? null : it.key);
+              setSel(it.family.seed);
+              setRank(it.candidate.rank);
+            }}
+            onLook={(it) => setLooking(it.key)}
+          />
           {selected?.sharedOutline && (
             <SharedOutlineDetails
               key={selected.seed}
@@ -4047,8 +4032,13 @@ export function PiecesStep({
                   disabled={!!session.busy}
                   title={editsLine}
                   onClick={() => (appliedNow ? undoApplied() : void api.editPieces('undo'))}
+                  data-testid='pieces-undo'
                 >
-                  undo
+                  {`undo: ${
+                    appliedNow
+                      ? appliedNow.text
+                      : undoWords(inputs.edits[inputs.edits.length - 1], labelOf)
+                  }`}
                 </Button>
               )}
               {hint && (

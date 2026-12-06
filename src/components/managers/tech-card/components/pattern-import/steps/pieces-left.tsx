@@ -1,0 +1,246 @@
+// 5a (b9, owner OK 6 Dec 2026 — pieces-step-mockup.html): the pieces step's right column says what
+// is left before the file can be written, one row per size that waits for the operator. The
+// selected row opens into a card: what is wrong → if you do nothing → how to fix; «look at it»
+// opens the place-edit window (place-view.tsx) on that size. Display only: what waits is the
+// step's own rule (`waitsForOperator`, the blocker), nothing is counted here that it does not count.
+import { useState } from 'react';
+import { Button, GroupLabel, Text } from 'ui';
+import type { PieceCandidate, PieceEdit, PieceFamily } from 'lib/pattern-import/types';
+import { acceptOutlineEdit, waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
+import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
+import { exportedRanks, type ImportSessionApi } from '../use-import-session';
+import { PlaceWindow, type PlaceView } from './place-view';
+import { leakReason, outlineLocations, outlineReason, remarkLines } from './outline-reasons';
+
+type Session = ImportSessionApi['session'];
+
+/** One size the step waits on. */
+export type LeftItem = { family: PieceFamily; candidate: PieceCandidate; key: string };
+
+/** The sizes the step waits on, in the blocker's own words (only exported sizes count). */
+export function piecesLeft(session: Session): LeftItem[] {
+  const mapped = exportedRanks(session.sizes?.map);
+  return (session.pieces?.families ?? []).flatMap((family) =>
+    family.candidates
+      .filter((c) => (!mapped || mapped.has(c.rank)) && waitsForOperator(c, family))
+      .map((candidate) => ({ family, candidate, key: `${family.seed}/${candidate.rank}` })),
+  );
+}
+
+/** What is wrong, in a line or two: the size's own remarks, else why it has no cut. */
+function wrongWords(c: PieceCandidate): string[] {
+  if (c.outcome === 'closed' && c.guard?.status === 'held') {
+    const lines = remarkLines(c.guard.issues ?? []);
+    return lines.length ? lines : ['the outline check held this outline'];
+  }
+  if (c.outcome === 'tiny')
+    return [`the fill found only a sliver of ${Math.max(1, Math.round(c.areaMm2 / 100))} cm²`];
+  if (c.outcome === 'leak') return [leakReason(c)];
+  return [outlineReason(c)];
+}
+
+/** How to fix it, by what the size lacks. */
+function fixWords(c: PieceCandidate): string {
+  if (c.outcome === 'closed' && c.guard?.status === 'held')
+    return 'Look at it: if the black line is where you would cut, keep it; if not, mend the corner or route the line through points.';
+  if (c.outcome === 'leak')
+    return 'Draw the missing stretch from one free end to the other, or say the size is not in this piece.';
+  if (c.outcome === 'tiny')
+    return 'Fill from another spot inside the piece, draw the missing stretch, or say the size is not in this piece.';
+  return 'Answer the question on the card below.';
+}
+
+export function PiecesLeft({
+  api,
+  items,
+  nameOf,
+  labelOf,
+  selected,
+  onSelect,
+  onLook,
+}: {
+  api: ImportSessionApi;
+  items: readonly LeftItem[];
+  nameOf: (seed: number) => string;
+  labelOf: (rank: number) => string;
+  selected: string | null;
+  onSelect: (it: LeftItem) => void;
+  onLook: (it: LeftItem) => void;
+}) {
+  if (!items.length) return null;
+  return (
+    <div className='flex flex-col gap-1' data-testid='pieces-left'>
+      <GroupLabel>{`${items.length} left before the file can be written`}</GroupLabel>
+      <ul className='divide-y divide-hairline'>
+        {items.map((it) => {
+          const c = it.candidate;
+          const open = it.key === selected;
+          const canLook = !!(placeOutline(c) ?? c.operatorSection ?? c.cornerBase);
+          return (
+            <li key={it.key} data-left-key={it.key}>
+              <Button
+                variant={open ? 'main' : 'simpleReverse'}
+                className='flex h-auto w-full items-center justify-between gap-2 whitespace-normal px-2 py-1.5 text-left'
+                aria-expanded={open}
+                onClick={() => onSelect(it)}
+              >
+                <span>
+                  {nameOf(it.family.seed)} · size {labelOf(c.rank)}
+                </span>
+                <span className='text-micro'>{wrongWords(c)[0]}</span>
+              </Button>
+              {open && (
+                <span className='flex flex-col gap-2 px-2 py-2' data-testid='pieces-left-card'>
+                  <span className='flex flex-col gap-0.5'>
+                    <GroupLabel>what is wrong</GroupLabel>
+                    {wrongWords(c).map((w) => (
+                      <Text key={w} size='micro' component='p'>
+                        {w}
+                      </Text>
+                    ))}
+                  </span>
+                  <span className='flex flex-col gap-0.5'>
+                    <GroupLabel>if you do nothing</GroupLabel>
+                    <Text size='micro' component='p'>
+                      {`Size ${labelOf(c.rank)} has no confirmed outline, and the file cannot be written.`}
+                    </Text>
+                  </span>
+                  <span className='flex flex-col gap-1'>
+                    <GroupLabel>how to fix</GroupLabel>
+                    <Text size='micro' component='p'>
+                      {fixWords(c)}
+                    </Text>
+                    {canLook && (
+                      <Button
+                        variant='main'
+                        size='sm'
+                        className='self-start'
+                        disabled={!!api.session.busy}
+                        data-testid='pieces-left-look'
+                        onClick={() => onLook(it)}
+                      >
+                        look at it
+                      </Button>
+                    )}
+                  </span>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** The places of one held size the window walks: its guard remarks, a corner and its spur one. */
+export function leftPlaces(it: LeftItem, name: string, size: string): PlaceView[] {
+  const c = it.candidate;
+  const ring = placeOutline(c) ?? (c.operatorSection ?? c.cornerBase)?.points ?? [];
+  const base = c.operatorSection ?? c.cornerBase;
+  const issues = base?.guard.issues ?? c.guard?.issues ?? [];
+  const locs = outlineLocations(issues, base?.points ?? c.outer);
+  if (!locs.length && ring.length)
+    return [
+      {
+        key: `${it.key}/0`,
+        seed: c.seed,
+        rank: c.rank,
+        at: ring[0],
+        piece: name,
+        size,
+        why: ['Held by the outline check', wrongWords(c).join(' · ')],
+      },
+    ];
+  return locs.map((l, i) => ({
+    key: `${it.key}/${l.issue}`,
+    seed: c.seed,
+    rank: c.rank,
+    at: issues[l.issue].at,
+    piece: name,
+    size,
+    why: [
+      l.label,
+      `${wrongWords(c).join(' · ')}${locs.length > 1 ? ` · place ${i + 1} of ${locs.length}` : ''}`,
+    ],
+    issue: { index: l.issue, related: l.indices.filter((j) => j !== l.issue) },
+  }));
+}
+
+/** The window on the pieces step: keep = accept the held outline as it is (the same edit). */
+export function PiecesPlaceWindow({
+  api,
+  item,
+  name,
+  size,
+  onBack,
+}: {
+  api: ImportSessionApi;
+  item: LeftItem;
+  name: string;
+  size: string;
+  onBack: () => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const places = leftPlaces(item, name, size);
+  const send = (edits: PieceEdit[]) => void api.dispatch({ type: 'piece-edits', edits });
+  return (
+    <PlaceWindow
+      api={api}
+      places={places}
+      index={index}
+      onIndex={setIndex}
+      onKeep={() => {
+        const c = item.candidate;
+        const accept = acceptOutlineEdit(c, undefined);
+        if (accept)
+          send([
+            ...api.inputs.edits.filter(
+              (e) => !(e.kind === 'accept-outline' && e.seed === c.seed && e.rank === c.rank),
+            ),
+            accept,
+          ]);
+        onBack();
+      }}
+      onBack={onBack}
+      commit={send}
+      backLabel='back to the pieces'
+      ifNothing={`Size ${size} has no confirmed outline, and the file cannot be written.`}
+    />
+  );
+}
+
+/** What the undo takes back, in the operator's words (5a: the undo row names it). */
+export function undoWords(e: PieceEdit | undefined, size: (rank: number) => string): string {
+  if (!e) return 'the last edit';
+  const sz = 'rank' in e && typeof e.rank === 'number' ? ` · size ${size(e.rank)}` : '';
+  switch (e.kind) {
+    case 'corner':
+      return `the mended outline${sz}`;
+    case 'accept-outline':
+      return `the accepted outline${sz}`;
+    case 'absent-size':
+      return `«not here»${sz}`;
+    case 'not-a-piece':
+      return '«not a piece»';
+    case 'bridge':
+      return `the drawn stretch${sz}`;
+    case 'set-wall':
+    case 'wall-override':
+      return 'the followed line';
+    case 'ignore-line':
+      return 'the ignored line';
+    case 'shared-line':
+      return 'the line shared by sizes';
+    case 'shared-outline':
+      return 'the shared outline';
+    case 'merge':
+      return 'the join';
+    case 'split':
+      return 'the split';
+    case 'reseed':
+      return 'the fill from another spot';
+    default:
+      return 'the last edit';
+  }
+}

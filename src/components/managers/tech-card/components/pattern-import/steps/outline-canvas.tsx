@@ -18,6 +18,8 @@ export function outlineSizeLayers(
   session: ImportSession,
   seed: number,
   rank: number,
+  /** 5a: the PDF's own print only (`printedInk`), never the size's class lines in its place. */
+  printedOnly = false,
 ): SizeLayers | undefined {
   const chains = session.chains;
   const family = session.pieces?.families.find((f) => f.seed === seed);
@@ -35,7 +37,7 @@ export function outlineSizeLayers(
     )
       return;
     let path: string | undefined = chains.printedInk?.[s.classId];
-    if (!path) {
+    if (!path && !printedOnly) {
       const row = chains.classes.find((c) => c.id === s.classId && c.role === 'size');
       path = row?.chains
         .flatMap((id) => {
@@ -71,6 +73,13 @@ type Props = {
   renderPage?: RenderOutlinePage;
   onPick?: (pt: PtMm) => void;
   onDrag?: (from: PtMm, to: PtMm, radiusMm: number) => void;
+  /**
+   * 5a place window: `before` is what goes into the file — a solid black line, not the red review
+   * dash — and the point is a blue «measured here» ring without a label.
+   */
+  fileInk?: boolean;
+  /** The first view's width around `issue`, mm (52 when not given). */
+  issueWidthMm?: number;
 };
 
 type Camera = PtMm & { width: number };
@@ -160,6 +169,8 @@ function Drawing({
   renderPage,
   onPick,
   onDrag,
+  fileInk = false,
+  issueWidthMm = 52,
 }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -207,7 +218,7 @@ function Drawing({
   );
   const whole = seedPage ? poseBox(seedPage) : bounds ?? sheet?.sheet.bbox;
   const initial = issue
-    ? { ...issue, width: 52 }
+    ? { ...issue, width: issueWidthMm }
     : seedOnly && bounds
       ? { x: bounds.minX, y: bounds.minY, width: seedPage?.widthMm ?? 100 }
       : whole
@@ -520,10 +531,10 @@ function Drawing({
           <BeforeStroke
             points={red}
             fill='none'
-            stroke={SHEET_INK.red}
-            strokeWidth={1.4}
+            stroke={fileInk ? SHEET_INK.ink : SHEET_INK.red}
+            strokeWidth={fileInk ? 1.6 : 1.4}
             vectorEffect='non-scaling-stroke'
-            strokeDasharray='5 4'
+            strokeDasharray={fileInk ? undefined : '5 4'}
           />
         )}
         {showAfter && after.length >= 2 && (!referenceLabel || showReference) && (
@@ -561,7 +572,20 @@ function Drawing({
             vectorEffect='non-scaling-stroke'
           />
         )}
-        {issue && (
+        {issue && fileInk && (
+          <circle
+            data-outline-place=''
+            pointerEvents='none'
+            cx={issue.x}
+            cy={-issue.y}
+            r={7 * unit}
+            fill='none'
+            stroke={SHEET_INK.blue}
+            strokeWidth='2'
+            vectorEffect='non-scaling-stroke'
+          />
+        )}
+        {issue && !fileInk && (
           <g pointerEvents='none' stroke={SHEET_INK.red} fill='none'>
             <circle
               cx={issue.x}

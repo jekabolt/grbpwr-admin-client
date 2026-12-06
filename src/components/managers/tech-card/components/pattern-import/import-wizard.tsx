@@ -40,6 +40,7 @@ import { CheckStep } from './steps/check';
 import { DetailsStep, firstBlockedSeed } from './steps/details';
 import { FabricsStep } from './steps/fabrics';
 import { FilesStep } from './steps/files';
+import { piecesLeft } from './steps/pieces-left';
 import { PiecesStep } from './steps/pieces';
 import { ScaleStep } from './steps/scale';
 import { SheetStep } from './steps/sheet';
@@ -706,9 +707,11 @@ function WizardBody({
           ? `${blocker} — click to see where`
           : 'review what goes to the card, then apply',
       };
+    // 5a (b9): the pieces step says how many sizes are left; the click shows the next one
+    const leftN = session.step === 'pieces' ? piecesLeft(session).length : 0;
     if (blocked)
       return {
-        label: 'next',
+        label: leftN ? `${leftN} left — show the next` : 'next',
         onClick: onAsk,
         disabled: !nextStep,
         title: `${blocker} — click to see where and how`,

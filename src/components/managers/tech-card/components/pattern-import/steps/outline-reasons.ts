@@ -92,3 +92,50 @@ export function outlineReason(c: PieceCandidate): string {
         : 'Outer contour needs review';
   }
 }
+
+/** A size's own remarks, worst first: a measured one by its millimetres, then the unmeasured. */
+export function worstFirst(remarks: readonly Fault[]): Fault[] {
+  return [...remarks].sort((a, b) => (b.mm ?? -1) - (a.mm ?? -1));
+}
+
+const REMARK_PHRASE: Record<Fault['kind'], [string, string]> = {
+  corner_miss: ['corner missed', 'corners missed'],
+  corner_over: ['corner overshot', 'corners overshot'],
+  corner_blind: ['corner not seen in this size', 'corners not seen in this size'],
+  spur: ['sharp turn', 'sharp turns'],
+  jog: ['sideways step', 'sideways steps'],
+  jump: ['stretch on another size', 'stretches on another size'],
+  own: ['stretch whose line is not this size’s', 'stretches whose line is not this size’s'],
+};
+const NUMBER = ['', 'a', 'two', 'three', 'four', 'five', 'six'];
+
+/**
+ * The outline check's remarks on one size in plain words, one line per kind, worst kind first:
+ * «four corners missed by 0.6–1.1 mm», «a sideways step of 1.9 mm» (b9, 6 Dec: (c)).
+ */
+export function remarkLines(remarks: readonly Fault[]): string[] {
+  const byKind = new Map<Fault['kind'], Fault[]>();
+  for (const f of worstFirst(remarks)) byKind.set(f.kind, [...(byKind.get(f.kind) ?? []), f]);
+  return [...byKind].map(([kind, fs]) => {
+    const n = fs.length;
+    const [one, many] = REMARK_PHRASE[kind];
+    const count = n === 1 ? (kind === 'jog' || kind === 'spur' ? 'a' : 'one') : NUMBER[n] ?? `${n}`;
+    const mm = fs.flatMap((f) => (f.mm != null ? [f.mm] : []));
+    const lo = Math.min(...mm);
+    const hi = Math.max(...mm);
+    const by = !mm.length
+      ? ''
+      : lo.toFixed(1) === hi.toFixed(1)
+        ? ` ${kind === 'jog' || kind === 'spur' ? 'of' : 'by'} ${hi.toFixed(1)} mm`
+        : ` by ${lo.toFixed(1)}–${hi.toFixed(1)} mm`;
+    return `${count} ${n === 1 ? one : many}${by}`;
+  });
+}
+
+/** A queue row's few words when its own place is not what the size's check says (b9 (c)). */
+export function worstWords(remarks: readonly Fault[]): string | null {
+  const [w] = worstFirst(remarks);
+  if (!w) return null;
+  const more = remarks.length > 1 ? ` · ${remarks.length} remarks` : '';
+  return `${faultWords[w.kind]}${w.mm != null ? ` ${w.mm.toFixed(1)} mm` : ''}${more}`;
+}

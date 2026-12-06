@@ -1,39 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { outlineLocations } from './outline-reasons';
 import type { Fault } from 'lib/pattern-import/pieces/guard/geometry';
+import { remarkLines, worstWords } from './outline-reasons';
 
-const point = (x: number, y: number) => ({ x, y });
-const fault = (kind: Fault['kind'], x: number, y: number): Fault => ({ kind, at: point(x, y) });
-const ring = [point(0, 0), point(20, 0), point(20, 20), point(0, 20)];
+// Oahu back 30-32 (6 Dec run): the size's own outline check, as the pieces step held it.
+const back3032: Fault[] = [
+  { kind: 'corner_miss', at: { x: 405, y: 1393 }, mm: 1.092 },
+  { kind: 'corner_miss', at: { x: 224, y: 1603 }, mm: 0.94 },
+  { kind: 'corner_miss', at: { x: 38, y: 824 }, mm: 0.855 },
+  { kind: 'corner_miss', at: { x: 400, y: 1033 }, mm: 0.604 },
+  { kind: 'jog', at: { x: 72, y: 1331 }, mm: 1.911 },
+];
 
-describe('outline review locations', () => {
-  it('uses the corner as the edit target for both diagnoses, including across the ring seam', () => {
-    const locations = outlineLocations(
-      [fault('spur', 0, 0.4), fault('corner_over', 0.4, 0), fault('spur', 20, 20)],
-      ring,
-    );
-    expect(locations).toEqual([
-      { issue: 1, indices: [1, 0], label: 'Correct corner' },
-      { issue: 2, indices: [2], label: 'sharp turns' },
+describe('5a (c): the remarks of one size in plain words', () => {
+  it('says four corners missed and a step, worst kind first', () => {
+    expect(remarkLines(back3032)).toEqual([
+      'a sideways step of 1.9 mm',
+      'four corners missed by 0.6–1.1 mm',
     ]);
   });
-  it('keeps spatially close findings on opposite stretches of a narrow piece separate', () => {
-    const thin = [point(0, 0), point(20, 0), point(20, 0.5), point(0, 0.5)];
-    expect(
-      outlineLocations([fault('corner_over', 10, 0), fault('spur', 10, 0.5)], thin),
-    ).toHaveLength(2);
+  it('names the worst remark on the queue row, not the corner base word', () => {
+    expect(worstWords(back3032)).toBe('sideways step 1.9 mm · 5 remarks');
   });
-  it('preserves a spur if either of two corners could explain it and preserves unrelated ink findings', () => {
-    expect(
-      outlineLocations(
-        [
-          fault('corner_miss', 0.4, 0),
-          fault('spur', 0, 0),
-          fault('corner_over', 0, 0.4),
-          fault('own', 0, 0),
-        ],
-        ring,
-      ),
-    ).toHaveLength(4);
+  it('an unmeasured remark has no millimetres', () => {
+    expect(remarkLines([{ kind: 'own', at: { x: 0, y: 0 } }])).toEqual([
+      'one stretch whose line is not this size’s',
+    ]);
   });
 });

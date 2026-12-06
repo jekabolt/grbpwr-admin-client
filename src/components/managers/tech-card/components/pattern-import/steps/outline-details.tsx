@@ -13,7 +13,13 @@ import { bboxOf } from 'lib/pattern-import/pieces/geom';
 import { outlineReference } from './outline-reference';
 import { CornerReview } from './corner-review';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
-import { guardLabels, leakReason, outlineLocations, outlineReason } from './outline-reasons';
+import {
+  guardLabels,
+  leakReason,
+  outlineLocations,
+  outlineReason,
+  worstWords,
+} from './outline-reasons';
 import { SharedOutlineReviewForm } from './shared-outline-review';
 
 type Target = NonNullable<ImportSessionApi['session']['outlineReviewTarget']>;
@@ -25,6 +31,8 @@ type ReviewRow = {
   label: string;
   reason: string;
   issues: Fault[];
+  /** The size's own outline check (the row's places may be on the corner base's). */
+  remarks: Fault[];
   locations: ReturnType<typeof outlineLocations>;
   savedEdit: boolean;
 };
@@ -56,6 +64,7 @@ function reviewRows(session: Session, edits: PieceEdit[]): ReviewRow[] {
         label: `${name} · shared outer contour · ${shared.sizes.length} sizes`,
         reason: shared.confirmed ? 'Operator confirmed' : 'Confirm the shared outer contour',
         issues: [],
+        remarks: [],
         locations: [],
         savedEdit: shared.confirmed,
       });
@@ -91,6 +100,7 @@ function reviewRows(session: Session, edits: PieceEdit[]): ReviewRow[] {
                 : 'Outer contour unavailable'
               : outlineReason(c),
         issues,
+        remarks: confirmed ? [] : c.guard?.issues ?? [],
         locations: outlineLocations(issues, base?.points ?? c.outer),
         savedEdit,
       });
@@ -191,7 +201,7 @@ function LocationList({ rows, selected, onSelect }: LocationListProps) {
   }, [selected?.seed, selected?.rank, selected?.issue]);
   return (
     <ul ref={list} aria-label='Outline review queue' className='divide-y divide-hairline'>
-      {rows.map(({ family, candidate, label, locations, reason }) => {
+      {rows.map(({ family, candidate, label, locations, reason, remarks, issues }) => {
         const seed = family.seed;
         const rank = candidate?.rank;
         const targets = locations.length ? locations : [undefined];
@@ -211,8 +221,17 @@ function LocationList({ rows, selected, onSelect }: LocationListProps) {
                 selected.rank === rank &&
                 (selected.issue === issue ||
                   (selected.issue !== undefined && location?.indices.includes(selected.issue)));
+              // a place on the corner base whose kind the size's own check does not name: the
+              // row says the size's worst remark instead (b9 (c): «corner overshoot» over four
+              // missed corners and a step was the base's word, not the size's)
+              const own =
+                location &&
+                remarks.length &&
+                !remarks.some((f) => f.kind === issues[location.issue]?.kind)
+                  ? worstWords(remarks)
+                  : null;
               const problem = location
-                ? `${location.label}${locations.length > 1 ? ` · location ${i + 1}/${locations.length}` : ''}`
+                ? `${own ?? location.label}${locations.length > 1 ? ` · location ${i + 1}/${locations.length}` : ''}`
                 : reason;
               return (
                 <Button
