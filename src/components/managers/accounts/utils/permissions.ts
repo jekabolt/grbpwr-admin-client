@@ -1,10 +1,11 @@
 import { AccessLevel } from 'api/proto-http/admin';
 import { SECTION, SIDE_BAR_ITEMS } from 'constants/routes';
 import { currentHost, isLekaloHost } from 'lib/host';
-import { BACKEND_SECTION, featureOn } from 'lib/workspace/features';
+import { featureOn } from 'lib/workspace/features';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { useMemo } from 'react';
-import { ACCESS, accessSatisfies, useAccountSections, useCurrentAccount } from './hooks';
+import { ACCESS, useAccountSections, useCurrentAccount } from './hooks';
+import { sectionAllowed } from './section-access';
 
 // usePermissions resolves the calling account's effective access so the panel can
 // decide which sections to show.
@@ -20,10 +21,12 @@ import { ACCESS, accessSatisfies, useAccountSections, useCurrentAccount } from '
 // is refused, the client's old key names are mapped to the backend's (BACKEND_SECTION), and a
 // nav item whose team feature is off is not a landing page. With no workspace (a backend before
 // teams) everything above stays exactly as it was.
+// A suspended team (workspace.readOnly) writes nowhere: every write check is false, so the
+// controls behind canWrite are off — the server refuses those writes anyway (section-access.ts).
 export function usePermissions() {
   const { data: accountData, isLoading: accountLoading } = useCurrentAccount();
   const { data: sectionsData } = useAccountSections();
-  const { workspace, gate } = useWorkspace();
+  const { workspace, gate, readOnly } = useWorkspace();
   const closed = gate === 'gated';
 
   const account = accountData?.account;
@@ -51,20 +54,9 @@ export function usePermissions() {
 
   const hasSection = useMemo(
     () =>
-      (section?: string | readonly string[], level: AccessLevel = ACCESS.READ): boolean => {
-        // A list (one menu item over two sections, e.g. files + media) is any-of.
-        if (typeof section !== 'string') {
-          return !section?.length || section.some((s) => hasSection(s, level));
-        }
-        if (!section) return true;
-        if (!resolved || isSuper) return true;
-        const key = closed ? BACKEND_SECTION[section] ?? section : section;
-        // Legacy: only gate keys the backend recognises; unknown keys fail open.
-        // A workspace: unknown keys fail closed.
-        if (catalog.size > 0 && !catalog.has(key)) return closed ? false : true;
-        return accessSatisfies(grants.get(key), level);
-      },
-    [resolved, isSuper, catalog, grants, closed],
+      (section?: string | readonly string[], level: AccessLevel = ACCESS.READ): boolean =>
+        sectionAllowed({ resolved, isSuper, closed, readOnly, catalog, grants }, section, level),
+    [resolved, isSuper, catalog, grants, closed, readOnly],
   );
 
   // First navigable section the account can read, in sidebar order. Used to land

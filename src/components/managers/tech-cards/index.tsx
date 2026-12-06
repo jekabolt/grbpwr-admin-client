@@ -1,5 +1,6 @@
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
+import { useWorkspace } from 'lib/workspace/use-workspace';
 import { Suspense, lazy, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, Chip, ChipRow, Text, Toolbar, ToolbarSpacer } from 'ui';
@@ -19,6 +20,7 @@ const PltToPdfDialog = lazy(() =>
 
 export function TechCards() {
   const { canRead, canWrite } = usePermissions();
+  const paused = useWorkspace().readOnly;
   const [pltOpen, setPltOpen] = useState(false);
   // The view lives in the URL (R-1) so a board link is shareable and the spine's "see all" hand-off
   // can target the list. Each view is its own read of the same population, not a re-layout of one:
@@ -89,19 +91,34 @@ export function TechCards() {
         >
           plt → pdf
         </Button>
-        {canWrite(SECTION.techCards) && (
+        {paused ? (
+          // A suspended team: the create buttons stay where they are, off (the server refuses).
           <>
-            <Button size='sm' variant='secondary' asChild>
-              <Link to={`${ROUTES.addTechCard}?stage=TECH_CARD_STAGE_IDEA`}>new idea</Link>
+            <Button size='sm' variant='secondary' disabled>
+              new idea
             </Button>
-            <Button size='sm' variant='secondary' asChild>
-              <Link to={ROUTES.techCardImport}>import</Link>
+            <Button size='sm' variant='secondary' disabled>
+              import
             </Button>
-            <Button size='sm' variant='main' asChild>
-              {/* The guided create (onboarding S4): created by its four fields, then the studio's guide. */}
-              <Link to={`${ROUTES.addTechCard}?guided=1`}>create new</Link>
+            <Button size='sm' variant='main' disabled>
+              create new
             </Button>
           </>
+        ) : (
+          canWrite(SECTION.techCards) && (
+            <>
+              <Button size='sm' variant='secondary' asChild>
+                <Link to={`${ROUTES.addTechCard}?stage=TECH_CARD_STAGE_IDEA`}>new idea</Link>
+              </Button>
+              <Button size='sm' variant='secondary' asChild>
+                <Link to={ROUTES.techCardImport}>import</Link>
+              </Button>
+              <Button size='sm' variant='main' asChild>
+                {/* The guided create (onboarding S4): created by its four fields, then the studio's guide. */}
+                <Link to={`${ROUTES.addTechCard}?guided=1`}>create new</Link>
+              </Button>
+            </>
+          )
         )}
       </Toolbar>
 
