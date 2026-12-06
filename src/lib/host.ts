@@ -78,6 +78,11 @@ export function isLekaloHost(h: HostInfo = currentHost()): boolean {
   return h.kind !== 'legacy';
 }
 
+/** Browser chrome follows the product host even when deployment-time title config is absent. */
+export function titleForHost(h: HostInfo, fallback: string): string {
+  return isLekaloHost(h) ? 'lekalo' : fallback;
+}
+
 function protocol(): string {
   return typeof window === 'undefined' ? 'https:' : window.location.protocol;
 }

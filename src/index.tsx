@@ -7,7 +7,7 @@ import { Archives } from 'components/managers/archives';
 import { CustomerPage } from 'components/managers/customer-support';
 import { Shipping } from 'components/managers/shipping';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import { ROUTES, SECTION } from 'constants/routes';
+import { LEGACY_PROTECTED_REDIRECTS, ROUTES, SECTION } from 'constants/routes';
 import { ContextProvider } from 'context';
 import { initObservability, observabilityEnabled, reportBoundaryError } from 'lib/observability';
 import { startEarlyKeys } from 'lib/early-keys';
@@ -19,7 +19,7 @@ import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { TooltipProvider } from 'ui';
 import { Layout } from 'components/shell/layout';
-import { currentHost } from 'lib/host';
+import { currentHost, titleForHost } from 'lib/host';
 import { EntryGuard, FeatureGuard, WorkspaceProvider } from 'lib/workspace/provider';
 import './global.css';
 
@@ -326,7 +326,9 @@ const PrintSmokePage = lazyRoute(() =>
 
 // Lekalo hosts (design §4): the root host is only sign-up / log-in, the console host is the
 // operator shell, a team host is this admin plus its own log-in, hand-off and invite pages.
-const HOST_KIND = currentHost().kind;
+const HOST = currentHost();
+const HOST_KIND = HOST.kind;
+document.title = titleForHost(HOST, document.title);
 const RootApp = lazyRoute(() => import('components/auth/root-app'));
 const ConsoleApp = lazyRoute(() => import('components/shell/console-layout'));
 const ConsoleHome = lazyRoute(() => import('components/console/console-page'));
@@ -488,6 +490,9 @@ const app = (
                 {HOST_KIND === 'team' && <Route path={ROUTES.handoff} element={<Handoff />} />}
                 {HOST_KIND === 'team' && <Route path={ROUTES.join} element={<Join />} />}
                 <Route path='/' element={<ProtectedLayout />}>
+                  {LEGACY_PROTECTED_REDIRECTS.map(({ from, to }) => (
+                    <Route key={from} path={from} element={<Navigate to={to} replace />} />
+                  ))}
                   {HOST_KIND === 'team' && (
                     <Route index element={<Navigate to={ROUTES.main} replace />} />
                   )}

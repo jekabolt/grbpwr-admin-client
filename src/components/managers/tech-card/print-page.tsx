@@ -22,12 +22,14 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { BackLink, Button, Pill, Select, Text, ViewSwitch, type ViewSwitchOption } from 'ui';
 import { TechPackDocument } from './components/tech-pack-document';
 import { useStyleAssembly } from './components/useAssemblyPacking';
+import { useDesignBand } from './components/design/use-design-band';
 import { TechpackDocument } from './techpack/document';
 import { gapsToClientFindings } from './techpack/gap-findings';
 import type { Gap } from './techpack/gaps';
 import { createPdfT, htmlLang, parsePdfLang, PDF_LANGS, PdfLangProvider } from './techpack/i18n';
 import { PDF_FONTS_CSS, usePdfFonts } from './techpack/i18n/pdf-fonts';
 import { useOwnTranslation } from './techpack/i18n/use-own-translation';
+import { withStudioFlats } from './techpack/studio-flats';
 
 // This page renders OUTSIDE the app Layout (see ProtectedBare in index.tsx), so the tech
 // pack is plain top-level content in normal flow. Printing then needs no isolation tricks
@@ -158,6 +160,11 @@ export function TechCardPrint() {
   // Снапшот не прочитан — это ТРЕТЬЕ состояние, не «нет релиза» и не «есть». Печатаем живую
   // карту, но говорим об этом вслух: молчаливый фолбэк выдал бы её за замороженную ревизию.
   const snapshotBroken = !!releaseId && !snapshot && !releaseLoading;
+  const design = useDesignBand(numId);
+  const printCard = useMemo(
+    () => snapshot ?? (techCard ? withStudioFlats(techCard, design.band) : undefined),
+    [snapshot, techCard, design.band],
+  );
 
   // OPEN FINDINGS ON PAPER — the same audit query as the card, counted the same way (seen ones
   // excluded). Only for the LIVE card: the audit reads the card as it is now, and a frozen
@@ -169,7 +176,7 @@ export function TechCardPrint() {
   const openFindings = releaseId ? 0 : audit.count;
 
   const scope = useMemo(() => {
-    const card = snapshot ?? techCard;
+    const card = printCard;
     if (!card) return undefined;
     return buildPrintScope({
       techCard: card,
@@ -180,7 +187,7 @@ export function TechCardPrint() {
         ? { source: 'release', number: wireInt(releaseData?.release?.releaseNumber) }
         : { source: 'live' },
     });
-  }, [snapshot, techCard, query, runData?.run, runData?.runPackToken, releaseData?.release]);
+  }, [printCard, snapshot, query, runData?.run, runData?.runPackToken, releaseData?.release]);
 
   // Статусы запросов, которые документ делает САМ (размерная таблица, материалы, релизы, модели,
   // медиа, словарь ухода). Гейт печати обязан их ждать — именно они рисуют прочерки вместо мерок
@@ -195,6 +202,9 @@ export function TechCardPrint() {
 
   const { ready, degraded } = usePrintReady([
     { label: 'tech card', status: depStatus(isLoading, isError) },
+    ...(!snapshot
+      ? [{ label: 'studio flats', status: depStatus(design.isLoading, !!design.error) }]
+      : []),
     brandDep,
     { label: 'on-garment assembly', status: depStatus(assemblyLoading, assemblyError) },
     ...(!releaseId
@@ -322,7 +332,7 @@ export function TechCardPrint() {
             loading tech card…
           </Text>
         </div>
-      ) : isError || !techCard ? (
+      ) : isError || !techCard || !printCard ? (
         <div className='flex flex-col items-center gap-4 py-20'>
           <Text variant='inactive' className='uppercase'>
             tech card not found
@@ -405,7 +415,7 @@ export function TechCardPrint() {
           )}
           {classic ? (
             <TechPackDocument
-              techCard={snapshot ?? techCard}
+              techCard={printCard}
               scope={scope}
               assembly={assemblyData?.items ?? []}
               patternViewerToken={printData?.patternViewerToken ?? ''}
@@ -416,7 +426,7 @@ export function TechCardPrint() {
             <PdfLangProvider lang={lang}>
               <TechpackDocument
                 key={own.docKey}
-                techCard={snapshot ?? techCard}
+                techCard={printCard}
                 orient={query.orient}
                 release={!!snapshot}
                 revision={

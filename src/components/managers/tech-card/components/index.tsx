@@ -102,6 +102,7 @@ import { SignoffsField } from './signoffs-field';
 import { useEditHistory } from 'components/managers/tech-card/annotation/history';
 import { gateTechCardPayload, isDesignOnlyMediaKind } from './design/payload-gate';
 import { useDesignBand } from './design/use-design-band';
+import { newCardAddBusyProps } from './new-card-add-state';
 import { CardDetails } from './design/card-details';
 import { ArtifactsTab, StudioTab } from './design/studio-tab';
 import {
@@ -3818,8 +3819,7 @@ export function TechCardForm({
                 // `converting` as well as `saving`: the guided convert drives its re-save WITHOUT
                 // form.handleSubmit, so isSubmitting stays false for the whole archive→flip
                 // sequence and this button would otherwise stay live through it.
-                disabled={saving || converting}
-                loading={saving || converting}
+                {...newCardAddBusyProps(saving || converting)}
                 onClick={() => void save()}
               >
                 add
