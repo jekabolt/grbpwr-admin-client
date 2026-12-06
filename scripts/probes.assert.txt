@@ -58,6 +58,7 @@ scripts/render-start-retry-probe.mjs
 scripts/render-tile-probe.mjs
 scripts/resolved-media-probe.mjs
 scripts/scope-move-probe.mjs
+scripts/sentry-privacy-probe.mjs
 scripts/share-view-probe.mjs
 scripts/sides-plate-probe.mjs
 scripts/sketch-tile-probe.mjs
