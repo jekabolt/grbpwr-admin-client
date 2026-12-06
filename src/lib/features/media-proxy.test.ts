@@ -28,9 +28,10 @@ describe('media proxy', () => {
     vi.unstubAllEnvs();
   });
 
-  it('variable unset → legacy same-origin /media-proxy, no auth headers', async () => {
+  it('variable unset → legacy same-origin /media-proxy, with the session token', async () => {
     vi.stubEnv('VITE_MEDIA_PROXY_URL', '');
-    expect(mediaProxyHeaders()).toEqual({});
+    // The Vercel function serves signed-in admins only: no token, no proxy.
+    expect(mediaProxyHeaders()['Grpc-Metadata-Authorization']).toBe('Bearer tok');
     expect(mediaProxyBase()).toMatch(/\/media-proxy$/);
 
     await fetchMediaBlob(OBJECT);
@@ -38,7 +39,16 @@ describe('media proxy', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const [url, init] = fetchMock.mock.calls[1];
     expect(url).toBe(`${mediaProxyBase()}?url=${encodeURIComponent(OBJECT)}`);
-    expect(init).toEqual({ signal: undefined });
+    expect(init.headers['Grpc-Metadata-Authorization']).toBe('Bearer tok');
+  });
+
+  it('signed out → the legacy proxy is called bare (and answers 401)', async () => {
+    vi.stubEnv('VITE_MEDIA_PROXY_URL', '');
+    store.clear();
+
+    await fetchMediaBlob(OBJECT);
+
+    expect(fetchMock.mock.calls[1][1].headers?.['Grpc-Metadata-Authorization']).toBeUndefined();
   });
 
   it('variable set → backend proxy with the session token', async () => {

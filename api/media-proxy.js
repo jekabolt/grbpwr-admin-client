@@ -1,3 +1,5 @@
+import { requireAdmin } from './_auth.js';
+
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 20_000;
 
@@ -175,12 +177,15 @@ export async function proxyMedia(
   }
 }
 
-export default async function handler(req, res) {
+// The deployed proxy serves signed-in admins only: open, it is free bandwidth for anyone. The Vite
+// dev middleware calls `proxyMedia` directly and stays open on localhost. `deps.auth` is a test seam.
+export default async function handler(req, res, deps = {}) {
   setSecurityHeaders(res);
   if (req.method !== 'GET') {
     sendError(res, 405, 'Method not allowed');
     return;
   }
+  if (!(await requireAdmin(req, res, deps.auth))) return;
 
   const rawUrl = typeof req.query?.url === 'string' ? req.query.url : null;
   await proxyMedia(rawUrl, res);

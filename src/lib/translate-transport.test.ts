@@ -45,18 +45,26 @@ describe('translationsFromRpc', () => {
 
 describe('requestTranslations', () => {
   const fetchMock = vi.fn();
+  const store = new Map<string, string>();
   beforeEach(() => {
     fetchMock.mockReset();
     translateFields.mockReset();
     vi.stubGlobal('fetch', fetchMock);
+    store.clear();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
 
-  it('variable unset → the legacy /api/translate with the body as is', async () => {
+  it('variable unset → the legacy /api/translate with the body as is and the session token', async () => {
     vi.stubEnv('VITE_TRANSLATE_RPC', '');
+    store.set('authToken', 'tok');
     expect(translateViaRpc()).toBe(false);
     fetchMock.mockResolvedValue(jsonResponse(200, { translations: { fr: { f0: 'manche' } } }));
 
@@ -69,7 +77,8 @@ describe('requestTranslations', () => {
     expect(url).toBe('/api/translate');
     expect(init).toEqual({
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // The Vercel function refuses (401) a call without a live admin session.
+      headers: { 'Content-Type': 'application/json', 'Grpc-Metadata-Authorization': 'Bearer tok' },
       body: JSON.stringify(body),
     });
   });

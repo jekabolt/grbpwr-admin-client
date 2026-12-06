@@ -693,7 +693,11 @@ describe('zero-operation saved card authority', () => {
     host.dispose();
   });
 
-  it('retries a cross-origin CORS failure through the media proxy without forwarding auth', async () => {
+  it('retries a cross-origin CORS failure through the media proxy with the session token', async () => {
+    // The Vercel media proxy serves signed-in admins only.
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => (k === 'authToken' ? 'beta-token' : null),
+    });
     const exactRow = Object.freeze({ ...row, sizeBytes: 3 });
     const objectUrl = 'https://objects.example/pattern-main.dxf?token=storage-token';
     const proxyUrl = `https://admin.beta.example/media-proxy?url=${encodeURIComponent(objectUrl)}`;
@@ -735,8 +739,9 @@ describe('zero-operation saved card authority', () => {
     );
     expect(
       new Headers(fetcher.mock.calls[1]?.[1]?.headers).get('Grpc-Metadata-Authorization'),
-    ).toBe(null);
+    ).toBe('Bearer beta-token');
     host.dispose();
+    vi.unstubAllGlobals();
   });
 
   it('rejects an unsafe capability object URL before attempting its byte fetch', async () => {
