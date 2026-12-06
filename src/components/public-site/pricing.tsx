@@ -111,14 +111,18 @@ function BillingSwitch({
   );
 }
 
+const planRail = [plans[plans.length - 1], ...plans, plans[0]];
+
 function PlanOffer({
   plan,
   billing,
   centered,
+  mirror,
 }: {
   plan: Plan;
   billing: BillingPeriod;
   centered: boolean;
+  mirror: boolean;
 }) {
   const yearly = billing === 'Yearly';
   const monthly = monthlyPrice(plan, plan.min, yearly);
@@ -128,7 +132,9 @@ function PlanOffer({
   return (
     <article
       className={featured ? 'lk-price-plan lk-price-featured' : 'lk-price-plan'}
-      aria-label={`${plan.name} plan`}
+      aria-label={mirror ? undefined : `${plan.name} plan`}
+      aria-hidden={mirror || undefined}
+      data-mirror={mirror || undefined}
       data-centered={centered}
     >
       <div>
@@ -149,9 +155,15 @@ function PlanOffer({
           <li key={feature}>{feature}</li>
         ))}
       </ul>
-      <Button asChild variant={featured ? 'main' : 'secondary'} size='lg'>
-        <Link to={`/pricing/${planSlug(plan)}${query ? `?${query}` : ''}`}>Choose {plan.name}</Link>
-      </Button>
+      {mirror ? (
+        <span className='lk-plan-mirror-action'>Choose {plan.name}</span>
+      ) : (
+        <Button asChild variant={featured ? 'main' : 'secondary'} size='lg'>
+          <Link to={`/pricing/${planSlug(plan)}${query ? `?${query}` : ''}`}>
+            Choose {plan.name}
+          </Link>
+        </Button>
+      )}
     </article>
   );
 }
@@ -170,41 +182,54 @@ function PlanDeck({ billing, initial }: { billing: BillingPeriod; initial: numbe
   useLayoutEffect(() => {
     const rail = railRef.current;
     if (!rail) return;
-    centerPlan(rail, currentRef.current, 'instant');
-    const resize = new ResizeObserver(() => centerPlan(rail, currentRef.current, 'instant'));
-    resize.observe(rail);
-    return () => resize.disconnect();
-  }, []);
-
-  function updateCurrent(rail: HTMLDivElement) {
-    if (rail.scrollWidth <= rail.clientWidth) return;
-    const center = rail.scrollLeft + rail.clientWidth / 2;
-    let nearest = 0;
-    let distance = Number.POSITIVE_INFINITY;
-    Array.from(rail.children).forEach((child, index) => {
-      const card = child as HTMLElement;
-      const delta = Math.abs(card.offsetLeft + card.offsetWidth / 2 - center);
-      if (delta < distance) {
-        nearest = index;
-        distance = delta;
+    let settleTimer: number;
+    const centerCurrent = () => centerPlan(rail, currentRef.current + 1, 'instant');
+    const onScroll = () => {
+      if (rail.scrollWidth <= rail.clientWidth) return;
+      const center = rail.scrollLeft + rail.clientWidth / 2;
+      let nearest = 0;
+      let distance = Number.POSITIVE_INFINITY;
+      Array.from(rail.children).forEach((child, index) => {
+        const card = child as HTMLElement;
+        const delta = Math.abs(card.offsetLeft + card.offsetWidth / 2 - center);
+        if (delta < distance) {
+          nearest = index;
+          distance = delta;
+        }
+      });
+      const planIndex = (nearest + plans.length - 1) % plans.length;
+      if (planIndex !== currentRef.current) {
+        currentRef.current = planIndex;
+        setCurrent(planIndex);
       }
-    });
-    if (nearest !== currentRef.current) {
-      currentRef.current = nearest;
-      setCurrent(nearest);
-    }
-  }
+      window.clearTimeout(settleTimer);
+      // When a swipe ends on a repeated edge, move to its matching real card.
+      if (nearest === 0 || nearest === planRail.length - 1) {
+        settleTimer = window.setTimeout(centerCurrent, 140);
+      }
+    };
+    centerCurrent();
+    const resize = new ResizeObserver(centerCurrent);
+    resize.observe(rail);
+    rail.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      resize.disconnect();
+      rail.removeEventListener('scroll', onScroll);
+      window.clearTimeout(settleTimer);
+    };
+  }, []);
 
   return (
     <section className='lk-plan-deck' aria-label='Plans'>
-      <div
-        className='lk-price-grid'
-        id='lk-price-cards'
-        ref={railRef}
-        onScroll={(event) => updateCurrent(event.currentTarget)}
-      >
-        {plans.map((plan, index) => (
-          <PlanOffer key={plan.name} billing={billing} plan={plan} centered={current === index} />
+      <div className='lk-price-grid' id='lk-price-cards' ref={railRef}>
+        {planRail.map((plan, index) => (
+          <PlanOffer
+            key={`${plan.name}-${index}`}
+            billing={billing}
+            plan={plan}
+            centered={current === index - 1}
+            mirror={index === 0 || index === planRail.length - 1}
+          />
         ))}
       </div>
       <div className='lk-plan-pagination' role='group' aria-label='Scroll to a plan'>
@@ -218,7 +243,7 @@ function PlanDeck({ billing, initial }: { billing: BillingPeriod; initial: numbe
             onClick={() => {
               if (!railRef.current) return;
               const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-              centerPlan(railRef.current, index, reduced ? 'instant' : 'smooth');
+              centerPlan(railRef.current, index + 1, reduced ? 'instant' : 'smooth');
             }}
           >
             <span aria-hidden='true' />

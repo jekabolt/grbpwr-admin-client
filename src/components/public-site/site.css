@@ -893,6 +893,16 @@
   }
 }
 
+.lk-site .lk-price-plan[data-mirror='true'] {
+  display: none;
+}
+.lk-site .lk-plan-mirror-action {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  border: 1px solid var(--lk-edge);
+  font-size: 13px;
+}
 .lk-site .lk-plan-pagination {
   display: none;
 }
@@ -984,6 +994,9 @@
     transition:
       scale 270ms cubic-bezier(0.22, 1, 0.36, 1),
       border-color 200ms ease;
+  }
+  .lk-site .lk-price-grid .lk-price-plan[data-mirror='true'] {
+    display: grid;
   }
   .lk-site .lk-price-grid .lk-price-plan[data-centered='true'] {
     border-color: var(--lk-highlight);
