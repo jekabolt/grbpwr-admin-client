@@ -263,7 +263,10 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
     within 0.11 mm of FRONT 36 next to 36's own chain. The ten ignore rows hold 0.5–75 m each;
     what they are was not established. A shared line read as another size's is now a second file
     (Oahu: the fold, G22; Harrington: CF, G4/G22) — 2 of the 3 files the owner's return condition
-    for `inkShared` asks for.
+    for `inkShared` asks for. CORRECTION (6 Dec, (iii) acceptance): Oahu's case is the belt end,
+    not the fold. FRONT is written unfolded: the fold lies inside the cut, the 6-8 ring meets it at
+    its two ends only, and the FP_6-8 G22 place sits 4.8 mm from the fold's bottom end (see (iii)
+    below). The count stays 2 of 3 files: Oahu's belt end and Harrington's CF.
   - Stage 6 readability fact (5 Dec): on Harrington G4 gives 31 blocks to confirm, confirmed real
     0; FRONT 38's real corner was named only after «several places» (21e132106); after it FP_38
     has 7 places, of which 1 is real (the corner, 1.59 mm against the ink) and 1 at the resolution
@@ -372,6 +375,79 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
   manifest line per answer (key, sizes, mm). Hole it must not hide: an operator can declare a real
   departure onto another size's line; G3 is untouched, G4 stops seeing it there. Not covered: a
   line in ignore cannot be returned to an outline this way (item б), which stays with `line-assign`.
+- (iii) as built and accepted (6 Dec; rules are b9's, numbers from runs on the current code):
+  - The declared line explains, it never measures. G4 measures every point against the size's own
+    walls exactly as without the answer; a point moves to a G4-shared row only when, without the
+    answer, it is over G4's max (or no-print) AND lies within that same 1 mm of a declared line.
+    The answer can create no place and excuse no departure: a ring 1.8 mm off the declared line
+    keeps its G4 place. G22 takes the declared lines as excused stretches the same way; the
+    distance off is still measured to the own line.
+  - Only a straight line is declared shared (b9, 6 Dec). The click takes, among the lines within
+    its reach, only straight ones (every point within snap of the chain's own end-to-end chord);
+    the nearest, and within snap of the nearest distance the shortest (ties by id). Then every
+    chain on the sheet lying wholly within snap of that line, inside the piece's rings box, is
+    taken and lit before the operator confirms; a chain only partly on it (turning a corner) is
+    not. Only non-straight lines under the click → nothing is declared; the sheet's bar says «this
+    line is not straight — only a straight line can be declared shared», no confirm button. On the
+    data side an edit whose keys find chains not on one straight line is dropped and listed with
+    the stale keys («not a straight line — not declared»). The taken pieces are not each straight
+    against their own chord (a short piece within snap of the line can bend up to ~2·snap), so the
+    data check asks that some chain of the set is straight and all lie within snap of its line.
+  - Interface findings (u2/u3, mouse clicks in the headless admin): the confirm sat in the side
+    panel under an open question and could not be reached — moved into the sheet's tool bar. On
+    Oahu a corner click first took chain 638, an L (belt end + side), which led to the rule above.
+    A corner click on the fresh belt took the 9 chains of the middle click plus one 3.1 mm piece
+    (x 531.1–534.2) beyond the rings box: the clicked (shortest straight) chain, which the box did
+    not filter. Fixed: the clicked chain gives the line and is taken only inside the box (u5:
+    corner click → the same 9 chains as sh34). A straight line wholly outside the piece declares
+    nothing and says so. Side click at (533.5, 1300): 21 straight vertical pieces at x 533.3, no
+    refusal (they are straight). Back to sizes and forward to pieces: both answers kept (9 / 18
+    chains), 0 stale. Injected keys (u5): a key with no line → stale «gone»; the L chain 638's
+    key → stale «not-straight», no chain taken; the good answer beside them keeps its 9. The rows
+    show on the pieces step only with no question open (Oahu had one open). For stage 6 (not
+    fixed): after every pieces edit the view jumps to the piece of the open question and the tool
+    resets to pan.
+  - Full pass Oahu sh35 (straight-only rule, before the box fix — the sets 129 and 397 take are
+    the same after it; same args as sh34): gate.json byte-identical, the draft DXF identical
+    (32460 entities).
+  - A G4-shared row's number is the distance to the size's own print under the stretch: only
+    samples with the body of an own stroke under them count; a sample whose nearest own stroke is
+    that stroke's free end (G4's `freeEnds`, 1 mm) adds to «no own print for N mm». A glyph pen
+    (lone points) keeps the distance to the nearest point and says «dotted print». Rows sort worst
+    first; the piece row on check names the worst («shared line: own print up to X mm») apart from
+    G4's worst. Shown, never blocking; confirmed with the piece.
+  - Harrington, one click on FRONT's CF (chain 215): 45 chains taken, 0 outside the box; of the 27
+    CF size-row chains 23 — the other 4 (1624, 1626, 1627, 1628) have no key: they are the
+    sizes-step-only rows of `shownOnlyRows` (chains/build.ts), appended to `chainPreview` after
+    the session's chains, and `lineKeys` keys only `set.chains`. The other 22 taken lie on the
+    same x = 846 (21 of one dashed pen). G4 31 blocks / 58 places / 246 no-print → 25 / 39 / 213;
+    G22 15 → 7 (every FRONT block gone); rings and the DXF outside the manifest byte-identical;
+    the answer withdrawn gives the report without it. FRONT 34 gains no place. FRONT 38's real
+    corner (hem, no-print 4 mm) stays in G4; the CF spur went to a row (own print 1.1 mm) — the
+    rule as written, the expectation was changed. CORRECTION: the FRONT 38 «1.8 mm» place at
+    y 658 is 1.8 mm off its own walls but 0.2 mm from the CF line, not 1.8 mm off the line. Left on
+    CF in G4: FRONT 34's two ends — the neck end turns 1.4 mm off the line (past the corner); the
+    hem end runs ~5 mm along the line's extension below the end of every printed CF piece (215
+    ends at y 1518.4, the ring at 1523.8), no print of any row under it: a third cause, «the cut
+    on the line's extension past the end of the print». Whether it is a real departure is a
+    hypothesis, not checked on a picture.
+  - Oahu (drive-shared, same args as run 30): BLT end (chain 129) 9 chains, 2 outside the box;
+    FRONT fold (chain 397) 18. Without and with the answers: layer 1 and the whole draft identical,
+    G4 11 / 40 → 11 / 40 (no place added or removed), G22 BLT_6-8 gone.
+  - Boundary: a declared line explains only cut that runs on it. The fold of an unfolded piece
+    lies inside the cut and explains nothing. FP_6-8's G22 (389.3; 610.2 on the sheet, 4.8 mm from
+    the fold's bottom end, where the halves join) is another class; what it is is a hypothesis,
+    not checked on a picture. It stays the operator's.
+  - Belt end (established on a 40 px/mm picture): the rings of 10-12 and 26-28 lie on their own
+    line (|Δy| ≤ 0.04 mm); their own print stops 3–9 mm short of the belt corners (10-12 end
+    472.1–527.9, sides to y 1564.1 / 1560.9). Before the free-end rule the row read 5.9 / 2.5 mm —
+    the distance across that gap to the end of a side stroke, not a departure.
+  - After the free-end rule (Oahu sh34, Harrington r15; G4, G22, layer 1 and the draft unchanged):
+    Oahu's 10-12 / 26-28 / 00-0 / 18-20 corner stretches (6.7, 2.9, 0.5 mm) lie wholly in the gap
+    and read «no own print under this stretch»; BLT_6-8's 62.8 mm stays «own print up to 1.1 mm;
+    dotted print». Harrington: 36 rows, same places; FRONT 34 / 40 hem ends (1.9 / 1.7 mm before)
+    now «no own print», FRONT 44 «0.0 mm; no own print for 1.5 / 2.0 mm»; FRONT 38's spike stays
+    1.1 mm, its CF pen is a glyph pen («dotted print»), as are 36 / 42 / 50 there.
 
 Known limits:
 
