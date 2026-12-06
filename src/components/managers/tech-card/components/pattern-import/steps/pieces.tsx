@@ -589,10 +589,6 @@ export function PiecesStep({
   // stage 3 (#a1–#a3): the looks clicked for «show me the line of size N», each in both scopes
   type PenOut = NonNullable<StageIO['pen-preview']['out']>;
   const [penLooks, setPenLooks] = useState<{ all: PenOut; piece: PenOut | null }[]>([]);
-  // stage 3: the last pen saved, with its one-step undo
-  const [penDone, setPenDone] = useState<{ size: string; scope: 'all' | 'piece' } | null>(null);
-  // stage 3 (#b2): the last shape taken, with its one-step undo, until the next edit
-  const [shapeDone, setShapeDone] = useState<{ size: string; from: string } | null>(null);
   const [looking, setLooking] = useState<string | null>(null);
   useEffect(() => {
     if (leftOpen !== undefined) return;
@@ -1426,6 +1422,22 @@ export function PiecesStep({
   const bridges = inputs.edits.filter((e): e is Bridge => e.kind === 'bridge');
   const focusSeeds = new Set(focus?.items.map((x) => x.seed) ?? []);
   const labelOf = (r: number) => runSizes.find((z) => z.rank === r)?.label || `#${r + 1}`;
+  // stage 3: the undo strips read the answers themselves (the step is made again on every run, so
+  // nothing kept in this component would survive to show them)
+  const shapeDone =
+    lastEdit?.kind === 'shape-from'
+      ? {
+          size: labelOf(lastEdit.rank),
+          from: labelOf(
+            lastEdit.from
+              .slice()
+              .sort(
+                (a, b) => Math.abs(a - lastEdit.rank) - Math.abs(b - lastEdit.rank) || a - b,
+              )[0],
+          ),
+        }
+      : null;
+  const penDone = api.inputs.sizePens?.at(-1) ?? null;
   /** The rank of a size named by its source label (the engine's `outlines[].size`). */
   const rankOfSize = (size: string) => runSizes.find((z) => z.label === size)?.rank ?? null;
   // (iii) the lines the operator declared shared by sizes of a piece: a click adds one for every
@@ -2941,7 +2953,6 @@ export function PiecesStep({
     setPenLooks([]);
     setLeftPanel(null);
     pickTool('pan');
-    setPenDone({ size, scope });
     void api.dispatch({
       type: 'size-pen',
       pen: {
@@ -3033,7 +3044,6 @@ export function PiecesStep({
           const e = shapeFromEdit(c, leftPanel.m);
           setLeftPanel(null);
           if (e) {
-            setShapeDone({ size: labelOf(c.rank), from: labelOf(near) });
             void api.editPieces(e);
           }
         }}
@@ -3740,7 +3750,7 @@ export function PiecesStep({
             />
           }
         >
-          {penDone && (api.inputs.sizePens?.length ?? 0) > 0 && (
+          {penDone && (
             <span className='flex flex-col gap-1' data-testid='pen-done'>
               <Text size='micro' component='p'>
                 {`The lines you showed are size ${penDone.size} now${penDone.scope === 'piece' ? ' on this piece' : ''}. The file records: pen of size ${penDone.size} shown by the operator.`}
@@ -3750,16 +3760,13 @@ export function PiecesStep({
                 size='sm'
                 disabled={!!session.busy}
                 data-testid='pen-undo'
-                onClick={() => {
-                  setPenDone(null);
-                  void api.dispatch({ type: 'size-pen-undo' });
-                }}
+                onClick={() => void api.dispatch({ type: 'size-pen-undo' })}
               >
                 {`Undo: the line of size ${penDone.size}`}
               </Button>
             </span>
           )}
-          {shapeDone && lastEdit?.kind === 'shape-from' && (
+          {shapeDone && (
             <span className='flex flex-col gap-1' data-testid='shape-done'>
               <Text size='micro' component='p'>
                 {`Size ${shapeDone.size} of this piece is taken from size ${shapeDone.from}. The file records: taken from ${shapeDone.from}, confirmed by the operator. It is shown again on the check step.`}
@@ -3769,10 +3776,7 @@ export function PiecesStep({
                 size='sm'
                 disabled={!!session.busy}
                 data-testid='shape-undo'
-                onClick={() => {
-                  setShapeDone(null);
-                  void api.editPieces('undo');
-                }}
+                onClick={() => void api.editPieces('undo')}
               >
                 {`Undo: size ${shapeDone.size} taken from ${shapeDone.from}`}
               </Button>
