@@ -347,10 +347,24 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
   mechanism read in code: `legendRevOf` (answers.ts) puts the line answers into the answers'
   scope, and `liveAnswers` drops everything bound to the old scope. The six pieces-step edits
   (4 corners, 2 accepted outlines) survived.
-- (iii), a shared line as the operator's evidence — project, waits for the owner (whether his
-  5 Dec stop on shared strokes covers an operator's decision). A click «this line: all sizes» on
-  the pieces step moves no line between rows and touches no outline or answer; it is a new target
-  of the same `ChainAssign` (`{ cls: 'shared', ranks }`), so the same line key and replay. Read
+  Measured on r12 (Harrington, the same answer, inputs dumped before and after): the answers bound
+  to the file are dropped — the allowance (`fileAllowance`, default seam 10 mm → unset), the cutting
+  list's folds (`foldListChecked`, «FABRIC - CUT 1 ON FOLD» → none) and the fabric assignment
+  (`assignment` → unset, so the fabrics question is asked again). The per-piece answers (names,
+  quantities, overrides, grain, fold) live. For stage 6 in this form.
+- (б), a line given to a size from the pieces step («this line: size N») — not built. On r12 the
+  run without the answer (A1) and the run with 1437 → 36 (B) were both walked to the check step:
+  G3, G4 and G22 are byte-identical (G4 31 blocks / 58 places, p95 1.012 / max 29.262 mm; G22 15
+  blocks, 0.872), the size-36 places too (G4 FP_L_36 25.3 mm, FP_R_36 29.3 mm; G22 FP_L/FP_R_36
+  50 mm, PCK_L/PCK_R_36 5.5 mm); 10 printed layers in both. With r11 (no ring changed) the answer
+  changes nothing the operator sees on this file.
+- (iii), a shared line as the operator's evidence — decided 6 Dec (the owner gave the choice to
+  the reviewing session; the automatic `sharedChains` stays parked until a third file). A click
+  «this line: all sizes of this piece» on the pieces step moves no line between rows and touches
+  no outline or answer. Kept as a piece edit (`{ kind: 'shared-line', seed, sheet, keys, ranks }`),
+  not as a `ChainAssign` target: `legendRevOf` hashes every line answer into the answers' scope,
+  so a line answer would drop the file answers above (R3); a piece's revision (`pieceRev`) reads
+  only its rings. Same L1 line keys as LINEFIX. Read
   only by G4 (walls ∪ declared line) and by G22's own pen — the wiring of the parked
   `ink-shared.patch` with the operator's list in place of `sharedChains`. Conditions: each stretch
   measured against a declared line stays on the check step with its place, length and distance to
