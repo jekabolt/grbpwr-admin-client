@@ -16,6 +16,7 @@ import { signedArea, segIntersect, segNearest } from '../geom';
 import { cross, dist, median, sub, unit } from '../grade/vec';
 import { prepareGuard, type GuardVerdict } from '../guard';
 import { describeFault, type Fault } from '../guard/geometry';
+import { routePatch } from './route';
 
 export type CornerBase = { points: PtMm[]; guard: GuardVerdict };
 export type CornerSelection = {
@@ -31,6 +32,12 @@ export type CornerSelection = {
   expectedResultPatch?: PtMm[];
   expectedBaseKey?: string;
   acceptLocal?: boolean;
+  /**
+   * Stage 4 «route through points»: the stretch between two printed marks of the size's own pen,
+   * on the outline either side of the marked fault, follows the size's marks (`./route`). Until
+   * both are chosen the preview only returns the marks to choose from.
+   */
+  route?: { from?: PtMm; to?: PtMm };
 };
 export type OperatorSection = CornerBase & { patch: PtMm[]; baseKind?: 'fill' };
 export type CornerPreview = {
@@ -45,6 +52,8 @@ export type CornerPreview = {
   strokeCount?: number;
   /** Why a checked section is not kept: the faults that stop it, each with why it counts. */
   left?: LeftFault[];
+  /** A route through points: its length and its longest gap between printed marks, mm. */
+  route?: { mm: number; gapMm: number };
 };
 
 /** A fault that keeps a checked section out: it lies in the new section, it was not on the
@@ -424,6 +433,52 @@ export function previewCorner(
     )
       return { ...view, points, verdict, remaining, localOnly: true };
     return { ...view, ...refusal(verdict, priorIssues, patch, selection.issue) };
+  }
+  if (selection.route) {
+    // the marks of the size's own pen around the outline: the ones the two clicks choose from
+    let x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    for (const p of ring) {
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    }
+    const reach = PATIMPORT.snapMm;
+    const near = (p: PtMm) =>
+      p.x >= x0 - reach && p.x <= x1 + reach && p.y >= y0 - reach && p.y <= y1 + reach;
+    const lines = (ink.get(size.label) ?? []).filter((l) => l.some(near));
+    const marks = lines.flat().filter(near);
+    const { from, to } = selection.route;
+    const picked = [from, to].filter((p): p is PtMm => !!p);
+    if (!from || !to)
+      return {
+        own: marks,
+        handles: picked,
+        baseKey,
+        error: from
+          ? 'Click the printed mark where the route ends.'
+          : 'Click the printed mark where the route starts.',
+      };
+    // the marks between the two points: within half their distance of the box they span
+    const half = dist(from, to) / 2;
+    const span = (p: PtMm) =>
+      p.x >= Math.min(from.x, to.x) - half &&
+      p.x <= Math.max(from.x, to.x) + half &&
+      p.y >= Math.min(from.y, to.y) - half &&
+      p.y <= Math.max(from.y, to.y) + half;
+    const routed = routePatch(
+      ring,
+      selection.issue,
+      from,
+      to,
+      lines.filter((l) => l.some(span)),
+    );
+    if ('error' in routed) return { own: marks, handles: picked, baseKey, error: routed.error };
+    const reviewed = checked(routed, picked);
+    return { ...reviewed, own: marks, route: { mm: routed.mm, gapMm: routed.gapMm } };
   }
   if (selection.printed) {
     if (!layer) return empty;

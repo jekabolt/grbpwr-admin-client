@@ -10,7 +10,7 @@ Ends that continue one stroke meet during the fill, before the pieces step. The 
 
 A cut line and its stitch line stay two contours: they do not point at each other, so the facing close does not pair them. Welding ends is not the etalon pair check. A checker that required every closed loop to be a constant-offset pair rejected `Kombinezon.pdf` and was removed. Leave it removed.
 
-The loop test that treats a chain as closed is 0.5 mm (`itemsOf` in `pieces/walls.ts`). A gap the fill did not take is still a leak on the pieces step; the size stays open until a supported outline is found.
+The loop test that treats a chain as closed is 0.5 mm (`itemsOf` in `pieces/walls.ts`). A gap the fill did not take is still a leak on the pieces step; the size stays open until a supported outline is found or the operator draws the stretch (see "Open outlines and saved bridges").
 
 Seen on `FREE-MDF335-The-mood-Exp-Backpack-A4-patterns.pdf` and `MDF339-Expedition-Back-Pack-Free-Sewing-Pattern-A4-Patterns-Mood-Fabrics-Sewciety-Blog.pdf`. Both are 24 pages and 21 tiles on one sheet. After assembly, free ends sit past 0.5 mm from the end they continue: 183 within 0.5–2 mm, 143 within 2–5 mm, 163 within 5–12 mm. The pieces step draws 11 pieces, and piece 1 is one filled region with three closed outlines inside it. Apply is blocked by `front piece +1: line around tile marks` (G19, the cut follows a registration mark) and by a 386 cm² outline inside FP_S (G20).
 
@@ -111,8 +111,14 @@ flagged sizes, the predicted outline, a frame on the place in question).
 ### Open outlines and saved bridges
 
 The Pieces step offers review of the printed stroke and corner where source data supports it.
-Keep an unresolved size open when the available evidence is ambiguous. Previously saved
-`bridge` edits are still read, displayed and replayed.
+Keep an unresolved size open when the available evidence is ambiguous.
+
+The last exit for an open size is the operator's own stretch (operator-closing-plan stage 4): the
+«draw stretch» tool on the Pieces step, also the first answer of an open-outline question. Each
+click lands like `snapBridge` (a line end within 4 mm, else a line within 2 mm) and draws on from
+the previous one, so two clicks bridge a gap between two ends and more clicks draw a missing
+stretch. Every segment is an ordinary `bridge` edit; the fill marks it `operator-bridge` (drawn
+in, `pieces/fill.ts`). Nothing in the engine changed for this — the tool was taken off the step on 2 Dec and put back on 6 Dec.
 
 ### How to verify
 

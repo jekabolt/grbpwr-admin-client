@@ -381,7 +381,7 @@ function Drawing({
         aria-label='Outline in sheet coordinates'
         tabIndex={0}
         viewBox={`${x} ${y} ${view.width} ${height}`}
-        className={`block aspect-[2/1] w-full touch-none select-none bg-bgColor ${moving ? 'cursor-grabbing' : 'cursor-grab'}`}
+        className={`block aspect-[2/1] max-h-[50vh] w-full touch-none select-none bg-bgColor ${moving ? 'cursor-grabbing' : 'cursor-grab'}`}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             stop();

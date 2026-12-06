@@ -14,6 +14,7 @@ import {
   withOutlineAcceptance,
 } from 'lib/pattern-import/pieces/accept-outline';
 import type { Fault } from 'lib/pattern-import/pieces/guard/geometry';
+import { absentActions } from 'lib/pattern-import/pieces/absent-size';
 import type { CornerDraft, ImportSessionApi } from '../use-import-session';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
 import { guardLabels, outlineLocations } from './outline-reasons';
@@ -82,6 +83,11 @@ function CornerEditor({
   const [proposal, setProposal] = useState<Proposal>();
   const [checked, setChecked] = useState<CornerPreview>();
   const [acceptPreview, setAcceptPreview] = useState(false);
+  // stage 4 «route through points»: two clicks on the size's own marks, the outline between them
+  // follows the marks
+  const [routeMode, setRouteMode] = useState(false);
+  const [routeFrom, setRouteFrom] = useState<PtMm>();
+  const [routeTo, setRouteTo] = useState<PtMm>();
   const preview = useRef(api.previewCorner);
   preview.current = api.previewCorner;
   const both = useMemo(
@@ -132,6 +138,22 @@ function CornerEditor({
       };
       const run = (s: CornerSelection) =>
         preview.current({ kind: 'corner', seed: c.seed, rank: c.rank, ...s });
+      if (routeMode) {
+        const routed = {
+          ...selection,
+          pin: routeFrom ?? at,
+          handles: [],
+          route: { from: routeFrom, to: routeTo },
+        };
+        try {
+          const result = await run(routed);
+          if (live) setProposal({ selection: routed, result });
+        } catch (e) {
+          if (live)
+            setProposal({ selection: routed, result: { own: [], handles: [], error: String(e) } });
+        }
+        return;
+      }
       try {
         const printed = { ...selection, printed: true };
         let result;
@@ -178,7 +200,21 @@ function CornerEditor({
     return () => {
       live = false;
     };
-  }, [at, c.seed, c.rank, c.operatorCorner, section, manual, pin, handles, fill, fillOnly]);
+  }, [
+    at,
+    c.seed,
+    c.rank,
+    c.operatorCorner,
+    section,
+    manual,
+    pin,
+    handles,
+    fill,
+    fillOnly,
+    routeMode,
+    routeFrom,
+    routeTo,
+  ]);
 
   useEffect(() => {
     let live = true;
@@ -215,6 +251,8 @@ function CornerEditor({
     setHandles([]);
     setPin(undefined);
     setSlot(null);
+    setRouteFrom(undefined);
+    setRouteTo(undefined);
   };
   const raw = proposal?.result;
   const after = useMemo(
@@ -253,6 +291,15 @@ function CornerEditor({
   const result = gestures.length ? checked : raw;
   const busy = !result;
   const choose = (p: PtMm) => {
+    if (routeMode) {
+      // first click: where the route starts; second: where it ends; a third starts again
+      setProposal(undefined);
+      if (!routeFrom || routeTo) {
+        setRouteFrom(p);
+        setRouteTo(undefined);
+      } else setRouteTo(p);
+      return;
+    }
     reset();
     setManual(true);
     if (slot !== null && raw?.handles.length === 4) {
@@ -261,7 +308,7 @@ function CornerEditor({
     } else setPin(p);
   };
   const ambiguous = (raw?.strokeCount ?? 0) > 1;
-  const unresolved = !manual && (!!raw?.error || ambiguous);
+  const unresolved = !manual && !routeMode && (!!raw?.error || ambiguous);
   const enabled = !!result?.patch && !result.error && !ambiguous && !api.session.busy;
   const draft: CornerDraft = { manual, fill, issueIndex, pin, handles, gestures };
   const draftSaved = !!saved && JSON.stringify(draft) === JSON.stringify(saved);
@@ -372,7 +419,14 @@ function CornerEditor({
           ))}
         </div>
       )}
-      {!unresolved && (
+      {routeMode && (
+        <p>
+          Click a printed mark of size {sizeLabel} on each side of the marked stretch, where the
+          outline still follows the print. Between them the outline will follow the marks of size{' '}
+          {sizeLabel} only.
+        </p>
+      )}
+      {!unresolved && !routeMode && (
         <p>
           {
             {
@@ -390,6 +444,160 @@ function CornerEditor({
           }
         </p>
       )}
+      {/* what the operator decides with comes before the canvas: the wheel over the canvas zooms
+          and does not scroll the panel, so buttons under it were out of reach on a short window */}
+      <div data-review-actions className='grid gap-2'>
+        <p role='status'>
+          {busy
+            ? 'Checking the proposed stroke…'
+            : ambiguous
+              ? 'Multiple printed routes fit. The importer could not establish a unique continuation.'
+              : unresolved
+                ? `Automatic tracing could not verify the continuation. Mark another section or route through points${absentActions(c).length ? ', or answer in the panel header: not in this piece, not in this file' : ''}.`
+                : result?.error ??
+                  (result?.localOnly
+                    ? 'The marked section is supported. Other parts still need review.'
+                    : 'The proposed section passes the outline checks.')}
+          {result?.remaining != null &&
+            ` · Preview issues ${base.guard.issues.length} → ${result.remaining}`}
+        </p>
+        {routeMode && result?.route && (
+          <p role='status' data-route-measure>
+            {`Route along the marks of size ${sizeLabel}: ${result.route.mm.toFixed(1)} mm · longest gap between its marks ${result.route.gapMm.toFixed(1)} mm — the most the new stretch can be off its print`}
+          </p>
+        )}
+        {!busy && !!result?.left?.length && (
+          <p>
+            Not kept because of:{' '}
+            {result.left
+              .map(
+                (f) =>
+                  `${guardLabels[f.kind]}${f.mm != null ? ` ${f.mm.toFixed(2)} mm` : ''} (${f.why})`,
+              )
+              .join('; ')}
+          </p>
+        )}
+        <div className='flex flex-wrap gap-2'>
+          <Button
+            variant='secondary'
+            size='xs'
+            aria-pressed={pointsOpen}
+            disabled={!!api.session.busy || (pointsOpen && busy)}
+            onClick={() => {
+              if (pointsOpen && after) {
+                saveDraft();
+                setSlot(null);
+              } else if (pointsOpen || !manual) {
+                reset();
+                setManual(!pointsOpen);
+              }
+              setPointsOpen(!pointsOpen);
+            }}
+          >
+            {pointsOpen
+              ? after
+                ? 'Use suggested stroke'
+                : 'Back to suggested stroke'
+              : 'Adjust corner points'}
+          </Button>
+          <Button
+            variant='secondary'
+            size='xs'
+            aria-pressed={routeMode}
+            disabled={!!api.session.busy}
+            onClick={() => {
+              reset();
+              setPointsOpen(false);
+              setManual(false);
+              setRouteMode(!routeMode);
+            }}
+          >
+            {routeMode ? 'Back to suggested stroke' : 'Route through points'}
+          </Button>
+          {!!gestures.length && (
+            <Button
+              variant='secondary'
+              size='xs'
+              onClick={() => {
+                setChecked(undefined);
+                setGestures((old) => old.slice(0, -1));
+              }}
+            >
+              Undo drag
+            </Button>
+          )}
+          {editIndex >= 0 && (
+            <Button variant='secondary' size='xs' onClick={undo}>
+              Undo saved edit
+            </Button>
+          )}
+        </div>
+        {draftSaved && (
+          <p role='status'>Saved in this import. Reopen this issue to continue editing.</p>
+        )}
+        {pointsOpen && (
+          <div>
+            Select a point, then its printed mark.
+            <div className='flex flex-wrap gap-1'>
+              {[0, 1, 2, 3].map((i) => (
+                <Button
+                  variant='secondary'
+                  size='xs'
+                  key={i}
+                  aria-pressed={slot === i}
+                  onClick={() => setSlot(i)}
+                >
+                  Point {i + 1}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className='flex flex-wrap gap-2'>
+          {(manual || gestures.length > 0 || saved) && (
+            <Button
+              variant='secondary'
+              size='xs'
+              disabled={!canSaveDraft || !!api.session.busy}
+              onClick={saveDraft}
+            >
+              {draftSaved ? 'Draft saved' : 'Save draft'}
+            </Button>
+          )}
+          {saved && !draftSaved && (
+            <Button variant='secondary' size='xs' onClick={resumeDraft}>
+              Resume saved draft
+            </Button>
+          )}
+          {saved && (
+            <Button variant='secondary' size='xs' onClick={discardDraft}>
+              Discard draft
+            </Button>
+          )}
+          <Button variant='main' size='xs' disabled={!enabled || previewing} onClick={confirm}>
+            {result?.localOnly ? 'Save section' : 'Confirm outline'}
+          </Button>
+          <Button
+            variant={previewing ? 'main' : 'secondary'}
+            size='xs'
+            disabled={!acceptEdit || !!api.session.busy}
+            onClick={acceptCurrent}
+          >
+            {previewing ? 'Accept this outline' : 'Accept current outline'}
+          </Button>
+          {previewing && (
+            <Button variant='secondary' size='xs' onClick={() => setAcceptPreview(false)}>
+              Back to proposal
+            </Button>
+          )}
+          {onLeave && (
+            <Button variant='secondary' size='xs' onClick={onLeave}>
+              Leave open
+            </Button>
+          )}
+        </div>
+        {!acceptEdit && <p role='note'>{whyNotAcceptable(c, acceptKind)}</p>}
+      </div>
       <OutlineCanvas
         sheet={api.session.sheet}
         renderPage={api.outlinePage}
@@ -399,10 +607,10 @@ function CornerEditor({
         before={base.points}
         after={unresolved || previewing ? undefined : after}
         own={raw?.own}
-        handles={pointsOpen && !previewing ? raw?.handles : undefined}
+        handles={(pointsOpen || routeMode) && !previewing ? raw?.handles : undefined}
         vertex={unresolved || previewing || gestures.length ? undefined : raw?.vertex}
         pin={pointsOpen && !previewing ? proposal?.selection.pin : undefined}
-        onPick={pointsOpen && !previewing ? choose : undefined}
+        onPick={(pointsOpen || routeMode) && !previewing ? choose : undefined}
         onDrag={
           after && result && !unresolved && !previewing
             ? (from, to, radiusMm) => {
@@ -421,137 +629,6 @@ function CornerEditor({
           : ` No confirmed printed stroke of size ${sizeLabel} is available here — compare the red outline with the source PDF ("Source only").`}
       </p>
       <WarningList issues={base.guard.issues} title='Warnings on this outline' />
-      <p role='status'>
-        {busy
-          ? 'Checking the proposed stroke…'
-          : ambiguous
-            ? 'Multiple printed routes fit. The importer could not establish a unique continuation.'
-            : unresolved
-              ? 'Automatic tracing could not verify the continuation. Mark another section, or answer at the right: not in this piece, not in this file.'
-              : result?.error ??
-                (result?.localOnly
-                  ? 'The marked section is supported. Other parts still need review.'
-                  : 'The proposed section passes the outline checks.')}
-        {result?.remaining != null &&
-          ` · Preview issues ${base.guard.issues.length} → ${result.remaining}`}
-      </p>
-      {!busy && !!result?.left?.length && (
-        <p>
-          Not kept because of:{' '}
-          {result.left
-            .map(
-              (f) =>
-                `${guardLabels[f.kind]}${f.mm != null ? ` ${f.mm.toFixed(2)} mm` : ''} (${f.why})`,
-            )
-            .join('; ')}
-        </p>
-      )}
-      <div className='flex flex-wrap gap-2'>
-        <Button
-          variant='secondary'
-          size='xs'
-          aria-pressed={pointsOpen}
-          disabled={!!api.session.busy || (pointsOpen && busy)}
-          onClick={() => {
-            if (pointsOpen && after) {
-              saveDraft();
-              setSlot(null);
-            } else if (pointsOpen || !manual) {
-              reset();
-              setManual(!pointsOpen);
-            }
-            setPointsOpen(!pointsOpen);
-          }}
-        >
-          {pointsOpen
-            ? after
-              ? 'Use suggested stroke'
-              : 'Back to suggested stroke'
-            : 'Adjust corner points'}
-        </Button>
-        {!!gestures.length && (
-          <Button
-            variant='secondary'
-            size='xs'
-            onClick={() => {
-              setChecked(undefined);
-              setGestures((old) => old.slice(0, -1));
-            }}
-          >
-            Undo drag
-          </Button>
-        )}
-        {editIndex >= 0 && (
-          <Button variant='secondary' size='xs' onClick={undo}>
-            Undo saved edit
-          </Button>
-        )}
-      </div>
-      {draftSaved && (
-        <p role='status'>Saved in this import. Reopen this issue to continue editing.</p>
-      )}
-      {pointsOpen && (
-        <div>
-          Select a point, then its printed mark.
-          <div className='flex flex-wrap gap-1'>
-            {[0, 1, 2, 3].map((i) => (
-              <Button
-                variant='secondary'
-                size='xs'
-                key={i}
-                aria-pressed={slot === i}
-                onClick={() => setSlot(i)}
-              >
-                Point {i + 1}
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
-      <div className='flex flex-wrap gap-2'>
-        {(manual || gestures.length > 0 || saved) && (
-          <Button
-            variant='secondary'
-            size='xs'
-            disabled={!canSaveDraft || !!api.session.busy}
-            onClick={saveDraft}
-          >
-            {draftSaved ? 'Draft saved' : 'Save draft'}
-          </Button>
-        )}
-        {saved && !draftSaved && (
-          <Button variant='secondary' size='xs' onClick={resumeDraft}>
-            Resume saved draft
-          </Button>
-        )}
-        {saved && (
-          <Button variant='secondary' size='xs' onClick={discardDraft}>
-            Discard draft
-          </Button>
-        )}
-        <Button variant='main' size='xs' disabled={!enabled || previewing} onClick={confirm}>
-          {result?.localOnly ? 'Save section' : 'Confirm outline'}
-        </Button>
-        <Button
-          variant={previewing ? 'main' : 'secondary'}
-          size='xs'
-          disabled={!acceptEdit || !!api.session.busy}
-          onClick={acceptCurrent}
-        >
-          {previewing ? 'Accept this outline' : 'Accept current outline'}
-        </Button>
-        {previewing && (
-          <Button variant='secondary' size='xs' onClick={() => setAcceptPreview(false)}>
-            Back to proposal
-          </Button>
-        )}
-        {onLeave && (
-          <Button variant='secondary' size='xs' onClick={onLeave}>
-            Leave open
-          </Button>
-        )}
-      </div>
-      {!acceptEdit && <p role='note'>{whyNotAcceptable(c, acceptKind)}</p>}
     </div>
   );
 }

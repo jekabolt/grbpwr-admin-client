@@ -300,8 +300,8 @@ function ReviewWithoutBase({
         <div className='grid gap-1'>
           <p>
             {c.outer.length > 0
-              ? 'This outline cannot be edited here: close it on the pieces step (try another spot, use line), or say the size is not here (at the right).'
-              : 'This size has no outline yet: close it on the pieces step (try another spot, use line), or say the size is not here (at the right).'}
+              ? 'This outline cannot be edited here: close it on the pieces step (draw stretch, use line, try another spot), or say the size is not here (in the panel header).'
+              : 'This size has no outline yet: close it on the pieces step (draw stretch, use line, try another spot), or say the size is not here (in the panel header).'}
           </p>
           <div>
             <BackLink

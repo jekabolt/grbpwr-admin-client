@@ -69,11 +69,13 @@ import {
 } from './pieces-guide';
 import type { AsideTouch, TouchPart } from './pieces-guide';
 
-type Tool = 'pan' | 'seed' | 'wall' | 'ignore' | 'shared' | 'lasso' | 'reseed';
+type Tool = 'pan' | 'seed' | 'bridge' | 'wall' | 'ignore' | 'shared' | 'lasso' | 'reseed';
 
 const HINT: Record<Tool, string> = {
   pan: 'click a piece to select · wheel zoom · drag pan',
   seed: 'click inside a piece the sheet did not number',
+  bridge:
+    'click a free end of the open outline, then each next point — two clicks bridge a gap, more draw the missing stretch · Esc to stop',
   wall: 'click a line the fill should treat as an outline (a facing line, a seam)',
   ignore: 'click a line that is not an outline (frame, watermark, label box)',
   shared:
@@ -86,6 +88,11 @@ const HINT: Record<Tool, string> = {
 const TOOLS = [
   ['pan', 'pan', 'pan and select'],
   ['seed', '+ piece', 'click inside a piece the sheet did not number'],
+  [
+    'bridge',
+    'draw stretch',
+    'clicks from one free end to the other: a stretch the file does not draw',
+  ],
   ['wall', 'use line', 'a drawn line the fill should treat as an outline'],
   ['ignore', 'ignore line', 'a line that is not an outline'],
   ['shared', 'shared line', 'a line printed once for several sizes of the selected piece'],
@@ -94,6 +101,28 @@ const TOOLS = [
 
 type Bridge = Extract<PieceEdit, { kind: 'bridge' }>;
 type SharedLine = Extract<PieceEdit, { kind: 'shared-line' }>;
+
+/** Where the worker will land a click of a drawn stretch (display only; the same rule as
+ * pieces/operator snapBridge: a line END within 4 mm, else a line within 2 mm, else the click). */
+function landOn(previews: readonly Float32Array[], p: PtMm, skip: ReadonlySet<number>): PtMm {
+  let best: PtMm | null = null;
+  let bd = 4;
+  previews.forEach((a, id) => {
+    if (skip.has(id) || a.length < 4) return;
+    const closed = a[0] === a[a.length - 2] && a[1] === a[a.length - 1];
+    if (closed) return;
+    for (const k of [0, a.length - 2]) {
+      const d = Math.hypot(a[k] - p.x, a[k + 1] - p.y);
+      if (d <= bd) {
+        bd = d;
+        best = { x: a[k], y: a[k + 1] };
+      }
+    }
+  });
+  if (best) return best;
+  const n = nearestLine(previews, p, 2, skip);
+  return n ? n.at : p;
+}
 
 /** The preview line nearest to `p` within `reach` mm (index = ChainId). */
 function nearestLine(
@@ -614,6 +643,8 @@ export function PiecesStep({
   const [asideAt, setAsideAt] = useState<SetAside | null>(null);
   /** Apply wall selections to this size or the entire size range. */
   const [allSizes, setAllSizes] = useState(false);
+  /** Stage 4: the last point of the stretch being drawn (the next click draws on from it). */
+  const [bridgeAt, setBridgeAt] = useState<PtMm | null>(null);
   /** mm per screen pixel of the last render: a click picks a line within a few pixels. */
   const unitRef = useRef(1);
   const variants = variantsOf(out?.seeds ?? [], api.baseSeeds, out?.variants);
@@ -1497,6 +1528,7 @@ export function PiecesStep({
   };
   const pickTool = (t: Tool) => {
     setTool(t);
+    setBridgeAt(null);
     // the lit line waits for a confirm only while its tool is on
     if (t !== 'shared') setSharedPending(null);
     setSharedRefused(false);
@@ -1518,6 +1550,10 @@ export function PiecesStep({
       (c) => !c.adjacentGrade && (c.cornerBase || c.guard?.status === 'held'),
     ) ?? [];
   const refusedSel = !!selected && cand(selected).outcome === 'refused';
+  // the drawn stretch ends with its tool (Esc, another tool, an answer)
+  if (tool !== 'bridge' && bridgeAt) setBridgeAt(null);
+  // a refused size has no outline to close: a drawn stretch cannot prove which line is it
+  if (tool === 'bridge' && refusedSel) setTool('pan');
   const zoomFam = zoomTo ? families.find((f) => f.seed === zoomTo.seed) : undefined;
   const zoomCand = zoomFam
     ? zoomFam.candidates.find((c) => c.rank === (zoomTo?.rank ?? rank)) ?? cand(zoomFam)
@@ -2131,7 +2167,18 @@ export function PiecesStep({
     );
     switch (activeCand.outcome) {
       case 'leak':
-        return [notThis, ...notHere];
+        return [
+          {
+            // stage 4: the open stretch is drawn in by the operator, from one free end to the other
+            label: 'draw stretch',
+            how: 'click from one free end to the other',
+            title: HINT.bridge,
+            pressed: tool === 'bridge' && sel === activeFam.seed,
+            onClick: () => arm('bridge'),
+          },
+          notThis,
+          ...notHere,
+        ];
       case 'merged':
         // the touch card draws its own answers (pictures + «isn't a piece» chips)
         return [];
@@ -2180,19 +2227,23 @@ export function PiecesStep({
             ? `now draw a loop around part ${selMark}`
             : `draw a loop around part ${selMark} only`
           : 'draw a loop'
-      : tool === 'reseed'
-        ? `click another spot inside piece ${selMark}`
-        : tool === 'seed'
-          ? 'click inside the piece'
-          : tool === 'wall'
-            ? 'click the line the outline should follow'
-            : tool === 'ignore'
-              ? 'click the line to ignore'
-              : tool === 'shared'
-                ? sel != null
-                  ? `click the line piece ${selMark} shares with its other sizes`
-                  : 'select a piece first'
-                : '';
+      : tool === 'bridge'
+        ? bridgeAt
+          ? `click the next point · on the other free end the stretch is closed · Esc to stop`
+          : 'click a free end of the open outline'
+        : tool === 'reseed'
+          ? `click another spot inside piece ${selMark}`
+          : tool === 'seed'
+            ? 'click inside the piece'
+            : tool === 'wall'
+              ? 'click the line the outline should follow'
+              : tool === 'ignore'
+                ? 'click the line to ignore'
+                : tool === 'shared'
+                  ? sel != null
+                    ? `click the line piece ${selMark} shares with its other sizes`
+                    : 'select a piece first'
+                  : '';
   /** The card asks a question: what the parser is stuck on, in the operator's words. */
   const question = !active
     ? null
@@ -2719,13 +2770,17 @@ export function PiecesStep({
                 </Chip>
               ))}
             </ChipRow>
-            {tool === 'wall' && (
+            {(tool === 'wall' || tool === 'bridge') && (
               <ChipRow className='ml-3'>
                 <Chip
                   selected={!allSizes}
                   pressed={!allSizes}
                   onClick={() => setAllSizes(false)}
-                  title='the line bounds this size only'
+                  title={
+                    tool === 'bridge'
+                      ? 'the stretch is missing in this size only'
+                      : 'the line bounds this size only'
+                  }
                 >
                   size {labelOf(rank)}
                 </Chip>
@@ -2733,7 +2788,11 @@ export function PiecesStep({
                   selected={allSizes}
                   pressed={allSizes}
                   onClick={() => setAllSizes(true)}
-                  title='the line bounds every size'
+                  title={
+                    tool === 'bridge'
+                      ? 'the stretch is missing in a line every size shares'
+                      : 'the line bounds every size'
+                  }
                 >
                   all sizes
                 </Chip>
@@ -2847,6 +2906,25 @@ export function PiecesStep({
                 if (pk) setActiveKey(pk.key);
               }}
               onPoint={(pt) => {
+                if (tool === 'bridge') {
+                  // each click lands on the drawing like the worker will (snapBridge) and draws on
+                  // from the last one: two clicks bridge a gap, more draw the missing stretch
+                  const to = landOn(previews, pt, ignored);
+                  if (bridgeAt && Math.hypot(to.x - bridgeAt.x, to.y - bridgeAt.y) >= 0.05) {
+                    void api.editPieces({
+                      kind: 'bridge',
+                      seed: sel,
+                      rank: allSizes ? null : rank,
+                      from: bridgeAt,
+                      to,
+                    });
+                    setHint(
+                      `stretch drawn in ${allSizes ? 'every size' : `size ${labelOf(rank)}`}, marked as drawn in — the fill runs again`,
+                    );
+                  }
+                  setBridgeAt(to);
+                  return;
+                }
                 if (tool === 'wall') {
                   const hit = nearestLine(previews, pt, Math.max(1.5, unitRef.current * 8));
                   if (!hit) {
@@ -3048,6 +3126,43 @@ export function PiecesStep({
                         <title>{guardLabels[issue.kind]}</title>
                       </circle>
                     ))}
+                  {families.map((f) => {
+                    const c = cand(f);
+                    if (c.adjacentGrade || c.outcome !== 'leak' || !c.leakAt) return null;
+                    return (
+                      <g key={`l${f.seed}`} pointerEvents='none'>
+                        <circle
+                          cx={c.leakAt.x}
+                          cy={vy(c.leakAt.y)}
+                          r={unit * 9}
+                          fill='none'
+                          stroke={SHEET_INK.red}
+                          strokeWidth={unit * 1.6}
+                        />
+                        <text
+                          x={c.leakAt.x + unit * 12}
+                          y={vy(c.leakAt.y)}
+                          fontSize={unit * 12}
+                          fill={SHEET_INK.red}
+                          dominantBaseline='middle'
+                        >
+                          gap
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {bridgeAt && (
+                    <rect
+                      x={bridgeAt.x - unit * 4}
+                      y={vy(bridgeAt.y) - unit * 4}
+                      width={unit * 8}
+                      height={unit * 8}
+                      fill='none'
+                      stroke={SHEET_INK.blue}
+                      strokeWidth={unit * 1.6}
+                      pointerEvents='none'
+                    />
+                  )}
                   {bridges
                     .filter((b) => b.rank == null || b.rank === rank)
                     .map((b, i) => (
@@ -3314,6 +3429,16 @@ export function PiecesStep({
                     onClick={() => pickTool('wall')}
                   >
                     use line
+                  </Chip>
+                )}
+                {focus.kind !== 'growth' && (
+                  <Chip
+                    selected={tool === 'bridge'}
+                    pressed={tool === 'bridge'}
+                    disabled={refusedSel}
+                    onClick={() => pickTool('bridge')}
+                  >
+                    draw stretch
                   </Chip>
                 )}
                 {focus.kind !== 'walls' && (

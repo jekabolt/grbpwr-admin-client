@@ -82,4 +82,26 @@ describe('pieces step render', () => {
     expect(html).toContain('data-shared-stale');
     expect(html).toContain('shared line: not a straight line — not declared');
   });
+
+  it('stage 4: an open outline is never left with no action — its question offers to draw the stretch', () => {
+    // one closed piece with its first size left open, and the card's garment already chosen, so
+    // the open outline is the question on the card
+    const withLeak = (leak: boolean) => {
+      const api = apiWith([]);
+      const s = api.session as { variant: unknown; pieces: NonNullable<typeof api.session.pieces> };
+      s.variant = 'chosen';
+      const f = s.pieces.families.find((x) => x.candidates.every((c) => c.outcome === 'closed'))!;
+      if (leak)
+        f.candidates = f.candidates.map((c, i) =>
+          i ? c : { ...c, outcome: 'leak' as const, outer: [], leakAt: { x: 10, y: 10 } },
+        );
+      s.pieces = { ...s.pieces, families: [f] };
+      return renderToStaticMarkup(
+        <PiecesStep api={api} focus={{ items: [{ seed: f.seed }] } as never} />,
+      );
+    };
+    // the question's first answer (the coach bubble names how to give it)
+    expect(withLeak(true)).toContain('data-ask-hint="click from one free end to the other"');
+    expect(withLeak(false)).not.toContain('click from one free end to the other');
+  });
 });

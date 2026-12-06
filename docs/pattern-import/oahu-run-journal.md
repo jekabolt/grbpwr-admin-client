@@ -406,7 +406,14 @@ Stage 2 item 4, an allowance offset that cannot be written (5 Dec):
     key → stale «not-straight», no chain taken; the good answer beside them keeps its 9. The rows
     show on the pieces step only with no question open (Oahu had one open). For stage 6 (not
     fixed): after every pieces edit the view jumps to the piece of the open question and the tool
-    resets to pan.
+    resets to pan. Also for stage 6 (the owner in the admin on Oahu, 6 Dec): «YES, KEEP» on «is
+    this a piece?» starts moving the piece's seed with no word of it («click another spot inside
+    piece 2»); a click after it broke the outlines of several sizes (2-4 and 14-16 «Filled area is
+    too small», 6-8 with no outline) with no undo; the text «close it on the pieces step» is shown
+    on the pieces step itself. Same day, outline details on Oahu FRONT 26-28: the owner found «no
+    buttons to confirm» — the confirm row sits under the canvas in the scrolling panel, and the
+    wheel over the canvas zooms instead of scrolling it. On Harrington BACK 46 the status says
+    «answer at the right: not in this piece, not in this file», with no such buttons at the right.
   - Full pass Oahu sh35 (straight-only rule, before the box fix — the sets 129 and 397 take are
     the same after it; same args as sh34): gate.json byte-identical, the draft DXF identical
     (32460 entities).
