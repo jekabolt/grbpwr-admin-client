@@ -25,6 +25,7 @@ import { Fold, Panel } from '../ui-bits';
 import { SHEET_INK } from '../sheet-viewport';
 import { CornerReview } from './corner-review';
 import { linesNear } from './line-pick';
+import { cn } from 'lib/utility';
 import { remarkLines } from './outline-reasons';
 import { answersOnPiece } from './grade-reask';
 
@@ -50,6 +51,11 @@ export type PlaceView = {
    * that remark (its own Accept / Leave open), and «keep it» accepts the outline as it is.
    */
   issue?: { index: number; related: number[] };
+  /**
+   * b9, 7 Dec (A3): the place lies in a stretch with no print under the cut — the gate's own
+   * «no print under the cut» run there, its length in mm. The window says it first.
+   */
+  gapMm?: number;
 };
 
 /** The operator's decision a size carries, in the check step's words (b9, 6 Dec). */
@@ -362,9 +368,20 @@ export function PlaceWindow({
 }) {
   const p = places[Math.min(Math.max(index, 0), places.length - 1)];
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  // A2: the editor's «use the suggested line» sits beside «keep» (this slot), outside the tools
+  const [primary, setPrimary] = useState<HTMLDivElement | null>(null);
+  const [proposal, setProposal] = useState({ shown: false, ok: false });
+  const onProposal = useCallback(
+    (shown: boolean, ok: boolean) =>
+      setProposal((o) => (o.shown === shown && o.ok === ok ? o : { shown, ok })),
+    [],
+  );
   // b9 (A): one tool at a time — while one is open the others step aside
   const [tool, setTool] = useState<'corner' | 'shared' | null>(null);
-  useEffect(() => setTool(null), [p?.key]);
+  useEffect(() => {
+    setTool(null);
+    setProposal({ shown: false, ok: false });
+  }, [p?.key]);
   const onCornerTool = useCallback(
     (on: boolean) => setTool((t) => (on ? 'corner' : t === 'corner' ? null : t)),
     [],
@@ -391,6 +408,8 @@ export function PlaceWindow({
     c?.guard?.issues ??
     [];
   const n = places.length;
+  const issueMode = !!p?.issue;
+  const gap = p?.gapMm;
   const columns = left
     ? 'minmax(0,min(300px,24%)) minmax(0,1fr) minmax(0,min(340px,30%))'
     : 'minmax(0,1fr) minmax(0,min(340px,34%))';
@@ -423,6 +442,8 @@ export function PlaceWindow({
             windowed
             toolsHidden={tool === 'shared'}
             onTool={onCornerTool}
+            primarySlot={primary}
+            onProposal={onProposal}
           />
         ) : (
           <Text size='micro' component='p'>
@@ -432,13 +453,45 @@ export function PlaceWindow({
         <PlaceLegend mode={p?.issue ? 'issue' : 'place'} />
       </Panel>
       <Panel title='your decision' bodyClassName='flex min-h-0 flex-col gap-3 overflow-y-auto p-2'>
-        <span className='flex flex-col gap-1'>
+        {/* b9, 7 Dec (A2, A3): the question names what the picture draws, and the two answers
+            stand right under it — the tools come after, under «mend it yourself» */}
+        <span className='flex flex-col gap-1' data-testid='place-question'>
           <Text size='micro' component='p' className='font-bold'>
-            Is the black line where you would cut?
+            {issueMode
+              ? proposal.shown
+                ? 'Blue is the suggested line, red dashed is the outline now. Which one would you cut?'
+                : 'Red dashed is the outline now. Is it where you would cut?'
+              : gap
+                ? `The print has a gap of ${gap} mm here; the cut runs straight across it`
+                : 'Is the black line where you would cut?'}
           </Text>
           <Text size='micro' component='p'>
-            Yes — keep it. No — mend it here.
+            {issueMode
+              ? proposal.shown && !proposal.ok
+                ? 'The blue line cannot be saved as it is: keep the red one, or mend it yourself below.'
+                : proposal.shown
+                  ? 'Pick one. To draw it another way, mend it yourself below.'
+                  : 'Yes — keep it. No — mend it yourself below.'
+              : gap
+                ? 'If straight across is how you would cut it, keep it.'
+                : 'Yes — keep it. No — mend it here.'}
           </Text>
+        </span>
+        <span
+          className={cn('grid gap-2', issueMode && proposal.ok && 'grid-cols-2')}
+          data-testid='place-decide'
+        >
+          <div ref={setPrimary} className='contents' />
+          <Button
+            variant={issueMode && proposal.ok ? 'secondary' : 'main'}
+            size='sm'
+            className='justify-center'
+            disabled={!p || busy}
+            data-testid='place-keep'
+            onClick={() => p && onKeep(p)}
+          >
+            {issueMode ? 'Keep the outline now (red)' : 'the cut is right — keep it'}
+          </Button>
         </span>
         {ring && p && (
           <span className='flex flex-col gap-1'>
@@ -485,7 +538,9 @@ export function PlaceWindow({
           </Text>
         </span>
         <span className='flex flex-col gap-1'>
-          <GroupLabel>mend it here</GroupLabel>
+          <GroupLabel>
+            {issueMode ? 'mend it yourself' : gap ? 'mend anyway' : 'mend it here'}
+          </GroupLabel>
           <div ref={setSlot} data-place-tools='' className='flex flex-col gap-2' />
           {/* b9 (answer 1): a save changes the piece's outline, and its grade questions are keyed
               by that outline — say before the save that they will be asked again */}
@@ -504,17 +559,6 @@ export function PlaceWindow({
           )}
         </span>
         <span className='flex flex-col gap-2'>
-          <GroupLabel>or</GroupLabel>
-          <Button
-            variant='main'
-            size='sm'
-            className='w-full justify-center'
-            disabled={!p || busy}
-            data-testid='place-keep'
-            onClick={() => p && onKeep(p)}
-          >
-            the cut is right — keep it
-          </Button>
           <span className='grid grid-cols-2 gap-2'>
             <Button
               variant='secondary'

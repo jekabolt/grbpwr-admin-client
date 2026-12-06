@@ -4,7 +4,7 @@
 // opens the place-edit window (place-view.tsx) on that size. Display only: what waits is the
 // step's own rule (`waitsForOperator`, the blocker), nothing is counted here that it does not count.
 import { useState } from 'react';
-import { Button, GroupLabel, Text } from 'ui';
+import { Button, Chip, ChipRow, GroupLabel, Text } from 'ui';
 import type { PieceCandidate, PieceEdit, PieceFamily } from 'lib/pattern-import/types';
 import {
   acceptOutlineEdit,
@@ -20,6 +20,26 @@ type Session = ImportSessionApi['session'];
 
 /** One size the step waits on. */
 export type LeftItem = { family: PieceFamily; candidate: PieceCandidate; key: string };
+
+/** An action of a «left» card (b9, 7 Dec A5: the old question block's answers, moved here). */
+export type LeftAction = {
+  label: string;
+  onClick: () => void;
+  main?: boolean;
+  pressed?: boolean;
+  testid: string;
+};
+
+/** The sizes of one piece together: one row per piece, its sizes inside (A5). */
+export function leftGroups(items: readonly LeftItem[]): LeftItem[][] {
+  const groups: LeftItem[][] = [];
+  for (const it of items) {
+    const g = groups.find((x) => x[0].family.seed === it.family.seed);
+    if (g) g.push(it);
+    else groups.push([it]);
+  }
+  return groups;
+}
 
 /** The sizes the step waits on, in the blocker's own words (only exported sizes count). */
 export function piecesLeft(session: Session): LeftItem[] {
@@ -40,16 +60,16 @@ function wrongWords(c: PieceCandidate): string[] {
   }
   if (c.outcome === 'tiny')
     return [`the fill found only a sliver of ${Math.max(1, Math.round(c.areaMm2 / 100))} cm²`];
-  if (c.outcome === 'leak') return [leakReason(c)];
+  if (c.outcome === 'leak') return [leakReason(c, true)];
   return [outlineReason(c)];
 }
 
 /** How to fix it, by what the size lacks. */
 function fixWords(c: PieceCandidate): string {
   if (c.outcome === 'closed' && c.guard?.status === 'held')
-    return 'Look at it: if the black line is where you would cut, keep it; if not, mend the corner or route the line through points.';
-  if (c.outcome === 'leak')
-    return 'Draw the missing stretch from one free end to the other, or say the size is not in this piece.';
+    return 'Look at it: keep the outline if it is where you would cut; if not, use the suggested line or mend it yourself.';
+  // b9, 7 Dec: the trace keeps no pair of free ends — no promise of a drawing from one to the other
+  if (c.outcome === 'leak') return 'This size has no closed outline here.';
   if (c.outcome === 'tiny')
     return 'Fill from another spot inside the piece, draw the missing stretch, or say the size is not in this piece.';
   return 'Answer the question on the card below.';
@@ -63,6 +83,7 @@ export function PiecesLeft({
   selected,
   onSelect,
   onLook,
+  actionsOf,
 }: {
   api: ImportSessionApi;
   items: readonly LeftItem[];
@@ -71,31 +92,65 @@ export function PiecesLeft({
   selected: string | null;
   onSelect: (it: LeftItem) => void;
   onLook: (it: LeftItem) => void;
+  /** The card's actions beside «look at it» (leak, tiny: fill, draw, not here, not a piece). */
+  actionsOf?: (it: LeftItem) => LeftAction[];
 }) {
   if (!items.length) return null;
+  const groups = leftGroups(items);
   return (
     <div className='flex flex-col gap-1' data-testid='pieces-left'>
-      <GroupLabel>{`${items.length} left before the file can be written`}</GroupLabel>
+      <GroupLabel>
+        {groups.length === items.length
+          ? `${items.length} left before the file can be written`
+          : `${items.length} sizes of ${groups.length} pieces left before the file can be written`}
+      </GroupLabel>
       <ul className='divide-y divide-hairline'>
-        {items.map((it) => {
-          const c = it.candidate;
-          const open = it.key === selected;
+        {groups.map((group) => {
+          const seed = group[0].family.seed;
+          const it = group.find((x) => x.key === selected);
+          const open = !!it;
+          const shown = it ?? group[0];
+          const c = shown.candidate;
           const canLook = !!(placeOutline(c) ?? c.operatorSection ?? c.cornerBase);
+          const sizes = group.map((x) => labelOf(x.candidate.rank));
+          const actions = actionsOf?.(shown) ?? [];
           return (
-            <li key={it.key} data-left-key={it.key}>
+            <li key={seed} data-left-key={shown.key} data-left-piece={seed}>
               <Button
                 variant={open ? 'main' : 'simpleReverse'}
                 className='flex h-auto w-full items-center justify-between gap-2 whitespace-normal px-2 py-1.5 text-left'
                 aria-expanded={open}
-                onClick={() => onSelect(it)}
+                onClick={() => onSelect(it ?? group[0])}
               >
                 <span>
-                  {nameOf(it.family.seed)} · size {labelOf(c.rank)}
+                  {nameOf(seed)} ·{' '}
+                  {sizes.length > 1 ? `sizes ${sizes.join(', ')}` : `size ${sizes[0]}`}
                 </span>
-                <span className='text-micro'>{wrongWords(c)[0]}</span>
+                <span className='text-micro'>
+                  {/* A8: one cause in every size listed is said once, for the piece */}
+                  {wrongWords(group[0].candidate)[0]}
+                  {group.length > 1 &&
+                    group.every(
+                      (x) => wrongWords(x.candidate)[0] === wrongWords(group[0].candidate)[0],
+                    ) &&
+                    ' · the same in each size listed'}
+                </span>
               </Button>
               {open && (
                 <span className='flex flex-col gap-2 px-2 py-2' data-testid='pieces-left-card'>
+                  {group.length > 1 && (
+                    <ChipRow>
+                      {group.map((x) => (
+                        <Chip
+                          key={x.key}
+                          selected={x.key === shown.key}
+                          onClick={() => x.key !== shown.key && onSelect(x)}
+                        >
+                          {labelOf(x.candidate.rank)}
+                        </Chip>
+                      ))}
+                    </ChipRow>
+                  )}
                   <span className='flex flex-col gap-0.5'>
                     <GroupLabel>what is wrong</GroupLabel>
                     {wrongWords(c).map((w) => (
@@ -115,18 +170,32 @@ export function PiecesLeft({
                     <Text size='micro' component='p'>
                       {fixWords(c)}
                     </Text>
-                    {canLook && (
-                      <Button
-                        variant='main'
-                        size='sm'
-                        className='self-start'
-                        disabled={!!api.session.busy}
-                        data-testid='pieces-left-look'
-                        onClick={() => onLook(it)}
-                      >
-                        look at it
-                      </Button>
-                    )}
+                    <span className='flex flex-wrap gap-1.5'>
+                      {canLook && (
+                        <Button
+                          variant='main'
+                          size='sm'
+                          disabled={!!api.session.busy}
+                          data-testid='pieces-left-look'
+                          onClick={() => onLook(shown)}
+                        >
+                          look at it
+                        </Button>
+                      )}
+                      {actions.map((a) => (
+                        <Button
+                          key={a.testid}
+                          variant={a.main && !canLook ? 'main' : 'secondary'}
+                          size='sm'
+                          aria-pressed={a.pressed}
+                          disabled={!!api.session.busy}
+                          data-testid={a.testid}
+                          onClick={a.onClick}
+                        >
+                          {a.label}
+                        </Button>
+                      ))}
+                    </span>
                   </span>
                 </span>
               )}

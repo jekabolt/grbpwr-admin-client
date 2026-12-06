@@ -83,7 +83,11 @@ describe('pieces step render', () => {
     expect(html).toContain('shared line: not a straight line — not declared');
   });
 
-  it('stage 4: an open outline is never left with no action — its question offers to draw the stretch', () => {
+  // b9, 7 Dec (A1, A5): the open size is a row of the «left» list, its answers in the row's card;
+  // the old question block under the list is not a second way in. A leak's card promises no
+  // drawing from one free end to the other (the trace keeps no pair of ends): «not in this piece»,
+  // «not a piece» — that no closing action exists is in the tool table, not hidden here.
+  it('stage 4 → 5a: an open outline is a «left» row, not a second question under the list', () => {
     // one closed piece with its first size left open, and the card's garment already chosen, so
     // the open outline is the question on the card
     const withLeak = (leak: boolean) => {
@@ -100,8 +104,9 @@ describe('pieces step render', () => {
         <PiecesStep api={api} focus={{ items: [{ seed: f.seed }] } as never} />,
       );
     };
-    // the question's first answer (the coach bubble names how to give it)
-    expect(withLeak(true)).toContain('data-ask-hint="click from one free end to the other"');
-    expect(withLeak(false)).not.toContain('click from one free end to the other');
+    const leak = withLeak(true);
+    expect(leak).toContain('data-testid="pieces-left"');
+    expect(leak).not.toContain('data-ask-zone');
+    expect(withLeak(false)).not.toContain('data-testid="pieces-left"');
   });
 });

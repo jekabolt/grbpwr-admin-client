@@ -64,8 +64,19 @@ function spotsOf(
   identity: string,
   piece: string,
   seen?: (p: GatePlace) => boolean | undefined,
+  gaps: readonly GatePlace[] = [],
 ): Spot[] {
   const byKey = new Map<string, Spot>();
+  // A3: the gate's «no print under the cut» runs of this piece — a place within one is in a gap
+  const gapAt = (pl: GatePlace) => {
+    let best: number | undefined;
+    for (const g of gaps) {
+      if (g.block !== pl.block || g.mm == null) continue;
+      if (Math.hypot(g.at[0] - pl.at[0], g.at[1] - pl.at[1]) <= g.mm / 2 + 1)
+        best = Math.max(best ?? 0, g.mm);
+    }
+    return best;
+  };
   for (const x of items) {
     const key = placeKey(x.block, x.place, x.check);
     const had = byKey.get(key);
@@ -79,6 +90,7 @@ function spotsOf(
       x.block;
     const at = x.place ? placeOnSheet(session, scope, x.place) : null;
     const decided = decidedWords(at?.candidate);
+    const gapMm = x.place ? gapAt(x.place) : undefined;
     byKey.set(key, {
       key,
       identity,
@@ -99,6 +111,7 @@ function spotsOf(
             size,
             why: placeWords([x.check], x.place?.mm ?? null),
             ...(decided ? { decided } : {}),
+            ...(gapMm != null ? { gapMm } : {}),
             ...(at.offMm > 2
               ? {
                   note: 'The piece is written unfolded; the picture shows the half that is printed.',
@@ -205,11 +218,15 @@ export function CheckBoard({
               place: place as GatePlace,
             }));
       const seen = p.confirmation ? (q: GatePlace) => (q as ConfirmedPlace).seen : undefined;
-      out.set(p.identity, spotsOf(session, scope, items, p.identity, pieceTitle(p.identity), seen));
+      const gaps = noPrint.find((r) => r.identity === p.identity)?.places ?? [];
+      out.set(
+        p.identity,
+        spotsOf(session, scope, items, p.identity, pieceTitle(p.identity), seen, gaps),
+      );
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pieces, session.pieces, session.semantics, scope, report]);
+  }, [pieces, session.pieces, session.semantics, scope, report, noPrint]);
 
   function pieceTitle(identity: string) {
     return `${identity} — ${name(identity).toUpperCase()}`;

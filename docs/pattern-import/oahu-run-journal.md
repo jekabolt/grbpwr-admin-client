@@ -511,3 +511,33 @@ Known limits:
 - Finding for stage 6: in «draw a stretch» the open outline's free ends are not marked on the
   sheet (Leah, dashed print): the tool was not shown by mouse on a real gap. Mark them only from
   the open outline's existing trace (no new detection).
+
+## 5a screens A1–A8, b9's second return (7 Dec)
+
+- The owner chose the blue line (use the suggested line) on FRONT 26-28, where my scripted runs
+  pressed keep. The Pieces window now asks «Blue is the suggested line, red dashed is the outline
+  now. Which one would you cut?» with the two answers side by side; the tools sit under «mend it
+  yourself». On Oahu c8 (9-size card) the same three edits as c3–c7 came out:
+  corner 1/4, corner 1/8, accept-outline 2/7.
+- B (b9 accepted): FP 30-32 at the fold, snapshot c7 — a tooth 0.92 mm deep, 0.6 mm tall along
+  another size's hem stroke; the guard is silent because the tooth lies on printed ink and its
+  turns are under the 175° limit. Not a Check spot in that run. The owner's 0.4 mm on an
+  18-size card is not reproduced.
+- A3: a Check spot inside a print gap of the size's own stroke now says «The print has a gap of
+  N mm here; the cut runs straight across it» and offers keep first. On Oahu c8, 22 of the gate's 55 place entries lie within half a gap
+  of a no-print gap of the same block (e.g. BP 00-0: 2.4 mm in a 2.5 mm gap).
+- Route through points on MDF207 PIECE 3 12/14 (two marks on either side of the missed corner):
+  the route is 8.8 mm, its marks have no gap, and the corner is still missed by 0.30 mm — issues
+  2 → 2, refused. The route does not change this number: the miss is at the corner, between the
+  marks, not off them.
+- Finding for stage 6 (not fixed): palto asks «pick the model — one run imports one model»
+  (Mod. 123/124/125, no seed carries a variant label).
+- palto «left» rows: every open size there gives «No smaller and larger outline of this piece is
+  confirmed to derive this size from.»; the card says «This size has no closed outline here.» and
+  offers only «Size N is not in this piece» / «This is not a piece» — the operator has no
+  closing action for these rows (b9: do not promise drawing from one free end to the other).
+- The excursion count (cuts that step onto another size's print and come back) is not possible
+  from saved data: only Oahu has a saved specs.json, and its FP cut is unfolded, so the fold edge
+  where the known tooth sits is inside the cut, not on it. A proxy over the other sizes' cuts
+  finds 110 stretches, all ≤ 0.11 mm deep — line crossings of nested sizes, not excursions.
+  No tool built.

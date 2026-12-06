@@ -63,10 +63,13 @@ export function outlineLocations(issues: Fault[], ring: readonly PtMm[]): Review
 }
 
 /** Explain the first documented reason that this size has no closed cut. */
-export function leakReason(c: PieceCandidate): string {
+/** `onPieces`: said on the pieces step itself — no «close it on the pieces step» (b9, 7 Dec A5). */
+export function leakReason(c: PieceCandidate, onPieces = false): string {
   const why = c.gradeHint?.refusals[0] ?? c.gradeTryWhy?.[0];
   if (why === 'not-bracketed')
-    return 'No smaller and larger outline of this piece is confirmed to derive this size from: close it on the pieces step, or say it is not here.';
+    return onPieces
+      ? 'No smaller and larger outline of this piece is confirmed to derive this size from.'
+      : 'No smaller and larger outline of this piece is confirmed to derive this size from: close it on the pieces step, or say it is not here.';
   if (why?.startsWith('E1'))
     return 'Too little of the outline could be traced to lines for this size.';
   if (why?.startsWith('E2'))

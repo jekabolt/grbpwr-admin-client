@@ -2,7 +2,14 @@ import { absentActions, leaveOutConsequence } from 'lib/pattern-import/pieces/ab
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import { guardLabels, leakReason, REFUSED_SHORT } from './outline-reasons';
 import { SharedOutlineDetails } from './shared-outline-review';
-import { PiecesLeft, PiecesPlaceWindow, piecesLeft, undoWords } from './pieces-left';
+import {
+  PiecesLeft,
+  PiecesPlaceWindow,
+  piecesLeft,
+  undoWords,
+  type LeftAction,
+  type LeftItem,
+} from './pieces-left';
 import { decidedWords } from './place-view';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -558,8 +565,17 @@ export function PiecesStep({
   const [fileAsk, setFileAsk] = useState<string | null>(null);
   const [sel, setSel] = useState<number | null>(() => focus?.items[0]?.seed ?? null);
   // 5a: the «left» list's open card, and the place window opened from it
-  const [leftOpen, setLeftOpen] = useState<string | null>(null);
+  // (undefined: not touched yet — the step opens on the first row, b9 7 Dec A1)
+  const [leftOpen, setLeftOpen] = useState<string | null | undefined>(undefined);
   const [looking, setLooking] = useState<string | null>(null);
+  useEffect(() => {
+    if (leftOpen !== undefined) return;
+    const first = piecesLeft(session)[0];
+    if (!first) return;
+    setLeftOpen(first.key);
+    setSel(first.family.seed);
+    setRank(first.candidate.rank);
+  }, [leftOpen, session]);
   /** The box the sheet zooms to: a piece the operator was sent to, or picked in the note. */
   const [zoomTo, setZoomTo] = useState<{
     seed: number;
@@ -2691,6 +2707,80 @@ export function PiecesStep({
     );
   const titleOf = (seed: number) =>
     out.seeds.find((x) => x.id === seed)?.text?.text || `piece ${nameOf(seed)}`;
+  // A5: a row is named by the number the sheet draws on the piece, then its own printed name
+  const leftName = (seed: number) => {
+    const text = out.seeds.find((x) => x.id === seed)?.text?.text;
+    const mark = markOf.get(seed);
+    return mark ? `piece ${mark}${text ? ` · ${text}` : ''}` : titleOf(seed);
+  };
+  // A5: the old question block's answers, in the row's card (leak and sliver sizes)
+  const leftActions = (it: LeftItem): LeftAction[] => {
+    const c = it.candidate;
+    if (c.outcome !== 'leak' && c.outcome !== 'tiny') return [];
+    const seed = it.family.seed;
+    const on = (t: Tool) => tool === t && sel === seed && rank === c.rank;
+    const fill: LeftAction = {
+      label: 'Fill from another spot',
+      testid: 'left-reseed',
+      main: c.outcome === 'tiny',
+      pressed: on('reseed'),
+      onClick: () => {
+        jump({ seed, rank: c.rank });
+        pickTool('reseed');
+      },
+    };
+    const draw: LeftAction = {
+      label: 'Draw the missing stretch',
+      testid: 'left-bridge',
+      main: c.outcome === 'leak',
+      pressed: on('bridge'),
+      onClick: () => {
+        // the sheet centres on the piece (where the fill got out, when known)
+        jump({ seed, rank: c.rank, at: c.leakAt });
+        pickTool('bridge');
+      },
+    };
+    const notIn = absentActions(c).flatMap((a) => (a.kind === 'not-in-piece' ? [a] : []))[0];
+    // b9, 7 Dec: a leak keeps no pair of free ends — its card offers no closing action (said
+    // in the tool table), only «not in this piece» / «not a piece»
+    return [
+      ...(c.outcome === 'leak' ? [] : [fill, draw]),
+      ...(notIn
+        ? [
+            {
+              label: `Size ${labelOf(c.rank)} is not in this piece`,
+              testid: 'left-absent',
+              onClick: () => void api.editPieces(notIn.edit),
+            },
+          ]
+        : []),
+      {
+        label: 'This is not a piece',
+        testid: 'left-not-piece',
+        onClick: () => notAPiece(it.family),
+      },
+      // A8: a line every size of the piece runs on — applies to the piece, not one size
+      ...(c.outcome === 'leak'
+        ? []
+        : [
+            {
+              label: 'Line shared by sizes',
+              testid: 'left-shared',
+              pressed: tool === 'shared' && sel === seed,
+              onClick: () => {
+                jump({ seed, rank: c.rank });
+                pickTool('shared');
+              },
+            },
+          ]),
+    ];
+  };
+  // A1: while the «left» list is there, a question about one of its pieces is answered in its card
+  const askInLeft =
+    left.length > 0 &&
+    active?.kind === 'region' &&
+    !activeTouch &&
+    left.some((it) => it.family.seed === active.seed);
   const lookingAt = looking ? left.find((it) => it.key === looking) : undefined;
   if (lookingAt)
     return (
@@ -3328,9 +3418,10 @@ export function PiecesStep({
           <PiecesLeft
             api={api}
             items={left}
-            nameOf={titleOf}
+            nameOf={leftName}
             labelOf={labelOf}
-            selected={leftOpen}
+            selected={leftOpen ?? null}
+            actionsOf={leftActions}
             onSelect={(it) => {
               setLeftOpen(leftOpen === it.key ? null : it.key);
               setSel(it.family.seed);
@@ -3350,7 +3441,7 @@ export function PiecesStep({
               }
             />
           )}
-          {!selected?.sharedOutline && heldSizes.length > 0 && !leftItem && (
+          {!selected?.sharedOutline && heldSizes.length > 0 && !left.length && (
             <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
               <Text size='micro' component='span'>
                 sizes to check
@@ -3484,7 +3575,7 @@ export function PiecesStep({
             </div>
           )}
           {/* the active question: its title, its picture, and only its own answers */}
-          {active && !hideActive && (
+          {active && !hideActive && !askInLeft && (
             <div
               data-ask-zone
               {...ask(ASK_KEY.region, activeCand?.outcome === 'leak' && !activeTouch)}

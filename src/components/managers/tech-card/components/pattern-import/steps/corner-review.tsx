@@ -46,6 +46,13 @@ type Props = {
   toolsHidden?: boolean;
   /** Tells the window a tool of this editor is open. */
   onTool?: (on: boolean) => void;
+  /**
+   * b9, 7 Dec (A2): on the pieces step the window puts «use the suggested line» beside its own
+   * «keep the outline now», outside the tools — the editor renders that button into this slot.
+   */
+  primarySlot?: HTMLElement | null;
+  /** Tells the window whether a blue proposal is drawn and whether it can be saved (A2). */
+  onProposal?: (shown: boolean, ok: boolean) => void;
 };
 
 type Proposal = {
@@ -103,6 +110,8 @@ function CornerEditor({
   windowed,
   toolsHidden,
   onTool,
+  primarySlot,
+  onProposal,
 }: Props & { draftKey: string }) {
   const saved = api.inputs.cornerDrafts?.[draftKey];
   const sizeLayers = useMemo(
@@ -128,6 +137,8 @@ function CornerEditor({
   const [routeMode, setRouteMode] = useState(false);
   const [routeFrom, setRouteFrom] = useState<PtMm>();
   const [routeTo, setRouteTo] = useState<PtMm>();
+  // A7: what a click in route mode that chose nothing is told
+  const [miss, setMiss] = useState<string | null>(null);
   const toolOn = routeMode || pointsOpen;
   useEffect(() => onTool?.(toolOn), [toolOn, onTool]);
   const preview = useRef(api.previewCorner);
@@ -310,6 +321,12 @@ function CornerEditor({
     () => (raw?.patch && gestures.length ? deformCornerPath(raw.patch, gestures) : raw?.patch),
     [raw, gestures],
   );
+  // what the window says around the editor (A2): a blue line is drawn, and it can be saved
+  const now = gestures.length ? checked : raw;
+  const nowAmbiguous = (raw?.strokeCount ?? 0) > 1;
+  const proposalShown = !!after && (manual || routeMode || !(raw?.error || nowAmbiguous));
+  const proposalOk = !!now?.patch && !now.error && !nowAmbiguous;
+  useEffect(() => onProposal?.(proposalShown, proposalOk), [proposalShown, proposalOk, onProposal]);
   if (c.operatorCorner && !place)
     return (
       <div className='grid min-w-0 gap-2'>
@@ -344,6 +361,7 @@ function CornerEditor({
   // the place window shows the tools in its own column
   const portal = (node: React.ReactNode) => (actionsSlot ? createPortal(node, actionsSlot) : node);
   const choose = (p: PtMm) => {
+    setMiss(null);
     if (routeMode) {
       // first click: where the route starts; second: where it ends; a third starts again
       setProposal(undefined);
@@ -363,6 +381,23 @@ function CornerEditor({
   const ambiguous = (raw?.strokeCount ?? 0) > 1;
   const unresolved = !manual && !routeMode && (!!raw?.error || ambiguous);
   const enabled = !!result?.patch && !result.error && !ambiguous && !api.session.busy;
+  // a route waiting for its clicks is told what to click — not refused (A7)
+  const routeWaits = routeMode && !(routeFrom && routeTo);
+  const refused =
+    !busy && !unresolved && !routeWaits && result?.error
+      ? refusalWords(result.error, gestures.length > 0, routeMode)
+      : null;
+  // where the refused preview fails: the moved section, or the chosen points
+  const refusedAt: PtMm[] | undefined = refused
+    ? refused.at === 'points'
+      ? result?.handles
+      : after ?? result?.patch
+    : undefined;
+  const primaryOut = !!(windowed && !place && primarySlot);
+  // A7: the marks the route can use; when none lies in the picture on the side still to click,
+  // say so and where the nearest one is
+  const routeReach =
+    routeMode && at && raw?.own ? reachWords(raw.own, at, routeFrom, routeTo) : null;
   const draft: CornerDraft = { manual, fill, issueIndex, pin, handles, gestures };
   const draftSaved = !!saved && JSON.stringify(draft) === JSON.stringify(saved);
   const canSaveDraft = (manual || gestures.length > 0) && !draftSaved;
@@ -496,20 +531,37 @@ function CornerEditor({
           and does not scroll the panel, so buttons under it were out of reach on a short window */}
       {portal(
         <div data-review-actions className='grid gap-2'>
-          {(!place || routeMode || manual) && (
-            <p role='status'>
-              {busy
-                ? 'Checking the proposed stroke…'
-                : ambiguous
-                  ? 'Multiple printed routes fit. The importer could not establish a unique continuation.'
-                  : unresolved
-                    ? `Automatic tracing could not verify the continuation. Mark another section or route through points${absentActions(c).length ? ', or answer in the panel header: not in this piece, not in this file' : ''}.`
-                    : result?.error ??
-                      (result?.localOnly
-                        ? 'The marked section is supported. Other parts still need review.'
-                        : 'The proposed section passes the outline checks.')}
-              {result?.remaining != null &&
-                ` · Preview issues ${base.guard.issues.length} → ${result.remaining}`}
+          {(!place || routeMode || manual) && refused ? (
+            // b9, 7 Dec (A4): a preview that cannot be saved says so, marks where on the picture,
+            // and says what to do — not a plain line where the hint was
+            <div role='alert' data-testid='preview-refused' className='grid gap-0.5'>
+              <p className='font-bold text-error'>{`Cannot be saved: ${refused.reason}`}</p>
+              <p>{`What to do: ${refused.todo}`}</p>
+              {result?.remaining != null && (
+                <p>{`Preview issues ${base.guard.issues.length} → ${result.remaining}`}</p>
+              )}
+            </div>
+          ) : (
+            (!place || routeMode || manual) && (
+              <p role='status'>
+                {busy
+                  ? 'Checking the proposed stroke…'
+                  : ambiguous
+                    ? 'Multiple printed routes fit. The importer could not establish a unique continuation.'
+                    : unresolved
+                      ? `Automatic tracing could not verify the continuation. Mark another section or route through points${absentActions(c).length ? ', or answer in the panel header: not in this piece, not in this file' : ''}.`
+                      : result?.error ??
+                        (result?.localOnly
+                          ? 'The marked section is supported. Other parts still need review.'
+                          : 'The proposed section passes the outline checks.')}
+                {result?.remaining != null &&
+                  ` · Preview issues ${base.guard.issues.length} → ${result.remaining}`}
+              </p>
+            )
+          )}
+          {routeMode && (miss || routeReach) && (
+            <p role='status' data-testid='route-miss' className='font-bold'>
+              {miss ?? routeReach}
             </p>
           )}
           {routeMode && result?.route && (
@@ -636,7 +688,7 @@ function CornerEditor({
                 Discard draft
               </Button>
             )}
-            {(!place || ((routeMode || manual) && enabled)) && (
+            {!primaryOut && (!place || ((routeMode || manual) && enabled)) && (
               <Button variant='main' size='xs' disabled={!enabled || previewing} onClick={confirm}>
                 {place
                   ? 'Save the mended line'
@@ -669,9 +721,30 @@ function CornerEditor({
               </Button>
             )}
           </div>
-          {!acceptEdit && !place && <p role='note'>{whyNotAcceptable(c, acceptKind)}</p>}
+          {!acceptEdit && !place && !windowed && (
+            <p role='note'>{whyNotAcceptable(c, acceptKind)}</p>
+          )}
         </div>,
       )}
+      {primaryOut &&
+        enabled &&
+        createPortal(
+          <Button
+            variant='main'
+            size='sm'
+            className='justify-center'
+            disabled={previewing}
+            data-testid='place-use-suggested'
+            onClick={confirm}
+          >
+            {toolOn
+              ? 'Save the mended line'
+              : result?.localOnly
+                ? 'Save section'
+                : 'Use the suggested line (blue)'}
+          </Button>,
+          primarySlot,
+        )}
       <OutlineCanvas
         legendOutside={windowed}
         fileInk={!!place}
@@ -683,11 +756,18 @@ function CornerEditor({
         issueLabel={faultIssue ? guardLabels[faultIssue.kind] : undefined}
         before={base.points}
         after={unresolved || previewing ? undefined : after}
+        refused={refused && refusedAt?.length ? { points: refusedAt, kind: refused.at } : undefined}
         own={raw?.own}
         handles={(pointsOpen || routeMode) && !previewing ? raw?.handles : undefined}
         vertex={unresolved || previewing || gestures.length ? undefined : raw?.vertex}
         pin={pointsOpen && !previewing ? proposal?.selection.pin : undefined}
         onPick={(pointsOpen || routeMode) && !previewing ? choose : undefined}
+        marksShown={routeMode}
+        onMiss={
+          routeMode
+            ? () => setMiss('Not a printed mark of this size: click one of the circled marks.')
+            : undefined
+        }
         onDrag={
           after && result && !unresolved && !previewing
             ? (from, to, radiusMm) => {
@@ -712,4 +792,69 @@ function CornerEditor({
       )}
     </div>
   );
+}
+
+/**
+ * A preview the checks refuse, in the operator's words (b9, 7 Dec, A4): the reason, what to do,
+ * and whether the picture marks the moved section or the chosen points. The reason is the
+ * check's own sentence; nothing here decides whether it can be saved.
+ */
+export function refusalWords(
+  error: string,
+  dragged: boolean,
+  routing = false,
+): { reason: string; todo: string; at: 'section' | 'points' } {
+  const [reason, ...rest] = error.split(/(?<=\.)\s+/);
+  const own = rest.join(' ');
+  const clean = reason.replace(/\.$/, '');
+  if (
+    /repeated marks|points? 1 and 4|distinct points|four printed points|sides do not meet/i.test(
+      error,
+    )
+  )
+    return {
+      reason: clean,
+      todo: own || 'choose the points again on the same printed row of this size.',
+      at: 'points',
+    };
+  return {
+    reason: clean,
+    todo:
+      own ||
+      (routing
+        ? 'click other marks, or press «Back to suggested stroke».'
+        : dragged
+          ? 'press «Undo drag», or use «Route through points» to follow the marks of this size.'
+          : 'choose other points, or use «Route through points» to follow the marks of this size.'),
+    at: 'section',
+  };
+}
+
+const RADIUS_IN_PICTURE_MM = 18;
+
+/**
+ * Route through points (b9, 7 Dec A7): when the picture (36 mm round the place) holds no mark of
+ * the size on the side still to click, say so and which way the nearest one lies. Null when the
+ * picture has one. Before the first click: any mark; after it: one past the place from the first.
+ */
+export function reachWords(
+  marks: readonly PtMm[],
+  at: PtMm,
+  from: PtMm | undefined,
+  to: PtMm | undefined,
+): string | null {
+  if (from && to) return null;
+  const past = (m: PtMm) =>
+    !from || (m.x - at.x) * (at.x - from.x) + (m.y - at.y) * (at.y - from.y) > 0;
+  const ok = marks.filter(past);
+  const d = (m: PtMm) => Math.hypot(m.x - at.x, m.y - at.y);
+  if (ok.some((m) => d(m) <= RADIUS_IN_PICTURE_MM)) return null;
+  const which = from ? 'past the marked place' : '';
+  if (!ok.length)
+    return `No printed mark of this size ${which || 'near this place'}: the route cannot be drawn here.`;
+  const n = ok.reduce((a, b) => (d(b) < d(a) ? b : a));
+  const dx = n.x - at.x;
+  const dy = n.y - at.y;
+  const way = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'up' : 'down';
+  return `No printed mark of this size ${which ? `${which} ` : ''}in this picture: the nearest is ${Math.round(d(n))} mm ${way} — zoom out (mouse wheel) to reach it.`;
 }

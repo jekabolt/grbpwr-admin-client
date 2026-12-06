@@ -68,10 +68,19 @@ type Props = {
   afterClosed?: boolean;
   own?: PtMm[];
   handles?: PtMm[];
+  /**
+   * b9, 7 Dec (A4): what a refused preview fails on — the moved section (a line) or the chosen
+   * points — marked over the picture in red, labelled «cannot be saved».
+   */
+  refused?: { points: PtMm[]; kind: 'section' | 'points' };
   vertex?: PtMm | null;
   pin?: PtMm | null;
   renderPage?: RenderOutlinePage;
   onPick?: (pt: PtMm) => void;
+  /** b9, 7 Dec (A7): a click near no mark of `own` — the caller says why nothing was picked. */
+  onMiss?: (pt: PtMm) => void;
+  /** A7: draw `own` as the marks a click may choose (route through points), in every layer. */
+  marksShown?: boolean;
   onDrag?: (from: PtMm, to: PtMm, radiusMm: number) => void;
   /**
    * 5a place window: `before` is what goes into the file — a solid black line, not the red review
@@ -169,10 +178,13 @@ function Drawing({
   afterClosed = false,
   own = EMPTY,
   handles = EMPTY,
+  refused,
   vertex,
   pin,
   renderPage,
   onPick,
+  onMiss,
+  marksShown,
   onDrag,
   fileInk = false,
   issueWidthMm = 52,
@@ -464,6 +476,7 @@ function Drawing({
             const q = point(e.clientX, e.clientY);
             const mark = q && nearPoint(q, own, Math.min(2, st.unit * 10));
             if (mark) onPick(mark);
+            else if (q) onMiss?.(q);
           }
           stop();
         }}
@@ -492,7 +505,8 @@ function Drawing({
             preserveAspectRatio='none'
           />
         )}
-        {(editingWithoutLayer || (!isolated && !sourcePage)) &&
+        {!marksShown &&
+          (editingWithoutLayer || (!isolated && !sourcePage)) &&
           own
             .filter(
               (p) =>
@@ -640,6 +654,66 @@ function Drawing({
             </text>
           ))}
         {drag && dot(drag.to, 3 * unit, SHEET_INK.blue)}
+        {/* A7: the marks a route may use, over every printed layer so none hides them */}
+        {marksShown &&
+          own
+            .filter(
+              (p) =>
+                Math.abs(p.x - view.x) <= view.width / 2 && Math.abs(p.y - view.y) <= height / 2,
+            )
+            .map((p, i) => (
+              <circle
+                key={`m${i}`}
+                data-route-mark=''
+                pointerEvents='none'
+                cx={p.x}
+                cy={-p.y}
+                r={unit * 4}
+                fill='white'
+                stroke={SHEET_INK.blue}
+                strokeWidth={2}
+                vectorEffect='non-scaling-stroke'
+              />
+            ))}
+        {layer !== 'source' && refused && refused.points.length > 0 && (
+          <g pointerEvents='none' data-testid='preview-refused-mark'>
+            {refused.kind === 'section' && refused.points.length > 1 ? (
+              <polyline
+                points={refused.points.map((p) => `${p.x},${-p.y}`).join(' ')}
+                fill='none'
+                stroke={SHEET_INK.red}
+                strokeOpacity={0.45}
+                strokeWidth={9}
+                strokeLinecap='round'
+                vectorEffect='non-scaling-stroke'
+              />
+            ) : (
+              refused.points.map((p, i) => (
+                <circle
+                  key={i}
+                  cx={p.x}
+                  cy={-p.y}
+                  r={4 * unit}
+                  fill='none'
+                  stroke={SHEET_INK.red}
+                  strokeWidth={2}
+                  vectorEffect='non-scaling-stroke'
+                />
+              ))
+            )}
+            <text
+              x={refused.points[0].x + 6 * unit}
+              y={-refused.points[0].y + 14 * unit}
+              fontSize={12 * unit}
+              fill={SHEET_INK.red}
+              stroke='white'
+              strokeWidth={3 * unit}
+              paintOrder='stroke'
+            >
+              cannot be saved
+            </text>
+          </g>
+        )}
       </svg>
       <p className='text-small text-labelColor' role='status'>
         {isolated

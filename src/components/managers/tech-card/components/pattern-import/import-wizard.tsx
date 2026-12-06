@@ -698,8 +698,10 @@ function WizardBody({
     // more screen comes before anything is written
     if (session.step === 'check')
       return {
+        // b9, 7 Dec (A6): a download-only card had «download .dxf (1)» twice here (the quiet one
+        // downloads, this one opens the download screen) — one button, saying where it goes
         label: card.downloadOnly
-          ? `download .dxf (${draft?.downloads.length ?? 0})…`
+          ? `review, then download .dxf (${draft?.downloads.length ?? 0})`
           : `apply ${plural(created, 'piece')} to the card…`,
         onClick: blocked ? onAsk : () => void api.next(),
         disabled: !nextStep,
@@ -1132,7 +1134,7 @@ function WizardBody({
               </div>
               {(session.step === 'apply' || (session.step === 'check' && !blocker)) &&
                 draft &&
-                !(card.downloadOnly && session.step === 'apply') && (
+                !card.downloadOnly && (
                   <Button
                     variant='secondary'
                     size='sm'
