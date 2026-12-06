@@ -1407,6 +1407,29 @@ export function PiecesStep({
   // size of the selected piece, the same click on the same line takes it back
   const sharedEdits = inputs.edits.filter((e): e is SharedLine => e.kind === 'shared-line');
   const sharedState = out?.sharedLines ?? [];
+  const sharedStateOf = (e: SharedLine) =>
+    sharedState.find(
+      (x) =>
+        x.seed === e.seed &&
+        x.sheet === e.sheet &&
+        x.keys.length === e.keys.length &&
+        x.keys.every((k, i) => k === e.keys[i]),
+    );
+  /** Why a declared line no longer acts (none when it does): the line is gone, is not straight, or
+   *  some of its keys were not found. */
+  const sharedBroken = (e: SharedLine): string | null => {
+    const st = sharedStateOf(e);
+    if (!st?.stale.length) return null;
+    if (st.stale.some((x) => x.why === 'not-straight')) return 'not a straight line — not declared';
+    if (st.chains.length === 0) return 'line no longer found — not declared';
+    return `${plural(st.stale.length, 'key')} not found`;
+  };
+  // (iii) every answer that stopped acting, whatever piece is selected and whatever question owns
+  // the side panel: shown on the sheet, as the confirm is
+  const brokenShared = sharedEdits.flatMap((e) => {
+    const why = sharedBroken(e);
+    return why ? [{ e, why }] : [];
+  });
   const setEdits = (edits: PieceEdit[]) => api.dispatch({ type: 'piece-edits', edits });
   // a click proposes; the operator sees every piece of line it takes lit before confirming
   const clickShared = async (f: PieceFamily, near: { id: ChainId; d: number }[]) => {
@@ -2774,6 +2797,36 @@ export function PiecesStep({
                 </button>
               </div>
             )}
+            {brokenShared.length > 0 && (
+              <div
+                data-shared-stale
+                className='absolute inset-x-2 bottom-2 z-10 flex flex-col gap-1 px-3 py-2 text-micro text-bgColor'
+                style={{ background: SHEET_INK.red }}
+              >
+                {brokenShared.map(({ e, why }) => (
+                  <span key={`${e.seed}|${e.keys.join('|')}`} className='flex flex-wrap gap-3'>
+                    <span className='min-w-0 flex-1'>
+                      {`piece ${nameOf(e.seed)} · shared line: ${why} — the piece is measured on its own lines there`}
+                    </span>
+                    <button
+                      type='button'
+                      onClick={() => setSel(e.seed)}
+                      className='underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                    >
+                      show piece
+                    </button>
+                    <button
+                      type='button'
+                      disabled={!!session.busy}
+                      onClick={() => void setEdits(inputs.edits.filter((x) => x !== e))}
+                      className='underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                    >
+                      remove answer
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <SheetViewport
               bbox={session.sheet.sheet.bbox}
               focus={cardBox ?? zoomBox}
@@ -3814,15 +3867,7 @@ export function PiecesStep({
                 sharedEdits
                   .filter((e) => e.seed === selected.seed)
                   .map((e) => {
-                    const st = sharedState.find(
-                      (x) =>
-                        x.seed === e.seed &&
-                        x.sheet === e.sheet &&
-                        x.keys.length === e.keys.length &&
-                        x.keys.every((k, i) => k === e.keys[i]),
-                    );
-                    const bent = !!st?.stale.some((x) => x.why === 'not-straight');
-                    const gone = !!st && st.chains.length === 0 && !bent;
+                    const why = sharedBroken(e);
                     return (
                       <div
                         key={e.keys.join('|')}
@@ -3830,12 +3875,7 @@ export function PiecesStep({
                         className='mt-2 flex flex-wrap items-center gap-1'
                       >
                         <Text size='micro' variant='label' component='span'>
-                          shared line{gone ? ' · line no longer found' : ''}
-                          {bent ? ' · not a straight line — not declared' : ''}
-                          {st?.stale.length && !gone && !bent
-                            ? ` · ${st.stale.length} key not found`
-                            : ''}{' '}
-                          · sizes
+                          shared line{why ? ` · ${why}` : ''} · sizes
                         </Text>
                         {selected.candidates
                           .map((c) => c.rank)

@@ -69,4 +69,17 @@ describe('pieces step render', () => {
     for (const api of [plain, apiWith([edit], [line])])
       expect(renderToStaticMarkup(<PiecesStep api={api} focus={focus} />)).toContain('<section');
   });
+
+  it('an answer that stopped acting is shown on the sheet while a question owns the panel', () => {
+    const seed = apiWith([]).session.pieces!.families[0].seed;
+    const keys = ['L1|bdaabc15|o|569|465.0,1569.5|533.5,1068.0'];
+    const edit = { kind: 'shared-line', seed, sheet: 0, keys, ranks: [0, 1] } as PieceEdit;
+    const stale = [{ key: keys[0], why: 'not-straight', detail: 'the line is not straight' }];
+    const line = { seed, sheet: 0, keys, ranks: [0, 1], chains: [], stale } as SharedLineState;
+    const html = renderToStaticMarkup(
+      <PiecesStep api={apiWith([edit], [line])} focus={{ items: [{ seed }] } as never} />,
+    );
+    expect(html).toContain('data-shared-stale');
+    expect(html).toContain('shared line: not a straight line — not declared');
+  });
 });
