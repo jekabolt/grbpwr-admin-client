@@ -35,11 +35,18 @@ export type GuardPage = {
   glyphClips?: IRPage['glyphClips'];
 };
 
-export function collectGuardPages(docs: SourceDoc[], sheet: Pick<Sheet, 'poses'>): GuardPage[] {
+export function collectGuardPages(
+  docs: SourceDoc[],
+  sheet: Pick<Sheet, 'poses'>,
+  /** Stage 3: the pens the operator showed («the line of size N»), as legend keys of every file. */
+  operatorPens: readonly PrintedDash[] = [],
+): GuardPage[] {
   const pages: GuardPage[] = [];
   const files = new Set(sheet.poses.map((p) => p.file));
   const pens = new Map(
-    docs.filter((d) => files.has(d.file.id)).map((d) => [d.file.id, readPrintedLegend(d.pages)]),
+    docs
+      .filter((d) => files.has(d.file.id))
+      .map((d) => [d.file.id, withOperatorPens(readPrintedLegend(d.pages), operatorPens)]),
   );
   for (const pose of sheet.poses) {
     const page = docs.find((d) => d.file.id === pose.file)?.pages.find((p) => p.page === pose.page);
@@ -369,6 +376,25 @@ export function nativeRetraceCorners(page: GuardPage, label: string, near: PtMm,
 }
 
 /** A chain's ranges refer to assembled paths, which retain the original page/operator/subpath. */
+/**
+ * The legend with the operator's pens: a pen shown for size N replaces what the legend said of N,
+ * and a legend key drawn with the same pen as one shown goes (one pen is one size).
+ */
+export function withOperatorPens<L extends { dashes: PrintedDash[] }>(
+  legend: L,
+  operatorPens: readonly PrintedDash[],
+): L {
+  if (!operatorPens.length) return legend;
+  const same = (a: PrintedDash, b: PrintedDash) =>
+    Math.abs(a.width - b.width) < 1e-6 &&
+    a.dash.length === b.dash.length &&
+    a.dash.every((x, i) => Math.abs(x - b.dash[i]) < 1e-6);
+  const kept = legend.dashes.filter(
+    (d) => !operatorPens.some((p) => p.size === d.size || same(p, d)),
+  );
+  return { ...legend, dashes: [...kept, ...operatorPens.map((p) => ({ ...p }))] };
+}
+
 export function applyPrintedSizes(pages: GuardPage[], sheet: Sheet) {
   const sources = new Map<string, string>();
   for (const page of pages) {

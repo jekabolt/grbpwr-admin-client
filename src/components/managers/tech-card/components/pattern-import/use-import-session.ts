@@ -6,6 +6,7 @@ import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AiPageHint,
+  SizePenAnswer,
   AllowanceDecision,
   ApplyResult,
   AutopilotRecord,
@@ -212,6 +213,8 @@ export type Inputs = {
   legendConfirmed: string[];
   /** LINEFIX: the operator's per-line answers ("these lines are size N"), chains/assign.ts. */
   chainAssign: ChainAssign[];
+  /** Stage 3: «show me the line of size N», in the order given (the last is taken back first). */
+  sizePens: SizePenAnswer[];
   sizeMap: SizeMapEntry[] | null;
   /** H1: the operator's "sizes drawn on this sheet" (null = not answered). */
   drawnSizes: number | null;
@@ -301,6 +304,7 @@ const EMPTY_INPUTS: Inputs = {
   asideReviewed: {},
   legendConfirmed: [],
   chainAssign: [],
+  sizePens: [],
   sizeMap: null,
   drawnSizes: null,
   drawnSizesAt: null,
@@ -462,6 +466,14 @@ export function withCardParse(run: CardContext, live: CardContext): CardContext 
  */
 export const cardIdentity = (c: CardContext) =>
   JSON.stringify([c.cardName ?? '', c.styleNumber ?? '', c.styleLabel ?? '']);
+
+/** Stage 3: the line answers the chains stage reads — LINEFIX's, then the pens' (in order). */
+const linesOf = (i: Pick<Inputs, 'chainAssign' | 'sizePens'>): ChainAssign[] => [
+  ...(i.chainAssign ?? []),
+  ...(i.sizePens ?? []).flatMap((p) => p.assign ?? []),
+];
+/** Stage 3: the dash pens the operator showed, as legend keys for assemble. */
+const pensOf = (i: Pick<Inputs, 'sizePens'>) => (i.sizePens ?? []).flatMap((p) => p.pens ?? []);
 
 export function useImportSession(deps: {
   client: ImportClient;
@@ -1122,6 +1134,7 @@ export function useImportSession(deps: {
               sheet: iRef.current.sheetIndex,
               override: iRef.current.gridOverride,
               acceptMissing: iRef.current.sheetAcceptMissing,
+              pens: pensOf(iRef.current),
             });
             patch({ sheet: out, step: 'sheet' });
           }
@@ -1135,6 +1148,7 @@ export function useImportSession(deps: {
             sheet: iRef.current.sheetIndex,
             override: iRef.current.gridOverride,
             acceptMissing: iRef.current.sheetAcceptMissing,
+            pens: pensOf(iRef.current),
           });
           // A0.2: one page is the sheet — nothing to assemble or pick; the step stays a door back
           if (singlePageSheet(sRef.current.pages, out, iRef.current.gridOverride)) {
@@ -1163,7 +1177,11 @@ export function useImportSession(deps: {
             sheetIndex,
             sheetAcceptMissing: [],
           };
-          const out = await run('assemble', { sheet: ev.sheet, override: ev.override });
+          const out = await run('assemble', {
+            sheet: ev.sheet,
+            override: ev.override,
+            pens: pensOf(iRef.current),
+          });
           patch(dropAfter({ ...sRef.current, sheet: out }, 'sheet'));
           return;
         }
@@ -1196,6 +1214,7 @@ export function useImportSession(deps: {
             sheet: iRef.current.sheetIndex,
             override: iRef.current.gridOverride,
             acceptMissing: sheetAcceptMissing,
+            pens: pensOf(iRef.current),
           });
           patch(dropAfter({ ...sRef.current, sheet: out }, 'sheet'));
           return;
@@ -1206,7 +1225,7 @@ export function useImportSession(deps: {
             opts: chainOpts(),
             legend: ev.edits,
             confirmed: iRef.current.legendConfirmed,
-            chainAssign: iRef.current.chainAssign ?? [],
+            chainAssign: linesOf(iRef.current),
           });
           const sizes = await run('sizes', {
             card: rc().sizes,
@@ -1226,7 +1245,7 @@ export function useImportSession(deps: {
             opts: chainOpts(),
             legend: iRef.current.legend,
             confirmed: legendConfirmed,
-            chainAssign: iRef.current.chainAssign ?? [],
+            chainAssign: linesOf(iRef.current),
           });
           const sizes = await run('sizes', {
             card: rc().sizes,
@@ -1244,7 +1263,7 @@ export function useImportSession(deps: {
             opts: chainOpts(),
             legend: iRef.current.legend,
             confirmed: iRef.current.legendConfirmed,
-            chainAssign: ev.assign,
+            chainAssign: linesOf(iRef.current),
           });
           const sizes = await run('sizes', {
             card: rc().sizes,
@@ -1252,6 +1271,44 @@ export function useImportSession(deps: {
             drawnSizes: drawnNow() ?? undefined,
           });
           patch({ chains, sizes });
+          return;
+        }
+        case 'size-pen':
+        case 'size-pen-undo': {
+          // Stage 3: the operator showed (or took back) the line of a size. A dash pen is a legend
+          // key, read at assemble; a rhythm (or a dash for one piece) is a line answer. The lines
+          // are read again and the pieces rebuilt; the wizard stays on the pieces step.
+          const was = iRef.current.sizePens;
+          const sizePens = ev.type === 'size-pen' ? [...was, ev.pen] : was.slice(0, -1);
+          if (sizePens.length === was.length) return;
+          const changed = ev.type === 'size-pen' ? ev.pen : was[was.length - 1];
+          iRef.current = { ...iRef.current, sizePens };
+          patchInputs({ sizePens });
+          let sheet = sRef.current.sheet;
+          if (changed.pens?.length) {
+            sheet = await run('assemble', {
+              sheet: iRef.current.sheetIndex,
+              override: iRef.current.gridOverride,
+              acceptMissing: iRef.current.sheetAcceptMissing,
+              pens: pensOf(iRef.current),
+            });
+          }
+          const chains = await run('chains', {
+            opts: chainOpts(),
+            legend: iRef.current.legend,
+            confirmed: iRef.current.legendConfirmed,
+            chainAssign: linesOf(iRef.current),
+          });
+          const sizes = await run('sizes', {
+            card: rc().sizes,
+            operatorMap: iRef.current.sizeMap ?? undefined,
+            drawnSizes: drawnNow() ?? undefined,
+          });
+          sRef.current = { ...sRef.current, sheet, chains, sizes };
+          const pieces = await run('pieces', piecesInput(iRef.current));
+          patch({ sheet, chains, sizes, pieces });
+          sRef.current = { ...sRef.current, pieces };
+          settleToPieces();
           return;
         }
         case 'size-map': {
@@ -1538,6 +1595,20 @@ export function useImportSession(deps: {
             // STAGE 5: the operator's soft-check confirmations, each scope's into its manifest
             ...(iRef.current.checkConfirmations
               ? { confirmations: iRef.current.checkConfirmations }
+              : {}),
+            // Stage 3: «pen of size N shown by the operator», into every manifest
+            ...(iRef.current.sizePens.length
+              ? {
+                  sizePens: iRef.current.sizePens.map((p) => ({
+                    size: p.size,
+                    by: p.by,
+                    mode: p.mode,
+                    scope: p.scope,
+                    ...(p.piece ? { piece: p.piece } : {}),
+                    lines: p.lines,
+                    lengthMm: Math.round(p.lengthMm),
+                  })),
+                }
               : {}),
           });
           const draft = buildDraft(out, { card: rc(), semantics: sem });
@@ -1929,7 +2000,7 @@ export function useImportSession(deps: {
       opts: chainOpts(),
       legend: iRef.current.legend,
       confirmed: iRef.current.legendConfirmed,
-      chainAssign: iRef.current.chainAssign ?? [],
+      chainAssign: linesOf(iRef.current),
     });
     const sizes = await run('sizes', {
       card: rc().sizes,
@@ -2916,6 +2987,11 @@ export function useImportSession(deps: {
     previewSharedLine: async (input: StageIO['shared-line-preview']['in']) => {
       const id = workerId();
       return id == null ? null : client.run(id, 'shared-line-preview', input, () => {});
+    },
+    /** Stage 3: the lines one click on size N's line would give that size (pieces/size-pen). */
+    previewPen: async (input: StageIO['pen-preview']['in']) => {
+      const id = workerId();
+      return id == null ? null : client.run(id, 'pen-preview', input, () => {});
     },
     previewCorner: async (edit: StageIO['corner-preview']['in']) => {
       const id = workerId();

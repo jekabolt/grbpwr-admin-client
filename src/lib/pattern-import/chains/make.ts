@@ -1,5 +1,5 @@
 // chains/ (F3) — working chains → contract Chains (+ their signatures, kept on the side).
-import type { Chain, ChainOpts, Sheet, Style } from 'lib/pattern-import/types';
+import type { Chain, ChainOpts, PtMm, Sheet, Style } from 'lib/pattern-import/types';
 
 import { polyLen, simplify } from './geom';
 import { linkItems, linkPts, rangesOf, reversed, type WChain } from './link';
@@ -49,6 +49,13 @@ function zigzagPts(strokes: WChain['items']): { x: number; y: number }[] {
   return out;
 }
 
+/**
+ * The signature each chain was classified by, keyed by its `pts` array (chains are copied, their
+ * points are not). Read only by the operator's «show me the line» (pieces/size-pen): no automatic
+ * step reads it.
+ */
+export const lookSig = new WeakMap<readonly PtMm[], Signature>();
+
 export function makeChains(sheet: Sheet, opts: ChainOpts): ChainBuild {
   const styles = new Map<number, Style>(sheet.styles.map((s) => [s.id, s]));
   const res = linkItems(sheet, opts);
@@ -90,6 +97,9 @@ export function makeChains(sheet: Sheet, opts: ChainOpts): ChainBuild {
       lengthMm,
     });
     sigs.push(sig);
+    // stage 3 «show me the line»: the look of a line, read again after the chain set is final
+    // (keyed by the points array, which the later copies of a chain keep)
+    lookSig.set(pts, sig);
     work.push(ch);
   }
   return {

@@ -16,6 +16,7 @@
 // footer, the write gate), so an answer that was not settled away still cannot be used.
 import type {
   ChainAssign,
+  SizePenAnswer,
   FabricAssignment,
   ImportSession,
   NameDecision,
@@ -88,14 +89,21 @@ export function legendRevOf(i: {
   legend: readonly { classId: number; sig?: string; role: string; sizeLabel: string | null }[];
   legendConfirmed: readonly string[];
   chainAssign?: readonly ChainAssign[];
+  sizePens?: readonly SizePenAnswer[];
 }): string | undefined {
-  const lines = i.chainAssign ?? [];
-  if (!i.legend.length && !i.legendConfirmed.length && !lines.length) return undefined;
+  // stage 3: a pen the operator showed is a line answer (rhythm) or a legend key (dash) — either
+  // way another reading of the lines
+  const pens = i.sizePens ?? [];
+  const lines = [...(i.chainAssign ?? []), ...pens.flatMap((p) => p.assign ?? [])];
+  const keys = pens.flatMap((p) => p.pens ?? []);
+  if (!i.legend.length && !i.legendConfirmed.length && !lines.length && !keys.length)
+    return undefined;
   return maskRevOf(
     [...i.legendConfirmed],
     [
       ...i.legend.map((e) => [e.sig ?? `#${e.classId}`, e.role, e.sizeLabel]),
       ...lines.map((e) => ['line', e.sheet, [...e.keys].sort(), e.to]),
+      ...keys.map((k) => ['pen', k.size, k.dash, k.width]),
     ],
   );
 }
@@ -225,6 +233,26 @@ export function liveAnswers<T extends Answers>(i: T, now: AnswerCtx): T {
   };
 }
 
+/**
+ * Stage 3 (R3): the answers a new reading of the lines drops. Another legend is another scope
+ * (`answerCtxOf`), and `liveAnswers` keeps no per-piece answer across a scope change — so every
+ * one of them counts, plus the file-wide ones that need the same scope.
+ */
+export function answersDroppedByRescope(i: Answers): number {
+  const n = (r: object) => Object.keys(r).length;
+  return (
+    (i.fileAllowance ? 1 : 0) +
+    i.foldListChecked.length +
+    i.confirmedNames.length +
+    i.editedNames.length +
+    n(i.confirmedQuantities) +
+    n(i.overrides) +
+    n(i.operatorGrain) +
+    n(i.operatorFold) +
+    (i.assignment ? 1 : 0)
+  );
+}
+
 /** Settle: drop what no longer matches and re-stamp the rest with `now`. */
 export const settleAnswers = <T extends Answers>(i: T, now: AnswerCtx): T => ({
   ...liveAnswers(i, now),
@@ -350,6 +378,7 @@ export function answersNowOf(
     legend: readonly { classId: number; sig?: string; role: string; sizeLabel: string | null }[];
     legendConfirmed: readonly string[];
     chainAssign?: readonly ChainAssign[];
+    sizePens?: readonly SizePenAnswer[];
   },
 ): AnswerCtx {
   const ids = [

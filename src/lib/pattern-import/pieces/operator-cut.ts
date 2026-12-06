@@ -87,7 +87,17 @@ export function replacedFill(c: PieceCandidate): boolean {
 /** Whose word the cut is, for the piece annotation; undefined for a size read from its ink. */
 export function unconfirmedBy(
   c: PieceCandidate,
-): { by: 'operator' } | { by: 'grade'; from: [number, number] } | undefined {
+):
+  | { by: 'operator'; shapeFrom?: [number, number]; noPrintMm?: number }
+  | { by: 'grade'; from: [number, number] }
+  | undefined {
+  // stage 3: a prediction the operator took is the operator's word, with its anchors kept
+  if (c.operatorCorner && c.operatorShape)
+    return {
+      by: 'operator',
+      shapeFrom: c.operatorShape.from,
+      noPrintMm: c.operatorShape.noPrintMm,
+    };
   if (c.operatorCorner) return { by: 'operator' };
   if (c.adjacentGrade) return { by: 'grade', from: c.adjacentGrade.from };
   return undefined;

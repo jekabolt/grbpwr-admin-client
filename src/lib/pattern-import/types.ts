@@ -1228,6 +1228,12 @@ export type PieceCandidate = {
    * acceptance overwrites for drawing.
    */
   ringOrigin?: 'fill' | 'ring';
+  /**
+   * Stage 3: the cut is the grade prediction the operator took ("Take the shape from size M",
+   * pieces/shape-from): anchors `from`, `noPrintMm` of it with no print under it. Set with
+   * `operatorCorner` (the prediction) and `operatorPatches` (the stretches with no print).
+   */
+  operatorShape?: { from: [number, number]; key: string; noPrintMm: number };
   /** The operator marked this size absent (PieceEdit 'absent-size'): no cut, nothing to wait for. */
   operatorAbsent?: { reason: AbsentReason };
   /**
@@ -1695,7 +1701,24 @@ export type PieceEdit =
    * the line with the walls and G22 as the size's own line; no outline, class, wall or answer is
    * changed, and every stretch of the cut measured against it is shown on the check step.
    */
-  | { kind: 'shared-line'; seed: SeedId; sheet: number; keys: string[]; ranks: number[] };
+  | { kind: 'shared-line'; seed: SeedId; sheet: number; keys: string[]; ranks: number[] }
+  /**
+   * Stage 3 (owner, 7 Dec): "Take the shape from size M" — the grade prediction of this size
+   * (`gradeHint.pred`, from the anchors `from`) as it is, not read from this size's line, confirmed
+   * by the operator after a preview checked against the print. Applies only while `key`
+   * (pieces/shape-from `shapeFromKey`) matches the prediction. `noPrint` are the stretches of it no
+   * printed line lies under (within `PATIMPORT.snapMm`), as the operator saw them: they are marked
+   * as drawn in the file and come to the check step as places.
+   */
+  | {
+      kind: 'shape-from';
+      seed: SeedId;
+      rank: number;
+      key: string;
+      from: [number, number];
+      noPrint: PtMm[][];
+      noPrintMm: number;
+    };
 
 /** (iii) A `shared-line` edit on the current chain set (pieces stage output `sharedLines`). */
 export type SharedLineState = {
@@ -2029,7 +2052,9 @@ export type PieceSizeSpec = {
    * The size is a cut no ink fully confirms: the operator's outline (accepted as shown, or rebuilt
    * at a corner) or one derived from its neighbours. Said on the piece (write/drawn `drawnText`).
    */
-  unconfirmed?: { by: 'operator' } | { by: 'grade'; fromTokens: [string, string] };
+  unconfirmed?:
+    | { by: 'operator'; shapeFromTokens?: [string, string]; noPrintMm?: number }
+    | { by: 'grade'; fromTokens: [string, string] };
   repair?: RepairRecord;
   /**
    * GRADE P1: marks drawn in this size that the operator's "in no size" removed (count question
@@ -2855,6 +2880,11 @@ export type ManifestPiece = {
   gradeIntended?: GradeCountFeature[];
   /** SHAPE-KINK: the operator's one-shape moves (fixShape / dropSize) on this piece. */
   shapeFixes?: ShapeFixRecord[];
+  /**
+   * Stage 3: sizes whose cut is a grade prediction the operator took ("Take the shape from size
+   * M"): the size, the anchor sizes, and the length of it with no print under it (mm).
+   */
+  takenShapes?: { size: string; from: [string, string]; noPrintMm: number }[];
   /** L13: the half is drawn, its fold line the block's mirror line — the card cuts it on the fold. */
   halfFold?: true;
   /** Stage 2: the operator unfolded across the pick despite the 'run' check (PieceSpec). */
@@ -3234,6 +3264,8 @@ export type ConversionManifest = {
   sharedLines?: ManifestSharedLine[];
   /** STAGE 5: the soft checks the operator confirmed, per piece. Absent = none. */
   confirmations?: CheckConfirmation[];
+  /** Stage 3: the lines of a size the operator showed by hand («pen of size N»). Absent = none. */
+  sizePens?: ManifestSizePen[];
   source: ManifestSource;
   gate: GateReport | null;
   /**
@@ -3337,6 +3369,34 @@ export type WriteJob = {
   sharedLines?: ManifestSharedLine[];
   /** STAGE 5: the operator's confirmations of soft checks (manifest `confirmations`). */
   confirmations?: CheckConfirmation[];
+  /** Stage 3: the pens the operator showed (manifest `sizePens`). */
+  sizePens?: ManifestSizePen[];
+};
+
+/**
+ * Stage 3: «the pen of size N shown by the operator» — one click on a line of size N (and any
+ * further looks added to it), saved for the whole sheet or for one piece.
+ */
+export type ManifestSizePen = {
+  size: string;
+  by: 'operator';
+  /** 'dash': a PDF dash pattern (a legend key); 'rhythm': the look of a line of sub-paths. */
+  mode: 'dash' | 'rhythm';
+  scope: 'all' | 'piece';
+  /** The piece's name when scope is 'piece'. */
+  piece?: string;
+  lines: number;
+  lengthMm: number;
+};
+
+/** Stage 3: one «show me the line of size N» answer as the wizard keeps it (Inputs.sizePens). */
+export type SizePenAnswer = ManifestSizePen & {
+  rank: number;
+  seed?: SeedId;
+  /** rhythm, or a dash saved for one piece: the lines given to the size (a line answer). */
+  assign?: ChainAssign[];
+  /** dash for the whole sheet: the pen keys of the size (read at assemble, as a legend's). */
+  pens?: import('./sizes/printed-dash').PrintedDash[];
 };
 
 export type WriteResult = { dxfText: string; manifest: ConversionManifest; warnings: string[] };
@@ -3592,6 +3652,8 @@ export type StageName =
   | 'corner-preview'
   /** (iii) side stage: the lines one click declares shared (`collinearChains`), with their keys. */
   | 'shared-line-preview'
+  /** Stage 3 side stage: the lines one click on size N's line gives that size (pieces/size-pen). */
+  | 'pen-preview'
   /** A9 side stage: page thumbnails + stats for the AI page-role call (invalidates nothing). */
   | 'render-pages'
   | 'write';
@@ -3610,6 +3672,35 @@ export type StageIO = {
       straight: boolean;
       /** Collinear chains left out because they lie outside the piece's rings. */
       outside: number;
+    } | null;
+  };
+  'pen-preview': {
+    in: {
+      near: { id: ChainId; d: number }[];
+      rank: number;
+      size: string;
+      /** The piece the scope is limited to; null = the whole sheet. */
+      seed: SeedId | null;
+    };
+    out: {
+      mode: 'dash' | 'rhythm';
+      chain: ChainId;
+      chains: ChainId[];
+      keys: string[];
+      sheet: number;
+      lengthMm: number;
+      /** Where these lines are now: per row (a size, common, internal, ignore…), count and length. */
+      rows: { row: string; n: number; mm: number }[];
+      /** Per line of `chains`: its length (mm) and the row it is read in now. */
+      lens: number[];
+      rowOf: string[];
+      /** Per line of `chains`: its key (`keys` lists them once). */
+      keyOf: string[];
+      /** The pieces the lines lie in. */
+      pieces: SeedId[];
+      /** Closed outlines of other sizes built on these lines (they may open after the rebuild). */
+      reopen: { seed: SeedId; rank: number }[];
+      pen?: import('./sizes/printed-dash').PrintedDash;
     } | null;
   };
   'corner-preview': {
@@ -3650,6 +3741,8 @@ export type StageIO = {
       probeSheets?: number[];
       /** UXHOOKS: missing cells accepted as blank pages (moved from `missing` to `holes`). */
       acceptMissing?: SheetAcceptMissing[];
+      /** Stage 3: the dash pens the operator showed for sizes (legend keys, pieces/size-pen). */
+      pens?: import('./sizes/printed-dash').PrintedDash[];
     };
     out: {
       sheet: Omit<Sheet, 'paths' | 'texts' | 'rasters' | 'styles'>;
@@ -3842,6 +3935,8 @@ export type StageIO = {
       replay?: ReplayRecord;
       /** STAGE 5: the operator's soft-check confirmations, per scope key → that scope's manifest. */
       confirmations?: Record<string, CheckConfirmation[]>;
+      /** Stage 3: the pens the operator showed → every manifest. */
+      sizePens?: ManifestSizePen[];
       /**
        * RUL (alternative storage): 'rul' ALSO packs every scope as base-size AAMA DXF + grade rule
        * table (`DraftScope.rul`), when its pieces are point-for-point gradable; the per-size DXF
@@ -3965,6 +4060,9 @@ export type WizardEvent =
   | { type: 'legend-confirm'; key: string }
   /** LINEFIX: the operator's per-line answers — the WHOLE list (replaces the previous one). */
   | { type: 'line-assign'; assign: ChainAssign[] }
+  /** Stage 3: «show me the line of size N» saved / the last one taken back (operator only). */
+  | { type: 'size-pen'; pen: SizePenAnswer }
+  | { type: 'size-pen-undo' }
   | { type: 'size-map'; entries: SizeMapEntry[] }
   /** pieces/grade (H1): the operator's "sizes drawn on this sheet" (null = the card's run). */
   | { type: 'drawn-sizes'; n: number | null }

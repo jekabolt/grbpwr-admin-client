@@ -67,6 +67,7 @@ const LATENCY: Record<StageName, number> = {
   'shared-outline-page': 0,
   'corner-preview': 0,
   'shared-line-preview': 0,
+  'pen-preview': 0,
   'render-pages': 400,
   write: 1200,
 };
@@ -193,6 +194,7 @@ export function createStubClient(): ImportClient {
           case 'outline-page':
           case 'shared-outline-page':
           case 'shared-line-preview':
+          case 'pen-preview':
             return null;
           case 'corner-preview':
             return { own: [], handles: [], error: 'No printed marks available.' };

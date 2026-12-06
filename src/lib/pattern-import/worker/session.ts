@@ -169,6 +169,8 @@ import { selectPrintedContours } from '../pieces/ink-contour/select';
 import { applySharedOutlineChoices, reviewSharedOutlines } from '../pieces/shared-outline';
 import { verifySelectedCorners } from '../pieces/guard/ordered-corner';
 import { applyOutlineAcceptances } from '../pieces/accept-outline';
+import { applyShapeFrom } from '../pieces/shape-from';
+import { outlinesOn, penPick, pieceBox, piecesOn } from '../pieces/size-pen';
 import { absentPairs, applyAbsentSizes } from '../pieces/absent-size';
 import {
   collinearChains,
@@ -692,6 +694,48 @@ export class Session {
             sheet: this.sheet.id,
             straight: got.straight,
             outside: got.outside,
+          };
+        }
+        case 'pen-preview': {
+          const { near, rank, size, seed } = input as StageIO['pen-preview']['in'];
+          if (!this.chains || !this.sheet) return null;
+          const fam = seed == null ? undefined : this.families?.find((f) => f.seed === seed);
+          const pick = penPick(
+            this.chains,
+            this.sheet.styles,
+            near,
+            size,
+            fam ? pieceBox(fam) : undefined,
+          );
+          if (!pick) return null;
+          const lines = lineKeys(this.chains, this.sheet.styles, this.sheet.parts, this.sheet.id);
+          const keyed = pick.chains.filter((id) => !!lines[id]?.key);
+          const rowOf = new Map<number, string>();
+          for (const cl of this.chains.classes)
+            for (const id of cl.chains)
+              rowOf.set(id, cl.role === 'size' ? `size ${cl.sizeLabel ?? '?'}` : cl.role);
+          const rows = new Map<string, { n: number; mm: number }>();
+          for (const id of keyed) {
+            const row = rowOf.get(id) ?? 'no row';
+            const r = rows.get(row) ?? { n: 0, mm: 0 };
+            r.n++;
+            r.mm += this.chains.chains[id].lengthMm;
+            rows.set(row, r);
+          }
+          return {
+            mode: pick.mode,
+            chain: pick.chain,
+            chains: keyed,
+            keys: [...new Set(keyed.map((id) => lines[id].key))],
+            sheet: this.sheet.id,
+            lengthMm: keyed.reduce((a, id) => a + this.chains!.chains[id].lengthMm, 0),
+            rows: [...rows].map(([row, r]) => ({ row, ...r })),
+            lens: keyed.map((id) => this.chains!.chains[id].lengthMm),
+            rowOf: keyed.map((id) => rowOf.get(id) ?? 'no row'),
+            keyOf: keyed.map((id) => lines[id].key),
+            pieces: piecesOn(this.chains, this.families ?? [], keyed),
+            reopen: outlinesOn(this.families ?? [], keyed, rank),
+            ...(pick.pen ? { pen: pick.pen } : {}),
           };
         }
         case 'corner-preview': {
@@ -1226,7 +1270,9 @@ export class Session {
         (d, t, n) => ctx.progress(d, t, n),
         input.probeSheets,
       ).sheet;
-      this.guardPages = this.hasPdfOutlines() ? collectGuardPages(docs, sheet) : [];
+      this.guardPages = this.hasPdfOutlines()
+        ? collectGuardPages(docs, sheet, input.pens ?? [])
+        : [];
       applyPrintedSizes(this.guardPages, sheet);
       // Page geometry is no longer needed once the sheet exists (memory hygiene, see the header).
       this.docs = null;
@@ -1691,6 +1737,7 @@ export class Session {
         !(e.kind === 'corner' && e.baseKind === 'place') &&
         e.kind !== 'shared-outline' &&
         e.kind !== 'accept-outline' &&
+        e.kind !== 'shape-from' &&
         e.kind !== 'absent-size' &&
         // (iii) evidence for the gate, read at semantics: never a fill input
         e.kind !== 'shared-line',
@@ -1699,7 +1746,10 @@ export class Session {
     const decide = (families: PieceFamily[]) =>
       applyAbsentSizes(
         this.placeEdits(
-          applyOutlineAcceptances(applySharedOutlineChoices(families, input.edits), input.edits),
+          applyShapeFrom(
+            applyOutlineAcceptances(applySharedOutlineChoices(families, input.edits), input.edits),
+            input.edits,
+          ),
           input.edits,
         ),
         input.edits,
@@ -2536,6 +2586,7 @@ export class Session {
           ...(input.confirmations?.[scope.scopeKey]?.length
             ? { confirmations: input.confirmations[scope.scopeKey] }
             : {}),
+          ...(input.sizePens?.length ? { sizePens: input.sizePens } : {}),
           ...(absent.length ? { absentSizes: absent } : {}),
           ...(shared.length ? { sharedLines: shared } : {}),
         },

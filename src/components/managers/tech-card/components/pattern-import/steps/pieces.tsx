@@ -24,6 +24,7 @@ import type {
   Seed,
   SeedId,
   SetAside,
+  StageIO,
   VariantMark,
 } from 'lib/pattern-import/types';
 import { PATIMPORT, SLIVER_MM } from 'lib/pattern-import/types';
@@ -33,6 +34,7 @@ import {
   Chip,
   ChipRow,
   FoldCaret,
+  GroupLabel,
   HeaderWarnings,
   Row,
   Text,
@@ -64,6 +66,15 @@ import { modelFromCard } from '../autopilot/card-match';
 import { provenCopy, weakAsides } from '../auto-advance';
 import type { CardContext } from '../client';
 import { DroppedLabels } from './not-in-file';
+import { AbsentConfirm, PenChoice, ShapeChoice, type PenLook } from './left-panels';
+import { answersDroppedByRescope } from '../answers';
+import {
+  measureShape,
+  shapeFromEdit,
+  shapeFromPrediction,
+  type ShapeMeasure,
+} from 'lib/pattern-import/pieces/shape-from';
+import { cutOf } from 'lib/pattern-import/pieces/operator-cut';
 import { linesNear, nearestLine } from './line-pick';
 import {
   AsideSilhouette,
@@ -78,7 +89,7 @@ import {
 } from './pieces-guide';
 import type { AsideTouch, TouchPart } from './pieces-guide';
 
-type Tool = 'pan' | 'seed' | 'bridge' | 'wall' | 'ignore' | 'shared' | 'lasso' | 'reseed';
+type Tool = 'pan' | 'seed' | 'bridge' | 'wall' | 'ignore' | 'shared' | 'lasso' | 'reseed' | 'pen';
 
 const HINT: Record<Tool, string> = {
   pan: 'click a piece to select · wheel zoom · drag pan',
@@ -91,6 +102,7 @@ const HINT: Record<Tool, string> = {
     'select a piece, then click a line printed once for several of its sizes · click it again to take it back',
   lasso: 'draw around several numbers to join them · around one of two touching pieces to split',
   reseed: 'click another spot inside the selected piece',
+  pen: 'click a line of the size — every line drawn the same way is lit · click another to add its look',
 };
 
 /** The toolbar: tool, word, what it does. */
@@ -567,6 +579,20 @@ export function PiecesStep({
   // 5a: the «left» list's open card, and the place window opened from it
   // (undefined: not touched yet — the step opens on the first row, b9 7 Dec A1)
   const [leftOpen, setLeftOpen] = useState<string | null | undefined>(undefined);
+  // stage 3: the panel a «left» card shows while the operator weighs one action (left-panels.tsx)
+  const [leftPanel, setLeftPanel] = useState<
+    | { kind: 'shape'; key: string; pred: PtMm[]; m: ShapeMeasure }
+    | { kind: 'absent'; key: string }
+    | { kind: 'pen'; key: string; seed: number; rank: number }
+    | null
+  >(null);
+  // stage 3 (#a1–#a3): the looks clicked for «show me the line of size N», each in both scopes
+  type PenOut = NonNullable<StageIO['pen-preview']['out']>;
+  const [penLooks, setPenLooks] = useState<{ all: PenOut; piece: PenOut | null }[]>([]);
+  // stage 3: the last pen saved, with its one-step undo
+  const [penDone, setPenDone] = useState<{ size: string; scope: 'all' | 'piece' } | null>(null);
+  // stage 3 (#b2): the last shape taken, with its one-step undo, until the next edit
+  const [shapeDone, setShapeDone] = useState<{ size: string; from: string } | null>(null);
   const [looking, setLooking] = useState<string | null>(null);
   useEffect(() => {
     if (leftOpen !== undefined) return;
@@ -1499,6 +1525,7 @@ export function PiecesStep({
     setBridgeAt(null);
     // the lit line waits for a confirm only while its tool is on
     if (t !== 'shared') setSharedPending(null);
+    if (t !== 'pen') setPenLooks([]);
     setSharedRefused(false);
     setLassoJoin(false);
     setLassoSplit(false);
@@ -2722,7 +2749,6 @@ export function PiecesStep({
     const fill: LeftAction = {
       label: 'Fill from another spot',
       testid: 'left-reseed',
-      main: c.outcome === 'tiny',
       pressed: on('reseed'),
       onClick: () => {
         jump({ seed, rank: c.rank });
@@ -2732,7 +2758,6 @@ export function PiecesStep({
     const draw: LeftAction = {
       label: 'Draw the missing stretch',
       testid: 'left-bridge',
-      main: c.outcome === 'leak',
       pressed: on('bridge'),
       onClick: () => {
         // the sheet centres on the piece (where the fill got out, when known)
@@ -2740,23 +2765,62 @@ export function PiecesStep({
         pickTool('bridge');
       },
     };
+    // stage 3 (mockup #s0, b9 7 Dec): the main action — the operator shows the size's line
+    const pen: LeftAction = {
+      label: `Show me the line of size ${labelOf(c.rank)}`,
+      testid: 'left-pen',
+      main: true,
+      pressed: leftPanel?.kind === 'pen' && leftPanel.key === it.key,
+      note: 'Click it on the sheet: the lines drawn the same way become this size, on every piece.',
+      onClick: () => startPen(it),
+    };
     const notIn = absentActions(c).flatMap((a) => (a.kind === 'not-in-piece' ? [a] : []))[0];
-    // b9, 7 Dec: a leak keeps no pair of free ends — its card offers no closing action (said
-    // in the tool table), only «not in this piece» / «not a piece»
+    // stage 3 (mockup #s0): the grade prediction, offered only where the repair made one
+    const pred = shapeFromPrediction(c);
+    const near = c.gradeHint
+      ? c.gradeHint.from
+          .slice()
+          .sort((a, b) => Math.abs(a - c.rank) - Math.abs(b - c.rank) || a - b)[0]
+      : null;
+    const shape: LeftAction[] =
+      pred && near != null
+        ? [
+            {
+              label: `Take the shape from size ${labelOf(near)}`,
+              testid: 'left-shape',
+              note: `Moved to where ${labelOf(c.rank)} should lie and checked against the print. You confirm it.`,
+              onClick: () => {
+                jump({ seed, rank: c.rank });
+                setLeftPanel({
+                  kind: 'shape',
+                  key: it.key,
+                  pred,
+                  m: measureShape(pred, inkLines(), otherOutlines(it.family, c.rank)),
+                });
+              },
+            },
+          ]
+        : [];
+    // b9, 7 Dec: a leak keeps no pair of free ends — no «draw the missing stretch» on it; the two
+    // actions that lose a shape sit under «or» (stage 3 mockup)
     return [
+      pen,
       ...(c.outcome === 'leak' ? [] : [fill, draw]),
+      ...shape,
       ...(notIn
         ? [
             {
               label: `Size ${labelOf(c.rank)} is not in this piece`,
               testid: 'left-absent',
-              onClick: () => void api.editPieces(notIn.edit),
+              quiet: true,
+              onClick: () => setLeftPanel({ kind: 'absent', key: it.key }),
             },
           ]
         : []),
       {
         label: 'This is not a piece',
         testid: 'left-not-piece',
+        quiet: true,
         onClick: () => notAPiece(it.family),
       },
       // A8: a line every size of the piece runs on — applies to the piece, not one size
@@ -2774,6 +2838,209 @@ export function PiecesStep({
             },
           ]),
     ];
+  };
+  /** Every printed line of the sheet, as the measure of a prediction reads it (sheet mm). */
+  const inkLines = () =>
+    previews.map((a) => {
+      const pts: PtMm[] = [];
+      for (let i = 0; i + 1 < a.length; i += 2) pts.push({ x: a[i], y: a[i + 1] });
+      return pts;
+    });
+  /** The closed outlines of the piece's other sizes: what a prediction must not run along. */
+  const otherOutlines = (f: PieceFamily, rank: number) =>
+    f.candidates.flatMap((x) => {
+      if (x.rank === rank) return [];
+      const cut = cutOf(x);
+      return cut?.outcome === 'closed' && cut.outer.length > 2
+        ? [{ rank: x.rank, ring: cut.outer }]
+        : [];
+    });
+  const startPen = (it: LeftItem) => {
+    jump({ seed: it.family.seed, rank: it.candidate.rank });
+    pickTool('pen');
+    setPenLooks([]);
+    setLeftPanel({ kind: 'pen', key: it.key, seed: it.family.seed, rank: it.candidate.rank });
+  };
+  /** A click with the pen: the look under it, in both scopes — ADDED to the looks so far. */
+  const clickPen = async (near: { id: ChainId; d: number }[]) => {
+    if (leftPanel?.kind !== 'pen') {
+      setHint('open a size in «left» and press «Show me the line» first');
+      return;
+    }
+    const size = labelOf(leftPanel.rank);
+    const q = { near, rank: leftPanel.rank, size };
+    const all = await api.previewPen({ ...q, seed: null });
+    if (!all || !all.chains.length) {
+      setHint('no line with a pen of its own under the click — zoom in and click the line itself');
+      return;
+    }
+    if (penLooks.some((l) => l.all.chains.includes(all.chain))) {
+      setHint('this look is already lit — click a line drawn another way to add it');
+      return;
+    }
+    const piece = await api.previewPen({ ...q, seed: leftPanel.seed });
+    setPenLooks([...penLooks, { all, piece }]);
+    setHint(`${plural(all.chains.length, 'line')} lit — see what they give size ${size}`);
+  };
+  /** The union of the looks in one scope: each line once. */
+  const penUnion = (pick: (l: { all: PenOut; piece: PenOut | null }) => PenOut | null) => {
+    const byId = new Map<number, { mm: number; row: string; key: string; sheet: number }>();
+    const pieces = new Set<number>();
+    const reopen = new Map<string, { seed: number; rank: number }>();
+    let mode: PenLook['mode'] = 'dash';
+    for (const l of penLooks) {
+      const o = pick(l);
+      if (!o) continue;
+      if (o.mode === 'rhythm') mode = 'rhythm';
+      o.chains.forEach((id, i) =>
+        byId.set(id, { mm: o.lens[i], row: o.rowOf[i], key: o.keyOf[i], sheet: o.sheet }),
+      );
+      o.pieces.forEach((x) => pieces.add(x));
+      o.reopen.forEach((x) => reopen.set(`${x.seed}:${x.rank}`, x));
+    }
+    const rows = new Map<string, { n: number; mm: number }>();
+    for (const v of byId.values()) {
+      const r = rows.get(v.row) ?? { n: 0, mm: 0 };
+      r.n++;
+      r.mm += v.mm;
+      rows.set(v.row, r);
+    }
+    const look: PenLook = {
+      mode,
+      chains: [...byId.keys()],
+      lengthMm: [...byId.values()].reduce((a, v) => a + v.mm, 0),
+      rows: [...rows].map(([row, r]) => ({ row, ...r })),
+      pieces: [...pieces],
+      reopen: [...reopen.values()],
+    };
+    return { look, byId };
+  };
+  const savePen = (scope: 'all' | 'piece', it: LeftItem) => {
+    if (leftPanel?.kind !== 'pen') return;
+    const rank = leftPanel.rank;
+    const size = labelOf(rank);
+    const { look, byId } = penUnion((l) => (scope === 'all' ? l.all : l.piece));
+    // a dash for the whole sheet is a legend key (read at assemble); the rest is a line answer
+    const keyed = penLooks.flatMap((l) => {
+      const o = scope === 'all' ? l.all : l.piece;
+      return o && !(scope === 'all' && o.mode === 'dash' && o.pen)
+        ? o.keyOf.map((k) => ({ k, s: o.sheet }))
+        : [];
+    });
+    const sheets = [...new Set(keyed.map((x) => x.s))];
+    const assign = sheets.map((sheet) => ({
+      sheet,
+      keys: [...new Set(keyed.filter((x) => x.s === sheet).map((x) => x.k))],
+      to: { rank },
+    }));
+    const pens =
+      scope === 'all'
+        ? penLooks.flatMap((l) => (l.all.mode === 'dash' && l.all.pen ? [l.all.pen] : []))
+        : [];
+    if (!byId.size) return;
+    setPenLooks([]);
+    setLeftPanel(null);
+    pickTool('pan');
+    setPenDone({ size, scope });
+    void api.dispatch({
+      type: 'size-pen',
+      pen: {
+        size,
+        by: 'operator',
+        mode: look.mode,
+        scope,
+        ...(scope === 'piece' ? { piece: titleOf(it.family.seed), seed: it.family.seed } : {}),
+        rank,
+        lines: byId.size,
+        lengthMm: look.lengthMm,
+        ...(assign.length ? { assign } : {}),
+        ...(pens.length ? { pens } : {}),
+      },
+    });
+  };
+  const panelOf = (it: LeftItem) => {
+    if (!leftPanel || leftPanel.key !== it.key) return null;
+    const c = it.candidate;
+    const busy = !!api.session.busy;
+    if (leftPanel.kind === 'pen') {
+      const size = labelOf(c.rank);
+      const cancel = () => {
+        setPenLooks([]);
+        setLeftPanel(null);
+        pickTool('pan');
+      };
+      if (!penLooks.length)
+        return (
+          <span className='flex flex-col gap-1' data-testid='left-pen-panel'>
+            <GroupLabel>{`the line of size ${size}`}</GroupLabel>
+            <Text size='micro' component='p'>
+              {`Click one line of size ${size} on the sheet. Nothing changes until you save.`}
+            </Text>
+            <Button variant='underline' size='sm' data-testid='pen-cancel' onClick={cancel}>
+              Cancel
+            </Button>
+          </span>
+        );
+      return (
+        <PenChoice
+          size={size}
+          looks={penLooks.map((l) => penUnion(() => l.all).look)}
+          all={penUnion((l) => l.all).look}
+          piece={penUnion((l) => l.piece).look}
+          dropped={answersDroppedByRescope(api.inputs)}
+          labelOf={labelOf}
+          pieceName={titleOf}
+          busy={busy}
+          onSaveAll={() => savePen('all', it)}
+          onSavePiece={() => savePen('piece', it)}
+          onAgain={() => {
+            setPenLooks([]);
+            setHint(`click another line of size ${size}`);
+          }}
+          onCancel={cancel}
+        />
+      );
+    }
+    if (leftPanel.kind === 'absent') {
+      const notIn = absentActions(c).flatMap((a) => (a.kind === 'not-in-piece' ? [a] : []))[0];
+      return (
+        <AbsentConfirm
+          size={labelOf(c.rank)}
+          piece={titleOf(it.family.seed)}
+          others={it.family.candidates.filter((x) => x.rank !== c.rank).map((x) => labelOf(x.rank))}
+          busy={busy}
+          onYes={() => {
+            setLeftPanel(null);
+            if (notIn) void api.editPieces(notIn.edit);
+          }}
+          onBack={() => setLeftPanel(null)}
+        />
+      );
+    }
+    const hint = c.gradeHint!;
+    const near = hint.from
+      .slice()
+      .sort((a, b) => Math.abs(a - c.rank) - Math.abs(b - c.rank) || a - b)[0];
+    return (
+      <ShapeChoice
+        size={labelOf(c.rank)}
+        from={labelOf(near)}
+        anchors={[labelOf(hint.from[0]), labelOf(hint.from[1])]}
+        measure={leftPanel.m}
+        labelOf={labelOf}
+        busy={busy}
+        onUse={() => {
+          const e = shapeFromEdit(c, leftPanel.m);
+          setLeftPanel(null);
+          if (e) {
+            setShapeDone({ size: labelOf(c.rank), from: labelOf(near) });
+            void api.editPieces(e);
+          }
+        }}
+        onShowLine={() => startPen(it)}
+        onCancel={() => setLeftPanel(null)}
+      />
+    );
   };
   // A1: while the «left» list is there, a question about one of its pieces is answered in its card
   const askInLeft =
@@ -3041,6 +3308,15 @@ export function PiecesStep({
                   void clickShared(selected, near);
                   return;
                 }
+                if (tool === 'pen') {
+                  const near = linesNear(previews, pt, Math.max(1.5, unitRef.current * 8));
+                  if (!near.length) {
+                    setHint('no line under the click — zoom in and click on the line itself');
+                    return;
+                  }
+                  void clickPen(near);
+                  return;
+                }
                 if (tool === 'seed') {
                   void api.addSeed(pt).then((id) => id != null && setSel(id));
                   setHint('piece added — its outline is read from the click');
@@ -3077,6 +3353,55 @@ export function PiecesStep({
                       previews[i] ? <polyline key={`x${i}`} points={f32Attr(previews[i])} /> : null,
                     )}
                   </g>
+                  {penLooks.length > 0 && (
+                    // stage 3 (#a2): the lines that would go to the size, lit; this piece's thicker
+                    <g fill='none' pointerEvents='none' data-testid='pen-preview'>
+                      {penLooks.flatMap((l, k) =>
+                        l.all.chains.map((id) =>
+                          previews[id] ? (
+                            <polyline
+                              key={`p${k}-${id}`}
+                              points={f32Attr(previews[id])}
+                              stroke={SHEET_INK.blue}
+                              strokeWidth={unit * (l.piece?.chains.includes(id) ? 3 : 1.8)}
+                              strokeOpacity={0.8}
+                            />
+                          ) : null,
+                        ),
+                      )}
+                    </g>
+                  )}
+                  {leftPanel?.kind === 'shape' && (
+                    // stage 3 (#b1): the prediction in blue, no print under it in red, a run along
+                    // another size's outline black dotted
+                    <g fill='none' pointerEvents='none' data-testid='shape-preview'>
+                      <polygon
+                        points={ptsAttr(leftPanel.pred)}
+                        stroke={SHEET_INK.blue}
+                        strokeWidth={unit * 1.5}
+                      />
+                      {leftPanel.m.noPrint.map((st, i) => (
+                        <polyline
+                          key={`n${i}`}
+                          points={ptsAttr(st)}
+                          stroke={SHEET_INK.red}
+                          strokeWidth={unit * 4}
+                          strokeOpacity={0.6}
+                        />
+                      ))}
+                      {leftPanel.m.onOther.flatMap((o) =>
+                        o.stretches.map((st, i) => (
+                          <polyline
+                            key={`o${o.rank}-${i}`}
+                            points={ptsAttr(st)}
+                            stroke={SHEET_INK.ink}
+                            strokeWidth={unit * 3}
+                            strokeDasharray={`${unit * 1} ${unit * 2}`}
+                          />
+                        )),
+                      )}
+                    </g>
+                  )}
                   <g
                     fill='none'
                     stroke={SHEET_INK.green}
@@ -3415,6 +3740,44 @@ export function PiecesStep({
             />
           }
         >
+          {penDone && (api.inputs.sizePens?.length ?? 0) > 0 && (
+            <span className='flex flex-col gap-1' data-testid='pen-done'>
+              <Text size='micro' component='p'>
+                {`The lines you showed are size ${penDone.size} now${penDone.scope === 'piece' ? ' on this piece' : ''}. The file records: pen of size ${penDone.size} shown by the operator.`}
+              </Text>
+              <Button
+                variant='underline'
+                size='sm'
+                disabled={!!session.busy}
+                data-testid='pen-undo'
+                onClick={() => {
+                  setPenDone(null);
+                  void api.dispatch({ type: 'size-pen-undo' });
+                }}
+              >
+                {`Undo: the line of size ${penDone.size}`}
+              </Button>
+            </span>
+          )}
+          {shapeDone && lastEdit?.kind === 'shape-from' && (
+            <span className='flex flex-col gap-1' data-testid='shape-done'>
+              <Text size='micro' component='p'>
+                {`Size ${shapeDone.size} of this piece is taken from size ${shapeDone.from}. The file records: taken from ${shapeDone.from}, confirmed by the operator. It is shown again on the check step.`}
+              </Text>
+              <Button
+                variant='underline'
+                size='sm'
+                disabled={!!session.busy}
+                data-testid='shape-undo'
+                onClick={() => {
+                  setShapeDone(null);
+                  void api.editPieces('undo');
+                }}
+              >
+                {`Undo: size ${shapeDone.size} taken from ${shapeDone.from}`}
+              </Button>
+            </span>
+          )}
           <PiecesLeft
             api={api}
             items={left}
@@ -3422,6 +3785,7 @@ export function PiecesStep({
             labelOf={labelOf}
             selected={leftOpen ?? null}
             actionsOf={leftActions}
+            panelOf={panelOf}
             onSelect={(it) => {
               setLeftOpen(leftOpen === it.key ? null : it.key);
               setSel(it.family.seed);

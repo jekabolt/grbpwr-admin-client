@@ -47,6 +47,19 @@ export function manifestPiece(p: PieceSpec): ManifestPiece {
   if (p.gradeIntended?.length) m.gradeIntended = [...p.gradeIntended];
   // SHAPE-KINK: the operator's one-shape moves (fixShape / dropSize)
   if (p.shapeFixes?.length) m.shapeFixes = p.shapeFixes.map((f) => ({ ...f }));
+  // stage 3: the operator took the grade prediction as the cut of these sizes
+  const taken = p.sizes.flatMap((z) =>
+    z.unconfirmed?.by === 'operator' && z.unconfirmed.shapeFromTokens
+      ? [
+          {
+            size: z.sizeToken,
+            from: [...z.unconfirmed.shapeFromTokens] as [string, string],
+            noPrintMm: z.unconfirmed.noPrintMm ?? 0,
+          },
+        ]
+      : [],
+  );
+  if (taken.length) m.takenShapes = taken;
   // L13: the half on fold (its mirror line is in the block) — the card cuts it on the fold
   if (p.halfFold) m.halfFold = true;
   // stage 2: the operator's «unfold anyway» against the 'run' check
@@ -217,6 +230,7 @@ export function buildManifest(
     ...(job.confirmations?.length
       ? { confirmations: job.confirmations.map(confirmationForManifest) }
       : {}),
+    ...(job.sizePens?.length ? { sizePens: job.sizePens.map((p) => ({ ...p })) } : {}),
     source: job.source,
     gate: null,
     ...(job.autopilot ? { autopilot: autopilotForManifest(job.autopilot) } : {}),

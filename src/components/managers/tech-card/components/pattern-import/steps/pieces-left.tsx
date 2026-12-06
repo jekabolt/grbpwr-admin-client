@@ -3,7 +3,7 @@
 // selected row opens into a card: what is wrong → if you do nothing → how to fix; «look at it»
 // opens the place-edit window (place-view.tsx) on that size. Display only: what waits is the
 // step's own rule (`waitsForOperator`, the blocker), nothing is counted here that it does not count.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Chip, ChipRow, GroupLabel, Text } from 'ui';
 import type { PieceCandidate, PieceEdit, PieceFamily } from 'lib/pattern-import/types';
 import {
@@ -28,6 +28,10 @@ export type LeftAction = {
   main?: boolean;
   pressed?: boolean;
   testid: string;
+  /** One line under the button: what the action does (stage 3 mockup #s0). */
+  note?: string;
+  /** Under «or», as a quiet link: an action that loses a shape (not in this piece, not a piece). */
+  quiet?: boolean;
 };
 
 /** The sizes of one piece together: one row per piece, its sizes inside (A5). */
@@ -84,6 +88,7 @@ export function PiecesLeft({
   onSelect,
   onLook,
   actionsOf,
+  panelOf,
 }: {
   api: ImportSessionApi;
   items: readonly LeftItem[];
@@ -94,6 +99,8 @@ export function PiecesLeft({
   onLook: (it: LeftItem) => void;
   /** The card's actions beside «look at it» (leak, tiny: fill, draw, not here, not a piece). */
   actionsOf?: (it: LeftItem) => LeftAction[];
+  /** Stage 3: a preview or a confirmation in place of «how to fix» while one is open. */
+  panelOf?: (it: LeftItem) => ReactNode;
 }) {
   if (!items.length) return null;
   const groups = leftGroups(items);
@@ -114,6 +121,9 @@ export function PiecesLeft({
           const canLook = !!(placeOutline(c) ?? c.operatorSection ?? c.cornerBase);
           const sizes = group.map((x) => labelOf(x.candidate.rank));
           const actions = actionsOf?.(shown) ?? [];
+          const loud = actions.filter((a) => !a.quiet);
+          const quiet = actions.filter((a) => a.quiet);
+          const panel = open ? panelOf?.(shown) : null;
           return (
             <li key={seed} data-left-key={shown.key} data-left-piece={seed}>
               <Button
@@ -165,38 +175,63 @@ export function PiecesLeft({
                       {`Size ${labelOf(c.rank)} has no confirmed outline, and the file cannot be written.`}
                     </Text>
                   </span>
-                  <span className='flex flex-col gap-1'>
-                    <GroupLabel>how to fix</GroupLabel>
-                    <Text size='micro' component='p'>
-                      {fixWords(c)}
-                    </Text>
-                    <span className='flex flex-wrap gap-1.5'>
-                      {canLook && (
-                        <Button
-                          variant='main'
-                          size='sm'
-                          disabled={!!api.session.busy}
-                          data-testid='pieces-left-look'
-                          onClick={() => onLook(shown)}
-                        >
-                          look at it
-                        </Button>
+                  {panel ?? (
+                    <span className='flex flex-col gap-1'>
+                      <GroupLabel>how to fix</GroupLabel>
+                      <Text size='micro' component='p'>
+                        {fixWords(c)}
+                      </Text>
+                      <span className='flex flex-wrap gap-1.5'>
+                        {canLook && (
+                          <Button
+                            variant='main'
+                            size='sm'
+                            disabled={!!api.session.busy}
+                            data-testid='pieces-left-look'
+                            onClick={() => onLook(shown)}
+                          >
+                            look at it
+                          </Button>
+                        )}
+                        {loud.map((a) => (
+                          <span key={a.testid} className='flex basis-full flex-col gap-0.5'>
+                            <Button
+                              variant={a.main && !canLook ? 'main' : 'secondary'}
+                              size='sm'
+                              aria-pressed={a.pressed}
+                              disabled={!!api.session.busy}
+                              data-testid={a.testid}
+                              onClick={a.onClick}
+                            >
+                              {a.label}
+                            </Button>
+                            {a.note && (
+                              <Text size='micro' component='p'>
+                                {a.note}
+                              </Text>
+                            )}
+                          </span>
+                        ))}
+                      </span>
+                      {quiet.length > 0 && (
+                        <span className='flex flex-col items-start gap-0.5'>
+                          <GroupLabel>or</GroupLabel>
+                          {quiet.map((a) => (
+                            <Button
+                              key={a.testid}
+                              variant='underline'
+                              size='sm'
+                              disabled={!!api.session.busy}
+                              data-testid={a.testid}
+                              onClick={a.onClick}
+                            >
+                              {a.label}
+                            </Button>
+                          ))}
+                        </span>
                       )}
-                      {actions.map((a) => (
-                        <Button
-                          key={a.testid}
-                          variant={a.main && !canLook ? 'main' : 'secondary'}
-                          size='sm'
-                          aria-pressed={a.pressed}
-                          disabled={!!api.session.busy}
-                          data-testid={a.testid}
-                          onClick={a.onClick}
-                        >
-                          {a.label}
-                        </Button>
-                      ))}
                     </span>
-                  </span>
+                  )}
                 </span>
               )}
             </li>

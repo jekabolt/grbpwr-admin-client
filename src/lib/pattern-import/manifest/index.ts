@@ -63,6 +63,7 @@ import {
   type ReplayAnswer,
   type ReplayRecord,
   type ManifestPiece,
+  type ManifestSizePen,
   type ManifestSize,
   type ManifestSource,
   type PitchSource,
@@ -822,6 +823,8 @@ export function validateManifest(x: unknown): ConversionManifest {
         action: f.action,
         ...(f.mm !== undefined ? { mm: f.mm } : {}),
       }));
+    const taken = readTakenShapes(pc.takenShapes);
+    if (taken) out.takenShapes = taken;
     if (pc.halfFold === true) out.halfFold = true;
     if (fo?.kind === 'run' && Array.isArray(fo.sizes))
       out.foldOverrule = { kind: 'run', sizes: [...(fo.sizes as string[])] };
@@ -1044,6 +1047,7 @@ export function validateManifest(x: unknown): ConversionManifest {
   const absentSizes = validateAbsentSizes(x.absentSizes);
   const sharedLines = validateSharedLines(x.sharedLines);
   const confirmations = readConfirmations(x.confirmations);
+  const sizePens = readSizePens(x.sizePens);
   return {
     v: MANIFEST_VERSION,
     generator: x.generator,
@@ -1060,12 +1064,60 @@ export function validateManifest(x: unknown): ConversionManifest {
     ...(absentSizes ? { absentSizes } : {}),
     ...(sharedLines ? { sharedLines } : {}),
     ...(confirmations ? { confirmations } : {}),
+    ...(sizePens ? { sizePens } : {}),
     source,
     gate,
     ...(autopilot ? { autopilot } : {}),
     ...(passport ? { passport } : {}),
     ...(replay ? { replay } : {}),
   };
+}
+
+/**
+ * Stage 3 records (`takenShapes` on a piece, `sizePens` on the manifest): what the operator did by
+ * hand, informational — read shape-tolerant (an entry that does not validate is left out, as in
+ * `autopilot`), never a reason to refuse the sheet.
+ */
+function readTakenShapes(x: unknown): ManifestPiece['takenShapes'] {
+  if (!Array.isArray(x)) return undefined;
+  const out = x.flatMap((t) =>
+    isObj(t) &&
+    isStr(t.size) &&
+    Array.isArray(t.from) &&
+    t.from.length === 2 &&
+    t.from.every(isStr) &&
+    isNum(t.noPrintMm)
+      ? [{ size: t.size, from: [t.from[0], t.from[1]] as [string, string], noPrintMm: t.noPrintMm }]
+      : [],
+  );
+  return out.length ? out : undefined;
+}
+
+function readSizePens(x: unknown): ManifestSizePen[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const out = x.flatMap((t): ManifestSizePen[] =>
+    isObj(t) &&
+    isStr(t.size) &&
+    t.by === 'operator' &&
+    (t.mode === 'dash' || t.mode === 'rhythm') &&
+    (t.scope === 'all' || t.scope === 'piece') &&
+    (t.piece === undefined || isStr(t.piece)) &&
+    isInt(t.lines) &&
+    isNum(t.lengthMm)
+      ? [
+          {
+            size: t.size,
+            by: 'operator',
+            mode: t.mode,
+            scope: t.scope,
+            ...(isStr(t.piece) ? { piece: t.piece } : {}),
+            lines: t.lines,
+            lengthMm: t.lengthMm,
+          },
+        ]
+      : [],
+  );
+  return out.length ? out : undefined;
 }
 
 /**

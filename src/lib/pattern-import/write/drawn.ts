@@ -151,7 +151,11 @@ export function drawnOfBlock(
 export function unconfirmedText(size: Pick<PieceSizeSpec, 'unconfirmed'>): string | null {
   const u = size.unconfirmed;
   if (!u) return null;
-  return u.by === 'operator' ? 'OPERATOR ACCEPTED' : `DERIVED FROM ${u.fromTokens.join('-')}`;
+  if (u.by === 'operator')
+    return u.shapeFromTokens
+      ? `SHAPE FROM ${u.shapeFromTokens.join('-')} OPERATOR CONFIRMED`
+      : 'OPERATOR ACCEPTED';
+  return `DERIVED FROM ${u.fromTokens.join('-')}`;
 }
 
 /** Stage 2 item 4: a derived seam written off its parallel, confirmed by the operator. */

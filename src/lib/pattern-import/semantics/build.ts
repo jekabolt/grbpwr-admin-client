@@ -833,9 +833,15 @@ function buildForMaterial(
   const unconfirmedOf = (c: PieceCandidate): PieceSizeSpec['unconfirmed'] => {
     const by = unconfirmedBy(c);
     if (!by) return undefined;
-    return by.by === 'operator'
-      ? by
-      : { by: 'grade', fromTokens: [tokOfRank(by.from[0]), tokOfRank(by.from[1])] };
+    if (by.by === 'operator')
+      return by.shapeFrom
+        ? {
+            by: 'operator',
+            shapeFromTokens: [tokOfRank(by.shapeFrom[0]), tokOfRank(by.shapeFrom[1])],
+            noPrintMm: by.noPrintMm,
+          }
+        : { by: 'operator' };
+    return { by: 'grade', fromTokens: [tokOfRank(by.from[0]), tokOfRank(by.from[1])] };
   };
   const cardTokens = [
     ...sizeMap.entries.flatMap((e) => (e.card ? [e.card.token] : [])),
