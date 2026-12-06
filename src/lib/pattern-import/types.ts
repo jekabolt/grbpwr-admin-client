@@ -2610,6 +2610,12 @@ export type DraftScope = {
   /** Identities written into THIS file. */
   identities: PieceKey[];
   /**
+   * 5a, interface only (never written into a file): each block's map from the sheet to the
+   * written frame (`WriteDetail.transforms`) — a gate place (written frame) is found on the sheet
+   * by its inverse, so the edit window opens at the very spot the check named.
+   */
+  toWritten?: Record<string, Affine>;
+  /**
    * F7: the very same file (same content fingerprint in its name) is already a pattern row of this
    * scope — no upload, no new row; re-applying an import changes nothing.
    */
@@ -3144,7 +3150,7 @@ export type CheckConfirmation = {
   checks: GateCheckId[];
   blocks: { block: string; cut: string }[];
   /** The places the operator was shown (written frame), as the check named them. */
-  places: GatePlace[];
+  places: ConfirmedPlace[];
   /**
    * The items the operator was shown with no point — a check on a whole block (G22, an outline set
    * by the operator). With `places` it is everything the piece row listed: one signature, one count.
@@ -3156,6 +3162,14 @@ export type CheckConfirmation = {
 
 /** G5's place of a grainline that leaves the cut: its answer is a new line (draw grainline). */
 export const GRAIN_OUTSIDE = 'grainline end outside the cut';
+
+/**
+ * A place as the confirmation recorded it. `seen` (5a, b9 6 Dec): the operator opened this place
+ * in the edit window before confirming — true, or not — false (an autopilot or replayed
+ * confirmation writes false for every place). Absent = a file written before the flag: unknown,
+ * not false. It changes nothing the gate blocks or passes.
+ */
+export type ConfirmedPlace = GatePlace & { seen?: boolean };
 
 /** The worst point of one block's failure (`GateCheck.places`). */
 export type GatePlace = {
@@ -3978,6 +3992,12 @@ export type WizardEvent =
   | { type: 'shape-fix'; identity: string; size: string; action: ShapeFixAction | 'clear' }
   /** STAGE 5: the operator confirms one piece's soft checks on the check step (scope's file). */
   | { type: 'check-confirm'; scopeKey: string; confirmation: CheckConfirmation }
+  /**
+   * 5a: the piece edits made in the place-edit window opened from the check step (an edit at a
+   * place, its undo). The pieces and the files are made again and the operator stays on the check
+   * step; anywhere else it is `piece-edits`.
+   */
+  | { type: 'place-edits'; edits: PieceEdit[] }
   /** `token`: the apply lock the caller took (`lockApply`) — the autopilot's gated path. */
   | { type: 'apply'; token?: number }
   | { type: 'download' }

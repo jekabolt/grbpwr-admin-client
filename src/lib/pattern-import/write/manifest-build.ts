@@ -328,6 +328,7 @@ export function confirmationForManifest(c: CheckConfirmation): CheckConfirmation
       rel: [p.rel[0], p.rel[1]],
       mm: p.mm,
       what: p.what,
+      ...(typeof p.seen === 'boolean' ? { seen: p.seen } : {}),
     })),
     blockItems: (c.blockItems ?? []).map((b) => ({ check: b.check, block: b.block })),
     at: c.at,

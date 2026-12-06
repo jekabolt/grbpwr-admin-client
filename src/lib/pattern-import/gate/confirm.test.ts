@@ -112,6 +112,28 @@ describe('stage 5: a soft check is confirmed by the operator, not a dead block',
       expect(x.severity).toBe('warn');
   });
 
+  it('5a: which places were opened rides in the file; an old record without it reads as before', async () => {
+    const first = await gate(job());
+    const [row] = piecesToConfirm(first.report.checks, () => 'SQ');
+    const opened = row.items.find((x) => x.place)!.place!;
+    const c = confirmationOf(row, new Date(0), (p) => p === opened);
+    expect(c.places.filter((p) => p.seen)).toHaveLength(1);
+    expect(c.places.every((p) => typeof p.seen === 'boolean')).toBe(true);
+    const second = await gate(job({ confirmations: [c] }));
+    // read back from the written file: the flag is kept, place for place
+    expect(second.detail.manifest.confirmations?.[0].places).toEqual(c.places);
+    for (const id of ['G1-readback', 'G13-manifest'])
+      expect(
+        second.report.checks.find((x) => x.id.startsWith(id.split('-')[0] + '-'))?.ok,
+      ).not.toBe(false);
+    // the flag passes nothing the confirmation did not pass without it
+    const bare = { ...c, places: c.places.map(({ seen: _, ...p }) => p) };
+    const third = await gate(job({ confirmations: [bare] }));
+    expect(third.report.passed).toBe(second.report.passed);
+    // a record written before the flag: no field, not false
+    expect(third.detail.manifest.confirmations?.[0].places.some((p) => 'seen' in p)).toBe(false);
+  });
+
   it('a changed cut asks again: the confirmation names the cut it was given on', async () => {
     const first = await gate(job());
     const c = confirmAll(first.report.checks);

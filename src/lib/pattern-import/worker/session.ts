@@ -1,5 +1,5 @@
 import { renderOutlinePage } from '../adapters/pdf/render';
-import { previewCorner } from '../pieces/ink-contour/corner';
+import { applyPlaceEdits, previewCorner } from '../pieces/ink-contour/corner';
 // One import session = one wizard run (08-CONTRACT §4.1). The session owns the heavy artifacts —
 // file bytes (blob store), the extracted docs, the assembled sheet, the DXF fast path, the stage
 // outputs — and every stage reads them implicitly. Re-running a stage drops everything after it.
@@ -1667,6 +1667,19 @@ export class Session {
     });
   }
 
+  /** 5a: the operator's place edits on the decided outlines (none before the sheet is read). */
+  private placeEdits(families: PieceFamily[], edits: PieceEdit[]): PieceFamily[] {
+    if (!this.sheet || !this.wallSet || !this.run) return families;
+    return applyPlaceEdits(
+      families,
+      this.sheet,
+      this.wallSet,
+      this.run,
+      this.guardPages ?? [],
+      edits,
+    );
+  }
+
   private piecesStageFill(input: StageIO['pieces']['in'], ctx: StageCtx): StageIO['pieces']['out'] {
     const sheet = this.sheet;
     if (!sheet) throw new ImportError('out-of-order', 'assemble the sheet first', 'pieces');
@@ -1674,6 +1687,8 @@ export class Session {
     // on the last fill's families, which stay cached while the other inputs are the same.
     const geometryEdits = input.edits.filter(
       (e) =>
+        // 5a: a place edit is laid on the decided outline (`decide`), never a fill input
+        !(e.kind === 'corner' && e.baseKind === 'place') &&
         e.kind !== 'shared-outline' &&
         e.kind !== 'accept-outline' &&
         e.kind !== 'absent-size' &&
@@ -1683,7 +1698,10 @@ export class Session {
     const geometryKey = () => JSON.stringify({ ...input, edits: geometryEdits });
     const decide = (families: PieceFamily[]) =>
       applyAbsentSizes(
-        applyOutlineAcceptances(applySharedOutlineChoices(families, input.edits), input.edits),
+        this.placeEdits(
+          applyOutlineAcceptances(applySharedOutlineChoices(families, input.edits), input.edits),
+          input.edits,
+        ),
         input.edits,
       );
     const cached = this.sharedReviewBase;
@@ -1970,6 +1988,8 @@ export class Session {
       asideEvidence,
     };
     if (
+      // 5a: a place edit is a decision on the filled families too
+      input.edits.some((e) => e.kind === 'corner' && e.baseKind === 'place') ||
       families.some(
         (f) =>
           f.sharedOutline ||
@@ -2565,6 +2585,7 @@ export class Session {
             }
           : {}),
         identities: [...new Set(res.detail.plan.blocks.map((b) => b.identity))],
+        toWritten: res.detail.transforms,
       });
       gate[scope.scopeKey] = res.report;
     }

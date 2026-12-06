@@ -51,6 +51,7 @@ import {
   type EmbedManifestFn,
   type GateCheck,
   type GateCheckId,
+  type ConfirmedPlace,
   type GatePlace,
   type GrainEvidenceKind,
   type GrainFeature,
@@ -1145,13 +1146,14 @@ function readConfirmations(x: unknown): CheckConfirmation[] | undefined {
       (b): b is { block: string; cut: string } => isObj(b) && isStr(b.block) && isStr(b.cut),
     );
     const places = c.places.filter(
-      (p): p is GatePlace =>
+      (p): p is ConfirmedPlace =>
         isObj(p) &&
         isStr(p.block) &&
         pair(p.at) &&
         pair(p.rel) &&
         (p.mm === null || num(p.mm)) &&
-        isStr(p.what),
+        isStr(p.what) &&
+        (p.seen === undefined || typeof p.seen === 'boolean'),
     );
     const rawItems: unknown[] = Array.isArray(c.blockItems) ? c.blockItems : [];
     const blockItems = rawItems.filter(

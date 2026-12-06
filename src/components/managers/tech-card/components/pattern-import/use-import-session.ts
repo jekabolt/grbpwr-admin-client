@@ -1347,6 +1347,27 @@ export function useImportSession(deps: {
           if (refreshDetails) patch({ semantics: await run('semantics', semanticsInput()) });
           return;
         }
+        case 'place-edits': {
+          // 5a: an edit made at a place of the check step — the pieces are made again with it and
+          // the files written again (the write runs semantics on the live answers itself); the
+          // operator stays where they were. Off the check step it is an ordinary piece edit.
+          const s = sRef.current;
+          const held = applyLock.current;
+          const free = !held || held.draft !== s.draft || held.token === REWRITE;
+          if (s.step !== 'check' || !s.draft || !s.fabrics || !free || rewriting.current) {
+            await dispatchRaw({ type: 'piece-edits', edits: ev.edits });
+            return;
+          }
+          const next = { ...iRef.current, edits: ev.edits };
+          const out = await run('pieces', piecesInput(next));
+          iRef.current = next;
+          patchInputs({ edits: ev.edits });
+          patch({ pieces: out });
+          settleToPieces();
+          applyLock.current = { draft: s.draft, token: REWRITE, used: true };
+          await rewrite();
+          return;
+        }
         case 'names': {
           // Names travel to the writer through the semantics overrides (I1): display name,
           // nameOrigin (incl. 'ai-auto') and aiConfidence end up in PieceSpec and the manifest.
@@ -2868,6 +2889,11 @@ export function useImportSession(deps: {
      */
     confirmChecks: (scopeKey: string, confirmation: CheckConfirmation) =>
       dispatch({ type: 'check-confirm', scopeKey, confirmation }),
+    /**
+     * 5a: the piece edits of the place-edit window (an edit at a place, its undo): on the check
+     * step the files are written again and the operator stays there.
+     */
+    editPlace: (edits: PieceEdit[]) => dispatch({ type: 'place-edits', edits }),
     /** STAGE 5: the confirmations given, per scope key. */
     checkConfirmations: inputs.checkConfirmations ?? {},
     /** STOPFIX: write the check step's draft again with the storage chosen (after a failed one). */

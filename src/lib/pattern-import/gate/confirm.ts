@@ -128,13 +128,21 @@ export function piecesToConfirm(
   return [...out.values()];
 }
 
-/** The confirmation one piece's button records: every item the row showed, nothing more. */
-export function confirmationOf(p: PieceToConfirm, at: Date): CheckConfirmation {
+/**
+ * The confirmation one piece's button records: every item the row showed, nothing more. `seen`
+ * says which places the operator opened before confirming; without it every place is recorded as
+ * not opened (seen: false).
+ */
+export function confirmationOf(
+  p: PieceToConfirm,
+  at: Date,
+  seen: (place: GatePlace) => boolean = () => false,
+): CheckConfirmation {
   return {
     identity: p.identity,
     checks: [...p.checks],
     blocks: p.blocks.map((b) => ({ ...b })),
-    places: p.items.flatMap((x) => (x.place ? [x.place] : [])),
+    places: p.items.flatMap((x) => (x.place ? [{ ...x.place, seen: seen(x.place) }] : [])),
     blockItems: p.items.flatMap((x) => (x.place ? [] : [{ check: x.check, block: x.block }])),
     at: at.toISOString(),
   };

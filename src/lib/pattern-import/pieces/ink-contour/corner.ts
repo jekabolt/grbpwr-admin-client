@@ -10,7 +10,15 @@ import { regionSpans, splicePrintedSpans } from './printed-spans';
 import { visibleSizeAxes, contourSources, type GuardPage } from '../guard/pdf-ink';
 import { WorkBudget } from '../../adapters/budget';
 import { PATIMPORT } from '../../types';
-import type { ChainSet, PieceCandidate, PieceEdit, PtMm, Sheet, SizeRun } from '../../types';
+import type {
+  ChainSet,
+  PieceCandidate,
+  PieceEdit,
+  PieceFamily,
+  PtMm,
+  Sheet,
+  SizeRun,
+} from '../../types';
 import { holeHit, holeCuts } from '../holes';
 import { signedArea, segIntersect, segNearest } from '../geom';
 import { cross, dist, median, sub, unit } from '../grade/vec';
@@ -23,7 +31,12 @@ export type CornerSelection = {
   issue: PtMm;
   pin: PtMm;
   handles: PtMm[];
-  baseKind?: 'fill';
+  /**
+   * 'fill' = the held fill outline; 'place' (5a) = the outline as it is written (the operator's
+   * own, else the closed fill), edited at any point of it the operator opened — a gate place on
+   * the check step, a doubtful spot on the pieces step. `issue` is then that point, not a fault.
+   */
+  baseKind?: 'fill' | 'place';
   printed?: boolean;
   strokeIndex?: number;
   /** Undeformed proposal selected by the operator. */
@@ -278,6 +291,27 @@ export function cornerPatch(ring: PtMm[], selection: CornerSelection, own: PtMm[
   return { points: clean([...patch, ...rest]), patch, vertex, removed };
 }
 
+/** The size's printed lines by size label (the guard's and the review's ink). */
+function inkByLabel(set: ChainSet, run: SizeRun): Map<string, PtMm[][]> {
+  const labels = new Map(run.sizes.map((s) => [s.classId, s.label]));
+  const ink = new Map<string, PtMm[][]>();
+  for (const layer of set.printedInk ?? []) {
+    const label = labels.get(layer.classId);
+    if (label) ink.set(label, layer.lines);
+  }
+  return ink;
+}
+
+/**
+ * 5a: the outline a place is edited on — what the size writes: the operator's outline, else the
+ * closed fill. None for a size derived from its neighbours or with no closed outline.
+ */
+export function placeOutline(c: PieceCandidate): PtMm[] | undefined {
+  if (c.adjacentGrade || c.operatorAbsent) return undefined;
+  if (c.operatorCorner?.length) return c.operatorCorner;
+  return c.outcome === 'closed' && c.outer.length > 2 ? c.outer : undefined;
+}
+
 const printedPaths = new WeakMap<GuardPage[], ReturnType<typeof contourSources>['paths']>();
 function pathsForReview(pages: GuardPage[]) {
   let paths = printedPaths.get(pages);
@@ -295,16 +329,30 @@ export function previewCorner(
   selection: CornerSelection,
   pages: GuardPage[] = [],
 ): CornerPreview & { points?: PtMm[]; verdict?: GuardVerdict } {
-  const base =
-      c.operatorSection ??
+  const atPlace = selection.baseKind === 'place';
+  const size = run.sizes.find((s) => s.rank === c.rank);
+  // a place: the written outline, its faults measured afresh by the same guard (an operator's
+  // outline carries no verdict of its own)
+  const written = atPlace ? placeOutline(c) : undefined;
+  const base: CornerBase | undefined = atPlace
+    ? written && size
+      ? {
+          points: written,
+          guard: prepareGuard(sheet, set, run, inkByLabel(set, run))(written, size.label),
+        }
+      : undefined
+    : c.operatorSection ??
       (selection.baseKind === 'fill'
         ? c.outcome === 'closed' && c.guard?.status === 'held'
           ? { points: c.outer, guard: c.guard }
           : undefined
-        : c.cornerBase),
-    size = run.sizes.find((s) => s.rank === c.rank);
+        : c.cornerBase);
   const empty = { own: [], handles: [], error: 'This outline is no longer available.' };
-  if (!base || !size || !base.guard.issues.some((f) => dist(f.at, selection.issue) < 1e-6))
+  if (
+    !base ||
+    !size ||
+    (!atPlace && !base.guard.issues.some((f) => dist(f.at, selection.issue) < 1e-6))
+  )
     return empty;
   const layer = set.printedInk?.find((l) => l.classId === size.classId);
   const label = size.label,
@@ -314,12 +362,7 @@ export function previewCorner(
       ? pages.filter((page) => page.pose.file === size.file)
       : pages;
   const priorIssues = base.guard.issues;
-  const labels = new Map(run.sizes.map((s) => [s.classId, s.label]));
-  const ink = new Map<string, PtMm[][]>();
-  for (const layer of set.printedInk ?? []) {
-    const label = labels.get(layer.classId);
-    if (label) ink.set(label, layer.lines);
-  }
+  const ink = inkByLabel(set, run);
   const own = (ink.get(size.label) ?? []).flat().filter((p) => dist(p, selection.issue) < 39);
   const ring = signedArea(base.points) < 0 ? base.points.slice().reverse() : base.points;
   const baseKey = fingerprint(JSON.stringify([ring, base.guard]));
@@ -414,6 +457,17 @@ export function previewCorner(
     if (verdict.status === 'ready') return { ...view, points, verdict, remaining };
     const containsFault = (at: PtMm) =>
       patch.slice(1).some((q, i) => segNearest(at, patch[i], q).d <= PATIMPORT.snapMm);
+    // a place has no marked fault to remove: the outline is kept when the section adds none —
+    // every fault left was on the written outline before, none lies in the new section
+    if (
+      atPlace &&
+      verdict.issues.every(
+        (f) =>
+          !containsFault(f.at) &&
+          priorIssues.some((g) => g.kind === f.kind && dist(g.at, f.at) <= PATIMPORT.snapMm),
+      )
+    )
+      return { ...view, points, verdict, remaining };
     // Keep a section only if the marked fault disappeared and every remaining
     // fault was already present elsewhere on this very outline.
     if (
@@ -625,6 +679,8 @@ export function replayCornerChoices(
   const next: PieceCandidate = { ...c };
   for (const edit of edits) {
     if (edit.kind !== 'corner' || edit.seed !== c.seed || edit.rank !== c.rank) continue;
+    // a place edit (5a) is laid on the decided outline, after the acceptances (`applyPlaceEdits`)
+    if (edit.baseKind === 'place') continue;
     if (
       (edit.printed && !edit.expectedPatch?.length) ||
       ((edit.gestures?.length || edit.acceptLocal) &&
@@ -646,7 +702,7 @@ export function replayCornerChoices(
         points: preview.points,
         guard: preview.verdict,
         patch: preview.patch,
-        baseKind: edit.baseKind,
+        ...(edit.baseKind === 'fill' ? { baseKind: 'fill' as const } : {}),
       };
     } else {
       next.operatorCorner = preview.points;
@@ -656,4 +712,53 @@ export function replayCornerChoices(
     }
   }
   return next;
+}
+
+type CornerEdit = Extract<PieceEdit, { kind: 'corner' }>;
+
+/**
+ * 5a: the operator's edits made at a place (`baseKind: 'place'`), laid in order on the outline as
+ * decided — after the corner choices and the acceptances, so a place on an accepted outline edits
+ * that outline. Each passes the same preview and guard as when it was made; the first that no
+ * longer does stops the size's list (the outline stays as the edits before it left it). An edit
+ * that applies makes the outline the operator's (`operatorCorner`), its acceptance no longer the
+ * last word on it.
+ */
+export function applyPlaceEdits(
+  families: PieceFamily[],
+  sheet: Sheet,
+  set: ChainSet,
+  run: SizeRun,
+  pages: GuardPage[],
+  edits: readonly PieceEdit[],
+): PieceFamily[] {
+  const place = edits.filter((e): e is CornerEdit => e.kind === 'corner' && e.baseKind === 'place');
+  if (!place.length) return families;
+  return families.map((f) => {
+    let changed = false;
+    const candidates = f.candidates.map((c) => {
+      let next = c;
+      for (const edit of place) {
+        if (edit.seed !== c.seed || edit.rank !== c.rank) continue;
+        if (
+          (edit.printed && !edit.expectedPatch?.length) ||
+          (edit.gestures?.length &&
+            (!edit.expectedPatch?.length || !edit.expectedResultPatch?.length))
+        )
+          break;
+        const preview = previewCorner(next, sheet, set, run, edit, pages);
+        if (preview.error || !preview.points || !preview.patch || preview.localOnly) break;
+        const { operatorAccepted: _, ...rest } = next;
+        next = {
+          ...rest,
+          operatorCorner: preview.points,
+          ringOrigin: 'ring',
+          operatorPatches: [...(next.operatorPatches ?? []), preview.patch],
+        };
+      }
+      if (next !== c) changed = true;
+      return next;
+    });
+    return changed ? { ...f, candidates } : f;
+  });
 }

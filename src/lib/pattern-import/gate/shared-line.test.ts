@@ -207,7 +207,8 @@ describe('a line declared shared by the sizes of a piece', () => {
     const [p] = piecesToConfirm([other, row], () => 'SQ');
     expect(p.checks).toEqual(['G3-coverage', 'G4-shared']);
     const c = confirmationOf(p, new Date(0));
-    expect(c.places).toEqual(row.places);
+    // 5a: each place also says whether it was opened; none was here
+    expect(c.places).toEqual(row.places!.map((p) => ({ ...p, seen: false })));
     // never asked on its own: no other check to confirm, no row
     expect(piecesToConfirm([row], () => 'SQ')).toEqual([]);
   });
