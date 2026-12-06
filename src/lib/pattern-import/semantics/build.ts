@@ -202,6 +202,10 @@ export type SemanticsDetail = {
    * The write stage passes this as `wallsOf` to `writeAndGate` (G3/G4).
    */
   wallsOf: (identity: string, rank: number) => PtMm[][] | undefined;
+  /** G4 and G22 kinks only: the operator's shared lines (`sharedLines`) in the `wallsOf` frame (`sharedWallsOf`). */
+  sharedLinesOf?: (identity: string, rank: number) => PtMm[][] | undefined;
+  /** (iii) G4-shared: the size's own printed ink where a shared line is declared (same frame). */
+  sharedOwnInkOf?: (identity: string, rank: number) => PtMm[][] | undefined;
   /**
    * The outline's derived edges (F4b bridges, operator bridges, band cuts) in the same frame — never
    * walls (F14b, Codex C1): the write stage passes this as `derivedOf` to `writeAndGate` (G15).
@@ -2903,6 +2907,41 @@ function buildForMaterial(
     if (!lines.length) return undefined;
     return toFrame(src.w, lines);
   };
+  /** (iii): the chains the operator declared shared by this size of the piece (`sharedLines`). */
+  const declaredShared = (cand: PieceCandidate): ChainId[] => [
+    ...new Set(
+      (input.sharedLines?.[cand.seed] ?? [])
+        .filter((l) => l.ranks.includes(cand.rank))
+        .flatMap((l) => l.chains),
+    ),
+  ];
+  /**
+   * G4 and G22 kinks only (they explain, never measure): the lines the operator declared shared by this size (`shared-line`), same frame as
+   * `wallsOf`. Not walls: G3 asks the piece to cover its walls, and these it need not.
+   */
+  const sharedLinesOf = (identity: string, rank: number): PtMm[][] | undefined => {
+    const src = sourceOf(identity, rank);
+    const ids = src ? declaredShared(src.cand) : [];
+    if (!src || !ids.length) return undefined;
+    const lines = ids
+      .map((id) => set.chains[id])
+      .filter((ch) => !!ch && ch.pts.length > 1)
+      .map((ch) => (ch.closed ? [...ch.pts, ch.pts[0]] : ch.pts));
+    return lines.length ? toFrame(src.w, lines) : undefined;
+  };
+  /** (iii) G4-shared: this size's own printed ink, where the size has a declared shared line. */
+  const sharedOwnInkOf = (identity: string, rank: number): PtMm[][] | undefined => {
+    const src = sourceOf(identity, rank);
+    if (!src || !declaredShared(src.cand).length) return undefined;
+    const classId = run.sizes.find((z) => z.rank === src.cand.rank)?.classId;
+    const lines = set.printedInk?.find((l) => l.classId === classId)?.lines ?? [];
+    return lines.length
+      ? toFrame(
+          src.w,
+          lines.map((l) => [...l]),
+        )
+      : undefined;
+  };
   /** P1 (G21): the continuity stretches of an identity × rank and their chains, its own frame. */
   const continuityOf = (identity: string, rank: number): ContinuityGeometry | undefined => {
     const src = sourceOf(identity, rank);
@@ -3223,6 +3262,8 @@ function buildForMaterial(
         : {}),
     },
     wallsOf,
+    sharedLinesOf,
+    sharedOwnInkOf,
     derivedOf,
     continuityOf,
     identityOf,

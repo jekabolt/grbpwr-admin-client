@@ -10,6 +10,7 @@ import {
   itemsLabel,
   piecesToConfirm,
   rowCounts,
+  sharedLabel,
   worstFirst,
   worstLabel,
   type PieceToConfirm,
@@ -276,6 +277,32 @@ describe('a piece row shows its worst place first', () => {
     expect(worstFirst(far.items)[0].place?.mm).toBe(null);
     expect(worstLabel(far)).toBe('worst: nothing within reach');
     expect(worstLabel({ ...row, items: [row.items[1]] })).toBe('');
+  });
+
+  it('(iii) stretches on a declared shared line: after the other items, worst first, named apart', () => {
+    const shared = {
+      ...row,
+      items: [
+        { check: 'G4-shared' as const, block: 'FP_6-8', place: place('FP_6-8', 0.6) },
+        ...row.items,
+        { check: 'G4-shared' as const, block: 'FP_2-4', place: place('FP_2-4', 1.1) },
+      ],
+    };
+    const order = worstFirst(shared.items);
+    expect(order.slice(-2).map((x) => [x.check, x.place?.mm])).toEqual([
+      ['G4-shared', 1.1],
+      ['G4-shared', 0.6],
+    ]);
+    // the walls' worst is not taken from the own-print distance, and the other way round
+    expect(worstLabel(shared)).toBe('worst 36.1 mm');
+    expect(sharedLabel(shared)).toBe('shared line: own print up to 1.1 mm');
+    expect(sharedLabel(row)).toBe('');
+    const bare = {
+      ...shared,
+      items: [...shared.items, { ...shared.items[0], place: place('FP_6-8', null) }],
+    };
+    expect(sharedLabel(bare)).toBe('shared line: no own print');
+    expect(worstLabel(bare)).toBe('worst 36.1 mm');
   });
 
   it('the confirmation still records the items in the order the gate listed them', () => {

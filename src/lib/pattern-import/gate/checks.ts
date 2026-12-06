@@ -344,9 +344,12 @@ function linesFor(ctx: GateCtx, b: BlockInfo): { line: PtMm[] | null; layer: str
 export function g3g4(
   ctx: GateCtx,
   derivedOk: ReadonlyMap<string, readonly DerivedEdge[]> = new Map(),
-): [GateCheck, GateCheck] {
+): GateCheck[] {
   const snap = PATIMPORT.snapMm;
   const p95Max = ctx.expect.hausdorffP95Mm;
+  // (iii) G4-shared rows: the samples a declared shared line explained, per block
+  const sharedPlaces: GatePlace[] = [];
+  const sharedBlocks: string[] = [];
   const hard: string[] = [];
   const soft: string[] = [];
   const unverified: string[] = [];
@@ -489,6 +492,20 @@ export function g3g4(
       walls.map((w, i) => ({ pts: w, closed: false, free: freeEnds(walls, i) })),
       5,
     );
+    // (iii) a line the operator declared shared by this piece's sizes (`shared-line`) explains,
+    // never measures: every sample is measured against the own walls exactly as without the answer;
+    // a sample that would be over G4's max (or without print) AND lies on the declared line within
+    // that same max leaves G4 for the G4-shared row. The answer can neither add a place nor excuse
+    // a departure off the line.
+    const declared = ctx.expect.sharedWallsByBlock?.[b.block] ?? [];
+    const declaredIdx = declared.length
+      ? new SegmentIndex(
+          declared.map((w) => ({ pts: w, closed: false })),
+          5,
+        )
+      : null;
+    const onDeclared = (p: PtMm) =>
+      !!declaredIdx && declaredIdx.nearest(p, PATIMPORT.hausdorffMaxMm) <= PATIMPORT.hausdorffMaxMm;
     // on a derived edge G15 passed, the written line is measured against the walls AND the drawn
     // tick THAT edge runs along (a carried band cut; IR both) — per edge, never another edge's;
     // what is still off them there is the bounded invention
@@ -513,8 +530,10 @@ export function g3g4(
     // per sample, its measured distance; −1 where it is not measured (excused, no print)
     const dev: number[] = [];
     const samples = sampleAlong(line, true, 0.5);
+    const explained: boolean[] = [];
     for (const p of samples) {
       dev.push(-1);
+      explained.push(false);
       const foot = wallIdx.nearestFoot(p, 20);
       let dw = foot.d;
       if (dw > snap && chordIdx && chordIdx.nearest(p, snap) <= snap) {
@@ -532,13 +551,30 @@ export function g3g4(
         }
       }
       if (dw > snap && dw === foot.d && (foot.end || !Number.isFinite(dw))) {
+        if (onDeclared(p)) {
+          explained[explained.length - 1] = true;
+          bare.push(false);
+          continue;
+        }
         bare.push(true);
         continue;
       }
       bare.push(false);
+      if (dw > PATIMPORT.hausdorffMaxMm && onDeclared(p)) {
+        explained[explained.length - 1] = true;
+        continue;
+      }
       dev[dev.length - 1] = dw;
       d.push(dw);
       if (!far || dw > far.d) far = { p, d: dw };
+    }
+    if (explained.some(Boolean)) {
+      const ink = ctx.expect.sharedOwnInkByBlock?.[b.block] ?? [];
+      const rows = sharedRows(b.block, line, samples, explained, ink);
+      if (rows.length) {
+        sharedPlaces.push(...rows);
+        sharedBlocks.push(b.block);
+      }
     }
     const noPrint = bareRuns(bare, samples.length);
     if (noPrint.totalMm > 0) {
@@ -637,7 +673,130 @@ export function g3g4(
       ...(places4.length ? { places: places4 } : {}),
       ...(noPrint4.length ? { noPrint: noPrint4 } : {}),
     }),
+    // (iii) only where the operator declared a shared line: no other report changes
+    ...(Object.keys(ctx.expect.sharedWallsByBlock ?? {}).length
+      ? [g4SharedCheck(sharedBlocks, sharedPlaces)]
+      : []),
   ];
+}
+
+/** (iii) Reach of the own-print search under a declared shared stretch, mm. */
+export const SHARED_OWN_REACH_MM = 20;
+
+/**
+ * (iii) G4-shared rows of one block: each stretch of the written line whose samples a declared
+ * shared line explained (`explained`, from G4's own measuring), its place, length and the largest
+ * distance to this size's own printed ink along it. Shown, never blocking: the declaration is the
+ * operator's, and this row is how a real departure onto another size's line stays visible.
+ *
+ * A sample whose nearest own stroke is that stroke's free end (the foot lies past where the stroke
+ * stops — G4's `freeEnds`, the same 1 mm) has no own print under it: it adds to «no own print for
+ * N mm», not to the distance. The distance is the max over samples with a stroke's body under them
+ * (b9, 6 Dec: at a belt corner the own print stops short of the corner, and the distance to the end
+ * of a side stroke read as a departure). A glyph pen's ink (lone points) has no body and no end:
+ * its distance stays the one to the nearest point, bounded by the glyph spacing, and the row says
+ * «dotted print». None of either within reach: null, «no own print under this stretch».
+ */
+function sharedRows(
+  block: string,
+  line: PtMm[],
+  samples: readonly PtMm[],
+  explained: readonly boolean[],
+  ink: readonly PtMm[][],
+): GatePlace[] {
+  // a glyph pen's ink is one point per glyph: index a lone point as a zero-length segment, apart
+  // from the strokes, whose free ends say where the own print stops
+  const strokes = ink.filter((w) => w.length > 1);
+  const dots = ink.filter((w) => w.length === 1);
+  const strokeIdx = strokes.length
+    ? new SegmentIndex(
+        strokes.map((w, i) => ({ pts: w, closed: false, free: freeEnds(strokes, i) })),
+        5,
+      )
+    : null;
+  const dotIdx = dots.length
+    ? new SegmentIndex(
+        dots.map((w) => ({ pts: [w[0], w[0]], closed: false })),
+        5,
+      )
+    : null;
+  /** Own print under `p`: the distance (and whether it is a glyph's), or null where there is none. */
+  const ownAt = (p: PtMm): { d: number; dotted: boolean } | null => {
+    const st = strokeIdx?.nearestFoot(p, SHARED_OWN_REACH_MM);
+    const dd = dotIdx ? dotIdx.nearest(p, SHARED_OWN_REACH_MM) : Infinity;
+    const ds = st ? st.d : Infinity;
+    if (dd <= SHARED_OWN_REACH_MM && dd < ds) return { d: dd, dotted: true };
+    if (!st || ds > SHARED_OWN_REACH_MM || st.end) return null;
+    return { d: ds, dotted: false };
+  };
+  const n = samples.length;
+  const places: GatePlace[] = [];
+  // start after an unexplained sample, so no stretch is cut at the ring's seam
+  const start = explained.every(Boolean) ? 0 : (explained.findIndex((x) => !x) + 1) % n;
+  let run: PtMm[] = [];
+  const flush = () => {
+    if (run.length < 2) {
+      run = [];
+      return;
+    }
+    let len = 0;
+    for (let i = 1; i < run.length; i++) len += dist(run[i - 1], run[i]);
+    let worst = -1;
+    let bare = 0;
+    let dotted = false;
+    for (let i = 0; i < run.length; i++) {
+      const own = ownAt(run[i]);
+      if (!own) {
+        if (i) bare += dist(run[i - 1], run[i]);
+      } else {
+        worst = Math.max(worst, own.d);
+        dotted ||= own.dotted;
+      }
+    }
+    const mid = run[Math.floor(run.length / 2)];
+    const what =
+      worst < 0
+        ? `declared shared line, ${len.toFixed(1)} mm: no own print under this stretch`
+        : `declared shared line, ${len.toFixed(1)} mm: own print up to ${worst.toFixed(1)} mm` +
+          (bare.toFixed(1) !== '0.0' ? `; no own print for ${bare.toFixed(1)} mm` : '') +
+          (dotted ? '; dotted print' : '');
+    const pl = placeOf(block, line, mid, worst < 0 ? null : worst, what);
+    if (pl) places.push(pl);
+    run = [];
+  };
+  for (let k = 0; k < n; k++) {
+    const i = (start + k) % n;
+    if (explained[i]) run.push(samples[i]);
+    else flush();
+  }
+  flush();
+  return places;
+}
+
+function g4SharedCheck(blocks: string[], unsorted: GatePlace[]): GateCheck {
+  // worst first: no own print under the stretch, then the farthest own print (b9, 6 Dec)
+  const far = (p: GatePlace) => p.mm ?? Infinity;
+  const places = unsorted
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => far(b.p) - far(a.p) || a.i - b.i)
+    .map((o) => o.p);
+  const bare = places.filter((p) => p.mm == null).length;
+  const c = check(
+    'G4-shared',
+    blocks,
+    'warn',
+    places.length
+      ? `${places.length} stretch(es) of the cut on a line the operator declared shared, off the own print${bare ? `, ${bare} with no own print under them` : ''}`
+      : 'no stretch explained by a declared shared line',
+    places.length ? `${places.length} stretch(es)` : null,
+    null,
+  );
+  return places.length ? { ...c, places } : c;
+}
+
+/** (iii) The G4-shared row `g3g4` returns where a shared line is declared (tests, callers). */
+export function g4Shared(ctx: GateCtx): GateCheck {
+  return g3g4(ctx).find((c) => c.id === 'G4-shared') ?? g4SharedCheck([], []);
 }
 
 /**
@@ -2867,7 +3026,10 @@ function kinksOfBlock(ctx: GateCtx, b: BlockInfo, g: IdentityGeometry, line: PtM
   const derived = (ctx.expect.derivedByBlock?.[b.block] ?? []).map((d) => d.pts);
   // GRADE P1: the chord across a notch drawn as the outline is no bend (the notch is on layer 4)
   const chords = (ctx.expect.notchChordsByBlock?.[b.block] ?? []).map((c) => [...c.chord]);
-  const runs = kinkRuns(line, own, [...g.excused, ...derived, ...chords]);
+  // (iii) a line the operator declared shared by this size explains a stretch lying on it (as an
+  // excused line: not off), never measures one — the off distance stays to the own line
+  const declared = ctx.expect.sharedWallsByBlock?.[b.block] ?? [];
+  const runs = kinkRuns(line, own, [...g.excused, ...derived, ...chords, ...declared]);
   if (typeof process !== 'undefined' && process.env?.PATIMPORT_KINK_DEBUG)
     console.log(
       `@@KINK ${JSON.stringify({ block: b.block, runs: runs.map((r) => ({ ...r, kink: isKink(r) })) })}`,

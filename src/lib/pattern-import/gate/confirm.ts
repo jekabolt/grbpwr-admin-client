@@ -115,6 +115,16 @@ export function piecesToConfirm(
       else row.items.push({ check: c.id, block: b.block, place: null });
       out.set(id, row);
     }
+  // (iii) the stretches held to a line the operator declared shared: never asked on their own,
+  // but a piece confirmed for something else confirms them too (they are in what the row shows)
+  for (const c of checks)
+    if (c.id === 'G4-shared')
+      for (const place of c.places ?? []) {
+        const row = out.get(identityOf(place.block));
+        if (!row) continue;
+        if (!row.checks.includes(c.id)) row.checks.push(c.id);
+        row.items.push({ check: c.id, block: place.block, place });
+      }
   return [...out.values()];
 }
 
@@ -141,17 +151,32 @@ const howFar = (x: RowItem) => (x.place ? x.place.mm ?? Infinity : -1);
  * the order on screen — the confirmation records the items as `piecesToConfirm` listed them.
  */
 export function worstFirst(items: readonly RowItem[]): RowItem[] {
+  // (iii) a G4-shared stretch's mm is the distance to the size's own print, not to the walls: its
+  // rows come after the other checks' items, ordered worst first among themselves (b9, 6 Dec)
+  const shared = (x: RowItem) => (x.check === 'G4-shared' ? 1 : 0);
   return items
     .map((x, i) => ({ x, i }))
-    .sort((a, b) => howFar(b.x) - howFar(a.x) || a.i - b.i)
+    .sort((a, b) => shared(a.x) - shared(b.x) || howFar(b.x) - howFar(a.x) || a.i - b.i)
     .map((o) => o.x);
 }
 
-/** The row's largest distance: «worst 36.1 mm», «worst: nothing within reach»; '' without one. */
+/** The row's largest distance: «worst 36.1 mm», «worst: nothing within reach»; '' without one.
+ * G4-shared stretches are left out — `sharedLabel` names theirs. */
 export function worstLabel(p: PieceToConfirm): string {
-  const far = Math.max(-1, ...p.items.map(howFar));
+  const far = Math.max(-1, ...p.items.filter((x) => x.check !== 'G4-shared').map(howFar));
   if (far < 0) return '';
   return far === Infinity ? 'worst: nothing within reach' : `worst ${far} mm`;
+}
+
+/**
+ * (iii) The worst of the piece's stretches on a declared shared line, for the row's header next to
+ * G4's worst: «shared line: own print up to 1.1 mm», «shared line: no own print»; '' without any.
+ * Only shown — the declared line explains, it never sets a threshold.
+ */
+export function sharedLabel(p: PieceToConfirm): string {
+  const far = Math.max(-1, ...p.items.filter((x) => x.check === 'G4-shared').map(howFar));
+  if (far < 0) return '';
+  return far === Infinity ? 'shared line: no own print' : `shared line: own print up to ${far} mm`;
 }
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;

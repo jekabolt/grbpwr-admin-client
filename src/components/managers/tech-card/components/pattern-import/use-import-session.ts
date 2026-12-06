@@ -2886,6 +2886,11 @@ export function useImportSession(deps: {
       return id == null ? null : client.run(id, 'shared-outline-page', { seed, key }, () => {});
     },
     outlinePage,
+    /** (iii) The lines a click on `chain` would declare shared by the piece `seed` (worker side). */
+    previewSharedLine: async (input: StageIO['shared-line-preview']['in']) => {
+      const id = workerId();
+      return id == null ? null : client.run(id, 'shared-line-preview', input, () => {});
+    },
     previewCorner: async (edit: StageIO['corner-preview']['in']) => {
       const id = workerId();
       if (id == null) throw new Error('No active drawing.');

@@ -1,0 +1,72 @@
+// The pieces step renders with a piece selected and a line declared shared by its sizes. tsc does
+// not see a hook-order or use-before-declare slip in the step's body (a `const` read in its
+// temporal dead zone threw on render and took the whole step down on the live Harrington run), so
+// the render itself is the check.
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import type { FillOpts, PieceEdit, SharedLineState } from 'lib/pattern-import/types';
+import {
+  fixtureAssemble,
+  fixtureChains,
+  fixturePieces,
+  fixtureSizes,
+  SOURCE_SIZES,
+} from '../fixture';
+import type { ImportSessionApi } from '../use-import-session';
+import { PiecesStep } from './pieces';
+
+function apiWith(edits: PieceEdit[], sharedLines: SharedLineState[] = []): ImportSessionApi {
+  const sheet = fixtureAssemble();
+  const chains = fixtureChains();
+  const card = SOURCE_SIZES.map((name, rank) => ({ sizeId: rank + 1, name, token: name, rank }));
+  const sizes = fixtureSizes(card as never, undefined, chains.classes);
+  const pieces = {
+    ...fixturePieces({ edits, opts: {} as FillOpts }, SOURCE_SIZES.length),
+    sharedLines,
+  };
+  const noop = async () => undefined;
+  const session = {
+    sessionId: 1,
+    busy: false,
+    error: null,
+    variant: null,
+    files: [],
+    sheet,
+    chains,
+    sizes,
+    pieces,
+  };
+  return new Proxy(
+    { session, inputs: { edits, clickSeeds: [], sheetAnswers: {} }, baseSeeds: [] },
+    { get: (t, k) => (k in t ? t[k as keyof typeof t] : noop) },
+  ) as unknown as ImportSessionApi;
+}
+
+describe('pieces step render', () => {
+  it('renders with a piece selected and a line declared shared by its sizes', () => {
+    const plain = apiWith([]);
+    const seed = plain.session.pieces!.families[0].seed;
+    const edit = {
+      kind: 'shared-line',
+      seed,
+      sheet: 0,
+      keys: ['L1|00000000|o|100|0,0|0,100'],
+      ranks: [0, 1],
+    } as PieceEdit;
+    const focus = { items: [{ seed }] } as never;
+    // the declared line as the pieces stage returns it: the edit's keys found as chain 0
+    const line = {
+      seed,
+      sheet: 0,
+      keys: edit.kind === 'shared-line' ? edit.keys : [],
+      ranks: [0, 1],
+      chains: [0],
+      stale: [],
+    };
+    // the whole step, not the early `return null`; the line's own row waits behind the fixture's
+    // open question, but every hook and const of the body runs with the line on the selected piece
+    for (const api of [plain, apiWith([edit], [line])])
+      expect(renderToStaticMarkup(<PiecesStep api={api} focus={focus} />)).toContain('<section');
+  });
+});

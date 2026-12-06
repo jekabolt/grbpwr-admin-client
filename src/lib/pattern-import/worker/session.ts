@@ -29,6 +29,7 @@ import type {
   PageIndex,
   PageMask,
   PageMaskEdit,
+  PieceEdit,
   PieceFamily,
   Progress,
   PtMm,
@@ -37,8 +38,10 @@ import type {
   ScaleDecision,
   Seed,
   SeedId,
+  SemanticsInput,
   SemanticsOutput,
   SetAside,
+  SharedLineState,
   Sheet,
   SizeMap,
   ExpectedSizes,
@@ -124,7 +127,7 @@ import {
 import { layerLoopAsides } from '../chains/layer-role';
 import { gradeView, sourceClash } from '../chains/face-role';
 import { withClassSigs } from '../chains/legend';
-import { assignChains, lineKeys } from '../chains/assign';
+import { assignChains, findLines, lineKeys } from '../chains/assign';
 import { lineSuspects, sizeOutlines } from '../chains/nests';
 import { detectSizeRun } from '../sizes';
 import {
@@ -167,6 +170,12 @@ import { applySharedOutlineChoices, reviewSharedOutlines } from '../pieces/share
 import { verifySelectedCorners } from '../pieces/guard/ordered-corner';
 import { applyOutlineAcceptances } from '../pieces/accept-outline';
 import { absentPairs, applyAbsentSizes } from '../pieces/absent-size';
+import {
+  collinearChains,
+  onOneStraightLine,
+  pickStraight,
+  sharedLinesForManifest,
+} from '../pieces/shared-line';
 import { judgePdfFamilies } from '../pieces/guard';
 import {
   applyPrintedSizes,
@@ -460,6 +469,8 @@ export class Session {
   /** Source walls per written identity × rank (F5) — what the gate measures the cut line against. */
   private liningSemantics: SemanticsDetail | null = null;
   private wallsOf: SemanticsDetail['wallsOf'] | null = null;
+  private sharedLinesOf: SemanticsDetail['sharedLinesOf'] | null = null;
+  private sharedOwnInkOf: SemanticsDetail['sharedOwnInkOf'] | null = null;
   /** The outlines' derived edges per written identity × rank (F14b): gate G15, never walls. */
   private derivedOf: SemanticsDetail['derivedOf'] | null = null;
   private notchChordsOf: SemanticsDetail['notchChordsOf'] | null = null;
@@ -609,6 +620,8 @@ export class Session {
       this.semantics = null;
       this.liningSemantics = null;
       this.wallsOf = null;
+      this.sharedLinesOf = null;
+      this.sharedOwnInkOf = null;
       this.derivedOf = null;
       this.notchChordsOf = null;
       this.continuityOf = null;
@@ -653,6 +666,33 @@ export class Session {
           if (!offer || offer.key !== key) return null;
           const blob = this.blobs.get(`file:${offer.source.file}`);
           return blob ? renderOutlinePage(await blob.arrayBuffer(), offer.source.page) : null;
+        }
+        case 'shared-line-preview': {
+          const { seed, near } = input as StageIO['shared-line-preview']['in'];
+          const fam = this.families?.find((f) => f.seed === seed);
+          if (!fam || !this.chains || !this.sheet) return null;
+          const pts = fam.candidates.flatMap((c) => c.outer);
+          const box = pts.length
+            ? {
+                minX: Math.min(...pts.map((p) => p.x)),
+                minY: Math.min(...pts.map((p) => p.y)),
+                maxX: Math.max(...pts.map((p) => p.x)),
+                maxY: Math.max(...pts.map((p) => p.y)),
+              }
+            : undefined;
+          const chain = pickStraight(this.chains, near);
+          if (chain == null)
+            return { chains: [], keys: [], sheet: this.sheet.id, straight: false, outside: 0 };
+          const got = collinearChains(this.chains, chain, box);
+          const lines = lineKeys(this.chains, this.sheet.styles, this.sheet.parts, this.sheet.id);
+          const keyed = got.chains.filter((id) => !!lines[id]?.key);
+          return {
+            chains: keyed,
+            keys: [...new Set(keyed.map((id) => lines[id].key))],
+            sheet: this.sheet.id,
+            straight: got.straight,
+            outside: got.outside,
+          };
         }
         case 'corner-preview': {
           const edit = input as StageIO['corner-preview']['in'];
@@ -1578,13 +1618,67 @@ export class Session {
     return this.files.every((file) => file.kind === 'pdf' || file.kind === 'ai');
   }
 
+  /** (iii) The shared-line edits the last pieces run had, resolved on its chain set. */
+  private sharedLines: SharedLineState[] = [];
+
   private piecesStage(input: StageIO['pieces']['in'], ctx: StageCtx): StageIO['pieces']['out'] {
+    const out = this.piecesStageFill(input, ctx);
+    this.sharedLines = this.resolveSharedLines(input.edits);
+    return this.sharedLines.length ? { ...out, sharedLines: this.sharedLines } : out;
+  }
+
+  /**
+   * (iii) Each `shared-line` edit's keys on the chain set the lines were keyed on (`chainLines`):
+   * the chains found, the keys stale. Evidence for the gate only — the fill never sees them.
+   */
+  private resolveSharedLines(edits: readonly PieceEdit[]): SharedLineState[] {
+    const sheet = this.sheet,
+      set = this.chains;
+    if (!sheet || !set || this.fast) return [];
+    return edits.flatMap((e) => {
+      if (e.kind !== 'shared-line') return [];
+      const found = findLines(set, sheet.styles, sheet.parts, sheet.id, e.sheet, e.keys);
+      const chains = [...new Set(found.flatMap((f) => ('ids' in f.found ? f.found.ids : [])))];
+      const stale = found.flatMap((f) => ('why' in f.found ? [{ key: f.key, ...f.found }] : []));
+      // only a straight line is declared shared (b9, 6 Dec): a replayed or hand-made answer can do
+      // no more than the click — anything else declares nothing and says so, like a stale key
+      const straight = !chains.length || onOneStraightLine(set, chains);
+      return [
+        {
+          seed: e.seed,
+          sheet: e.sheet,
+          keys: [...e.keys],
+          ranks: [...e.ranks],
+          chains: straight ? chains : [],
+          stale: straight
+            ? stale
+            : [
+                ...stale,
+                ...found
+                  .filter((f) => 'ids' in f.found)
+                  .map((f) => ({
+                    key: f.key,
+                    why: 'not-straight',
+                    detail: 'the line is not straight — only a straight line is declared shared',
+                  })),
+              ],
+        },
+      ];
+    });
+  }
+
+  private piecesStageFill(input: StageIO['pieces']['in'], ctx: StageCtx): StageIO['pieces']['out'] {
     const sheet = this.sheet;
     if (!sheet) throw new ImportError('out-of-order', 'assemble the sheet first', 'pieces');
     // Review decisions (a shared outline, an accepted held outline) change no geometry: they apply
     // on the last fill's families, which stay cached while the other inputs are the same.
     const geometryEdits = input.edits.filter(
-      (e) => e.kind !== 'shared-outline' && e.kind !== 'accept-outline' && e.kind !== 'absent-size',
+      (e) =>
+        e.kind !== 'shared-outline' &&
+        e.kind !== 'accept-outline' &&
+        e.kind !== 'absent-size' &&
+        // (iii) evidence for the gate, read at semantics: never a fill input
+        e.kind !== 'shared-line',
     );
     const geometryKey = () => JSON.stringify({ ...input, edits: geometryEdits });
     const decide = (families: PieceFamily[]) =>
@@ -1950,6 +2044,13 @@ export class Session {
     };
   }
 
+  private sharedLinesBySeed(): SemanticsInput['sharedLines'] {
+    const out: Record<number, { ranks: number[]; chains: number[] }[]> = {};
+    for (const l of this.sharedLines)
+      if (l.chains.length) (out[l.seed] ??= []).push({ ranks: l.ranks, chains: l.chains });
+    return Object.keys(out).length ? out : undefined;
+  }
+
   private semanticsStage(
     input: StageIO['semantics']['in'],
     ctx: StageCtx,
@@ -2026,6 +2127,8 @@ export class Session {
         seedAts: Object.fromEntries((this.seeds ?? []).map((sd) => [sd.id, sd.at])),
         // DARTS: the darts proven of a seeded piece write their legs on layer 8
         darts: provenDarts(this.setAside, this.families ?? [], this.seeds ?? []),
+        // (iii) the lines the operator declared shared by sizes of a piece (G4, G22 own only)
+        sharedLines: this.sharedLinesBySeed(),
       },
       (d, t, n) => ctx.progress(d, t, n),
     );
@@ -2047,6 +2150,8 @@ export class Session {
     this.semantics = output;
     this.liningSemantics = detail.lining ?? null;
     this.wallsOf = detail.wallsOf;
+    this.sharedLinesOf = detail.sharedLinesOf ?? null;
+    this.sharedOwnInkOf = detail.sharedOwnInkOf ?? null;
     this.derivedOf = detail.derivedOf;
     this.notchChordsOf = detail.notchChordsOf;
     this.continuityOf = detail.continuityOf;
@@ -2365,6 +2470,8 @@ export class Session {
       const lining = isLiningScope(scope) ? this.liningSemantics : null;
       const sourceId = (id: string) => sp.sourceOf[id] ?? id;
       const scopeWalls = lining?.wallsOf ?? rawWalls;
+      const scopeShared = lining?.sharedLinesOf ?? this.sharedLinesOf;
+      const scopeOwnInk = lining?.sharedOwnInkOf ?? this.sharedOwnInkOf;
       const scopeDerived = lining?.derivedOf ?? derived,
         scopeChords = lining?.notchChordsOf ?? chords;
       const scopeContinuity = lining?.continuityOf ?? continuity,
@@ -2386,6 +2493,14 @@ export class Session {
         this.families ?? [],
         (rank) => input.sizes.find((s) => s.rank === rank)?.token,
       );
+      // (iii) the operator's shared lines of this scope's pieces: key, sizes, mm per size
+      const shared = sharedLinesForManifest(
+        this.sharedLines,
+        sp.specs.map((p) => ({ identity: p.identity, seed: p.seed })),
+        this.families ?? [],
+        this.wallSet ?? this.chains!,
+        (rank) => input.sizes.find((s) => s.rank === rank)?.token,
+      );
       const res = await writeAndGate(
         {
           techCardId: input.techCardId,
@@ -2402,11 +2517,14 @@ export class Session {
             ? { confirmations: input.confirmations[scope.scopeKey] }
             : {}),
           ...(absent.length ? { absentSizes: absent } : {}),
+          ...(shared.length ? { sharedLines: shared } : {}),
         },
         {
           rules: cardRules,
           sizeTokens,
           wallsOf: scopeWalls ? (id, rank) => scopeWalls(sourceId(id), rank) : undefined,
+          sharedWallsOf: scopeShared ? (id, rank) => scopeShared(sourceId(id), rank) : undefined,
+          sharedOwnInkOf: scopeOwnInk ? (id, rank) => scopeOwnInk(sourceId(id), rank) : undefined,
           wallsUsedOf: lining
             ? liningUsed
             : wallsUsed

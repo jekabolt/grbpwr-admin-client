@@ -1432,6 +1432,7 @@ function piecesStep(c: Ctx): Out | null {
           case 'not-a-piece':
           case 'reseed':
           case 'wall-override':
+          case 'shared-line':
             return { ...e, seed: m.get(e.seed)! } as PieceEdit;
           case 'bridge':
             return { ...e, seed: e.seed != null ? m.get(e.seed)! : null };

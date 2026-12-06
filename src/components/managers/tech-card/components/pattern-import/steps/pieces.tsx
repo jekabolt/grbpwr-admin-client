@@ -7,12 +7,14 @@ import { PiecesOutlineQueue } from './outline-details';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BoxMm,
+  ChainId,
   FillOutcome,
   PieceCandidate,
   PieceEdit,
   PieceFamily,
   PtMm,
   Seed,
+  SeedId,
   SetAside,
   VariantMark,
 } from 'lib/pattern-import/types';
@@ -67,13 +69,15 @@ import {
 } from './pieces-guide';
 import type { AsideTouch, TouchPart } from './pieces-guide';
 
-type Tool = 'pan' | 'seed' | 'wall' | 'ignore' | 'lasso' | 'reseed';
+type Tool = 'pan' | 'seed' | 'wall' | 'ignore' | 'shared' | 'lasso' | 'reseed';
 
 const HINT: Record<Tool, string> = {
   pan: 'click a piece to select · wheel zoom · drag pan',
   seed: 'click inside a piece the sheet did not number',
   wall: 'click a line the fill should treat as an outline (a facing line, a seam)',
   ignore: 'click a line that is not an outline (frame, watermark, label box)',
+  shared:
+    'select a piece, then click a line printed once for several of its sizes · click it again to take it back',
   lasso: 'draw around several numbers to join them · around one of two touching pieces to split',
   reseed: 'click another spot inside the selected piece',
 };
@@ -84,10 +88,12 @@ const TOOLS = [
   ['seed', '+ piece', 'click inside a piece the sheet did not number'],
   ['wall', 'use line', 'a drawn line the fill should treat as an outline'],
   ['ignore', 'ignore line', 'a line that is not an outline'],
+  ['shared', 'shared line', 'a line printed once for several sizes of the selected piece'],
   ['lasso', 'lasso', 'join pieces, or split two pieces that touch'],
 ] as const satisfies readonly (readonly [Tool, string, string])[];
 
 type Bridge = Extract<PieceEdit, { kind: 'bridge' }>;
+type SharedLine = Extract<PieceEdit, { kind: 'shared-line' }>;
 
 /** The preview line nearest to `p` within `reach` mm (index = ChainId). */
 function nearestLine(
@@ -116,6 +122,32 @@ function nearestLine(
     }
   });
   return best;
+}
+
+const SHARED_NOT_STRAIGHT =
+  'this line is not straight — only a straight line can be declared shared';
+
+/** Every line within `reach` of `p`, nearest first, with its distance (the shared-line click). */
+function linesNear(
+  previews: readonly Float32Array[],
+  p: PtMm,
+  reach: number,
+): { id: number; d: number }[] {
+  const out: { id: number; d: number }[] = [];
+  previews.forEach((a, id) => {
+    let bd = Infinity;
+    for (let i = 0; i + 3 < a.length; i += 2) {
+      const ax = a[i];
+      const ay = a[i + 1];
+      const dx = a[i + 2] - ax;
+      const dy = a[i + 3] - ay;
+      const l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / l2)) : 0;
+      bd = Math.min(bd, Math.hypot(ax + t * dx - p.x, ay + t * dy - p.y));
+    }
+    if (bd <= reach) out.push({ id, d: bd });
+  });
+  return out.sort((x, y) => x.d - y.d);
 }
 
 const OUTCOME: Record<FillOutcome, { word: string; tone: 'ok' | 'warn' | 'attention' | 'mut' }> = {
@@ -1341,6 +1373,16 @@ export function PiecesStep({
         }
       : null,
   );
+  // (iii) a shared-line click proposes; confirmed below the selected piece
+  /** The last shared-line click found nothing straight: the sheet's bar says so. */
+  const [sharedRefused, setSharedRefused] = useState(false);
+  const [sharedPending, setSharedPending] = useState<{
+    seed: SeedId;
+    chains: ChainId[];
+    keys: string[];
+    sheet: number;
+    straight: boolean;
+  } | null>(null);
   if (!out || !session.sheet || !session.chains) return null;
   const previews = session.chains.chainPreview;
   const sheetBox = session.sheet.sheet.bbox;
@@ -1361,8 +1403,80 @@ export function PiecesStep({
   const labelOf = (r: number) => runSizes.find((z) => z.rank === r)?.label || `#${r + 1}`;
   /** The rank of a size named by its source label (the engine's `outlines[].size`). */
   const rankOfSize = (size: string) => runSizes.find((z) => z.label === size)?.rank ?? null;
+  // (iii) the lines the operator declared shared by sizes of a piece: a click adds one for every
+  // size of the selected piece, the same click on the same line takes it back
+  const sharedEdits = inputs.edits.filter((e): e is SharedLine => e.kind === 'shared-line');
+  const sharedState = out?.sharedLines ?? [];
+  const setEdits = (edits: PieceEdit[]) => api.dispatch({ type: 'piece-edits', edits });
+  // a click proposes; the operator sees every piece of line it takes lit before confirming
+  const clickShared = async (f: PieceFamily, near: { id: ChainId; d: number }[]) => {
+    // a click on a line already declared for this piece takes it back
+    const keyed = near.flatMap((n) => {
+      const l = session.chains?.chainLines?.[n.id];
+      return l?.key ? [l] : [];
+    });
+    const had = sharedEdits.find(
+      (e) => e.seed === f.seed && keyed.some((l) => e.sheet === l.sheet && e.keys.includes(l.key)),
+    );
+    if (had) {
+      setSharedPending(null);
+      setHint('shared line taken back — this piece is measured against its own lines only there');
+      return setEdits(inputs.edits.filter((e) => e !== had));
+    }
+    const got = await api.previewSharedLine({ seed: f.seed, near });
+    if (got && !got.straight) {
+      setSharedPending(null);
+      setSharedRefused(true);
+      setHint(SHARED_NOT_STRAIGHT);
+      return;
+    }
+    setSharedRefused(false);
+    if (got && !got.chains.length) {
+      setHint('this straight line lies outside the piece — nothing to declare for it');
+      return;
+    }
+    if (!got || !got.keys.length) {
+      setHint('this line has no key to keep — it cannot be declared shared');
+      return;
+    }
+    setSharedPending({ seed: f.seed, ...got });
+    setHint(
+      `${plural(got.chains.length, 'piece')} of one straight line lit — confirm to declare it shared by every size of this piece`,
+    );
+  };
+  const confirmShared = () => {
+    const p = sharedPending;
+    const f = p && families.find((x) => x.seed === p.seed);
+    setSharedPending(null);
+    if (!p || !f) return;
+    const ranks = f.candidates.map((c) => c.rank).sort((a, b) => a - b);
+    setHint(
+      `line declared shared by ${plural(ranks.length, 'size')} of this piece — each stretch of the cut it explains is shown on the check step`,
+    );
+    return api.editPieces({
+      kind: 'shared-line',
+      seed: p.seed,
+      sheet: p.sheet,
+      keys: p.keys,
+      ranks,
+    });
+  };
+  /** Narrow (or widen) the sizes of one shared line; the last size off takes the line back. */
+  const toggleSharedRank = (e: SharedLine, r: number) => {
+    const ranks = e.ranks.includes(r)
+      ? e.ranks.filter((x) => x !== r)
+      : [...e.ranks, r].sort((a, b) => a - b);
+    return setEdits(
+      ranks.length
+        ? inputs.edits.map((x) => (x === e ? { ...e, ranks } : x))
+        : inputs.edits.filter((x) => x !== e),
+    );
+  };
   const pickTool = (t: Tool) => {
     setTool(t);
+    // the lit line waits for a confirm only while its tool is on
+    if (t !== 'shared') setSharedPending(null);
+    setSharedRefused(false);
     setLassoJoin(false);
     setLassoSplit(false);
   };
@@ -1370,6 +1484,10 @@ export function PiecesStep({
   const outcomeOf = (f: PieceFamily): FillOutcome =>
     f.candidates.find((c) => waitsForOperator(c, f))?.outcome ?? 'closed';
   const selected = families.find((f) => f.seed === sel) ?? null;
+  /** The chains declared shared for the selected piece, lit on the sheet. */
+  const sharedLit = new Set(
+    sharedState.filter((x) => x.seed === selected?.seed).flatMap((x) => x.chains),
+  );
   const selectedSize = selected?.candidates.find((c) => c.rank === rank);
   const derivedSizes = selected?.candidates.filter((c) => c.adjacentGrade) ?? [];
   const heldSizes =
@@ -2047,7 +2165,11 @@ export function PiecesStep({
             ? 'click the line the outline should follow'
             : tool === 'ignore'
               ? 'click the line to ignore'
-              : '';
+              : tool === 'shared'
+                ? sel != null
+                  ? `click the line piece ${selMark} shares with its other sizes`
+                  : 'select a piece first'
+                : '';
   /** The card asks a question: what the parser is stuck on, in the operator's words. */
   const question = !active
     ? null
@@ -2612,7 +2734,37 @@ export function PiecesStep({
                 className='absolute inset-x-2 top-2 z-10 flex items-center gap-3 px-3 py-2 text-micro text-bgColor'
                 style={{ background: SHEET_INK.blue }}
               >
-                <span className='min-w-0 flex-1'>{banner}</span>
+                {/* (iii) the confirm sits on the sheet, not in the side panel: an open question
+                    owns the panel, and the lit line would wait for a button nobody sees */}
+                {tool === 'shared' && sharedPending ? (
+                  <span
+                    data-shared-confirm
+                    className='flex min-w-0 flex-1 flex-wrap items-center gap-3'
+                  >
+                    <span>
+                      {`one straight line · ${plural(sharedPending.chains.length, 'piece')} lit`}
+                    </span>
+                    <button
+                      type='button'
+                      disabled={!!session.busy}
+                      onClick={() => void confirmShared()}
+                      className='underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                    >
+                      declare shared by all sizes
+                    </button>
+                    <button
+                      type='button'
+                      onClick={() => setSharedPending(null)}
+                      className='underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor'
+                    >
+                      cancel
+                    </button>
+                  </span>
+                ) : (
+                  <span className='min-w-0 flex-1' data-shared-refused={sharedRefused || undefined}>
+                    {tool === 'shared' && sharedRefused ? SHARED_NOT_STRAIGHT : banner}
+                  </span>
+                )}
                 <button
                   type='button'
                   onClick={() => pickTool('pan')}
@@ -2673,6 +2825,19 @@ export function PiecesStep({
                   setHint('line ignored — it is no wall for any piece now');
                   return;
                 }
+                if (tool === 'shared') {
+                  if (!selected) {
+                    setHint('select the piece first, then click the line its sizes share');
+                    return;
+                  }
+                  const near = linesNear(previews, pt, Math.max(1.5, unitRef.current * 8));
+                  if (!near.length) {
+                    setHint('no line under the click — zoom in and click on the line itself');
+                    return;
+                  }
+                  void clickShared(selected, near);
+                  return;
+                }
                 if (tool === 'seed') {
                   void api.addSeed(pt).then((id) => id != null && setSel(id));
                   setHint('piece added — its outline is read from the click');
@@ -2709,6 +2874,32 @@ export function PiecesStep({
                       previews[i] ? <polyline key={`x${i}`} points={f32Attr(previews[i])} /> : null,
                     )}
                   </g>
+                  <g
+                    fill='none'
+                    stroke={SHEET_INK.green}
+                    strokeWidth={unit * 2}
+                    pointerEvents='none'
+                  >
+                    {[...sharedLit].map((i) =>
+                      previews[i] ? <polyline key={`s${i}`} points={f32Attr(previews[i])} /> : null,
+                    )}
+                  </g>
+                  {tool === 'shared' && sharedPending && (
+                    <g
+                      fill='none'
+                      stroke={SHEET_INK.green}
+                      strokeWidth={unit * 3}
+                      strokeDasharray={`${unit * 4} ${unit * 2}`}
+                      pointerEvents='none'
+                      data-shared-pending={sharedPending.chains.length}
+                    >
+                      {sharedPending.chains.map((i) =>
+                        previews[i] ? (
+                          <polyline key={`p${i}`} points={f32Attr(previews[i])} />
+                        ) : null,
+                      )}
+                    </g>
+                  )}
                   <g
                     fill='none'
                     stroke={SHEET_INK.blue}
@@ -3619,6 +3810,59 @@ export function PiecesStep({
                   </Button>
                 </div>
               )}
+              {selected &&
+                sharedEdits
+                  .filter((e) => e.seed === selected.seed)
+                  .map((e) => {
+                    const st = sharedState.find(
+                      (x) =>
+                        x.seed === e.seed &&
+                        x.sheet === e.sheet &&
+                        x.keys.length === e.keys.length &&
+                        x.keys.every((k, i) => k === e.keys[i]),
+                    );
+                    const bent = !!st?.stale.some((x) => x.why === 'not-straight');
+                    const gone = !!st && st.chains.length === 0 && !bent;
+                    return (
+                      <div
+                        key={e.keys.join('|')}
+                        data-shared-line={e.keys.join('|')}
+                        className='mt-2 flex flex-wrap items-center gap-1'
+                      >
+                        <Text size='micro' variant='label' component='span'>
+                          shared line{gone ? ' · line no longer found' : ''}
+                          {bent ? ' · not a straight line — not declared' : ''}
+                          {st?.stale.length && !gone && !bent
+                            ? ` · ${st.stale.length} key not found`
+                            : ''}{' '}
+                          · sizes
+                        </Text>
+                        {selected.candidates
+                          .map((c) => c.rank)
+                          .sort((a, b) => a - b)
+                          .map((r) => (
+                            <Chip
+                              quiet
+                              key={r}
+                              selected={e.ranks.includes(r)}
+                              pressed={e.ranks.includes(r)}
+                              disabled={!!session.busy}
+                              onClick={() => void toggleSharedRank(e, r)}
+                            >
+                              {labelOf(r)}
+                            </Chip>
+                          ))}
+                        <Button
+                          variant='underline'
+                          size='xs'
+                          disabled={!!session.busy}
+                          onClick={() => void setEdits(inputs.edits.filter((x) => x !== e))}
+                        >
+                          take back
+                        </Button>
+                      </div>
+                    );
+                  })}
             </Fold>
           )}
 

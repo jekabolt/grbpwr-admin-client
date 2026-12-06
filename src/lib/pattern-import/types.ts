@@ -1687,7 +1687,30 @@ export type PieceEdit =
    * The operator's "use line" (F4b `setWall`): the chain becomes a wall of one size rank, or —
    * `rank: null` — of every size (a facing line inside a hood that bounds the facing piece).
    */
-  | { kind: 'set-wall'; chain: ChainId; rank: number | null };
+  | { kind: 'set-wall'; chain: ChainId; rank: number | null }
+  /**
+   * (iii) The operator's "this line: all sizes of this piece": a line printed once for several
+   * sizes. `keys` are LINEFIX line keys on tile sheet `sheet` (they survive a re-read like a line
+   * answer); `ranks` the sizes of piece `seed` that run on it. Evidence for the gate only: G4 takes
+   * the line with the walls and G22 as the size's own line; no outline, class, wall or answer is
+   * changed, and every stretch of the cut measured against it is shown on the check step.
+   */
+  | { kind: 'shared-line'; seed: SeedId; sheet: number; keys: string[]; ranks: number[] };
+
+/** (iii) A `shared-line` edit on the current chain set (pieces stage output `sharedLines`). */
+export type SharedLineState = {
+  seed: SeedId;
+  sheet: number;
+  keys: string[];
+  ranks: number[];
+  /** The chains the keys found (exact, near, or the same line drawn twice). */
+  chains: ChainId[];
+  /**
+   * The keys no line answers now: 'gone' / 'ambiguous' / 'bad-key', with the detail; or
+   * 'not-straight' — the keys found lines that are not one straight line, and nothing is declared.
+   */
+  stale: { key: string; why: string; detail: string }[];
+};
 
 export type ApplyPieceEditsFn = (
   families: PieceFamily[],
@@ -2152,6 +2175,14 @@ export type SemanticsInput = {
   seedTexts?: Partial<Record<SeedId, number>>;
   /** MOOD Ф0 (G24): every seed's point (text, click, face, AI). */
   seedAts?: Partial<Record<SeedId, PtMm>>;
+  /**
+   * (iii): the lines the operator declared shared by sizes of a piece (`shared-line` edits, their
+   * keys resolved on this chain set by the session): read by G4 (walls ∪ these) and G22's own pen
+   * only — no outline, class or wall is changed by them.
+   */
+  sharedLines?: Partial<
+    Record<SeedId, readonly { ranks: readonly number[]; chains: readonly ChainId[] }[]>
+  >;
   /** Text of the document's other pages (instructions, cutting list); the session fills it. */
   docTexts?: string[];
   /**
@@ -2786,6 +2817,19 @@ export type AbsentSize = {
   reason?: AbsentReason;
 };
 
+/**
+ * (iii) One `shared-line` edit as the file records it: the piece, the line keys (LINEFIX L1, tile
+ * sheet `sheet`), and per declared size the mm of its cut held to that line instead of its own
+ * print (null = the size has no closed outline). `stale`: keys no line answered on this read.
+ */
+export type ManifestSharedLine = {
+  identity: PieceKey;
+  sheet: number;
+  keys: string[];
+  sizes: { token: string; mm: Mm | null }[];
+  stale?: string[];
+};
+
 export type ManifestPiece = {
   identity: PieceKey;
   code: string;
@@ -2926,6 +2970,11 @@ export type GateCheckId =
   | 'G2-square'
   | 'G3-coverage'
   | 'G4-hausdorff'
+  /**
+   * (iii) The stretches of a written line held to a line the operator declared shared by the
+   * piece's sizes: place, length, distance to the size's own print (warn, never blocks).
+   */
+  | 'G4-shared'
   | 'G5-features'
   | 'G6-offset'
   | 'G7-overview'
@@ -3167,6 +3216,8 @@ export type ConversionManifest = {
   blocks: ManifestBlock[];
   /** The piece × size pairs with no cut, and why (G25 counts them). Absent = none. */
   absentSizes?: AbsentSize[];
+  /** (iii) The lines the operator declared shared by sizes of a piece. Absent = none. */
+  sharedLines?: ManifestSharedLine[];
   /** STAGE 5: the soft checks the operator confirmed, per piece. Absent = none. */
   confirmations?: CheckConfirmation[];
   source: ManifestSource;
@@ -3268,6 +3319,8 @@ export type WriteJob = {
   replay?: ReplayRecord;
   /** The pairs the operator marked as not in the file (manifest `absentSizes`, why 'operator'). */
   absentSizes?: { identity: PieceKey; token: string; reason?: AbsentReason }[];
+  /** (iii) The operator's shared lines of these pieces (manifest `sharedLines`). */
+  sharedLines?: ManifestSharedLine[];
   /** STAGE 5: the operator's confirmations of soft checks (manifest `confirmations`). */
   confirmations?: CheckConfirmation[];
 };
@@ -3290,6 +3343,15 @@ export type GateExpectation = {
   sizeTokens: ReadonlySet<string>;
   /** Source walls per block: G4 measures the written line against them (whole chains are fine). */
   wallsByBlock: Record<string, PtMm[][]>;
+  /**
+   * G4 and G22's kinks only: the lines the operator declared shared by this piece's sizes
+   * (`shared-line` edit), per block, same frame. They explain, never measure: a sample of the
+   * written line over G4's max on its own walls, lying on one within that max, moves to the
+   * G4-shared row; G22 takes them as excused lines. G3 never asks the piece to cover them.
+   */
+  sharedWallsByBlock?: Record<string, PtMm[][]>;
+  /** (iii) G4-shared: the size's own printed ink, per block with a declared shared line. */
+  sharedOwnInkByBlock?: Record<string, PtMm[][]>;
   /**
    * G3's denominator (M7): the stretches of the walls this block uses, cut at junctions of the
    * source chain topology — never trimmed by the written line. Absent for a block = its
@@ -3514,6 +3576,8 @@ export type StageName =
   | 'outline-page'
   | 'shared-outline-page'
   | 'corner-preview'
+  /** (iii) side stage: the lines one click declares shared (`collinearChains`), with their keys. */
+  | 'shared-line-preview'
   /** A9 side stage: page thumbnails + stats for the AI page-role call (invalidates nothing). */
   | 'render-pages'
   | 'write';
@@ -3522,6 +3586,18 @@ export type StageName =
 export type StageIO = {
   'outline-page': { in: Pick<PagePose, 'file' | 'page'>; out: Blob | null };
   'shared-outline-page': { in: { seed: SeedId; key: string }; out: Blob | null };
+  'shared-line-preview': {
+    /** The lines within the click's reach, with their distance to it (mm, on the drawn preview). */
+    in: { seed: SeedId; near: { id: ChainId; d: number }[] };
+    out: {
+      chains: ChainId[];
+      keys: string[];
+      sheet: number;
+      straight: boolean;
+      /** Collinear chains left out because they lie outside the piece's rings. */
+      outside: number;
+    } | null;
+  };
   'corner-preview': {
     in: Extract<PieceEdit, { kind: 'corner' }>;
     out: import('./pieces/ink-contour/corner').CornerPreview;
@@ -3659,6 +3735,12 @@ export type StageIO = {
     out: {
       seeds: Seed[];
       families: PieceFamily[];
+      /**
+       * (iii) Each `shared-line` edit as this chain set reads it (index = its order among the
+       * shared-line edits): the chains its keys found, and the keys no line answers now — shown at
+       * the piece ("line no longer found"), never applied to another line.
+       */
+      sharedLines?: SharedLineState[];
       /** D6: the pieces read across the tile sheets (copies, alternatives, splits); null = one sheet. */
       sheets?: SheetPieces | null;
       /**
@@ -3700,6 +3782,7 @@ export type StageIO = {
       | 'seedLabels'
       | 'seedTexts'
       | 'seedAts'
+      | 'sharedLines'
     >;
     out: SemanticsOutput;
   };

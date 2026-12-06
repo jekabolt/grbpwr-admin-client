@@ -178,6 +178,7 @@ export function editSeeds(e: PieceEdit): SeedId[] {
     case 'not-a-piece':
     case 'reseed':
     case 'wall-override':
+    case 'shared-line':
       return [e.seed];
     case 'bridge':
       return e.seed != null ? [e.seed] : [];

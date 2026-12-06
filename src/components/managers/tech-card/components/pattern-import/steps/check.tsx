@@ -51,6 +51,7 @@ import {
   itemsLabel,
   piecesToConfirm,
   rowCounts,
+  sharedLabel,
   worstFirst,
   worstLabel,
   type PieceToConfirm,
@@ -74,6 +75,7 @@ const CHECK: Record<GateCheckId, { what: string; fix: WizardStep | null }> = {
   'G2-square': { what: '100 mm probe square', fix: null },
   'G3-coverage': { what: 'cut line follows the drawn walls', fix: 'pieces' },
   'G4-hausdorff': { what: 'distance to the drawn walls', fix: 'pieces' },
+  'G4-shared': { what: 'stretches on a line declared shared', fix: 'pieces' },
   'G5-features': { what: 'notches, drills, one grainline', fix: 'meaning' },
   'G6-offset': { what: 'allowance offset is clean', fix: 'meaning' },
   'G7-overview': { what: 'matches the overview page', fix: 'scale' },
@@ -897,6 +899,7 @@ function ConfirmPieces({
           <Text size='micro' component='p'>
             {r.identity} - {name(r.identity)}: {itemsLabel(rowCounts(r))}
             {worstLabel(r) && ` · ${worstLabel(r)}`}
+            {sharedLabel(r) && ` · ${sharedLabel(r)}`}
           </Text>
           <span className='flex flex-col gap-0.5'>
             {worstFirst(r.items).map((x, i) => (

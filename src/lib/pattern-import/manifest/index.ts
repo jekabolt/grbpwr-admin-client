@@ -41,6 +41,7 @@ import {
   REPLAY_MAX,
   REPLAY_VALUE_MAX,
   type AbsentSize,
+  type ManifestSharedLine,
   type CheckConfirmation,
   type AutopilotAssumption,
   type AutopilotRecord,
@@ -303,6 +304,7 @@ const GATE_CHECK_IDS = new Set([
   'G2-square',
   'G3-coverage',
   'G4-hausdorff',
+  'G4-shared',
   'G5-features',
   'G6-offset',
   'G7-overview',
@@ -1039,6 +1041,7 @@ export function validateManifest(x: unknown): ConversionManifest {
   const passport = readPassportDigest(x.passport);
   const replay = validateReplay(x.replay);
   const absentSizes = validateAbsentSizes(x.absentSizes);
+  const sharedLines = validateSharedLines(x.sharedLines);
   const confirmations = readConfirmations(x.confirmations);
   return {
     v: MANIFEST_VERSION,
@@ -1054,6 +1057,7 @@ export function validateManifest(x: unknown): ConversionManifest {
     pieces,
     blocks,
     ...(absentSizes ? { absentSizes } : {}),
+    ...(sharedLines ? { sharedLines } : {}),
     ...(confirmations ? { confirmations } : {}),
     source,
     gate,
@@ -1085,6 +1089,41 @@ function validateAbsentSizes(x: unknown): AbsentSize[] | undefined {
       token: a.token,
       why: a.why,
       ...(a.reason ? { reason: a.reason } : {}),
+    };
+  });
+}
+
+/**
+ * (iii) The operator's shared lines (`sharedLines`, optional), rebuilt from validated fields; an
+ * entry that does not validate fails the manifest — the record of what G4 was told to accept.
+ */
+function validateSharedLines(x: unknown): ManifestSharedLine[] | undefined {
+  if (x === undefined) return undefined;
+  if (!Array.isArray(x)) fail('sharedLines', 'not an array');
+  return x.map((a, i) => {
+    const p = `sharedLines[${i}]`;
+    if (!isObj(a)) fail(p, 'not an object');
+    if (!isStr(a.identity) || !a.identity) fail(`${p}.identity`, 'empty');
+    if (typeof a.sheet !== 'number' || !Number.isInteger(a.sheet))
+      fail(`${p}.sheet`, 'not an integer');
+    if (!Array.isArray(a.keys) || !a.keys.length || !a.keys.every((k) => isStr(k) && !!k))
+      fail(`${p}.keys`, 'not a list of line keys');
+    if (!Array.isArray(a.sizes)) fail(`${p}.sizes`, 'not an array');
+    const sizes = a.sizes.map((z: unknown, j: number) => {
+      if (!isObj(z) || !isStr(z.token) || !z.token) fail(`${p}.sizes[${j}].token`, 'empty');
+      const mm = z.mm;
+      if (mm !== null && (typeof mm !== 'number' || !Number.isFinite(mm) || mm < 0))
+        fail(`${p}.sizes[${j}].mm`, 'not a length or null');
+      return { token: z.token as string, mm: mm as number | null };
+    });
+    if (a.stale !== undefined && (!Array.isArray(a.stale) || !a.stale.every((k) => isStr(k))))
+      fail(`${p}.stale`, 'not a list of line keys');
+    return {
+      identity: a.identity,
+      sheet: a.sheet,
+      keys: [...(a.keys as string[])],
+      sizes,
+      ...(a.stale?.length ? { stale: [...(a.stale as string[])] } : {}),
     };
   });
 }

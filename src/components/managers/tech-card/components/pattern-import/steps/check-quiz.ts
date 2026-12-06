@@ -175,6 +175,7 @@ export const CHECK_ASK: Record<GateCheckId, string> = {
   'G2-square': 'probe square is off',
   'G3-coverage': 'cut line leaves walls',
   'G4-hausdorff': 'cut line too far',
+  'G4-shared': 'cut line on a line declared shared',
   'G5-features': 'notches or grain off',
   'G6-offset': 'allowance offset broken',
   'G7-overview': 'overview page differs',

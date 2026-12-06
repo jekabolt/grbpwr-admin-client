@@ -213,6 +213,7 @@ export function buildManifest(
     pieces: specs.map(manifestPiece),
     blocks: blocks.map((b) => manifestBlock(b, contourSigCap(blocks.length))),
     ...(absent.length ? { absentSizes: absent } : {}),
+    ...(job.sharedLines?.length ? { sharedLines: job.sharedLines.map((l) => ({ ...l })) } : {}),
     ...(job.confirmations?.length
       ? { confirmations: job.confirmations.map(confirmationForManifest) }
       : {}),

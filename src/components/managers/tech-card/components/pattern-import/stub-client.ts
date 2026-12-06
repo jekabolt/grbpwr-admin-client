@@ -66,6 +66,7 @@ const LATENCY: Record<StageName, number> = {
   'outline-page': 0,
   'shared-outline-page': 0,
   'corner-preview': 0,
+  'shared-line-preview': 0,
   'render-pages': 400,
   write: 1200,
 };
@@ -191,6 +192,7 @@ export function createStubClient(): ImportClient {
           // A9: the stub has no pages to draw (the fixture wizard asks no AI page roles)
           case 'outline-page':
           case 'shared-outline-page':
+          case 'shared-line-preview':
             return null;
           case 'corner-preview':
             return { own: [], handles: [], error: 'No printed marks available.' };
