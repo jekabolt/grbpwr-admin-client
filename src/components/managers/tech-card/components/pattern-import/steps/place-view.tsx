@@ -6,7 +6,7 @@
 // green = what the PDF prints for this size (the raw `printedInk`), grey = the other sizes.
 // Also here: the 12 mm picture of one place (the check step's grid) and where a gate place (the
 // written frame) lies on the sheet.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, GroupLabel, Text } from 'ui';
 import type {
   DraftScope,
@@ -18,6 +18,7 @@ import type {
 } from 'lib/pattern-import/types';
 import { apply, invert } from 'lib/pattern-import/adapters/raster/affine';
 import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
+import { shownBase } from 'lib/pattern-import/pieces/accept-outline';
 import { segNearest } from 'lib/pattern-import/pieces/geom';
 import type { ImportSessionApi } from '../use-import-session';
 import { Fold, Panel } from '../ui-bits';
@@ -25,6 +26,7 @@ import { SHEET_INK } from '../sheet-viewport';
 import { CornerReview } from './corner-review';
 import { linesNear } from './line-pick';
 import { remarkLines } from './outline-reasons';
+import { answersOnPiece } from './grade-reask';
 
 type Session = ImportSessionApi['session'];
 
@@ -274,8 +276,8 @@ function Silhouette({ ring, at }: { ring: readonly PtMm[]; at: PtMm }) {
 }
 
 /** The legend under the window's picture (and over the check step's grid). */
-export function PlaceLegend({ extra }: { extra?: string }) {
-  const swatch = (color: string, width: number, opacity = 1) => (
+export function PlaceLegend({ extra, mode }: { extra?: string; mode?: 'place' | 'issue' }) {
+  const swatch = (color: string, width: number, opacity = 1, dash?: string) => (
     <svg width={18} height={6} aria-hidden>
       <line
         x1={0}
@@ -285,11 +287,22 @@ export function PlaceLegend({ extra }: { extra?: string }) {
         stroke={color}
         strokeWidth={width}
         strokeOpacity={opacity}
+        strokeDasharray={dash}
       />
     </svg>
   );
+  // b9 (B): the window has ONE legend — the editor's own lines (the outline now, the proposal)
+  // are named here in the same words, not in a second paragraph under the picture
   const items: [React.ReactNode, string][] = [
-    [swatch(SHEET_INK.ink, 1.6), 'goes into the file'],
+    mode === 'issue'
+      ? [swatch(SHEET_INK.red, 1.6, 1, '5 4'), 'the outline now — not confirmed']
+      : [swatch(SHEET_INK.ink, 1.6), 'goes into the file'],
+    ...(mode
+      ? ([[swatch(SHEET_INK.blue, 1.6), 'proposed change — not saved']] as [
+          React.ReactNode,
+          string,
+        ][])
+      : []),
     [swatch(SHEET_INK.green, 4, 0.6), 'printed in the PDF for this size'],
     [swatch(SHEET_INK.source, 1), 'printed for other sizes'],
     [
@@ -349,6 +362,13 @@ export function PlaceWindow({
 }) {
   const p = places[Math.min(Math.max(index, 0), places.length - 1)];
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  // b9 (A): one tool at a time — while one is open the others step aside
+  const [tool, setTool] = useState<'corner' | 'shared' | null>(null);
+  useEffect(() => setTool(null), [p?.key]);
+  const onCornerTool = useCallback(
+    (on: boolean) => setTool((t) => (on ? 'corner' : t === 'corner' ? null : t)),
+    [],
+  );
   const c = p
     ? api.session.pieces?.families
         .find((f) => f.seed === p.seed)
@@ -360,7 +380,16 @@ export function PlaceWindow({
     ? placeOutline(c) ?? (p?.issue ? (c.operatorSection ?? c.cornerBase)?.points : undefined)
     : undefined;
   const busy = !!api.session.busy;
-  const remarks = c?.operatorAccepted?.guard.issues ?? c?.guard?.issues ?? [];
+  const reasks = p
+    ? answersOnPiece(api.session.semantics?.gradeAsks, api.inputs.gradeAnswers, p.seed)
+    : 0;
+  // the remarks of the outline the window shows: on Pieces a held size opens on its assembly
+  // (or the operator's section), so its places and its remarks come from that one outline
+  const remarks =
+    (p?.issue && c ? shownBase(c, undefined)?.guard.issues : undefined) ??
+    c?.operatorAccepted?.guard.issues ??
+    c?.guard?.issues ??
+    [];
   const n = places.length;
   const columns = left
     ? 'minmax(0,min(300px,24%)) minmax(0,1fr) minmax(0,min(340px,30%))'
@@ -391,13 +420,16 @@ export function PlaceWindow({
               : { place: p.at })}
             commit={commit}
             actionsSlot={slot}
+            windowed
+            toolsHidden={tool === 'shared'}
+            onTool={onCornerTool}
           />
         ) : (
           <Text size='micro' component='p'>
             This size has no written outline to mend here.
           </Text>
         )}
-        <PlaceLegend />
+        <PlaceLegend mode={p?.issue ? 'issue' : 'place'} />
       </Panel>
       <Panel title='your decision' bodyClassName='flex min-h-0 flex-col gap-3 overflow-y-auto p-2'>
         <span className='flex flex-col gap-1'>
@@ -455,7 +487,21 @@ export function PlaceWindow({
         <span className='flex flex-col gap-1'>
           <GroupLabel>mend it here</GroupLabel>
           <div ref={setSlot} data-place-tools='' className='flex flex-col gap-2' />
-          {c && p && <SharedLineTool api={api} candidate={c} commit={commit} />}
+          {/* b9 (answer 1): a save changes the piece's outline, and its grade questions are keyed
+              by that outline — say before the save that they will be asked again */}
+          {reasks > 0 && (tool || p?.issue) && (
+            <Text size='micro' component='p' role='note' data-testid='place-reasks'>
+              {`Saving re-asks ${reasks} ${reasks === 1 ? 'answer' : 'answers'} about this piece`}
+            </Text>
+          )}
+          {c && p && tool !== 'corner' && (
+            <SharedLineTool
+              api={api}
+              candidate={c}
+              commit={commit}
+              onArm={(on) => setTool(on ? 'shared' : null)}
+            />
+          )}
         </span>
         <span className='flex flex-col gap-2'>
           <GroupLabel>or</GroupLabel>
@@ -512,10 +558,12 @@ function SharedLineTool({
   api,
   candidate: c,
   commit,
+  onArm,
 }: {
   api: ImportSessionApi;
   candidate: PieceCandidate;
   commit: (edits: PieceEdit[]) => void;
+  onArm?: (on: boolean) => void;
 }) {
   const [armed, setArmed] = useState(false);
   const [pending, setPending] = useState<{
@@ -558,12 +606,14 @@ function SharedLineTool({
     };
   }, [armed, previews, api, c.seed]);
   const arm = () => {
+    onArm?.(!armed);
     setArmed(!armed);
     setPending(null);
     setSay(armed ? null : 'click the straight printed line this size shares with others');
   };
   const confirm = () => {
     if (!pending || !family) return;
+    onArm?.(false);
     setArmed(false);
     setPending(null);
     setSay(null);

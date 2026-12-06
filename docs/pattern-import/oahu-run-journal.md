@@ -488,3 +488,26 @@ Known limits:
   under load, not a regression.
 
 - 6 Dec (5a, finding, no rule): a closed outline that cuts off part of a piece is caught only by G8-monotone (area/perimeter across sizes). G3/G4 measure the cut against the walls it was built from, so a dropped part has no walls in `cand.walls`; the pieces guard does not compare areas. For stage 6/8.
+
+## 5a screens, b9's return (6 Dec)
+
+- A place edit asks the piece's grade questions again (by design, not narrowed: b9). On Oahu the
+  route through points on BP 00-0, saved from Check, returned 3 questions of BP (two lone notches
+  in 18-20 and «notches differ by size?»). Cause: every grade key ends in the piece's geometry
+  hash (`semantics/grade-shape.ts` `geo`; the lone-notch key also carries the edge and place). The
+  window now says «Saving re-asks N answers about this piece» before the save; the question asked
+  again puts the earlier answer first, says «you answered: …», and highlights it — the operator
+  still presses it. R3 above is another mechanism (`legendRevOf` / `liveAnswers` drop every answer
+  of the old scope): it stays a finding for stage 6.
+- The mended BP 00-0 spot stays 2.4 mm from the print: the route follows the size's marks, and
+  between two marks it is straight — the route's own measure says the longest gap between its
+  marks is 4.1 mm, and the spot sits in that gap. The tile now says «mended by you · still 2.4 mm
+  from the print».
+- Harrington: the DXF rule (geometry byte-identical, manifest only in time fields and `seen`) is
+  not verified — there is no reference on the same operator path (r8 is old code). Oahu is the
+  proof of the rule.
+- Finding for stage 6 (not fixed): Harrington's first pieces question lists «piece 1…7» and
+  «Piece 3 · –» without names, though the cutting list reads.
+- Finding for stage 6: in «draw a stretch» the open outline's free ends are not marked on the
+  sheet (Leah, dashed print): the tool was not shown by mouse on a real gap. Mark them only from
+  the open outline's existing trace (no new detection).

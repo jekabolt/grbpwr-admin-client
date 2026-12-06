@@ -37,6 +37,15 @@ type Props = {
   commit?: (edits: PieceEdit[]) => void;
   /** The place window's right column: the tools and their status are rendered there. */
   actionsSlot?: HTMLElement | null;
+  /**
+   * Inside the place window (5a): its column says «keep it» and its legend names the lines, so the
+   * editor drops its own «Accept current outline» and its own legend (b9, 6 Dec: 2, B).
+   */
+  windowed?: boolean;
+  /** Another tool of the window is open: this editor's tool buttons step aside (b9 A). */
+  toolsHidden?: boolean;
+  /** Tells the window a tool of this editor is open. */
+  onTool?: (on: boolean) => void;
 };
 
 type Proposal = {
@@ -91,6 +100,9 @@ function CornerEditor({
   place,
   commit,
   actionsSlot,
+  windowed,
+  toolsHidden,
+  onTool,
 }: Props & { draftKey: string }) {
   const saved = api.inputs.cornerDrafts?.[draftKey];
   const sizeLayers = useMemo(
@@ -116,6 +128,8 @@ function CornerEditor({
   const [routeMode, setRouteMode] = useState(false);
   const [routeFrom, setRouteFrom] = useState<PtMm>();
   const [routeTo, setRouteTo] = useState<PtMm>();
+  const toolOn = routeMode || pointsOpen;
+  useEffect(() => onTool?.(toolOn), [toolOn, onTool]);
   const preview = useRef(api.previewCorner);
   preview.current = api.previewCorner;
   const both = useMemo(
@@ -410,7 +424,8 @@ function CornerEditor({
   };
   return (
     <div className='grid min-w-0 gap-2'>
-      {both && (
+      {/* in the window «keep it» accepts the assembly: the fill is not offered beside it there */}
+      {both && !windowed && (
         <div className='flex gap-2'>
           {['Assembly', 'Fill'].map((label, i) => (
             <Button
@@ -514,42 +529,53 @@ function CornerEditor({
             </p>
           )}
           <div className='flex flex-wrap gap-2'>
-            <Button
-              variant='secondary'
-              size='xs'
-              aria-pressed={pointsOpen}
-              disabled={!!api.session.busy || (pointsOpen && busy)}
-              onClick={() => {
-                if (pointsOpen && after) {
-                  saveDraft();
-                  setSlot(null);
-                } else if (pointsOpen || !manual) {
+            {/* a place shows one tool at a time: the others step aside while it is open (b9 A) */}
+            {!(place && (routeMode || toolsHidden)) && (
+              <Button
+                variant='secondary'
+                size='xs'
+                aria-pressed={pointsOpen}
+                disabled={!!api.session.busy || (pointsOpen && busy)}
+                onClick={() => {
+                  if (pointsOpen && after) {
+                    saveDraft();
+                    setSlot(null);
+                  } else if (pointsOpen || !manual) {
+                    reset();
+                    setManual(!pointsOpen);
+                  }
+                  setPointsOpen(!pointsOpen);
+                }}
+              >
+                {pointsOpen
+                  ? place
+                    ? 'Cancel'
+                    : after
+                      ? 'Use suggested stroke'
+                      : 'Back to suggested stroke'
+                  : 'Adjust corner points'}
+              </Button>
+            )}
+            {!(place && (pointsOpen || toolsHidden)) && (
+              <Button
+                variant='secondary'
+                size='xs'
+                aria-pressed={routeMode}
+                disabled={!!api.session.busy}
+                onClick={() => {
                   reset();
-                  setManual(!pointsOpen);
-                }
-                setPointsOpen(!pointsOpen);
-              }}
-            >
-              {pointsOpen
-                ? after
-                  ? 'Use suggested stroke'
-                  : 'Back to suggested stroke'
-                : 'Adjust corner points'}
-            </Button>
-            <Button
-              variant='secondary'
-              size='xs'
-              aria-pressed={routeMode}
-              disabled={!!api.session.busy}
-              onClick={() => {
-                reset();
-                setPointsOpen(false);
-                setManual(false);
-                setRouteMode(!routeMode);
-              }}
-            >
-              {routeMode ? 'Back to suggested stroke' : 'Route through points'}
-            </Button>
+                  setPointsOpen(false);
+                  setManual(false);
+                  setRouteMode(!routeMode);
+                }}
+              >
+                {routeMode
+                  ? place
+                    ? 'Cancel'
+                    : 'Back to suggested stroke'
+                  : 'Route through points'}
+              </Button>
+            )}
             {!!gestures.length && (
               <Button
                 variant='secondary'
@@ -590,7 +616,7 @@ function CornerEditor({
             </div>
           )}
           <div className='flex flex-wrap gap-2'>
-            {(manual || gestures.length > 0 || saved) && (
+            {!place && (manual || gestures.length > 0 || saved) && (
               <Button
                 variant='secondary'
                 size='xs'
@@ -600,26 +626,29 @@ function CornerEditor({
                 {draftSaved ? 'Draft saved' : 'Save draft'}
               </Button>
             )}
-            {saved && !draftSaved && (
+            {!place && saved && !draftSaved && (
               <Button variant='secondary' size='xs' onClick={resumeDraft}>
                 Resume saved draft
               </Button>
             )}
-            {saved && (
+            {!place && saved && (
               <Button variant='secondary' size='xs' onClick={discardDraft}>
                 Discard draft
               </Button>
             )}
-            {(!place || routeMode || manual) && (
+            {(!place || ((routeMode || manual) && enabled)) && (
               <Button variant='main' size='xs' disabled={!enabled || previewing} onClick={confirm}>
                 {place
                   ? 'Save the mended line'
                   : result?.localOnly
                     ? 'Save section'
-                    : 'Confirm outline'}
+                    : windowed
+                      ? 'Use the suggested line'
+                      : 'Confirm outline'}
               </Button>
             )}
-            {!place && (
+            {/* in the window «the cut is right — keep it» is this same edit: one button, not two */}
+            {!place && !windowed && (
               <Button
                 variant={previewing ? 'main' : 'secondary'}
                 size='xs'
@@ -644,6 +673,7 @@ function CornerEditor({
         </div>,
       )}
       <OutlineCanvas
+        legendOutside={windowed}
         fileInk={!!place}
         issueWidthMm={place ? 36 : undefined}
         sheet={api.session.sheet}
@@ -667,7 +697,7 @@ function CornerEditor({
             : undefined
         }
       />
-      {!place && (
+      {!place && !windowed && (
         <p>
           Red dashed: current outline of size {sizeLabel}
           {previewing ? ' — this is what will be saved.' : '.'}
@@ -677,7 +707,9 @@ function CornerEditor({
             : ` No confirmed printed stroke of size ${sizeLabel} is available here — compare the red outline with the source PDF ("Source only").`}
         </p>
       )}
-      {!place && <WarningList issues={base.guard.issues} title='Warnings on this outline' />}
+      {!place && !windowed && (
+        <WarningList issues={base.guard.issues} title='Warnings on this outline' />
+      )}
     </div>
   );
 }

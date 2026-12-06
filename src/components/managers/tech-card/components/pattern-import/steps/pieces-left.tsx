@@ -6,7 +6,11 @@
 import { useState } from 'react';
 import { Button, GroupLabel, Text } from 'ui';
 import type { PieceCandidate, PieceEdit, PieceFamily } from 'lib/pattern-import/types';
-import { acceptOutlineEdit, waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
+import {
+  acceptOutlineEdit,
+  shownBase,
+  waitsForOperator,
+} from 'lib/pattern-import/pieces/accept-outline';
 import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
 import { exportedRanks, type ImportSessionApi } from '../use-import-session';
 import { PlaceWindow, type PlaceView } from './place-view';
@@ -30,7 +34,8 @@ export function piecesLeft(session: Session): LeftItem[] {
 /** What is wrong, in a line or two: the size's own remarks, else why it has no cut. */
 function wrongWords(c: PieceCandidate): string[] {
   if (c.outcome === 'closed' && c.guard?.status === 'held') {
-    const lines = remarkLines(c.guard.issues ?? []);
+    // the remarks of the outline «keep it» accepts and the window shows (`shownBase`)
+    const lines = remarkLines(shownBase(c, undefined)?.guard.issues ?? c.guard.issues ?? []);
     return lines.length ? lines : ['the outline check held this outline'];
   }
   if (c.outcome === 'tiny')
@@ -152,19 +157,45 @@ export function leftPlaces(it: LeftItem, name: string, size: string): PlaceView[
         why: ['Held by the outline check', wrongWords(c).join(' · ')],
       },
     ];
-  return locs.map((l, i) => ({
-    key: `${it.key}/${l.issue}`,
-    seed: c.seed,
-    rank: c.rank,
-    at: issues[l.issue].at,
-    piece: name,
-    size,
-    why: [
-      l.label,
-      `${wrongWords(c).join(' · ')}${locs.length > 1 ? ` · place ${i + 1} of ${locs.length}` : ''}`,
-    ],
-    issue: { index: l.issue, related: l.indices.filter((j) => j !== l.issue) },
-  }));
+  // b9 (B): the headline is THIS place's remark in the same plain words as the list, not the
+  // check's label; the size's other remarks are in the window's fold, a held size's line says
+  // which place of how many, an open size keeps why it has no cut
+  const held = c.outcome === 'closed' && c.guard?.status === 'held';
+  return locs.map((l, i) => {
+    const own = remarkLines(l.indices.map((j) => issues[j])).join(' · ');
+    const which = locs.length > 1 ? `place ${i + 1} of ${locs.length} on this size` : '';
+    return {
+      key: `${it.key}/${l.issue}`,
+      seed: c.seed,
+      rank: c.rank,
+      at: issues[l.issue].at,
+      piece: name,
+      size,
+      why: [
+        own.charAt(0).toUpperCase() + own.slice(1),
+        held
+          ? which || 'the only place on this size'
+          : [wrongWords(c).join(' · '), which].filter(Boolean).join(' · '),
+      ],
+      issue: { index: l.issue, related: l.indices.filter((j) => j !== l.issue) },
+    };
+  });
+}
+
+/**
+ * «The cut is right — keep it» on the pieces step: the held outline accepted as it is — the one
+ * `accept-outline` edit of that size (an earlier one replaced). Null when nothing closed is there
+ * to accept. On Check the same button only marks the spot kept and writes no edit (check-board).
+ */
+export function keepOnPieces(edits: readonly PieceEdit[], c: PieceCandidate): PieceEdit[] | null {
+  const accept = acceptOutlineEdit(c, undefined);
+  if (!accept) return null;
+  return [
+    ...edits.filter(
+      (e) => !(e.kind === 'accept-outline' && e.seed === c.seed && e.rank === c.rank),
+    ),
+    accept,
+  ];
 }
 
 /** The window on the pieces step: keep = accept the held outline as it is (the same edit). */
@@ -191,15 +222,8 @@ export function PiecesPlaceWindow({
       index={index}
       onIndex={setIndex}
       onKeep={() => {
-        const c = item.candidate;
-        const accept = acceptOutlineEdit(c, undefined);
-        if (accept)
-          send([
-            ...api.inputs.edits.filter(
-              (e) => !(e.kind === 'accept-outline' && e.seed === c.seed && e.rank === c.rank),
-            ),
-            accept,
-          ]);
+        const edits = keepOnPieces(api.inputs.edits, item.candidate);
+        if (edits) send(edits);
         onBack();
       }}
       onBack={onBack}

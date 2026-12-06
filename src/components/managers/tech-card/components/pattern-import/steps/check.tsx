@@ -70,6 +70,7 @@ import {
 } from './check-quiz';
 import { writtenTokens } from '../write-storage';
 import { CheckBoard } from './check-board';
+import { earlierAnswer, earlierFirst } from './grade-reask';
 
 const CHECK: Record<GateCheckId, { what: string; fix: WizardStep | null }> = {
   'G1-roundtrip': { what: 'reads back through the card parser', fix: null },
@@ -480,7 +481,15 @@ export function CheckStep({
       tip = fresh.question;
       const refusal = sem ? gradeRefusal(sem, fresh) : null;
       const sent = inputs.gradeAnswers?.[fresh.key] ?? null;
-      answers = gradeChoices(fresh, refusal ? sent : null).map((c) => (
+      // asked again after the piece's outline changed: the earlier answer first, said, not pressed
+      const earlier = earlierAnswer(inputs.gradeAnswers, fresh.key);
+      // the highlight (a hint, never a press) goes to the earlier answer, not to the guess
+      answers = earlierFirst(
+        gradeChoices(fresh, refusal ? sent : null).map((c) =>
+          earlier ? { ...c, suggested: c.answer === earlier } : c,
+        ),
+        earlier,
+      ).map((c) => (
         <span key={c.answer} className='flex flex-col items-stretch gap-0.5'>
           <Button
             {...ask('check-grade', c.suggested && !done)}
@@ -494,6 +503,11 @@ export function CheckStep({
           >
             {c.label}
           </Button>
+          {earlier === c.answer && (
+            <Text size='micro' variant='label' component='p' data-testid='grade-earlier'>
+              you answered: {c.label}
+            </Text>
+          )}
           {refusal && sent === c.answer && (
             <Text size='micro' variant='label' component='p' data-testid='grade-refused'>
               {refusal}

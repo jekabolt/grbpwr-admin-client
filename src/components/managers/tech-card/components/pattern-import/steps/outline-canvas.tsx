@@ -80,6 +80,11 @@ type Props = {
   fileInk?: boolean;
   /** The first view's width around `issue`, mm (52 when not given). */
   issueWidthMm?: number;
+  /**
+   * The place window's own legend names the colours (b9 B): the caption only says which sizes are
+   * drawn, without a second set of colour words.
+   */
+  legendOutside?: boolean;
 };
 
 type Camera = PtMm & { width: number };
@@ -171,6 +176,7 @@ function Drawing({
   onDrag,
   fileInk = false,
   issueWidthMm = 52,
+  legendOutside,
 }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -637,13 +643,24 @@ function Drawing({
       </svg>
       <p className='text-small text-labelColor' role='status'>
         {isolated
-          ? [
-              `Target ${sizeLayers.target.label} (green)`,
-              neighbors && sizeLayers.smaller && `Smaller ${sizeLayers.smaller.label} (dark gray)`,
-              neighbors && sizeLayers.larger && `Larger ${sizeLayers.larger.label} (light gray)`,
-            ]
-              .filter(Boolean)
-              .join(' · ')
+          ? legendOutside
+            ? [
+                `This size ${sizeLayers.target.label}`,
+                neighbors &&
+                  (sizeLayers.smaller || sizeLayers.larger) &&
+                  `other sizes drawn: ${[sizeLayers.smaller?.label, sizeLayers.larger?.label].filter(Boolean).join(', ')}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : [
+                `Target ${sizeLayers.target.label} (green)`,
+                neighbors &&
+                  sizeLayers.smaller &&
+                  `Smaller ${sizeLayers.smaller.label} (dark gray)`,
+                neighbors && sizeLayers.larger && `Larger ${sizeLayers.larger.label} (light gray)`,
+              ]
+                .filter(Boolean)
+                .join(' · ')
           : editingWithoutLayer
             ? 'Size marks only'
             : sourcePage

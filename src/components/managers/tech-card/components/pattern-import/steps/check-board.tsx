@@ -117,10 +117,29 @@ function spotsOf(
 /** What a picture's caption says the place is. */
 const STATE_WORD = {
   kept: 'kept as it is ✓',
-  mended: 'mended ✓ · measured again',
+  mended: 'mended by you ✓',
   opened: 'looked at',
 } as const;
 type SpotState = keyof typeof STATE_WORD;
+
+/**
+ * «The cut is right — keep it» on Check: the spot is marked kept (it is `seen` in the manifest)
+ * and the next spot nobody opened yet opens. It writes no edit — the outline stays as written;
+ * on the pieces step the same button accepts the held outline (`keepOnPieces`). Returns the key
+ * opened next, null when none is left after this one.
+ */
+export function keepSpot(
+  state: Map<string, SpotState>,
+  keys: readonly string[],
+  key: string,
+  at: number,
+): string | null {
+  state.set(key, 'kept');
+  const next = keys.findIndex((k, i) => i > at && !state.has(k));
+  if (next < 0) return null;
+  state.set(keys[next], 'opened');
+  return keys[next];
+}
 
 export function CheckBoard({
   api,
@@ -329,13 +348,13 @@ export function CheckBoard({
             redraw();
           }}
           onKeep={(v) => {
-            memo.state.set(v.key, 'kept');
-            const next = pictured.findIndex((s, i) => i > editing && !stateOf(s));
-            if (next < 0) memo.editing = null;
-            else {
-              memo.state.set(pictured[next].key, 'opened');
-              memo.editing = { identity: selected.identity, key: pictured[next].key };
-            }
+            const next = keepSpot(
+              memo.state,
+              pictured.map((s) => s.key),
+              v.key,
+              editing,
+            );
+            memo.editing = next ? { identity: selected.identity, key: next } : null;
             redraw();
           }}
           onBack={() => {
@@ -491,7 +510,13 @@ export function CheckBoard({
                   {s.view?.decided && (
                     <span className='text-micro text-labelColor'>{s.view.decided}</span>
                   )}
-                  {st && <span className='text-micro'>{STATE_WORD[st]}</span>}
+                  {st && (
+                    <span className='text-micro'>
+                      {st === 'mended' && s.mm != null
+                        ? `mended by you · still ${s.mm} mm from the print`
+                        : STATE_WORD[st]}
+                    </span>
+                  )}
                 </span>
               </Button>
             );

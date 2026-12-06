@@ -2679,6 +2679,16 @@ export function PiecesStep({
 
   // ── 5a: what is left, and the place window on one of them ──
   const left = piecesLeft(session);
+  // b9 (C): an open «left» row shows only its own actions under its card — the queue's other
+  // question (another piece, another size) and the held-sizes summary wait until it is closed
+  const leftItem = left.find((it) => it.key === leftOpen);
+  const hideActive =
+    !!leftItem &&
+    !(
+      active?.kind === 'region' &&
+      active.seed === leftItem.family.seed &&
+      active.rank === leftItem.candidate.rank
+    );
   const titleOf = (seed: number) =>
     out.seeds.find((x) => x.id === seed)?.text?.text || `piece ${nameOf(seed)}`;
   const lookingAt = looking ? left.find((it) => it.key === looking) : undefined;
@@ -3340,7 +3350,7 @@ export function PiecesStep({
               }
             />
           )}
-          {!selected?.sharedOutline && heldSizes.length > 0 && (
+          {!selected?.sharedOutline && heldSizes.length > 0 && !leftItem && (
             <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
               <Text size='micro' component='span'>
                 sizes to check
@@ -3474,7 +3484,7 @@ export function PiecesStep({
             </div>
           )}
           {/* the active question: its title, its picture, and only its own answers */}
-          {active && (
+          {active && !hideActive && (
             <div
               data-ask-zone
               {...ask(ASK_KEY.region, activeCand?.outcome === 'leak' && !activeTouch)}

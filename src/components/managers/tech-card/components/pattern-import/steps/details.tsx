@@ -58,6 +58,7 @@ import {
   gradeRefusal,
   openGradeAsks,
 } from './details-grade';
+import { earlierAnswer, earlierFirst } from './grade-reask';
 import {
   ConfirmStrip,
   OutlineQuestion,
@@ -1851,11 +1852,12 @@ export function DetailsStep({
     } else if (p.kind === 'grade' && p.grade) {
       const g = p.grade;
       const refusal = gradeRefusal(sem, g);
+      const earlier = earlierAnswer(inputs.gradeAnswers, g.key);
       why = 'the export goes on as drawn either way; the answer is written to the passport';
       answers = (
         <span className='flex flex-col items-stretch gap-1.5'>
           <GradeSizes ask={g} spec={gradeSpecOf(g)} />
-          {gradeAnswerChoices(g).map((c) => (
+          {earlierFirst(gradeAnswerChoices(g), earlier).map((c) => (
             <span key={c.label} className='flex flex-col items-stretch gap-0.5'>
               <Button
                 variant='secondary'
@@ -1867,6 +1869,11 @@ export function DetailsStep({
               >
                 {c.label}
               </Button>
+              {earlier === c.answer && (
+                <Text size='micro' variant='label' component='p' data-testid='grade-earlier'>
+                  you answered: {c.label}
+                </Text>
+              )}
               {/* a refused all / none: why, quietly, under the answer that was refused */}
               {refusal && inputs.gradeAnswers?.[g.key] === c.answer && (
                 <Text size='micro' variant='label' component='p' data-testid='grade-refused'>
