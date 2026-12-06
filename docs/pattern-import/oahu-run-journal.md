@@ -541,3 +541,4 @@ Known limits:
   where the known tooth sits is inside the cut, not on it. A proxy over the other sizes' cuts
   finds 110 stretches, all ≤ 0.11 mm deep — line crossings of nested sizes, not excursions.
   No tool built.
+- Process (7 Dec): src was edited twice while a driver ran (palto, MDF207); snapshots predate the edits (hmr off). Not to repeat.
