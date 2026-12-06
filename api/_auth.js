@@ -37,6 +37,17 @@ export function authBackend(env = process.env) {
     .replace(/\/+$/, '');
 }
 
+/** Workspace slugs whose admins may spend the Vercel functions' keys (env ADMIN_AUTH_WORKSPACES, default grbpwr). */
+export function allowedWorkspaces(env = process.env) {
+  const raw = String(env.ADMIN_AUTH_WORKSPACES || 'grbpwr');
+  return new Set(
+    raw
+      .split(',')
+      .map((v) => v.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
 /**
  * 'ok' | 'unauthorized' | 'unavailable'. `fetchImpl` and `now` are test seams.
  */
@@ -65,6 +76,23 @@ export async function checkAdminToken(
   }
   if (resp.status === 401 || resp.status === 403) return 'unauthorized';
   if (!resp.ok) return 'unavailable';
+
+  // A live token is not enough: the OpenRouter key is grbpwr's, so only grbpwr's workspace (or the
+  // single-tenant backend, which reports no workspace) may spend it. Another team's token, or a
+  // read-only workspace, is refused; their AI goes through the backend router and its monthly cap.
+  let body;
+  try {
+    body = await resp.json();
+  } catch {
+    return 'unavailable';
+  }
+  const ws = body && typeof body === 'object' ? body.workspace : undefined;
+  if (ws) {
+    const slug = String(ws.slug || '').trim().toLowerCase();
+    if (!allowedWorkspaces(env).has(slug) || ws.readOnly === true || ws.read_only === true) {
+      return 'unauthorized';
+    }
+  }
 
   if (accepted.size >= AUTH_CACHE_MAX) accepted.clear();
   accepted.set(key, now() + AUTH_CACHE_TTL_MS);

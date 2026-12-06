@@ -153,23 +153,42 @@ test('a yes is remembered for a minute, a no is not remembered', async () => {
   assert.equal(calls.length, 4);
 });
 
-test('anonymous GET /media-proxy → 401 before any upstream fetch', async () => {
+test('GET /media-proxy stays open without a token (the public pattern viewer has none)', async () => {
   const res = fakeRes();
-  await mediaProxy(
-    { method: 'GET', headers: {}, query: { url: 'https://files.grbpwr.com/a.webp' } },
-    res,
-    { auth: { env: ENV, fetchImpl: whoami('good') } },
-  );
-  assert.equal(res.statusCode, 401);
-});
-
-test('signed-in GET /media-proxy passes the door (a bad url is then the proxy’s own 400)', async () => {
-  const res = fakeRes();
-  await mediaProxy(
-    { method: 'GET', headers: { 'grpc-metadata-authorization': 'Bearer good' }, query: {} },
-    res,
-    { auth: { env: ENV, fetchImpl: whoami('good') } },
-  );
+  await mediaProxy({ method: 'GET', headers: {}, query: {} }, res);
   assert.equal(res.statusCode, 400);
   assert.equal(res.body, 'Invalid url');
+});
+
+function whoamiWorkspace(workspace) {
+  return async () => new Response(JSON.stringify({ account: {}, workspace }), { status: 200 });
+}
+
+test('a live token of another team is refused', async () => {
+  const deps = { env: ENV, fetchImpl: whoamiWorkspace({ slug: 'x7-test', readOnly: false }) };
+  assert.equal(await checkAdminToken('t1', deps), 'unauthorized');
+});
+
+test('a read-only grbpwr workspace is refused', async () => {
+  const deps = { env: ENV, fetchImpl: whoamiWorkspace({ slug: 'grbpwr', readOnly: true }) };
+  assert.equal(await checkAdminToken('t2', deps), 'unauthorized');
+});
+
+test('grbpwr workspace and the single-tenant backend (no workspace) pass', async () => {
+  assert.equal(
+    await checkAdminToken('t3', { env: ENV, fetchImpl: whoamiWorkspace({ slug: 'GRBPWR' }) }),
+    'ok',
+  );
+  assert.equal(
+    await checkAdminToken('t4', { env: ENV, fetchImpl: whoamiWorkspace(undefined) }),
+    'ok',
+  );
+});
+
+test('ADMIN_AUTH_WORKSPACES widens the list', async () => {
+  const env = { ...ENV, ADMIN_AUTH_WORKSPACES: 'grbpwr, x7-test' };
+  assert.equal(
+    await checkAdminToken('t5', { env, fetchImpl: whoamiWorkspace({ slug: 'x7-test' }) }),
+    'ok',
+  );
 });
