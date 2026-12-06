@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react';
-import { GroupLabel, Section, Text } from 'ui';
+import { Link } from 'react-router-dom';
+import { Section, Text } from 'ui';
 
 import privacy from './legal/privacy.md?raw';
 import terms from './legal/terms.md?raw';
@@ -43,22 +44,42 @@ function Para({ children }: { children: ReactNode }) {
 export function LegalPage({ doc }: { doc: keyof typeof DOCS }) {
   const blocks = parseLegal(DOCS[doc]);
   const title = blocks.find((b) => b.kind === 'title');
+  const headings = blocks.flatMap((block, index) =>
+    block.kind === 'head' ? [{ id: `${doc}-${index}`, text: block.text }] : [],
+  );
   return (
     <main className='lk-article lk-legal'>
-      <h1>{title?.kind === 'title' ? title.text : doc}</h1>
-      <Section className='lk-article-content'>
-        <div className='flex flex-col gap-3'>
+      <header className='lk-page-heading'>
+        <h1>{title?.kind === 'title' ? title.text : doc}</h1>
+        <Link to={doc === 'terms' ? '/privacy' : '/terms'}>
+          {doc === 'terms' ? 'Read the privacy notice' : 'Read the terms of use'}
+        </Link>
+      </header>
+      <div className='lk-reading-layout'>
+        <nav className='lk-reading-index' aria-label='Document contents'>
+          <details open>
+            <summary>On this page</summary>
+            <ul>
+              {headings.map(({ id, text }) => (
+                <li key={id}>
+                  <Link to={`#${id}`}>{text}</Link>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </nav>
+        <Section className='lk-legal-document'>
           {blocks.map((b, i) => {
             if (b.kind === 'title') return null;
             if (b.kind === 'head')
               return (
-                <GroupLabel key={i} className='pt-3 [&_*]:normal-case'>
+                <h2 key={i} id={`${doc}-${i}`}>
                   {b.text}
-                </GroupLabel>
+                </h2>
               );
             if (b.kind === 'list')
               return (
-                <ul key={i} className='flex max-w-[42rem] list-disc flex-col gap-1 pl-5'>
+                <ul key={i} className='list-disc pl-5'>
                   {b.items.map((it) => (
                     <li key={it}>
                       <Text size='reading' component='span'>
@@ -70,8 +91,8 @@ export function LegalPage({ doc }: { doc: keyof typeof DOCS }) {
               );
             return <Para key={i}>{plain(b.text)}</Para>;
           })}
-        </div>
-      </Section>
+        </Section>
+      </div>
     </main>
   );
 }

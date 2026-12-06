@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import { writeAuthToken } from 'api/auth-headers';
 import type { ListMyTeamsResponse, TeamRef } from 'api/proto-http/auth';
+import { EntryPage } from 'components/public-site/entry-page';
 import { goToUrl, teamUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -249,17 +250,15 @@ export function NewTeam({ session }: { session: RootSession }) {
 
   if (step === 'logo')
     return (
-      <AuthSheet
-        side={
-          <AccountSide
-            title='Create a workspace'
-            email={data?.email ?? ''}
-            onLogOut={first ? () => void logOut() : undefined}
-          />
+      <EntryPage
+        mode='new'
+        title='Workspace profile'
+        description='Add your studio details and logo.'
+        accountAction={
+          first ? <SheetLink onClick={() => void logOut()}>Log out</SheetLink> : undefined
         }
       >
         <LogoStep
-          title='Create workspace'
           logo={logo}
           onLogo={setLogo}
           bad={bad}
@@ -275,13 +274,12 @@ export function NewTeam({ session }: { session: RootSession }) {
           }}
           onSend={() => void send()}
         />
-      </AuthSheet>
+      </EntryPage>
     );
 
   return (
-    <AuthSheet side={<AccountSide title='Create a workspace' email={data?.email ?? ''} />}>
+    <EntryPage mode='new'>
       <SheetForm
-        title='Workspace details'
         note={error}
         onSubmit={() => {
           if (!ready) return;
@@ -313,10 +311,10 @@ export function NewTeam({ session }: { session: RootSession }) {
             )
           }
         >
-          <SheetSubmit disabled={!ready}>continue</SheetSubmit>
+          <SheetSubmit disabled={!ready}>Continue</SheetSubmit>
         </SheetFoot>
       </SheetForm>
-    </AuthSheet>
+    </EntryPage>
   );
 }
 

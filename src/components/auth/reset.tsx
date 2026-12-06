@@ -1,4 +1,5 @@
 import { authService } from 'api/api';
+import { EntryPage } from 'components/public-site/entry-page';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -6,9 +7,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { clearHash, hashParam, isRefusal } from './api-error';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
 import {
-  AuthSheet,
   PasswordInput,
-  RootSide,
   SheetFoot,
   SheetForm,
   SheetInput,
@@ -39,9 +38,12 @@ export function ResetPassword() {
   const send = async () => {
     if (!/.+@.+/.test(email.trim()) || busy) return;
     setBusy(true);
+    setNote('');
     try {
       await authService.RequestPasswordReset({ email: email.trim() });
       setStep('code');
+    } catch {
+      setNote('Could not send the code. Try again.');
     } finally {
       setBusy(false);
     }
@@ -73,13 +75,11 @@ export function ResetPassword() {
     }
   };
 
-  const side = <RootSide mode='login' />;
-
   if (step === 'email')
     return (
-      <AuthSheet side={side}>
-        <SheetForm title='reset password' onSubmit={send}>
-          <SheetRow label='email'>
+      <EntryPage mode='reset'>
+        <SheetForm note={note} onSubmit={send}>
+          <SheetRow label='Email address' htmlFor='email'>
             <SheetInput
               type='email'
               name='email'
@@ -92,17 +92,21 @@ export function ResetPassword() {
           </SheetRow>
           <SheetFoot>
             <SheetSubmit disabled={!/.+@.+/.test(email.trim())} loading={busy}>
-              send code
+              Send code
             </SheetSubmit>
           </SheetFoot>
         </SheetForm>
-      </AuthSheet>
+      </EntryPage>
     );
 
   if (step === 'code')
     return (
-      <AuthSheet side={side}>
-        <SheetForm title='reset password' note={wrong ? 'wrong code' : undefined}>
+      <EntryPage
+        mode='reset'
+        title='Check your email'
+        description='Enter the code from your password reset email.'
+      >
+        <SheetForm note={wrong ? 'wrong code' : undefined}>
           <SheetRow label='sent to'>
             <SheetValue onChange={() => setStep('email')}>{email}</SheetValue>
           </SheetRow>
@@ -129,18 +133,22 @@ export function ResetPassword() {
             <span />
           </SheetFoot>
         </SheetForm>
-      </AuthSheet>
+      </EntryPage>
     );
 
   return (
-    <AuthSheet side={side}>
-      <SheetForm title='new password' note={note} onSubmit={save}>
+    <EntryPage
+      mode='reset'
+      title='Choose a new password'
+      description='Use at least eight characters.'
+    >
+      <SheetForm note={note} onSubmit={save}>
         {!!email && (
           <SheetRow label='email'>
             <SheetValue>{email}</SheetValue>
           </SheetRow>
         )}
-        <SheetRow label='password'>
+        <SheetRow label='New password' htmlFor='password'>
           <PasswordInput
             value={password}
             onChange={setPassword}
@@ -151,10 +159,10 @@ export function ResetPassword() {
         </SheetRow>
         <SheetFoot>
           <SheetSubmit disabled={password.length < 8} loading={busy}>
-            save
+            Save password
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>
-    </AuthSheet>
+    </EntryPage>
   );
 }

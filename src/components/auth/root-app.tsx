@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { clearAuthToken, readAuthToken } from 'api/auth-headers';
 import { HelpCenter, Landing, OurStory } from 'components/public-site/pages';
-import { Pricing } from 'components/public-site/pricing';
+import { Pricing, PricingPlan } from 'components/public-site/pricing';
 import { PublicSite } from 'components/public-site/site-shell';
 import { SnackBar } from 'components/shell/snackbar';
-import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useMemo } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 
 import { LegalPage } from './legal-page';
@@ -21,11 +21,12 @@ import { MY_TEAMS_KEY, MyTeams, NewTeam, OAuthReturn, type RootSession } from '.
 export default function RootApp() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [signedIn, setSignedIn] = useState(() => !!readAuthToken());
+  // Login and verification write the token before navigating. Read it with the route so
+  // the old /signup render cannot redirect to /new while sign-in is landing on /.
+  const signedIn = !!readAuthToken();
 
   const onSignedIn = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: MY_TEAMS_KEY });
-    setSignedIn(true);
     navigate('/', { replace: true });
   }, [navigate, queryClient]);
 
@@ -34,7 +35,6 @@ export default function RootApp() {
       out: (to) => {
         clearAuthToken();
         queryClient.removeQueries({ queryKey: MY_TEAMS_KEY });
-        setSignedIn(false);
         navigate(to, { replace: true });
       },
     }),
@@ -56,6 +56,7 @@ export default function RootApp() {
         />
         <Route path='/overview' element={publicPage(<Landing signedIn={signedIn} />)} />
         <Route path='/pricing' element={publicPage(<Pricing />)} />
+        <Route path='/pricing/:plan' element={publicPage(<PricingPlan />)} />
         <Route path='/help' element={publicPage(<HelpCenter signedIn={signedIn} />)} />
         <Route path='/our-story' element={publicPage(<OurStory signedIn={signedIn} />)} />
         <Route

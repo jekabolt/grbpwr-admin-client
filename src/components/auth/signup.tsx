@@ -1,4 +1,5 @@
 import { authService, authServiceWith } from 'api/api';
+import { EntryPage } from 'components/public-site/entry-page';
 import { writeAuthToken } from 'api/auth-headers';
 import { goToUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
@@ -18,12 +19,9 @@ import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep } from './logo-step';
 import { ProviderButtons } from './providers';
 import {
-  AccountSide,
   AgreeRow,
-  AuthSheet,
   AwaitingApproval,
   PasswordInput,
-  RootSide,
   SheetFoot,
   SheetForm,
   SheetInput,
@@ -146,9 +144,12 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
     );
   if (step === 'logo')
     return (
-      <AuthSheet side={<RootSide mode='signup' />}>
+      <EntryPage
+        mode='signup'
+        title='Workspace profile'
+        description='Add your studio details and logo.'
+      >
         <LogoStep
-          title='Workspace details'
           logo={logo}
           onLogo={setLogo}
           bad={bad}
@@ -164,7 +165,7 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
           }}
           onSend={() => void send()}
         />
-      </AuthSheet>
+      </EntryPage>
     );
   return (
     <SignUpForm
@@ -204,8 +205,8 @@ function SignUpForm({
     agreed;
 
   return (
-    <AuthSheet side={<RootSide mode='signup' />}>
-      <SheetForm title='Workspace details' note={note} onSubmit={() => ready && onNext(slug)}>
+    <EntryPage mode='signup'>
+      <SheetForm note={note} onSubmit={() => ready && onNext(slug)}>
         <ProviderButtons fields={() => ({ target: 'signin' })} />
         <SheetRow label='Workspace name' htmlFor='team'>
           <SheetInput
@@ -240,10 +241,10 @@ function SignUpForm({
           />
         </SheetRow>
         <SheetFoot left={<AgreeRow checked={agreed} onChange={(v) => set({ agreed: v })} />}>
-          <SheetSubmit disabled={!ready}>continue</SheetSubmit>
+          <SheetSubmit disabled={!ready}>Continue</SheetSubmit>
         </SheetFoot>
       </SheetForm>
-    </AuthSheet>
+    </EntryPage>
   );
 }
 
@@ -280,8 +281,8 @@ function ConfirmCode({
 
   if (awaiting !== null) return <AwaitingApproval slug={awaiting} email={email} />;
   return (
-    <AuthSheet side={<AccountSide title='Confirm your email' email={email.trim()} />}>
-      <SheetForm title='confirm email' note={wrong ? 'wrong code' : undefined}>
+    <EntryPage mode='confirm'>
+      <SheetForm note={wrong ? 'wrong code' : undefined}>
         <SheetRow label='sent to'>
           <SheetValue onChange={onChangeEmail}>{email}</SheetValue>
         </SheetRow>
@@ -300,7 +301,7 @@ function ConfirmCode({
           <span />
         </SheetFoot>
       </SheetForm>
-    </AuthSheet>
+    </EntryPage>
   );
 }
 
@@ -353,12 +354,11 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
   };
 
   return (
-    <AuthSheet side={<RootSide mode='signup' />}>
-      <SheetForm
-        title='confirm email'
-        note={state === 'expired' ? 'link expired' : undefined}
-        onSubmit={resend}
-      >
+    <EntryPage
+      mode='confirm'
+      description='Request a new code if your confirmation link has expired.'
+    >
+      <SheetForm note={state === 'expired' ? 'link expired' : undefined} onSubmit={resend}>
         <SheetRow label='Email address'>
           {known ? (
             <SheetValue>{known}</SheetValue>
@@ -383,6 +383,6 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>
-    </AuthSheet>
+    </EntryPage>
   );
 }

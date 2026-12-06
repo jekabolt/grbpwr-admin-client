@@ -1,14 +1,13 @@
 import { authService } from 'api/api';
 import { writeAuthToken } from 'api/auth-headers';
+import { EntryPage } from 'components/public-site/entry-page';
 import { type ChangeEvent, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { isRefusal } from './api-error';
 import { ProviderButtons } from './providers';
 import {
-  AuthSheet,
   PasswordInput,
-  RootSide,
   SheetFoot,
   SheetForm,
   SheetInput,
@@ -51,8 +50,8 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
   };
 
   return (
-    <AuthSheet side={<RootSide mode='login' />}>
-      <SheetForm title='Log in' note={note} onSubmit={signIn}>
+    <EntryPage mode='login'>
+      <SheetForm note={note} onSubmit={signIn}>
         <ProviderButtons fields={() => ({ target: 'signin' })} />
         <SheetRow label='Email or username' htmlFor='email'>
           <SheetInput
@@ -88,6 +87,6 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>
-    </AuthSheet>
+    </EntryPage>
   );
 }

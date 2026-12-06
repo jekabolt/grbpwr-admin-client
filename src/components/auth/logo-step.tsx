@@ -72,7 +72,7 @@ export function LogoStep({
   onBack,
   onSend,
 }: {
-  title: string;
+  title?: string;
   logo: PickedLogo | null;
   onLogo: (logo: PickedLogo | null) => void;
   /** The picture was refused (here or by the server's `bad_logo`): the square turns red. */

@@ -28,7 +28,7 @@ export function SheetForm({
   onSubmit,
   children,
 }: {
-  title: string;
+  title?: string;
   note?: string;
   noteTone?: 'warn' | 'mut' | 'ok';
   onSubmit?: () => void;
@@ -38,9 +38,14 @@ export function SheetForm({
     <Section
       title={title}
       headerClassName='[&_*]:normal-case'
-      className='min-w-0'
+      className='lk-sheet-form min-w-0'
       action={note ? <HeaderNote tone={noteTone}>{note}</HeaderNote> : undefined}
     >
+      {!title && note && (
+        <p className='lk-sheet-note' role='alert'>
+          {note}
+        </p>
+      )}
       {onSubmit ? (
         <form
           noValidate
@@ -73,7 +78,7 @@ export function SheetRow({
   return (
     <Row
       className={cn(
-        'grid grid-cols-1 gap-1 py-2 sm:grid-cols-[6rem_minmax(0,1fr)] sm:gap-3 [&>span:last-child]:min-w-0',
+        'lk-sheet-row grid grid-cols-1 gap-1 py-2 sm:grid-cols-[6rem_minmax(0,1fr)] sm:gap-3 [&>span:last-child]:min-w-0',
         top ? 'items-start sm:[&>span:first-child]:pt-1' : 'items-center',
       )}
       label={
@@ -94,7 +99,7 @@ export function SheetRow({
 
 export function SheetFoot({ left, children }: { left?: ReactNode; children: ReactNode }) {
   return (
-    <div className='flex flex-wrap items-center justify-between gap-3 pt-1.5'>
+    <div className='lk-sheet-foot flex flex-wrap items-center justify-between gap-3 pt-1.5'>
       {left ?? <span />}
       {children}
     </div>
