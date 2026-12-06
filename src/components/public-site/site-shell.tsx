@@ -12,6 +12,7 @@ import { Button } from 'ui';
 import mark from './lekalo-mark.svg';
 import lockup from './lekalo-lockup-white.svg';
 import './site.css';
+import './public-pages.css';
 
 export const CONTACT = 'hello@lekalo.studio';
 
