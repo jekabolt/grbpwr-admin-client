@@ -99,13 +99,27 @@ const d2 = (a: PtMm, b: PtMm) => Math.hypot(a.x - b.x, a.y - b.y);
 /** The same stored point, no tolerance. */
 const same = (a: PtMm, b: PtMm) => a.x === b.x && a.y === b.y;
 
-/** The longest blank of the size's own dash, with the dash-train tolerance; snap with no rhythm. */
-export function ownBlankMm(set: Pick<ChainSet, 'classes'>, run: SizeRun, rank: number): number {
+/**
+ * The longest blank of the size's own dash, with the dash-train tolerance; snap with no rhythm.
+ * `declared`: with no recovered rhythm, the dash the file declares for the size (auto-mend: Leah's
+ * lines carry only a declared dash; «участок» keeps reading the recovered one alone).
+ */
+export function ownBlankMm(
+  set: Pick<ChainSet, 'classes'>,
+  run: SizeRun,
+  rank: number,
+  declared = false,
+): number {
   const size = run.sizes.find((s) => s.rank === rank);
   const cls = size && set.classes.find((c) => c.id === size.classId);
   const motif = cls?.evidence.find((e) => e.kind === 'recovered-motif');
+  const dash = declared ? cls?.evidence.find((e) => e.kind === 'declared-dash') : undefined;
   const blanks =
-    motif && 'motif' in motif ? (motif.motif as number[]).filter((_, i) => i % 2 === 1) : [];
+    motif && 'motif' in motif
+      ? (motif.motif as number[]).filter((_, i) => i % 2 === 1)
+      : dash && 'dash' in dash
+        ? (dash.dash as number[]).filter((_, i) => i % 2 === 1)
+        : [];
   if (!blanks.length) return PATIMPORT.snapMm;
   const b = Math.max(...blanks);
   return b + DASH_TRAIN.gapTolMm + DASH_TRAIN.gapTolRel * b;

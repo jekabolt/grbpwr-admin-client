@@ -1,4 +1,6 @@
 import { pairedGlyphCorner } from './paired-glyph-corner';
+import { autoMend } from './auto-mend';
+import { shownBase } from '../accept-outline';
 import { symbolicRectangle } from './symbolic-rectangle';
 import { restoreNativePolygon } from './native-polygon';
 import { ringSelfIntersects } from 'lib/fusing-dxf/spline';
@@ -815,7 +817,25 @@ export function selectPrintedContours(
           }
         }
       }
-      return replayCornerChoices({ ...c, cornerBase: base }, sheet, set, run, pages, edits);
+      const replayed = replayCornerChoices(
+        { ...c, cornerBase: base },
+        sheet,
+        set,
+        run,
+        pages,
+        edits,
+      );
+      // 6f, 8 Dec: the program's own mends on the shown outline; a size they leave clean takes the
+      // usual way of a printed-marks assembly the guard judges ready
+      const mended = autoMend(graded, replayed, sheet, set, run, pages, edits);
+      if (mended === replayed) return replayed;
+      const shown = shownBase(mended, undefined);
+      if (size && shown?.guard.status === 'ready' && mended.cornerBase === shown) {
+        const result = accept(c, { source: 'printed-marks', points: shown.points });
+        if (result.guard?.status === 'ready')
+          return { ...result, programMends: mended.programMends };
+      }
+      return mended;
     });
     return reviewed.some((c, i) => c !== graded.candidates[i])
       ? { ...graded, candidates: reviewed, monotone: isMonotone(reviewed) }

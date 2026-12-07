@@ -14,6 +14,7 @@
 // cm; the gate converts at its boundary and nowhere else.
 
 import type { FoundLine } from './pieces/stretch';
+import type { Fault } from './pieces/guard/geometry';
 import type { PieceDTO } from 'lib/nesting/types';
 import type { GarmentPassport, PassportDigest } from './passport/types';
 import type { SheetAnswer, SheetLegend, SheetPieces } from './pieces/sheets';
@@ -1277,6 +1278,12 @@ export type PieceCandidate = {
    */
   operatorPatches?: PtMm[][];
   /**
+   * 6f, 8 Dec: the places the program mended on its own on the shown outline
+   * (pieces/ink-contour/auto-mend). Shown on Check, each can be undone (PieceEdit 'mend-undo');
+   * their stretches are marked in the DXF as the operator's are, the author being the program.
+   */
+  programMends?: ProgramMend[];
+  /**
    * 5a: the operator's place edits on this size that did not lie on the outline when the pieces
    * were made again (pieces/ink-contour/corner `applyPlaceEdits`): `edit` = index in the edits,
    * `error` = the worker's reason (the first), or that an earlier edit on the size was refused.
@@ -1701,6 +1708,19 @@ export type FillPiecesFn = (
   progress?: Progress,
 ) => PieceFamily[];
 
+/** A place the program mended itself (pieces/ink-contour/auto-mend): the fault `kind` (`mm`) at
+ *  `at`, how far the cut moved and along how long a stretch (`patch`, sheet mm), and what it stood
+ *  on where it leaves the print: the size's own print, or the neighbours' shape. */
+export type ProgramMend = {
+  kind: Fault['kind'];
+  at: PtMm;
+  mm?: number;
+  shiftMm: number;
+  lenMm: number;
+  witness: 'print' | 'shape';
+  patch: PtMm[];
+};
+
 export type PieceEdit =
   | { kind: 'shared-outline'; seed: SeedId; key: string }
   /**
@@ -1768,6 +1788,18 @@ export type PieceEdit =
    * is closed the usual way. `undo` puts it back. No stroke is ever dropped by length, angle or motif.
    */
   | { kind: 'stroke-out'; seed: SeedId; rank: number; stroke: string; undo?: true }
+  /**
+   * Check: the program's mend at the place `at` (fault `fault`) taken back — the place is a question
+   * to the operator again. `undo` takes the taking-back back (the mend applies again).
+   */
+  | {
+      kind: 'mend-undo';
+      seed: SeedId;
+      rank: number;
+      fault: ProgramMend['kind'];
+      at: PtMm;
+      undo?: true;
+    }
   /**
    * «Участок»: one gap of a found line (`key`) closed from the run end `from` to the run start
    * `to` by `pts` (sheet mm, `from` … `to`): along a printed line, straight, by hand, or in the shape
