@@ -209,3 +209,28 @@ export function worstWords(remarks: readonly Fault[]): string | null {
   const more = remarks.length > 1 ? ` · ${remarks.length} remarks` : '';
   return `${faultWords[w.kind]}${w.mm != null ? ` ${w.mm.toFixed(1)} mm` : ''}${more}`;
 }
+
+/**
+ * The simplified place window's one sentence (place-window-simple-mockup.html, owner OK 8 Dec):
+ * what is wrong at this place, as a whole sentence — «The cut misses the printed corner by 0.6 mm.»
+ */
+export function placeSentence(f: Pick<Fault, 'kind' | 'mm'> | undefined): string | null {
+  if (!f) return null;
+  const by = f.mm != null ? ` by ${f.mm.toFixed(1)} mm` : '';
+  switch (f.kind) {
+    case 'corner_miss':
+      return `The cut misses the printed corner${by}.`;
+    case 'corner_over':
+      return `The cut runs past the printed corner${by}.`;
+    case 'corner_blind':
+      return 'One side of this corner has no print of this size.';
+    case 'jump':
+      return "The cut runs onto another size's line here.";
+    case 'own':
+      return "The line here is not this size's print.";
+    case 'spur':
+      return `The cut turns back sharply here${f.mm != null ? ` (${f.mm.toFixed(1)} mm)` : ''}.`;
+    case 'jog':
+      return `The cut steps sideways${by}.`;
+  }
+}

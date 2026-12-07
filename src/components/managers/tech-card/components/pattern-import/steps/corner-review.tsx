@@ -60,6 +60,12 @@ type Props = {
   statusSlot?: HTMLElement | null;
   /** Tells the window whether a blue proposal is drawn and whether it can be saved (A2). */
   onProposal?: (shown: boolean, ok: boolean) => void;
+  /**
+   * The simplified window (place-window-simple-mockup.html, owner OK 8 Dec): «Neither — draw it
+   * myself» is the window's link; drawing is the route through points, opened and closed by it.
+   */
+  drawing?: boolean;
+  onDrawing?: (on: boolean) => void;
 };
 
 type Proposal = {
@@ -121,6 +127,8 @@ function CornerEditor({
   primarySlot,
   statusSlot,
   onProposal,
+  drawing,
+  onDrawing,
 }: Props & { draftKey: string }) {
   const saved = api.inputs.cornerDrafts?.[draftKey];
   const sizeLayers = useMemo(
@@ -323,6 +331,37 @@ function CornerEditor({
     setRouteFrom(undefined);
     setRouteTo(undefined);
   };
+  // the window's «draw it myself» is the route through points (one tool, owner 8 Dec)
+  useEffect(() => {
+    if (!windowed || drawing === undefined || drawing === routeMode) return;
+    reset();
+    setPointsOpen(false);
+    setManual(false);
+    setRouteMode(drawing);
+    setMiss(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawing, windowed]);
+  // while drawing: ⌘Z takes the last point back, Esc leaves without saving — caught before the
+  // step's own undo and the wizard's Esc (which asks to discard the import)
+  useEffect(() => {
+    if (!windowed || !routeMode) return;
+    const key = (e: KeyboardEvent) => {
+      const undoKey = (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z';
+      if (!undoKey && e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setMiss(null);
+      if (e.key === 'Escape') {
+        onDrawing?.(false);
+        return;
+      }
+      setProposal(undefined);
+      if (routeTo) setRouteTo(undefined);
+      else setRouteFrom(undefined);
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [windowed, routeMode, routeTo, onDrawing]);
   const raw = proposal?.result;
   const after = useMemo(
     () => (raw?.patch && gestures.length ? deformCornerPath(raw.patch, gestures) : raw?.patch),
@@ -418,7 +457,7 @@ function CornerEditor({
   const routeWaits = routeMode && !(routeFrom && routeTo);
   const refused =
     !busy && !unresolved && !routeWaits && result?.error
-      ? refusalWords(result.error, gestures.length > 0, routeMode)
+      ? refusalWords(result.error, gestures.length > 0, routeMode, windowed)
       : null;
   // where the refused preview fails: the moved section, or the chosen points
   const refusedAt: PtMm[] | undefined = refused
@@ -426,7 +465,9 @@ function CornerEditor({
       ? result?.handles
       : after ?? result?.patch
     : undefined;
-  const primaryOut = !!(windowed && !place && primarySlot);
+  // the window's main answer is the blue line (state 1) or «Save my line» (drawing)
+  const primaryOut = !!(windowed && primarySlot && (!place || routeMode));
+  const points = (routeFrom ? 1 : 0) + (routeTo ? 1 : 0);
   // A7: the marks the route can use; when none lies in the picture on the side still to click,
   // say so and where the nearest one is
   const routeReach =
@@ -537,14 +578,14 @@ function CornerEditor({
           ))}
         </div>
       )}
-      {routeMode && (
+      {routeMode && !windowed && (
         <p>
           Click a printed mark of size {sizeLabel} on each side of the marked stretch, where the
           outline still follows the print. Between them the outline will follow the marks of size{' '}
           {sizeLabel} only.
         </p>
       )}
-      {!unresolved && !routeMode && faultIssue && (
+      {!unresolved && !routeMode && faultIssue && !windowed && (
         <p>
           {
             {
@@ -609,8 +650,15 @@ function CornerEditor({
             // b9, 7 Dec (A4): a preview that cannot be saved says so, marks where on the picture,
             // and says what to do — not a plain line where the hint was
             <div role='alert' data-testid='preview-refused' className='grid gap-0.5'>
-              <p className='font-bold text-error'>{`Cannot be saved: ${refused.reason}`}</p>
-              <p>{`What to do: ${refused.todo}`}</p>
+              {windowed ? (
+                // owner, 8 Dec: one line — what is wrong and what to do
+                <p className='text-error'>{`${refused.reason} — ${refused.todo}`}</p>
+              ) : (
+                <>
+                  <p className='font-bold text-error'>{`Cannot be saved: ${refused.reason}`}</p>
+                  <p>{`What to do: ${refused.todo}`}</p>
+                </>
+              )}
               {result?.remaining != null && !windowed && (
                 <p>{`Preview issues ${base.guard.issues.length} → ${result.remaining}`}</p>
               )}
@@ -643,7 +691,7 @@ function CornerEditor({
               {miss ?? routeReach}
             </p>
           )}
-          {routeMode && result?.route && (
+          {routeMode && result?.route && !windowed && (
             <p role='status' data-route-measure>
               {`Route along the marks of size ${sizeLabel}: ${result.route.mm.toFixed(1)} mm · longest gap between its marks ${result.route.gapMm.toFixed(1)} mm — the most the new stretch can be off its print`}
             </p>
@@ -664,7 +712,7 @@ function CornerEditor({
           )}
           <div className={windowed ? 'contents' : 'flex flex-wrap gap-2'}>
             {/* a place shows one tool at a time: the others step aside while it is open (b9 A) */}
-            {!(place && (routeMode || hideTools)) && (
+            {!windowed && !(place && (routeMode || hideTools)) && (
               <Button
                 variant='secondary'
                 size='xs'
@@ -695,7 +743,7 @@ function CornerEditor({
                     )}
               </Button>
             )}
-            {!(place && (pointsOpen || hideTools)) && (
+            {!windowed && !(place && (pointsOpen || hideTools)) && (
               <Button
                 variant='secondary'
                 size='xs'
@@ -760,7 +808,7 @@ function CornerEditor({
                 </>
               ))}
           </div>
-          {draftSaved && (
+          {draftSaved && !windowed && (
             <p role='status'>Saved in this import. Reopen this issue to continue editing.</p>
           )}
           {pointsOpen && (
@@ -782,7 +830,7 @@ function CornerEditor({
             </div>
           )}
           <div className='flex flex-wrap gap-2'>
-            {!place && (manual || gestures.length > 0 || saved) && (
+            {!place && !windowed && (manual || gestures.length > 0 || saved) && (
               <Button
                 variant='secondary'
                 size='xs'
@@ -792,12 +840,12 @@ function CornerEditor({
                 {draftSaved ? 'Draft saved' : 'Save draft'}
               </Button>
             )}
-            {!place && saved && !draftSaved && (
+            {!place && !windowed && saved && !draftSaved && (
               <Button variant='secondary' size='xs' onClick={resumeDraft}>
                 Resume saved draft
               </Button>
             )}
-            {!place && saved && (
+            {!place && !windowed && saved && (
               <Button variant='secondary' size='xs' onClick={discardDraft}>
                 Discard draft
               </Button>
@@ -857,13 +905,13 @@ function CornerEditor({
         </div>,
       )}
       {primaryOut &&
-        enabled &&
+        (enabled || routeMode) &&
         createPortal(
           <Button
             variant='main'
             size='lg'
             className='w-full !text-left'
-            disabled={previewing || save.saving}
+            disabled={!enabled || previewing || save.saving}
             data-testid='place-use-suggested'
             onClick={confirm}
           >
@@ -871,22 +919,27 @@ function CornerEditor({
               <span aria-hidden className='inline-block w-4 border-t-2 border-warning' />
               {save.saving
                 ? 'Saving…'
-                : toolOn
-                  ? 'Save the mended line'
-                  : result?.localOnly
-                    ? 'Use the blue line for this section'
-                    : 'Use the blue line'}
+                : routeMode
+                  ? 'Save my line'
+                  : toolOn
+                    ? 'Save the mended line'
+                    : result?.localOnly
+                      ? 'Use the blue line for this section'
+                      : 'Use the blue line'}
             </span>
             <span className='block normal-case opacity-70'>
-              {toolOn
-                ? 'The line you mended, checked against the print.'
-                : 'Follows the printed lines to the corner.'}
+              {routeMode
+                ? `${points} ${points === 1 ? 'point' : 'points'}${enabled ? ' · checked against the print' : ''}`
+                : toolOn
+                  ? 'The line you mended, checked against the print.'
+                  : 'Both sides run to their printed corner.'}
             </span>
           </Button>,
           primarySlot,
         )}
       <OutlineCanvas
         legendOutside={windowed}
+        simple={windowed}
         fileInk={!!place}
         issueWidthMm={place ? placeWidthMm ?? 36 : undefined}
         sheet={api.session.sheet}
@@ -909,7 +962,8 @@ function CornerEditor({
             : undefined
         }
         onDrag={
-          after && result && !unresolved && !previewing
+          // in the window a drag moves the picture (owner, 8 Dec)
+          !windowed && after && result && !unresolved && !previewing
             ? (from, to, radiusMm) => {
                 setChecked(undefined);
                 setGestures((old) => [...old, { from, to, radiusMm }]);
@@ -962,6 +1016,7 @@ export function refusalWords(
   error: string,
   dragged: boolean,
   routing = false,
+  windowed = false,
 ): { reason: string; todo: string; at: 'section' | 'points' } {
   const [reason, ...rest] = error.split(/(?<=\.)\s+/);
   const own = rest.join(' ');
@@ -980,11 +1035,15 @@ export function refusalWords(
     reason: clean,
     todo:
       own ||
-      (routing
-        ? 'click other marks, or press «Back to suggested stroke».'
-        : dragged
-          ? 'press «Undo drag», or use «Route through points» to follow the marks of this size.'
-          : 'choose other points, or use «Route through points» to follow the marks of this size.'),
+      (windowed
+        ? routing
+          ? 'click other points of the printed line of this size.'
+          : 'draw it yourself: «Neither — draw it myself».'
+        : routing
+          ? 'click other marks, or press «Back to suggested stroke».'
+          : dragged
+            ? 'press «Undo drag», or use «Route through points» to follow the marks of this size.'
+            : 'choose other points, or use «Route through points» to follow the marks of this size.'),
     at: 'section',
   };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Fault } from 'lib/pattern-import/pieces/guard/geometry';
-import { remarkLines, worstWords } from './outline-reasons';
+import { placeSentence, remarkLines, worstWords } from './outline-reasons';
 
 // Oahu back 30-32 (6 Dec run): the size's own outline check, as the pieces step held it.
 const back3032: Fault[] = [
@@ -25,5 +25,16 @@ describe('5a (c): the remarks of one size in plain words', () => {
     expect(remarkLines([{ kind: 'own', at: { x: 0, y: 0 } }])).toEqual([
       'one stretch whose line is not this size’s',
     ]);
+  });
+});
+
+describe('the simplified place window says what is wrong in one sentence (owner, 8 Dec)', () => {
+  it('a missed corner with its distance', () => {
+    expect(placeSentence({ kind: 'corner_miss', mm: 0.62 })).toBe(
+      'The cut misses the printed corner by 0.6 mm.',
+    );
+  });
+  it('no place, no sentence', () => {
+    expect(placeSentence(undefined)).toBeNull();
   });
 });

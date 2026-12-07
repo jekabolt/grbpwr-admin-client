@@ -94,6 +94,12 @@ type Props = {
    * drawn, without a second set of colour words.
    */
   legendOutside?: boolean;
+  /**
+   * The simplified place window (owner OK, place-window-simple-mockup.html, 8 Dec): no view panel —
+   * the wheel zooms, a drag moves, one «whole piece» link; the cut red dashed, this size's print
+   * green, the other sizes grey, all at once; no caption under the picture.
+   */
+  simple?: boolean;
 };
 
 type Camera = PtMm & { width: number };
@@ -189,6 +195,7 @@ function Drawing({
   fileInk = false,
   issueWidthMm = 52,
   legendOutside,
+  simple = false,
 }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -309,7 +316,7 @@ function Drawing({
   const draggable = !!onDrag && !afterClosed && showAfter && after.length >= 2;
   return (
     <div className='grid gap-2' data-testid='outline-canvas'>
-      <div className='flex flex-wrap items-center gap-1'>
+      <div className={simple ? 'hidden' : 'flex flex-wrap items-center gap-1'}>
         {sizeLayers && (
           <Button
             variant={isolated ? 'main' : 'secondary'}
@@ -551,10 +558,10 @@ function Drawing({
           <BeforeStroke
             points={red}
             fill='none'
-            stroke={fileInk ? SHEET_INK.ink : SHEET_INK.red}
-            strokeWidth={fileInk ? 1.6 : 1.4}
+            stroke={fileInk && !simple ? SHEET_INK.ink : SHEET_INK.red}
+            strokeWidth={fileInk && !simple ? 1.6 : 1.4}
             vectorEffect='non-scaling-stroke'
-            strokeDasharray={fileInk ? undefined : '5 4'}
+            strokeDasharray={fileInk && !simple ? undefined : '5 4'}
           />
         )}
         {showAfter && after.length >= 2 && (!referenceLabel || showReference) && (
@@ -592,7 +599,7 @@ function Drawing({
             vectorEffect='non-scaling-stroke'
           />
         )}
-        {issue && fileInk && (
+        {issue && fileInk && !simple && (
           <circle
             data-outline-place=''
             pointerEvents='none'
@@ -605,7 +612,7 @@ function Drawing({
             vectorEffect='non-scaling-stroke'
           />
         )}
-        {issue && !fileInk && (
+        {issue && (!fileInk || simple) && (
           <g pointerEvents='none' stroke={SHEET_INK.red} fill='none'>
             <circle
               cx={issue.x}
@@ -614,17 +621,19 @@ function Drawing({
               strokeWidth='1.5'
               vectorEffect='non-scaling-stroke'
             />
-            <text
-              x={issue.x + 9 * unit}
-              y={-issue.y - 8 * unit}
-              fontSize={12 * unit}
-              fill={SHEET_INK.red}
-              stroke='white'
-              strokeWidth={3 * unit}
-              paintOrder='stroke'
-            >
-              {issueLabel}
-            </text>
+            {!simple && (
+              <text
+                x={issue.x + 9 * unit}
+                y={-issue.y - 8 * unit}
+                fontSize={12 * unit}
+                fill={SHEET_INK.red}
+                stroke='white'
+                strokeWidth={3 * unit}
+                paintOrder='stroke'
+              >
+                {issueLabel}
+              </text>
+            )}
           </g>
         )}
         {layer !== 'source' && pin && dot(pin, 2 * unit, SHEET_INK.blue)}
@@ -715,7 +724,25 @@ function Drawing({
           </g>
         )}
       </svg>
-      <p className='text-small text-labelColor' role='status'>
+      {simple && (
+        <p className='flex flex-wrap items-center gap-1 text-small text-labelColor'>
+          {'wheel zooms · drag moves'}
+          {whole && (
+            <>
+              {' · '}
+              <Button
+                variant='underline'
+                size='xs'
+                data-testid='place-whole-piece'
+                onClick={() => setCamera(fit(whole))}
+              >
+                {seedPage ? 'whole page' : bounds ? 'whole piece' : 'whole sheet'}
+              </Button>
+            </>
+          )}
+        </p>
+      )}
+      <p className={simple ? 'hidden' : 'text-small text-labelColor'} role='status'>
         {isolated
           ? legendOutside
             ? [
