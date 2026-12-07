@@ -1310,7 +1310,9 @@ export function PiecesStep({
     // the step opened from check / details: the piece it was sent to keeps the view
     const keep = !guided.current && !!focus;
     guided.current = true;
-    if (keep || !viewAt) return;
+    // the sheet pen sets the size it shows: that rank change is not a new question, and dropping
+    // the pen to pan here left its click dead (Tansy, 7 Dec: size 7 after three pens, held rows open)
+    if (keep || !viewAt || (leftPanel?.kind === 'pen' && leftPanel.key === SHEET_PEN)) return;
     jump({ seed: viewAt.seed, rank: viewAt.rank });
     setTool('pan');
     // the same region asked again after an answer (two pieces → a gap) is a new question too
