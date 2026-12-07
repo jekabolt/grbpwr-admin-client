@@ -235,3 +235,25 @@ const sendable = (a: AllowanceDecision | null | undefined): AllowanceDecision =>
         origin: 'default',
         evidence: [],
       };
+
+/**
+ * Details B (6f, 8 Dec): the black answer of a question card is the program's own reading — marked
+ * `data-reading` — and Enter takes it. A card where the program has no reading has none: Enter
+ * takes nothing there.
+ */
+export const READING = { 'data-reading': '' } as const;
+
+const shown = (el: HTMLElement) =>
+  !el.matches(':disabled, [aria-disabled="true"]') && el.getClientRects().length > 0;
+
+/** The program's reading under `root` that Enter takes: the first live one, else null. */
+export function readingControl(
+  root: ParentNode | null,
+  usable: (el: HTMLElement) => boolean = shown,
+): HTMLElement | null {
+  if (!root) return null;
+  return Array.from(root.querySelectorAll<HTMLElement>('[data-reading]')).find(usable) ?? null;
+}
+
+/** The grade answer that is the export as printed: what the program writes without an answer. */
+export const asPrinted = (kind: string) => (kind === 'notch-lone' ? 'only' : 'intended');

@@ -25,7 +25,7 @@ import type {
 import { PATIMPORT } from 'lib/pattern-import/types';
 import { cn } from 'lib/utility';
 import { GrainArrow } from '../../grain-arrow';
-import { readKey, useProgramAnswers } from './details-read';
+import { READING, asPrinted, readKey, readingControl, useProgramAnswers } from './details-read';
 import { DetailsList, countWords, listRows, readLine } from './details-list';
 import {
   BackLink,
@@ -96,7 +96,6 @@ import {
   AnsweredAndGoContext,
   AutopilotOnContext,
   type AnsweredAndGo,
-  firstAsk,
   useAnsweredAndGo,
   useAutoAnswer,
   useLikelySlot,
@@ -397,6 +396,12 @@ export function DetailsStep({
   gradeLive.asked = gradeAsked;
   // Details B (3): Enter takes the open question's first answer, Cmd+Z takes back the last answer
   // (set each render below; a typed field keeps its own keys, a focused button its own Enter)
+  // the open card holds a program reading (read off the DOM after it renders)
+  const [hasReading, setHasReading] = useState(false);
+  useEffect(() => {
+    const has = !!readingControl(cardRef.current);
+    if (has !== hasReading) setHasReading(has);
+  });
   const keys = useRef<{ enter: () => boolean; undo: () => boolean }>({
     enter: () => false,
     undo: () => false,
@@ -879,7 +884,13 @@ export function DetailsStep({
           <ChipRow>
             {lone ? (
               <>
-                <Chip {...ask('details-blocked')} title={lone.label} onClick={pick(lone.key)}>
+                <Chip
+                  {...ask('details-blocked')}
+                  {...(nv.suggested === lone.key ? READING : {})}
+                  selected={nv.suggested === lone.key}
+                  title={lone.label}
+                  onClick={pick(lone.key)}
+                >
                   yes
                 </Chip>
                 <Chip {...ask('details-blocked')} onClick={pick('none')}>
@@ -892,7 +903,8 @@ export function DetailsStep({
                   <Chip
                     key={o.key}
                     {...ask('details-blocked')}
-                    tone={o.key === nv.suggested ? 'attention' : undefined}
+                    {...(o.key === nv.suggested ? READING : {})}
+                    selected={o.key === nv.suggested}
                     title={o.label}
                     onClick={pick(o.key)}
                   >
@@ -917,6 +929,8 @@ export function DetailsStep({
                 <Chip
                   {...ask('details-blocked')}
                   {...hint('name every piece in one click')}
+                  {...READING}
+                  selected
                   onClick={() => answer(nameAll())}
                 >
                   name {plural(bulk.size, 'piece')}
@@ -1043,6 +1057,8 @@ export function DetailsStep({
             <Chip
               {...ask('details-fold-edge')}
               {...hint('unfold on the suggested solid edge')}
+              {...READING}
+              selected
               onClick={() => answer(pickFold(seed, fa.edges[fa.suggested!]))}
             >
               solid edge
@@ -1457,8 +1473,9 @@ export function DetailsStep({
         <Button
           {...ask('details-grain-accept')}
           // every proposal is on screen (left): accepting them is the seen, one-click fix
+          {...READING}
           data-ask-fix=''
-          variant='secondary'
+          variant='main'
           size='xs'
           disabled={busy}
           onClick={() => answer(acceptProposals())}
@@ -1503,10 +1520,11 @@ export function DetailsStep({
                 {...ask('details-blocked')}
                 // the fix opens the overview; there "accept these N" is the fix (nothing unseen)
                 data-ask-fix='details-blocked'
-                variant='secondary'
+                variant='main'
                 size='xs'
                 disabled={busy}
                 title='every proposed grainline on its piece (left), then accept them together'
+                {...READING}
                 onClick={() => setReviewing(true)}
               >
                 all proposed ({props.length})
@@ -1587,10 +1605,11 @@ export function DetailsStep({
             ))}
             <Button
               {...ask('details-confirm')}
-              variant='secondary'
+              variant='main'
               size='xs'
               disabled={busy || !shown.length}
               title='keep every count exactly as listed'
+              {...READING}
               // keep counts as shown: what the file builds now, each still editable
               data-ask-fix=''
               onClick={() => {
@@ -1637,10 +1656,11 @@ export function DetailsStep({
             })}
             <Button
               {...ask('details-confirm')}
-              variant='secondary'
+              variant='main'
               size='xs'
               disabled={busy}
               // keep the names as shown: each stays editable in the table
+              {...READING}
               data-ask-fix=''
               onClick={() => {
                 patchInputs((i) => ({
@@ -1671,10 +1691,11 @@ export function DetailsStep({
               <Button
                 {...ask('details-blocked')}
                 data-ask-fix='details-blocked'
-                variant='secondary'
+                variant={proposals.length >= 2 ? 'main' : 'secondary'}
                 size='xs'
                 disabled={busy}
                 title='every proposed grainline on its piece, then accept them together'
+                {...(proposals.length >= 2 ? READING : {})}
                 onClick={() => setReviewing(true)}
               >
                 all proposed ({proposals.length})
@@ -1696,8 +1717,8 @@ export function DetailsStep({
               <Button
                 {...ask('details-blocked')}
                 // the proposal is drawn dashed on the piece (left): seen, so the one-click fix
-                {...(proposals.length < 2 ? { 'data-ask-fix': 'details-blocked' } : {})}
-                variant='secondary'
+                {...(proposals.length < 2 ? { 'data-ask-fix': 'details-blocked', ...READING } : {})}
+                variant={proposals.length < 2 ? 'main' : 'secondary'}
                 size='xs'
                 disabled={busy}
                 title={`the dashed line on the piece · ${pr.why}`}
@@ -1748,7 +1769,8 @@ export function DetailsStep({
               <Button
                 {...ask('details-blocked')}
                 {...hint('name every piece in one click')}
-                variant='secondary'
+                {...READING}
+                variant='main'
                 size='xs'
                 onClick={() => answer(nameAll())}
               >
@@ -1832,9 +1854,10 @@ export function DetailsStep({
           <Button
             {...ask('details-confirm')}
             {...hint('pick how many per garment')}
+            {...READING}
             // the count as shown: the one-click fix
             data-ask-fix=''
-            variant='secondary'
+            variant='main'
             size='xs'
             disabled={busy}
             onClick={() => {
@@ -1895,9 +1918,10 @@ export function DetailsStep({
           <Button
             {...ask('details-confirm')}
             {...hint('keep the name, or rename it')}
+            {...READING}
             // the name as shown: the one-click fix
             data-ask-fix=''
-            variant='secondary'
+            variant='main'
             size='xs'
             disabled={busy}
             onClick={() => {
@@ -1942,7 +1966,8 @@ export function DetailsStep({
           {earlierFirst(gradeAnswerChoices(g), earlier).map((c) => (
             <span key={c.label} className='flex flex-col items-stretch gap-0.5'>
               <Button
-                variant='secondary'
+                {...(c.answer === asPrinted(g.kind) ? READING : {})}
+                variant={c.answer === asPrinted(g.kind) ? 'main' : 'secondary'}
                 size='xs'
                 disabled={busy}
                 title={c.title}
@@ -2327,9 +2352,11 @@ export function DetailsStep({
             data-testid='details-question'
           >
             {problemCard(active)}
-            <Text size='micro' variant='label' component='p' className='mt-3'>
-              Enter takes the first answer · ⌘Z undoes
-            </Text>
+            {hasReading && (
+              <Text size='micro' variant='label' component='p' className='mt-3'>
+                Enter takes the black answer · ⌘Z undoes
+              </Text>
+            )}
           </div>
         )
       }
@@ -2358,7 +2385,7 @@ export function DetailsStep({
   keys.current = {
     enter: () => {
       if (!active || session.busy) return false;
-      const el = firstAsk(cardRef.current);
+      const el = readingControl(cardRef.current);
       if (!el) return false;
       el.click();
       return true;
