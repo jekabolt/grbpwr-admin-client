@@ -3,6 +3,10 @@ import type { BoxMm, PtMm } from 'lib/pattern-import/types';
 
 export const dist = (a: PtMm, b: PtMm) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Coordinate identity within one micron: two points this close are the same point (float noise of
+ *  a PDF transform), not an ink-width tolerance. */
+export const COORD_IDENTITY_MM = 0.001;
+
 export function retracedTips(ring: PtMm[], count: number) {
   const tips = new Set<number>();
   for (let i = 0; i < count; i++) {

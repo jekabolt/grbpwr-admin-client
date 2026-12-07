@@ -3,9 +3,10 @@ import type { PtMm, PieceFamily, ChainSet, SizeRun } from '../../types';
 import { WorkBudget } from '../../adapters/budget';
 import { arcLengths, bboxOfPts, dist, pointAt, projectOn, subPolyline } from '../grade/vec';
 import { visibleSizeAxes, type GuardPage } from './pdf-ink';
+import { COORD_IDENTITY_MM } from '../geom';
 
 // Coordinate identity within one micron. This is not the ink-width tolerance.
-const epsilon = 0.001;
+const epsilon = COORD_IDENTITY_MM;
 const reach = 12;
 
 function prepareAxis(points: PtMm[]) {

@@ -42,8 +42,8 @@ const page = {
     .slice(0, 2)
     .map((path) => ({ src: path.src, clip: { ...box, maxX: 6 }, pts: path.pts })),
 } as GuardPage;
-function locate(data = set, pages = [page], families = [family], seeds = [seed]) {
-  return locatePrintedFragments(families, seeds, run, data, sheet, pages)[0].candidates[0];
+function locate(data = set, pages = [page], families = [family], seeds = [seed], sh = sheet) {
+  return locatePrintedFragments(families, seeds, run, data, sh, pages)[0].candidates[0];
 }
 describe('reviewing possible size strokes for an open outline', () => {
   it('keeps the original source pen lifts and clips the visible end without changing an open cut', () => {
@@ -82,6 +82,29 @@ describe('reviewing possible size strokes for an open outline', () => {
       classes: [...set.classes, { id: 3, role: 'ignore', chains: [2] }],
       chains: [...set.chains, { ...set.chains[0], id: 2, ranges: [{ path: 2, from: 0, to: 1 }] }],
     } as ChainSet);
+    expect(result.printedFragments).toEqual([
+      [p(1, 2), p(3, 2)],
+      [p(5, 2), p(6, 2)],
+    ]);
+  });
+  it('a stroke the PDF draws twice (copies apart by float noise) enters the fragments once', () => {
+    // 6f, 8 Dec — palto page 13: size 72 drawn in up to five copies; «found» counted each
+    const copy = { id: 5, src: src(5), style: 0, pts: [p(3 + 1e-7, 2 - 4e-7), p(1 - 3e-7, 2)] };
+    const result = locate(
+      {
+        ...set,
+        chains: [{ id: 1, ranges: [...paths, copy].map((r) => ({ path: r.id, from: 0, to: 1 })) }],
+      } as ChainSet,
+      [
+        {
+          ...page,
+          strokes: [...page.strokes, { src: copy.src, clip: { ...box, maxX: 6 }, pts: copy.pts }],
+        } as GuardPage,
+      ],
+      [family],
+      [seed],
+      { ...sheet, paths: [...paths, copy] } as Sheet,
+    );
     expect(result.printedFragments).toEqual([
       [p(1, 2), p(3, 2)],
       [p(5, 2), p(6, 2)],

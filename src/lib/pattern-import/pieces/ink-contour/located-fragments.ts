@@ -11,7 +11,7 @@ import {
   type SizeRun,
   type Sheet,
 } from '../../types';
-import { pointInPoly } from '../geom';
+import { COORD_IDENTITY_MM, pointInPoly } from '../geom';
 import type { GuardPage } from '../guard/pdf-ink';
 
 /** Show possible size strokes in an unambiguously located piece.
@@ -78,8 +78,32 @@ export function locatePrintedFragments(
       return;
     return owner;
   }
+  // A PDF may draw one line several times (palto page 13: size 72 in up to five copies of the same
+  // path, placed through different transforms, so the copies differ by float noise under 1 µm). A
+  // stroke is one stroke however often it is drawn: it enters a size's fragments once.
+  const NOISE_MM = COORD_IDENTITY_MM;
+  const drawn = new Map<string, PtMm[][]>();
+  const cell = (seed: number, label: string, p: PtMm, dx = 0, dy = 0) =>
+    `${seed}|${label}|${Math.round(p.x / NOISE_MM) + dx},${Math.round(p.y / NOISE_MM) + dy}`;
+  const near = (a: PtMm, b: PtMm) =>
+    Math.abs(a.x - b.x) <= NOISE_MM && Math.abs(a.y - b.y) <= NOISE_MM;
+  const sameStroke = (a: PtMm[], b: PtMm[]) =>
+    a.length === b.length &&
+    (a.every((p, i) => near(p, b[i])) || a.every((p, i) => near(p, b[b.length - 1 - i])));
+  function drawnBefore(seed: number, label: string, line: PtMm[]) {
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        if (drawn.get(cell(seed, label, line[0], dx, dy))?.some((l) => sameStroke(l, line)))
+          return true;
+    for (const end of [line[0], line[line.length - 1]]) {
+      const k = cell(seed, label, end);
+      drawn.set(k, [...(drawn.get(k) ?? []), line]);
+    }
+    return false;
+  }
   function add(region: (typeof regions)[number], rank: number, label: string, line: PtMm[]) {
     if (!openRanks.get(region.seed)?.has(rank)) return;
+    if (drawnBefore(region.seed, label, line)) return;
     const bySize = fragments.get(region.seed) ?? new Map<string, PtMm[][]>();
     fragments.set(region.seed, bySize);
     const lines = bySize.get(label);
