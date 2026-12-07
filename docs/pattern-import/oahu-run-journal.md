@@ -570,3 +570,14 @@ Known limits:
 - Oahu / Harrington DXF bytes: not re-run in this window. The changes touch only the paths of
   `sizePens`, `shape-from` and `absent-size` edits, which neither file's reference pass has — a
   code argument, not a measurement.
+
+## 7 Dec 2026 — guard 'not-judged' stops the pieces step (34020cfdc)
+
+- Tansy (75 closed outlines, all 'not-judged'), by mouse, autopilot off: before — the primary
+  says «next», a click coaches to the row, the step stays at pieces; blocker «5 sizes are not
+  checked against the print». Pen on size 4 → 13 ready / 2 held / 56 unchecked, 2 sizes left;
+  pen undo → 75 unchecked. «write size 4 as drawn» → 15 outlines confirmed, 4 sizes wait; its undo
+  → 75 unchecked again. All five confirmed → the row says so per size, the primary is
+  «use 15 pieces». Semantics then carry `notChecked: 'operator'` on 85 of 85 sizes (17 pieces).
+  The check-step row was not reached by mouse: meaning stops on an unrelated question (seed 14,
+  one-size-question). Snapshots: scratchpad tansy/asdrawn2 u0…u7.
