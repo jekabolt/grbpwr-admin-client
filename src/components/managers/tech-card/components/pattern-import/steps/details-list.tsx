@@ -38,11 +38,13 @@ export type ListRow = {
   reads: ProgramRead[];
   /** The operator answered a question here on this run. */
   answered: boolean;
+  /** Holes and inner lines written as marking, in words (null: none). */
+  marks?: string | null;
 };
 
 /** Rows in the order of the pieces; the questions of each keep the queue's order. */
 export function listRows<Q extends ListQ>(
-  pieces: readonly { seed: SeedId; title: string; read: string }[],
+  pieces: readonly { seed: SeedId; title: string; read: string; marks?: string | null }[],
   asks: readonly Q[],
   reads: readonly ProgramRead[],
   answered: ReadonlySet<SeedId>,
@@ -74,6 +76,7 @@ export function DetailsList<Q extends ListQ>({
   onOpen,
   onChange,
   onUndo,
+  onMarks,
 }: {
   file: readonly Q[];
   rows: readonly (ListRow & { asks: Q[] })[];
@@ -88,6 +91,8 @@ export function DetailsList<Q extends ListQ>({
   onOpen: (q: Q | null, seed: SeedId | null) => void;
   onChange: (r: ProgramRead) => void;
   onUndo: () => void;
+  /** «remove» on a row's marks line: the box over what is not part of the piece. */
+  onMarks?: (seed: SeedId) => void;
 }) {
   const [showRead, setShowRead] = useState(false);
   const quiet = (r: ListRow) => !r.asks.length && !r.reads.length && !r.answered;
@@ -121,6 +126,7 @@ export function DetailsList<Q extends ListQ>({
     asks: readonly Q[],
     reads: readonly ProgramRead[],
     answered: boolean,
+    marks?: string | null,
   ) => {
     const open = asked(asks);
     const at = open ? asks.indexOf(open) : -1;
@@ -156,6 +162,22 @@ export function DetailsList<Q extends ListQ>({
               </Text>
             ))}
         </Button>
+        {marks && seed != null && (
+          <span className='flex items-baseline gap-2' data-testid='details-marks-line'>
+            <Text size='micro' variant='label' component='span'>
+              {`${marks} · written as marking · not part of the piece?`}
+            </Text>
+            <Button
+              variant='underline'
+              size='xs'
+              disabled={busy}
+              data-testid='details-marks-remove'
+              onClick={() => onMarks?.(seed)}
+            >
+              remove
+            </Button>
+          </span>
+        )}
         {changeLinks(reads)}
         {answered && !asks.length && (
           <span className='flex items-baseline gap-2'>
@@ -193,7 +215,9 @@ export function DetailsList<Q extends ListQ>({
     <ul className='flex flex-col divide-y divide-hairline' data-testid='details-list'>
       {(file.length > 0 || fileReads.length > 0) &&
         row('file', null, 'All pieces', null, file, fileReads, false)}
-      {shown.map((r) => row(String(r.seed), r.seed, r.title, r.read, r.asks, r.reads, r.answered))}
+      {shown.map((r) =>
+        row(String(r.seed), r.seed, r.title, r.read, r.asks, r.reads, r.answered, r.marks),
+      )}
       {hidden.length > 0 && (
         <li className='flex items-baseline gap-2 py-2'>
           <Text size='micro' variant='label' component='span'>

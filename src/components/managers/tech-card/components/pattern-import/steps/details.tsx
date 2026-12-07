@@ -65,10 +65,9 @@ import {
   chainLines,
   chainsInBox,
   markCount,
-  marksKey,
+  marksLine,
   marksFrame,
   marksOfChains,
-  openMarks,
 } from './details-marks';
 import { ignoredChains } from 'lib/pattern-import/pieces';
 import { earlierAnswer, earlierFirst } from './grade-reask';
@@ -1214,21 +1213,17 @@ export function DetailsStep({
           kind: 'code',
           label: `${pieceWord(f.seed)}: code?`,
         });
-    // b9, 7 Dec: every piece going to the file with holes or inner lines is shown with them —
-    // blocking (the autopilot stops here: no resolver gives `confirmedMarks`); a piece whose card
-    // is past its first answer (kept, removed, boxing) stays listed until «next piece»
-    const marksOpen = new Set(openMarks(sem.pieces, inputs.confirmedMarks).map((p) => p.seed));
+    // 6f, 8 Dec: holes and inner lines are not asked — they go into the piece as marking (layer 8).
+    // Only the operator's «remove» on a piece row opens its box; it is not a question of the step
     for (const seed of new Set(
-      sem.pieces
-        .filter((p) => marksOpen.has(p.seed) || marksModes.of(p.seed).mode !== 'ask')
-        .map((p) => p.seed),
+      sem.pieces.filter((p) => marksModes.of(p.seed).mode === 'box').map((p) => p.seed),
     ))
       if (!taken.has(seed))
         problems.push({
           key: `marks:${seed}`,
           seed,
           kind: 'marks',
-          label: `${pieceWord(seed)}: holes and inner lines on the pattern?`,
+          label: `${pieceWord(seed)}: what is not part of the piece?`,
         });
     // what the footer still asks that no question above carries: said in its own words
     if (!problems.length && api.blocker)
@@ -1414,7 +1409,7 @@ export function DetailsStep({
       className='uppercase tracking-label'
       data-testid='details-count'
     >
-      {countWords(problems.length, rows.length)}
+      {countWords(problems.filter((p) => p.kind !== 'marks').length, rows.length)}
     </Text>
   );
 
@@ -1998,57 +1993,21 @@ export function DetailsStep({
       const ignored = new Set(ignoredChains(inputs.edits));
       const inBoxIds =
         mode.mode === 'box' && mode.box ? chainsInBox(spec, fam, lines, ignored, mode.box) : [];
-      const nextSeed = problems.find((q) => q.kind === 'marks' && q.seed !== seed)?.seed;
-      why = 'what is on the card goes to the file: holes on layer 13, inner lines on layer 8';
+      why = 'inner lines go to the file as marking (layer 8); what is boxed leaves the piece';
       answers = (
         <MarksAnswers
-          spec={spec}
-          code={pieceWord(seed)}
-          next={nextSeed != null ? pieceWord(nextSeed) : null}
           mode={mode}
           inBox={marksOfChains(spec, inBoxIds)}
           busy={busy}
-          canUndoRemoval={
-            mode.mode === 'removed' && inputs.edits.length === mode.editsBefore + mode.edits
-          }
           onMode={(m) => marksModes.set(seed, m)}
-          onKeep={() => {
-            const key = marksKey(spec);
-            patchInputs((i) => ({ confirmedMarks: { ...i.confirmedMarks, [seed]: key } }));
-            marksModes.set(seed, { mode: 'kept', count: markCount(spec) });
-          }}
-          onUnkeep={() => {
-            patchInputs((i) => {
-              const rest = { ...i.confirmedMarks };
-              delete rest[seed];
-              return { confirmedMarks: rest };
-            });
-            marksModes.set(seed, { mode: 'ask' });
-          }}
           onRemove={() => {
             if (!inBoxIds.length) return;
-            marksModes.set(seed, {
-              mode: 'removed',
-              before: markCount(spec),
-              edits: inBoxIds.length,
-              editsBefore: inputs.edits.length,
-            });
-            // the card stays on this piece through the re-run (its answers may ask again first)
-            marksModes.setFocus(seed);
+            marksModes.set(seed, null);
+            marksModes.setFocus(null);
+            // one move: ⌘Z gives the lines back
             void api.editPieces(inBoxIds.map((chain) => ({ kind: 'ignore-line', chain })));
           }}
-          onUndoRemoval={() => {
-            if (mode.mode !== 'removed') return;
-            void api.editPieces({ undo: mode.edits });
-            marksModes.set(seed, { mode: 'ask' });
-          }}
-          onNext={() => {
-            // what is left after a removal was looked at too: it is the operator's answer
-            const c = markCount(spec);
-            if (mode.mode === 'removed' && c.holes + c.lines > 0) {
-              const key = marksKey(spec);
-              patchInputs((i) => ({ confirmedMarks: { ...i.confirmedMarks, [seed]: key } }));
-            }
+          onBack={() => {
             marksModes.set(seed, null);
             marksModes.setFocus(null);
           }}
@@ -2332,6 +2291,7 @@ export function DetailsStep({
       seed: f.seed,
       title: [codeOf(f.seed), nameOf(f.seed)?.displayName].filter(Boolean).join(' · '),
       read: readLine(specsOf(f.seed)[0], !!rowData(f.seed).grainOrigin),
+      marks: marksLine(markCount(specsOf(f.seed)[0])),
     })),
     listAsks,
     programRead.reads,
@@ -2374,6 +2334,12 @@ export function DetailsStep({
           if (seed != null) setSel(seed);
           setFocusN((k) => k + 1);
         } else if (seed != null) setSel(seed);
+      }}
+      onMarks={(seed) => {
+        marksModes.set(seed, { mode: 'box', box: null });
+        marksModes.setFocus(seed);
+        setPick({ key: `marks:${seed}` });
+        setSel(seed);
       }}
       onChange={(r) => void programRead.change(r)}
       onUndo={() => {

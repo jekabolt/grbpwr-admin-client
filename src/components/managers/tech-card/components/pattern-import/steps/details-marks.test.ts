@@ -107,3 +107,12 @@ describe('the box: the chains wholly inside it, and only their marks are counted
     expect(marksOfChains(graded, [0])).toEqual({ holes: 0, lines: 0 });
   });
 });
+
+describe('6f, 8 Dec: the piece row says what goes in as marking', () => {
+  it('inner lines first, holes after; nothing when the piece has none', async () => {
+    const { marksLine } = await import('./details-marks');
+    expect(marksLine({ holes: 0, lines: 3 })).toBe('3 inner lines');
+    expect(marksLine({ holes: 1, lines: 1 })).toBe('1 inner line · 1 hole');
+    expect(marksLine({ holes: 0, lines: 0 })).toBeNull();
+  });
+});

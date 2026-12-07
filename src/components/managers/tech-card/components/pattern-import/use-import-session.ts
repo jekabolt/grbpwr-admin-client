@@ -136,7 +136,6 @@ import {
   unansweredAtWrite,
   type AnswerCtx,
 } from './answers';
-import { openMarks } from './steps/details-marks';
 
 export const STEPS: { id: WizardStep; label: string }[] = [
   { id: 'files', label: 'files' },
@@ -248,7 +247,7 @@ export type Inputs = {
    * answer, another sheet or outline) is a new question.
    */
   confirmedQuantities: Partial<Record<SeedId, string>>;
-  /** The Meaning step's «Yes, cut them» per piece (answers.ts `Answers.confirmedMarks`). */
+  /** Earlier runs' marks answers (answers.ts `Answers.confirmedMarks`); no longer asked or required (6f, 8 Dec). */
   confirmedMarks?: Partial<Record<SeedId, string>>;
   /**
    * Details B (8 Dec): the program's own answers the operator chose to give themself («change»):
@@ -2355,13 +2354,6 @@ export function useImportSession(deps: {
           ]
             .filter(Boolean)
             .join(' · ');
-        // b9, 7 Dec: the holes and inner lines go to the file only after the operator saw them —
-        // the one place they are shown before the DXF; no resolver answers it (ANSWERS.meaning)
-        const marks = new Set(
-          openMarks(s.semantics.pieces, inputs.confirmedMarks).map((p) => p.seed),
-        ).size;
-        if (marks)
-          return `${marks} ${marks === 1 ? 'piece has' : 'pieces have'} holes or inner lines: say if they are on the pattern`;
         // The identities the writer will spell (both hands of a declared pair), checked with the
         // gate's own rule — a declared `_L`/`_R` is exempt from "ends in a size token".
         const isSizeToken = sizeTokenTest(sizeTokens);

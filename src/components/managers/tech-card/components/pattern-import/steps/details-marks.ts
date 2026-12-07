@@ -140,3 +140,12 @@ export function marksOfChains(spec: PieceSpec | undefined, ids: readonly ChainId
 export const holesWord = (n: number) => `${n} ${n === 1 ? 'hole' : 'holes'}`;
 export const linesWord = (n: number) => `${n} inner ${n === 1 ? 'line' : 'lines'}`;
 export const marksWords = (c: MarkCount) => `${holesWord(c.holes)} and ${linesWord(c.lines)}`;
+
+/**
+ * The piece row's marks line (6f, 8 Dec): «3 inner lines · 2 holes»; null when the piece has none.
+ * They are written into the piece as marking — never asked.
+ */
+export function marksLine(c: MarkCount): string | null {
+  const parts = [c.lines ? linesWord(c.lines) : '', c.holes ? holesWord(c.holes) : ''];
+  return parts.some(Boolean) ? parts.filter(Boolean).join(' · ') : null;
+}
