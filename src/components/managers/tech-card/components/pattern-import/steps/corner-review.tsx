@@ -652,7 +652,7 @@ function CornerEditor({
             <div role='alert' data-testid='preview-refused' className='grid gap-0.5'>
               {windowed ? (
                 // owner, 8 Dec: one line — what is wrong and what to do
-                <p className='text-error'>{`${refused.reason} — ${refused.todo}`}</p>
+                <p className='text-error'>{`${oneLine(refused.reason)} — ${refused.todo}`}</p>
               ) : (
                 <>
                   <p className='font-bold text-error'>{`Cannot be saved: ${refused.reason}`}</p>
@@ -696,7 +696,7 @@ function CornerEditor({
               {`Route along the marks of size ${sizeLabel}: ${result.route.mm.toFixed(1)} mm · longest gap between its marks ${result.route.gapMm.toFixed(1)} mm — the most the new stretch can be off its print`}
             </p>
           )}
-          {!busy && !!result?.left?.length && windowed && (
+          {!busy && !!result?.left?.length && windowed && !refused && (
             <p data-testid='not-offered'>{notOfferedWords(result.left)}</p>
           )}
           {!busy && !!result?.left?.length && !windowed && (
@@ -1047,6 +1047,14 @@ export function refusalWords(
     at: 'section',
   };
 }
+
+/** The window's one line (owner, 8 Dec): the check's reason without sheet coordinates — the
+ *  picture marks the place — nor its «the marked one». */
+export const oneLine = (reason: string) =>
+  reason
+    .replace(/\s*at \(-?[\d.]+,\s*-?[\d.]+\)/g, '')
+    .replace(/,\s*the marked one/g, '')
+    .trim();
 
 const RADIUS_IN_PICTURE_MM = 18;
 

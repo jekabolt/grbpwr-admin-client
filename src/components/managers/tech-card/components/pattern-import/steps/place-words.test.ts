@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PieceCandidate, PieceFamily } from 'lib/pattern-import/types';
-import { reachWords, refusalWords } from './corner-review';
+import { oneLine, reachWords, refusalWords } from './corner-review';
 import { leftGroups, type LeftItem } from './pieces-left';
 
 describe('a refused preview (A4)', () => {
@@ -72,5 +72,15 @@ describe('the «left» list: one row per piece (A5, A8)', () => {
       ['2/0', '2/1'],
       ['0/0', '0/3'],
     ]);
+  });
+});
+
+describe('a refused save in the simplified window is one line (owner, 8 Dec)', () => {
+  it('drops the sheet coordinates and «the marked one»', () => {
+    expect(
+      oneLine(
+        'The whole outline still needs review: missed corner 0.84 mm at (26.1, 1171.6), the marked one',
+      ),
+    ).toBe('The whole outline still needs review: missed corner 0.84 mm');
   });
 });
