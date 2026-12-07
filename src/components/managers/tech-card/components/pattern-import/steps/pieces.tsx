@@ -17,6 +17,7 @@ import { LeftClosedNote, undoClosed, useLeftClosed } from './left-closed';
 import { WrittenStack, writtenRows } from './written-stack';
 import { bridgeResult } from './bridge-result';
 import { SizesApart, apartRows } from './sizes-apart';
+import { ShapesAll } from './shapes-all';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -616,6 +617,8 @@ export function PiecesStep({
   // b9, 7 Dec (A): which of the open row's places the view is on («1 of N»)
   const [placeIdx, setPlaceIdx] = useState(0);
   // stage 3: the panel a «left» card shows while the operator weighs one action (left-panels.tsx)
+  // item (d): the list of every size that can take a neighbour size's shape, in place of «left»
+  const [shapesAll, setShapesAll] = useState(false);
   const [leftPanel, setLeftPanel] = useState<
     | { kind: 'shape'; key: string; pred: PtMm[]; m: ShapeMeasure }
     | { kind: 'absent'; key: string }
@@ -2977,6 +2980,9 @@ export function PiecesStep({
 
   // ── 5a: what is left, and the place window on one of them ──
   const left = piecesLeft(session);
+  const shapeCount = left.filter(
+    (it) => !!shapeFromPrediction(it.candidate) && !!it.candidate.gradeHint,
+  ).length;
   // b9 (C): an open «left» row shows only its own actions under its card — the queue's other
   // question (another piece, another size) and the held-sizes summary wait until it is closed
   const leftItem = left.find((it) => it.key === leftOpen);
@@ -4467,62 +4473,118 @@ export function PiecesStep({
               penPanel(leftPanel.rank, null)
             }
           />
-          <PiecesLeft
-            api={api}
-            items={left}
-            families={families}
-            ranks={exportedRanks(session.sizes?.map)}
-            numbered={unchecked.size + asDrawn.size > 0}
-            closedNote={
-              leftClosed.closed && !left.some((x) => x.key === leftClosed.closed!.key)
-                ? {
-                    seed: leftClosed.closed.seed,
-                    node: (
-                      <LeftClosedNote
-                        nameOf={leftName}
-                        closed={leftClosed.closed}
-                        left={left}
-                        piece={leftName(leftClosed.closed.seed)}
-                        labelOf={labelOf}
-                        busy={!!session.busy}
-                        onUndo={(() => {
-                          const u = undoClosed(api, leftClosed.closed);
-                          return u
-                            ? () => {
-                                setLeftOpen(leftClosed.closed!.key);
-                                leftClosed.clear();
-                                u();
-                              }
-                            : null;
-                        })()}
-                        onShow={(it) => {
-                          leftClosed.clear();
-                          setLeftOpen(it.key);
-                          setSel(it.family.seed);
-                          setRank(it.candidate.rank);
-                          goPlace(it, 0);
-                        }}
-                      />
-                    ),
-                  }
-                : null
-            }
-            nameOf={leftName}
-            labelOf={labelOf}
-            selected={leftOpen ?? null}
-            actionsOf={leftActions}
-            panelOf={panelOf}
-            placeOf={placeOf}
-            onSelect={(it) => {
-              leftClosed.clear();
-              const closing = leftOpen === it.key;
-              setLeftOpen(closing ? null : it.key);
-              setSel(it.family.seed);
-              setRank(it.candidate.rank);
-              if (!closing) goPlace(it, 0);
-            }}
-            onLook={(it) => setLooking(it.key)}
-          />
+          {shapesAll ? (
+            <ShapesAll
+              items={left}
+              version={session.pieces}
+              measure={(it, pred) =>
+                measureShape(pred, inkLines(), otherOutlines(it.family, it.candidate.rank))
+              }
+              edits={inputs.edits}
+              busy={!!session.busy}
+              nameOf={leftName}
+              labelOf={labelOf}
+              current={leftPanel?.kind === 'shape' ? leftPanel.key : null}
+              leftCount={left.length}
+              onShow={(r) => {
+                jump({ seed: r.it.family.seed, rank: r.it.candidate.rank });
+                setSel(r.it.family.seed);
+                setRank(r.it.candidate.rank);
+                setLeftPanel({ kind: 'shape', key: r.it.key, pred: r.pred, m: r.m });
+              }}
+              onTake={(es) => {
+                setLeftPanel(null);
+                void api.editPieces(es);
+              }}
+              onUndo={(taken) => {
+                const tail = inputs.edits.slice(-taken.length);
+                if (tail.length === taken.length && tail.every((e, i) => e === taken[i]))
+                  void api.editPieces({ undo: taken.length });
+                else
+                  void api.dispatch({
+                    type: 'piece-edits',
+                    edits: inputs.edits.filter((e) => !taken.includes(e)),
+                  });
+              }}
+              onClose={() => {
+                setLeftPanel(null);
+                setShapesAll(false);
+              }}
+            />
+          ) : (
+            shapeCount > 1 && (
+              <Button
+                variant='underline'
+                size='xs'
+                className='justify-start !text-left normal-case'
+                data-testid='shapes-all-open'
+                onClick={() => {
+                  setLeftPanel(null);
+                  setShapesAll(true);
+                }}
+              >
+                {`${shapeCount} sizes can take their shape from a neighbour size — see them all`}
+              </Button>
+            )
+          )}
+          {!shapesAll && (
+            <PiecesLeft
+              api={api}
+              items={left}
+              families={families}
+              ranks={exportedRanks(session.sizes?.map)}
+              numbered={unchecked.size + asDrawn.size > 0}
+              closedNote={
+                leftClosed.closed && !left.some((x) => x.key === leftClosed.closed!.key)
+                  ? {
+                      seed: leftClosed.closed.seed,
+                      node: (
+                        <LeftClosedNote
+                          nameOf={leftName}
+                          closed={leftClosed.closed}
+                          left={left}
+                          piece={leftName(leftClosed.closed.seed)}
+                          labelOf={labelOf}
+                          busy={!!session.busy}
+                          onUndo={(() => {
+                            const u = undoClosed(api, leftClosed.closed);
+                            return u
+                              ? () => {
+                                  setLeftOpen(leftClosed.closed!.key);
+                                  leftClosed.clear();
+                                  u();
+                                }
+                              : null;
+                          })()}
+                          onShow={(it) => {
+                            leftClosed.clear();
+                            setLeftOpen(it.key);
+                            setSel(it.family.seed);
+                            setRank(it.candidate.rank);
+                            goPlace(it, 0);
+                          }}
+                        />
+                      ),
+                    }
+                  : null
+              }
+              nameOf={leftName}
+              labelOf={labelOf}
+              selected={leftOpen ?? null}
+              actionsOf={leftActions}
+              panelOf={panelOf}
+              placeOf={placeOf}
+              onSelect={(it) => {
+                leftClosed.clear();
+                const closing = leftOpen === it.key;
+                setLeftOpen(closing ? null : it.key);
+                setSel(it.family.seed);
+                setRank(it.candidate.rank);
+                if (!closing) goPlace(it, 0);
+              }}
+              onLook={(it) => setLooking(it.key)}
+            />
+          )}
           {families.length > 0 && (
             <Button
               variant='underline'
