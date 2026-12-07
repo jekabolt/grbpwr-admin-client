@@ -94,13 +94,14 @@ export function rowWords(c: PieceCandidate, family?: PieceFamily): string {
   if (c.outcome === 'leak' || c.outcome === 'refused') {
     // coordinator, 7 Dec: the length of the size's found line and its open gaps, not a stroke count;
     // out of the perimeter of the nearest closed size of the piece («~», it is another size's)
+    // the length of the size's line the found strokes cover (17, 88afc7be4), not their ink
     const line = c.stretchLine;
-    if (!line || line.foundMm <= 0) return 'no closed outline · nothing found';
+    if (!line || line.lineMm <= 0) return 'no closed outline · nothing found';
     const length = (mm: number) =>
       mm >= 1000 ? `${(mm / 1000).toFixed(1)} m` : `${Math.round(mm)} mm`;
     const whole = nearestClosedPerimeter(c, family);
     const open = line.gaps.filter((g) => !g.closed).length;
-    return `no closed outline · ${length(line.foundMm)} of ${whole ? `~${length(whole)}` : 'its line'} found${open ? `, ${open} ${open === 1 ? 'gap' : 'gaps'}` : ''}`;
+    return `no closed outline · ${length(line.lineMm)} of ${whole ? `~${length(whole)}` : 'its line'} found${open ? `, ${open} ${open === 1 ? 'gap' : 'gaps'}` : ''}`;
   }
   return wrongWords(c)[0];
 }

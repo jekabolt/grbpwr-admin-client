@@ -53,7 +53,7 @@ describe('a row of the list says what tells it apart (coordinator, 7 Dec)', () =
   it('the length found and its open gaps', () => {
     const gap = (closed: boolean) => ({ closed: closed ? {} : undefined });
     const line = {
-      foundMm: 2380,
+      lineMm: 2380,
       gaps: [gap(false), gap(false), gap(true)],
     } as unknown as PieceCandidate['stretchLine'];
     expect(rowWords(cand({ outcome: 'leak', stretchLine: line }))).toBe(
@@ -61,13 +61,13 @@ describe('a row of the list says what tells it apart (coordinator, 7 Dec)', () =
     );
   });
   it('under a metre in mm', () => {
-    const line = { foundMm: 412.4, gaps: [] } as unknown as PieceCandidate['stretchLine'];
+    const line = { lineMm: 412.4, gaps: [] } as unknown as PieceCandidate['stretchLine'];
     expect(rowWords(cand({ outcome: 'leak', stretchLine: line }))).toBe(
       'no closed outline · 412 mm of its line found',
     );
   });
   it('out of the nearest closed size of the piece', () => {
-    const line = { foundMm: 383, gaps: [{}, {}] } as unknown as PieceCandidate['stretchLine'];
+    const line = { lineMm: 383, gaps: [{}, {}] } as unknown as PieceCandidate['stretchLine'];
     const square = (side: number) => [
       { x: 0, y: 0 },
       { x: side, y: 0 },
