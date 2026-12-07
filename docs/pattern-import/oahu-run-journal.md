@@ -542,3 +542,31 @@ Known limits:
   finds 110 stretches, all ≤ 0.11 mm deep — line crossings of nested sizes, not excursions.
   No tool built.
 - Process (7 Dec): src was edited twice while a driver ran (palto, MDF207); snapshots predate the edits (hmr off). Not to repeat.
+
+**Stage 3, Tansy and Cassandra by mouse (7 December, autopilot off; commits c5f19df46, 7e1db2a0e,
+7a32b29b8).**
+- Tansy: 75 closed sizes (15 pieces × 4–8) carry no guard verdict (no size key read). Downstream
+  nothing reads the guard status, so they go to the DXF like ready ones, with no Check row — the
+  fourth quiet case. The new row «not checked against the print» names them and offers one chip
+  per size («show me the line of size N»), the pen saved for the whole sheet.
+- Pen per size, 3 clicks each (chip, a line, «for size N on all pieces»); 5 pens judge all 75:
+  61 ready, 14 held (4: 13/2, 5: 12/3, 6: 11/4, 7: 13/2, 8: 12/3). The row is gone after the fifth
+  pen; one undo brings it back with that size (15 not judged). The held ones open «left»: the step
+  that had nothing to do now blocks on 14 sizes of 4 pieces (corner overshoot 3.0 mm, corners
+  missed by 0.3 mm, a stretch on another size's line). The step's own blocking rule did not change;
+  what changed is that these sizes are now judged.
+- Two faults found on the way, fixed: the pen key trimmed the trailing zero pair of the dash
+  period, so `polygonPen` (period lengths must match) lit no line, not even the clicked one; and
+  with held rows open the rank the sheet pen sets re-ran the «new question» effect, which dropped
+  the tool to pan — the click on the line did nothing (sizes 7 and 8 in two runs). After both: all
+  five pens by mouse in one run.
+- Cassandra (card 00–32): only 0 and 26 have no line now; 2, 6, 14, 18, 20 are drawn as separate
+  strokes with no PDF dash. «left»: 14 held (a sharp turn), 18 and 24 leaks; 2 is derived. The
+  pen, run on every line of a size through the same preview as a click: 14 — 14/14 light nothing;
+  18 — 8/10 nothing, 2 light only the 2 lines already read as 18; 24 — 9/11 nothing, 2 light 3
+  (2 already 24, 1 internal); 2 and 6 light notches, ignored and unrowed lines. A click on an 18
+  line by mouse lit the outer size-32 line (shared straight edges); the panel said so («now read
+  as size 32 … would reopen 1 outline»). The class occurs; the pen does not close it.
+- Oahu / Harrington DXF bytes: not re-run in this window. The changes touch only the paths of
+  `sizePens`, `shape-from` and `absent-size` edits, which neither file's reference pass has — a
+  code argument, not a measurement.
