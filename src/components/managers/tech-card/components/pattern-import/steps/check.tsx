@@ -1188,6 +1188,11 @@ function ScopeSummary({ scope }: { scope: DraftScope }) {
       <Text size='micro' variant='label' component='p' title={scope.target.label}>
         {scope.filename} · {plural(m.blocks.length, 'block')} · {fmtBytes(bytes)}
       </Text>
+      {m.blocks.some((b) => b.internal + b.drills > 0) && (
+        <Text size='micro' variant='label' component='p' data-testid='check-marking-line'>
+          inner lines are written as marking (layer 8); nothing inside a piece is cut out
+        </Text>
+      )}
       <DebugFold className='mt-1'>
         <Row label='fabric scope' value={scope.target.label} />
         <Row label='blocks' value={blockSum(m.blocks)} />
