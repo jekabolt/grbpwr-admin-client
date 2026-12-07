@@ -507,6 +507,18 @@ export function undoWords(e: PieceEdit | undefined, size: (rank: number) => stri
       return 'the split';
     case 'reseed':
       return 'the fill from another spot';
+    case 'stretch':
+      return `the stretch across a gap${sz}`;
+    case 'found-line':
+      return `the accepted found line${sz}`;
+    case 'stretch-open':
+      return `«build from its found strokes»${sz}`;
+    case 'stroke-out':
+      return `the stroke taken out${sz}`;
+    case 'outline-of':
+      return `the copied outline${sz}`;
+    case 'shape-from':
+      return `the shape taken from another size${sz}`;
     default:
       return 'the last edit';
   }
