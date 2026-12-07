@@ -77,6 +77,7 @@ export function manifestPiece(p: PieceSpec): ManifestPiece {
                 }
               : {}),
             foundMm: z.builtLine.foundMm,
+            ...(z.builtLine.strokesOut ? { strokesOut: z.builtLine.strokesOut } : {}),
             stretches: z.builtLine.stretches.map((s) => ({ ...s })),
           },
         ]

@@ -1246,6 +1246,8 @@ export type PieceCandidate = {
   operatorLine?: {
     foundMm: number;
     outlineOf?: number;
+    /** Strokes the operator took out of the found line ('stroke-out'); absent = none. */
+    strokesOut?: number;
     stretches: {
       source: 'print' | 'straight' | 'hand' | 'size';
       by: 'operator' | 'program';
@@ -1731,6 +1733,12 @@ export type PieceEdit =
    * shows one. `undo` closes it again; the fill's ring stays until a line is accepted.
    */
   | { kind: 'stretch-open'; seed: SeedId; rank: number; undo?: true }
+  /**
+   * «Участок» (b9, 7 Dec; palto 22/72): the operator takes one stroke `stroke` (pieces/stretch
+   * `strokeKey`) out of the size's found line — a tick, a mark across the line. A gap remains and
+   * is closed the usual way. `undo` puts it back. No stroke is ever dropped by length, angle or motif.
+   */
+  | { kind: 'stroke-out'; seed: SeedId; rank: number; stroke: string; undo?: true }
   /**
    * «Участок»: one gap of a found line (`key`) closed from the run end `from` to the run start
    * `to` by `pts` (sheet mm, `from` … `to`): along a printed line, straight, by hand, or in the shape
@@ -2973,6 +2981,8 @@ export type ManifestPiece = {
     size: string;
     outlineOf?: string;
     foundMm: number;
+    /** Strokes the operator removed from the line; absent = none. */
+    strokesOut?: number;
     stretches: { source: string; by: string; mm: number }[];
   }[];
   /** L13: the half is drawn, its fold line the block's mirror line — the card cuts it on the fold. */

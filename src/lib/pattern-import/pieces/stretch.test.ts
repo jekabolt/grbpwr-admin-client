@@ -7,6 +7,7 @@ import {
   lineDefects,
   lineRing,
   ownBlankMm,
+  strokeKey,
 } from './stretch';
 import type { GuardVerdict } from './guard';
 
@@ -269,6 +270,72 @@ describe('«участок» on palto 22/72 (b9, 7 Dec): a closed line that is n
     const d = lineDefects(got.stretchLine!);
     expect(d).toHaveLength(1);
     expect(d[0]).toMatchObject({ kind: 'crosses', part: { gap: g.i } });
+  });
+
+  it('«remove this stroke»: a tick out of the line leaves a gap, its other words stay; undo', () => {
+    const frags = dashes(ring76, gaps);
+    // a tick across the left side (it runs down) at the end of a dash, slanted over the blank: the
+    // run steps back onto it and crosses its own dash (palto 22/72, the ticks of the size-72 pen)
+    const k = frags.findIndex((d) => d[0].x === -60 && d[0].y < 0 && d[0].y > -40);
+    const [, b] = frags[k];
+    const tick = [
+      { x: -61, y: b.y + 2 },
+      { x: -59, y: b.y - 1 },
+    ];
+    frags.splice(k + 1, 0, tick);
+    const f = family(frags);
+    const c = f.candidates[0] as PieceCandidate;
+    const line = foundLine(f, c, set, run, [])!;
+    const accept: PieceEdit = { kind: 'found-line', seed: 22, rank: 0, key: line.key };
+    const closed = closeAll(line);
+    const before = applyStretches([f], set, run, [accept, ...closed])[0].candidates[0];
+    expect(lineDefects(before.stretchLine!).length).toBeGreaterThan(0);
+    expect(before.operatorCorner).toBeUndefined();
+    const out: PieceEdit = { kind: 'stroke-out', seed: 22, rank: 0, stroke: strokeKey(tick) };
+    const after = foundLine(f, c, set, run, [accept, ...closed, out])!;
+    // the line keeps its name and acceptance; the strokes out are named, not counted as found
+    expect(after.key).toBe(line.key);
+    expect(after.accepted).toBe(true);
+    expect(after.out.map((s) => s.pts)).toEqual([tick]);
+    expect(after.strokes.some((s) => s.key === strokeKey(tick))).toBe(false);
+    expect(after.foundMm).toBeLessThanOrEqual(line.foundMm);
+    // every stretch stays (each matched by its ends); the tick sat in a blank of the dash, so the
+    // line joins across it again and no gap is left: the ring closes
+    expect(after.gaps.every((g) => g.closed)).toBe(true);
+    const mended = applyStretches([f], set, run, [accept, ...closed, out])[0].candidates[0];
+    expect(lineDefects(mended.stretchLine!)).toEqual([]);
+    expect(mended.operatorCorner).toBeDefined();
+    expect(mended.operatorLine?.strokesOut).toBe(1);
+    // undo puts it back
+    const undone = foundLine(f, c, set, run, [accept, ...closed, out, { ...out, undo: true }])!;
+    expect(undone.out).toEqual([]);
+    expect(undone.runs).toEqual(line.runs);
+  });
+
+  it('«remove this stroke» on a stroke of the line itself: a gap is left, closed the usual way', () => {
+    const frags = dashes(ring76, gaps);
+    const dash = frags.find((d) => d[0].x === -60 && d[0].y < 0 && d[0].y > -40)!;
+    const f = family(frags);
+    const c = f.candidates[0] as PieceCandidate;
+    const line = foundLine(f, c, set, run, [])!;
+    const accept: PieceEdit = { kind: 'found-line', seed: 22, rank: 0, key: line.key };
+    const closed = closeAll(line);
+    const out: PieceEdit = { kind: 'stroke-out', seed: 22, rank: 0, stroke: strokeKey(dash) };
+    const after = foundLine(f, c, set, run, [accept, ...closed, out])!;
+    const open = after.gaps.filter((g) => !g.closed);
+    expect(open).toHaveLength(1);
+    expect(open[0].mm).toBeCloseTo(15, 6);
+    expect(
+      applyStretches([f], set, run, [accept, ...closed, out])[0].candidates[0].operatorCorner,
+    ).toBeUndefined();
+    const got = applyStretches([f], set, run, [
+      accept,
+      ...closed,
+      out,
+      closeAll(after)[open[0].i],
+    ])[0].candidates[0];
+    expect(got.operatorCorner).toBeDefined();
+    expect(got.operatorLine?.strokesOut).toBe(1);
   });
 
   it('the program does not propose a printed line the ring cannot take; a clean one it does', () => {

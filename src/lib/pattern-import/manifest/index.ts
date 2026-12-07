@@ -839,6 +839,9 @@ export function validateManifest(x: unknown): ConversionManifest {
             size: r.size,
             ...(isStr(r.outlineOf) ? { outlineOf: r.outlineOf } : {}),
             foundMm: r.foundMm,
+            ...(typeof r.strokesOut === 'number' && r.strokesOut > 0
+              ? { strokesOut: r.strokesOut }
+              : {}),
             stretches: (r.stretches as Record<string, unknown>[]).flatMap((s) =>
               s && isStr(s.source) && isStr(s.by) && typeof s.mm === 'number'
                 ? [{ source: s.source, by: s.by, mm: s.mm }]

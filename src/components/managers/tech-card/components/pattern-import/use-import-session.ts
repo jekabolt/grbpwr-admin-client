@@ -1395,6 +1395,7 @@ export function useImportSession(deps: {
                 e.kind === 'stretch' ||
                 e.kind === 'outline-of' ||
                 e.kind === 'stretch-open' ||
+                e.kind === 'stroke-out' ||
                 // the marks bound inside change with it (b9, 7 Dec)
                 e.kind === 'ignore-line',
             );

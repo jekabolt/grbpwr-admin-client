@@ -11,6 +11,7 @@ import {
   handStretch,
   lineDefects,
   sizeShapeStretch,
+  strokeOutEdit,
   type FoundLine,
   type StretchGap,
 } from 'lib/pattern-import/pieces/stretch';
@@ -24,7 +25,8 @@ const len = (l: readonly PtMm[]) =>
  *  defect the operator is shown. Used here only to word the «outline of size M» measure. */
 export const CUT_TOLERANCE_MM = 0.5;
 
-export type StretchMode = 'gap' | 'print' | 'hand' | 'shape';
+/** 'out': «remove a stroke from the line» — the next click on the sheet names the stroke. */
+export type StretchMode = 'gap' | 'print' | 'hand' | 'shape' | 'out';
 export type StretchPanel = {
   kind: 'stretch';
   key: string;
@@ -168,6 +170,20 @@ export function StretchChoice({
                 >
                   {d.part.gap != null ? 'open the gap' : 'show'}
                 </Button>
+                {d.part.gap == null && (
+                  <Button
+                    variant='underline'
+                    size='xs'
+                    disabled={busy}
+                    data-testid={`stretch-defect-out-${k + 1}`}
+                    onClick={() => {
+                      onShowAt(d.at);
+                      set({ mode: 'out', clicked: undefined });
+                    }}
+                  >
+                    remove a stroke here
+                  </Button>
+                )}
               </span>
             ))}
           </span>
@@ -193,6 +209,60 @@ export function StretchChoice({
         <Text size='micro' component='p'>
           Recorded as proposed by the program, accepted by you. Shown again on the check step.
         </Text>
+        {panel.mode === 'out' ? (
+          <span className='flex flex-col gap-1' data-testid='stretch-out-pick'>
+            <Text size='micro' component='p'>
+              {`Click on the sheet the stroke to take out of the line of size ${size} — a tick, a mark across the line. A gap is left where it was; close it the usual way.`}
+            </Text>
+            {panel.clicked?.error && (
+              <Text size='micro' component='p' data-testid='stretch-out-refused'>
+                {panel.clicked.error}
+              </Text>
+            )}
+            <Button
+              variant='underline'
+              size='xs'
+              data-testid='stretch-out-cancel'
+              onClick={() => set({ mode: 'gap', clicked: undefined })}
+            >
+              Cancel
+            </Button>
+          </span>
+        ) : (
+          <Button
+            variant='underline'
+            size='xs'
+            disabled={busy || line.strokes.length < 2}
+            data-testid='stretch-out'
+            onClick={() => set({ mode: 'out', clicked: undefined })}
+          >
+            Remove a stroke from the line
+          </Button>
+        )}
+        {line.out.length > 0 && (
+          <span className='flex flex-col gap-0.5' data-testid='stretch-out-list'>
+            <Text size='micro' component='p'>
+              {`${plural(line.out.length, 'stroke')} removed by you — recorded in the file.`}
+            </Text>
+            {line.out.map((o, k) => (
+              <span key={o.key} className='flex flex-wrap items-center gap-2'>
+                <Text size='micro' component='span'>{`${k + 1} · ${m(len(o.pts))}`}</Text>
+                <Button variant='underline' size='xs' onClick={() => onShowAt(o.pts[0])}>
+                  show
+                </Button>
+                <Button
+                  variant='underline'
+                  size='xs'
+                  disabled={busy}
+                  data-testid={`stretch-out-undo-${k + 1}`}
+                  onClick={() => onEdit(strokeOutEdit(line, o.key, true))}
+                >
+                  put it back
+                </Button>
+              </span>
+            ))}
+          </span>
+        )}
         <GroupLabel>gaps</GroupLabel>
         <span className='flex flex-col gap-0.5' data-testid='stretch-gap-list'>
           {line.gaps.map((g) => (

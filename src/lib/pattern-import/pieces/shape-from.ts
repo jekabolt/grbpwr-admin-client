@@ -200,6 +200,7 @@ export function hasOperatorDecision(edits: readonly PieceEdit[]): boolean {
       e.kind === 'found-line' ||
       e.kind === 'stretch' ||
       e.kind === 'outline-of' ||
-      e.kind === 'stretch-open',
+      e.kind === 'stretch-open' ||
+      e.kind === 'stroke-out',
   );
 }

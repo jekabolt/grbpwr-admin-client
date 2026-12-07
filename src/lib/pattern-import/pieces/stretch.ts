@@ -70,6 +70,10 @@ export type FoundLine = {
   foundMm: number;
   key: string;
   accepted: boolean;
+  /** The strokes the line is built from (sheet mm, as read), each with its `strokeKey`. */
+  strokes: { key: string; pts: PtMm[] }[];
+  /** The strokes the operator took out ('stroke-out'), in the order taken. */
+  out: { key: string; pts: PtMm[] }[];
 };
 
 const len = (l: readonly PtMm[]) =>
@@ -169,27 +173,47 @@ export function canAssemble(c: PieceCandidate, edits: readonly PieceEdit[] = [])
  * («follow this line»): taken with the strokes. `chains` are the sheet's lines the program may
  * propose across a gap (one printed line from end to end).
  */
-export function foundLine(
-  f: PieceFamily,
-  c: PieceCandidate,
-  set: Pick<ChainSet, 'classes' | 'chains'>,
-  run: SizeRun,
-  edits: readonly PieceEdit[],
-): FoundLine | undefined {
-  if (!canAssemble(c, edits)) return undefined;
-  const template = templateOf(f, c);
-  if (!template) return undefined;
-  const frame = arcFrame(template.ring);
-  // the piece's extent: the template and the size's own strokes
-  const box = bboxOf([...template.ring, ...(c.printedFragments ?? []).flat()]);
-  const inBox = (p: PtMm) =>
-    p.x >= box.minX && p.x <= box.maxX && p.y >= box.minY && p.y <= box.maxY;
-  const named = new Set<ChainId>();
-  for (const e of edits) if (e.kind === 'set-wall' && e.rank === c.rank) named.add(e.chain);
-  const pieces: PtMm[][] = [...(c.printedFragments ?? []).map((l) => l.slice())];
-  for (const ch of set.chains)
-    if (named.has(ch.id) && ch.pts.some(inBox)) pieces.push(ch.pts.slice());
-  // each piece in the template's direction, ordered by where it starts
+/** A stroke's name in a 'stroke-out' edit: its points as read, at 0.01 mm. */
+export function strokeKey(pts: readonly PtMm[]): string {
+  return fingerprint(
+    JSON.stringify(pts.map((p) => [Math.round(p.x * 100), Math.round(p.y * 100)])),
+  );
+}
+
+/** The stroke of the found line nearest `at` (a place the line is no ring, a click), within
+ *  `maxMm`; one stroke never: the line needs one to stand on. */
+export function strokeAt(
+  line: FoundLine,
+  at: PtMm,
+  maxMm: number,
+): FoundLine['strokes'][number] | undefined {
+  if (line.strokes.length < 2) return undefined;
+  let best: FoundLine['strokes'][number] | undefined;
+  let bd = maxMm;
+  for (const s of line.strokes)
+    for (let i = 0; i + 1 < s.pts.length; i++) {
+      const d = segNearest(at, s.pts[i], s.pts[i + 1]).d;
+      if (d <= bd) [best, bd] = [s, d];
+    }
+  return best;
+}
+
+/** The operator's «remove this stroke» (or, `undo`, put it back). */
+export const strokeOutEdit = (line: FoundLine, stroke: string, undo?: true): PieceEdit => ({
+  kind: 'stroke-out',
+  seed: line.seed,
+  rank: line.rank,
+  stroke,
+  ...(undo ? { undo } : {}),
+});
+
+/** The strokes in the template's direction, ordered by where they start, joined across the dash's
+ *  own blanks into runs; the last run meets the first across the seam. */
+function runsOf(
+  frame: ReturnType<typeof arcFrame>,
+  pieces: readonly PtMm[][],
+  joinMm: number,
+): { lines: PtMm[][]; joins: PtMm[][] } | undefined {
   const placed = pieces
     .filter((l) => l.length >= 2 && len(l) > 0)
     .map((l) => {
@@ -205,7 +229,6 @@ export function foundLine(
     })
     .sort((a, b) => a.s0 - b.s0);
   if (!placed.length) return undefined;
-  const joinMm = ownBlankMm(set, run, c.rank);
   const runs: { pts: PtMm[]; s1: number }[] = [];
   const joins: PtMm[][] = [];
   for (const p of placed) {
@@ -229,10 +252,55 @@ export function foundLine(
       runs.pop();
     }
   }
-  const lines = runs.map((r) => r.pts);
-  const foundMm = Math.round(pieces.reduce((a, l) => a + len(l), 0));
+  return { lines: runs.map((r) => r.pts), joins };
+}
+
+export function foundLine(
+  f: PieceFamily,
+  c: PieceCandidate,
+  set: Pick<ChainSet, 'classes' | 'chains'>,
+  run: SizeRun,
+  edits: readonly PieceEdit[],
+): FoundLine | undefined {
+  if (!canAssemble(c, edits)) return undefined;
+  const template = templateOf(f, c);
+  if (!template) return undefined;
+  const frame = arcFrame(template.ring);
+  // the piece's extent: the template and the size's own strokes
+  const box = bboxOf([...template.ring, ...(c.printedFragments ?? []).flat()]);
+  const inBox = (p: PtMm) =>
+    p.x >= box.minX && p.x <= box.maxX && p.y >= box.minY && p.y <= box.maxY;
+  const named = new Set<ChainId>();
+  for (const e of edits) if (e.kind === 'set-wall' && e.rank === c.rank) named.add(e.chain);
+  const pieces: PtMm[][] = [...(c.printedFragments ?? []).map((l) => l.slice())];
+  for (const ch of set.chains)
+    if (named.has(ch.id) && ch.pts.some(inBox)) pieces.push(ch.pts.slice());
+  // the operator's «remove this stroke»: the last word per stroke holds
+  const outKeys = new Set<string>();
+  for (const e of edits)
+    if (e.kind === 'stroke-out' && e.seed === c.seed && e.rank === c.rank)
+      if (e.undo) outKeys.delete(e.stroke);
+      else outKeys.add(e.stroke);
+  const keyed = pieces.map((pts) => ({ key: strokeKey(pts), pts }));
+  const taken = keyed.filter((k) => outKeys.has(k.key));
+  const kept = keyed.filter((k) => !outKeys.has(k.key));
+  const joinMm = ownBlankMm(set, run, c.rank);
+  const all = runsOf(frame, pieces, joinMm);
+  if (!all) return undefined;
+  const built = taken.length
+    ? runsOf(
+        frame,
+        kept.map((k) => k.pts),
+        joinMm,
+      )
+    : all;
+  if (!built) return undefined;
+  const { lines, joins } = built;
+  const foundMm = Math.round(kept.reduce((a, k) => a + len(k.pts), 0));
+  // the key names the strokes as found: taking one out keeps the acceptance and every stretch on a
+  // gap it does not touch (a stretch is matched by its two ends)
   const key = fingerprint(
-    JSON.stringify([c.seed, c.rank, template.rank, lines.map((l) => l.map((p) => [p.x, p.y]))]),
+    JSON.stringify([c.seed, c.rank, template.rank, all.lines.map((l) => l.map((p) => [p.x, p.y]))]),
   );
   const accepted = edits.some(
     (e) => e.kind === 'found-line' && e.seed === c.seed && e.rank === c.rank && e.key === key,
@@ -279,6 +347,8 @@ export function foundLine(
     foundMm,
     key,
     accepted,
+    strokes: kept,
+    out: taken,
   };
   // b9, 7 Dec (palto 22/72): the program proposes no stretch the ring cannot take — a printed line
   // that turns back or crosses itself, or the outline, on its own stretch. The gap stays the
@@ -572,6 +642,7 @@ export function applyStretches(
         ringOrigin: 'ring' as const,
         operatorLine: {
           foundMm: line.foundMm,
+          ...(line.out.length ? { strokesOut: line.out.length } : {}),
           stretches: line.gaps.map((g) => ({
             source: g.closed!.source,
             by: g.closed!.by,
@@ -589,7 +660,8 @@ export const isStretchEdit = (e: PieceEdit) =>
   e.kind === 'found-line' ||
   e.kind === 'stretch' ||
   e.kind === 'outline-of' ||
-  e.kind === 'stretch-open';
+  e.kind === 'stretch-open' ||
+  e.kind === 'stroke-out';
 
 /** Whether a gap's stretch, once laid, is still a valid outline piece (a quick self-cross test). */
 export function stretchCrosses(line: FoundLine, gap: StretchGap, pts: readonly PtMm[]): boolean {

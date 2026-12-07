@@ -65,6 +65,8 @@ import { plural, useWizardPrimary } from '../stages';
 import { OutlineOfChoice, StretchChoice, stretchPreview, type StretchPanel } from './stretch-panel';
 import {
   clickedStretch,
+  strokeAt,
+  strokeOutEdit,
   heldOpened,
   outlineOfMeasure,
   outlineSources,
@@ -3267,8 +3269,8 @@ export function PiecesStep({
       : undefined;
   const stretchPicking =
     leftPanel?.kind === 'stretch' &&
-    leftPanel.gap != null &&
-    (leftPanel.mode === 'print' || leftPanel.mode === 'hand');
+    ((leftPanel.gap != null && (leftPanel.mode === 'print' || leftPanel.mode === 'hand')) ||
+      (leftPanel.gap == null && leftPanel.mode === 'out'));
 
   return (
     <SplitStage
@@ -3463,6 +3465,25 @@ export function PiecesStep({
               }}
               onPoint={(pt) => {
                 if (stretchPicking && stretchLine && leftPanel?.kind === 'stretch') {
+                  if (leftPanel.mode === 'out') {
+                    // «remove a stroke from the line»: the found stroke under the click
+                    const hit = strokeAt(stretchLine, pt, Math.max(1.5, unitRef.current * 8));
+                    if (!hit) {
+                      setLeftPanel({
+                        ...leftPanel,
+                        clicked: {
+                          error:
+                            stretchLine.strokes.length < 2
+                              ? 'The line has one stroke left: nothing to stand on without it.'
+                              : 'No stroke of this line under the click — click on the stroke itself.',
+                        },
+                      });
+                      return;
+                    }
+                    void api.editPieces(strokeOutEdit(stretchLine, hit.key));
+                    setLeftPanel({ ...leftPanel, mode: 'gap', clicked: undefined });
+                    return;
+                  }
                   const gap = stretchLine.gaps.find((g) => g.i === leftPanel.gap);
                   if (!gap) return;
                   if (leftPanel.mode === 'hand') {
