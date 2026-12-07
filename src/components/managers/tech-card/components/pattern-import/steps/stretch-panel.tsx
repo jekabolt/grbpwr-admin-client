@@ -131,16 +131,15 @@ export function StretchChoice({
     return (
       <span className='flex flex-col gap-1' data-testid='stretch-panel'>
         <GroupLabel>{`size ${size} from its found strokes`}</GroupLabel>
-        <Text size='micro' component='p' data-testid='stretch-found'>
-          {`found for size ${size}: ${m(line.foundMm)} of strokes, laid along ${
-            tmpl ? `the outline of size ${tmpl}` : 'where the grade puts it'
-          }. The blanks of its own dash (up to ${line.joinMm.toFixed(1)} mm) are joined by the program — blue on the sheet: ${line.joins.length}.`}
-        </Text>
         <Text size='micro' component='p' data-testid='stretch-gaps'>
           {open.length
-            ? `${plural(open.length, 'gap')} left of ${line.gaps.length}: ${proposed.length} with a line the program proposes, ${
-                open.length - proposed.length
-              } for you (a corner, two possible lines, or no stroke).`
+            ? [
+                `${m(line.foundMm)} found`,
+                proposed.length ? `${plural(proposed.length, 'gap')} the program can close` : '',
+                yours.length ? `${yours.length} for you` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')
             : defects.length
               ? `No gap left, and still no outline: the line ${[
                   turns ? `turns back on itself at ${plural(turns, 'place')}` : '',
@@ -189,11 +188,6 @@ export function StretchChoice({
             ))}
           </span>
         )}
-        {!line.accepted && (
-          <Text size='micro' component='p'>
-            {`The strokes are taken as size ${size} by their class: look at the green line first — nothing goes into the outline until you accept it.`}
-          </Text>
-        )}
         {(!line.accepted || proposed.length > 0) && (
           <Button
             variant='main'
@@ -207,13 +201,10 @@ export function StretchChoice({
               : `Accept the found line${proposed.length ? ` and ${plural(proposed.length, 'proposed stretch', 'proposed stretches')}` : ''}`}
           </Button>
         )}
-        <Text size='micro' component='p'>
-          Recorded as proposed by the program, accepted by you. Shown again on the check step.
-        </Text>
         {panel.mode === 'out' ? (
           <span className='flex flex-col gap-1' data-testid='stretch-out-pick'>
             <Text size='micro' component='p'>
-              {`Click on the sheet the stroke to take out of the line of size ${size} — a tick, a mark across the line. A gap is left where it was; close it the usual way.`}
+              Click the stroke to take out — a tick or a mark across the line.
             </Text>
             {panel.clicked?.error && (
               <Text size='micro' component='p' data-testid='stretch-out-refused'>
@@ -243,7 +234,7 @@ export function StretchChoice({
         {line.out.length > 0 && (
           <span className='flex flex-col gap-0.5' data-testid='stretch-out-list'>
             <Text size='micro' component='p'>
-              {`${plural(line.out.length, 'stroke')} removed by you — recorded in the file.`}
+              {`${plural(line.out.length, 'stroke')} taken out`}
             </Text>
             {line.out.map((o, k) => (
               <span key={o.key} className='flex flex-wrap items-center gap-2'>
@@ -335,7 +326,7 @@ export function StretchChoice({
       ) : panel.mode === 'print' ? (
         <>
           <Text size='micro' component='p'>
-            {`Click one stroke of the line you read as size ${size}, between the two ends. The program takes that line up to your ends.`}
+            Click the line between the two ends.
           </Text>
           {panel.clicked?.error && (
             <Text size='micro' component='p' data-testid='stretch-print-refused'>
@@ -368,7 +359,7 @@ export function StretchChoice({
       ) : panel.mode === 'hand' ? (
         <>
           <Text size='micro' component='p'>
-            {`Click points between the two ends: the line runs through them, smoothed. ${plural(panel.via.length, 'point')} so far.`}
+            {`Click points between the ends · ${plural(panel.via.length, 'point')}`}
           </Text>
           <Button
             variant='main'
@@ -394,7 +385,7 @@ export function StretchChoice({
       ) : panel.mode === 'shape' ? (
         <>
           <Text size='micro' component='p'>
-            {`The shape of size ${tmpl} between your ends, moved evenly to meet them. For a size that has no line of its own on the sheet.`}
+            {`Size ${tmpl}'s shape between the ends.`}
           </Text>
           <Button
             variant='main'
@@ -418,8 +409,8 @@ export function StretchChoice({
             <>
               <Text size='micro' component='p' data-testid='stretch-proposal'>
                 {gap.proposal.source === 'print'
-                  ? `A printed line runs from end to end (dashed blue): ${preview(gap.proposal.pts)}.`
-                  : `The two ends lie on a straight line of size ${tmpl ?? size}: the program proposes a straight line.`}
+                  ? 'A printed line runs between the ends (dashed blue).'
+                  : 'A straight line (dashed blue).'}
               </Text>
               <Button
                 variant='main'
@@ -450,10 +441,10 @@ export function StretchChoice({
           ) : (
             <Text size='micro' component='p' data-testid='stretch-yours'>
               {gap.bends
-                ? 'The line bends here (a corner or a curve): the program does not guess it.'
+                ? 'A corner or a curve: draw it.'
                 : gap.printed > 1
-                  ? `${gap.printed} printed lines run between the ends: say which one.`
-                  : 'No stroke between the ends.'}
+                  ? `${gap.printed} printed lines here: click the right one.`
+                  : 'No stroke here: draw it.'}
             </Text>
           )}
           <Button
@@ -569,7 +560,6 @@ export function stretchPreview(line: FoundLine, panel: StretchPanel): PtMm[] | u
 export function OutlineOfChoice({
   size,
   from,
-  foundMm,
   meanMm,
   busy,
   onUse,
@@ -592,11 +582,11 @@ export function OutlineOfChoice({
       <Text size='micro' component='p' data-testid='outline-of-measure'>
         {meanMm == null
           ? `No strokes found for size ${size}: nothing to compare with.`
-          : `found strokes of size ${size}: ${m(foundMm)}, on average ${meanMm.toFixed(1)} mm from the outline of size ${from}.`}
+          : `Its strokes lie ${meanMm.toFixed(1)} mm from size ${from} on average.`}
       </Text>
       {own && (
         <Text size='micro' component='p' data-testid='outline-of-own'>
-          {`That is more than ${CUT_TOLERANCE_MM} mm: size ${size} probably has a line of its own. Build it from its strokes first.`}
+          {`Over ${CUT_TOLERANCE_MM} mm: build it from its strokes instead.`}
         </Text>
       )}
       {own && onStretch && (
@@ -614,7 +604,7 @@ export function OutlineOfChoice({
         {`Use the outline of size ${from} as it is`}
       </Button>
       <Text size='micro' component='p'>
-        {`The file records size ${size} as the outline of ${from}, taken by you. Shown again on the check step.`}
+        {`A copy: cut exactly as size ${from}.`}
       </Text>
       <Button variant='underline' size='sm' onClick={onCancel}>
         Cancel
