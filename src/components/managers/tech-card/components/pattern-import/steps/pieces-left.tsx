@@ -89,6 +89,7 @@ export function PiecesLeft({
   onLook,
   actionsOf,
   panelOf,
+  placeOf,
 }: {
   api: ImportSessionApi;
   items: readonly LeftItem[];
@@ -101,6 +102,8 @@ export function PiecesLeft({
   actionsOf?: (it: LeftItem) => LeftAction[];
   /** Stage 3: a preview or a confirmation in place of «how to fix» while one is open. */
   panelOf?: (it: LeftItem) => ReactNode;
+  /** b9, 7 Dec (A): where the row's place is on the sheet («1 of N», or none and why). */
+  placeOf?: (it: LeftItem) => ReactNode;
 }) {
   if (!items.length) return null;
   const groups = leftGroups(items);
@@ -168,6 +171,7 @@ export function PiecesLeft({
                         {w}
                       </Text>
                     ))}
+                    {placeOf?.(shown)}
                   </span>
                   <span className='flex flex-col gap-0.5'>
                     <GroupLabel>if you do nothing</GroupLabel>

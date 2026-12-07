@@ -2,6 +2,7 @@ import { absentActions, leaveOutConsequence } from 'lib/pattern-import/pieces/ab
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import { isUnchecked } from 'lib/pattern-import/pieces/unchecked';
 import { guardLabels, leakReason, REFUSED_SHORT } from './outline-reasons';
+import { rowPlace } from './left-place';
 import { SharedOutlineDetails } from './shared-outline-review';
 import {
   PiecesLeft,
@@ -592,6 +593,8 @@ export function PiecesStep({
   // 5a: the «left» list's open card, and the place window opened from it
   // (undefined: not touched yet — the step opens on the first row, b9 7 Dec A1)
   const [leftOpen, setLeftOpen] = useState<string | null | undefined>(undefined);
+  // b9, 7 Dec (A): which of the open row's places the view is on («1 of N»)
+  const [placeIdx, setPlaceIdx] = useState(0);
   // stage 3: the panel a «left» card shows while the operator weighs one action (left-panels.tsx)
   const [leftPanel, setLeftPanel] = useState<
     | { kind: 'shape'; key: string; pred: PtMm[]; m: ShapeMeasure }
@@ -614,6 +617,12 @@ export function PiecesStep({
     setLeftOpen(first.key);
     setSel(first.family.seed);
     setRank(first.candidate.rank);
+    setPlaceIdx(0);
+    setZoomTo({
+      seed: first.family.seed,
+      rank: first.candidate.rank,
+      at: rowPlace(first.candidate).places[0],
+    });
   }, [leftOpen, session]);
   /** The box the sheet zooms to: a piece the operator was sent to, or picked in the note. */
   const [zoomTo, setZoomTo] = useState<{
@@ -2818,6 +2827,41 @@ export function PiecesStep({
   // b9 (C): an open «left» row shows only its own actions under its card — the queue's other
   // question (another piece, another size) and the held-sizes summary wait until it is closed
   const leftItem = left.find((it) => it.key === leftOpen);
+  // the piece and size being worked on: the panel's own row, else the open row
+  const workItem = (leftPanel && left.find((it) => it.key === leftPanel.key)) || leftItem;
+  const workPlace = rowPlace(workItem?.candidate);
+  const placeAt = workPlace.places[Math.min(placeIdx, workPlace.places.length - 1)];
+  const goPlace = (it: LeftItem, i: number) => {
+    const at = rowPlace(it.candidate).places[i];
+    setPlaceIdx(i);
+    setZoomTo({ seed: it.family.seed, rank: it.candidate.rank, at });
+  };
+  const placeOf = (it: LeftItem) => {
+    if (it.key !== workItem?.key) return null;
+    const n = workPlace.places.length;
+    if (n > 1)
+      return (
+        <Text size='micro' component='p' data-testid='left-place'>
+          {`place ${Math.min(placeIdx, n - 1) + 1} of ${n} on the sheet `}
+          <Button
+            variant='underline'
+            size='xs'
+            className='inline'
+            onClick={() => goPlace(it, (placeIdx + 1) % n)}
+          >
+            next place
+          </Button>
+        </Text>
+      );
+    if (n === 1) return null;
+    return (
+      <Text size='micro' variant='label' component='p' data-testid='left-place'>
+        {workPlace.tried
+          ? 'No single place: the outline the program tried is drawn red dashed on the sheet.'
+          : 'No single place on the sheet for this size.'}
+      </Text>
+    );
+  };
   const hideActive =
     !!leftItem &&
     !(
@@ -3925,7 +3969,9 @@ export function PiecesStep({
                       ))}
                     </g>
                   )}
-                  {!selectedSize?.adjacentGrade &&
+                  {/* an open «left» row marks its own places (below); this is the no-row view */}
+                  {!workItem &&
+                    !selectedSize?.adjacentGrade &&
                     !decidedWords(selectedSize) &&
                     selectedSize?.guard?.issues.map((issue, i) => (
                       <circle
@@ -3941,31 +3987,32 @@ export function PiecesStep({
                         <title>{guardLabels[issue.kind]}</title>
                       </circle>
                     ))}
-                  {families.map((f) => {
-                    const c = cand(f);
-                    if (c.adjacentGrade || c.outcome !== 'leak' || !c.leakAt) return null;
-                    return (
-                      <g key={`l${f.seed}`} pointerEvents='none'>
-                        <circle
-                          cx={c.leakAt.x}
-                          cy={vy(c.leakAt.y)}
-                          r={unit * 9}
-                          fill='none'
-                          stroke={SHEET_INK.red}
-                          strokeWidth={unit * 1.6}
-                        />
-                        <text
-                          x={c.leakAt.x + unit * 12}
-                          y={vy(c.leakAt.y)}
-                          fontSize={unit * 12}
-                          fill={SHEET_INK.red}
-                          dominantBaseline='middle'
-                        >
-                          gap
-                        </text>
-                      </g>
-                    );
-                  })}
+                  {/* b9, 7 Dec (A): the open gap is marked only on the piece and size being worked on
+                      — the open «left» row or the panel it opened — as a place, without a word */}
+                  {workPlace.places.map((p, i) => (
+                    <circle
+                      key={`wp${i}`}
+                      cx={p.x}
+                      cy={vy(p.y)}
+                      r={unit * (p === placeAt ? 11 : 7)}
+                      fill='none'
+                      stroke={SHEET_INK.red}
+                      strokeWidth={unit * (p === placeAt ? 2.2 : 1.4)}
+                      pointerEvents='none'
+                      data-testid='sheet-place'
+                    />
+                  ))}
+                  {workPlace.tried && (
+                    <polygon
+                      points={ptsAttr(workPlace.tried)}
+                      fill='none'
+                      stroke={SHEET_INK.red}
+                      strokeWidth={unit * 1.6}
+                      strokeDasharray={`${unit * 6} ${unit * 4}`}
+                      pointerEvents='none'
+                      data-testid='sheet-tried'
+                    />
+                  )}
                   {bridgeAt && (
                     <rect
                       x={bridgeAt.x - unit * 4}
@@ -4258,10 +4305,13 @@ export function PiecesStep({
             selected={leftOpen ?? null}
             actionsOf={leftActions}
             panelOf={panelOf}
+            placeOf={placeOf}
             onSelect={(it) => {
-              setLeftOpen(leftOpen === it.key ? null : it.key);
+              const closing = leftOpen === it.key;
+              setLeftOpen(closing ? null : it.key);
               setSel(it.family.seed);
               setRank(it.candidate.rank);
+              if (!closing) goPlace(it, 0);
             }}
             onLook={(it) => setLooking(it.key)}
           />

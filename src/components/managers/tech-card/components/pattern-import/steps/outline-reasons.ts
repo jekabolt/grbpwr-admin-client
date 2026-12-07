@@ -62,6 +62,34 @@ export function outlineLocations(issues: Fault[], ring: readonly PtMm[]): Review
   });
 }
 
+/**
+ * The grade repair's and the walk's refusal codes (gfit/repair.ts GfitRepairRefusal, nest.why) in
+ * words: what the outline the program tried did wrong. null = a code with no words yet.
+ */
+export function refusalWords(code: string | undefined): string | null {
+  if (!code) return null;
+  if (code.startsWith('no-model'))
+    return 'The other sizes of this piece do not agree on how it grows, so no outline could be predicted for this size.';
+  if (code.startsWith('walk:')) return 'The walk along the printed lines stopped on this size.';
+  const words: Record<string, string> = {
+    'E3-area': 'The outline the program tried is out of step in area with the sizes around it.',
+    'E3-tol': 'The outline the program tried lies outside the tolerance of the sizes around it.',
+    'E3-continuity': 'The outline the program tried does not run on from the sizes around it.',
+    'E3-deviation':
+      'The outline the program tried strays too far from where the sizes around it put it.',
+    'E3-topology': 'The outline the program tried crosses or turns back on itself.',
+    'E3-family': 'The outline the program tried does not fit the other sizes of this piece.',
+    'E4-off-corridor': 'The outline the program tried leaves the band between the sizes around it.',
+    'D-share': 'Too much of this size would have to be drawn rather than read from its lines.',
+    'D-cross': 'A stretch the program would draw ends on a line running across it.',
+    'D-cross-wall': 'A stretch the program would draw crosses a printed line of this size.',
+    'D-cross-nest': 'A stretch the program would draw crosses the outline of a size next to it.',
+    'X-hole':
+      'This size lies past the sizes around it and its gap is too long to carry the shape on.',
+  };
+  return words[code] ?? null;
+}
+
 /** Explain the first documented reason that this size has no closed cut. */
 /** `onPieces`: said on the pieces step itself — no «close it on the pieces step» (b9, 7 Dec A5). */
 export function leakReason(c: PieceCandidate, onPieces = false): string {
@@ -81,7 +109,11 @@ export function leakReason(c: PieceCandidate, onPieces = false): string {
     return 'Too little of the outline could be traced to lines for this size.';
   if (why?.startsWith('E2'))
     return 'The lines for this size leave an unsupported stretch at the gap.';
-  return 'The lines on the sheet could not confirm a closed cut for this size.';
+  // b9, 7 Dec: the candidate's own reason, not the general one, wherever the data names it
+  const own = [...(c.gradeHint?.refusals ?? []), ...(c.gradeTryWhy ?? []), c.nest?.why]
+    .map(refusalWords)
+    .find(Boolean);
+  return own ?? 'The lines on the sheet could not confirm a closed cut for this size.';
 }
 
 export function outlineReason(c: PieceCandidate): string {
