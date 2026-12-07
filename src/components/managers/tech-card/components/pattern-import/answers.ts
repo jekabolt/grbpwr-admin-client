@@ -200,12 +200,20 @@ const sameRevs = (a: AnswerCtx['revs'], b: AnswerCtx['revs']) => {
   const ka = Object.keys(a);
   return ka.length === Object.keys(b).length && ka.every((k) => a[+k] === b[+k]);
 };
+/** The same pieces (seeds), whatever their outlines. */
+const sameSeeds = (a: AnswerCtx['revs'], b: AnswerCtx['revs']) => {
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => b[+k] != null);
+};
 
 /**
  * The answers that still answer today's questions — pure, nothing mutated, `answerCtx` unchanged:
  *   · per piece (names, counts, overrides, grain, fold edge): the piece's revision is the same;
  *   · the file's outline answer: the scope (sheet, grid, model) is the same;
- *   · "cutting list checked" and the fabric assignment (they speak of every piece): nothing moved.
+ *   · "cutting list checked" (it speaks of every piece's outline): nothing moved;
+ *   · the fabric assignment (it names pieces by seed): the scope and the pieces are the same, their
+ *     outlines may have moved — an outline edit is no answer about cloth (b9, 7 Dec: «ignore this
+ *     line» on MDF110 rewrote every ring's vertex list, the same rings, and dropped the answer).
  * No fingerprint yet (`answerCtx` null) = nothing was answered against anything: none is live.
  */
 export function liveAnswers<T extends Answers>(i: T, now: AnswerCtx): T {
@@ -229,7 +237,7 @@ export function liveAnswers<T extends Answers>(i: T, now: AnswerCtx): T {
     overrides: keep(i.overrides),
     operatorGrain: keep(i.operatorGrain),
     operatorFold: keep(i.operatorFold),
-    assignment: sameSheet ? i.assignment : null,
+    assignment: sameScope && sameSeeds(was!.revs, now.revs) ? i.assignment : null,
   };
 }
 
