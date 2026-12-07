@@ -13,7 +13,7 @@ import {
   type LeftItem,
 } from './pieces-left';
 import { decidedWords } from './place-view';
-import { LeftClosedCard, undoClosed, useLeftClosed } from './left-closed';
+import { LeftClosedNote, undoClosed, useLeftClosed } from './left-closed';
 import { WrittenStack, writtenRows } from './written-stack';
 import { bridgeResult } from './bridge-result';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
@@ -4494,7 +4494,7 @@ export function PiecesStep({
             </span>
           )}
           {leftClosed.closed && !left.some((x) => x.key === leftClosed.closed!.key) && (
-            <LeftClosedCard
+            <LeftClosedNote
               closed={leftClosed.closed}
               left={left}
               piece={leftName(leftClosed.closed.seed)}

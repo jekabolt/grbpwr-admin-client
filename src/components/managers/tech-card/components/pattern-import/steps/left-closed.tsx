@@ -111,7 +111,7 @@ export function nextAfter(left: readonly LeftItem[], seed: number): LeftItem | n
   return left.find((x) => x.family.seed === seed) ?? left[0] ?? null;
 }
 
-export function LeftClosedCard({
+export function LeftClosedNote({
   closed,
   left,
   piece,
