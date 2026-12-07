@@ -1,5 +1,6 @@
 import { absentActions, leaveOutConsequence } from 'lib/pattern-import/pieces/absent-size';
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
+import { isUnchecked } from 'lib/pattern-import/pieces/unchecked';
 import { guardLabels, leakReason, REFUSED_SHORT } from './outline-reasons';
 import { SharedOutlineDetails } from './shared-outline-review';
 import {
@@ -2761,7 +2762,7 @@ export function PiecesStep({
   // A5: the old question block's answers, in the row's card (leak and sliver sizes)
   const leftActions = (it: LeftItem): LeftAction[] => {
     const c = it.candidate;
-    // b9, 8 Dec: «sizes drawn alike» (refused, the size not named) is the case the pen is built
+    // b9, 7 Dec: «sizes drawn alike» (refused, the size not named) is the case the pen is built
     // for; a wrong size count is answered on the sizes step, not here
     const refused = c.outcome === 'refused' && c.gradeRefusal !== 'size-count';
     if (c.outcome !== 'leak' && c.outcome !== 'tiny' && !refused) return [];
@@ -2883,7 +2884,7 @@ export function PiecesStep({
     setPenLooks([]);
     setLeftPanel({ kind: 'pen', key: it.key, seed: it.family.seed, rank: it.candidate.rank });
   };
-  /** b9 (б), 8 Dec: the pen for one size on the whole sheet, from the row over «left». */
+  /** b9 (б), 7 Dec: the pen for one size on the whole sheet, from the row over «left». */
   const startSheetPen = (r: number) => {
     setRank(r);
     pickTool('pen');
@@ -2989,13 +2990,17 @@ export function PiecesStep({
       },
     });
   };
-  // b9 (б), 8 Dec: closed outlines the outline check could not hold against their own print — the
-  // sheet gives no line of that size to check them by (`guard/index.ts`: no ink for the size)
+  // b9 (б), 7 Dec: closed outlines the outline check could not hold against their own print — the
+  // sheet gives no line of that size to check them by (`guard/index.ts`: no ink for the size).
+  // Owner, 7 Dec: they stop the step until a pen judges them or the operator confirms «as drawn».
   const unchecked = new Map<number, Set<number>>();
+  const asDrawn = new Map<number, Set<number>>();
   for (const f of families)
     for (const c of f.candidates)
-      if (c.outcome === 'closed' && c.guard?.status === 'not-judged' && !c.operatorAbsent)
-        unchecked.set(c.rank, (unchecked.get(c.rank) ?? new Set()).add(f.seed));
+      if (isUnchecked(c)) {
+        const m = c.operatorAsDrawn ? asDrawn : unchecked;
+        m.set(c.rank, (m.get(c.rank) ?? new Set()).add(f.seed));
+      }
   const uncheckedPairs = [...unchecked.values()].reduce((a, x) => a + x.size, 0);
   const uncheckedPieces = new Set([...unchecked.values()].flatMap((x) => [...x])).size;
   /** The pen's panel: one size, from a «left» row (`it`) or for the whole sheet (null). */
@@ -3814,12 +3819,32 @@ export function PiecesStep({
               </Button>
             </span>
           )}
-          {uncheckedPairs > 0 && (
+          {(uncheckedPairs > 0 || asDrawn.size > 0) && (
             <span className='flex flex-col gap-1 px-2 py-1' data-testid='pieces-unchecked'>
               <GroupLabel>not checked against the print</GroupLabel>
-              <Text size='micro' component='p'>
-                {`The sheet has no line the program can tell as one size's (its size key was not read), so it did not check which printed line belongs to which size: ${plural(uncheckedPairs, 'size')} in ${plural(uncheckedPieces, 'piece')}. They are written as they are.`}
-              </Text>
+              {uncheckedPairs > 0 && (
+                <Text size='micro' component='p'>
+                  {`The sheet has no line the program can tell as one size's (its size key was not read), so it did not check which printed line belongs to which size: ${plural(uncheckedPairs, 'size')} in ${plural(uncheckedPieces, 'piece')}. The file is not written until you show the line of each size, or confirm the size as drawn.`}
+                </Text>
+              )}
+              {[...asDrawn.keys()]
+                .sort((a, b) => a - b)
+                .map((r) => (
+                  <span key={r} className='flex flex-col gap-1'>
+                    <Text size='micro' component='p' data-testid={`unchecked-done-${labelOf(r)}`}>
+                      {`Size ${labelOf(r)} is written as drawn on ${plural(asDrawn.get(r)!.size, 'piece')}, not checked against the print. The file records it, and the check step says it again.`}
+                    </Text>
+                    <Button
+                      variant='underline'
+                      size='sm'
+                      disabled={!!session.busy}
+                      data-testid={`unchecked-undo-${labelOf(r)}`}
+                      onClick={() => void api.editPieces({ kind: 'as-drawn', rank: r, on: false })}
+                    >
+                      {`Undo: size ${labelOf(r)} as drawn`}
+                    </Button>
+                  </span>
+                ))}
               <ChipRow>
                 {[...unchecked.keys()]
                   .sort((a, b) => a - b)
@@ -3835,6 +3860,18 @@ export function PiecesStep({
                       onClick={() => startSheetPen(r)}
                     >
                       {`show me the line of size ${labelOf(r)}`}
+                    </Chip>
+                  ))}
+                {[...unchecked.keys()]
+                  .sort((a, b) => a - b)
+                  .map((r) => (
+                    <Chip
+                      key={`d${r}`}
+                      data-testid={`unchecked-asdrawn-${labelOf(r)}`}
+                      disabled={!!session.busy}
+                      onClick={() => void api.editPieces({ kind: 'as-drawn', rank: r, on: true })}
+                    >
+                      {`write size ${labelOf(r)} as drawn — not checked`}
                     </Chip>
                   ))}
               </ChipRow>

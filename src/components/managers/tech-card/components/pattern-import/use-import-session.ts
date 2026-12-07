@@ -3,6 +3,7 @@
 // across `back`, so re-entering a step re-runs it with the previous answers (contract: "back{to}
 // re-enters a step with its previous inputs; outputs after it are dropped").
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
+import { uncheckedWaiting } from 'lib/pattern-import/pieces/unchecked';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AiPageHint,
@@ -1388,7 +1389,8 @@ export function useImportSession(deps: {
                 e.kind === 'corner' ||
                 e.kind === 'accept-outline' ||
                 e.kind === 'absent-size' ||
-                e.kind === 'shape-from',
+                e.kind === 'shape-from' ||
+                e.kind === 'as-drawn',
             );
           const refreshDetails = !!sRef.current.semantics && outlineChanged;
           // the operator's journal: each «not in this piece» mark and each undo of one, as a line
@@ -2230,6 +2232,10 @@ export function useImportSession(deps: {
         }
         if (open.length)
           return `${open.length} ${open.length === 1 ? 'piece needs' : 'pieces need'} outline review before export`;
+        // owner, 7 Dec 2026: an outline nothing checked against the print is not written silently
+        const unchecked = uncheckedWaiting(fams, mapped);
+        if (!openPass && unchecked)
+          return `${unchecked} ${unchecked === 1 ? 'size is' : 'sizes are'} not checked against the print — show the line of each size, or confirm it as drawn`;
         // D6: a piece in the export twice (a copy, a sheet drawn again) or in halves is asked
         const sq = sheetQuestion(s.pieces?.sheets, inputs.sheetAnswers);
         if (sq) return sq.text;

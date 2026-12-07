@@ -259,6 +259,11 @@ export function CheckStep({
 
   // what is true but blocks nothing: the header's `! N warnings`, each text the door to its fix
   const left = leftOut(api, labels);
+  // owner, 7 Dec 2026: sizes the operator confirmed as drawn, not checked against the print
+  const notChecked = allPieces.flatMap((p) => {
+    const sizes = p.sizes.filter((z) => z.notChecked === 'operator').map((z) => z.sizeToken);
+    return sizes.length ? [{ what: pieceName(p.identity, allPieces), sizes }] : [];
+  });
   const warnings: HeaderWarning[] = [
     ...warns.map((c): HeaderWarning => {
       const to = CHECK[c.id].fix;
@@ -711,6 +716,16 @@ export function CheckStep({
                   ! left out {left.sizes.join(', ')} (no source)
                 </Text>
               )}
+            </span>
+          )}
+          {notChecked.length > 0 && (
+            <span className='flex flex-col gap-1' data-testid='check-not-checked'>
+              {notChecked.map((p) => (
+                <Text key={p.what} size='micro' component='p'>
+                  ! {p.what} {p.sizes.join(', ')}: not checked against the print, confirmed as drawn
+                  by the operator
+                </Text>
+              ))}
             </span>
           )}
           {!board && toConfirm.length > 0 && (

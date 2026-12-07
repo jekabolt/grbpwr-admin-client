@@ -2244,6 +2244,7 @@ function buildForMaterial(
         ...(c.rankFrom === 'continuity' ? { continuity: continuityRecord(c) } : {}),
         ...(sizeKinks.length ? { kinks: sizeKinks } : {}),
         ...(unconfirmedOf(c) ? { unconfirmed: unconfirmedOf(c) } : {}),
+        ...(c.operatorAsDrawn ? { notChecked: 'operator' as const } : {}),
         ...(seamUnverified ? { seamUnverified } : {}),
         ...(c.rankFrom === 'repair' && c.repair
           ? {

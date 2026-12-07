@@ -172,6 +172,7 @@ import { applyOutlineAcceptances } from '../pieces/accept-outline';
 import { applyShapeFrom, hasOperatorDecision } from '../pieces/shape-from';
 import { outlinesOn, penPick, pieceBox, piecesOn } from '../pieces/size-pen';
 import { absentPairs, applyAbsentSizes } from '../pieces/absent-size';
+import { applyAsDrawn } from '../pieces/unchecked';
 import {
   collinearChains,
   onOneStraightLine,
@@ -1739,15 +1740,22 @@ export class Session {
         e.kind !== 'accept-outline' &&
         e.kind !== 'shape-from' &&
         e.kind !== 'absent-size' &&
+        e.kind !== 'as-drawn' &&
         // (iii) evidence for the gate, read at semantics: never a fill input
         e.kind !== 'shared-line',
     );
     const geometryKey = () => JSON.stringify({ ...input, edits: geometryEdits });
     const decide = (families: PieceFamily[]) =>
-      applyAbsentSizes(
-        this.placeEdits(
-          applyShapeFrom(
-            applyOutlineAcceptances(applySharedOutlineChoices(families, input.edits), input.edits),
+      applyAsDrawn(
+        applyAbsentSizes(
+          this.placeEdits(
+            applyShapeFrom(
+              applyOutlineAcceptances(
+                applySharedOutlineChoices(families, input.edits),
+                input.edits,
+              ),
+              input.edits,
+            ),
             input.edits,
           ),
           input.edits,

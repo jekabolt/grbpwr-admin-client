@@ -32,7 +32,7 @@ export type PenPick = {
 export function dashPen(style: Style, size: string): PrintedDash | undefined {
   if (!style.dash?.length || style.fill || !style.strokeRgb) return undefined;
   // the key keeps the stroke's own period length: `polygonPen` compares it to raw style dashes and
-  // skips a key of another length (Tansy, 8 Dec: [9.88, 1.06, 0.35, 1.06, 0, 0] lit no line at all
+  // skips a key of another length (Tansy, 7 Dec: [9.88, 1.06, 0.35, 1.06, 0, 0] lit no line at all
   // when its trailing zero pair was trimmed off the key)
   const dash = style.dash.map((x) => (x < 0.02 ? 0 : x));
   return { size, dash, width: style.widthMm };

@@ -14,6 +14,7 @@
 // the step is checked again on the new outputs — a fixpoint (no question → the step's next) or a
 // stop.
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
+import { uncheckedWaiting } from 'lib/pattern-import/pieces/unchecked';
 import type {
   HoleCell,
   AllowanceDecision,
@@ -1407,6 +1408,14 @@ function piecesStep(snap: Snap): AutopilotDecision {
       `${open.length} ${open.length === 1 ? 'region does' : 'regions do'} not close or ${open.length === 1 ? 'has' : 'have'} sizes held back — ${what}`,
     );
   }
+  // owner, 7 Dec 2026: «as drawn — not checked against the print» is the operator's word only; the
+  // autopilot never confirms it — it stops (a pen is the operator's too)
+  const unchecked = openPass ? 0 : uncheckedWaiting(fams, mapped);
+  if (unchecked)
+    return stopAt(
+      'pieces',
+      `${unchecked} ${unchecked === 1 ? 'size is' : 'sizes are'} not checked against the print — the operator shows the line of each size or confirms it as drawn`,
+    );
   // D6: a piece (or a whole tile sheet) drawn twice is kept once only on two evidences (the same
   // outline AND the same label) — one evidence, or a piece split between sheets, is a stop
   const sq = sheetQuestion(s.pieces?.sheets, i.sheetAnswers);

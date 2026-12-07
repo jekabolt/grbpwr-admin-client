@@ -825,6 +825,9 @@ export function validateManifest(x: unknown): ConversionManifest {
       }));
     const taken = readTakenShapes(pc.takenShapes);
     if (taken) out.takenShapes = taken;
+    // informational, shape-tolerant like `takenShapes`
+    if (Array.isArray(pc.notChecked) && pc.notChecked.length && pc.notChecked.every(isStr))
+      out.notChecked = [...pc.notChecked];
     if (pc.halfFold === true) out.halfFold = true;
     if (fo?.kind === 'run' && Array.isArray(fo.sizes))
       out.foldOverrule = { kind: 'run', sizes: [...(fo.sizes as string[])] };

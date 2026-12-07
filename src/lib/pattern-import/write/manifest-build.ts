@@ -60,6 +60,9 @@ export function manifestPiece(p: PieceSpec): ManifestPiece {
       : [],
   );
   if (taken.length) m.takenShapes = taken;
+  // the operator's «as drawn — not checked against the print» (pieces/unchecked)
+  const notChecked = p.sizes.filter((z) => z.notChecked === 'operator').map((z) => z.sizeToken);
+  if (notChecked.length) m.notChecked = notChecked;
   // L13: the half on fold (its mirror line is in the block) — the card cuts it on the fold
   if (p.halfFold) m.halfFold = true;
   // stage 2: the operator's «unfold anyway» against the 'run' check

@@ -192,5 +192,7 @@ export function applyShapeFrom(
  * a file with no held / shared outline never reached `decide`, and both edits were dropped.
  */
 export function hasOperatorDecision(edits: readonly PieceEdit[]): boolean {
-  return edits.some((e) => e.kind === 'shape-from' || e.kind === 'absent-size');
+  return edits.some(
+    (e) => e.kind === 'shape-from' || e.kind === 'absent-size' || e.kind === 'as-drawn',
+  );
 }

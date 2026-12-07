@@ -1234,6 +1234,12 @@ export type PieceCandidate = {
    * `operatorCorner` (the prediction) and `operatorPatches` (the stretches with no print).
    */
   operatorShape?: { from: [number, number]; key: string; noPrintMm: number };
+  /**
+   * The operator confirmed the closed outline of this size as drawn although the guard could not
+   * check it against the print (PieceEdit 'as-drawn', status 'not-judged'): it is written, with
+   * the record, instead of stopping the pieces step.
+   */
+  operatorAsDrawn?: true;
   /** The operator marked this size absent (PieceEdit 'absent-size'): no cut, nothing to wait for. */
   operatorAbsent?: { reason: AbsentReason };
   /**
@@ -1690,6 +1696,12 @@ export type PieceEdit =
   /** The operator's "ignore this line": the chain is never a wall (a frame, a watermark, a label box). */
   | { kind: 'ignore-line'; chain: ChainId }
   /**
+   * The operator's «write as drawn — not checked against the print» for one size of the whole
+   * sheet (`on`), or its undo (`on: false`); the last one per rank holds. It takes only the closed
+   * outlines the guard could not check (`not-judged`); a pen shown for the size judges them instead.
+   */
+  | { kind: 'as-drawn'; rank: number; on: boolean }
+  /**
    * The operator's "use line" (F4b `setWall`): the chain becomes a wall of one size rank, or —
    * `rank: null` — of every size (a facing line inside a hood that bounds the facing piece).
    */
@@ -2052,6 +2064,8 @@ export type PieceSizeSpec = {
    * The size is a cut no ink fully confirms: the operator's outline (accepted as shown, or rebuilt
    * at a corner) or one derived from its neighbours. Said on the piece (write/drawn `drawnText`).
    */
+  /** The operator confirmed this size as drawn, not checked against the print (PieceEdit 'as-drawn'). */
+  notChecked?: 'operator';
   unconfirmed?:
     | { by: 'operator'; shapeFromTokens?: [string, string]; noPrintMm?: number }
     | { by: 'grade'; fromTokens: [string, string] };
@@ -2885,6 +2899,8 @@ export type ManifestPiece = {
    * M"): the size, the anchor sizes, and the length of it with no print under it (mm).
    */
   takenShapes?: { size: string; from: [string, string]; noPrintMm: number }[];
+  /** Sizes the operator confirmed as drawn although nothing checked them against the print. */
+  notChecked?: string[];
   /** L13: the half is drawn, its fold line the block's mirror line — the card cuts it on the fold. */
   halfFold?: true;
   /** Stage 2: the operator unfolded across the pick despite the 'run' check (PieceSpec). */
