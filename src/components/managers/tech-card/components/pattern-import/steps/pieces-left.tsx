@@ -86,7 +86,7 @@ function nearestClosedPerimeter(c: PieceCandidate, family?: PieceFamily): number
 /**
  * The reason a row of the list says (coordinator, 7 Dec): what tells the rows apart for the
  * operator. A size with no closed outline says how much of its line was found; the program's own
- * sentence stays in the card's «What the program found».
+ * sentence is not repeated (owner, 7 Dec: noise).
  */
 export function rowWords(c: PieceCandidate, family?: PieceFamily): string {
   if (c.outcome === 'leak' || c.outcome === 'refused') {
@@ -256,7 +256,6 @@ export function PiecesLeft({
             : [...look, ...mains, ...loud.filter((a) => !a.main)];
           const answers = ordered.slice(0, 2);
           const rest = [...ordered.slice(2), ...actions.filter((a) => a.quiet)];
-          const found = [...new Set(wrongWords(c))].filter((w) => capital(w) !== q.what);
           const first = wrongWords(group[0].candidate)[0];
           const same = group.every((x) => wrongWords(x.candidate)[0] === first);
           return (
@@ -335,17 +334,6 @@ export function PiecesLeft({
                         </Fold>
                       )}
                     </>
-                  )}
-                  {found.length > 0 && (
-                    <Fold label={`What the program found (${found.length})`} className='mt-0'>
-                      <span className='flex flex-col gap-0.5' data-testid='left-found'>
-                        {found.map((w) => (
-                          <Text key={w} size='micro' variant='label' component='p'>
-                            {w}
-                          </Text>
-                        ))}
-                      </span>
-                    </Fold>
                   )}
                   <span
                     className='grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-hairline pt-2'

@@ -3065,7 +3065,7 @@ export function PiecesStep({
           label: `Build size ${labelOf(c.rank)} from its found strokes`,
           testid: 'left-stretch-held',
           pressed: leftPanel?.kind === 'stretch' && leftPanel.key === it.key,
-          note: 'The outline stays as it is until you accept the found line with every gap closed.',
+          note: 'Kept as it is until every gap is closed.',
           onClick: () => {
             jump({ seed: it.family.seed, rank: c.rank });
             if (!opened)
@@ -3103,7 +3103,7 @@ export function PiecesStep({
       testid: 'left-pen',
       main: true,
       pressed: leftPanel?.kind === 'pen' && leftPanel.key === it.key,
-      note: 'Click it on the sheet: the lines drawn the same way become this size, on every piece.',
+      note: 'Click it on the sheet; it counts on every piece.',
       onClick: () => startPen(it),
     };
     // «участок» (C, owner 7 Dec): the size built from its own found strokes — the main action
@@ -3117,7 +3117,7 @@ export function PiecesStep({
             testid: 'left-stretch',
             main: true,
             pressed: leftPanel?.kind === 'stretch' && leftPanel.key === it.key,
-            note: `${line.gaps.filter((g) => !g.closed).length} gaps left; the program joins the blanks of the dash itself.`,
+            note: plural(line.gaps.filter((g) => !g.closed).length, 'gap') + ' to close',
             onClick: () => {
               jump({ seed, rank: c.rank });
               setLeftPanel({ kind: 'stretch', key: it.key, gap: null, mode: 'gap', via: [] });
@@ -3127,7 +3127,7 @@ export function PiecesStep({
             label: 'Follow this line',
             testid: 'left-follow',
             pressed: on('wall'),
-            note: `Click a line of size ${labelOf(c.rank)} on this piece: it becomes the size's, up to its ends.`,
+            note: 'Click its line on this piece.',
             onClick: () => {
               jump({ seed, rank: c.rank });
               pickTool('wall');
@@ -3142,7 +3142,7 @@ export function PiecesStep({
       .map((o) => ({
         label: `Use the outline of size ${labelOf(o.rank)}`,
         testid: `left-outline-of-${labelOf(o.rank)}`,
-        note: 'Taken as it is; you see first how far the found strokes lie from it.',
+        note: 'Taken as it is.',
         onClick: () => {
           jump({ seed, rank: c.rank });
           setLeftPanel({ kind: 'outline-of', key: it.key, from: o.rank });
@@ -3162,7 +3162,7 @@ export function PiecesStep({
             {
               label: `Take the shape from size ${labelOf(near)}`,
               testid: 'left-shape',
-              note: `Moved to where ${labelOf(c.rank)} should lie and checked against the print. You confirm it.`,
+              note: 'Checked against the print; you confirm.',
               onClick: () => {
                 jump({ seed, rank: c.rank });
                 setLeftPanel({
@@ -3183,15 +3183,15 @@ export function PiecesStep({
       ? (() => {
           pen.main = false;
           for (const b of build) b.main = false;
-          const { opened, was, now, of } = joinOpened(it.family);
+          const { opened } = joinOpened(it.family);
           return [
             {
               label: 'Undo the join',
               testid: 'left-undo-join',
               main: true,
               note: opened
-                ? `Joining this outline to piece ${nameOf(seed)} opened ${plural(opened, 'size')} that were closed (was ${was} of ${of}, now ${now} of ${of}).`
-                : `Piece ${nameOf(seed)} was joined with an outline that has no closed line in this size.`,
+                ? `The join opened ${plural(opened, 'closed size')}.`
+                : 'Joined with an outline that has no line in this size.',
               onClick: () => void undoJoin(c.mergeOpen!.part),
             },
           ];
@@ -4456,7 +4456,7 @@ export function PiecesStep({
               <GroupLabel>not checked against the print</GroupLabel>
               {uncheckedPairs > 0 && (
                 <Text size='micro' component='p'>
-                  {`The sheet has no line the program can tell as one size's (its size key was not read), so it did not check which printed line belongs to which size: ${plural(uncheckedPairs, 'size')} in ${plural(uncheckedPieces, 'piece')}. The file is not written until you show the line of each size, or confirm the size as drawn.`}
+                  {`The size key was not read (${plural(uncheckedPairs, 'size')} in ${plural(uncheckedPieces, 'piece')}): show each size's line, or write it as drawn.`}
                 </Text>
               )}
               <ChipRow>
