@@ -9,6 +9,7 @@ import { Button, GroupLabel, Text } from 'ui';
 import type { PieceEdit, PtMm } from 'lib/pattern-import/types';
 import {
   handStretch,
+  lineDefects,
   sizeShapeStretch,
   type FoundLine,
   type StretchGap,
@@ -90,6 +91,7 @@ export function StretchChoice({
   onPanel,
   onEdit,
   onShowGap,
+  onShowAt,
   onFollow,
   onCancel,
 }: {
@@ -102,6 +104,8 @@ export function StretchChoice({
   onEdit: (e: PieceEdit | PieceEdit[]) => void;
   /** Centre the sheet on a gap. */
   onShowGap: (g: StretchGap) => void;
+  /** Centre the sheet on a point (a place the closed line is no ring). */
+  onShowAt: (at: PtMm) => void;
   /** «Follow this line» for the size: the existing tool, a line clicked becomes the size's. */
   onFollow: () => void;
   onCancel: () => void;
@@ -110,6 +114,10 @@ export function StretchChoice({
   const proposed = open.filter((g) => g.proposal);
   const tmpl = line.template.rank != null ? labelOf(line.template.rank) : null;
   const gap = panel.gap != null ? line.gaps.find((g) => g.i === panel.gap) : undefined;
+  // b9, 7 Dec (palto 22/72): every gap closed and still no outline — say where and why
+  const defects = line.accepted && !open.length ? lineDefects(line) : [];
+  const turns = defects.filter((d) => d.kind !== 'crosses').length;
+  const crosses = defects.length - turns;
   const set = (p: Partial<StretchPanel>) => onPanel({ ...panel, ...p });
   const toGap = (g: StretchGap) => {
     onShowGap(g);
@@ -130,8 +138,40 @@ export function StretchChoice({
             ? `${plural(open.length, 'gap')} left of ${line.gaps.length}: ${proposed.length} with a line the program proposes, ${
                 open.length - proposed.length
               } for you (a corner, two possible lines, or no stroke).`
-            : 'No gap left.'}
+            : defects.length
+              ? `No gap left, and still no outline: the line ${[
+                  turns ? `turns back on itself at ${plural(turns, 'place')}` : '',
+                  crosses ? `crosses itself at ${plural(crosses, 'place')}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' and ')}. Close each another way, or undo the stretch that made it.`
+              : 'No gap left.'}
         </Text>
+        {defects.length > 0 && (
+          <span className='flex flex-col gap-0.5' data-testid='stretch-defects'>
+            {defects.map((d, k) => (
+              <span key={k} className='flex flex-wrap items-center gap-2'>
+                <Text size='micro' component='span'>
+                  {`${k + 1} · ${d.kind === 'crosses' ? 'crosses itself' : 'turns back'} · ${
+                    d.part.gap != null
+                      ? `on gap ${d.part.gap + 1} (${SOURCE_WORD[line.gaps[d.part.gap].closed!.source]})`
+                      : 'on the found strokes'
+                  }`}
+                </Text>
+                <Button
+                  variant='underline'
+                  size='xs'
+                  data-testid={`stretch-defect-${k + 1}`}
+                  onClick={() =>
+                    d.part.gap != null ? toGap(line.gaps[d.part.gap]) : onShowAt(d.at)
+                  }
+                >
+                  {d.part.gap != null ? 'open the gap' : 'show'}
+                </Button>
+              </span>
+            ))}
+          </span>
+        )}
         {!line.accepted && (
           <Text size='micro' component='p'>
             {`The strokes are taken as size ${size} by their class: look at the green line first — nothing goes into the outline until you accept it.`}
@@ -165,11 +205,13 @@ export function StretchChoice({
                       ? g.proposal.source === 'print'
                         ? 'printed line found'
                         : 'straight proposed'
-                      : g.bends
-                        ? 'bends — yours'
-                        : g.printed > 1
-                          ? `${g.printed} printed lines — yours`
-                          : 'no stroke — yours'
+                      : g.refused
+                        ? 'the printed line turns back or crosses — yours'
+                        : g.bends
+                          ? 'bends — yours'
+                          : g.printed > 1
+                            ? `${g.printed} printed lines — yours`
+                            : 'no stroke — yours'
                 }`}
               </Text>
               <Button

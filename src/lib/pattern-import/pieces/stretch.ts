@@ -22,7 +22,7 @@ import type {
   SizeRun,
 } from '../types';
 import { DASH_TRAIN } from '../sizes/dash-train';
-import { simpleOuterRing } from './shared-outline';
+import { ringDefects, simpleOuterRing, type RingDefect } from './shared-outline';
 import { bboxOf, segNearest, signedArea } from './geom';
 import { measureShape, type ShapeMeasure } from './shape-from';
 
@@ -45,6 +45,8 @@ export type StretchGap = {
    * None when two printed lines would do, or when the gap bends (a corner) — the operator draws it.
    */
   proposal?: { source: 'print' | 'straight'; pts: PtMm[]; chain?: ChainId };
+  /** A proposal the ring could not take (it turned back or crossed on this stretch): not shown. */
+  refused?: 'print' | 'straight';
   /** Printed lines found from end to end (0, 1 or more). */
   printed: number;
   /** The neighbour's shape is not straight across the gap: likely a corner, the operator's call. */
@@ -73,6 +75,8 @@ export type FoundLine = {
 const len = (l: readonly PtMm[]) =>
   l.slice(1).reduce((a, p, i) => a + Math.hypot(p.x - l[i].x, p.y - l[i].y), 0);
 const d2 = (a: PtMm, b: PtMm) => Math.hypot(a.x - b.x, a.y - b.y);
+/** The same stored point, no tolerance. */
+const same = (a: PtMm, b: PtMm) => a.x === b.x && a.y === b.y;
 
 /** The longest blank of the size's own dash, with the dash-train tolerance; snap with no rhythm. */
 export function ownBlankMm(set: Pick<ChainSet, 'classes'>, run: SizeRun, rank: number): number {
@@ -264,7 +268,7 @@ export function foundLine(
       ...(closed && lastWord === closed ? { closed } : {}),
     };
   });
-  return {
+  const out: FoundLine = {
     seed: c.seed,
     rank: c.rank,
     template,
@@ -276,6 +280,17 @@ export function foundLine(
     key,
     accepted,
   };
+  // b9, 7 Dec (palto 22/72): the program proposes no stretch the ring cannot take — a printed line
+  // that turns back or crosses itself, or the outline, on its own stretch. The gap stays the
+  // operator's. The other open gaps are tried as straight chords, as `stretchCrosses` does.
+  out.gaps = gaps.map((g) =>
+    !g.closed &&
+    g.proposal &&
+    stretchDefects(out, g, g.proposal.pts).some((d) => d.part.gap === g.i)
+      ? { ...g, proposal: undefined, refused: g.proposal.source }
+      : g,
+  );
+  return out;
 }
 
 /** The template between the two ends, moved evenly so it starts at `from` and ends at `to`. */
@@ -393,15 +408,71 @@ export function handStretch(from: PtMm, via: readonly PtMm[], to: PtMm): PtMm[] 
 
 /** The ring the found line and the stretches make, once every gap is closed; else undefined. */
 export function lineRing(line: FoundLine): PtMm[] | undefined {
+  return lineRingParts(line)?.pts;
+}
+
+/** Which part of the found line a ring vertex comes from: a run of strokes or a gap's stretch. */
+export type LinePart = { run: number; gap?: undefined } | { gap: number; run?: undefined };
+
+function lineRingParts(line: FoundLine): { pts: PtMm[]; parts: LinePart[] } | undefined {
   if (line.gaps.some((g) => !g.closed)) return undefined;
   const ring: PtMm[] = [];
+  const of: LinePart[] = [];
   line.runs.forEach((r, i) => {
-    ring.push(...r);
-    const s = line.gaps[i].closed!.pts;
-    ring.push(...s.slice(1, -1));
+    for (const p of r) ring.push(p), of.push({ run: i });
+    for (const p of line.gaps[i].closed!.pts.slice(1, -1)) ring.push(p), of.push({ gap: i });
   });
-  const clean = ring.filter((p, i) => d2(p, ring[(i + ring.length - 1) % ring.length]) > 1e-6);
-  return clean.length >= 3 ? clean : undefined;
+  const keep = ring.map((p, i) => d2(p, ring[(i + ring.length - 1) % ring.length]) > 1e-6);
+  return dropSpikes(
+    ring.filter((_, i) => keep[i]),
+    of.filter((_, i) => keep[i]),
+  );
+}
+
+/**
+ * b9, 7 Dec (palto 22/72): a vertex the path leaves and comes back from through the same stored
+ * point — out and back, no area (a dash's 0.37 mm cross-stroke laid into the line) — is dropped,
+ * and the repeated point with it. Exact coordinates only: a near return stays a defect.
+ */
+function dropSpikes(pts: PtMm[], parts: LinePart[]) {
+  const p = pts.slice();
+  const o = parts.slice();
+  for (let i = 0; p.length >= 3 && i < p.length; ) {
+    const n = p.length;
+    const a = (i + n - 1) % n;
+    if (!same(p[a], p[(i + 1) % n])) {
+      i++;
+      continue;
+    }
+    // drop the spike and the second copy of its foot
+    const drop = [i, (i + 1) % n].sort((x, y) => y - x);
+    for (const k of drop) p.splice(k, 1), o.splice(k, 1);
+    i = Math.max(0, Math.min(i, p.length) - 2);
+  }
+  return p.length >= 3 ? { pts: p, parts: o } : undefined;
+}
+
+/** A place the closed line is not a simple ring: where, what, and which part it lies on. */
+export type LineDefect = { kind: RingDefect['kind']; at: PtMm; part: LinePart };
+
+/**
+ * Why a closed line is no outline (b9, 7 Dec: «No gap left» with no ring was a dead end without a
+ * word): `simpleOuterRing`'s own places, each on the run or the stretch it lies in. A crossing is
+ * told by its later edge when that one is a stretch, so a stretch that crosses a run is named.
+ * Empty while a gap is open, or when the ring is simple.
+ */
+export function lineDefects(line: FoundLine): LineDefect[] {
+  const r = lineRingParts(line);
+  if (!r) return [];
+  return ringDefects(r.pts).map((d) => {
+    const i = d.kind === 'crosses' && r.parts[d.other].gap != null ? d.other : d.at;
+    return { kind: d.kind, at: r.pts[i], part: r.parts[i] };
+  });
+}
+
+/** The defects of the ring with one gap closed by `pts` and the other open ones by straight chords. */
+function stretchDefects(line: FoundLine, gap: StretchGap, pts: readonly PtMm[]): LineDefect[] {
+  return lineDefects(trialLine(line, gap, pts));
 }
 
 /** The finished ring against the print, as «take the shape» measures it (condition 3). */
@@ -505,7 +576,12 @@ export const isStretchEdit = (e: PieceEdit) =>
 
 /** Whether a gap's stretch, once laid, is still a valid outline piece (a quick self-cross test). */
 export function stretchCrosses(line: FoundLine, gap: StretchGap, pts: readonly PtMm[]): boolean {
-  const trial: FoundLine = {
+  const ring = lineRing(trialLine(line, gap, pts));
+  return !ring || !simpleOuterRing(ring);
+}
+
+function trialLine(line: FoundLine, gap: Pick<StretchGap, 'i'>, pts: readonly PtMm[]): FoundLine {
+  return {
     ...line,
     gaps: line.gaps.map((g) =>
       g.i === gap.i
@@ -541,6 +617,4 @@ export function stretchCrosses(line: FoundLine, gap: StretchGap, pts: readonly P
             },
     ),
   };
-  const ring = lineRing(trial);
-  return !ring || !simpleOuterRing(ring);
 }

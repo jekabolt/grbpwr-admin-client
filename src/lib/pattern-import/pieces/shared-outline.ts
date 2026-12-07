@@ -18,15 +18,24 @@ function turn(a: PtMm, b: PtMm, c: PtMm) {
   return Math.abs(x - y) <= 8 * Number.EPSILON * (Math.abs(x) + Math.abs(y)) ? 0 : Math.sign(x - y);
 }
 
-/** A PDF may repeat its first vertex at close, with sheet-transform roundoff.
- * Every other vertex and edge must belong to a single traversal of a simple ring. */
-export function simpleOuterRing(points: PtMm[]): boolean {
+/** Where a ring fails `simpleOuterRing`, by vertex index of the ring with the repeated close
+ * dropped: an edge of no length, a turn straight back on itself (at the vertex it turns at), two
+ * edges that touch or cross (`at`, `other`: their first vertices). */
+export type RingDefect =
+  | { kind: 'invalid'; at: number }
+  | { kind: 'turns-back'; at: number }
+  | { kind: 'crosses'; at: number; other: number };
+
+/** The places a ring is not simple, up to `limit` of them (`simpleOuterRing` asks for one). */
+export function ringDefects(points: PtMm[], limit = Infinity): RingDefect[] {
+  const out: RingDefect[] = [];
   const first = points[0];
-  if (!first || !points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) return false;
+  if (!first || !points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)))
+    return [{ kind: 'invalid', at: 0 }];
   const last = points[points.length - 1];
   const ring =
     Math.hypot(first.x - last.x, first.y - last.y) <= 1e-9 ? points.slice(0, -1) : points;
-  if (ring.length < 3) return false;
+  if (ring.length < 3) return [{ kind: 'invalid', at: 0 }];
   const edges = ring.map((a, i) => {
     const b = ring[(i + 1) % ring.length];
     return {
@@ -40,11 +49,15 @@ export function simpleOuterRing(points: PtMm[]): boolean {
     };
   });
   for (const { i, a, b } of edges) {
-    if (a.x === b.x && a.y === b.y) return false;
-    const c = ring[(i + 2) % ring.length];
-    if (turn(a, b, c) === 0 && (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) < 0)
-      return false;
+    if (a.x === b.x && a.y === b.y) out.push({ kind: 'invalid', at: i });
+    else {
+      const c = ring[(i + 2) % ring.length];
+      if (turn(a, b, c) === 0 && (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) < 0)
+        out.push({ kind: 'turns-back', at: (i + 1) % ring.length });
+    }
+    if (out.length >= limit) return out;
   }
+  if (out.length) return out;
   edges.sort((a, b) => a.minX - b.minX);
   for (let i = 0; i < edges.length; i++) {
     const e = edges[i];
@@ -55,11 +68,19 @@ export function simpleOuterRing(points: PtMm[]): boolean {
       if (
         turn(e.a, e.b, f.a) * turn(e.a, e.b, f.b) <= 0 &&
         turn(f.a, f.b, e.a) * turn(f.a, f.b, e.b) <= 0
-      )
-        return false;
+      ) {
+        out.push({ kind: 'crosses', at: Math.min(e.i, f.i), other: Math.max(e.i, f.i) });
+        if (out.length >= limit) return out;
+      }
     }
   }
-  return true;
+  return out;
+}
+
+/** A PDF may repeat its first vertex at close, with sheet-transform roundoff.
+ * Every other vertex and edge must belong to a single traversal of a simple ring. */
+export function simpleOuterRing(points: PtMm[]): boolean {
+  return ringDefects(points, 1).length === 0;
 }
 
 function corners(b: BoxMm) {

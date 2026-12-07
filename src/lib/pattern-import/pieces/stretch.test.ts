@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ChainSet, PieceCandidate, PieceEdit, PieceFamily, PtMm, SizeRun } from '../types';
-import { applyStretches, foundLine, handStretch, lineRing, ownBlankMm } from './stretch';
+import {
+  applyStretches,
+  foundLine,
+  handStretch,
+  lineDefects,
+  lineRing,
+  ownBlankMm,
+} from './stretch';
 import type { GuardVerdict } from './guard';
 
 // size 76 is drawn [9, 3]: 9 mm strokes, 3 mm blanks, 5 mm outside the closed square of size 80
@@ -185,5 +192,87 @@ describe('«участок»: the found line of a size, its gaps, and the operat
       .candidates[0];
     expect(back.operatorCorner).toBeUndefined();
     expect(back.stretchLine).toBeUndefined();
+  });
+});
+
+describe('«участок» on palto 22/72 (b9, 7 Dec): a closed line that is no ring', () => {
+  const gaps: [number, number][] = [
+    [40, 70],
+    [215, 250],
+  ];
+  const closeAll = (line: ReturnType<typeof foundLine> & object, hand?: PtMm[]) =>
+    line.gaps.map(
+      (g): PieceEdit => ({
+        kind: 'stretch',
+        seed: 22,
+        rank: 0,
+        key: line.key,
+        from: g.from,
+        to: g.to,
+        pts: g.bends ? handStretch(g.from, [{ x: 60, y: 60 }], g.to) : hand ?? [g.from, g.to],
+        source: g.bends ? 'hand' : 'straight',
+        by: 'operator',
+      }),
+    );
+
+  it('a dash cross-stroke laid out and back into the line is dropped', () => {
+    const along = -0.05;
+    const frags = dashes(ring76, gaps);
+    // split a dash on the left side (it runs down) at M, a 0.37 mm cross-stroke from M between
+    const k = frags.findIndex((d) => d[0].x === -60 && d[0].y < 0 && d[0].y > -40);
+    const [a, b] = frags[k];
+    const m = { x: a.x, y: (a.y + b.y) / 2 };
+    const tip = { x: m.x - 0.37, y: m.y + along };
+    frags.splice(k, 1, [a, m], [m, tip], [m, b]);
+    const f = family(frags);
+    const line = foundLine(f, f.candidates[0] as PieceCandidate, set, run, [])!;
+    expect(line.runs.flat().some((p) => p.x === tip.x && p.y === tip.y)).toBe(true);
+    const accept: PieceEdit = { kind: 'found-line', seed: 22, rank: 0, key: line.key };
+    const got = applyStretches([f], set, run, [accept, ...closeAll(line)])[0].candidates[0];
+    expect(lineDefects(got.stretchLine!)).toEqual([]);
+    expect(got.operatorCorner?.some((p) => p.x === tip.x && p.y === tip.y)).toBe(false);
+  });
+
+  it('every gap closed and no ring: the places are named, on their stretch; no outline', () => {
+    const f = family(dashes(ring76, gaps));
+    const line = foundLine(f, f.candidates[0] as PieceCandidate, set, run, [])!;
+    const g = line.gaps.find((g) => !g.bends)!;
+    // a stretch that runs past its middle and back over the same stored point
+    const mid = { x: (g.from.x + g.to.x) / 2, y: g.from.y };
+    const past = { x: mid.x + (g.to.x - g.from.x) / 4, y: g.from.y };
+    const accept: PieceEdit = { kind: 'found-line', seed: 22, rank: 0, key: line.key };
+    const got = applyStretches([f], set, run, [
+      accept,
+      ...closeAll(line, [g.from, past, mid, g.to]),
+    ])[0].candidates[0];
+    expect(got.operatorCorner).toBeUndefined();
+    const d = lineDefects(got.stretchLine!);
+    expect(d.length).toBeGreaterThan(0);
+    expect(d.every((x) => x.part.gap === g.i)).toBe(true);
+    expect(d.some((x) => x.kind === 'turns-back')).toBe(true);
+  });
+
+  it('the program does not propose a printed line the ring cannot take; a clean one it does', () => {
+    const line = (pts: PtMm[]) => {
+      const s = { ...set, chains: [{ id: 7, pts }] } as unknown as typeof set;
+      const f = family(dashes(ring76, gaps));
+      return foundLine(f, f.candidates[0] as PieceCandidate, s, run, [])!;
+    };
+    const y = -60;
+    const clean = line([
+      { x: -30, y },
+      { x: -5, y },
+      { x: 20, y },
+    ]).gaps.find((g) => !g.bends)!;
+    expect(clean.proposal?.source).toBe('print');
+    const back = line([
+      { x: -30, y },
+      { x: -5, y },
+      { x: -10, y },
+      { x: -2, y },
+      { x: 20, y },
+    ]).gaps.find((g) => !g.bends)!;
+    expect(back.proposal).toBeUndefined();
+    expect(back.refused).toBe('print');
   });
 });

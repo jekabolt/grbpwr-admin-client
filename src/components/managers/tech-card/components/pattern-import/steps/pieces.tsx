@@ -3159,6 +3159,7 @@ export function PiecesStep({
             setLeftPanel({ ...leftPanel, gap: null, mode: 'gap', via: [], clicked: undefined });
           }}
           onShowGap={(g) => jump({ seed: it.family.seed, rank: c.rank, at: g.from })}
+          onShowAt={(at) => jump({ seed: it.family.seed, rank: c.rank, at })}
           onFollow={() => {
             jump({ seed: it.family.seed, rank: c.rank });
             pickTool('wall');
