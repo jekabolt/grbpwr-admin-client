@@ -7,6 +7,7 @@ import {
   howSentence,
   noteOn,
   notCheckedNote,
+  programMendRows,
   remarkLine,
   stretchesOf,
 } from './check-piece-model';
@@ -112,5 +113,29 @@ describe('6f, 7 Dec: as drawn after the operator closed the size another way', (
     const c = { rank: 1, operatorAsDrawn: true } as unknown as PieceCandidate;
     expect(howClosed(c)).toBe('drawn');
     expect(notCheckedNote(c)).toBeNull();
+  });
+});
+
+describe('6f, 8 Dec: the program’s own mends are rows Check can show and undo', () => {
+  it('one row per mend, with the edit that takes it back', () => {
+    const at = { x: 5, y: 6 };
+    const patch = [at, { x: 7, y: 6 }];
+    const c = {
+      seed: 2,
+      rank: 4,
+      programMends: [{ kind: 'spur', at, shiftMm: 0.8, lenMm: 31, witness: 'shape', patch }],
+    } as unknown as PieceCandidate;
+    expect(programMendRows(c)).toEqual([
+      {
+        word: 'sharp turns',
+        witness: 'shape',
+        at,
+        patch,
+        shiftMm: 0.8,
+        lenMm: 31,
+        undo: { kind: 'mend-undo', seed: 2, rank: 4, fault: 'spur', at },
+      },
+    ]);
+    expect(programMendRows({ seed: 2, rank: 4 } as PieceCandidate)).toEqual([]);
   });
 });

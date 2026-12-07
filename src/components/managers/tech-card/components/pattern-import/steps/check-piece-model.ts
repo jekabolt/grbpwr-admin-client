@@ -2,8 +2,9 @@
 // and its written cut split into stretches by where each came from — the print of this size, the
 // shape of a neighbour size, the operator's hand, or «as drawn» (not checked). Display only: what
 // the session already records (operatorLine, operatorShape, stretchLine, operatorPatches).
-import type { PieceCandidate, PtMm } from 'lib/pattern-import/types';
+import type { PieceCandidate, PieceEdit, ProgramMend, PtMm } from 'lib/pattern-import/types';
 import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
+import { faultWords } from 'lib/pattern-import/pieces/guard/geometry';
 
 export type How = 'print' | 'neighbour' | 'strokes' | 'drawn' | 'derived';
 export type StretchKind = 'print' | 'size' | 'hand' | 'drawn';
@@ -253,4 +254,40 @@ const REMARK: Record<string, string> = {
 export function notCheckedNote(c: PieceCandidate): string | null {
   if (!c.operatorAsDrawn || howClosed(c) === 'drawn') return null;
   return "You also wrote it as drawn: which printed line is this size's was not checked.";
+}
+
+/**
+ * The places the program mended on this size by itself (6f, 8 Dec: «fixes made by the program apply
+ * without confirmation»): one row per mend for Check to show and undo. `undo` is the edit that takes
+ * the mend back; the place is then a question on Pieces again, and the same edit with `undo: true`
+ * restores the mend.
+ */
+export type MendRow = {
+  word: string;
+  witness: ProgramMend['witness'];
+  /** where the fault was */
+  at: PtMm;
+  /** the changed stretch */
+  patch: PtMm[];
+  /** how far the cut moved, and the length of the changed stretch, mm */
+  shiftMm: number;
+  lenMm: number;
+  undo: Extract<PieceEdit, { kind: 'mend-undo' }>;
+};
+
+export const WITNESS_WORD: Record<ProgramMend['witness'], string> = {
+  print: 'on the print of this size',
+  shape: 'off the print, on the shape of the neighbour sizes',
+};
+
+export function programMendRows(c: PieceCandidate): MendRow[] {
+  return (c.programMends ?? []).map((m) => ({
+    word: faultWords[m.kind],
+    witness: m.witness,
+    at: m.at,
+    patch: m.patch,
+    shiftMm: m.shiftMm,
+    lenMm: m.lenMm,
+    undo: { kind: 'mend-undo', seed: c.seed, rank: c.rank, fault: m.kind, at: m.at },
+  }));
 }
