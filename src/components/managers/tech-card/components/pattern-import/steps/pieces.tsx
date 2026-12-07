@@ -13,6 +13,7 @@ import {
   type LeftItem,
 } from './pieces-left';
 import { decidedWords } from './place-view';
+import { LeftClosedCard, undoClosed, useLeftClosed } from './left-closed';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -634,6 +635,13 @@ export function PiecesStep({
       at: rowPlace(first.candidate).places[0],
     });
   }, [leftOpen, session]);
+  // place-panel mockup (state after a save): the open row that the operator's action closed
+  const leftNow = useMemo(
+    () => piecesLeft(session),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session.pieces, session.sizes],
+  );
+  const leftClosed = useLeftClosed(api, leftNow, leftOpen);
   /** The box the sheet zooms to: a piece the operator was sent to, or picked in the note. */
   const [zoomTo, setZoomTo] = useState<{
     seed: number;
@@ -2895,6 +2903,26 @@ export function PiecesStep({
     setZoomTo({ seed: it.family.seed, rank: it.candidate.rank, at });
   };
   const placeOf = (it: LeftItem) => {
+    // an action of this card that did not lie says so in the card, in the step's own words
+    const refused = it.candidate.placeRefused ?? [];
+    const notSaved = refused.length ? (
+      <span className='flex flex-col gap-0.5' data-testid='left-not-saved'>
+        {refused.map((r) => (
+          <Text key={r.edit} size='micro' component='p' className='font-bold text-error'>
+            {`Not saved — ${r.error}`}
+          </Text>
+        ))}
+      </span>
+    ) : null;
+    const where = placeWords(it);
+    return notSaved || where ? (
+      <>
+        {notSaved}
+        {where}
+      </>
+    ) : null;
+  };
+  const placeWords = (it: LeftItem) => {
     if (it.key !== workItem?.key) return null;
     const n = workPlace.places.length;
     if (n > 1)
@@ -4355,6 +4383,32 @@ export function PiecesStep({
                 penPanel(leftPanel.rank, null)}
             </span>
           )}
+          {leftClosed.closed && !left.some((x) => x.key === leftClosed.closed!.key) && (
+            <LeftClosedCard
+              closed={leftClosed.closed}
+              left={left}
+              piece={leftName(leftClosed.closed.seed)}
+              labelOf={labelOf}
+              busy={!!session.busy}
+              onUndo={(() => {
+                const u = undoClosed(api, leftClosed.closed);
+                return u
+                  ? () => {
+                      setLeftOpen(leftClosed.closed!.key);
+                      leftClosed.clear();
+                      u();
+                    }
+                  : null;
+              })()}
+              onShow={(it) => {
+                leftClosed.clear();
+                setLeftOpen(it.key);
+                setSel(it.family.seed);
+                setRank(it.candidate.rank);
+                goPlace(it, 0);
+              }}
+            />
+          )}
           <PiecesLeft
             api={api}
             items={left}
@@ -4365,6 +4419,7 @@ export function PiecesStep({
             panelOf={panelOf}
             placeOf={placeOf}
             onSelect={(it) => {
+              leftClosed.clear();
               const closing = leftOpen === it.key;
               setLeftOpen(closing ? null : it.key);
               setSel(it.family.seed);
