@@ -309,6 +309,11 @@ export function CheckBoard({
   );
   const kept = report.checks.find((c) => c.id === 'G25-sizes-kept');
   const reads = report.checks.filter((c) => c.id === 'G1-roundtrip' || c.id === 'G27-simple-cut');
+  // b9, 7 Dec: the lines the operator ignored («ignore this line») — per piece, the most of a size
+  const ignoredBy = new Map<string, number>();
+  for (const b of scope.manifest.blocks)
+    if (b.linesIgnored)
+      ignoredBy.set(b.identity, Math.max(ignoredBy.get(b.identity) ?? 0, b.linesIgnored));
   const filePanel = (
     <Panel title='file' bodyClassName='flex flex-col gap-2 p-2'>
       <span className='flex flex-col gap-0.5'>
@@ -339,6 +344,22 @@ export function CheckBoard({
             : reads.find((c) => !c.ok)?.note}
         </Text>
       </span>
+      {ignoredBy.size > 0 && (
+        <span className='flex flex-col gap-0.5' data-testid='check-ignored-lines'>
+          <span className='flex justify-between gap-2'>
+            <Text size='micro' component='span'>
+              ignored by the operator
+            </Text>
+            <Text size='micro' component='span'>
+              {plural(ignoredBy.size, 'piece')}
+            </Text>
+          </span>
+          <Text size='micro' variant='label' component='p'>
+            {[...ignoredBy].map(([id, n]) => `${id}: ${plural(n, 'line')}`).join(' · ')} — no hole
+            or inner line written for them
+          </Text>
+        </span>
+      )}
     </Panel>
   );
   const left = (
