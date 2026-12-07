@@ -769,8 +769,11 @@ export function PiecesStep({
   // running autopilot is resumed, not disarmed), once per run; said in the panel and the header
   // (D5: never silent), «change» asks the question ──
   const marks: VariantMark[] = out?.variantMarks ?? [];
-  // `[]` (present, empty) = the engine proved the models identical; absent = unknown → ask
-  const marksSayNone = Array.isArray(out?.variantMarks) && out.variantMarks.length === 0;
+  // `[]` (present, empty) = the engine proved the models identical. Absent = the sheet prints no
+  // cutting line of a model and no model's label in a piece (pieces/variants `variantMarksOut`
+  // returns undefined only then) — no knife can cut one model apart, so with the same pieces in
+  // every garment nothing tells them apart either (owner, 7 Dec: noise) → not asked
+  const marksSayNone = !out?.variantMarks?.length;
   const pieceSetOf = (v: string) =>
     families
       .filter((f) => {
@@ -4308,14 +4311,8 @@ export function PiecesStep({
             /* the grade's open questions: notes behind the header door, not lines in the list */
             <HeaderWarnings
               items={[
-                autoShown && {
-                  text: `picked ${session.variant} — the file's styles look the same`,
-                  action: {
-                    label: 'change the garment',
-                    onClick: reopenVariant,
-                    disabled: !!session.busy,
-                  },
-                },
+                // owner, 7 Dec: a garment picked because nothing tells them apart is not a warning —
+                // the quiet «garment: … · change» line in the panel says it
                 ...(out.grade?.ambiguities ?? []).map((a) => a.message),
               ]}
             />
