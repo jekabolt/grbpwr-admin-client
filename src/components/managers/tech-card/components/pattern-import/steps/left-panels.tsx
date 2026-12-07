@@ -178,18 +178,11 @@ export function PenChoice({
         </Text>
       )}
       <GroupLabel>your decision</GroupLabel>
-      <Button
-        variant='main'
-        size='sm'
-        disabled={busy}
-        data-testid='pen-save-all'
-        onClick={onSaveAll}
-      >
-        {`For size ${size} on all pieces`}
-      </Button>
+      {/* coordinator, 7 Dec: the default is the piece the operator is on — a look clicked on one
+          piece renames lines on every piece only when the operator asks for it */}
       {piece && onSavePiece && (
         <Button
-          variant='secondary'
+          variant='main'
           size='sm'
           disabled={busy || !piece.chains.length}
           data-testid='pen-save-piece'
@@ -198,6 +191,15 @@ export function PenChoice({
           Only on this piece
         </Button>
       )}
+      <Button
+        variant={piece && onSavePiece ? 'secondary' : 'main'}
+        size='sm'
+        disabled={busy}
+        data-testid='pen-save-all'
+        onClick={onSaveAll}
+      >
+        {`For size ${size} on all pieces`}
+      </Button>
       <Button variant='underline' size='sm' data-testid='pen-again' onClick={onAgain}>
         Not this line — I will click another
       </Button>
