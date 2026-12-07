@@ -151,44 +151,30 @@ export function PenChoice({
   const taken = all.rows.filter((r) => r.row !== own);
   // palto, 8 Dec: without this the operator cannot see whether the look holds the size at all
   const already = all.rows.find((r) => r.row === own);
-  const kind = (k: PenLook['mode']) =>
-    k === 'dash' ? 'one PDF dash pattern' : 'one rhythm of separate strokes';
   return (
     <span className='flex flex-col gap-1' data-testid='left-pen-panel'>
       <GroupLabel>{`the line of size ${size}`}</GroupLabel>
-      {looks.map((l, i) => (
-        <Text key={i} size='micro' component='p' data-testid='pen-look'>
-          {`${looks.length > 1 ? `look ${i + 1}: ` : ''}drawn as ${kind(l.mode)} — ${plural(l.chains.length, 'line')}, ${m(l.lengthMm)}`}
-        </Text>
-      ))}
+      {/* owner, 7 Dec: one status line, then only what the save would change elsewhere */}
       <Text size='micro' component='p' data-testid='pen-all'>
-        {`On the whole sheet: ${plural(all.chains.length, 'line')}, ${m(all.lengthMm)}, on ${plural(all.pieces.length, 'piece')} — lit on the sheet`}
+        {`${plural(all.chains.length, 'line')} on ${plural(all.pieces.length, 'piece')} (lit)${
+          piece ? ` · ${piece.chains.length} on this piece` : ''
+        }${looks.length > 1 ? ` · ${looks.length} looks` : ''}${already ? '' : ` · none is size ${size} now`}`}
       </Text>
-      {piece && (
-        <Text size='micro' component='p' data-testid='pen-piece'>
-          {`On this piece: ${plural(piece.chains.length, 'line')}, ${m(piece.lengthMm)}`}
+      {taken.length > 0 && (
+        <Text size='micro' component='p' data-testid='pen-taken'>
+          {`takes lines now read as ${taken.map((r) => r.row).join(', ')}`}
         </Text>
       )}
-      <Text size='micro' component='p' data-testid='pen-already'>
-        {already
-          ? `already read as size ${size}: ${plural(already.n, 'line')}, ${m(already.mm)}`
-          : `none of them is read as size ${size} now`}
-      </Text>
-      {taken.map((r) => (
-        <Text key={r.row} size='micro' component='p' data-testid='pen-taken'>
-          {`now read as ${r.row}: ${plural(r.n, 'line')}, ${m(r.mm)}`}
-        </Text>
-      ))}
       {all.reopen.length > 0 && (
         <Text size='micro' component='p' data-testid='pen-reopen'>
-          {`would reopen ${plural(all.reopen.length, 'outline')}: ${all.reopen
+          {`reopens ${all.reopen
             .map((o) => `${pieceName(o.seed)} size ${labelOf(o.rank)}`)
-            .join(', ')} — they go back to «left»`}
+            .join(', ')}`}
         </Text>
       )}
       {dropped > 0 && (
         <Text size='micro' component='p' data-testid='pen-dropped'>
-          {`${plural(dropped, 'answer')} of the details step will be asked again (the lines are read anew)`}
+          {`${plural(dropped, 'answer')} of the details step asked again`}
         </Text>
       )}
       <GroupLabel>your decision</GroupLabel>
@@ -212,9 +198,6 @@ export function PenChoice({
           Only on this piece
         </Button>
       )}
-      <Text size='micro' component='p'>
-        Click another line to add its look to these.
-      </Text>
       <Button variant='underline' size='sm' data-testid='pen-again' onClick={onAgain}>
         Not this line — I will click another
       </Button>
