@@ -22,12 +22,15 @@ import { type PieceToConfirm } from 'lib/pattern-import/gate/confirm';
 import { Button, Chip, ChipRow, GroupLabel, Text } from 'ui';
 import type { PieceFocus } from '../piece-focus';
 import {
+  fmt,
   HOW_WORD,
   howClosed,
   howSentence,
   noteOn,
   notCheckedNote,
+  programMendRows,
   remarkLine,
+  WITNESS_WORD,
   stretchesOf,
   writtenRing,
   type How,
@@ -204,6 +207,8 @@ export function CheckBoard({
     pick: -1,
     /** The turn of the shape hold framed in the picture (-1 = none). */
     turn: -1,
+    /** The program's mend framed in the picture (-1 = none). */
+    mend: -1,
   }));
   const [, render] = useState(0);
   const redraw = () => render((n) => n + 1);
@@ -511,6 +516,8 @@ export function CheckBoard({
     return r ? [r] : [];
   });
   const state = sizeState(group, size);
+  // state 3: the places the program mended itself on this size, each shown and undone on its own
+  const mends = cand ? programMendRows(cand) : [];
   const how = cand ? howClosed(cand) : 'print';
   // places with a real point on a size the program read (guard / G4): the place window; on
   // stretches the operator drew they are rows of the list, not questions (b9 item 4)
@@ -583,17 +590,26 @@ export function CheckBoard({
   const pick = (i: number) => {
     memo.pick = i;
     memo.turn = -1;
+    memo.mend = -1;
     redraw();
   };
   const pickTurn = (i: number) => {
     memo.turn = memo.turn === i ? -1 : i;
     memo.pick = -1;
+    memo.mend = -1;
+    redraw();
+  };
+  const pickMend = (i: number) => {
+    memo.mend = memo.mend === i ? -1 : i;
+    memo.pick = -1;
+    memo.turn = -1;
     redraw();
   };
   const pickSize = (t: string) => {
     memo.size = t;
     memo.pick = -1;
     memo.turn = -1;
+    memo.mend = -1;
     redraw();
   };
   const blocksOf = sizeBlocks;
@@ -678,7 +694,7 @@ export function CheckBoard({
           rings={rings}
           stretches={stretches}
           pick={memo.pick}
-          focus={turns[memo.turn]?.at}
+          focus={mends[memo.mend]?.at ?? turns[memo.turn]?.at}
         />
         <KindLegend />
       </Panel>
@@ -699,6 +715,53 @@ export function CheckBoard({
         </Text>
         <GroupLabel>what the outline is made of — click a row to see it</GroupLabel>
         <StretchList stretches={stretches} size={size} pick={memo.pick} onPick={pick} />
+        {mends.length > 0 && (
+          <>
+            <GroupLabel>{`mended by the program · ${mends.length}`}</GroupLabel>
+            {mends.map((m, i) => (
+              <span
+                key={i}
+                className='flex flex-col gap-0.5 border-b border-hairline py-1'
+                data-testid='check-program-mend'
+              >
+                <span className='flex items-baseline justify-between gap-2'>
+                  <Text size='micro' component='span' className='font-bold'>
+                    {m.word}
+                  </Text>
+                  <Text size='micro' variant='label' component='span'>
+                    {`moved ${fmt(m.shiftMm)} mm over ${Math.round(m.lenMm)} mm`}
+                  </Text>
+                </span>
+                <Text size='micro' variant='label' component='span'>
+                  {WITNESS_WORD[m.witness]}
+                </Text>
+                <span className='flex items-baseline gap-3'>
+                  <Button
+                    variant='underline'
+                    size='xs'
+                    aria-pressed={memo.mend === i}
+                    data-testid='check-program-mend-show'
+                    onClick={() => pickMend(i)}
+                  >
+                    {memo.mend === i ? 'shown' : 'show'}
+                  </Button>
+                  <Button
+                    variant='underline'
+                    size='xs'
+                    disabled={!!session.busy}
+                    data-testid='check-program-mend-undo'
+                    onClick={() => {
+                      memo.mend = -1;
+                      void api.editPieces(m.undo);
+                    }}
+                  >
+                    undo
+                  </Button>
+                </span>
+              </span>
+            ))}
+          </>
+        )}
         {cand && notCheckedNote(cand) && (
           <Text size='micro' component='p' data-testid='check-size-remark'>
             {notCheckedNote(cand)}
