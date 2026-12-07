@@ -3142,7 +3142,7 @@ export function PiecesStep({
       .map((o) => ({
         label: `Use the outline of size ${labelOf(o.rank)}`,
         testid: `left-outline-of-${labelOf(o.rank)}`,
-        note: 'Taken as it is.',
+        note: `A copy: cut exactly as size ${labelOf(o.rank)}.`,
         onClick: () => {
           jump({ seed, rank: c.rank });
           setLeftPanel({ kind: 'outline-of', key: it.key, from: o.rank });
