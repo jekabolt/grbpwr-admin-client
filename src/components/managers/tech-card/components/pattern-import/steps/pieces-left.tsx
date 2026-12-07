@@ -13,6 +13,7 @@ import {
 } from 'lib/pattern-import/pieces/accept-outline';
 import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
 import { exportedRanks, type ImportSessionApi } from '../use-import-session';
+import { Fold } from '../ui-bits';
 import { PlaceWindow, type PlaceView } from './place-view';
 import { leakReason, outlineLocations, outlineReason, remarkLines } from './outline-reasons';
 
@@ -68,15 +69,88 @@ function wrongWords(c: PieceCandidate): string[] {
   return [outlineReason(c)];
 }
 
-/** How to fix it, by what the size lacks. */
-function fixWords(c: PieceCandidate): string {
+const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+
+/**
+ * The card's one sentence and its question (place-panel mockup, third column, owner «ок» 7 Dec):
+ * what is wrong with this size, said once, then what the operator is asked. Every kind of row
+ * has its own pair — a held outline, a join that opened the size, a sliver, no closed outline.
+ */
+export function leftQuestion(c: PieceCandidate, size: string): { what: string; ask: string } {
   if (c.outcome === 'closed' && c.guard?.status === 'held')
-    return 'Look at it: keep the outline if it is where you would cut; if not, use the suggested line or mend it yourself.';
-  // b9, 7 Dec: the trace keeps no pair of free ends — no promise of a drawing from one to the other
-  if (c.outcome === 'leak') return 'This size has no closed outline here.';
+    return { what: capital(wrongWords(c)[0]), ask: 'Is the outline where you would cut?' };
+  if (c.mergeOpen)
+    return {
+      what: `Size ${size} lost its closed outline when this piece was joined.`,
+      ask: 'Undo the join, or close the size another way?',
+    };
   if (c.outcome === 'tiny')
-    return 'Fill from another spot inside the piece, draw the missing stretch, or say the size is not in this piece.';
-  return 'Answer the question on the card below.';
+    return {
+      what: `Size ${size} closes only a sliver of ${Math.max(1, Math.round(c.areaMm2 / 100))} cm² here.`,
+      ask: 'How do you want to close it?',
+    };
+  if (c.outcome === 'refused')
+    return {
+      what: `Size ${size} is not told apart from the other sizes on this piece.`,
+      ask: `Which line is size ${size}?`,
+    };
+  return {
+    what: `Size ${size} has no closed outline on this piece.`,
+    ask: 'How do you want to close it?',
+  };
+}
+
+/** The label of the folded list of the other tools, by what the two answers are. */
+function otherWords(c: PieceCandidate): string {
+  return c.outcome === 'closed' && c.guard?.status === 'held'
+    ? 'Neither is right — mend it myself'
+    : 'Other ways to close it';
+}
+
+/** One answer of the card: a full-width button, its line under the label (mockup). */
+function Answer({
+  a,
+  main,
+  busy,
+}: {
+  a: Pick<LeftAction, 'label' | 'note' | 'onClick' | 'pressed' | 'testid'>;
+  main: boolean;
+  busy: boolean;
+}) {
+  return (
+    <Button
+      variant={main ? 'main' : 'secondary'}
+      size='lg'
+      className='w-full !text-left'
+      aria-pressed={a.pressed}
+      disabled={busy}
+      data-testid={a.testid}
+      onClick={a.onClick}
+    >
+      <span className='block uppercase'>{a.label}</span>
+      {a.note && <span className='block normal-case opacity-70'>{a.note}</span>}
+    </Button>
+  );
+}
+
+/** A tool of the folded list: its name, and one line of what it does. */
+function Tool({ a, busy }: { a: LeftAction; busy: boolean }) {
+  return (
+    <Button
+      variant='secondary'
+      size='xs'
+      className='w-full !text-left'
+      aria-pressed={a.pressed}
+      disabled={busy}
+      data-testid={a.testid}
+      onClick={a.onClick}
+    >
+      <span className='flex flex-col items-start'>
+        <span className='underline'>{a.label}</span>
+        {a.note && <span className='normal-case text-labelColor'>{a.note}</span>}
+      </span>
+    </Button>
+  );
 }
 
 export function PiecesLeft({
@@ -117,6 +191,7 @@ export function PiecesLeft({
       <ul className='divide-y divide-hairline'>
         {groups.map((group) => {
           const seed = group[0].family.seed;
+          const gi = groups.indexOf(group);
           const it = group.find((x) => x.key === selected);
           const open = !!it;
           const shown = it ?? group[0];
@@ -124,9 +199,32 @@ export function PiecesLeft({
           const canLook = !!(placeOutline(c) ?? c.operatorSection ?? c.cornerBase);
           const sizes = group.map((x) => labelOf(x.candidate.rank));
           const actions = actionsOf?.(shown) ?? [];
-          const loud = actions.filter((a) => !a.quiet);
-          const quiet = actions.filter((a) => a.quiet);
           const panel = open ? panelOf?.(shown) : null;
+          const busy = !!api.session.busy;
+          const size = labelOf(c.rank);
+          const q = leftQuestion(c, size);
+          // the two answers: «look at it» for a held outline, else the main action (the join's
+          // undo first when a join opened the size), then the next one; the rest are folded
+          const look: LeftAction[] = canLook
+            ? [
+                {
+                  label: 'Look at it on the sheet',
+                  note: 'Keep the outline, or mend it, in the place window.',
+                  testid: 'pieces-left-look',
+                  onClick: () => onLook(shown),
+                },
+              ]
+            : [];
+          const loud = actions.filter((a) => !a.quiet);
+          const mains = loud.filter((a) => a.main);
+          const ordered = c.mergeOpen
+            ? [...mains, ...look, ...loud.filter((a) => !a.main)]
+            : [...look, ...mains, ...loud.filter((a) => !a.main)];
+          const answers = ordered.slice(0, 2);
+          const rest = [...ordered.slice(2), ...actions.filter((a) => a.quiet)];
+          const found = [...new Set(wrongWords(c))].filter((w) => capital(w) !== q.what);
+          const first = wrongWords(group[0].candidate)[0];
+          const same = group.every((x) => wrongWords(x.candidate)[0] === first);
           return (
             <li key={seed} data-left-key={shown.key} data-left-piece={seed}>
               <Button
@@ -150,92 +248,101 @@ export function PiecesLeft({
                 </span>
               </Button>
               {open && (
-                <span className='flex flex-col gap-2 px-2 py-2' data-testid='pieces-left-card'>
+                <span className='flex flex-col gap-3 px-2 py-2' data-testid='pieces-left-card'>
                   {group.length > 1 && (
-                    <ChipRow>
-                      {group.map((x) => (
-                        <Chip
-                          key={x.key}
-                          selected={x.key === shown.key}
-                          onClick={() => x.key !== shown.key && onSelect(x)}
-                        >
-                          {labelOf(x.candidate.rank)}
-                        </Chip>
-                      ))}
-                    </ChipRow>
-                  )}
-                  <span className='flex flex-col gap-0.5'>
-                    <GroupLabel>what is wrong</GroupLabel>
-                    {wrongWords(c).map((w) => (
-                      <Text key={w} size='micro' component='p'>
-                        {w}
-                      </Text>
-                    ))}
-                    {placeOf?.(shown)}
-                  </span>
-                  <span className='flex flex-col gap-0.5'>
-                    <GroupLabel>if you do nothing</GroupLabel>
-                    <Text size='micro' component='p'>
-                      {`Size ${labelOf(c.rank)} has no confirmed outline, and the file cannot be written.`}
-                    </Text>
-                  </span>
-                  {panel ?? (
-                    <span className='flex flex-col gap-1'>
-                      <GroupLabel>how to fix</GroupLabel>
-                      <Text size='micro' component='p'>
-                        {fixWords(c)}
-                      </Text>
-                      <span className='flex flex-wrap gap-1.5'>
-                        {canLook && (
-                          <Button
-                            variant='main'
-                            size='sm'
-                            disabled={!!api.session.busy}
-                            data-testid='pieces-left-look'
-                            onClick={() => onLook(shown)}
+                    <span className='flex flex-wrap items-center gap-2'>
+                      <ChipRow>
+                        {group.map((x) => (
+                          <Chip
+                            key={x.key}
+                            selected={x.key === shown.key}
+                            onClick={() => x.key !== shown.key && onSelect(x)}
                           >
-                            look at it
-                          </Button>
-                        )}
-                        {loud.map((a) => (
-                          <span key={a.testid} className='flex basis-full flex-col gap-0.5'>
-                            <Button
-                              variant={a.main && !canLook ? 'main' : 'secondary'}
-                              size='sm'
-                              aria-pressed={a.pressed}
-                              disabled={!!api.session.busy}
-                              data-testid={a.testid}
-                              onClick={a.onClick}
-                            >
-                              {a.label}
-                            </Button>
-                            {a.note && (
-                              <Text size='micro' component='p'>
-                                {a.note}
-                              </Text>
-                            )}
-                          </span>
+                            {labelOf(x.candidate.rank)}
+                          </Chip>
                         ))}
-                      </span>
-                      {quiet.length > 0 && (
-                        <span className='flex flex-col items-start gap-0.5'>
-                          <GroupLabel>or</GroupLabel>
-                          {quiet.map((a) => (
-                            <Button
-                              key={a.testid}
-                              variant='underline'
-                              size='sm'
-                              disabled={!!api.session.busy}
-                              data-testid={a.testid}
-                              onClick={a.onClick}
-                            >
-                              {a.label}
-                            </Button>
-                          ))}
-                        </span>
+                      </ChipRow>
+                      {same && (
+                        <Text size='micro' variant='label' component='span'>
+                          the same in each size listed
+                        </Text>
                       )}
                     </span>
                   )}
+                  <span className='flex flex-col gap-1' data-testid='left-question'>
+                    <Text size='micro' component='p' className='font-bold' data-testid='left-what'>
+                      {q.what}
+                    </Text>
+                    <Text size='micro' component='p'>
+                      {q.ask}
+                    </Text>
+                    {placeOf?.(shown)}
+                  </span>
+                  {panel ?? (
+                    <>
+                      <span className='flex flex-col gap-2' data-testid='left-answers'>
+                        {answers.map((a, i) => (
+                          <Answer key={a.testid} a={a} main={i === 0} busy={busy} />
+                        ))}
+                      </span>
+                      {rest.length > 0 && (
+                        <Fold label={otherWords(c)} className='mt-0'>
+                          <span className='flex flex-col gap-1.5' data-testid='left-tools'>
+                            {rest.map((a) => (
+                              <Tool key={a.testid} a={a} busy={busy} />
+                            ))}
+                          </span>
+                        </Fold>
+                      )}
+                    </>
+                  )}
+                  {found.length > 0 && (
+                    <Fold label={`What the program found (${found.length})`} className='mt-0'>
+                      <span className='flex flex-col gap-0.5' data-testid='left-found'>
+                        {found.map((w) => (
+                          <Text key={w} size='micro' variant='label' component='p'>
+                            {w}
+                          </Text>
+                        ))}
+                      </span>
+                    </Fold>
+                  )}
+                  <span
+                    className='grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-hairline pt-2'
+                    data-testid='left-nav'
+                  >
+                    <Button
+                      variant='secondary'
+                      size='xs'
+                      className='justify-self-start whitespace-nowrap'
+                      disabled={groups.length < 2}
+                      onClick={() => onSelect(groups[(gi - 1 + groups.length) % groups.length][0])}
+                    >
+                      ‹ previous
+                    </Button>
+                    <span className='flex flex-col items-center'>
+                      <Text size='micro' variant='label' component='span'>
+                        {`${gi + 1} of ${groups.length}`}
+                      </Text>
+                      <Button
+                        variant='underline'
+                        size='xs'
+                        data-testid='left-all-rows'
+                        onClick={() => onSelect(shown)}
+                      >
+                        all rows
+                      </Button>
+                    </span>
+                    <Button
+                      variant='secondary'
+                      size='xs'
+                      className='justify-self-end whitespace-nowrap'
+                      disabled={groups.length < 2}
+                      onClick={() => onSelect(groups[(gi + 1) % groups.length][0])}
+                    >
+                      next ›
+                    </Button>
+                  </span>
                 </span>
               )}
             </li>

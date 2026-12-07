@@ -1,0 +1,48 @@
+// b9, 7 Dec: the place window's «not offered» sentence and the «left» card's question, per kind.
+import { describe, expect, it } from 'vitest';
+
+import type { PieceCandidate } from 'lib/pattern-import/types';
+import { notOfferedWords } from './outline-reasons';
+import { leftQuestion } from './pieces-left';
+
+describe('the blue line not offered (b9 а)', () => {
+  it('one sentence with the distance, no check label, no «(new)»', () => {
+    expect(notOfferedWords([{ kind: 'corner_miss', mm: 0.456 }])).toBe(
+      'The blue line was not offered: it misses the corner by 0.46 mm.',
+    );
+  });
+  it('two faults of one kind are said once per wording', () => {
+    expect(
+      notOfferedWords([
+        { kind: 'jump', mm: undefined },
+        { kind: 'jump', mm: undefined },
+      ]),
+    ).toBe("The blue line was not offered: it runs onto another size's line.");
+  });
+});
+
+describe('the «left» card asks one question per kind of row', () => {
+  const cand = (over: Partial<PieceCandidate>) => ({ areaMm2: 0, ...over }) as PieceCandidate;
+  it('no closed outline', () => {
+    expect(leftQuestion(cand({ outcome: 'leak' }), '72')).toEqual({
+      what: 'Size 72 has no closed outline on this piece.',
+      ask: 'How do you want to close it?',
+    });
+  });
+  it('a join that opened the size says so before anything else', () => {
+    const q = leftQuestion(
+      cand({ outcome: 'leak', mergeOpen: { part: 1 } as PieceCandidate['mergeOpen'] }),
+      '72',
+    );
+    expect(q.what).toMatch(/joined/);
+    expect(q.ask).toMatch(/^Undo the join/);
+  });
+  it('a sliver names its area', () => {
+    expect(leftQuestion(cand({ outcome: 'tiny', areaMm2: 420 }), 'M').what).toBe(
+      'Size M closes only a sliver of 4 cm² here.',
+    );
+  });
+  it('sizes not told apart ask which line is the size', () => {
+    expect(leftQuestion(cand({ outcome: 'refused' }), 'S').ask).toBe('Which line is size S?');
+  });
+});
