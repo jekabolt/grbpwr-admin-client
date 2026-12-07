@@ -49,6 +49,23 @@ export function openMarks(
   });
 }
 
+/**
+ * The frame the box mode opens on: the question size's holes and inner lines with a 10 mm margin —
+ * a name plate is a small spot on a whole piece, and the box is dragged over it. null = no marks.
+ */
+export function marksFrame(spec: PieceSpec | undefined): BoxMm | null {
+  const z = markSize(spec);
+  const pts = [...(z?.drills.map((d) => d.at) ?? []), ...(z?.internal.flatMap((f) => f.pts) ?? [])];
+  if (!pts.length) return null;
+  const m = 10;
+  return {
+    minX: Math.min(...pts.map((p) => p.x)) - m,
+    minY: Math.min(...pts.map((p) => p.y)) - m,
+    maxX: Math.max(...pts.map((p) => p.x)) + m,
+    maxY: Math.max(...pts.map((p) => p.y)) + m,
+  };
+}
+
 const within = (b: BoxMm, p: { x: number; y: number }) =>
   p.x >= b.minX && p.x <= b.maxX && p.y >= b.minY && p.y <= b.maxY;
 

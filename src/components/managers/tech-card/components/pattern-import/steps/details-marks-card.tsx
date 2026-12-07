@@ -18,7 +18,8 @@ import {
 
 export type MarksMode =
   | { mode: 'ask' }
-  | { mode: 'box'; box: BoxMm | null }
+  /** `whole`: the picture shows the whole piece, not the frame around its marks. */
+  | { mode: 'box'; box: BoxMm | null; whole?: boolean }
   | { mode: 'kept'; count: MarkCount }
   /** `before`: the piece's marks when «Remove» was pressed; removed = before − now (after the re-run). */
   | { mode: 'removed'; before: MarkCount; edits: number; editsBefore: number };
@@ -255,14 +256,19 @@ export function MarksAnswers({
         >
           {n ? `remove these ${n} from the piece` : 'remove from the piece'}
         </Button>
-        <Button
-          variant='underline'
-          size='xs'
-          className='self-start'
-          onClick={() => onMode({ mode: 'ask' })}
-        >
-          back
-        </Button>
+        <div className='flex gap-3'>
+          <Button
+            variant='underline'
+            size='xs'
+            onClick={() => onMode({ ...mode, whole: !mode.whole })}
+            data-testid='marks-whole'
+          >
+            {mode.whole ? 'zoom to the marks' : 'whole piece'}
+          </Button>
+          <Button variant='underline' size='xs' onClick={() => onMode({ mode: 'ask' })}>
+            back
+          </Button>
+        </div>
       </div>
     );
   }

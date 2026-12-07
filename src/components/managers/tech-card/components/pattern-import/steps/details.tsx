@@ -64,6 +64,7 @@ import {
   chainsInBox,
   markCount,
   marksKey,
+  marksFrame,
   marksOfChains,
   openMarks,
 } from './details-marks';
@@ -2392,11 +2393,17 @@ export function DetailsStep({
                     <SheetViewport
                       key='preview'
                       bbox={session.sheet.sheet.bbox}
-                      focus={selCand?.bbox ?? null}
+                      focus={
+                        (marksBoxing && selMarks?.mode === 'box' && !selMarks.whole
+                          ? marksFrame(specsOf(sel)[0])
+                          : null) ??
+                        selCand?.bbox ??
+                        null
+                      }
                       tool={drawing || pickingFold ? 'point' : marksBoxing ? 'box' : 'pan'}
                       onBox={(b) => {
                         if (marksBoxing && sel != null)
-                          marksModes.set(sel, { mode: 'box', box: b });
+                          marksModes.set(sel, { ...selMarks, mode: 'box', box: b });
                       }}
                       onPoint={(pt) => {
                         if (pickingFold && selPick) {
