@@ -26,7 +26,7 @@ import { PATIMPORT } from 'lib/pattern-import/types';
 import { cn } from 'lib/utility';
 import { GrainArrow } from '../../grain-arrow';
 import { readKey, useProgramAnswers } from './details-read';
-import { DetailsList, listRows, readLine } from './details-list';
+import { DetailsList, countWords, listRows, readLine } from './details-list';
 import {
   BackLink,
   Button,
@@ -96,7 +96,7 @@ import {
   AnsweredAndGoContext,
   AutopilotOnContext,
   type AnsweredAndGo,
-  SkipQuiz,
+  firstAsk,
   useAnsweredAndGo,
   useAutoAnswer,
   useLikelySlot,
@@ -395,6 +395,28 @@ export function DetailsStep({
   /** A grade question is asked only after «change» on its «notches as printed». */
   const gradeAsked = (g: { key: string }) => programRead.changed.has(readKey('grade', g.key));
   gradeLive.asked = gradeAsked;
+  // Details B (3): Enter takes the open question's first answer, Cmd+Z takes back the last answer
+  // (set each render below; a typed field keeps its own keys, a focused button its own Enter)
+  const keys = useRef<{ enter: () => boolean; undo: () => boolean }>({
+    enter: () => false,
+    undo: () => false,
+  });
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const t = e.target instanceof HTMLElement ? e.target : null;
+      if (t?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+      if (e.key === 'Enter' && plain) {
+        if (t?.closest('button, a')) return;
+        if (keys.current.enter()) e.preventDefault();
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        if (keys.current.undo()) e.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
   if (session.reviewingOutlines || outlinesOpen)
     return (
       <OutlineDetails
@@ -1367,14 +1389,16 @@ export function DetailsStep({
             })),
         }
       : null;
-  const checklist = !listed.length ? null : !problems.length ? (
-    <Text size='micro' variant='label' component='p' className='uppercase tracking-label'>
-      all fixed ✓
-    </Text>
-  ) : (
-    <Text size='micro' variant='label' component='p' className='uppercase tracking-label'>
-      {/* k counts the answered ones: it only grows, whichever question comes next */}
-      question {listed.length - problems.length + 1} of {listed.length}
+  // Details B (3): what is left, not where in a queue: «3 questions · 14 pieces»
+  const checklist = (
+    <Text
+      size='micro'
+      variant='label'
+      component='p'
+      className='uppercase tracking-label'
+      data-testid='details-count'
+    >
+      {countWords(problems.length, rows.length)}
     </Text>
   );
 
@@ -2303,7 +2327,9 @@ export function DetailsStep({
             data-testid='details-question'
           >
             {problemCard(active)}
-            <SkipQuiz className='mt-3' />
+            <Text size='micro' variant='label' component='p' className='mt-3'>
+              Enter takes the first answer · ⌘Z undoes
+            </Text>
           </div>
         )
       }
@@ -2328,6 +2354,34 @@ export function DetailsStep({
         void api.undo();
       }}
     />
+  );
+  keys.current = {
+    enter: () => {
+      if (!active || session.busy) return false;
+      const el = firstAsk(cardRef.current);
+      if (!el) return false;
+      el.click();
+      return true;
+    },
+    undo: () => {
+      if (!api.canUndo || session.busy) return false;
+      programRead.again();
+      void api.undo();
+      return true;
+    },
+  };
+  // Details B (2): nothing left — the step's total, the step's own next
+  const useAll = !problems.length && (
+    <Button
+      variant='main'
+      size='lg'
+      className='mt-3 w-full'
+      disabled={!!session.busy || !!api.blocker}
+      data-testid='details-use-all'
+      onClick={() => void api.next()}
+    >
+      {`Use ${plural(rows.length, 'piece')}`}
+    </Button>
   );
 
   return (
@@ -2675,6 +2729,7 @@ export function DetailsStep({
             )}
             {checklist}
             {pieceList}
+            {useAll}
 
             {!asking && (
               <>
