@@ -391,6 +391,8 @@ function WizardBody({
       } catch {
         /* the step says what failed; the drive stops there with its reason */
       }
+      const turned = g.outcome?.();
+      if (turned) noteGuess({ step, what: g.what, answer: turned });
       if (g.pastOffer) {
         await nextFrames();
         const b = apiRef.current;
