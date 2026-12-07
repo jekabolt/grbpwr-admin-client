@@ -2281,8 +2281,18 @@ export function DetailsStep({
     }),
   );
   const lastClosed = closed.length ? seen.get(closed[closed.length - 1]) : undefined;
+  // in its row a question is one phrase — what is wrong and what to do; the row names the piece
+  const rowPhrase = (p: Problem): string => {
+    if (p.seed != null && (p.kind === 'code' || (p.kind === 'blocked' && p.reason === 'grammar')))
+      return `${codeWhy(rowData(p.seed)) ?? 'the code does not fit the rule'} — type a new code`;
+    if (p.kind === 'blocked' && p.reason === 'duplicate-identity')
+      return 'another piece has the same code — type its own code';
+    const w = p.seed != null ? `${pieceWord(p.seed)}: ` : '';
+    return w && p.label.startsWith(w) ? p.label.slice(w.length) : p.label;
+  };
   const listAsks = problems.map((p) => ({
     ...p,
+    label: p.kind === 'group' ? p.label : rowPhrase(p),
     // a group answers many pieces at once: it is asked in the «All pieces» row
     seed: p.kind === 'group' ? null : p.seed,
   }));
@@ -2363,17 +2373,21 @@ export function DetailsStep({
       return true;
     },
   };
-  // Details B (2): nothing left — the step's total, the step's own next
-  const useAll = !problems.length && (
+  // Details B (2): the step's own go — waits while a question is left, and says how many
+  const left = problems.filter((p) => p.kind !== 'marks').length;
+  const useAll = (
     <Button
       variant='main'
       size='lg'
-      className='mt-3 w-full'
-      disabled={!!session.busy || !!api.blocker}
+      className='mt-3 w-full !text-left'
+      disabled={!!session.busy || !!api.blocker || left > 0}
       data-testid='details-use-all'
       onClick={() => void api.next()}
     >
-      {`Use ${plural(rows.length, 'piece')}`}
+      <span className='block uppercase'>{`Use ${plural(rows.length, 'piece')}`}</span>
+      {left > 0 && (
+        <span className='block normal-case opacity-70'>{`${plural(left, 'question')} left`}</span>
+      )}
     </Button>
   );
 

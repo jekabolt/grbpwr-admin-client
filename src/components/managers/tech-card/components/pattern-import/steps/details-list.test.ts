@@ -22,8 +22,8 @@ describe('a row reads what the program read, in one line', () => {
       readLine(spec({ piecesPerGarment: 1, unfoldedFold: true, fabrics: [], sizes: [] }), false),
     ).toBe('cut 1 on fold');
   });
-  it('a piece not built yet says so', () => {
-    expect(readLine(undefined, false)).toBe('not built yet');
+  it('a piece not built yet has no read line', () => {
+    expect(readLine(undefined, false)).toBeNull();
   });
 });
 

@@ -11,9 +11,13 @@ import { Button, Text } from 'ui';
 import { plural } from '../stages';
 import type { ProgramRead } from './details-read';
 
-/** What the program read on a piece, in one line: «cut 2 on fold · fabric, lining · grain ✓ · 4 notches». */
-export function readLine(spec: PieceSpec | undefined, grain: boolean): string {
-  if (!spec) return 'not built yet';
+/**
+ * What the program read on a piece, in one line: «cut 2 on fold · fabric, lining · grain ✓ ·
+ * 4 notches» (the marks are added by the row); null when the piece is not built yet — its row
+ * says what is wrong instead.
+ */
+export function readLine(spec: PieceSpec | undefined, grain: boolean): string | null {
+  if (!spec) return null;
   const cut = `cut ${spec.piecesPerGarment}${spec.unfoldedFold ? ' on fold' : ''}`;
   const notches = Math.max(0, ...spec.sizes.map((z) => z.notches.length));
   return [
@@ -31,7 +35,7 @@ export type ListQ = { key: string; seed: SeedId | null; label: string };
 export type ListRow = {
   seed: SeedId;
   title: string;
-  read: string;
+  read: string | null;
   /** Open questions of this piece, in queue order. */
   asks: ListQ[];
   /** The program's answers on this piece (each with «change»). */
@@ -44,7 +48,7 @@ export type ListRow = {
 
 /** Rows in the order of the pieces; the questions of each keep the queue's order. */
 export function listRows<Q extends ListQ>(
-  pieces: readonly { seed: SeedId; title: string; read: string; marks?: string | null }[],
+  pieces: readonly { seed: SeedId; title: string; read: string | null; marks?: string | null }[],
   asks: readonly Q[],
   reads: readonly ProgramRead[],
   answered: ReadonlySet<SeedId>,
@@ -95,28 +99,25 @@ export function DetailsList<Q extends ListQ>({
   onMarks?: (seed: SeedId) => void;
 }) {
   const [showRead, setShowRead] = useState(false);
-  const quiet = (r: ListRow) => !r.asks.length && !r.reads.length && !r.answered;
+  // 6f, 8 Dec: a row is one line; a click on it opens what can be changed there
+  const [expanded, setExpanded] = useState<SeedId | null>(null);
+  const quiet = (r: ListRow) => !r.asks.length && !r.answered && expanded !== r.seed;
   const hidden = rows.filter(quiet);
   const shown = rows.filter((r) => !quiet(r) || showRead);
   const asked = (asks: readonly Q[]) => asks.find((q) => q.key === activeKey);
 
-  const changeLinks = (reads: readonly ProgramRead[]) =>
-    reads.map((r) => (
-      <span key={r.key} className='flex items-baseline gap-2' data-read-key={r.key}>
-        <Text size='micro' variant='label' component='span'>
-          {r.words}
-        </Text>
-        <Button
-          variant='underline'
-          size='xs'
-          disabled={busy}
-          data-testid='details-read-change'
-          onClick={() => onChange(r)}
-        >
-          change
-        </Button>
-      </span>
-    ));
+  const line = (key: string, words: string, act: string, onClick: () => void, testid: string) => (
+    <span key={key} className='flex items-baseline gap-2'>
+      <Text size='micro' variant='label' component='span'>
+        {`${words} —`}
+      </Text>
+      <Button variant='underline' size='xs' disabled={busy} data-testid={testid} onClick={onClick}>
+        {act}
+      </Button>
+    </span>
+  );
+  const changeLines = (reads: readonly ProgramRead[]) =>
+    reads.map((r) => line(r.key, r.words, 'change', () => onChange(r), 'details-read-change'));
 
   const row = (
     key: string,
@@ -129,19 +130,27 @@ export function DetailsList<Q extends ListQ>({
     marks?: string | null,
   ) => {
     const open = asked(asks);
-    const at = open ? asks.indexOf(open) : -1;
+    const isOpen = seed == null || expanded === seed;
+    const summary = [read, marks].filter(Boolean).join(' · ');
     return (
       <li
         key={key}
-        className={cn('flex flex-col gap-1 py-2', open && 'bg-pageBg')}
+        className={cn(
+          'flex flex-col gap-1 py-2',
+          (open || (seed != null && isOpen)) && 'bg-pageBg',
+        )}
         data-testid='details-row'
         data-row-seed={seed ?? 'file'}
         data-row-ask={asks.length ? 'yes' : undefined}
+        data-row-open={isOpen ? 'yes' : undefined}
       >
         <Button
           variant='simpleReverse'
           className='flex h-auto w-full flex-col items-start justify-start gap-0.5 whitespace-normal p-0 text-left normal-case'
-          onClick={() => onOpen(asks[0] ?? null, seed)}
+          onClick={() => {
+            if (seed != null) setExpanded((e) => (e === seed ? null : seed));
+            onOpen(asks[0] ?? null, seed);
+          }}
         >
           <Text
             size='micro'
@@ -150,22 +159,22 @@ export function DetailsList<Q extends ListQ>({
           >
             {title}
           </Text>
-          {read && (
+          {summary && (
             <Text size='micro' variant='label' component='span'>
-              {read}
+              {summary}
             </Text>
           )}
-          {!open &&
-            asks.map((q) => (
-              <Text key={q.key} size='micro' component='span' className='text-error'>
-                {q.label}
-              </Text>
-            ))}
+          {!open && asks[0] && (
+            <Text size='micro' component='span' className='text-error'>
+              {asks[0].label}
+            </Text>
+          )}
         </Button>
-        {marks && seed != null && (
+        {isOpen && changeLines(reads)}
+        {isOpen && marks && seed != null && (
           <span className='flex items-baseline gap-2' data-testid='details-marks-line'>
             <Text size='micro' variant='label' component='span'>
-              {`${marks} · written as marking · not part of the piece?`}
+              {`${marks} · written as marking · not part of the piece? —`}
             </Text>
             <Button
               variant='underline'
@@ -174,11 +183,10 @@ export function DetailsList<Q extends ListQ>({
               data-testid='details-marks-remove'
               onClick={() => onMarks?.(seed)}
             >
-              remove
+              remove a label
             </Button>
           </span>
         )}
-        {changeLinks(reads)}
         {answered && !asks.length && (
           <span className='flex items-baseline gap-2'>
             <Text size='micro' variant='label' component='span'>
@@ -199,11 +207,6 @@ export function DetailsList<Q extends ListQ>({
         )}
         {open && (
           <div className='flex flex-col gap-1' data-testid='details-row-question'>
-            {asks.length > 1 && (
-              <Text size='micro' variant='label' component='p' className='uppercase tracking-label'>
-                {`question ${at + 1} of ${asks.length} on this piece`}
-              </Text>
-            )}
             {card}
           </div>
         )}
