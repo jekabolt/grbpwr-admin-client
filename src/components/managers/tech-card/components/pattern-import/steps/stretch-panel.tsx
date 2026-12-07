@@ -134,7 +134,7 @@ export function StretchChoice({
         <Text size='micro' component='p' data-testid='stretch-gaps'>
           {open.length
             ? [
-                `${m(line.foundMm)} found`,
+                `${m(line.lineMm)} found`,
                 proposed.length ? `${plural(proposed.length, 'gap')} the program can close` : '',
                 yours.length ? `${yours.length} for you` : '',
               ]

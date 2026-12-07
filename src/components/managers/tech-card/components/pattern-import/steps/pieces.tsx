@@ -3274,6 +3274,13 @@ export function PiecesStep({
   };
   /** b9 (б), 7 Dec: the pen for one size on the whole sheet, from the row over «left». */
   const startSheetPen = (r: number) => {
+    // palto pass, 7 Dec: the same «Show its line» again puts the pen away (it stayed on the sheet)
+    if (leftPanel?.kind === 'pen' && leftPanel.key === SHEET_PEN && leftPanel.rank === r) {
+      setPenLooks([]);
+      setLeftPanel(null);
+      pickTool('pan');
+      return;
+    }
     setRank(r);
     pickTool('pen');
     setPenLooks([]);
@@ -4519,7 +4526,10 @@ export function PiecesStep({
                 className='justify-start !text-left normal-case'
                 data-testid='shapes-all-open'
                 onClick={() => {
+                  // an open tool (the pen of «tell the sizes apart») is put away with its panel
+                  setPenLooks([]);
                   setLeftPanel(null);
+                  pickTool('pan');
                   setShapesAll(true);
                 }}
               >
