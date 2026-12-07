@@ -63,6 +63,7 @@ import {
   useQuizSlot,
 } from '../ui-bits';
 import { plural, useWizardPrimary } from '../stages';
+import { closedBySeed, joinsThatOpened } from './join-guard';
 import { OutlineOfChoice, StretchChoice, stretchPreview, type StretchPanel } from './stretch-panel';
 import {
   clickedStretch,
@@ -568,11 +569,20 @@ export function PiecesStep({
     errNow: null as unknown,
     /** The piece edits as the last render saw them (the step remounts during a run). */
     editsNow: [] as readonly PieceEdit[],
+    /** The set-aside outlines answered by the program itself (skip / autopilot), not by hand. */
+    auto: new Set<number>(),
+    /** The pieces as the last render saw them (closed sizes before and after a join). */
+    famsNow: undefined as readonly PieceFamily[] | undefined,
+    /** Outlines whose program-chosen join was taken back: «decide for me» no longer joins them. */
+    noAutoJoin: new Set<number>(),
+    /** Joins the program took back, said on the quiet line. */
+    notJoined: '' as string,
     /** «show» on a quiet line of outlines answered without asking. */
     showAuto: null as 'auto' | 'inner' | null,
   }));
   seen.editsNow = inputs.edits;
   seen.errNow = session.error ?? null;
+  seen.famsNow = session.pieces?.families;
   const splitRef = {
     get current() {
       return seen.split;
@@ -2459,15 +2469,20 @@ export function PiecesStep({
                 const ans: AsideAnswer | null =
                   c.kind === 'group'
                     ? groupAns(c.group, it, false)
-                    : likelyJoin(joinsOf(it)) && canJoin(it)
+                    : likelyJoin(joinsOf(it)) && canJoin(it) && !seen.noAutoJoin.has(it.a.id)
                       ? { join: joinsOf(it)[0].seed }
                       : null;
-                if (ans) seen.answers.set(it.a.id, ans);
+                // a join taken back is not chosen again by the program: it stays as read
+                const taken = !!ans && typeof ans === 'object' && seen.noAutoJoin.has(it.a.id);
+                if (ans && !taken) seen.answers.set(it.a.id, ans);
+                if (ans && !taken && typeof ans === 'object') seen.auto.add(it.a.id);
                 seen.asideDone = [...seen.asideDone, it.a.id];
               }
             }
             return flushAsides();
           },
+          // b9 (Leah 7 Dec): a join taken back is said in the autopilot's list, not lost with the step
+          outcome: () => seen.notJoined || undefined,
         }
       : null;
   /**
@@ -2532,12 +2547,52 @@ export function PiecesStep({
         ...merges,
       ];
       const same = edits.length === now.length && edits.every((e, i) => e === now[i]);
+      const closedBefore = closedBySeed(seen.famsNow);
       if (!same) {
         await api.dispatch({ type: 'piece-edits', edits });
         await tick();
         if (seen.errNow) throw new Error('the pieces did not run');
       }
-      const joined = joins.filter((x) => !gone.has(x.it.a.id));
+      // b9 (Leah 7 Dec): a join the program chose that opened closed sizes is taken back and asked
+      // again — the outline goes back to where it was before this answer, the host keeps its sizes
+      const hurt = joinsThatOpened(
+        joins.flatMap((x) => {
+          const sd = seedOf(x.it);
+          return seen.auto.has(x.it.a.id) && !gone.has(x.it.a.id) && sd != null
+            ? [{ host: (x.ans as { join: number }).join, part: sd }]
+            : [];
+        }),
+        closedBefore,
+        closedBySeed(seen.famsNow),
+      );
+      const takenBack = new Set(
+        joins.filter((x) => hurt.some((h) => h.part === seedOf(x.it))).map((x) => x.it.a.id),
+      );
+      if (hurt.length) {
+        const parts = new Set(hurt.map((h) => h.part));
+        const fresh = hurt.filter((h) => seen.pendingFresh.includes(h.part));
+        edits.splice(
+          0,
+          edits.length,
+          ...edits.filter((e) => !(e.kind === 'merge' && e.seeds.some((sd) => parts.has(sd)))),
+          // a promoted outline goes back out (as before the answer: not brought back), unanswered
+          ...fresh.map((h): PieceEdit => ({ kind: 'not-a-piece', seed: h.part })),
+        );
+        await api.dispatch({ type: 'piece-edits', edits });
+        await tick();
+        if (seen.errNow) throw new Error('the pieces did not run');
+        seen.asideDone = seen.asideDone.filter((id) => !takenBack.has(id));
+        for (const id of takenBack) seen.noAutoJoin.add(id);
+        seen.asideOk = false;
+        seen.notJoined = hurt
+          .map(
+            (h) =>
+              `Not joined to piece ${nameOf(h.host)}: it would open ${plural(h.opened, 'closed size')}. Decide yourself.`,
+          )
+          .join(' ');
+      } else seen.notJoined = '';
+      for (const x of joins) seen.auto.delete(x.it.a.id);
+      const joined = joins.filter((x) => !gone.has(x.it.a.id) && !takenBack.has(x.it.a.id));
       const hosts = joined.map((x) => (x.ans as { join: number }).join);
       const fresh = seen.pendingFresh;
       const back =
@@ -2567,7 +2622,8 @@ export function PiecesStep({
       seen.answers = new Map();
       seen.pendingBefore = null;
       seen.pendingFresh = [];
-      return true;
+      // a join taken back: the step stays, its question is asked again (not a failure)
+      return takenBack.size === 0;
     } catch {
       seen.applyFailed = true;
       return false;
@@ -2580,7 +2636,9 @@ export function PiecesStep({
   const record = (xs: { it: AsideItem; ans: AsideAnswer }[]) => {
     if (!xs.length) return;
     setHot(null);
+    seen.notJoined = '';
     for (const { it, ans } of xs) {
+      seen.auto.delete(it.a.id);
       seen.answers.set(it.a.id, ans);
       if (!seen.asideDone.includes(it.a.id)) seen.asideDone = [...seen.asideDone, it.a.id];
     }
@@ -5001,12 +5059,23 @@ export function PiecesStep({
             </Fold>
           )}
 
-          {(inputs.edits.length > 0 || hint || appliedNow) && (
+          {(inputs.edits.length > 0 || hint || appliedNow || seen.notJoined) && (
             <div className='mt-2 flex flex-wrap items-center gap-2'>
               {appliedNow && (
                 <Text size='micro' variant='label' component='span' data-touch-applied>
                   {appliedNow.text}
                   {appliedNow.hosts ? joinedSizes(appliedNow.hosts) : ''} ·
+                </Text>
+              )}
+              {seen.notJoined && (
+                <Text
+                  size='micro'
+                  component='span'
+                  role='alert'
+                  className='font-bold'
+                  data-testid='not-joined'
+                >
+                  {seen.notJoined}
                 </Text>
               )}
               {appliedNow?.hosts && (

@@ -109,6 +109,8 @@ export type LikelyGuess = {
   sig?: string;
   pastOffer?: boolean;
   likely: () => Promise<unknown> | null;
+  /** The answer as it turned out, read after the guess ran (a guess the step took back). */
+  outcome?: () => string | undefined;
 };
 export type LikelyRegistry = {
   register: (id: string, get: () => LikelyGuess | null) => () => void;
