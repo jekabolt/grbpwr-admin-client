@@ -3318,6 +3318,12 @@ export type CheckConfirmation = {
   blockItems: { check: GateCheckId; block: string }[];
   /** ISO time of the confirmation. */
   at: string;
+  /**
+   * Check by size (b9, 7 Dec): the sizes confirmed one by one, each with its blocks and time. A
+   * size whose cut changed is asked again alone (its blocks' prints no longer match). Absent = a
+   * confirmation of the whole piece at once (or a file written before sizes were recorded).
+   */
+  sizes?: { size: string; blocks: string[]; at: string }[];
 };
 
 /** G5's place of a grainline that leaves the cut: its answer is a new line (draw grainline). */

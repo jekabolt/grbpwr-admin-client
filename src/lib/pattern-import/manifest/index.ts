@@ -1252,6 +1252,18 @@ function readConfirmations(x: unknown): CheckConfirmation[] | undefined {
         places,
         blockItems,
         at: c.at,
+        // the sizes record is told only: one that does not read is left out, the blocks still count
+        ...(Array.isArray(c.sizes) &&
+        c.sizes.every(
+          (z) =>
+            isObj(z) &&
+            isStr(z.size) &&
+            isStr(z.at) &&
+            Array.isArray(z.blocks) &&
+            z.blocks.every(isStr),
+        )
+          ? { sizes: c.sizes as { size: string; blocks: string[]; at: string }[] }
+          : {}),
       }),
     ];
   });
