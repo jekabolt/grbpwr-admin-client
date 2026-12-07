@@ -857,6 +857,25 @@ export function PiecesStep({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [tool]);
+  // owner, 7 Dec: Cmd+Z / Ctrl+Z on the step. Inside a line being drawn it takes back the last point;
+  // outside, the step's last edit, whatever tool made it (the same undo as «undo: …»). Shift redoes
+  // an edit Cmd+Z took back while nothing else was edited since. The body is set further down,
+  // after the early returns (null there: the keys do nothing on those screens); never in a field.
+  const keyUndo = useRef<((redo: boolean) => void) | null>(null);
+  keyUndo.current = null;
+  const redoRef = useRef<{ base: readonly PieceEdit[]; stack: PieceEdit[] } | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'z' || !(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (!keyUndo.current) return;
+      e.preventDefault();
+      keyUndo.current(e.shiftKey);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   // the outlines left out on a guess that are big enough to be a piece: the optional check
   const weakList = out ? weakAsides(out.setAside, families, out.seeds).filter(askable) : [];
   const go = useAnsweredAndGo();
@@ -2734,6 +2753,52 @@ export function PiecesStep({
   };
   /** The quiet line of the last answer that covered several edits (or was given for you). */
   const appliedNow = seen.applied && inputs.edits.length === seen.applied.at ? seen.applied : null;
+  keyUndo.current = (redo) => {
+    if (session.busy) return;
+    const edits = inputs.edits;
+    const last = edits[edits.length - 1];
+    if (redo) {
+      const r = redoRef.current;
+      const same = !!r && r.base.length === edits.length && r.base.every((e, i) => e === edits[i]);
+      const e = same ? r!.stack.pop() : undefined;
+      if (!e) return;
+      redoRef.current = { base: [...edits, e], stack: r!.stack };
+      void api.editPieces(e);
+      setHint(`Redone: ${undoWords(e, labelOf)}`);
+      return;
+    }
+    // a line being drawn: its last point
+    if (leftPanel?.kind === 'stretch' && leftPanel.mode === 'hand' && leftPanel.via.length) {
+      setLeftPanel({ ...leftPanel, via: leftPanel.via.slice(0, -1) });
+      setHint('Undone: the last point');
+      return;
+    }
+    if (leftPanel?.kind === 'pen' && penLooks.length) {
+      setPenLooks(penLooks.slice(0, -1));
+      setHint('Undone: the last line shown');
+      return;
+    }
+    if (tool === 'bridge' && bridgeAt) {
+      // each click after the first drew a stretch to it: the point goes, and its stretch
+      const drew = last?.kind === 'bridge' && last.to.x === bridgeAt.x && last.to.y === bridgeAt.y;
+      if (drew) void api.editPieces('undo');
+      setBridgeAt(drew ? last.from : null);
+      setHint('Undone: the last point');
+      return;
+    }
+    if (appliedNow) {
+      redoRef.current = null;
+      undoApplied();
+      setHint(`Undone: ${appliedNow.text}`);
+      return;
+    }
+    if (!last) return;
+    const r = redoRef.current;
+    const chained = !!r && r.base.length === edits.length && r.base.every((e, i) => e === edits[i]);
+    redoRef.current = { base: edits.slice(0, -1), stack: [...(chained ? r!.stack : []), last] };
+    void api.editPieces('undo');
+    setHint(`Undone: ${undoWords(last, labelOf)}`);
+  };
   /**
    * Two pieces touch, one region: its picture (each part its own fill, the edge they share heavy),
    * the two answers as pictures, and «N isn't a piece» for every part — the likely one marked.
