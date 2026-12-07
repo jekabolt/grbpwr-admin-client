@@ -25,6 +25,7 @@ import type {
 import { PATIMPORT } from 'lib/pattern-import/types';
 import { cn } from 'lib/utility';
 import { GrainArrow } from '../../grain-arrow';
+import { readKey, useProgramAnswers } from './details-read';
 import {
   BackLink,
   Button,
@@ -320,6 +321,7 @@ export function DetailsStep({
   const gradeLive = useQuizSlot('details-grade-live', () => ({
     sem: null as SemanticsOutput | null,
     gen: 0,
+    asked: ((): boolean => false) as (g: { key: string }) => boolean,
   }));
   if (sem) {
     gradeLive.sem = sem;
@@ -337,7 +339,9 @@ export function DetailsStep({
           for (let k = 0; p && k < 60 && gradeLive.sem === was && gradeLive.gen === gen; k++)
             await new Promise((r) => setTimeout(r, 35));
           if (gradeLive.gen !== gen) return;
-          const still = gradeLive.sem ? openGradeAsks(gradeLive.sem).length : 0;
+          const still = gradeLive.sem
+            ? openGradeAsks(gradeLive.sem).filter(gradeLive.asked).length
+            : 0;
           if (!still) resolve();
         },
         // a failed answer: the step shows its error, nothing moves on
@@ -382,6 +386,11 @@ export function DetailsStep({
   const likelyCodes = useLikelySlot('details-codes');
   const likelyQty = useLikelySlot('details-qty');
   const likelyNames = useLikelySlot('details-names');
+  // Details B (8 Dec): what the program answers from its own reading — written in, shown as read
+  const programRead = useProgramAnswers(api);
+  /** A grade question is asked only after «change» on its «notches as printed». */
+  const gradeAsked = (g: { key: string }) => programRead.changed.has(readKey('grade', g.key));
+  gradeLive.asked = gradeAsked;
   if (session.reviewingOutlines || outlinesOpen)
     return (
       <OutlineDetails
@@ -1183,7 +1192,7 @@ export function DetailsStep({
     if (!problems.length && api.blocker)
       problems.push({ key: `gate:${api.blocker}`, seed: null, kind: 'gate', label: api.blocker });
     // GRADE P1: the per-size questions come after every blocking one — they never hold the step
-    for (const g of openGradeAsks(sem))
+    for (const g of openGradeAsks(sem).filter(gradeAsked))
       problems.push({
         key: `grade:${g.key}`,
         seed: g.seed,
@@ -1348,6 +1357,30 @@ export function DetailsStep({
             })),
         }
       : null;
+  // Details B: the answers the program gave from its own reading, each with «change»
+  const readList = programRead.reads.length ? (
+    <span className='flex flex-col gap-0.5' data-testid='details-read'>
+      <Text size='micro' variant='label' component='p' className='uppercase tracking-label'>
+        {`${programRead.reads.length} read by the program`}
+      </Text>
+      {programRead.reads.map((r) => (
+        <span key={r.key} className='flex items-baseline gap-2' data-read-key={r.key}>
+          <Text size='micro' component='span'>
+            {`${r.seed == null ? 'All pieces' : pieceWord(r.seed)} · ${r.words}`}
+          </Text>
+          <Button
+            variant='underline'
+            size='xs'
+            disabled={!!session.busy}
+            data-testid='details-read-change'
+            onClick={() => void programRead.change(r)}
+          >
+            change
+          </Button>
+        </span>
+      ))}
+    </span>
+  ) : null;
   const checklist = !listed.length ? null : !problems.length ? (
     <Text size='micro' variant='label' component='p' className='uppercase tracking-label'>
       all fixed ✓
@@ -2590,6 +2623,7 @@ export function DetailsStep({
               <Button onClick={() => showOutlines(true)}>Open outline details</Button>
             )}
             {checklist}
+            {readList}
             {active && (
               <div
                 ref={cardRef}

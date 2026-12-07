@@ -251,6 +251,11 @@ export type Inputs = {
   /** The Meaning step's «Yes, cut them» per piece (answers.ts `Answers.confirmedMarks`). */
   confirmedMarks?: Partial<Record<SeedId, string>>;
   /**
+   * Details B (8 Dec): the program's own answers the operator chose to give themself («change»):
+   * `grain:<seed>`, `fold:<seed>`, `outline`, `grade:<ask key>` (steps/details-read.ts).
+   */
+  programReadOff?: string[];
+  /**
    * GRADE P1: the operator's answers to semantics' `gradeAsks` by question key — a lone notch
    * ("in every size / in none / only in this one"), a per-size count difference ("intended"). The
    * key is the question's content, so a question that changes simply asks again. The operator's

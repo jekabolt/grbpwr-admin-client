@@ -2037,6 +2037,8 @@ export type AllowanceDecision = {
   allowanceMm: Mm;
   origin: 'text' | 'measured' | 'operator' | 'default';
   evidence: string[];
+  /** Details B (8 Dec): written by the program from its own reading, not clicked by the operator. */
+  by?: 'program';
 };
 
 /**
@@ -2317,7 +2319,18 @@ export type SemanticsInput = {
    * The operator's grainline per seed: two clicks, or an accepted proposal (A1) — then `accepted`
    * carries the proposal's evidence kinds, written beside 'operator' + 'accepted' (G18, manifest).
    */
-  operatorGrain: Partial<Record<SeedId, { a: PtMm; b: PtMm; accepted?: GrainEvidenceKind[] }>>;
+  operatorGrain: Partial<
+    Record<
+      SeedId,
+      {
+        a: PtMm;
+        b: PtMm;
+        accepted?: GrainEvidenceKind[];
+        /** Details B (8 Dec): the program took its own drawn-line proposal; «change» takes it back. */
+        by?: 'program';
+      }
+    >
+  >;
   /**
    * D3: per seed, the quantity an AI name auto-accepted at T backs with printed evidence
    * (`cut-qty`) — "cut n" read off the sheet next to the piece. It counts as the sheet's word; a
@@ -2338,6 +2351,8 @@ export type SemanticsInput = {
         a: PtMm;
         b: PtMm;
         half?: true;
+        /** Details B (8 Dec): unfolded by the program on two evidences; «change» takes it back. */
+        by?: 'program';
         /**
          * Stage 2: unfold across this pick although the 'run' check (an outline running along the
          * fold line past its end — "the wrong edge?") refuses it. Only offered when every size's

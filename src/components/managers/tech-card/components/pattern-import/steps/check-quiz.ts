@@ -45,7 +45,9 @@ export function openQuestions(
           check: c,
         });
     }
-  for (const ask of grade) out.push({ key: `g:${ask.key}`, kind: 'grade', ask });
+  // Details B (coordinator for the owner, 8 Dec): notches that differ by size are exported as
+  // printed and read by the program — not asked again here; Details asks them only on «change»
+  void grade;
   return out;
 }
 
