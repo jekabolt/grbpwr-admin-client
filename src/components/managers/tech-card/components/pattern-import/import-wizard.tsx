@@ -75,7 +75,6 @@ import {
   AutoAnswerContext,
   LikelyContext,
   QuizHistoryContext,
-  SkipQuiz,
   SkipQuizContext,
   skipHasAnswer,
   skipToken,
@@ -964,7 +963,7 @@ function WizardBody({
               {subSteps.length > 1 && (
                 // inside a stage of several steps: which one, quietly (not in the stepper)
                 <HeaderNote title={subSteps.map((s) => STEPS[stepIndex(s)].label).join(' › ')}>
-                  {STEPS[at].label} · {subSteps.indexOf(session.step) + 1} of {subSteps.length}
+                  {STEPS[at].label}
                 </HeaderNote>
               )}
               <span className='ml-auto flex items-center gap-3'>
@@ -1101,7 +1100,12 @@ function WizardBody({
                     message={footerError}
                     onReport={api.downloadReport}
                   />
-                ) : askText && !session.busy ? (
+                ) : askText &&
+                  !session.busy &&
+                  // 6f, 8 Dec: the step asks its own question — the footer does not repeat it and
+                  // offers no «skip». Left here: an autopilot stop (its own reason) and a question
+                  // answered off the wizard (on the card), which no control on the step carries
+                  (askKind === 'stop' || offWizard(askText)) ? (
                   <Text
                     component='p'
                     variant={askKind === 'offer' ? 'label' : undefined}
@@ -1125,15 +1129,6 @@ function WizardBody({
                     >
                       {askKind === 'offer' ? askShown : `! ${askShown}`}
                     </button>
-                    {!applied &&
-                      skipHas &&
-                      session.step !== 'check' &&
-                      session.step !== 'apply' && (
-                        <>
-                          {' · '}
-                          <SkipQuiz onSkip={skipQuiz} />
-                        </>
-                      )}
                   </Text>
                 ) : null}
               </div>
