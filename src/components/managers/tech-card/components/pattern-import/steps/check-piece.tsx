@@ -225,7 +225,7 @@ export function WholePiece({
             cy={-focus.y}
             r={vb.w / 40}
             fill='none'
-            stroke={SHEET_INK.pick}
+            stroke={SHEET_INK.red}
             strokeWidth={2}
             vectorEffect='non-scaling-stroke'
             data-testid='check-turn-ring'

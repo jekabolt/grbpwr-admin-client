@@ -15,6 +15,7 @@ import {
 import { decidedWords } from './place-view';
 import { LeftClosedCard, undoClosed, useLeftClosed } from './left-closed';
 import { WrittenStack, writtenRows } from './written-stack';
+import { bridgeResult } from './bridge-result';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -707,6 +708,29 @@ export function PiecesStep({
     setSent(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sent, session.busy, session.pieces]);
+  // 6f, 7 Dec: a drawn stretch is answered once the fill has run again — never silence
+  const [bridgeSent, setBridgeSent] = useState<{
+    seed: SeedId;
+    rank: number;
+    from: PtMm;
+    to: PtMm;
+  } | null>(null);
+  const [bridgeRing, setBridgeRing] = useState<PtMm | null>(null);
+  useEffect(() => {
+    if (!bridgeSent || session.busy || !session.chains) return;
+    const c = session.pieces?.families
+      .find((f) => f.seed === bridgeSent.seed)
+      ?.candidates.find((x) => x.rank === bridgeSent.rank);
+    const skip = new Set<number>();
+    for (const e of api.inputs.edits)
+      if (e.kind === 'ignore-line') skip.add(e.chain);
+      else if (e.kind === 'set-wall') skip.delete(e.chain);
+    const got = bridgeResult(c, bridgeSent, session.chains.chainPreview, skip);
+    if (got) setHint(got.text);
+    setBridgeRing(got?.ring ?? null);
+    setBridgeSent(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridgeSent, session.busy, session.pieces]);
   // the lasso armed by «one piece»: it joins the parts drawn around, it does not split
   const [lassoJoin, setLassoJoin] = useState(false);
   // the lasso armed by «two parts»: a loop round ONE part; round both is asked again, never joined
@@ -3717,6 +3741,9 @@ export function PiecesStep({
                     setHint(
                       `stretch drawn in ${allSizes ? 'every size' : `size ${labelOf(rank)}`}, marked as drawn in — the fill runs again`,
                     );
+                    setBridgeRing(null);
+                    if (rank != null && sel != null)
+                      setBridgeSent({ seed: sel, rank, from: bridgeAt, to });
                   }
                   setBridgeAt(to);
                   return;
@@ -4089,6 +4116,18 @@ export function PiecesStep({
                       strokeDasharray={`${unit * 6} ${unit * 4}`}
                       pointerEvents='none'
                       data-testid='sheet-tried'
+                    />
+                  )}
+                  {bridgeRing && tool === 'bridge' && (
+                    <circle
+                      cx={bridgeRing.x}
+                      cy={vy(bridgeRing.y)}
+                      r={unit * 10}
+                      fill='none'
+                      stroke={SHEET_INK.red}
+                      strokeWidth={unit * 2}
+                      pointerEvents='none'
+                      data-testid='bridge-miss'
                     />
                   )}
                   {bridgeAt && (
