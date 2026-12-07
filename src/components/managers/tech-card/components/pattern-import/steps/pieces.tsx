@@ -106,6 +106,9 @@ const HINT: Record<Tool, string> = {
 };
 
 /** The toolbar: tool, word, what it does. */
+/** The pen's panel key when it is opened for the whole sheet, not from a «left» row. */
+const SHEET_PEN = 'sheet';
+
 const TOOLS = [
   ['pan', 'pan', 'pan and select'],
   ['seed', 'fill from a spot', 'click inside a piece the sheet did not number'],
@@ -583,7 +586,8 @@ export function PiecesStep({
   const [leftPanel, setLeftPanel] = useState<
     | { kind: 'shape'; key: string; pred: PtMm[]; m: ShapeMeasure }
     | { kind: 'absent'; key: string }
-    | { kind: 'pen'; key: string; seed: number; rank: number }
+    // seed null: the pen opened for the whole sheet (the «not checked against the print» row)
+    | { kind: 'pen'; key: string; seed: number | null; rank: number }
     | null
   >(null);
   // stage 3 (#a1–#a3): the looks clicked for «show me the line of size N», each in both scopes
@@ -2755,7 +2759,10 @@ export function PiecesStep({
   // A5: the old question block's answers, in the row's card (leak and sliver sizes)
   const leftActions = (it: LeftItem): LeftAction[] => {
     const c = it.candidate;
-    if (c.outcome !== 'leak' && c.outcome !== 'tiny') return [];
+    // b9, 8 Dec: «sizes drawn alike» (refused, the size not named) is the case the pen is built
+    // for; a wrong size count is answered on the sizes step, not here
+    const refused = c.outcome === 'refused' && c.gradeRefusal !== 'size-count';
+    if (c.outcome !== 'leak' && c.outcome !== 'tiny' && !refused) return [];
     const seed = it.family.seed;
     const on = (t: Tool) => tool === t && sel === seed && rank === c.rank;
     const fill: LeftAction = {
@@ -2817,7 +2824,8 @@ export function PiecesStep({
     // actions that lose a shape sit under «or» (stage 3 mockup)
     return [
       pen,
-      ...(c.outcome === 'leak' ? [] : [fill, draw]),
+      // a refused size has no outline to close: a drawn stretch cannot say which line is it
+      ...(c.outcome === 'leak' ? [] : refused ? [fill] : [fill, draw]),
       ...shape,
       ...(notIn
         ? [
@@ -2836,7 +2844,7 @@ export function PiecesStep({
         onClick: () => notAPiece(it.family),
       },
       // A8: a line every size of the piece runs on — applies to the piece, not one size
-      ...(c.outcome === 'leak'
+      ...(c.outcome === 'leak' || refused
         ? []
         : [
             {
@@ -2873,6 +2881,13 @@ export function PiecesStep({
     setPenLooks([]);
     setLeftPanel({ kind: 'pen', key: it.key, seed: it.family.seed, rank: it.candidate.rank });
   };
+  /** b9 (б), 8 Dec: the pen for one size on the whole sheet, from the row over «left». */
+  const startSheetPen = (r: number) => {
+    setRank(r);
+    pickTool('pen');
+    setPenLooks([]);
+    setLeftPanel({ kind: 'pen', key: SHEET_PEN, seed: null, rank: r });
+  };
   /** A click with the pen: the look under it, in both scopes — ADDED to the looks so far. */
   const clickPen = async (near: { id: ChainId; d: number }[]) => {
     if (leftPanel?.kind !== 'pen') {
@@ -2890,7 +2905,8 @@ export function PiecesStep({
       setHint('this look is already lit — click a line drawn another way to add it');
       return;
     }
-    const piece = await api.previewPen({ ...q, seed: leftPanel.seed });
+    const piece =
+      leftPanel.seed == null ? null : await api.previewPen({ ...q, seed: leftPanel.seed });
     setPenLooks([...penLooks, { all, piece }]);
     setHint(`${plural(all.chains.length, 'line')} lit — see what they give size ${size}`);
   };
@@ -2927,8 +2943,8 @@ export function PiecesStep({
     };
     return { look, byId };
   };
-  const savePen = (scope: 'all' | 'piece', it: LeftItem) => {
-    if (leftPanel?.kind !== 'pen') return;
+  const savePen = (scope: 'all' | 'piece', it: LeftItem | null) => {
+    if (leftPanel?.kind !== 'pen' || (scope === 'piece' && !it)) return;
     const rank = leftPanel.rank;
     const size = labelOf(rank);
     const { look, byId } = penUnion((l) => (scope === 'all' ? l.all : l.piece));
@@ -2960,7 +2976,9 @@ export function PiecesStep({
         by: 'operator',
         mode: look.mode,
         scope,
-        ...(scope === 'piece' ? { piece: titleOf(it.family.seed), seed: it.family.seed } : {}),
+        ...(scope === 'piece' && it
+          ? { piece: titleOf(it.family.seed), seed: it.family.seed }
+          : {}),
         rank,
         lines: byId.size,
         lengthMm: look.lengthMm,
@@ -2969,49 +2987,61 @@ export function PiecesStep({
       },
     });
   };
+  // b9 (б), 8 Dec: closed outlines the outline check could not hold against their own print — the
+  // sheet gives no line of that size to check them by (`guard/index.ts`: no ink for the size)
+  const unchecked = new Map<number, Set<number>>();
+  for (const f of families)
+    for (const c of f.candidates)
+      if (c.outcome === 'closed' && c.guard?.status === 'not-judged' && !c.operatorAbsent)
+        unchecked.set(c.rank, (unchecked.get(c.rank) ?? new Set()).add(f.seed));
+  const uncheckedPairs = [...unchecked.values()].reduce((a, x) => a + x.size, 0);
+  const uncheckedPieces = new Set([...unchecked.values()].flatMap((x) => [...x])).size;
+  /** The pen's panel: one size, from a «left» row (`it`) or for the whole sheet (null). */
+  const penPanel = (r: number, it: LeftItem | null) => {
+    const busy = !!api.session.busy;
+    const size = labelOf(r);
+    const cancel = () => {
+      setPenLooks([]);
+      setLeftPanel(null);
+      pickTool('pan');
+    };
+    if (!penLooks.length)
+      return (
+        <span className='flex flex-col gap-1' data-testid='left-pen-panel'>
+          <GroupLabel>{`the line of size ${size}`}</GroupLabel>
+          <Text size='micro' component='p'>
+            {`Click one line of size ${size} on the sheet. Nothing changes until you save.`}
+          </Text>
+          <Button variant='underline' size='sm' data-testid='pen-cancel' onClick={cancel}>
+            Cancel
+          </Button>
+        </span>
+      );
+    return (
+      <PenChoice
+        size={size}
+        looks={penLooks.map((l) => penUnion(() => l.all).look)}
+        all={penUnion((l) => l.all).look}
+        piece={it ? penUnion((l) => l.piece).look : undefined}
+        dropped={answersDroppedByRescope(api.inputs)}
+        labelOf={labelOf}
+        pieceName={titleOf}
+        busy={busy}
+        onSaveAll={() => savePen('all', it)}
+        onSavePiece={it ? () => savePen('piece', it) : undefined}
+        onAgain={() => {
+          setPenLooks([]);
+          setHint(`click another line of size ${size}`);
+        }}
+        onCancel={cancel}
+      />
+    );
+  };
   const panelOf = (it: LeftItem) => {
     if (!leftPanel || leftPanel.key !== it.key) return null;
     const c = it.candidate;
     const busy = !!api.session.busy;
-    if (leftPanel.kind === 'pen') {
-      const size = labelOf(c.rank);
-      const cancel = () => {
-        setPenLooks([]);
-        setLeftPanel(null);
-        pickTool('pan');
-      };
-      if (!penLooks.length)
-        return (
-          <span className='flex flex-col gap-1' data-testid='left-pen-panel'>
-            <GroupLabel>{`the line of size ${size}`}</GroupLabel>
-            <Text size='micro' component='p'>
-              {`Click one line of size ${size} on the sheet. Nothing changes until you save.`}
-            </Text>
-            <Button variant='underline' size='sm' data-testid='pen-cancel' onClick={cancel}>
-              Cancel
-            </Button>
-          </span>
-        );
-      return (
-        <PenChoice
-          size={size}
-          looks={penLooks.map((l) => penUnion(() => l.all).look)}
-          all={penUnion((l) => l.all).look}
-          piece={penUnion((l) => l.piece).look}
-          dropped={answersDroppedByRescope(api.inputs)}
-          labelOf={labelOf}
-          pieceName={titleOf}
-          busy={busy}
-          onSaveAll={() => savePen('all', it)}
-          onSavePiece={() => savePen('piece', it)}
-          onAgain={() => {
-            setPenLooks([]);
-            setHint(`click another line of size ${size}`);
-          }}
-          onCancel={cancel}
-        />
-      );
-    }
+    if (leftPanel.kind === 'pen') return penPanel(c.rank, it);
     if (leftPanel.kind === 'absent') {
       const notIn = absentActions(c).flatMap((a) => (a.kind === 'not-in-piece' ? [a] : []))[0];
       return (
@@ -3780,6 +3810,35 @@ export function PiecesStep({
               >
                 {`Undo: size ${shapeDone.size} taken from ${shapeDone.from}`}
               </Button>
+            </span>
+          )}
+          {uncheckedPairs > 0 && (
+            <span className='flex flex-col gap-1 px-2 py-1' data-testid='pieces-unchecked'>
+              <GroupLabel>not checked against the print</GroupLabel>
+              <Text size='micro' component='p'>
+                {`The sheet has no line the program can tell as one size's (its size key was not read), so it did not check which printed line belongs to which size: ${plural(uncheckedPairs, 'size')} in ${plural(uncheckedPieces, 'piece')}. They are written as they are.`}
+              </Text>
+              <ChipRow>
+                {[...unchecked.keys()]
+                  .sort((a, b) => a - b)
+                  .map((r) => (
+                    <Chip
+                      key={r}
+                      data-testid={`unchecked-pen-${labelOf(r)}`}
+                      selected={
+                        leftPanel?.kind === 'pen' &&
+                        leftPanel.key === SHEET_PEN &&
+                        leftPanel.rank === r
+                      }
+                      onClick={() => startSheetPen(r)}
+                    >
+                      {`show me the line of size ${labelOf(r)}`}
+                    </Chip>
+                  ))}
+              </ChipRow>
+              {leftPanel?.kind === 'pen' &&
+                leftPanel.key === SHEET_PEN &&
+                penPanel(leftPanel.rank, null)}
             </span>
           )}
           <PiecesLeft

@@ -135,14 +135,15 @@ export function PenChoice({
   looks: PenLook[];
   /** The union of the looks, whole sheet / this piece only. */
   all: PenLook;
-  piece: PenLook;
+  /** Absent when the pen is opened for the whole sheet (no piece of its own). */
+  piece?: PenLook;
   /** Answers of the details step a new reading drops (asked again). */
   dropped: number;
   labelOf: (rank: number) => string;
   pieceName: (seed: number) => string;
   busy: boolean;
   onSaveAll: () => void;
-  onSavePiece: () => void;
+  onSavePiece?: () => void;
   onAgain: () => void;
   onCancel: () => void;
 }) {
@@ -163,9 +164,11 @@ export function PenChoice({
       <Text size='micro' component='p' data-testid='pen-all'>
         {`On the whole sheet: ${plural(all.chains.length, 'line')}, ${m(all.lengthMm)}, on ${plural(all.pieces.length, 'piece')} — lit on the sheet`}
       </Text>
-      <Text size='micro' component='p' data-testid='pen-piece'>
-        {`On this piece: ${plural(piece.chains.length, 'line')}, ${m(piece.lengthMm)}`}
-      </Text>
+      {piece && (
+        <Text size='micro' component='p' data-testid='pen-piece'>
+          {`On this piece: ${plural(piece.chains.length, 'line')}, ${m(piece.lengthMm)}`}
+        </Text>
+      )}
       <Text size='micro' component='p' data-testid='pen-already'>
         {already
           ? `already read as size ${size}: ${plural(already.n, 'line')}, ${m(already.mm)}`
@@ -198,15 +201,17 @@ export function PenChoice({
       >
         {`For size ${size} on all pieces`}
       </Button>
-      <Button
-        variant='secondary'
-        size='sm'
-        disabled={busy || !piece.chains.length}
-        data-testid='pen-save-piece'
-        onClick={onSavePiece}
-      >
-        Only on this piece
-      </Button>
+      {piece && onSavePiece && (
+        <Button
+          variant='secondary'
+          size='sm'
+          disabled={busy || !piece.chains.length}
+          data-testid='pen-save-piece'
+          onClick={onSavePiece}
+        >
+          Only on this piece
+        </Button>
+      )}
       <Text size='micro' component='p'>
         Click another line to add its look to these.
       </Text>
