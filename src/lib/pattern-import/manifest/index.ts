@@ -828,6 +828,25 @@ export function validateManifest(x: unknown): ConversionManifest {
     // informational, shape-tolerant like `takenShapes`
     if (Array.isArray(pc.notChecked) && pc.notChecked.length && pc.notChecked.every(isStr))
       out.notChecked = [...pc.notChecked];
+    // «участок» (C): informational, shape-tolerant
+    if (Array.isArray(pc.builtLines))
+      out.builtLines = pc.builtLines.flatMap((b: unknown) => {
+        const r = b as Record<string, unknown>;
+        if (!r || !isStr(r.size) || typeof r.foundMm !== 'number' || !Array.isArray(r.stretches))
+          return [];
+        return [
+          {
+            size: r.size,
+            ...(isStr(r.outlineOf) ? { outlineOf: r.outlineOf } : {}),
+            foundMm: r.foundMm,
+            stretches: (r.stretches as Record<string, unknown>[]).flatMap((s) =>
+              s && isStr(s.source) && isStr(s.by) && typeof s.mm === 'number'
+                ? [{ source: s.source, by: s.by, mm: s.mm }]
+                : [],
+            ),
+          },
+        ];
+      });
     if (pc.halfFold === true) out.halfFold = true;
     if (fo?.kind === 'run' && Array.isArray(fo.sizes))
       out.foldOverrule = { kind: 'run', sizes: [...(fo.sizes as string[])] };

@@ -172,6 +172,7 @@ import { applyOutlineAcceptances } from '../pieces/accept-outline';
 import { applyShapeFrom, hasOperatorDecision } from '../pieces/shape-from';
 import { outlinesOn, penPick, pieceBox, piecesOn } from '../pieces/size-pen';
 import { absentPairs, applyAbsentSizes } from '../pieces/absent-size';
+import { applyStretches, canAssemble, isStretchEdit } from '../pieces/stretch';
 import { applyAsDrawn } from '../pieces/unchecked';
 import {
   collinearChains,
@@ -1741,6 +1742,8 @@ export class Session {
         e.kind !== 'shape-from' &&
         e.kind !== 'absent-size' &&
         e.kind !== 'as-drawn' &&
+        // «участок»: laid on the decided outline, never a fill input
+        !isStretchEdit(e) &&
         // (iii) evidence for the gate, read at semantics: never a fill input
         e.kind !== 'shared-line',
     );
@@ -1749,11 +1752,16 @@ export class Session {
       applyAsDrawn(
         applyAbsentSizes(
           this.placeEdits(
-            applyShapeFrom(
-              applyOutlineAcceptances(
-                applySharedOutlineChoices(families, input.edits),
+            applyStretches(
+              applyShapeFrom(
+                applyOutlineAcceptances(
+                  applySharedOutlineChoices(families, input.edits),
+                  input.edits,
+                ),
                 input.edits,
               ),
+              this.wallSet ?? undefined,
+              this.run ?? undefined,
               input.edits,
             ),
             input.edits,
@@ -2050,6 +2058,8 @@ export class Session {
       input.edits.some((e) => e.kind === 'corner' && e.baseKind === 'place') ||
       // stage 3: so are a shape taken and a size left out
       hasOperatorDecision(input.edits) ||
+      // «участок»: a size with found strokes and no outline shows its found line
+      families.some((f) => f.candidates.some(canAssemble)) ||
       families.some(
         (f) =>
           f.sharedOutline ||

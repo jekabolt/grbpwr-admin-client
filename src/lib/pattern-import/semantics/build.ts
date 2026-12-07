@@ -2245,6 +2245,7 @@ function buildForMaterial(
         ...(sizeKinks.length ? { kinks: sizeKinks } : {}),
         ...(unconfirmedOf(c) ? { unconfirmed: unconfirmedOf(c) } : {}),
         ...(c.operatorAsDrawn ? { notChecked: 'operator' as const } : {}),
+        ...(c.operatorLine ? { builtLine: c.operatorLine } : {}),
         ...(seamUnverified ? { seamUnverified } : {}),
         ...(c.rankFrom === 'repair' && c.repair
           ? {

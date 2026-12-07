@@ -193,6 +193,12 @@ export function applyShapeFrom(
  */
 export function hasOperatorDecision(edits: readonly PieceEdit[]): boolean {
   return edits.some(
-    (e) => e.kind === 'shape-from' || e.kind === 'absent-size' || e.kind === 'as-drawn',
+    (e) =>
+      e.kind === 'shape-from' ||
+      e.kind === 'absent-size' ||
+      e.kind === 'as-drawn' ||
+      e.kind === 'found-line' ||
+      e.kind === 'stretch' ||
+      e.kind === 'outline-of',
   );
 }

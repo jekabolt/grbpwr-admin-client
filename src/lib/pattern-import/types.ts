@@ -13,6 +13,7 @@
 // Units: MILLIMETRES, y-up (DXF convention), everywhere inside the IR. The nesting engine speaks
 // cm; the gate converts at its boundary and nowhere else.
 
+import type { FoundLine } from './pieces/stretch';
 import type { PieceDTO } from 'lib/nesting/types';
 import type { GarmentPassport, PassportDigest } from './passport/types';
 import type { SheetAnswer, SheetLegend, SheetPieces } from './pieces/sheets';
@@ -1235,6 +1236,23 @@ export type PieceCandidate = {
    */
   operatorShape?: { from: [number, number]; key: string; noPrintMm: number };
   /**
+   * «Участок» (C, owner 7 Dec 2026): the ring was built by the operator from the size's found
+   * strokes (pieces/stretch): how much was found, and how each gap was closed — along a printed
+   * line, straight, by hand or in another size's shape; proposed by the program or the operator's
+   * own. `outlineOf` = the outline of another size taken as it is.
+   */
+  /** «Участок»: the size's found line and its gaps, as the worker laid them (pieces/stretch). */
+  stretchLine?: FoundLine;
+  operatorLine?: {
+    foundMm: number;
+    outlineOf?: number;
+    stretches: {
+      source: 'print' | 'straight' | 'hand' | 'size';
+      by: 'operator' | 'program';
+      mm: number;
+    }[];
+  };
+  /**
    * The operator confirmed the closed outline of this size as drawn although the guard could not
    * check it against the print (PieceEdit 'as-drawn', status 'not-judged'): it is written, with
    * the record, instead of stopping the pieces step.
@@ -1702,6 +1720,33 @@ export type PieceEdit =
    */
   | { kind: 'as-drawn'; rank: number; on: boolean }
   /**
+   * «Участок» (C, owner 7 Dec 2026, pieces/stretch): the operator accepts the found line of size
+   * `rank` on piece `seed` — its strokes in order, joined across the size's own blanks — while `key`
+   * (the line as shown) still matches.
+   */
+  | { kind: 'found-line'; seed: SeedId; rank: number; key: string }
+  /**
+   * «Участок»: one gap of a found line (`key`) closed from the run end `from` to the run start
+   * `to` by `pts` (sheet mm, `from` … `to`): along a printed line, straight, by hand, or in the shape
+   * of size `ofRank`; `by` 'program' = the program's proposal accepted. `undo` takes it back.
+   */
+  | {
+      kind: 'stretch';
+      seed: SeedId;
+      rank: number;
+      key: string;
+      from: PtMm;
+      to: PtMm;
+      pts: PtMm[];
+      source: 'print' | 'straight' | 'hand' | 'size';
+      by: 'operator' | 'program';
+      chain?: ChainId;
+      ofRank?: number;
+      undo?: true;
+    }
+  /** «Use the outline of size M»: size `rank` takes the closed ring of size `from`; null = undone. */
+  | { kind: 'outline-of'; seed: SeedId; rank: number; from: number | null }
+  /**
    * The operator's "use line" (F4b `setWall`): the chain becomes a wall of one size rank, or —
    * `rank: null` — of every size (a facing line inside a hood that bounds the facing piece).
    */
@@ -2066,6 +2111,11 @@ export type PieceSizeSpec = {
    */
   /** The operator confirmed this size as drawn, not checked against the print (PieceEdit 'as-drawn'). */
   notChecked?: 'operator';
+  /**
+   * «Участок» (C): the operator built this size from its found strokes (`PieceCandidate.operatorLine`)
+   * — how each gap was closed — or took the outline of size rank `outlineOf` as it is.
+   */
+  builtLine?: NonNullable<PieceCandidate['operatorLine']>;
   unconfirmed?:
     | { by: 'operator'; shapeFromTokens?: [string, string]; noPrintMm?: number }
     | { by: 'grade'; fromTokens: [string, string] };
@@ -2901,6 +2951,17 @@ export type ManifestPiece = {
   takenShapes?: { size: string; from: [string, string]; noPrintMm: number }[];
   /** Sizes the operator confirmed as drawn although nothing checked them against the print. */
   notChecked?: string[];
+  /**
+   * «Участок» (C): sizes the operator built from their found strokes, per size: the stretches by
+   * source and whose word (`program` = proposed by the program, accepted by the operator), or the
+   * size whose outline was taken as it is.
+   */
+  builtLines?: {
+    size: string;
+    outlineOf?: string;
+    foundMm: number;
+    stretches: { source: string; by: string; mm: number }[];
+  }[];
   /** L13: the half is drawn, its fold line the block's mirror line — the card cuts it on the fold. */
   halfFold?: true;
   /** Stage 2: the operator unfolded across the pick despite the 'run' check (PieceSpec). */

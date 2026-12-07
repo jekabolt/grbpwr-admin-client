@@ -1,0 +1,530 @@
+// pieces/ — «участок» (C), owner 7 Dec 2026: a size that does not close is built from its own found
+// strokes. The program lays the strokes of size N (`printedFragments`, plus the chains the operator
+// already named N with «follow this line») in order along the closed outline of a neighbouring size
+// (or the grade prediction), joins them across blanks no longer than the size's own dash blanks (the
+// rhythm already read: the class's recovered motif, with the dash-train tolerances), and lists what
+// is left as gaps. Nothing is taken silently: the found line is a proposal the operator accepts, and
+// every gap is closed by the operator — along a printed line (the program's single candidate, or a
+// line the operator clicks), a straight line, a hand-drawn line, or the shape of another size. When
+// the line is accepted and no gap is left, the ring is the operator's outline (`operatorCorner`);
+// every stretch not on print is written as drawn (`operatorPatches`) and comes to the check step.
+// The only refusal is geometry that is not an outline (it crosses itself). No threshold of its own:
+// `PATIMPORT.snapMm` and `DASH_TRAIN` gap tolerances only.
+import { fingerprint } from '../fabrics/draft';
+import { PATIMPORT } from '../types';
+import type {
+  ChainId,
+  ChainSet,
+  PieceCandidate,
+  PieceEdit,
+  PieceFamily,
+  PtMm,
+  SizeRun,
+} from '../types';
+import { DASH_TRAIN } from '../sizes/dash-train';
+import { simpleOuterRing } from './shared-outline';
+import { bboxOf, segNearest, signedArea } from './geom';
+import { measureShape, type ShapeMeasure } from './shape-from';
+
+export type FoundLineEdit = Extract<PieceEdit, { kind: 'found-line' }>;
+export type StretchEdit = Extract<PieceEdit, { kind: 'stretch' }>;
+export type OutlineOfEdit = Extract<PieceEdit, { kind: 'outline-of' }>;
+export type StretchSource = StretchEdit['source'];
+
+export type StretchGap = {
+  /** Index in the found line: the gap after run `i`. */
+  i: number;
+  /** The end of the found run before the gap, and the start of the run after it. */
+  from: PtMm;
+  to: PtMm;
+  /** Straight distance between the two ends, mm. */
+  mm: number;
+  /**
+   * What the program proposes, drawn before the operator decides: the one printed line that runs
+   * from end to end (`print`), else a straight line when the neighbour's shape is straight there.
+   * None when two printed lines would do, or when the gap bends (a corner) — the operator draws it.
+   */
+  proposal?: { source: 'print' | 'straight'; pts: PtMm[]; chain?: ChainId };
+  /** Printed lines found from end to end (0, 1 or more). */
+  printed: number;
+  /** The neighbour's shape is not straight across the gap: likely a corner, the operator's call. */
+  bends: boolean;
+  /** The operator's stretch laid on this gap, if any. */
+  closed?: StretchEdit;
+};
+
+export type FoundLine = {
+  seed: number;
+  rank: number;
+  /** The outline the strokes are ordered along: a closed size, else the grade prediction. */
+  template: { rank: number | null; ring: PtMm[] };
+  /** Runs of strokes joined across their own blanks, in order along the template. */
+  runs: PtMm[][];
+  /** The joins inside runs: straight pieces across the dash blanks (shown blue). */
+  joins: PtMm[][];
+  gaps: StretchGap[];
+  /** A stroke this far from the end of the run before it continues the run, mm. */
+  joinMm: number;
+  foundMm: number;
+  key: string;
+  accepted: boolean;
+};
+
+const len = (l: readonly PtMm[]) =>
+  l.slice(1).reduce((a, p, i) => a + Math.hypot(p.x - l[i].x, p.y - l[i].y), 0);
+const d2 = (a: PtMm, b: PtMm) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** The longest blank of the size's own dash, with the dash-train tolerance; snap with no rhythm. */
+export function ownBlankMm(set: Pick<ChainSet, 'classes'>, run: SizeRun, rank: number): number {
+  const size = run.sizes.find((s) => s.rank === rank);
+  const cls = size && set.classes.find((c) => c.id === size.classId);
+  const motif = cls?.evidence.find((e) => e.kind === 'recovered-motif');
+  const blanks =
+    motif && 'motif' in motif ? (motif.motif as number[]).filter((_, i) => i % 2 === 1) : [];
+  if (!blanks.length) return PATIMPORT.snapMm;
+  const b = Math.max(...blanks);
+  return b + DASH_TRAIN.gapTolMm + DASH_TRAIN.gapTolRel * b;
+}
+
+/** Arc-length frame of a closed ring: project a point to its arc position. */
+function arcFrame(ring: readonly PtMm[]) {
+  const n = ring.length;
+  const cum = [0];
+  for (let i = 0; i < n; i++) cum.push(cum[i] + d2(ring[i], ring[(i + 1) % n]));
+  const L = cum[n];
+  const project = (p: PtMm) => {
+    let best = { d: Infinity, s: 0, q: ring[0] };
+    for (let i = 0; i < n; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % n];
+      const h = segNearest(p, a, b);
+      if (h.d < best.d) best = { d: h.d, s: cum[i] + d2(a, h.q), q: h.q };
+    }
+    return best;
+  };
+  const at = (s: number) => {
+    const t = ((s % L) + L) % L;
+    let i = 0;
+    while (i < n - 1 && cum[i + 1] < t) i++;
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    const k = cum[i + 1] - cum[i] ? (t - cum[i]) / (cum[i + 1] - cum[i]) : 0;
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  };
+  /** The ring from arc position s0 forward to s1 (wrapping), endpoints included. */
+  const between = (s0: number, s1: number) => {
+    const span = (((s1 - s0) % L) + L) % L;
+    const mids: { rel: number; p: PtMm }[] = [];
+    for (let k = 0; k < n; k++) {
+      const rel = (((cum[k] - s0) % L) + L) % L;
+      if (rel > 0 && rel < span) mids.push({ rel, p: ring[k] });
+    }
+    mids.sort((x, y) => x.rel - y.rel);
+    return [at(s0), ...mids.map((m) => m.p), at(s0 + span)];
+  };
+  return { L, project, between };
+}
+
+/** The template a size's strokes are ordered along: the nearest closed size, else the prediction. */
+export function templateOf(f: PieceFamily, c: PieceCandidate): FoundLine['template'] | undefined {
+  const closed = f.candidates
+    .filter((o) => o.rank !== c.rank && o.outcome === 'closed' && o.outer.length >= 3)
+    .sort((a, b) => Math.abs(a.rank - c.rank) - Math.abs(b.rank - c.rank) || b.rank - a.rank);
+  const ring = closed[0]?.outer ?? c.gradeHint?.pred;
+  if (!ring || ring.length < 3) return undefined;
+  const ccw = signedArea(ring) < 0 ? ring.slice().reverse() : ring.slice();
+  return { rank: closed[0]?.rank ?? null, ring: ccw };
+}
+
+/** A size that can be built here: no outline of its own yet, strokes found. */
+export function canAssemble(c: PieceCandidate): boolean {
+  return (
+    c.outcome !== 'closed' &&
+    !c.operatorCorner &&
+    !c.operatorAbsent &&
+    !c.adjacentGrade &&
+    !!c.printedFragments?.length
+  );
+}
+
+/**
+ * The size's found line along the template. `named` are chains the operator named this size
+ * («follow this line»): taken with the strokes. `chains` are the sheet's lines the program may
+ * propose across a gap (one printed line from end to end).
+ */
+export function foundLine(
+  f: PieceFamily,
+  c: PieceCandidate,
+  set: Pick<ChainSet, 'classes' | 'chains'>,
+  run: SizeRun,
+  edits: readonly PieceEdit[],
+): FoundLine | undefined {
+  if (!canAssemble(c)) return undefined;
+  const template = templateOf(f, c);
+  if (!template) return undefined;
+  const frame = arcFrame(template.ring);
+  // the piece's extent: the template and the size's own strokes
+  const box = bboxOf([...template.ring, ...(c.printedFragments ?? []).flat()]);
+  const inBox = (p: PtMm) =>
+    p.x >= box.minX && p.x <= box.maxX && p.y >= box.minY && p.y <= box.maxY;
+  const named = new Set<ChainId>();
+  for (const e of edits) if (e.kind === 'set-wall' && e.rank === c.rank) named.add(e.chain);
+  const pieces: PtMm[][] = [...(c.printedFragments ?? []).map((l) => l.slice())];
+  for (const ch of set.chains)
+    if (named.has(ch.id) && ch.pts.some(inBox)) pieces.push(ch.pts.slice());
+  // each piece in the template's direction, ordered by where it starts
+  const placed = pieces
+    .filter((l) => l.length >= 2 && len(l) > 0)
+    .map((l) => {
+      let pts = l;
+      let s0 = frame.project(pts[0]).s;
+      let s1 = frame.project(pts[pts.length - 1]).s;
+      const fwd = (((s1 - s0) % frame.L) + frame.L) % frame.L;
+      if (fwd > frame.L / 2) {
+        pts = pts.slice().reverse();
+        [s0, s1] = [s1, s0];
+      }
+      return { pts, s0, s1: s0 + ((((s1 - s0) % frame.L) + frame.L) % frame.L) };
+    })
+    .sort((a, b) => a.s0 - b.s0);
+  if (!placed.length) return undefined;
+  const joinMm = ownBlankMm(set, run, c.rank);
+  const runs: { pts: PtMm[]; s1: number }[] = [];
+  const joins: PtMm[][] = [];
+  for (const p of placed) {
+    const cur = runs[runs.length - 1];
+    if (cur && p.s1 <= cur.s1) continue; // a stroke the run already covers along the template
+    if (cur && d2(cur.pts[cur.pts.length - 1], p.pts[0]) <= joinMm) {
+      const end = cur.pts[cur.pts.length - 1];
+      if (d2(end, p.pts[0]) > 1e-6) joins.push([end, p.pts[0]]);
+      cur.pts.push(...(d2(end, p.pts[0]) <= 1e-6 ? p.pts.slice(1) : p.pts));
+      cur.s1 = Math.max(cur.s1, p.s1);
+    } else runs.push({ pts: p.pts.slice(), s1: p.s1 });
+  }
+  // the last run meets the first across the seam
+  if (runs.length > 1) {
+    const last = runs[runs.length - 1];
+    const first = runs[0];
+    const end = last.pts[last.pts.length - 1];
+    if (d2(end, first.pts[0]) <= joinMm) {
+      if (d2(end, first.pts[0]) > 1e-6) joins.push([end, first.pts[0]]);
+      first.pts = [...last.pts, ...first.pts];
+      runs.pop();
+    }
+  }
+  const lines = runs.map((r) => r.pts);
+  const foundMm = Math.round(pieces.reduce((a, l) => a + len(l), 0));
+  const key = fingerprint(
+    JSON.stringify([c.seed, c.rank, template.rank, lines.map((l) => l.map((p) => [p.x, p.y]))]),
+  );
+  const accepted = edits.some(
+    (e) => e.kind === 'found-line' && e.seed === c.seed && e.rank === c.rank && e.key === key,
+  );
+  const stretches = edits.filter(
+    (e): e is StretchEdit =>
+      e.kind === 'stretch' && e.seed === c.seed && e.rank === c.rank && e.key === key,
+  );
+  const gaps: StretchGap[] = lines.map((l, i) => {
+    const from = l[l.length - 1];
+    const to = lines[(i + 1) % lines.length][0];
+    const closed = stretches.findLast(
+      (e) => d2(e.from, from) <= 1e-6 && d2(e.to, to) <= 1e-6 && !e.undo,
+    );
+    const lastWord = stretches.findLast((e) => d2(e.from, from) <= 1e-6 && d2(e.to, to) <= 1e-6);
+    const shape = neighbourShape(frame, from, to);
+    const bends = shape.some((p) => segNearest(p, from, to).d > PATIMPORT.snapMm);
+    const printed = printedAcross(set.chains, from, to, joinMm, named);
+    const proposal =
+      printed.length === 1
+        ? { source: 'print' as const, pts: printed[0].pts, chain: printed[0].chain }
+        : printed.length === 0 && !bends
+          ? { source: 'straight' as const, pts: [from, to] }
+          : undefined;
+    return {
+      i,
+      from,
+      to,
+      mm: d2(from, to),
+      proposal,
+      printed: printed.length,
+      bends,
+      ...(closed && lastWord === closed ? { closed } : {}),
+    };
+  });
+  return {
+    seed: c.seed,
+    rank: c.rank,
+    template,
+    runs: lines,
+    joins,
+    gaps,
+    joinMm,
+    foundMm,
+    key,
+    accepted,
+  };
+}
+
+/** The template between the two ends, moved evenly so it starts at `from` and ends at `to`. */
+function neighbourShape(frame: ReturnType<typeof arcFrame>, from: PtMm, to: PtMm): PtMm[] {
+  const a = frame.project(from);
+  const b = frame.project(to);
+  const arc = frame.between(a.s, b.s);
+  const total = len(arc) || 1;
+  const da = { x: from.x - a.q.x, y: from.y - a.q.y };
+  const db = { x: to.x - b.q.x, y: to.y - b.q.y };
+  let run = 0;
+  return arc.map((p, i) => {
+    if (i) run += d2(arc[i - 1], p);
+    const t = run / total;
+    return { x: p.x + da.x * (1 - t) + db.x * t, y: p.y + da.y * (1 - t) + db.y * t };
+  });
+}
+
+/** The shape of the size the found line is ordered along, between two ends (the last source). */
+export function sizeShapeStretch(line: FoundLine, gap: Pick<StretchGap, 'from' | 'to'>): PtMm[] {
+  return neighbourShape(arcFrame(line.template.ring), gap.from, gap.to);
+}
+
+/** The piece of a printed line between the points nearest two ends, or undefined. */
+function sliceBetween(pts: readonly PtMm[], from: PtMm, to: PtMm) {
+  const near = (p: PtMm) => {
+    let best = { d: Infinity, i: 0, q: pts[0] };
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const h = segNearest(p, pts[i], pts[i + 1]);
+      if (h.d < best.d) best = { d: h.d, i, q: h.q };
+    }
+    return best;
+  };
+  const a = near(from);
+  const b = near(to);
+  if (a.i === b.i && d2(a.q, b.q) <= 1e-6) return undefined;
+  const mid =
+    a.i <= b.i
+      ? pts.slice(a.i + 1, b.i + 1)
+      : pts
+          .slice(b.i + 1, a.i + 1)
+          .slice()
+          .reverse();
+  return {
+    pts: [from, a.q, ...mid, b.q, to].filter((p, i, l) => !i || d2(p, l[i - 1]) > 1e-6),
+    dA: a.d,
+    dB: b.d,
+  };
+}
+
+/** Printed lines that run from one end to the other: both ends within the size's own blank. */
+function printedAcross(
+  chains: ChainSet['chains'],
+  from: PtMm,
+  to: PtMm,
+  joinMm: number,
+  skip: ReadonlySet<ChainId>,
+) {
+  const lo = { x: Math.min(from.x, to.x) - joinMm, y: Math.min(from.y, to.y) - joinMm };
+  const hi = { x: Math.max(from.x, to.x) + joinMm, y: Math.max(from.y, to.y) + joinMm };
+  const out: { chain: ChainId; pts: PtMm[] }[] = [];
+  for (const ch of chains) {
+    if (skip.has(ch.id) || ch.pts.length < 2) continue;
+    if (!ch.pts.some((p) => p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y)) continue;
+    const s = sliceBetween(ch.pts, from, to);
+    if (!s || s.dA > joinMm || s.dB > joinMm || s.pts.length < 3) continue;
+    out.push({ chain: ch.id, pts: s.pts });
+  }
+  return out;
+}
+
+/**
+ * «Follow a printed stroke I click»: the clicked line between the two ends. Refused when an end is
+ * further from the line than the size's own blank — probably the line of another size.
+ */
+export function clickedStretch(
+  line: FoundLine,
+  gap: Pick<StretchGap, 'from' | 'to'>,
+  chain: { id: ChainId; pts: PtMm[] },
+): { pts: PtMm[]; endsMm: [number, number] } | { error: string; endsMm?: [number, number] } {
+  const s = sliceBetween(chain.pts, gap.from, gap.to);
+  if (!s) return { error: 'This line does not run between your two ends.' };
+  const endsMm: [number, number] = [s.dA, s.dB];
+  if (Math.max(s.dA, s.dB) > line.joinMm)
+    return {
+      error: `This line does not come to your ends: its own blanks are ${line.joinMm.toFixed(1)} mm, your ends are ${s.dA.toFixed(1)} and ${s.dB.toFixed(1)} mm away. It is probably the line of another size.`,
+      endsMm,
+    };
+  return { pts: s.pts, endsMm };
+}
+
+/** A hand-drawn stretch: the operator's points between the two ends, smoothed (Catmull-Rom). */
+export function handStretch(from: PtMm, via: readonly PtMm[], to: PtMm): PtMm[] {
+  const p = [from, ...via, to];
+  if (p.length === 2) return p;
+  const out: PtMm[] = [p[0]];
+  for (let i = 0; i + 1 < p.length; i++) {
+    const p0 = p[Math.max(0, i - 1)];
+    const p1 = p[i];
+    const p2 = p[i + 1];
+    const p3 = p[Math.min(p.length - 1, i + 2)];
+    const steps = Math.max(2, Math.ceil(d2(p1, p2)));
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const w = (a: number, b: number, c: number, d: number) =>
+        0.5 *
+        (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push({ x: w(p0.x, p1.x, p2.x, p3.x), y: w(p0.y, p1.y, p2.y, p3.y) });
+    }
+  }
+  return out;
+}
+
+/** The ring the found line and the stretches make, once every gap is closed; else undefined. */
+export function lineRing(line: FoundLine): PtMm[] | undefined {
+  if (line.gaps.some((g) => !g.closed)) return undefined;
+  const ring: PtMm[] = [];
+  line.runs.forEach((r, i) => {
+    ring.push(...r);
+    const s = line.gaps[i].closed!.pts;
+    ring.push(...s.slice(1, -1));
+  });
+  const clean = ring.filter((p, i) => d2(p, ring[(i + ring.length - 1) % ring.length]) > 1e-6);
+  return clean.length >= 3 ? clean : undefined;
+}
+
+/** The finished ring against the print, as «take the shape» measures it (condition 3). */
+export function measureLine(
+  ring: readonly PtMm[],
+  ink: readonly (readonly PtMm[])[],
+  f: PieceFamily,
+  rank: number,
+): ShapeMeasure {
+  const others = f.candidates
+    .filter((o) => o.rank !== rank && o.outcome === 'closed' && o.outer.length >= 3)
+    .map((o) => ({ rank: o.rank, ring: o.outer }));
+  return measureShape(ring, ink, others);
+}
+
+/**
+ * «Use the outline of size M»: how far the strokes found for size N lie from M's outline — the
+ * operator sees it before confirming (owner via b9: over 0.5 mm the size likely has a line of its own).
+ */
+export function outlineOfMeasure(c: PieceCandidate, m: PieceCandidate) {
+  const pts = (c.printedFragments ?? []).flat();
+  const frame = arcFrame(m.outer);
+  const ds = pts.map((p) => frame.project(p).d);
+  const foundMm = Math.round((c.printedFragments ?? []).reduce((a, l) => a + len(l), 0));
+  const meanMm = ds.length ? ds.reduce((a, b) => a + b, 0) / ds.length : null;
+  return { foundMm, meanMm };
+}
+
+/** The closed sizes of the piece another size could take the outline of. */
+export function outlineSources(f: PieceFamily, c: PieceCandidate): PieceCandidate[] {
+  if (c.outcome === 'closed' || c.operatorCorner || c.operatorAbsent || c.adjacentGrade) return [];
+  return f.candidates.filter(
+    (o) => o.rank !== c.rank && o.outcome === 'closed' && o.outer.length >= 3,
+  );
+}
+
+/**
+ * The operator's decisions laid on the families: a found line accepted with every gap closed
+ * becomes the size's ring; an «outline of size M» copies M's ring. The last word per size holds.
+ */
+export function applyStretches(
+  families: PieceFamily[],
+  set: Pick<ChainSet, 'classes' | 'chains'> | undefined,
+  run: SizeRun | undefined,
+  edits: readonly PieceEdit[],
+): PieceFamily[] {
+  if (!families.some((f) => f.candidates.some(canAssemble))) return families;
+  return families.map((f) => {
+    let changed = false;
+    const candidates = f.candidates.map((c) => {
+      const of = edits.findLast(
+        (e): e is OutlineOfEdit =>
+          e.kind === 'outline-of' && e.seed === c.seed && e.rank === c.rank,
+      );
+      if (of && of.from != null) {
+        const m = outlineSources(f, c).find((o) => o.rank === of.from);
+        if (m) {
+          changed = true;
+          return {
+            ...c,
+            operatorCorner: m.outer.slice(),
+            operatorPatches: [],
+            ringOrigin: 'ring' as const,
+            operatorLine: { outlineOf: m.rank, foundMm: 0, stretches: [] },
+          };
+        }
+      }
+      if (!set || !run) return c;
+      const line = foundLine(f, c, set, run, edits);
+      if (!line) return c;
+      changed = true;
+      const ring = line.accepted ? lineRing(line) : undefined;
+      if (!ring || !simpleOuterRing(ring)) return { ...c, stretchLine: line };
+      const drawn = line.gaps.filter((g) => g.closed!.source !== 'print');
+      return {
+        ...c,
+        stretchLine: line,
+        operatorCorner: ring,
+        operatorPatches: drawn.map((g) => g.closed!.pts.slice()),
+        ringOrigin: 'ring' as const,
+        operatorLine: {
+          foundMm: line.foundMm,
+          stretches: line.gaps.map((g) => ({
+            source: g.closed!.source,
+            by: g.closed!.by,
+            mm: Math.round(len(g.closed!.pts)),
+          })),
+        },
+      };
+    });
+    return changed ? { ...f, candidates } : f;
+  });
+}
+
+/** The edits that change the outline of a size here (the fill never reads them). */
+export const isStretchEdit = (e: PieceEdit) =>
+  e.kind === 'found-line' || e.kind === 'stretch' || e.kind === 'outline-of';
+
+/** Whether a gap's stretch, once laid, is still a valid outline piece (a quick self-cross test). */
+export function stretchCrosses(line: FoundLine, gap: StretchGap, pts: readonly PtMm[]): boolean {
+  const trial: FoundLine = {
+    ...line,
+    gaps: line.gaps.map((g) =>
+      g.i === gap.i
+        ? {
+            ...g,
+            closed: {
+              kind: 'stretch',
+              seed: line.seed,
+              rank: line.rank,
+              key: line.key,
+              from: g.from,
+              to: g.to,
+              pts: pts.slice(),
+              source: 'straight',
+              by: 'operator',
+            },
+          }
+        : g.closed
+          ? g
+          : {
+              ...g,
+              closed: {
+                kind: 'stretch',
+                seed: line.seed,
+                rank: line.rank,
+                key: line.key,
+                from: g.from,
+                to: g.to,
+                pts: [g.from, g.to],
+                source: 'straight',
+                by: 'operator',
+              },
+            },
+    ),
+  };
+  const ring = lineRing(trial);
+  return !ring || !simpleOuterRing(ring);
+}

@@ -1390,7 +1390,10 @@ export function useImportSession(deps: {
                 e.kind === 'accept-outline' ||
                 e.kind === 'absent-size' ||
                 e.kind === 'shape-from' ||
-                e.kind === 'as-drawn',
+                e.kind === 'as-drawn' ||
+                e.kind === 'found-line' ||
+                e.kind === 'stretch' ||
+                e.kind === 'outline-of',
             );
           const refreshDetails = !!sRef.current.semantics && outlineChanged;
           // the operator's journal: each «not in this piece» mark and each undo of one, as a line
@@ -2826,14 +2829,15 @@ export function useImportSession(deps: {
   }
 
   /** Append (or, with `undo`, drop the last) piece edit and re-run the fill. */
-  async function editPieces(e: PieceEdit | 'undo') {
+  /** One edit, several made in one move («accept all found»), or the last one undone. */
+  async function editPieces(e: PieceEdit | PieceEdit[] | 'undo') {
     // STOPFIX (Codex r2): the inputs it sets are part of the move a stop undoes
     operatorActs();
     return asMove(() => editPiecesMove(e));
   }
-  async function editPiecesMove(e: PieceEdit | 'undo') {
+  async function editPiecesMove(e: PieceEdit | PieceEdit[] | 'undo') {
     const cur = iRef.current.edits;
-    const edits = e === 'undo' ? cur.slice(0, -1) : [...cur, e];
+    const edits = e === 'undo' ? cur.slice(0, -1) : [...cur, ...(Array.isArray(e) ? e : [e])];
     // the journal line is taken here: the handler below compares against these edits already
     const logged = absentLogStep(cur, edits, new Date().toISOString());
     const absentLog = logged.length

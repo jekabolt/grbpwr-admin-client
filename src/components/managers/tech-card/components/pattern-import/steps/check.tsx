@@ -260,6 +260,41 @@ export function CheckStep({
   // what is true but blocks nothing: the header's `! N warnings`, each text the door to its fix
   const left = leftOut(api, labels);
   // owner, 7 Dec 2026: sizes the operator confirmed as drawn, not checked against the print
+  // «участок» (C): a size the operator built from its found strokes says how, per source and whose
+  // word — «drawn by you» / «proposed by the program, accepted by the operator»
+  const builtLines = allPieces.flatMap((p) =>
+    p.sizes.flatMap((z) => {
+      const b = z.builtLine;
+      if (!b) return [];
+      const what = `${pieceName(p.identity, allPieces)} ${z.sizeToken}`;
+      if (b.outlineOf != null) {
+        const of = p.sizes.find((o) => o.rank === b.outlineOf)?.sizeToken ?? `#${b.outlineOf}`;
+        return [
+          { key: what, text: `${what}: the outline of size ${of}, taken as it is by the operator` },
+        ];
+      }
+      const words = {
+        print: 'along a printed line',
+        straight: 'straight',
+        hand: 'by hand',
+        size: "in another size's shape",
+      };
+      const part = (by: 'operator' | 'program') => {
+        const st = b.stretches.filter((x) => x.by === by);
+        if (!st.length) return null;
+        const mm = Math.round(st.reduce((a, x) => a + x.mm, 0));
+        const kinds = [...new Set(st.map((x) => words[x.source]))].join(', ');
+        return `${st.length} ${by === 'operator' ? 'drawn by you' : 'proposed by the program, accepted by the operator'} (${kinds}, ${mm} mm)`;
+      };
+      const parts = [part('program'), part('operator')].filter(Boolean).join('; ');
+      return [
+        {
+          key: what,
+          text: `${what}: along a printed line the operator named size ${z.sizeToken} (${Math.round(b.foundMm)} mm of strokes)${parts ? `; stretches: ${parts}` : ''}`,
+        },
+      ];
+    }),
+  );
   const notChecked = allPieces.flatMap((p) => {
     const sizes = p.sizes.filter((z) => z.notChecked === 'operator').map((z) => z.sizeToken);
     return sizes.length ? [{ what: pieceName(p.identity, allPieces), sizes }] : [];
@@ -724,6 +759,15 @@ export function CheckStep({
                 <Text key={p.what} size='micro' component='p'>
                   ! {p.what} {p.sizes.join(', ')}: not checked against the print, confirmed as drawn
                   by the operator
+                </Text>
+              ))}
+            </span>
+          )}
+          {builtLines.length > 0 && (
+            <span className='flex flex-col gap-1' data-testid='check-built-lines'>
+              {builtLines.map((b) => (
+                <Text key={b.key} size='micro' component='p'>
+                  ! {b.text}
                 </Text>
               ))}
             </span>

@@ -63,6 +63,26 @@ export function manifestPiece(p: PieceSpec): ManifestPiece {
   // the operator's «as drawn — not checked against the print» (pieces/unchecked)
   const notChecked = p.sizes.filter((z) => z.notChecked === 'operator').map((z) => z.sizeToken);
   if (notChecked.length) m.notChecked = notChecked;
+  // «участок» (C): the sizes the operator built from their strokes, and how
+  const built = p.sizes.flatMap((z) =>
+    z.builtLine
+      ? [
+          {
+            size: z.sizeToken,
+            ...(z.builtLine.outlineOf != null
+              ? {
+                  outlineOf:
+                    p.sizes.find((o) => o.rank === z.builtLine!.outlineOf)?.sizeToken ??
+                    `#${z.builtLine.outlineOf}`,
+                }
+              : {}),
+            foundMm: z.builtLine.foundMm,
+            stretches: z.builtLine.stretches.map((s) => ({ ...s })),
+          },
+        ]
+      : [],
+  );
+  if (built.length) m.builtLines = built;
   // L13: the half on fold (its mirror line is in the block) — the card cuts it on the fold
   if (p.halfFold) m.halfFold = true;
   // stage 2: the operator's «unfold anyway» against the 'run' check

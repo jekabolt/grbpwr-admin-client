@@ -62,6 +62,12 @@ import {
   useQuizSlot,
 } from '../ui-bits';
 import { plural, useWizardPrimary } from '../stages';
+import { OutlineOfChoice, StretchChoice, stretchPreview, type StretchPanel } from './stretch-panel';
+import {
+  clickedStretch,
+  outlineOfMeasure,
+  outlineSources,
+} from 'lib/pattern-import/pieces/stretch';
 import type { PieceFocus } from '../piece-focus';
 import { modelFromCard } from '../autopilot/card-match';
 import { provenCopy, weakAsides } from '../auto-advance';
@@ -589,6 +595,9 @@ export function PiecesStep({
     | { kind: 'absent'; key: string }
     // seed null: the pen opened for the whole sheet (the «not checked against the print» row)
     | { kind: 'pen'; key: string; seed: number | null; rank: number }
+    // «участок» (C): a size built from its found strokes, and «the outline of size M»
+    | StretchPanel
+    | { kind: 'outline-of'; key: string; from: number }
     | null
   >(null);
   // stage 3 (#a1–#a3): the looks clicked for «show me the line of size N», each in both scopes
@@ -2796,6 +2805,48 @@ export function PiecesStep({
       note: 'Click it on the sheet: the lines drawn the same way become this size, on every piece.',
       onClick: () => startPen(it),
     };
+    // «участок» (C, owner 7 Dec): the size built from its own found strokes — the main action
+    // where strokes were found; «follow this line» names a whole line the size's (set-wall); the
+    // pen by look comes after them on such a sheet (owner via b9)
+    const line = c.stretchLine;
+    const build: LeftAction[] = line
+      ? [
+          {
+            label: `Build size ${labelOf(c.rank)} from its found strokes`,
+            testid: 'left-stretch',
+            main: true,
+            pressed: leftPanel?.kind === 'stretch' && leftPanel.key === it.key,
+            note: `${line.gaps.filter((g) => !g.closed).length} gaps left; the program joins the blanks of the dash itself.`,
+            onClick: () => {
+              jump({ seed, rank: c.rank });
+              setLeftPanel({ kind: 'stretch', key: it.key, gap: null, mode: 'gap', via: [] });
+            },
+          },
+          {
+            label: 'Follow this line',
+            testid: 'left-follow',
+            pressed: on('wall'),
+            note: `Click a line of size ${labelOf(c.rank)} on this piece: it becomes the size's, up to its ends.`,
+            onClick: () => {
+              jump({ seed, rank: c.rank });
+              pickTool('wall');
+            },
+          },
+        ]
+      : [];
+    if (line) pen.main = false;
+    const outlineOf: LeftAction[] = outlineSources(it.family, c)
+      .sort((a, b) => Math.abs(a.rank - c.rank) - Math.abs(b.rank - c.rank))
+      .slice(0, 2)
+      .map((o) => ({
+        label: `Use the outline of size ${labelOf(o.rank)}`,
+        testid: `left-outline-of-${labelOf(o.rank)}`,
+        note: 'Taken as it is; you see first how far the found strokes lie from it.',
+        onClick: () => {
+          jump({ seed, rank: c.rank });
+          setLeftPanel({ kind: 'outline-of', key: it.key, from: o.rank });
+        },
+      }));
     const notIn = absentActions(c).flatMap((a) => (a.kind === 'not-in-piece' ? [a] : []))[0];
     // stage 3 (mockup #s0): the grade prediction, offered only where the repair made one
     const pred = shapeFromPrediction(c);
@@ -2826,10 +2877,12 @@ export function PiecesStep({
     // b9, 7 Dec: a leak keeps no pair of free ends — no «draw the missing stretch» on it; the two
     // actions that lose a shape sit under «or» (stage 3 mockup)
     return [
+      ...build,
       pen,
       // a refused size has no outline to close: a drawn stretch cannot say which line is it
       ...(c.outcome === 'leak' ? [] : refused ? [fill] : [fill, draw]),
       ...shape,
+      ...outlineOf,
       ...(notIn
         ? [
             {
@@ -3049,6 +3102,61 @@ export function PiecesStep({
     const c = it.candidate;
     const busy = !!api.session.busy;
     if (leftPanel.kind === 'pen') return penPanel(c.rank, it);
+    if (leftPanel.kind === 'stretch') {
+      const line = c.stretchLine;
+      if (!line) return null;
+      return (
+        <StretchChoice
+          size={labelOf(c.rank)}
+          line={line}
+          panel={leftPanel}
+          labelOf={labelOf}
+          busy={busy}
+          onPanel={setLeftPanel}
+          onEdit={(e) => {
+            // a stretch laid: back to the list of gaps, the next one is the operator's to open
+            if (!Array.isArray(e) || e.length) void api.editPieces(e);
+            setLeftPanel({ ...leftPanel, gap: null, mode: 'gap', via: [], clicked: undefined });
+          }}
+          onShowGap={(g) => jump({ seed: it.family.seed, rank: c.rank, at: g.from })}
+          onFollow={() => {
+            jump({ seed: it.family.seed, rank: c.rank });
+            pickTool('wall');
+          }}
+          onCancel={() => setLeftPanel(null)}
+        />
+      );
+    }
+    if (leftPanel.kind === 'outline-of') {
+      const from = it.family.candidates.find((x) => x.rank === leftPanel.from);
+      if (!from) return null;
+      const got = outlineOfMeasure(c, from);
+      return (
+        <OutlineOfChoice
+          size={labelOf(c.rank)}
+          from={labelOf(from.rank)}
+          foundMm={got.foundMm}
+          meanMm={got.meanMm}
+          busy={busy}
+          onUse={() => {
+            setLeftPanel(null);
+            void api.editPieces({
+              kind: 'outline-of',
+              seed: it.family.seed,
+              rank: c.rank,
+              from: from.rank,
+            });
+          }}
+          onStretch={
+            c.stretchLine
+              ? () =>
+                  setLeftPanel({ kind: 'stretch', key: it.key, gap: null, mode: 'gap', via: [] })
+              : undefined
+          }
+          onCancel={() => setLeftPanel(null)}
+        />
+      );
+    }
     if (leftPanel.kind === 'absent') {
       const notIn = absentActions(c).flatMap((a) => (a.kind === 'not-in-piece' ? [a] : []))[0];
       return (
@@ -3107,6 +3215,19 @@ export function PiecesStep({
         onBack={() => setLooking(null)}
       />
     );
+
+  // «участок»: the found line of the size whose panel is open, and the line its gap shows now
+  const stretchItem =
+    leftPanel?.kind === 'stretch' ? left.find((x) => x.key === leftPanel.key) : undefined;
+  const stretchLine = stretchItem?.candidate.stretchLine;
+  const stretchShown =
+    stretchLine && leftPanel?.kind === 'stretch'
+      ? stretchPreview(stretchLine, leftPanel)
+      : undefined;
+  const stretchPicking =
+    leftPanel?.kind === 'stretch' &&
+    leftPanel.gap != null &&
+    (leftPanel.mode === 'print' || leftPanel.mode === 'hand');
 
   return (
     <SplitStage
@@ -3276,7 +3397,15 @@ export function PiecesStep({
               bbox={session.sheet.sheet.bbox}
               focus={cardBox ?? zoomBox}
               reveal={reveal}
-              tool={tool === 'pan' ? 'pan' : tool === 'lasso' ? 'lasso' : 'point'}
+              tool={
+                stretchPicking
+                  ? 'point'
+                  : tool === 'pan'
+                    ? 'pan'
+                    : tool === 'lasso'
+                      ? 'lasso'
+                      : 'point'
+              }
               onPick={(k) => {
                 setSel(k ? Number(k) : null);
                 // a region with a question picked on the sheet becomes the card's question
@@ -3292,6 +3421,39 @@ export function PiecesStep({
                 if (pk) setActiveKey(pk.key);
               }}
               onPoint={(pt) => {
+                if (stretchPicking && stretchLine && leftPanel?.kind === 'stretch') {
+                  const gap = stretchLine.gaps.find((g) => g.i === leftPanel.gap);
+                  if (!gap) return;
+                  if (leftPanel.mode === 'hand') {
+                    setLeftPanel({ ...leftPanel, via: [...leftPanel.via, pt] });
+                    return;
+                  }
+                  const hit = nearestLine(
+                    previews,
+                    pt,
+                    Math.max(1.5, unitRef.current * 8),
+                    ignored,
+                  );
+                  if (!hit) {
+                    setLeftPanel({
+                      ...leftPanel,
+                      clicked: {
+                        error: 'No printed line under the click — click on the stroke itself.',
+                      },
+                    });
+                    return;
+                  }
+                  const a = previews[hit.id];
+                  const pts: PtMm[] = [];
+                  for (let i = 0; i + 1 < a.length; i += 2) pts.push({ x: a[i], y: a[i + 1] });
+                  const got = clickedStretch(stretchLine, gap, { id: hit.id, pts });
+                  setLeftPanel({
+                    ...leftPanel,
+                    clicked:
+                      'error' in got ? { error: got.error } : { pts: got.pts, chain: hit.id },
+                  });
+                  return;
+                }
                 if (tool === 'bridge') {
                   // each click lands on the drawing like the worker will (snapBridge) and draws on
                   // from the last one: two clicks bridge a gap, more draw the missing stretch
@@ -3447,6 +3609,86 @@ export function PiecesStep({
                           />
                         )),
                       )}
+                    </g>
+                  )}
+                  {stretchLine && leftPanel?.kind === 'stretch' && (
+                    // «участок»: the size's found strokes green, the program's joins across the
+                    // dash blanks blue, the gap ends as circles, the outline it is laid along grey
+                    // dashed; the open gap's line thick blue, closed ones blue
+                    <g fill='none' pointerEvents='none' data-testid='stretch-preview'>
+                      <polygon
+                        points={ptsAttr(stretchLine.template.ring)}
+                        stroke={SHEET_INK.mut}
+                        strokeWidth={unit * 1}
+                        strokeDasharray={`${unit * 3} ${unit * 3}`}
+                      />
+                      {stretchLine.runs.map((r, i) => (
+                        <polyline
+                          key={`r${i}`}
+                          points={ptsAttr(r)}
+                          stroke={SHEET_INK.green}
+                          strokeWidth={unit * 2.5}
+                        />
+                      ))}
+                      {stretchLine.joins.map((j, i) => (
+                        <polyline
+                          key={`j${i}`}
+                          points={ptsAttr(j)}
+                          stroke={SHEET_INK.blue}
+                          strokeWidth={unit * 2.5}
+                        />
+                      ))}
+                      {stretchLine.gaps.map((g) =>
+                        g.closed ? (
+                          <polyline
+                            key={`c${g.i}`}
+                            points={ptsAttr(g.closed.pts)}
+                            stroke={SHEET_INK.blue}
+                            strokeWidth={unit * 2.5}
+                          />
+                        ) : g.proposal && leftPanel.gap !== g.i ? (
+                          <polyline
+                            key={`p${g.i}`}
+                            points={ptsAttr(g.proposal.pts)}
+                            stroke={SHEET_INK.blue}
+                            strokeWidth={unit * 1.5}
+                            strokeDasharray={`${unit * 2} ${unit * 2}`}
+                          />
+                        ) : null,
+                      )}
+                      {stretchShown && (
+                        <polyline
+                          points={ptsAttr(stretchShown)}
+                          stroke={SHEET_INK.blue}
+                          strokeWidth={unit * 4}
+                          strokeOpacity={0.8}
+                        />
+                      )}
+                      {stretchLine.gaps.flatMap((g) =>
+                        g.closed
+                          ? []
+                          : [g.from, g.to].map((p, k) => (
+                              <circle
+                                key={`e${g.i}-${k}`}
+                                cx={p.x}
+                                cy={vy(p.y)}
+                                r={unit * (leftPanel.gap === g.i ? 6 : 4)}
+                                stroke={leftPanel.gap === g.i ? SHEET_INK.blue : SHEET_INK.red}
+                                strokeWidth={unit * 1.5}
+                              />
+                            )),
+                      )}
+                      {leftPanel.mode === 'hand' &&
+                        leftPanel.via.map((p, i) => (
+                          <rect
+                            key={`v${i}`}
+                            x={p.x - unit * 3}
+                            y={vy(p.y) - unit * 3}
+                            width={unit * 6}
+                            height={unit * 6}
+                            fill={SHEET_INK.blue}
+                          />
+                        ))}
                     </g>
                   )}
                   <g

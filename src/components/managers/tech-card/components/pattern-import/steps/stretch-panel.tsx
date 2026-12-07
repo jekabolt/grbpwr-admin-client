@@ -1,0 +1,479 @@
+// «Участок» (C, owner 7 Dec 2026, pieces-draw-stretch-mockup.html): the panel a «left» card shows
+// while the operator builds a size from its found strokes (lib/pattern-import/pieces/stretch). The
+// program joins the blanks of the size's own dash itself (blue on the sheet); what is left are the
+// gaps. For each gap the sources come in the owner's order: a printed line first (the program's one
+// candidate, or a line the operator clicks), then a straight / hand-drawn line, and last the shape
+// of another size — a quick way to recreate a size with no line of its own. Nothing is taken
+// silently: every edit here is a press of the operator. Display only; the worker lays the edits.
+import { Button, GroupLabel, Text } from 'ui';
+import type { PieceEdit, PtMm } from 'lib/pattern-import/types';
+import {
+  handStretch,
+  sizeShapeStretch,
+  type FoundLine,
+  type StretchGap,
+} from 'lib/pattern-import/pieces/stretch';
+import { plural } from '../stages';
+
+const m = (mm: number) => (mm >= 1000 ? `${(mm / 1000).toFixed(1)} m` : `${Math.round(mm)} mm`);
+const len = (l: readonly PtMm[]) =>
+  l.slice(1).reduce((a, p, i) => a + Math.hypot(p.x - l[i].x, p.y - l[i].y), 0);
+
+/** Owner, 7 Dec 2026 («согласен, записывай 0.5 мм»): a cut further than this from the print is a
+ *  defect the operator is shown. Used here only to word the «outline of size M» measure. */
+export const CUT_TOLERANCE_MM = 0.5;
+
+export type StretchMode = 'gap' | 'print' | 'hand' | 'shape';
+export type StretchPanel = {
+  kind: 'stretch';
+  key: string;
+  /** The gap open in the panel (index in the found line), or null: the overview. */
+  gap: number | null;
+  mode: StretchMode;
+  /** Hand mode: the operator's points between the two ends. */
+  via: PtMm[];
+  /** Print mode: the clicked line between the ends, or why it was refused. */
+  clicked?: { pts?: PtMm[]; error?: string; chain?: number };
+};
+
+export function stretchEdit(
+  line: FoundLine,
+  gap: Pick<StretchGap, 'from' | 'to'>,
+  pts: PtMm[],
+  source: Extract<PieceEdit, { kind: 'stretch' }>['source'],
+  by: 'operator' | 'program',
+  extra: { chain?: number; ofRank?: number } = {},
+): PieceEdit {
+  return {
+    kind: 'stretch',
+    seed: line.seed,
+    rank: line.rank,
+    key: line.key,
+    from: gap.from,
+    to: gap.to,
+    pts,
+    source,
+    by,
+    ...(extra.chain != null ? { chain: extra.chain } : {}),
+    ...(extra.ofRank != null ? { ofRank: extra.ofRank } : {}),
+  };
+}
+
+const SOURCE_WORD: Record<Extract<PieceEdit, { kind: 'stretch' }>['source'], string> = {
+  print: 'along a printed line',
+  straight: 'a straight line',
+  hand: 'drawn by hand',
+  size: 'in the shape of another size',
+};
+
+/** The edits «accept all found» makes: the line itself, then every open gap the program proposes. */
+export function acceptAllEdits(line: FoundLine): PieceEdit[] {
+  const out: PieceEdit[] = line.accepted
+    ? []
+    : [{ kind: 'found-line', seed: line.seed, rank: line.rank, key: line.key }];
+  for (const g of line.gaps)
+    if (!g.closed && g.proposal)
+      out.push(
+        stretchEdit(line, g, g.proposal.pts, g.proposal.source, 'program', {
+          chain: g.proposal.chain,
+        }),
+      );
+  return out;
+}
+
+export function StretchChoice({
+  size,
+  line,
+  panel,
+  labelOf,
+  busy,
+  onPanel,
+  onEdit,
+  onShowGap,
+  onFollow,
+  onCancel,
+}: {
+  size: string;
+  line: FoundLine;
+  panel: StretchPanel;
+  labelOf: (rank: number) => string;
+  busy: boolean;
+  onPanel: (p: StretchPanel) => void;
+  onEdit: (e: PieceEdit | PieceEdit[]) => void;
+  /** Centre the sheet on a gap. */
+  onShowGap: (g: StretchGap) => void;
+  /** «Follow this line» for the size: the existing tool, a line clicked becomes the size's. */
+  onFollow: () => void;
+  onCancel: () => void;
+}) {
+  const open = line.gaps.filter((g) => !g.closed);
+  const proposed = open.filter((g) => g.proposal);
+  const tmpl = line.template.rank != null ? labelOf(line.template.rank) : null;
+  const gap = panel.gap != null ? line.gaps.find((g) => g.i === panel.gap) : undefined;
+  const set = (p: Partial<StretchPanel>) => onPanel({ ...panel, ...p });
+  const toGap = (g: StretchGap) => {
+    onShowGap(g);
+    onPanel({ ...panel, gap: g.i, mode: 'gap', via: [], clicked: undefined });
+  };
+
+  if (!gap)
+    return (
+      <span className='flex flex-col gap-1' data-testid='stretch-panel'>
+        <GroupLabel>{`size ${size} from its found strokes`}</GroupLabel>
+        <Text size='micro' component='p' data-testid='stretch-found'>
+          {`found for size ${size}: ${m(line.foundMm)} of strokes, laid along ${
+            tmpl ? `the outline of size ${tmpl}` : 'where the grade puts it'
+          }. The blanks of its own dash (up to ${line.joinMm.toFixed(1)} mm) are joined by the program — blue on the sheet: ${line.joins.length}.`}
+        </Text>
+        <Text size='micro' component='p' data-testid='stretch-gaps'>
+          {open.length
+            ? `${plural(open.length, 'gap')} left of ${line.gaps.length}: ${proposed.length} with a line the program proposes, ${
+                open.length - proposed.length
+              } for you (a corner, two possible lines, or no stroke).`
+            : 'No gap left.'}
+        </Text>
+        {!line.accepted && (
+          <Text size='micro' component='p'>
+            {`The strokes are taken as size ${size} by their class: look at the green line first — nothing goes into the outline until you accept it.`}
+          </Text>
+        )}
+        {(!line.accepted || proposed.length > 0) && (
+          <Button
+            variant='main'
+            size='sm'
+            disabled={busy}
+            data-testid='stretch-accept-all'
+            onClick={() => onEdit(acceptAllEdits(line))}
+          >
+            {line.accepted
+              ? `Accept all found for size ${size} (${proposed.length})`
+              : `Accept the found line${proposed.length ? ` and ${plural(proposed.length, 'proposed stretch', 'proposed stretches')}` : ''}`}
+          </Button>
+        )}
+        <Text size='micro' component='p'>
+          Recorded as proposed by the program, accepted by you. Shown again on the check step.
+        </Text>
+        <GroupLabel>gaps</GroupLabel>
+        <span className='flex flex-col gap-0.5' data-testid='stretch-gap-list'>
+          {line.gaps.map((g) => (
+            <span key={g.i} className='flex flex-wrap items-center gap-2'>
+              <Text size='micro' component='span'>
+                {`${g.i + 1} · ${m(g.mm)} · ${
+                  g.closed
+                    ? `${SOURCE_WORD[g.closed.source]}${g.closed.by === 'program' ? ' (proposed)' : ''} ✓`
+                    : g.proposal
+                      ? g.proposal.source === 'print'
+                        ? 'printed line found'
+                        : 'straight proposed'
+                      : g.bends
+                        ? 'bends — yours'
+                        : g.printed > 1
+                          ? `${g.printed} printed lines — yours`
+                          : 'no stroke — yours'
+                }`}
+              </Text>
+              <Button
+                variant='underline'
+                size='xs'
+                data-testid={`stretch-gap-${g.i + 1}`}
+                onClick={() => toGap(g)}
+              >
+                {g.closed ? 'show' : 'open'}
+              </Button>
+            </span>
+          ))}
+        </span>
+        <Button variant='underline' size='sm' data-testid='stretch-cancel' onClick={onCancel}>
+          Close
+        </Button>
+      </span>
+    );
+
+  const preview = (pts: PtMm[] | undefined) =>
+    pts ? `length ${m(len(pts))}, ends ${m(gap.mm)} apart` : '';
+  return (
+    <span className='flex flex-col gap-1' data-testid='stretch-gap-panel'>
+      <GroupLabel>{`gap ${gap.i + 1} of ${line.gaps.length} · ${m(gap.mm)}`}</GroupLabel>
+      {gap.closed ? (
+        <>
+          <Text size='micro' component='p' data-testid='stretch-gap-done'>
+            {`Closed ${SOURCE_WORD[gap.closed.source]}${
+              gap.closed.by === 'program'
+                ? ', proposed by the program, accepted by you'
+                : ', drawn by you'
+            } — ${m(len(gap.closed.pts))}.`}
+          </Text>
+          <Button
+            variant='secondary'
+            size='sm'
+            disabled={busy}
+            data-testid='stretch-gap-undo'
+            onClick={() => {
+              const c = gap.closed!;
+              onEdit({ ...c, undo: true });
+            }}
+          >
+            Undo this stretch
+          </Button>
+        </>
+      ) : panel.mode === 'print' ? (
+        <>
+          <Text size='micro' component='p'>
+            {`Click one stroke of the line you read as size ${size}, between the two ends. The program takes that line up to your ends.`}
+          </Text>
+          {panel.clicked?.error && (
+            <Text size='micro' component='p' data-testid='stretch-print-refused'>
+              {panel.clicked.error}
+            </Text>
+          )}
+          {panel.clicked?.pts && (
+            <>
+              <Text size='micro' component='p' data-testid='stretch-print-ok'>
+                {preview(panel.clicked.pts)}
+              </Text>
+              <Button
+                variant='main'
+                size='sm'
+                disabled={busy}
+                data-testid='stretch-use-print'
+                onClick={() =>
+                  onEdit(
+                    stretchEdit(line, gap, panel.clicked!.pts!, 'print', 'operator', {
+                      chain: panel.clicked!.chain,
+                    }),
+                  )
+                }
+              >
+                Use this line
+              </Button>
+            </>
+          )}
+        </>
+      ) : panel.mode === 'hand' ? (
+        <>
+          <Text size='micro' component='p'>
+            {`Click points between the two ends: the line runs through them, smoothed. ${plural(panel.via.length, 'point')} so far.`}
+          </Text>
+          <Button
+            variant='main'
+            size='sm'
+            disabled={busy}
+            data-testid='stretch-use-hand'
+            onClick={() =>
+              onEdit(stretchEdit(line, gap, handPts(gap, panel.via), 'hand', 'operator'))
+            }
+          >
+            Use this line
+          </Button>
+          {panel.via.length > 0 && (
+            <Button
+              variant='underline'
+              size='sm'
+              onClick={() => set({ via: panel.via.slice(0, -1) })}
+            >
+              Remove the last point
+            </Button>
+          )}
+        </>
+      ) : panel.mode === 'shape' ? (
+        <>
+          <Text size='micro' component='p'>
+            {`The shape of size ${tmpl} between your ends, moved evenly to meet them. For a size that has no line of its own on the sheet.`}
+          </Text>
+          <Button
+            variant='main'
+            size='sm'
+            disabled={busy}
+            data-testid='stretch-use-shape'
+            onClick={() =>
+              onEdit(
+                stretchEdit(line, gap, shapePts(line, gap), 'size', 'operator', {
+                  ofRank: line.template.rank ?? undefined,
+                }),
+              )
+            }
+          >
+            {`Use the shape of size ${tmpl}`}
+          </Button>
+        </>
+      ) : (
+        <>
+          {gap.proposal ? (
+            <>
+              <Text size='micro' component='p' data-testid='stretch-proposal'>
+                {gap.proposal.source === 'print'
+                  ? `A printed line runs from end to end (dashed blue): ${preview(gap.proposal.pts)}.`
+                  : `The two ends lie on a straight line of size ${tmpl ?? size}: the program proposes a straight line.`}
+              </Text>
+              <Button
+                variant='main'
+                size='sm'
+                disabled={busy}
+                data-testid='stretch-accept'
+                onClick={() =>
+                  onEdit([
+                    ...(line.accepted
+                      ? []
+                      : [
+                          {
+                            kind: 'found-line' as const,
+                            seed: line.seed,
+                            rank: line.rank,
+                            key: line.key,
+                          },
+                        ]),
+                    stretchEdit(line, gap, gap.proposal!.pts, gap.proposal!.source, 'program', {
+                      chain: gap.proposal!.chain,
+                    }),
+                  ])
+                }
+              >
+                Accept
+              </Button>
+            </>
+          ) : (
+            <Text size='micro' component='p' data-testid='stretch-yours'>
+              {gap.bends
+                ? 'The line bends here (a corner or a curve): the program does not guess it.'
+                : gap.printed > 1
+                  ? `${gap.printed} printed lines run between the ends: say which one.`
+                  : 'No stroke between the ends.'}
+            </Text>
+          )}
+          <Button
+            variant='secondary'
+            size='sm'
+            disabled={busy}
+            data-testid='stretch-mode-print'
+            onClick={() => set({ mode: 'print', clicked: undefined })}
+          >
+            Follow a printed line I click
+          </Button>
+          <Button
+            variant='secondary'
+            size='sm'
+            disabled={busy}
+            data-testid='stretch-straight'
+            onClick={() =>
+              onEdit(stretchEdit(line, gap, [gap.from, gap.to], 'straight', 'operator'))
+            }
+          >
+            A straight line
+          </Button>
+          <Button
+            variant='secondary'
+            size='sm'
+            disabled={busy}
+            data-testid='stretch-mode-hand'
+            onClick={() => set({ mode: 'hand', via: [] })}
+          >
+            Draw it by hand, point by point
+          </Button>
+          {tmpl && (
+            <Button
+              variant='underline'
+              size='sm'
+              disabled={busy}
+              data-testid='stretch-mode-shape'
+              onClick={() => set({ mode: 'shape' })}
+            >
+              {`Recreate in the shape of size ${tmpl}`}
+            </Button>
+          )}
+          <Button variant='underline' size='sm' disabled={busy} onClick={onFollow}>
+            {`Follow this line: name a whole line size ${size}`}
+          </Button>
+        </>
+      )}
+      {panel.mode !== 'gap' && !gap.closed && (
+        <Button
+          variant='underline'
+          size='sm'
+          onClick={() => set({ mode: 'gap', via: [], clicked: undefined })}
+        >
+          Back to the gap
+        </Button>
+      )}
+      <Button
+        variant='underline'
+        size='sm'
+        data-testid='stretch-back'
+        onClick={() => onPanel({ ...panel, gap: null, mode: 'gap', via: [], clicked: undefined })}
+      >
+        All gaps
+      </Button>
+    </span>
+  );
+}
+
+const handPts = (g: StretchGap, via: PtMm[]) => handStretch(g.from, via, g.to);
+const shapePts = (line: FoundLine, g: StretchGap) => sizeShapeStretch(line, g);
+
+/** What the panel shows in blue on the sheet for the open gap (the overlay in pieces.tsx). */
+export function stretchPreview(line: FoundLine, panel: StretchPanel): PtMm[] | undefined {
+  const g = panel.gap != null ? line.gaps.find((x) => x.i === panel.gap) : undefined;
+  if (!g) return undefined;
+  if (g.closed) return g.closed.pts;
+  if (panel.mode === 'print') return panel.clicked?.pts;
+  if (panel.mode === 'hand') return handPts(g, panel.via);
+  if (panel.mode === 'shape') return shapePts(line, g);
+  return g.proposal?.pts;
+}
+
+/** «Use the outline of size M»: what the found strokes say about it, before the operator confirms. */
+export function OutlineOfChoice({
+  size,
+  from,
+  foundMm,
+  meanMm,
+  busy,
+  onUse,
+  onStretch,
+  onCancel,
+}: {
+  size: string;
+  from: string;
+  foundMm: number;
+  meanMm: number | null;
+  busy: boolean;
+  onUse: () => void;
+  onStretch?: () => void;
+  onCancel: () => void;
+}) {
+  const own = meanMm != null && meanMm > CUT_TOLERANCE_MM;
+  return (
+    <span className='flex flex-col gap-1' data-testid='outline-of-panel'>
+      <GroupLabel>{`outline of size ${from} for size ${size}`}</GroupLabel>
+      <Text size='micro' component='p' data-testid='outline-of-measure'>
+        {meanMm == null
+          ? `No strokes found for size ${size}: nothing to compare with.`
+          : `found strokes of size ${size}: ${m(foundMm)}, on average ${meanMm.toFixed(1)} mm from the outline of size ${from}.`}
+      </Text>
+      {own && (
+        <Text size='micro' component='p' data-testid='outline-of-own'>
+          {`That is more than ${CUT_TOLERANCE_MM} mm: size ${size} probably has a line of its own. Build it from its strokes first.`}
+        </Text>
+      )}
+      {own && onStretch && (
+        <Button variant='main' size='sm' disabled={busy} onClick={onStretch}>
+          {`Build size ${size} from its strokes`}
+        </Button>
+      )}
+      <Button
+        variant={own ? 'secondary' : 'main'}
+        size='sm'
+        disabled={busy}
+        data-testid='outline-of-use'
+        onClick={onUse}
+      >
+        {`Use the outline of size ${from} as it is`}
+      </Button>
+      <Text size='micro' component='p'>
+        {`The file records size ${size} as the outline of ${from}, taken by you. Shown again on the check step.`}
+      </Text>
+      <Button variant='underline' size='sm' onClick={onCancel}>
+        Cancel
+      </Button>
+    </span>
+  );
+}
