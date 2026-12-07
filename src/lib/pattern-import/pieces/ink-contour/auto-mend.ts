@@ -11,7 +11,7 @@ import type {
 } from '../../types';
 import { resample, segNearest } from '../geom';
 import type { GuardPage } from '../guard/pdf-ink';
-import type { Fault } from '../guard/geometry';
+import { CORNER_ARM_MM, CORNER_BAND_MM, fitLine, type Fault } from '../guard/geometry';
 import { shownBase, shownBaseKind } from '../accept-outline';
 import { ownBlankMm } from '../stretch';
 import { CUT_TOLERANCE_MM } from '../operator-cut';
@@ -95,32 +95,42 @@ function blanks(lines: readonly PtMm[][], blank: number): PtMm[][] {
   return out;
 }
 
-/** The neighbours' shape for the size: the ladder from the nearest anchors (one below and one above,
- *  else the two nearest on one side), else the size's own grade prediction. A closed ring or null. */
+/**
+ * The neighbours' shape for the size, by interpolation only (6f, 8 Dec — palto 0/80: a shape carried
+ * past the anchors on one side argues with a cut that lies on its print): the ladder from the nearest
+ * anchor below and the nearest above, else the size's own grade prediction when its anchors bracket
+ * it. With anchors on one side only there is no shape: it neither confirms nor disputes. A closed
+ * ring or null.
+ */
 export function shapeWitness(f: PieceFamily, c: PieceCandidate): PtMm[] | null {
   const anchors = f.candidates
     .filter((z) => z.rank !== c.rank && anchorOf(z).ok)
     .map((z) => z.rank);
   const below = anchors.filter((r) => r < c.rank).sort((a, b) => b - a);
   const above = anchors.filter((r) => r > c.rank).sort((a, b) => a - b);
-  const pair: [number, number] | null =
+  const ladder =
     below.length && above.length
-      ? [below[0], above[0]]
-      : below.length >= 2
-        ? [below[1], below[0]]
-        : above.length >= 2
-          ? [above[0], above[1]]
-          : null;
-  const ladder = pair
-    ? ladderPreview(f, pair[0], pair[1]).rows.find((r) => r.rank === c.rank && r.state === 'built')
-        ?.pts
-    : undefined;
-  const pts = ladder ?? c.gradeHint?.pred;
+      ? ladderPreview(f, below[0], above[0]).rows.find(
+          (r) => r.rank === c.rank && r.state === 'built',
+        )?.pts
+      : undefined;
+  const hint = c.gradeHint;
+  const bracketed =
+    !!hint &&
+    !hint.extrapolated &&
+    Math.min(...hint.from) < c.rank &&
+    Math.max(...hint.from) > c.rank;
+  const pts = ladder ?? (bracketed ? hint.pred : undefined);
   return pts && pts.length >= 3 ? [...pts, pts[0]] : null;
 }
 
-/** The print a corner's stretch is measured against: the own print, and from the printed crossing
- *  `v` the continuation of each side to where the stretch meets its print again. */
+/**
+ * The print a corner's stretch is measured against: the own print, from the printed crossing `v` the
+ * continuation of each side to where the stretch meets its print again, and each side's line as the
+ * guard's corner check fits it (6f, 8 Dec — Leah 4/32: a 5.9 mm break in the side's own strokes
+ * inside the check's arm is print): the own marks from 1.5 to CORNER_ARM_MM along the side within
+ * CORNER_BAND_MM of the stretch's own side, fitted into a line, kept over the arm.
+ */
 function cornerPrint(print: PtMm[][], patch: PtMm[], v: PtMm): PtMm[][] {
   let k = 0;
   for (let i = 1; i < patch.length; i++) if (len(patch[i], v) < len(patch[k], v)) k = i;
@@ -129,7 +139,29 @@ function cornerPrint(print: PtMm[][], patch: PtMm[], v: PtMm): PtMm[][] {
     const on = side.find((p) => distTo(p, print) <= CUT_TOLERANCE_MM);
     return on ? [[v, on]] : [];
   });
-  return [...print, ...legs];
+  const marks = print.flatMap((l) => resample(l, CUT_TOLERANCE_MM / 2));
+  const arms = sides.flatMap((side) => {
+    const leg = resample(side, CUT_TOLERANCE_MM / 2).filter((p) => len(p, v) <= CORNER_ARM_MM);
+    if (leg.length < 2) return [];
+    const axis = fitLine(leg);
+    const far = leg[leg.length - 1];
+    const d =
+      (far.x - v.x) * axis.d.x + (far.y - v.y) * axis.d.y < 0
+        ? { x: -axis.d.x, y: -axis.d.y }
+        : axis.d;
+    const along = (m: PtMm) => (m.x - v.x) * d.x + (m.y - v.y) * d.y;
+    const off = (m: PtMm) => Math.abs((m.x - axis.o.x) * d.y - (m.y - axis.o.y) * d.x);
+    const own = marks.filter(
+      (m) => along(m) > 1.5 && along(m) < CORNER_ARM_MM && off(m) < CORNER_BAND_MM,
+    );
+    if (own.length < 2) return [];
+    const line = fitLine(own);
+    const s = line.d.x * d.x + line.d.y * d.y < 0 ? -1 : 1;
+    const at = (t: number) => ({ x: line.o.x + s * line.d.x * t, y: line.o.y + s * line.d.y * t });
+    const t0 = (v.x - line.o.x) * s * line.d.x + (v.y - line.o.y) * s * line.d.y;
+    return [[at(t0), at(t0 + CORNER_ARM_MM)]];
+  });
+  return [...print, ...legs, ...arms];
 }
 
 /**

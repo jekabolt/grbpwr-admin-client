@@ -91,6 +91,11 @@ function excludeCrossingStrokes(points: Mark[], origin: PtMm, direction: PtMm): 
   return points.filter((p) => !p.stroke || !rejected.has(p.stroke));
 }
 
+/** The corner check's side: own marks from 1.5 to CORNER_ARM_MM along it from the vertex, within
+ *  CORNER_BAND_MM of its axis, fitted into the side's line. */
+export const CORNER_ARM_MM = 15;
+export const CORNER_BAND_MM = 0.8;
+
 type RingAt = (i: number) => PtMm;
 function corner(at: RingAt, i: number, near: Near, size: string): Fault | undefined {
   const c = at(i),
@@ -105,9 +110,9 @@ function corner(at: RingAt, i: number, near: Near, size: string): Fault | undefi
     }
     const band = (m: Mark, width: number) => {
       const along = dot(sub(m, c), d);
-      return along > 1.5 && along < 15 && Math.abs(cross(d, sub(m, o))) < width;
+      return along > 1.5 && along < CORNER_ARM_MM && Math.abs(cross(d, sub(m, o))) < width;
     };
-    let pts = ink.filter((m) => m.size === size && band(m, 0.8));
+    let pts = ink.filter((m) => m.size === size && band(m, CORNER_BAND_MM));
     if (!spansSide(pts)) {
       pts = ink.filter((m) => band(m, 0.5));
       if (pts.length < 8 || new Set(pts.map((m) => m.size)).size < 3 || !spansSide(pts))

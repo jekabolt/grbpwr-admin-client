@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { PieceCandidate, PieceEdit, PtMm } from '../../types';
 import type { Fault } from '../guard/geometry';
 import type { ChainSet, SizeRun } from '../../types';
-import { judgeMend, ownPrint, undone } from './auto-mend';
+import type { PieceFamily } from '../../types';
+import { judgeMend, ownPrint, shapeWitness, undone } from './auto-mend';
 
 // 6f, 8 Dec — the program mends a place itself when the ready fix (a) removes the fault, (b) adds
 // none, (c) stays within CUT_TOLERANCE_MM (0.5) of the size's print, or where it leaves the print,
@@ -74,6 +75,41 @@ describe('the program mends a place itself (6f, 8 Dec)', () => {
     const across = { kind: 'spur' as const, at: p(18, 0) };
     expect(judgeMend(across, [across], [], [p(0, 0.2), p(23, 0.2)], own, noShape)).toBe('print');
     expect(judgeMend(across, [across], [], [p(28, 0.2), p(60, 0.2)], own, noShape)).toBeNull();
+  });
+
+  it('a break in a side’s own strokes inside the corner check’s arm is print; past the arm it is not', () => {
+    // 6f, 8 Dec — Leah 4/32: the side's strokes break for 5.9 mm; the guard's corner check fits the
+    // side's line over its arm (CORNER_ARM_MM = 15 from the vertex)
+    const corner: Fault = { kind: 'corner_miss', at: p(0, 0), mm: 0.42 };
+    const fix = [p(30, 0), p(0, 0), p(0, 30)];
+    const inside = [
+      [p(0, 0), p(30, 0)],
+      [p(0, 0), p(0, 2)],
+      [p(0, 7.9), p(0, 30)],
+    ];
+    expect(judgeMend(corner, [corner], [], fix, inside, noShape)).toBe('print');
+    const past = [
+      [p(0, 0), p(30, 0)],
+      [p(0, 0), p(0, 16)],
+      [p(0, 21.9), p(0, 30)],
+    ];
+    expect(judgeMend(corner, [corner], [], fix, past, noShape)).toBeNull();
+  });
+
+  it('the shape is the neighbours’ only between anchors: a one-sided prediction is no witness', () => {
+    // 6f, 8 Dec — palto 0/80: a ladder carried down from 84+88 disputed a cut on its own print
+    const pred = [p(0, 0), p(10, 0), p(10, 10)];
+    const at = (from: [number, number], extrapolated?: boolean) => {
+      const c = {
+        seed: 0,
+        rank: 2,
+        gradeHint: { pred, from, refusals: [], extrapolated },
+      } as unknown as PieceCandidate;
+      return shapeWitness({ seed: 0, candidates: [c] } as unknown as PieceFamily, c);
+    };
+    expect(at([1, 3])).toEqual([...pred, pred[0]]);
+    expect(at([3, 4])).toBeNull();
+    expect(at([1, 3], true)).toBeNull();
   });
 
   it('undo makes the place a question again; undoing the undo lets the mend apply', () => {
