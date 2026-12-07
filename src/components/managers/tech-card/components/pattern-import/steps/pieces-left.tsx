@@ -69,20 +69,36 @@ function wrongWords(c: PieceCandidate): string[] {
   return [outlineReason(c)];
 }
 
+/** The perimeter of the closed size of the piece nearest to `c` (the larger on a tie), mm. */
+function nearestClosedPerimeter(c: PieceCandidate, family?: PieceFamily): number | undefined {
+  const ring = family?.candidates
+    .filter((o) => o.rank !== c.rank && o.outcome === 'closed' && o.outer.length >= 3)
+    .sort(
+      (x, y) => Math.abs(x.rank - c.rank) - Math.abs(y.rank - c.rank) || y.rank - x.rank,
+    )[0]?.outer;
+  if (!ring) return undefined;
+  return ring.reduce((a, p, i) => {
+    const q = ring[(i + 1) % ring.length];
+    return a + Math.hypot(q.x - p.x, q.y - p.y);
+  }, 0);
+}
+
 /**
  * The reason a row of the list says (coordinator, 7 Dec): what tells the rows apart for the
  * operator. A size with no closed outline says how much of its line was found; the program's own
  * sentence stays in the card's «What the program found».
  */
-export function rowWords(c: PieceCandidate): string {
+export function rowWords(c: PieceCandidate, family?: PieceFamily): string {
   if (c.outcome === 'leak' || c.outcome === 'refused') {
-    // coordinator, 7 Dec: the length of the size's found line and its open gaps, not a stroke count
+    // coordinator, 7 Dec: the length of the size's found line and its open gaps, not a stroke count;
+    // out of the perimeter of the nearest closed size of the piece («~», it is another size's)
     const line = c.stretchLine;
     if (!line || line.foundMm <= 0) return 'no closed outline · nothing found';
-    const mm = line.foundMm;
-    const len = mm >= 1000 ? `${(mm / 1000).toFixed(1)} m` : `${Math.round(mm)} mm`;
+    const length = (mm: number) =>
+      mm >= 1000 ? `${(mm / 1000).toFixed(1)} m` : `${Math.round(mm)} mm`;
+    const whole = nearestClosedPerimeter(c, family);
     const open = line.gaps.filter((g) => !g.closed).length;
-    return `no closed outline · ${len} of its line found${open ? `, ${open} ${open === 1 ? 'gap' : 'gaps'}` : ''}`;
+    return `no closed outline · ${length(line.foundMm)} of ${whole ? `~${length(whole)}` : 'its line'} found${open ? `, ${open} ${open === 1 ? 'gap' : 'gaps'}` : ''}`;
   }
   return wrongWords(c)[0];
 }
@@ -261,9 +277,13 @@ export function PiecesLeft({
                   data-testid='left-row-why'
                 >
                   {/* A8: one cause in every size listed is said once, for the piece */}
-                  {rowWords(group[0].candidate)}
+                  {rowWords(group[0].candidate, group[0].family)}
                   {group.length > 1 &&
-                    group.every((x) => rowWords(x.candidate) === rowWords(group[0].candidate)) &&
+                    group.every(
+                      (x) =>
+                        rowWords(x.candidate, x.family) ===
+                        rowWords(group[0].candidate, group[0].family),
+                    ) &&
                     ' · the same in each size listed'}
                 </span>
               </Button>

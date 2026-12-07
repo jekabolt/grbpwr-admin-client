@@ -1,7 +1,7 @@
 // b9, 7 Dec: the place window's «not offered» sentence and the «left» card's question, per kind.
 import { describe, expect, it } from 'vitest';
 
-import type { PieceCandidate } from 'lib/pattern-import/types';
+import type { PieceCandidate, PieceFamily } from 'lib/pattern-import/types';
 import { notOfferedWords } from './outline-reasons';
 import { leftQuestion, rowWords } from './pieces-left';
 
@@ -63,6 +63,24 @@ describe('a row of the list says what tells it apart (coordinator, 7 Dec)', () =
     const line = { foundMm: 412.4, gaps: [] } as unknown as PieceCandidate['stretchLine'];
     expect(rowWords(cand({ outcome: 'leak', stretchLine: line }))).toBe(
       'no closed outline · 412 mm of its line found',
+    );
+  });
+  it('out of the nearest closed size of the piece', () => {
+    const line = { foundMm: 383, gaps: [{}, {}] } as unknown as PieceCandidate['stretchLine'];
+    const square = (side: number) => [
+      { x: 0, y: 0 },
+      { x: side, y: 0 },
+      { x: side, y: side },
+      { x: 0, y: side },
+    ];
+    const family = {
+      candidates: [
+        cand({ rank: 4, outcome: 'closed', outer: square(100) }),
+        cand({ rank: 2, outcome: 'closed', outer: square(625) }),
+      ],
+    } as unknown as PieceFamily;
+    expect(rowWords(cand({ rank: 1, outcome: 'leak', stretchLine: line }), family)).toBe(
+      'no closed outline · 383 mm of ~2.5 m found, 2 gaps',
     );
   });
   it('nothing found', () => {
