@@ -35,3 +35,29 @@ describe('owner, 7 Dec: an outline nothing checked against the print stops the p
     expect(uncheckedWaiting(applyAsDrawn(fams, off), null)).toBe(2);
   });
 });
+
+describe('6f, 7 Dec: «as drawn» on a size the operator already closed (shape, copy, strokes, ladder)', () => {
+  // what is on the candidate after the pipeline's last step, for each kind of operator decision
+  const decided = {
+    shape: { operatorShape: { from: [0, 2] as [number, number], key: 'k', noPrintMm: 3 } },
+    copy: { operatorLine: { foundMm: 0, outlineOf: 2, stretches: [] } },
+    strokes: { operatorLine: { foundMm: 125, stretches: [] } },
+    ladder: {
+      operatorShape: { from: [0, 2] as [number, number], key: 'k', noPrintMm: 3 },
+      operatorLadder: { from: [0, 2] as [number, number], key: 'k', noPrintMm: 3 },
+    },
+  };
+  const asDrawn1: PieceEdit[] = [{ kind: 'as-drawn', rank: 1, on: true } as PieceEdit];
+  for (const [kind, rec] of Object.entries(decided)) {
+    it(`${kind}: the record stays, the flag is laid over it, the size stops waiting`, () => {
+      const f = fam(1, { ...cand(1, 'not-judged'), ...rec } as ReturnType<typeof cand>);
+      // before: closed by the operator, still unchecked — it waits like any other
+      expect(waitsUnchecked(f.candidates[0])).toBe(true);
+      const c = applyAsDrawn([f], asDrawn1)[0].candidates[0];
+      expect(c.operatorAsDrawn).toBe(true);
+      for (const k of Object.keys(rec))
+        expect(c[k as keyof typeof c]).toEqual(rec[k as keyof typeof rec]);
+      expect(waitsUnchecked(c)).toBe(false);
+    });
+  }
+});

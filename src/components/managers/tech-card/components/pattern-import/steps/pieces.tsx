@@ -3272,11 +3272,15 @@ export function PiecesStep({
   // Owner, 7 Dec: they stop the step until a pen judges them or the operator confirms «as drawn».
   const unchecked = new Map<number, Set<number>>();
   const asDrawn = new Map<number, Set<number>>();
+  // 6f, 7 Dec: as-drawn pieces the operator had closed another way keep that outline (display only)
+  const asDrawnKept = new Map<number, Set<number>>();
   for (const f of families)
     for (const c of f.candidates)
       if (isUnchecked(c)) {
         const m = c.operatorAsDrawn ? asDrawn : unchecked;
         m.set(c.rank, (m.get(c.rank) ?? new Set()).add(f.seed));
+        if (c.operatorAsDrawn && (c.operatorShape || c.operatorLine))
+          asDrawnKept.set(c.rank, (asDrawnKept.get(c.rank) ?? new Set()).add(f.seed));
       }
   const uncheckedPairs = [...unchecked.values()].reduce((a, x) => a + x.size, 0);
   const uncheckedPieces = new Set([...unchecked.values()].flatMap((x) => [...x])).size;
@@ -4299,6 +4303,7 @@ export function PiecesStep({
             rows={writtenRows({
               edits: inputs.edits,
               asDrawn,
+              keptBy: asDrawnKept,
               labelOf,
               nameOf,
               undoAsDrawn: (r) => void api.editPieces({ kind: 'as-drawn', rank: r, on: false }),

@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import type { PieceCandidate, PtMm } from 'lib/pattern-import/types';
 
-import { howClosed, howSentence, noteOn, remarkLine, stretchesOf } from './check-piece-model';
+import {
+  howClosed,
+  howSentence,
+  noteOn,
+  notCheckedNote,
+  remarkLine,
+  stretchesOf,
+} from './check-piece-model';
 
 const square: PtMm[] = [];
 for (let x = 0; x < 100; x += 1) square.push({ x, y: 0 });
@@ -75,12 +82,35 @@ describe('remarkLine', () => {
         'G28-internals-carried',
         'BP_L 2-4: 23 of 27 internal lines carried; BP_R 2-4: 22 of 27 internal lines carried',
       ),
-    ).toBe('22 of 27 inner lines of this size are written to the file.');
+    ).toMatch(/^22 of 27 inner lines of this size are written to the file\./);
   });
   it('has no line when nothing of this size is named', () => {
     expect(remarkLine('G28-internals-carried', '')).toBeNull();
   });
-  it('keeps the code of any other remark', () => {
-    expect(remarkLine('G5-features', 'a note')).toBe('G5 · a note');
+  it('says any other remark in words, no code, no raw note', () => {
+    const line = remarkLine('G5-features', 'P01_L: notches: 10 6, 12 6')!;
+    expect(line).not.toMatch(/G5|P01|10 6/);
+    expect(line).toMatch(/meaning/);
+  });
+  it('G22: the share on its own line, and what to do', () => {
+    expect(
+      remarkLine('G22-identity', 'P03_L 10: 0 % on its own line (motif 3.00/5.75), 0 % on another'),
+    ).toBe(
+      "None of this size's outline lies on its own printed line. Show the line of this size on pieces, or write it as drawn.",
+    );
+  });
+});
+
+describe('6f, 7 Dec: as drawn after the operator closed the size another way', () => {
+  const shape = { operatorShape: { from: [0, 2], key: 'k', noPrintMm: 3 } };
+  it('keeps the origin, says «not checked» as a remark', () => {
+    const c = { rank: 1, operatorAsDrawn: true, ...shape } as unknown as PieceCandidate;
+    expect(howClosed(c)).toBe('neighbour');
+    expect(notCheckedNote(c)).toMatch(/as drawn/);
+  });
+  it('as drawn alone stays «drawn», no second label', () => {
+    const c = { rank: 1, operatorAsDrawn: true } as unknown as PieceCandidate;
+    expect(howClosed(c)).toBe('drawn');
+    expect(notCheckedNote(c)).toBeNull();
   });
 });

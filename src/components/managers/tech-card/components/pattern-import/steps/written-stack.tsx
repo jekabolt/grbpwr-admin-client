@@ -18,6 +18,7 @@ export type WrittenRow = {
 export function writtenRows({
   edits,
   asDrawn,
+  keptBy,
   labelOf,
   nameOf,
   undoAsDrawn,
@@ -26,6 +27,8 @@ export function writtenRows({
   edits: readonly PieceEdit[];
   /** rank → the pieces it is written as drawn on. */
   asDrawn: ReadonlyMap<number, ReadonlySet<number>>;
+  /** rank → those of its as-drawn pieces the operator had closed another way (shape, copy, strokes). */
+  keptBy?: ReadonlyMap<number, ReadonlySet<number>>;
   labelOf: (rank: number) => string;
   nameOf: (seed: number) => string;
   undoAsDrawn: (rank: number) => void;
@@ -35,7 +38,9 @@ export function writtenRows({
     .sort((a, b) => a - b)
     .map((r) => ({
       key: `d${r}`,
-      text: `Size ${labelOf(r)} · written as drawn on ${plural(asDrawn.get(r)!.size, 'piece')}, not checked against the print`,
+      text: keptBy?.get(r)?.size
+        ? `Size ${labelOf(r)} as drawn: written for ${plural(asDrawn.get(r)!.size, 'piece')}; on ${keptBy.get(r)!.size} of them it keeps the outline you closed it with.`
+        : `Size ${labelOf(r)} · written as drawn on ${plural(asDrawn.get(r)!.size, 'piece')}, not checked against the print`,
       testid: `unchecked-done-${labelOf(r)}`,
       undoTestid: `unchecked-undo-${labelOf(r)}`,
       undo: () => undoAsDrawn(r),

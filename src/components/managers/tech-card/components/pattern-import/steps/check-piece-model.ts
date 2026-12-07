@@ -8,11 +8,16 @@ import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
 export type How = 'print' | 'neighbour' | 'strokes' | 'drawn' | 'derived';
 export type StretchKind = 'print' | 'size' | 'hand' | 'drawn';
 
-/** How the size's written cut came to be. */
+/**
+ * How the size's written cut came to be. The operator's own closing comes first (6f, 7 Dec): a
+ * size closed by a shape, a copy or its strokes and then confirmed «as drawn» keeps its origin —
+ * «drawn» is the size where «as drawn» is the only thing the operator said (notCheckedNote says
+ * the rest as a remark).
+ */
 export function howClosed(c: PieceCandidate): How {
-  if (c.operatorAsDrawn) return 'drawn';
   if (c.operatorShape || c.operatorLine?.outlineOf != null) return 'neighbour';
   if (c.operatorLine) return 'strokes';
+  if (c.operatorAsDrawn) return 'drawn';
   if (c.adjacentGrade) return 'derived';
   return 'print';
 }
@@ -189,26 +194,63 @@ export function noteOn(
 }
 
 /**
- * A remark said in the operator's words for one size, or null when there is nothing to say.
- * G28 (internal lines carried) becomes one line — the size's worst side — with no gate code;
- * any other remark keeps its code and its narrowed note.
+ * A remark said in the operator's words for one size — what is wrong and where to mend it — or
+ * null when nothing of this size is named. Owner, 7 Dec: «leave the error and how to fix it»: no
+ * gate code, no block names, no raw note; the raw text stays in the manifest. Only numbers the
+ * note gives for this size are read (G28's carried lines, G22's share on its own line).
  */
 export function remarkLine(id: string, narrowed: string): string | null {
   if (!narrowed.trim()) return null;
-  if (!id.startsWith('G28')) return `${id.split('-')[0]} · ${narrowed}`;
-  let worst: { carried: number; inside: number; removed: number } | null = null;
-  for (const m of narrowed.matchAll(
-    /(\d+) of (\d+) internal lines carried(?: \((\d+) removed by the operator\))?/g,
-  )) {
-    const e = { carried: +m[1], inside: +m[2], removed: m[3] ? +m[3] : 0 };
-    if (!worst || e.inside - e.carried - e.removed > worst.inside - worst.carried - worst.removed)
-      worst = e;
+  if (id.startsWith('G28')) {
+    let worst: { carried: number; inside: number; removed: number } | null = null;
+    for (const m of narrowed.matchAll(
+      /(\d+) of (\d+) internal lines carried(?: \((\d+) removed by the operator\))?/g,
+    )) {
+      const e = { carried: +m[1], inside: +m[2], removed: m[3] ? +m[3] : 0 };
+      if (!worst || e.inside - e.carried - e.removed > worst.inside - worst.carried - worst.removed)
+        worst = e;
+    }
+    if (worst && worst.carried + worst.removed >= worst.inside) return null;
+    return worst
+      ? `${worst.carried} of ${worst.inside} inner lines of this size are written to the file` +
+          (worst.removed ? ` (${worst.removed} removed by you)` : '') +
+          '. Mark the rest as not needed on meaning, or they are left out.'
+      : 'Some inner lines of this size are not written to the file. Look at them on meaning.';
   }
-  if (!worst) return narrowed;
-  if (worst.carried + worst.removed >= worst.inside) return null;
-  return (
-    `${worst.carried} of ${worst.inside} inner lines of this size are written to the file` +
-    (worst.removed ? ` (${worst.removed} removed by you)` : '') +
-    '.'
-  );
+  if (id.startsWith('G22')) {
+    const own = [...narrowed.matchAll(/(\d+) % on its own line/g)].map((m) => +m[1]);
+    const pct = own.length ? Math.min(...own) : null;
+    return (
+      (pct == null || pct === 0
+        ? "None of this size's outline lies on its own printed line"
+        : `Only ${pct} % of this size's outline lies on its own printed line`) +
+      '. Show the line of this size on pieces, or write it as drawn.'
+    );
+  }
+  return REMARK[id.split('-')[0]] ?? 'A file check did not pass on this size. Mend it on pieces.';
+}
+
+/** Each check's error in the operator's words, with where it is mended. */
+const REMARK: Record<string, string> = {
+  G3: "Part of this size's cut does not follow its printed line. Mend it on pieces.",
+  G4: "This size's cut runs off its printed line. Mend it on pieces.",
+  G5: 'Notches, drills or the grainline differ between sizes of this piece. Fix them on meaning.',
+  G6: 'The seam allowance of this size is not clean. Check the allowance on meaning.',
+  G8: 'This size is not larger than the size below it. Check which line is this size on pieces.',
+  G12: 'The right side does not mirror the left. Check the pair on meaning.',
+  G15: 'A gap the program closed does not land on a printed line, or is too long. Mend it on pieces.',
+  G20: 'Another piece is drawn inside this one. Check it on pieces.',
+  G21: 'This size closes through another line with nothing to show it may. Mend it on pieces.',
+  G24: 'This outline holds more than one piece. Split it on pieces.',
+  G25: 'This size is not in the file. Close it on pieces, or mark it not in the file.',
+  G27: "This size's cut crosses or touches itself. Mend it on pieces.",
+};
+
+/**
+ * «As drawn» on a size the operator also closed another way: the second label, a remark of the
+ * size — the cut keeps its origin's colour, never the red of «as drawn».
+ */
+export function notCheckedNote(c: PieceCandidate): string | null {
+  if (!c.operatorAsDrawn || howClosed(c) === 'drawn') return null;
+  return "You also wrote it as drawn: which printed line is this size's was not checked.";
 }

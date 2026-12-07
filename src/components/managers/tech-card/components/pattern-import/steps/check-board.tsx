@@ -26,6 +26,7 @@ import {
   howClosed,
   howSentence,
   noteOn,
+  notCheckedNote,
   remarkLine,
   stretchesOf,
   writtenRing,
@@ -199,10 +200,10 @@ export function CheckBoard({
     piece: null as string | null,
     size: null as string | null,
     editing: null as { identity: string; key: string } | null,
-    /** Check by size: the sizes the operator opened (piece group | size). */
-    looked: new Set<string>(),
     /** The stretch of the right panel's list framed in the picture (-1 = the whole piece). */
     pick: -1,
+    /** The turn of the shape hold framed in the picture (-1 = none). */
+    turn: -1,
   }));
   const [, render] = useState(0);
   const redraw = () => render((n) => n + 1);
@@ -407,7 +408,9 @@ export function CheckBoard({
           </Text>
         </span>
         <Text size='micro' variant='label' component='p'>
-          {kept?.ok === false ? kept.note : 'every size of every piece is in the file'}
+          {kept?.ok === false
+            ? `${plural(kept.blocks.length, 'size')} not in the file. Close them on pieces, or mark them not in the file.`
+            : 'every size of every piece is in the file'}
         </Text>
       </span>
       <span className='flex flex-col gap-0.5'>
@@ -422,7 +425,7 @@ export function CheckBoard({
         <Text size='micro' variant='label' component='p'>
           {reads.every((c) => c.ok)
             ? 'each cut is one closed line; seam and grain present'
-            : reads.find((c) => !c.ok)?.note}
+            : 'A cut does not read back as one closed line. Mend it on pieces.'}
         </Text>
       </span>
       {ignoredBy.size > 0 && (
@@ -436,8 +439,10 @@ export function CheckBoard({
             </Text>
           </span>
           <Text size='micro' variant='label' component='p'>
-            {[...ignoredBy].map(([id, n]) => `${id}: ${plural(n, 'line')}`).join(' · ')} — no hole
-            or inner line written for them
+            {`${plural(
+              [...ignoredBy.values()].reduce((a, n) => a + n, 0),
+              'line',
+            )} you ignored: no hole or inner line is written for them.`}
           </Text>
         </span>
       )}
@@ -498,7 +503,6 @@ export function CheckBoard({
     (memo.size && group.sizes.includes(memo.size) ? memo.size : null) ??
     group.sizes.find((t) => sizeState(group, t) === 'open') ??
     group.sizes[0];
-  memo.looked.add(`${group.key}|${size}`);
   const cand = candOf(group.identities[0], size);
   const stretches = cand ? stretchesOf(cand, labelOfRank) : [];
   const rings = group.sizes.flatMap((t) => {
@@ -520,14 +524,36 @@ export function CheckBoard({
       .map((b) => b.block),
   );
   // the piece's remarks on this size with no single point: lines under the list
+  // 6f, 7 Dec: the one-shape hold's turns of this size, each at its point on the sheet — a row
+  // that frames it, not a count (gate/shape.ts writes `at` in the written frame)
+  const turns = report.checks
+    .flatMap((c) => c.shapeIssues ?? [])
+    .filter((i) => group.identities.includes(i.identity) && i.size === size)
+    .flatMap((i) => {
+      const block = scope.manifest.blocks.find(
+        (b) => b.identity === i.identity && b.sizeToken === i.size,
+      )?.block;
+      const on = block
+        ? placeOnSheet(session, scope, {
+            block,
+            at: [i.at.x, i.at.y],
+            rel: [0, 0],
+            mm: i.mm,
+            what: i.why,
+          })
+        : null;
+      return on ? [{ issue: i, at: on.at }] : [];
+    });
   const remarks = report.checks.filter(
     (c) =>
       !c.ok &&
       c.blocks.some((b) => sizeBlocks.has(b)) &&
-      !(c.places ?? []).some((p) => sizeBlocks.has(p.block)),
+      !(c.places ?? []).some((p) => sizeBlocks.has(p.block)) &&
+      // said by the turn rows below, at their points
+      !(turns.length && c.shapeIssues?.length),
   );
+  // owner, 7 Dec: «not confirm all, but all sizes of one piece at once» — the open ones
   const openSizes = group.sizes.filter((t) => sizeState(group, t) === 'open');
-  const lookedOpen = openSizes.filter((t) => memo.looked.has(`${group.key}|${t}`));
   const confirmSizesOf = (ts: readonly string[]) => {
     for (const id of group.identities) {
       const row = rowOf(id);
@@ -556,11 +582,18 @@ export function CheckBoard({
   const nextSize = group.sizes.find((t) => t !== size && sizeState(group, t) === 'open');
   const pick = (i: number) => {
     memo.pick = i;
+    memo.turn = -1;
+    redraw();
+  };
+  const pickTurn = (i: number) => {
+    memo.turn = memo.turn === i ? -1 : i;
+    memo.pick = -1;
     redraw();
   };
   const pickSize = (t: string) => {
     memo.size = t;
     memo.pick = -1;
+    memo.turn = -1;
     redraw();
   };
   const blocksOf = sizeBlocks;
@@ -574,19 +607,30 @@ export function CheckBoard({
   const kinds = [
     noPrintHere.length && {
       word: 'no print under the cut',
-      lines: noPrintHere
-        .filter((p) => sizeBlocks.has(p.block))
-        .map((p) => `${p.block} · ${p.mm ?? '?'} mm`),
+      lines: (() => {
+        const mm = noPrintHere.filter((p) => sizeBlocks.has(p.block)).map((p) => p.mm ?? 0);
+        return mm.length
+          ? [
+              `${plural(mm.length, 'stretch', 'stretches')} of this size's cut, ${Math.round(mm.reduce((a, x) => a + x, 0))} mm in all (longest ${Math.round(Math.max(...mm))} mm). Look at them in the picture; nothing to do if the cut is right.`,
+            ]
+          : [];
+      })(),
     },
     sharedItems.length && {
       word: 'stretches along a line you declared shared',
-      lines: sharedItems.map(
-        (x) => `${x.block}${x.place?.mm != null ? ` · ${x.place.mm} mm` : ''}`,
-      ),
+      lines: [
+        `${plural(sharedItems.length, 'stretch', 'stretches')} of this size follow a line you declared shared. Undo it on pieces if the line is not shared.`,
+      ],
     },
     warnHere.length && {
       word: 'warnings',
-      lines: warnHere.map((c) => `${c.id.split('-')[0]} · ${c.note}`),
+      lines: [
+        ...new Set(
+          warnHere
+            .map((c) => remarkLine(c.id, noteOn(c.note ?? '', c.blocks, sizeBlocks)))
+            .filter((l): l is string => !!l),
+        ),
+      ],
     },
   ].filter((k): k is { word: string; lines: string[] } => !!k && k.lines.length > 0);
 
@@ -634,6 +678,7 @@ export function CheckBoard({
           rings={rings}
           stretches={stretches}
           pick={memo.pick}
+          focus={turns[memo.turn]?.at}
         />
         <KindLegend />
       </Panel>
@@ -654,6 +699,11 @@ export function CheckBoard({
         </Text>
         <GroupLabel>what the outline is made of — click a row to see it</GroupLabel>
         <StretchList stretches={stretches} size={size} pick={memo.pick} onPick={pick} />
+        {cand && notCheckedNote(cand) && (
+          <Text size='micro' component='p' data-testid='check-size-remark'>
+            {notCheckedNote(cand)}
+          </Text>
+        )}
         {remarks.map((c) => {
           const line = remarkLine(c.id, noteOn(c.note ?? '', c.blocks, sizeBlocks));
           return line ? (
@@ -662,6 +712,27 @@ export function CheckBoard({
             </Text>
           ) : null;
         })}
+        {turns.length > 0 && (
+          <>
+            <GroupLabel>the shape of this size against its other sizes</GroupLabel>
+            {turns.map((t, i) => (
+              <Button
+                key={i}
+                variant={memo.turn === i ? 'main' : 'simpleReverse'}
+                className='h-auto justify-between whitespace-normal border-b border-hairline px-0 py-1 text-left'
+                data-testid='check-turn'
+                onClick={() => pickTurn(i)}
+              >
+                <span className='text-micro'>
+                  {t.issue.kind === 'extra-turn'
+                    ? 'An extra corner here'
+                    : 'A corner the other sizes have is missing here'}
+                </span>
+                <span className='text-micro'>{`${t.issue.mm} mm`}</span>
+              </Button>
+            ))}
+          </>
+        )}
         {placesHere.length > 0 && (
           <>
             <GroupLabel>{plural(placesHere.length, 'place')} the program measured</GroupLabel>
@@ -753,15 +824,14 @@ export function CheckBoard({
         )}
         {openSizes.length > 1 && (
           <Button
-            variant='secondary'
-            size='sm'
-            disabled={busy || lookedOpen.length === 0}
-            data-testid='check-confirm-looked'
-            onClick={() => confirmSizesOf(lookedOpen)}
+            variant='underline'
+            size='xs'
+            className='self-start'
+            disabled={busy}
+            data-testid='check-confirm-piece'
+            onClick={() => confirmSizesOf(openSizes)}
           >
-            {lookedOpen.length
-              ? `confirm the ${plural(lookedOpen.length, 'size')} I have looked at`
-              : 'open a size to confirm it'}
+            {`confirm all ${openSizes.length} sizes of ${pieceTitle(group.identities[0]).replace(/_[LR] — /, ' — ')}`}
           </Button>
         )}
         {kinds.length > 0 && (

@@ -759,7 +759,15 @@ export function CheckStep({
               )}
             </span>
           )}
-          {notChecked.length > 0 && (
+          {board && notChecked.length > 0 && (
+            <Text size='micro' component='p' data-testid='check-not-checked'>
+              {`! ${plural(
+                notChecked.reduce((a, p) => a + p.sizes.length, 0),
+                'size',
+              )} written as drawn — not checked against the print. Each says so on its size.`}
+            </Text>
+          )}
+          {!board && notChecked.length > 0 && (
             <span className='flex flex-col gap-1' data-testid='check-not-checked'>
               {notChecked.map((p) => (
                 <Text key={p.key} size='micro' component='p'>
@@ -770,7 +778,12 @@ export function CheckStep({
               ))}
             </span>
           )}
-          {builtLines.length > 0 && (
+          {board && builtLines.length > 0 && (
+            <Text size='micro' component='p' data-testid='check-built-lines'>
+              {`${plural(builtLines.length, 'size')} closed by you or taken from another size. Each says how on its size.`}
+            </Text>
+          )}
+          {!board && builtLines.length > 0 && (
             <span className='flex flex-col gap-1' data-testid='check-built-lines'>
               {builtLines.map((b) => (
                 <Text key={b.key} size='micro' component='p'>
@@ -826,7 +839,7 @@ export function CheckStep({
                     </Text>
                   ))}
               </span>
-              {passing.length > 0 && (
+              {!board && passing.length > 0 && (
                 <Fold label={`${plural(passing.length, 'check')} pass`}>
                   <DataTable>
                     <tbody>{passing.map((c, i) => checkRow(c, i, false))}</tbody>

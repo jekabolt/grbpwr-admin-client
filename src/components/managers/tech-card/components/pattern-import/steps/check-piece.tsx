@@ -1,7 +1,7 @@
 // Check by size (b9, 7 Dec — check-built-outlines-mockup.html): the whole piece in the middle — every
 // line of the sheet grey, the selected size's cut coloured by where each stretch came from — and the
 // right panel's list of those stretches. Display only.
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PtMm } from 'lib/pattern-import/types';
 import { Button, Text } from 'ui';
 import { cn } from 'lib/utility';
@@ -23,6 +23,8 @@ export const KIND_WORD: Record<StretchKind, string> = {
 };
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
+/** An svg viewBox (y down: the sheet's y negated). */
+type Vb = { x: number; y: number; w: number; h: number };
 const boxOf = (pts: readonly PtMm[]): Box => {
   const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   for (const p of pts) {
@@ -69,12 +71,15 @@ export function WholePiece({
   rings,
   stretches,
   pick,
+  focus,
 }: {
   previews: Float32Array[] | undefined;
   /** Every size's written ring of the piece: the frame. */
   rings: readonly (readonly PtMm[])[];
   stretches: readonly Stretch[];
   pick: number;
+  /** A point to frame and ring (a turn of the shape hold), sheet frame. */
+  focus?: PtMm;
 }) {
   const frame = useMemo(() => pad(boxOf(rings.flat()), 0.04, 5), [rings]);
   const grey = useMemo(() => {
@@ -89,38 +94,145 @@ export function WholePiece({
     });
     return out;
   }, [previews, frame]);
-  const view = pick >= 0 && stretches[pick] ? pad(boxOf(stretches[pick].pts), 0.25, 25) : frame;
+  const base = useMemo<Vb>(() => {
+    const b = focus
+      ? pad(boxOf([focus]), 0, 30)
+      : pick >= 0 && stretches[pick]
+        ? pad(boxOf(stretches[pick].pts), 0.25, 25)
+        : frame;
+    return { x: b.x0, y: -b.y1, w: b.x1 - b.x0, h: b.y1 - b.y0 };
+  }, [pick, stretches, frame, focus]);
+  // owner, 7 Dec: zoom and pan as on the Pieces sheet; a new size or a picked stretch reframes
+  const [cam, setCam] = useState<Vb | null>(null);
+  useEffect(() => setCam(null), [base]);
+  const vb = cam ?? base;
+  const svg = useRef<SVGSVGElement>(null);
+  const vbRef = useRef(vb);
+  vbRef.current = vb;
+  const at = (cx: number, cy: number) => {
+    const m = svg.current?.getScreenCTM();
+    if (!m) return null;
+    const q = new DOMPoint(cx, cy).matrixTransform(m.inverse());
+    return { x: q.x, y: q.y };
+  };
+  const zoom = (k: number, p?: { x: number; y: number } | null) => {
+    const v = vbRef.current;
+    const w = Math.min(Math.max(v.w * k, base.w / 200), base.w * 4);
+    const f = w / v.w;
+    const c = p ?? { x: v.x + v.w / 2, y: v.y + v.h / 2 };
+    setCam({ x: c.x - (c.x - v.x) * f, y: c.y - (c.y - v.y) * f, w, h: v.h * f });
+  };
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (!e.deltaY) return;
+      e.preventDefault();
+      // a trackpad pinch arrives as a wheel with ctrlKey: finer steps
+      const step = e.ctrlKey ? Math.exp(e.deltaY * 0.01) : e.deltaY > 0 ? 1.2 : 1 / 1.2;
+      zoomRef.current(step, at(e.clientX, e.clientY));
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, []);
+  const ptrs = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<number | null>(null);
   return (
-    <svg
-      viewBox={`${view.x0} ${-view.y1} ${view.x1 - view.x0} ${view.y1 - view.y0}`}
-      className='h-full max-h-[70vh] min-h-64 w-full bg-bgColor'
-      data-testid='check-whole-piece'
-    >
-      <path
-        d={grey}
-        fill='none'
-        stroke={SHEET_INK.source}
-        strokeWidth={1}
-        vectorEffect='non-scaling-stroke'
-      />
-      {stretches.map((s, i) => {
-        const k = KIND_STROKE[s.kind];
-        return (
-          <path
-            key={i}
-            d={d(s.pts)}
+    <span className='relative block h-full w-full'>
+      <span className='absolute right-1 top-1 z-10 flex gap-1'>
+        <Button variant='secondary' size='xs' aria-label='Zoom in' onClick={() => zoom(1 / 1.5)}>
+          +
+        </Button>
+        <Button variant='secondary' size='xs' aria-label='Zoom out' onClick={() => zoom(1.5)}>
+          −
+        </Button>
+        <Button
+          variant='secondary'
+          size='xs'
+          disabled={!cam}
+          data-testid='check-reset-view'
+          onClick={() => setCam(null)}
+        >
+          Reset view
+        </Button>
+      </span>
+      <svg
+        ref={svg}
+        viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
+        className='h-full max-h-[70vh] min-h-64 w-full touch-none select-none bg-bgColor cursor-grab'
+        data-testid='check-whole-piece'
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const was = ptrs.current.get(e.pointerId);
+          if (!was) return;
+          const now = { x: e.clientX, y: e.clientY };
+          ptrs.current.set(e.pointerId, now);
+          const all = [...ptrs.current.values()];
+          if (all.length >= 2) {
+            const dist = Math.hypot(all[0].x - all[1].x, all[0].y - all[1].y);
+            if (pinch.current)
+              zoom(pinch.current / dist, at((all[0].x + all[1].x) / 2, (all[0].y + all[1].y) / 2));
+            pinch.current = dist;
+            return;
+          }
+          const m = svg.current?.getScreenCTM();
+          if (!m) return;
+          const v = vbRef.current;
+          setCam({ ...v, x: v.x - (now.x - was.x) / m.a, y: v.y - (now.y - was.y) / m.d });
+        }}
+        onPointerUp={(e) => {
+          ptrs.current.delete(e.pointerId);
+          if (ptrs.current.size < 2) pinch.current = null;
+        }}
+        onPointerCancel={(e) => {
+          ptrs.current.delete(e.pointerId);
+          pinch.current = null;
+        }}
+      >
+        <path
+          d={grey}
+          fill='none'
+          stroke={SHEET_INK.source}
+          strokeWidth={1}
+          vectorEffect='non-scaling-stroke'
+        />
+        {stretches.map((s, i) => {
+          const k = KIND_STROKE[s.kind];
+          return (
+            <path
+              key={i}
+              d={d(s.pts)}
+              fill='none'
+              stroke={k.color}
+              strokeDasharray={k.dash}
+              strokeOpacity={pick >= 0 && pick !== i ? 0.25 : 1}
+              strokeWidth={pick === i ? 4 : 2.2}
+              strokeLinejoin='round'
+              vectorEffect='non-scaling-stroke'
+              data-stretch={s.kind}
+            />
+          );
+        })}
+        {focus && (
+          <circle
+            cx={focus.x}
+            cy={-focus.y}
+            r={vb.w / 40}
             fill='none'
-            stroke={k.color}
-            strokeDasharray={k.dash}
-            strokeOpacity={pick >= 0 && pick !== i ? 0.25 : 1}
-            strokeWidth={pick === i ? 4 : 2.2}
-            strokeLinejoin='round'
+            stroke={SHEET_INK.pick}
+            strokeWidth={2}
             vectorEffect='non-scaling-stroke'
-            data-stretch={s.kind}
+            data-testid='check-turn-ring'
           />
-        );
-      })}
-    </svg>
+        )}
+      </svg>
+    </span>
   );
 }
 
