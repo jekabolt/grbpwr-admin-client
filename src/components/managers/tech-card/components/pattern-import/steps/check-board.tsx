@@ -1,10 +1,12 @@
-// 5a (b9, owner OK 6 Dec 2026 — check-step-mockup.html): the check step's places, one picture each.
-// Left: the pieces with their status and two rows about the file. Right: one 12 mm picture per place
-// of the selected piece — a place named by several checks is one picture — worst first; sizes with
-// no remarks get a ✓. A click opens the place-edit window (place-view.tsx) and «back» returns here.
-// A picture is not looked at / kept / mended; the confirm button is never disabled for that, it says
-// how many spots were not looked at, and the confirmation records which were (`seen`). What goes into
-// the file without a confirmation is listed, folded, under the pictures — display only.
+// Check by size (b9, owner 7 Dec 2026 — check-built-outlines-mockup.html). Left: one row per piece
+// (_L and _R one row), how its sizes were closed and how many are confirmed. Middle: the whole piece
+// — every printed line grey, the selected size's cut coloured by where each stretch came from.
+// Right: «Size N was <how>. Is this the outline you would cut?», the stretches with their lengths
+// (a click frames one), the piece's remarks on the size as lines, the places the program measured
+// on a size it read (they open the place window, place-view.tsx), and «Yes — confirm size N» /
+// «No — mend it on Pieces». A size is confirmed as a whole (confirm-sizes.ts): the gate gets per
+// block what the piece's confirmation gave it. What goes into the file without a confirmation is
+// listed, folded, under it — display only.
 import { useMemo, useState } from 'react';
 import type {
   CheckConfirmation,
@@ -16,16 +18,25 @@ import type {
   GateReport,
   PieceEdit,
 } from 'lib/pattern-import/types';
-import { confirmationOf, type PieceToConfirm } from 'lib/pattern-import/gate/confirm';
-import { Button, Chip, ChipRow, Text } from 'ui';
-import { cn } from 'lib/utility';
+import { type PieceToConfirm } from 'lib/pattern-import/gate/confirm';
+import { Button, Chip, ChipRow, GroupLabel, Text } from 'ui';
+import type { PieceFocus } from '../piece-focus';
+import {
+  HOW_WORD,
+  howClosed,
+  howSentence,
+  stretchesOf,
+  writtenRing,
+  type How,
+} from './check-piece-model';
+import { KindLegend, StretchList, WholePiece } from './check-piece';
+import { confirmSizes, unconfirmSize } from './confirm-sizes';
+import { sideOf } from './not-checked-rows';
 import type { ImportSessionApi } from '../use-import-session';
 import { plural } from '../stages';
 import { Fold, Panel, useQuizSlot } from '../ui-bits';
 import {
   InkDefs,
-  PlaceLegend,
-  PlacePicture,
   PlaceWindow,
   decidedWords,
   placeOnSheet,
@@ -163,6 +174,7 @@ export function CheckBoard({
   noPrint,
   warns,
   side,
+  onMend,
 }: {
   api: ImportSessionApi;
   scope: DraftScope;
@@ -173,6 +185,8 @@ export function CheckBoard({
   warns: readonly GateCheck[];
   /** The check step's own panel (other questions, the storage, the files) under the pieces. */
   side: React.ReactNode;
+  /** «No — mend it on Pieces»: the pieces step with this piece and size selected. */
+  onMend?: (focus: PieceFocus) => void;
 }) {
   const { session } = api;
   const scopeKey = scope.target.scopeKey;
@@ -183,6 +197,10 @@ export function CheckBoard({
     piece: null as string | null,
     size: null as string | null,
     editing: null as { identity: string; key: string } | null,
+    /** Check by size: the sizes the operator opened (piece group | size). */
+    looked: new Set<string>(),
+    /** The stretch of the right panel's list framed in the picture (-1 = the whole piece). */
+    pick: -1,
   }));
   const [, render] = useState(0);
   const redraw = () => render((n) => n + 1);
@@ -198,8 +216,6 @@ export function CheckBoard({
       .map((c) => ({ identity: c.identity, row: null, confirmation: c }));
     return [...open, ...done];
   }, [rows, given]);
-  const selected =
-    pieces.find((p) => p.identity === memo.piece) ?? pieces.find((p) => p.row) ?? pieces[0];
 
   const spotsBy = useMemo(() => {
     const out = new Map<string, Spot[]>();
@@ -232,23 +248,12 @@ export function CheckBoard({
     return `${identity} — ${name(identity).toUpperCase()}`;
   }
   const stateOf = (s: Spot): SpotState | null => memo.state.get(s.key) ?? null;
-  const looked = (s: Spot) => !!stateOf(s) || !!s.seenThen;
 
-  if (!selected) return null;
-  const spots = spotsBy.get(selected.identity) ?? [];
-  const sizesOfPiece = [
-    ...new Set(
-      scope.manifest.blocks.filter((b) => b.identity === selected.identity).map((b) => b.sizeToken),
-    ),
-  ];
-  const shown = spots.filter((s) => !memo.size || s.size === memo.size);
-  const pictured = spots.filter((s) => s.view);
-  const editing =
-    memo.editing && memo.editing.identity === selected.identity
-      ? pictured.findIndex((s) => s.key === memo.editing!.key)
-      : -1;
+  // the place window: the spots of the piece the opened one belongs to
+  const editId = memo.editing?.identity ?? null;
+  const pictured = (editId ? spotsBy.get(editId) ?? [] : []).filter((s) => s.view);
+  const editing = editId ? pictured.findIndex((s) => s.key === memo.editing!.key) : -1;
   const busy = !!session.busy || api.writeStorage.rewriting;
-  const notLooked = spots.filter((s) => s.place && !looked(s)).length;
 
   const open = (s: Spot) => {
     if (!s.view) return;
@@ -256,52 +261,105 @@ export function CheckBoard({
     memo.editing = { identity: s.identity, key: s.key };
     redraw();
   };
-  const confirm = (row: PieceToConfirm) =>
-    void api.confirmChecks(
-      scopeKey,
-      confirmationOf(row, new Date(), (p) => {
-        const k = placeKey(p.block, p, 'G4-hausdorff');
-        return !!memo.state.get(k);
-      }),
-    );
 
+  // ── check by size (b9, 7 Dec — check-built-outlines-mockup.html) ──────────────────────────────
+  const labelOfRank = (r: number) =>
+    session.sizes?.run.sizes.find((z) => z.rank === r)?.label ?? `#${r + 1}`;
+  const sizeOf = (block: string) =>
+    scope.manifest.blocks.find((b) => b.block === block)?.sizeToken ?? block.split('_').pop()!;
+  const rankOfToken = (t: string) => scope.manifest.sizes.find((z) => z.token === t)?.rank;
+  const seedOf = (identity: string) =>
+    session.semantics?.pieces.find((p) => p.identity === identity)?.seed;
+  const candOf = (identity: string, token: string) => {
+    const seed = seedOf(identity);
+    const rank = rankOfToken(token);
+    return session.pieces?.families
+      .find((f) => f.seed === seed)
+      ?.candidates.find((c) => c.rank === rank);
+  };
+  /** One row per piece: the two hands of a piece (_L, _R) are one row. */
+  const groups = (() => {
+    const out = new Map<string, { key: string; identities: string[]; sizes: string[] }>();
+    for (const b of scope.manifest.blocks) {
+      const key = b.identity.replace(/_[LR]$/, '');
+      const g = out.get(key) ?? { key, identities: [], sizes: [] };
+      if (!g.identities.includes(b.identity)) g.identities.push(b.identity);
+      if (!g.sizes.includes(b.sizeToken)) g.sizes.push(b.sizeToken);
+      out.set(key, g);
+    }
+    return [...out.values()];
+  })();
+  type Group = (typeof groups)[number];
+  const rowOf = (identity: string) => rows.find((r) => r.identity === identity) ?? null;
+  const givenOf = (identity: string) => given.find((c) => c.identity === identity) ?? null;
+  /** open: something left to confirm; confirmed: by the operator; nothing: none was asked. */
+  const sizeState = (g: Group, t: string): 'open' | 'confirmed' | 'nothing' => {
+    if (g.identities.some((id) => rowOf(id)?.items.some((x) => sizeOf(x.block) === t)))
+      return 'open';
+    const had = g.identities.some((id) => {
+      const c = givenOf(id);
+      return (
+        !!c &&
+        (c.sizes ? c.sizes.some((z) => z.size === t) : c.blocks.some((b) => sizeOf(b.block) === t))
+      );
+    });
+    return had ? 'confirmed' : 'nothing';
+  };
+  const sidesOf = (g: Group) =>
+    g.identities.length > 1
+      ? ' · L and R'
+      : sideOf(g.identities[0])
+        ? ` · ${sideOf(g.identities[0])}`
+        : '';
+  const howLine = (g: Group) => {
+    const n = new Map<How, number>();
+    for (const t of g.sizes) {
+      const c = candOf(g.identities[0], t);
+      if (c) n.set(howClosed(c), (n.get(howClosed(c)) ?? 0) + 1);
+    }
+    return [...n].map(([h, k]) => `${k} ${HOW_WORD[h]}`).join(' · ');
+  };
+  const group =
+    groups.find((g) => g.key === memo.piece) ??
+    groups.find((g) => g.sizes.some((t) => sizeState(g, t) === 'open')) ??
+    groups[0];
   const piecesPanel = (
     <Panel
       title='pieces'
       aside={
         <Text size='micro' variant='label' component='span'>
-          {pieces.filter((p) => p.confirmation).length} of {pieces.length} confirmed
+          {groups.filter((g) => g.sizes.every((t) => sizeState(g, t) !== 'open')).length} of{' '}
+          {groups.length} confirmed
         </Text>
       }
       bodyClassName='flex flex-col'
     >
-      {pieces.map((p) => {
-        const all = spotsBy.get(p.identity) ?? [];
-        const worst = all.reduce((m, s) => Math.max(m, s.mm ?? 0), 0);
-        const sizes = new Set(all.map((s) => s.size)).size;
-        const seenN = all.filter(looked).length;
+      {groups.map((g) => {
+        const done = g.sizes.filter((t) => sizeState(g, t) !== 'open').length;
         return (
           <Button
-            key={p.identity}
-            variant={p === selected ? 'main' : 'simpleReverse'}
+            key={g.key}
+            variant={g === group ? 'main' : 'simpleReverse'}
             className='flex h-auto w-full flex-col items-stretch gap-0.5 whitespace-normal border-b border-hairline px-2 py-2 text-left'
             data-testid='check-board-piece'
             onClick={() => {
-              memo.piece = p.identity;
+              memo.piece = g.key;
               memo.size = null;
               memo.editing = null;
+              memo.pick = -1;
               redraw();
             }}
           >
             <span className='flex justify-between gap-2'>
-              <span>{pieceTitle(p.identity)}</span>
-              <span>{p.confirmation ? '✓ confirmed' : `! ${plural(all.length, 'spot')}`}</span>
+              <span>
+                {pieceTitle(g.identities[0]).replace(/_[LR] — /, ' — ')}
+                {sidesOf(g)}
+              </span>
+              <span>
+                {done} of {g.sizes.length}
+              </span>
             </span>
-            <span className='text-micro'>
-              {sizesOfSeen(scope, p.identity)} sizes · {sizes} to look at
-              {worst ? ` · worst ${worst} mm` : ''}
-              {seenN ? ` · ${seenN} looked at` : ''}
-            </span>
+            <span className='text-micro'>{howLine(g)}</span>
           </Button>
         );
       })}
@@ -392,7 +450,7 @@ export function CheckBoard({
               v.key,
               editing,
             );
-            memo.editing = next ? { identity: selected.identity, key: next } : null;
+            memo.editing = next && editId ? { identity: editId, key: next } : null;
             redraw();
           }}
           onBack={() => {
@@ -411,25 +469,91 @@ export function CheckBoard({
       </>
     );
 
-  // what goes into the file without being asked (b9): display only
-  const blocksOf = new Set(
-    scope.manifest.blocks.filter((b) => b.identity === selected.identity).map((b) => b.block),
+  if (!group) return null;
+  // the size on screen: the one picked, else the first still open, else the first
+  const size =
+    (memo.size && group.sizes.includes(memo.size) ? memo.size : null) ??
+    group.sizes.find((t) => sizeState(group, t) === 'open') ??
+    group.sizes[0];
+  memo.looked.add(`${group.key}|${size}`);
+  const cand = candOf(group.identities[0], size);
+  const stretches = cand ? stretchesOf(cand, labelOfRank) : [];
+  const rings = group.sizes.flatMap((t) => {
+    const c = candOf(group.identities[0], t);
+    const r = c ? writtenRing(c) : undefined;
+    return r ? [r] : [];
+  });
+  const state = sizeState(group, size);
+  const how = cand ? howClosed(cand) : 'print';
+  // places with a real point on a size the program read (guard / G4): the place window; on
+  // stretches the operator drew they are rows of the list, not questions (b9 item 4)
+  const programRead = how === 'print' || how === 'derived';
+  const placesHere = group.identities
+    .flatMap((id) => spotsBy.get(id) ?? [])
+    .filter((x) => x.size === size && x.view && x.place && programRead);
+  const sizeBlocks = new Set(
+    scope.manifest.blocks
+      .filter((b) => group.identities.includes(b.identity) && b.sizeToken === size)
+      .map((b) => b.block),
   );
-  const seed = session.semantics?.pieces.find((p) => p.identity === selected.identity)?.seed;
-  const derived =
-    session.pieces?.families
-      .find((f) => f.seed === seed)
-      ?.candidates.filter((c) => c.adjacentGrade)
-      .map(
-        (c) => session.sizes?.run.sizes.find((z) => z.rank === c.rank)?.label ?? `#${c.rank + 1}`,
-      ) ?? [];
-  const sharedItems = (selected.row?.items ?? []).filter((x) => x.check === 'G4-shared');
-  const noPrintHere = noPrint.find((r) => r.identity === selected.identity)?.places ?? [];
+  // the piece's remarks on this size with no single point: lines under the list
+  const remarks = report.checks.filter(
+    (c) =>
+      !c.ok &&
+      c.blocks.some((b) => sizeBlocks.has(b)) &&
+      !(c.places ?? []).some((p) => sizeBlocks.has(p.block)),
+  );
+  const openSizes = group.sizes.filter((t) => sizeState(group, t) === 'open');
+  const lookedOpen = openSizes.filter((t) => memo.looked.has(`${group.key}|${t}`));
+  const confirmSizesOf = (ts: readonly string[]) => {
+    for (const id of group.identities) {
+      const row = rowOf(id);
+      if (!row || !row.items.some((x) => ts.includes(sizeOf(x.block)))) continue;
+      void api.confirmChecks(
+        scopeKey,
+        confirmSizes(
+          row,
+          givenOf(id),
+          sizeOf,
+          ts,
+          new Date(),
+          (p) => !!memo.state.get(placeKey(p.block, p, 'G4-hausdorff')),
+        ),
+      );
+    }
+    redraw();
+  };
+  const undoSize = () => {
+    for (const id of group.identities) {
+      const c = givenOf(id);
+      if (c) void api.confirmChecks(scopeKey, unconfirmSize(c, sizeOf, size, new Date()));
+    }
+    redraw();
+  };
+  const nextSize = group.sizes.find((t) => t !== size && sizeState(group, t) === 'open');
+  const pick = (i: number) => {
+    memo.pick = i;
+    redraw();
+  };
+  const pickSize = (t: string) => {
+    memo.size = t;
+    memo.pick = -1;
+    redraw();
+  };
+  const blocksOf = sizeBlocks;
+  const noPrintHere = group.identities.flatMap(
+    (id) => noPrint.find((r) => r.identity === id)?.places ?? [],
+  );
   const warnHere = warns.filter((c) => c.blocks.some((b) => blocksOf.has(b)));
+  const sharedItems = group.identities
+    .flatMap((id) => rowOf(id)?.items ?? [])
+    .filter((x) => x.check === 'G4-shared' && sizeBlocks.has(x.block));
   const kinds = [
     noPrintHere.length && {
       word: 'no print under the cut',
-      lines: noPrintHere.map((p) => `${p.block} · ${p.mm ?? '?'} mm`),
+      lines: noPrintHere
+        .filter((p) => sizeBlocks.has(p.block))
+        .map((p) => `${p.block} · ${p.mm ?? '?'} mm`),
     },
     sharedItems.length && {
       word: 'stretches along a line you declared shared',
@@ -437,129 +561,181 @@ export function CheckBoard({
         (x) => `${x.block}${x.place?.mm != null ? ` · ${x.place.mm} mm` : ''}`,
       ),
     },
-    derived.length && {
-      word: 'sizes made from their neighbours',
-      lines: [derived.join(', ')],
-    },
     warnHere.length && {
       word: 'warnings',
       lines: warnHere.map((c) => `${c.id.split('-')[0]} · ${c.note}`),
     },
-  ].filter((k): k is { word: string; lines: string[] } => !!k);
+  ].filter((k): k is { word: string; lines: string[] } => !!k && k.lines.length > 0);
 
-  const row = selected.row;
+  const title = `${pieceTitle(group.identities[0]).replace(/_[LR] — /, ' — ')}${sidesOf(group)} · size ${size}`;
   return (
     <div
-      className='grid h-full min-h-0 gap-2 [&>*]:min-h-0 [&>*]:min-w-0'
-      style={{ gridTemplateColumns: 'minmax(0,min(300px,30%)) minmax(0,1fr)' }}
+      className='grid h-full min-h-0 gap-6 [&>*]:min-h-0 [&>*]:min-w-0'
+      style={{
+        gridTemplateColumns: 'minmax(0,min(300px,25%)) minmax(0,1fr) minmax(0,min(360px,30%))',
+      }}
       data-testid='check-board'
     >
       <InkDefs session={session} />
       {left}
       <Panel
-        title={pieceTitle(selected.identity)}
+        title={title}
         aside={
           <Text size='micro' variant='label' component='span'>
-            last look before the file is written
+            {memo.pick >= 0 ? `stretch ${memo.pick + 1} of ${stretches.length}` : 'whole piece'}
           </Text>
         }
-        bodyClassName='flex min-h-0 flex-col gap-3 overflow-y-auto p-2'
+        bodyClassName='flex min-h-0 flex-col gap-2 overflow-y-auto p-2'
       >
-        <Text size='micro' component='p' className='max-w-[70ch]'>
-          Each picture is a spot where the cut was measured away from the print of its size. Black
-          is what goes into the file; green is what the PDF prints for this size. If black lies
-          where you would cut, keep it. If not, open the spot and mend it there.
-        </Text>
-        <PlaceLegend extra='picture = 12 mm' />
-        <span className='flex items-center gap-2'>
-          <Text size='micro' variant='label' component='span'>
-            sizes
-          </Text>
-          <ChipRow>
+        <ChipRow>
+          {group.sizes.map((t) => (
             <Chip
+              key={t}
               quiet
-              selected={!memo.size}
-              onClick={() => {
-                memo.size = null;
-                redraw();
-              }}
+              selected={t === size}
+              onClick={() => pickSize(t)}
+              data-testid='check-size-chip'
             >
-              all · {plural(spots.length, 'spot')}
+              {t}
+              {sizeState(group, t) !== 'open' ? ' ✓' : ''}
             </Chip>
-            {sizesOfPiece.map((t) => {
-              const m = spots.filter((s) => s.size === t);
-              const worst = m.reduce((x, s) => Math.max(x, s.mm ?? 0), 0);
-              return (
-                <Chip
-                  key={t}
-                  quiet
-                  selected={memo.size === t}
-                  disabled={!m.length}
-                  onClick={() => {
-                    memo.size = t;
-                    redraw();
-                  }}
-                >
-                  {t} {m.length ? `· ${m.length}${worst ? ` · ${worst} mm` : ''}` : '✓'}
-                </Chip>
-              );
-            })}
-          </ChipRow>
-        </span>
-        <div
-          className='grid gap-2'
-          style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}
-          data-testid='check-board-grid'
-        >
-          {shown.map((s) => {
-            const st = stateOf(s) ?? (s.seenThen ? 'opened' : null);
-            const [head] = placeWords(s.checks, s.mm);
-            return (
+          ))}
+          {memo.pick >= 0 && (
+            <Chip quiet onClick={() => pick(-1)}>
+              whole piece
+            </Chip>
+          )}
+        </ChipRow>
+        <WholePiece
+          previews={session.chains?.chainPreview}
+          rings={rings}
+          stretches={stretches}
+          pick={memo.pick}
+        />
+        <KindLegend />
+      </Panel>
+      <Panel
+        title='your decision'
+        aside={
+          <Text size='micro' variant='label' component='span'>
+            size {group.sizes.indexOf(size) + 1} of {group.sizes.length}
+          </Text>
+        }
+        bodyClassName='flex min-h-0 flex-col gap-2 overflow-y-auto p-2'
+      >
+        <Text size='small' component='p' className='font-bold'>
+          {cand ? howSentence(cand, labelOfRank) : `Size ${size}.`}
+        </Text>
+        <Text size='micro' component='p'>
+          Is this the outline you would cut?
+        </Text>
+        <GroupLabel>what the outline is made of — click a row to see it</GroupLabel>
+        <StretchList stretches={stretches} size={size} pick={memo.pick} onPick={pick} />
+        {remarks.map((c) => (
+          <Text key={c.id} size='micro' component='p' data-testid='check-size-remark'>
+            {c.id.split('-')[0]} · {c.note}
+          </Text>
+        ))}
+        {placesHere.length > 0 && (
+          <>
+            <GroupLabel>{plural(placesHere.length, 'place')} the program measured</GroupLabel>
+            {placesHere.map((x) => (
               <Button
-                key={s.key}
+                key={x.key}
                 variant='simpleReverse'
-                disabled={!s.view}
-                className={cn(
-                  'flex h-auto flex-col items-stretch gap-0 whitespace-normal border p-0 text-left',
-                  st === 'mended' || st === 'kept' ? 'border-textColor' : 'border-borderColor',
-                )}
+                className='h-auto justify-between whitespace-normal border-b border-hairline px-0 py-1 text-left'
                 data-testid='check-board-spot'
-                data-spot-state={st ?? 'new'}
-                onClick={() => open(s)}
+                data-spot-state={stateOf(x) ?? (x.seenThen ? 'opened' : 'new')}
+                onClick={() => open(x)}
               >
-                {s.view ? (
-                  <PlacePicture
-                    session={session}
-                    seed={s.view.seed}
-                    rank={s.view.rank}
-                    at={s.view.at}
-                  />
-                ) : (
-                  <span className='flex aspect-square items-center justify-center px-2 text-center text-micro'>
-                    the whole block — no single place
-                  </span>
-                )}
-                <span className='flex flex-col gap-0.5 border-t border-hairline px-2 py-1'>
-                  <span className='flex justify-between gap-2'>
-                    <span>{s.size}</span>
-                    <b>{s.mm != null ? `${s.mm} mm` : s.place ? 'no print near' : ''}</b>
-                  </span>
-                  <span className='text-micro'>{head}</span>
-                  {s.view?.decided && (
-                    <span className='text-micro text-labelColor'>{s.view.decided}</span>
-                  )}
-                  {st && (
-                    <span className='text-micro'>
-                      {st === 'mended' && s.mm != null
-                        ? `mended by you · still ${s.mm} mm from the print`
-                        : STATE_WORD[st]}
-                    </span>
-                  )}
+                <span className='text-micro'>{placeWords(x.checks, x.mm)[0]}</span>
+                <span className='text-micro'>
+                  {x.mm != null ? `${x.mm} mm` : 'no print near'}
+                  {stateOf(x) ? ` · ${STATE_WORD[stateOf(x)!]}` : ''}
                 </span>
               </Button>
-            );
-          })}
-        </div>
+            ))}
+          </>
+        )}
+        {state === 'open' ? (
+          <span className='flex flex-col gap-2 pt-2'>
+            <Button
+              variant='main'
+              size='lg'
+              className='h-auto flex-col items-start whitespace-normal px-3 py-3 text-left'
+              disabled={busy}
+              data-testid='check-confirm-size'
+              onClick={() => confirmSizesOf([size])}
+            >
+              <span>yes — confirm size {size}</span>
+              <span className='text-micro normal-case'>It goes into the file as shown.</span>
+            </Button>
+            <Button
+              variant='secondary'
+              size='lg'
+              className='h-auto flex-col items-start whitespace-normal px-3 py-3 text-left'
+              disabled={busy || !onMend || seedOf(group.identities[0]) == null}
+              data-testid='check-mend-size'
+              onClick={() => {
+                const seed = seedOf(group.identities[0]);
+                const rank = rankOfToken(size);
+                if (seed == null || !onMend) return;
+                onMend({
+                  from: `check · size ${size}`,
+                  kind: 'region',
+                  items: [
+                    {
+                      seed,
+                      rank: rank ?? null,
+                      label: [...sizeBlocks][0] ?? size,
+                      sized: true,
+                      why: 'not the outline you would cut, said on the check step',
+                    },
+                  ],
+                });
+              }}
+            >
+              <span>no — mend it on pieces</span>
+              <span className='text-micro normal-case'>The outline of this size opens there.</span>
+            </Button>
+          </span>
+        ) : (
+          <span
+            className='flex flex-col gap-1 border border-textColor p-2'
+            data-testid='check-size-done'
+          >
+            <Text size='micro' component='p' className='font-bold'>
+              {state === 'confirmed'
+                ? `Confirmed ✓ — size ${size} goes into the file as shown.`
+                : `Nothing to confirm on size ${size} ✓`}
+            </Text>
+            <span className='flex gap-3'>
+              {state === 'confirmed' && (
+                <Button variant='underline' size='xs' disabled={busy} onClick={undoSize}>
+                  undo
+                </Button>
+              )}
+              {nextSize && (
+                <Button variant='underline' size='xs' onClick={() => pickSize(nextSize)}>
+                  show size {nextSize}
+                </Button>
+              )}
+            </span>
+          </span>
+        )}
+        {openSizes.length > 1 && (
+          <Button
+            variant='secondary'
+            size='sm'
+            disabled={busy || lookedOpen.length === 0}
+            data-testid='check-confirm-looked'
+            onClick={() => confirmSizesOf(lookedOpen)}
+          >
+            {lookedOpen.length
+              ? `confirm the ${plural(lookedOpen.length, 'size')} I have looked at`
+              : 'open a size to confirm it'}
+          </Button>
+        )}
         {kinds.length > 0 && (
           <Fold
             label={`goes into the file without a confirmation · ${plural(kinds.length, 'kind')}`}
@@ -580,36 +756,7 @@ export function CheckBoard({
             </span>
           </Fold>
         )}
-        <span className='mt-auto flex items-center justify-between gap-2 border-t border-hairline pt-2'>
-          <Text size='micro' variant='label' component='p' data-testid='check-board-seen'>
-            {row
-              ? `${spots.filter((s) => s.place && looked(s)).length} of ${spots.filter((s) => s.place).length} spots looked at`
-              : 'Confirmed. The file records which spots you looked at.'}
-          </Text>
-          {row && (
-            <Button
-              variant={notLooked ? 'secondary' : 'main'}
-              size='sm'
-              disabled={busy}
-              className='flex h-auto flex-col items-center px-4 py-2'
-              data-testid='check-confirm'
-              onClick={() => confirm(row)}
-            >
-              <span>confirm {pieceTitle(selected.identity)}</span>
-              {notLooked > 0 && (
-                <span className='text-micro'>{plural(notLooked, 'spot')} not looked at</span>
-              )}
-            </Button>
-          )}
-        </span>
       </Panel>
     </div>
   );
-}
-
-/** How many sizes the piece has in this file. */
-function sizesOfSeen(scope: DraftScope, identity: string) {
-  return new Set(
-    scope.manifest.blocks.filter((b) => b.identity === identity).map((b) => b.sizeToken),
-  ).size;
 }
