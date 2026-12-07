@@ -1113,7 +1113,14 @@ function readTakenShapes(x: unknown): ManifestPiece['takenShapes'] {
     t.from.length === 2 &&
     t.from.every(isStr) &&
     isNum(t.noPrintMm)
-      ? [{ size: t.size, from: [t.from[0], t.from[1]] as [string, string], noPrintMm: t.noPrintMm }]
+      ? [
+          {
+            size: t.size,
+            from: [t.from[0], t.from[1]] as [string, string],
+            noPrintMm: t.noPrintMm,
+            ...(t.beyond === true ? { beyond: true as const } : {}),
+          },
+        ]
       : [],
   );
   return out.length ? out : undefined;

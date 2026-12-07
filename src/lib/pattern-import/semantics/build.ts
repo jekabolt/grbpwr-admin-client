@@ -839,6 +839,7 @@ function buildForMaterial(
             by: 'operator',
             shapeFromTokens: [tokOfRank(by.shapeFrom[0]), tokOfRank(by.shapeFrom[1])],
             noPrintMm: by.noPrintMm,
+            ...(by.beyond ? { beyond: true as const } : {}),
           }
         : { by: 'operator' };
     return { by: 'grade', fromTokens: [tokOfRank(by.from[0]), tokOfRank(by.from[1])] };

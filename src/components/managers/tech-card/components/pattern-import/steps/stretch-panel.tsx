@@ -21,9 +21,9 @@ const m = (mm: number) => (mm >= 1000 ? `${(mm / 1000).toFixed(1)} m` : `${Math.
 const len = (l: readonly PtMm[]) =>
   l.slice(1).reduce((a, p, i) => a + Math.hypot(p.x - l[i].x, p.y - l[i].y), 0);
 
-/** Owner, 7 Dec 2026 («согласен, записывай 0.5 мм»): a cut further than this from the print is a
- *  defect the operator is shown. Used here only to word the «outline of size M» measure. */
-export const CUT_TOLERANCE_MM = 0.5;
+/** Used here only to word the «outline of size M» measure (one constant: pieces/operator-cut). */
+import { CUT_TOLERANCE_MM } from 'lib/pattern-import/pieces/operator-cut';
+export { CUT_TOLERANCE_MM };
 
 /** 'out': «remove a stroke from the line» — the next click on the sheet names the stroke. */
 export type StretchMode = 'gap' | 'print' | 'hand' | 'shape' | 'out';

@@ -55,6 +55,7 @@ export function manifestPiece(p: PieceSpec): ManifestPiece {
             size: z.sizeToken,
             from: [...z.unconfirmed.shapeFromTokens] as [string, string],
             noPrintMm: z.unconfirmed.noPrintMm ?? 0,
+            ...(z.unconfirmed.beyond ? { beyond: true as const } : {}),
           },
         ]
       : [],

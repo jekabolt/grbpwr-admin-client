@@ -84,11 +84,15 @@ export function replacedFill(c: PieceCandidate): boolean {
   );
 }
 
+/** Owner, 7 Dec 2026 («согласен, записывай 0.5 мм»): a cut further than this from the print is a
+ *  defect the operator is shown; two rings this close are the same ring (the size ladder). */
+export const CUT_TOLERANCE_MM = 0.5;
+
 /** Whose word the cut is, for the piece annotation; undefined for a size read from its ink. */
 export function unconfirmedBy(
   c: PieceCandidate,
 ):
-  | { by: 'operator'; shapeFrom?: [number, number]; noPrintMm?: number }
+  | { by: 'operator'; shapeFrom?: [number, number]; noPrintMm?: number; beyond?: true }
   | { by: 'grade'; from: [number, number] }
   | undefined {
   // stage 3: a prediction the operator took is the operator's word, with its anchors kept
@@ -97,6 +101,7 @@ export function unconfirmedBy(
       by: 'operator',
       shapeFrom: c.operatorShape.from,
       noPrintMm: c.operatorShape.noPrintMm,
+      ...(c.operatorShape.beyond ? { beyond: true as const } : {}),
     };
   if (c.operatorCorner) return { by: 'operator' };
   if (c.adjacentGrade) return { by: 'grade', from: c.adjacentGrade.from };

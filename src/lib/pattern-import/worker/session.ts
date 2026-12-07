@@ -171,6 +171,7 @@ import { applySharedOutlineChoices, reviewSharedOutlines } from '../pieces/share
 import { verifySelectedCorners } from '../pieces/guard/ordered-corner';
 import { applyOutlineAcceptances } from '../pieces/accept-outline';
 import { applyShapeFrom, hasOperatorDecision } from '../pieces/shape-from';
+import { applyLadder } from '../pieces/size-ladder';
 import { outlinesOn, penPick, pieceBox, piecesOn } from '../pieces/size-pen';
 import { absentPairs, applyAbsentSizes } from '../pieces/absent-size';
 import { applyStretches, canAssemble, isStretchEdit } from '../pieces/stretch';
@@ -1741,6 +1742,7 @@ export class Session {
         e.kind !== 'shared-outline' &&
         e.kind !== 'accept-outline' &&
         e.kind !== 'shape-from' &&
+        e.kind !== 'ladder' &&
         e.kind !== 'absent-size' &&
         e.kind !== 'as-drawn' &&
         // «участок»: laid on the decided outline, never a fill input
@@ -1754,9 +1756,12 @@ export class Session {
         applyAbsentSizes(
           this.placeEdits(
             applyStretches(
-              applyShapeFrom(
-                applyOutlineAcceptances(
-                  applySharedOutlineChoices(families, input.edits),
+              applyLadder(
+                applyShapeFrom(
+                  applyOutlineAcceptances(
+                    applySharedOutlineChoices(families, input.edits),
+                    input.edits,
+                  ),
                   input.edits,
                 ),
                 input.edits,

@@ -195,6 +195,7 @@ export function hasOperatorDecision(edits: readonly PieceEdit[]): boolean {
   return edits.some(
     (e) =>
       e.kind === 'shape-from' ||
+      e.kind === 'ladder' ||
       e.kind === 'absent-size' ||
       e.kind === 'as-drawn' ||
       e.kind === 'found-line' ||

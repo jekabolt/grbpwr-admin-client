@@ -1234,7 +1234,14 @@ export type PieceCandidate = {
    * pieces/shape-from): anchors `from`, `noPrintMm` of it with no print under it. Set with
    * `operatorCorner` (the prediction) and `operatorPatches` (the stretches with no print).
    */
-  operatorShape?: { from: [number, number]; key: string; noPrintMm: number };
+  operatorShape?: { from: [number, number]; key: string; noPrintMm: number; beyond?: true };
+  /**
+   * The size ladder (stage 2, 7 Dec 2026): the ring is the grade between two sizes the operator
+   * chose as anchors (pieces/size-ladder.ts), `key` the version of those two rings.
+   */
+  operatorLadder?: { from: [number, number]; key: string; noPrintMm: number };
+  /** A ladder edit no longer laid on: an anchor's ring changed since it was built — the size is open again. */
+  operatorLadderStale?: { from: [number, number]; why: string };
   /**
    * «Участок» (C, owner 7 Dec 2026): the ring was built by the operator from the size's found
    * strokes (pieces/stretch): how much was found, and how each gap was closed — along a printed
@@ -1809,6 +1816,22 @@ export type PieceEdit =
       from: [number, number];
       noPrint: PtMm[][];
       noPrintMm: number;
+    }
+  /**
+   * The size ladder (pieces/size-ladder.ts): size `rank` takes the grade between anchors `from` (ranks
+   * the operator chose). One edit per size, undone on its own; dropped when an anchor's ring no
+   * longer matches `key`. `noPrint`: its stretches with no print under them, as previewed.
+   */
+  | {
+      kind: 'ladder';
+      seed: SeedId;
+      rank: number;
+      key: string;
+      from: [number, number];
+      noPrint: PtMm[][];
+      noPrintMm: number;
+      /** Outside sizes `from`: extrapolated, on the operator's word («beyond sizes A and B»). */
+      beyond?: true;
     };
 
 /** (iii) A `shared-line` edit on the current chain set (pieces stage output `sharedLines`). */
@@ -2159,7 +2182,7 @@ export type PieceSizeSpec = {
    */
   builtLine?: NonNullable<PieceCandidate['operatorLine']>;
   unconfirmed?:
-    | { by: 'operator'; shapeFromTokens?: [string, string]; noPrintMm?: number }
+    | { by: 'operator'; shapeFromTokens?: [string, string]; noPrintMm?: number; beyond?: true }
     | { by: 'grade'; fromTokens: [string, string] };
   repair?: RepairRecord;
   /**
@@ -2997,7 +3020,8 @@ export type ManifestPiece = {
    * Stage 3: sizes whose cut is a grade prediction the operator took ("Take the shape from size
    * M"): the size, the anchor sizes, and the length of it with no print under it (mm).
    */
-  takenShapes?: { size: string; from: [string, string]; noPrintMm: number }[];
+  /** `beyond`: the size lies outside the two it was taken from (the size ladder, extrapolated). */
+  takenShapes?: { size: string; from: [string, string]; noPrintMm: number; beyond?: true }[];
   /** Sizes the operator confirmed as drawn although nothing checked them against the print. */
   notChecked?: string[];
   /**
