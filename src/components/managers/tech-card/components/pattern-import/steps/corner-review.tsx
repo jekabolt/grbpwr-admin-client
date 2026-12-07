@@ -386,7 +386,7 @@ function CornerEditor({
   // it does
   const toolNote = (label: string, note: string) =>
     windowed ? (
-      <span className='flex flex-col items-start'>
+      <span className='flex flex-col items-start text-left'>
         <span className='underline'>{label}</span>
         <span className='normal-case text-labelColor'>{note}</span>
       </span>
@@ -669,7 +669,7 @@ function CornerEditor({
                 variant='secondary'
                 size='xs'
                 // b9, 7 Dec (г): in the window the corner points are the last tool
-                className={windowed ? 'order-last' : undefined}
+                className={windowed ? 'order-last justify-start !text-left' : undefined}
                 aria-pressed={pointsOpen}
                 disabled={!!api.session.busy || (pointsOpen && busy)}
                 onClick={() => {
@@ -699,6 +699,7 @@ function CornerEditor({
               <Button
                 variant='secondary'
                 size='xs'
+                className={windowed ? 'justify-start !text-left' : undefined}
                 aria-pressed={routeMode}
                 disabled={!!api.session.busy}
                 onClick={() => {

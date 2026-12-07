@@ -713,6 +713,7 @@ function SharedLineTool({
       <Button
         variant='secondary'
         size='xs'
+        className='justify-start !text-left'
         aria-pressed={armed}
         disabled={!previews}
         onClick={arm}
@@ -721,7 +722,7 @@ function SharedLineTool({
         {armed ? (
           'Back'
         ) : (
-          <span className='flex flex-col items-start'>
+          <span className='flex flex-col items-start text-left'>
             <span className='underline'>This line is shared by sizes</span>
             <span className='normal-case text-labelColor'>
               The printed line here belongs to several sizes.

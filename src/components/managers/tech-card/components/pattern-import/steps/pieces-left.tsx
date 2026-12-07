@@ -69,6 +69,19 @@ function wrongWords(c: PieceCandidate): string[] {
   return [outlineReason(c)];
 }
 
+/**
+ * The reason a row of the list says (coordinator, 7 Dec): what tells the rows apart for the
+ * operator. A size with no closed outline says how much of its line was found; the program's own
+ * sentence stays in the card's «What the program found».
+ */
+export function rowWords(c: PieceCandidate): string {
+  if (c.outcome === 'leak' || c.outcome === 'refused') {
+    const n = c.stretchLine?.strokes.length ?? 0;
+    return `no closed outline · ${n ? `${n} ${n === 1 ? 'stroke' : 'strokes'} found` : 'nothing found'}`;
+  }
+  return wrongWords(c)[0];
+}
+
 const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
 /**
@@ -227,23 +240,25 @@ export function PiecesLeft({
           const same = group.every((x) => wrongWords(x.candidate)[0] === first);
           return (
             <li key={seed} data-left-key={shown.key} data-left-piece={seed}>
+              {/* coordinator, 7 Dec (palto p2): two tiers across the full width — the name and the
+                  sizes on one line, the reason under it; a narrow column broke the name in four */}
               <Button
                 variant={open ? 'main' : 'simpleReverse'}
-                className='flex h-auto w-full items-center justify-between gap-2 whitespace-normal px-2 py-1.5 text-left'
+                className='flex h-auto w-full flex-col items-stretch gap-0.5 whitespace-normal px-2 py-1.5 text-left'
                 aria-expanded={open}
                 onClick={() => onSelect(it ?? group[0])}
               >
-                <span>
-                  {nameOf(seed)} ·{' '}
-                  {sizes.length > 1 ? `sizes ${sizes.join(', ')}` : `size ${sizes[0]}`}
+                <span className='block truncate whitespace-nowrap' data-testid='left-row-name'>
+                  {`${nameOf(seed)} — ${sizes.length > 1 ? `sizes ${sizes.join(', ')}` : `size ${sizes[0]}`}`}
                 </span>
-                <span className='text-micro'>
+                <span
+                  className='block text-micro normal-case opacity-60'
+                  data-testid='left-row-why'
+                >
                   {/* A8: one cause in every size listed is said once, for the piece */}
-                  {wrongWords(group[0].candidate)[0]}
+                  {rowWords(group[0].candidate)}
                   {group.length > 1 &&
-                    group.every(
-                      (x) => wrongWords(x.candidate)[0] === wrongWords(group[0].candidate)[0],
-                    ) &&
+                    group.every((x) => rowWords(x.candidate) === rowWords(group[0].candidate)) &&
                     ' · the same in each size listed'}
                 </span>
               </Button>

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PieceCandidate } from 'lib/pattern-import/types';
 import { notOfferedWords } from './outline-reasons';
-import { leftQuestion } from './pieces-left';
+import { leftQuestion, rowWords } from './pieces-left';
 
 describe('the blue line not offered (b9 а)', () => {
   it('one sentence with the distance, no check label, no «(new)»', () => {
@@ -44,5 +44,18 @@ describe('the «left» card asks one question per kind of row', () => {
   });
   it('sizes not told apart ask which line is the size', () => {
     expect(leftQuestion(cand({ outcome: 'refused' }), 'S').ask).toBe('Which line is size S?');
+  });
+});
+
+describe('a row of the list says what tells it apart (coordinator, 7 Dec)', () => {
+  const cand = (over: Partial<PieceCandidate>) => ({ areaMm2: 0, ...over }) as PieceCandidate;
+  it('strokes found', () => {
+    const line = { strokes: [{}, {}, {}] } as unknown as PieceCandidate['stretchLine'];
+    expect(rowWords(cand({ outcome: 'leak', stretchLine: line }))).toBe(
+      'no closed outline · 3 strokes found',
+    );
+  });
+  it('nothing found', () => {
+    expect(rowWords(cand({ outcome: 'refused' }))).toBe('no closed outline · nothing found');
   });
 });
