@@ -481,6 +481,16 @@ Sizes that leave the file with no row the operator sees: a size outside a region
 a size whose rank has no card size (sizes rows only). Stage 1 named three places; these are to
 be checked against them.
 
+## Observations, not rules (7 December)
+
+- Leah, piece 2 (A – top back): a set-aside outline (seed 7 once brought back) is the outer cut
+  line of size 32 of piece 2 itself. The quiz asks «part of piece 2?» because it shares a full
+  edge with that piece only. Joining it opens every size it has no line in; the merge rule stays
+  (the owner via b9). No rule «do not ask when the ring equals a size of the same piece» — one
+  file. A join the program chose that opens closed sizes is taken back (`steps/join-guard.ts`).
+- Recompute times on Leah for the profile task: an edit 25 s; bringing back set-aside outlines
+  74 s; a join 53 s; taking a join back 7.5 s.
+
 ## Tolerance and order of work (owner, 7 December)
 
 The owner set 0.5 mm as the allowed difference between the cut and the print: anything further
