@@ -87,6 +87,16 @@ describe('«участок»: the found line of a size, its gaps, and the operat
     expect(line.accepted).toBe(false);
   });
 
+  it('lineMm is the line the strokes cover, blanks inside a run included; foundMm their ink', () => {
+    // 6f, 7 Dec: «43 mm of ~315 mm found» set ink against a perimeter
+    const f = family(dashes(ring76, []));
+    const line = foundLine(f, f.candidates[0] as PieceCandidate, set, run, [])!;
+    // 480 mm square in [9, 3]: 40 dashes of 9 mm; the runs span the line but the blank at the seam
+    expect(line.foundMm).toBe(360);
+    expect(line.lineMm).toBeGreaterThanOrEqual(470);
+    expect(line.lineMm).toBeLessThanOrEqual(480);
+  });
+
   it('nothing goes into the ring silently; accepted with every gap closed, it is the cut', () => {
     const f = family(
       dashes(ring76, [

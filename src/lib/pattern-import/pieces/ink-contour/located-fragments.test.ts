@@ -75,6 +75,18 @@ describe('reviewing possible size strokes for an open outline', () => {
     });
     expect(result.printedFragments).toEqual([[p(5, 2), p(6, 2)]]);
   });
+  it('keeps a source path a set-aside (ignore) chain also uses: ignoring claims no stroke', () => {
+    // 6f, 7 Dec — palto piece 5: 72's dashes shared their paths with an ignore chain
+    const result = locate({
+      ...set,
+      classes: [...set.classes, { id: 3, role: 'ignore', chains: [2] }],
+      chains: [...set.chains, { ...set.chains[0], id: 2, ranges: [{ path: 2, from: 0, to: 1 }] }],
+    } as ChainSet);
+    expect(result.printedFragments).toEqual([
+      [p(1, 2), p(3, 2)],
+      [p(5, 2), p(6, 2)],
+    ]);
+  });
   it('uses separate marks when a size layer exists and omits the mark shared with a differently segmented layer', () => {
     const c = locate({
       ...set,

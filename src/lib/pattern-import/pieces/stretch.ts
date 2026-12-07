@@ -67,7 +67,14 @@ export type FoundLine = {
   gaps: StretchGap[];
   /** A stroke this far from the end of the run before it continues the run, mm. */
   joinMm: number;
+  /** Ink of the strokes kept, mm (a dash-dot line's blanks not counted). */
   foundMm: number;
+  /**
+   * The length of the size's line the found strokes cover, mm: the runs, the dash's own blanks
+   * inside a run included — the measure to set against a perimeter (6f, 7 Dec: «43 mm of ~315 mm»
+   * compared ink with a line).
+   */
+  lineMm: number;
   key: string;
   accepted: boolean;
   /** The strokes the line is built from (sheet mm, as read), each with its `strokeKey`. */
@@ -297,6 +304,7 @@ export function foundLine(
   if (!built) return undefined;
   const { lines, joins } = built;
   const foundMm = Math.round(kept.reduce((a, k) => a + len(k.pts), 0));
+  const lineMm = Math.round(lines.reduce((a, l) => a + len(l), 0));
   // the key names the strokes as found: taking one out keeps the acceptance and every stretch on a
   // gap it does not touch (a stretch is matched by its two ends)
   const key = fingerprint(
@@ -345,6 +353,7 @@ export function foundLine(
     gaps,
     joinMm,
     foundMm,
+    lineMm,
     key,
     accepted,
     strokes: kept,

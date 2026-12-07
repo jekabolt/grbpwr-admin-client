@@ -147,7 +147,9 @@ export function locatePrintedFragments(
   const candidatePaths = new Set<number>();
   const disputedPaths = new Set<number>();
   // A class may have its own chain ID yet share an original path with another
-  // class. Keep that ambiguous path out of every review overlay.
+  // class. Keep that ambiguous path out of every review overlay. A line the operator or the program
+  // set aside (role 'ignore') claims nothing: it may not take a stroke from a size (6f, 7 Dec — palto
+  // piece 5: 72's dashes shared their paths with an ignore chain and «участок» found 43 of its mm).
   const relevantChains = new Map<number, number[]>();
   if (wantedPaths.size)
     for (const chain of set.chains) {
@@ -155,6 +157,7 @@ export function locatePrintedFragments(
       if (refs.length) relevantChains.set(chain.id, refs);
     }
   for (const cls of set.classes) {
+    if (cls.role === 'ignore') continue;
     const ownPaths = new Set<number>();
     for (const id of cls.chains)
       for (const path of relevantChains.get(id) ?? []) ownPaths.add(path);
