@@ -71,6 +71,7 @@ import {
 import { writtenTokens } from '../write-storage';
 import { CheckBoard } from './check-board';
 import { earlierAnswer, earlierFirst } from './grade-reask';
+import { notCheckedRows, sideOf } from './not-checked-rows';
 
 const CHECK: Record<GateCheckId, { what: string; fix: WizardStep | null }> = {
   'G1-roundtrip': { what: 'reads back through the card parser', fix: null },
@@ -295,10 +296,15 @@ export function CheckStep({
       ];
     }),
   );
-  const notChecked = allPieces.flatMap((p) => {
-    const sizes = p.sizes.filter((z) => z.notChecked === 'operator').map((z) => z.sizeToken);
-    return sizes.length ? [{ what: pieceName(p.identity, allPieces), sizes }] : [];
-  });
+  // b9, 7 Dec (C): _L and _R of one piece said the same line twice — one row, «· L and R»
+  const notChecked = notCheckedRows(
+    allPieces.flatMap((p) => {
+      const sizes = p.sizes.filter((z) => z.notChecked === 'operator').map((z) => z.sizeToken);
+      return sizes.length
+        ? [{ what: pieceName(p.identity, allPieces), side: sideOf(p.identity), sizes }]
+        : [];
+    }),
+  );
   const warnings: HeaderWarning[] = [
     ...warns.map((c): HeaderWarning => {
       const to = CHECK[c.id].fix;
@@ -756,9 +762,10 @@ export function CheckStep({
           {notChecked.length > 0 && (
             <span className='flex flex-col gap-1' data-testid='check-not-checked'>
               {notChecked.map((p) => (
-                <Text key={p.what} size='micro' component='p'>
-                  ! {p.what} {p.sizes.join(', ')}: not checked against the print, confirmed as drawn
-                  by the operator
+                <Text key={p.key} size='micro' component='p'>
+                  ! {p.what}
+                  {p.sides ? ` · ${p.sides}` : ''} {p.sizes.join(', ')}: not checked against the
+                  print, confirmed as drawn by the operator
                 </Text>
               ))}
             </span>
