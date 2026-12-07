@@ -132,7 +132,6 @@ const SHEET_PEN = 'sheet';
 
 const TOOLS = [
   ['pan', 'pan', 'pan and select'],
-  ['seed', 'fill from a spot', 'click inside a piece the sheet did not number'],
   [
     'bridge',
     'draw a stretch',
@@ -141,7 +140,8 @@ const TOOLS = [
   ['wall', 'follow this line', 'a drawn line the fill should treat as an outline'],
   ['ignore', 'ignore this line', 'a line that is not of the piece: no outline, no mark'],
   ['shared', 'line shared by sizes', 'a line printed once for several sizes of the selected piece'],
-  ['lasso', 'join / split', 'join pieces, or split two pieces that touch'],
+  // owner, 7 Dec: «fill from a spot» is the quiet link under the list of pieces; join and split
+  // are the answers of the questions that need them (part of piece N / two pieces touch)
 ] as const satisfies readonly (readonly [Tool, string, string])[];
 
 type Bridge = Extract<PieceEdit, { kind: 'bridge' }>;
@@ -3567,7 +3567,6 @@ export function PiecesStep({
             <span className='flex flex-wrap items-center gap-1' data-testid='pieces-tools'>
               {TOOLS.map(([t, word, title]) => (
                 <Chip
-                  {...ask('pieces-seed', t === 'seed' && !families.length)}
                   quiet
                   key={t}
                   selected={tool === t}
@@ -5223,6 +5222,21 @@ export function PiecesStep({
                     );
                   })}
             </Fold>
+          )}
+          {families.length > 0 && !active && (
+            <Button
+              variant='underline'
+              size='xs'
+              className='justify-start !text-left normal-case text-labelColor hover:text-textColor'
+              aria-pressed={tool === 'seed'}
+              disabled={!!session.busy}
+              data-testid='pieces-missing'
+              onClick={() => pickTool(tool === 'seed' ? 'pan' : 'seed')}
+            >
+              {tool === 'seed'
+                ? 'Click inside the missing piece on the sheet (Esc to stop)'
+                : 'A piece is missing from the list — click inside it on the sheet'}
+            </Button>
           )}
 
           {(inputs.edits.length > 0 || hint || appliedNow || seen.notJoined) && (
