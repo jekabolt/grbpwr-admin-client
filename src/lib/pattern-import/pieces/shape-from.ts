@@ -199,6 +199,7 @@ export function hasOperatorDecision(edits: readonly PieceEdit[]): boolean {
       e.kind === 'as-drawn' ||
       e.kind === 'found-line' ||
       e.kind === 'stretch' ||
-      e.kind === 'outline-of',
+      e.kind === 'outline-of' ||
+      e.kind === 'stretch-open',
   );
 }

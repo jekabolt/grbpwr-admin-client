@@ -2059,7 +2059,7 @@ export class Session {
       // stage 3: so are a shape taken and a size left out
       hasOperatorDecision(input.edits) ||
       // «участок»: a size with found strokes and no outline shows its found line
-      families.some((f) => f.candidates.some(canAssemble)) ||
+      families.some((f) => f.candidates.some((c) => canAssemble(c, input.edits))) ||
       families.some(
         (f) =>
           f.sharedOutline ||

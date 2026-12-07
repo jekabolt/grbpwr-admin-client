@@ -1393,7 +1393,8 @@ export function useImportSession(deps: {
                 e.kind === 'as-drawn' ||
                 e.kind === 'found-line' ||
                 e.kind === 'stretch' ||
-                e.kind === 'outline-of',
+                e.kind === 'outline-of' ||
+                e.kind === 'stretch-open',
             );
           const refreshDetails = !!sRef.current.semantics && outlineChanged;
           // the operator's journal: each «not in this piece» mark and each undo of one, as a line

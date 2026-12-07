@@ -65,6 +65,7 @@ import { plural, useWizardPrimary } from '../stages';
 import { OutlineOfChoice, StretchChoice, stretchPreview, type StretchPanel } from './stretch-panel';
 import {
   clickedStretch,
+  heldOpened,
   outlineOfMeasure,
   outlineSources,
 } from 'lib/pattern-import/pieces/stretch';
@@ -2793,6 +2794,26 @@ export function PiecesStep({
     // b9, 7 Dec: «sizes drawn alike» (refused, the size not named) is the case the pen is built
     // for; a wrong size count is answered on the sizes step, not here
     const refused = c.outcome === 'refused' && c.gradeRefusal !== 'size-count';
+    // b9, 7 Dec (б): a HELD size (closed, the guard holding it — palto 21/72 «runs on size 80»)
+    // opens «участок» on the operator's word; a ready size gets no such path
+    if (c.outcome === 'closed' && c.guard?.status === 'held') {
+      if (!c.printedFragments?.length) return [];
+      const opened = heldOpened(c, api.inputs.edits);
+      return [
+        {
+          label: `Build size ${labelOf(c.rank)} from its found strokes`,
+          testid: 'left-stretch-held',
+          pressed: leftPanel?.kind === 'stretch' && leftPanel.key === it.key,
+          note: 'The outline stays as it is until you accept the found line with every gap closed.',
+          onClick: () => {
+            jump({ seed: it.family.seed, rank: c.rank });
+            if (!opened)
+              void api.editPieces({ kind: 'stretch-open', seed: it.family.seed, rank: c.rank });
+            setLeftPanel({ kind: 'stretch', key: it.key, gap: null, mode: 'gap', via: [] });
+          },
+        },
+      ];
+    }
     if (c.outcome !== 'leak' && c.outcome !== 'tiny' && !refused) return [];
     const seed = it.family.seed;
     const on = (t: Tool) => tool === t && sel === seed && rank === c.rank;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChainSet, PieceCandidate, PieceEdit, PieceFamily, PtMm, SizeRun } from '../types';
 import { applyStretches, foundLine, handStretch, lineRing, ownBlankMm } from './stretch';
+import type { GuardVerdict } from './guard';
 
 // size 76 is drawn [9, 3]: 9 mm strokes, 3 mm blanks, 5 mm outside the closed square of size 80
 const sq = (h: number): PtMm[] => [
@@ -130,5 +131,59 @@ describe('«участок»: the found line of a size, its gaps, and the operat
     expect(got.operatorLine?.outlineOf).toBe(1);
     const back = applyStretches([f], set, run, [take, { ...take, from: null }])[0].candidates[0];
     expect(back.operatorCorner).toBeUndefined();
+  });
+
+  it("a held size opens «участок» only on the operator's word; a ready one never (b9 7 Dec)", () => {
+    const frags = dashes(ring76, [[40, 70]]);
+    const held = (status: 'held' | 'ready'): PieceFamily =>
+      ({
+        seed: 22,
+        candidates: [
+          {
+            seed: 22,
+            rank: 0,
+            outcome: 'closed',
+            // the fill closed it on the wrong line (size 80's)
+            outer: sq(55),
+            guard: { status, issues: [] } as unknown as GuardVerdict,
+            printedFragments: frags,
+          },
+          { seed: 22, rank: 1, outcome: 'closed', outer: sq(55) },
+        ],
+      }) as unknown as PieceFamily;
+    const open: PieceEdit = { kind: 'stretch-open', seed: 22, rank: 0 };
+    // not opened: the held size stays as the fill closed it
+    expect(
+      applyStretches([held('held')], set, run, [])[0].candidates[0].stretchLine,
+    ).toBeUndefined();
+    // a ready size: the word changes nothing
+    expect(
+      applyStretches([held('ready')], set, run, [open])[0].candidates[0].stretchLine,
+    ).toBeUndefined();
+    const f = held('held');
+    const line = foundLine(f, f.candidates[0] as PieceCandidate, set, run, [open])!;
+    expect(line.gaps.length).toBe(1);
+    const accept: PieceEdit = { kind: 'found-line', seed: 22, rank: 0, key: line.key };
+    const g = line.gaps[0];
+    const close: PieceEdit = {
+      kind: 'stretch',
+      seed: 22,
+      rank: 0,
+      key: line.key,
+      from: g.from,
+      to: g.to,
+      pts: [g.from, g.to],
+      source: 'straight',
+      by: 'program',
+    };
+    const got = applyStretches([f], set, run, [open, accept, close])[0].candidates[0];
+    expect(got.operatorCorner?.length).toBeGreaterThan(3);
+    expect(got.ringOrigin).toBe('ring');
+    expect(got.outer).toEqual(sq(55)); // the fill's ring is kept under it
+    // undo of the opening: back to the fill's ring
+    const back = applyStretches([f], set, run, [open, accept, close, { ...open, undo: true }])[0]
+      .candidates[0];
+    expect(back.operatorCorner).toBeUndefined();
+    expect(back.stretchLine).toBeUndefined();
   });
 });

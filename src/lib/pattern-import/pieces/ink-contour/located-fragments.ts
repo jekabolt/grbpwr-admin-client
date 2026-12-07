@@ -230,7 +230,11 @@ export function locatePrintedFragments(
     const located = fragments.get(f.seed);
     if (!located) return f;
     const candidates = f.candidates.map((c) => {
-      if (c.outcome === 'closed' || c.outer.length || c.hole || c.operatorCorner) return c;
+      // a held closed size keeps its strokes too: «участок» opens on it by the operator's word
+      // (stretch.ts heldOpened); nothing else reads them on a closed size
+      const held = c.outcome === 'closed' && (c.guard ?? c.cornerBase?.guard)?.status === 'held';
+      if ((!held && (c.outcome === 'closed' || c.outer.length)) || c.hole || c.operatorCorner)
+        return c;
       const size = run.sizes.find((s) => s.rank === c.rank);
       if (!size) return c;
       const lines = located.get(size.label);

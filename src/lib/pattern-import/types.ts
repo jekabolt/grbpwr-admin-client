@@ -1726,6 +1726,12 @@ export type PieceEdit =
    */
   | { kind: 'found-line'; seed: SeedId; rank: number; key: string }
   /**
+   * «Участок» on a HELD size (closed, the guard holding it; b9 7 Dec, palto 21/72): the operator
+   * opens the size's found line although the fill closed it. Without this word a closed size never
+   * shows one. `undo` closes it again; the fill's ring stays until a line is accepted.
+   */
+  | { kind: 'stretch-open'; seed: SeedId; rank: number; undo?: true }
+  /**
    * «Участок»: one gap of a found line (`key`) closed from the run end `from` to the run start
    * `to` by `pts` (sheet mm, `from` … `to`): along a printed line, straight, by hand, or in the shape
    * of size `ofRank`; `by` 'program' = the program's proposal accepted. `undo` takes it back.

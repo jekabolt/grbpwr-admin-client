@@ -126,6 +126,15 @@ function arcFrame(ring: readonly PtMm[]) {
 }
 
 /** The template a size's strokes are ordered along: the nearest closed size, else the prediction. */
+/** The operator opened «участок» on this held size, and has not closed it again. */
+export function heldOpened(c: PieceCandidate, edits: readonly PieceEdit[]): boolean {
+  if (c.outcome !== 'closed' || (c.guard ?? c.cornerBase?.guard)?.status !== 'held') return false;
+  const last = edits.findLast(
+    (e) => e.kind === 'stretch-open' && e.seed === c.seed && e.rank === c.rank,
+  );
+  return !!last && !(last.kind === 'stretch-open' && last.undo);
+}
+
 export function templateOf(f: PieceFamily, c: PieceCandidate): FoundLine['template'] | undefined {
   const closed = f.candidates
     .filter((o) => o.rank !== c.rank && o.outcome === 'closed' && o.outer.length >= 3)
@@ -136,10 +145,14 @@ export function templateOf(f: PieceFamily, c: PieceCandidate): FoundLine['templa
   return { rank: closed[0]?.rank ?? null, ring: ccw };
 }
 
-/** A size that can be built here: no outline of its own yet, strokes found. */
-export function canAssemble(c: PieceCandidate): boolean {
+/**
+ * A size that can be built here: no outline of its own yet, strokes found — or a HELD size the
+ * operator opened (`stretch-open`, b9 7 Dec): closed, but the guard holds it and the operator sees
+ * the outline off its own line (palto 21/72). A ready size never: no reason to re-lay a good ring.
+ */
+export function canAssemble(c: PieceCandidate, edits: readonly PieceEdit[] = []): boolean {
   return (
-    c.outcome !== 'closed' &&
+    (c.outcome !== 'closed' || heldOpened(c, edits)) &&
     !c.operatorCorner &&
     !c.operatorAbsent &&
     !c.adjacentGrade &&
@@ -159,7 +172,7 @@ export function foundLine(
   run: SizeRun,
   edits: readonly PieceEdit[],
 ): FoundLine | undefined {
-  if (!canAssemble(c)) return undefined;
+  if (!canAssemble(c, edits)) return undefined;
   const template = templateOf(f, c);
   if (!template) return undefined;
   const frame = arcFrame(template.ring);
@@ -435,7 +448,7 @@ export function applyStretches(
   run: SizeRun | undefined,
   edits: readonly PieceEdit[],
 ): PieceFamily[] {
-  if (!families.some((f) => f.candidates.some(canAssemble))) return families;
+  if (!families.some((f) => f.candidates.some((c) => canAssemble(c, edits)))) return families;
   return families.map((f) => {
     let changed = false;
     const candidates = f.candidates.map((c) => {
@@ -485,7 +498,10 @@ export function applyStretches(
 
 /** The edits that change the outline of a size here (the fill never reads them). */
 export const isStretchEdit = (e: PieceEdit) =>
-  e.kind === 'found-line' || e.kind === 'stretch' || e.kind === 'outline-of';
+  e.kind === 'found-line' ||
+  e.kind === 'stretch' ||
+  e.kind === 'outline-of' ||
+  e.kind === 'stretch-open';
 
 /** Whether a gap's stretch, once laid, is still a valid outline piece (a quick self-cross test). */
 export function stretchCrosses(line: FoundLine, gap: StretchGap, pts: readonly PtMm[]): boolean {
