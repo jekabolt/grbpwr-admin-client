@@ -119,6 +119,7 @@ export function LeftClosedNote({
   busy,
   onUndo,
   onShow,
+  nameOf,
 }: {
   closed: LeftClosed;
   left: readonly LeftItem[];
@@ -127,6 +128,8 @@ export function LeftClosedNote({
   busy: boolean;
   onUndo: (() => void) | null;
   onShow: (it: LeftItem) => void;
+  /** The next piece's name, for «Show piece …» (item 6 mockup). */
+  nameOf?: (seed: number) => string;
 }) {
   const size = labelOf(closed.rank);
   const onPiece = left.filter((x) => x.family.seed === closed.seed).length;
@@ -178,8 +181,20 @@ export function LeftClosedNote({
           <span className='block uppercase'>
             {next.family.seed === closed.seed
               ? `Show size ${labelOf(next.candidate.rank)}`
-              : 'Show the next row'}
+              : nameOf
+                ? `Show ${nameOf(next.family.seed)}`
+                : 'Show the next row'}
           </span>
+          {next.family.seed !== closed.seed && (
+            <span className='block normal-case opacity-70'>
+              {(() => {
+                const open = left.filter((x) => x.family.seed === next.family.seed);
+                return `${open.length} ${open.length === 1 ? 'size' : 'sizes'} open: ${open
+                  .map((x) => labelOf(x.candidate.rank))
+                  .join(', ')}`;
+              })()}
+            </span>
+          )}
         </Button>
       ) : (
         <Text size='micro' component='p' className='font-bold' data-testid='left-closed-all'>

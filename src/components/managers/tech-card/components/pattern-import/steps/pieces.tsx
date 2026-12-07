@@ -6,6 +6,7 @@ import { rowPlace } from './left-place';
 import { SharedOutlineDetails } from './shared-outline-review';
 import {
   PiecesLeft,
+  foundShare,
   PiecesPlaceWindow,
   piecesLeft,
   undoWords,
@@ -16,6 +17,7 @@ import { decidedWords } from './place-view';
 import { LeftClosedNote, undoClosed, useLeftClosed } from './left-closed';
 import { WrittenStack, writtenRows } from './written-stack';
 import { bridgeResult } from './bridge-result';
+import { SizesApart, apartRows } from './sizes-apart';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -3197,13 +3199,19 @@ export function PiecesStep({
           ];
         })()
       : [];
+    // item 6 (coordinator, 7 Dec — palto: 9 of 13 sizes closed by shape): where little of the
+    // size's line was found, the neighbour size's shape is the second answer, not under the fold
+    const share = foundShare(c, it.family);
+    const shapeSecond = shape.length > 0 && !c.mergeOpen && (share == null || share < 0.5);
+    const first = shapeSecond ? [...build, pen].filter((a) => a.main).slice(0, 1) : [];
     return [
       ...joinUndo,
-      ...build,
-      pen,
+      ...first,
+      ...(shapeSecond ? shape : []),
+      ...[...build, pen].filter((a) => !first.includes(a)),
       // a refused size has no outline to close: a drawn stretch cannot say which line is it
       ...(c.outcome === 'leak' ? [] : refused ? [fill] : [fill, draw]),
-      ...shape,
+      ...(shapeSecond ? [] : shape),
       ...outlineOf,
       ...(notIn
         ? [
@@ -3380,8 +3388,6 @@ export function PiecesStep({
         if (c.operatorAsDrawn && (c.operatorShape || c.operatorLine))
           asDrawnKept.set(c.rank, (asDrawnKept.get(c.rank) ?? new Set()).add(f.seed));
       }
-  const uncheckedPairs = [...unchecked.values()].reduce((a, x) => a + x.size, 0);
-  const uncheckedPieces = new Set([...unchecked.values()].flatMap((x) => [...x])).size;
   /** The pen's panel: one size, from a «left» row (`it`) or for the whole sheet (null). */
   const penPanel = (r: number, it: LeftItem | null) => {
     const busy = !!api.session.busy;
@@ -4434,8 +4440,8 @@ export function PiecesStep({
             busy={!!session.busy}
             rows={writtenRows({
               edits: inputs.edits,
-              asDrawn,
-              keptBy: asDrawnKept,
+              // item 6: a size written as drawn is a row of «tell the sizes apart», with its undo
+              asDrawn: new Map(),
               labelOf,
               nameOf,
               undoAsDrawn: (r) => void api.editPieces({ kind: 'as-drawn', rank: r, on: false }),
@@ -4449,78 +4455,59 @@ export function PiecesStep({
                     }),
             })}
           />
-          {uncheckedPairs > 0 && (
-            <span className='flex flex-col gap-1 px-2 py-1' data-testid='pieces-unchecked'>
-              <GroupLabel>not checked against the print</GroupLabel>
-              {uncheckedPairs > 0 && (
-                <Text size='micro' component='p'>
-                  {`The size key was not read (${plural(uncheckedPairs, 'size')} in ${plural(uncheckedPieces, 'piece')}): show each size's line, or write it as drawn.`}
-                </Text>
-              )}
-              <ChipRow>
-                {[...unchecked.keys()]
-                  .sort((a, b) => a - b)
-                  .map((r) => (
-                    <Chip
-                      key={r}
-                      data-testid={`unchecked-pen-${labelOf(r)}`}
-                      selected={
-                        leftPanel?.kind === 'pen' &&
-                        leftPanel.key === SHEET_PEN &&
-                        leftPanel.rank === r
-                      }
-                      onClick={() => startSheetPen(r)}
-                    >
-                      {`show me the line of size ${labelOf(r)}`}
-                    </Chip>
-                  ))}
-                {[...unchecked.keys()]
-                  .sort((a, b) => a - b)
-                  .map((r) => (
-                    <Chip
-                      key={`d${r}`}
-                      data-testid={`unchecked-asdrawn-${labelOf(r)}`}
-                      disabled={!!session.busy}
-                      onClick={() => void api.editPieces({ kind: 'as-drawn', rank: r, on: true })}
-                    >
-                      {`write size ${labelOf(r)} as drawn — not checked`}
-                    </Chip>
-                  ))}
-              </ChipRow>
-              {leftPanel?.kind === 'pen' &&
-                leftPanel.key === SHEET_PEN &&
-                penPanel(leftPanel.rank, null)}
-            </span>
-          )}
-          {leftClosed.closed && !left.some((x) => x.key === leftClosed.closed!.key) && (
-            <LeftClosedNote
-              closed={leftClosed.closed}
-              left={left}
-              piece={leftName(leftClosed.closed.seed)}
-              labelOf={labelOf}
-              busy={!!session.busy}
-              onUndo={(() => {
-                const u = undoClosed(api, leftClosed.closed);
-                return u
-                  ? () => {
-                      setLeftOpen(leftClosed.closed!.key);
-                      leftClosed.clear();
-                      u();
-                    }
-                  : null;
-              })()}
-              onShow={(it) => {
-                leftClosed.clear();
-                setLeftOpen(it.key);
-                setSel(it.family.seed);
-                setRank(it.candidate.rank);
-                goPlace(it, 0);
-              }}
-            />
-          )}
+          <SizesApart
+            rows={apartRows(unchecked, asDrawn, asDrawnKept)}
+            labelOf={labelOf}
+            busy={!!session.busy}
+            penOn={leftPanel?.kind === 'pen' && leftPanel.key === SHEET_PEN ? leftPanel.rank : null}
+            onPen={startSheetPen}
+            onAsDrawn={(r, on) => void api.editPieces({ kind: 'as-drawn', rank: r, on })}
+            pen={
+              leftPanel?.kind === 'pen' &&
+              leftPanel.key === SHEET_PEN &&
+              penPanel(leftPanel.rank, null)
+            }
+          />
           <PiecesLeft
             api={api}
             items={left}
+            families={families}
+            ranks={exportedRanks(session.sizes?.map)}
+            numbered={unchecked.size + asDrawn.size > 0}
+            closedNote={
+              leftClosed.closed && !left.some((x) => x.key === leftClosed.closed!.key)
+                ? {
+                    seed: leftClosed.closed.seed,
+                    node: (
+                      <LeftClosedNote
+                        nameOf={leftName}
+                        closed={leftClosed.closed}
+                        left={left}
+                        piece={leftName(leftClosed.closed.seed)}
+                        labelOf={labelOf}
+                        busy={!!session.busy}
+                        onUndo={(() => {
+                          const u = undoClosed(api, leftClosed.closed);
+                          return u
+                            ? () => {
+                                setLeftOpen(leftClosed.closed!.key);
+                                leftClosed.clear();
+                                u();
+                              }
+                            : null;
+                        })()}
+                        onShow={(it) => {
+                          leftClosed.clear();
+                          setLeftOpen(it.key);
+                          setSel(it.family.seed);
+                          setRank(it.candidate.rank);
+                          goPlace(it, 0);
+                        }}
+                      />
+                    ),
+                  }
+                : null
+            }
             nameOf={leftName}
             labelOf={labelOf}
             selected={leftOpen ?? null}
