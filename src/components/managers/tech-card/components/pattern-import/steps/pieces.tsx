@@ -14,6 +14,7 @@ import {
 } from './pieces-left';
 import { decidedWords } from './place-view';
 import { LeftClosedCard, undoClosed, useLeftClosed } from './left-closed';
+import { WrittenStack, writtenRows } from './written-stack';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -1512,19 +1513,6 @@ export function PiecesStep({
   const labelOf = (r: number) => runSizes.find((z) => z.rank === r)?.label || `#${r + 1}`;
   // stage 3: the undo strips read the answers themselves (the step is made again on every run, so
   // nothing kept in this component would survive to show them)
-  const shapeDone =
-    lastEdit?.kind === 'shape-from'
-      ? {
-          size: labelOf(lastEdit.rank),
-          from: labelOf(
-            lastEdit.from
-              .slice()
-              .sort(
-                (a, b) => Math.abs(a - lastEdit.rank) - Math.abs(b - lastEdit.rank) || a - b,
-              )[0],
-          ),
-        }
-      : null;
   const penDone = api.inputs.sizePens?.at(-1) ?? null;
   /** The rank of a size named by its source label (the engine's `outlines[].size`). */
   const rankOfSize = (size: string) => runSizes.find((z) => z.label === size)?.rank ?? null;
@@ -4306,23 +4294,25 @@ export function PiecesStep({
               </Button>
             </span>
           )}
-          {shapeDone && (
-            <span className='flex flex-col gap-1' data-testid='shape-done'>
-              <Text size='micro' component='p'>
-                {`Size ${shapeDone.size} of this piece is taken from size ${shapeDone.from}. The file records: taken from ${shapeDone.from}, confirmed by the operator. It is shown again on the check step.`}
-              </Text>
-              <Button
-                variant='underline'
-                size='sm'
-                disabled={!!session.busy}
-                data-testid='shape-undo'
-                onClick={() => void api.editPieces('undo')}
-              >
-                {`Undo: size ${shapeDone.size} taken from ${shapeDone.from}`}
-              </Button>
-            </span>
-          )}
-          {(uncheckedPairs > 0 || asDrawn.size > 0) && (
+          <WrittenStack
+            busy={!!session.busy}
+            rows={writtenRows({
+              edits: inputs.edits,
+              asDrawn,
+              labelOf,
+              nameOf,
+              undoAsDrawn: (r) => void api.editPieces({ kind: 'as-drawn', rank: r, on: false }),
+              // the last answer is the plain undo (its journal line); an earlier one is taken out
+              undoEdit: (e) =>
+                inputs.edits.at(-1) === e
+                  ? void api.editPieces('undo')
+                  : void api.dispatch({
+                      type: 'piece-edits',
+                      edits: inputs.edits.filter((x) => x !== e),
+                    }),
+            })}
+          />
+          {uncheckedPairs > 0 && (
             <span className='flex flex-col gap-1 px-2 py-1' data-testid='pieces-unchecked'>
               <GroupLabel>not checked against the print</GroupLabel>
               {uncheckedPairs > 0 && (
@@ -4330,24 +4320,6 @@ export function PiecesStep({
                   {`The sheet has no line the program can tell as one size's (its size key was not read), so it did not check which printed line belongs to which size: ${plural(uncheckedPairs, 'size')} in ${plural(uncheckedPieces, 'piece')}. The file is not written until you show the line of each size, or confirm the size as drawn.`}
                 </Text>
               )}
-              {[...asDrawn.keys()]
-                .sort((a, b) => a - b)
-                .map((r) => (
-                  <span key={r} className='flex flex-col gap-1'>
-                    <Text size='micro' component='p' data-testid={`unchecked-done-${labelOf(r)}`}>
-                      {`Size ${labelOf(r)} is written as drawn on ${plural(asDrawn.get(r)!.size, 'piece')}, not checked against the print. The file records it, and the check step says it again.`}
-                    </Text>
-                    <Button
-                      variant='underline'
-                      size='sm'
-                      disabled={!!session.busy}
-                      data-testid={`unchecked-undo-${labelOf(r)}`}
-                      onClick={() => void api.editPieces({ kind: 'as-drawn', rank: r, on: false })}
-                    >
-                      {`Undo: size ${labelOf(r)} as drawn`}
-                    </Button>
-                  </span>
-                ))}
               <ChipRow>
                 {[...unchecked.keys()]
                   .sort((a, b) => a - b)
