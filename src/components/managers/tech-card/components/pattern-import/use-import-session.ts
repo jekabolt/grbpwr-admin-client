@@ -136,6 +136,7 @@ import {
   unansweredAtWrite,
   type AnswerCtx,
 } from './answers';
+import { openMarks } from './steps/details-marks';
 
 export const STEPS: { id: WizardStep; label: string }[] = [
   { id: 'files', label: 'files' },
@@ -247,6 +248,8 @@ export type Inputs = {
    * answer, another sheet or outline) is a new question.
    */
   confirmedQuantities: Partial<Record<SeedId, string>>;
+  /** The Meaning step's «Yes, cut them» per piece (answers.ts `Answers.confirmedMarks`). */
+  confirmedMarks?: Partial<Record<SeedId, string>>;
   /**
    * GRADE P1: the operator's answers to semantics' `gradeAsks` by question key — a lone notch
    * ("in every size / in none / only in this one"), a per-size count difference ("intended"). The
@@ -2273,6 +2276,13 @@ export function useImportSession(deps: {
           ]
             .filter(Boolean)
             .join(' · ');
+        // b9, 7 Dec: the holes and inner lines go to the file only after the operator saw them —
+        // the one place they are shown before the DXF; no resolver answers it (ANSWERS.meaning)
+        const marks = new Set(
+          openMarks(s.semantics.pieces, inputs.confirmedMarks).map((p) => p.seed),
+        ).size;
+        if (marks)
+          return `${marks} ${marks === 1 ? 'piece has' : 'pieces have'} holes or inner lines: say if they are on the pattern`;
         // The identities the writer will spell (both hands of a declared pair), checked with the
         // gate's own rule — a declared `_L`/`_R` is exempt from "ends in a size token".
         const isSizeToken = sizeTokenTest(sizeTokens);
@@ -2834,14 +2844,18 @@ export function useImportSession(deps: {
 
   /** Append (or, with `undo`, drop the last) piece edit and re-run the fill. */
   /** One edit, several made in one move («accept all found»), or the last one undone. */
-  async function editPieces(e: PieceEdit | PieceEdit[] | 'undo') {
+  /** `{ undo: n }` takes back the last n edits as one move (a box of «ignore this line»). */
+  async function editPieces(e: PieceEdit | PieceEdit[] | 'undo' | { undo: number }) {
     // STOPFIX (Codex r2): the inputs it sets are part of the move a stop undoes
     operatorActs();
     return asMove(() => editPiecesMove(e));
   }
-  async function editPiecesMove(e: PieceEdit | PieceEdit[] | 'undo') {
+  async function editPiecesMove(e: PieceEdit | PieceEdit[] | 'undo' | { undo: number }) {
     const cur = iRef.current.edits;
-    const edits = e === 'undo' ? cur.slice(0, -1) : [...cur, ...(Array.isArray(e) ? e : [e])];
+    const back = e === 'undo' ? 1 : !Array.isArray(e) && !('kind' in e) ? Math.max(0, e.undo) : 0;
+    const edits = back
+      ? cur.slice(0, Math.max(0, cur.length - back))
+      : [...cur, ...(Array.isArray(e) ? e : [e as PieceEdit])];
     // the journal line is taken here: the handler below compares against these edits already
     const logged = absentLogStep(cur, edits, new Date().toISOString());
     const absentLog = logged.length

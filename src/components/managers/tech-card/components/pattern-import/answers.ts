@@ -46,6 +46,12 @@ export type Answers = {
   editedNames: SeedId[];
   /** Per seed: the `questionKey` of the count confirmed as shown. */
   confirmedQuantities: Partial<Record<SeedId, string>>;
+  /**
+   * Per seed: the `marksKey` (holes / inner lines per size) the operator answered «Yes, cut them»
+   * for (steps/details-marks.ts). Not tied to the piece's revision: an outline edit that leaves the
+   * marks as they were keeps it (b9, 7 Dec). The operator's only — no resolver sets it. Absent = none.
+   */
+  confirmedMarks?: Partial<Record<SeedId, string>>;
   overrides: Overrides;
   operatorGrain: Edges;
   operatorFold: Edges;
@@ -234,6 +240,8 @@ export function liveAnswers<T extends Answers>(i: T, now: AnswerCtx): T {
     confirmedNames: i.confirmedNames.filter(live),
     editedNames: i.editedNames.filter(live),
     confirmedQuantities: keep(i.confirmedQuantities),
+    // the marks' own fingerprint is in the answer: kept while the scope is (another legend drops it)
+    ...(i.confirmedMarks ? { confirmedMarks: sameScope ? i.confirmedMarks : {} } : {}),
     overrides: keep(i.overrides),
     operatorGrain: keep(i.operatorGrain),
     operatorFold: keep(i.operatorFold),
@@ -254,6 +262,7 @@ export function answersDroppedByRescope(i: Answers): number {
     i.confirmedNames.length +
     i.editedNames.length +
     n(i.confirmedQuantities) +
+    n(i.confirmedMarks ?? {}) +
     n(i.overrides) +
     n(i.operatorGrain) +
     n(i.operatorFold) +

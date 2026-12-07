@@ -1862,6 +1862,12 @@ export type DrillFeature = FeatureBase & {
   kind: 'drill';
   at: PtMm;
   /**
+   * The chain the hole was read from (semantics/features.ts), for the Meaning step's box: the
+   * operator boxes chains, the card counts the marks of exactly those. Not written to the DXF, not
+   * read by any gate. Absent = not read from one chain (derived, graded, operator-placed).
+   */
+  chain?: ChainId;
+  /**
    * How the source drew the mark (the DXF reader): CLO's 10 mm square for a drill hole, a circle
    * (20-gon) of `sizeMm` across for a button, a bare point. Absent (a PDF, a derived mark) — written
    * as the default square. A circle is written back as a circle of its own diameter.
@@ -1920,6 +1926,8 @@ export type InternalFeature = FeatureBase & {
   kind: 'internal';
   pts: PtMm[];
   closed: boolean;
+  /** The chain the line was read from — as `DrillFeature.chain` (display only). Absent = none. */
+  chain?: ChainId;
   label?: string; // "dart", "pocket placement"
   /** GRADE P1: not drawn in this size — placed by the operator's "in every size" at its graded place */
   graded?: { from: string[]; answered?: boolean };

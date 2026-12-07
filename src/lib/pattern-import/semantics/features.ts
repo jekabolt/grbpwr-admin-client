@@ -498,6 +498,7 @@ export function classifyFeatures(
         at: centroidOf(ch.pts),
         origin: 'detected',
         ranges: ch.ranges,
+        chain: ch.id,
         confidence: 0.8,
       } satisfies DrillFeature);
       continue;
@@ -508,6 +509,7 @@ export function classifyFeatures(
         at: ch.pts[0],
         origin: 'detected',
         ranges: ch.ranges,
+        chain: ch.id,
         confidence: 0.6,
       });
       continue;
@@ -521,6 +523,7 @@ export function classifyFeatures(
         closed: ch.closed,
         origin: 'detected',
         ranges: ch.ranges,
+        chain: ch.id,
         confidence: 0.8,
       } satisfies InternalFeature);
   }
