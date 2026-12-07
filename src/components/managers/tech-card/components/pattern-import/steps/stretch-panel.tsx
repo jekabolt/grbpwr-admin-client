@@ -114,6 +114,7 @@ export function StretchChoice({
 }) {
   const open = line.gaps.filter((g) => !g.closed);
   const proposed = open.filter((g) => g.proposal);
+  const yours = yourGaps(line);
   const tmpl = line.template.rank != null ? labelOf(line.template.rank) : null;
   const gap = panel.gap != null ? line.gaps.find((g) => g.i === panel.gap) : undefined;
   // b9, 7 Dec (palto 22/72): every gap closed and still no outline — say where and why
@@ -263,37 +264,34 @@ export function StretchChoice({
             ))}
           </span>
         )}
-        <GroupLabel>gaps</GroupLabel>
+        {yours.length > 0 && <GroupLabel>gaps left to you</GroupLabel>}
         <span className='flex flex-col gap-0.5' data-testid='stretch-gap-list'>
-          {line.gaps.map((g) => (
-            <span key={g.i} className='flex flex-wrap items-center gap-2'>
-              <Text size='micro' component='span'>
-                {`${g.i + 1} · ${m(g.mm)} · ${
-                  g.closed
-                    ? `${SOURCE_WORD[g.closed.source]}${g.closed.by === 'program' ? ' (proposed)' : ''} ✓`
-                    : g.proposal
-                      ? g.proposal.source === 'print'
-                        ? 'printed line found'
-                        : 'straight proposed'
-                      : g.refused
-                        ? 'the printed line turns back or crosses — yours'
-                        : g.bends
-                          ? 'bends — yours'
-                          : g.printed > 1
-                            ? `${g.printed} printed lines — yours`
-                            : 'no stroke — yours'
-                }`}
-              </Text>
+          {yours.map((g, k) => (
+            <Button
+              key={g.i}
+              variant='underline'
+              size='xs'
+              className='justify-start !text-left normal-case'
+              data-testid={`stretch-gap-${g.i + 1}`}
+              onClick={() => toGap(g)}
+            >
+              {`gap ${k + 1} of ${yours.length} · ${m(g.mm)} · ${gapWhy(g)}`}
+            </Button>
+          ))}
+          {line.gaps
+            .filter((g) => g.closed)
+            .map((g) => (
               <Button
+                key={g.i}
                 variant='underline'
                 size='xs'
+                className='justify-start !text-left normal-case text-labelColor'
                 data-testid={`stretch-gap-${g.i + 1}`}
                 onClick={() => toGap(g)}
               >
-                {g.closed ? 'show' : 'open'}
+                {`closed · ${m(g.mm)} · ${SOURCE_WORD[g.closed!.source]}${g.closed!.by === 'program' ? ' (proposed)' : ''} ✓`}
               </Button>
-            </span>
-          ))}
+            ))}
         </span>
         <Button variant='underline' size='sm' data-testid='stretch-cancel' onClick={onCancel}>
           Close
@@ -301,11 +299,17 @@ export function StretchChoice({
       </span>
     );
 
+  // the next gap left to the operator after this one, round the line
+  const nextGap = yours.find((g) => g.i > gap.i) ?? yours.find((g) => g !== gap);
   const preview = (pts: PtMm[] | undefined) =>
     pts ? `length ${m(len(pts))}, ends ${m(gap.mm)} apart` : '';
   return (
     <span className='flex flex-col gap-1' data-testid='stretch-gap-panel'>
-      <GroupLabel>{`gap ${gap.i + 1} of ${line.gaps.length} · ${m(gap.mm)}`}</GroupLabel>
+      <GroupLabel>
+        {yours.includes(gap)
+          ? `gap ${yours.indexOf(gap) + 1} of ${yours.length} · ${m(gap.mm)} · ${gapWhy(gap)}`
+          : `gap · ${m(gap.mm)}`}
+      </GroupLabel>
       {gap.closed ? (
         <>
           <Text size='micro' component='p' data-testid='stretch-gap-done'>
@@ -506,6 +510,16 @@ export function StretchChoice({
           Back to the gap
         </Button>
       )}
+      {nextGap && (
+        <Button
+          variant='secondary'
+          size='sm'
+          data-testid='stretch-next-gap'
+          onClick={() => toGap(nextGap)}
+        >
+          {`Next gap (${yours.indexOf(nextGap) + 1} of ${yours.length})`}
+        </Button>
+      )}
       <Button
         variant='underline'
         size='sm'
@@ -516,6 +530,25 @@ export function StretchChoice({
       </Button>
     </span>
   );
+}
+
+/**
+ * The gaps left to the operator (owner, 7 Dec: «8 gaps left» and nothing on the sheet): open, and no
+ * line the program proposes for them. Numbered in this order on the sheet and in the panel.
+ */
+export function yourGaps(line: FoundLine): StretchGap[] {
+  return line.gaps.filter((g) => !g.closed && !g.proposal);
+}
+
+/** Why the program left the gap to the operator, in a few words. */
+export function gapWhy(g: StretchGap): string {
+  return g.refused
+    ? 'the printed line turns back or crosses'
+    : g.bends
+      ? 'a corner'
+      : g.printed > 1
+        ? `${g.printed} printed lines`
+        : 'no stroke';
 }
 
 const handPts = (g: StretchGap, via: PtMm[]) => handStretch(g.from, via, g.to);

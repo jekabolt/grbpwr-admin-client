@@ -67,7 +67,13 @@ import {
 } from '../ui-bits';
 import { plural, useWizardPrimary } from '../stages';
 import { closedBySeed, joinsThatOpened } from './join-guard';
-import { OutlineOfChoice, StretchChoice, stretchPreview, type StretchPanel } from './stretch-panel';
+import {
+  OutlineOfChoice,
+  StretchChoice,
+  stretchPreview,
+  yourGaps,
+  type StretchPanel,
+} from './stretch-panel';
 import {
   clickedStretch,
   strokeAt,
@@ -3944,16 +3950,43 @@ export function PiecesStep({
                           strokeOpacity={0.8}
                         />
                       )}
+                      {/* owner, 7 Dec: each gap left to the operator is a place on the sheet —
+                          a red ring and its number; the program's proposals are the dashed blue */}
+                      {yourGaps(stretchLine).map((g, k) => {
+                        const on = leftPanel.gap === g.i;
+                        const mid = { x: (g.from.x + g.to.x) / 2, y: (g.from.y + g.to.y) / 2 };
+                        const r = unit * (on ? 11 : 7) + g.mm / 2;
+                        return (
+                          <g key={`yg${g.i}`} data-testid='sheet-gap'>
+                            <circle
+                              cx={mid.x}
+                              cy={vy(mid.y)}
+                              r={r}
+                              stroke={SHEET_INK.red}
+                              strokeWidth={unit * (on ? 2.2 : 1.4)}
+                            />
+                            <text
+                              x={mid.x + r + unit * 2}
+                              y={vy(mid.y) - r}
+                              fill={SHEET_INK.red}
+                              stroke='none'
+                              fontSize={unit * 12}
+                            >
+                              {k + 1}
+                            </text>
+                          </g>
+                        );
+                      })}
                       {stretchLine.gaps.flatMap((g) =>
-                        g.closed
+                        g.closed || leftPanel.gap !== g.i
                           ? []
                           : [g.from, g.to].map((p, k) => (
                               <circle
                                 key={`e${g.i}-${k}`}
                                 cx={p.x}
                                 cy={vy(p.y)}
-                                r={unit * (leftPanel.gap === g.i ? 6 : 4)}
-                                stroke={leftPanel.gap === g.i ? SHEET_INK.blue : SHEET_INK.red}
+                                r={unit * 4}
+                                stroke={SHEET_INK.blue}
                                 strokeWidth={unit * 1.5}
                               />
                             )),
