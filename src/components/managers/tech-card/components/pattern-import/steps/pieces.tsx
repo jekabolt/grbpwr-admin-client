@@ -4017,21 +4017,37 @@ export function PiecesStep({
                       {/* owner, 7 Dec: each gap left to the operator is a place on the sheet —
                           a red ring and its number; the program's proposals are the dashed blue */}
                       {yourGaps(stretchLine).map((g, k) => {
+                        // coordinator, 7 Dec: a gap is its two ends (rings of the place's
+                        // size, whatever the gap's length) and a thin dashed chord between them;
+                        // the open one heavier. A long chord carries its number at the first end
                         const on = leftPanel.gap === g.i;
-                        const mid = { x: (g.from.x + g.to.x) / 2, y: (g.from.y + g.to.y) / 2 };
-                        const r = unit * (on ? 11 : 7) + g.mm / 2;
+                        const w = unit * (on ? 2.2 : 1.2);
+                        const at =
+                          g.mm > 150
+                            ? g.from
+                            : { x: (g.from.x + g.to.x) / 2, y: (g.from.y + g.to.y) / 2 };
                         return (
-                          <g key={`yg${g.i}`} data-testid='sheet-gap'>
-                            <circle
-                              cx={mid.x}
-                              cy={vy(mid.y)}
-                              r={r}
-                              stroke={SHEET_INK.red}
-                              strokeWidth={unit * (on ? 2.2 : 1.4)}
+                          <g key={`yg${g.i}`} data-testid='sheet-gap' stroke={SHEET_INK.red}>
+                            <line
+                              x1={g.from.x}
+                              y1={vy(g.from.y)}
+                              x2={g.to.x}
+                              y2={vy(g.to.y)}
+                              strokeWidth={w * 0.7}
+                              strokeDasharray={`${unit * 4} ${unit * 3}`}
                             />
+                            {[g.from, g.to].map((p, e) => (
+                              <circle
+                                key={e}
+                                cx={p.x}
+                                cy={vy(p.y)}
+                                r={unit * (on ? 7 : 5)}
+                                strokeWidth={w}
+                              />
+                            ))}
                             <text
-                              x={mid.x + r + unit * 2}
-                              y={vy(mid.y) - r}
+                              x={at.x + unit * 9}
+                              y={vy(at.y) - unit * 6}
                               fill={SHEET_INK.red}
                               stroke='none'
                               fontSize={unit * 12}
@@ -4041,20 +4057,6 @@ export function PiecesStep({
                           </g>
                         );
                       })}
-                      {stretchLine.gaps.flatMap((g) =>
-                        g.closed || leftPanel.gap !== g.i
-                          ? []
-                          : [g.from, g.to].map((p, k) => (
-                              <circle
-                                key={`e${g.i}-${k}`}
-                                cx={p.x}
-                                cy={vy(p.y)}
-                                r={unit * 4}
-                                stroke={SHEET_INK.blue}
-                                strokeWidth={unit * 1.5}
-                              />
-                            )),
-                      )}
                       {leftPanel.mode === 'hand' &&
                         leftPanel.via.map((p, i) => (
                           <rect
@@ -4538,6 +4540,21 @@ export function PiecesStep({
             }}
             onLook={(it) => setLooking(it.key)}
           />
+          {families.length > 0 && (
+            <Button
+              variant='underline'
+              size='xs'
+              className='justify-start !text-left normal-case text-labelColor hover:text-textColor'
+              aria-pressed={tool === 'seed'}
+              disabled={!!session.busy}
+              data-testid='pieces-missing'
+              onClick={() => pickTool(tool === 'seed' ? 'pan' : 'seed')}
+            >
+              {tool === 'seed'
+                ? 'Click inside the missing piece on the sheet (Esc to stop)'
+                : 'A piece is missing from the list — click inside it on the sheet'}
+            </Button>
+          )}
           {selected?.sharedOutline && (
             <SharedOutlineDetails
               key={selected.seed}
@@ -5222,21 +5239,6 @@ export function PiecesStep({
                     );
                   })}
             </Fold>
-          )}
-          {families.length > 0 && !active && (
-            <Button
-              variant='underline'
-              size='xs'
-              className='justify-start !text-left normal-case text-labelColor hover:text-textColor'
-              aria-pressed={tool === 'seed'}
-              disabled={!!session.busy}
-              data-testid='pieces-missing'
-              onClick={() => pickTool(tool === 'seed' ? 'pan' : 'seed')}
-            >
-              {tool === 'seed'
-                ? 'Click inside the missing piece on the sheet (Esc to stop)'
-                : 'A piece is missing from the list — click inside it on the sheet'}
-            </Button>
           )}
 
           {(inputs.edits.length > 0 || hint || appliedNow || seen.notJoined) && (
