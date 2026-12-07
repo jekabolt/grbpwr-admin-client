@@ -927,7 +927,7 @@ export function validateManifest(x: unknown): ConversionManifest {
         !(isInt(b[k]) && (b[k] as number) >= 1 && (b[k] as number) <= (b[of] as number))
       )
         fail(`${p}.${k}`, `not an integer 1…${of}`);
-    for (const k of ['notchesRemoved', 'drillsRemoved', 'internalRemoved'] as const)
+    for (const k of ['notchesRemoved', 'drillsRemoved', 'internalRemoved', 'linesIgnored'] as const)
       if (
         b[k] !== undefined &&
         !(isInt(b[k]) && (b[k] as number) >= 1 && (b[k] as number) <= 10000)
@@ -1016,6 +1016,7 @@ export function validateManifest(x: unknown): ConversionManifest {
       ...(b.notchesRemoved !== undefined ? { notchesRemoved: b.notchesRemoved as number } : {}),
       ...(b.drillsRemoved !== undefined ? { drillsRemoved: b.drillsRemoved as number } : {}),
       ...(b.internalRemoved !== undefined ? { internalRemoved: b.internalRemoved as number } : {}),
+      ...(b.linesIgnored !== undefined ? { linesIgnored: b.linesIgnored as number } : {}),
       drills: b.drills as number,
       internal: b.internal as number,
       hasSeam: b.hasSeam,

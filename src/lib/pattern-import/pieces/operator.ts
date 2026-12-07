@@ -267,6 +267,19 @@ function ranksOf(run: SizeRun): number[] {
  *   set-wall  — `setWall(chain, rank)`, reaches affectedSeeds(chain);
  *   ignore    — `ignoreChain(chain)`, reaches affectedSeeds(chain).
  */
+/**
+ * The chains the operator ignored, last word per chain: «ignore this line» adds one, «follow this
+ * line» (set-wall) takes it back. Semantics drops them from every piece's content (b9, 7 Dec,
+ * MDF110: a piece's printed label read as 12 drills and 13 internal lines).
+ */
+export function ignoredChains(edits: readonly PieceEdit[]): ChainId[] {
+  const out = new Set<ChainId>();
+  for (const e of edits)
+    if (e.kind === 'ignore-line') out.add(e.chain);
+    else if (e.kind === 'set-wall') out.delete(e.chain);
+  return [...out];
+}
+
 export function wallEditsInto(
   s: PieceSession,
   edits: readonly WallPieceEdit[],

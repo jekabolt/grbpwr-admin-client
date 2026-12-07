@@ -126,7 +126,7 @@ const TOOLS = [
     'clicks from one free end to the other: a stretch the file does not draw',
   ],
   ['wall', 'follow this line', 'a drawn line the fill should treat as an outline'],
-  ['ignore', 'ignore this line', 'a line that is not an outline'],
+  ['ignore', 'ignore this line', 'a line that is not of the piece: no outline, no mark'],
   ['shared', 'line shared by sizes', 'a line printed once for several sizes of the selected piece'],
   ['lasso', 'join / split', 'join pieces, or split two pieces that touch'],
 ] as const satisfies readonly (readonly [Tool, string, string])[];
@@ -3541,7 +3541,9 @@ export function PiecesStep({
                     return;
                   }
                   void api.editPieces({ kind: 'ignore-line', chain: hit.id });
-                  setHint('line ignored — it is no wall for any piece now');
+                  setHint(
+                    'line ignored — no wall, no drill or internal line of any piece, not in the DXF',
+                  );
                   return;
                 }
                 if (tool === 'shared') {

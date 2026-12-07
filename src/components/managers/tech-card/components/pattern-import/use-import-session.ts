@@ -1394,7 +1394,9 @@ export function useImportSession(deps: {
                 e.kind === 'found-line' ||
                 e.kind === 'stretch' ||
                 e.kind === 'outline-of' ||
-                e.kind === 'stretch-open',
+                e.kind === 'stretch-open' ||
+                // the marks bound inside change with it (b9, 7 Dec)
+                e.kind === 'ignore-line',
             );
           const refreshDetails = !!sRef.current.semantics && outlineChanged;
           // the operator's journal: each «not in this piece» mark and each undo of one, as a line

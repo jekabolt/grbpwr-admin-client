@@ -3169,7 +3169,11 @@ function buildForMaterial(
     const size = unique.find((s) => s.identity === identity)?.sizes.find((z) => z.rank === rank);
     const ring = cutOf(src.cand)?.outer;
     if (!size || !ring || ring.length < 3) return undefined;
-    const walls = new Set(replacedFill(src.cand) ? [] : src.cand.walls);
+    const walls = new Set([
+      ...(replacedFill(src.cand) ? [] : src.cand.walls),
+      // the operator's ignored lines are no content of the piece (b9, 7 Dec)
+      ...(input.ignoredChains ?? []),
+    ]);
     const lines = ringContent(ring, set.chains, [], walls, PATIMPORT.snapMm)
       .inside.map((id) => set.chains[id])
       .filter((ch) => ch && (roleOf.get(ch.id) === 'internal' || roleOf.get(ch.id) === 'common'));
@@ -3287,6 +3291,30 @@ export function buildPieceSpecsDetailed(
   input: SemanticsInput,
   progress?: Progress,
 ): SemanticsDetail {
+  const ignored = new Set(input.ignoredChains ?? []);
+  if (!ignored.size) return buildWithLining(input, progress);
+  // «ignore this line» (b9, 7 Dec): an ignored chain is no piece's content — no mark binds to it
+  const families = input.families.map((f) => ({
+    ...f,
+    candidates: f.candidates.map((c) =>
+      c.inside.some((id) => ignored.has(id))
+        ? { ...c, inside: c.inside.filter((id) => !ignored.has(id)) }
+        : c,
+    ),
+  }));
+  const detail = buildWithLining({ ...input, families }, progress);
+  for (const p of detail.output.pieces) {
+    const fam = input.families.find((f) => f.seed === p.seed);
+    for (const z of [...p.sizes, ...(p.liningSizes ?? [])]) {
+      const c = fam?.candidates.find((x) => x.rank === z.rank);
+      const n = c ? new Set(c.inside.filter((id) => ignored.has(id))).size : 0;
+      if (n) z.ignoredByOperator = n;
+    }
+  }
+  return detail;
+}
+
+function buildWithLining(input: SemanticsInput, progress?: Progress): SemanticsDetail {
   const main = buildForMaterial(input, progress);
   const changed = new Set(
     input.families.filter((f) => f.candidates.some((c) => c.liningCut)).map((f) => f.seed),

@@ -21,6 +21,7 @@ export {
   snapBridge,
   startSession,
   wallEditsInto,
+  ignoredChains,
   type PieceSession,
   type WallPieceEdit,
 } from './operator';

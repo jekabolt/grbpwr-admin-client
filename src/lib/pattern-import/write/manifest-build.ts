@@ -130,6 +130,7 @@ export function manifestBlock(b: PlannedBlock, sigPts?: number): ManifestBlock {
     ...(b.size.removedByOperator?.internal
       ? { internalRemoved: b.size.removedByOperator.internal }
       : {}),
+    ...(b.size.ignoredByOperator ? { linesIgnored: b.size.ignoredByOperator } : {}),
     // GRADE P1: notches drawn as the outline, the line crossing them by the chord (not as drawn)
     ...(b.size.notches.some((n) => n.chord)
       ? { notchesChorded: b.size.notches.filter((n) => n.chord).length }

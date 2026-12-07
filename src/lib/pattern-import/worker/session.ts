@@ -157,6 +157,7 @@ import {
   markLabels,
   modelKey,
   wallEditsInto,
+  ignoredChains,
   type PieceSession,
   type WallPieceEdit,
 } from '../pieces';
@@ -2195,6 +2196,7 @@ export class Session {
         sizeMap: this.sizeMap,
         families: this.families,
         ...input,
+        ignoredChains: ignoredChains(this.pieceWallEdits),
         pieceOverrides,
         fileAllowance,
         traced: this.traced(),

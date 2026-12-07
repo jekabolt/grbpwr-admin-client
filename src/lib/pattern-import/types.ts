@@ -2131,6 +2131,8 @@ export type PieceSizeSpec = {
    * answered `none`), per kind — recorded (D5), counted in the manifest. Absent = none.
    */
   removedByOperator?: Partial<Record<GradeCountFeature, number>>;
+  /** Lines inside this size's outline the operator ignored («ignore this line»). Absent = none. */
+  ignoredByOperator?: number;
   /** SHAPE-KINK: stretches of this size's outline straightened (D5). Absent = as drawn. */
   kinks?: KinkRecord[];
 };
@@ -2160,6 +2162,11 @@ export type ManifestContinuity = Pick<ContinuityRecord, 'edges' | 'verdict'>;
 export type ContinuityGeometry = { edges: { pts: PtMm[][]; chainLines: PtMm[][] }[] };
 
 export type SemanticsInput = {
+  /**
+   * Chains the operator ignored («ignore this line», pieces/operator.ts ignoredChains): no piece
+   * binds a mark to them and G28 does not count them inside. Absent = none.
+   */
+  ignoredChains?: ChainId[];
   sheet: Sheet;
   set: ChainSet;
   run: SizeRun;
@@ -2994,6 +3001,8 @@ export type ManifestBlock = {
   notchesRemoved?: number;
   drillsRemoved?: number;
   internalRemoved?: number;
+  /** Lines inside the outline the operator ignored («ignore this line»): no mark is bound to them. */
+  linesIgnored?: number;
   drills: number;
   internal: number;
   hasSeam: boolean;
