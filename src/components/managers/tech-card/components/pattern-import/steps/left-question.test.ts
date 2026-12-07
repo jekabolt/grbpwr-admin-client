@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PieceCandidate, PieceFamily } from 'lib/pattern-import/types';
 import { notOfferedWords } from './outline-reasons';
-import { foundShare, leftQuestion, rowWords } from './pieces-left';
+import { leftQuestion, rowWords } from './pieces-left';
 import { apartRows } from './sizes-apart';
 
 describe('the blue line not offered (b9 а)', () => {
@@ -86,26 +86,6 @@ describe('a row of the list says what tells it apart (coordinator, 7 Dec)', () =
   });
   it('nothing found', () => {
     expect(rowWords(cand({ outcome: 'refused' }))).toBe('no closed outline · nothing found');
-  });
-});
-
-describe('item 6: how much of its line a size found', () => {
-  const cand = (over: Partial<PieceCandidate>) => ({ areaMm2: 0, ...over }) as PieceCandidate;
-  const square = (side: number) => [
-    { x: 0, y: 0 },
-    { x: side, y: 0 },
-    { x: side, y: side },
-    { x: 0, y: side },
-  ];
-  it('found ink over the nearest closed perimeter', () => {
-    const family = {
-      candidates: [cand({ rank: 2, outcome: 'closed', outer: square(250) })],
-    } as unknown as PieceFamily;
-    const line = { foundMm: 250, gaps: [] } as unknown as PieceCandidate['stretchLine'];
-    expect(foundShare(cand({ rank: 1, outcome: 'leak', stretchLine: line }), family)).toBe(0.25);
-  });
-  it('nothing closed to compare with', () => {
-    expect(foundShare(cand({ rank: 1, outcome: 'leak' }))).toBeNull();
   });
 });
 

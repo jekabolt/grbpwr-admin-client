@@ -105,17 +105,6 @@ export function rowWords(c: PieceCandidate, family?: PieceFamily): string {
   return wrongWords(c)[0];
 }
 
-/**
- * How much of its line a size with no closed outline found: its found ink over the perimeter of
- * the nearest closed size of the piece (the denominator of the row's «383 mm of ~2.5 m»). Null when
- * nothing closed is near to compare with.
- */
-export function foundShare(c: PieceCandidate, family?: PieceFamily): number | null {
-  const whole = nearestClosedPerimeter(c, family);
-  if (!whole) return null;
-  return Math.min(1, (c.stretchLine?.foundMm ?? 0) / whole);
-}
-
 const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
 /**
@@ -200,15 +189,26 @@ function Tool({ a, busy }: { a: LeftAction; busy: boolean }) {
   );
 }
 
-/** How a size chip of a row is drawn (item 6): red dashed waits, blue the operator's, black read. */
-function chipTone(
-  r: LadderRow,
-  open: boolean,
-): { tone: 'error' | 'attention' | 'default'; dashed: boolean } {
-  if (open) return { tone: 'error', dashed: true };
-  if (r.state === 'built' || r.state === 'as-drawn' || r.state === 'absent')
-    return { tone: 'attention', dashed: false };
-  return { tone: 'default', dashed: false };
+type ChipLook = {
+  tone: 'error' | 'attention' | 'default';
+  dashed: boolean;
+  className?: string;
+  key: string;
+};
+
+/**
+ * How a size chip of a row is drawn (item 6; coordinator, 7 Dec): red dashed waits; blue solid is
+ * closed by an action of the operator on the print, a shape or a copy; blue dashed is written as
+ * drawn, not checked; grey struck through is not in this piece; black is read from the print.
+ */
+function chipLook(r: LadderRow, open: boolean): ChipLook {
+  if (open) return { tone: 'error', dashed: true, key: 'waits for you' };
+  if (r.state === 'as-drawn')
+    return { tone: 'attention', dashed: true, key: 'as drawn — not checked' };
+  if (r.state === 'built') return { tone: 'attention', dashed: false, key: 'closed by you' };
+  if (r.state === 'absent')
+    return { tone: 'default', dashed: false, className: 'line-through', key: 'not in this piece' };
+  return { tone: 'default', dashed: false, key: 'read' };
 }
 
 /** A size that does not wait, in words, for the row it was clicked in. */
@@ -327,10 +327,13 @@ export function PiecesLeft({
                   {ladder.map((r) => {
                     const open = waits.has(r.rank);
                     const x = group.find((g) => g.candidate.rank === r.rank);
+                    const look = chipLook(r, open);
                     return (
                       <Chip
                         key={r.rank}
-                        {...chipTone(r, open)}
+                        tone={look.tone}
+                        dashed={look.dashed}
+                        className={look.className}
                         selected={
                           (!!it && it.candidate.rank === r.rank) || (!!q && q.rank === r.rank)
                         }
@@ -371,6 +374,26 @@ export function PiecesLeft({
           );
         })}
       </ul>
+      {/* the key: only the kinds of chip the list shows */}
+      <span className='px-2 pb-1' data-testid='left-key'>
+        <ChipRow>
+          {[
+            ...new Map(
+              rows.flatMap(({ family, group }) => {
+                const waits = new Set(group.map((x) => x.candidate.rank));
+                return ladderRows(family, ranks, labelOf).map((r) => {
+                  const l = chipLook(r, waits.has(r.rank));
+                  return [l.key, l] as const;
+                });
+              }),
+            ).values(),
+          ].map((l) => (
+            <Chip key={l.key} tone={l.tone} dashed={l.dashed} className={l.className} nonForm>
+              {l.key}
+            </Chip>
+          ))}
+        </ChipRow>
+      </span>
     </div>
   );
 }

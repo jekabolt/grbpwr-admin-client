@@ -6,7 +6,6 @@ import { rowPlace } from './left-place';
 import { SharedOutlineDetails } from './shared-outline-review';
 import {
   PiecesLeft,
-  foundShare,
   PiecesPlaceWindow,
   piecesLeft,
   undoWords,
@@ -3199,10 +3198,10 @@ export function PiecesStep({
           ];
         })()
       : [];
-    // item 6 (coordinator, 7 Dec — palto: 9 of 13 sizes closed by shape): where little of the
-    // size's line was found, the neighbour size's shape is the second answer, not under the fold
-    const share = foundShare(c, it.family);
-    const shapeSecond = shape.length > 0 && !c.mergeOpen && (share == null || share < 0.5);
+    // item 6 (coordinator, 7 Dec — palto: 9 of 13 sizes closed by shape): the neighbour size's
+    // shape is the second answer when what the program proposes on its own does not close the size
+    // (gaps left to the operator, or no found line); a size its proposals close keeps it folded
+    const shapeSecond = shape.length > 0 && !c.mergeOpen && (!line || yourGaps(line).length > 0);
     const first = shapeSecond ? [...build, pen].filter((a) => a.main).slice(0, 1) : [];
     return [
       ...joinUndo,
