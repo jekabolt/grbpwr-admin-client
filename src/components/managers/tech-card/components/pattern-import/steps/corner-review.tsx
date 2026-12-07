@@ -359,6 +359,20 @@ function CornerEditor({
       </div>
     );
   if (!base || !issue || !at) return null;
+  // b9, Leah 7 Dec: a size cut exactly as another size takes no place edit — mend that size
+  const copiedFrom = place ? c.operatorLine?.outlineOf : undefined;
+  const copiedLabel =
+    copiedFrom != null
+      ? api.session.sizes?.run.sizes.find((s) => s.rank === copiedFrom)?.label ?? `#${copiedFrom}`
+      : null;
+  const hideTools = toolsHidden || copiedFrom != null;
+  // the place edits of this size the worker did not lay (corner.ts applyPlaceEdits)
+  const notLaid = place ? c.placeRefused ?? [] : [];
+  const savedState = api.session.busy
+    ? 'saving'
+    : notLaid.some((r) => r.edit === editIndex)
+      ? 'refused'
+      : 'saved';
   const result = gestures.length ? checked : raw;
   const busy = !result;
   // the place window shows the tools in its own column
@@ -536,6 +550,40 @@ function CornerEditor({
           and does not scroll the panel, so buttons under it were out of reach on a short window */}
       {portal(
         <div data-review-actions className='grid gap-2'>
+          {copiedFrom != null && (
+            <div role='alert' data-testid='place-copied' className='grid gap-1'>
+              <p className='font-bold'>{`This size is cut exactly as size ${copiedLabel} — mend size ${copiedLabel}, or undo that first.`}</p>
+              <Button
+                variant='secondary'
+                size='xs'
+                disabled={!!api.session.busy}
+                onClick={() =>
+                  send([
+                    ...api.inputs.edits,
+                    { kind: 'outline-of', seed: c.seed, rank: c.rank, from: null },
+                  ])
+                }
+              >
+                {`Undo the outline of size ${copiedLabel}`}
+              </Button>
+            </div>
+          )}
+          {notLaid.length > 0 && !api.session.busy && (
+            <div role='alert' data-testid='place-not-laid' className='grid gap-1'>
+              {notLaid.map((r) => (
+                <div key={r.edit} className='flex flex-wrap items-center gap-2'>
+                  <p className='font-bold text-error'>{`Not saved — ${r.error}`}</p>
+                  <Button
+                    variant='secondary'
+                    size='xs'
+                    onClick={() => send(api.inputs.edits.filter((_, i) => i !== r.edit))}
+                  >
+                    remove this edit
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
           {(!place || routeMode || manual) && refused ? (
             // b9, 7 Dec (A4): a preview that cannot be saved says so, marks where on the picture,
             // and says what to do — not a plain line where the hint was
@@ -587,7 +635,7 @@ function CornerEditor({
           )}
           <div className='flex flex-wrap gap-2'>
             {/* a place shows one tool at a time: the others step aside while it is open (b9 A) */}
-            {!(place && (routeMode || toolsHidden)) && (
+            {!(place && (routeMode || hideTools)) && (
               <Button
                 variant='secondary'
                 size='xs'
@@ -613,7 +661,7 @@ function CornerEditor({
                   : 'Adjust corner points'}
               </Button>
             )}
-            {!(place && (pointsOpen || toolsHidden)) && (
+            {!(place && (pointsOpen || hideTools)) && (
               <Button
                 variant='secondary'
                 size='xs'
@@ -647,10 +695,11 @@ function CornerEditor({
             )}
             {editIndex >= 0 && (
               <>
-                {windowed && (
+                {windowed && savedState !== 'refused' && (
                   <p role='status' data-testid='saved-before' className='font-bold'>
-                    Saved ✓ — your edit on this size is in the outline. The blue line here is a new
-                    proposal for what is left.
+                    {savedState === 'saving'
+                      ? 'Saving…'
+                      : 'Saved ✓ — your edit on this size is in the outline. The blue line here is a new proposal for what is left.'}
                   </p>
                 )}
                 <Button variant='secondary' size='xs' onClick={undo}>

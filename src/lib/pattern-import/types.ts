@@ -1267,6 +1267,26 @@ export type PieceCandidate = {
    * PDF: marked in the DXF (pieces/operator-cut `unconfirmedStretches`).
    */
   operatorPatches?: PtMm[][];
+  /**
+   * 5a: the operator's place edits on this size that did not lie on the outline when the pieces
+   * were made again (pieces/ink-contour/corner `applyPlaceEdits`): `edit` = index in the edits,
+   * `error` = the worker's reason (the first), or that an earlier edit on the size was refused.
+   * Absent = every place edit lay. The window says «Saved ✓» only for an edit not listed here.
+   */
+  placeRefused?: { edit: number; error: string }[];
+  /**
+   * A `merge` edit left this size open (pieces/edits, GRADE P2 rule unchanged): `part` = the joined
+   * part with no closed line in this size (`no-outline`: none drawn in it, `leak`: open, `repair`:
+   * closed only by its own grade); `headClosed` = the size of the piece the outline was joined to
+   * was closed before the join; `ring` = that part's own outline here, when it had one. Said on
+   * the size instead of the general «could not confirm» (b9/b3, Leah 7 Dec).
+   */
+  mergeOpen?: {
+    part: SeedId;
+    why: 'no-outline' | 'leak' | 'repair';
+    headClosed: boolean;
+    ring?: PtMm[];
+  };
   /** A locally accepted edit on an outline which still has faults. Review only. */
   operatorSection?: import('./pieces/ink-contour/corner').OperatorSection;
   /**

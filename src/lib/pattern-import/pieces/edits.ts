@@ -214,12 +214,32 @@ export const applyPieceEdits: ApplyPieceEditsFn = (families, edits, ctx) => {
         }
         // GRADE P2: a size repaired from its own family's grade is proven for that piece only — the
         // union would carry its filled holes unmarked: the merged size is open again
-        if (
-          cs.some(
-            (c) => !c || c.outer.length < 3 || c.outcome === 'leak' || c.rankFrom === 'repair',
-          )
-        ) {
-          cands.push({ ...base, seed: head.seed, outcome: 'leak', outer: [] });
+        const why = (c: PieceCandidate | undefined) =>
+          !c || c.outer.length < 3
+            ? 'no-outline'
+            : c.outcome === 'leak'
+              ? 'leak'
+              : c.rankFrom === 'repair'
+                ? 'repair'
+                : null;
+        const open = cs.findIndex((c) => why(c) != null);
+        if (open >= 0) {
+          // the part that kept it open, said on the size (the head's own state is not the reason)
+          const at = cs.findIndex((c, i) => i > 0 && why(c) != null);
+          const k = at >= 0 ? at : open;
+          const part = cs[k];
+          cands.push({
+            ...base,
+            seed: head.seed,
+            outcome: 'leak',
+            outer: [],
+            mergeOpen: {
+              part: parts[k].seed,
+              why: why(part)!,
+              headClosed: why(cs[0]) == null && cs[0]?.outcome === 'closed',
+              ...(part && part.outer.length >= 3 ? { ring: part.outer } : {}),
+            },
+          });
           continue;
         }
         const walls = [...new Set(cs.flatMap((c) => c!.walls))];

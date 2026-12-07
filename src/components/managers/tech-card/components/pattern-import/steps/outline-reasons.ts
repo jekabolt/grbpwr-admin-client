@@ -65,6 +65,13 @@ export function outlineLocations(issues: Fault[], ring: readonly PtMm[]): Review
 /** Explain the first documented reason that this size has no closed cut. */
 /** `onPieces`: said on the pieces step itself — no «close it on the pieces step» (b9, 7 Dec A5). */
 export function leakReason(c: PieceCandidate, onPieces = false): string {
+  // b9/b3 (Leah 7 Dec): a size opened by a join says so, not the general «could not confirm»
+  if (c.mergeOpen)
+    return c.mergeOpen.why === 'no-outline'
+      ? 'This piece was joined with an outline that has no line in this size.'
+      : c.mergeOpen.why === 'repair'
+        ? 'This piece was joined with an outline closed in this size only by its own grade.'
+        : 'This piece was joined with an outline that has no closed line in this size.';
   const why = c.gradeHint?.refusals[0] ?? c.gradeTryWhy?.[0];
   if (why === 'not-bracketed')
     return onPieces

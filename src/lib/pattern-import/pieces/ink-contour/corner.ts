@@ -716,6 +716,9 @@ export function replayCornerChoices(
 
 type CornerEdit = Extract<PieceEdit, { kind: 'corner' }>;
 
+/** A place edit after one the worker refused on the same size. */
+export const EARLIER_REFUSED = 'Not applied: an earlier edit on this size was refused.';
+
 /**
  * 5a: the operator's edits made at a place (`baseKind: 'place'`), laid in order on the outline as
  * decided — after the corner choices and the acceptances, so a place on an accepted outline edits
@@ -732,22 +735,43 @@ export function applyPlaceEdits(
   pages: GuardPage[],
   edits: readonly PieceEdit[],
 ): PieceFamily[] {
-  const place = edits.filter((e): e is CornerEdit => e.kind === 'corner' && e.baseKind === 'place');
+  const place = edits.flatMap<{ e: CornerEdit; at: number }>((e, at) =>
+    e.kind === 'corner' && e.baseKind === 'place' ? [{ e, at }] : [],
+  );
   if (!place.length) return families;
   return families.map((f) => {
     let changed = false;
     const candidates = f.candidates.map((c) => {
       let next = c;
-      for (const edit of place) {
+      const refused: { edit: number; error: string }[] = [];
+      for (const { e: edit, at } of place) {
         if (edit.seed !== c.seed || edit.rank !== c.rank) continue;
+        // the first edit that no longer lies stops the size's list (order and meaning unchanged);
+        // every edit from it on is said, the first with the worker's reason (b9, 7 Dec: Leah 00)
+        if (refused.length) {
+          refused.push({ edit: at, error: EARLIER_REFUSED });
+          continue;
+        }
         if (
           (edit.printed && !edit.expectedPatch?.length) ||
           (edit.gestures?.length &&
             (!edit.expectedPatch?.length || !edit.expectedResultPatch?.length))
-        )
-          break;
+        ) {
+          refused.push({ edit: at, error: 'The edit was saved without its proposal.' });
+          continue;
+        }
         const preview = previewCorner(next, sheet, set, run, edit, pages);
-        if (preview.error || !preview.points || !preview.patch || preview.localOnly) break;
+        if (preview.error || !preview.points || !preview.patch || preview.localOnly) {
+          refused.push({
+            edit: at,
+            error:
+              preview.error ??
+              (preview.localOnly
+                ? 'The edit keeps only part of the outline here.'
+                : 'The edit gives no outline here.'),
+          });
+          continue;
+        }
         const { operatorAccepted: _, ...rest } = next;
         next = {
           ...rest,
@@ -756,6 +780,7 @@ export function applyPlaceEdits(
           operatorPatches: [...(next.operatorPatches ?? []), preview.patch],
         };
       }
+      if (refused.length) next = { ...next, placeRefused: refused };
       if (next !== c) changed = true;
       return next;
     });

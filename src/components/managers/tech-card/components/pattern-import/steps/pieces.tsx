@@ -641,6 +641,14 @@ export function PiecesStep({
   // that anything was saved; reopened, the next place's blue line read «not saved» beside «undo».
   // A corner edit (a mended line or section) that lands says so here, under the list, by its size.
   const editsSeen = useRef(api.inputs.edits);
+  // the corner edit just sent, said only once the worker has made the pieces with it: «Saved ✓»
+  // when it lay, its reason when it did not (b9, Leah 00 7 Dec: «Saved» over an edit refused)
+  const [sent, setSent] = useState<{
+    at: number;
+    seed: number;
+    rank: number;
+    local: boolean;
+  } | null>(null);
   useEffect(() => {
     const was = editsSeen.current;
     const now = api.inputs.edits;
@@ -648,14 +656,29 @@ export function PiecesStep({
     if (now === was || now.length <= was.length) return;
     const e = now[now.length - 1];
     if (e.kind !== 'corner' || was.includes(e)) return;
-    const size = session.sizes?.run.sizes.find((z) => z.rank === e.rank)?.label ?? `#${e.rank}`;
-    setHint(
-      `Saved ✓ — piece ${markOf.get(e.seed) ?? e.seed}, size ${size}: ${
-        e.acceptLocal ? 'your section' : 'your line'
-      } is in the outline. The row shows what is left; undo is here.`,
-    );
+    setSent({ at: now.length - 1, seed: e.seed, rank: e.rank, local: !!e.acceptLocal });
+    setHint('Saving…');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api.inputs.edits]);
+  useEffect(() => {
+    if (!sent || session.busy) return;
+    const c = session.pieces?.families
+      .find((f) => f.seed === sent.seed)
+      ?.candidates.find((x) => x.rank === sent.rank);
+    const size =
+      session.sizes?.run.sizes.find((z) => z.rank === sent.rank)?.label ?? `#${sent.rank}`;
+    const piece = markOf.get(sent.seed) ?? sent.seed;
+    const no = c?.placeRefused?.find((r) => r.edit === sent.at);
+    setHint(
+      no
+        ? `Not saved — piece ${piece}, size ${size}: ${no.error} Remove the edit in its window.`
+        : `Saved ✓ — piece ${piece}, size ${size}: ${
+            sent.local ? 'your section' : 'your line'
+          } is in the outline. The row shows what is left; undo is here.`,
+    );
+    setSent(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sent, session.busy, session.pieces]);
   // the lasso armed by «one piece»: it joins the parts drawn around, it does not split
   const [lassoJoin, setLassoJoin] = useState(false);
   // the lasso armed by «two parts»: a loop round ONE part; round both is asked again, never joined
@@ -2099,6 +2122,26 @@ export function PiecesStep({
     ];
     return z.length > 1 ? ` · applied to sizes ${z.join(', ')}` : '';
   };
+  /** What a join did to the piece's sizes: those it opened (closed before), before / after. */
+  const joinOpened = (f: PieceFamily) => {
+    const cs = f.candidates.filter((c) => isExp(c.rank));
+    const now = cs.filter((c) => c.outcome === 'closed').length;
+    const opened = cs.filter((c) => c.mergeOpen?.headClosed).length;
+    return { opened, was: now + opened, now, of: cs.length };
+  };
+  /** Undo a join by its joined part: the merge leaves the list, the part is left out again. */
+  const undoJoin = (part: number) =>
+    api.dispatch({
+      type: 'piece-edits',
+      edits: [
+        ...inputs.edits.filter(
+          (e) =>
+            !(e.kind === 'merge' && e.seeds.includes(part)) &&
+            !(e.kind === 'not-a-piece' && e.seed === part),
+        ),
+        { kind: 'not-a-piece', seed: part },
+      ],
+    });
   /** The quiet line's undo: every edit of the last answer, newest first. */
   const undoApplied = () => {
     const a = seen.applied;
@@ -2918,7 +2961,28 @@ export function PiecesStep({
         : [];
     // b9, 7 Dec: a leak keeps no pair of free ends — no «draw the missing stretch» on it; the two
     // actions that lose a shape sit under «or» (stage 3 mockup)
+    // b9 (Leah 7 Dec): a size a join opened starts with what the join did and its undo — not with
+    // «use the outline of size M» on every size the join opened
+    const joinUndo: LeftAction[] = c.mergeOpen
+      ? (() => {
+          pen.main = false;
+          for (const b of build) b.main = false;
+          const { opened, was, now, of } = joinOpened(it.family);
+          return [
+            {
+              label: 'Undo the join',
+              testid: 'left-undo-join',
+              main: true,
+              note: opened
+                ? `Joining this outline to piece ${nameOf(seed)} opened ${plural(opened, 'size')} that were closed (was ${was} of ${of}, now ${now} of ${of}).`
+                : `Piece ${nameOf(seed)} was joined with an outline that has no closed line in this size.`,
+              onClick: () => void undoJoin(c.mergeOpen!.part),
+            },
+          ];
+        })()
+      : [];
     return [
+      ...joinUndo,
       ...build,
       pen,
       // a refused size has no outline to close: a drawn stretch cannot say which line is it
@@ -4624,7 +4688,6 @@ export function PiecesStep({
                             key={x.label}
                             variant='secondary'
                             size='sm'
-                            data-suggested={i === 0 || undefined}
                             data-join={x.host ?? undefined}
                             disabled={!!session.busy || seen.committing > 0}
                             onPointerEnter={() =>
@@ -4636,7 +4699,6 @@ export function PiecesStep({
                                 ? answerJoin([{ it: quizNow, host: x.host }])
                                 : quizAnswer(x.yes)
                             }
-                            className={cn(i === 0 && 'border-textColor')}
                           >
                             {x.label}
                           </Button>
@@ -4897,6 +4959,13 @@ export function PiecesStep({
                   {appliedNow.hosts ? joinedSizes(appliedNow.hosts) : ''} ·
                 </Text>
               )}
+              {appliedNow?.hosts && (
+                <JoinOpenedNote
+                  families={families.filter((f) => appliedNow.hosts!.includes(f.seed))}
+                  of={joinOpened}
+                  nameOf={nameOf}
+                />
+              )}
               {(inputs.edits.length > 0 || appliedNow) && (
                 <Button
                   variant='underline'
@@ -5034,5 +5103,37 @@ export function PiecesStep({
         </Panel>
       }
     />
+  );
+}
+
+/** b9 (Leah 7 Dec): said at once after «part of piece N» when the join opened closed sizes. */
+function JoinOpenedNote({
+  families,
+  of,
+  nameOf,
+}: {
+  families: PieceFamily[];
+  of: (f: PieceFamily) => { opened: number; was: number; now: number; of: number };
+  nameOf: (seed: number) => string;
+}) {
+  return (
+    <>
+      {families.map((f) => {
+        const n = of(f);
+        if (!n.opened) return null;
+        return (
+          <Text
+            key={f.seed}
+            size='micro'
+            component='span'
+            role='alert'
+            className='font-bold'
+            data-testid='join-opened'
+          >
+            {`Joining this outline to piece ${nameOf(f.seed)} opened ${n.opened} size${n.opened === 1 ? '' : 's'} that were closed (was ${n.was} of ${n.of}, now ${n.now} of ${n.of}). Undo the join:`}
+          </Text>
+        );
+      })}
+    </>
   );
 }

@@ -14,6 +14,7 @@ import { samples } from '../guard/geometry';
 import type { GuardPage } from '../guard/pdf-ink';
 import {
   applyPlaceEdits,
+  EARLIER_REFUSED,
   previewCorner,
   replayCornerChoices,
   type CornerSelection,
@@ -193,7 +194,33 @@ describe('5a: an outline edited at a place', () => {
     expect(replayCornerChoices(base, sheet, set, run, [], [e])).toEqual(base);
     const stale = { ...e, expectedBaseKey: 'stale' };
     const [kept] = applyPlaceEdits(family(base), sheet, set, run, [], [stale]);
-    expect(kept.candidates[0]).toBe(base);
+    const { placeRefused, ...rest } = kept.candidates[0];
+    expect(rest).toEqual(base);
+    // b9, Leah 00 (7 Dec): a refused edit is said with the worker's reason, not shown as saved
+    expect(placeRefused).toEqual([{ edit: 0, error: expect.stringMatching(/changed/) }]);
+  });
+
+  it('after a refused edit the later ones on the size are named as not applied; order unchanged', () => {
+    const s = atPlace(select(true));
+    const e = placeEdit(base, s);
+    const stale = { ...e, expectedBaseKey: 'stale' };
+    const other = { kind: 'absent-size', seed: 99, rank: 0, reason: 'not-in-piece' } as const;
+    const [kept] = applyPlaceEdits(
+      family(base),
+      sheet,
+      set,
+      run,
+      [],
+      [other as unknown as PieceEdit, stale, e],
+    );
+    expect(kept.candidates[0].operatorCorner).toBe(base.operatorCorner);
+    expect(kept.candidates[0].placeRefused).toEqual([
+      { edit: 1, error: expect.stringMatching(/changed/) },
+      { edit: 2, error: EARLIER_REFUSED },
+    ]);
+    // the same edit alone lies, and nothing is said
+    const [laid] = applyPlaceEdits(family(base), sheet, set, run, [], [e]);
+    expect(laid.candidates[0].placeRefused).toBeUndefined();
   });
 
   it('a size derived from its neighbours has no place to edit', () => {
