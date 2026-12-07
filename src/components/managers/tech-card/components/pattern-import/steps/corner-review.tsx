@@ -16,6 +16,7 @@ import {
   withOutlineAcceptance,
 } from 'lib/pattern-import/pieces/accept-outline';
 import type { Fault } from 'lib/pattern-import/pieces/guard/geometry';
+import type { GuardVerdict } from 'lib/pattern-import/pieces/guard';
 import { absentActions } from 'lib/pattern-import/pieces/absent-size';
 import type { CornerDraft, ImportSessionApi } from '../use-import-session';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
@@ -34,6 +35,8 @@ type Props = {
    * `baseKind: 'place'`.
    */
   place?: PtMm;
+  /** The place window's picture across, mm (36 unless the place lies in a gap of the print). */
+  placeWidthMm?: number;
   /** Where the edits go (the place window: `api.editPlace`); default: the piece edits. */
   commit?: (edits: PieceEdit[]) => void;
   /** The place window's right column: the tools and their status are rendered there. */
@@ -106,6 +109,7 @@ function CornerEditor({
   onLeave,
   draftKey,
   place,
+  placeWidthMm,
   commit,
   actionsSlot,
   windowed,
@@ -161,12 +165,8 @@ function CornerEditor({
     !place && !section && !c.cornerBase && c.outcome === 'closed' && c.guard?.status === 'held';
   const onFill = (fill && both) || fillOnly;
   // a place: the outline as written, with the guard's remarks it carries (shown, not asked)
-  const written = place ? placeOutline(c) : undefined;
-  const placeGuard = c.operatorAccepted?.guard ?? c.guard;
   const base = place
-    ? written && placeGuard
-      ? { points: written, guard: placeGuard }
-      : undefined
+    ? placeBase(c)
     : section ?? (onFill && c.guard ? { points: c.outer, guard: c.guard } : c.cornerBase);
   const faultIssue = place ? undefined : base?.guard.issues[issueIndex] ?? base?.guard.issues[0];
   const issue = faultIssue ?? (place ? { kind: 'place' as const, at: place } : undefined);
@@ -779,7 +779,7 @@ function CornerEditor({
       <OutlineCanvas
         legendOutside={windowed}
         fileInk={!!place}
-        issueWidthMm={place ? 36 : undefined}
+        issueWidthMm={place ? placeWidthMm ?? 36 : undefined}
         sheet={api.session.sheet}
         renderPage={api.outlinePage}
         sizeLayers={sizeLayers}
@@ -830,6 +830,25 @@ function CornerEditor({
  * and whether the picture marks the moved section or the chosen points. The reason is the
  * check's own sentence; nothing here decides whether it can be saved.
  */
+/**
+ * The outline a place window edits: the size as written, with the guard's remarks when it has any.
+ * An outline the operator closed (a stretch, «use the outline of size M», as drawn) on a size whose
+ * fill leaked carries no guard — its window still draws the cut (owner, 7 Dec, palto P03_L: «нет
+ * канваса — нечего править»: the picture was empty, the legend alone).
+ */
+export function placeBase(c: PieceCandidate): { points: PtMm[]; guard: GuardVerdict } | undefined {
+  const points = placeOutline(c);
+  if (!points) return undefined;
+  return {
+    points,
+    guard: c.operatorAccepted?.guard ?? c.guard ?? { status: 'not-judged', issues: [] },
+  };
+}
+
+/** The place window's picture across: 36 mm, or the whole gap of the print the place lies in,
+ *  whichever side of it the place is, with 18 mm of print beyond each end. */
+export const placeWidthMm = (gapMm: number | undefined) => 36 + 2 * (gapMm ?? 0);
+
 export function refusalWords(
   error: string,
   dragged: boolean,

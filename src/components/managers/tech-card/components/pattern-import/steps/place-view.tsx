@@ -23,7 +23,7 @@ import { segNearest } from 'lib/pattern-import/pieces/geom';
 import type { ImportSessionApi } from '../use-import-session';
 import { Fold, Panel } from '../ui-bits';
 import { SHEET_INK } from '../sheet-viewport';
-import { CornerReview } from './corner-review';
+import { CornerReview, placeWidthMm } from './corner-review';
 import { linesNear } from './line-pick';
 import { cn } from 'lib/utility';
 import { remarkLines } from './outline-reasons';
@@ -430,7 +430,7 @@ export function PlaceWindow({
         title={p ? `${p.piece} · size ${p.size} · spot ${index + 1} of ${n}` : 'spot'}
         aside={
           <Text size='micro' variant='label' component='span'>
-            picture = 36 mm
+            {`picture = ${Math.round(placeWidthMm(p?.issue ? undefined : p?.gapMm))} mm`}
           </Text>
         }
         bodyClassName='flex min-h-0 flex-col gap-2 overflow-y-auto p-2'
@@ -442,7 +442,7 @@ export function PlaceWindow({
             candidate={c}
             {...(p.issue
               ? { initialIssue: p.issue.index, relatedIssues: p.issue.related }
-              : { place: p.at })}
+              : { place: p.at, placeWidthMm: placeWidthMm(p.gapMm) })}
             commit={commit}
             actionsSlot={slot}
             windowed
