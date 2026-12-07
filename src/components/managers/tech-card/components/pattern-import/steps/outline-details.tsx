@@ -10,6 +10,7 @@ import type { Fault } from 'lib/pattern-import/pieces/guard/geometry';
 import type { ImportSessionApi } from '../use-import-session';
 import { Panel, SplitStage, useQuizSlot } from '../ui-bits';
 import { bboxOf } from 'lib/pattern-import/pieces/geom';
+import { heldOpened } from 'lib/pattern-import/pieces/stretch';
 import { outlineReference } from './outline-reference';
 import { CornerReview } from './corner-review';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
@@ -300,12 +301,17 @@ function ReviewWithoutBase({
     (e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank,
   );
   const reference = outlineReference(c, row.family, api.session.sizes?.run);
+  // owner, 7 Dec («зачем это»): on a HELD size the blue «possible size strokes» read as the program
+  // proposing something, though the size is read and nothing is offered — they show only once the
+  // operator opened the size to build it from its strokes (stretch-open); open sizes keep them
+  const held = c.outcome === 'closed' && (c.guard ?? c.cornerBase?.guard)?.status === 'held';
+  const fragments = held && !heldOpened(c, api.inputs.edits) ? undefined : c.printedFragments;
   const context =
     (reference ? bboxOf(reference.points) : undefined) ??
     (c.outer.length ? c.bbox : undefined) ??
     seed?.face?.box ??
     row.family.printedSearchBox ??
-    (c.printedFragments?.length ? bboxOf(c.printedFragments.flat()) : undefined) ??
+    (fragments?.length ? bboxOf(fragments.flat()) : undefined) ??
     (seed ? { minX: seed.at.x, maxX: seed.at.x, minY: seed.at.y, maxY: seed.at.y } : undefined);
   const reason = c.gradeDetail || (c.outcome === 'leak' ? leakReason(c) : row.reason);
   return (
@@ -352,10 +358,8 @@ function ReviewWithoutBase({
           after={reference?.points}
           afterClosed={!!reference}
           referenceLabel={reference?.name}
-          printedFragments={c.printedFragments}
-          startWithSource={
-            !before.length && !reference && !sizeLayers && !c.printedFragments?.length
-          }
+          printedFragments={fragments}
+          startWithSource={!before.length && !reference && !sizeLayers && !fragments?.length}
           context={context}
         />
       )}

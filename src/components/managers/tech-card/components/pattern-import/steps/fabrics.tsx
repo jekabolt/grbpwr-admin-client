@@ -61,7 +61,7 @@ function evidenceLine(ev: readonly FabricEvidence[]): string {
     );
   }
   if (ai) parts.push('AI');
-  return parts.join(' · ') || 'nothing named: main fabric by default';
+  return parts.join(' · ') || 'cut from main fabric — nothing else named';
 }
 
 /** One question of the step: the pieces it is about, its words, why it is asked (the hover). */
@@ -285,8 +285,10 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
         }));
       case 'no-fabric':
       case 'refused':
+        // coordinator, 7 Dec: the answer must not read like the fabric's own column heading — two
+        // buttons «MAIN FABRIC» on one screen, and the wrong one was pressed
         return card.scopes.slice(0, 3).map((s) => ({
-          label: short(s.label),
+          label: `cut from ${short(s.label)}`,
           title: `cut from ${s.label}`,
           run: () => tickAll(s.scopeKey, sds),
         }));

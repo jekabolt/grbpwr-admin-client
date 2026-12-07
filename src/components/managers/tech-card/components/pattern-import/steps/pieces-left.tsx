@@ -76,8 +76,13 @@ function wrongWords(c: PieceCandidate): string[] {
  */
 export function rowWords(c: PieceCandidate): string {
   if (c.outcome === 'leak' || c.outcome === 'refused') {
-    const n = c.stretchLine?.strokes.length ?? 0;
-    return `no closed outline · ${n ? `${n} ${n === 1 ? 'stroke' : 'strokes'} found` : 'nothing found'}`;
+    // coordinator, 7 Dec: the length of the size's found line and its open gaps, not a stroke count
+    const line = c.stretchLine;
+    if (!line || line.foundMm <= 0) return 'no closed outline · nothing found';
+    const mm = line.foundMm;
+    const len = mm >= 1000 ? `${(mm / 1000).toFixed(1)} m` : `${Math.round(mm)} mm`;
+    const open = line.gaps.filter((g) => !g.closed).length;
+    return `no closed outline · ${len} of its line found${open ? `, ${open} ${open === 1 ? 'gap' : 'gaps'}` : ''}`;
   }
   return wrongWords(c)[0];
 }

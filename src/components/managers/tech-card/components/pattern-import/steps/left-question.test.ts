@@ -49,10 +49,20 @@ describe('the «left» card asks one question per kind of row', () => {
 
 describe('a row of the list says what tells it apart (coordinator, 7 Dec)', () => {
   const cand = (over: Partial<PieceCandidate>) => ({ areaMm2: 0, ...over }) as PieceCandidate;
-  it('strokes found', () => {
-    const line = { strokes: [{}, {}, {}] } as unknown as PieceCandidate['stretchLine'];
+  it('the length found and its open gaps', () => {
+    const gap = (closed: boolean) => ({ closed: closed ? {} : undefined });
+    const line = {
+      foundMm: 2380,
+      gaps: [gap(false), gap(false), gap(true)],
+    } as unknown as PieceCandidate['stretchLine'];
     expect(rowWords(cand({ outcome: 'leak', stretchLine: line }))).toBe(
-      'no closed outline · 3 strokes found',
+      'no closed outline · 2.4 m of its line found, 2 gaps',
+    );
+  });
+  it('under a metre in mm', () => {
+    const line = { foundMm: 412.4, gaps: [] } as unknown as PieceCandidate['stretchLine'];
+    expect(rowWords(cand({ outcome: 'leak', stretchLine: line }))).toBe(
+      'no closed outline · 412 mm of its line found',
     );
   });
   it('nothing found', () => {
