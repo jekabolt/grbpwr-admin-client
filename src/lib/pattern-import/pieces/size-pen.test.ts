@@ -49,6 +49,10 @@ describe('stage 3: show me the line of size N', () => {
       0, 1,
     ]);
     expect(dashPen(style(9, null), '4')).toBeUndefined();
+    // a period with a trailing zero pair (Tansy) still lights its own strokes
+    const zs = [style(1, [9.88, 1.06, 0.35, 1.06, 0, 0])];
+    const z = penPick({ chains: [line(0, 1, 0), line(1, 1, 10)] }, zs, [{ id: 0, d: 0 }], '4')!;
+    expect(z.chains.sort()).toEqual([0, 1]);
   });
 
   it('a rhythm of sub-paths (one PDF style for all sizes): the look of the clicked line', () => {

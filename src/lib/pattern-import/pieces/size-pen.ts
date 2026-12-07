@@ -31,8 +31,10 @@ export type PenPick = {
 /** The pen of a dashed PDF stroke, as a legend key of `size` (printed-dash `pen`). */
 export function dashPen(style: Style, size: string): PrintedDash | undefined {
   if (!style.dash?.length || style.fill || !style.strokeRgb) return undefined;
+  // the key keeps the stroke's own period length: `polygonPen` compares it to raw style dashes and
+  // skips a key of another length (Tansy, 8 Dec: [9.88, 1.06, 0.35, 1.06, 0, 0] lit no line at all
+  // when its trailing zero pair was trimmed off the key)
   const dash = style.dash.map((x) => (x < 0.02 ? 0 : x));
-  while (dash.length > 2 && !dash.at(-1) && !dash.at(-2)) dash.splice(-2);
   return { size, dash, width: style.widthMm };
 }
 
