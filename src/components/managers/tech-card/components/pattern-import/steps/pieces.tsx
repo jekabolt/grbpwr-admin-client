@@ -4019,13 +4019,10 @@ export function PiecesStep({
                       {yourGaps(stretchLine).map((g, k) => {
                         // coordinator, 7 Dec: a gap is its two ends (rings of the place's
                         // size, whatever the gap's length) and a thin dashed chord between them;
-                        // the open one heavier. A long chord carries its number at the first end
+                        // the open one heavier; its number at the first end
                         const on = leftPanel.gap === g.i;
                         const w = unit * (on ? 2.2 : 1.2);
-                        const at =
-                          g.mm > 150
-                            ? g.from
-                            : { x: (g.from.x + g.to.x) / 2, y: (g.from.y + g.to.y) / 2 };
+                        const at = g.from;
                         return (
                           <g key={`yg${g.i}`} data-testid='sheet-gap' stroke={SHEET_INK.red}>
                             <line
