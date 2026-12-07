@@ -45,7 +45,7 @@ export function stretchEdit(
   pts: PtMm[],
   source: Extract<PieceEdit, { kind: 'stretch' }>['source'],
   by: 'operator' | 'program',
-  extra: { chain?: number; ofRank?: number } = {},
+  extra: { chain?: number; ofRank?: number; of?: string[] } = {},
 ): PieceEdit {
   return {
     kind: 'stretch',
@@ -58,6 +58,7 @@ export function stretchEdit(
     source,
     by,
     ...(extra.chain != null ? { chain: extra.chain } : {}),
+    ...(extra.of?.length ? { of: extra.of } : {}),
     ...(extra.ofRank != null ? { ofRank: extra.ofRank } : {}),
   };
 }
@@ -67,6 +68,24 @@ const SOURCE_WORD: Record<Extract<PieceEdit, { kind: 'stretch' }>['source'], str
   straight: 'a straight line',
   hand: 'drawn by hand',
   size: 'in the shape of another size',
+};
+
+/**
+ * Whose print a path of several chains runs along (6f, 7 Dec): «the print of sizes 80, 88 and the
+ * common line». Undefined for one chain (the words stay «along a printed line»).
+ */
+export function printOf(of: readonly string[] | undefined): string | undefined {
+  if (!of?.length) return undefined;
+  const sizes = of.filter((w) => w !== 'common');
+  const parts = [
+    ...(sizes.length ? [`${sizes.length > 1 ? 'sizes' : 'size'} ${sizes.join(', ')}`] : []),
+    ...(of.includes('common') ? ['the common line'] : []),
+  ];
+  return `the print of ${parts.join(' and ')}`;
+}
+const sourceWords = (e: { source: keyof typeof SOURCE_WORD; of?: string[] }) => {
+  const of = printOf(e.of);
+  return e.source === 'print' && of ? `along ${of}` : SOURCE_WORD[e.source];
 };
 
 /** The edits «accept all found» makes: the line itself, then every open gap the program proposes. */
@@ -79,6 +98,7 @@ export function acceptAllEdits(line: FoundLine): PieceEdit[] {
       out.push(
         stretchEdit(line, g, g.proposal.pts, g.proposal.source, 'program', {
           chain: g.proposal.chain,
+          of: g.proposal.of,
         }),
       );
   return out;
@@ -156,7 +176,7 @@ export function StretchChoice({
                 <Text size='micro' component='span'>
                   {`${k + 1} · ${d.kind === 'crosses' ? 'crosses itself' : 'turns back'} · ${
                     d.part.gap != null
-                      ? `on gap ${d.part.gap + 1} (${SOURCE_WORD[line.gaps[d.part.gap].closed!.source]})`
+                      ? `on gap ${d.part.gap + 1} (${sourceWords(line.gaps[d.part.gap].closed!)})`
                       : 'on the found strokes'
                   }`}
                 </Text>
@@ -280,7 +300,7 @@ export function StretchChoice({
                 data-testid={`stretch-gap-${g.i + 1}`}
                 onClick={() => toGap(g)}
               >
-                {`closed · ${m(g.mm)} · ${SOURCE_WORD[g.closed!.source]}${g.closed!.by === 'program' ? ' (proposed)' : ''} ✓`}
+                {`closed · ${m(g.mm)} · ${sourceWords(g.closed!)}${g.closed!.by === 'program' ? ' (proposed)' : ''} ✓`}
               </Button>
             ))}
         </span>
@@ -304,7 +324,7 @@ export function StretchChoice({
       {gap.closed ? (
         <>
           <Text size='micro' component='p' data-testid='stretch-gap-done'>
-            {`Closed ${SOURCE_WORD[gap.closed.source]}${
+            {`Closed ${sourceWords(gap.closed)}${
               gap.closed.by === 'program'
                 ? ', proposed by the program, accepted by you'
                 : ', drawn by you'
@@ -409,7 +429,9 @@ export function StretchChoice({
             <>
               <Text size='micro' component='p' data-testid='stretch-proposal'>
                 {gap.proposal.source === 'print'
-                  ? 'A printed line runs between the ends (dashed blue).'
+                  ? `A printed line runs between the ends (dashed blue)${
+                      printOf(gap.proposal.of) ? `, along ${printOf(gap.proposal.of)}` : ''
+                    }.`
                   : 'A straight line (dashed blue).'}
               </Text>
               <Button
@@ -431,6 +453,7 @@ export function StretchChoice({
                         ]),
                     stretchEdit(line, gap, gap.proposal!.pts, gap.proposal!.source, 'program', {
                       chain: gap.proposal!.chain,
+                      of: gap.proposal!.of,
                     }),
                   ])
                 }

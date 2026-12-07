@@ -1259,6 +1259,8 @@ export type PieceCandidate = {
       source: 'print' | 'straight' | 'hand' | 'size';
       by: 'operator' | 'program';
       mm: number;
+      /** A printed path of several chains: whose print, in order (StretchEdit.of). */
+      of?: string[];
     }[];
   };
   /**
@@ -1782,6 +1784,11 @@ export type PieceEdit =
       source: 'print' | 'straight' | 'hand' | 'size';
       by: 'operator' | 'program';
       chain?: ChainId;
+      /**
+       * A printed path of several chains (6f, 7 Dec): whose print it runs along, in order — size
+       * labels and 'common' — for the list of stretches and the manifest. Absent on one chain.
+       */
+      of?: string[];
       ofRank?: number;
       undo?: true;
     }
@@ -3035,7 +3042,7 @@ export type ManifestPiece = {
     foundMm: number;
     /** Strokes the operator removed from the line; absent = none. */
     strokesOut?: number;
-    stretches: { source: string; by: string; mm: number }[];
+    stretches: { source: string; by: string; mm: number; of?: string[] }[];
   }[];
   /** L13: the half is drawn, its fold line the block's mirror line — the card cuts it on the fold. */
   halfFold?: true;

@@ -44,7 +44,7 @@ export type StretchGap = {
    * from end to end (`print`), else a straight line when the neighbour's shape is straight there.
    * None when two printed lines would do, or when the gap bends (a corner) — the operator draws it.
    */
-  proposal?: { source: 'print' | 'straight'; pts: PtMm[]; chain?: ChainId };
+  proposal?: { source: 'print' | 'straight'; pts: PtMm[]; chain?: ChainId; of?: string[] };
   /** A proposal the ring could not take (it turned back or crossed on this stretch): not shown. */
   refused?: 'print' | 'straight';
   /** Printed lines found from end to end (0, 1 or more). */
@@ -362,13 +362,32 @@ export function foundLine(
   // b9, 7 Dec (palto 22/72): the program proposes no stretch the ring cannot take — a printed line
   // that turns back or crosses itself, or the outline, on its own stretch. The gap stays the
   // operator's. The other open gaps are tried as straight chords, as `stretchCrosses` does.
+  const takes = (g: StretchGap, pts: readonly PtMm[]) =>
+    !stretchDefects(out, g, pts).some((d) => d.part.gap === g.i);
   out.gaps = gaps.map((g) =>
-    !g.closed &&
-    g.proposal &&
-    stretchDefects(out, g, g.proposal.pts).some((d) => d.part.gap === g.i)
+    !g.closed && g.proposal && !takes(g, g.proposal.pts)
       ? { ...g, proposal: undefined, refused: g.proposal.source }
       : g,
   );
+  // 6f, 7 Dec (palto piece 5/72: a 40 mm gap across a corner printed once, as size 80's tail, the
+  // common line and size 88's line): where nothing is proposed, one printed path of several chains
+  // joined end to end within the size's own blank — only when it is the one such path and the ring
+  // takes it. Never in place of a proposal already made; the operator accepts it or not.
+  const whose = (id: ChainId) => {
+    const cls = set.classes.find((k) => k.chains?.includes(id));
+    if (cls?.role === 'common') return 'common';
+    return run.sizes.find((z) => z.classId === cls?.id)?.label ?? '?';
+  };
+  out.gaps = out.gaps.map((g) => {
+    if (g.closed || g.proposal) return g;
+    // only the paths the ring takes count: one is proposed, two are «2 printed lines» (6f, (A))
+    const paths = printedPaths(set.chains, g.from, g.to, joinMm, offPath(set, named)).filter((p) =>
+      takes(g, p.pts),
+    );
+    if (paths.length !== 1) return g;
+    const of = paths[0].chains.map(whose).filter((w, i, l) => w !== l[i - 1]);
+    return { ...g, proposal: { source: 'print' as const, pts: paths[0].pts, of } };
+  });
   return out;
 }
 
@@ -439,6 +458,114 @@ function printedAcross(
     out.push({ chain: ch.id, pts: s.pts });
   }
   return out;
+}
+
+/**
+ * Chains no path may use, unless the operator named them: the ignored ones (an 'ignore' class) and
+ * the ones that are nobody's print — in no size class and not the common line (6f, 7 Dec).
+ */
+export function offPath(
+  set: Pick<ChainSet, 'classes' | 'chains'>,
+  named: ReadonlySet<ChainId>,
+): Set<ChainId> {
+  const print = new Set<ChainId>();
+  const ignored = new Set<ChainId>();
+  for (const k of set.classes)
+    for (const id of k.chains ?? [])
+      (k.role === 'size' || k.role === 'common'
+        ? print
+        : k.role === 'ignore'
+          ? ignored
+          : null
+      )?.add(id);
+  const out = new Set<ChainId>();
+  for (const ch of set.chains)
+    if (!named.has(ch.id) && (ignored.has(ch.id) || !print.has(ch.id))) out.add(ch.id);
+  return out;
+}
+
+/** At most this many printed chains in one path across a gap. */
+const PATH_MAX_CHAINS = 4;
+
+/**
+ * Printed paths of two or more chains from one end of a gap to the other (6f, 7 Dec): a chain that
+ * passes `from` within the size's own blank, followed to one of its ends; there a chain whose end
+ * lies within the same blank, followed through; … until a chain passes `to` within the blank. The
+ * class is not asked. Paths that lie on one another (the same print drawn twice) are one.
+ */
+export function printedPaths(
+  chains: ChainSet['chains'],
+  from: PtMm,
+  to: PtMm,
+  joinMm: number,
+  skip: ReadonlySet<ChainId>,
+): { chains: ChainId[]; pts: PtMm[] }[] {
+  const reach = d2(from, to) + 2 * joinMm;
+  const lo = { x: Math.min(from.x, to.x) - reach, y: Math.min(from.y, to.y) - reach };
+  const hi = { x: Math.max(from.x, to.x) + reach, y: Math.max(from.y, to.y) + reach };
+  const near = chains.filter(
+    (ch) =>
+      !skip.has(ch.id) &&
+      ch.pts.length >= 2 &&
+      d2(ch.pts[0], ch.pts[ch.pts.length - 1]) > 1e-6 &&
+      ch.pts.some((p) => p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y),
+  );
+  const nearest = (pts: readonly PtMm[], p: PtMm) => {
+    let best = { d: Infinity, i: 0, q: pts[0] };
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const h = segNearest(p, pts[i], pts[i + 1]);
+      if (h.d < best.d) best = { d: h.d, i, q: h.q };
+    }
+    return best;
+  };
+  const found: { chains: ChainId[]; pts: PtMm[] }[] = [];
+  // walk on from `at` (index `i` on chain `ch`, the point `q`) towards its end `dir`
+  const walk = (
+    ch: (typeof near)[number],
+    i: number,
+    q: PtMm,
+    dir: 1 | -1,
+    ids: ChainId[],
+    acc: PtMm[],
+  ) => {
+    const tail = dir === 1 ? ch.pts.slice(i + 1) : ch.pts.slice(0, i + 1).reverse();
+    // does this chain reach `to` on the way? On the first chain that is a one-chain path
+    // (`printedAcross`'s), not this search's: that way stops there
+    const t = nearest(ch.pts, to);
+    const ahead = dir === 1 ? t.i >= i : t.i <= i;
+    if (t.d <= joinMm && ahead) {
+      if (ids.length >= 2) {
+        const mid =
+          dir === 1 ? ch.pts.slice(i + 1, t.i + 1) : ch.pts.slice(t.i + 1, i + 1).reverse();
+        found.push({ chains: ids, pts: [...acc, q, ...mid, t.q, to] });
+      }
+      return;
+    }
+    if (ids.length >= PATH_MAX_CHAINS) return;
+    const end = tail.length ? tail[tail.length - 1] : q;
+    // the joint is the next chain's end: this chain's end is dropped, else two ends a hair apart
+    // turn the path back on itself there (palto 5/72: 1261's end and 1264's, 0.01 mm)
+    const path = [...acc, q, ...tail].slice(0, -1);
+    for (const nx of near) {
+      if (ids.includes(nx.id)) continue;
+      const n = nx.pts.length - 1;
+      if (d2(nx.pts[0], end) <= joinMm) walk(nx, 0, nx.pts[0], 1, [...ids, nx.id], path);
+      else if (d2(nx.pts[n], end) <= joinMm) walk(nx, n, nx.pts[n], -1, [...ids, nx.id], path);
+    }
+  };
+  for (const ch of near) {
+    const a = nearest(ch.pts, from);
+    if (a.d > joinMm) continue;
+    walk(ch, a.i, a.q, 1, [ch.id], [from]);
+    walk(ch, a.i, a.q, -1, [ch.id], [from]);
+  }
+  // one print drawn twice is one path: every point of one within the blank of the other
+  const on = (p: PtMm, pts: readonly PtMm[]) => nearest(pts, p).d <= joinMm;
+  const distinct: typeof found = [];
+  for (const f of found)
+    if (!distinct.some((g) => f.pts.every((p) => on(p, g.pts)) && g.pts.every((p) => on(p, f.pts))))
+      distinct.push({ ...f, pts: f.pts.filter((p, i, l) => !i || d2(p, l[i - 1]) > 1e-6) });
+  return distinct;
 }
 
 /**
@@ -656,6 +783,7 @@ export function applyStretches(
             source: g.closed!.source,
             by: g.closed!.by,
             mm: Math.round(len(g.closed!.pts)),
+            ...(g.closed!.of?.length ? { of: g.closed!.of.slice() } : {}),
           })),
         },
       };

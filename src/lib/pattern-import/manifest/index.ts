@@ -844,7 +844,14 @@ export function validateManifest(x: unknown): ConversionManifest {
               : {}),
             stretches: (r.stretches as Record<string, unknown>[]).flatMap((s) =>
               s && isStr(s.source) && isStr(s.by) && typeof s.mm === 'number'
-                ? [{ source: s.source, by: s.by, mm: s.mm }]
+                ? [
+                    {
+                      source: s.source,
+                      by: s.by,
+                      mm: s.mm,
+                      ...(Array.isArray(s.of) && s.of.every(isStr) ? { of: s.of as string[] } : {}),
+                    },
+                  ]
                 : [],
             ),
           },
