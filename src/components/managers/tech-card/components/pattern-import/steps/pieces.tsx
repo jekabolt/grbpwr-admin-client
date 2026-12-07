@@ -634,6 +634,25 @@ export function PiecesStep({
     lastFocus.current = focus;
   }, [focus]);
   const [hint, setHint] = useState<string | null>(null);
+  // b9 / owner, Leah 7 Dec: the place window closes on «save» and the list came back with no word
+  // that anything was saved; reopened, the next place's blue line read «not saved» beside «undo».
+  // A corner edit (a mended line or section) that lands says so here, under the list, by its size.
+  const editsSeen = useRef(api.inputs.edits);
+  useEffect(() => {
+    const was = editsSeen.current;
+    const now = api.inputs.edits;
+    editsSeen.current = now;
+    if (now === was || now.length <= was.length) return;
+    const e = now[now.length - 1];
+    if (e.kind !== 'corner' || was.includes(e)) return;
+    const size = session.sizes?.run.sizes.find((z) => z.rank === e.rank)?.label ?? `#${e.rank}`;
+    setHint(
+      `Saved ✓ — piece ${markOf.get(e.seed) ?? e.seed}, size ${size}: ${
+        e.acceptLocal ? 'your section' : 'your line'
+      } is in the outline. The row shows what is left; undo is here.`,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api.inputs.edits]);
   // the lasso armed by «one piece»: it joins the parts drawn around, it does not split
   const [lassoJoin, setLassoJoin] = useState(false);
   // the lasso armed by «two parts»: a loop round ONE part; round both is asked again, never joined

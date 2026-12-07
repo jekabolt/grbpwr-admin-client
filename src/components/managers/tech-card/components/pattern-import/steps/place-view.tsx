@@ -28,6 +28,7 @@ import { linesNear } from './line-pick';
 import { cn } from 'lib/utility';
 import { remarkLines } from './outline-reasons';
 import { answersOnPiece } from './grade-reask';
+import { SAVE_WORDS, useSaving } from './use-saving';
 
 type Session = ImportSessionApi['session'];
 
@@ -397,6 +398,11 @@ export function PlaceWindow({
     ? placeOutline(c) ?? (p?.issue ? (c.operatorSection ?? c.cornerBase)?.points : undefined)
     : undefined;
   const busy = !!api.session.busy;
+  // «keep it» answers the click at once, like the editor's save (b9, Leah 7 Dec); a new place
+  // (the caller moves on) clears it
+  const keep = useSaving(busy, api.inputs.edits);
+  const keepClear = keep.clear;
+  useEffect(() => keepClear(), [p?.key, keepClear]);
   const reasks = p
     ? answersOnPiece(api.session.semantics?.gradeAsks, api.inputs.gradeAnswers, p.seed)
     : 0;
@@ -486,12 +492,25 @@ export function PlaceWindow({
             variant={issueMode && proposal.ok ? 'secondary' : 'main'}
             size='sm'
             className='justify-center'
-            disabled={!p || busy}
+            disabled={!p || busy || keep.saving}
             data-testid='place-keep'
-            onClick={() => p && onKeep(p)}
+            onClick={() => {
+              if (!p) return;
+              keep.start();
+              onKeep(p);
+            }}
           >
-            {issueMode ? 'Keep the outline now (red)' : 'the cut is right — keep it'}
+            {keep.saving
+              ? 'Saving…'
+              : issueMode
+                ? 'Keep the outline now (red)'
+                : 'the cut is right — keep it'}
           </Button>
+          {keep.state && keep.state !== 'saving' && (
+            <Text size='micro' component='p' role='status' data-testid='keep-state'>
+              {SAVE_WORDS[keep.state]}
+            </Text>
+          )}
         </span>
         {ring && p && (
           <span className='flex flex-col gap-1'>

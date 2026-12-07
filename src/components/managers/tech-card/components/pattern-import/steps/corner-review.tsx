@@ -20,6 +20,7 @@ import { absentActions } from 'lib/pattern-import/pieces/absent-size';
 import type { CornerDraft, ImportSessionApi } from '../use-import-session';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
 import { guardLabels, outlineLocations } from './outline-reasons';
+import { SAVE_WORDS, useSaving } from './use-saving';
 
 type Props = {
   api: ImportSessionApi;
@@ -120,6 +121,8 @@ function CornerEditor({
   );
   const send = (edits: PieceEdit[]) =>
     commit ? commit(edits) : void api.dispatch({ type: 'piece-edits', edits });
+  // the click answers at once: «Saving…» until the worker has laid the edit (b9, Leah 7 Dec)
+  const save = useSaving(!!api.session.busy, api.inputs.edits);
   const section = c.operatorSection;
   const [fill, setFill] = useState(saved?.fill ?? section?.baseKind === 'fill');
   const [issueIndex, setIssueIndex] = useState(saved?.issueIndex ?? initialIssue);
@@ -437,10 +440,12 @@ function CornerEditor({
       return;
     }
     setAcceptPreview(false);
+    save.start();
     send(withOutlineAcceptance(api.inputs.edits, acceptEdit));
   };
   const confirm = () => {
-    if (!enabled || !proposal || !result) return;
+    if (!enabled || !proposal || !result || save.saving) return;
+    save.start();
     send([
       ...api.inputs.edits,
       {
@@ -641,9 +646,17 @@ function CornerEditor({
               </Button>
             )}
             {editIndex >= 0 && (
-              <Button variant='secondary' size='xs' onClick={undo}>
-                Undo saved edit
-              </Button>
+              <>
+                {windowed && (
+                  <p role='status' data-testid='saved-before' className='font-bold'>
+                    Saved ✓ — your edit on this size is in the outline. The blue line here is a new
+                    proposal for what is left.
+                  </p>
+                )}
+                <Button variant='secondary' size='xs' onClick={undo}>
+                  Undo the saved edit
+                </Button>
+              </>
             )}
           </div>
           {draftSaved && (
@@ -689,14 +702,21 @@ function CornerEditor({
               </Button>
             )}
             {!primaryOut && (!place || ((routeMode || manual) && enabled)) && (
-              <Button variant='main' size='xs' disabled={!enabled || previewing} onClick={confirm}>
-                {place
-                  ? 'Save the mended line'
-                  : result?.localOnly
-                    ? 'Save section'
-                    : windowed
-                      ? 'Use the suggested line'
-                      : 'Confirm outline'}
+              <Button
+                variant='main'
+                size='xs'
+                disabled={!enabled || previewing || save.saving}
+                onClick={confirm}
+              >
+                {save.saving
+                  ? 'Saving…'
+                  : place
+                    ? 'Save the mended line'
+                    : result?.localOnly
+                      ? 'Save section'
+                      : windowed
+                        ? 'Use the suggested line'
+                        : 'Confirm outline'}
               </Button>
             )}
             {/* in the window «the cut is right — keep it» is this same edit: one button, not two */}
@@ -704,10 +724,14 @@ function CornerEditor({
               <Button
                 variant={previewing ? 'main' : 'secondary'}
                 size='xs'
-                disabled={!acceptEdit || !!api.session.busy}
+                disabled={!acceptEdit || !!api.session.busy || save.saving}
                 onClick={acceptCurrent}
               >
-                {previewing ? 'Accept this outline' : 'Accept current outline'}
+                {save.saving
+                  ? 'Saving…'
+                  : previewing
+                    ? 'Accept this outline'
+                    : 'Accept current outline'}
               </Button>
             )}
             {previewing && (
@@ -721,6 +745,11 @@ function CornerEditor({
               </Button>
             )}
           </div>
+          {save.state && save.state !== 'saving' && (
+            <p role='status' data-testid='save-state' className='font-bold'>
+              {SAVE_WORDS[save.state]}
+            </p>
+          )}
           {!acceptEdit && !place && !windowed && (
             <p role='note'>{whyNotAcceptable(c, acceptKind)}</p>
           )}
@@ -733,15 +762,17 @@ function CornerEditor({
             variant='main'
             size='sm'
             className='justify-center'
-            disabled={previewing}
+            disabled={previewing || save.saving}
             data-testid='place-use-suggested'
             onClick={confirm}
           >
-            {toolOn
-              ? 'Save the mended line'
-              : result?.localOnly
-                ? 'Save section'
-                : 'Use the suggested line (blue)'}
+            {save.saving
+              ? 'Saving…'
+              : toolOn
+                ? 'Save the mended line'
+                : result?.localOnly
+                  ? 'Save section'
+                  : 'Use the suggested line (blue)'}
           </Button>,
           primarySlot,
         )}

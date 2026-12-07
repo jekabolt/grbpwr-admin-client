@@ -1039,14 +1039,17 @@ function WizardBody({
                         <AutoAnswerContext.Provider value={autoAnswer}>
                           <LikelyContext.Provider value={likelyCtx}>
                             <SkipQuizContext.Provider value={skipHas ? skipQuiz : null}>
-                              {session.busy ? (
-                                // the last picture the run has, dimmed and out of reach while it works
-                                <div className='h-full opacity-40' inert aria-hidden>
-                                  {body}
-                                </div>
-                              ) : (
-                                body
-                              )}
+                              {/* the last picture the run has, dimmed and out of reach while it
+                                  works. One wrapper in both states: a wrapper only while busy
+                                  remounted the step on every run, and a place window closed on its
+                                  own «save», its «Saving…» and «Saved ✓» never seen (Leah, 7 Dec). */}
+                              <div
+                                className={session.busy ? 'h-full opacity-40' : 'contents'}
+                                inert={!!session.busy}
+                                aria-hidden={session.busy ? true : undefined}
+                              >
+                                {body}
+                              </div>
                             </SkipQuizContext.Provider>
                           </LikelyContext.Provider>
                         </AutoAnswerContext.Provider>
