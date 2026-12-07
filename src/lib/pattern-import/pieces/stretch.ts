@@ -464,7 +464,24 @@ export type LineDefect = { kind: RingDefect['kind']; at: PtMm; part: LinePart };
 export function lineDefects(line: FoundLine): LineDefect[] {
   const r = lineRingParts(line);
   if (!r) return [];
-  return ringDefects(r.pts).map((d) => {
+  // one place, one row: crossings between neighbouring edges are the same knot (palto 22/72: a
+  // stroke laid out and back crosses its two neighbours twice each — four pairs, one place)
+  const knots: RingDefect[] = [];
+  const found = ringDefects(r.pts).sort(
+    (a, b) => a.at - b.at || (a.kind === 'crosses' && b.kind === 'crosses' ? a.other - b.other : 0),
+  );
+  for (const d of found) {
+    const k = knots.at(-1);
+    if (
+      d.kind === 'crosses' &&
+      k?.kind === 'crosses' &&
+      Math.abs(d.at - k.at) <= 1 &&
+      Math.abs(d.other - k.other) <= 1
+    )
+      continue;
+    knots.push(d);
+  }
+  return knots.map((d) => {
     const i = d.kind === 'crosses' && r.parts[d.other].gap != null ? d.other : d.at;
     return { kind: d.kind, at: r.pts[i], part: r.parts[i] };
   });

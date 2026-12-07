@@ -252,6 +252,25 @@ describe('«участок» on palto 22/72 (b9, 7 Dec): a closed line that is n
     expect(d.some((x) => x.kind === 'turns-back')).toBe(true);
   });
 
+  it('a stroke laid out and back through two points is one place, not four crossings', () => {
+    const f = family(dashes(ring76, gaps));
+    const line = foundLine(f, f.candidates[0] as PieceCandidate, set, run, [])!;
+    const g = line.gaps.find((g) => !g.bends)!;
+    // palto 22/72 run 4: E, a cross-stroke 1.5 mm back, E again
+    const e = { x: (g.from.x + g.to.x) / 2, y: g.from.y };
+    const x1 = { x: e.x - 1.5, y: e.y + 0.6 };
+    const x2 = { x: e.x - 1.2, y: e.y + 0.75 };
+    const accept: PieceEdit = { kind: 'found-line', seed: 22, rank: 0, key: line.key };
+    const got = applyStretches([f], set, run, [
+      accept,
+      ...closeAll(line, [g.from, e, x1, x2, e, g.to]),
+    ])[0].candidates[0];
+    expect(got.operatorCorner).toBeUndefined();
+    const d = lineDefects(got.stretchLine!);
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ kind: 'crosses', part: { gap: g.i } });
+  });
+
   it('the program does not propose a printed line the ring cannot take; a clean one it does', () => {
     const line = (pts: PtMm[]) => {
       const s = { ...set, chains: [{ id: 7, pts }] } as unknown as typeof set;
