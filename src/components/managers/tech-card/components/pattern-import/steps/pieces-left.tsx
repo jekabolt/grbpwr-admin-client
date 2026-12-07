@@ -399,6 +399,14 @@ export function PiecesLeft({
   );
 }
 
+const hasOutline = (c: PieceCandidate) => !!(placeOutline(c) ?? c.operatorSection ?? c.cornerBase);
+
+/**
+ * The simplified place window (owner OK, 8 Dec): a size with an outline to look at opens straight
+ * in the window, not in a card that asks to look at it — unless a join opened it (its undo first).
+ */
+export const lookFirst = (c: PieceCandidate) => !c.mergeOpen && hasOutline(c);
+
 /** The open size's question and its answers, inside its piece's row (the card accepted earlier). */
 function LeftAsk({
   it,
@@ -418,7 +426,7 @@ function LeftAsk({
   place: ReactNode;
 }) {
   const c = it.candidate;
-  const canLook = !!(placeOutline(c) ?? c.operatorSection ?? c.cornerBase);
+  const canLook = hasOutline(c);
   const q = leftQuestion(c, labelOf(c.rank));
   // the two answers: «look at it» for a held outline, else the main action (the join's undo first
   // when a join opened the size), then the next one; the rest are folded

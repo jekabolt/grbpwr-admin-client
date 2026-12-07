@@ -7,6 +7,7 @@ import { SharedOutlineDetails } from './shared-outline-review';
 import {
   PiecesLeft,
   PiecesPlaceWindow,
+  lookFirst,
   piecesLeft,
   undoWords,
   type LeftAction,
@@ -4591,6 +4592,8 @@ export function PiecesStep({
                 setSel(it.family.seed);
                 setRank(it.candidate.rank);
                 if (!closing) goPlace(it, 0);
+                // a size with an outline opens straight in the place window (owner, 8 Dec)
+                if (!closing && lookFirst(it.candidate)) setLooking(it.key);
               }}
               onLook={(it) => setLooking(it.key)}
             />
