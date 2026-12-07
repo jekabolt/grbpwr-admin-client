@@ -20,7 +20,7 @@ import type { GuardVerdict } from 'lib/pattern-import/pieces/guard';
 import { absentActions } from 'lib/pattern-import/pieces/absent-size';
 import type { CornerDraft, ImportSessionApi } from '../use-import-session';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
-import { guardLabels, outlineLocations } from './outline-reasons';
+import { guardLabels, notOfferedWords, outlineLocations } from './outline-reasons';
 import { SAVE_WORDS, useSaving } from './use-saving';
 
 type Props = {
@@ -55,6 +55,9 @@ type Props = {
    * «keep the outline now», outside the tools — the editor renders that button into this slot.
    */
   primarySlot?: HTMLElement | null;
+  /** The window's place for what was saved or refused (mockup: above the answers, not in the
+   *  folded tools). */
+  statusSlot?: HTMLElement | null;
   /** Tells the window whether a blue proposal is drawn and whether it can be saved (A2). */
   onProposal?: (shown: boolean, ok: boolean) => void;
 };
@@ -116,6 +119,7 @@ function CornerEditor({
   toolsHidden,
   onTool,
   primarySlot,
+  statusSlot,
   onProposal,
 }: Props & { draftKey: string }) {
   const saved = api.inputs.cornerDrafts?.[draftKey];
@@ -377,6 +381,18 @@ function CornerEditor({
   const busy = !result;
   // the place window shows the tools in its own column
   const portal = (node: React.ReactNode) => (actionsSlot ? createPortal(node, actionsSlot) : node);
+  const toStatus = (node: React.ReactNode) => (statusSlot ? createPortal(node, statusSlot) : node);
+  // place-panel mockup: in the window each tool is a line of the folded list with one line of what
+  // it does
+  const toolNote = (label: string, note: string) =>
+    windowed ? (
+      <span className='flex flex-col items-start'>
+        <span className='underline'>{label}</span>
+        <span className='normal-case text-labelColor'>{note}</span>
+      </span>
+    ) : (
+      label
+    );
   const choose = (p: PtMm) => {
     setMiss(null);
     if (routeMode) {
@@ -549,53 +565,62 @@ function CornerEditor({
       {/* what the operator decides with comes before the canvas: the wheel over the canvas zooms
           and does not scroll the panel, so buttons under it were out of reach on a short window */}
       {portal(
-        <div data-review-actions className='grid gap-2'>
-          {copiedFrom != null && (
-            <div role='alert' data-testid='place-copied' className='grid gap-1'>
-              <p className='font-bold'>{`This size is cut exactly as size ${copiedLabel} — mend size ${copiedLabel}, or undo that first.`}</p>
-              <Button
-                variant='secondary'
-                size='xs'
-                disabled={!!api.session.busy}
-                onClick={() =>
-                  send([
-                    ...api.inputs.edits,
-                    { kind: 'outline-of', seed: c.seed, rank: c.rank, from: null },
-                  ])
-                }
-              >
-                {`Undo the outline of size ${copiedLabel}`}
-              </Button>
-            </div>
-          )}
-          {notLaid.length > 0 && !api.session.busy && (
-            <div role='alert' data-testid='place-not-laid' className='grid gap-1'>
-              {notLaid.map((r) => (
-                <div key={r.edit} className='flex flex-wrap items-center gap-2'>
-                  <p className='font-bold text-error'>{`Not saved — ${r.error}`}</p>
-                  <Button
-                    variant='secondary'
-                    size='xs'
-                    onClick={() => send(api.inputs.edits.filter((_, i) => i !== r.edit))}
-                  >
-                    remove this edit
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
+        // in the window the wrappers step aside (contents): its tools are siblings of the window's
+        // own («shared by sizes»), so «Adjust corner points» can be the last of them (b9 г)
+        <div data-review-actions className={windowed ? 'contents' : 'grid gap-2'}>
+          {copiedFrom != null &&
+            toStatus(
+              <div role='alert' data-testid='place-copied' className='grid gap-1'>
+                <p className='font-bold'>{`This size is cut exactly as size ${copiedLabel} — mend size ${copiedLabel}, or undo that first.`}</p>
+                <Button
+                  variant='secondary'
+                  size='xs'
+                  disabled={!!api.session.busy}
+                  onClick={() =>
+                    send([
+                      ...api.inputs.edits,
+                      { kind: 'outline-of', seed: c.seed, rank: c.rank, from: null },
+                    ])
+                  }
+                >
+                  {`Undo the outline of size ${copiedLabel}`}
+                </Button>
+              </div>,
+            )}
+          {notLaid.length > 0 &&
+            !api.session.busy &&
+            toStatus(
+              <div role='alert' data-testid='place-not-laid' className='grid gap-1'>
+                {notLaid.map((r) => (
+                  <div key={r.edit} className='flex flex-wrap items-center gap-2'>
+                    <p className='font-bold text-error'>{`Not saved — ${r.error}`}</p>
+                    <Button
+                      variant='secondary'
+                      size='xs'
+                      onClick={() => send(api.inputs.edits.filter((_, i) => i !== r.edit))}
+                    >
+                      remove this edit
+                    </Button>
+                  </div>
+                ))}
+              </div>,
+            )}
           {(!place || routeMode || manual) && refused ? (
             // b9, 7 Dec (A4): a preview that cannot be saved says so, marks where on the picture,
             // and says what to do — not a plain line where the hint was
             <div role='alert' data-testid='preview-refused' className='grid gap-0.5'>
               <p className='font-bold text-error'>{`Cannot be saved: ${refused.reason}`}</p>
               <p>{`What to do: ${refused.todo}`}</p>
-              {result?.remaining != null && (
+              {result?.remaining != null && !windowed && (
                 <p>{`Preview issues ${base.guard.issues.length} → ${result.remaining}`}</p>
               )}
             </div>
           ) : (
-            (!place || routeMode || manual) && (
+            (!place || routeMode || manual) &&
+            // the window says nothing while the preview is fine: the blue line is the answer
+            // nor when the tracing gave up: no blue line, and the answers below say what is left
+            // (b9, 7 Dec: a)
+            !(windowed && !busy && (unresolved || !result?.error)) && (
               <p role='status'>
                 {busy
                   ? 'Checking the proposed stroke…'
@@ -608,6 +633,7 @@ function CornerEditor({
                           ? 'The marked section is supported. Other parts still need review.'
                           : 'The proposed section passes the outline checks.')}
                 {result?.remaining != null &&
+                  !windowed &&
                   ` · Preview issues ${base.guard.issues.length} → ${result.remaining}`}
               </p>
             )
@@ -622,7 +648,10 @@ function CornerEditor({
               {`Route along the marks of size ${sizeLabel}: ${result.route.mm.toFixed(1)} mm · longest gap between its marks ${result.route.gapMm.toFixed(1)} mm — the most the new stretch can be off its print`}
             </p>
           )}
-          {!busy && !!result?.left?.length && (
+          {!busy && !!result?.left?.length && windowed && (
+            <p data-testid='not-offered'>{notOfferedWords(result.left)}</p>
+          )}
+          {!busy && !!result?.left?.length && !windowed && (
             <p>
               Not kept because of:{' '}
               {result.left
@@ -633,12 +662,14 @@ function CornerEditor({
                 .join('; ')}
             </p>
           )}
-          <div className='flex flex-wrap gap-2'>
+          <div className={windowed ? 'contents' : 'flex flex-wrap gap-2'}>
             {/* a place shows one tool at a time: the others step aside while it is open (b9 A) */}
             {!(place && (routeMode || hideTools)) && (
               <Button
                 variant='secondary'
                 size='xs'
+                // b9, 7 Dec (г): in the window the corner points are the last tool
+                className={windowed ? 'order-last' : undefined}
                 aria-pressed={pointsOpen}
                 disabled={!!api.session.busy || (pointsOpen && busy)}
                 onClick={() => {
@@ -658,7 +689,10 @@ function CornerEditor({
                     : after
                       ? 'Use suggested stroke'
                       : 'Back to suggested stroke'
-                  : 'Adjust corner points'}
+                  : toolNote(
+                      'Adjust corner points',
+                      "Move the corner's points onto the printed marks.",
+                    )}
               </Button>
             )}
             {!(place && (pointsOpen || hideTools)) && (
@@ -678,7 +712,7 @@ function CornerEditor({
                   ? place
                     ? 'Cancel'
                     : 'Back to suggested stroke'
-                  : 'Route through points'}
+                  : toolNote('Route through points', 'Click the points the line must pass.')}
               </Button>
             )}
             {!!gestures.length && (
@@ -693,20 +727,37 @@ function CornerEditor({
                 Undo drag
               </Button>
             )}
-            {editIndex >= 0 && (
-              <>
-                {windowed && savedState !== 'refused' && (
-                  <p role='status' data-testid='saved-before' className='font-bold'>
-                    {savedState === 'saving'
-                      ? 'Saving…'
-                      : 'Saved ✓ — your edit on this size is in the outline. The blue line here is a new proposal for what is left.'}
-                  </p>
-                )}
-                <Button variant='secondary' size='xs' onClick={undo}>
-                  Undo the saved edit
-                </Button>
-              </>
-            )}
+            {editIndex >= 0 &&
+              (windowed && statusSlot ? (
+                toStatus(
+                  <p role='status' data-testid='saved-before'>
+                    {savedState === 'saving' ? (
+                      'Saving… '
+                    ) : savedState === 'refused' ? null : (
+                      <>
+                        <span className='font-bold text-success'>Saved ✓</span>
+                        {` Your edit is in the outline of size ${sizeLabel}. The blue line here is a new proposal for what is left. `}
+                      </>
+                    )}
+                    <Button variant='underline' size='xs' className='inline' onClick={undo}>
+                      Undo
+                    </Button>
+                  </p>,
+                )
+              ) : (
+                <>
+                  {windowed && savedState !== 'refused' && (
+                    <p role='status' data-testid='saved-before' className='font-bold'>
+                      {savedState === 'saving'
+                        ? 'Saving…'
+                        : 'Saved ✓ — your edit on this size is in the outline. The blue line here is a new proposal for what is left.'}
+                    </p>
+                  )}
+                  <Button variant='secondary' size='xs' onClick={undo}>
+                    Undo the saved edit
+                  </Button>
+                </>
+              ))}
           </div>
           {draftSaved && (
             <p role='status'>Saved in this import. Reopen this issue to continue editing.</p>
@@ -809,19 +860,27 @@ function CornerEditor({
         createPortal(
           <Button
             variant='main'
-            size='sm'
-            className='justify-center'
+            size='lg'
+            className='w-full !text-left'
             disabled={previewing || save.saving}
             data-testid='place-use-suggested'
             onClick={confirm}
           >
-            {save.saving
-              ? 'Saving…'
-              : toolOn
-                ? 'Save the mended line'
-                : result?.localOnly
-                  ? 'Save section'
-                  : 'Use the suggested line (blue)'}
+            <span className='flex items-center gap-2 uppercase'>
+              <span aria-hidden className='inline-block w-4 border-t-2 border-warning' />
+              {save.saving
+                ? 'Saving…'
+                : toolOn
+                  ? 'Save the mended line'
+                  : result?.localOnly
+                    ? 'Use the blue line for this section'
+                    : 'Use the blue line'}
+            </span>
+            <span className='block normal-case opacity-70'>
+              {toolOn
+                ? 'The line you mended, checked against the print.'
+                : 'Follows the printed lines to the corner.'}
+            </span>
           </Button>,
           primarySlot,
         )}

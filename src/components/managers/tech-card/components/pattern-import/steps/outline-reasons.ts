@@ -11,6 +11,34 @@ export const REFUSED_SHORT: Record<NonNullable<PieceCandidate['gradeRefusal']>, 
 
 export const guardLabels = faultWords;
 
+/**
+ * Why the place window did not offer a blue line, as the tail of «The blue line was not offered:
+ * …» (b9, 7 Dec: one sentence with the distance, not the check's list with its «(new)»).
+ */
+export function notOfferedWords(faults: readonly Pick<Fault, 'kind' | 'mm'>[]): string {
+  const by = (f: Pick<Fault, 'mm'>) => (f.mm != null ? ` by ${f.mm.toFixed(2)} mm` : '');
+  const one = (f: Pick<Fault, 'kind' | 'mm'>) => {
+    switch (f.kind) {
+      case 'corner_miss':
+        return `it misses the corner${by(f)}`;
+      case 'corner_over':
+        return `it runs past the corner${by(f)}`;
+      case 'corner_blind':
+        return 'the size at the corner cannot be checked';
+      case 'jump':
+        return "it runs onto another size's line";
+      case 'own':
+        return "its stroke is not proven to be this size's";
+      case 'spur':
+        return 'it turns back sharply';
+      case 'jog':
+        return `it steps sideways${by(f)}`;
+    }
+  };
+  const words = [...new Set(faults.map(one))];
+  return `The blue line was not offered: ${words.join('; ')}.`;
+}
+
 type ReviewLocation = { issue: number; indices: number[]; label: string };
 
 // The turn detector samples at up to 0.5 mm, with a 16-sample window for a spur.

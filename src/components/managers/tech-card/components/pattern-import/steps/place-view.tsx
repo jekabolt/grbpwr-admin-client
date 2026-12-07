@@ -7,7 +7,7 @@
 // Also here: the 12 mm picture of one place (the check step's grid) and where a gate place (the
 // written frame) lies on the sheet.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, GroupLabel, Text } from 'ui';
+import { Button, Text } from 'ui';
 import type {
   DraftScope,
   GateCheckId,
@@ -25,7 +25,6 @@ import { Fold, Panel } from '../ui-bits';
 import { SHEET_INK } from '../sheet-viewport';
 import { CornerReview, placeWidthMm } from './corner-review';
 import { linesNear } from './line-pick';
-import { cn } from 'lib/utility';
 import { remarkLines } from './outline-reasons';
 import { answersOnPiece } from './grade-reask';
 import { SAVE_WORDS, useSaving } from './use-saving';
@@ -267,7 +266,7 @@ function Silhouette({ ring, at }: { ring: readonly PtMm[]; at: PtMm }) {
   return (
     <svg
       viewBox={`${x0 - pad} ${-y1 - pad} ${w + 2 * pad} ${h + 2 * pad}`}
-      className='h-32 w-auto self-start'
+      className='h-18 w-18 self-start border border-hairline'
       data-place-silhouette=''
     >
       <polygon
@@ -283,7 +282,16 @@ function Silhouette({ ring, at }: { ring: readonly PtMm[]; at: PtMm }) {
 }
 
 /** The legend under the window's picture (and over the check step's grid). */
-export function PlaceLegend({ extra, mode }: { extra?: string; mode?: 'place' | 'issue' }) {
+export function PlaceLegend({
+  extra,
+  mode,
+  proposal = true,
+}: {
+  extra?: string;
+  mode?: 'place' | 'issue';
+  /** b9, 7 Dec (д): the blue line is named only while one is drawn. */
+  proposal?: boolean;
+}) {
   const swatch = (color: string, width: number, opacity = 1, dash?: string) => (
     <svg width={18} height={6} aria-hidden>
       <line
@@ -304,7 +312,7 @@ export function PlaceLegend({ extra, mode }: { extra?: string; mode?: 'place' | 
     mode === 'issue'
       ? [swatch(SHEET_INK.red, 1.6, 1, '5 4'), 'the outline now — not confirmed']
       : [swatch(SHEET_INK.ink, 1.6), 'goes into the file'],
-    ...(mode
+    ...(mode && proposal
       ? ([[swatch(SHEET_INK.blue, 1.6), 'proposed change — not saved']] as [
           React.ReactNode,
           string,
@@ -353,7 +361,6 @@ export function PlaceWindow({
   commit,
   left,
   backLabel = 'back to all spots',
-  ifNothing,
 }: {
   api: ImportSessionApi;
   places: readonly PlaceView[];
@@ -365,12 +372,16 @@ export function PlaceWindow({
   /** The caller's own column on the left (the check step's pieces). */
   left?: React.ReactNode;
   backLabel?: string;
-  ifNothing: string;
+  /** No longer shown (place-panel mockup: the step's footer already says it); kept for callers. */
+  ifNothing?: string;
 }) {
   const p = places[Math.min(Math.max(index, 0), places.length - 1)];
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   // A2: the editor's «use the suggested line» sits beside «keep» (this slot), outside the tools
   const [primary, setPrimary] = useState<HTMLDivElement | null>(null);
+  const [status, setStatus] = useState<HTMLDivElement | null>(null);
+  // null = not touched: the list is open while there is no blue line to answer with (b9 в)
+  const [mendOpen, setMendOpen] = useState<boolean | null>(null);
   const [proposal, setProposal] = useState({ shown: false, ok: false });
   const onProposal = useCallback(
     (shown: boolean, ok: boolean) =>
@@ -382,6 +393,7 @@ export function PlaceWindow({
   useEffect(() => {
     setTool(null);
     setProposal({ shown: false, ok: false });
+    setMendOpen(null);
   }, [p?.key]);
   const onCornerTool = useCallback(
     (on: boolean) => setTool((t) => (on ? 'corner' : t === 'corner' ? null : t)),
@@ -415,6 +427,7 @@ export function PlaceWindow({
     [];
   const n = places.length;
   const issueMode = !!p?.issue;
+  const toolsOpen = (mendOpen ?? (issueMode && !proposal.shown)) || !!tool;
   const gap = p?.gapMm;
   const columns = left
     ? 'minmax(0,min(300px,24%)) minmax(0,1fr) minmax(0,min(340px,30%))'
@@ -427,7 +440,7 @@ export function PlaceWindow({
     >
       {left}
       <Panel
-        title={p ? `${p.piece} · size ${p.size} · spot ${index + 1} of ${n}` : 'spot'}
+        title='the place on the sheet'
         aside={
           <Text size='micro' variant='label' component='span'>
             {`picture = ${Math.round(placeWidthMm(p?.issue ? undefined : p?.gapMm))} mm`}
@@ -449,6 +462,7 @@ export function PlaceWindow({
             toolsHidden={tool === 'shared'}
             onTool={onCornerTool}
             primarySlot={primary}
+            statusSlot={status}
             onProposal={onProposal}
           />
         ) : (
@@ -456,42 +470,61 @@ export function PlaceWindow({
             This size has no written outline to mend here.
           </Text>
         )}
-        <PlaceLegend mode={p?.issue ? 'issue' : 'place'} />
+        <PlaceLegend mode={p?.issue ? 'issue' : 'place'} proposal={proposal.shown} />
       </Panel>
-      <Panel title='your decision' bodyClassName='flex min-h-0 flex-col gap-3 overflow-y-auto p-2'>
-        {/* b9, 7 Dec (A2, A3): the question names what the picture draws, and the two answers
-            stand right under it — the tools come after, under «mend it yourself» */}
-        <span className='flex flex-col gap-1' data-testid='place-question'>
-          <Text size='micro' component='p' className='font-bold'>
-            {issueMode
-              ? proposal.shown
-                ? 'Blue is the suggested line, red dashed is the outline now. Which one would you cut?'
-                : 'Red dashed is the outline now. Is it where you would cut?'
-              : gap
-                ? `The print has a gap of ${gap} mm here; the cut runs straight across it`
-                : 'Is the black line where you would cut?'}
+      <Panel
+        title={p ? `${p.piece} · size ${p.size}` : 'spot'}
+        aside={
+          <Text size='micro' variant='label' component='span'>
+            {`place ${index + 1} of ${n}`}
           </Text>
-          <Text size='micro' component='p'>
-            {issueMode
-              ? proposal.shown && !proposal.ok
-                ? 'The blue line cannot be saved as it is: keep the red one, or mend it yourself below.'
-                : proposal.shown
-                  ? 'Pick one. To draw it another way, mend it yourself below.'
-                  : 'Yes — keep it. No — mend it yourself below.'
-              : gap
-                ? 'If straight across is how you would cut it, keep it.'
-                : 'Yes — keep it. No — mend it here.'}
-          </Text>
+        }
+        bodyClassName='flex min-h-0 flex-col gap-3 overflow-y-auto p-2'
+      >
+        {/* place-panel mockup (owner «ок», 7 Dec): one sentence says what is wrong and asks; the
+            two answers carry the colour of their line; the tools are a folded list under
+            «Neither is right»; the check's remarks are folded; moving is the strip at the bottom */}
+        <span className='grid grid-cols-[1fr_auto] items-start gap-3' data-testid='place-question'>
+          <span className='flex flex-col gap-1'>
+            {p && (
+              <Text size='micro' component='p' className='font-bold' data-testid='place-why'>
+                {p.why[0]}
+              </Text>
+            )}
+            <Text size='micro' component='p'>
+              {issueMode
+                ? proposal.shown && !proposal.ok
+                  ? 'The blue line cannot be saved as it is. Keep the red line, or mend it yourself.'
+                  : proposal.shown
+                    ? 'Which line would you cut?'
+                    : 'Red dashed is the outline now. Is it where you would cut?'
+                : gap
+                  ? `The print has a gap of ${gap} mm here; the cut runs straight across it. Is that how you would cut it?`
+                  : 'Is the black line where you would cut?'}
+            </Text>
+            {p?.decided && (
+              <Text size='micro' variant='label' component='p' data-testid='place-decided'>
+                {p.decided}
+              </Text>
+            )}
+            {p?.note && (
+              <Text size='micro' variant='label' component='p'>
+                {p.note}
+              </Text>
+            )}
+          </span>
+          {ring && p && <Silhouette ring={ring} at={p.at} />}
         </span>
-        <span
-          className={cn('grid gap-2', issueMode && proposal.ok && 'grid-cols-2')}
-          data-testid='place-decide'
-        >
+        {/* saved, not saved, cut as another size: said above the answers (49's states) */}
+        <div ref={setStatus} className='flex flex-col gap-1 empty:hidden' data-place-status='' />
+        <span className='flex flex-col gap-2' data-testid='place-decide'>
           <div ref={setPrimary} className='contents' />
           <Button
-            variant={issueMode && proposal.ok ? 'secondary' : 'main'}
-            size='sm'
-            className='justify-center'
+            // b9, 7 Dec (в): with no blue line there is no filled answer — keeping the red line is
+            // one choice of two, the other is the open list of tools under it
+            variant={issueMode && (proposal.ok || !proposal.shown) ? 'secondary' : 'main'}
+            size='lg'
+            className='w-full !text-left'
             disabled={!p || busy || keep.saving}
             data-testid='place-keep'
             onClick={() => {
@@ -500,11 +533,22 @@ export function PlaceWindow({
               onKeep(p);
             }}
           >
-            {keep.saving
-              ? 'Saving…'
-              : issueMode
-                ? 'Keep the outline now (red)'
-                : 'the cut is right — keep it'}
+            <span className='flex items-center gap-2 uppercase'>
+              {issueMode && (
+                <span
+                  aria-hidden
+                  className='inline-block w-4 border-t-2 border-dashed border-error'
+                />
+              )}
+              {keep.saving
+                ? 'Saving…'
+                : issueMode
+                  ? 'Keep the red line'
+                  : 'The cut is right — keep it'}
+            </span>
+            <span className='block normal-case opacity-70'>
+              {issueMode ? 'The outline as it is now.' : 'Marked as looked at by you.'}
+            </span>
           </Button>
           {keep.state && keep.state !== 'saving' && (
             <Text size='micro' component='p' role='status' data-testid='keep-state'>
@@ -512,57 +556,19 @@ export function PlaceWindow({
             </Text>
           )}
         </span>
-        {ring && p && (
-          <span className='flex flex-col gap-1'>
-            <GroupLabel>where on the piece</GroupLabel>
-            <Silhouette ring={ring} at={p.at} />
-          </span>
-        )}
-        {p && (
-          <span className='flex flex-col gap-1' data-testid='place-why'>
-            <GroupLabel>why it is shown</GroupLabel>
-            <Text size='micro' component='p' className='font-bold'>
-              {p.why[0]}
-            </Text>
-            <Text size='micro' component='p'>
-              {p.why[1]}
-            </Text>
-            {p.decided && (
-              <Text size='micro' variant='label' component='p' data-testid='place-decided'>
-                {p.decided}
-              </Text>
-            )}
-            {p.note && (
-              <Text size='micro' variant='label' component='p'>
-                {p.note}
-              </Text>
-            )}
-            {remarks.length > 0 && (
-              <Fold label={`the outline check's remarks on this size · ${remarks.length}`}>
-                <span className='flex flex-col gap-0.5' data-testid='place-remarks'>
-                  {remarkLines(remarks).map((line) => (
-                    <Text key={line} size='micro' variant='label' component='p'>
-                      {line}
-                    </Text>
-                  ))}
-                </span>
-              </Fold>
-            )}
-          </span>
-        )}
-        <span className='flex flex-col gap-1'>
-          <GroupLabel>if you do nothing</GroupLabel>
-          <Text size='micro' component='p'>
-            {ifNothing}
-          </Text>
-        </span>
-        <span className='flex flex-col gap-1'>
-          <GroupLabel>
-            {issueMode ? 'mend it yourself' : gap ? 'mend anyway' : 'mend it here'}
-          </GroupLabel>
-          <div ref={setSlot} data-place-tools='' className='flex flex-col gap-2' />
-          {/* b9 (answer 1): a save changes the piece's outline, and its grade questions are keyed
-              by that outline — say before the save that they will be asked again */}
+        {/* the tools are portalled into this slot, so it stays mounted while folded: a closed
+            fold hides it, it does not take it away (a tool in use keeps it open) */}
+        <Fold
+          label={issueMode || !gap ? 'Neither is right — mend it myself' : 'Mend it anyway'}
+          open={toolsOpen}
+          onOpenChange={setMendOpen}
+        >
+          {null}
+        </Fold>
+        <span className={toolsOpen ? 'flex flex-col gap-2' : 'hidden'}>
+          <div ref={setSlot} data-place-tools='' className='contents' />
+          {/* b9 (answer 1): a save changes the piece's outline, and its grade questions are
+              keyed by that outline — say before the save that they will be asked again */}
           {reasks > 0 && (tool || p?.issue) && (
             <Text size='micro' component='p' role='note' data-testid='place-reasks'>
               {`Saving re-asks ${reasks} ${reasks === 1 ? 'answer' : 'answers'} about this piece`}
@@ -577,35 +583,46 @@ export function PlaceWindow({
             />
           )}
         </span>
-        <span className='flex flex-col gap-2'>
-          <span className='grid grid-cols-2 gap-2'>
-            <Button
-              variant='secondary'
-              size='sm'
-              className='justify-center'
-              disabled={n < 2}
-              onClick={() => onIndex((index - 1 + n) % n)}
-            >
-              previous spot
-            </Button>
-            <Button
-              variant='secondary'
-              size='sm'
-              className='justify-center'
-              disabled={n < 2}
-              onClick={() => onIndex((index + 1) % n)}
-            >
-              next spot
+        {remarks.length > 0 && (
+          <Fold label={`What the check found on this size (${remarks.length})`}>
+            <span className='flex flex-col gap-0.5' data-testid='place-remarks'>
+              {remarkLines(remarks).map((line) => (
+                <Text key={line} size='micro' variant='label' component='p'>
+                  {line}
+                </Text>
+              ))}
+            </span>
+          </Fold>
+        )}
+        <span
+          className='mt-auto grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-hairline pt-2'
+          data-testid='place-nav'
+        >
+          <Button
+            variant='secondary'
+            size='xs'
+            className='justify-self-start whitespace-nowrap'
+            disabled={n < 2}
+            onClick={() => onIndex((index - 1 + n) % n)}
+          >
+            ‹ previous
+          </Button>
+          <span className='flex flex-col items-center'>
+            <Text size='micro' variant='label' component='span'>
+              {`${index + 1} of ${n}`}
+            </Text>
+            <Button variant='underline' size='xs' data-testid='place-back' onClick={onBack}>
+              {backLabel}
             </Button>
           </span>
           <Button
             variant='secondary'
-            size='sm'
-            className='w-full justify-center'
-            data-testid='place-back'
-            onClick={onBack}
+            size='xs'
+            className='justify-self-end whitespace-nowrap'
+            disabled={n < 2}
+            onClick={() => onIndex((index + 1) % n)}
           >
-            {backLabel}
+            next ›
           </Button>
         </span>
       </Panel>
@@ -701,7 +718,16 @@ function SharedLineTool({
         onClick={arm}
         data-testid='place-shared'
       >
-        {armed ? 'Back' : 'This line is shared by sizes'}
+        {armed ? (
+          'Back'
+        ) : (
+          <span className='flex flex-col items-start'>
+            <span className='underline'>This line is shared by sizes</span>
+            <span className='normal-case text-labelColor'>
+              The printed line here belongs to several sizes.
+            </span>
+          </span>
+        )}
       </Button>
       {say && (
         <Text size='micro' variant='label' component='p' role='status'>
