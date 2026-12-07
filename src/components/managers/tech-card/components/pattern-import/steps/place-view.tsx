@@ -473,6 +473,7 @@ export function PlaceWindow({
             windowed
             drawing={drawing}
             onDrawing={setDrawing}
+            legend={<PlaceLegend mode={p.issue ? 'issue' : 'place'} proposal={blue && !drawing} />}
             primarySlot={primary}
             statusSlot={status}
             onProposal={onProposal}
@@ -482,7 +483,6 @@ export function PlaceWindow({
             This size has no written outline to mend here.
           </Text>
         )}
-        <PlaceLegend mode={p?.issue ? 'issue' : 'place'} proposal={blue && !drawing} />
       </Panel>
       <Panel
         title={p ? `${p.piece} · size ${p.size} · place ${index + 1} of ${n}` : 'spot'}

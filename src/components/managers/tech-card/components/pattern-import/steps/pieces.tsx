@@ -634,6 +634,8 @@ export function PiecesStep({
   type PenOut = NonNullable<StageIO['pen-preview']['out']>;
   const [penLooks, setPenLooks] = useState<{ all: PenOut; piece: PenOut | null }[]>([]);
   const [looking, setLooking] = useState<string | null>(null);
+  // the rows whose place window was opened from the list (a second click folds those only)
+  const lookedAt = useRef(new Set<string>());
   useEffect(() => {
     if (leftOpen !== undefined) return;
     const first = piecesLeft(session)[0];
@@ -4587,13 +4589,19 @@ export function PiecesStep({
               placeOf={placeOf}
               onSelect={(it) => {
                 leftClosed.clear();
-                const closing = leftOpen === it.key;
+                // a row the autopilot left open, whose window was not opened yet, opens it on the
+                // click instead of folding (6f, Leah 8 Dec)
+                const firstLook = lookFirst(it.candidate) && !lookedAt.current.has(it.key);
+                const closing = leftOpen === it.key && !firstLook;
                 setLeftOpen(closing ? null : it.key);
                 setSel(it.family.seed);
                 setRank(it.candidate.rank);
                 if (!closing) goPlace(it, 0);
                 // a size with an outline opens straight in the place window (owner, 8 Dec)
-                if (!closing && lookFirst(it.candidate)) setLooking(it.key);
+                if (!closing && lookFirst(it.candidate)) {
+                  lookedAt.current.add(it.key);
+                  setLooking(it.key);
+                }
               }}
               onLook={(it) => setLooking(it.key)}
             />

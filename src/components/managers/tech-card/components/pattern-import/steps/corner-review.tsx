@@ -66,6 +66,8 @@ type Props = {
    */
   drawing?: boolean;
   onDrawing?: (on: boolean) => void;
+  /** The window's legend, on the picture's foot line. */
+  legend?: React.ReactNode;
 };
 
 type Proposal = {
@@ -129,6 +131,7 @@ function CornerEditor({
   onProposal,
   drawing,
   onDrawing,
+  legend,
 }: Props & { draftKey: string }) {
   const saved = api.inputs.cornerDrafts?.[draftKey];
   const sizeLayers = useMemo(
@@ -534,7 +537,7 @@ function CornerEditor({
     ]);
   };
   return (
-    <div className='grid min-w-0 gap-2'>
+    <div className={windowed ? 'flex min-h-0 min-w-0 flex-1 flex-col gap-2' : 'grid min-w-0 gap-2'}>
       {/* in the window «keep it» accepts the assembly: the fill is not offered beside it there */}
       {both && !windowed && (
         <div className='flex gap-2'>
@@ -940,6 +943,7 @@ function CornerEditor({
       <OutlineCanvas
         legendOutside={windowed}
         simple={windowed}
+        footer={windowed ? legend : undefined}
         fileInk={!!place}
         issueWidthMm={place ? placeWidthMm ?? 36 : undefined}
         sheet={api.session.sheet}
@@ -951,7 +955,7 @@ function CornerEditor({
         after={unresolved || previewing ? undefined : after}
         refused={refused && refusedAt?.length ? { points: refusedAt, kind: refused.at } : undefined}
         own={raw?.own}
-        handles={(pointsOpen || routeMode) && !previewing ? raw?.handles : undefined}
+        handles={(pointsOpen || routeMode) && !previewing && !windowed ? raw?.handles : undefined}
         vertex={unresolved || previewing || gestures.length ? undefined : raw?.vertex}
         pin={pointsOpen && !previewing ? proposal?.selection.pin : undefined}
         onPick={(pointsOpen || routeMode) && !previewing ? choose : undefined}

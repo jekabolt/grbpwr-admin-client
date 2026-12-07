@@ -100,6 +100,8 @@ type Props = {
    * green, the other sizes grey, all at once; no caption under the picture.
    */
   simple?: boolean;
+  /** Simple mode: said at the right of the «wheel zooms» line, at the foot of the picture. */
+  footer?: React.ReactNode;
 };
 
 type Camera = PtMm & { width: number };
@@ -118,11 +120,11 @@ const EMPTY: PtMm[] = [];
 const RATIO = 2;
 const RADIUS_MM = 6;
 const dist = (a: PtMm, b: PtMm) => Math.hypot(a.x - b.x, a.y - b.y);
-function fit(b: BoxMm): Camera {
+function fit(b: BoxMm, ratio = RATIO): Camera {
   return {
     x: (b.minX + b.maxX) / 2,
     y: (b.minY + b.maxY) / 2,
-    width: Math.max(12, b.maxX - b.minX, (b.maxY - b.minY) * RATIO) * 1.18,
+    width: Math.max(12, b.maxX - b.minX, (b.maxY - b.minY) * ratio) * 1.18,
   };
 }
 function nearPoint(p: PtMm, marks: PtMm[], limit: number) {
@@ -196,22 +198,27 @@ function Drawing({
   issueWidthMm = 52,
   legendOutside,
   simple = false,
+  footer,
 }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const [pixels, setPixels] = useState(650);
+  // simple mode fills the block's height: the picture's sides are the element's own
+  const [tall, setTall] = useState(0);
+  const ratio = simple && tall > 0 ? pixels / tall : RATIO;
   useEffect(() => {
     const node = svg.current;
     if (!node) return;
     const measure = () => {
       const width = node.getBoundingClientRect().width;
       if (width > 0) setPixels(width);
+      if (simple) setTall(node.getBoundingClientRect().height);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [simple]);
   const [camera, setCamera] = useState<Camera | null>(null);
   const [layer, setLayer] = useState<Layer>(startWithSource ? 'source' : 'overlay');
   const [neighbors, setNeighbors] = useState(true);
@@ -247,10 +254,10 @@ function Drawing({
     : seedOnly && bounds
       ? { x: bounds.minX, y: bounds.minY, width: seedPage?.widthMm ?? 100 }
       : whole
-        ? fit(whole)
+        ? fit(whole, ratio)
         : { x: 0, y: 0, width: 52 };
   const view = camera ?? initial;
-  const height = view.width / RATIO;
+  const height = view.width / ratio;
   const x = view.x - view.width / 2,
     y = -view.y - height / 2;
   const showBefore = layer === 'before' || layer === 'overlay';
@@ -274,7 +281,7 @@ function Drawing({
         const c = current ?? initial;
         const at = anchor ?? c;
         const width = Math.min(
-          Math.max(100, whole ? fit(whole).width * 2 : 400, c.width),
+          Math.max(100, whole ? fit(whole, ratio).width * 2 : 400, c.width),
           Math.max(1, c.width * factor),
         );
         const k = width / c.width;
@@ -315,7 +322,10 @@ function Drawing({
   const AfterStroke = afterClosed ? 'polygon' : 'polyline';
   const draggable = !!onDrag && !afterClosed && showAfter && after.length >= 2;
   return (
-    <div className='grid gap-2' data-testid='outline-canvas'>
+    <div
+      className={simple ? 'flex min-h-0 flex-1 flex-col gap-2' : 'grid gap-2'}
+      data-testid='outline-canvas'
+    >
       <div className={simple ? 'hidden' : 'flex flex-wrap items-center gap-1'}>
         {sizeLayers && (
           <Button
@@ -406,7 +416,7 @@ function Drawing({
           Reset view
         </Button>
         {whole && (issue || seedPage) && (
-          <Button variant='secondary' size='xs' onClick={() => setCamera(fit(whole))}>
+          <Button variant='secondary' size='xs' onClick={() => setCamera(fit(whole, ratio))}>
             {seedPage ? 'Whole page' : bounds ? 'Whole piece' : 'Whole sheet'}
           </Button>
         )}
@@ -417,7 +427,7 @@ function Drawing({
         aria-label='Outline in sheet coordinates'
         tabIndex={0}
         viewBox={`${x} ${y} ${view.width} ${height}`}
-        className={`block aspect-[2/1] max-h-[50vh] w-full touch-none select-none bg-bgColor ${moving ? 'cursor-grabbing' : 'cursor-grab'}`}
+        className={`block ${simple ? 'min-h-0 flex-1' : 'aspect-[2/1] max-h-[50vh]'} w-full touch-none select-none bg-bgColor ${moving ? 'cursor-grabbing' : 'cursor-grab'}`}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             stop();
@@ -725,22 +735,25 @@ function Drawing({
         )}
       </svg>
       {simple && (
-        <p className='flex flex-wrap items-center gap-1 text-small text-labelColor'>
-          {'wheel zooms · drag moves'}
-          {whole && (
-            <>
-              {' · '}
-              <Button
-                variant='underline'
-                size='xs'
-                data-testid='place-whole-piece'
-                onClick={() => setCamera(fit(whole))}
-              >
-                {seedPage ? 'whole page' : bounds ? 'whole piece' : 'whole sheet'}
-              </Button>
-            </>
-          )}
-        </p>
+        <div className='flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-labelColor'>
+          <span className='flex items-center gap-1'>
+            {'wheel zooms · drag moves'}
+            {whole && (
+              <>
+                {' · '}
+                <Button
+                  variant='underline'
+                  size='xs'
+                  data-testid='place-whole-piece'
+                  onClick={() => setCamera(fit(whole, ratio))}
+                >
+                  {seedPage ? 'whole page' : bounds ? 'whole piece' : 'whole sheet'}
+                </Button>
+              </>
+            )}
+          </span>
+          {footer}
+        </div>
       )}
       <p className={simple ? 'hidden' : 'text-small text-labelColor'} role='status'>
         {isolated
