@@ -80,6 +80,8 @@ describe('«участок»: a printed path of several chains across a gap (6f,
     expect(g.printed).toBe(0);
     expect(g.proposal?.source).toBe('print');
     expect(g.proposal?.of).toEqual(['80', 'common', '84']);
+    // on the print of other sizes: the operator's own click only (6f, 7 Dec)
+    expect(g.proposal?.foreign).toEqual(['80', '84']);
     expect(g.proposal?.chain).toBeUndefined();
     const pts = g.proposal!.pts;
     expect(pts[0]).toEqual(g.from);
@@ -137,6 +139,30 @@ describe('«участок»: a printed path of several chains across a gap (6f,
     const pts = g.proposal!.pts;
     for (let i = 1; i < pts.length; i++)
       expect(pts[i].x >= pts[i - 1].x - 0.01 || pts[i].y >= pts[i - 1].y - 0.01).toBe(true);
+  });
+
+  it('a path on its own print and the common line is not foreign', () => {
+    const set = setOf([A, B, C]);
+    const own = {
+      ...set,
+      classes: set.classes.map((k) =>
+        k.id === 1
+          ? { ...k, chains: [101, 103] }
+          : k.id === 2 || k.id === 3
+            ? { ...k, chains: [] }
+            : k,
+      ),
+    } as typeof set;
+    const g = cornerGap(own);
+    expect(g.proposal?.of).toEqual(['76', 'common', '76']);
+    expect(g.proposal?.foreign).toBeUndefined();
+  });
+
+  it('one chain of another size straight across the gap is foreign too', () => {
+    const across = { id: 101, pts: [p(20, -60), p(60, -60), p(60, -20)] };
+    const g = cornerGap(setOf([across]));
+    expect(g.proposal?.chain).toBe(101);
+    expect(g.proposal?.foreign).toEqual(['80']);
   });
 
   it('an ignored chain is no part of a path', () => {

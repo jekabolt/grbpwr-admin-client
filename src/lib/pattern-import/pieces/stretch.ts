@@ -44,7 +44,17 @@ export type StretchGap = {
    * from end to end (`print`), else a straight line when the neighbour's shape is straight there.
    * None when two printed lines would do, or when the gap bends (a corner) — the operator draws it.
    */
-  proposal?: { source: 'print' | 'straight'; pts: PtMm[]; chain?: ChainId; of?: string[] };
+  proposal?: {
+    source: 'print' | 'straight';
+    pts: PtMm[];
+    chain?: ChainId;
+    of?: string[];
+    /**
+     * The other sizes whose print the proposal runs along (6f, 7 Dec): never in a batch, never
+     * applied by itself — the operator's own click on the gap only. Absent: own print or common.
+     */
+    foreign?: string[];
+  };
   /** A proposal the ring could not take (it turned back or crossed on this stretch): not shown. */
   refused?: 'print' | 'straight';
   /** Printed lines found from end to end (0, 1 or more). */
@@ -387,6 +397,19 @@ export function foundLine(
     if (paths.length !== 1) return g;
     const of = paths[0].chains.map(whose).filter((w, i, l) => w !== l[i - 1]);
     return { ...g, proposal: { source: 'print' as const, pts: paths[0].pts, of } };
+  });
+  // 6f, 7 Dec (palto 5/76: 269 mm of size 80's print in place of 76's own line): a printed
+  // proposal on the print of ANOTHER size — one chain of its class is enough; the common line is
+  // nobody's — is a kind of its own: never in a batch, never applied by itself, the operator's own
+  // click on that gap only.
+  const own = run.sizes.find((z) => z.rank === c.rank)?.label;
+  out.gaps = out.gaps.map((g) => {
+    const p = g.proposal;
+    if (g.closed || p?.source !== 'print') return g;
+    const sizes = (p.of ?? (p.chain != null ? [whose(p.chain)] : [])).filter(
+      (w, i, l) => w !== 'common' && w !== '?' && w !== own && l.indexOf(w) === i,
+    );
+    return sizes.length ? { ...g, proposal: { ...p, foreign: sizes } } : g;
   });
   return out;
 }

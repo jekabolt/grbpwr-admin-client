@@ -4014,7 +4014,7 @@ export function PiecesStep({
                             stroke={SHEET_INK.blue}
                             strokeWidth={unit * 2.5}
                           />
-                        ) : g.proposal && leftPanel.gap !== g.i ? (
+                        ) : g.proposal && !g.proposal.foreign && leftPanel.gap !== g.i ? (
                           <polyline
                             key={`p${g.i}`}
                             points={ptsAttr(g.proposal.pts)}

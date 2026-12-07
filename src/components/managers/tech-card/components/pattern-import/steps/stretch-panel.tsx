@@ -88,13 +88,16 @@ const sourceWords = (e: { source: keyof typeof SOURCE_WORD; of?: string[] }) => 
   return e.source === 'print' && of ? `along ${of}` : SOURCE_WORD[e.source];
 };
 
-/** The edits «accept all found» makes: the line itself, then every open gap the program proposes. */
+/**
+ * The edits «accept all found» makes: the line itself, then every open gap the program proposes —
+ * not one on another size's print (`foreign`, 6f 7 Dec): that is the operator's own click only.
+ */
 export function acceptAllEdits(line: FoundLine): PieceEdit[] {
   const out: PieceEdit[] = line.accepted
     ? []
     : [{ kind: 'found-line', seed: line.seed, rank: line.rank, key: line.key }];
   for (const g of line.gaps)
-    if (!g.closed && g.proposal)
+    if (!g.closed && g.proposal && !g.proposal.foreign)
       out.push(
         stretchEdit(line, g, g.proposal.pts, g.proposal.source, 'program', {
           chain: g.proposal.chain,
@@ -133,7 +136,7 @@ export function StretchChoice({
   onCancel: () => void;
 }) {
   const open = line.gaps.filter((g) => !g.closed);
-  const proposed = open.filter((g) => g.proposal);
+  const proposed = open.filter((g) => g.proposal && !g.proposal.foreign);
   const yours = yourGaps(line);
   const tmpl = line.template.rank != null ? labelOf(line.template.rank) : null;
   const gap = panel.gap != null ? line.gaps.find((g) => g.i === panel.gap) : undefined;
@@ -428,11 +431,13 @@ export function StretchChoice({
           {gap.proposal ? (
             <>
               <Text size='micro' component='p' data-testid='stretch-proposal'>
-                {gap.proposal.source === 'print'
-                  ? `A printed line runs between the ends (dashed blue)${
-                      printOf(gap.proposal.of) ? `, along ${printOf(gap.proposal.of)}` : ''
-                    }.`
-                  : 'A straight line (dashed blue).'}
+                {gap.proposal.foreign
+                  ? foreignWords(gap.proposal.pts, gap.proposal.foreign)
+                  : gap.proposal.source === 'print'
+                    ? `A printed line runs between the ends (dashed blue)${
+                        printOf(gap.proposal.of) ? `, along ${printOf(gap.proposal.of)}` : ''
+                      }.`
+                    : 'A straight line (dashed blue).'}
               </Text>
               <Button
                 variant='main'
@@ -551,18 +556,30 @@ export function StretchChoice({
  * line the program proposes for them. Numbered in this order on the sheet and in the panel.
  */
 export function yourGaps(line: FoundLine): StretchGap[] {
-  return line.gaps.filter((g) => !g.closed && !g.proposal);
+  return line.gaps.filter((g) => !g.closed && (!g.proposal || g.proposal.foreign));
+}
+
+/** The one line a proposal on another size's print carries (6f, 7 Dec). */
+export function foreignWords(pts: readonly PtMm[], sizes: readonly string[]): string {
+  const mm = Math.round(
+    pts.slice(1).reduce((a, q, i) => a + Math.hypot(q.x - pts[i].x, q.y - pts[i].y), 0),
+  );
+  return `${mm} mm along the print of ${sizes.length > 1 ? 'sizes' : 'size'} ${sizes.join(', ')} — accept only if ${
+    sizes.length > 1 ? 'these sizes share' : 'this size shares'
+  } this line here.`;
 }
 
 /** Why the program left the gap to the operator, in a few words. */
 export function gapWhy(g: StretchGap): string {
-  return g.refused
-    ? 'the printed line turns back or crosses'
-    : g.bends
-      ? 'a corner'
-      : g.printed > 1
-        ? `${g.printed} printed lines`
-        : 'no stroke';
+  return g.proposal?.foreign
+    ? `on the print of ${g.proposal.foreign.length > 1 ? 'sizes' : 'size'} ${g.proposal.foreign.join(', ')}`
+    : g.refused
+      ? 'the printed line turns back or crosses'
+      : g.bends
+        ? 'a corner'
+        : g.printed > 1
+          ? `${g.printed} printed lines`
+          : 'no stroke';
 }
 
 const handPts = (g: StretchGap, via: PtMm[]) => handStretch(g.from, via, g.to);
