@@ -180,12 +180,16 @@ export function useProgramAnswers(api: ImportSessionApi) {
       operatorFold: { ...inputs.operatorFold, ...patch.operatorFold },
       ...(patch.fileAllowance ? { fileAllowance: patch.fileAllowance } : {}),
     };
-    void api.dispatch({
+    void api.programDispatch({
       type: 'semantics',
       input: { ...api.semanticsInput(i), fileAllowance: sendable(i.fileAllowance) },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sem, busy, changed]);
+  /** After an undo the same reading may be written again (the undo took the answers back with it). */
+  const again = () => {
+    sent.current = null;
+  };
   const reads = sem
     ? programReads({
         operatorGrain: inputs.operatorGrain,
@@ -218,7 +222,7 @@ export function useProgramAnswers(api: ImportSessionApi) {
       input: { ...api.semanticsInput(i), fileAllowance: sendable(i.fileAllowance) },
     });
   };
-  return { reads, changed, change };
+  return { reads, changed, change, again };
 }
 
 /** Only an operator's (or the program's) answer travels as the file's allowance (as the step's rerun). */

@@ -689,11 +689,44 @@ export function useImportSession(deps: {
     cardAt: string | null;
     /** A stage that holds state was sent to the worker during the move. */
     touched: boolean;
+    /** Details B (3): the stages that hold state the move ran, in order. */
+    stages: StageName[];
+    /** Details B (3): an operator's answer (`operatorActs` before it) — Cmd+Z takes it back. */
+    operator: boolean;
     stopped: boolean;
   };
   const move = useRef<Move | null>(null);
+  /** Details B (3): `operatorActs` ran and no move has taken it yet. */
+  const opMove = useRef(false);
+  /** Details B (3): the operator's moves, oldest first — each the state as it was before it. */
+  const undoStack = useRef<Move[]>([]);
+  const [undoN, setUndoN] = useState(0);
+  const pushUndo = (m: Move, force = false) => {
+    if (!force && sRef.current === m.session && iRef.current === m.inputs) return;
+    undoStack.current = [...undoStack.current.slice(-29), m];
+    setUndoN((n) => n + 1);
+  };
+  const snapshot = (): Move => ({
+    gen: histGen.current,
+    session: sRef.current,
+    inputs: iRef.current,
+    history: history.current,
+    baseSeeds: baseSeeds.current,
+    hints: pageHints.current,
+    basis: pageBasis.current,
+    lock: applyLock.current,
+    rewriteError: rewriteErr.current,
+    runCard: runCard.current,
+    cardAt: cardAt.current,
+    touched: false,
+    stages: [],
+    operator: true,
+    stopped: false,
+  });
   async function asMove<T>(f: () => Promise<T>): Promise<T> {
     if (move.current) return f();
+    const operator = opMove.current;
+    opMove.current = false;
     const m: Move = {
       gen: histGen.current,
       session: sRef.current,
@@ -707,15 +740,53 @@ export function useImportSession(deps: {
       runCard: runCard.current,
       cardAt: cardAt.current,
       touched: false,
+      stages: [],
+      operator,
       stopped: false,
     };
     move.current = m;
+    let done = false;
     try {
-      return await f();
+      const r = await f();
+      done = true;
+      return r;
     } finally {
       if (move.current === m) move.current = null;
       if (m.stopped && m.gen === histGen.current) rollBack(m);
+      else if (done && m.operator && m.gen === histGen.current) pushUndo(m);
     }
+  }
+  /**
+   * Details B (3), Cmd+Z: the operator's last answer on `step` is taken back — the screen and the
+   * inputs as they were before it (`rollBack`). A move that re-ran only semantics re-runs it with
+   * the input it had before (the worker keeps its pieces); any other stage it ran leaves the worker
+   * to be rebuilt from the history on the next stage, as after a stop.
+   */
+  async function undoLast(step: WizardStep): Promise<boolean> {
+    const m = undoStack.current.at(-1);
+    if (!m || m.gen !== histGen.current || m.session.step !== step) return false;
+    if (sRef.current.busy || move.current) return false;
+    undoStack.current = undoStack.current.slice(0, -1);
+    setUndoN((n) => n + 1);
+    // the operator acts (the drive stops), but the undo itself is not an answer to undo
+    operatorActs();
+    opMove.current = false;
+    const semOnly = m.touched && m.stages.every((x) => x === 'semantics');
+    if (!semOnly) {
+      rollBack(m);
+      return true;
+    }
+    rollBack({ ...m, touched: false });
+    history.current = m.history;
+    const was = [...m.history].reverse().find((e) => e.stage === 'semantics');
+    if (was && m.session.semantics)
+      await tracked(() =>
+        asMove(async () => {
+          const out = await run('semantics', cloneInput(was.input as StageIO['semantics']['in']));
+          patch({ semantics: out });
+        }),
+      );
+    return true;
   }
   function rollBack(m: Move) {
     const error = sRef.current.error;
@@ -812,7 +883,10 @@ export function useImportSession(deps: {
       id = workerId();
       if (id == null) throw new Error('no session — read the files first');
       const kept = RESTORE_STAGES.has(stage) ? cloneInput(input) : null;
-      if (kept && move.current) move.current.touched = true;
+      if (kept && move.current) {
+        move.current.touched = true;
+        move.current.stages.push(stage);
+      }
       const out = await client.run(id, stage, input, (p) => {
         if (live()) patch({ busy: { stage, done: p.done, total: p.total, note: p.note } });
       });
@@ -2382,6 +2456,7 @@ export function useImportSession(deps: {
   /** An operator action: whatever the drive or a resolver was about to do is stale now. */
   const operatorActs = () => {
     opRev.current++;
+    opMove.current = true;
     // STOPFIX: the operator acts again — the stop he pressed is behind him
     stopReq.current = false;
     disarm();
@@ -3076,7 +3151,22 @@ export function useImportSession(deps: {
     /** The steps' own input answers (an operator action: a running drive stops). */
     patchInputs: (p: Partial<Inputs> | ((i: Inputs) => Partial<Inputs>)) => {
       operatorActs();
+      opMove.current = false;
+      const before = snapshot();
       patchInputs(p);
+      // the inputs reach iRef on the next render: the patch is recorded as given
+      if (!move.current) pushUndo(before, true);
+    },
+    /** Details B (3): the operator's last answer on this step can be taken back (Cmd+Z). */
+    canUndo: undoN >= 0 && undoStack.current.at(-1)?.session.step === session.step,
+    undo: () => undoLast(sRef.current.step),
+    /**
+     * Details B (1): the program's own answer (its reading written in) — a move like `dispatch`, but
+     * not the operator's: the drive is not stopped and Cmd+Z does not take it back.
+     */
+    programDispatch: (ev: WizardEvent) => {
+      opMove.current = false;
+      return tracked(() => asMove(() => dispatchRaw(ev)));
     },
     acceptMissing,
     reviewAsides,

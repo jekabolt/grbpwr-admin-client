@@ -26,6 +26,7 @@ import { PATIMPORT } from 'lib/pattern-import/types';
 import { cn } from 'lib/utility';
 import { GrainArrow } from '../../grain-arrow';
 import { readKey, useProgramAnswers } from './details-read';
+import { DetailsList, listRows, readLine } from './details-list';
 import {
   BackLink,
   Button,
@@ -293,6 +294,9 @@ export function DetailsStep({
   // every question seen on this run, in first-seen order: the answered ones stay listed, ticked
   // (the wizard owns it — the step unmounts while a semantics re-run shows the busy screen)
   const seen = useQuizSlot('details', () => new Map<string, Problem>());
+  // Details B (2): the questions answered on this run, in the order they closed (the last one's
+  // row offers «undo»)
+  const closed = useQuizSlot('details-closed', () => [] as string[]);
   // b9, 7 Dec: the marks question's card per piece (ask / box / kept / removed)
   const marksModes = useMarksModes();
   const lines = useMemo(
@@ -1251,6 +1255,12 @@ export function DetailsStep({
   }
   for (const p of problems) seen.set(p.key, p);
   const listed = [...seen.values()];
+  {
+    const openKeys = new Set(problems.map((p) => p.key));
+    const still = closed.filter((k) => !openKeys.has(k));
+    const now = listed.filter((p) => !openKeys.has(p.key) && !still.includes(p.key));
+    closed.splice(0, closed.length, ...still, ...now.map((p) => p.key));
+  }
   const active =
     (pick &&
       problems.find((p) =>
@@ -1357,30 +1367,6 @@ export function DetailsStep({
             })),
         }
       : null;
-  // Details B: the answers the program gave from its own reading, each with «change»
-  const readList = programRead.reads.length ? (
-    <span className='flex flex-col gap-0.5' data-testid='details-read'>
-      <Text size='micro' variant='label' component='p' className='uppercase tracking-label'>
-        {`${programRead.reads.length} read by the program`}
-      </Text>
-      {programRead.reads.map((r) => (
-        <span key={r.key} className='flex items-baseline gap-2' data-read-key={r.key}>
-          <Text size='micro' component='span'>
-            {`${r.seed == null ? 'All pieces' : pieceWord(r.seed)} · ${r.words}`}
-          </Text>
-          <Button
-            variant='underline'
-            size='xs'
-            disabled={!!session.busy}
-            data-testid='details-read-change'
-            onClick={() => void programRead.change(r)}
-          >
-            change
-          </Button>
-        </span>
-      ))}
-    </span>
-  ) : null;
   const checklist = !listed.length ? null : !problems.length ? (
     <Text size='micro' variant='label' component='p' className='uppercase tracking-label'>
       all fixed ✓
@@ -2279,6 +2265,71 @@ export function DetailsStep({
     </DataTable>
   );
 
+  // Details B (2): the list of pieces — a row per piece with what was read, the questions in it
+  const answeredSeeds = new Set(
+    closed.flatMap((k) => {
+      const p = seen.get(k);
+      return p ? p.seeds ?? (p.seed != null ? [p.seed] : []) : [];
+    }),
+  );
+  const lastClosed = closed.length ? seen.get(closed[closed.length - 1]) : undefined;
+  const listAsks = problems.map((p) => ({
+    ...p,
+    // a group answers many pieces at once: it is asked in the «All pieces» row
+    seed: p.kind === 'group' ? null : p.seed,
+  }));
+  const list = listRows(
+    rows.map((f) => ({
+      seed: f.seed,
+      title: [codeOf(f.seed), nameOf(f.seed)?.displayName].filter(Boolean).join(' · '),
+      read: readLine(specsOf(f.seed)[0], !!rowData(f.seed).grainOrigin),
+    })),
+    listAsks,
+    programRead.reads,
+    answeredSeeds,
+  );
+  const pieceList = (
+    <DetailsList
+      file={list.file}
+      rows={list.rows}
+      fileReads={programRead.reads.filter((r) => r.seed == null)}
+      activeKey={active?.key ?? null}
+      card={
+        active && (
+          <div
+            ref={cardRef}
+            data-ask-zone=''
+            data-ask-label={active.label}
+            data-testid='details-question'
+          >
+            {problemCard(active)}
+            <SkipQuiz className='mt-3' />
+          </div>
+        )
+      }
+      busy={!!session.busy}
+      undoSeed={
+        api.canUndo && lastClosed
+          ? lastClosed.kind === 'group'
+            ? null
+            : lastClosed.seed
+          : undefined
+      }
+      onOpen={(q, seed) => {
+        if (q) {
+          setPick({ key: q.key });
+          if (seed != null) setSel(seed);
+          setFocusN((k) => k + 1);
+        } else if (seed != null) setSel(seed);
+      }}
+      onChange={(r) => void programRead.change(r)}
+      onUndo={() => {
+        programRead.again();
+        void api.undo();
+      }}
+    />
+  );
+
   return (
     // the step's own go (GRADE P1 above) for every quiz under it, the outline pictures included
     <AnsweredAndGoContext.Provider value={go}>
@@ -2623,18 +2674,7 @@ export function DetailsStep({
               <Button onClick={() => showOutlines(true)}>Open outline details</Button>
             )}
             {checklist}
-            {readList}
-            {active && (
-              <div
-                ref={cardRef}
-                data-ask-zone=''
-                data-ask-label={active.label}
-                data-testid='details-question'
-              >
-                {problemCard(active)}
-                <SkipQuiz className='mt-3' />
-              </div>
-            )}
+            {pieceList}
 
             {!asking && (
               <>
