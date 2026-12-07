@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PieceCandidate, PtMm } from 'lib/pattern-import/types';
 
-import { howClosed, howSentence, stretchesOf } from './check-piece-model';
+import { howClosed, howSentence, noteOn, remarkLine, stretchesOf } from './check-piece-model';
 
 const square: PtMm[] = [];
 for (let x = 0; x < 100; x += 1) square.push({ x, y: 0 });
@@ -51,5 +51,36 @@ describe('check: a size in stretches by where they came from', () => {
   it('as drawn: one red stretch', () => {
     const c = { ...base, operatorAsDrawn: true } as unknown as PieceCandidate;
     expect(stretchesOf(c, label).map((x) => x.kind)).toEqual(['drawn']);
+  });
+});
+
+describe('noteOn', () => {
+  const all = ['BP_L_00-0', 'BP_R_00-0', 'BP_L_2-4'];
+  it('keeps only the parts naming a block of this size', () => {
+    const note =
+      'BP_L 00-0: 23 of 26 carried; BP_R 00-0: 23 of 26 carried; BP_L 2-4: 23 of 27 carried';
+    expect(noteOn(note, all, new Set(['BP_L_2-4']))).toBe('BP_L 2-4: 23 of 27 carried');
+  });
+  it('keeps a note that is not a list whole', () => {
+    expect(noteOn('seam allowance missing', all, new Set(['BP_L_2-4']))).toBe(
+      'seam allowance missing',
+    );
+  });
+});
+
+describe('remarkLine', () => {
+  it('says G28 in the operator words, the worst side, no code', () => {
+    expect(
+      remarkLine(
+        'G28-internals-carried',
+        'BP_L 2-4: 23 of 27 internal lines carried; BP_R 2-4: 22 of 27 internal lines carried',
+      ),
+    ).toBe('22 of 27 inner lines of this size are written to the file.');
+  });
+  it('has no line when nothing of this size is named', () => {
+    expect(remarkLine('G28-internals-carried', '')).toBeNull();
+  });
+  it('keeps the code of any other remark', () => {
+    expect(remarkLine('G5-features', 'a note')).toBe('G5 · a note');
   });
 });

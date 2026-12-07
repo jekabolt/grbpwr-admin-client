@@ -25,6 +25,8 @@ import {
   HOW_WORD,
   howClosed,
   howSentence,
+  noteOn,
+  remarkLine,
   stretchesOf,
   writtenRing,
   type How,
@@ -263,8 +265,11 @@ export function CheckBoard({
   };
 
   // ── check by size (b9, 7 Dec — check-built-outlines-mockup.html) ──────────────────────────────
+  // the size by the name on its chip (the card's token); the file's label only when there is none
   const labelOfRank = (r: number) =>
-    session.sizes?.run.sizes.find((z) => z.rank === r)?.label ?? `#${r + 1}`;
+    scope.manifest.sizes.find((z) => z.rank === r)?.token ??
+    session.sizes?.run.sizes.find((z) => z.rank === r)?.label ??
+    `#${r + 1}`;
   const sizeOf = (block: string) =>
     scope.manifest.blocks.find((b) => b.block === block)?.sizeToken ?? block.split('_').pop()!;
   const rankOfToken = (t: string) => scope.manifest.sizes.find((z) => z.token === t)?.rank;
@@ -319,6 +324,25 @@ export function CheckBoard({
     }
     return [...n].map(([h, k]) => `${k} ${HOW_WORD[h]}`).join(' · ');
   };
+  // b9/6f, 7 Dec: a piece where nothing was asked is not «confirmed» — the head says the three apart
+  const headCount = (gs: readonly Group[]) => {
+    let open = 0;
+    let mine = 0;
+    let none = 0;
+    for (const g of gs) {
+      const st = g.sizes.map((t) => sizeState(g, t));
+      if (st.includes('open')) open++;
+      else if (st.includes('confirmed')) mine++;
+      else none++;
+    }
+    return [
+      open ? `${open} to confirm` : '',
+      mine ? `${mine} confirmed by you` : '',
+      none ? `${none} need nothing` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  };
   const group =
     groups.find((g) => g.key === memo.piece) ??
     groups.find((g) => g.sizes.some((t) => sizeState(g, t) === 'open')) ??
@@ -328,8 +352,7 @@ export function CheckBoard({
       title='pieces'
       aside={
         <Text size='micro' variant='label' component='span'>
-          {groups.filter((g) => g.sizes.every((t) => sizeState(g, t) !== 'open')).length} of{' '}
-          {groups.length} confirmed
+          {headCount(groups)}
         </Text>
       }
       bodyClassName='flex flex-col'
@@ -350,12 +373,12 @@ export function CheckBoard({
               redraw();
             }}
           >
-            <span className='flex justify-between gap-2'>
-              <span>
+            <span className='flex w-full justify-between gap-2'>
+              <span className='min-w-0 truncate'>
                 {pieceTitle(g.identities[0]).replace(/_[LR] — /, ' — ')}
                 {sidesOf(g)}
               </span>
-              <span>
+              <span className='shrink-0 whitespace-nowrap'>
                 {done} of {g.sizes.length}
               </span>
             </span>
@@ -631,11 +654,14 @@ export function CheckBoard({
         </Text>
         <GroupLabel>what the outline is made of — click a row to see it</GroupLabel>
         <StretchList stretches={stretches} size={size} pick={memo.pick} onPick={pick} />
-        {remarks.map((c) => (
-          <Text key={c.id} size='micro' component='p' data-testid='check-size-remark'>
-            {c.id.split('-')[0]} · {c.note}
-          </Text>
-        ))}
+        {remarks.map((c) => {
+          const line = remarkLine(c.id, noteOn(c.note ?? '', c.blocks, sizeBlocks));
+          return line ? (
+            <Text key={c.id} size='micro' component='p' data-testid='check-size-remark'>
+              {line}
+            </Text>
+          ) : null;
+        })}
         {placesHere.length > 0 && (
           <>
             <GroupLabel>{plural(placesHere.length, 'place')} the program measured</GroupLabel>
@@ -667,8 +693,8 @@ export function CheckBoard({
               data-testid='check-confirm-size'
               onClick={() => confirmSizesOf([size])}
             >
-              <span>yes — confirm size {size}</span>
-              <span className='text-micro normal-case'>It goes into the file as shown.</span>
+              <span className='block'>yes — confirm size {size}</span>
+              <span className='block text-micro normal-case'>It goes into the file as shown.</span>
             </Button>
             <Button
               variant='secondary'
@@ -695,8 +721,10 @@ export function CheckBoard({
                 });
               }}
             >
-              <span>no — mend it on pieces</span>
-              <span className='text-micro normal-case'>The outline of this size opens there.</span>
+              <span className='block'>no — mend it on pieces</span>
+              <span className='block text-micro normal-case'>
+                The outline of this size opens there.
+              </span>
             </Button>
           </span>
         ) : (

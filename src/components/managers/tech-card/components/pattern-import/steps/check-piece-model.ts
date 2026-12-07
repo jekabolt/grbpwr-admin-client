@@ -165,3 +165,50 @@ export function stretchesOf(
 /** 612 mm, 1.94 m. */
 export const fmt = (mm: number) =>
   mm >= 1000 ? `${(mm / 1000).toFixed(2)} m` : `${Math.round(mm)} mm`;
+
+/**
+ * A remark's note narrowed to the blocks of one size. Gate notes that speak of many blocks list
+ * them as `«BP_L 00-0: …; BP_R 00-0: …»` (the block id with its last `_` as a space); the check
+ * shows only the parts that name a block of this size. A note none of whose parts names a block
+ * of the check is not a list — it is kept whole.
+ */
+export function noteOn(
+  note: string,
+  checkBlocks: readonly string[],
+  sizeBlocks: ReadonlySet<string>,
+): string {
+  const parts = note.split('; ');
+  const names = (part: string, block: string) => {
+    const i = block.lastIndexOf('_');
+    const spoken = i < 0 ? block : `${block.slice(0, i)} ${block.slice(i + 1)}`;
+    return part.startsWith(`${spoken}:`) || part.startsWith(`${block}:`);
+  };
+  const named = (part: string) => checkBlocks.some((b) => names(part, b));
+  if (!parts.some(named)) return note;
+  return parts.filter((p) => [...sizeBlocks].some((b) => names(p, b))).join('; ');
+}
+
+/**
+ * A remark said in the operator's words for one size, or null when there is nothing to say.
+ * G28 (internal lines carried) becomes one line — the size's worst side — with no gate code;
+ * any other remark keeps its code and its narrowed note.
+ */
+export function remarkLine(id: string, narrowed: string): string | null {
+  if (!narrowed.trim()) return null;
+  if (!id.startsWith('G28')) return `${id.split('-')[0]} · ${narrowed}`;
+  let worst: { carried: number; inside: number; removed: number } | null = null;
+  for (const m of narrowed.matchAll(
+    /(\d+) of (\d+) internal lines carried(?: \((\d+) removed by the operator\))?/g,
+  )) {
+    const e = { carried: +m[1], inside: +m[2], removed: m[3] ? +m[3] : 0 };
+    if (!worst || e.inside - e.carried - e.removed > worst.inside - worst.carried - worst.removed)
+      worst = e;
+  }
+  if (!worst) return narrowed;
+  if (worst.carried + worst.removed >= worst.inside) return null;
+  return (
+    `${worst.carried} of ${worst.inside} inner lines of this size are written to the file` +
+    (worst.removed ? ` (${worst.removed} removed by you)` : '') +
+    '.'
+  );
+}
