@@ -75,8 +75,7 @@ import {
   AutoAnswerContext,
   LikelyContext,
   QuizHistoryContext,
-  SkipQuizContext,
-  skipHasAnswer,
+  autopilotSwitch,
   skipToken,
   clickAskFix,
   currentAskKey,
@@ -423,31 +422,6 @@ function WizardBody({
     }
     if (did || always) resumeRef.current();
   };
-  /**
-   * Stage 2 item 6: does skip have an answer here — a registered guess not yet tried on this step,
-   * or only an offer left to go on past? (skipStep's own test, without applying.) Without one the
-   * link is not shown: it would turn the autopilot on, find nothing and drive in circles (seen on
-   * «cutting list folds right?» and on fabrics). Read after the steps rendered their guesses.
-   */
-  const skipHere = (): boolean => {
-    const a = apiRef.current;
-    const s = a.session;
-    return skipHasAnswer({
-      sessionId: s.sessionId ?? null,
-      step: s.step,
-      idle: !s.busy && !s.error,
-      blocker: !!a.blocker,
-      offer: a.offer,
-      guesses: [...likelyReg.current].map(([id, get]) => [id, get()] as const),
-      tried: skipTried.current,
-    });
-  };
-  const [skipHas, setSkipHas] = useState(false);
-  // after every commit: the steps set their guess slots during their render (a same value is no
-  // new render)
-  useEffect(() => {
-    setSkipHas(skipHere());
-  });
   /** The button: the autopilot on, this step's guess applied, the drive goes on. */
   const skipQuiz = () => {
     const sid = apiRef.current.session.sessionId;
@@ -1007,15 +981,19 @@ function WizardBody({
                   title={
                     autopilot
                       ? 'the run answers what it can by itself and stops where it cannot — click to turn off'
-                      : 'every step waits for you — click to let the run answer by itself'
+                      : 'every step waits for you — click to take the likely answers now and let the run go on by itself; each is listed under auto, with a way back'
                   }
                   onClick={() => {
                     const on = !autopilot;
+                    const how = autopilotSwitch(on, session.sessionId, !!session.busy);
+                    writeAutopilotPref(on);
+                    // 6f, 8 Dec: switched on, it is what «skip — decide for me» was — the step's
+                    // likely answers now and at every later stop, then on
+                    if (how === 'skip') return skipQuiz();
                     if (!on) setSkipSid(null);
-                    // switched on mid-run: it drives from the next "continue", not at once
+                    // switched on while the run works: it drives from the next "continue"
                     if (on && session.step !== 'files') started.current = session.sessionId;
                     setAutopilot(on);
-                    writeAutopilotPref(on);
                   }}
                 >
                   autopilot {autopilot ? 'on' : 'off'}
@@ -1039,19 +1017,17 @@ function WizardBody({
                       <AnsweredAndGoContext.Provider value={answeredAndGo}>
                         <AutoAnswerContext.Provider value={autoAnswer}>
                           <LikelyContext.Provider value={likelyCtx}>
-                            <SkipQuizContext.Provider value={skipHas ? skipQuiz : null}>
-                              {/* the last picture the run has, dimmed and out of reach while it
+                            {/* the last picture the run has, dimmed and out of reach while it
                                   works. One wrapper in both states: a wrapper only while busy
                                   remounted the step on every run, and a place window closed on its
                                   own «save», its «Saving…» and «Saved ✓» never seen (Leah, 7 Dec). */}
-                              <div
-                                className={session.busy ? 'h-full opacity-40' : 'contents'}
-                                inert={!!session.busy}
-                                aria-hidden={session.busy ? true : undefined}
-                              >
-                                {body}
-                              </div>
-                            </SkipQuizContext.Provider>
+                            <div
+                              className={session.busy ? 'h-full opacity-40' : 'contents'}
+                              inert={!!session.busy}
+                              aria-hidden={session.busy ? true : undefined}
+                            >
+                              {body}
+                            </div>
                           </LikelyContext.Provider>
                         </AutoAnswerContext.Provider>
                       </AnsweredAndGoContext.Provider>

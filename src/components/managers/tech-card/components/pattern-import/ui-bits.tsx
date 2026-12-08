@@ -154,28 +154,18 @@ export function skipHasAnswer(x: {
   return !x.blocker && !!x.offer && !x.tried.has(skipToken(sid, x.step, 'offer', x.offer));
 }
 
-/** The shell's "skip — decide for me" (null outside a wizard): the quiz panels show it. */
-export const SkipQuizContext = createContext<(() => void) | null>(null);
-
-/** "skip — decide for me": one quiet link, the step's quiz panel and the footer alike. */
-export function SkipQuiz({ className, onSkip }: { className?: string; onSkip?: () => void }) {
-  const ctx = useContext(SkipQuizContext);
-  const skip = onSkip ?? ctx;
-  if (!skip) return null;
-  return (
-    <button
-      type='button'
-      data-testid='pattern-import-skip'
-      onClick={skip}
-      title='answer every open question with its most likely answer and go on to the DXF — each guess is listed under auto, with a way back'
-      className={cn(
-        'shrink-0 self-start text-left font-normal text-labelColor underline decoration-current/40 underline-offset-2 hover:text-textColor',
-        className,
-      )}
-    >
-      skip — decide for me
-    </button>
-  );
+/**
+ * The header's AUTOPILOT switch (6f, 8 Dec — it replaces «skip — decide for me»): switched on with
+ * a run on screen and idle, it is the skip — the step's likely answers now and at every later stop,
+ * each listed under auto with a way back. Off, or on while the run works: the plain switch.
+ */
+export function autopilotSwitch(
+  on: boolean,
+  sessionId: number | null | undefined,
+  busy: boolean,
+): 'off' | 'skip' | 'on' {
+  if (!on) return 'off';
+  return sessionId != null && !busy ? 'skip' : 'on';
 }
 
 /** A step's slot in the wizard's quiz history; outside a wizard, a slot that lives with the step. */
