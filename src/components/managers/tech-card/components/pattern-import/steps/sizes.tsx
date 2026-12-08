@@ -49,7 +49,6 @@ import {
   NativeSelect,
   Panel,
   SplitStage,
-  SkipQuiz,
   ask,
   fmtPct,
   useAnsweredAndGo,
@@ -1570,7 +1569,6 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
                       ? `the rest follow in order; the other ${span} are left out`
                       : 'the rest follow in order'}
                 </Text>
-                <SkipQuiz />
               </div>
             )}
 
@@ -2238,7 +2236,6 @@ function LineQuiz({
           </Act>
         ))}
       </span>
-      {askOn && <SkipQuiz />}
     </div>
   );
 }

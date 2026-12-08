@@ -33,7 +33,6 @@ import {
   SplitStage,
   ask,
   fmtPct,
-  SkipQuiz,
   useAnsweredAndGo,
   useAutoAnswer,
   useLikelySlot,
@@ -530,7 +529,6 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
                     </Button>
                   )}
                 </span>
-                <SkipQuiz />
               </div>
             </>
           ) : (

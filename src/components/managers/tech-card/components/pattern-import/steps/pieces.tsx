@@ -63,7 +63,6 @@ import {
   fmtMm,
   fmtPct,
   useAnsweredAndGo,
-  SkipQuiz,
   useAutoAnswer,
   useLikelySlot,
   useQuizSlot,
@@ -5180,7 +5179,6 @@ export function PiecesStep({
                     ))}
                   </div>
                 )}
-              <SkipQuiz />
             </div>
           )}
 
