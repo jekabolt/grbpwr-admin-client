@@ -68,6 +68,23 @@ type Spot = {
   seenThen?: boolean;
 };
 
+/**
+ * The rank of a written size token. A block written once for two sizes names them both («6-8»);
+ * the pieces step shows each size on its own: the pair is its first size. Unknown → undefined.
+ */
+export function rankOfSize(
+  sizes: readonly { token: string; rank: number }[],
+  token: string,
+): number | undefined {
+  const exact = sizes.find((z) => z.token === token);
+  if (exact) return exact.rank;
+  for (const part of token.split('-')) {
+    const z = sizes.find((q) => q.token === part);
+    if (z) return z.rank;
+  }
+  return undefined;
+}
+
 /** A place's own key: the block and the written point (a place named by two checks is one). */
 const placeKey = (block: string, p: GatePlace | null, check: GateCheckId) =>
   p ? `${block}|${p.at[0]}|${p.at[1]}` : `${block}|${check}`;
@@ -278,7 +295,7 @@ export function CheckBoard({
     `#${r + 1}`;
   const sizeOf = (block: string) =>
     scope.manifest.blocks.find((b) => b.block === block)?.sizeToken ?? block.split('_').pop()!;
-  const rankOfToken = (t: string) => scope.manifest.sizes.find((z) => z.token === t)?.rank;
+  const rankOfToken = (t: string) => rankOfSize(scope.manifest.sizes, t);
   const seedOf = (identity: string) =>
     session.semantics?.pieces.find((p) => p.identity === identity)?.seed;
   const candOf = (identity: string, token: string) => {
@@ -838,7 +855,13 @@ export function CheckBoard({
               data-testid='check-mend-size'
               onClick={() => {
                 const seed = seedOf(group.identities[0]);
-                const rank = rankOfToken(size);
+                // the size's worst place, where the picture opens on pieces (its rank is the
+                // size's own, the first of a pair written as one block: 6-8 → 6)
+                const worst = group.identities
+                  .flatMap((id) => spotsBy.get(id) ?? [])
+                  .filter((x) => x.size === size && x.view)
+                  .sort((a, b) => howFar(b) - howFar(a))[0]?.view;
+                const rank = worst?.rank ?? rankOfToken(size);
                 if (seed == null || !onMend) return;
                 onMend({
                   from: `check · size ${size}`,
@@ -850,6 +873,7 @@ export function CheckBoard({
                       label: [...sizeBlocks][0] ?? size,
                       sized: true,
                       why: 'not the outline you would cut, said on the check step',
+                      ...(worst ? { at: worst.at } : {}),
                     },
                   ],
                 });
