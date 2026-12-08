@@ -251,7 +251,9 @@ export type LibrarySort =
   | "LIBRARY_SORT_NEW"
   | "LIBRARY_SORT_OLD"
   | "LIBRARY_SORT_NAME"
-  | "LIBRARY_SORT_SIZE";
+  | "LIBRARY_SORT_SIZE"
+  // By colour mark in the palette order (red … grey), unmarked rows last; newest first inside one colour.
+  | "LIBRARY_SORT_COLOR";
 export type GetDictionaryRequest = {
 };
 
