@@ -137,7 +137,7 @@ import {
   Text,
 } from 'ui';
 import {
-  resolveModelOpenReferencePreviewInputV1,
+  resolveModelOpenReferencePreviewDisplayInputV1,
   type ModelOpenReferencePreviewInputV1,
 } from './model-open-reference-preview-input-v1';
 import {
@@ -1614,7 +1614,7 @@ function ModelOpenReferencePresetPreviewV1({
   input,
   viewPreset = 'front',
 }: ModelOpenReferencePreviewFromInputProps) {
-  const resolution = useMemo(() => resolveModelOpenReferencePreviewInputV1(input), [input]);
+  const resolution = useMemo(() => resolveModelOpenReferencePreviewDisplayInputV1(input), [input]);
   const requestedLimbKeys = useMemo(
     () =>
       resolution.ok ? modelOpenReferencePreviewRequestedLimbKeysV1(resolution.measurements) : [],
@@ -2481,7 +2481,7 @@ function ModelOpenReferenceFullBodyPreviewEditor<Pose extends object>({
 }: ModelOpenReferencePreviewFromInputProps & {
   readonly editor: FullBodyPoseEditorAdapter<Pose>;
 }) {
-  const resolution = useMemo(() => resolveModelOpenReferencePreviewInputV1(input), [input]);
+  const resolution = useMemo(() => resolveModelOpenReferencePreviewDisplayInputV1(input), [input]);
   const inputFingerprint = useMemo(() => modelOpenReferencePreviewFingerprintV1(input), [input]);
   const bodyBuildFingerprint = useMemo(
     () =>
@@ -4264,7 +4264,7 @@ function ModelOpenReferenceLinkedPreviewV2({
 }: ModelOpenReferencePreviewFromInputProps) {
   const workbench = variant === 'workbench';
   const card = variant === 'card';
-  const resolution = useMemo(() => resolveModelOpenReferencePreviewInputV1(input), [input]);
+  const resolution = useMemo(() => resolveModelOpenReferencePreviewDisplayInputV1(input), [input]);
   const requestedLimbKeys = useMemo(
     () =>
       resolution.ok ? modelOpenReferencePreviewRequestedLimbKeysV1(resolution.measurements) : [],

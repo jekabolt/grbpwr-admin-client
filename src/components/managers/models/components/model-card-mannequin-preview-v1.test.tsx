@@ -34,7 +34,7 @@ function model(measurements: MeasurementFixture[]) {
 }
 
 describe('model card mannequin preview v1', () => {
-  it('fails closed with a visible compact state when required measurements are incomplete', () => {
+  it('still previews a reference body when required measurements are incomplete', () => {
     const html = renderToStaticMarkup(
       <ModelCardMannequinPreviewV1
         model={model([{ name: 'BODY_MEASUREMENT_NAME_HEIGHT', valueMm: 1800 }])}
@@ -43,7 +43,7 @@ describe('model card mannequin preview v1', () => {
     );
 
     expect(html).toContain('visual reference only · not proof of garment fit');
-    expect(html).toContain('3D preview unavailable · required measurements are incomplete');
+    expect(html).not.toContain('3D preview unavailable');
     expect(html).toContain('data-preview-variant="card"');
     expect(html).not.toContain('<button');
     expect(html).not.toContain('<canvas');

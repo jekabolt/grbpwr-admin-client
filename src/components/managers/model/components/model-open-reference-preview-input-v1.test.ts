@@ -1,7 +1,10 @@
 import type { common_GenderEnum } from 'api/proto-http/admin';
 import { describe, expect, it } from 'vitest';
 
-import { resolveModelOpenReferencePreviewInputV1 } from './model-open-reference-preview-input-v1';
+import {
+  resolveModelOpenReferencePreviewDisplayInputV1,
+  resolveModelOpenReferencePreviewInputV1,
+} from './model-open-reference-preview-input-v1';
 
 const VALID_MEASUREMENTS = Object.freeze({
   BODY_MEASUREMENT_NAME_HEIGHT: 1750,
@@ -168,5 +171,57 @@ describe('model open-reference preview input v1', () => {
     expect(Object.isFrozen(result)).toBe(true);
     expect(Object.isFrozen(result.diagnostics)).toBe(true);
     if (result.ok) expect(Object.isFrozen(result.measurements)).toBe(true);
+  });
+
+  describe('display fallback', () => {
+    it('returns the strict result untouched for a complete form', () => {
+      const input = { gender: 'GENDER_ENUM_FEMALE' as const, measurements: VALID_MEASUREMENTS };
+      expect(resolveModelOpenReferencePreviewDisplayInputV1(input)).toEqual(
+        resolveModelOpenReferencePreviewInputV1(input),
+      );
+    });
+
+    it('resolves an empty form to the reference body', () => {
+      const result = resolveModelOpenReferencePreviewDisplayInputV1({
+        gender: undefined,
+        measurements: {},
+      });
+      expect(result.ok).toBe(true);
+      expect(result.measurements.heightMm).toBe(1720);
+      expect(result.measurements.inseamMm).toBe(800);
+    });
+
+    it.each([1500, 1650, 1800, 1950, 2090])(
+      'keeps entered height %i and scales the missing fields to it',
+      (height) => {
+        const result = resolveModelOpenReferencePreviewDisplayInputV1({
+          gender: 'GENDER_ENUM_MALE',
+          measurements: { BODY_MEASUREMENT_NAME_HEIGHT: height },
+        });
+        expect(result.measurements.heightMm).toBe(height);
+        expect(result.measurements.inseamMm).toBe(Math.round((800 * height) / 1720));
+      },
+    );
+
+    it('keeps valid entries and replaces only the rejected ones', () => {
+      const result = resolveModelOpenReferencePreviewDisplayInputV1({
+        gender: 'GENDER_ENUM_FEMALE',
+        measurements: { ...VALID_MEASUREMENTS, BODY_MEASUREMENT_NAME_HEIGHT: 2200 },
+      });
+      expect(result.measurements.heightMm).toBe(1720);
+      expect(result.measurements.chestCircumferenceMm).toBe(940);
+    });
+
+    it('still resolves when entries contradict each other', () => {
+      const result = resolveModelOpenReferencePreviewDisplayInputV1({
+        gender: 'GENDER_ENUM_FEMALE',
+        measurements: {
+          BODY_MEASUREMENT_NAME_ACROSS_SHOULDER: 300,
+          BODY_MEASUREMENT_NAME_CHEST: 1200,
+          BODY_MEASUREMENT_NAME_WAIST: 1500,
+        },
+      });
+      expect(result.ok).toBe(true);
+    });
   });
 });

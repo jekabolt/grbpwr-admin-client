@@ -440,15 +440,13 @@ describe('model open-reference preview', () => {
     ).not.toBe(signature);
   });
 
-  it('blocks rendering without a complete plausible seven-measurement input', () => {
+  it('keeps the preview available on a reference body when measurements are missing', () => {
     const html = renderToStaticMarkup(<Harness measurements={{}} />);
 
     expect(html).toContain('visual reference only');
-    expect(html).toContain('preview blocked');
-    expect(html).toContain('height is required.');
-    expect(html).toContain('inseam is required.');
-    expect(html).not.toContain('build preview');
-    expect(html).not.toContain('measurement-watertight-surface-v1-canvas');
+    expect(html).not.toContain('preview blocked');
+    expect(html).not.toContain('is required.');
+    expect(html).toContain('build preview');
   });
 
   it('admits valid measurements but requires an explicit build action', () => {
