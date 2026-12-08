@@ -108,6 +108,22 @@ export function rowWords(c: PieceCandidate, family?: PieceFamily): string {
 
 const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
+const isHeld = (c: PieceCandidate) => c.outcome === 'closed' && c.guard?.status === 'held';
+
+/**
+ * The piece row's count (6f for the owner, 8 Dec): a size the check held is closed — it is a remark
+ * to look at, not an open size. «2 of 18 open», «3 of 18 to look at», «2 open · 3 to look at»,
+ * «all 18 closed».
+ */
+export function sizesWord(waiting: readonly PieceCandidate[], of: number): string {
+  const look = waiting.filter(isHeld).length;
+  const open = waiting.length - look;
+  if (!waiting.length) return `all ${of} closed`;
+  if (!look) return `${open} of ${of} open`;
+  if (!open) return `${look} of ${of} to look at`;
+  return `${open} open · ${look} to look at`;
+}
+
 /**
  * The card's one sentence and its question (place-panel mockup, third column, owner «ок» 7 Dec):
  * what is wrong with this size, said once, then what the operator is asked. Every kind of row
@@ -309,9 +325,10 @@ export function PiecesLeft({
                     {nameOf(seed)}
                   </span>
                   <span className='shrink-0 text-micro normal-case opacity-70'>
-                    {group.length
-                      ? `${group.length} of ${ladder.length} open`
-                      : `all ${ladder.length} closed`}
+                    {sizesWord(
+                      group.map((x) => x.candidate),
+                      ladder.length,
+                    )}
                   </span>
                 </span>
                 {head && (
