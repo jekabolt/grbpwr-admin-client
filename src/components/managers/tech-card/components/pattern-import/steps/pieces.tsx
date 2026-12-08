@@ -658,7 +658,8 @@ export function PiecesStep({
     if (it.rank != null) setRank(it.rank);
     setZoomTo({ seed: it.seed, rank: it.rank, at: it.at });
   };
-  const [hint, setHint] = useState<string | null>(null);
+  type CornerEdit = Extract<PieceEdit, { kind: 'corner' }>;
+  const [hint, setHint] = useState<string | { edit: CornerEdit; size: string } | null>(null);
   // b9 / owner, Leah 7 Dec: the place window closes on «save» and the list came back with no word
   // that anything was saved; reopened, the next place's blue line read «not saved» beside «undo».
   // A corner edit (a mended line or section) that lands says so here, under the list, by its size.
@@ -667,9 +668,7 @@ export function PiecesStep({
   // when it lay, its reason when it did not (b9, Leah 00 7 Dec: «Saved» over an edit refused)
   const [sent, setSent] = useState<{
     at: number;
-    seed: number;
-    rank: number;
-    local: boolean;
+    edit: CornerEdit;
   } | null>(null);
   useEffect(() => {
     const was = editsSeen.current;
@@ -678,25 +677,31 @@ export function PiecesStep({
     if (now === was || now.length <= was.length) return;
     const e = now[now.length - 1];
     if (e.kind !== 'corner' || was.includes(e)) return;
-    setSent({ at: now.length - 1, seed: e.seed, rank: e.rank, local: !!e.acceptLocal });
+    setSent({ at: now.length - 1, edit: e });
     setHint('Saving…');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api.inputs.edits]);
   useEffect(() => {
     if (!sent || session.busy) return;
+    if (api.inputs.edits[sent.at] !== sent.edit) {
+      setSent(null);
+      setHint(null);
+      return;
+    }
     const c = session.pieces?.families
-      .find((f) => f.seed === sent.seed)
-      ?.candidates.find((x) => x.rank === sent.rank);
+      .find((f) => f.seed === sent.edit.seed)
+      ?.candidates.find((x) => x.rank === sent.edit.rank);
     const size =
-      session.sizes?.run.sizes.find((z) => z.rank === sent.rank)?.label ?? `#${sent.rank}`;
-    const piece = markOf.get(sent.seed) ?? sent.seed;
+      session.sizes?.run.sizes.find((z) => z.rank === sent.edit.rank)?.label ??
+      `#${sent.edit.rank}`;
+    const piece = markOf.get(sent.edit.seed) ?? sent.edit.seed;
     const no = c?.placeRefused?.find((r) => r.edit === sent.at);
     setHint(
       no
         ? `Not saved — piece ${piece}, size ${size}: ${no.error} Remove the edit in its window.`
-        : `Saved ✓ — piece ${piece}, size ${size}: ${
-            sent.local ? 'your section' : 'your line'
-          } is in the outline. The row shows what is left; undo is here.`,
+        : c
+          ? { edit: sent.edit, size }
+          : null,
     );
     setSent(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1031,6 +1036,7 @@ export function PiecesStep({
     return seen.asideCache.m;
   };
   const lastEdit = inputs.edits[inputs.edits.length - 1];
+  const savedOutline = hint && typeof hint === 'object' && hint.edit === lastEdit ? hint : null;
   const dropped = (seed: number) =>
     inputs.edits.some((e) => e.kind === 'not-a-piece' && e.seed === seed);
   for (const a of weakList) seen.asideById.set(a.id, a);
@@ -5240,6 +5246,11 @@ export function PiecesStep({
                   nameOf={nameOf}
                 />
               )}
+              {savedOutline && !appliedNow && (
+                <Text size='micro' component='span' role='status'>
+                  Outline saved · Size {savedOutline.size}
+                </Text>
+              )}
               {(inputs.edits.length > 0 || appliedNow) && (
                 <Button
                   variant='underline'
@@ -5250,14 +5261,16 @@ export function PiecesStep({
                   onClick={() => (appliedNow ? undoApplied() : void api.editPieces('undo'))}
                   data-testid='pieces-undo'
                 >
-                  {`undo: ${
-                    appliedNow
-                      ? appliedNow.text
-                      : undoWords(inputs.edits[inputs.edits.length - 1], labelOf)
-                  }`}
+                  {savedOutline && !appliedNow
+                    ? 'Undo'
+                    : `undo: ${
+                        appliedNow
+                          ? appliedNow.text
+                          : undoWords(inputs.edits[inputs.edits.length - 1], labelOf)
+                      }`}
                 </Button>
               )}
-              {hint && (
+              {typeof hint === 'string' && (
                 <Text size='micro' variant='label' component='span'>
                   {hint}
                 </Text>
