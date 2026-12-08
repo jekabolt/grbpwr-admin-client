@@ -76,6 +76,7 @@ import {
   LikelyContext,
   QuizHistoryContext,
   autopilotSwitch,
+  rawGateStop,
   skipToken,
   clickAskFix,
   currentAskKey,
@@ -1081,7 +1082,7 @@ function WizardBody({
                   // 6f, 8 Dec: the step asks its own question — the footer does not repeat it and
                   // offers no «skip». Left here: an autopilot stop (its own reason) and a question
                   // answered off the wizard (on the card), which no control on the step carries
-                  (askKind === 'stop' || offWizard(askText)) ? (
+                  ((askKind === 'stop' && !rawGateStop(askText)) || offWizard(askText)) ? (
                   <Text
                     component='p'
                     variant={askKind === 'offer' ? 'label' : undefined}

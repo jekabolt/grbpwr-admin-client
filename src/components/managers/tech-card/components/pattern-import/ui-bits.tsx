@@ -155,6 +155,14 @@ export function skipHasAnswer(x: {
 }
 
 /**
+ * An autopilot stop that only lists the gate's raw check codes («the gate blocks: main G3-coverage,
+ * …», autopilot/policy.ts). The footer does not show it (6f, 8 Dec): the step says the reason in
+ * words — the Check step's own lines, on Pieces the «from check · size …» card.
+ */
+export const rawGateStop = (text: string | null | undefined) =>
+  !!text && /^the gate blocks:/.test(text);
+
+/**
  * The header's AUTOPILOT switch (6f, 8 Dec — it replaces «skip — decide for me»): switched on with
  * a run on screen and idle, it is the skip — the step's likely answers now and at every later stop,
  * each listed under auto with a way back. Off, or on while the run works: the plain switch.
