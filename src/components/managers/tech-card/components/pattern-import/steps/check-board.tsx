@@ -7,6 +7,8 @@
 // «No — mend it on Pieces». A size is confirmed as a whole (confirm-sizes.ts): the gate gets per
 // block what the piece's confirmation gave it. What goes into the file without a confirmation is
 // listed, folded, under it — display only.
+import { mendOutcome } from './check-mend-outcome';
+import { leftPlaces } from './pieces-left';
 import { useMemo, useState } from 'react';
 import type {
   CheckConfirmation,
@@ -20,7 +22,6 @@ import type {
 } from 'lib/pattern-import/types';
 import { type PieceToConfirm } from 'lib/pattern-import/gate/confirm';
 import { Button, Chip, ChipRow, GroupLabel, Text } from 'ui';
-import type { PieceFocus } from '../piece-focus';
 import {
   fmt,
   HOW_WORD,
@@ -47,6 +48,7 @@ import {
   decidedWords,
   placeOnSheet,
   placeWords,
+  whereWords,
   type PlaceView,
 } from './place-view';
 
@@ -197,7 +199,6 @@ export function CheckBoard({
   noPrint,
   warns,
   side,
-  onMend,
 }: {
   api: ImportSessionApi;
   scope: DraftScope;
@@ -208,8 +209,6 @@ export function CheckBoard({
   warns: readonly GateCheck[];
   /** The check step's own panel (other questions, the storage, the files) under the pieces. */
   side: React.ReactNode;
-  /** «No — mend it on Pieces»: the pieces step with this piece and size selected. */
-  onMend?: (focus: PieceFocus) => void;
 }) {
   const { session } = api;
   const scopeKey = scope.target.scopeKey;
@@ -219,13 +218,29 @@ export function CheckBoard({
     state: new Map<string, SpotState>(),
     piece: null as string | null,
     size: null as string | null,
-    editing: null as { identity: string; key: string } | null,
+    editing: null as {
+      identity: string;
+      key: string;
+      /** «no — mend it here»: the size's own places only, and what to say after the new report */
+      mend?: { size: string; confirmed: string[] };
+      /** No measured place: the size's own outline place, opened on «draw it myself». */
+      own?: PlaceView;
+    } | null,
+    /** The last mend saved from «mend it here», until the size is left. */
+    after: null as {
+      identity: string;
+      size: string;
+      confirmed: string[];
+      report: GateReport;
+    } | null,
     /** The stretch of the right panel's list framed in the picture (-1 = the whole piece). */
     pick: -1,
     /** The turn of the shape hold framed in the picture (-1 = none). */
     turn: -1,
     /** The program's mend framed in the picture (-1 = none). */
     mend: -1,
+    /** The measured place framed in the picture (-1 = none). */
+    place: -1,
   }));
   const [, render] = useState(0);
   const redraw = () => render((n) => n + 1);
@@ -276,8 +291,14 @@ export function CheckBoard({
 
   // the place window: the spots of the piece the opened one belongs to
   const editId = memo.editing?.identity ?? null;
-  const pictured = (editId ? spotsBy.get(editId) ?? [] : []).filter((s) => s.view);
-  const editing = editId ? pictured.findIndex((s) => s.key === memo.editing!.key) : -1;
+  const own = memo.editing?.own;
+  const mendSize = memo.editing?.mend?.size;
+  const pictured = own
+    ? []
+    : (editId ? spotsBy.get(editId) ?? [] : []).filter(
+        (s) => s.view && (!mendSize || s.size === mendSize),
+      );
+  const editing = own ? 0 : editId ? pictured.findIndex((s) => s.key === memo.editing!.key) : -1;
   const busy = !!session.busy || api.writeStorage.rewriting;
 
   const open = (s: Spot) => {
@@ -484,13 +505,15 @@ export function CheckBoard({
         <InkDefs session={session} />
         <PlaceWindow
           api={api}
-          places={pictured.map((s) => s.view!)}
+          places={own ? [own] : pictured.map((s) => s.view!)}
           index={editing}
+          startDrawing={!!own}
           left={left}
           onIndex={(i) => {
             const s = pictured[i];
+            if (!s) return;
             if (!memo.state.has(s.key)) memo.state.set(s.key, 'opened');
-            memo.editing = { identity: s.identity, key: s.key };
+            memo.editing = { ...memo.editing, identity: s.identity, key: s.key };
             redraw();
           }}
           onKeep={(v) => {
@@ -500,7 +523,8 @@ export function CheckBoard({
               v.key,
               editing,
             );
-            memo.editing = next && editId ? { identity: editId, key: next } : null;
+            memo.editing =
+              next && editId && !own ? { ...memo.editing, identity: editId, key: next } : null;
             redraw();
           }}
           onBack={() => {
@@ -509,6 +533,8 @@ export function CheckBoard({
           }}
           commit={(edits: PieceEdit[]) => {
             const cur = pictured[editing];
+            const m = memo.editing?.mend;
+            if (m && editId) memo.after = { identity: editId, ...m, report };
             if (cur && edits.length > api.inputs.edits.length) memo.state.set(cur.key, 'mended');
             if (cur && edits.length < api.inputs.edits.length) memo.state.set(cur.key, 'opened');
             redraw();
@@ -603,30 +629,91 @@ export function CheckBoard({
     }
     redraw();
   };
+  // «no — mend it here» (owner, Leah 8 Dec): the place window on Check, on this size's worst place;
+  // a size held with no measured place opens on its own outline, on «draw it myself»
+  const mendHere = (t: string) => {
+    const confirmed = group.sizes.filter((z) => z !== t && sizeState(group, z) !== 'open');
+    const worst = group.identities
+      .flatMap((id) => spotsBy.get(id) ?? [])
+      .filter((x) => x.size === t && x.view)
+      .sort((a, b) => howFar(b) - howFar(a))[0];
+    if (worst) {
+      if (!memo.state.has(worst.key)) memo.state.set(worst.key, 'opened');
+      memo.editing = {
+        identity: worst.identity,
+        key: worst.key,
+        mend: { size: t, confirmed },
+      };
+    } else {
+      const c = candOf(group.identities[0], t);
+      const family = c ? session.pieces?.families.find((f) => f.seed === c.seed) : undefined;
+      const place =
+        c && family
+          ? leftPlaces(
+              { family, candidate: c, key: `check/${c.seed}/${c.rank}` },
+              name(group.identities[0]),
+              t,
+            )[0]
+          : undefined;
+      if (!place) return;
+      memo.editing = {
+        identity: group.identities[0],
+        key: place.key,
+        mend: { size: t, confirmed },
+        own: place,
+      };
+    }
+    redraw();
+  };
+  const after =
+    memo.after &&
+    memo.after.size === size &&
+    group.identities.includes(memo.after.identity) &&
+    memo.after.report !== report &&
+    !busy
+      ? mendOutcome(
+          size,
+          placesHere.length,
+          memo.after.confirmed,
+          group.sizes.filter((z) => sizeState(group, z) === 'open'),
+        )
+      : null;
   const nextSize = group.sizes.find((t) => t !== size && sizeState(group, t) === 'open');
   const pick = (i: number) => {
     memo.pick = i;
     memo.turn = -1;
     memo.mend = -1;
+    memo.place = -1;
     redraw();
   };
   const pickTurn = (i: number) => {
     memo.turn = memo.turn === i ? -1 : i;
     memo.pick = -1;
     memo.mend = -1;
+    memo.place = -1;
     redraw();
   };
   const pickMend = (i: number) => {
     memo.mend = memo.mend === i ? -1 : i;
     memo.pick = -1;
     memo.turn = -1;
+    memo.place = -1;
+    redraw();
+  };
+  const pickPlace = (i: number) => {
+    memo.place = memo.place === i ? -1 : i;
+    memo.pick = -1;
+    memo.turn = -1;
+    memo.mend = -1;
     redraw();
   };
   const pickSize = (t: string) => {
     memo.size = t;
+    memo.after = null;
     memo.pick = -1;
     memo.turn = -1;
     memo.mend = -1;
+    memo.place = -1;
     redraw();
   };
   const blocksOf = sizeBlocks;
@@ -711,7 +798,7 @@ export function CheckBoard({
           rings={rings}
           stretches={stretches}
           pick={memo.pick}
-          focus={mends[memo.mend]?.at ?? turns[memo.turn]?.at}
+          focus={mends[memo.mend]?.at ?? turns[memo.turn]?.at ?? placesHere[memo.place]?.view?.at}
         />
         <KindLegend />
       </Panel>
@@ -816,24 +903,59 @@ export function CheckBoard({
         {placesHere.length > 0 && (
           <>
             <GroupLabel>{plural(placesHere.length, 'place')} the program measured</GroupLabel>
-            {placesHere.map((x) => (
-              <Button
+            {placesHere.map((x, i) => (
+              <span
                 key={x.key}
-                variant='simpleReverse'
-                className='h-auto justify-between whitespace-normal border-b border-hairline px-0 py-1 text-left'
+                className='flex items-baseline gap-2 border-b border-hairline py-1'
                 data-testid='check-board-spot'
                 data-spot-state={stateOf(x) ?? (x.seenThen ? 'opened' : 'new')}
-                onClick={() => open(x)}
               >
-                <span className='text-micro'>{placeWords(x.checks, x.mm)[0]}</span>
-                <span className='text-micro'>
-                  {x.mm != null ? `${x.mm} mm` : 'no print near'}
-                  {stateOf(x) ? ` · ${STATE_WORD[stateOf(x)!]}` : ''}
-                </span>
-              </Button>
+                {/* owner, Leah 8 Dec: the row says where the place is; a click frames it */}
+                <Button
+                  variant={memo.place === i ? 'main' : 'simpleReverse'}
+                  aria-pressed={memo.place === i}
+                  className='h-auto min-w-0 flex-1 justify-between whitespace-normal px-0 text-left'
+                  data-testid='check-board-spot-frame'
+                  onClick={() => pickPlace(i)}
+                >
+                  <span className='text-micro'>
+                    {placeWords(x.checks, x.mm)[0]}
+                    {x.place ? ` · ${whereWords(x.place.rel)}` : ''}
+                  </span>
+                  <span className='text-micro'>
+                    {` ${x.mm != null ? `${x.mm} mm` : 'no print near'}`}
+                    {stateOf(x) ? ` · ${STATE_WORD[stateOf(x)!]}` : ''}
+                  </span>
+                </Button>
+                <Button
+                  variant='underline'
+                  size='xs'
+                  className='shrink-0'
+                  data-testid='check-board-spot-open'
+                  onClick={() => open(x)}
+                >
+                  open
+                </Button>
+              </span>
             ))}
           </>
         )}
+        {memo.after?.size === size && busy && (
+          <Text
+            size='micro'
+            variant='label'
+            component='p'
+            role='status'
+            data-testid='check-mend-writing'
+          >
+            writing the files again with your mend — the check runs after it
+          </Text>
+        )}
+        {after?.map((l) => (
+          <Text key={l} size='micro' component='p' role='status' data-testid='check-mend-after'>
+            {l}
+          </Text>
+        ))}
         {state === 'open' ? (
           <span className='flex flex-col gap-2 pt-2'>
             <Button
@@ -851,37 +973,13 @@ export function CheckBoard({
               variant='secondary'
               size='lg'
               className='h-auto flex-col items-start whitespace-normal px-3 py-3 text-left'
-              disabled={busy || !onMend || seedOf(group.identities[0]) == null}
+              disabled={busy || !cand}
               data-testid='check-mend-size'
-              onClick={() => {
-                const seed = seedOf(group.identities[0]);
-                // the size's worst place, where the picture opens on pieces (its rank is the
-                // size's own, the first of a pair written as one block: 6-8 → 6)
-                const worst = group.identities
-                  .flatMap((id) => spotsBy.get(id) ?? [])
-                  .filter((x) => x.size === size && x.view)
-                  .sort((a, b) => howFar(b) - howFar(a))[0]?.view;
-                const rank = worst?.rank ?? rankOfToken(size);
-                if (seed == null || !onMend) return;
-                onMend({
-                  from: `check · size ${size}`,
-                  kind: 'region',
-                  items: [
-                    {
-                      seed,
-                      rank: rank ?? null,
-                      label: [...sizeBlocks][0] ?? size,
-                      sized: true,
-                      why: 'not the outline you would cut, said on the check step',
-                      ...(worst ? { at: worst.at } : {}),
-                    },
-                  ],
-                });
-              }}
+              onClick={() => mendHere(size)}
             >
-              <span className='block'>no — mend it on pieces</span>
+              <span className='block'>no — mend it here</span>
               <span className='block text-micro normal-case'>
-                The outline of this size opens there.
+                The place window opens on this size&apos;s worst place.
               </span>
             </Button>
           </span>

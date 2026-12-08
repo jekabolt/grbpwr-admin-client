@@ -904,7 +904,6 @@ export function CheckStep({
         noPrint={noPrint}
         warns={warns}
         side={sidePanel}
-        onMend={onFixInPieces}
       />
     );
   return <SplitStage sideWidth={380} canvas={canvas} side={sidePanel} />;

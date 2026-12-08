@@ -71,6 +71,16 @@ export function decidedWords(c: PieceCandidate | undefined): string | undefined 
   return undefined;
 }
 
+/**
+ * Where a gate place lies on its piece, in words: the place's position in the block's cut box
+ * (`GatePlace.rel`, 0..1 from the left / from the bottom) → «top left», «middle», «bottom right».
+ */
+export function whereWords(rel: readonly [number, number]): string {
+  const col = rel[0] < 1 / 3 ? 'left' : rel[0] > 2 / 3 ? 'right' : '';
+  const row = rel[1] < 1 / 3 ? 'bottom' : rel[1] > 2 / 3 ? 'top' : '';
+  return [row, col].filter(Boolean).join(' ') || 'middle';
+}
+
 /** What a check says of its place, as the operator reads it (measurement only). */
 export function placeWords(checks: readonly GateCheckId[], mm: number | null): [string, string] {
   const d = mm == null ? null : `${mm} mm`;
@@ -382,6 +392,7 @@ export function PlaceWindow({
   commit,
   left,
   backLabel = 'back to all spots',
+  startDrawing = false,
 }: {
   api: ImportSessionApi;
   places: readonly PlaceView[];
@@ -393,6 +404,8 @@ export function PlaceWindow({
   /** The caller's own column on the left (the check step's pieces). */
   left?: React.ReactNode;
   backLabel?: string;
+  /** Opens on «Neither — draw it myself» (a size Check holds with no measured place). */
+  startDrawing?: boolean;
   /** No longer shown (place-panel mockup: the step's footer already says it); kept for callers. */
   ifNothing?: string;
 }) {
@@ -408,11 +421,11 @@ export function PlaceWindow({
     [],
   );
   // owner, 8 Dec (simple window): one tool — «Neither — draw it myself», a route through points
-  const [drawing, setDrawing] = useState(false);
+  const [drawing, setDrawing] = useState(startDrawing);
   useEffect(() => {
-    setDrawing(false);
+    setDrawing(startDrawing);
     setProposal({ shown: false, ok: false });
-  }, [p?.key]);
+  }, [p?.key, startDrawing]);
   const c = p
     ? api.session.pieces?.families
         .find((f) => f.seed === p.seed)
@@ -423,7 +436,9 @@ export function PlaceWindow({
   const ring = c
     ? placeOutline(c) ?? (p?.issue ? (c.operatorSection ?? c.cornerBase)?.points : undefined)
     : undefined;
-  const busy = !!api.session.busy;
+  // 6f, 8 Dec: saving waits for the rewrite of the last save (the window says so)
+  const rewriting = !!api.writeStorage?.rewriting;
+  const busy = !!api.session.busy || rewriting;
   // «keep it» answers the click at once, like the editor's save (b9, Leah 7 Dec); a new place
   // (the caller moves on) clears it
   const keep = useSaving(busy, api.inputs.edits);
@@ -516,6 +531,17 @@ export function PlaceWindow({
         </span>
         {/* saved, not saved, cut as another size: said above the answers (49's states) */}
         <div ref={setStatus} className='flex flex-col gap-1 empty:hidden' data-place-status='' />
+        {rewriting && (
+          <Text
+            size='micro'
+            variant='label'
+            component='p'
+            role='status'
+            data-testid='place-writing'
+          >
+            writing the files again with your last save — the check runs after it
+          </Text>
+        )}
         <span className='flex flex-col gap-2' data-testid='place-decide'>
           <div ref={setPrimary} className='contents' />
           {!drawing && (

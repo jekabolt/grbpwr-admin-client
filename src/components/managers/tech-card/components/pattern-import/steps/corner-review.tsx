@@ -133,6 +133,9 @@ function CornerEditor({
   onDrawing,
   legend,
 }: Props & { draftKey: string }) {
+  // 6f, 8 Dec: no save while the files are written again after the last one (a second save in
+  // that run went out as an ordinary piece edit and dropped the draft off the check step)
+  const held = !!api.session.busy || !!api.writeStorage?.rewriting;
   const saved = api.inputs.cornerDrafts?.[draftKey];
   const sizeLayers = useMemo(
     () => outlineSizeLayers(api.session, c.seed, c.rank, !!place),
@@ -141,7 +144,7 @@ function CornerEditor({
   const send = (edits: PieceEdit[]) =>
     commit ? commit(edits) : void api.dispatch({ type: 'piece-edits', edits });
   // the click answers at once: «Saving…» until the worker has laid the edit (b9, Leah 7 Dec)
-  const save = useSaving(!!api.session.busy, api.inputs.edits);
+  const save = useSaving(!!held, api.inputs.edits);
   const section = c.operatorSection;
   const [fill, setFill] = useState(saved?.fill ?? section?.baseKind === 'fill');
   const [issueIndex, setIssueIndex] = useState(saved?.issueIndex ?? initialIssue);
@@ -398,7 +401,7 @@ function CornerEditor({
           />
         )}
         <div>
-          <Button variant='secondary' size='xs' disabled={!!api.session.busy} onClick={undo}>
+          <Button variant='secondary' size='xs' disabled={!!held} onClick={undo}>
             {c.operatorAccepted ? 'Undo acceptance' : 'Undo last edit'}
           </Button>
         </div>
@@ -414,7 +417,7 @@ function CornerEditor({
   const hideTools = toolsHidden || copiedFrom != null;
   // the place edits of this size the worker did not lay (corner.ts applyPlaceEdits)
   const notLaid = place ? c.placeRefused ?? [] : [];
-  const savedState = api.session.busy
+  const savedState = held
     ? 'saving'
     : notLaid.some((r) => r.edit === editIndex)
       ? 'refused'
@@ -455,7 +458,7 @@ function CornerEditor({
   };
   const ambiguous = (raw?.strokeCount ?? 0) > 1;
   const unresolved = !manual && !routeMode && (!!raw?.error || ambiguous);
-  const enabled = !!result?.patch && !result.error && !ambiguous && !api.session.busy;
+  const enabled = !!result?.patch && !result.error && !ambiguous && !held;
   // a route waiting for its clicks is told what to click — not refused (A7)
   const routeWaits = routeMode && !(routeFrom && routeTo);
   const refused =
@@ -508,7 +511,7 @@ function CornerEditor({
   const variantShown = !!after && !unresolved;
   const previewing = acceptPreview && variantShown;
   const acceptCurrent = () => {
-    if (!acceptEdit || api.session.busy) return;
+    if (!acceptEdit || held) return;
     if (variantShown && !acceptPreview) {
       setAcceptPreview(true);
       return;
@@ -619,7 +622,7 @@ function CornerEditor({
                 <Button
                   variant='secondary'
                   size='xs'
-                  disabled={!!api.session.busy}
+                  disabled={!!held}
                   onClick={() =>
                     send([
                       ...api.inputs.edits,
@@ -632,7 +635,7 @@ function CornerEditor({
               </div>,
             )}
           {notLaid.length > 0 &&
-            !api.session.busy &&
+            !held &&
             toStatus(
               <div role='alert' data-testid='place-not-laid' className='grid gap-1'>
                 {notLaid.map((r) => (
@@ -722,7 +725,7 @@ function CornerEditor({
                 // b9, 7 Dec (г): in the window the corner points are the last tool
                 className={windowed ? 'order-last justify-start !text-left' : undefined}
                 aria-pressed={pointsOpen}
-                disabled={!!api.session.busy || (pointsOpen && busy)}
+                disabled={!!held || (pointsOpen && busy)}
                 onClick={() => {
                   if (pointsOpen && after) {
                     saveDraft();
@@ -752,7 +755,7 @@ function CornerEditor({
                 size='xs'
                 className={windowed ? 'justify-start !text-left' : undefined}
                 aria-pressed={routeMode}
-                disabled={!!api.session.busy}
+                disabled={!!held}
                 onClick={() => {
                   reset();
                   setPointsOpen(false);
@@ -837,7 +840,7 @@ function CornerEditor({
               <Button
                 variant='secondary'
                 size='xs'
-                disabled={!canSaveDraft || !!api.session.busy}
+                disabled={!canSaveDraft || !!held}
                 onClick={saveDraft}
               >
                 {draftSaved ? 'Draft saved' : 'Save draft'}
@@ -876,7 +879,7 @@ function CornerEditor({
               <Button
                 variant={previewing ? 'main' : 'secondary'}
                 size='xs'
-                disabled={!acceptEdit || !!api.session.busy || save.saving}
+                disabled={!acceptEdit || !!held || save.saving}
                 onClick={acceptCurrent}
               >
                 {save.saving
