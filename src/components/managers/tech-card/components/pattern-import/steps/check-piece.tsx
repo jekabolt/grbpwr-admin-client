@@ -72,6 +72,7 @@ export function WholePiece({
   stretches,
   pick,
   focus,
+  markers = [],
 }: {
   previews: Float32Array[] | undefined;
   /** Every size's written ring of the piece: the frame. */
@@ -80,8 +81,20 @@ export function WholePiece({
   pick: number;
   /** A point to frame and ring (a turn of the shape hold), sheet frame. */
   focus?: PtMm;
+  markers?: readonly {
+    key: string;
+    at: PtMm;
+    number: number;
+    label: string;
+    selected: boolean;
+    onPick: () => void;
+  }[];
 }) {
-  const frame = useMemo(() => pad(boxOf(rings.flat()), 0.04, 5), [rings]);
+  const frame = useMemo(() => {
+    const points = rings.flat();
+    for (const marker of markers) points.push(marker.at);
+    return pad(boxOf(points.length ? points : [{ x: 0, y: 0 }]), 0.04, 5);
+  }, [rings, markers]);
   const grey = useMemo(() => {
     if (!previews) return '';
     const bx = chainBoxes(previews);
@@ -104,9 +117,34 @@ export function WholePiece({
   }, [pick, stretches, frame, focus]);
   // owner, 7 Dec: zoom and pan as on the Pieces sheet; a new size or a picked stretch reframes
   const [cam, setCam] = useState<Vb | null>(null);
-  useEffect(() => setCam(null), [base]);
+  const selectedMarker = markers.find((marker) => marker.selected);
+  useEffect(() => setCam(null), [base.x, base.y, base.w, base.h, pick, selectedMarker?.key]);
   const vb = cam ?? base;
   const svg = useRef<SVGSVGElement>(null);
+  const [viewport, setViewport] = useState({ width: 640, height: 480 });
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width && height) setViewport({ width, height });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const unit = Math.max(vb.w / viewport.width, vb.h / viewport.height);
+  // Keep nearby pin labels readable at any zoom. A displaced pin points back to its sheet coordinate.
+  const pins: { x: number; y: number }[] = [];
+  for (const { at } of markers) {
+    const x = at.x;
+    const origin = -at.y;
+    const direction = origin < vb.y + vb.h / 2 ? 1 : -1;
+    let y = origin;
+    while (unit > 0 && pins.some((p) => Math.hypot(p.x - x, p.y - y) < 25 * unit)) {
+      y += direction * 26 * unit;
+    }
+    pins.push({ x, y });
+  }
   const vbRef = useRef(vb);
   vbRef.current = vb;
   const at = (cx: number, cy: number) => {
@@ -142,6 +180,20 @@ export function WholePiece({
   return (
     <span className='relative block h-full w-full'>
       <span className='absolute right-1 top-1 z-10 flex gap-1'>
+        {selectedMarker && (
+          <Button
+            variant='secondary'
+            size='xs'
+            onClick={() => {
+              const point = selectedMarker.at;
+              const width = Math.min(60, base.w),
+                height = Math.min(60, base.h);
+              setCam({ x: point.x - width / 2, y: -point.y - height / 2, w: width, h: height });
+            }}
+          >
+            Zoom to place {selectedMarker.number}
+          </Button>
+        )}
         <Button variant='secondary' size='xs' aria-label='Zoom in' onClick={() => zoom(1 / 1.5)}>
           +
         </Button>
@@ -219,6 +271,53 @@ export function WholePiece({
             />
           );
         })}
+        {markers.map((marker, index) => (
+          <g
+            key={marker.key}
+            transform={`translate(${pins[index].x},${pins[index].y})`}
+            role='button'
+            tabIndex={0}
+            aria-label={`Place ${marker.number}: ${marker.label}`}
+            aria-pressed={marker.selected}
+            data-testid='check-place-marker'
+            className='cursor-pointer'
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={marker.onPick}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                marker.onPick();
+              }
+            }}
+          >
+            {pins[index].y !== -marker.at.y && (
+              <line
+                pointerEvents='none'
+                x1={0}
+                x2={0}
+                y1={0}
+                y2={-marker.at.y - pins[index].y}
+                stroke={SHEET_INK.ink}
+                strokeWidth={unit}
+              />
+            )}
+            <circle
+              r={12 * unit}
+              fill={marker.selected ? SHEET_INK.blue : 'white'}
+              stroke={SHEET_INK.ink}
+              strokeWidth={unit}
+            />
+            <text
+              textAnchor='middle'
+              dominantBaseline='central'
+              fontSize={13 * unit}
+              fontWeight='bold'
+              fill={marker.selected ? 'white' : SHEET_INK.ink}
+            >
+              {marker.number}
+            </text>
+          </g>
+        ))}
         {focus && (
           <circle
             cx={focus.x}

@@ -106,7 +106,7 @@ describe('places of the selected written size', () => {
       sizePlaces(session, scope, report, scope.manifest.blocks[1], 'front').map((s) => s.view),
     ).toEqual([null]);
   });
-  it('renders one list with show and mend only on the two located rows', () => {
+  it('renders two selectable map markers, one editor action and a plain note', () => {
     const api = {
       session,
       checkConfirmations: {},
@@ -124,9 +124,10 @@ describe('places of the selected written size', () => {
       }),
     );
     expect(html).toContain('3 places');
-    expect(html.match(/data-testid="check-board-spot"/g)).toHaveLength(3);
-    expect(html.match(/data-testid="check-board-spot-frame"/g)).toHaveLength(2);
-    expect(html.match(/data-testid="check-board-spot-open"/g)).toHaveLength(2);
+    expect(html.match(/data-testid="check-board-spot"/g)).toHaveLength(1);
+    expect(html.match(/data-testid="check-place-marker"/g)).toHaveLength(2);
+    expect(html.match(/data-testid="check-board-spot-open"/g)).toHaveLength(1);
+    expect(html.match(/data-testid="check-place-note"/g)).toHaveLength(1);
   });
   it('keeps a single editable row when the accepted guard names the same sheet point', () => {
     const same = { ...place, at: [120, 60] as [number, number] };

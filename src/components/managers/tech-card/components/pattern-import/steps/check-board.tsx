@@ -359,8 +359,8 @@ export function CheckBoard({
     pick: -1,
     /** The program's mend framed in the picture (-1 = none). */
     mend: -1,
-    /** The measured place framed in the picture (-1 = none). */
-    place: -1,
+    /** Selected map marker, keyed to its written block and place. */
+    place: null as string | null,
   }));
   const [, render] = useState(0);
   const redraw = () => render((n) => n + 1);
@@ -501,7 +501,7 @@ export function CheckBoard({
               memo.piece = g.key;
               memo.size = null;
               memo.after = null;
-              memo.place = -1;
+              memo.place = null;
               memo.mend = -1;
               memo.editing = null;
               memo.pick = -1;
@@ -647,8 +647,18 @@ export function CheckBoard({
       </>
     );
 
+  const selectedPlace = pictured.find((spot) => spot.key === memo.place) ?? pictured[0];
+  const placeNumber = pictured.indexOf(selectedPlace) + 1;
+  const notes = new Map<string, Set<string>>();
+  for (const spot of placesHere) {
+    if (spot.view) continue;
+    const hands = notes.get(spot.text) ?? new Set<string>();
+    const hand = sideOf(spot.identity);
+    if (hand) hands.add(hand === 'L' ? 'Left half' : 'Right half');
+    notes.set(spot.text, hands);
+  }
   const shownIdentity =
-    placesHere[memo.place]?.identity ??
+    selectedPlace?.identity ??
     group.identities.find((id) => candOf(id, size)) ??
     group.identities[0];
   const cand = candOf(shownIdentity, size);
@@ -743,17 +753,17 @@ export function CheckBoard({
   const pick = (i: number) => {
     memo.pick = i;
     memo.mend = -1;
-    memo.place = -1;
+    memo.place = null;
     redraw();
   };
   const pickMend = (i: number) => {
     memo.mend = memo.mend === i ? -1 : i;
     memo.pick = -1;
-    memo.place = -1;
+    memo.place = null;
     redraw();
   };
-  const pickPlace = (i: number) => {
-    memo.place = memo.place === i ? -1 : i;
+  const pickPlace = (spot: Spot) => {
+    memo.place = spot.key;
     memo.pick = -1;
     memo.mend = -1;
     redraw();
@@ -763,7 +773,7 @@ export function CheckBoard({
     memo.after = null;
     memo.pick = -1;
     memo.mend = -1;
-    memo.place = -1;
+    memo.place = null;
     redraw();
   };
   const noPrintHere = group.identities.flatMap(
@@ -836,7 +846,21 @@ export function CheckBoard({
           rings={rings}
           stretches={stretches}
           pick={memo.pick}
-          focus={mends[memo.mend]?.at ?? placesHere[memo.place]?.view?.at}
+          focus={mends[memo.mend]?.at}
+          markers={pictured.flatMap((spot, i) =>
+            spot.identity === shownIdentity && spot.view
+              ? [
+                  {
+                    key: spot.key,
+                    at: spot.view.at,
+                    number: i + 1,
+                    label: spot.text,
+                    selected: spot === selectedPlace,
+                    onPick: () => pickPlace(spot),
+                  },
+                ]
+              : [],
+          )}
         />
         <KindLegend />
       </Panel>
@@ -855,6 +879,85 @@ export function CheckBoard({
         <Text size='micro' component='p'>
           Is this the outline you would cut?
         </Text>
+        {placesHere.length > 0 && (
+          <>
+            <GroupLabel>{plural(placesHere.length, 'place')} to review</GroupLabel>
+            {selectedPlace && (
+              <div className='flex flex-col gap-2' data-testid='check-board-spot'>
+                <Text size='micro' component='p'>
+                  Select a number on the drawing
+                </Text>
+                {group.identities.length > 1 && (
+                  <ChipRow>
+                    {group.identities.map((id) => {
+                      const first = pictured.find((spot) => spot.identity === id);
+                      if (!first) return null;
+                      return (
+                        <Chip
+                          key={id}
+                          selected={id === shownIdentity}
+                          onClick={() => pickPlace(first)}
+                        >
+                          {sideOf(id) === 'L'
+                            ? 'Left half'
+                            : sideOf(id) === 'R'
+                              ? 'Right half'
+                              : name(id)}
+                        </Chip>
+                      );
+                    })}
+                  </ChipRow>
+                )}
+                <span className='flex items-center justify-between gap-2'>
+                  <Text size='small' component='span' className='font-bold'>
+                    Place {placeNumber} of {pictured.length}
+                  </Text>
+                  {pictured.length > 1 && (
+                    <span className='flex gap-1'>
+                      <Button
+                        variant='secondary'
+                        size='xs'
+                        aria-label='Previous place'
+                        disabled={placeNumber === 1}
+                        onClick={() => pickPlace(pictured[placeNumber - 2])}
+                      >
+                        ‹
+                      </Button>
+                      <Button
+                        variant='secondary'
+                        size='xs'
+                        aria-label='Next place'
+                        disabled={placeNumber === pictured.length}
+                        onClick={() => pickPlace(pictured[placeNumber])}
+                      >
+                        ›
+                      </Button>
+                    </span>
+                  )}
+                </span>
+                <Text size='small' component='p'>
+                  {selectedPlace.text}
+                  {stateOf(selectedPlace) ? ` · ${STATE_WORD[stateOf(selectedPlace)!]}` : ''}
+                </Text>
+                <Button
+                  variant='main'
+                  size='sm'
+                  disabled={busy}
+                  data-testid='check-board-spot-open'
+                  onClick={() => mendHere(size, selectedPlace)}
+                >
+                  Edit selected place
+                </Button>
+              </div>
+            )}
+            {Array.from(notes, ([text, hands]) => (
+              <Text key={text} size='micro' component='p' data-testid='check-place-note'>
+                {hands.size > 1 ? 'Both halves · ' : hands.size ? Array.from(hands)[0] + ' · ' : ''}
+                {text}
+              </Text>
+            ))}
+          </>
+        )}
         <GroupLabel>what the outline is made of — click a row to see it</GroupLabel>
         <StretchList stretches={stretches} size={size} pick={memo.pick} onPick={pick} />
         {mends.length > 0 && (
@@ -908,46 +1011,6 @@ export function CheckBoard({
           <Text size='micro' component='p' data-testid='check-size-remark'>
             {notCheckedNote(cand)}
           </Text>
-        )}
-        {placesHere.length > 0 && (
-          <>
-            <GroupLabel>{plural(placesHere.length, 'place')}</GroupLabel>
-            {placesHere.map((x, i) => (
-              <span
-                key={x.key}
-                className='flex items-baseline gap-2 border-b border-hairline py-1'
-                data-testid='check-board-spot'
-                data-spot-state={stateOf(x) ?? (x.seenThen ? 'opened' : 'new')}
-              >
-                <Text size='micro' component='span' className='min-w-0 flex-1'>
-                  {x.text}
-                  {stateOf(x) ? ` · ${STATE_WORD[stateOf(x)!]}` : ''}
-                </Text>
-                {x.view && (
-                  <>
-                    <Button
-                      variant='underline'
-                      size='xs'
-                      aria-pressed={memo.place === i}
-                      data-testid='check-board-spot-frame'
-                      onClick={() => pickPlace(i)}
-                    >
-                      {memo.place === i ? 'shown' : 'show'}
-                    </Button>
-                    <Button
-                      variant='underline'
-                      size='xs'
-                      disabled={busy}
-                      data-testid='check-board-spot-open'
-                      onClick={() => mendHere(size, x)}
-                    >
-                      mend here
-                    </Button>
-                  </>
-                )}
-              </span>
-            ))}
-          </>
         )}
         {memo.after?.size === size && busy && (
           <Text
