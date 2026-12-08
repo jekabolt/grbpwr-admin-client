@@ -3,7 +3,7 @@ import { notify } from 'lib/stores/store';
 import { useAiOn } from 'lib/workspace/use-workspace';
 import { useState } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { draftFittingEdits } from './draft-api';
+import { draftFittingEdits, fittingDraftFailure } from './draft-api';
 import { FittingFormData } from './schema';
 import { useFittingWorkspace } from './workspace';
 
@@ -27,9 +27,10 @@ export function FittingNote() {
       const edits = await draftFittingEdits(ws.fittingId, comment);
       ws.setDrafts(edits);
       setState(edits.length ? `${edits.length} drafts` : 'nothing to draft');
-    } catch {
-      setState('not drafted');
-      notify({ sev: 'error', subject: 'DRAFT EDITS', text: 'not drafted' });
+    } catch (error) {
+      const failure = fittingDraftFailure(error);
+      setState(failure);
+      notify({ sev: 'error', subject: 'DRAFT EDITS', text: failure });
     } finally {
       setBusy(false);
     }
@@ -63,7 +64,13 @@ export function FittingNote() {
           {busy ? (
             <Loader />
           ) : (
-            <span className={state === 'not drafted' ? 'text-error' : 'text-labelColor'}>
+            <span
+              className={
+                state === 'not drafted' || state === 'not connected'
+                  ? 'text-error'
+                  : 'text-labelColor'
+              }
+            >
               {state}
             </span>
           )}

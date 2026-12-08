@@ -2859,7 +2859,9 @@ function buildActions(
     const placementSelection = placementSelections[opIndex];
     let placements = placementGlyphs(op, placementSelection);
     const drawnLabel = !!placementSelection?.drawnLabel;
-    if (!placements.length && !placementSelection?.issue && !drawnLabel)
+    // A repeat count and pitch describe the operation; they are not pattern evidence. In
+    // particular, never turn them into spare button marks on a piece whose pattern has none.
+    if (op.tech !== 'button' && !placements.length && !placementSelection?.issue && !drawnLabel)
       placements = fallbackPlacements(op, pieces, items);
     if (placementSelection?.issue === 'count-exceeds-marks')
       assemblyGap(
@@ -3249,8 +3251,8 @@ function wordsOf(
     const equipment = pressEquipmentLabel(o.pressEquipment);
     if (equipment) mc = { t: pressEquipmentText(o.pressEquipment, cap(equipment), t) };
     else assemblyGap(ctx.sink, 'pdf_machine_missing', t('gaps.pressEquipment'), op.n, 'machine');
-    if (o.pressTemperatureC != null) machineParams.push(`${o.pressTemperatureC} °C`);
-    if (o.pressDwellSec != null) machineParams.push(`${o.pressDwellSec} s`);
+    if ((o.pressTemperatureC ?? 0) > 0) machineParams.push(`${o.pressTemperatureC} °C`);
+    if ((o.pressDwellSec ?? 0) > 0) machineParams.push(`${o.pressDwellSec} s`);
     if (o.pressPressureNCm2?.value) machineParams.push(`${o.pressPressureNCm2.value} N/cm²`);
   } else if (o.operationType === 'TECH_CARD_OPERATION_TYPE_HANDWORK' || tech === 'hand')
     mc = { t: t('assembly.hand') };

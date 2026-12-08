@@ -157,6 +157,9 @@ export enum ROUTES {
   // Библиотека файлов. Карточка файла — отдельный адрес, а не состояние экрана: ссылку на
   // файл кидают в чат вместо самого файла, и именно этим команда узнаёт, что библиотека есть.
   files = '/files',
+  // The teams launch linked the file library as `/library`. Keep that protected address alive:
+  // an unauthenticated visit must reach the auth gate instead of missing the route tree entirely.
+  library = '/library',
   // Словарь тем — отдельный экран, а не панель в библиотеке: в холсте чип по клику
   // ФИЛЬТРУЕТ, и правка имени там потребовала бы второго жеста на том же элементе.
   // Статический сегмент выигрывает у `/files/:id` по правилам ранжирования react-router,
@@ -223,6 +226,9 @@ export enum ROUTES {
   join = '/join',
   welcome = '/welcome',
 }
+
+/** Protected old addresses: registered under the same auth gate as their destinations. */
+export const LEGACY_PROTECTED_REDIRECTS = [{ from: ROUTES.library, to: ROUTES.files }] as const;
 
 // Primary navigation, grouped by domain. Desktop renders each group as a top-bar
 // dropdown; mobile renders each as a titled drawer section. This is the single

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { knownBase, resolveHost } from './host';
+import { knownBase, resolveHost, titleForHost } from './host';
 
 const BASE = 'beta.lekalo.studio';
 
@@ -66,5 +66,16 @@ describe('knownBase', () => {
 
   it.each(table)('%s', (host, want) => {
     expect(knownBase(host)).toBe(want);
+  });
+});
+
+describe('titleForHost', () => {
+  it('uses the lekalo product name on every lekalo host', () => {
+    expect(titleForHost(resolveHost(BASE, BASE, ''), 'GRBPWR')).toBe('lekalo');
+    expect(titleForHost(resolveHost(`team.${BASE}`, BASE, ''), 'GRBPWR')).toBe('lekalo');
+  });
+
+  it('keeps the configured title on legacy hosts', () => {
+    expect(titleForHost(resolveHost('admin.grbpwr.com', BASE, 'grbpwr'), 'GRBPWR')).toBe('GRBPWR');
   });
 });

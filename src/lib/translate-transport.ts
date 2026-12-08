@@ -1,8 +1,9 @@
 import { adminService } from 'api/api';
+import { authHeaders } from 'api/auth-headers';
 import type { TranslateContext, TranslateFieldsResponse } from 'api/proto-http/admin';
 
 // The one way to the translation model. `VITE_TRANSLATE_RPC` unset → the legacy `/api/translate`
-// (Vercel function / Vite dev middleware), called exactly as before. '1' → the backend RPC
+// (Vercel function / Vite dev middleware) with the session token. '1' → the backend RPC
 // `AdminService.TranslateFields` (POST /api/admin/ai/translate), whose answer sits one level
 // deeper (`translations[code].fields`); it is mapped back to the legacy shape here, so callers see
 // `{ [code]: { [field]: text } }` either way.
@@ -58,9 +59,10 @@ export async function requestTranslations(
     return translationsFromRpc(res);
   }
 
+  // The Vercel function spends our OpenRouter key only for a signed-in admin: it checks this token.
   const res = await fetch('/api/translate', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify(body),
   });
   const data = (await res.json().catch(() => ({}))) as {

@@ -155,6 +155,22 @@ describe('PDF gap registry', () => {
 });
 
 describe('fastening mark gaps', () => {
+  it('does not invent buttons when the pattern has no button marks', () => {
+    const front = fasteningPiece('FRONT', 'front', 'drill', 0);
+    const model = deriveAssembly({
+      techCard: fasteningCard('FRONT', {
+        work: 'button_attach',
+        machineType: 'TECH_CARD_MACHINE_TYPE_BUTTON_ATTACH',
+        zone: 'TECH_CARD_GARMENT_ZONE_FRONT',
+        placementLayout: { count: 3, pitchMm: { value: '18' } },
+      }),
+      pieces: new Map([[front.key, front]]),
+      grainDeg: new Map(),
+    });
+
+    expect(model.rows[0].action?.placements).toEqual([]);
+  });
+
   it('prints all available marks and reports a count shortfall', () => {
     const front = fasteningPiece('FRONT', 'front', 'buttonhole', 7);
     const model = deriveAssembly({
@@ -225,6 +241,30 @@ describe('fastening mark gaps', () => {
 });
 
 describe('assembly raw-card fallbacks', () => {
+  it('omits zero press temperature and dwell time', () => {
+    const raw = {
+      techCard: {
+        pieces: [{ lineKey: 'P1', name: 'Front' }],
+        operations: [
+          {
+            operationNumber: 10,
+            operationType: 'TECH_CARD_OPERATION_TYPE_FUSING',
+            work: 'fuse',
+            inputKeys: ['P1'],
+            pressEquipment: 'TECH_CARD_PRESS_EQUIPMENT_FUSING_PRESS',
+            pressTemperatureC: 0,
+            pressDwellSec: 0,
+          },
+        ],
+      },
+      seams: [],
+    } as unknown as common_TechCard;
+
+    const model = deriveAssembly({ techCard: raw, pieces: new Map(), grainDeg: new Map() });
+
+    expect(model.words.get(10)?.machineParams).toEqual([]);
+  });
+
   it('prints filled operation facts and real press equipment', () => {
     const raw = {
       techCard: {

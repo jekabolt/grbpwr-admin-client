@@ -16,9 +16,12 @@ export function isRefusal(e: unknown): boolean {
 }
 
 /** `#token=…` / `#code=…` from the address fragment. */
+export function hashParamFrom(hash: string, name: string): string {
+  return new URLSearchParams(hash.replace(/^#/, '')).get(name) ?? '';
+}
+
 export function hashParam(name: string): string {
-  if (typeof window === 'undefined') return '';
-  return new URLSearchParams(window.location.hash.replace(/^#/, '')).get(name) ?? '';
+  return typeof window === 'undefined' ? '' : hashParamFrom(window.location.hash, name);
 }
 
 /** Drop the fragment so a one-time token never sits in history or a shared screenshot. */

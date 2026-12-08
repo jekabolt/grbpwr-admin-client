@@ -1,9 +1,10 @@
 import { authService } from 'api/api';
 import { currentHost, goToUrl, teamUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Loader, Section, Text } from 'ui';
 
-import { clearHash, errMessage, hashParam, isRefusal } from './api-error';
+import { clearHash, errMessage, hashParamFrom, isRefusal } from './api-error';
 import { JoinByLink } from './join-link';
 import { TeamMark, useTeamLogo } from './logo-step';
 import { ProviderButtons, signInOptions } from './providers';
@@ -45,18 +46,29 @@ function refusalWord(msg: string): string {
 }
 
 /** `/join`: public team link or invite letter. */
+export function joinTarget(hash: string): { kind: 'link' | 'invite'; value: string } {
+  const link = hashParamFrom(hash, 'link');
+  return link
+    ? { kind: 'link', value: link }
+    : { kind: 'invite', value: hashParamFrom(hash, 'token') };
+}
+
 export function Join() {
-  const [link] = useState(() => hashParam('link'));
-  return link ? (
-    <JoinByLink link={link} renderSide={(name) => <JoinSide name={name} />} />
+  const { hash } = useLocation();
+  const target = joinTarget(hash);
+  return target.kind === 'link' ? (
+    <JoinByLink
+      key={target.value}
+      link={target.value}
+      renderSide={(name) => <JoinSide name={name} />}
+    />
   ) : (
-    <JoinInvite />
+    <JoinInvite key={target.value} token={target.value} />
   );
 }
 
 /** `/join#token=…`: the invite letter's link. */
-function JoinInvite() {
-  const [token] = useState(() => hashParam('token'));
+function JoinInvite({ token }: { token: string }) {
   const [invite, setInvite] = useState<Invite | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'expired'>(
     token ? 'loading' : 'expired',
