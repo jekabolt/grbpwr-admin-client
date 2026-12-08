@@ -55,6 +55,7 @@ const SORTS: { value: LibrarySortKey; label: string }[] = [
   { value: 'old', label: 'old' },
   { value: 'name', label: 'name a–z' },
   { value: 'size', label: 'size' },
+  { value: 'color', label: 'colour' },
 ];
 
 /** The trigger's number: the window's groups, plus one when any tag is chosen. */

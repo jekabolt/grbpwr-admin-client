@@ -41,7 +41,7 @@ const SINGLE_TOKEN: Partial<Record<LibraryKind, string>> = {
   LIBRARY_KIND_DOCUMENT: 'documents',
 };
 
-const SORTS: LibrarySortKey[] = ['new', 'old', 'name', 'size'];
+const SORTS: LibrarySortKey[] = ['new', 'old', 'name', 'size', 'color'];
 export type LibraryView = 'grid' | 'all' | 'list';
 export const DEFAULT_LIBRARY_VIEW: LibraryView = 'grid';
 const VIEWS: LibraryView[] = ['grid', 'all', 'list'];

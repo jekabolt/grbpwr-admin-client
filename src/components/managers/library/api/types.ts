@@ -206,7 +206,7 @@ export type LibraryAcceptKey = 'visual' | 'any';
 export type LibraryUsageKey = 'used' | 'free';
 /** `private` = files without a public twin; `public` = media rows. */
 export type LibraryAccessKey = 'private' | 'public';
-export type LibrarySortKey = 'new' | 'old' | 'name' | 'size';
+export type LibrarySortKey = 'new' | 'old' | 'name' | 'size' | 'color';
 
 export const DEFAULT_SORT: LibrarySortKey = 'new';
 
@@ -270,6 +270,7 @@ const SORT_TO_PB: Record<LibrarySortKey, LibrarySort> = {
   old: 'LIBRARY_SORT_OLD',
   name: 'LIBRARY_SORT_NAME',
   size: 'LIBRARY_SORT_SIZE',
+  color: 'LIBRARY_SORT_COLOR',
 };
 
 export function toPbSort(sort: LibrarySortKey): LibrarySort {
