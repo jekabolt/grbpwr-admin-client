@@ -47,7 +47,7 @@ import { SheetStep } from './steps/sheet';
 import { SizesStep } from './steps/sizes';
 import { ImportWorkerClient } from 'lib/pattern-import/worker/client';
 import { STEPS, stepIndex, useImportSession, type ImportSessionApi } from './use-import-session';
-import type { PieceFocus } from './piece-focus';
+import type { PieceTarget } from './piece-focus';
 import { piecesToUse, type CheckFixAction } from './steps/stop-actions';
 import { DroppedLabels } from './steps/not-in-file';
 import { autopilotApply, resolverFor } from './autopilot/run';
@@ -470,9 +470,7 @@ function WizardBody({
     void api.dispatch({ type: 'files', files: api.inputs.fileList });
   };
   const [askClose, setAskClose] = useState(false);
-  // "fix in pieces" from check / details: the piece and size to show, and why (M1, M5). It lives
-  // while the pieces step is open and is dropped when the operator leaves it.
-  const [focus, setFocus] = useState<PieceFocus | null>(null);
+  const [pieceTarget, setPieceTarget] = useState<PieceTarget | null>(null);
   // the footer's "N pieces are blocked" → the details step selects the first blocked row
   const [detailsJump, setDetailsJump] = useState<{
     seed: SeedId;
@@ -484,7 +482,7 @@ function WizardBody({
       ? firstBlockedSeed(session.semantics, session.pieces?.families ?? [])
       : null;
   useEffect(() => {
-    if (session.step !== 'pieces') setFocus(null);
+    if (session.step === 'pieces') setPieceTarget(null);
   }, [session.step]);
   const [dropped, setDropped] = useState<Record<number, string>>({});
   const droppedCtx = useMemo(
@@ -502,8 +500,8 @@ function WizardBody({
     quizSid.current = session.sessionId;
     quizHistory.clear();
   }
-  const fixInPieces = (f: PieceFocus) => {
-    setFocus(f);
+  const fixInPieces = (f: PieceTarget) => {
+    setPieceTarget(f);
     void api.dispatch({ type: 'back', to: 'pieces' });
   };
   // a check answered on details: that piece selected, its grainline tool on when G5 asks for it
@@ -795,14 +793,7 @@ function WizardBody({
       case 'sizes':
         return <SizesStep api={api} card={card} />;
       case 'pieces':
-        return (
-          <PiecesStep
-            api={api}
-            card={api.runCard}
-            focus={focus}
-            onDismissFocus={() => setFocus(null)}
-          />
-        );
+        return <PiecesStep api={api} card={api.runCard} initialTarget={pieceTarget} />;
       case 'meaning':
         return <DetailsStep api={api} card={card} onFixInPieces={fixInPieces} jump={detailsJump} />;
       case 'fabrics':

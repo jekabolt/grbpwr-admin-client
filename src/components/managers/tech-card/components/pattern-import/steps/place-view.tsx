@@ -1,3 +1,4 @@
+import { writtenTarget, type PieceTarget } from '../piece-focus';
 // 5a (b9, owner OK 6 Dec 2026): ONE place-edit window for the check and the pieces steps. It is the
 // outline editor (corner-review) opened at a place — a gate place on Check, a doubtful spot on
 // Pieces — and it returns where the operator came from. Right column, top to bottom: the question,
@@ -120,9 +121,9 @@ export function placeOnSheet(
   const block = scope.manifest.blocks.find((b) => b.block === place.block);
   const m = scope.toWritten?.[place.block];
   if (!block || !m) return null;
-  const rank = scope.manifest.sizes.find((z) => z.token === block.sizeToken)?.rank;
-  const seed = session.semantics?.pieces.find((p) => p.identity === block.identity)?.seed;
-  if (rank == null || seed == null) return null;
+  const target = writtenTarget(scope, session.semantics?.pieces ?? [], block.block, place.what);
+  if (!target || target.rank == null) return null;
+  const { seed, rank } = target;
   const candidate = session.pieces?.families
     .find((f) => f.seed === seed)
     ?.candidates.find((c) => c.rank === rank);
@@ -141,6 +142,19 @@ export function placeOnSheet(
     if (n.d < best.d) best = { q: n.q, d: n.d };
   }
   return { seed, rank, at: best.q, offMm: best.d, candidate };
+}
+
+export function checkTarget(
+  session: Session,
+  scope: DraftScope,
+  block: string,
+  why: string,
+  place?: GatePlace,
+): PieceTarget | null {
+  const on = place && placeOnSheet(session, scope, place);
+  return on && place
+    ? { seed: on.seed, rank: on.rank, at: on.at, why: place.what }
+    : writtenTarget(scope, session.semantics?.pieces ?? [], block, why);
 }
 
 /** The printed ink of every size, once per page (`<use>` in each picture). */

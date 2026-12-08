@@ -1,0 +1,159 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { DraftScope, GatePlace, GateReport, PieceFamily } from 'lib/pattern-import/types';
+import type { ImportSessionApi } from '../use-import-session';
+import { targetFromBlocked } from '../piece-focus';
+import { CheckBoard, sizePlaces } from './check-board';
+import { targetPlace } from './pieces-left';
+import { checkTarget } from './place-view';
+
+const pt = (x: number, y: number) => ({ x, y });
+const block = { block: 'front_6-8', identity: 'front', sizeToken: '6-8' };
+const other = { ...block, block: 'front_10', sizeToken: '10' };
+const scope = {
+  target: { scopeKey: 'fabric' },
+  manifest: {
+    blocks: [block, other],
+    sizes: [
+      { token: '6', rank: 4 },
+      { token: '8', rank: 5 },
+      { token: '10', rank: 6 },
+    ],
+  },
+  toWritten: { [block.block]: { a: 1, b: 0, c: 0, d: 1, e: 100, f: 50 } },
+} as unknown as DraftScope;
+const ring = [pt(0, 0), pt(20, 0), pt(20, 20), pt(0, 20)];
+const family = {
+  seed: 9,
+  candidates: [
+    {
+      seed: 9,
+      rank: 4,
+      outcome: 'closed',
+      outer: ring,
+      operatorCorner: ring,
+      operatorAccepted: { guard: { issues: [{ kind: 'jog', at: pt(20, 10), mm: 2 }] } },
+    },
+  ],
+} as unknown as PieceFamily;
+const session = {
+  semantics: {
+    pieces: [
+      {
+        seed: 1,
+        identity: 'front',
+        sizes: [
+          { sourceSeed: 9, rank: 4, sizeToken: '6' },
+          { rank: 6, sizeToken: '10' },
+        ],
+      },
+    ],
+  },
+  pieces: { families: [family] },
+} as unknown as ImportSessionApi['session'];
+const place: GatePlace = {
+  block: block.block,
+  at: [105, 50],
+  rel: [0.25, 0],
+  mm: 2,
+  what: 'Cut is beside the print',
+};
+const report = {
+  checks: [
+    { id: 'G4-hausdorff', ok: false, blocks: [block.block], places: [place], note: 'measured' },
+    { id: 'G27-simple-cut', ok: false, blocks: [block.block], note: 'crosses' },
+    { id: 'G8-monotone', ok: false, blocks: [other.block], note: 'area' },
+  ],
+} as unknown as GateReport;
+const destination = (t: NonNullable<ReturnType<typeof checkTarget>>) =>
+  targetPlace(t, family, family.candidates[0], 'front', '6');
+
+describe('opening Pieces from a later step', () => {
+  it('opens the Check warning on the source piece of a paired size in sheet coordinates', () => {
+    const t = checkTarget(session, scope, block.block, 'warning', place)!;
+    expect(t).toMatchObject({ seed: 9, rank: 4, at: pt(5, 0) });
+    expect(destination(t)).toMatchObject({ seed: 9, rank: 4, at: pt(5, 0) });
+  });
+  it('opens a Details offset at its own size and point', () => {
+    const t = targetFromBlocked(
+      {
+        seed: 9,
+        reason: 'offset-topology',
+        detail: 'crosses',
+        offset: { rank: 4, at: pt(0, 7), line: 'seam', mm: 2 },
+      },
+      family,
+    );
+    expect(destination(t)).toMatchObject({ seed: 9, rank: 4, at: pt(0, 7) });
+  });
+  it('keeps the warning on its size when no point was reported or the map is missing', () => {
+    for (const t of [
+      checkTarget(session, scope, block.block, 'warning'),
+      checkTarget(session, { ...scope, toWritten: {} }, block.block, 'warning', place),
+    ]) {
+      expect(t).toEqual({ seed: 9, rank: 4, why: 'warning' });
+      expect(destination(t!)).toBeUndefined();
+    }
+  });
+});
+describe('places of the selected written size', () => {
+  it('includes DXF and accepted guard points plus the unlocated check row', () => {
+    const spots = sizePlaces(session, scope, report, scope.manifest.blocks[0], 'front');
+    expect(spots.map((s) => s.view?.at ?? null)).toEqual([pt(5, 0), null, pt(20, 10)]);
+    expect(spots[2].text).toContain('sideways step');
+    expect(
+      sizePlaces(session, scope, report, scope.manifest.blocks[1], 'front').map((s) => s.view),
+    ).toEqual([null]);
+  });
+  it('renders one list with show and mend only on the two located rows', () => {
+    const api = {
+      session,
+      checkConfirmations: {},
+      writeStorage: { rewriting: false },
+    } as unknown as ImportSessionApi;
+    const html = renderToStaticMarkup(
+      createElement(CheckBoard, {
+        api,
+        scope,
+        report,
+        rows: [],
+        name: (id) => id,
+        noPrint: [],
+        side: null,
+      }),
+    );
+    expect(html).toContain('3 places');
+    expect(html.match(/data-testid="check-board-spot"/g)).toHaveLength(3);
+    expect(html.match(/data-testid="check-board-spot-frame"/g)).toHaveLength(2);
+    expect(html.match(/data-testid="check-board-spot-open"/g)).toHaveLength(2);
+  });
+  it('keeps a single editable row when the accepted guard names the same sheet point', () => {
+    const same = { ...place, at: [120, 60] as [number, number] };
+    const one = { ...report, checks: [{ ...report.checks[0], places: [same] }] };
+    const spots = sizePlaces(session, scope, one, scope.manifest.blocks[0], 'front');
+    expect(spots).toHaveLength(1);
+    expect(spots[0].view?.at).toEqual(pt(20, 10));
+    expect(spots[0].text).toContain('Measured beside the print');
+    expect(spots[0].text).toContain('sideways step');
+  });
+  it('shows an accepted guard with no saved coordinate as text', () => {
+    const candidate = {
+      ...family.candidates[0],
+      operatorAccepted: { guard: { issues: [{ kind: 'jog', mm: 2 }] } },
+    };
+    const old = {
+      ...session,
+      pieces: { families: [{ ...family, candidates: [candidate] }] },
+    } as unknown as ImportSessionApi['session'];
+    const spots = sizePlaces(
+      old,
+      scope,
+      { ...report, checks: [] },
+      scope.manifest.blocks[0],
+      'front',
+    );
+    expect(spots).toHaveLength(1);
+    expect(spots[0]).toMatchObject({ view: null, text: 'a sideways step of 2.0 mm' });
+  });
+});

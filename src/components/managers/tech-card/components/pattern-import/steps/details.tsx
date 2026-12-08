@@ -107,7 +107,7 @@ import {
   foldMissActions,
   offsetBlockActions,
 } from './stop-actions';
-import { PIECES_REASONS, focusFromBlocked, offsetWhy, type PieceFocus } from '../piece-focus';
+import { PIECES_REASONS, targetFromBlocked, offsetWhy, type PieceTarget } from '../piece-focus';
 import { bulkNames, codeBlocked } from '../bulk-names';
 import { principalAxis } from '../autopilot/grain';
 import { mappedRanks, outlineOf as exportOutlineOf } from '../autopilot/replay-record';
@@ -257,7 +257,7 @@ export function DetailsStep({
   api: ImportSessionApi;
   card: CardContext;
   /** Back to the pieces step with this piece selected and the reason on screen (M5). */
-  onFixInPieces?: (f: PieceFocus) => void;
+  onFixInPieces?: (f: PieceTarget) => void;
   /** The footer's "N pieces are blocked": select this row and focus its actions (a new `n` each click). */
   jump?: { seed: SeedId; n: number; drawGrain?: boolean } | null;
 }) {
@@ -686,10 +686,8 @@ export function DetailsStep({
     const b = blockedOf(seed);
     if (!b || !onFixInPieces) return;
     onFixInPieces(
-      focusFromBlocked(
+      targetFromBlocked(
         b,
-        codeOf(seed),
-        REASON[b.reason] ?? b.reason,
         families.find((f) => f.seed === seed),
       ),
     );

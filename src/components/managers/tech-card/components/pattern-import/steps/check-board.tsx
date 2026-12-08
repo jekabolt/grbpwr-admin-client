@@ -7,14 +7,15 @@
 // «No — mend it on Pieces». A size is confirmed as a whole (confirm-sizes.ts): the gate gets per
 // block what the piece's confirmation gave it. What goes into the file without a confirmation is
 // listed, folded, under it — display only.
+import { writtenTarget } from '../piece-focus';
+export { rankOfSize } from '../piece-focus';
+import { outlineLocations, remarkLines } from './outline-reasons';
 import { mendOutcome } from './check-mend-outcome';
 import { leftPlaces } from './pieces-left';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type {
   CheckConfirmation,
-  ConfirmedPlace,
   DraftScope,
-  GateCheck,
   GateCheckId,
   GatePlace,
   GateReport,
@@ -60,6 +61,7 @@ type Spot = {
   identity: string;
   block: string;
   size: string;
+  text: string;
   checks: GateCheckId[];
   place: GatePlace | null;
   mm: number | null;
@@ -70,28 +72,11 @@ type Spot = {
   seenThen?: boolean;
 };
 
-/**
- * The rank of a written size token. A block written once for two sizes names them both («6-8»);
- * the pieces step shows each size on its own: the pair is its first size. Unknown → undefined.
- */
-export function rankOfSize(
-  sizes: readonly { token: string; rank: number }[],
-  token: string,
-): number | undefined {
-  const exact = sizes.find((z) => z.token === token);
-  if (exact) return exact.rank;
-  for (const part of token.split('-')) {
-    const z = sizes.find((q) => q.token === part);
-    if (z) return z.rank;
-  }
-  return undefined;
-}
-
 /** A place's own key: the block and the written point (a place named by two checks is one). */
 const placeKey = (block: string, p: GatePlace | null, check: GateCheckId) =>
   p ? `${block}|${p.at[0]}|${p.at[1]}` : `${block}|${check}`;
 
-const howFar = (s: Spot) => (s.place ? s.mm ?? Infinity : -1);
+const howFar = (s: Spot) => (s.view ? s.mm ?? Infinity : -1);
 
 function spotsOf(
   session: Session,
@@ -132,6 +117,7 @@ function spotsOf(
       identity,
       block: x.block,
       size,
+      text: x.place ? '' : piece,
       checks: [x.check],
       place: x.place,
       mm: x.place?.mm ?? null,
@@ -158,9 +144,146 @@ function spotsOf(
     });
   }
   const spots = [...byKey.values()];
-  for (const s of spots) if (s.view) s.view.why = placeWords(s.checks, s.mm);
+  for (const s of spots) {
+    const why = s.checks.some((c) =>
+      ['G3-coverage', 'G4-hausdorff', 'G22-identity', 'G4-shared'].includes(c),
+    )
+      ? placeWords(s.checks, s.mm)
+      : ([s.place?.what ?? '', ''] as [string, string]);
+    s.text = [why[0], s.place && whereWords(s.place.rel), s.mm != null && `${s.mm} mm`]
+      .filter(Boolean)
+      .join(' · ');
+    if (s.view) s.view.why = why;
+  }
   // worst first; a size the operator decided after the others; a block without a place last
   return spots.sort((a, b) => Number(a.decided) - Number(b.decided) || howFar(b) - howFar(a));
+}
+
+export function sizePlaces(
+  session: Session,
+  scope: DraftScope,
+  report: GateReport,
+  b: DraftScope['manifest']['blocks'][number],
+  piece: string,
+  row?: PieceToConfirm,
+  confirmation?: CheckConfirmation,
+  gaps?: GatePlace[],
+): Spot[] {
+  const items = (row?.items ?? []).filter((x) => x.block === b.block && x.place);
+  const checks = report.checks.filter((c) => !c.ok || c.confirmed?.includes(b.block));
+  for (const c of checks) {
+    for (const place of c.places ?? [])
+      if (place.block === b.block) items.push({ block: b.block, check: c.id, place });
+  }
+  for (const place of confirmation?.places ?? []) {
+    if (
+      place.block !== b.block ||
+      items.some(
+        (x) => x.place && placeKey(b.block, x.place, x.check) === placeKey(b.block, place, x.check),
+      )
+    )
+      continue;
+    items.push({ block: b.block, check: 'G4-hausdorff', place });
+  }
+  const spots = spotsOf(
+    session,
+    scope,
+    items,
+    b.identity,
+    piece,
+    (p) =>
+      confirmation?.places?.find(
+        (q) => q.block === p.block && q.at[0] === p.at[0] && q.at[1] === p.at[1],
+      )?.seen,
+    gaps,
+  );
+  const target = writtenTarget(scope, session.semantics?.pieces ?? [], b.block, '');
+  const candidate = session.pieces?.families
+    .find((f) => f.seed === target?.seed)
+    ?.candidates.find((c) => c.rank === target?.rank);
+  const add = (key: string, text: string, at?: PlaceView['at'], mm: number | null = null) => {
+    const existing = at && spots.find((s) => s.view?.at.x === at.x && s.view.at.y === at.y);
+    if (existing?.view) {
+      existing.text += ` · ${text}`;
+      existing.view.why = [existing.text, ''];
+      return;
+    }
+    const view: PlaceView | null =
+      candidate && at
+        ? {
+            key,
+            seed: candidate.seed,
+            rank: candidate.rank,
+            at,
+            piece,
+            size: b.sizeToken,
+            why: [text, ''],
+          }
+        : null;
+    spots.push({
+      key,
+      text,
+      identity: b.identity,
+      block: b.block,
+      size: b.sizeToken,
+      checks: [],
+      place: null,
+      mm,
+      view,
+      decided: !!candidate?.operatorAccepted,
+    });
+  };
+  for (const c of checks) {
+    const turns =
+      c.shapeIssues?.filter((i) => i.identity === b.identity && i.size === b.sizeToken) ?? [];
+    for (const i of turns) {
+      const on = placeOnSheet(session, scope, {
+        block: b.block,
+        at: [i.at.x, i.at.y],
+        rel: [0, 0],
+        mm: i.mm,
+        what: i.why,
+      });
+      add(
+        `${b.block}/turn/${i.at.x}/${i.at.y}`,
+        `${i.kind === 'extra-turn' ? 'An extra corner here' : 'A corner the other sizes have is missing here'} · ${i.mm} mm`,
+        on?.at,
+        i.mm,
+      );
+    }
+    if (
+      c.ok ||
+      turns.length ||
+      spots.some((s) => s.checks.includes(c.id)) ||
+      !c.blocks.some((k) => k === b.block || k === b.identity)
+    )
+      continue;
+    const text = remarkLine(
+      c.id,
+      noteOn(c.note || 'failed', c.blocks, new Set([b.block, b.identity])),
+    );
+    if (text) add(`${b.block}/${c.id}`, text);
+  }
+  for (const gap of gaps ?? []) {
+    if (gap.block !== b.block) continue;
+    const on = placeOnSheet(session, scope, gap);
+    add(
+      `${b.block}/gap/${gap.at.join('/')}`,
+      gap.mm == null ? 'No print under the cut' : `No print under ${gap.mm} mm of the cut`,
+      on?.at,
+      gap.mm,
+    );
+  }
+  const issues = candidate?.operatorAccepted?.guard.issues ?? [];
+  const located = issues.filter((i) => Number.isFinite(i.at?.x) && Number.isFinite(i.at?.y));
+  for (const l of outlineLocations(located, candidate?.operatorCorner ?? [])) {
+    const text = remarkLines(l.indices.map((j) => located[j])).join(' · ');
+    const fault = located[l.issue];
+    add(`${b.block}/guard/${fault.kind}/${fault.at.x}/${fault.at.y}`, text, fault.at, fault.mm);
+  }
+  for (const [i, f] of issues.entries())
+    if (!located.includes(f)) add(`${b.block}/guard/row/${i}`, remarkLines([f]).join(' · '));
+  return spots;
 }
 
 /** What a picture's caption says the place is. */
@@ -197,7 +320,6 @@ export function CheckBoard({
   rows,
   name,
   noPrint,
-  warns,
   side,
 }: {
   api: ImportSessionApi;
@@ -206,7 +328,6 @@ export function CheckBoard({
   rows: readonly PieceToConfirm[];
   name: (identity: string) => string;
   noPrint: readonly { identity: string; places: GatePlace[] }[];
-  warns: readonly GateCheck[];
   /** The check step's own panel (other questions, the storage, the files) under the pieces. */
   side: React.ReactNode;
 }) {
@@ -214,7 +335,7 @@ export function CheckBoard({
   const scopeKey = scope.target.scopeKey;
   const given: CheckConfirmation[] = api.checkConfirmations[scopeKey] ?? [];
   // the step unmounts while the files are written again: what was looked at lives in the slot
-  const memo = useQuizSlot('check-board', () => ({
+  const memo = useQuizSlot(`check-board/${scopeKey}`, () => ({
     state: new Map<string, SpotState>(),
     piece: null as string | null,
     size: null as string | null,
@@ -231,12 +352,11 @@ export function CheckBoard({
       identity: string;
       size: string;
       confirmed: string[];
+      key?: string;
       report: GateReport;
     } | null,
     /** The stretch of the right panel's list framed in the picture (-1 = the whole piece). */
     pick: -1,
-    /** The turn of the shape hold framed in the picture (-1 = none). */
-    turn: -1,
     /** The program's mend framed in the picture (-1 = none). */
     mend: -1,
     /** The measured place framed in the picture (-1 = none). */
@@ -245,68 +365,12 @@ export function CheckBoard({
   const [, render] = useState(0);
   const redraw = () => render((n) => n + 1);
 
-  const pieces = useMemo(() => {
-    const open = rows.map((r) => ({
-      identity: r.identity,
-      row: r as PieceToConfirm | null,
-      confirmation: null as CheckConfirmation | null,
-    }));
-    const done = given
-      .filter((c) => !rows.some((r) => r.identity === c.identity))
-      .map((c) => ({ identity: c.identity, row: null, confirmation: c }));
-    return [...open, ...done];
-  }, [rows, given]);
-
-  const spotsBy = useMemo(() => {
-    const out = new Map<string, Spot[]>();
-    // a confirmation keeps its places without their check: the declared-shared stretches (folded,
-    // never a picture) are told apart by the report's own G4-shared places, block + point
-    const at = (q: GatePlace) => `${q.block}|${q.at[0]}|${q.at[1]}`;
-    const shared = new Set((report.checks.find((c) => c.id === 'G4-shared')?.places ?? []).map(at));
-    for (const p of pieces) {
-      const items = p.row
-        ? p.row.items.filter((x) => x.check !== 'G4-shared')
-        : (p.confirmation?.places ?? [])
-            .filter((place) => !shared.has(at(place)))
-            .map((place) => ({
-              check: 'G4-hausdorff' as GateCheckId,
-              block: place.block,
-              place: place as GatePlace,
-            }));
-      const seen = p.confirmation ? (q: GatePlace) => (q as ConfirmedPlace).seen : undefined;
-      const gaps = noPrint.find((r) => r.identity === p.identity)?.places ?? [];
-      out.set(
-        p.identity,
-        spotsOf(session, scope, items, p.identity, pieceTitle(p.identity), seen, gaps),
-      );
-    }
-    return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pieces, session.pieces, session.semantics, scope, report, noPrint]);
-
   function pieceTitle(identity: string) {
     return `${identity} — ${name(identity).toUpperCase()}`;
   }
   const stateOf = (s: Spot): SpotState | null => memo.state.get(s.key) ?? null;
 
-  // the place window: the spots of the piece the opened one belongs to
-  const editId = memo.editing?.identity ?? null;
-  const own = memo.editing?.own;
-  const mendSize = memo.editing?.mend?.size;
-  const pictured = own
-    ? []
-    : (editId ? spotsBy.get(editId) ?? [] : []).filter(
-        (s) => s.view && (!mendSize || s.size === mendSize),
-      );
-  const editing = own ? 0 : editId ? pictured.findIndex((s) => s.key === memo.editing!.key) : -1;
   const busy = !!session.busy || api.writeStorage.rewriting;
-
-  const open = (s: Spot) => {
-    if (!s.view) return;
-    if (!memo.state.has(s.key)) memo.state.set(s.key, 'opened');
-    memo.editing = { identity: s.identity, key: s.key };
-    redraw();
-  };
 
   // ── check by size (b9, 7 Dec — check-built-outlines-mockup.html) ──────────────────────────────
   // the size by the name on its chip (the card's token); the file's label only when there is none
@@ -316,15 +380,14 @@ export function CheckBoard({
     `#${r + 1}`;
   const sizeOf = (block: string) =>
     scope.manifest.blocks.find((b) => b.block === block)?.sizeToken ?? block.split('_').pop()!;
-  const rankOfToken = (t: string) => rankOfSize(scope.manifest.sizes, t);
-  const seedOf = (identity: string) =>
-    session.semantics?.pieces.find((p) => p.identity === identity)?.seed;
   const candOf = (identity: string, token: string) => {
-    const seed = seedOf(identity);
-    const rank = rankOfToken(token);
+    const block = scope.manifest.blocks.find(
+      (b) => b.identity === identity && b.sizeToken === token,
+    );
+    const target = block && writtenTarget(scope, session.semantics?.pieces ?? [], block.block, '');
     return session.pieces?.families
-      .find((f) => f.seed === seed)
-      ?.candidates.find((c) => c.rank === rank);
+      .find((f) => f.seed === target?.seed)
+      ?.candidates.find((c) => c.rank === target?.rank);
   };
   /** One row per piece: the two hands of a piece (_L, _R) are one row. */
   const groups = (() => {
@@ -391,6 +454,31 @@ export function CheckBoard({
     groups.find((g) => g.key === memo.piece) ??
     groups.find((g) => g.sizes.some((t) => sizeState(g, t) === 'open')) ??
     groups[0];
+  if (!group) return null;
+  // the size on screen: the one picked, else the first still open, else the first
+  const size =
+    (memo.size && group.sizes.includes(memo.size) ? memo.size : null) ??
+    group.sizes.find((t) => sizeState(group, t) === 'open') ??
+    group.sizes[0];
+  const blocksHere = scope.manifest.blocks.filter(
+    (b) => group.identities.includes(b.identity) && b.sizeToken === size,
+  );
+  const placesHere = blocksHere.flatMap((b) =>
+    sizePlaces(
+      session,
+      scope,
+      report,
+      b,
+      pieceTitle(b.identity),
+      rowOf(b.identity) ?? undefined,
+      givenOf(b.identity) ?? undefined,
+      noPrint.find((n) => n.identity === b.identity)?.places,
+    ),
+  );
+  const own = memo.editing?.own;
+  const editId = memo.editing?.identity;
+  const pictured = own ? [] : placesHere.filter((s) => s.view);
+  const editing = own ? 0 : pictured.findIndex((s) => s.key === memo.editing?.key);
   const piecesPanel = (
     <Panel
       title='pieces'
@@ -412,6 +500,9 @@ export function CheckBoard({
             onClick={() => {
               memo.piece = g.key;
               memo.size = null;
+              memo.after = null;
+              memo.place = -1;
+              memo.mend = -1;
               memo.editing = null;
               memo.pick = -1;
               redraw();
@@ -524,7 +615,13 @@ export function CheckBoard({
               editing,
             );
             memo.editing =
-              next && editId && !own ? { ...memo.editing, identity: editId, key: next } : null;
+              next && !own
+                ? {
+                    ...memo.editing,
+                    identity: pictured.find((s) => s.key === next)!.identity,
+                    key: next,
+                  }
+                : null;
             redraw();
           }}
           onBack={() => {
@@ -534,7 +631,12 @@ export function CheckBoard({
           commit={(edits: PieceEdit[]) => {
             const cur = pictured[editing];
             const m = memo.editing?.mend;
-            if (m && editId) memo.after = { identity: editId, ...m, report };
+            if (m && editId) {
+              memo.after = { identity: editId, ...m, key: cur?.key, report };
+              memo.piece = group?.key ?? null;
+              memo.size = m.size;
+              memo.editing = null;
+            }
             if (cur && edits.length > api.inputs.edits.length) memo.state.set(cur.key, 'mended');
             if (cur && edits.length < api.inputs.edits.length) memo.state.set(cur.key, 'opened');
             redraw();
@@ -545,63 +647,21 @@ export function CheckBoard({
       </>
     );
 
-  if (!group) return null;
-  // the size on screen: the one picked, else the first still open, else the first
-  const size =
-    (memo.size && group.sizes.includes(memo.size) ? memo.size : null) ??
-    group.sizes.find((t) => sizeState(group, t) === 'open') ??
-    group.sizes[0];
-  const cand = candOf(group.identities[0], size);
+  const shownIdentity =
+    placesHere[memo.place]?.identity ??
+    group.identities.find((id) => candOf(id, size)) ??
+    group.identities[0];
+  const cand = candOf(shownIdentity, size);
   const stretches = cand ? stretchesOf(cand, labelOfRank) : [];
   const rings = group.sizes.flatMap((t) => {
-    const c = candOf(group.identities[0], t);
+    const c = candOf(shownIdentity, t);
     const r = c ? writtenRing(c) : undefined;
     return r ? [r] : [];
   });
   const state = sizeState(group, size);
   // state 3: the places the program mended itself on this size, each shown and undone on its own
   const mends = cand ? programMendRows(cand) : [];
-  const how = cand ? howClosed(cand) : 'print';
-  // places with a real point on a size the program read (guard / G4): the place window; on
-  // stretches the operator drew they are rows of the list, not questions (b9 item 4)
-  const programRead = how === 'print' || how === 'derived';
-  const placesHere = group.identities
-    .flatMap((id) => spotsBy.get(id) ?? [])
-    .filter((x) => x.size === size && x.view && x.place && programRead);
-  const sizeBlocks = new Set(
-    scope.manifest.blocks
-      .filter((b) => group.identities.includes(b.identity) && b.sizeToken === size)
-      .map((b) => b.block),
-  );
-  // the piece's remarks on this size with no single point: lines under the list
-  // 6f, 7 Dec: the one-shape hold's turns of this size, each at its point on the sheet — a row
-  // that frames it, not a count (gate/shape.ts writes `at` in the written frame)
-  const turns = report.checks
-    .flatMap((c) => c.shapeIssues ?? [])
-    .filter((i) => group.identities.includes(i.identity) && i.size === size)
-    .flatMap((i) => {
-      const block = scope.manifest.blocks.find(
-        (b) => b.identity === i.identity && b.sizeToken === i.size,
-      )?.block;
-      const on = block
-        ? placeOnSheet(session, scope, {
-            block,
-            at: [i.at.x, i.at.y],
-            rel: [0, 0],
-            mm: i.mm,
-            what: i.why,
-          })
-        : null;
-      return on ? [{ issue: i, at: on.at }] : [];
-    });
-  const remarks = report.checks.filter(
-    (c) =>
-      !c.ok &&
-      c.blocks.some((b) => sizeBlocks.has(b)) &&
-      !(c.places ?? []).some((p) => sizeBlocks.has(p.block)) &&
-      // said by the turn rows below, at their points
-      !(turns.length && c.shapeIssues?.length),
-  );
+  const sizeBlocks = new Set(blocksHere.map((b) => b.block));
   // owner, 7 Dec: «not confirm all, but all sizes of one piece at once» — the open ones
   const openSizes = group.sizes.filter((t) => sizeState(group, t) === 'open');
   const confirmSizesOf = (ts: readonly string[]) => {
@@ -631,12 +691,11 @@ export function CheckBoard({
   };
   // «no — mend it here» (owner, Leah 8 Dec): the place window on Check, on this size's worst place;
   // a size held with no measured place opens on its own outline, on «draw it myself»
-  const mendHere = (t: string) => {
+  const mendHere = (t: string, picked?: Spot) => {
     const confirmed = group.sizes.filter((z) => z !== t && sizeState(group, z) !== 'open');
-    const worst = group.identities
-      .flatMap((id) => spotsBy.get(id) ?? [])
-      .filter((x) => x.size === t && x.view)
-      .sort((a, b) => howFar(b) - howFar(a))[0];
+    const worst = picked ?? pictured.slice().sort((a, b) => howFar(b) - howFar(a))[0];
+    memo.piece = group.key;
+    memo.size = t;
     if (worst) {
       if (!memo.state.has(worst.key)) memo.state.set(worst.key, 'opened');
       memo.editing = {
@@ -645,19 +704,19 @@ export function CheckBoard({
         mend: { size: t, confirmed },
       };
     } else {
-      const c = candOf(group.identities[0], t);
+      const c = candOf(shownIdentity, t);
       const family = c ? session.pieces?.families.find((f) => f.seed === c.seed) : undefined;
       const place =
         c && family
           ? leftPlaces(
               { family, candidate: c, key: `check/${c.seed}/${c.rank}` },
-              name(group.identities[0]),
+              name(shownIdentity),
               t,
             )[0]
           : undefined;
       if (!place) return;
       memo.editing = {
-        identity: group.identities[0],
+        identity: shownIdentity,
         key: place.key,
         mend: { size: t, confirmed },
         own: place,
@@ -673,7 +732,9 @@ export function CheckBoard({
     !busy
       ? mendOutcome(
           size,
-          placesHere.length,
+          memo.after.key
+            ? Number(placesHere.some((p) => p.key === memo.after?.key))
+            : placesHere.length,
           memo.after.confirmed,
           group.sizes.filter((z) => sizeState(group, z) === 'open'),
         )
@@ -681,14 +742,6 @@ export function CheckBoard({
   const nextSize = group.sizes.find((t) => t !== size && sizeState(group, t) === 'open');
   const pick = (i: number) => {
     memo.pick = i;
-    memo.turn = -1;
-    memo.mend = -1;
-    memo.place = -1;
-    redraw();
-  };
-  const pickTurn = (i: number) => {
-    memo.turn = memo.turn === i ? -1 : i;
-    memo.pick = -1;
     memo.mend = -1;
     memo.place = -1;
     redraw();
@@ -696,14 +749,12 @@ export function CheckBoard({
   const pickMend = (i: number) => {
     memo.mend = memo.mend === i ? -1 : i;
     memo.pick = -1;
-    memo.turn = -1;
     memo.place = -1;
     redraw();
   };
   const pickPlace = (i: number) => {
     memo.place = memo.place === i ? -1 : i;
     memo.pick = -1;
-    memo.turn = -1;
     memo.mend = -1;
     redraw();
   };
@@ -711,16 +762,13 @@ export function CheckBoard({
     memo.size = t;
     memo.after = null;
     memo.pick = -1;
-    memo.turn = -1;
     memo.mend = -1;
     memo.place = -1;
     redraw();
   };
-  const blocksOf = sizeBlocks;
   const noPrintHere = group.identities.flatMap(
     (id) => noPrint.find((r) => r.identity === id)?.places ?? [],
   );
-  const warnHere = warns.filter((c) => c.blocks.some((b) => blocksOf.has(b)));
   const sharedItems = group.identities
     .flatMap((id) => rowOf(id)?.items ?? [])
     .filter((x) => x.check === 'G4-shared' && sizeBlocks.has(x.block));
@@ -740,16 +788,6 @@ export function CheckBoard({
       word: 'stretches along a line you declared shared',
       lines: [
         `${plural(sharedItems.length, 'stretch', 'stretches')} of this size follow a line you declared shared. Undo it on pieces if the line is not shared.`,
-      ],
-    },
-    warnHere.length && {
-      word: 'warnings',
-      lines: [
-        ...new Set(
-          warnHere
-            .map((c) => remarkLine(c.id, noteOn(c.note ?? '', c.blocks, sizeBlocks)))
-            .filter((l): l is string => !!l),
-        ),
       ],
     },
   ].filter((k): k is { word: string; lines: string[] } => !!k && k.lines.length > 0);
@@ -798,7 +836,7 @@ export function CheckBoard({
           rings={rings}
           stretches={stretches}
           pick={memo.pick}
-          focus={mends[memo.mend]?.at ?? turns[memo.turn]?.at ?? placesHere[memo.place]?.view?.at}
+          focus={mends[memo.mend]?.at ?? placesHere[memo.place]?.view?.at}
         />
         <KindLegend />
       </Panel>
@@ -871,38 +909,9 @@ export function CheckBoard({
             {notCheckedNote(cand)}
           </Text>
         )}
-        {remarks.map((c) => {
-          const line = remarkLine(c.id, noteOn(c.note ?? '', c.blocks, sizeBlocks));
-          return line ? (
-            <Text key={c.id} size='micro' component='p' data-testid='check-size-remark'>
-              {line}
-            </Text>
-          ) : null;
-        })}
-        {turns.length > 0 && (
-          <>
-            <GroupLabel>the shape of this size against its other sizes</GroupLabel>
-            {turns.map((t, i) => (
-              <Button
-                key={i}
-                variant={memo.turn === i ? 'main' : 'simpleReverse'}
-                className='h-auto justify-between whitespace-normal border-b border-hairline px-0 py-1 text-left'
-                data-testid='check-turn'
-                onClick={() => pickTurn(i)}
-              >
-                <span className='text-micro'>
-                  {t.issue.kind === 'extra-turn'
-                    ? 'An extra corner here'
-                    : 'A corner the other sizes have is missing here'}
-                </span>
-                <span className='text-micro'>{`${t.issue.mm} mm`}</span>
-              </Button>
-            ))}
-          </>
-        )}
         {placesHere.length > 0 && (
           <>
-            <GroupLabel>{plural(placesHere.length, 'place')} the program measured</GroupLabel>
+            <GroupLabel>{plural(placesHere.length, 'place')}</GroupLabel>
             {placesHere.map((x, i) => (
               <span
                 key={x.key}
@@ -910,32 +919,32 @@ export function CheckBoard({
                 data-testid='check-board-spot'
                 data-spot-state={stateOf(x) ?? (x.seenThen ? 'opened' : 'new')}
               >
-                {/* owner, Leah 8 Dec: the row says where the place is; a click frames it */}
-                <Button
-                  variant={memo.place === i ? 'main' : 'simpleReverse'}
-                  aria-pressed={memo.place === i}
-                  className='h-auto min-w-0 flex-1 justify-between whitespace-normal px-0 text-left'
-                  data-testid='check-board-spot-frame'
-                  onClick={() => pickPlace(i)}
-                >
-                  <span className='text-micro'>
-                    {placeWords(x.checks, x.mm)[0]}
-                    {x.place ? ` · ${whereWords(x.place.rel)}` : ''}
-                  </span>
-                  <span className='text-micro'>
-                    {` ${x.mm != null ? `${x.mm} mm` : 'no print near'}`}
-                    {stateOf(x) ? ` · ${STATE_WORD[stateOf(x)!]}` : ''}
-                  </span>
-                </Button>
-                <Button
-                  variant='underline'
-                  size='xs'
-                  className='shrink-0'
-                  data-testid='check-board-spot-open'
-                  onClick={() => open(x)}
-                >
-                  open
-                </Button>
+                <Text size='micro' component='span' className='min-w-0 flex-1'>
+                  {x.text}
+                  {stateOf(x) ? ` · ${STATE_WORD[stateOf(x)!]}` : ''}
+                </Text>
+                {x.view && (
+                  <>
+                    <Button
+                      variant='underline'
+                      size='xs'
+                      aria-pressed={memo.place === i}
+                      data-testid='check-board-spot-frame'
+                      onClick={() => pickPlace(i)}
+                    >
+                      {memo.place === i ? 'shown' : 'show'}
+                    </Button>
+                    <Button
+                      variant='underline'
+                      size='xs'
+                      disabled={busy}
+                      data-testid='check-board-spot-open'
+                      onClick={() => mendHere(size, x)}
+                    >
+                      mend here
+                    </Button>
+                  </>
+                )}
               </span>
             ))}
           </>

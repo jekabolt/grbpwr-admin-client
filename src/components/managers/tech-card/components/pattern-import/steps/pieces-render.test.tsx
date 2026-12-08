@@ -54,7 +54,7 @@ describe('pieces step render', () => {
       keys: ['L1|00000000|o|100|0,0|0,100'],
       ranks: [0, 1],
     } as PieceEdit;
-    const focus = { items: [{ seed }] } as never;
+    const target = { seed, rank: null, why: 'shared line' };
     // the declared line as the pieces stage returns it: the edit's keys found as chain 0
     const line = {
       seed,
@@ -67,7 +67,9 @@ describe('pieces step render', () => {
     // the whole step, not the early `return null`; the line's own row waits behind the fixture's
     // open question, but every hook and const of the body runs with the line on the selected piece
     for (const api of [plain, apiWith([edit], [line])])
-      expect(renderToStaticMarkup(<PiecesStep api={api} focus={focus} />)).toContain('<section');
+      expect(renderToStaticMarkup(<PiecesStep api={api} initialTarget={target} />)).toContain(
+        '<section',
+      );
   });
 
   it('an answer that stopped acting is shown on the sheet while a question owns the panel', () => {
@@ -77,10 +79,28 @@ describe('pieces step render', () => {
     const stale = [{ key: keys[0], why: 'not-straight', detail: 'the line is not straight' }];
     const line = { seed, sheet: 0, keys, ranks: [0, 1], chains: [], stale } as SharedLineState;
     const html = renderToStaticMarkup(
-      <PiecesStep api={apiWith([edit], [line])} focus={{ items: [{ seed }] } as never} />,
+      <PiecesStep
+        api={apiWith([edit], [line])}
+        initialTarget={{ seed, rank: null, why: 'shared line' }}
+      />,
     );
     expect(html).toContain('data-shared-stale');
     expect(html).toContain('shared line: not a straight line — not declared');
+  });
+
+  it('renders the place window only for a destination with a point on an editable size', () => {
+    const api = apiWith([]);
+    const family = api.session.pieces!.families.find((f) =>
+      f.candidates.every((c) => c.outcome === 'closed'),
+    )!;
+    const size = family.candidates[1];
+    const target = { seed: family.seed, rank: size.rank, why: 'A corner of this size' };
+    const render = (at?: { x: number; y: number }) =>
+      renderToStaticMarkup(<PiecesStep api={api} initialTarget={{ ...target, at }} />);
+    const html = render(size.outer[0]);
+    expect(html).toContain('data-testid="place-window"');
+    expect(html).toContain(target.why);
+    expect(render()).not.toContain('data-testid="place-window"');
   });
 
   // b9, 7 Dec (A1, A5): the open size is a row of the «left» list, its answers in the row's card;
@@ -101,7 +121,7 @@ describe('pieces step render', () => {
         );
       s.pieces = { ...s.pieces, families: [f] };
       return renderToStaticMarkup(
-        <PiecesStep api={api} focus={{ items: [{ seed: f.seed }] } as never} />,
+        <PiecesStep api={api} initialTarget={{ seed: f.seed, rank: null, why: 'open outline' }} />,
       );
     };
     const leak = withLeak(true);

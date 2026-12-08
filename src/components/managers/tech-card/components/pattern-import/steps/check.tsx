@@ -1,3 +1,5 @@
+import { noteOn } from './check-piece-model';
+import { checkTarget } from './place-view';
 // Step 8 · CHECK — the gate (08-CONTRACT §5), per DXF: thirteen checks, blocking vs warning, each
 // naming the blocks it failed and the step where the answer lives. Beside it, the pieces drawn
 // by the card's OWN sheet component (nesting/piece-sheet.tsx) under their block names — what the
@@ -45,7 +47,7 @@ import type { ImportSessionApi } from '../use-import-session';
 import { STEPS } from '../use-import-session';
 import { plural } from '../stages';
 import { DebugFold, Fold, Panel, SplitStage, ask, fmtBytes, useQuizSlot } from '../ui-bits';
-import { focusFromGate, type PieceFocus } from '../piece-focus';
+import { writtenTarget, type PieceTarget } from '../piece-focus';
 import { checkFixActions, identityOfBlock, type CheckFixAction } from './stop-actions';
 import {
   confirmationOf,
@@ -141,7 +143,7 @@ export function CheckStep({
 }: {
   api: ImportSessionApi;
   /** "fix in pieces": the pieces step with the named blocks selected and the reason (M1). */
-  onFixInPieces?: (f: PieceFocus) => void;
+  onFixInPieces?: (f: PieceTarget) => void;
   /** "fix in details": the details step with the piece selected and its answer open. */
   onFixInDetails?: (a: CheckFixAction) => void;
 }) {
@@ -187,12 +189,18 @@ export function CheckStep({
     c.note ? noteInWords(c.note, c.blocks, blockWord, scope?.target.scopeKey) : '';
   // G4's stretches with no print under the cut, by piece — for the eye, passed or not
   const noPrint = noPrintByPiece(report?.checks ?? [], identityOf);
+  const gateTarget = (
+    c: GateCheck,
+    block: string,
+    place = c.places?.find((p) => p.block === block),
+  ) => {
+    return scope ? checkTarget(session, scope, block, CHECK[c.id].what, place) : null;
+  };
   const openPlace = (check: GateCheckId, block: string, place: GatePlace | null) => {
     const c = report?.checks.find((x) => x.id === check && (x.blocks.includes(block) || x.noPrint));
     if (!c || !onFixInPieces) return;
-    const one: GateCheck = { ...c, blocks: [block], places: place ? [place] : [] };
-    const f = focusFromGate(one, CHECK[c.id].what, specs);
-    if (f) onFixInPieces(f);
+    const target = gateTarget(c, block, place ?? undefined);
+    if (target) onFixInPieces(target);
   };
   const gradeOpen = session.semantics ? openGradeAsks(session.semantics) : [];
   const open = openQuestions(scope?.target.scopeKey ?? null, failing, gradeOpen);
@@ -200,6 +208,7 @@ export function CheckStep({
 
   // every question asked on this visit, in the order first asked (the dots), with its last shape
   // (the wizard's quiz slot: the step unmounts while the files are written again)
+  const reviewedScopes = useQuizSlot('check-board-scopes', () => new Set<string>());
   const seen = useQuizSlot('check-quiz-seen', () => new Map<string, CheckQ>());
   for (const q of open) seen.set(q.key, q);
   const scopeKey = scope?.target.scopeKey ?? '';
@@ -249,12 +258,11 @@ export function CheckStep({
   const quiet = (c: GateCheck) => !!report?.passed && isG9Fallback(c);
   const warns = report?.checks.filter((c) => !c.ok && c.severity === 'warn' && !quiet(c)) ?? [];
   const fix = (c: GateCheck, to: WizardStep) => {
-    const f = to === 'pieces' && onFixInPieces ? focusFromGate(c, CHECK[c.id].what, specs) : null;
-    // details: the first piece the check names, with the action its failure asks (stop-actions)
-    const items = focusFromGate(c, CHECK[c.id].what, specs)?.items ?? [];
+    const f =
+      to === 'pieces' && onFixInPieces ? c.blocks.map((b) => gateTarget(c, b)).find(Boolean) : null;
     const a =
       to === 'meaning' && onFixInDetails
-        ? checkFixActions(c, (block) => items.find((i) => i.label === block)?.seed)[0]
+        ? checkFixActions(c, (block) => gateTarget(c, block)?.seed)[0]
         : undefined;
     if (f) onFixInPieces!(f);
     else if (a) onFixInDetails!(a);
@@ -314,20 +322,36 @@ export function CheckStep({
     }),
   );
   const warnings: HeaderWarning[] = [
-    ...warns.map((c): HeaderWarning => {
+    ...warns.flatMap((c): HeaderWarning[] => {
       const to = CHECK[c.id].fix;
-      return {
-        text: `${CHECK[c.id].what}${c.note ? ` — ${checkNote(c)}` : ''}${c.blocks.length ? ` (${blocksInWords(c.blocks, blockWord)})` : ''}`,
-        action: to ? { label: `fix in ${stepWord(to)}`, onClick: () => fix(c, to) } : undefined,
-      };
+      const warnings =
+        to === 'pieces' && c.blocks.length
+          ? c.blocks.map((block) => ({
+              ...c,
+              blocks: [block],
+              note: noteOn(c.note, c.blocks, new Set([block])),
+            }))
+          : [c];
+      return warnings.map((warning) => ({
+        text: `${CHECK[c.id].what}${warning.note ? ` — ${checkNote(warning)}` : ''}${warning.blocks.length ? ` (${blocksInWords(warning.blocks, blockWord)})` : ''}`,
+        action: to
+          ? { label: `fix in ${stepWord(to)}`, onClick: () => fix(warning, to) }
+          : undefined,
+      }));
     }),
     // FLY-final M2: what the written files leave out must be seen before the download
     ...left.pieces.map(
       (p): HeaderWarning => ({
         text: `not in this file: ${p.what} (${p.why})`,
         action: {
-          label: 'back to pieces',
-          onClick: () => void api.dispatch({ type: 'back', to: 'pieces' }),
+          label: `back to ${stepWord(p.to)}`,
+          onClick: () => {
+            if (p.to === 'pieces' && onFixInPieces)
+              onFixInPieces({ seed: p.seed, rank: p.rank ?? null, why: p.why });
+            else if (p.to === 'meaning' && onFixInDetails)
+              onFixInDetails({ kind: 'open-piece', seed: p.seed });
+            else void api.dispatch({ type: 'back', to: p.to });
+          },
         },
       }),
     ),
@@ -669,7 +693,28 @@ export function CheckStep({
 
   // 5a: places to look at (or looked at and confirmed) in this file: the pictures board
   const given = scope ? api.checkConfirmations[scope.target.scopeKey] ?? [] : [];
-  const board = !!scope && !!report && (toConfirm.length > 0 || given.length > 0);
+  const board =
+    !!scope &&
+    !!report &&
+    (reviewedScopes.has(scopeKey) ||
+      noPrint.length > 0 ||
+      toConfirm.length > 0 ||
+      given.length > 0 ||
+      report.checks.some(
+        (c) =>
+          !c.ok &&
+          scope.manifest.blocks.some(
+            (b) => c.blocks.includes(b.block) || c.blocks.includes(b.identity),
+          ),
+      ) ||
+      scope.manifest.blocks.some((b) => {
+        const t = writtenTarget(scope, specs, b.block, '');
+        return session.pieces?.families
+          .find((f) => f.seed === t?.seed)
+          ?.candidates.some((c) => c.rank === t?.rank && c.operatorAccepted?.guard.issues.length);
+      }));
+
+  if (board) reviewedScopes.add(scopeKey);
   const canvas = gradeAsk ? (
     <Panel title={pieceName(gradeAsk.identity, allPieces)} bodyClassName='flex flex-col gap-2'>
       <span className='[&_svg]:size-40'>
@@ -902,7 +947,6 @@ export function CheckStep({
         rows={toConfirm}
         name={(id) => pieceName(id, allPieces)}
         noPrint={noPrint}
-        warns={warns}
         side={sidePanel}
       />
     );

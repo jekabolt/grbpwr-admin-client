@@ -1,3 +1,4 @@
+import type { PieceTarget } from '../piece-focus';
 // 5a (b9, owner OK 6 Dec 2026 — pieces-step-mockup.html): the pieces step's right column says what
 // is left before the file can be written, one row per size that waits for the operator. The
 // selected row opens into a card: what is wrong → if you do nothing → how to fix; «look at it»
@@ -557,6 +558,30 @@ export function keepOnPieces(edits: readonly PieceEdit[], c: PieceCandidate): Pi
   ];
 }
 
+export function targetPlace(
+  target: PieceTarget,
+  family: PieceFamily,
+  c: PieceCandidate,
+  piece: string,
+  size: string,
+): PlaceView | undefined {
+  const at = target.at;
+  if (!at || target.seed !== family.seed || target.rank !== c.rank) return;
+  const key = `target/${family.seed}/${c.rank}`;
+  if (placeOutline(c))
+    return {
+      key,
+      seed: family.seed,
+      rank: c.rank,
+      at,
+      piece,
+      size,
+      why: [target.why, ''],
+    };
+  const places = leftPlaces({ family, candidate: c, key }, piece, size);
+  return places.find((p) => p.issue && p.at.x === at.x && p.at.y === at.y);
+}
+
 /** The window on the pieces step: keep = accept the held outline as it is (the same edit). */
 export function PiecesPlaceWindow({
   api,
@@ -564,7 +589,9 @@ export function PiecesPlaceWindow({
   name,
   size,
   onBack,
+  initialPlace,
 }: {
+  initialPlace?: PlaceView;
   api: ImportSessionApi;
   item: LeftItem;
   name: string;
@@ -572,7 +599,7 @@ export function PiecesPlaceWindow({
   onBack: () => void;
 }) {
   const [index, setIndex] = useState(0);
-  const places = leftPlaces(item, name, size);
+  const places = initialPlace ? [initialPlace] : leftPlaces(item, name, size);
   const send = (edits: PieceEdit[]) => void api.dispatch({ type: 'piece-edits', edits });
   return (
     <PlaceWindow

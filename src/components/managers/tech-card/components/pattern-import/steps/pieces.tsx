@@ -7,6 +7,7 @@ import { SharedOutlineDetails } from './shared-outline-review';
 import {
   PiecesLeft,
   PiecesPlaceWindow,
+  targetPlace,
   lookFirst,
   piecesLeft,
   undoWords,
@@ -38,7 +39,6 @@ import type {
 import { PATIMPORT, SLIVER_MM } from 'lib/pattern-import/types';
 import {
   Button,
-  CalloutBox,
   Chip,
   ChipRow,
   FoldCaret,
@@ -84,7 +84,7 @@ import {
   outlineOfMeasure,
   outlineSources,
 } from 'lib/pattern-import/pieces/stretch';
-import type { PieceFocus } from '../piece-focus';
+import type { PieceTarget } from '../piece-focus';
 import { modelFromCard } from '../autopilot/card-match';
 import { provenCopy, weakAsides } from '../auto-advance';
 import type { CardContext } from '../client';
@@ -234,15 +234,6 @@ function refusalExtra(detail: string | undefined): string | null {
   if (!GENERIC_DETAIL.some((g) => detail.startsWith(g))) return detail;
   return /\(([^()]*)\)\s*$/.exec(detail)?.[1] ?? null;
 }
-
-/** What the note offers to do about a piece sent here from check / details. */
-const FOCUS_HELP: Record<PieceFocus['kind'], string> = {
-  walls:
-    'the written outline leaves the drawn line here. use line: click the drawn line the outline should follow. or mark it not a piece.',
-  growth:
-    'a size is not larger than the size below it: that size took the wrong line. step through the sizes, then use line on the right line for that size, try another spot, or mark it not a piece.',
-  region: 'see the question below for what is wrong. try another spot or mark it not a piece.',
-};
 
 const STYLE: Record<FillOutcome, { fill: string; stroke: string; dash: boolean }> = {
   closed: { fill: '#f2f2f2', stroke: SHEET_INK.ink, dash: false },
@@ -504,15 +495,13 @@ function guardSummary(c: PieceCandidate) {
 export function PiecesStep({
   api,
   card,
-  focus = null,
-  onDismissFocus,
+  initialTarget = null,
 }: {
   api: ImportSessionApi;
   /** A10: the card, whose name / style number may name the model (a one-click suggestion). */
   card?: CardContext;
   /** Sent from check / details ("fix in pieces"): select it, zoom to it, say why. */
-  focus?: PieceFocus | null;
-  onDismissFocus?: () => void;
+  initialTarget?: PieceTarget | null;
 }) {
   const { session, inputs } = api;
   const { remember } = useContext(DroppedLabels);
@@ -602,18 +591,20 @@ export function PiecesStep({
       seen.split = v;
     },
   };
+  const [target] = useState(initialTarget);
+  const [targetWindow, setTargetWindow] = useState(!!target?.at);
   const out = session.pieces;
   const runSizes = session.sizes?.run.sizes ?? [];
   const [rank, setRank] = useState(
-    () => focus?.items[0]?.rank ?? Math.min(2, Math.max(0, runSizes.length - 1)),
+    () => target?.rank ?? Math.min(2, Math.max(0, runSizes.length - 1)),
   );
   const [tool, setTool] = useState<Tool>('pan');
   /** «not in this file» pressed once on this pair (`seed/rank`): the next press goes to sizes. */
   const [fileAsk, setFileAsk] = useState<string | null>(null);
-  const [sel, setSel] = useState<number | null>(() => focus?.items[0]?.seed ?? null);
+  const [sel, setSel] = useState<number | null>(() => target?.seed ?? null);
   // 5a: the «left» list's open card, and the place window opened from it
   // (undefined: not touched yet — the step opens on the first row, b9 7 Dec A1)
-  const [leftOpen, setLeftOpen] = useState<string | null | undefined>(undefined);
+  const [leftOpen, setLeftOpen] = useState<string | null | undefined>(target ? null : undefined);
   // b9, 7 Dec (A): which of the open row's places the view is on («1 of N»)
   const [placeIdx, setPlaceIdx] = useState(0);
   // stage 3: the panel a «left» card shows while the operator weighs one action (left-panels.tsx)
@@ -661,22 +652,12 @@ export function PiecesStep({
     seed: number;
     rank: number | null;
     at?: PtMm;
-  } | null>(() =>
-    focus?.items[0]
-      ? { seed: focus.items[0].seed, rank: focus.items[0].rank, at: focus.items[0].at }
-      : null,
-  );
+  } | null>(target);
   const jump = (it: { seed: number; rank: number | null; at?: PtMm }) => {
     setSel(it.seed);
     if (it.rank != null) setRank(it.rank);
     setZoomTo({ seed: it.seed, rank: it.rank, at: it.at });
   };
-  // a new "fix in pieces" while the step is open (the wizard keeps it mounted)
-  const lastFocus = useRef(focus);
-  useEffect(() => {
-    if (focus && focus !== lastFocus.current && focus.items[0]) jump(focus.items[0]);
-    lastFocus.current = focus;
-  }, [focus]);
   const [hint, setHint] = useState<string | null>(null);
   // b9 / owner, Leah 7 Dec: the place window closes on «save» and the list came back with no word
   // that anything was saved; reopened, the next place's blue line read «not saved» beside «undo».
@@ -1439,7 +1420,7 @@ export function PiecesStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoNext?.key, session.busy]);
   // the card follows the active question: a resolved region hands over to the next one by itself
-  const guided = useRef(false);
+  const initialQuestion = useRef<string | null>(target ? active?.key ?? null : null);
   const activeRegion = active?.kind === 'region' ? active : null;
   // the question for several regions: the sheet goes to the first of them
   const viewAt =
@@ -1449,8 +1430,8 @@ export function PiecesStep({
       : null);
   useEffect(() => {
     // the step opened from check / details: the piece it was sent to keeps the view
-    const keep = !guided.current && !!focus;
-    guided.current = true;
+    const keep = !!target && initialQuestion.current === active?.key;
+    if (!keep) initialQuestion.current = null;
     // the sheet pen sets the size it shows: that rank change is not a new question, and dropping
     // the pen to pan here left its click dead (Tansy, 7 Dec: size 7 after three pens, held rows open)
     if (keep || !viewAt || (leftPanel?.kind === 'pen' && leftPanel.key === SHEET_PEN)) return;
@@ -1567,7 +1548,6 @@ export function PiecesStep({
     }
   }
   const bridges = inputs.edits.filter((e): e is Bridge => e.kind === 'bridge');
-  const focusSeeds = new Set(focus?.items.map((x) => x.seed) ?? []);
   const labelOf = (r: number) => runSizes.find((z) => z.rank === r)?.label || `#${r + 1}`;
   // stage 3: the undo strips read the answers themselves (the step is made again on every run, so
   // nothing kept in this component would survive to show them)
@@ -3551,6 +3531,26 @@ export function PiecesStep({
     !activeTouch &&
     left.some((it) => it.family.seed === active.seed);
   const lookingAt = looking ? left.find((it) => it.key === looking) : undefined;
+  if (targetWindow && target && selected && selectedSize) {
+    const place = targetPlace(
+      target,
+      selected,
+      selectedSize,
+      titleOf(selected.seed),
+      labelOf(rank),
+    );
+    if (place)
+      return (
+        <PiecesPlaceWindow
+          api={api}
+          item={{ family: selected, candidate: selectedSize, key: place.key }}
+          name={place.piece}
+          size={place.size}
+          initialPlace={place}
+          onBack={() => setTargetWindow(false)}
+        />
+      );
+  }
   if (lookingAt)
     return (
       <PiecesPlaceWindow
@@ -4133,8 +4133,6 @@ export function PiecesStep({
                       const o = outcomeOf(f);
                       const st = STYLE[o];
                       const on = f.seed === sel;
-                      // a piece the gate / details sent here is outlined red until dismissed
-                      const sent = focusSeeds.has(f.seed);
                       // a tile or a garment picture under the pointer lights its pieces blue
                       // …and, with nothing under the pointer, the piece the active question asks about
                       const lit = hotSeeds ? hotSeeds.has(f.seed) : !!asked?.has(f.seed);
@@ -4148,16 +4146,8 @@ export function PiecesStep({
                           fillOpacity={
                             lit ? 0.15 : o === 'leak' && c.outer.length === 4 ? 0.15 : 0.85
                           }
-                          stroke={
-                            lit
-                              ? SHEET_INK.blue
-                              : sent
-                                ? SHEET_INK.red
-                                : on
-                                  ? SHEET_INK.ink
-                                  : st.stroke
-                          }
-                          strokeWidth={unit * (lit || on || sent ? 2.2 : 1.2)}
+                          stroke={lit ? SHEET_INK.blue : on ? SHEET_INK.ink : st.stroke}
+                          strokeWidth={unit * (lit || on ? 2.2 : 1.2)}
                           strokeDasharray={!lit && st.dash ? `${unit * 8} ${unit * 5}` : undefined}
                           opacity={dim ? (hotGarment ? 0.35 : 0.55) : undefined}
                           className={tool === 'pan' ? 'cursor-pointer' : undefined}
@@ -4650,86 +4640,6 @@ export function PiecesStep({
                 </Text>
               )}
             </div>
-          )}
-          {focus && (
-            <CalloutBox tone='error' className='mb-2 flex flex-col gap-1.5 py-1.5'>
-              <div className='flex items-start gap-2'>
-                <Text
-                  size='micro'
-                  component='p'
-                  className='min-w-0 flex-1'
-                  title={FOCUS_HELP[focus.kind]}
-                >
-                  <b>! from {focus.from}</b>
-                </Text>
-                {onDismissFocus && (
-                  <Button
-                    variant='underline'
-                    size='xs'
-                    className='shrink-0 text-labelColor hover:text-textColor'
-                    onClick={onDismissFocus}
-                  >
-                    dismiss
-                  </Button>
-                )}
-              </div>
-              <ul className='flex flex-col gap-0.5'>
-                {focus.items.map((it, i) => (
-                  <li key={`${it.label}-${i}`}>
-                    <button
-                      type='button'
-                      onClick={() => jump(it)}
-                      className={cn(
-                        'w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
-                        sel === it.seed && (it.rank == null || it.rank === rank)
-                          ? 'bg-pageBg'
-                          : 'hover:bg-pageBg',
-                      )}
-                    >
-                      <Text size='micro' component='span' className='font-bold'>
-                        {markOf.get(it.seed) ? `${markOf.get(it.seed)} · ` : ''}
-                        {it.label}
-                        {it.rank != null && !it.sized ? ` · size ${labelOf(it.rank)}` : ''}
-                      </Text>
-                      <Text size='micro' variant='label' component='span' className='block'>
-                        {it.why}
-                      </Text>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <ChipRow>
-                {focus.kind !== 'region' && (
-                  <Chip
-                    selected={tool === 'wall'}
-                    pressed={tool === 'wall'}
-                    onClick={() => pickTool('wall')}
-                  >
-                    use line
-                  </Chip>
-                )}
-                {focus.kind !== 'growth' && (
-                  <Chip
-                    selected={tool === 'bridge'}
-                    pressed={tool === 'bridge'}
-                    disabled={refusedSel}
-                    onClick={() => pickTool('bridge')}
-                  >
-                    draw stretch
-                  </Chip>
-                )}
-                {focus.kind !== 'walls' && (
-                  <Chip
-                    selected={tool === 'reseed'}
-                    pressed={tool === 'reseed'}
-                    disabled={sel == null}
-                    onClick={() => setTool('reseed')}
-                  >
-                    try another spot
-                  </Chip>
-                )}
-              </ChipRow>
-            </CalloutBox>
           )}
           {/* the garment picked for the operator: always said, with «change» */}
           {autoShown && (
@@ -5240,7 +5150,6 @@ export function PiecesStep({
                 <div className='mt-3 flex flex-wrap items-center gap-2'>
                   <Text size='micro' component='span' className='min-w-0 flex-1'>
                     {markOf.get(selected.seed)} · {sizesOf(selected)}
-                    {focusSeeds.has(selected.seed) ? ' · ! sent here' : ''}
                   </Text>
                   <Button
                     variant='secondary'
