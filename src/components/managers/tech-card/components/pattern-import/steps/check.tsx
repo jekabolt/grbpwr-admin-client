@@ -12,6 +12,7 @@
 // the passing checks folded, and «N answers · change» back to the first question. Warnings, what the
 // files leave out and every other blocking check are the header's `! N warnings`; values and limits
 // are each check's tooltip; the run time and the report are diagnostics.
+import { blocksInWords, noteInWords } from './check-words';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import type {
   DraftScope,
@@ -177,6 +178,13 @@ export function CheckStep({
   const identityOf = (block: string) =>
     scope?.manifest.blocks.find((b) => b.block === block)?.identity ?? identityOfBlock(block);
   const toConfirm = report ? piecesToConfirm(report.checks, identityOf) : [];
+  // a block in words: the piece's name and its size, as everywhere else on Check
+  const blockWord = (block: string) => {
+    const b = scope?.manifest.blocks.find((x) => x.block === block);
+    return b ? `${pieceName(b.identity, allPieces)} size ${b.sizeToken}` : block;
+  };
+  const checkNote = (c: GateCheck) =>
+    c.note ? noteInWords(c.note, c.blocks, blockWord, scope?.target.scopeKey) : '';
   // G4's stretches with no print under the cut, by piece — for the eye, passed or not
   const noPrint = noPrintByPiece(report?.checks ?? [], identityOf);
   const openPlace = (check: GateCheckId, block: string, place: GatePlace | null) => {
@@ -309,7 +317,7 @@ export function CheckStep({
     ...warns.map((c): HeaderWarning => {
       const to = CHECK[c.id].fix;
       return {
-        text: `${CHECK[c.id].what}${c.note ? ` — ${c.note}` : ''}${c.blocks.length ? ` (${c.blocks.join(', ')})` : ''}`,
+        text: `${CHECK[c.id].what}${c.note ? ` — ${checkNote(c)}` : ''}${c.blocks.length ? ` (${blocksInWords(c.blocks, blockWord)})` : ''}`,
         action: to ? { label: `fix in ${stepWord(to)}`, onClick: () => fix(c, to) } : undefined,
       };
     }),
@@ -339,7 +347,7 @@ export function CheckStep({
       .filter((c) => c !== activeCheck)
       .map(
         (c): HeaderWarning => ({
-          text: `${c.id.split('-')[0]} ${CHECK[c.id].what} — blocks the export${c.note ? ` · ${c.note}` : ''}`,
+          text: `${CHECK[c.id].what} — blocks the export${c.note ? ` · ${checkNote(c)}` : ''}`,
           error: true,
         }),
       ),

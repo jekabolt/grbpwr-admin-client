@@ -162,6 +162,9 @@ export function skipHasAnswer(x: {
 export const rawGateStop = (text: string | null | undefined) =>
   !!text && /^the gate blocks:/.test(text);
 
+/** The header's warnings say such a stop in words: where to look, no codes, no scope key. */
+export const GATE_STOP_WORDS = 'autopilot stopped — the file check did not pass · see Check';
+
 /**
  * The header's AUTOPILOT switch (6f, 8 Dec — it replaces «skip — decide for me»): switched on with
  * a run on screen and idle, it is the skip — the step's likely answers now and at every later stop,

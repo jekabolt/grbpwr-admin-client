@@ -76,6 +76,7 @@ import {
   LikelyContext,
   QuizHistoryContext,
   autopilotSwitch,
+  GATE_STOP_WORDS,
   rawGateStop,
   skipToken,
   clickAskFix,
@@ -760,11 +761,19 @@ function WizardBody({
   // the footer shows the step's plain question: the session's own sentence stays visible here
   if (askText && askShown !== askText)
     warnings.push({
-      text: askKind === 'stop' ? `autopilot stopped · ${askText}` : askText,
+      text:
+        askKind === 'stop'
+          ? rawGateStop(askText)
+            ? GATE_STOP_WORDS
+            : `autopilot stopped · ${askText}`
+          : askText,
       action: fix,
     });
   if (autopilotStop && autopilotStop !== askText)
-    warnings.push({ text: `autopilot stopped · ${autopilotStop}`, action: coachOnly });
+    warnings.push({
+      text: rawGateStop(autopilotStop) ? GATE_STOP_WORDS : `autopilot stopped · ${autopilotStop}`,
+      action: coachOnly,
+    });
   if (card.downloadOnly)
     warnings.push({
       text: 'download only: the BOM has no fabric line, so the run ends in a DXF download — add a fabric line on the BOM tab to apply an import',
