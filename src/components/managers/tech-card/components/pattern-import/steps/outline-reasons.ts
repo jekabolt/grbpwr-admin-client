@@ -68,26 +68,54 @@ export function outlineLocations(issues: Fault[], ring: readonly PtMm[]): Review
     stations.set(index, position);
     return position;
   }
-  function sameCorner(a: number, b: number) {
-    const p = issues[a].at;
-    const q = issues[b].at;
-    if (Math.hypot(p.x - q.x, p.y - q.y) > 1 || ring.length < 3) return false;
-    const distance = Math.abs(station(a) - station(b));
-    return Math.min(distance, perimeter - distance) <= 8;
+  // Multiple measurements on the two arms and tip of a single turn need one view.
+  // Measure along the contour as well, so two nearby sides of a narrow piece stay separate.
+  const groups: ReviewLocation[] = [];
+  const isTurn = (i: number) => corner(issues[i]) || issues[i].kind === 'spur';
+  function arc(i: number, j: number) {
+    const delta = Math.abs(station(i) - station(j));
+    return Math.min(delta, perimeter - delta);
   }
-  const pairs = new Map<number, number>();
-  for (const [i, issue] of issues.entries()) {
-    if (issue.kind !== 'spur') continue;
-    const corners = issues.flatMap((f, j) => (corner(f) && sameCorner(i, j) ? [j] : []));
-    if (corners.length === 1) pairs.set(i, corners[0]);
+  // Start with detected spurs, so either shoulder can join the same feature regardless
+  // of detector order. Without a spur, only merge repeated measurements at one station.
+  const order = issues
+    .map((_, i) => i)
+    .sort(
+      (a, b) =>
+        Number(issues[b].kind === 'spur') - Number(issues[a].kind === 'spur') ||
+        station(a) - station(b),
+    );
+  for (const i of order) {
+    const f = issues[i];
+    let best: ReviewLocation | undefined;
+    let distance = Infinity;
+    if (ring.length >= 3 && isTurn(i)) {
+      for (const g of groups) {
+        const anchor = g.indices[0];
+        if (!isTurn(anchor)) continue;
+        const span = issues[anchor].kind === 'spur' && corner(f) ? 8 : 0.5;
+        const d = arc(i, anchor);
+        if (
+          d > span ||
+          d >= distance ||
+          !g.indices.every(
+            (j) =>
+              arc(i, j) <= 16 && Math.hypot(f.at.x - issues[j].at.x, f.at.y - issues[j].at.y) <= 8,
+          )
+        )
+          continue;
+        best = g;
+        distance = d;
+      }
+    }
+    if (best) {
+      best.indices.push(i);
+      if (!corner(issues[best.issue]) && corner(f)) best.issue = i;
+      best.label = 'Correct corner';
+    } else groups.push({ issue: i, indices: [i], label: guardLabels[f.kind] });
   }
-  return issues.flatMap((f, i) => {
-    if (pairs.has(i)) return [];
-    const indices = [i, ...[...pairs].filter(([, j]) => j === i).map(([spur]) => spur)];
-    return [
-      { issue: i, indices, label: indices.length > 1 ? 'Correct corner' : guardLabels[f.kind] },
-    ];
-  });
+  for (const g of groups) g.indices.sort((a, b) => a - b);
+  return groups.sort((a, b) => a.indices[0] - b.indices[0]);
 }
 
 /**
@@ -223,7 +251,7 @@ export function placeSentence(f: Pick<Fault, 'kind' | 'mm'> | undefined): string
     case 'corner_over':
       return `The cut runs past the printed corner${by}.`;
     case 'corner_blind':
-      return 'One side of this corner has no print of this size.';
+      return 'There are too few identifiable marks on one side to verify this corner.';
     case 'jump':
       return "The cut runs onto another size's line here.";
     case 'own':

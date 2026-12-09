@@ -817,14 +817,27 @@ export function selectPrintedContours(
           }
         }
       }
-      const replayed = replayCornerChoices(
-        { ...c, cornerBase: base },
-        sheet,
-        set,
-        run,
-        pages,
-        edits,
+      const original = { ...c, cornerBase: base };
+      const firstCorner = edits.find(
+        (e) =>
+          e.kind === 'corner' && e.baseKind !== 'place' && e.seed === c.seed && e.rank === c.rank,
       );
+      if (firstCorner?.kind === 'corner' && firstCorner.expectedBaseKey) {
+        const before = autoMend(
+          graded,
+          original,
+          sheet,
+          set,
+          run,
+          pages,
+          edits.filter((e) => e.kind !== 'corner'),
+        );
+        if (before !== original) {
+          const restored = replayCornerChoices(before, sheet, set, run, pages, edits);
+          if (restored.operatorPatches !== before.operatorPatches) return restored;
+        }
+      }
+      const replayed = replayCornerChoices(original, sheet, set, run, pages, edits);
       // 6f, 8 Dec: the program's own mends on the shown outline; a size they leave clean takes the
       // usual way of a printed-marks assembly the guard judges ready
       const mended = autoMend(graded, replayed, sheet, set, run, pages, edits);

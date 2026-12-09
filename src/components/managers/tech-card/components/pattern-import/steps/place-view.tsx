@@ -271,52 +271,20 @@ export function PlacePicture({
   );
 }
 
-/** The piece's written outline, small, with a dot where the place is. */
-function Silhouette({ ring, at }: { ring: readonly PtMm[]; at: PtMm }) {
-  let x0 = Infinity,
-    y0 = Infinity,
-    x1 = -Infinity,
-    y1 = -Infinity;
-  for (const p of ring) {
-    x0 = Math.min(x0, p.x);
-    x1 = Math.max(x1, p.x);
-    y0 = Math.min(y0, p.y);
-    y1 = Math.max(y1, p.y);
-  }
-  const w = x1 - x0,
-    h = y1 - y0,
-    pad = Math.max(w, h) * 0.04;
-  const points = ring.map((p) => `${p.x},${-p.y}`).join(' ');
-  return (
-    <svg
-      viewBox={`${x0 - pad} ${-y1 - pad} ${w + 2 * pad} ${h + 2 * pad}`}
-      className='h-18 w-18 self-start border border-hairline'
-      data-place-silhouette=''
-    >
-      <polygon
-        points={points}
-        fill={SHEET_INK.fill}
-        stroke={SHEET_INK.ink}
-        strokeWidth={1}
-        vectorEffect='non-scaling-stroke'
-      />
-      <circle cx={at.x} cy={-at.y} r={Math.max(w, h) * 0.035} fill={SHEET_INK.blue} />
-    </svg>
-  );
-}
-
 /** The legend under the window's picture (and over the check step's grid). */
 export function PlaceLegend({
   extra,
   mode,
   proposal = true,
   pdfDrawing,
+  savedLine,
 }: {
   extra?: string;
   mode?: 'place' | 'issue';
   /** b9, 7 Dec (д): the blue line is named only while one is drawn. */
   proposal?: boolean;
   pdfDrawing?: boolean;
+  savedLine?: boolean;
 }) {
   const swatch = (color: string, width: number, opacity = 1, dash?: string) => (
     <svg width={18} height={6} aria-hidden>
@@ -340,6 +308,7 @@ export function PlaceLegend({
         {(
           [
             [swatch(SHEET_INK.red, 1.6, 1, '5 4'), 'the cut'],
+            ...(savedLine ? [[swatch(SHEET_INK.ink, 2), 'your saved line']] : []),
             ...(proposal ? [[swatch(SHEET_INK.blue, 1.6), "the program's line"]] : []),
             ...(pdfDrawing === undefined
               ? [
@@ -520,6 +489,7 @@ export function PlaceWindow({
             legend={
               <PlaceLegend
                 mode={p.issue ? 'issue' : 'place'}
+                savedLine={!!c.operatorPatches?.length}
                 proposal={blue && !drawing}
                 pdfDrawing={unclassified ? drawing : undefined}
               />
@@ -540,7 +510,7 @@ export function PlaceWindow({
       >
         {/* place-window-simple-mockup (owner OK, 8 Dec): one sentence says what is wrong, one
             question; two answers in the colour of their line; one link to draw it yourself */}
-        <span className='grid grid-cols-[1fr_auto] items-start gap-3' data-testid='place-question'>
+        <span className='block' data-testid='place-question'>
           <span className='flex flex-col gap-1'>
             {what && (
               <Text size='micro' component='p' className='font-bold' data-testid='place-why'>
@@ -551,7 +521,7 @@ export function PlaceWindow({
               {drawing
                 ? unclassified
                   ? `Start where the target stroke meets the red cut. Click the printed turn, then rejoin the cut.`
-                  : `Click the printed marks of size ${p?.size ?? ''} on either side of the place. ⌘Z undoes a point; Esc leaves.`
+                  : `Trace size ${p?.size ?? ''} from one side of the marked place to the other. Include the corner. ⌘Z undoes a point.`
                 : blue
                   ? 'Which line would you cut?'
                   : issueMode
@@ -564,7 +534,6 @@ export function PlaceWindow({
               </Text>
             )}
           </span>
-          {ring && p && <Silhouette ring={ring} at={p.at} />}
         </span>
         {/* saved, not saved, cut as another size: said above the answers (49's states) */}
         <div ref={setStatus} className='flex flex-col gap-1 empty:hidden' data-place-status='' />

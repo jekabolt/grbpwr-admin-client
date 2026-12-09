@@ -3992,6 +3992,7 @@ export type StageIO = {
       /** One polyline per chain, index = ChainId (an empty array for a chain not drawn). */
       chainPreview: Float32Array[];
       printedInk?: Record<ClassId, string>;
+      printedGlyphs?: Record<ClassId, { axes: string; fills: string }>;
       /**
        * How many of the last chains of `chainPreview` (and of the size rows' `chains`) are rows of
        * marks shown only on the sizes step: they are not in the session's chain set.

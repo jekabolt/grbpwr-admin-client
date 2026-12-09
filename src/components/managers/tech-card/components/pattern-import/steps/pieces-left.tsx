@@ -63,7 +63,10 @@ export function piecesLeft(session: Session): LeftItem[] {
 function wrongWords(c: PieceCandidate): string[] {
   if (c.outcome === 'closed' && c.guard?.status === 'held') {
     // the remarks of the outline «keep it» accepts and the window shows (`shownBase`)
-    const lines = remarkLines(shownBase(c, undefined)?.guard.issues ?? c.guard.issues ?? []);
+    const base = shownBase(c, undefined);
+    const issues = base?.guard.issues ?? c.guard.issues;
+    const places = outlineLocations(issues, base?.points ?? c.outer);
+    const lines = remarkLines(places.map((p) => issues[p.issue]));
     return lines.length ? lines : ['the outline check held this outline'];
   }
   if (c.outcome === 'tiny')
@@ -590,7 +593,9 @@ export function PiecesPlaceWindow({
   size,
   onBack,
   initialPlace,
+  initialIndex = 0,
 }: {
+  initialIndex?: number;
   initialPlace?: PlaceView;
   api: ImportSessionApi;
   item: LeftItem;
@@ -598,14 +603,14 @@ export function PiecesPlaceWindow({
   size: string;
   onBack: () => void;
 }) {
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(initialIndex);
   const places = initialPlace ? [initialPlace] : leftPlaces(item, name, size);
   const send = (edits: PieceEdit[]) => void api.dispatch({ type: 'piece-edits', edits });
   return (
     <PlaceWindow
       api={api}
       places={places}
-      index={index}
+      index={Math.max(0, Math.min(index, places.length - 1))}
       onIndex={setIndex}
       onKeep={() => {
         const edits = keepOnPieces(api.inputs.edits, item.candidate);

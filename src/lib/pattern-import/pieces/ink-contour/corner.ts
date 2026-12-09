@@ -46,6 +46,12 @@ export type CornerSelection = {
   expectedResultPatch?: PtMm[];
   expectedBaseKey?: string;
   acceptLocal?: boolean;
+  /** Keep a hand-drawn correction in the working outline while its guard still holds it. */
+  keepForReview?: boolean;
+  /** A hand-drawn cut explicitly confirmed by the operator at this place. */
+  confirmTrace?: boolean;
+  /** Replay this decision on the reviewed fill, including program mends. */
+  onReviewedBase?: boolean;
   /**
    * Stage 4 «route through points»: the stretch between two printed marks of the size's own pen,
    * on the outline either side of the marked fault, follows the size's marks (`./route`). Until
@@ -55,10 +61,16 @@ export type CornerSelection = {
   /** Original PDF strokes explicitly assigned to this place and size by the operator. */
   pdfTrace?: PdfPick[];
 };
-export type OperatorSection = CornerBase & { patch: PtMm[]; baseKind?: 'fill' };
+export type OperatorSection = CornerBase & {
+  patch: PtMm[];
+  baseKind?: 'fill';
+  confirmedTraces?: PtMm[][];
+};
 export type CornerPreview = {
   baseKey?: string;
   localOnly?: boolean;
+  reviewWarning?: string;
+  strokeSegments?: [PtMm, PtMm][];
   error?: string;
   own: PtMm[];
   handles: PtMm[];
@@ -456,6 +468,32 @@ export function previewCorner(
     if (cuts && holeHit({ outcome: 'closed', outer: points, walls: c.walls }, cuts))
       return { ...view, error: 'The new outline crosses a missing sheet.' };
     const verdict = judge(points, label);
+    if (
+      !atPlace &&
+      selection.confirmTrace &&
+      selection.pdfTrace?.every((p) => p.free) &&
+      selection.pdfTrace.length >= 2 &&
+      verdict.status === 'held'
+    ) {
+      // Only local geometric observations on a confirmed stroke are answered. A different
+      // size, an unassigned stroke, or a distant corner still needs its own decision.
+      const strokes = [...(c.operatorSection?.confirmedTraces ?? []), patch];
+      const unresolved = verdict.issues.filter((f) => {
+        if (f.kind === 'jump' || f.kind === 'own') return true;
+        const foot = nearestOnRing(points, f.at).q;
+        return !strokes.some((s) =>
+          s.slice(1).some((b, i) => segNearest(foot, s[i], b).d <= PATIMPORT.snapMm),
+        );
+      });
+      if (unresolved.length < verdict.issues.length)
+        return {
+          ...view,
+          points,
+          verdict: { ...verdict, issues: unresolved },
+          remaining: unresolved.length,
+          localOnly: unresolved.length > 0,
+        };
+    }
     const remaining = verdict.issues.length;
     if (verdict.status === 'ready') return { ...view, points, verdict, remaining };
     const containsFault = (at: PtMm) =>
@@ -489,16 +527,35 @@ export function previewCorner(
       )
     )
       return { ...view, points, verdict, remaining, localOnly: true };
-    return { ...view, ...refusal(verdict, priorIssues, patch, selection.issue) };
+    const reason = refusal(verdict, priorIssues, patch, selection.issue);
+    if (
+      !atPlace &&
+      verdict.status === 'held' &&
+      selection.keepForReview &&
+      selection.pdfTrace?.length &&
+      selection.pdfTrace.every((pick) => pick.free)
+    ) {
+      return { ...view, points, verdict, remaining, localOnly: true, reviewWarning: reason.error };
+    }
+    return { ...view, ...reason };
   }
   if (selection.pdfTrace) {
     const trace = tracePdf(sheet, size.file, selection.pdfTrace);
     const view = { own: [], handles: trace.handles, baseKey };
-    if (!atPlace || trace.error || trace.handles.length < 2)
+    if (
+      (!atPlace && !selection.pdfTrace.every((p) => p.free)) ||
+      trace.error ||
+      trace.handles.length < 2
+    )
       return {
         ...view,
         error: trace.error ?? 'Add points on either side of the marked place.',
       };
+    if (
+      selection.confirmTrace &&
+      [trace.path[0], trace.path.at(-1)!].some((p) => nearestOnRing(ring, p).d > PATIMPORT.snapMm)
+    )
+      return { ...view, error: 'Anchor both ends on the cut of this piece and size.' };
     const routed = spliceRoute(ring, selection.issue, trace.path);
     if ('error' in routed) return { ...view, error: routed.error };
     if (!simpleOuterRing(routed.points) || signedArea(routed.points) <= 0)
@@ -527,6 +584,13 @@ export function previewCorner(
     if (!from || !to)
       return {
         own: marks,
+        strokeSegments: lines.flatMap((line) =>
+          line
+            .slice(1)
+            .flatMap((b, i) =>
+              segNearest(selection.issue, line[i], b).d < 39 ? [[line[i], b] as [PtMm, PtMm]] : [],
+            ),
+        ),
         handles: picked,
         baseKey,
         error: from
@@ -700,7 +764,7 @@ export function replayCornerChoices(
     if (edit.baseKind === 'place') continue;
     if (
       (edit.printed && !edit.expectedPatch?.length) ||
-      ((edit.gestures?.length || edit.acceptLocal) &&
+      ((edit.pdfTrace || edit.gestures?.length || edit.acceptLocal) &&
         (!edit.expectedPatch?.length || !edit.expectedResultPatch?.length || !edit.expectedBaseKey))
     )
       break;
@@ -719,6 +783,14 @@ export function replayCornerChoices(
         points: preview.points,
         guard: preview.verdict,
         patch: preview.patch,
+        ...(edit.confirmTrace || next.operatorSection?.confirmedTraces
+          ? {
+              confirmedTraces: [
+                ...(next.operatorSection?.confirmedTraces ?? []),
+                ...(edit.confirmTrace ? [preview.patch] : []),
+              ],
+            }
+          : {}),
         ...(edit.baseKind === 'fill' ? { baseKind: 'fill' as const } : {}),
       };
     } else {

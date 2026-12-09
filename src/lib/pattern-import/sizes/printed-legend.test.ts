@@ -187,6 +187,8 @@ describe('printed PDF legend', () => {
     };
     const ink = readGlyphInk(page, [tile]);
     expect(ink.map((s) => s.size)).toEqual(Array(7).fill('M'));
+    expect(ink[0].filledOutline).toEqual(g.outline);
+    expect(ink.at(-1)?.filledOutline).toBeUndefined(); // the last symbol straddles the clip
     expect(ink.map((s) => s.marks[0].x)).toEqual([5, 9, 13, 17, 21, 25, 29]);
   });
 });

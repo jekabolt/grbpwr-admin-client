@@ -512,6 +512,7 @@ export function PiecesStep({
     rows: new Map<string, SeenRow>(),
     /** «yes — all right» on the set-aside check. */
     asideOk: false,
+    restoreNotice: '',
     /** Outlines brought back from the set-aside check: aside id → the piece it became. */
     promoted: new Map<number, { aside: SetAside; seed: number }>(),
     /** Every set-aside outline the quiz has shown (aside id → it): a repeated batch is adopted. */
@@ -736,10 +737,12 @@ export function PiecesStep({
 
   /** Every tool on the toolbar, not only the ones the selected region's problem needs. */
   /** The closed regions' list, opened by hand (a closed region picked on the sheet opens it too). */
-  const [closedOpen, setClosedOpen] = useState(false);
+  const [closedOpen, setClosedOpen] = useState(true);
   /** A2: the set-aside group opened in the list, and the outline the sheet zooms to. */
   const [asideOpen, setAsideOpen] = useState<string | null>(null);
-  const [asideAt, setAsideAt] = useState<SetAside | null>(null);
+  const [pickedAside, setAsideAt] = useState<SetAside | null>(null);
+  const [zoomToAside, setZoomToAside] = useState(false);
+  const asideAt = pickedAside && out?.setAside?.find((a) => a.id === pickedAside.id);
   /** Apply wall selections to this size or the entire size range. */
   const [allSizes, setAllSizes] = useState(false);
   /** Stage 4: the last point of the stretch being drawn (the next click draws on from it). */
@@ -1328,7 +1331,7 @@ export function PiecesStep({
   const required = openProblems.filter((p) => p.kind !== 'aside');
   /** The question the operator picked (a checklist row, a region on the sheet); else the first. */
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const active = openProblems.find((p) => p.key === activeKey) ?? openProblems[0] ?? null;
+  const active = openProblems.find((p) => p.key === activeKey) ?? required[0] ?? null;
   const cardNow = active?.kind === 'aside' ? cardsLeft[0] ?? null : null;
   const quizNow = cardNow?.kind === 'one' ? cardNow.it : null;
   const groupNow = cardNow?.kind === 'group' ? cardNow : null;
@@ -1512,7 +1515,7 @@ export function PiecesStep({
   }, [out, session.busy, inputs.edits]);
   // a new question closes the pieces list: while one is open, the card is the only thing to read
   useEffect(() => {
-    setClosedOpen(false);
+    setClosedOpen(!active?.key);
   }, [active?.key]);
 
   // the set-aside quiz answers not sent yet go out when the step closes (left mid-quiz)
@@ -1693,18 +1696,19 @@ export function PiecesStep({
       : zoomFam?.candidates.find((c) => c.outer.length > 4) ??
         (zoomCand && zoomCand.outer.length > 2 ? zoomCand : undefined);
   // stage 2 item 4: a worst place named by the step that sent the operator here — the view on it
-  const zoomBox = asideAt
-    ? asideAt.box
-    : zoomTo?.at
-      ? {
-          minX: zoomTo.at.x - FOCUS_PLACE_MM,
-          maxX: zoomTo.at.x + FOCUS_PLACE_MM,
-          minY: zoomTo.at.y - FOCUS_PLACE_MM,
-          maxY: zoomTo.at.y + FOCUS_PLACE_MM,
-        }
-      : zoomShape
-        ? zoomShape.bbox
-        : null;
+  const zoomBox =
+    zoomToAside && asideAt
+      ? asideAt.box
+      : zoomTo?.at
+        ? {
+            minX: zoomTo.at.x - FOCUS_PLACE_MM,
+            maxX: zoomTo.at.x + FOCUS_PLACE_MM,
+            minY: zoomTo.at.y - FOCUS_PLACE_MM,
+            maxY: zoomTo.at.y + FOCUS_PLACE_MM,
+          }
+        : zoomShape
+          ? zoomShape.bbox
+          : null;
   const asides = out.setAside ?? [];
   // a size copy not proven a copy of a seeded piece (auto-advance provenCopy) is a guess: apart
   const asideKey = (a: SetAside) =>
@@ -1713,12 +1717,9 @@ export function PiecesStep({
       : a.reason === 'size-copy' && !provenCopy(a, families, out.seeds)
         ? 'size-copy?'
         : a.reason;
-  const weak = new Set(weakList);
-  // what was left out and is NOT asked about (proven junk, too small): the debug list only
-  const quiet = asides.filter((a) => !weak.has(a));
-  const asideGroups = [...new Set(quiet.map(asideKey))].map((k) => ({
-    key: k,
-    list: quiet.filter((a) => asideKey(a) === k),
+  const asideGroups = [...new Set(asides.map(asideKey))].map((key) => ({
+    key,
+    list: asides.filter((a) => asideKey(a) === key),
   }));
   const asideWords = (a: SetAside) =>
     asideKey(a) === 'size-copy?'
@@ -1730,6 +1731,17 @@ export function PiecesStep({
           : a.seed
             ? `a piece number in ${ASIDE_WORD[a.reason]}`
             : ASIDE_WORD[a.reason];
+  const restoreOutline = async (a: SetAside) => {
+    setAsideAt(null);
+    const result = await api.promoteAsides([a.id]);
+    const seed = result?.seeds[a.id];
+    seen.restoreNotice =
+      seed == null
+        ? result?.skipped[0]?.why || 'Could not restore this outline.'
+        : 'Piece restored.';
+    if (seed != null) setSel(seed);
+    bump((n) => n + 1);
+  };
   const closedFams = families.filter((f) => !needsFix(f));
   const selClosed = !!selected && !needsFix(selected);
   /** What is wrong with a region: a short word on the row, the whole instruction as its title. */
@@ -2732,7 +2744,7 @@ export function PiecesStep({
   const headTitle = required.length
     ? 'pieces'
     : active?.kind === 'aside'
-      ? 'pieces ✓ · 1 optional check'
+      ? 'excluded outlines'
       : families.length
         ? 'pieces ✓'
         : 'no pieces yet';
@@ -3563,6 +3575,7 @@ export function PiecesStep({
         key={lookingAt.key}
         api={api}
         item={lookingAt}
+        initialIndex={workItem?.key === lookingAt.key ? placeIdx : 0}
         name={titleOf(lookingAt.family.seed)}
         size={labelOf(lookingAt.candidate.rank)}
         onBack={() => setLooking(null)}
@@ -3607,57 +3620,34 @@ export function PiecesStep({
           }
           bodyClassName='p-0 flex flex-col'
         >
-          <div className='flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-2 py-1'>
-            <Text
-              size='micro'
-              variant='label'
-              tracking='label'
-              component='span'
-              className='uppercase'
-            >
-              size
-            </Text>
+          {(tool === 'wall' || tool === 'bridge') && (
             <ChipRow>
-              {runSizes.map((s) => (
-                <Chip
-                  key={s.rank}
-                  selected={rank === s.rank}
-                  pressed={rank === s.rank}
-                  onClick={() => setRank(s.rank)}
-                >
-                  {labelOf(s.rank)}
-                </Chip>
-              ))}
+              <Chip
+                selected={!allSizes}
+                pressed={!allSizes}
+                onClick={() => setAllSizes(false)}
+                title={
+                  tool === 'bridge'
+                    ? 'the stretch is missing in this size only'
+                    : 'the line bounds this size only'
+                }
+              >
+                size {labelOf(rank)}
+              </Chip>
+              <Chip
+                selected={allSizes}
+                pressed={allSizes}
+                onClick={() => setAllSizes(true)}
+                title={
+                  tool === 'bridge'
+                    ? 'the stretch is missing in a line every size shares'
+                    : 'the line bounds every size'
+                }
+              >
+                all sizes
+              </Chip>
             </ChipRow>
-            {(tool === 'wall' || tool === 'bridge') && (
-              <ChipRow className='ml-3'>
-                <Chip
-                  selected={!allSizes}
-                  pressed={!allSizes}
-                  onClick={() => setAllSizes(false)}
-                  title={
-                    tool === 'bridge'
-                      ? 'the stretch is missing in this size only'
-                      : 'the line bounds this size only'
-                  }
-                >
-                  size {labelOf(rank)}
-                </Chip>
-                <Chip
-                  selected={allSizes}
-                  pressed={allSizes}
-                  onClick={() => setAllSizes(true)}
-                  title={
-                    tool === 'bridge'
-                      ? 'the stretch is missing in a line every size shares'
-                      : 'the line bounds every size'
-                  }
-                >
-                  all sizes
-                </Chip>
-              </ChipRow>
-            )}
-          </div>
+          )}
           {/* while an answer is drawn on the sheet, the sheet is where the coach points */}
           <div
             className='relative min-h-0 flex-1'
@@ -3759,6 +3749,15 @@ export function PiecesStep({
                       : 'point'
               }
               onPick={(k) => {
+                const hit = k?.startsWith('aside:')
+                  ? asides.find((a) => a.id === Number(k.slice(6)))
+                  : null;
+                setZoomToAside(false);
+                setAsideAt(hit ?? null);
+                if (hit) {
+                  setSel(null);
+                  return;
+                }
                 setSel(k ? Number(k) : null);
                 // a region with a question picked on the sheet becomes the card's question
                 const n = k ? Number(k) : null;
@@ -4131,6 +4130,22 @@ export function PiecesStep({
                       ) : null,
                     )}
                   </g>
+                  {tool === 'pan' &&
+                    asides
+                      .filter((a) => a.areaMm2 > 0)
+                      .sort((a, b) => b.areaMm2 - a.areaMm2)
+                      .map((a) => (
+                        <rect
+                          key={a.id}
+                          data-key={`aside:${a.id}`}
+                          x={a.box.minX}
+                          y={vy(a.box.maxY)}
+                          width={a.box.maxX - a.box.minX}
+                          height={a.box.maxY - a.box.minY}
+                          fill='transparent'
+                          className='cursor-pointer'
+                        />
+                      ))}
                   {families
                     .filter((f) => f.candidates.some((c) => c.rank === rank))
                     .sort((a, b) => cand(b).areaMm2 - cand(a).areaMm2)
@@ -4147,7 +4162,12 @@ export function PiecesStep({
                         <polygon
                           key={f.seed}
                           data-key={tool === 'pan' ? f.seed : undefined}
-                          points={ptsAttr(c.operatorCorner ?? c.adjacentGrade?.points ?? c.outer)}
+                          points={ptsAttr(
+                            c.operatorCorner ??
+                              c.adjacentGrade?.points ??
+                              c.operatorSection?.points ??
+                              c.outer,
+                          )}
                           fill={lit ? SHEET_INK.blue : on ? SHEET_INK.pick : st.fill}
                           fillOpacity={
                             lit ? 0.15 : o === 'leak' && c.outer.length === 4 ? 0.15 : 0.85
@@ -4337,8 +4357,8 @@ export function PiecesStep({
                         y={vy(a.box.maxY)}
                         width={a.box.maxX - a.box.minX}
                         height={a.box.maxY - a.box.minY}
-                        fill='none'
-                        stroke={a === asideAt ? SHEET_INK.ink : SHEET_INK.mut}
+                        fill={a === asideAt ? SHEET_INK.pick : 'none'}
+                        stroke={a === asideAt ? SHEET_INK.blue : SHEET_INK.mut}
                         strokeWidth={unit * (a === asideAt ? 1.8 : 1)}
                         strokeDasharray={`${unit * 3} ${unit * 3}`}
                         pointerEvents='none'
@@ -4430,6 +4450,21 @@ export function PiecesStep({
             />
           }
         >
+          {asideAt && (
+            <div className='flex items-center justify-between gap-2'>
+              <Text size='micro' component='span'>
+                Excluded outline · {(asideAt.areaMm2 / 100).toFixed(0)} cm²
+              </Text>
+              <Button
+                variant='secondary'
+                size='sm'
+                disabled={!!session.busy}
+                onClick={() => void restoreOutline(asideAt)}
+              >
+                Restore selected outline
+              </Button>
+            </div>
+          )}
           {penDone && (
             <span className='flex flex-col gap-1' data-testid='pen-done'>
               <Text size='micro' component='p'>
@@ -4613,7 +4648,7 @@ export function PiecesStep({
             >
               {tool === 'seed'
                 ? 'Click inside the missing piece on the sheet (Esc to stop)'
-                : 'A piece is missing from the list — click inside it on the sheet'}
+                : 'Add a missing piece'}
             </Button>
           )}
           {selected?.sharedOutline && (
@@ -5136,19 +5171,23 @@ export function PiecesStep({
                   const c = cand(f);
                   const m = markOf.get(f.seed);
                   return (
-                    <OutlineTile
-                      key={f.seed}
-                      box={c.bbox}
-                      outline={c.outer}
-                      previews={previews}
-                      mark={m}
-                      picked={f.seed === sel}
-                      hot={hotSeeds?.has(f.seed) ?? false}
-                      label={`piece ${m}`}
-                      title={`piece ${m} · ${sizesOf(f)}`}
-                      onHover={(o) => setHot(o ? { kind: 'piece', seed: f.seed } : null)}
-                      onClick={() => setSel(f.seed === sel ? null : f.seed)}
-                    />
+                    <div key={f.seed} className='min-w-0'>
+                      <OutlineTile
+                        box={c.bbox}
+                        outline={c.outer}
+                        previews={previews}
+                        mark={m}
+                        picked={f.seed === sel}
+                        hot={hotSeeds?.has(f.seed) ?? false}
+                        label={titleOf(f.seed)}
+                        title={`${titleOf(f.seed)} · ${sizesOf(f)}`}
+                        onHover={(o) => setHot(o ? { kind: 'piece', seed: f.seed } : null)}
+                        onClick={() => setSel(f.seed === sel ? null : f.seed)}
+                      />
+                      <Text size='micro' component='p' className='break-words'>
+                        {titleOf(f.seed)}
+                      </Text>
+                    </div>
                   );
                 })}
               </div>
@@ -5323,8 +5362,34 @@ export function PiecesStep({
               />
             </DebugFold>
           )}
+          {seen.restoreNotice && (
+            <Text size='micro' component='p' role='status'>
+              {seen.restoreNotice}
+            </Text>
+          )}
+          {api.canUndo && (
+            <Button
+              variant='underline'
+              size='xs'
+              disabled={!!session.busy}
+              onClick={() => {
+                seen.restoreNotice = '';
+                api.undo();
+              }}
+            >
+              Undo last change
+            </Button>
+          )}
           {asideGroups.length > 0 && (
-            <DebugFold label={`${asides.length - weak.size} left out, not asked`}>
+            <Fold
+              label={`Excluded outlines (${asides.length})`}
+              onOpenChange={(open) => {
+                if (!open) {
+                  setAsideAt(null);
+                  setAsideOpen(null);
+                }
+              }}
+            >
               <ul className='divide-y divide-hairline'>
                 {asideGroups.map(({ key: k, list }) => {
                   return (
@@ -5352,16 +5417,19 @@ export function PiecesStep({
                             <li key={a.id} className='flex items-center gap-2 py-0.5'>
                               <button
                                 type='button'
-                                title={a.why || undefined}
-                                onClick={() => setAsideAt(a === asideAt ? null : a)}
+                                title={a.why || 'Show on sheet'}
+                                onClick={() => {
+                                  setZoomToAside(true);
+                                  setAsideAt(a === asideAt ? null : a);
+                                }}
                                 className={cn(
                                   'min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
                                   a === asideAt ? 'bg-pageBg' : 'hover:bg-pageBg',
                                 )}
                               >
                                 <Text size='micro' component='span' className='tabular-nums'>
-                                  {a.seed?.text ? `“${a.seed.text.text.slice(0, 16)}”` : ''}
-                                  {a.seed?.text && a.areaMm2 > 0 ? ' · ' : ''}
+                                  {a.seed?.text?.text || `Outline ${a.id}`}
+                                  {a.areaMm2 > 0 ? ' · ' : ''}
                                   {a.areaMm2 > 0 ? `${(a.areaMm2 / 100).toFixed(0)} cm²` : ''}
                                 </Text>
                               </button>
@@ -5369,13 +5437,9 @@ export function PiecesStep({
                                 variant='underline'
                                 size='xs'
                                 disabled={!!session.busy}
-                                onClick={() => {
-                                  setAsideAt(null);
-                                  void api.promoteAside(a).then((id) => id != null && setSel(id));
-                                  setHint('made a piece — the fill runs from it');
-                                }}
+                                onClick={() => void restoreOutline(a)}
                               >
-                                this is a piece
+                                Restore piece
                               </Button>
                             </li>
                           ))}
@@ -5385,7 +5449,12 @@ export function PiecesStep({
                   );
                 })}
               </ul>
-            </DebugFold>
+              {openProblems.some((p) => p.kind === 'aside') && active?.kind !== 'aside' && (
+                <Button variant='underline' size='xs' onClick={() => setActiveKey('aside')}>
+                  Review outline relationships
+                </Button>
+              )}
+            </Fold>
           )}
         </Panel>
       }

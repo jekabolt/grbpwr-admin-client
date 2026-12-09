@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Fault } from 'lib/pattern-import/pieces/guard/geometry';
-import { placeSentence, remarkLines, worstWords } from './outline-reasons';
+import { outlineLocations, placeSentence, remarkLines, worstWords } from './outline-reasons';
 
 // Oahu back 30-32 (6 Dec run): the size's own outline check, as the pieces step held it.
 const back3032: Fault[] = [
@@ -37,4 +37,46 @@ describe('the simplified place window says what is wrong in one sentence (owner,
   it('no place, no sentence', () => {
     expect(placeSentence(undefined)).toBeNull();
   });
+});
+
+it('groups two shoulders and the tip of a notch, keeping the remote corner separate', () => {
+  const ring = [
+    { x: 0, y: 0 },
+    { x: 3, y: 6 },
+    { x: 6, y: 0 },
+    { x: 60, y: 0 },
+    { x: 60, y: 50 },
+    { x: 0, y: 50 },
+  ];
+  const faults: Fault[] = [
+    { kind: 'corner_miss', at: ring[0] },
+    { kind: 'corner_miss', at: ring[2] },
+    { kind: 'corner_miss', at: ring[3] },
+    { kind: 'spur', at: ring[1] },
+  ];
+  expect(outlineLocations(faults, ring).map((p) => p.indices)).toEqual([[0, 1, 3], [2]]);
+  const moved = ring.map((p) => ({ x: 450 - p.y, y: 170 + p.x }));
+  const reversed = [3, 2, 1, 0].map((i) => ({
+    ...faults[i],
+    at: moved[ring.indexOf(faults[i].at)],
+  }));
+  expect(outlineLocations(reversed, moved.slice().reverse()).map((g) => g.indices)).toEqual([
+    [0, 2, 3],
+    [1],
+  ]);
+});
+
+it('keeps distinct nearby corners separate without a common spur, and groups repeated measurements across the ring seam', () => {
+  const ring = [
+    { x: 0, y: 0 },
+    { x: 5, y: 0 },
+    { x: 7, y: 40 },
+    { x: 0, y: 60 },
+  ];
+  const faults: Fault[] = [
+    { kind: 'corner_miss', at: ring[1] },
+    { kind: 'corner_over', at: { x: 0, y: 0.12 } },
+    { kind: 'corner_miss', at: { x: 0.1, y: 0 } },
+  ];
+  expect(outlineLocations(faults, ring).map((g) => g.indices)).toEqual([[0], [1, 2]]);
 });

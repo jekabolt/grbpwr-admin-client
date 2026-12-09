@@ -4,7 +4,7 @@ import type { PdfPick } from 'lib/pattern-import/pieces/ink-contour/pdf-trace';
 import { Button } from 'ui';
 import { containingPage, useOutlinePage, type RenderOutlinePage } from './outline-page';
 import { poseBox } from 'lib/pattern-import/assemble/holes';
-import { bboxOf } from 'lib/pattern-import/pieces/geom';
+import { bboxOf, segNearest } from 'lib/pattern-import/pieces/geom';
 import {
   deformCornerPath,
   type ElasticGesture,
@@ -13,7 +13,7 @@ import { closestOnPolyline } from 'lib/pattern-import/semantics/geom';
 import type { BoxMm, ImportSession, PagePose, PtMm, StageIO } from 'lib/pattern-import/types';
 import { f32Attr, ptsAttr, SHEET_INK } from '../sheet-viewport';
 
-type InkRow = { label: string; path: string };
+type InkRow = { label: string; path: string; fills?: string };
 type SizeLayers = { target: InkRow; smaller?: InkRow; larger?: InkRow };
 
 export function outlineSizeLayers(
@@ -48,7 +48,8 @@ export function outlineSizeLayers(
         })
         .join('');
     }
-    return path ? { label: s.label, path } : undefined;
+    const glyphs = chains.printedGlyphs?.[s.classId];
+    return path ? { label: s.label, path: glyphs?.axes ?? path, fills: glyphs?.fills } : undefined;
   };
   const target = layer(order[i]);
   return target && { target, smaller: layer(order[i - 1]), larger: layer(order[i + 1]) };
@@ -63,6 +64,8 @@ type Props = {
   issue?: PtMm | null;
   issueLabel?: string;
   sizeLayers?: SizeLayers;
+  strokeSegments?: [PtMm, PtMm][];
+  savedPatches?: PtMm[][];
   before?: PtMm[];
   beforeClosed?: boolean;
   /** Open replacement span with fixed ends, in sheet millimetres. */
@@ -79,6 +82,8 @@ type Props = {
   pin?: PtMm | null;
   renderPage?: RenderOutlinePage;
   onPick?: (pt: PtMm) => void;
+  onDrawPoint?: (pt: PtMm) => void;
+  drawnPoints?: readonly PtMm[];
   targetPrint?: StageIO['target-print']['out'];
   pdfStart?: PdfPick;
   onPickPdf?: (pick: PdfPick) => void;
@@ -185,6 +190,8 @@ function Drawing({
   referenceLabel,
   printedFragments,
   sizeLayers,
+  savedPatches,
+  strokeSegments,
   before = EMPTY,
   beforeClosed = true,
   after = EMPTY,
@@ -197,6 +204,8 @@ function Drawing({
   renderPage,
   onPick,
   onPickPdf,
+  onDrawPoint,
+  drawnPoints,
   pdfStart,
   targetPrint,
   onMiss,
@@ -279,6 +288,17 @@ function Drawing({
       ),
     [targetPrint],
   );
+  const savedStroke = useMemo(() => {
+    if (!savedPatches?.length) return '';
+    const edge = (a: PtMm, b: PtMm) => [a.x, a.y, b.x, b.y].join(',');
+    const saved = new Set(savedPatches.flatMap((p) => p.slice(1).map((b, i) => edge(p[i], b))));
+    return before
+      .map((a, i) => {
+        const b = before[(i + 1) % before.length];
+        return saved.has(edge(a, b)) || saved.has(edge(b, a)) ? 'M' + ptsAttr([a, b]) : '';
+      })
+      .join('');
+  }, [before, savedPatches]);
   const red = useMemo(() => ptsAttr(before), [before]);
   const blue = useMemo(() => ptsAttr(drag?.points ?? after), [drag?.points, after]);
   const { pose, loaded } = useOutlinePage(svg, sheet?.sheet.poses, view, renderPage);
@@ -507,7 +527,7 @@ function Drawing({
         aria-label='Outline in sheet coordinates'
         tabIndex={0}
         viewBox={`${x} ${y} ${view.width} ${height}`}
-        className={`block ${simple ? 'min-h-0 flex-1' : 'aspect-[2/1] max-h-[50vh]'} w-full touch-none select-none bg-bgColor ${moving ? 'cursor-grabbing' : onPickPdf ? 'cursor-crosshair' : 'cursor-grab'}`}
+        className={`block ${simple ? 'min-h-0 flex-1' : 'aspect-[2/1] max-h-[50vh]'} w-full touch-none select-none bg-bgColor ${moving ? 'cursor-grabbing' : onPickPdf || onDrawPoint ? 'cursor-crosshair' : 'cursor-grab'}`}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             stop();
@@ -574,6 +594,18 @@ function Drawing({
           if (st.moved && st.from) {
             const result = change(e.clientX, e.clientY, st);
             if (result) onDrag?.(st.from, result.to, RADIUS_MM);
+          } else if (!st.moved && onDrawPoint && layer !== 'source') {
+            const q = point(e.clientX, e.clientY);
+            if (q) {
+              const reach = Math.min(0.3, st.unit * 6);
+              // Snap to the axis of a continuous printed stroke. In gaps and ambiguous
+              // crossings the operator's click stays exactly where it was placed.
+              const axes = strokeSegments?.flatMap(([a, b]) => {
+                const near = segNearest(q, a, b);
+                return near.d <= reach ? [near.q] : [];
+              });
+              onDrawPoint(nearPoint(q, axes?.length ? axes : own, reach) ?? q);
+            }
           } else if (!st.moved && onPickPdf && layer !== 'source') {
             const hit = highlightAt(e.clientX, e.clientY, Math.min(2, st.unit * 10));
             if (hit) {
@@ -673,28 +705,27 @@ function Drawing({
             ))}
         {isolated && (
           <g fill='none' strokeLinecap='round' pointerEvents='none'>
-            {neighbors && sizeLayers.smaller && (
-              <path
-                data-outline-ink='smaller'
-                d={sizeLayers.smaller.path}
-                stroke={SHEET_INK.mut}
-                strokeWidth={0.19}
-              />
+            {(
+              [
+                ['smaller', neighbors && sizeLayers.smaller, SHEET_INK.mut],
+                ['larger', neighbors && sizeLayers.larger, SHEET_INK.source],
+                ['target', sizeLayers.target, SHEET_INK.green],
+              ] as const
+            ).map(
+              ([role, row, color]) =>
+                row && (
+                  <g key={role} data-outline-ink={role}>
+                    {row.path && (
+                      <path
+                        d={row.path}
+                        stroke={color}
+                        strokeWidth={role === 'target' ? 0.34 : 0.19}
+                      />
+                    )}
+                    {row.fills && <path d={row.fills} fill={color} />}
+                  </g>
+                ),
             )}
-            {neighbors && sizeLayers.larger && (
-              <path
-                data-outline-ink='larger'
-                d={sizeLayers.larger.path}
-                stroke={SHEET_INK.source}
-                strokeWidth={0.19}
-              />
-            )}
-            <path
-              data-outline-ink='target'
-              d={sizeLayers.target.path}
-              stroke={SHEET_INK.green}
-              strokeWidth={0.34}
-            />
           </g>
         )}
         {showBefore && before.length >= 2 && (
@@ -705,6 +736,16 @@ function Drawing({
             strokeWidth={fileInk && !simple ? 1.6 : 1.4}
             vectorEffect='non-scaling-stroke'
             strokeDasharray={fileInk && !simple ? undefined : '5 4'}
+          />
+        )}
+        {showBefore && savedStroke && (
+          <path
+            aria-label='Saved section'
+            d={savedStroke}
+            fill='none'
+            stroke={SHEET_INK.ink}
+            strokeWidth={2}
+            vectorEffect='non-scaling-stroke'
           />
         )}
         {showAfter && after.length >= 2 && (!referenceLabel || showReference) && (
@@ -854,6 +895,40 @@ function Drawing({
               ))
             )}
             <title>{refused.reason}</title>
+          </g>
+        )}
+        {drawnPoints && (
+          <g pointerEvents='none' data-testid='drawn-points'>
+            <polyline
+              points={drawnPoints.map((p) => `${p.x},${-p.y}`).join(' ')}
+              fill='none'
+              stroke={SHEET_INK.blue}
+              strokeWidth={2}
+              vectorEffect='non-scaling-stroke'
+            />
+            {drawnPoints.map((p, i) => (
+              <g key={i}>
+                <circle
+                  cx={p.x}
+                  cy={-p.y}
+                  r={5 * unit}
+                  fill={SHEET_INK.blue}
+                  stroke='white'
+                  strokeWidth={unit}
+                />
+                <text
+                  x={p.x + 7 * unit}
+                  y={-p.y - 6 * unit}
+                  fontSize={12 * unit}
+                  fill={SHEET_INK.blue}
+                  stroke='white'
+                  strokeWidth={3 * unit}
+                  paintOrder='stroke'
+                >
+                  {i + 1}
+                </text>
+              </g>
+            ))}
           </g>
         )}
       </svg>

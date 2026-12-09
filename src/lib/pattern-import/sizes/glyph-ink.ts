@@ -2,7 +2,14 @@ import type { IRPage, PtMm } from '../types';
 import { dist, pointInPoly, polyLen } from '../pieces/geom';
 import { nameGlyphs } from './glyph-votes';
 import { glyphsOf, type Glyph, type Tile } from './printed-glyph';
-export type NamedGlyph = { op: number; sub: number; clip?: string; size: string; marks: PtMm[] };
+export type NamedGlyph = {
+  op: number;
+  sub: number;
+  clip?: string;
+  size: string;
+  marks: PtMm[];
+  filledOutline?: PtMm[];
+};
 
 function axisMarks(g: Glyph): PtMm[] {
   const pts = g.outline;
@@ -86,25 +93,27 @@ export function readGlyphInk(page: IRPage, tiles: Tile[]): NamedGlyph[] {
     const key = page.styles[g.path.style].clip;
     const clip = key ? page.glyphClips?.[key] : undefined;
     if (key && (!clip || !clip.masks)) return [];
-    const marks = axisMarks(g).filter(
-      (p) =>
-        p.x >= 0 &&
-        p.y >= 0 &&
-        p.x <= page.widthMm &&
-        p.y <= page.heightMm &&
-        (!clip ||
-          (p.x >= clip.box.minX &&
-            p.x <= clip.box.maxX &&
-            p.y >= clip.box.minY &&
-            p.y <= clip.box.maxY &&
-            clip.masks?.every((poly) => pointInPoly(p, poly)))),
-    );
+    const visible = (p: PtMm) =>
+      p.x >= 0 &&
+      p.y >= 0 &&
+      p.x <= page.widthMm &&
+      p.y <= page.heightMm &&
+      (!clip ||
+        (p.x >= clip.box.minX &&
+          p.x <= clip.box.maxX &&
+          p.y >= clip.box.minY &&
+          p.y <= clip.box.maxY &&
+          clip.masks?.every((poly) => pointInPoly(p, poly))));
+    const marks = axisMarks(g).filter(visible);
     return marks.length
       ? [
           {
             op: g.path.src.op,
             sub: g.path.src.sub,
             ...(key ? { clip: key } : {}),
+            ...(size && g.type !== 's' && g.outline.every(visible)
+              ? { filledOutline: g.outline }
+              : {}),
             size: size ?? '',
             marks,
           },

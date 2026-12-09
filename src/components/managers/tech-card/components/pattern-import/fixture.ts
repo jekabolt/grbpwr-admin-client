@@ -862,6 +862,61 @@ export function fixturePieces(
   return { seeds: visible, families, split };
 }
 
+/** The design sample uses the sheet's drawn shapes, including the pieces awaiting a click. */
+export function readyPieces(
+  input: StageIO['pieces']['in'],
+  sizeCount: number,
+): StageIO['pieces']['out'] {
+  const seeds = (input.seeds ?? textSeeds()).filter((seed) => {
+    const piece = pieceAt(seed.at);
+    return (
+      piece?.name &&
+      (seed.origin === 'click' || ['front', 'back', 'sleeve', 'hood'].includes(piece.key))
+    );
+  });
+  const result = fixturePieces({ ...input, seeds }, sizeCount);
+  const families = result.families.map((family) => {
+    const seed = result.seeds.find((s) => s.id === family.seed)!;
+    const piece = pieceAt(seed.at)!;
+    return {
+      ...family,
+      candidates: family.candidates.map((candidate) => {
+        const outer = outlineOf(piece, candidate.rank);
+        return {
+          ...candidate,
+          outcome: 'closed' as const,
+          outer,
+          bbox: bboxOf(outer),
+          areaMm2: areaOf(outer),
+          leakAt: undefined,
+        };
+      }),
+    };
+  });
+  const found = new Set(result.seeds.map((s) => pieceAt(s.at)));
+  const setAside = PIECES.flatMap((piece, id) => {
+    if (
+      !piece.name ||
+      found.has(piece) ||
+      (input.opts.variant && piece.variant && input.opts.variant !== piece.variant)
+    )
+      return [];
+    const [x, y, w, h] = piece.box;
+    const outer = outlineOf(piece, 2);
+    return [
+      {
+        id,
+        at: { x: x + w / 2, y: y + h / 2 },
+        box: bboxOf(outer),
+        areaMm2: areaOf(outer),
+        reason: 'unlabelled' as const,
+        why: piece.name,
+      },
+    ];
+  });
+  return { seeds: result.seeds, families, setAside };
+}
+
 function applyEdit(seeds: Seed[], e: PieceEdit, onSplit: () => void): Seed[] {
   switch (e.kind) {
     case 'not-a-piece':

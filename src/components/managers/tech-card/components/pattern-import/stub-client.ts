@@ -33,6 +33,7 @@ import {
   fixtureMarks,
   fixtureNames,
   fixturePieces,
+  readyPieces,
   fixtureScale,
   fixtureSemantics,
   fixtureSizes,
@@ -179,10 +180,13 @@ export function createStubClient(): ImportClient {
           case 'pieces': {
             const i = input as StageIO['pieces']['in'];
             const n = s.map?.entries.length ?? 5;
-            const o = fixturePieces(i, n);
+            const o =
+              import.meta.env.DEV && new URLSearchParams(location.search).get('sample') === 'pieces'
+                ? readyPieces(i, n)
+                : fixturePieces(i, n);
             s.seeds = o.seeds;
             s.families = o.families;
-            return { seeds: o.seeds, families: o.families };
+            return { seeds: o.seeds, families: o.families, setAside: o.setAside };
           }
           case 'render-som': {
             return {

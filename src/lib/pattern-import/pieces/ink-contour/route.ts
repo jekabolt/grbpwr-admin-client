@@ -25,6 +25,31 @@ export function routeThroughMarks(
   a: PtMm,
   b: PtMm,
 ): { path: PtMm[]; gapMm: number } | null {
+  // If both clicks identify one continuous source stroke, follow its own paint order.
+  // A second line passing nearby is not a continuation of that stroke.
+  const continuous = lines.flatMap((line) => {
+    const start = line.findIndex((p) => dist(p, a) < 1e-6);
+    const end = line.findIndex((p) => dist(p, b) < 1e-6);
+    if (
+      start < 0 ||
+      end < 0 ||
+      start === end ||
+      line.some((p, i) => (i !== start && dist(p, a) < 1e-6) || (i !== end && dist(p, b) < 1e-6))
+    )
+      return [];
+    const path = line.slice(Math.min(start, end), Math.max(start, end) + 1);
+    return [start <= end ? path : path.reverse()];
+  });
+  if (continuous.length) {
+    const path = continuous[0];
+    if (
+      continuous.some(
+        (row) => row.length !== path.length || row.some((p, i) => dist(p, path[i]) > 1e-6),
+      )
+    )
+      return null;
+    return { path, gapMm: 0 };
+  }
   const pts: PtMm[] = [];
   const next: number[] = []; // index of the next vertex on the same line, or -1
   for (const line of lines)

@@ -69,3 +69,16 @@ describe('route through points', () => {
     expect(routeThroughMarks(hem, { x: 1, y: 0 }, { x: 120, y: 0 })).toBeNull();
   });
 });
+
+it('stays on a continuous printed stroke when another line cuts across its bend', () => {
+  const stroke = [
+    { x: 0, y: 0 },
+    { x: 1, y: 2 },
+    { x: 2, y: 0 },
+  ];
+  const crossing = [
+    { x: 0.1, y: 0 },
+    { x: 1.9, y: 0 },
+  ];
+  expect(routeThroughMarks([stroke, crossing], stroke[0], stroke[2])?.path).toEqual(stroke);
+});

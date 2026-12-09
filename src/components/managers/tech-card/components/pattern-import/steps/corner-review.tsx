@@ -219,9 +219,45 @@ function CornerEditor({
   );
   const at = issue?.at;
   const size = api.session.sizes?.run.sizes.find((s) => s.rank === c.rank);
+  const [followMarks, setFollowMarks] = useState(false);
+  const drawOnSheet = windowed && routeMode && (!place || !!sizeLayers) && !followMarks;
+  const [strokeSegments, setStrokeSegments] = useState<CornerPreview['strokeSegments']>();
+  const [drawMarks, setDrawMarks] = useState<PtMm[]>([]);
+  useEffect(() => {
+    let current = true;
+    setDrawMarks([]);
+    setStrokeSegments(undefined);
+    if (drawOnSheet && at) {
+      void preview
+        .current({
+          kind: 'corner',
+          seed: c.seed,
+          rank: c.rank,
+          baseKind: place ? 'place' : fill || fillOnly ? 'fill' : undefined,
+          issue: at,
+          pin: at,
+          handles: [],
+          route: {},
+        })
+        .then(
+          (r) => {
+            if (current) {
+              setDrawMarks(r.own);
+              setStrokeSegments(r.strokeSegments);
+            }
+          },
+          () => {},
+        );
+    }
+    return () => {
+      current = false;
+    };
+  }, [drawOnSheet, at, c.seed, c.rank, place, fill, fillOnly]);
   const pdfMode =
     !!place &&
     routeMode &&
+    !drawOnSheet &&
+    !followMarks &&
     !routeFrom &&
     (!sizeLayers ||
       api.session.files?.some(
@@ -265,7 +301,8 @@ function CornerEditor({
           ...selection,
           pin: routeFrom ?? at,
           handles: [],
-          ...(pdfMode ? { pdfTrace } : { route: { from: routeFrom, to: routeTo } }),
+          ...(drawOnSheet && !place ? { confirmTrace: true, keepForReview: true } : {}),
+          ...(pdfMode || drawOnSheet ? { pdfTrace } : { route: { from: routeFrom, to: routeTo } }),
         };
         try {
           const result = await run(routed);
@@ -335,6 +372,7 @@ function CornerEditor({
     fillOnly,
     routeMode,
     pdfMode,
+    drawOnSheet,
     pdfTrace,
     routeFrom,
     routeTo,
@@ -378,6 +416,7 @@ function CornerEditor({
     setPin(undefined);
     setSlot(null);
     setPdfTrace([]);
+    setFollowMarks(false);
     setRouteFrom(undefined);
     setRouteTo(undefined);
   };
@@ -388,6 +427,7 @@ function CornerEditor({
     setPointsOpen(false);
     setManual(false);
     setRouteMode(drawing);
+    if (drawing && saved?.trace) setPdfTrace(saved.trace);
     setMiss(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawing, windowed]);
@@ -406,13 +446,13 @@ function CornerEditor({
         return;
       }
       setProposal(undefined);
-      if (pdfMode) setPdfTrace((old) => old.slice(0, -1));
+      if (pdfMode || drawOnSheet) setPdfTrace((old) => old.slice(0, -1));
       else if (routeTo) setRouteTo(undefined);
       else setRouteFrom(undefined);
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [windowed, routeMode, pdfMode, routeTo, onDrawing]);
+  }, [windowed, routeMode, pdfMode, drawOnSheet, routeTo, onDrawing]);
   const raw = proposal?.result;
   const after = useMemo(
     () => (raw?.patch && gestures.length ? deformCornerPath(raw.patch, gestures) : raw?.patch),
@@ -462,9 +502,21 @@ function CornerEditor({
   const hideTools = toolsHidden || copiedFrom != null;
   // the place edits of this size the worker did not lay (corner.ts applyPlaceEdits)
   const notLaid = place ? c.placeRefused ?? [] : [];
+  const lastEdit = api.inputs.edits[editIndex];
+  const matched =
+    lastEdit?.kind !== 'corner' ||
+    !lastEdit.expectedResultPatch ||
+    c.operatorPatches?.some(
+      (patch) =>
+        patch.length === lastEdit.expectedResultPatch!.length &&
+        patch.every((pt, i) => {
+          const dest = lastEdit.expectedResultPatch![i];
+          return Math.hypot(pt.x - dest.x, pt.y - dest.y) <= 1e-6;
+        }),
+    );
   const savedState = held
     ? 'saving'
-    : notLaid.some((r) => r.edit === editIndex)
+    : !matched || notLaid.some((r) => r.edit === editIndex)
       ? 'refused'
       : 'saved';
   const result = gestures.length ? checked : raw;
@@ -505,7 +557,8 @@ function CornerEditor({
   const unresolved = !manual && !routeMode && (!!raw?.error || ambiguous);
   const enabled = !!result?.patch && !result.error && !ambiguous && !held;
   // a route waiting for its clicks is told what to click — not refused (A7)
-  const routeWaits = routeMode && (pdfMode ? pdfTrace.length < 2 : !(routeFrom && routeTo));
+  const routeWaits =
+    routeMode && (pdfMode || drawOnSheet ? pdfTrace.length < 2 : !(routeFrom && routeTo));
   const refused =
     !busy &&
     !unresolved &&
@@ -527,12 +580,26 @@ function CornerEditor({
     : undefined;
   // the window's main answer is the blue line (state 1) or «Save my line» (drawing)
   const primaryOut = !!(windowed && primarySlot && (!place || routeMode));
-  const points = pdfMode ? raw?.handles.length ?? 0 : (routeFrom ? 1 : 0) + (routeTo ? 1 : 0);
+  const points = drawOnSheet
+    ? pdfTrace.length
+    : pdfMode
+      ? raw?.handles.length ?? 0
+      : (routeFrom ? 1 : 0) + (routeTo ? 1 : 0);
   // A7: the marks the route can use; when none lies in the picture on the side still to click,
   // say so and where the nearest one is
   const routeReach =
-    routeMode && !pdfMode && at && raw?.own ? reachWords(raw.own, at, routeFrom, routeTo) : null;
-  const draft: CornerDraft = { manual, fill, issueIndex, pin, handles, gestures };
+    routeMode && !pdfMode && !drawOnSheet && at && raw?.own
+      ? reachWords(raw.own, at, routeFrom, routeTo)
+      : null;
+  const draft: CornerDraft = {
+    manual,
+    fill,
+    issueIndex,
+    pin,
+    handles,
+    gestures,
+    ...(drawOnSheet ? { trace: pdfTrace } : {}),
+  };
   const draftSaved = !!saved && JSON.stringify(draft) === JSON.stringify(saved);
   const canSaveDraft = (manual || gestures.length > 0) && !draftSaved;
   const saveDraft = () =>
@@ -584,6 +651,7 @@ function CornerEditor({
         seed: c.seed,
         rank: c.rank,
         ...proposal.selection,
+        ...(!place ? { onReviewedBase: true } : {}),
         handles: raw?.handles ?? [],
         expectedPatch: raw?.patch,
         expectedResultPatch: result.patch,
@@ -713,7 +781,15 @@ function CornerEditor({
               {(!refusedAt?.length || !windowed) && (
                 <p className='text-error'>{oneLine(refused.reason)}</p>
               )}
-              {refused.todo && <p>{refused.todo}</p>}
+              {drawOnSheet ? (
+                <p>
+                  {result?.error?.includes('outside the trace')
+                    ? 'Extend your line past the red circle, then rejoin the cut.'
+                    : refused.todo || 'Adjust the line and rejoin the cut on both sides.'}
+                </p>
+              ) : (
+                refused.todo && <p>{refused.todo}</p>
+              )}
               {result?.remaining != null && !windowed && (
                 <p>{`Preview issues ${base.guard.issues.length} → ${result.remaining}`}</p>
               )}
@@ -837,10 +913,12 @@ function CornerEditor({
                   <p role='status' data-testid='saved-before'>
                     {savedState === 'saving' ? (
                       'Saving… '
-                    ) : savedState === 'refused' ? null : (
+                    ) : savedState === 'refused' ? (
+                      'The last edit could not be applied to this outline. '
+                    ) : (
                       <>
                         <span className='font-bold text-success'>Saved ✓</span>
-                        {` Your edit is in the outline of size ${sizeLabel}. The blue line here is a new proposal for what is left. `}
+                        {` Last saved edit on size ${sizeLabel}. `}
                       </>
                     )}
                     <Button variant='underline' size='xs' className='inline' onClick={undo}>
@@ -959,6 +1037,11 @@ function CornerEditor({
           )}
         </div>,
       )}
+      {result?.reviewWarning && (
+        <p role='status' className='text-small'>
+          {oneLine(result.reviewWarning)}
+        </p>
+      )}
       {primaryOut &&
         (enabled || routeMode) &&
         createPortal(
@@ -984,7 +1067,9 @@ function CornerEditor({
             </span>
             <span className='block normal-case opacity-70'>
               {routeMode
-                ? `${points} ${points === 1 ? 'point' : 'points'}${enabled ? (pdfMode ? ' · review your line on the PDF' : ' · checked against the print') : ''}`
+                ? result?.reviewWarning
+                  ? `${points} points · save this section · other checks remain`
+                  : `${points} ${points === 1 ? 'point' : 'points'}${enabled ? (pdfMode ? ' · review your line on the PDF' : drawOnSheet ? ' · confirm this section' : ' · checked against the print') : ''}`
                 : toolOn
                   ? 'The line you mended, checked against the print.'
                   : 'Both sides run to their printed corner.'}
@@ -1030,6 +1115,42 @@ function CornerEditor({
           )}
         </div>
       )}
+      {windowed &&
+        routeMode &&
+        (!place || sizeLayers) &&
+        portal(
+          <div className='flex flex-wrap gap-3'>
+            {drawOnSheet && pdfTrace.length > 0 && !enabled && (
+              <Button variant='secondary' size='xs' disabled={draftSaved} onClick={saveDraft}>
+                {draftSaved ? 'Draft saved for this place' : 'Save line as draft'}
+              </Button>
+            )}
+            {drawOnSheet && (
+              <Button
+                variant='underline'
+                size='xs'
+                disabled={!pdfTrace.length}
+                onClick={() => {
+                  setProposal(undefined);
+                  setPdfTrace((old) => old.slice(0, -1));
+                }}
+              >
+                Undo point
+              </Button>
+            )}
+            <Button
+              variant='underline'
+              size='xs'
+              onClick={() => {
+                setProposal(undefined);
+                setMiss(null);
+                setFollowMarks(!followMarks);
+              }}
+            >
+              {followMarks ? 'Draw point by point' : 'Follow printed marks instead'}
+            </Button>
+          </div>,
+        )}
       <OutlineCanvas
         legendOutside={windowed}
         simple={windowed}
@@ -1041,6 +1162,8 @@ function CornerEditor({
         sizeLayers={sizeLayers}
         issue={at}
         issueLabel={faultIssue ? guardLabels[faultIssue.kind] : undefined}
+        strokeSegments={strokeSegments}
+        savedPatches={c.operatorPatches}
         before={base.points}
         after={unresolved || previewing ? undefined : after ?? (pdfMode ? raw?.handles : undefined)}
         refused={
@@ -1048,7 +1171,7 @@ function CornerEditor({
             ? { points: refusedAt, kind: refused.at, reason: oneLine(refused.reason) }
             : undefined
         }
-        own={raw?.own}
+        own={drawOnSheet ? drawMarks : raw?.own}
         handles={
           pdfMode || ((pointsOpen || routeMode) && !previewing && !windowed)
             ? raw?.handles
@@ -1071,6 +1194,15 @@ function CornerEditor({
                   ),
                   pick,
                 ]);
+              }
+            : undefined
+        }
+        drawnPoints={drawOnSheet ? pdfTrace.map((pick) => pick.at) : undefined}
+        onDrawPoint={
+          drawOnSheet
+            ? (at) => {
+                setProposal(undefined);
+                setPdfTrace((old) => [...old, { at, radius: 0, free: true }]);
               }
             : undefined
         }

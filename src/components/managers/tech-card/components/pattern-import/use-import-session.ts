@@ -166,6 +166,7 @@ export type PieceOverride = NonNullable<StageIO['semantics']['in']['pieceOverrid
 
 /** What the operator decided. Survives `back`; cleared only by `reset`. */
 export type CornerDraft = {
+  trace?: import('lib/pattern-import/pieces/ink-contour/corner').CornerSelection['pdfTrace'];
   manual: boolean;
   fill: boolean;
   issueIndex: number;

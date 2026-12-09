@@ -125,3 +125,33 @@ export function printedPreviewOf(
     ]),
   );
 }
+
+/** The display keeps filled PDF symbols at their original coordinates. The guard still uses their axes. */
+export function printedGlyphPreview(
+  layers: PrintedInkLayer[],
+  fills: ReadonlyMap<PtMm[], PtMm[]>,
+  extent: number,
+) {
+  const result: Record<number, { axes: string; fills: string }> = {};
+  for (const layer of layers) {
+    const paths: string[] = [];
+    const axes = layer.lines.filter((line) => {
+      const shape = fills.get(line);
+      if (!shape) return true;
+      paths.push(
+        'M' +
+          shape
+            .map((p) => Math.round(p.x * 100) / 100 + ',' + Math.round(-p.y * 100) / 100)
+            .join(' ') +
+          'Z',
+      );
+      return false;
+    });
+    if (paths.length)
+      result[layer.classId] = {
+        axes: printedPreviewOf([{ ...layer, lines: axes }], extent)[layer.classId],
+        fills: paths.join(''),
+      };
+  }
+  return result;
+}

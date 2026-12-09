@@ -1,6 +1,6 @@
 import { targetPrint } from '../pieces/ink-contour/target-print';
 import { renderOutlinePage } from '../adapters/pdf/render';
-import { applyPlaceEdits, previewCorner } from '../pieces/ink-contour/corner';
+import { applyPlaceEdits, previewCorner, replayCornerChoices } from '../pieces/ink-contour/corner';
 // One import session = one wizard run (08-CONTRACT §4.1). The session owns the heavy artifacts —
 // file bytes (blob store), the extracted docs, the assembled sheet, the DXF fast path, the stage
 // outputs — and every stage reads them implicitly. Re-running a stage drops everything after it.
@@ -209,7 +209,7 @@ import {
 import { isLiningScope, planScopes, proposeFabricsDetailed, purposeWord } from '../fabrics';
 import { cardRules } from './card-rules';
 import { ImportError, cancelled, stageUnavailable } from './errors';
-import { chainPreviewOf, printedPreviewOf, previewOf } from './preview';
+import { chainPreviewOf, printedGlyphPreview, printedPreviewOf, previewOf } from './preview';
 import { legendSwatches } from '../chains/swatch';
 import { wallsUsedBy } from './walls-used';
 import { checkInputSet, imagePixelsRefusal } from './limits';
@@ -1432,9 +1432,10 @@ export class Session {
         lineAssign = r.report;
       }
     }
+    const displayFills = new Map<PtMm[], PtMm[]>();
     if (proposed) {
       const run = detectSizeRun(sheet, proposed, this.files);
-      const layers = readPdfLayers(this.guardPages, sheet, proposed, run);
+      const layers = readPdfLayers(this.guardPages, sheet, proposed, run, false, displayFills);
       // A renamed row keeps its ink; a split or manual move drops it; a per-line answer keeps it
       set.printedInk = keptPrintedInk(run, layers, proposed, legendSet, set);
     }
@@ -1461,6 +1462,9 @@ export class Session {
       orphans: set.orphans,
       ...(set.printedInk?.length
         ? { printedInk: printedPreviewOf(set.printedInk, this.extentOf(sheet)) }
+        : {}),
+      ...(displayFills.size && set.printedInk
+        ? { printedGlyphs: printedGlyphPreview(set.printedInk, displayFills, this.extentOf(sheet)) }
         : {}),
       chainPreview: chainPreviewOf(
         shown.length
@@ -1742,10 +1746,30 @@ export class Session {
     if (!sheet) throw new ImportError('out-of-order', 'assemble the sheet first', 'pieces');
     // Review decisions (a shared outline, an accepted held outline) change no geometry: they apply
     // on the last fill's families, which stay cached while the other inputs are the same.
+    const reviewEdits = input.edits.filter(
+      (e) => e.kind === 'corner' && e.baseKind !== 'place' && e.onReviewedBase,
+    );
+    const reviewed = (families: PieceFamily[]) => {
+      const set = this.wallSet,
+        run = this.run;
+      if (!reviewEdits.length || !set || !run) return families;
+      return families.map((f) => {
+        const edits = reviewEdits.filter((e) => 'seed' in e && e.seed === f.seed);
+        if (!edits.length) return f;
+        return {
+          ...f,
+          candidates: f.candidates.map((c) =>
+            edits.some((e) => 'rank' in e && e.rank === c.rank)
+              ? replayCornerChoices(c, sheet, set, run, this.guardPages ?? [], edits)
+              : c,
+          ),
+        };
+      });
+    };
     const geometryEdits = input.edits.filter(
       (e) =>
         // 5a: a place edit is laid on the decided outline (`decide`), never a fill input
-        !(e.kind === 'corner' && e.baseKind === 'place') &&
+        !(e.kind === 'corner' && (e.baseKind === 'place' || e.onReviewedBase)) &&
         e.kind !== 'shared-outline' &&
         e.kind !== 'accept-outline' &&
         e.kind !== 'shape-from' &&
@@ -1766,7 +1790,7 @@ export class Session {
               applyLadder(
                 applyShapeFrom(
                   applyOutlineAcceptances(
-                    applySharedOutlineChoices(families, input.edits),
+                    applySharedOutlineChoices(reviewed(families), input.edits),
                     input.edits,
                   ),
                   input.edits,
@@ -2070,6 +2094,7 @@ export class Session {
       // 5a: a place edit is a decision on the filled families too
       input.edits.some((e) => e.kind === 'corner' && e.baseKind === 'place') ||
       // stage 3: so are a shape taken and a size left out
+      reviewEdits.length > 0 ||
       hasOperatorDecision(input.edits) ||
       // «участок»: a size with found strokes and no outline shows its found line
       families.some((f) => f.candidates.some((c) => canAssemble(c, input.edits))) ||

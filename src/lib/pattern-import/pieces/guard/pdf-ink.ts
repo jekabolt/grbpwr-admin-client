@@ -487,6 +487,7 @@ export function readPdfLayers(
   set: Pick<ChainSet, 'classes' | 'chains'>,
   run: Pick<SizeRun, 'sizes'>,
   uniqueOnly = false,
+  displayFills?: Map<PtMm[], PtMm[]>,
 ): Map<string, PtMm[][]> {
   const ink = new Map<string, PtMm[][]>();
   if (!pages.length) return ink;
@@ -500,6 +501,7 @@ export function readPdfLayers(
         set,
         { sizes: run.sizes.filter((s) => !s.file || s.file === file) },
         uniqueOnly,
+        displayFills,
       );
       for (const [size, lines] of local) {
         const bucket = ink.get(size) ?? [];
@@ -548,9 +550,13 @@ export function readPdfLayers(
     for (const g of page.glyphs ?? []) {
       if (!sizes.has(g.size)) continue;
       const bucket = ink.get(g.size) ?? [];
-      bucket.push(
-        g.marks.map((p) => ({ x: t.a * p.x + t.c * p.y + t.e, y: t.b * p.x + t.d * p.y + t.f })),
-      );
+      const transform = (p: PtMm) => ({
+        x: t.a * p.x + t.c * p.y + t.e,
+        y: t.b * p.x + t.d * p.y + t.f,
+      });
+      const marks = g.marks.map(transform);
+      bucket.push(marks);
+      if (displayFills && g.filledOutline) displayFills.set(marks, g.filledOutline.map(transform));
       ink.set(g.size, bucket);
     }
   }

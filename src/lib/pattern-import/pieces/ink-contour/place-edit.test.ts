@@ -414,3 +414,123 @@ it('a mark on the rendered PDF can be used without vector ink only on its source
   expect(missed.handles).toEqual([trace[0].at]);
   expect(missed.patch).toBeUndefined();
 });
+
+it('saves a point-by-point repair on the reviewed corner and retains the other fault', () => {
+  const selection = {
+    ...select(false),
+    pdfTrace: [p(20, 25), square[0], p(25, 20)].map((at) => ({
+      at,
+      radius: 0,
+      free: true as const,
+    })),
+  };
+  const reviewed = preview(base, selection);
+  expect(reviewed.error).toBeUndefined();
+  expect(reviewed.localOnly).toBe(true);
+  const applied = replay([
+    {
+      ...edit(selection),
+      acceptLocal: true,
+      expectedPatch: reviewed.patch,
+      expectedResultPatch: reviewed.patch,
+      expectedBaseKey: reviewed.baseKey,
+    },
+  ]);
+  expect(applied.operatorSection?.points).toContainEqual(square[0]);
+  expect(applied.operatorSection?.guard.status).toBe('held');
+});
+
+it('retains the drawn line when the corner is still held and replays its exact geometry', () => {
+  const selection = {
+    ...select(false),
+    pdfTrace: [p(20, 26), p(19, 19), p(26, 20)].map((at) => ({
+      at,
+      radius: 0,
+      free: true as const,
+    })),
+  };
+  expect(preview(base, selection).error).toBeTruthy();
+  const manual = { ...selection, keepForReview: true };
+  const reviewed = preview(base, manual);
+  expect(reviewed.error).toBeUndefined();
+  expect(reviewed.reviewWarning).toBeTruthy();
+  const saved = {
+    ...edit(manual),
+    acceptLocal: true,
+    expectedPatch: reviewed.patch,
+    expectedResultPatch: reviewed.patch,
+    expectedBaseKey: reviewed.baseKey,
+  };
+  const applied = replay([saved]);
+  expect(applied.operatorSection?.points).toContainEqual(p(19, 19));
+  expect(applied.operatorSection?.guard.status).toBe('held');
+  expect(applied.operatorCorner).toBeUndefined();
+  expect(replay([{ ...saved, expectedBaseKey: 'stale' }]).operatorSection).toBeUndefined();
+});
+
+it('confirms successive hand drawn sections and closes the size only after the last place', () => {
+  const edits: PieceEdit[] = [];
+  let candidate = base;
+  for (const right of [false, true]) {
+    const trace = right ? [p(80, 74), p(81, 81), p(74, 80)] : [p(20, 26), p(19, 19), p(26, 20)];
+    const selection = {
+      ...select(right),
+      confirmTrace: true,
+      pdfTrace: trace.map((at) => ({ at, radius: 0, free: true as const })),
+    };
+    const checked = preview(candidate, selection);
+    expect(checked.error).toBeUndefined();
+    expect(checked.remaining).toBe(right ? 0 : 1);
+    edits.push({
+      ...edit(selection),
+      acceptLocal: checked.localOnly,
+      expectedBaseKey: checked.baseKey,
+      expectedPatch: checked.patch,
+      expectedResultPatch: checked.patch,
+    });
+    candidate = replay(edits);
+    expect(candidate.operatorPatches?.at(-1)).toEqual(expect.arrayContaining(trace));
+  }
+  expect(candidate.operatorCorner).toEqual(expect.arrayContaining([p(19, 19), p(81, 81)]));
+});
+
+it('applies the operator decision on the reviewed worker snapshot and restores it on undo', async () => {
+  const { Session } = await import('../../worker/session');
+  const session = new Session(1, [
+    { name: 'pattern.pdf', bytes: new TextEncoder().encode('%PDF-1.4\n').buffer },
+  ]);
+  const input = { opts: { cellMm: 0.5, snapMm: 0.3, variant: null }, edits: [] };
+  const ctx = { progress: () => {}, checkCancel: () => {} };
+  Object.assign(session, {
+    sheet,
+    run,
+    wallSet: set,
+    sharedReviewBase: {
+      input: JSON.stringify(input),
+      output: { seeds: [], families: family(base) },
+    },
+  });
+  const selection = {
+    ...select(false),
+    confirmTrace: true,
+    onReviewedBase: true,
+    pdfTrace: [p(20, 26), p(19, 19), p(26, 20)].map((at) => ({
+      at,
+      radius: 0,
+      free: true as const,
+    })),
+  };
+  const reviewed = preview(base, selection);
+  const decision = {
+    ...edit(selection),
+    acceptLocal: reviewed.localOnly,
+    expectedBaseKey: reviewed.baseKey,
+    expectedPatch: reviewed.patch,
+    expectedResultPatch: reviewed.patch,
+  };
+  const out = await session.runStage('pieces', { ...input, edits: [decision] }, ctx);
+  expect(out.families[0].candidates[0].operatorSection?.patch).toEqual(reviewed.patch);
+  expect(
+    (await session.runStage('pieces', input, ctx)).families[0].candidates[0].operatorSection,
+  ).toBeUndefined();
+});
