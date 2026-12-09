@@ -5,7 +5,7 @@ import type { PieceTarget } from '../piece-focus';
 // opens the place-edit window (place-view.tsx) on that size. Display only: what waits is the
 // step's own rule (`waitsForOperator`, the blocker), nothing is counted here that it does not count.
 import { useState, type ReactNode } from 'react';
-import { Button, Chip, ChipRow, GroupLabel, Text } from 'ui';
+import { Button, Chip, ChipRow, Text } from 'ui';
 import type { PieceCandidate, PieceEdit, PieceFamily } from 'lib/pattern-import/types';
 import {
   acceptOutlineEdit,
@@ -15,7 +15,6 @@ import {
 import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
 import { exportedRanks, type ImportSessionApi } from '../use-import-session';
 import { plural } from '../stages';
-import { ladderRows, type LadderRow } from './size-ladder';
 import { Fold } from '../ui-bits';
 import { PlaceWindow, type PlaceView } from './place-view';
 import { leakReason, outlineLocations, outlineReason, remarkLines } from './outline-reasons';
@@ -210,214 +209,38 @@ function Tool({ a, busy }: { a: LeftAction; busy: boolean }) {
   );
 }
 
-type ChipLook = {
-  tone: 'error' | 'attention' | 'default';
-  dashed: boolean;
-  className?: string;
-  key: string;
-};
-
-/**
- * How a size chip of a row is drawn (item 6; coordinator, 7 Dec): red dashed waits; blue solid is
- * closed by an action of the operator on the print, a shape or a copy; blue dashed is written as
- * drawn, not checked; grey struck through is not in this piece; black is read from the print.
- */
-function chipLook(r: LadderRow, open: boolean): ChipLook {
-  if (open) return { tone: 'error', dashed: true, key: 'waits for you' };
-  if (r.state === 'as-drawn')
-    return { tone: 'attention', dashed: true, key: 'as drawn — not checked' };
-  if (r.state === 'built') return { tone: 'attention', dashed: false, key: 'closed by you' };
-  if (r.state === 'absent')
-    return { tone: 'default', dashed: false, className: 'line-through', key: 'not in this piece' };
-  return { tone: 'default', dashed: false, key: 'read' };
-}
-
-/** A size that does not wait, in words, for the row it was clicked in. */
-function quietWords(r: LadderRow, size: string): string {
-  if (r.state === 'absent') return `Size ${size} is not in this piece, on your word.`;
-  if (r.state === 'built' || r.state === 'as-drawn') return `Size ${size} is ${r.how}.`;
-  if (r.state === 'derived') return `Size ${size} is ${r.how}.`;
-  return `Size ${size} is read from the print.`;
-}
-
 export function PiecesLeft({
-  api,
-  items,
-  families,
-  ranks,
-  numbered,
-  nameOf,
-  labelOf,
-  selected,
-  onSelect,
-  onLook,
-  actionsOf,
-  panelOf,
-  placeOf,
-  closedNote,
+  api, items, nameOf, labelOf, selected, onSelect, onLook, actionsOf, panelOf, placeOf, status,
 }: {
   api: ImportSessionApi;
   items: readonly LeftItem[];
-  /** The step's pieces: a row whose last size closed stays, «all closed», with its note. */
-  families: readonly PieceFamily[];
-  /** The sizes the file writes (all when null): the chips of a row. */
-  ranks: ReadonlySet<number> | null;
-  /** «2 · …» when «tell the sizes apart» stands above. */
-  numbered: boolean;
   nameOf: (seed: number) => string;
   labelOf: (rank: number) => string;
   selected: string | null;
   onSelect: (it: LeftItem) => void;
   onLook: (it: LeftItem) => void;
-  /** The card's actions beside «look at it» (leak, tiny: fill, draw, not here, not a piece). */
   actionsOf?: (it: LeftItem) => LeftAction[];
-  /** Stage 3: a preview or a confirmation in place of «how to fix» while one is open. */
   panelOf?: (it: LeftItem) => ReactNode;
-  /** b9, 7 Dec (A): where the row's place is on the sheet («1 of N», or none and why). */
   placeOf?: (it: LeftItem) => ReactNode;
-  /** «Closed ✓ … Undo» of the size an answer just closed: shown in its piece's row. */
-  closedNote?: { seed: number; node: ReactNode } | null;
+  status?: ReactNode;
 }) {
-  // a chip of a size that does not wait: what it is, in the row (UI state only)
-  const [quiet, setQuiet] = useState<{ seed: number; rank: number } | null>(null);
-  const groups = leftGroups(items);
-  const noteSeed = closedNote?.seed;
-  const rows: { seed: number; family: PieceFamily; group: LeftItem[] }[] = groups.map((g) => ({
-    seed: g[0].family.seed,
-    family: g[0].family,
-    group: g,
-  }));
-  if (noteSeed != null && !rows.some((r) => r.seed === noteSeed)) {
-    const family = families.find((f) => f.seed === noteSeed);
-    if (family) rows.unshift({ seed: noteSeed, family, group: [] });
-  }
-  if (!rows.length) return null;
-  const busy = !!api.session.busy;
-  return (
-    <div className='flex flex-col gap-1' data-testid='pieces-left'>
-      <span className='flex items-baseline justify-between gap-2 px-2'>
-        <GroupLabel>{numbered ? '2 · close the open sizes' : 'close the open sizes'}</GroupLabel>
-        <Text size='micro' variant='label' component='span' data-testid='left-count'>
-          {items.length
-            ? `${plural(items.length, 'size')} of ${plural(groups.length, 'piece')}`
-            : 'nothing — go on to the next step'}
-        </Text>
-      </span>
-      <ul className='divide-y divide-hairline'>
-        {rows.map(({ seed, family, group }) => {
-          const it = group.find((x) => x.key === selected);
-          const note = noteSeed === seed ? closedNote!.node : null;
-          const ladder = ladderRows(family, ranks, labelOf);
-          const waits = new Set(group.map((x) => x.candidate.rank));
-          const q = quiet?.seed === seed ? ladder.find((r) => r.rank === quiet.rank) : undefined;
-          const on = !!it || !!note || !!q;
-          const head = it ?? group[0];
-          return (
-            <li key={seed} data-left-key={head?.key} data-left-piece={seed}>
-              <Button
-                variant={on ? 'main' : 'simpleReverse'}
-                className='flex h-auto w-full flex-col items-stretch gap-0.5 whitespace-normal px-2 py-1.5 text-left'
-                aria-expanded={!!it}
-                disabled={!head}
-                onClick={() => {
-                  setQuiet(null);
-                  if (head) onSelect(head);
-                }}
-              >
-                <span className='flex items-baseline justify-between gap-2'>
-                  <span className='truncate whitespace-nowrap' data-testid='left-row-name'>
-                    {nameOf(seed)}
-                  </span>
-                  <span className='shrink-0 text-micro normal-case opacity-70'>
-                    {sizesWord(
-                      group.map((x) => x.candidate),
-                      ladder.length,
-                    )}
-                  </span>
-                </span>
-                {head && (
-                  <span
-                    className='block text-micro normal-case opacity-60'
-                    data-testid='left-row-why'
-                  >
-                    {rowWords(head.candidate, family)}
-                  </span>
-                )}
-              </Button>
-              <span className='block px-2 py-1.5' data-testid='left-sizes'>
-                <ChipRow>
-                  {ladder.map((r) => {
-                    const open = waits.has(r.rank);
-                    const x = group.find((g) => g.candidate.rank === r.rank);
-                    const look = chipLook(r, open);
-                    return (
-                      <Chip
-                        key={r.rank}
-                        tone={look.tone}
-                        dashed={look.dashed}
-                        className={look.className}
-                        selected={
-                          (!!it && it.candidate.rank === r.rank) || (!!q && q.rank === r.rank)
-                        }
-                        title={open ? 'waits for you' : r.how}
-                        data-testid={`left-size-${labelOf(r.rank)}`}
-                        data-state={open ? 'open' : r.state}
-                        onClick={() => {
-                          if (x) {
-                            setQuiet(null);
-                            if (x.key !== selected) onSelect(x);
-                          } else setQuiet({ seed, rank: r.rank });
-                        }}
-                      >
-                        {labelOf(r.rank)}
-                      </Chip>
-                    );
-                  })}
-                </ChipRow>
-              </span>
-              {note && !it && !q && note}
-              {q && (
-                <Text size='micro' variant='label' component='p' className='px-2 pb-2'>
-                  {`${quietWords(q, labelOf(q.rank))}${group.length ? ' Click a red size to close it.' : ''}`}
-                </Text>
-              )}
-              {it && !q && (
-                <LeftAsk
-                  it={it}
-                  busy={busy}
-                  labelOf={labelOf}
-                  onLook={onLook}
-                  actions={actionsOf?.(it) ?? []}
-                  panel={panelOf?.(it) ?? null}
-                  place={placeOf?.(it)}
-                />
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {/* the key: only the kinds of chip the list shows */}
-      <span className='px-2 pb-1' data-testid='left-key'>
-        <ChipRow>
-          {[
-            ...new Map(
-              rows.flatMap(({ family, group }) => {
-                const waits = new Set(group.map((x) => x.candidate.rank));
-                return ladderRows(family, ranks, labelOf).map((r) => {
-                  const l = chipLook(r, waits.has(r.rank));
-                  return [l.key, l] as const;
-                });
-              }),
-            ).values(),
-          ].map((l) => (
-            <Chip key={l.key} tone={l.tone} dashed={l.dashed} className={l.className} nonForm>
-              {l.key}
-            </Chip>
-          ))}
-        </ChipRow>
-      </span>
-    </div>
-  );
+  const current = items.find(it => it.key === selected);
+  if (!items.length) return <>{status}</>;
+  return <div data-testid="pieces-left">
+    {current && <div className="px-2 py-2">
+      <Text size="micro" variant="label" component="p">{nameOf(current.family.seed)} · size {labelOf(current.candidate.rank)}</Text>
+      <LeftAsk it={current} busy={!!api.session.busy} labelOf={labelOf} onLook={onLook}
+        actions={actionsOf?.(current) ?? []} panel={panelOf?.(current)} place={placeOf?.(current)} />
+    </div>}
+    {status}
+    <ul className="divide-y divide-hairline">{leftGroups(items).map(group => {
+      const first=group[0];
+      return <li key={first.family.seed} data-left-piece={first.family.seed} data-left-key={first.key} className="flex items-center justify-between gap-2 px-2 py-1">
+        <Button variant="simpleReverse" size="xs" className="min-w-0 whitespace-normal !text-left" onClick={()=>onSelect(first)}>{nameOf(first.family.seed)}</Button>
+        <ChipRow>{group.map(it=><Chip key={it.key} tone="error" dashed selected={it.key===selected} pressed={it.key===selected} data-testid={`left-size-${labelOf(it.candidate.rank)}`} onClick={()=>onSelect(it)}>{labelOf(it.candidate.rank)}</Chip>)}</ChipRow>
+      </li>;
+    })}</ul>
+  </div>;
 }
 
 const hasOutline = (c: PieceCandidate) => !!(placeOutline(c) ?? c.operatorSection ?? c.cornerBase);

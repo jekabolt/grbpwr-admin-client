@@ -2741,13 +2741,6 @@ export function PiecesStep({
   /** The canvas pans to what a tile under the pointer shows, when it is off-screen. */
   const reveal = hotAside?.box ?? (hotFam ? cand(hotFam).bbox : null);
   /** The header: the count only when there is a list of questions. */
-  const headTitle = required.length
-    ? 'pieces'
-    : active?.kind === 'aside'
-      ? 'excluded outlines'
-      : families.length
-        ? 'pieces ✓'
-        : 'no pieces yet';
   const ASK_KEY: Record<Problem['kind'], string> = {
     model: 'pieces-model',
     region: 'pieces-region',
@@ -4438,7 +4431,7 @@ export function PiecesStep({
       }
       side={
         <Panel
-          title={headTitle}
+          title={`Pieces · ${left.length} sizes left`}
           aside={
             /* the grade's open questions: notes behind the header door, not lines in the list */
             <HeaderWarnings
@@ -4574,43 +4567,6 @@ export function PiecesStep({
             <PiecesLeft
               api={api}
               items={left}
-              families={families}
-              ranks={exportedRanks(session.sizes?.map)}
-              numbered={unchecked.size + asDrawn.size > 0}
-              closedNote={
-                leftClosed.closed && !left.some((x) => x.key === leftClosed.closed!.key)
-                  ? {
-                      seed: leftClosed.closed.seed,
-                      node: (
-                        <LeftClosedNote
-                          nameOf={leftName}
-                          closed={leftClosed.closed}
-                          left={left}
-                          piece={leftName(leftClosed.closed.seed)}
-                          labelOf={labelOf}
-                          busy={!!session.busy}
-                          onUndo={(() => {
-                            const u = undoClosed(api, leftClosed.closed);
-                            return u
-                              ? () => {
-                                  setLeftOpen(leftClosed.closed!.key);
-                                  leftClosed.clear();
-                                  u();
-                                }
-                              : null;
-                          })()}
-                          onShow={(it) => {
-                            leftClosed.clear();
-                            setLeftOpen(it.key);
-                            setSel(it.family.seed);
-                            setRank(it.candidate.rank);
-                            goPlace(it, 0);
-                          }}
-                        />
-                      ),
-                    }
-                  : null
-              }
               nameOf={leftName}
               labelOf={labelOf}
               selected={leftOpen ?? null}
