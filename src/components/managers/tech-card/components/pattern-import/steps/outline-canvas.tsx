@@ -72,9 +72,9 @@ type Props = {
   handles?: PtMm[];
   /**
    * b9, 7 Dec (A4): what a refused preview fails on — the moved section (a line) or the chosen
-   * points — marked over the picture in red, labelled «cannot be saved».
+   * points — marked over the picture in red, with the reason beside the drawing.
    */
-  refused?: { points: PtMm[]; kind: 'section' | 'points' };
+  refused?: { points: PtMm[]; kind: 'section' | 'points'; reason: string };
   vertex?: PtMm | null;
   pin?: PtMm | null;
   renderPage?: RenderOutlinePage;
@@ -241,7 +241,7 @@ function Drawing({
   );
   const isolated = !!sizeLayers && layer !== 'source';
   const editingWithoutLayer = !sizeLayers && layer !== 'source' && (!!onPick || !!onDrag);
-  const showOriginal = !isolated && (!!onPickPdf || !editingWithoutLayer);
+  const showOriginal = !!onPickPdf || (!isolated && !editingWithoutLayer);
   const [drag, setDrag] = useState<{ points: PtMm[]; snapped: boolean; to: PtMm } | null>(null);
   const [moving, setMoving] = useState(false);
   const bounds = useMemo(
@@ -330,7 +330,7 @@ function Drawing({
         ctx.getImageData(x, y, width, height),
         Math.floor(px) - x,
         Math.floor(py) - y,
-        reach,
+        Math.min(reach, 1),
       );
       if (!ink) return;
       const hit = new DOMPoint((x + ink.x + 0.5) / sx, (y + ink.y + 0.5) / sy).matrixTransform(
@@ -345,7 +345,7 @@ function Drawing({
         pick: { at: snapped, radius, printedPage: { file: pose.file, page: pose.page } },
       };
     }
-    const ink = vectorInk(sheet?.previewPaths ?? [], at, radius);
+    const ink = vectorInk(sheet?.previewPaths ?? [], at, Math.min(radius, unit * 2));
     if (ink) return { path: ink.path, pick: { at: ink.at, radius } };
   };
   const point = (cx: number, cy: number) => {
@@ -403,7 +403,7 @@ function Drawing({
   const draggable = !!onDrag && !afterClosed && showAfter && after.length >= 2;
   return (
     <div
-      className={simple ? 'flex min-h-0 flex-1 flex-col gap-2' : 'grid gap-2'}
+      className={simple ? 'relative flex min-h-0 flex-1 flex-col gap-2' : 'grid gap-2'}
       data-testid='outline-canvas'
     >
       <div className={simple ? 'hidden' : 'flex flex-wrap items-center gap-1'}>
@@ -574,14 +574,14 @@ function Drawing({
           if (st.moved && st.from) {
             const result = change(e.clientX, e.clientY, st);
             if (result) onDrag?.(st.from, result.to, RADIUS_MM);
-          } else if (!st.moved && onPickPdf && (sourcePage || source) && layer !== 'source') {
+          } else if (!st.moved && onPickPdf && layer !== 'source') {
             const hit = highlightAt(e.clientX, e.clientY, Math.min(2, st.unit * 10));
             if (hit) {
               if (!pdfStart) setLocked(hit);
               onPickPdf(hit.pick);
             } else {
               const q = point(e.clientX, e.clientY);
-              if (q) onMiss?.(q);
+              if (q) onPickPdf({ at: q, radius: 0, free: true });
             }
           } else if (!st.moved && onPick && layer !== 'source') {
             const q = point(e.clientX, e.clientY);
@@ -853,20 +853,19 @@ function Drawing({
                 />
               ))
             )}
-            <text
-              x={refused.points[0].x + 6 * unit}
-              y={-refused.points[0].y + 14 * unit}
-              fontSize={12 * unit}
-              fill={SHEET_INK.red}
-              stroke='white'
-              strokeWidth={3 * unit}
-              paintOrder='stroke'
-            >
-              cannot be saved
-            </text>
+            <title>{refused.reason}</title>
           </g>
         )}
       </svg>
+      {refused && simple && (
+        <p
+          role='alert'
+          className='pointer-events-none absolute start-2 top-1 max-w-[90%] bg-bgColor px-1 text-small text-error'
+          data-testid='trace-refusal-reason'
+        >
+          {refused.reason}
+        </p>
+      )}
       {simple && (
         <div className='flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-labelColor'>
           <span className='flex items-center gap-1'>

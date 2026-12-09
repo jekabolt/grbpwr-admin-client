@@ -3,7 +3,12 @@ import type { IRPath, PtMm, Sheet } from '../../types';
 import { bboxOf, segNearest } from '../geom';
 import { dist } from '../grade/vec';
 
-export type PdfPick = { at: PtMm; radius: number; printedPage?: { file: string; page: number } };
+export type PdfPick = {
+  at: PtMm;
+  radius: number;
+  free?: true;
+  printedPage?: { file: string; page: number };
+};
 type Hit = { point: PtMm; edge: number; path: IRPath };
 const bounds = new WeakMap<IRPath, ReturnType<typeof bboxOf>>();
 
@@ -77,6 +82,14 @@ export function tracePdf(sheet: Sheet, file: string | null | undefined, picks: r
     path: PtMm[] = [];
   let previous: Hit | undefined;
   for (const pick of picks) {
+    if (pick.free) {
+      if (!Number.isFinite(pick.at.x) || !Number.isFinite(pick.at.y))
+        return { handles, path, error: 'Place the point on the drawing again.' };
+      handles.push(pick.at);
+      path.push(pick.at);
+      previous = undefined;
+      continue;
+    }
     const hit = pickStroke(sheet, file, pick);
     if (!hit && pick.printedPage && (!file || pick.printedPage.file === file)) {
       const pose = sheet.poses.find(

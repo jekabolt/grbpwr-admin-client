@@ -111,7 +111,7 @@ function replaceStretch(
     return { error: 'Choose two different printed marks of this size.' };
   let lo = nearestOnRing(ring, from),
     hi = nearestOnRing(ring, to);
-  if (Math.max(lo.d, hi.d) > snap)
+  if (!local && Math.max(lo.d, hi.d) > snap)
     return { error: 'Choose both marks where the outline still follows the printed stroke.' };
   const n = ring.length,
     wrap = (x: number) => (x + n) % n,
@@ -136,7 +136,9 @@ function replaceStretch(
     const length = (points: PtMm[]) =>
       points.slice(1).reduce((s, p, i) => s + dist(points[i], p), 0);
     if (2 * length(unchanged) < length([...ring, ring[0]]))
-      return { error: 'Choose points on either side of the reviewed place.' };
+      return {
+        error: 'The marked place is outside the trace. Start before it and finish beyond it.',
+      };
   }
   for (let i = 1; i < patch.length; i++)
     for (let j = 1; j < unchanged.length; j++) {

@@ -497,8 +497,7 @@ export function previewCorner(
     if (!atPlace || trace.error || trace.handles.length < 2)
       return {
         ...view,
-        error:
-          trace.error ?? 'Click the PDF stroke from the cut, through the turn and back to the cut.',
+        error: trace.error ?? 'Add points on either side of the marked place.',
       };
     const routed = spliceRoute(ring, selection.issue, trace.path);
     if ('error' in routed) return { ...view, error: routed.error };

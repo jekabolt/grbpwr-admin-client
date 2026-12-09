@@ -184,7 +184,6 @@ function CornerEditor({
   // stage 4 «route through points»: two clicks on the size's own marks, the outline between them
   // follows the marks
   const [routeMode, setRouteMode] = useState(false);
-  const pdfMode = !!place && routeMode && !sizeLayers;
   const [pdfTrace, setPdfTrace] = useState<NonNullable<CornerSelection['pdfTrace']>>([]);
   const [routeFrom, setRouteFrom] = useState<PtMm>();
   const [routeTo, setRouteTo] = useState<PtMm>();
@@ -220,6 +219,14 @@ function CornerEditor({
   );
   const at = issue?.at;
   const size = api.session.sizes?.run.sizes.find((s) => s.rank === c.rank);
+  const pdfMode =
+    !!place &&
+    routeMode &&
+    !routeFrom &&
+    (!sizeLayers ||
+      api.session.files?.some(
+        (file) => file.kind === 'pdf' && (size?.file == null || file.id === size.file),
+      ));
   const sizeLabel = displaySize ?? size?.label ?? c.rank;
   const key =
     size &&
@@ -507,7 +514,7 @@ function CornerEditor({
       ? pdfMode
         ? {
             reason: result.error,
-            todo: 'Undo the last point to choose again.',
+            todo: '',
             at: 'points' as const,
           }
         : refusalWords(result.error, gestures.length > 0, routeMode, windowed)
@@ -703,15 +710,10 @@ function CornerEditor({
             // b9, 7 Dec (A4): a preview that cannot be saved says so, marks where on the picture,
             // and says what to do — not a plain line where the hint was
             <div role='alert' data-testid='preview-refused' className='grid gap-0.5'>
-              {windowed ? (
-                // owner, 8 Dec: one line — what is wrong and what to do
-                <p className='text-error'>{`${oneLine(refused.reason)} — ${refused.todo}`}</p>
-              ) : (
-                <>
-                  <p className='font-bold text-error'>{`Cannot be saved: ${refused.reason}`}</p>
-                  <p>{`What to do: ${refused.todo}`}</p>
-                </>
+              {(!refusedAt?.length || !windowed) && (
+                <p className='text-error'>{oneLine(refused.reason)}</p>
               )}
+              {refused.todo && <p>{refused.todo}</p>}
               {result?.remaining != null && !windowed && (
                 <p>{`Preview issues ${base.guard.issues.length} → ${result.remaining}`}</p>
               )}
@@ -1017,15 +1019,13 @@ function CornerEditor({
           {pdfMode && (
             <span role='status'>
               {pdfTrace.length
-                ? `Your stroke · size ${sizeLabel}`
-                : target?.assigned.length
-                  ? 'Start where the green print meets the cut'
-                  : `Choose a stroke for size ${sizeLabel}`}
+                ? `Your line · size ${sizeLabel}`
+                : 'Click either side of the marked place. The ends join the cut automatically.'}
             </span>
           )}
           {pdfMode && pdfTrace.length > 0 && (
             <Button variant='secondary' size='xs' onClick={reset}>
-              Choose another stroke
+              Restart line
             </Button>
           )}
         </div>
@@ -1043,7 +1043,11 @@ function CornerEditor({
         issueLabel={faultIssue ? guardLabels[faultIssue.kind] : undefined}
         before={base.points}
         after={unresolved || previewing ? undefined : after ?? (pdfMode ? raw?.handles : undefined)}
-        refused={refused && refusedAt?.length ? { points: refusedAt, kind: refused.at } : undefined}
+        refused={
+          refused && refusedAt?.length
+            ? { points: refusedAt, kind: refused.at, reason: oneLine(refused.reason) }
+            : undefined
+        }
         own={raw?.own}
         handles={
           pdfMode || ((pointsOpen || routeMode) && !previewing && !windowed)
@@ -1072,11 +1076,7 @@ function CornerEditor({
         }
         marksShown={routeMode && !pdfMode}
         onMiss={
-          pdfMode
-            ? () => setMiss('Move closer to the printed stroke and click again.')
-            : routeMode
-              ? () => setMiss('Not a printed mark of this size: click one of the circled marks.')
-              : undefined
+          !pdfMode && routeMode ? () => setMiss('Pick a circled mark for this size.') : undefined
         }
         onDrag={
           // in the window a drag moves the picture (owner, 8 Dec)
@@ -1155,7 +1155,7 @@ export function refusalWords(
       (windowed
         ? routing
           ? 'click other points of the printed line of this size.'
-          : 'draw it yourself: «Neither — draw it myself».'
+          : 'draw it yourself using the manual line tool.'
         : routing
           ? 'click other marks, or press «Back to suggested stroke».'
           : dragged

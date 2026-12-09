@@ -359,6 +359,53 @@ it('a mark on the rendered PDF can be used without vector ink only on its source
     pdfTrace: trace,
   };
   expect(previewCorner(base, sheet, unknown, run, choice).patch).toContainEqual(square[0]);
+  const free = { at: p(20.3, 20.4), radius: 0, free: true as const };
+  const manual = { ...choice, pdfTrace: [trace[0], free, trace[2]] };
+  const preview = previewCorner(base, sheet, unknown, run, manual);
+  expect(preview.error).toBeUndefined();
+  expect(preview.patch).toContainEqual(free.at);
+  const saved = {
+    ...edit(manual),
+    expectedBaseKey: preview.baseKey,
+    expectedPatch: preview.patch,
+    expectedResultPatch: preview.patch,
+  };
+  const [replayed] = applyPlaceEdits(
+    family(base),
+    sheet,
+    unknown,
+    run,
+    [],
+    [structuredClone(saved)],
+  );
+  expect(replayed.candidates[0].operatorCorner).toContainEqual(free.at);
+  // Both ends are off the existing cut, as on a displaced PDF outline.
+  const displaced = {
+    ...choice,
+    pdfTrace: [p(19, 25), p(19, 19), p(25, 19)].map((at) => ({
+      at,
+      radius: 0,
+      free: true as const,
+    })),
+  };
+  const joined = previewCorner(base, sheet, unknown, run, displaced);
+  expect(joined.error).toBeUndefined();
+  expect(joined.patch).toEqual([p(20, 25), p(19, 25), p(19, 19), p(25, 19), p(25, 20)]);
+  const decision = {
+    ...edit(displaced),
+    expectedBaseKey: joined.baseKey,
+    expectedPatch: joined.patch,
+    expectedResultPatch: joined.patch,
+  };
+  const [restored] = applyPlaceEdits(
+    family(base),
+    sheet,
+    unknown,
+    run,
+    [],
+    [structuredClone(decision)],
+  );
+  expect(restored.candidates[0].operatorCorner).toEqual(expect.arrayContaining(joined.patch!));
   const wrongPage = { ...trace[1], printedPage: { file: page.file, page: 1 } };
   const missed = previewCorner(base, sheet, unknown, run, {
     ...choice,
