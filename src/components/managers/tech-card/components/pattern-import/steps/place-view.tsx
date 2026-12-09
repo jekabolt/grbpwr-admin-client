@@ -24,6 +24,7 @@ import { segNearest } from 'lib/pattern-import/pieces/geom';
 import type { ImportSessionApi } from '../use-import-session';
 import { Panel } from '../ui-bits';
 import { SHEET_INK } from '../sheet-viewport';
+import { outlineSizeLayers } from './outline-canvas';
 import { CornerReview, placeWidthMm } from './corner-review';
 import { placeSentence } from './outline-reasons';
 import { answersOnPiece } from './grade-reask';
@@ -309,11 +310,13 @@ export function PlaceLegend({
   extra,
   mode,
   proposal = true,
+  pdfDrawing,
 }: {
   extra?: string;
   mode?: 'place' | 'issue';
   /** b9, 7 Dec (д): the blue line is named only while one is drawn. */
   proposal?: boolean;
+  pdfDrawing?: boolean;
 }) {
   const swatch = (color: string, width: number, opacity = 1, dash?: string) => (
     <svg width={18} height={6} aria-hidden>
@@ -338,8 +341,15 @@ export function PlaceLegend({
           [
             [swatch(SHEET_INK.red, 1.6, 1, '5 4'), 'the cut'],
             ...(proposal ? [[swatch(SHEET_INK.blue, 1.6), "the program's line"]] : []),
-            [swatch(SHEET_INK.green, 4, 0.6), "this size's print"],
-            [swatch(SHEET_INK.mut, 1), 'other sizes'],
+            ...(pdfDrawing === undefined
+              ? [
+                  [swatch(SHEET_INK.green, 4, 0.6), "this size's print"],
+                  [swatch(SHEET_INK.mut, 1), 'other sizes'],
+                ]
+              : [
+                  [swatch(SHEET_INK.mut, 1), 'original PDF'],
+                  ...(pdfDrawing ? [[swatch(SHEET_INK.blue, 1.6), 'your line']] : []),
+                ]),
           ] as [React.ReactNode, string][]
         ).map(([mark, word]) => (
           <span key={word} className='flex items-center gap-1.5'>
@@ -445,6 +455,10 @@ export function PlaceWindow({
         .find((f) => f.seed === p.seed)
         ?.candidates.find((x) => x.rank === p.rank)
     : undefined;
+  const unclassified = useMemo(
+    () => !!c && !p?.issue && !outlineSizeLayers(api.session, c.seed, c.rank, true),
+    [api.session, c, p?.issue],
+  );
   // a held size on the pieces step may have no closed fill, only the assembly from print: the
   // editor works on that (its corner review), so the window opens on it too
   const ring = c
@@ -502,7 +516,13 @@ export function PlaceWindow({
             windowed
             drawing={drawing}
             onDrawing={setDrawing}
-            legend={<PlaceLegend mode={p.issue ? 'issue' : 'place'} proposal={blue && !drawing} />}
+            legend={
+              <PlaceLegend
+                mode={p.issue ? 'issue' : 'place'}
+                proposal={blue && !drawing}
+                pdfDrawing={unclassified ? drawing : undefined}
+              />
+            }
             primarySlot={primary}
             statusSlot={status}
             onProposal={onProposal}
@@ -528,7 +548,9 @@ export function PlaceWindow({
             )}
             <Text size='micro' component='p'>
               {drawing
-                ? `Click points on the printed line of size ${p?.size ?? ''}: a click near a printed line lands on it. ⌘Z takes the last point back, Esc leaves.`
+                ? unclassified
+                  ? `Choose the printed stroke for size ${p?.size ?? ''}. Start on the cut, click its turns, then rejoin the cut. Review the blue line before saving. ⌘Z undoes a point; Esc leaves.`
+                  : `Click the printed marks of size ${p?.size ?? ''} on either side of the place. ⌘Z undoes a point; Esc leaves.`
                 : blue
                   ? 'Which line would you cut?'
                   : issueMode

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PdfPick } from 'lib/pattern-import/pieces/ink-contour/pdf-trace';
 import { Button } from 'ui';
 import { containingPage, useOutlinePage, type RenderOutlinePage } from './outline-page';
 import { poseBox } from 'lib/pattern-import/assemble/holes';
@@ -77,6 +78,7 @@ type Props = {
   pin?: PtMm | null;
   renderPage?: RenderOutlinePage;
   onPick?: (pt: PtMm) => void;
+  onPickPdf?: (pick: PdfPick) => void;
   /** b9, 7 Dec (A7): a click near no mark of `own` — the caller says why nothing was picked. */
   onMiss?: (pt: PtMm) => void;
   /** A7: draw `own` as the marks a click may choose (route through points), in every layer. */
@@ -191,6 +193,7 @@ function Drawing({
   pin,
   renderPage,
   onPick,
+  onPickPdf,
   onMiss,
   marksShown,
   onDrag,
@@ -233,7 +236,7 @@ function Drawing({
   );
   const isolated = !!sizeLayers && layer !== 'source';
   const editingWithoutLayer = !sizeLayers && layer !== 'source' && (!!onPick || !!onDrag);
-  const showOriginal = !isolated && !editingWithoutLayer;
+  const showOriginal = !isolated && (!!onPickPdf || !editingWithoutLayer);
   const [drag, setDrag] = useState<{ points: PtMm[]; snapped: boolean; to: PtMm } | null>(null);
   const [moving, setMoving] = useState(false);
   const bounds = useMemo(
@@ -268,6 +271,39 @@ function Drawing({
   const { pose, loaded } = useOutlinePage(svg, sheet?.sheet.poses, view, renderPage);
   const sourcePage = loaded?.url ? { pose: loaded.pose, url: loaded.url } : undefined;
 
+  // Read only the original PDF pixel, before the red/blue SVG overlays are applied.
+  const bitmap = useRef<HTMLImageElement | null>(null);
+  const imageNode = useRef<SVGImageElement>(null);
+  const pickingPdf = !!onPickPdf;
+  useEffect(() => {
+    if (!pickingPdf || !loaded?.url) return;
+    const image = new Image();
+    image.onload = () => {
+      bitmap.current = image;
+    };
+    image.src = loaded.url;
+    return () => {
+      image.onload = null;
+      bitmap.current = null;
+    };
+  }, [pickingPdf, loaded]);
+  const printedPixel = (cx: number, cy: number) => {
+    const image = bitmap.current,
+      matrix = imageNode.current?.getScreenCTM();
+    if (!image || !matrix || !sourcePage) return;
+    const { pose } = sourcePage;
+    const p = new DOMPoint(cx, cy).matrixTransform(matrix.inverse());
+    const x = Math.floor((image.naturalWidth * p.x) / pose.widthMm);
+    const y = Math.floor((image.naturalHeight * p.y) / pose.heightMm);
+    if (x < 0 || y < 0 || x >= image.naturalWidth || y >= image.naturalHeight) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(image, x, y, 1, 1, 0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    if (a && Math.min(r, g, b) < 245) return { file: pose.file, page: pose.page };
+  };
   const point = (cx: number, cy: number) => {
     const matrix = svg.current?.getScreenCTM();
     if (!matrix) return;
@@ -427,7 +463,7 @@ function Drawing({
         aria-label='Outline in sheet coordinates'
         tabIndex={0}
         viewBox={`${x} ${y} ${view.width} ${height}`}
-        className={`block ${simple ? 'min-h-0 flex-1' : 'aspect-[2/1] max-h-[50vh]'} w-full touch-none select-none bg-bgColor ${moving ? 'cursor-grabbing' : 'cursor-grab'}`}
+        className={`block ${simple ? 'min-h-0 flex-1' : 'aspect-[2/1] max-h-[50vh]'} w-full touch-none select-none bg-bgColor ${moving ? 'cursor-grabbing' : onPickPdf ? 'cursor-crosshair' : 'cursor-grab'}`}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             stop();
@@ -489,6 +525,14 @@ function Drawing({
           if (st.moved && st.from) {
             const result = change(e.clientX, e.clientY, st);
             if (result) onDrag?.(st.from, result.to, RADIUS_MM);
+          } else if (!st.moved && onPickPdf && (sourcePage || source) && layer !== 'source') {
+            const q = point(e.clientX, e.clientY);
+            if (q)
+              onPickPdf({
+                at: q,
+                radius: Math.min(2, st.unit * 10),
+                printedPage: printedPixel(e.clientX, e.clientY),
+              });
           } else if (!st.moved && onPick && layer !== 'source') {
             const q = point(e.clientX, e.clientY);
             const mark = q && nearPoint(q, own, Math.min(2, st.unit * 10));
@@ -515,6 +559,7 @@ function Drawing({
         )}
         {showOriginal && sourcePage && (
           <image
+            ref={imageNode}
             href={sourcePage.url}
             transform={sourceTransform(sourcePage.pose)}
             width={sourcePage.pose.widthMm}
@@ -775,7 +820,7 @@ function Drawing({
               ]
                 .filter(Boolean)
                 .join(' · ')
-          : editingWithoutLayer
+          : editingWithoutLayer && !onPickPdf
             ? 'Size marks only'
             : sourcePage
               ? `Source PDF · page ${sourcePage.pose.page + 1}`

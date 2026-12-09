@@ -9,6 +9,7 @@ import type {
   SizeRun,
 } from '../../types';
 import { bboxOf } from '../geom';
+import { cutOf } from '../operator-cut';
 import { prepareGuard } from '../guard';
 import { samples } from '../guard/geometry';
 import type { GuardPage } from '../guard/pdf-ink';
@@ -229,4 +230,140 @@ describe('5a: an outline edited at a place', () => {
       /no longer available/,
     );
   });
+});
+
+it('lays the operator-selected PDF corner on just the reviewed size without a size layer', () => {
+  const unknown = { ...set, printedInk: [] };
+  const sourceSheet = {
+    ...sheet,
+    paths: [
+      { id: 0, style: 0, closed: false, src: source.strokes[0].src, pts: source.strokes[0].pts },
+    ],
+  };
+  const trace = [p(20, 25), square[0], p(25, 20)].map((at) => ({ at, radius: 0.2 }));
+  const selection = {
+    baseKind: 'place' as const,
+    issue: p(21, 21),
+    pin: square[0],
+    handles: [],
+    pdfTrace: trace,
+  };
+  const r = previewCorner(base, sourceSheet, unknown, run, selection);
+  expect(r.error).toBeUndefined();
+  expect(r.patch).toContainEqual(square[0]);
+  const changes = [
+    {
+      ...edit(selection),
+      expectedPatch: r.patch,
+      expectedResultPatch: r.patch,
+      expectedBaseKey: r.baseKey,
+    },
+  ];
+  const families = family(base);
+  const other = { ...base, rank: 1 };
+  families[0].candidates.push(other);
+  const otherPiece = { ...base, seed: 1 };
+  families.push({ ...families[0], seed: 1, candidates: [otherPiece] });
+  const updated = applyPlaceEdits(families, sourceSheet, unknown, run, [], changes);
+  expect(updated[0].candidates[0].operatorCorner).toContainEqual(square[0]);
+  expect(updated[0].candidates[1]).toBe(other);
+  expect(updated[1].candidates[0]).toBe(otherPiece);
+  expect(
+    previewCorner(base, sourceSheet, unknown, run, {
+      ...selection,
+      pdfTrace: [trace[0], { at: p(21, 24), radius: 0.1 }, trace[2]],
+    }).error,
+  ).toBeTruthy();
+});
+
+it('palto.pdf: replay keeps the explicitly selected printed vertex of the repaired corner', () => {
+  // Saved sheet, seed 1 / native size 72. Three original PDF marks on the same tile.
+  // The local cut vertices are preserved; distant edges only close this test outline.
+  const strokes = [
+    {
+      id: 19537,
+      src: { file: '0', page: 30, op: 107, sub: 187 },
+      pts: [p(32.239239921, 1224.479778057), p(35.193303874, 1224.965189282)],
+    },
+    {
+      id: 19549,
+      src: { file: '0', page: 30, op: 107, sub: 199 },
+      pts: [p(20.412056188, 1222.508522016), p(23.366472654, 1223.003803622)],
+    },
+    {
+      id: 19289,
+      src: { file: '0', page: 30, op: 83, sub: 69 },
+      pts: [p(20.700095049, 1216.573144809), p(20.07226833, 1219.656581253)],
+    },
+  ].map((stroke) => ({ ...stroke, closed: false, style: 0 }));
+  const contour = [
+    p(118.126005503, 1237.912308717),
+    p(38.148072855, 1225.460470888),
+    p(30.351228933, 1224.167697416),
+    p(28.697077391, 1225.106199977),
+    p(28.491409865, 1226.346601049),
+    p(21.361478861, 1225.126724688),
+    p(19.727632747, 1225.738143134),
+    p(21.111302161, 1208.773076421),
+    p(24.532622889, 1157.591274583),
+    p(322.420584702, 1056.545825005),
+    p(572.204874618, 1067.482136373),
+    p(631.797051636, 1107.995748686),
+  ];
+  const candidate = { ...base, outer: contour, cornerBase: undefined, seed: 1 };
+  const sourceSheet = { ...sheet, paths: strokes };
+  const unknown = { ...set, printedInk: [] };
+  const [start, vertex, end] = [strokes[0].pts[0], strokes[1].pts[0], strokes[2].pts[1]];
+  const choice: CornerSelection = {
+    baseKind: 'place',
+    issue: contour[3],
+    pin: start,
+    handles: [],
+    pdfTrace: [start, vertex, end].map((at) => ({ at, radius: 0.1 })),
+  };
+  const preview = previewCorner(candidate, sourceSheet, unknown, run, choice);
+  expect(preview.error).toBeUndefined();
+  const saved = {
+    ...edit(choice),
+    seed: 1,
+    expectedPatch: preview.patch,
+    expectedResultPatch: preview.patch,
+    expectedBaseKey: preview.baseKey,
+  };
+  const families = family(candidate);
+  families[0].seed = 1;
+  const [result] = applyPlaceEdits(
+    families,
+    sourceSheet,
+    unknown,
+    run,
+    [],
+    [structuredClone(saved)],
+  );
+  expect(cutOf(result.candidates[0])?.outer).toContainEqual(vertex);
+  expect(result.candidates[0].operatorCorner).not.toContainEqual(contour[3]);
+});
+
+it('a mark on the rendered PDF can be used without vector ink only on its source page', () => {
+  const unknown = { ...set, printedInk: [] };
+  const trace = [p(20, 25), square[0], p(25, 20)].map((at) => ({
+    at,
+    radius: 0.2,
+    printedPage: { file: page.file, page: page.page },
+  }));
+  const choice: CornerSelection = {
+    baseKind: 'place',
+    issue: p(21, 21),
+    pin: square[0],
+    handles: [],
+    pdfTrace: trace,
+  };
+  expect(previewCorner(base, sheet, unknown, run, choice).patch).toContainEqual(square[0]);
+  const wrongPage = { ...trace[1], printedPage: { file: page.file, page: 1 } };
+  const missed = previewCorner(base, sheet, unknown, run, {
+    ...choice,
+    pdfTrace: [trace[0], wrongPage],
+  });
+  expect(missed.handles).toEqual([trace[0].at]);
+  expect(missed.patch).toBeUndefined();
 });

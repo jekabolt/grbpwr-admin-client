@@ -80,6 +80,32 @@ export function routePatch(
   to: PtMm,
   lines: PtMm[][],
 ): RoutePatch {
+  return replaceStretch(ring, issue, from, to, (a, b) => routeThroughMarks(lines, a, b));
+}
+
+/** The explicit PDF route replaces only the local arc around the reviewed place. */
+export function spliceRoute(ring: PtMm[], issue: PtMm, path: PtMm[]): RoutePatch {
+  const from = path[0],
+    to = path.at(-1);
+  if (!from || !to) return { error: 'Choose the start and end of the printed stretch.' };
+  return replaceStretch(
+    ring,
+    issue,
+    from,
+    to,
+    (a) => ({ path: a === from ? path : path.slice().reverse(), gapMm: 0 }),
+    true,
+  );
+}
+
+function replaceStretch(
+  ring: PtMm[],
+  issue: PtMm,
+  from: PtMm,
+  to: PtMm,
+  makeRoute: (a: PtMm, b: PtMm) => { path: PtMm[]; gapMm: number } | null,
+  local = false,
+): RoutePatch {
   const snap = PATIMPORT.snapMm;
   if (ring.length < 3 || dist(from, to) < 1e-6)
     return { error: 'Choose two different printed marks of this size.' };
@@ -96,7 +122,7 @@ export function routePatch(
     [lo, hi] = [hi, lo];
     [a, b] = [b, a];
   }
-  const route = routeThroughMarks(lines, a, b);
+  const route = makeRoute(a, b);
   if (!route) return { error: 'No printed marks of this size join the two points.' };
   const clean = (points: PtMm[]) => points.filter((p, i) => !i || dist(p, points[i - 1]) > 1e-6);
   const patch = clean([lo.q, ...route.path, hi.q]);
@@ -106,6 +132,12 @@ export function routePatch(
   const rest: PtMm[] = [];
   for (let k = 1; k <= count; k++) rest.push(ring[(hi.index + k) % n]);
   const unchanged = [hi.q, ...rest, lo.q];
+  if (local) {
+    const length = (points: PtMm[]) =>
+      points.slice(1).reduce((s, p, i) => s + dist(points[i], p), 0);
+    if (2 * length(unchanged) < length([...ring, ring[0]]))
+      return { error: 'Choose points on either side of the reviewed place.' };
+  }
   for (let i = 1; i < patch.length; i++)
     for (let j = 1; j < unchanged.length; j++) {
       const h = segIntersect(patch[i - 1], patch[i], unchanged[j - 1], unchanged[j]);

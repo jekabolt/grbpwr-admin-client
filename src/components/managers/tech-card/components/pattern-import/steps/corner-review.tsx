@@ -160,6 +160,8 @@ function CornerEditor({
   // stage 4 «route through points»: two clicks on the size's own marks, the outline between them
   // follows the marks
   const [routeMode, setRouteMode] = useState(false);
+  const pdfMode = !!place && routeMode && !sizeLayers;
+  const [pdfTrace, setPdfTrace] = useState<NonNullable<CornerSelection['pdfTrace']>>([]);
   const [routeFrom, setRouteFrom] = useState<PtMm>();
   const [routeTo, setRouteTo] = useState<PtMm>();
   // A7: what a click in route mode that chose nothing is told
@@ -225,7 +227,7 @@ function CornerEditor({
           ...selection,
           pin: routeFrom ?? at,
           handles: [],
-          route: { from: routeFrom, to: routeTo },
+          ...(pdfMode ? { pdfTrace } : { route: { from: routeFrom, to: routeTo } }),
         };
         try {
           const result = await run(routed);
@@ -294,6 +296,8 @@ function CornerEditor({
     fill,
     fillOnly,
     routeMode,
+    pdfMode,
+    pdfTrace,
     routeFrom,
     routeTo,
     place,
@@ -334,6 +338,7 @@ function CornerEditor({
     setHandles([]);
     setPin(undefined);
     setSlot(null);
+    setPdfTrace([]);
     setRouteFrom(undefined);
     setRouteTo(undefined);
   };
@@ -362,12 +367,13 @@ function CornerEditor({
         return;
       }
       setProposal(undefined);
-      if (routeTo) setRouteTo(undefined);
+      if (pdfMode) setPdfTrace((old) => old.slice(0, -1));
+      else if (routeTo) setRouteTo(undefined);
       else setRouteFrom(undefined);
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [windowed, routeMode, routeTo, onDrawing]);
+  }, [windowed, routeMode, pdfMode, routeTo, onDrawing]);
   const raw = proposal?.result;
   const after = useMemo(
     () => (raw?.patch && gestures.length ? deformCornerPath(raw.patch, gestures) : raw?.patch),
@@ -460,10 +466,19 @@ function CornerEditor({
   const unresolved = !manual && !routeMode && (!!raw?.error || ambiguous);
   const enabled = !!result?.patch && !result.error && !ambiguous && !held;
   // a route waiting for its clicks is told what to click — not refused (A7)
-  const routeWaits = routeMode && !(routeFrom && routeTo);
+  const routeWaits = routeMode && (pdfMode ? pdfTrace.length < 2 : !(routeFrom && routeTo));
   const refused =
-    !busy && !unresolved && !routeWaits && result?.error
-      ? refusalWords(result.error, gestures.length > 0, routeMode, windowed)
+    !busy &&
+    !unresolved &&
+    (!routeWaits || (pdfMode && raw && raw.handles.length < pdfTrace.length)) &&
+    result?.error
+      ? pdfMode
+        ? {
+            reason: result.error,
+            todo: 'Undo the last point to choose again.',
+            at: 'points' as const,
+          }
+        : refusalWords(result.error, gestures.length > 0, routeMode, windowed)
       : null;
   // where the refused preview fails: the moved section, or the chosen points
   const refusedAt: PtMm[] | undefined = refused
@@ -473,11 +488,11 @@ function CornerEditor({
     : undefined;
   // the window's main answer is the blue line (state 1) or «Save my line» (drawing)
   const primaryOut = !!(windowed && primarySlot && (!place || routeMode));
-  const points = (routeFrom ? 1 : 0) + (routeTo ? 1 : 0);
+  const points = pdfMode ? raw?.handles.length ?? 0 : (routeFrom ? 1 : 0) + (routeTo ? 1 : 0);
   // A7: the marks the route can use; when none lies in the picture on the side still to click,
   // say so and where the nearest one is
   const routeReach =
-    routeMode && at && raw?.own ? reachWords(raw.own, at, routeFrom, routeTo) : null;
+    routeMode && !pdfMode && at && raw?.own ? reachWords(raw.own, at, routeFrom, routeTo) : null;
   const draft: CornerDraft = { manual, fill, issueIndex, pin, handles, gestures };
   const draftSaved = !!saved && JSON.stringify(draft) === JSON.stringify(saved);
   const canSaveDraft = (manual || gestures.length > 0) && !draftSaved;
@@ -935,7 +950,7 @@ function CornerEditor({
             </span>
             <span className='block normal-case opacity-70'>
               {routeMode
-                ? `${points} ${points === 1 ? 'point' : 'points'}${enabled ? ' · checked against the print' : ''}`
+                ? `${points} ${points === 1 ? 'point' : 'points'}${enabled ? (pdfMode ? ' · review your line on the PDF' : ' · checked against the print') : ''}`
                 : toolOn
                   ? 'The line you mended, checked against the print.'
                   : 'Both sides run to their printed corner.'}
@@ -955,16 +970,34 @@ function CornerEditor({
         issue={at}
         issueLabel={faultIssue ? guardLabels[faultIssue.kind] : undefined}
         before={base.points}
-        after={unresolved || previewing ? undefined : after}
+        after={unresolved || previewing ? undefined : after ?? (pdfMode ? raw?.handles : undefined)}
         refused={refused && refusedAt?.length ? { points: refusedAt, kind: refused.at } : undefined}
         own={raw?.own}
-        handles={(pointsOpen || routeMode) && !previewing && !windowed ? raw?.handles : undefined}
+        handles={
+          pdfMode || ((pointsOpen || routeMode) && !previewing && !windowed)
+            ? raw?.handles
+            : undefined
+        }
         vertex={unresolved || previewing || gestures.length ? undefined : raw?.vertex}
         pin={pointsOpen && !previewing ? proposal?.selection.pin : undefined}
-        onPick={(pointsOpen || routeMode) && !previewing ? choose : undefined}
-        marksShown={routeMode}
+        onPick={!pdfMode && (pointsOpen || routeMode) && !previewing ? choose : undefined}
+        onPickPdf={
+          pdfMode
+            ? (pick) => {
+                setProposal(undefined);
+                setPdfTrace((old) => [
+                  ...old.slice(
+                    0,
+                    raw?.error && raw.handles.length < old.length ? raw.handles.length : old.length,
+                  ),
+                  pick,
+                ]);
+              }
+            : undefined
+        }
+        marksShown={routeMode && !pdfMode}
         onMiss={
-          routeMode
+          routeMode && !pdfMode
             ? () => setMiss('Not a printed mark of this size: click one of the circled marks.')
             : undefined
         }

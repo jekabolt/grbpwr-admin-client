@@ -24,7 +24,8 @@ import { signedArea, segIntersect, segNearest } from '../geom';
 import { cross, dist, median, sub, unit } from '../grade/vec';
 import { prepareGuard, type GuardVerdict } from '../guard';
 import { describeFault, type Fault } from '../guard/geometry';
-import { routePatch } from './route';
+import { routePatch, spliceRoute } from './route';
+import { tracePdf, type PdfPick } from './pdf-trace';
 
 export type CornerBase = { points: PtMm[]; guard: GuardVerdict };
 export type CornerSelection = {
@@ -51,6 +52,8 @@ export type CornerSelection = {
    * both are chosen the preview only returns the marks to choose from.
    */
   route?: { from?: PtMm; to?: PtMm };
+  /** Original PDF strokes explicitly assigned to this place and size by the operator. */
+  pdfTrace?: PdfPick[];
 };
 export type OperatorSection = CornerBase & { patch: PtMm[]; baseKind?: 'fill' };
 export type CornerPreview = {
@@ -488,6 +491,21 @@ export function previewCorner(
       return { ...view, points, verdict, remaining, localOnly: true };
     return { ...view, ...refusal(verdict, priorIssues, patch, selection.issue) };
   }
+  if (selection.pdfTrace) {
+    const trace = tracePdf(sheet, size.file, selection.pdfTrace);
+    const view = { own: [], handles: trace.handles, baseKey };
+    if (!atPlace || trace.error || trace.handles.length < 2)
+      return {
+        ...view,
+        error:
+          trace.error ?? 'Click the PDF stroke from the cut, through the turn and back to the cut.',
+      };
+    const routed = spliceRoute(ring, selection.issue, trace.path);
+    if ('error' in routed) return { ...view, error: routed.error };
+    if (!simpleOuterRing(routed.points) || signedArea(routed.points) <= 0)
+      return { ...view, error: 'The traced section crosses or folds back on the outline.' };
+    return checked(routed, trace.handles);
+  }
   if (selection.route) {
     // the marks of the size's own pen around the outline: the ones the two clicks choose from
     let x0 = Infinity,
@@ -754,6 +772,10 @@ export function applyPlaceEdits(
         }
         if (
           (edit.printed && !edit.expectedPatch?.length) ||
+          (edit.pdfTrace &&
+            (!edit.expectedPatch?.length ||
+              !edit.expectedResultPatch?.length ||
+              !edit.expectedBaseKey)) ||
           (edit.gestures?.length &&
             (!edit.expectedPatch?.length || !edit.expectedResultPatch?.length))
         ) {
