@@ -742,6 +742,7 @@ export function PiecesStep({
   /** A2: the set-aside group opened in the list, and the outline the sheet zooms to. */
   const [asideOpen, setAsideOpen] = useState<string | null>(null);
   const restoreBefore = useRef<typeof inputs | null>(null);
+  const [showExcluded,setShowExcluded]=useState(false);
   const [pickedAside, setAsideAt] = useState<SetAside | null>(null);
   const [zoomToAside, setZoomToAside] = useState(false);
   const asideAt = pickedAside && out?.setAside?.find((a) => a.id === pickedAside.id);
@@ -1758,7 +1759,7 @@ export function PiecesStep({
     if (seed != null) setSel(seed);
     bump((n) => n + 1);
   };
-  const closedFams = families.filter((f) => !needsFix(f));
+
   const selClosed = !!selected && !needsFix(selected);
   /** What is wrong with a region: a short word on the row, the whole instruction as its title. */
   const whyOf = (c: PieceCandidate): { short: string; full: string } => {
@@ -3584,6 +3585,23 @@ export function PiecesStep({
     {typeof hint === 'string' && <Text component="p" size="micro">{hint}</Text>}
     {seen.restoreNotice && !restored && !seen.restoreNotice.endsWith('restored as a piece.') && <Text component="p" size="micro" role="alert">{seen.restoreNotice}</Text>}
   </div>;
+  const decisions = writtenRows({
+              edits: inputs.edits,
+              // item 6: a size written as drawn is a row of «tell the sizes apart», with its undo
+              asDrawn,
+              keptBy: asDrawnKept,
+              labelOf,
+              nameOf,
+              undoAsDrawn: (r) => void api.editPieces({ kind: 'as-drawn', rank: r, on: false }),
+              // the last answer is the plain undo (its journal line); an earlier one is taken out
+              undoEdit: (e) =>
+                inputs.edits.at(-1) === e
+                  ? void api.editPieces('undo')
+                  : void api.dispatch({
+                      type: 'piece-edits',
+                      edits: inputs.edits.filter((x) => x !== e),
+                    }),
+            });
   const lookingAt = looking ? left.find((it) => it.key === looking) : undefined;
   if (targetWindow && target && selected && selectedSize) {
     const place = targetPlace(
@@ -3641,6 +3659,7 @@ export function PiecesStep({
             // the operator's own tools: an answer still starts the tool it needs; 5a (b9) every
             // tool in one row, nothing behind «more tools»
             <span className='flex flex-wrap items-center gap-1' data-testid='pieces-tools'>
+              <Button size='xs' variant='underline' aria-pressed={showExcluded} onClick={()=>{setShowExcluded(!showExcluded);pickTool('pan');}}>{showExcluded?'Hide excluded outlines':'Show excluded outlines'}</Button>
               {TOOLS.map(([t, word, title]) => (
                 <Chip
                   quiet
@@ -3796,6 +3815,7 @@ export function PiecesStep({
                   return;
                 }
                 setSel(k ? Number(k) : null);
+                if (k) setLeftOpen(null);
                 // a region with a question picked on the sheet becomes the card's question
                 const n = k ? Number(k) : null;
                 const pk =
@@ -4386,7 +4406,7 @@ export function PiecesStep({
                     );
                   })}
                   {asides
-                    .filter((a) => asideKey(a) === asideOpen || a === asideAt)
+                    .filter((a) => showExcluded || asideKey(a) === asideOpen || a === asideAt)
                     .map((a) => (
                       <rect
                         key={`a${a.id}`}
@@ -4518,27 +4538,73 @@ export function PiecesStep({
               </Button>
             </span>
           )}
-          <WrittenStack
-            busy={!!session.busy}
-            rows={writtenRows({
-              edits: inputs.edits,
-              // item 6: a size written as drawn is a row of «tell the sizes apart», with its undo
-              asDrawn: new Map(),
-              labelOf,
-              nameOf,
-              undoAsDrawn: (r) => void api.editPieces({ kind: 'as-drawn', rank: r, on: false }),
-              // the last answer is the plain undo (its journal line); an earlier one is taken out
-              undoEdit: (e) =>
-                inputs.edits.at(-1) === e
-                  ? void api.editPieces('undo')
-                  : void api.dispatch({
-                      type: 'piece-edits',
-                      edits: inputs.edits.filter((x) => x !== e),
-                    }),
-            })}
-          />
+              {selected && selClosed && (
+                <div className='mt-3 flex flex-wrap items-center gap-2'>
+                  <Text size='micro' component='span' className='min-w-0 flex-1'>
+                    {markOf.get(selected.seed)} · {sizesOf(selected)}
+                  </Text>
+                  <Button
+                    variant='secondary'
+                    size='sm'
+                    disabled={!!session.busy}
+                    onClick={() => notAPiece(selected)}
+                  >
+                    not a piece
+                  </Button>
+                  <Button
+                    variant='secondary'
+                    size='sm'
+                    aria-pressed={tool === 'reseed'}
+                    disabled={!!session.busy}
+                    onClick={() => setTool('reseed')}
+                    className={cn(tool === 'reseed' && 'bg-pageBg')}
+                  >
+                    try another spot
+                  </Button>
+                </div>
+              )}
+              {selected &&
+                sharedEdits
+                  .filter((e) => e.seed === selected.seed)
+                  .map((e) => {
+                    const why = sharedBroken(e);
+                    return (
+                      <div
+                        key={e.keys.join('|')}
+                        data-shared-line={e.keys.join('|')}
+                        className='mt-2 flex flex-wrap items-center gap-1'
+                      >
+                        <Text size='micro' variant='label' component='span'>
+                          shared line{why ? ` · ${why}` : ''} · sizes
+                        </Text>
+                        {selected.candidates
+                          .map((c) => c.rank)
+                          .sort((a, b) => a - b)
+                          .map((r) => (
+                            <Chip
+                              quiet
+                              key={r}
+                              selected={e.ranks.includes(r)}
+                              pressed={e.ranks.includes(r)}
+                              disabled={!!session.busy}
+                              onClick={() => void toggleSharedRank(e, r)}
+                            >
+                              {labelOf(r)}
+                            </Chip>
+                          ))}
+                        <Button
+                          variant='underline'
+                          size='xs'
+                          disabled={!!session.busy}
+                          onClick={() => void setEdits(inputs.edits.filter((x) => x !== e))}
+                        >
+                          take back
+                        </Button>
+                      </div>
+                    );
+                  })}
           <SizesApart
-            rows={apartRows(unchecked, asDrawn, asDrawnKept)}
+            rows={apartRows(unchecked, asDrawn, asDrawnKept).filter(r=>r.waiting>0)}
             labelOf={labelOf}
             busy={!!session.busy}
             penOn={leftPanel?.kind === 'pen' && leftPanel.key === SHEET_PEN ? leftPanel.rank : null}
@@ -4682,41 +4748,6 @@ export function PiecesStep({
               )}
             </div>
           )}
-          {/* the garment picked for the operator: always said, with «change» */}
-          {autoShown && (
-            <div className='flex items-center gap-2 px-1 py-1' data-auto-variant={session.variant}>
-              <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
-                garment: {session.variant} · the styles look the same here
-              </Text>
-              <Button
-                variant='underline'
-                size='xs'
-                className='shrink-0 text-labelColor hover:text-textColor'
-                disabled={!!session.busy}
-                onClick={reopenVariant}
-              >
-                change
-              </Button>
-            </div>
-          )}
-          {/* the garment, once picked: one quiet line */}
-          {variants.length > 1 && session.variant && !autoShown && !active && (
-            <div className='flex items-center gap-2 px-1 py-1'>
-              <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
-                garment: {session.variant} ✓
-              </Text>
-              <Button
-                variant='underline'
-                size='xs'
-                className='shrink-0 text-labelColor hover:text-textColor'
-                disabled={!!session.busy}
-                onClick={() => void api.dispatch({ type: 'variant', variant: null })}
-              >
-                change
-              </Button>
-            </div>
-          )}
-          {/* the active question: its title, its picture, and only its own answers */}
           {active && !hideActive && !askInLeft && (
             <div
               data-ask-zone
@@ -5155,19 +5186,47 @@ export function PiecesStep({
             </div>
           )}
 
-          {/* the pieces found: a tile each; not shown while a question is open */}
-          {closedFams.length > 0 && !active && (
-            <Fold
-              className='mt-4'
-              label={plural(closedFams.length, 'piece')}
-              open={closedOpen || (selClosed && !required.length)}
-              onOpenChange={(o) => {
-                setClosedOpen(o);
-                if (!o && selClosed) setSel(null);
-              }}
-            >
+          <div className="flex flex-wrap gap-2 border-t border-borderColor px-2 py-1">
+            {([['decisions',decisions.length],['pieces',families.length],['excluded',asides.length]] as const).map(([key,count])=><Button key={key} variant="underline" size="xs" aria-expanded={drawer===key} onClick={()=>{setDrawer(drawer===key?null:key);setAsideOpen(null);}}>{key} {count}</Button>)}
+          </div>
+          {drawer==='decisions' && <WrittenStack rows={decisions} busy={!!session.busy}/>}
+          {drawer==='pieces' && <>          {/* the garment picked for the operator: always said, with «change» */}
+          {autoShown && (
+            <div className='flex items-center gap-2 px-1 py-1' data-auto-variant={session.variant}>
+              <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
+                garment: {session.variant} · the styles look the same here
+              </Text>
+              <Button
+                variant='underline'
+                size='xs'
+                className='shrink-0 text-labelColor hover:text-textColor'
+                disabled={!!session.busy}
+                onClick={reopenVariant}
+              >
+                change
+              </Button>
+            </div>
+          )}
+          {/* the garment, once picked: one quiet line */}
+          {variants.length > 1 && session.variant && !autoShown && !active && (
+            <div className='flex items-center gap-2 px-1 py-1'>
+              <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
+                garment: {session.variant} ✓
+              </Text>
+              <Button
+                variant='underline'
+                size='xs'
+                className='shrink-0 text-labelColor hover:text-textColor'
+                disabled={!!session.busy}
+                onClick={() => void api.dispatch({ type: 'variant', variant: null })}
+              >
+                change
+              </Button>
+            </div>
+          )}
+          {/* the active question: its title, its picture, and only its own answers */}
               <div className='grid grid-cols-4 gap-3 pt-1'>
-                {closedFams.map((f) => {
+                {families.map((f) => {
                   const c = cand(f);
                   const m = markOf.get(f.seed);
                   return (
@@ -5182,7 +5241,7 @@ export function PiecesStep({
                         label={titleOf(f.seed)}
                         title={`${titleOf(f.seed)} · ${sizesOf(f)}`}
                         onHover={(o) => setHot(o ? { kind: 'piece', seed: f.seed } : null)}
-                        onClick={() => setSel(f.seed === sel ? null : f.seed)}
+                        onClick={() => { setSel(f.seed); setLeftOpen(null); setActiveKey(null); jump({seed:f.seed,rank}); setDrawer(null); }}
                       />
                       <Text size='micro' component='p' className='break-words'>
                         {titleOf(f.seed)}
@@ -5191,129 +5250,8 @@ export function PiecesStep({
                   );
                 })}
               </div>
-              {selected && selClosed && (
-                <div className='mt-3 flex flex-wrap items-center gap-2'>
-                  <Text size='micro' component='span' className='min-w-0 flex-1'>
-                    {markOf.get(selected.seed)} · {sizesOf(selected)}
-                  </Text>
-                  <Button
-                    variant='secondary'
-                    size='sm'
-                    disabled={!!session.busy}
-                    onClick={() => notAPiece(selected)}
-                  >
-                    not a piece
-                  </Button>
-                  <Button
-                    variant='secondary'
-                    size='sm'
-                    aria-pressed={tool === 'reseed'}
-                    disabled={!!session.busy}
-                    onClick={() => setTool('reseed')}
-                    className={cn(tool === 'reseed' && 'bg-pageBg')}
-                  >
-                    try another spot
-                  </Button>
-                </div>
-              )}
-              {selected &&
-                sharedEdits
-                  .filter((e) => e.seed === selected.seed)
-                  .map((e) => {
-                    const why = sharedBroken(e);
-                    return (
-                      <div
-                        key={e.keys.join('|')}
-                        data-shared-line={e.keys.join('|')}
-                        className='mt-2 flex flex-wrap items-center gap-1'
-                      >
-                        <Text size='micro' variant='label' component='span'>
-                          shared line{why ? ` · ${why}` : ''} · sizes
-                        </Text>
-                        {selected.candidates
-                          .map((c) => c.rank)
-                          .sort((a, b) => a - b)
-                          .map((r) => (
-                            <Chip
-                              quiet
-                              key={r}
-                              selected={e.ranks.includes(r)}
-                              pressed={e.ranks.includes(r)}
-                              disabled={!!session.busy}
-                              onClick={() => void toggleSharedRank(e, r)}
-                            >
-                              {labelOf(r)}
-                            </Chip>
-                          ))}
-                        <Button
-                          variant='underline'
-                          size='xs'
-                          disabled={!!session.busy}
-                          onClick={() => void setEdits(inputs.edits.filter((x) => x !== e))}
-                        >
-                          take back
-                        </Button>
-                      </div>
-                    );
-                  })}
-            </Fold>
-          )}
-
-          {selected && (
-            <DebugFold label={`region ${markOf.get(selected.seed)} · diagnostics`}>
-              {/* a refused size has no outline: no area, no coverage, no growth (copy 6) */}
-              <Row
-                label='seed'
-                value={`${SEED_WORD[seedAt(selected.seed)?.origin ?? 'text']}${seedAt(selected.seed)?.variant ? ` · ${seedAt(selected.seed)!.variant}` : ''}`}
-              />
-              <Row
-                label='area, this size'
-                value={
-                  !selectedSize || refusedSel ? (
-                    <EmptyCell />
-                  ) : (
-                    `${(cand(selected).areaMm2 / 100).toFixed(1)} cm²`
-                  )
-                }
-              />
-              <Row
-                label='walls covered'
-                value={
-                  !selectedSize || refusedSel ? (
-                    <EmptyCell />
-                  ) : (
-                    fmtPct(cand(selected).sourceCoverage)
-                  )
-                }
-              />
-              <Row
-                label='p95 to the walls'
-                value={!selectedSize || refusedSel ? <EmptyCell /> : fmtMm(cand(selected).p95Mm)}
-              />
-              <Row
-                label='grows with size'
-                value={
-                  selected.candidates.some((c) => c.outcome === 'refused') ? (
-                    <EmptyCell />
-                  ) : selected.monotone ? (
-                    'yes'
-                  ) : (
-                    <span className='text-error'>no</span>
-                  )
-                }
-              />
-            </DebugFold>
-          )}
-          {asideGroups.length > 0 && (
-            <Fold
-              label={`Excluded outlines (${asides.length})`}
-              onOpenChange={(open) => {
-                if (!open) {
-                  setAsideAt(null);
-                  setAsideOpen(null);
-                }
-              }}
-            >
+</>}
+          {drawer==='excluded' && (
               <ul className='divide-y divide-hairline'>
                 {asideGroups.map(({ key: k, list }) => {
                   return (
@@ -5373,12 +5311,6 @@ export function PiecesStep({
                   );
                 })}
               </ul>
-              {openProblems.some((p) => p.kind === 'aside') && active?.kind !== 'aside' && (
-                <Button variant='underline' size='xs' onClick={() => setActiveKey('aside')}>
-                  Review outline relationships
-                </Button>
-              )}
-            </Fold>
           )}
         </Panel>
       }
