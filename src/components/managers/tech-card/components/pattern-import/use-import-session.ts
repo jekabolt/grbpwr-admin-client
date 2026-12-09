@@ -635,6 +635,15 @@ export function useImportSession(deps: {
    */
   const wid = useRef<number | null>(null);
   const workerId = () => wid.current ?? sRef.current.sessionId;
+  const lookupTargetPrint = useCallback(
+    async (input: StageIO['target-print']['in']) => {
+      const id = wid.current ?? sRef.current.sessionId;
+      return id == null
+        ? { assigned: [], continuation: [] }
+        : client.run(id, 'target-print', input, () => {});
+    },
+    [client],
+  );
   const outlinePage = useCallback(
     async (pose: { file: string; page: number }) => {
       const id = wid.current ?? sRef.current.sessionId;
@@ -3087,6 +3096,7 @@ export function useImportSession(deps: {
       return id == null ? null : client.run(id, 'shared-outline-page', { seed, key }, () => {});
     },
     outlinePage,
+    lookupTargetPrint,
     /** (iii) The lines a click on `chain` would declare shared by the piece `seed` (worker side). */
     previewSharedLine: async (input: StageIO['shared-line-preview']['in']) => {
       const id = workerId();

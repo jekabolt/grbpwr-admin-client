@@ -79,6 +79,7 @@ type Props = {
   pin?: PtMm | null;
   renderPage?: RenderOutlinePage;
   onPick?: (pt: PtMm) => void;
+  targetPrint?: StageIO['target-print']['out'];
   pdfStart?: PdfPick;
   onPickPdf?: (pick: PdfPick) => void;
   /** b9, 7 Dec (A7): a click near no mark of `own` — the caller says why nothing was picked. */
@@ -197,6 +198,7 @@ function Drawing({
   onPick,
   onPickPdf,
   pdfStart,
+  targetPrint,
   onMiss,
   marksShown,
   onDrag,
@@ -269,6 +271,14 @@ function Drawing({
   const showBefore = layer === 'before' || layer === 'overlay';
   const showAfter = layer === 'after' || layer === 'overlay';
   const source = sheetInk(sheet?.previewPaths);
+  const targetPaths = useMemo(
+    () =>
+      targetPrint &&
+      [targetPrint.assigned, targetPrint.continuation].map((segments) =>
+        segments.map((seg) => 'M' + ptsAttr(seg)).join(''),
+      ),
+    [targetPrint],
+  );
   const red = useMemo(() => ptsAttr(before), [before]);
   const blue = useMemo(() => ptsAttr(drag?.points ?? after), [drag?.points, after]);
   const { pose, loaded } = useOutlinePage(svg, sheet?.sheet.poses, view, renderPage);
@@ -608,6 +618,23 @@ function Drawing({
             preserveAspectRatio='none'
           />
         )}
+        {targetPaths?.map(
+          (d, i) =>
+            d && (
+              <path
+                key={i}
+                data-target-print={i ? 'continuation' : 'assigned'}
+                d={d}
+                fill='none'
+                pointerEvents='none'
+                stroke={SHEET_INK.green}
+                strokeOpacity={i ? 0.5 : 0.72}
+                strokeWidth={7}
+                vectorEffect='non-scaling-stroke'
+                strokeLinecap='round'
+              />
+            ),
+        )}
         {pickingPdf &&
           [locked?.pick === pdfStart ? locked : undefined, hover].map(
             (mark, i) =>
@@ -618,8 +645,8 @@ function Drawing({
                   d={mark.path}
                   transform={mark.transform}
                   pointerEvents='none'
-                  fill={mark.transform ? SHEET_INK.green : 'none'}
-                  stroke={SHEET_INK.green}
+                  fill={mark.transform ? SHEET_INK.mut : 'none'}
+                  stroke={SHEET_INK.mut}
                   strokeWidth={i ? 4 : 6}
                   vectorEffect='non-scaling-stroke'
                   opacity={i ? 0.53 : 0.72}

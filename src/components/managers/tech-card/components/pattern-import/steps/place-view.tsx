@@ -550,7 +550,7 @@ export function PlaceWindow({
             <Text size='micro' component='p'>
               {drawing
                 ? unclassified
-                  ? `Hover over the print to highlight a stroke. Click where it meets the red cut to select it and start your line. Click the turn, then rejoin the cut.`
+                  ? `Start where the target stroke meets the red cut. Click the printed turn, then rejoin the cut.`
                   : `Click the printed marks of size ${p?.size ?? ''} on either side of the place. ⌘Z undoes a point; Esc leaves.`
                 : blue
                   ? 'Which line would you cut?'

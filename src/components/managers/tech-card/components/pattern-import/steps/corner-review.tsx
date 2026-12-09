@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LineSwatchView } from '../line-swatch';
 import { Button } from 'ui';
+import type { TargetPrint } from 'lib/pattern-import/pieces/ink-contour/target-print';
 import type { PieceCandidate, PieceEdit, PtMm } from 'lib/pattern-import/types';
 import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
 import { sameReviewOutline } from 'lib/pattern-import/pieces/ink-contour/source-span';
@@ -144,6 +145,26 @@ function CornerEditor({
     () => outlineSizeLayers(api.session, c.seed, c.rank, !!place),
     [api.session, c.seed, c.rank, place],
   );
+  const [target, setTarget] = useState<TargetPrint>();
+  const lookup = api.lookupTargetPrint,
+    targetX = place?.x,
+    targetY = place?.y;
+  useEffect(() => {
+    let active = true;
+    setTarget(undefined);
+    if (!sizeLayers && targetX != null && targetY != null && lookup) {
+      lookup({ rank: c.rank, at: { x: targetX, y: targetY }, reach: placeWidthMm ?? 36 })
+        .then((value) => {
+          if (active) setTarget(value);
+        })
+        .catch(() => {
+          if (active) setTarget({ assigned: [], continuation: [] });
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [lookup, targetX, targetY, c.seed, c.rank, sizeLayers, placeWidthMm, api.session.chains]);
   const send = (edits: PieceEdit[]) =>
     commit ? commit(edits) : void api.dispatch({ type: 'piece-edits', edits });
   // the click answers at once: «Saving…» until the worker has laid the edit (b9, Leah 7 Dec)
@@ -969,8 +990,20 @@ function CornerEditor({
           </Button>,
           primarySlot,
         )}
-      {(pdfMode || (windowed && swatch)) && (
+      {(pdfMode || (windowed && (target || swatch))) && (
         <div className='flex flex-wrap items-center gap-2 text-xs'>
+          {target && (
+            <span className='inline-flex items-center gap-2' data-testid='target-print-label'>
+              {target.assigned.length ? (
+                <>
+                  <span className='inline-block w-5' style={{ borderTop: '4px solid #0f7a34' }} />
+                  Target stroke · size {sizeLabel}
+                </>
+              ) : (
+                `Target stroke unknown here · size ${sizeLabel}`
+              )}
+            </span>
+          )}
           {swatch && (
             <span className='inline-flex items-center gap-2'>
               PDF key · {sizeLabel}
@@ -985,7 +1018,9 @@ function CornerEditor({
             <span role='status'>
               {pdfTrace.length
                 ? `Your stroke · size ${sizeLabel}`
-                : `Choose a stroke for size ${sizeLabel}`}
+                : target?.assigned.length
+                  ? 'Start where the green print meets the cut'
+                  : `Choose a stroke for size ${sizeLabel}`}
             </span>
           )}
           {pdfMode && pdfTrace.length > 0 && (
@@ -1018,6 +1053,7 @@ function CornerEditor({
         vertex={unresolved || previewing || gestures.length ? undefined : raw?.vertex}
         pin={pointsOpen && !previewing ? proposal?.selection.pin : undefined}
         onPick={!pdfMode && (pointsOpen || routeMode) && !previewing ? choose : undefined}
+        targetPrint={target}
         pdfStart={pdfTrace[0]}
         onPickPdf={
           pdfMode

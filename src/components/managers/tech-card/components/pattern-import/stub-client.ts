@@ -63,6 +63,7 @@ const LATENCY: Record<StageName, number> = {
   semantics: 600,
   fabrics: 300,
   'render-som': 500,
+  'target-print': 0,
   'outline-page': 0,
   'shared-outline-page': 0,
   'corner-preview': 0,
@@ -191,6 +192,8 @@ export function createStubClient(): ImportClient {
             };
           }
           // A9: the stub has no pages to draw (the fixture wizard asks no AI page roles)
+          case 'target-print':
+            return { assigned: [], continuation: [] };
           case 'outline-page':
           case 'shared-outline-page':
           case 'shared-line-preview':

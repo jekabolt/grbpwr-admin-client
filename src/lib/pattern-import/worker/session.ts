@@ -1,3 +1,4 @@
+import { targetPrint } from '../pieces/ink-contour/target-print';
 import { renderOutlinePage } from '../adapters/pdf/render';
 import { applyPlaceEdits, previewCorner } from '../pieces/ink-contour/corner';
 // One import session = one wizard run (08-CONTRACT §4.1). The session owns the heavy artifacts —
@@ -660,6 +661,12 @@ export class Session {
           return this.chainsStage(input as StageIO['chains']['in'], ctx);
         case 'sizes':
           return this.sizesStage(input as StageIO['sizes']['in']);
+        case 'target-print': {
+          const { rank, at, reach } = input as StageIO['target-print']['in'];
+          return this.sheet && this.chains && this.run
+            ? targetPrint(this.sheet, this.chains, this.run, rank, at, reach)
+            : { assigned: [], continuation: [] };
+        }
         case 'outline-page': {
           const { file, page } = input as StageIO['outline-page']['in'];
           if (!this.sheet?.poses.some((p) => p.file === file && p.page === page)) return null;

@@ -37,6 +37,7 @@ export const STAGE_GLYPH: Record<StageState, string> = {
 export const PHASE_OF: Record<StageName, string> = {
   extract: 'reading the files',
   clean: 'reading the files',
+  'target-print': 'finding the printed stroke',
   'outline-page': 'opening the source PDF page',
   'shared-outline-page': 'opening the source PDF page',
   'corner-preview': 'checking the corner',
@@ -63,6 +64,7 @@ export const STAGE_WORD: Record<string, string> = {
   sizes: 'reading sizes',
   pieces: 'finding pieces',
   'render-som': 'naming pieces',
+  'target-print': 'finding the printed stroke',
   'outline-page': 'opening the source PDF page',
   'shared-outline-page': 'opening the source PDF page',
   'corner-preview': 'checking the corner',

@@ -3861,6 +3861,7 @@ export type StageName =
   | 'semantics'
   | 'fabrics'
   | 'render-som'
+  | 'target-print'
   | 'outline-page'
   | 'shared-outline-page'
   | 'corner-preview'
@@ -3874,6 +3875,10 @@ export type StageName =
 
 /** Input/output of each stage as the worker sees them (session-held artifacts by id). */
 export type StageIO = {
+  'target-print': {
+    in: { rank: number; at: PtMm; reach: number };
+    out: import('./pieces/ink-contour/target-print').TargetPrint;
+  };
   'outline-page': { in: Pick<PagePose, 'file' | 'page'>; out: Blob | null };
   'shared-outline-page': { in: { seed: SeedId; key: string }; out: Blob | null };
   'shared-line-preview': {
