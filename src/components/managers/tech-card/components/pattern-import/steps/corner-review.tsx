@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { LineSwatchView } from '../line-swatch';
 import { Button } from 'ui';
 import type { PieceCandidate, PieceEdit, PtMm } from 'lib/pattern-import/types';
 import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
@@ -37,6 +38,7 @@ type Props = {
   place?: PtMm;
   /** The place window's picture across, mm (36 unless the place lies in a gap of the print). */
   placeWidthMm?: number;
+  displaySize?: string;
   /** Where the edits go (the place window: `api.editPlace`); default: the piece edits. */
   commit?: (edits: PieceEdit[]) => void;
   /** The place window's right column: the tools and their status are rendered there. */
@@ -121,6 +123,7 @@ function CornerEditor({
   draftKey,
   place,
   placeWidthMm,
+  displaySize,
   commit,
   actionsSlot,
   windowed,
@@ -195,7 +198,14 @@ function CornerEditor({
     [fill, both, c.guard, c.outer],
   );
   const at = issue?.at;
-  const sizeLabel = api.session.sizes?.run.sizes.find((s) => s.rank === c.rank)?.label ?? c.rank;
+  const size = api.session.sizes?.run.sizes.find((s) => s.rank === c.rank);
+  const sizeLabel = displaySize ?? size?.label ?? c.rank;
+  const key =
+    size &&
+    api.session.chains?.classes
+      .find((row) => row.id === size.classId)
+      ?.evidence.find((e) => e.kind === 'legend-sample' && e.label === size.label);
+  const swatch = key?.kind === 'legend-sample' && api.session.chains?.keySwatches?.[key.chain];
   const acceptKind = !section && onFill ? 'fill' : undefined;
   const acceptEdit = useMemo(() => acceptOutlineEdit(c, acceptKind), [c, acceptKind]);
   const editIndex = api.inputs.edits.findLastIndex((e) =>
@@ -332,6 +342,7 @@ function CornerEditor({
     };
   }, [gestures, proposal, c.seed, c.rank]);
   const reset = () => {
+    setMiss(null);
     setProposal(undefined);
     setChecked(undefined);
     setGestures([]);
@@ -958,6 +969,32 @@ function CornerEditor({
           </Button>,
           primarySlot,
         )}
+      {(pdfMode || (windowed && swatch)) && (
+        <div className='flex flex-wrap items-center gap-2 text-xs'>
+          {swatch && (
+            <span className='inline-flex items-center gap-2'>
+              PDF key · {sizeLabel}
+              <LineSwatchView
+                swatch={swatch}
+                widthMm={28}
+                title={`PDF key for size ${sizeLabel}`}
+              />
+            </span>
+          )}
+          {pdfMode && (
+            <span role='status'>
+              {pdfTrace.length
+                ? `Your stroke · size ${sizeLabel}`
+                : `Choose a stroke for size ${sizeLabel}`}
+            </span>
+          )}
+          {pdfMode && pdfTrace.length > 0 && (
+            <Button variant='secondary' size='xs' onClick={reset}>
+              Choose another stroke
+            </Button>
+          )}
+        </div>
+      )}
       <OutlineCanvas
         legendOutside={windowed}
         simple={windowed}
@@ -981,9 +1018,11 @@ function CornerEditor({
         vertex={unresolved || previewing || gestures.length ? undefined : raw?.vertex}
         pin={pointsOpen && !previewing ? proposal?.selection.pin : undefined}
         onPick={!pdfMode && (pointsOpen || routeMode) && !previewing ? choose : undefined}
+        pdfStart={pdfTrace[0]}
         onPickPdf={
           pdfMode
             ? (pick) => {
+                setMiss(null);
                 setProposal(undefined);
                 setPdfTrace((old) => [
                   ...old.slice(
@@ -997,9 +1036,11 @@ function CornerEditor({
         }
         marksShown={routeMode && !pdfMode}
         onMiss={
-          routeMode && !pdfMode
-            ? () => setMiss('Not a printed mark of this size: click one of the circled marks.')
-            : undefined
+          pdfMode
+            ? () => setMiss('Move closer to the printed stroke and click again.')
+            : routeMode
+              ? () => setMiss('Not a printed mark of this size: click one of the circled marks.')
+              : undefined
         }
         onDrag={
           // in the window a drag moves the picture (owner, 8 Dec)

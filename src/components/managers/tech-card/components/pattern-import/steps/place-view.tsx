@@ -506,6 +506,7 @@ export function PlaceWindow({
         {p && c && ring ? (
           <CornerReview
             key={p.key}
+            displaySize={p.size}
             api={api}
             candidate={c}
             {...(p.issue
@@ -549,7 +550,7 @@ export function PlaceWindow({
             <Text size='micro' component='p'>
               {drawing
                 ? unclassified
-                  ? `Choose the printed stroke for size ${p?.size ?? ''}. Start on the cut, click its turns, then rejoin the cut. Review the blue line before saving. ⌘Z undoes a point; Esc leaves.`
+                  ? `Hover over the print to highlight a stroke. Click where it meets the red cut to select it and start your line. Click the turn, then rejoin the cut.`
                   : `Click the printed marks of size ${p?.size ?? ''} on either side of the place. ⌘Z undoes a point; Esc leaves.`
                 : blue
                   ? 'Which line would you cut?'
