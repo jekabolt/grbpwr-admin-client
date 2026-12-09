@@ -15,7 +15,7 @@ import {
   type LeftItem,
 } from './pieces-left';
 import { decidedWords } from './place-view';
-import { LeftClosedNote, undoClosed, useLeftClosed } from './left-closed';
+import { nextAfter, undoClosed, useLeftClosed } from './left-closed';
 import { WrittenStack, writtenRows } from './written-stack';
 import { bridgeResult } from './bridge-result';
 import { SizesApart, apartRows } from './sizes-apart';
@@ -610,6 +610,7 @@ export function PiecesStep({
   const [placeIdx, setPlaceIdx] = useState(0);
   // stage 3: the panel a «left» card shows while the operator weighs one action (left-panels.tsx)
   // item (d): the list of every size that can take a neighbour size's shape, in place of «left»
+  const [drawer, setDrawer] = useState<'decisions' | 'pieces' | 'excluded' | null>(null);
   const [shapesAll, setShapesAll] = useState(false);
   const [leftPanel, setLeftPanel] = useState<
     | { kind: 'shape'; key: string; pred: PtMm[]; m: ShapeMeasure }
@@ -737,7 +738,7 @@ export function PiecesStep({
 
   /** Every tool on the toolbar, not only the ones the selected region's problem needs. */
   /** The closed regions' list, opened by hand (a closed region picked on the sheet opens it too). */
-  const [closedOpen, setClosedOpen] = useState(true);
+
   /** A2: the set-aside group opened in the list, and the outline the sheet zooms to. */
   const [asideOpen, setAsideOpen] = useState<string | null>(null);
   const [pickedAside, setAsideAt] = useState<SetAside | null>(null);
@@ -1513,11 +1514,24 @@ export function PiecesStep({
     setHint('split into two parts');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [out, session.busy, inputs.edits]);
-  // a new question closes the pieces list: while one is open, the card is the only thing to read
+  const advanced = useRef<typeof leftClosed.closed>(null);
   useEffect(() => {
-    setClosedOpen(!active?.key);
-  }, [active?.key]);
-
+    const closed = leftClosed.closed;
+    if (!closed || closed === advanced.current || session.busy) return;
+    advanced.current = closed;
+    if (seen.notJoined || seen.applied?.hosts?.some(id => families.find(f => f.seed === id)?.candidates.some(c => c.mergeOpen?.headClosed))) return;
+    const next = nextAfter(leftNow, closed.seed);
+    setLeftOpen(next?.key ?? null);
+    setLeftPanel(null);
+    setPlaceIdx(0);
+    setLooking(next && lookFirst(next.candidate) ? next.key : null);
+    if (next) {
+      setActiveKey(null);
+      setSel(next.family.seed);
+      setRank(next.candidate.rank);
+      setZoomTo({seed:next.family.seed, rank:next.candidate.rank, at:rowPlace(next.candidate).places[0]});
+    }
+  }, [leftClosed.closed, session.busy, leftNow, families, seen]);
   // the set-aside quiz answers not sent yet go out when the step closes (left mid-quiz)
   // the quiz's answers not sent yet: the footer's primary sends them (leaving the step), never an
   // unmount (the shell unmounts the step on every run)
