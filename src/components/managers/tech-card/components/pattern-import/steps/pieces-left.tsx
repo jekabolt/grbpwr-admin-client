@@ -416,8 +416,10 @@ export function PiecesPlaceWindow({
   size,
   onBack,
   initialPlace,
+  statusLine,
   initialIndex = 0,
 }: {
+  statusLine?: ReactNode;
   initialIndex?: number;
   initialPlace?: PlaceView;
   api: ImportSessionApi;
@@ -431,6 +433,7 @@ export function PiecesPlaceWindow({
   const send = (edits: PieceEdit[]) => void api.dispatch({ type: 'piece-edits', edits });
   return (
     <PlaceWindow
+      statusLine={statusLine}
       api={api}
       places={places}
       index={Math.max(0, Math.min(index, places.length - 1))}

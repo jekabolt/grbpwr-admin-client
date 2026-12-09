@@ -741,6 +741,7 @@ export function PiecesStep({
 
   /** A2: the set-aside group opened in the list, and the outline the sheet zooms to. */
   const [asideOpen, setAsideOpen] = useState<string | null>(null);
+  const restoreBefore = useRef<typeof inputs | null>(null);
   const [pickedAside, setAsideAt] = useState<SetAside | null>(null);
   const [zoomToAside, setZoomToAside] = useState(false);
   const asideAt = pickedAside && out?.setAside?.find((a) => a.id === pickedAside.id);
@@ -1747,12 +1748,13 @@ export function PiecesStep({
             : ASIDE_WORD[a.reason];
   const restoreOutline = async (a: SetAside) => {
     setAsideAt(null);
+    restoreBefore.current = inputs;
     const result = await api.promoteAsides([a.id]);
     const seed = result?.seeds[a.id];
     seen.restoreNotice =
       seed == null
         ? result?.skipped[0]?.why || 'Could not restore this outline.'
-        : 'Piece restored.';
+        : `Outline ${a.id} restored as a piece.`;
     if (seed != null) setSel(seed);
     bump((n) => n + 1);
   };
@@ -2764,6 +2766,29 @@ export function PiecesStep({
   };
   /** The quiet line of the last answer that covered several edits (or was given for you). */
   const appliedNow = seen.applied && inputs.edits.length === seen.applied.at ? seen.applied : null;
+  const closed = leftClosed.closed;
+  const revertClosed = closed && undoClosed(api, closed);
+  const restored = !!restoreBefore.current && restoreBefore.current === api.undoBeforeInputs && api.canUndo;
+  const undoResult = () => {
+    if (restored) {
+      seen.restoreNotice = '';
+      restoreBefore.current = null;
+      api.undo();
+    } else if (appliedNow) undoApplied();
+    else if (closed && revertClosed) {
+      setLooking(null);
+      setLeftOpen(closed.key);
+      jump({seed:closed.seed, rank:closed.rank});
+      leftClosed.clear();
+      revertClosed();
+    } else if (lastEdit) {
+      const prefix = inputs.edits.slice(0,-1);
+      const old = redoRef.current;
+      const chained = old && old.base.length === inputs.edits.length && old.base.every((e,i)=>e===inputs.edits[i]);
+      redoRef.current = {base:prefix, stack:[...(chained ? old.stack : []),lastEdit]};
+      void api.editPieces('undo');
+    } else if (api.canUndo) api.undo();
+  };
   keyUndo.current = (redo) => {
     if (session.busy) return;
     const edits = inputs.edits;
@@ -2797,18 +2822,7 @@ export function PiecesStep({
       setHint('Undone: the last point');
       return;
     }
-    if (appliedNow) {
-      redoRef.current = null;
-      undoApplied();
-      setHint(`Undone: ${appliedNow.text}`);
-      return;
-    }
-    if (!last) return;
-    const r = redoRef.current;
-    const chained = !!r && r.base.length === edits.length && r.base.every((e, i) => e === edits[i]);
-    redoRef.current = { base: edits.slice(0, -1), stack: [...(chained ? r!.stack : []), last] };
-    void api.editPieces('undo');
-    setHint(`Undone: ${undoWords(last, labelOf)}`);
+    undoResult();
   };
   /**
    * Two pieces touch, one region: its picture (each part its own fill, the edge they share heavy),
@@ -3555,6 +3569,21 @@ export function PiecesStep({
     active?.kind === 'region' &&
     !activeTouch &&
     left.some((it) => it.family.seed === active.seed);
+  const joinAlert = appliedNow?.hosts?.some(id => families.some(f => f.seed===id && joinOpened(f).opened));
+  const resultText = restored ? seen.restoreNotice : appliedNow ? appliedNow.text :
+    closed && revertClosed ? `Closed: ${leftName(closed.seed)} · size ${labelOf(closed.rank)}` :
+    savedOutline ? `Outline saved · size ${savedOutline.size}` : lastEdit ? undoWords(lastEdit,labelOf) :
+    api.canUndo ? 'Last change on Pieces' : '';
+  const statusLine = <div className="flex flex-col gap-1 empty:hidden" aria-live="polite">
+    {seen.notJoined && <Text component="p" size="micro" className="text-error" role="alert" data-testid="not-joined">{seen.notJoined}</Text>}
+    {joinAlert && appliedNow?.hosts && <JoinOpenedNote families={families.filter(f=>appliedNow.hosts!.includes(f.seed))} of={joinOpened} nameOf={nameOf}/>}
+    {resultText && <div className="flex flex-wrap items-center justify-between gap-1 border-y border-hairline px-2 py-1">
+      <Text size="micro" component="span">{resultText}</Text>
+      <Button variant="underline" size="xs" disabled={!!session.busy} title={editsLine} onClick={undoResult} data-testid="pieces-undo">Undo ⌘Z</Button>
+    </div>}
+    {typeof hint === 'string' && <Text component="p" size="micro">{hint}</Text>}
+    {seen.restoreNotice && !restored && !seen.restoreNotice.endsWith('restored as a piece.') && <Text component="p" size="micro" role="alert">{seen.restoreNotice}</Text>}
+  </div>;
   const lookingAt = looking ? left.find((it) => it.key === looking) : undefined;
   if (targetWindow && target && selected && selectedSize) {
     const place = targetPlace(
@@ -3579,6 +3608,7 @@ export function PiecesStep({
   if (lookingAt)
     return (
       <PiecesPlaceWindow
+        statusLine={statusLine}
         key={lookingAt.key}
         api={api}
         item={lookingAt}
@@ -4581,6 +4611,7 @@ export function PiecesStep({
             <PiecesLeft
               api={api}
               items={left}
+              status={statusLine}
               nameOf={leftName}
               labelOf={labelOf}
               selected={leftOpen ?? null}
@@ -4588,7 +4619,6 @@ export function PiecesStep({
               panelOf={panelOf}
               placeOf={placeOf}
               onSelect={(it) => {
-                leftClosed.clear();
                 // a row the autopilot left open, whose window was not opened yet, opens it on the
                 // click instead of folding (6f, Leah 8 Dec)
                 const firstLook = lookFirst(it.candidate) && !lookedAt.current.has(it.key);
@@ -5229,64 +5259,6 @@ export function PiecesStep({
             </Fold>
           )}
 
-          {(inputs.edits.length > 0 || hint || appliedNow || seen.notJoined) && (
-            <div className='mt-2 flex flex-wrap items-center gap-2'>
-              {appliedNow && (
-                <Text size='micro' variant='label' component='span' data-touch-applied>
-                  {appliedNow.text}
-                  {appliedNow.hosts ? joinedSizes(appliedNow.hosts) : ''} ·
-                </Text>
-              )}
-              {seen.notJoined && (
-                <Text
-                  size='micro'
-                  component='span'
-                  role='alert'
-                  className='font-bold'
-                  data-testid='not-joined'
-                >
-                  {seen.notJoined}
-                </Text>
-              )}
-              {appliedNow?.hosts && (
-                <JoinOpenedNote
-                  families={families.filter((f) => appliedNow.hosts!.includes(f.seed))}
-                  of={joinOpened}
-                  nameOf={nameOf}
-                />
-              )}
-              {savedOutline && !appliedNow && (
-                <Text size='micro' component='span' role='status'>
-                  Outline saved · Size {savedOutline.size}
-                </Text>
-              )}
-              {(inputs.edits.length > 0 || appliedNow) && (
-                <Button
-                  variant='underline'
-                  size='xs'
-                  className='text-labelColor hover:text-textColor'
-                  disabled={!!session.busy}
-                  title={editsLine}
-                  onClick={() => (appliedNow ? undoApplied() : void api.editPieces('undo'))}
-                  data-testid='pieces-undo'
-                >
-                  {savedOutline && !appliedNow
-                    ? 'Undo'
-                    : `undo: ${
-                        appliedNow
-                          ? appliedNow.text
-                          : undoWords(inputs.edits[inputs.edits.length - 1], labelOf)
-                      }`}
-                </Button>
-              )}
-              {typeof hint === 'string' && (
-                <Text size='micro' variant='label' component='span'>
-                  {hint}
-                </Text>
-              )}
-            </div>
-          )}
-
           {selected && (
             <DebugFold label={`region ${markOf.get(selected.seed)} · diagnostics`}>
               {/* a refused size has no outline: no area, no coverage, no growth (copy 6) */}
@@ -5331,24 +5303,6 @@ export function PiecesStep({
                 }
               />
             </DebugFold>
-          )}
-          {seen.restoreNotice && (
-            <Text size='micro' component='p' role='status'>
-              {seen.restoreNotice}
-            </Text>
-          )}
-          {api.canUndo && (
-            <Button
-              variant='underline'
-              size='xs'
-              disabled={!!session.busy}
-              onClick={() => {
-                seen.restoreNotice = '';
-                api.undo();
-              }}
-            >
-              Undo last change
-            </Button>
           )}
           {asideGroups.length > 0 && (
             <Fold

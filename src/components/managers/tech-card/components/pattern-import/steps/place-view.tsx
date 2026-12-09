@@ -385,6 +385,7 @@ export function PlaceWindow({
   commit,
   left,
   backLabel = 'back to all spots',
+  statusLine,
   startDrawing = false,
 }: {
   api: ImportSessionApi;
@@ -398,6 +399,7 @@ export function PlaceWindow({
   left?: React.ReactNode;
   backLabel?: string;
   /** Opens on «Neither — draw it myself» (a size Check holds with no measured place). */
+  statusLine?: React.ReactNode;
   startDrawing?: boolean;
   /** No longer shown (place-panel mockup: the step's footer already says it); kept for callers. */
   ifNothing?: string;
@@ -589,6 +591,7 @@ export function PlaceWindow({
             {drawing ? 'Leave without saving' : 'Neither — draw it myself'}
           </Button>
         </span>
+        {!drawing && statusLine}
         {/* the editor's refusals and its saved line are portalled here */}
         <span className='flex flex-col gap-2'>
           <div ref={setSlot} data-place-tools='' className='contents' />

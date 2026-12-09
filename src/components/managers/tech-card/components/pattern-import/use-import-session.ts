@@ -3161,6 +3161,7 @@ export function useImportSession(deps: {
       if (!move.current) pushUndo(before, true);
     },
     /** Details B (3): the operator's last answer on this step can be taken back (Cmd+Z). */
+    undoBeforeInputs: undoStack.current.at(-1)?.inputs,
     canUndo: undoN >= 0 && undoStack.current.at(-1)?.session.step === session.step,
     undo: () => undoLast(sRef.current.step),
     /**
