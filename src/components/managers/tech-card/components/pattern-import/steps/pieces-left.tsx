@@ -14,7 +14,6 @@ import {
 } from 'lib/pattern-import/pieces/accept-outline';
 import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
 import { exportedRanks, type ImportSessionApi } from '../use-import-session';
-import { plural } from '../stages';
 import { Fold } from '../ui-bits';
 import { PlaceWindow, type PlaceView } from './place-view';
 import { leakReason, outlineLocations, outlineReason, remarkLines } from './outline-reasons';
@@ -210,7 +209,17 @@ function Tool({ a, busy }: { a: LeftAction; busy: boolean }) {
 }
 
 export function PiecesLeft({
-  api, items, nameOf, labelOf, selected, onSelect, onLook, actionsOf, panelOf, placeOf, status,
+  api,
+  items,
+  nameOf,
+  labelOf,
+  selected,
+  onSelect,
+  onLook,
+  actionsOf,
+  panelOf,
+  placeOf,
+  status,
 }: {
   api: ImportSessionApi;
   items: readonly LeftItem[];
@@ -224,23 +233,66 @@ export function PiecesLeft({
   placeOf?: (it: LeftItem) => ReactNode;
   status?: ReactNode;
 }) {
-  const current = items.find(it => it.key === selected);
+  const current = items.find((it) => it.key === selected);
   if (!items.length) return <>{status}</>;
-  return <div data-testid="pieces-left">
-    {current && <div className="px-2 py-2">
-      <Text size="micro" variant="label" component="p">{nameOf(current.family.seed)} · size {labelOf(current.candidate.rank)}</Text>
-      <LeftAsk it={current} busy={!!api.session.busy} labelOf={labelOf} onLook={onLook}
-        actions={actionsOf?.(current) ?? []} panel={panelOf?.(current)} place={placeOf?.(current)} />
-    </div>}
-    {status}
-    <ul className="divide-y divide-hairline">{leftGroups(items).map(group => {
-      const first=group[0];
-      return <li key={first.family.seed} data-left-piece={first.family.seed} data-left-key={first.key} className="flex items-center justify-between gap-2 px-2 py-1">
-        <Button variant="simpleReverse" size="xs" className="min-w-0 whitespace-normal !text-left" onClick={()=>onSelect(first)}>{nameOf(first.family.seed)}</Button>
-        <ChipRow>{group.map(it=><Chip key={it.key} tone="error" dashed selected={it.key===selected} pressed={it.key===selected} data-testid={`left-size-${labelOf(it.candidate.rank)}`} onClick={()=>onSelect(it)}>{labelOf(it.candidate.rank)}</Chip>)}</ChipRow>
-      </li>;
-    })}</ul>
-  </div>;
+  return (
+    <div data-testid='pieces-left'>
+      {current && (
+        <div className='px-2 py-2'>
+          <Text size='micro' variant='label' component='p'>
+            {nameOf(current.family.seed)} · size {labelOf(current.candidate.rank)}
+          </Text>
+          <LeftAsk
+            it={current}
+            busy={!!api.session.busy}
+            labelOf={labelOf}
+            onLook={onLook}
+            actions={actionsOf?.(current) ?? []}
+            panel={panelOf?.(current)}
+            place={placeOf?.(current)}
+          />
+        </div>
+      )}
+      {status}
+      <ul className='divide-y divide-hairline'>
+        {leftGroups(items).map((group) => {
+          const first = group[0];
+          return (
+            <li
+              key={first.family.seed}
+              data-left-piece={first.family.seed}
+              data-left-key={first.key}
+              className='flex items-center justify-between gap-2 px-2 py-1'
+            >
+              <Button
+                variant='simpleReverse'
+                size='xs'
+                className='min-w-0 whitespace-normal !text-left'
+                onClick={() => onSelect(first)}
+              >
+                {nameOf(first.family.seed)}
+              </Button>
+              <ChipRow>
+                {group.map((it) => (
+                  <Chip
+                    key={it.key}
+                    tone='error'
+                    dashed
+                    selected={it.key === selected}
+                    pressed={it.key === selected}
+                    data-testid={`left-size-${labelOf(it.candidate.rank)}`}
+                    onClick={() => onSelect(it)}
+                  >
+                    {labelOf(it.candidate.rank)}
+                  </Chip>
+                ))}
+              </ChipRow>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 const hasOutline = (c: PieceCandidate) => !!(placeOutline(c) ?? c.operatorSection ?? c.cornerBase);

@@ -1078,12 +1078,12 @@ function CornerEditor({
           primarySlot,
         )}
       {(pdfMode || (windowed && (target || swatch))) && (
-        <div className='flex flex-wrap items-center gap-2 text-xs'>
+        <div className='flex flex-wrap items-center gap-2 text-small'>
           {target && (
             <span className='inline-flex items-center gap-2' data-testid='target-print-label'>
               {target.assigned.length ? (
                 <>
-                  <span className='inline-block w-5' style={{ borderTop: '4px solid #0f7a34' }} />
+                  <span className='inline-block w-5 border-t-4 border-success' />
                   Target stroke · size {sizeLabel}
                 </>
               ) : (

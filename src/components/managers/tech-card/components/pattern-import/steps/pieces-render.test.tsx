@@ -127,6 +127,11 @@ describe('pieces step render', () => {
     const leak = withLeak(true);
     expect(leak).toContain('data-testid="pieces-left"');
     expect(leak).not.toContain('data-ask-zone');
-    expect(withLeak(false)).not.toContain('data-testid="pieces-left"');
+    expect(leak.match(/data-testid="left-size-/g)).toHaveLength(1);
+    expect(leak).not.toContain('Nothing is left on this step.');
+    const complete = withLeak(false);
+    expect(complete).not.toContain('data-testid="pieces-left"');
+    expect(complete).toContain('Nothing is left on this step.');
+    expect(complete).toContain('Continue');
   });
 });

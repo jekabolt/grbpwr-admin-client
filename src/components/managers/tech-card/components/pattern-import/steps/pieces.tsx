@@ -8,6 +8,7 @@ import {
   PiecesLeft,
   PiecesPlaceWindow,
   targetPlace,
+  leftGroups,
   lookFirst,
   piecesLeft,
   undoWords,
@@ -30,37 +31,22 @@ import type {
   PieceEdit,
   PieceFamily,
   PtMm,
-  Seed,
   SeedId,
   SetAside,
   StageIO,
   VariantMark,
 } from 'lib/pattern-import/types';
 import { PATIMPORT, SLIVER_MM } from 'lib/pattern-import/types';
-import {
-  Button,
-  Chip,
-  ChipRow,
-  FoldCaret,
-  GroupLabel,
-  HeaderWarnings,
-  Row,
-  Text,
-  EmptyCell,
-} from 'ui';
-import { bboxOf } from 'lib/pattern-import/pieces/geom';
+import { Button, Chip, ChipRow, FoldCaret, GroupLabel, HeaderWarnings, Text } from 'ui';
 import { sheetAnswerEdits, sheetQuestion } from 'lib/pattern-import/pieces/sheets';
 import { cn } from 'lib/utility';
 import { SHEET_INK, SheetViewport, f32Attr, inside, ptsAttr, vy } from '../sheet-viewport';
 import type { ImportSessionApi } from '../use-import-session';
 import { exportedRanks, variantsOf } from '../use-import-session';
 import {
-  DebugFold,
-  Fold,
   Panel,
   SplitStage,
   ask,
-  fmtMm,
   fmtPct,
   useAnsweredAndGo,
   useAutoAnswer,
@@ -183,13 +169,6 @@ const OUTCOME: Record<FillOutcome, { word: string; tone: 'ok' | 'warn' | 'attent
 };
 
 /** Where a seed came from, as the regions list says it (A2: 'face' = a closed outline). */
-const SEED_WORD: Record<Seed['origin'], string> = {
-  text: 'number on the sheet',
-  click: 'clicked',
-  ai: 'AI',
-  face: 'closed outline',
-};
-
 /** A2: why a closed outline was set aside (D3: shown, one click from a piece). */
 const ASIDE_WORD: Record<SetAside['reason'], string> = {
   sheet: 'a border round the whole sheet',
@@ -452,19 +431,6 @@ const askable = (a: SetAside) => {
   const boxArea = (a.box.maxX - a.box.minX) * (a.box.maxY - a.box.minY);
   return !(a.areaMm2 > 0 && boxArea > 0 && a.areaMm2 / boxArea < 0.1);
 };
-/** Proven no-piece reasons: asked last, after the outlines that could be a piece. */
-const ASIDE_JUNK = new Set<string>([
-  'sheet',
-  'tile-frame',
-  'test-square',
-  'legend',
-  'table',
-  'logo',
-  'background',
-  'code-text',
-  'by-measure',
-]);
-
 /** An answer of the set-aside quiz, kept until the quiz is sent. */
 type AsideAnswer = 'yes' | 'no' | { join: number };
 
@@ -513,6 +479,8 @@ export function PiecesStep({
     /** «yes — all right» on the set-aside check. */
     asideOk: false,
     restoreNotice: '',
+    restoreBefore: null as typeof inputs | null,
+    restoredId: null as number | null,
     /** Outlines brought back from the set-aside check: aside id → the piece it became. */
     promoted: new Map<number, { aside: SetAside; seed: number }>(),
     /** Every set-aside outline the quiz has shown (aside id → it): a repeated batch is adopted. */
@@ -627,7 +595,6 @@ export function PiecesStep({
   const [penLooks, setPenLooks] = useState<{ all: PenOut; piece: PenOut | null }[]>([]);
   const [looking, setLooking] = useState<string | null>(null);
   // the rows whose place window was opened from the list (a second click folds those only)
-  const lookedAt = useRef(new Set<string>());
   useEffect(() => {
     if (leftOpen !== undefined) return;
     const first = piecesLeft(session)[0];
@@ -741,8 +708,7 @@ export function PiecesStep({
 
   /** A2: the set-aside group opened in the list, and the outline the sheet zooms to. */
   const [asideOpen, setAsideOpen] = useState<string | null>(null);
-  const restoreBefore = useRef<typeof inputs | null>(null);
-  const [showExcluded,setShowExcluded]=useState(false);
+  const [showExcluded, setShowExcluded] = useState(false);
   const [pickedAside, setAsideAt] = useState<SetAside | null>(null);
   const [zoomToAside, setZoomToAside] = useState(false);
   const asideAt = pickedAside && out?.setAside?.find((a) => a.id === pickedAside.id);
@@ -1299,7 +1265,6 @@ export function PiecesStep({
   const cardsLeft = quizCards.filter((c) => !cardDone(c));
   /** Every outline the quiz asks about (one by one or in a group). */
   const quiz = quizCards.flatMap(cardItems);
-  const quizLeft = quiz.filter((it) => !seen.asideDone.includes(it.a.id));
 
   // ── THE GUIDE: every open question in the footer's order; one is on the card at a time ──
   const openProblems: Problem[] = [
@@ -1521,7 +1486,13 @@ export function PiecesStep({
     const closed = leftClosed.closed;
     if (!closed || closed === advanced.current || session.busy) return;
     advanced.current = closed;
-    if (seen.notJoined || seen.applied?.hosts?.some(id => families.find(f => f.seed === id)?.candidates.some(c => c.mergeOpen?.headClosed))) return;
+    if (
+      seen.notJoined ||
+      seen.applied?.hosts?.some((id) =>
+        families.find((f) => f.seed === id)?.candidates.some((c) => c.mergeOpen?.headClosed),
+      )
+    )
+      return;
     const next = nextAfter(leftNow, closed.seed);
     setLeftOpen(next?.key ?? null);
     setLeftPanel(null);
@@ -1531,7 +1502,11 @@ export function PiecesStep({
       setActiveKey(null);
       setSel(next.family.seed);
       setRank(next.candidate.rank);
-      setZoomTo({seed:next.family.seed, rank:next.candidate.rank, at:rowPlace(next.candidate).places[0]});
+      setZoomTo({
+        seed: next.family.seed,
+        rank: next.candidate.rank,
+        at: rowPlace(next.candidate).places[0],
+      });
     }
   }, [leftClosed.closed, session.busy, leftNow, families, seen]);
   // the set-aside quiz answers not sent yet go out when the step closes (left mid-quiz)
@@ -1691,11 +1666,19 @@ export function PiecesStep({
   );
   const selectedSize = selected?.candidates.find((c) => c.rank === rank);
   const derivedSizes = selected?.candidates.filter((c) => c.adjacentGrade) ?? [];
-  const heldSizes =
-    selected?.candidates.filter(
-      // 5a (b9 (a)): a size the operator decided is not «to check» any more
-      (c) => !c.adjacentGrade && !decidedWords(c) && (c.cornerBase || c.guard?.status === 'held'),
-    ) ?? [];
+  const reviewSizes = families.flatMap((family) =>
+    family.candidates
+      .filter(
+        (c) =>
+          isExp(c.rank) &&
+          !family.sharedOutline &&
+          !waitsForOperator(c, family) &&
+          !c.adjacentGrade &&
+          !decidedWords(c) &&
+          (c.cornerBase || c.guard?.status === 'held'),
+      )
+      .map((candidate) => ({ family, candidate, key: `${family.seed}/${candidate.rank}` })),
+  );
   const refusedSel = !!selected && cand(selected).outcome === 'refused';
   // the drawn stretch ends with its tool (Esc, another tool, an answer)
   if (tool !== 'bridge' && bridgeAt) setBridgeAt(null);
@@ -1749,14 +1732,18 @@ export function PiecesStep({
             : ASIDE_WORD[a.reason];
   const restoreOutline = async (a: SetAside) => {
     setAsideAt(null);
-    restoreBefore.current = inputs;
+    seen.restoreBefore = inputs;
     const result = await api.promoteAsides([a.id]);
     const seed = result?.seeds[a.id];
     seen.restoreNotice =
       seed == null
         ? result?.skipped[0]?.why || 'Could not restore this outline.'
         : `Outline ${a.id} restored as a piece.`;
-    if (seed != null) setSel(seed);
+    if (seed != null) {
+      seen.restoredId = a.id;
+      setLeftOpen(null);
+      setSel(seed);
+    }
     bump((n) => n + 1);
   };
 
@@ -2195,20 +2182,6 @@ export function PiecesStep({
         )}
       </div>
     );
-  };
-  /** «applied to sizes 8, 10, 12»: where the joined pieces now close (the merge is per number). */
-  const joinedSizes = (hosts: number[]) => {
-    const z = [
-      ...new Set(
-        families
-          .filter((f) => hosts.includes(f.seed))
-          .flatMap((f) => f.candidates)
-          .filter((c) => isExp(c.rank) && c.outcome === 'closed')
-          .sort((a, b) => a.rank - b.rank)
-          .map((c) => sizeLabel(c.rank)),
-      ),
-    ];
-    return z.length > 1 ? ` · applied to sizes ${z.join(', ')}` : '';
   };
   /** What a join did to the piece's sizes: those it opened (closed before), before / after. */
   const joinOpened = (f: PieceFamily) => {
@@ -2737,21 +2710,6 @@ export function PiecesStep({
   };
   const wordOf = (a: SetAside) =>
     ASIDE_SHORT[asideKey(a) === 'size-copy?' ? 'size-copy?' : a.reason] ?? 'left out';
-  /** A brought-back outline left out again comes back only by undoing that last step. */
-  const canToggle = (it: AsideItem) =>
-    it.seed == null || it.picked || (lastEdit?.kind === 'not-a-piece' && lastEdit.seed === it.seed);
-  const toggleAside = (it: AsideItem): Promise<unknown> | undefined => {
-    if (it.seed == null) {
-      const a = it.a;
-      return api.promoteAside(a).then((id) => {
-        if (id == null) return;
-        seen.promoted.set(a.id, { aside: a, seed: id });
-        bump((n) => n + 1);
-      });
-    } else if (it.picked) return api.editPieces({ kind: 'not-a-piece', seed: it.seed });
-    else if (canToggle(it)) return api.editPieces('undo');
-    return undefined;
-  };
   const hotAside =
     hot?.kind === 'aside' ? asideItems.find((it) => it.a.id === hot.id)?.a : undefined;
   const hotFam = hot?.kind === 'piece' ? families.find((f) => f.seed === hot.seed) : undefined;
@@ -2769,24 +2727,37 @@ export function PiecesStep({
   const appliedNow = seen.applied && inputs.edits.length === seen.applied.at ? seen.applied : null;
   const closed = leftClosed.closed;
   const revertClosed = closed && undoClosed(api, closed);
-  const restored = !!restoreBefore.current && restoreBefore.current === api.undoBeforeInputs && api.canUndo;
+  const restored =
+    !!seen.restoreBefore && seen.restoreBefore === api.undoBeforeInputs && api.canUndo;
+  const sessionMove = api.canUndo && api.undoBeforeInputs?.edits === inputs.edits;
   const undoResult = () => {
     if (restored) {
       seen.restoreNotice = '';
-      restoreBefore.current = null;
+      seen.restoredId = null;
+      seen.restoreBefore = null;
       api.undo();
     } else if (appliedNow) undoApplied();
     else if (closed && revertClosed) {
       setLooking(null);
       setLeftOpen(closed.key);
-      jump({seed:closed.seed, rank:closed.rank});
+      jump({ seed: closed.seed, rank: closed.rank });
       leftClosed.clear();
+      if (closed.before.every((edit, i) => closed.after[i] === edit)) {
+        redoRef.current = {
+          base: closed.before,
+          stack: closed.after.slice(closed.before.length).reverse(),
+        };
+      }
       revertClosed();
-    } else if (lastEdit) {
-      const prefix = inputs.edits.slice(0,-1);
+    } else if (sessionMove) api.undo();
+    else if (lastEdit) {
+      const prefix = inputs.edits.slice(0, -1);
       const old = redoRef.current;
-      const chained = old && old.base.length === inputs.edits.length && old.base.every((e,i)=>e===inputs.edits[i]);
-      redoRef.current = {base:prefix, stack:[...(chained ? old.stack : []),lastEdit]};
+      const chained =
+        old &&
+        old.base.length === inputs.edits.length &&
+        old.base.every((e, i) => e === inputs.edits[i]);
+      redoRef.current = { base: prefix, stack: [...(chained ? old.stack : []), lastEdit] };
       void api.editPieces('undo');
     } else if (api.canUndo) api.undo();
   };
@@ -2916,12 +2887,12 @@ export function PiecesStep({
               key={s}
               selected={s === dropSeed}
               data-suggested={s === dropSeed ? 'true' : undefined}
-              aria-label={`${nameOf(s)} isn't a piece`}
+              aria-label={`${nameOf(s)} isn&apos;t a piece`}
               title={`part ${nameOf(s)} is a label or a mark: drop it`}
               disabled={!!session.busy}
               onClick={() => answerTouch([g], () => s)}
             >
-              {nameOf(s)} isn't a piece
+              {nameOf(s)} isn&apos;t a piece
             </Chip>
           ))}
         </ChipRow>
@@ -3570,39 +3541,146 @@ export function PiecesStep({
     active?.kind === 'region' &&
     !activeTouch &&
     left.some((it) => it.family.seed === active.seed);
-  const joinAlert = appliedNow?.hosts?.some(id => families.some(f => f.seed===id && joinOpened(f).opened));
-  const resultText = restored ? seen.restoreNotice : appliedNow ? appliedNow.text :
-    closed && revertClosed ? `Closed: ${leftName(closed.seed)} · size ${labelOf(closed.rank)}` :
-    savedOutline ? `Outline saved · size ${savedOutline.size}` : lastEdit ? undoWords(lastEdit,labelOf) :
-    api.canUndo ? 'Last change on Pieces' : '';
-  const statusLine = <div className="flex flex-col gap-1 empty:hidden" aria-live="polite">
-    {seen.notJoined && <Text component="p" size="micro" className="text-error" role="alert" data-testid="not-joined">{seen.notJoined}</Text>}
-    {joinAlert && appliedNow?.hosts && <JoinOpenedNote families={families.filter(f=>appliedNow.hosts!.includes(f.seed))} of={joinOpened} nameOf={nameOf}/>}
-    {resultText && <div className="flex flex-wrap items-center justify-between gap-1 border-y border-hairline px-2 py-1">
-      <Text size="micro" component="span">{resultText}</Text>
-      <Button variant="underline" size="xs" disabled={!!session.busy} title={editsLine} onClick={undoResult} data-testid="pieces-undo">Undo ⌘Z</Button>
-    </div>}
-    {typeof hint === 'string' && <Text component="p" size="micro">{hint}</Text>}
-    {seen.restoreNotice && !restored && !seen.restoreNotice.endsWith('restored as a piece.') && <Text component="p" size="micro" role="alert">{seen.restoreNotice}</Text>}
-  </div>;
+  const joinAlert = appliedNow?.hosts?.some((id) =>
+    families.some((f) => f.seed === id && joinOpened(f).opened),
+  );
+  const pendingCheck = closed && reviewSizes.some((it) => it.key === closed.key);
+  const resultText = restored
+    ? seen.restoreNotice
+    : appliedNow
+      ? appliedNow.text
+      : closed && revertClosed
+        ? `Outline closed · ${leftName(closed.seed)} · size ${labelOf(closed.rank)}${pendingCheck ? ' · review pending' : ''}`
+        : savedOutline
+          ? `Outline saved · size ${savedOutline.size}`
+          : sessionMove
+            ? 'Last change on Pieces'
+            : lastEdit
+              ? undoWords(lastEdit, labelOf)
+              : api.canUndo
+                ? 'Last change on Pieces'
+                : '';
+  const statusLine = (
+    <div className='flex flex-col gap-1 empty:hidden' aria-live='polite'>
+      {seen.notJoined && (
+        <Text
+          component='p'
+          size='micro'
+          className='text-error'
+          role='alert'
+          data-testid='not-joined'
+        >
+          {seen.notJoined}
+        </Text>
+      )}
+      {joinAlert && appliedNow?.hosts && (
+        <JoinOpenedNote
+          families={families.filter((f) => appliedNow.hosts!.includes(f.seed))}
+          of={joinOpened}
+          nameOf={nameOf}
+        />
+      )}
+      {resultText && (
+        <div className='flex flex-wrap items-center justify-between gap-1 border-y border-hairline px-2 py-1'>
+          <Text size='micro' component='span'>
+            {resultText}
+          </Text>
+          <Button
+            variant='underline'
+            size='xs'
+            disabled={!!session.busy}
+            title={editsLine}
+            onClick={undoResult}
+            data-testid='pieces-undo'
+          >
+            Undo ⌘Z
+          </Button>
+        </div>
+      )}
+      {typeof hint === 'string' && (
+        <Text component='p' size='micro'>
+          {hint}
+        </Text>
+      )}
+      {seen.restoreNotice && !restored && !seen.restoreNotice.endsWith('restored as a piece.') && (
+        <Text component='p' size='micro' role='alert'>
+          {seen.restoreNotice}
+        </Text>
+      )}
+    </div>
+  );
   const decisions = writtenRows({
-              edits: inputs.edits,
-              // item 6: a size written as drawn is a row of «tell the sizes apart», with its undo
-              asDrawn,
-              keptBy: asDrawnKept,
-              labelOf,
-              nameOf,
-              undoAsDrawn: (r) => void api.editPieces({ kind: 'as-drawn', rank: r, on: false }),
-              // the last answer is the plain undo (its journal line); an earlier one is taken out
-              undoEdit: (e) =>
-                inputs.edits.at(-1) === e
-                  ? void api.editPieces('undo')
-                  : void api.dispatch({
-                      type: 'piece-edits',
-                      edits: inputs.edits.filter((x) => x !== e),
-                    }),
-            });
-  const lookingAt = looking ? left.find((it) => it.key === looking) : undefined;
+    edits: inputs.edits,
+    // item 6: a size written as drawn is a row of «tell the sizes apart», with its undo
+    asDrawn,
+    keptBy: asDrawnKept,
+    labelOf,
+    nameOf,
+    undoAsDrawn: (r) => void api.editPieces({ kind: 'as-drawn', rank: r, on: false }),
+    // the last answer is the plain undo (its journal line); an earlier one is taken out
+    undoEdit: (e) =>
+      inputs.edits.at(-1) === e
+        ? void api.editPieces('undo')
+        : void api.dispatch({
+            type: 'piece-edits',
+            edits: inputs.edits.filter((x) => x !== e),
+          }),
+  });
+  for (const [i, e] of inputs.edits.entries()) {
+    if (
+      e.kind === 'as-drawn' ||
+      e.kind === 'shape-from' ||
+      (e.kind === 'outline-of' && e.from != null)
+    )
+      continue;
+    const scoped = 'seed' in e && e.seed != null;
+    const later = inputs.edits.slice(i + 1);
+    const independent =
+      scoped &&
+      later.every((other) => 'seed' in other && other.seed != null && other.seed !== e.seed);
+    const removable = independent || e === lastEdit;
+    decisions.push({
+      key: `edit-${i}`,
+      text: [scoped ? leftName(e.seed!) : '', undoWords(e, labelOf)].filter(Boolean).join(' · '),
+      testid: 'recorded-decision',
+      undoTestid: 'undo-recorded-decision',
+      undo: removable
+        ? () => {
+            if (e === lastEdit && appliedNow) undoApplied();
+            else if (e === lastEdit) void api.editPieces('undo');
+            else
+              void api.dispatch({
+                type: 'piece-edits',
+                edits: inputs.edits.filter((_, idx) => idx !== i),
+              });
+          }
+        : undefined,
+    });
+  }
+  for (const seed of inputs.clickSeeds) {
+    if (seed.aside == null) continue;
+    decisions.push({
+      key: `restore-${seed.id}`,
+      text: `Outline ${seed.aside} restored as a piece`,
+      testid: 'restore-decision',
+      undoTestid: 'undo-restored-outline',
+      undo: restored && seen.restoredId === seed.aside ? undoResult : undefined,
+    });
+  }
+  const lookingAt = looking
+    ? left.find((it) => it.key === looking) ?? reviewSizes.find((it) => it.key === looking)
+    : undefined;
+  const questions = openProblems.filter(
+    (p) => p.kind !== 'region' || !!p.group || !left.some((it) => it.family.seed === p.seed),
+  );
+  const finished =
+    families.length > 0 &&
+    !left.length &&
+    !reviewSizes.length &&
+    !openProblems.length &&
+    !unchecked.size &&
+    !session.busy;
+
   if (targetWindow && target && selected && selectedSize) {
     const place = targetPlace(
       target,
@@ -3659,7 +3737,17 @@ export function PiecesStep({
             // the operator's own tools: an answer still starts the tool it needs; 5a (b9) every
             // tool in one row, nothing behind «more tools»
             <span className='flex flex-wrap items-center gap-1' data-testid='pieces-tools'>
-              <Button size='xs' variant='underline' aria-pressed={showExcluded} onClick={()=>{setShowExcluded(!showExcluded);pickTool('pan');}}>{showExcluded?'Hide excluded outlines':'Show excluded outlines'}</Button>
+              <Button
+                size='xs'
+                variant='underline'
+                aria-pressed={showExcluded}
+                onClick={() => {
+                  setShowExcluded(!showExcluded);
+                  pickTool('pan');
+                }}
+              >
+                {showExcluded ? 'Hide excluded outlines' : 'Show excluded outlines'}
+              </Button>
               {TOOLS.map(([t, word, title]) => (
                 <Chip
                   quiet
@@ -4418,7 +4506,8 @@ export function PiecesStep({
                         stroke={a === asideAt ? SHEET_INK.blue : SHEET_INK.mut}
                         strokeWidth={unit * (a === asideAt ? 1.8 : 1)}
                         strokeDasharray={`${unit * 3} ${unit * 3}`}
-                        pointerEvents='none'
+                        data-key={showExcluded && tool === 'pan' ? `aside:${a.id}` : undefined}
+                        pointerEvents={showExcluded && tool === 'pan' ? 'stroke' : 'none'}
                       />
                     ))}
                   {out.seeds.map((s0) => {
@@ -4495,7 +4584,11 @@ export function PiecesStep({
       }
       side={
         <Panel
-          title={`Pieces · ${left.length} sizes left`}
+          title={
+            finished
+              ? 'Pieces ✓'
+              : `Pieces · ${plural(left.length, 'size')} left${reviewSizes.length ? ` · ${reviewSizes.length} to check` : ''}`
+          }
           aside={
             /* the grade's open questions: notes behind the header door, not lines in the list */
             <HeaderWarnings
@@ -4507,6 +4600,16 @@ export function PiecesStep({
             />
           }
         >
+          {finished && (
+            <div className='flex flex-col gap-2 p-2'>
+              <Text component='p' size='micro'>
+                Nothing is left on this step.
+              </Text>
+              <Button variant='main' size='sm' onClick={() => void api.next()}>
+                Continue
+              </Button>
+            </div>
+          )}
           {asideAt && (
             <div className='flex items-center justify-between gap-2'>
               <Text size='micro' component='span'>
@@ -4538,216 +4641,71 @@ export function PiecesStep({
               </Button>
             </span>
           )}
-              {selected && selClosed && (
-                <div className='mt-3 flex flex-wrap items-center gap-2'>
-                  <Text size='micro' component='span' className='min-w-0 flex-1'>
-                    {markOf.get(selected.seed)} · {sizesOf(selected)}
-                  </Text>
-                  <Button
-                    variant='secondary'
-                    size='sm'
-                    disabled={!!session.busy}
-                    onClick={() => notAPiece(selected)}
-                  >
-                    not a piece
-                  </Button>
-                  <Button
-                    variant='secondary'
-                    size='sm'
-                    aria-pressed={tool === 'reseed'}
-                    disabled={!!session.busy}
-                    onClick={() => setTool('reseed')}
-                    className={cn(tool === 'reseed' && 'bg-pageBg')}
-                  >
-                    try another spot
-                  </Button>
-                </div>
-              )}
-              {selected &&
-                sharedEdits
-                  .filter((e) => e.seed === selected.seed)
-                  .map((e) => {
-                    const why = sharedBroken(e);
-                    return (
-                      <div
-                        key={e.keys.join('|')}
-                        data-shared-line={e.keys.join('|')}
-                        className='mt-2 flex flex-wrap items-center gap-1'
-                      >
-                        <Text size='micro' variant='label' component='span'>
-                          shared line{why ? ` · ${why}` : ''} · sizes
-                        </Text>
-                        {selected.candidates
-                          .map((c) => c.rank)
-                          .sort((a, b) => a - b)
-                          .map((r) => (
-                            <Chip
-                              quiet
-                              key={r}
-                              selected={e.ranks.includes(r)}
-                              pressed={e.ranks.includes(r)}
-                              disabled={!!session.busy}
-                              onClick={() => void toggleSharedRank(e, r)}
-                            >
-                              {labelOf(r)}
-                            </Chip>
-                          ))}
-                        <Button
-                          variant='underline'
-                          size='xs'
-                          disabled={!!session.busy}
-                          onClick={() => void setEdits(inputs.edits.filter((x) => x !== e))}
-                        >
-                          take back
-                        </Button>
-                      </div>
-                    );
-                  })}
-          <SizesApart
-            rows={apartRows(unchecked, asDrawn, asDrawnKept).filter(r=>r.waiting>0)}
-            labelOf={labelOf}
-            busy={!!session.busy}
-            penOn={leftPanel?.kind === 'pen' && leftPanel.key === SHEET_PEN ? leftPanel.rank : null}
-            onPen={startSheetPen}
-            onAsDrawn={(r, on) => void api.editPieces({ kind: 'as-drawn', rank: r, on })}
-            pen={
-              leftPanel?.kind === 'pen' &&
-              leftPanel.key === SHEET_PEN &&
-              penPanel(leftPanel.rank, null)
-            }
-          />
-          {shapesAll ? (
-            <ShapesAll
-              items={left}
-              version={session.pieces}
-              measure={(it, pred) =>
-                measureShape(pred, inkLines(), otherOutlines(it.family, it.candidate.rank))
-              }
-              edits={inputs.edits}
-              busy={!!session.busy}
-              nameOf={leftName}
-              labelOf={labelOf}
-              current={leftPanel?.kind === 'shape' ? leftPanel.key : null}
-              leftCount={left.length}
-              onShow={(r) => {
-                jump({ seed: r.it.family.seed, rank: r.it.candidate.rank });
-                setSel(r.it.family.seed);
-                setRank(r.it.candidate.rank);
-                setLeftPanel({ kind: 'shape', key: r.it.key, pred: r.pred, m: r.m });
-              }}
-              onTake={(es) => {
-                setLeftPanel(null);
-                void api.editPieces(es);
-              }}
-              onUndo={(taken) => {
-                const tail = inputs.edits.slice(-taken.length);
-                if (tail.length === taken.length && tail.every((e, i) => e === taken[i]))
-                  void api.editPieces({ undo: taken.length });
-                else
-                  void api.dispatch({
-                    type: 'piece-edits',
-                    edits: inputs.edits.filter((e) => !taken.includes(e)),
-                  });
-              }}
-              onClose={() => {
-                setLeftPanel(null);
-                setShapesAll(false);
-              }}
-            />
-          ) : (
-            shapeCount > 1 && (
-              <Button
-                variant='underline'
-                size='xs'
-                className='justify-start !text-left normal-case'
-                data-testid='shapes-all-open'
-                onClick={() => {
-                  // an open tool (the pen of «tell the sizes apart») is put away with its panel
-                  setPenLooks([]);
-                  setLeftPanel(null);
-                  pickTool('pan');
-                  setShapesAll(true);
-                }}
-              >
-                {`${shapeCount} sizes can take their shape from a neighbour size — see them all`}
-              </Button>
-            )
-          )}
-          {!shapesAll && (
-            <PiecesLeft
-              api={api}
-              items={left}
-              status={statusLine}
-              nameOf={leftName}
-              labelOf={labelOf}
-              selected={leftOpen ?? null}
-              actionsOf={leftActions}
-              panelOf={panelOf}
-              placeOf={placeOf}
-              onSelect={(it) => {
-                // a row the autopilot left open, whose window was not opened yet, opens it on the
-                // click instead of folding (6f, Leah 8 Dec)
-                const firstLook = lookFirst(it.candidate) && !lookedAt.current.has(it.key);
-                const closing = leftOpen === it.key && !firstLook;
-                setLeftOpen(closing ? null : it.key);
-                setSel(it.family.seed);
-                setRank(it.candidate.rank);
-                if (!closing) goPlace(it, 0);
-                // a size with an outline opens straight in the place window (owner, 8 Dec)
-                if (!closing && lookFirst(it.candidate)) {
-                  lookedAt.current.add(it.key);
-                  setLooking(it.key);
-                }
-              }}
-              onLook={(it) => setLooking(it.key)}
-            />
-          )}
-          {families.length > 0 && (
-            <Button
-              variant='underline'
-              size='xs'
-              className='justify-start !text-left normal-case text-labelColor hover:text-textColor'
-              aria-pressed={tool === 'seed'}
-              disabled={!!session.busy}
-              data-testid='pieces-missing'
-              onClick={() => pickTool(tool === 'seed' ? 'pan' : 'seed')}
-            >
-              {tool === 'seed'
-                ? 'Click inside the missing piece on the sheet (Esc to stop)'
-                : 'Add a missing piece'}
-            </Button>
-          )}
-          {selected?.sharedOutline && (
-            <SharedOutlineDetails
-              key={selected.seed}
-              api={api}
-              family={selected}
-              review={selected.sharedOutline}
-              name={
-                out.seeds.find((s) => s.id === selected.seed)?.text?.text ||
-                `Piece ${selected.seed}`
-              }
-            />
-          )}
-          {!selected?.sharedOutline && heldSizes.length > 0 && !left.length && (
-            <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
-              <Text size='micro' component='span'>
-                sizes to check
+          {selected && selClosed && (
+            <div className='mt-3 flex flex-wrap items-center gap-2'>
+              <Text size='micro' component='span' className='min-w-0 flex-1'>
+                {markOf.get(selected.seed)} · {sizesOf(selected)}
               </Text>
-              <ChipRow>
-                {heldSizes.map((c) => (
-                  <Chip key={c.rank} selected={rank === c.rank} onClick={() => setRank(c.rank)}>
-                    {labelOf(c.rank)}
-                  </Chip>
-                ))}
-              </ChipRow>
-              {!selectedSize?.adjacentGrade && selectedSize?.guard?.status === 'held' && (
-                <Text size='micro' component='span'>
-                  {guardSummary(selectedSize)}
-                </Text>
-              )}
+              <Button
+                variant='secondary'
+                size='sm'
+                disabled={!!session.busy}
+                onClick={() => notAPiece(selected)}
+              >
+                not a piece
+              </Button>
+              <Button
+                variant='secondary'
+                size='sm'
+                aria-pressed={tool === 'reseed'}
+                disabled={!!session.busy}
+                onClick={() => setTool('reseed')}
+                className={cn(tool === 'reseed' && 'bg-pageBg')}
+              >
+                try another spot
+              </Button>
             </div>
           )}
+          {selected &&
+            sharedEdits
+              .filter((e) => e.seed === selected.seed)
+              .map((e) => {
+                const why = sharedBroken(e);
+                return (
+                  <div
+                    key={e.keys.join('|')}
+                    data-shared-line={e.keys.join('|')}
+                    className='mt-2 flex flex-wrap items-center gap-1'
+                  >
+                    <Text size='micro' variant='label' component='span'>
+                      shared line{why ? ` · ${why}` : ''} · sizes
+                    </Text>
+                    {selected.candidates
+                      .map((c) => c.rank)
+                      .sort((a, b) => a - b)
+                      .map((r) => (
+                        <Chip
+                          quiet
+                          key={r}
+                          selected={e.ranks.includes(r)}
+                          pressed={e.ranks.includes(r)}
+                          disabled={!!session.busy}
+                          onClick={() => void toggleSharedRank(e, r)}
+                        >
+                          {labelOf(r)}
+                        </Chip>
+                      ))}
+                    <Button
+                      variant='underline'
+                      size='xs'
+                      disabled={!!session.busy}
+                      onClick={() => void setEdits(inputs.edits.filter((x) => x !== e))}
+                    >
+                      take back
+                    </Button>
+                  </div>
+                );
+              })}
           {active && !hideActive && !askInLeft && (
             <div
               data-ask-zone
@@ -5164,6 +5122,174 @@ export function PiecesStep({
             </div>
           )}
 
+          <SizesApart
+            rows={apartRows(unchecked, asDrawn, asDrawnKept).filter((r) => r.waiting > 0)}
+            labelOf={labelOf}
+            busy={!!session.busy}
+            penOn={leftPanel?.kind === 'pen' && leftPanel.key === SHEET_PEN ? leftPanel.rank : null}
+            onPen={startSheetPen}
+            onAsDrawn={(r, on) => void api.editPieces({ kind: 'as-drawn', rank: r, on })}
+            pen={
+              leftPanel?.kind === 'pen' &&
+              leftPanel.key === SHEET_PEN &&
+              penPanel(leftPanel.rank, null)
+            }
+          />
+          {shapesAll ? (
+            <ShapesAll
+              items={left}
+              version={session.pieces}
+              measure={(it, pred) =>
+                measureShape(pred, inkLines(), otherOutlines(it.family, it.candidate.rank))
+              }
+              edits={inputs.edits}
+              busy={!!session.busy}
+              nameOf={leftName}
+              labelOf={labelOf}
+              current={leftPanel?.kind === 'shape' ? leftPanel.key : null}
+              leftCount={left.length}
+              onShow={(r) => {
+                jump({ seed: r.it.family.seed, rank: r.it.candidate.rank });
+                setSel(r.it.family.seed);
+                setRank(r.it.candidate.rank);
+                setLeftPanel({ kind: 'shape', key: r.it.key, pred: r.pred, m: r.m });
+              }}
+              onTake={(es) => {
+                setLeftPanel(null);
+                void api.editPieces(es);
+              }}
+              onUndo={(taken) => {
+                const tail = inputs.edits.slice(-taken.length);
+                if (tail.length === taken.length && tail.every((e, i) => e === taken[i]))
+                  void api.editPieces({ undo: taken.length });
+                else
+                  void api.dispatch({
+                    type: 'piece-edits',
+                    edits: inputs.edits.filter((e) => !taken.includes(e)),
+                  });
+              }}
+              onClose={() => {
+                setLeftPanel(null);
+                setShapesAll(false);
+              }}
+            />
+          ) : null}
+          {!shapesAll && (
+            <PiecesLeft
+              api={api}
+              items={left}
+              status={statusLine}
+              nameOf={leftName}
+              labelOf={labelOf}
+              selected={
+                activeKey && questions.some((p) => p.key === activeKey) ? null : leftOpen ?? null
+              }
+              actionsOf={leftActions}
+              panelOf={panelOf}
+              placeOf={placeOf}
+              onSelect={(it) => {
+                setActiveKey(null);
+                setLeftOpen(it.key);
+                setSel(it.family.seed);
+                setRank(it.candidate.rank);
+                goPlace(it, 0);
+                if (lookFirst(it.candidate)) setLooking(it.key);
+              }}
+              onLook={(it) => setLooking(it.key)}
+            />
+          )}
+          {reviewSizes.length > 0 &&
+            leftGroups(reviewSizes).map((group) => (
+              <div key={group[0].key} className='flex items-center justify-between gap-2 px-2'>
+                <Text size='micro' component='span'>
+                  {leftName(group[0].family.seed)}
+                </Text>
+                <ChipRow>
+                  {group.map((it) => (
+                    <Chip
+                      key={it.key}
+                      tone='attention'
+                      dashed
+                      title='Review this size'
+                      onClick={() => {
+                        jump({ seed: it.family.seed, rank: it.candidate.rank });
+                        setLooking(it.key);
+                      }}
+                    >
+                      {labelOf(it.candidate.rank)}
+                    </Chip>
+                  ))}
+                </ChipRow>
+              </div>
+            ))}
+          {questions.map((p) => (
+            <Button
+              key={p.key}
+              variant='simpleReverse'
+              size='xs'
+              className='flex w-full justify-between gap-2 whitespace-normal !text-left'
+              onClick={() => {
+                setLeftOpen(null);
+                setActiveKey(p.key);
+                if (p.kind === 'region') jump({ seed: p.seed, rank: p.rank });
+              }}
+            >
+              {p.kind === 'aside'
+                ? 'Review outline relationships'
+                : p.kind === 'model'
+                  ? 'Choose the garment'
+                  : p.kind === 'sheet'
+                    ? 'Review the sheet'
+                    : p.kind === 'touch' || p.group
+                      ? 'Do these pieces belong together?'
+                      : leftName(p.seed)}{' '}
+              <span>question</span>
+            </Button>
+          ))}
+          {!shapesAll && shapeCount > 1 && (
+            <Button
+              variant='underline'
+              size='xs'
+              className='justify-start !text-left normal-case'
+              data-testid='shapes-all-open'
+              onClick={() => {
+                // an open tool (the pen of «tell the sizes apart») is put away with its panel
+                setPenLooks([]);
+                setLeftPanel(null);
+                pickTool('pan');
+                setShapesAll(true);
+              }}
+            >
+              {`${shapeCount} sizes can take their shape from a neighbour size — see them all`}
+            </Button>
+          )}
+          {families.length > 0 && (
+            <Button
+              variant='underline'
+              size='xs'
+              className='justify-start !text-left normal-case text-labelColor hover:text-textColor'
+              aria-pressed={tool === 'seed'}
+              disabled={!!session.busy}
+              data-testid='pieces-missing'
+              onClick={() => pickTool(tool === 'seed' ? 'pan' : 'seed')}
+            >
+              {tool === 'seed'
+                ? 'Click inside the missing piece on the sheet (Esc to stop)'
+                : 'Add a missing piece'}
+            </Button>
+          )}
+          {selected?.sharedOutline && (
+            <SharedOutlineDetails
+              key={selected.seed}
+              api={api}
+              family={selected}
+              review={selected.sharedOutline}
+              name={
+                out.seeds.find((s) => s.id === selected.seed)?.text?.text ||
+                `Piece ${selected.seed}`
+              }
+            />
+          )}
           {/* no piece found at all: the one answer is to click one on the sheet */}
           {!active && !families.length && (
             <div data-ask-zone data-ask-label='no pieces found' className='flex flex-col gap-3'>
@@ -5186,45 +5312,70 @@ export function PiecesStep({
             </div>
           )}
 
-          <div className="flex flex-wrap gap-2 border-t border-borderColor px-2 py-1">
-            {([['decisions',decisions.length],['pieces',families.length],['excluded',asides.length]] as const).map(([key,count])=><Button key={key} variant="underline" size="xs" aria-expanded={drawer===key} onClick={()=>{setDrawer(drawer===key?null:key);setAsideOpen(null);}}>{key} {count}</Button>)}
+          <div className='flex flex-wrap gap-2 border-t border-borderColor px-2 py-1'>
+            {(
+              [
+                ['decisions', decisions.length],
+                ['pieces', families.length],
+                ['excluded', asides.length],
+              ] as const
+            ).map(([key, count]) => (
+              <Button
+                key={key}
+                variant='underline'
+                size='xs'
+                aria-expanded={drawer === key}
+                onClick={() => {
+                  setDrawer(drawer === key ? null : key);
+                  setAsideOpen(null);
+                }}
+              >
+                {key} {count}
+              </Button>
+            ))}
           </div>
-          {drawer==='decisions' && <WrittenStack rows={decisions} busy={!!session.busy}/>}
-          {drawer==='pieces' && <>          {/* the garment picked for the operator: always said, with «change» */}
-          {autoShown && (
-            <div className='flex items-center gap-2 px-1 py-1' data-auto-variant={session.variant}>
-              <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
-                garment: {session.variant} · the styles look the same here
-              </Text>
-              <Button
-                variant='underline'
-                size='xs'
-                className='shrink-0 text-labelColor hover:text-textColor'
-                disabled={!!session.busy}
-                onClick={reopenVariant}
-              >
-                change
-              </Button>
-            </div>
-          )}
-          {/* the garment, once picked: one quiet line */}
-          {variants.length > 1 && session.variant && !autoShown && !active && (
-            <div className='flex items-center gap-2 px-1 py-1'>
-              <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
-                garment: {session.variant} ✓
-              </Text>
-              <Button
-                variant='underline'
-                size='xs'
-                className='shrink-0 text-labelColor hover:text-textColor'
-                disabled={!!session.busy}
-                onClick={() => void api.dispatch({ type: 'variant', variant: null })}
-              >
-                change
-              </Button>
-            </div>
-          )}
-          {/* the active question: its title, its picture, and only its own answers */}
+          {drawer === 'decisions' && <WrittenStack rows={decisions} busy={!!session.busy} />}
+          {drawer === 'pieces' && (
+            <>
+              {' '}
+              {/* the garment picked for the operator: always said, with «change» */}
+              {autoShown && (
+                <div
+                  className='flex items-center gap-2 px-1 py-1'
+                  data-auto-variant={session.variant}
+                >
+                  <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
+                    garment: {session.variant} · the styles look the same here
+                  </Text>
+                  <Button
+                    variant='underline'
+                    size='xs'
+                    className='shrink-0 text-labelColor hover:text-textColor'
+                    disabled={!!session.busy}
+                    onClick={reopenVariant}
+                  >
+                    change
+                  </Button>
+                </div>
+              )}
+              {/* the garment, once picked: one quiet line */}
+              {variants.length > 1 && session.variant && !autoShown && !active && (
+                <div className='flex items-center gap-2 px-1 py-1'>
+                  <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
+                    garment: {session.variant} ✓
+                  </Text>
+                  <Button
+                    variant='underline'
+                    size='xs'
+                    className='shrink-0 text-labelColor hover:text-textColor'
+                    disabled={!!session.busy}
+                    onClick={() => void api.dispatch({ type: 'variant', variant: null })}
+                  >
+                    change
+                  </Button>
+                </div>
+              )}
+              {/* the active question: its title, its picture, and only its own answers */}
               <div className='grid grid-cols-4 gap-3 pt-1'>
                 {families.map((f) => {
                   const c = cand(f);
@@ -5241,7 +5392,14 @@ export function PiecesStep({
                         label={titleOf(f.seed)}
                         title={`${titleOf(f.seed)} · ${sizesOf(f)}`}
                         onHover={(o) => setHot(o ? { kind: 'piece', seed: f.seed } : null)}
-                        onClick={() => { setSel(f.seed); setLeftOpen(null); setActiveKey(null); jump({seed:f.seed,rank}); setDrawer(null); }}
+                        onClick={() => {
+                          setSel(f.seed);
+                          const waiting = left.find((item) => item.family.seed === f.seed);
+                          setLeftOpen(waiting?.key ?? null);
+                          setActiveKey(null);
+                          jump({ seed: f.seed, rank: waiting?.candidate.rank ?? rank });
+                          setDrawer(null);
+                        }}
                       />
                       <Text size='micro' component='p' className='break-words'>
                         {titleOf(f.seed)}
@@ -5250,67 +5408,68 @@ export function PiecesStep({
                   );
                 })}
               </div>
-</>}
-          {drawer==='excluded' && (
-              <ul className='divide-y divide-hairline'>
-                {asideGroups.map(({ key: k, list }) => {
-                  return (
-                    <li key={k} className='pb-1'>
-                      <button
-                        type='button'
-                        aria-expanded={asideOpen === k}
-                        onClick={() => {
-                          setAsideOpen(asideOpen === k ? null : k);
-                          setAsideAt(null);
-                        }}
-                        className={cn(
-                          'flex w-full items-center gap-2 px-1 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
-                          asideOpen === k ? 'bg-pageBg' : 'hover:bg-pageBg',
-                        )}
-                      >
-                        <Text size='micro' component='span' className='min-w-0 flex-1'>
-                          {list.length} · {asideWords(list[0])}
-                        </Text>
-                        <FoldCaret open={asideOpen === k} />
-                      </button>
-                      {asideOpen === k && (
-                        <ul className='flex flex-col pl-3'>
-                          {list.map((a) => (
-                            <li key={a.id} className='flex items-center gap-2 py-0.5'>
-                              <button
-                                type='button'
-                                title={a.why || 'Show on sheet'}
-                                onClick={() => {
-                                  setZoomToAside(true);
-                                  setAsideAt(a === asideAt ? null : a);
-                                }}
-                                className={cn(
-                                  'min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
-                                  a === asideAt ? 'bg-pageBg' : 'hover:bg-pageBg',
-                                )}
-                              >
-                                <Text size='micro' component='span' className='tabular-nums'>
-                                  {a.seed?.text?.text || `Outline ${a.id}`}
-                                  {a.areaMm2 > 0 ? ' · ' : ''}
-                                  {a.areaMm2 > 0 ? `${(a.areaMm2 / 100).toFixed(0)} cm²` : ''}
-                                </Text>
-                              </button>
-                              <Button
-                                variant='underline'
-                                size='xs'
-                                disabled={!!session.busy}
-                                onClick={() => void restoreOutline(a)}
-                              >
-                                Restore piece
-                              </Button>
-                            </li>
-                          ))}
-                        </ul>
+            </>
+          )}
+          {drawer === 'excluded' && (
+            <ul className='divide-y divide-hairline'>
+              {asideGroups.map(({ key: k, list }) => {
+                return (
+                  <li key={k} className='pb-1'>
+                    <button
+                      type='button'
+                      aria-expanded={asideOpen === k}
+                      onClick={() => {
+                        setAsideOpen(asideOpen === k ? null : k);
+                        setAsideAt(null);
+                      }}
+                      className={cn(
+                        'flex w-full items-center gap-2 px-1 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+                        asideOpen === k ? 'bg-pageBg' : 'hover:bg-pageBg',
                       )}
-                    </li>
-                  );
-                })}
-              </ul>
+                    >
+                      <Text size='micro' component='span' className='min-w-0 flex-1'>
+                        {list.length} · {asideWords(list[0])}
+                      </Text>
+                      <FoldCaret open={asideOpen === k} />
+                    </button>
+                    {asideOpen === k && (
+                      <ul className='flex flex-col pl-3'>
+                        {list.map((a) => (
+                          <li key={a.id} className='flex items-center gap-2 py-0.5'>
+                            <button
+                              type='button'
+                              title={a.why || 'Show on sheet'}
+                              onClick={() => {
+                                setZoomToAside(true);
+                                setAsideAt(a === asideAt ? null : a);
+                              }}
+                              className={cn(
+                                'min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+                                a === asideAt ? 'bg-pageBg' : 'hover:bg-pageBg',
+                              )}
+                            >
+                              <Text size='micro' component='span' className='tabular-nums'>
+                                {a.seed?.text?.text || `Outline ${a.id}`}
+                                {a.areaMm2 > 0 ? ' · ' : ''}
+                                {a.areaMm2 > 0 ? `${(a.areaMm2 / 100).toFixed(0)} cm²` : ''}
+                              </Text>
+                            </button>
+                            <Button
+                              variant='underline'
+                              size='xs'
+                              disabled={!!session.busy}
+                              onClick={() => void restoreOutline(a)}
+                            >
+                              Restore piece
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </Panel>
       }
@@ -5339,7 +5498,7 @@ function JoinOpenedNote({
             size='micro'
             component='span'
             role='alert'
-            className='font-bold'
+            className='font-bold text-error'
             data-testid='join-opened'
           >
             {`Joining this outline to piece ${nameOf(f.seed)} opened ${n.opened} size${n.opened === 1 ? '' : 's'} that were closed (was ${n.was} of ${n.of}, now ${n.now} of ${n.of}). Undo the join:`}

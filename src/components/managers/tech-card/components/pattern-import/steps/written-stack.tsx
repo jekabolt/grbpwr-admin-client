@@ -2,7 +2,7 @@
 // drawn» (not checked against the print) and «taken from size» (another size's shape or outline) —
 // are ONE group, a row per size, its undo on the right. Before, each was its own paragraph in its
 // own place, and only the last «taken from» had an undo.
-import { Button, GroupLabel, Text } from 'ui';
+import { Button, Text } from 'ui';
 import type { PieceEdit } from 'lib/pattern-import/types';
 import { plural } from '../stages';
 
@@ -11,7 +11,7 @@ export type WrittenRow = {
   text: string;
   testid: string;
   undoTestid: string;
-  undo: () => void;
+  undo?: () => void;
 };
 
 /** The rows: as drawn by size, then each «taken from» answer in the order it was given. */
@@ -79,28 +79,26 @@ export function WrittenStack({ rows, busy }: { rows: readonly WrittenRow[]; busy
   if (!rows.length) return null;
   return (
     <span className='flex flex-col gap-1 px-2 py-1' data-testid='written-stack'>
-      <GroupLabel>written as drawn / taken from size</GroupLabel>
       <span className='flex flex-col divide-y divide-hairline'>
         {rows.map((r) => (
           <span key={r.key} className='grid grid-cols-[1fr_auto] items-start gap-2 py-1'>
             <Text size='micro' component='p' data-testid={r.testid}>
               {r.text}
             </Text>
-            <Button
-              variant='underline'
-              size='xs'
-              disabled={busy}
-              data-testid={r.undoTestid}
-              onClick={r.undo}
-            >
-              Undo
-            </Button>
+            {r.undo && (
+              <Button
+                variant='underline'
+                size='xs'
+                disabled={busy}
+                data-testid={r.undoTestid}
+                onClick={r.undo}
+              >
+                Undo
+              </Button>
+            )}
           </span>
         ))}
       </span>
-      <Text size='micro' variant='label' component='p'>
-        The file records each of these, and the check step says it again.
-      </Text>
     </span>
   );
 }
