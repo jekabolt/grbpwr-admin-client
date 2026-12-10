@@ -22,7 +22,7 @@ import type { GuardVerdict } from 'lib/pattern-import/pieces/guard';
 import { absentActions } from 'lib/pattern-import/pieces/absent-size';
 import type { CornerDraft, ImportSessionApi } from '../use-import-session';
 import { OutlineCanvas, outlineSizeLayers } from './outline-canvas';
-import { guardLabels, notOfferedWords, outlineLocations } from './outline-reasons';
+import { guardLabels, outlineLocations } from './outline-reasons';
 import { SAVE_WORDS, useSaving } from './use-saving';
 
 type Props = {
@@ -826,9 +826,6 @@ function CornerEditor({
             <p role='status' data-route-measure>
               {`Route along the marks of size ${sizeLabel}: ${result.route.mm.toFixed(1)} mm · longest gap between its marks ${result.route.gapMm.toFixed(1)} mm — the most the new stretch can be off its print`}
             </p>
-          )}
-          {!busy && !!result?.left?.length && windowed && !refused && (
-            <p data-testid='not-offered'>{notOfferedWords(result.left)}</p>
           )}
           {!busy && !!result?.left?.length && !windowed && (
             <p>

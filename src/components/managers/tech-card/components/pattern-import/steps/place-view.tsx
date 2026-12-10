@@ -561,11 +561,7 @@ export function PlaceWindow({
                 ? unclassified
                   ? `Start where the target stroke meets the red cut. Click the printed turn, then rejoin the cut.`
                   : `Trace size ${p?.size ?? ''} from one side of the marked place to the other. Include the corner. ⌘Z undoes a point.`
-                : blue
-                  ? 'Which line would you cut?'
-                  : issueMode
-                    ? 'Is the red line where you would cut?'
-                    : 'Is the cut where you would cut?'}
+                : null}
             </Text>
             {p?.decided && (
               <Text size='micro' variant='label' component='p' data-testid='place-decided'>
@@ -609,7 +605,6 @@ export function PlaceWindow({
                 />
                 {keep.saving ? 'Saving…' : 'Keep the red line'}
               </span>
-              <span className='block normal-case opacity-70'>The cut as it is now.</span>
             </Button>
           )}
           {keep.state && keep.state !== 'saving' && (
@@ -618,14 +613,14 @@ export function PlaceWindow({
             </Text>
           )}
           <Button
-            variant='underline'
-            size='xs'
-            className='self-start'
+            variant='secondary'
+            size='lg'
+            className='w-full !text-left'
             disabled={busy}
             data-testid='place-draw'
             onClick={() => setDrawing(!drawing)}
           >
-            {drawing ? 'Leave without saving' : 'Neither — draw it myself'}
+            {drawing ? 'Leave without saving' : blue ? 'Neither — draw it myself' : 'Draw it myself'}
           </Button>
         </span>
         {!drawing && statusLine}
