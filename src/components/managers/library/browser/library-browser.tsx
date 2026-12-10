@@ -97,6 +97,7 @@ import {
 import { useLibraryFolders } from '../hooks/useLibraryFolders';
 import { useLibraryItems } from '../hooks/useLibraryItems';
 import { invalidateLibrary, useLibraryMutations } from '../hooks/useLibraryMutations';
+import { droppedDirs } from '../upload/folder-tree';
 import { acceptsFile } from '../upload/route';
 import { useLibraryUpload } from '../upload/use-library-upload';
 import { DeleteDialog, DeleteFolderDialog, MoveDialog } from './dialogs';
@@ -200,7 +201,7 @@ function narrowKinds(asked: LibraryKind[], allowed: LibraryKind[] | undefined): 
   return both.length ? both : allowed;
 }
 
-/** Files of a drop; a dropped folder is refused, as everywhere else in the app. */
+/** Files of a drop and how many folders it carries (folders are read by `droppedDirs`). */
 function droppedFiles(dt: DataTransfer): { files: File[]; folders: number } {
   const items = Array.from(dt.items ?? []);
   let folders = 0;
@@ -566,8 +567,18 @@ export function LibraryBrowser({
           e.preventDefault();
           setDropCount(0);
           if (draggingRef.current) return;
-          const { files, folders: dirs } = droppedFiles(e.dataTransfer);
-          intake(files, dirs);
+          // Entries die with the event: take the folders now, read their trees after.
+          const dirs = page && mayWrite && !onFilesPicked ? droppedDirs(e.dataTransfer) : [];
+          const { files, folders } = droppedFiles(e.dataTransfer);
+          intake(files, folders - dirs.length);
+          if (dirs.length) {
+            // New folders land where uploads land: the open folder, else the top.
+            const here = typeof loc === 'number' ? byId.get(loc)?.children ?? [] : tree;
+            void uploader.uploadFolders(
+              dirs,
+              here.map((n) => n.name),
+            );
+          }
         },
       }
     : {};
