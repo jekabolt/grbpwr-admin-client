@@ -12,7 +12,7 @@ export { rankOfSize } from '../piece-focus';
 import { outlineLocations, remarkLines } from './outline-reasons';
 import { mendOutcome } from './check-mend-outcome';
 import { leftPlaces } from './pieces-left';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   CheckConfirmation,
   DraftScope,
@@ -294,12 +294,16 @@ const STATE_WORD = {
 } as const;
 type SpotState = keyof typeof STATE_WORD;
 
-/**
- * «The cut is right — keep it» on Check: the spot is marked kept (it is `seen` in the manifest)
- * and the next spot nobody opened yet opens. It writes no edit — the outline stays as written;
- * on the pieces step the same button accepts the held outline (`keepOnPieces`). Returns the key
- * opened next, null when none is left after this one.
- */
+type EditingSpot = {
+  identity: string;
+  key: string;
+  /** «no — mend it here»: the size's own places only, and what to say after the new report */
+  mend?: { size: string; confirmed: string[] };
+  /** No measured place: the size's own outline place, opened on «draw it myself». */
+  own?: PlaceView;
+};
+
+/** Keep this spot and visit the next unanswered spot, including spots already inspected. */
 export function keepSpot(
   state: Map<string, SpotState>,
   keys: readonly string[],
@@ -307,10 +311,14 @@ export function keepSpot(
   at: number,
 ): string | null {
   state.set(key, 'kept');
-  const next = keys.findIndex((k, i) => i > at && !state.has(k));
-  if (next < 0) return null;
-  state.set(keys[next], 'opened');
-  return keys[next];
+  for (let offset = 1; offset < keys.length; offset++) {
+    const next = keys[(at + offset) % keys.length];
+    const answer = state.get(next);
+    if (answer === 'kept' || answer === 'mended') continue;
+    state.set(next, 'opened');
+    return next;
+  }
+  return null;
 }
 
 export function CheckBoard({
@@ -337,16 +345,16 @@ export function CheckBoard({
   // the step unmounts while the files are written again: what was looked at lives in the slot
   const memo = useQuizSlot(`check-board/${scopeKey}`, () => ({
     state: new Map<string, SpotState>(),
+    lastKeep: null as {
+      editing: EditingSpot;
+      key: string;
+      number: number;
+      previous: SpotState | undefined;
+      report: GateReport;
+    } | null,
     piece: null as string | null,
     size: null as string | null,
-    editing: null as {
-      identity: string;
-      key: string;
-      /** «no — mend it here»: the size's own places only, and what to say after the new report */
-      mend?: { size: string; confirmed: string[] };
-      /** No measured place: the size's own outline place, opened on «draw it myself». */
-      own?: PlaceView;
-    } | null,
+    editing: null as EditingSpot | null,
     /** The last mend saved from «mend it here», until the size is left. */
     after: null as {
       identity: string;
@@ -365,6 +373,63 @@ export function CheckBoard({
   const [, render] = useState(0);
   const redraw = () => render((n) => n + 1);
 
+  const lastKeep = memo.lastKeep?.report === report ? memo.lastKeep : null;
+  const undoKeep = () => {
+    if (
+      api.session.busy ||
+      api.writeStorage.rewriting ||
+      !lastKeep ||
+      memo.state.get(lastKeep.key) !== 'kept'
+    )
+      return;
+    if (lastKeep.previous) memo.state.set(lastKeep.key, lastKeep.previous);
+    else memo.state.delete(lastKeep.key);
+    memo.editing = lastKeep.editing;
+    memo.lastKeep = null;
+    redraw();
+  };
+  useEffect(() => {
+    if (!lastKeep) return;
+    const undo = (event: KeyboardEvent) => {
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.shiftKey ||
+        event.altKey ||
+        event.key.toLowerCase() !== 'z' ||
+        event.defaultPrevented
+      )
+        return;
+      if (
+        document.querySelector('[data-place-drawing="true"]') ||
+        api.session.busy ||
+        api.writeStorage.rewriting
+      )
+        return;
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.closest('input,textarea'))
+      )
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      undoKeep();
+    };
+    window.addEventListener('keydown', undo, true);
+    return () => window.removeEventListener('keydown', undo, true);
+  });
+  const keptStatus = lastKeep && (
+    <div className='pieces-panel-result' role='status'>
+      <span>Kept: place {lastKeep.number}</span>
+      <Button
+        variant='underline'
+        size='xs'
+        disabled={!!api.session.busy || api.writeStorage.rewriting}
+        onClick={undoKeep}
+      >
+        Undo <kbd>⌘Z</kbd>
+      </Button>
+    </div>
+  );
   function pieceTitle(identity: string) {
     return `${identity} — ${name(identity).toUpperCase()}`;
   }
@@ -498,6 +563,7 @@ export function CheckBoard({
             className='flex h-auto w-full flex-col items-stretch gap-0.5 whitespace-normal border-b border-hairline px-2 py-2 text-left'
             data-testid='check-board-piece'
             onClick={() => {
+              memo.lastKeep = null;
               memo.piece = g.key;
               memo.size = null;
               memo.after = null;
@@ -598,6 +664,7 @@ export function CheckBoard({
           api={api}
           places={own ? [own] : pictured.map((s) => s.view!)}
           index={editing}
+          statusLine={keptStatus}
           startDrawing={!!own}
           left={left}
           onIndex={(i) => {
@@ -608,6 +675,15 @@ export function CheckBoard({
             redraw();
           }}
           onKeep={(v) => {
+            if (memo.editing && memo.state.get(v.key) !== 'kept') {
+              memo.lastKeep = {
+                key: v.key,
+                editing: { ...memo.editing },
+                previous: memo.state.get(v.key),
+                number: editing + 1,
+                report,
+              };
+            }
             const next = keepSpot(
               memo.state,
               pictured.map((s) => s.key),
@@ -629,6 +705,7 @@ export function CheckBoard({
             redraw();
           }}
           commit={(edits: PieceEdit[]) => {
+            memo.lastKeep = null;
             const cur = pictured[editing];
             const m = memo.editing?.mend;
             if (m && editId) {
@@ -705,6 +782,7 @@ export function CheckBoard({
     const confirmed = group.sizes.filter((z) => z !== t && sizeState(group, z) !== 'open');
     const worst = picked ?? pictured.slice().sort((a, b) => howFar(b) - howFar(a))[0];
     memo.piece = group.key;
+    memo.lastKeep = null;
     memo.size = t;
     if (worst) {
       if (!memo.state.has(worst.key)) memo.state.set(worst.key, 'opened');
@@ -769,6 +847,7 @@ export function CheckBoard({
     redraw();
   };
   const pickSize = (t: string) => {
+    memo.lastKeep = null;
     memo.size = t;
     memo.after = null;
     memo.pick = -1;
@@ -1012,6 +1091,7 @@ export function CheckBoard({
             {notCheckedNote(cand)}
           </Text>
         )}
+        {keptStatus}
         {memo.after?.size === size && busy && (
           <Text
             size='micro'

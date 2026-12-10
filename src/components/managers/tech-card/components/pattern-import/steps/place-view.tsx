@@ -468,8 +468,8 @@ export function PlaceWindow({
     (p?.issue ? placeSentence(remarks[p.issue.index]) : null) ??
     (gap ? `The print has a gap of ${gap} mm here; the cut runs straight across it.` : p?.why[0]);
   const columns = left
-    ? 'minmax(0,min(300px,24%)) minmax(0,1fr) minmax(0,min(340px,30%))'
-    : 'minmax(0,1fr) minmax(0,min(340px,34%))';
+    ? 'minmax(0,min(300px,24%)) minmax(0,1fr) minmax(0,min(360px,30%))'
+    : 'minmax(0,1fr) minmax(0,min(360px,34%))';
   return (
     <div
       className='grid h-full min-h-0 gap-2 [&>*]:min-h-0 [&>*]:min-w-0'
@@ -534,7 +534,14 @@ export function PlaceWindow({
             ←
           </Button>
           <b title={p && `${p.piece} · size ${p.size}`}>
-            {p ? `${p.piece} · size ${p.size}` : 'Spot'}
+            {p ? (
+              <>
+                <span>{p.piece}</span>
+                <span> · size {p.size}</span>
+              </>
+            ) : (
+              'Spot'
+            )}
           </b>
           {n > 1 && (
             <nav aria-label='Places'>

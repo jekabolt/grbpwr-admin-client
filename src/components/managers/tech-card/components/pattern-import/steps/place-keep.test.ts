@@ -59,16 +59,25 @@ describe('keep it on the pieces step', () => {
 });
 
 describe('keep it on Check', () => {
-  it('marks the spot kept and opens the next one nobody opened — no edit', () => {
+  it('returns to a previously opened but unanswered spot', () => {
     const state = new Map<string, 'kept' | 'mended' | 'opened'>([['b', 'opened']]);
-    expect(keepSpot(state, ['a', 'b', 'c'], 'a', 0)).toBe('c');
+    expect(keepSpot(state, ['a', 'b', 'c'], 'a', 0)).toBe('b');
     expect([...state]).toEqual([
       ['b', 'opened'],
       ['a', 'kept'],
-      ['c', 'opened'],
     ]);
     // keepSpot takes no edits and returns none: the outline stays as written
     expect(keepSpot.length).toBe(4);
+  });
+
+  it('wraps to an earlier unanswered place and skips kept and mended places', () => {
+    const state = new Map<string, 'kept' | 'mended' | 'opened'>([
+      ['a', 'mended'],
+      ['b', 'opened'],
+      ['c', 'kept'],
+    ]);
+    expect(keepSpot(state, ['a', 'b', 'c', 'd'], 'd', 3)).toBe('b');
+    expect(keepSpot(state, ['a', 'b', 'c', 'd'], 'b', 1)).toBeNull();
   });
 
   it('returns null after the last spot', () => {

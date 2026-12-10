@@ -4,7 +4,7 @@ import type { PieceTarget } from '../piece-focus';
 // selected row opens into a card: what is wrong → if you do nothing → how to fix; «look at it»
 // opens the place-edit window (place-view.tsx) on that size. Display only: what waits is the
 // step's own rule (`waitsForOperator`, the blocker), nothing is counted here that it does not count.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Chip, ChipRow, Text } from 'ui';
 import type { PieceCandidate, PieceEdit, PieceFamily } from 'lib/pattern-import/types';
 import {
@@ -14,7 +14,8 @@ import {
 } from 'lib/pattern-import/pieces/accept-outline';
 import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
 import { exportedRanks, type ImportSessionApi } from '../use-import-session';
-import { Fold } from '../ui-bits';
+import { placeEditApplied } from './place-edit-applied';
+import { Fold, useQuizSlot } from '../ui-bits';
 import { PlaceWindow, type PlaceView } from './place-view';
 import { leakReason, outlineLocations, outlineReason, remarkLines } from './outline-reasons';
 
@@ -471,9 +472,11 @@ export function PiecesPlaceWindow({
   initialPlace,
   statusLine,
   initialIndex = 0,
+  onSaveLine,
 }: {
   statusLine?: ReactNode;
   initialIndex?: number;
+  onSaveLine?: (edit: PieceEdit, message: string) => void;
   initialPlace?: PlaceView;
   api: ImportSessionApi;
   item: LeftItem;
@@ -483,9 +486,34 @@ export function PiecesPlaceWindow({
 }) {
   const [index, setIndex] = useState(initialIndex);
   const places = initialPlace ? [initialPlace] : leftPlaces(item, name, size);
+  const progress = useQuizSlot(`place-save/${item.key}`, () => ({
+    pending: null as { edit: PieceEdit; number: number; next?: PlaceView; drawn: boolean } | null,
+  }));
+  useEffect(() => {
+    const saved = progress.pending;
+    if (!saved || api.session.busy) return;
+    const position = api.inputs.edits.indexOf(saved.edit);
+    if (position < 0) return;
+    progress.pending = null;
+    if (!placeEditApplied(item.candidate, saved.edit, position)) return;
+    if (!saved.next || !places.length) {
+      onBack();
+      return;
+    }
+    const next = places.findIndex(
+      (place) => place.at.x === saved.next!.at.x && place.at.y === saved.next!.at.y,
+    );
+    setIndex(next >= 0 ? next : Math.min(saved.number - 1, places.length - 1));
+  }, [progress, api.session.busy, api.inputs.edits, item.candidate, places, onBack]);
   const send = (edits: PieceEdit[]) => void api.dispatch({ type: 'piece-edits', edits });
   return (
     <PlaceWindow
+      acceptsSize
+      onSaveLine={(edit, drawn) => {
+        const at = Math.min(index, places.length - 1);
+        onSaveLine?.(edit, `Saved: ${drawn ? 'your line' : 'the blue line'} at place ${at + 1}`);
+        progress.pending = { edit, drawn, number: at + 1, next: places[at + 1] };
+      }}
       statusLine={statusLine}
       api={api}
       places={places}

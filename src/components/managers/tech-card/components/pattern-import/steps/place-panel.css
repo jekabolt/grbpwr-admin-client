@@ -33,7 +33,7 @@
   text-transform: uppercase;
 }
 .place-panel-head:has(nav) {
-  grid-template-columns: minmax(5.8em, 1fr) minmax(0, auto) minmax(5.8em, 1fr);
+  grid-template-columns: minmax(7.25em, 1fr) minmax(0, auto) minmax(7.25em, 1fr);
 }
 .place-panel-head > button {
   justify-self: start;
@@ -93,4 +93,19 @@
 .place-panel-foot kbd {
   border: 1px solid #d9d9d9;
   padding: 0 4px;
+}
+
+.place-panel-head b {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+.place-panel-head b span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.place-panel-head b span + span {
+  white-space: pre;
+  flex: none;
 }

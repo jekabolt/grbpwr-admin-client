@@ -1,3 +1,4 @@
+import { placeEditApplied } from './place-edit-applied';
 import './pieces-panel.css';
 import { absentActions, leaveOutConsequence } from 'lib/pattern-import/pieces/absent-size';
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
@@ -479,6 +480,7 @@ export function PiecesStep({
     rows: new Map<string, SeenRow>(),
     /** «yes — all right» on the set-aside check. */
     asideOk: false,
+    savedPlace: null as { edit: PieceEdit; message: string } | null,
     restoreNotice: '',
     restoreBefore: null as typeof inputs | null,
     restoredId: null as number | null,
@@ -1498,7 +1500,11 @@ export function PiecesStep({
     setLeftOpen(next?.key ?? null);
     setLeftPanel(null);
     setPlaceIdx(0);
-    setLooking(next && lookFirst(next.candidate) ? next.key : null);
+    setLooking(
+      next && closed.after.at(-1)?.kind !== 'accept-outline' && lookFirst(next.candidate)
+        ? next.key
+        : null,
+    );
     if (next) {
       setActiveKey(null);
       setSel(next.family.seed);
@@ -3546,21 +3552,32 @@ export function PiecesStep({
     families.some((f) => f.seed === id && joinOpened(f).opened),
   );
   const pendingCheck = closed && reviewSizes.some((it) => it.key === closed.key);
+  const editedSize =
+    lastEdit?.kind === 'corner' && seen.savedPlace?.edit === lastEdit
+      ? families
+          .find((f) => f.seed === lastEdit.seed)
+          ?.candidates.find((c) => c.rank === lastEdit.rank)
+      : undefined;
   const resultText = restored
     ? seen.restoreNotice
-    : appliedNow
-      ? appliedNow.text
-      : closed && revertClosed
-        ? `Outline closed · ${leftName(closed.seed)} · size ${labelOf(closed.rank)}${pendingCheck ? ' · review pending' : ''}`
-        : savedOutline
-          ? `Outline saved · size ${savedOutline.size}`
-          : sessionMove
-            ? 'Last change on Pieces'
-            : lastEdit
-              ? undoWords(lastEdit, labelOf)
-              : api.canUndo
-                ? 'Last change on Pieces'
-                : '';
+    : seen.savedPlace &&
+        editedSize &&
+        !session.busy &&
+        placeEditApplied(editedSize, lastEdit, inputs.edits.length - 1)
+      ? seen.savedPlace.message
+      : appliedNow
+        ? appliedNow.text
+        : closed && revertClosed
+          ? `${closed.after.at(-1)?.kind === 'accept-outline' ? 'Accepted:' : 'Outline closed ·'} ${leftName(closed.seed)} · size ${labelOf(closed.rank)}${pendingCheck ? ' · review pending' : ''}`
+          : savedOutline
+            ? `Outline saved · size ${savedOutline.size}`
+            : sessionMove
+              ? 'Last change on Pieces'
+              : lastEdit
+                ? undoWords(lastEdit, labelOf)
+                : api.canUndo
+                  ? 'Last change on Pieces'
+                  : '';
   const statusLine = (
     <div className='flex flex-col gap-1 empty:hidden' aria-live='polite'>
       {seen.notJoined && (
@@ -3706,6 +3723,10 @@ export function PiecesStep({
     return (
       <PiecesPlaceWindow
         statusLine={statusLine}
+        onSaveLine={(edit, message) => {
+          seen.savedPlace = { edit, message };
+          bump((n) => n + 1);
+        }}
         key={lookingAt.key}
         api={api}
         item={lookingAt}
