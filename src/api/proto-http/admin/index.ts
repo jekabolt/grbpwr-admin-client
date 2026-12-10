@@ -6035,6 +6035,32 @@ export type GetLibraryFileContentResponse = {
   // The file is over the viewing ceiling, content is empty. Data rather than an
   // error: it is an ordinary state of an ordinary file, and it ends in a download.
   tooLarge: boolean | undefined;
+  // sha256 is the base for SaveLibraryFileContent. These three come from the row and
+  // are filled on too_large as well.
+  sha256: string | undefined;
+  // Empty and null for a file that was never edited in place.
+  lastEditedBy: string | undefined;
+  lastEditedAt: wellKnownTimestamp | undefined;
+};
+
+export type SaveLibraryFileContentRequest = {
+  fileId: number | undefined;
+  content: string | undefined;
+  // base_sha256 is the sha256 this edit started from. A mismatch means somebody else
+  // saved in the meantime.
+  baseSha256: string | undefined;
+  // force writes over that other version deliberately.
+  force: boolean | undefined;
+};
+
+export type SaveLibraryFileContentResponse = {
+  // conflict = true means NOTHING WAS WRITTEN and the fields below describe the stored
+  // version; the client re-reads the bytes through GetLibraryFileContent.
+  conflict: boolean | undefined;
+  currentSha256: string | undefined;
+  lastEditedBy: string | undefined;
+  lastEditedAt: wellKnownTimestamp | undefined;
+  sizeBytes: number | undefined;
 };
 
 export type ListLibraryFilesRequest = {
@@ -21925,6 +21951,12 @@ export interface AdminService {
   // files:read, and it refuses exactly what GetLibraryFile refuses: a file the caller
   // may not see, like an unknown id, is NotFound.
   GetLibraryFileContent(request: GetLibraryFileContentRequest): Promise<GetLibraryFileContentResponse>;
+  // SaveLibraryFileContent replaces the bytes of an .xlsx or .csv straight from its
+  // library card, under the same compare-and-set on sha256 as SaveTaskFileContent.
+  // It changes the file itself: every task with this file sees the new bytes at once,
+  // and no old version is kept. Gated on files:write; a file the caller may not see,
+  // like an unknown id, is NotFound. Pattern mirrors are FailedPrecondition.
+  SaveLibraryFileContent(request: SaveLibraryFileContentRequest): Promise<SaveLibraryFileContentResponse>;
   // ListLibraryFiles is the grid: a page of files filtered by topic, by "no topic
   // at all", or by a search that matches file names AND topic names.
   // Declared AFTER GET /files/{id} on purpose — same reason as the task routes:
@@ -27079,6 +27111,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "GetLibraryFileContent",
       }) as Promise<GetLibraryFileContentResponse>;
+    },
+    SaveLibraryFileContent(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/files/content/save`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SaveLibraryFileContent",
+      }) as Promise<SaveLibraryFileContentResponse>;
     },
     ListLibraryFiles(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/files/list`; // eslint-disable-line quotes
