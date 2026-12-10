@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>cloth check</title><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font: 14px/1.4 -apple-system, "Helvetica Neue", Arial, sans-serif; background: #f4f3f0; color: #1c1c1a; }
+  main { display: grid; grid-template-columns: 300px 1fr; gap: 24px; padding: 24px; max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
+  button { font: inherit; padding: 8px 14px; border: 1px solid #1c1c1a; background: #1c1c1a; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 16px 0 0; }
+  dt { color: #6b6a66; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  canvas { width: 100%; max-width: 720px; aspect-ratio: 3 / 4; background: #fff; border: 1px solid #dcdad4; }
+  #error { color: #a4161a; white-space: pre-wrap; margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>cloth check</h1>
+    <button id="run">run</button>
+    <dl>
+      <dt>state</dt><dd id="state">idle</dd>
+      <dt>module</dt><dd id="module">—</dd>
+      <dt>vertices</dt><dd id="vertices">—</dd>
+      <dt>step</dt><dd id="step">—</dd>
+      <dt>phase</dt><dd id="phase">—</dd>
+      <dt>seam gap</dt><dd id="gap">—</dd>
+      <dt>time</dt><dd id="time">—</dd>
+      <dt>memory</dt><dd id="memory">—</dd>
+      <dt>gpu</dt><dd id="gpu">—</dd>
+    </dl>
+    <div id="error"></div>
+  </section>
+  <canvas id="view" width="1080" height="1440"></canvas>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const canvas = $('view');
+const ctx = canvas.getContext('2d');
+let triangles = null;
+let box = null;
+window.result = { state: 'idle' };
+
+function draw(positions) {
+  if (!triangles) return;
+  if (!box) {
+    // рамка по первому кадру с запасом: детали сходятся к телу, наружу не уходят
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of positions) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]); }
+    box = { minX, maxX, minY, maxY };
+  }
+  const pad = 40;
+  const scale = Math.min((canvas.width - 2 * pad) / (box.maxX - box.minX), (canvas.height - 2 * pad) / (box.maxY - box.minY));
+  const ox = (canvas.width - scale * (box.maxX - box.minX)) / 2;
+  const oy = (canvas.height - scale * (box.maxY - box.minY)) / 2;
+  const X = (p) => ox + (p[0] - box.minX) * scale;
+  const Y = (p) => canvas.height - oy - (p[1] - box.minY) * scale;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(28,28,26,.35)';
+  ctx.beginPath();
+  for (const [a, b, c] of triangles) {
+    const pa = positions[a], pb = positions[b], pc = positions[c];
+    // только обращённые к зрителю треугольники, чтобы спинка не просвечивала сквозь перед
+    const cross = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
+    const z = (pa[2] + pb[2] + pc[2]) / 3;
+    if (z < 0 && cross !== 0) continue;
+    ctx.moveTo(X(pa), Y(pa)); ctx.lineTo(X(pb), Y(pb)); ctx.lineTo(X(pc), Y(pc)); ctx.closePath();
+  }
+  ctx.stroke();
+}
+
+async function run() {
+  $('run').disabled = true;
+  $('error').textContent = '';
+  box = null;
+  const T0 = performance.now();
+  window.result = { state: 'loading', t: {} };
+  $('state').textContent = 'loading';
+  const scene = await fetch('scene.json').then((r) => r.json());
+  window.result.t.sceneParsedPage = performance.now() - T0;
+  triangles = scene.triangles;
+  $('vertices').textContent = scene.vertices.length;
+  draw(scene.vertices.map((v) => v.world));
+  const worker = new Worker('worker.js');
+  window.result.t.workerCreated = performance.now() - T0;
+  worker.onmessage = (event) => {
+    const m = event.data;
+    if (m.type === 'ready') {
+      $('module').textContent = `${(m.wasmBytes / 1048576).toFixed(1)} MB, compile ${Math.round(m.compileMs)} ms`;
+      $('state').textContent = 'running';
+      window.result = { ...window.result, state: 'running', ready: m };
+      window.result.t.ready = performance.now() - T0;
+    } else if (m.type === 'line') {
+      const rec = JSON.parse(m.text);
+      $('time').textContent = `${(m.ms / 1000).toFixed(1)} s`;
+      if (rec.type === 'frame' && window.result.firstFrame === undefined) {
+        window.result.firstFrame = { step: rec.step, msFromStart: m.ms, pageMs: performance.now() - T0 };
+      }
+      if (rec.type === 'frame') {
+        $('step').textContent = rec.step;
+        $('phase').textContent = rec.phase ?? '—';
+        if (typeof rec.maxSeamGapM === 'number') $('gap').textContent = `${(rec.maxSeamGapM * 1000).toFixed(1)} mm`;
+        draw(rec.positions);
+        window.result.lastFrameStep = rec.step;
+      } else if (rec.type === 'done') {
+        window.result.done = rec;
+        if (typeof rec.maxSeamGapM === 'number') $('gap').textContent = `${(rec.maxSeamGapM * 1000).toFixed(1)} mm`;
+      } else if (rec.type === 'start') {
+        window.result.start = rec;
+      }
+    } else if (m.type === 'finished') {
+      $('state').textContent = m.exitCode === 0 ? 'done' : `exit ${m.exitCode}`;
+      $('time').textContent = `${(m.runMs / 1000).toFixed(1)} s`;
+      $('memory').textContent = `${Math.round(m.memoryMb)} MB`;
+      if (m.stderr) $('error').textContent = m.stderr;
+      window.result = { ...window.result, state: 'finished', finished: m };
+      window.result.t.finished = performance.now() - T0;
+      window.result.resources = performance.getEntriesByType('resource').filter((e) => /cloth-check/.test(e.name)).map((e) => ({ name: e.name.split('/').pop(), transferSize: e.transferSize, encodedBodySize: e.encodedBodySize, decodedBodySize: e.decodedBodySize, durationMs: Math.round(e.duration), protocol: e.nextHopProtocol }));
+      $('run').disabled = false;
+      worker.terminate();
+    } else if (m.type === 'error') {
+      $('state').textContent = 'error';
+      $('error').textContent = m.message;
+      window.result = { ...window.result, state: 'error', error: m.message };
+      $('run').disabled = false;
+    }
+  };
+  worker.postMessage({ wasmUrl: 'solver.wasm', sceneUrl: 'scene.json', every: 4 });
+}
+
+async function probe() {
+  const env = { crossOriginIsolated: self.crossOriginIsolated, isSecureContext: self.isSecureContext, hasGpu: 'gpu' in navigator };
+  try {
+    const r = await fetch(location.pathname, { cache: 'no-store' });
+    env.pageHeaders = Object.fromEntries(r.headers.entries());
+  } catch (e) { env.pageHeadersError = String(e); }
+  if (navigator.gpu) {
+    try {
+      const a = await navigator.gpu.requestAdapter();
+      env.adapter = a ? { vendor: a.info?.vendor, architecture: a.info?.architecture, description: a.info?.description, features: a.features.size } : null;
+      if (a) { const d = await a.requestDevice(); env.device = !!d; d.destroy(); }
+    } catch (e) { env.gpuError = String(e); }
+  }
+  window.env = env;
+  $('gpu').textContent = env.adapter ? `${env.adapter.vendor} ${env.adapter.architecture}` : (env.hasGpu ? 'no adapter' : 'none');
+}
+probe();
+$('run').addEventListener('click', run);
+if (new URLSearchParams(location.search).has('auto')) run();
+</script>
+</body>
+</html>
