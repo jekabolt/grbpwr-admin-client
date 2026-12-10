@@ -1,3 +1,4 @@
+import './pieces-panel.css';
 import { absentActions, leaveOutConsequence } from 'lib/pattern-import/pieces/absent-size';
 import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
 import { isUnchecked } from 'lib/pattern-import/pieces/unchecked';
@@ -3581,7 +3582,7 @@ export function PiecesStep({
         />
       )}
       {resultText && (
-        <div className='flex flex-wrap items-center justify-between gap-1 border-y border-hairline px-2 py-1'>
+        <div className='pieces-panel-result'>
           <Text size='micro' component='span'>
             {resultText}
           </Text>
@@ -3593,7 +3594,7 @@ export function PiecesStep({
             onClick={undoResult}
             data-testid='pieces-undo'
           >
-            Undo ⌘Z
+            Undo <kbd>⌘Z</kbd>
           </Button>
         </div>
       )}
@@ -4584,24 +4585,28 @@ export function PiecesStep({
       }
       side={
         <Panel
-          title={
-            finished
-              ? 'Pieces ✓'
-              : `Pieces · ${plural(left.length, 'size')} left${reviewSizes.length ? ` · ${reviewSizes.length} to check` : ''}`
-          }
+          className='pieces-panel'
+          bodyClassName='pieces-panel-body'
+          title={finished ? 'Pieces ✓' : 'Pieces'}
           aside={
-            /* the grade's open questions: notes behind the header door, not lines in the list */
-            <HeaderWarnings
-              items={[
-                // owner, 7 Dec: a garment picked because nothing tells them apart is not a warning —
-                // the quiet «garment: … · change» line in the panel says it
-                ...(out.grade?.ambiguities ?? []).map((a) => a.message),
-              ]}
-            />
+            <>
+              <span className='pieces-panel-count'>
+                {finished
+                  ? 'all sizes closed'
+                  : `${plural(left.length, 'size')} left${reviewSizes.length ? ` · ${reviewSizes.length} to check` : ''}`}
+              </span>
+              <HeaderWarnings
+                items={[
+                  // owner, 7 Dec: a garment picked because nothing tells them apart is not a warning —
+                  // the quiet «garment: … · change» line in the panel says it
+                  ...(out.grade?.ambiguities ?? []).map((a) => a.message),
+                ]}
+              />
+            </>
           }
         >
           {finished && (
-            <div className='flex flex-col gap-2 p-2'>
+            <div className='pieces-panel-done'>
               <Text component='p' size='micro'>
                 Nothing is left on this step.
               </Text>
@@ -4642,9 +4647,9 @@ export function PiecesStep({
             </span>
           )}
           {selected && selClosed && (
-            <div className='mt-3 flex flex-wrap items-center gap-2'>
-              <Text size='micro' component='span' className='min-w-0 flex-1'>
-                {markOf.get(selected.seed)} · {sizesOf(selected)}
+            <div className='pieces-selected-card'>
+              <Text size='micro' component='span'>
+                {leftName(selected.seed)} · {sizesOf(selected)}
               </Text>
               <Button
                 variant='secondary'
@@ -5200,7 +5205,7 @@ export function PiecesStep({
           )}
           {reviewSizes.length > 0 &&
             leftGroups(reviewSizes).map((group) => (
-              <div key={group[0].key} className='flex items-center justify-between gap-2 px-2'>
+              <div key={group[0].key} className='pieces-panel-row pieces-held-row'>
                 <Text size='micro' component='span'>
                   {leftName(group[0].family.seed)}
                 </Text>
@@ -5227,7 +5232,7 @@ export function PiecesStep({
               key={p.key}
               variant='simpleReverse'
               size='xs'
-              className='flex w-full justify-between gap-2 whitespace-normal !text-left'
+              className='pieces-panel-row pieces-question-link'
               onClick={() => {
                 setLeftOpen(null);
                 setActiveKey(p.key);
@@ -5312,7 +5317,7 @@ export function PiecesStep({
             </div>
           )}
 
-          <div className='flex flex-wrap gap-2 border-t border-borderColor px-2 py-1'>
+          <div className='pieces-panel-more'>
             {(
               [
                 ['decisions', decisions.length],

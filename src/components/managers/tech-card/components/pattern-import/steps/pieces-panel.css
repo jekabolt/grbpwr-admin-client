@@ -1,0 +1,188 @@
+/* Operator panel from the Pieces v2 comp. The sheet keeps its own drawing typography. */
+.pieces-panel,
+.pieces-panel-result {
+  font:
+    13px/1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: #000;
+}
+.pieces-panel {
+  border-color: #000;
+}
+.pieces-panel :is(button, p, span),
+.pieces-panel-result :is(button, span, kbd) {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: normal;
+}
+.pieces-panel > :first-child {
+  padding: 10px 14px;
+  border-color: #d9d9d9;
+}
+.pieces-panel-count {
+  color: #6b6b6b;
+  font-weight: 400;
+}
+.pieces-panel-body {
+  padding: 0;
+}
+.pieces-panel-question,
+.pieces-panel-body > [data-ask-zone] {
+  padding: 14px;
+}
+.pieces-panel-question > p {
+  margin-bottom: 6px;
+  color: #6b6b6b;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.pieces-panel [data-testid='pieces-left-card'] {
+  padding: 0;
+}
+.pieces-panel [data-testid='left-what'] {
+  font-size: 14px;
+  font-weight: 700;
+}
+.pieces-panel [data-testid='left-answers'] button,
+.pieces-panel-done button {
+  padding: 12px 14px;
+  border: 1px solid #000;
+}
+.pieces-panel-row,
+.pieces-panel [data-testid='pieces-missing'],
+.pieces-panel [data-testid='shapes-all-open'] {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  border: 0;
+  border-top: 1px solid #d9d9d9;
+  text-transform: none;
+  text-align: left;
+}
+.pieces-panel-row[data-current] {
+  background: #f0f0f0;
+}
+.pieces-panel-row > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pieces-panel-row > button:first-child {
+  background: transparent;
+  padding: 0;
+  text-transform: none;
+  text-align: left;
+}
+.pieces-panel-row > div {
+  flex-shrink: 0;
+  max-width: 60%;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.pieces-panel-row > div button {
+  padding: 1px 7px;
+  color: #c8281e;
+  background: white;
+  border: 1px dashed currentColor;
+}
+.pieces-panel-row > div button[aria-pressed='true'] {
+  background: #c8281e;
+  color: white;
+  border: 1px solid #c8281e;
+}
+.pieces-held-row > div button {
+  color: #2a2ad4;
+}
+.pieces-question-link > span:last-child,
+.pieces-panel [data-testid='pieces-missing'],
+.pieces-panel [data-testid='shapes-all-open'] {
+  color: #6b6b6b;
+}
+.pieces-panel-more {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  border-top: 1px solid black;
+}
+.pieces-panel-more button {
+  padding: 0;
+  text-transform: none;
+  color: #6b6b6b;
+  text-decoration: underline;
+}
+.pieces-panel-more button[aria-expanded='true'] {
+  color: black;
+  font-weight: 700;
+}
+.pieces-panel-more + :is(ul, div) {
+  border-top: 1px solid #d9d9d9;
+  padding: 6px 14px;
+}
+.pieces-panel-result {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 14px;
+  border-top: 1px solid #d9d9d9;
+}
+.pieces-panel-result button {
+  padding: 0;
+  white-space: nowrap;
+  text-transform: none;
+}
+.pieces-panel-result kbd {
+  border: 1px solid #d9d9d9;
+  padding: 0 4px;
+}
+.pieces-panel [role='alert'] {
+  padding: 9px 14px;
+  border-top: 1px solid #d9d9d9;
+  color: #c8281e;
+  font-weight: 700;
+}
+.pieces-panel-done {
+  padding: 28px 14px;
+  text-align: center;
+}
+.pieces-panel-done p {
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+.pieces-panel-done button {
+  width: 100%;
+}
+.pieces-panel {
+  align-self: start;
+  max-height: 100%;
+}
+.pieces-selected-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+.pieces-selected-card > span {
+  color: #6b6b6b;
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.pieces-selected-card > button {
+  width: 100%;
+  padding: 12px 14px;
+  border-color: #000;
+  text-align: left;
+}
+.pieces-panel-body > [data-shared-line],
+.pieces-panel-body > [data-testid='pen-done'] {
+  padding: 6px 14px;
+}

@@ -238,7 +238,7 @@ export function PiecesLeft({
   return (
     <div data-testid='pieces-left'>
       {current && (
-        <div className='px-2 py-2'>
+        <div className='pieces-panel-question'>
           <Text size='micro' variant='label' component='p'>
             {nameOf(current.family.seed)} · size {labelOf(current.candidate.rank)}
           </Text>
@@ -262,7 +262,8 @@ export function PiecesLeft({
               key={first.family.seed}
               data-left-piece={first.family.seed}
               data-left-key={first.key}
-              className='flex items-center justify-between gap-2 px-2 py-1'
+              className='pieces-panel-row'
+              data-current={group.some((it) => it.key === selected) || undefined}
             >
               <Button
                 variant='simpleReverse'
@@ -270,7 +271,7 @@ export function PiecesLeft({
                 className='min-w-0 whitespace-normal !text-left'
                 onClick={() => onSelect(first)}
               >
-                {nameOf(first.family.seed)}
+                {nameOf(first.family.seed).replace(/^piece (?=\d)/i, '')}
               </Button>
               <ChipRow>
                 {group.map((it) => (
