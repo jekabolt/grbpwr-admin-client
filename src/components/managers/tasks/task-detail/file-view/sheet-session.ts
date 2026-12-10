@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { TaskFileContent } from '../../api/tasksService';
+import type { SheetFileContent } from './sheet-source';
 
 export type SheetConflict = { by: string; at: string };
 
@@ -12,7 +12,7 @@ export type SheetConflict = { by: string; at: string };
  */
 export type SheetSession = {
   editing: boolean;
-  data: TaskFileContent | null;
+  data: SheetFileContent | null;
   /** Индекс листа → адрес → набранное. */
   drafts: Record<number, Record<string, string>>;
   sheet: number;

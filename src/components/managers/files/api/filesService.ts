@@ -117,6 +117,17 @@ export const filesService = {
     adminService.GetLibraryFileContent({ id }).then((response) => ({
       content: response.content ?? '',
       tooLarge: !!response.tooLarge,
+      sha256: response.sha256 ?? '',
+      lastEditedBy: response.lastEditedBy ?? '',
+      lastEditedAt: response.lastEditedAt ?? '',
+    })),
+  saveContent: (input: { fileId: number; content: string; baseSha256: string; force: boolean }) =>
+    adminService.SaveLibraryFileContent(input).then((response) => ({
+      conflict: !!response.conflict,
+      currentSha256: response.currentSha256 ?? '',
+      lastEditedBy: response.lastEditedBy ?? '',
+      lastEditedAt: response.lastEditedAt ?? '',
+      sizeBytes: Number(response.sizeBytes ?? 0),
     })),
   updateFile: (args: { id: number; fileName: string; topicIds: number[]; newTopics: string[] }) =>
     adminService.UpdateLibraryFile(args),

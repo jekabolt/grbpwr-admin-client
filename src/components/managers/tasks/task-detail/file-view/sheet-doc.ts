@@ -1,4 +1,3 @@
-import type { TaskFileContent } from '../../api/tasksService';
 import {
   bytesFromBase64,
   decodeText,
@@ -8,6 +7,7 @@ import {
 } from './file-view';
 import { readSheets, type Sheet } from './sheet';
 import { openSheetBook, type SheetBook } from './sheet-edit';
+import type { SheetFileContent } from './sheet-source';
 
 export type SheetDoc = { sheets: Sheet[]; book: SheetBook | null };
 
@@ -15,9 +15,9 @@ export type SheetDoc = { sheets: Sheet[]; book: SheetBook | null };
  * Разбор на один объект чтения. Две таблицы одного файла не разбирают его дважды, а новая запись
  * в кэше запроса значит новые байты.
  */
-const parsed = new WeakMap<TaskFileContent, Promise<SheetDoc>>();
+const parsed = new WeakMap<SheetFileContent, Promise<SheetDoc>>();
 
-async function parse(fileName: string, data: TaskFileContent): Promise<SheetDoc> {
+async function parse(fileName: string, data: SheetFileContent): Promise<SheetDoc> {
   const bytes = bytesFromBase64(data.content);
   const book = openSheetBook(fileName, bytes);
   if (/\.(csv|tsv)$/i.test(fileName) || !fileName.includes('.')) {
@@ -39,7 +39,7 @@ async function parse(fileName: string, data: TaskFileContent): Promise<SheetDoc>
   return { book, sheets: await readSheets(data.content) };
 }
 
-export function loadSheetDoc(fileName: string, data: TaskFileContent): Promise<SheetDoc> {
+export function loadSheetDoc(fileName: string, data: SheetFileContent): Promise<SheetDoc> {
   const known = parsed.get(data);
   if (known) return known;
   const next = parse(fileName, data);
