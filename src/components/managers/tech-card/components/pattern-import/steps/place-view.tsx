@@ -388,6 +388,8 @@ export function PlaceWindow({
   backLabel = 'back to all spots',
   statusLine,
   startDrawing = false,
+  acceptsSize = false,
+  onSaveLine,
 }: {
   api: ImportSessionApi;
   places: readonly PlaceView[];
@@ -402,6 +404,8 @@ export function PlaceWindow({
   /** Opens on «Neither — draw it myself» (a size Check holds with no measured place). */
   statusLine?: React.ReactNode;
   startDrawing?: boolean;
+  acceptsSize?: boolean;
+  onSaveLine?: (edit: PieceEdit, drawn: boolean) => void;
   /** No longer shown (place-panel mockup: the step's footer already says it); kept for callers. */
   ifNothing?: string;
 }) {
@@ -410,6 +414,8 @@ export function PlaceWindow({
   // A2: the editor's «use the suggested line» sits beside «keep» (this slot), outside the tools
   const [primary, setPrimary] = useState<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<HTMLDivElement | null>(null);
+  const [editorSaving, setEditorSaving] = useState(false);
+  const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const [proposal, setProposal] = useState({ shown: false, ok: false });
   const onProposal = useCallback(
     (shown: boolean, ok: boolean) =>
@@ -469,6 +475,7 @@ export function PlaceWindow({
       className='grid h-full min-h-0 gap-2 [&>*]:min-h-0 [&>*]:min-w-0'
       style={{ gridTemplateColumns: columns }}
       data-testid='place-window'
+      data-place-drawing={drawing}
     >
       {left}
       <Panel
@@ -484,7 +491,12 @@ export function PlaceWindow({
             {...(p.issue
               ? { initialIssue: p.issue.index, relatedIssues: p.issue.related }
               : { place: p.at, placeWidthMm: placeWidthMm(p.gapMm) })}
-            commit={commit}
+            commit={(edits) => {
+              const last = edits.at(-1);
+              if (last?.kind === 'corner' && edits.length > api.inputs.edits.length)
+                onSaveLine?.(last, drawing);
+              commit(edits);
+            }}
             actionsSlot={slot}
             windowed
             drawing={drawing}
@@ -497,6 +509,8 @@ export function PlaceWindow({
                 pdfDrawing={unclassified ? drawing : undefined}
               />
             }
+            footerSlot={footer}
+            onSavingChange={setEditorSaving}
             primarySlot={primary}
             statusSlot={status}
             onProposal={onProposal}
@@ -547,94 +561,92 @@ export function PlaceWindow({
           )}
         </header>
         <div className='place-panel-content'>
-        {/* place-window-simple-mockup (owner OK, 8 Dec): one sentence says what is wrong, one
-            question; two answers in the colour of their line; one link to draw it yourself */}
-        <span className='block' data-testid='place-question'>
-          <span className='flex flex-col gap-1'>
-            {what && (
-              <Text size='micro' component='p' className='font-bold' data-testid='place-why'>
-                {what}
-              </Text>
-            )}
-            <Text size='micro' component='p'>
+          <div data-testid='place-question'>
+            <p data-testid='place-why'>
               {drawing
                 ? unclassified
-                  ? `Start where the target stroke meets the red cut. Click the printed turn, then rejoin the cut.`
-                  : `Trace size ${p?.size ?? ''} from one side of the marked place to the other. Include the corner. ⌘Z undoes a point.`
-                : null}
-            </Text>
-            {p?.decided && (
-              <Text size='micro' variant='label' component='p' data-testid='place-decided'>
-                {p.decided}
+                  ? 'Trace the printed cut line.'
+                  : `Trace size ${p?.size ?? ''} across the marked place.`
+                : what}
+            </p>
+            {drawing && (
+              <p>
+                {unclassified
+                  ? 'Start where the stroke meets the red cut. Click the turn, then rejoin the cut.'
+                  : 'Click from one side to the other, corner included.'}
+              </p>
+            )}
+          </div>
+          <div ref={setSlot} data-place-tools='' />
+          <span className='flex flex-col gap-2' data-testid='place-decide'>
+            <div ref={setPrimary} className='contents' />
+            {!drawing && (
+              <Button
+                variant={blue ? 'secondary' : 'main'}
+                size='lg'
+                className='w-full !text-left'
+                disabled={!p || busy || keep.saving}
+                data-testid='place-keep'
+                onClick={() => {
+                  if (!p) return;
+                  keep.start();
+                  onKeep(p);
+                }}
+              >
+                <span className='flex items-center gap-2 uppercase'>
+                  <span
+                    aria-hidden
+                    className='inline-block w-4 border-t-2 border-dashed border-error'
+                  />
+                  {acceptsSize && n > 1
+                    ? `Accept the outline of size ${p?.size}`
+                    : 'Keep the red line'}
+                </span>
+              </Button>
+            )}
+            <Button
+              variant='secondary'
+              size='lg'
+              className='w-full !text-left'
+              disabled={busy}
+              data-testid='place-draw'
+              onClick={() => setDrawing(!drawing)}
+            >
+              {drawing
+                ? 'Leave without saving'
+                : blue
+                  ? 'Neither — draw it myself'
+                  : 'Draw it myself'}
+            </Button>
+          </span>
+          {p?.decided && <p data-testid='place-decided'>{p.decided}</p>}
+          {p?.note && <p>{p.note}</p>}
+          <div ref={setStatus} data-place-status='' />
+          <span>
+            {reasks > 0 && drawing && (
+              <Text size='micro' component='p' role='note' data-testid='place-reasks'>
+                {`Saving re-asks ${reasks} ${reasks === 1 ? 'answer' : 'answers'} about this piece`}
               </Text>
             )}
           </span>
-        </span>
-        {/* saved, not saved, cut as another size: said above the answers (49's states) */}
-        <div ref={setStatus} className='flex flex-col gap-1 empty:hidden' data-place-status='' />
-        {rewriting && (
-          <Text
-            size='micro'
-            variant='label'
-            component='p'
-            role='status'
-            data-testid='place-writing'
-          >
-            writing the files again with your last save — the check runs after it
-          </Text>
-        )}
-        <span className='flex flex-col gap-2' data-testid='place-decide'>
-          <div ref={setPrimary} className='contents' />
-          {!drawing && (
-            <Button
-              variant={blue ? 'secondary' : 'main'}
-              size='lg'
-              className='w-full !text-left'
-              disabled={!p || busy || keep.saving}
-              data-testid='place-keep'
-              onClick={() => {
-                if (!p) return;
-                keep.start();
-                onKeep(p);
-              }}
-            >
-              <span className='flex items-center gap-2 uppercase'>
-                <span
-                  aria-hidden
-                  className='inline-block w-4 border-t-2 border-dashed border-error'
-                />
-                {keep.saving ? 'Saving…' : 'Keep the red line'}
-              </span>
-            </Button>
+        </div>
+        <div className='place-panel-foot'>
+          <div ref={setFooter} />
+          {rewriting ? (
+            <p role='status' data-testid='place-writing'>
+              Writing the files again…
+            </p>
+          ) : keep.saving || editorSaving ? (
+            <p role='status'>Saving…</p>
+          ) : (
+            !drawing &&
+            (statusLine ||
+              (keep.state && keep.state !== 'saving' && (
+                <p role='status' data-testid='keep-state'>
+                  {SAVE_WORDS[keep.state]}
+                </p>
+              )))
           )}
-          {keep.state && keep.state !== 'saving' && (
-            <Text size='micro' component='p' role='status' data-testid='keep-state'>
-              {SAVE_WORDS[keep.state]}
-            </Text>
-          )}
-          <Button
-            variant='secondary'
-            size='lg'
-            className='w-full !text-left'
-            disabled={busy}
-            data-testid='place-draw'
-            onClick={() => setDrawing(!drawing)}
-          >
-            {drawing ? 'Leave without saving' : blue ? 'Neither — draw it myself' : 'Draw it myself'}
-          </Button>
-        </span>
-        {!drawing && statusLine}
-        {/* the editor's refusals and its saved line are portalled here */}
-        <span className='flex flex-col gap-2'>
-          <div ref={setSlot} data-place-tools='' className='contents' />
-          {/* b9 (answer 1): a save changes the piece's outline, and its grade questions are
-              keyed by that outline — say before the save that they will be asked again */}
-          {reasks > 0 && drawing && (
-            <Text size='micro' component='p' role='note' data-testid='place-reasks'>
-              {`Saving re-asks ${reasks} ${reasks === 1 ? 'answer' : 'answers'} about this piece`}
-            </Text>
-          )}
-        </span>
         </div>
       </Panel>
     </div>

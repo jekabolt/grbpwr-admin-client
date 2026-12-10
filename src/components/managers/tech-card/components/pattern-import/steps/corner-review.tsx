@@ -1,3 +1,4 @@
+import { placeEditApplied } from './place-edit-applied';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LineSwatchView } from '../line-swatch';
@@ -57,6 +58,8 @@ type Props = {
    * b9, 7 Dec (A2): on the pieces step the window puts «use the suggested line» beside its own
    * «keep the outline now», outside the tools — the editor renders that button into this slot.
    */
+  footerSlot?: HTMLElement | null;
+  onSavingChange?: (saving: boolean) => void;
   primarySlot?: HTMLElement | null;
   /** The window's place for what was saved or refused (mockup: above the answers, not in the
    *  folded tools). */
@@ -130,6 +133,8 @@ function CornerEditor({
   windowed,
   toolsHidden,
   onTool,
+  footerSlot,
+  onSavingChange,
   primarySlot,
   statusSlot,
   onProposal,
@@ -169,6 +174,7 @@ function CornerEditor({
     commit ? commit(edits) : void api.dispatch({ type: 'piece-edits', edits });
   // the click answers at once: «Saving…» until the worker has laid the edit (b9, Leah 7 Dec)
   const save = useSaving(!!held, api.inputs.edits);
+  useEffect(() => onSavingChange?.(save.saving), [save.saving, onSavingChange]);
   const section = c.operatorSection;
   const [fill, setFill] = useState(saved?.fill ?? section?.baseKind === 'fill');
   const [issueIndex, setIssueIndex] = useState(saved?.issueIndex ?? initialIssue);
@@ -503,20 +509,9 @@ function CornerEditor({
   // the place edits of this size the worker did not lay (corner.ts applyPlaceEdits)
   const notLaid = place ? c.placeRefused ?? [] : [];
   const lastEdit = api.inputs.edits[editIndex];
-  const matched =
-    lastEdit?.kind !== 'corner' ||
-    !lastEdit.expectedResultPatch ||
-    c.operatorPatches?.some(
-      (patch) =>
-        patch.length === lastEdit.expectedResultPatch!.length &&
-        patch.every((pt, i) => {
-          const dest = lastEdit.expectedResultPatch![i];
-          return Math.hypot(pt.x - dest.x, pt.y - dest.y) <= 1e-6;
-        }),
-    );
   const savedState = held
     ? 'saving'
-    : !matched || notLaid.some((r) => r.edit === editIndex)
+    : !placeEditApplied(c, lastEdit, editIndex)
       ? 'refused'
       : 'saved';
   const result = gestures.length ? checked : raw;
@@ -580,11 +575,7 @@ function CornerEditor({
     : undefined;
   // the window's main answer is the blue line (state 1) or «Save my line» (drawing)
   const primaryOut = !!(windowed && primarySlot && (!place || routeMode));
-  const points = drawOnSheet
-    ? pdfTrace.length
-    : pdfMode
-      ? raw?.handles.length ?? 0
-      : (routeFrom ? 1 : 0) + (routeTo ? 1 : 0);
+  const points = drawOnSheet || pdfMode ? pdfTrace.length : (routeFrom ? 1 : 0) + (routeTo ? 1 : 0);
   // A7: the marks the route can use; when none lies in the picture on the side still to click,
   // say so and where the nearest one is
   const routeReach =
@@ -738,7 +729,7 @@ function CornerEditor({
         // own («shared by sizes»), so «Adjust corner points» can be the last of them (b9 г)
         <div data-review-actions className={windowed ? 'contents' : 'grid gap-2'}>
           {copiedFrom != null &&
-            toStatus(
+            portal(
               <div role='alert' data-testid='place-copied' className='grid gap-1'>
                 <p className='font-bold'>{`This size is cut exactly as size ${copiedLabel} — mend size ${copiedLabel}, or undo that first.`}</p>
                 <Button
@@ -758,7 +749,7 @@ function CornerEditor({
             )}
           {notLaid.length > 0 &&
             !held &&
-            toStatus(
+            portal(
               <div role='alert' data-testid='place-not-laid' className='grid gap-1'>
                 {notLaid.map((r) => (
                   <div key={r.edit} className='flex flex-wrap items-center gap-2'>
@@ -1024,7 +1015,7 @@ function CornerEditor({
               </Button>
             )}
           </div>
-          {save.state && save.state !== 'saving' && (
+          {(save.state === 'not-saved' || !footerSlot) && save.state && save.state !== 'saving' && (
             <p role='status' data-testid='save-state' className='font-bold'>
               {SAVE_WORDS[save.state]}
             </p>
@@ -1039,6 +1030,30 @@ function CornerEditor({
           {oneLine(result.reviewWarning)}
         </p>
       )}
+      {footerSlot &&
+        routeMode &&
+        createPortal(
+          <div className='place-point-status'>
+            <span>
+              {points} {points === 1 ? 'point' : 'points'}
+            </span>
+            <Button
+              variant='underline'
+              size='xs'
+              disabled={!points}
+              onClick={() => {
+                setMiss(null);
+                setProposal(undefined);
+                if (pdfMode || drawOnSheet) setPdfTrace((old) => old.slice(0, -1));
+                else if (routeTo) setRouteTo(undefined);
+                else setRouteFrom(undefined);
+              }}
+            >
+              Undo a point <kbd>⌘Z</kbd>
+            </Button>
+          </div>,
+          footerSlot,
+        )}
       {primaryOut &&
         (enabled || routeMode) &&
         createPortal(
@@ -1061,15 +1076,6 @@ function CornerEditor({
                     : result?.localOnly
                       ? 'Use the blue line for this section'
                       : 'Use the blue line'}
-            </span>
-            <span className='block normal-case opacity-70'>
-              {routeMode
-                ? result?.reviewWarning
-                  ? `${points} points · save this section · other checks remain`
-                  : `${points} ${points === 1 ? 'point' : 'points'}${enabled ? (pdfMode ? ' · review your line on the PDF' : drawOnSheet ? ' · confirm this section' : ' · checked against the print') : ''}`
-                : toolOn
-                  ? 'The line you mended, checked against the print.'
-                  : 'Both sides run to their printed corner.'}
             </span>
           </Button>,
           primarySlot,
@@ -1120,19 +1126,6 @@ function CornerEditor({
             {drawOnSheet && pdfTrace.length > 0 && !enabled && (
               <Button variant='secondary' size='xs' disabled={draftSaved} onClick={saveDraft}>
                 {draftSaved ? 'Draft saved for this place' : 'Save line as draft'}
-              </Button>
-            )}
-            {drawOnSheet && (
-              <Button
-                variant='underline'
-                size='xs'
-                disabled={!pdfTrace.length}
-                onClick={() => {
-                  setProposal(undefined);
-                  setPdfTrace((old) => old.slice(0, -1));
-                }}
-              >
-                Undo point
               </Button>
             )}
             <Button
