@@ -1,3 +1,4 @@
+import './place-panel.css';
 import { writtenTarget, type PieceTarget } from '../piece-focus';
 // 5a (b9, owner OK 6 Dec 2026): ONE place-edit window for the check and the pieces steps. It is the
 // outline editor (corner-review) opened at a place — a gate place on Check, a doubtful spot on
@@ -506,10 +507,46 @@ export function PlaceWindow({
           </Text>
         )}
       </Panel>
-      <Panel
-        title={p ? `${p.piece} · size ${p.size} · place ${index + 1} of ${n}` : 'spot'}
-        bodyClassName='flex min-h-0 flex-col gap-3 overflow-y-auto p-2'
-      >
+      <Panel className='place-panel' bodyClassName='place-panel-layout'>
+        <header className='place-panel-head'>
+          <Button
+            variant='simpleReverse'
+            size='xs'
+            aria-label={backLabel}
+            title={backLabel}
+            data-testid='place-back'
+            onClick={onBack}
+          >
+            ←
+          </Button>
+          <b title={p && `${p.piece} · size ${p.size}`}>
+            {p ? `${p.piece} · size ${p.size}` : 'Spot'}
+          </b>
+          {n > 1 && (
+            <nav aria-label='Places'>
+              <Button
+                variant='secondary'
+                size='xs'
+                aria-label='Previous place'
+                onClick={() => onIndex((index - 1 + n) % n)}
+              >
+                ‹
+              </Button>
+              <span>
+                {index + 1} of {n}
+              </span>
+              <Button
+                variant='secondary'
+                size='xs'
+                aria-label='Next place'
+                onClick={() => onIndex((index + 1) % n)}
+              >
+                ›
+              </Button>
+            </nav>
+          )}
+        </header>
+        <div className='place-panel-content'>
         {/* place-window-simple-mockup (owner OK, 8 Dec): one sentence says what is wrong, one
             question; two answers in the colour of their line; one link to draw it yourself */}
         <span className='block' data-testid='place-question'>
@@ -603,37 +640,7 @@ export function PlaceWindow({
             </Text>
           )}
         </span>
-        <span
-          className='mt-auto grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-hairline pt-2'
-          data-testid='place-nav'
-        >
-          <Button
-            variant='secondary'
-            size='xs'
-            className='justify-self-start whitespace-nowrap'
-            disabled={n < 2}
-            onClick={() => onIndex((index - 1 + n) % n)}
-          >
-            ‹ previous
-          </Button>
-          <span className='flex flex-col items-center'>
-            <Text size='micro' variant='label' component='span'>
-              {`${index + 1} of ${n}`}
-            </Text>
-            <Button variant='underline' size='xs' data-testid='place-back' onClick={onBack}>
-              {backLabel}
-            </Button>
-          </span>
-          <Button
-            variant='secondary'
-            size='xs'
-            className='justify-self-end whitespace-nowrap'
-            disabled={n < 2}
-            onClick={() => onIndex((index + 1) % n)}
-          >
-            next ›
-          </Button>
-        </span>
+        </div>
       </Panel>
     </div>
   );

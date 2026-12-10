@@ -1,0 +1,96 @@
+.place-panel {
+  align-self: start;
+  min-height: min(420px, 100%);
+  max-height: 100%;
+  border-color: black;
+  font:
+    13px/1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.place-panel .place-panel-layout {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+.place-panel :is(button, p, span, kbd) {
+  font: inherit;
+}
+.place-panel-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #d9d9d9;
+}
+.place-panel-head b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  text-transform: uppercase;
+}
+.place-panel-head:has(nav) {
+  grid-template-columns: minmax(5.8em, 1fr) minmax(0, auto) minmax(5.8em, 1fr);
+}
+.place-panel-head > button {
+  justify-self: start;
+  font-size: 16px;
+  padding: 0 4px;
+}
+.place-panel-head nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: end;
+  white-space: nowrap;
+  color: #6b6b6b;
+}
+.place-panel-head nav button {
+  border-color: black;
+  padding: 0 4px;
+}
+.place-panel-content {
+  padding: 14px;
+}
+.place-panel [data-testid='place-why'] {
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 14px;
+}
+.place-panel [data-testid='place-question'] > p + p {
+  margin-bottom: 14px;
+}
+.place-panel [data-testid='place-decide'] button {
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  border: 1px solid black;
+  text-transform: uppercase;
+}
+.place-panel [data-place-tools] [role='alert'] {
+  color: #c8281e;
+  margin-bottom: 12px;
+}
+.place-panel [data-place-status],
+.place-panel [data-testid='place-decided'],
+.place-panel [role='note'] {
+  color: #6b6b6b;
+}
+.place-panel-foot {
+  margin-top: auto;
+}
+.place-panel-foot > p,
+.place-point-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  border-top: 1px solid #d9d9d9;
+}
+.place-panel-foot kbd {
+  border: 1px solid #d9d9d9;
+  padding: 0 4px;
+}
