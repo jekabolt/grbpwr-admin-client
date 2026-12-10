@@ -26,6 +26,7 @@ import {
 } from 'components/managers/tasks/task-detail/file-view/file-view';
 import { MediaViewer, useMediaViewer } from 'components/shared/media-viewer/media-viewer';
 import { notePath, SECTION } from 'constants/routes';
+import { useFilesWritable } from 'lib/stores/files-mode';
 import { useSnackBarStore } from 'lib/stores/store';
 import { Button, Chip, ChipRow, Close, ConfirmationModal, GenericPopover, Input, Text } from 'ui';
 import { ACCESS_LEVEL_TITLE, accessService, asAccessLevel } from '../api/accessService';
@@ -44,6 +45,7 @@ import { FailureText } from './failure-text';
 import { FileAccessSection } from './file-access-section';
 import { FilePdfPreview } from './file-pdf-preview';
 import { FileReaderModal } from './file-reader';
+import { LibrarySheetViewer } from './library-sheet-viewer';
 import { ProjectArchiveMark } from './topic-chips';
 
 type MenuSection = 'projects' | 'topics' | 'access' | null;
@@ -134,6 +136,7 @@ export function FileCardModal({
   const { updateFile, deleteFile, setRoles } = useFilesMutations();
   const { showMessage } = useSnackBarStore();
   const { canRead, canWrite } = usePermissions();
+  const sheetWritable = useFilesWritable(canWrite(SECTION.files));
   const { copyToMedia } = useLibraryMutations();
   const file = data?.file;
   const navigate = useNavigate();
@@ -157,6 +160,7 @@ export function FileCardModal({
   const note = isMarkdownNote(file?.fileName ?? '', file?.contentType ?? undefined);
   const readable = isReadablePdf(file?.fileName ?? '', file?.contentType ?? undefined);
   const fileView = taskFileViewOf(file?.fileName, file?.contentType);
+  const sheetFullView = fileView === 'sheet' || fileView === 'delimited';
   const previewable =
     !!file &&
     (fileView === 'sheet' ||
@@ -927,7 +931,15 @@ export function FileCardModal({
         </div>
       )}
 
-      {previewable && file && (
+      {fullView && file && sheetFullView && (
+        <LibrarySheetViewer
+          file={file}
+          writable={sheetWritable}
+          onClose={() => setFullView(false)}
+        />
+      )}
+
+      {previewable && file && !sheetFullView && (
         <ConfirmationModal
           open={fullView}
           onOpenChange={setFullView}
