@@ -47,6 +47,7 @@ import {
 } from '../write/plan';
 import { identityProblem } from '../manifest/identity';
 import { cutPrint } from './confirm';
+import { OWN_SPAN, acrossOwnMarks } from '../pieces/guard/geometry';
 import { ringSelfHits } from './simple-ring';
 import { f0Off } from '../pieces/identity';
 import { SIZE_RUN, sizeRunProblems } from '../pieces/gfit/silent';
@@ -341,6 +342,54 @@ function linesFor(ctx: GateCtx, b: BlockInfo): { line: PtMm[] | null; layer: str
  * drawn line there — the part G15 bounded — is left out of G4's distances and named in the note.
  * Nothing else is excused; G3 is untouched.
  */
+/**
+ * The size's own print for a block, as G4 and G22 measure by it: its ink layer with the blanks of
+ * its dash (`ownPrintByBlock`), and the spans between two of its marks the written line runs
+ * across — the Pieces guard's own measure (`acrossOwnMarks`), so a cut the guard read as lying on
+ * its print is not read off it here. A span counts where the line is within G4's max of it.
+ * PATIMPORT_OWN_PRINT=off | ink switches the print or the spans off (measurement runs only).
+ */
+export function ownPrintOfBlock(ctx: GateCtx, block: string, line: readonly PtMm[]): PtMm[][] {
+  const mode = typeof process !== 'undefined' ? process.env?.PATIMPORT_OWN_PRINT : undefined;
+  const print = mode === 'off' ? [] : ctx.expect.ownPrintByBlock?.[block] ?? [];
+  if (!print.length || mode === 'ink' || line.length < 3) return print;
+  return [...print, ...ownSpans(line, print)];
+}
+
+/** The spans between the print's marks that `line` crosses off the print (see `acrossOwnMarks`). */
+export function ownSpans(line: readonly PtMm[], print: readonly PtMm[][]): PtMm[][] {
+  const max = PATIMPORT.hausdorffMaxMm;
+  const cell = OWN_SPAN.reachMm;
+  const grid = new Map<string, PtMm[]>();
+  for (const l of print)
+    for (const p of l) {
+      const k = `${Math.floor(p.x / cell)},${Math.floor(p.y / cell)}`;
+      const bucket = grid.get(k);
+      if (bucket) bucket.push(p);
+      else grid.set(k, [p]);
+    }
+  const idx = new SegmentIndex(
+    print.map((w) => ({ pts: w, closed: false })),
+    5,
+  );
+  const out = new Map<string, PtMm[]>();
+  for (const p of sampleAlong(line, true, 0.5)) {
+    if (idx.nearest(p, max) <= max) continue;
+    const cx = Math.floor(p.x / cell);
+    const cy = Math.floor(p.y / cell);
+    const far: PtMm[] = [];
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (const m of grid.get(`${cx + dx},${cy + dy}`) ?? [])
+          if (Math.hypot(m.x - p.x, m.y - p.y) <= cell) far.push(m);
+    const hit = acrossOwnMarks(p, far);
+    if (!hit || hit.d > max) continue;
+    const [a, b] = hit.span;
+    out.set(`${a.x.toFixed(2)},${a.y.toFixed(2)},${b.x.toFixed(2)},${b.y.toFixed(2)}`, [a, b]);
+  }
+  return [...out.values()];
+}
+
 export function g3g4(
   ctx: GateCtx,
   derivedOk: ReadonlyMap<string, readonly DerivedEdge[]> = new Map(),
@@ -509,7 +558,7 @@ export function g3g4(
     // the size's own print (its ink layer with the blanks of its own dash): what the outline was
     // built on. A sample within G4's max of it has print under it and is measured against it — the
     // class chains alone left a cut on its own dots or across its own blank «off the print».
-    const ownPrint = ctx.expect.ownPrintByBlock?.[b.block] ?? [];
+    const ownPrint = ownPrintOfBlock(ctx, b.block, line);
     const ownIdx = ownPrint.length
       ? new SegmentIndex(
           ownPrint.map((w) => ({ pts: w, closed: false })),
@@ -2819,7 +2868,7 @@ export function g22(ctx: GateCtx): GateCheck {
     }
     // the size's own print (its ink layer with the blanks of its dash) is its own line as much as
     // the chains of its class are: the outline was built on it
-    const print = ctx.expect.ownPrintByBlock?.[b.block] ?? [];
+    const print = ownPrintOfBlock(ctx, b.block, linesFor(ctx, b).line ?? []);
     const g: IdentityGeometry = print.length
       ? {
           ...g0,

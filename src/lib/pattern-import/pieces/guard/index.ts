@@ -1,7 +1,6 @@
 import type { ChainSet, PtMm, Sheet, SizeRun, PieceFamily } from '../../types';
-import { segNearest } from '../geom';
-import { cross, dist, sub } from '../grade/vec';
-import { samples, shapeFaults, type Fault, type Mark } from './geometry';
+import { dist } from '../grade/vec';
+import { OWN_SPAN, acrossOwnMarks, samples, shapeFaults, type Fault, type Mark } from './geometry';
 
 import { readPdfLayers, type GuardPage } from './pdf-ink';
 
@@ -132,19 +131,8 @@ export function prepareGuard(
         else other = Math.min(other, dist(p, m));
       }
       if (distance > 1.6) {
-        const far = near(p, 14).filter((m) => m.size === size);
-        const a = far.reduce<Mark | undefined>(
-          (best, m) => (!best || dist(p, m) < dist(p, best) ? m : best),
-          undefined,
-        );
-        if (a)
-          for (const b of far) {
-            const l = dist(a, b);
-            if (l <= 1 || l >= 14) continue;
-            distance = Math.min(distance, segNearest(p, a, b).d);
-            const lateral = Math.abs(cross(sub(b, a), sub(p, a))) / l;
-            if (lateral < 0.5 && dist(p, a) <= 12) distance = Math.min(distance, lateral);
-          }
+        const far = near(p, OWN_SPAN.reachMm).filter((m) => m.size === size);
+        distance = Math.min(distance, acrossOwnMarks(p, far)?.d ?? Infinity);
       }
       if (distance <= 1.6) own++;
       else firstBare ??= p;

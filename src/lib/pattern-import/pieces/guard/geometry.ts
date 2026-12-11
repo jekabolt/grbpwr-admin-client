@@ -222,3 +222,40 @@ function jogs(ring: readonly PtMm[]): Fault[] {
   }
   return kept.map(({ i, mm }) => ({ kind: 'jog', at: at(i), mm }));
 }
+
+/** The reach of `acrossOwnMarks`: how far apart two marks of one size still span one printed line. */
+export const OWN_SPAN = { reachMm: 14, minMm: 1, lateralMm: 0.5, alongMm: 12 } as const;
+
+/**
+ * A point off the size's marks, measured across them: the nearest mark `a` and every other mark
+ * `b` of the size within reach span one printed line — the blank of a dash near a corner, the
+ * stretch between two glyphs. The point's distance is to the segment a–b, or — within
+ * `lateralMm` of the line through them and `alongMm` of `a` — to that line (a corner built past
+ * the last mark). `far` are the size's marks within `reachMm` of `p`. The Pieces guard and the
+ * written file's G4 / G22 read a cut across a blank by this one measure. undefined = no span.
+ */
+export function acrossOwnMarks(
+  p: PtMm,
+  far: readonly PtMm[],
+): { d: number; span: [PtMm, PtMm] } | undefined {
+  let a: PtMm | undefined;
+  for (const m of far) if (!a || dist(p, m) < dist(p, a)) a = m;
+  if (!a) return undefined;
+  let best: { d: number; span: [PtMm, PtMm] } | undefined;
+  for (const b of far) {
+    const l = dist(a, b);
+    if (l <= OWN_SPAN.minMm || l >= OWN_SPAN.reachMm) continue;
+    const d = segNearest(p, a, b).d;
+    if (!best || d < best.d) best = { d, span: [a, b] };
+    const lateral = Math.abs(cross(sub(b, a), sub(p, a))) / l;
+    if (lateral < OWN_SPAN.lateralMm && dist(p, a) <= OWN_SPAN.alongMm && lateral < best.d) {
+      // the foot of p on the line through a and b: the span runs from a to it
+      const t = ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (l * l);
+      best = {
+        d: lateral,
+        span: [a, { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }],
+      };
+    }
+  }
+  return best;
+}
