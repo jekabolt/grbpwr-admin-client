@@ -123,7 +123,12 @@ export function useTechCard(id: number | undefined) {
     queryKey: techCardKeys.detail(id!),
     queryFn: async () => {
       // No vat_country_code: the margin numbers are wanted at the company's domestic rate.
-      const response = await adminService.GetTechCard({ id: id!, vatCountryCode: undefined });
+      const response = await adminService.GetTechCard({
+        id: id!,
+        vatCountryCode: undefined,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
+      });
       return response.techCard;
     },
     enabled: !!id,
@@ -141,7 +146,12 @@ export function useTechCardPrint(id: number | undefined) {
   return useQuery({
     queryKey: [...techCardKeys.detail(id!), 'print'],
     queryFn: async () => {
-      const response = await adminService.GetTechCard({ id: id!, vatCountryCode: undefined });
+      const response = await adminService.GetTechCard({
+        id: id!,
+        vatCountryCode: undefined,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
+      });
       return {
         techCard: response.techCard,
         // Empty when the backend predates the viewer or the pattern service is unwired —
@@ -334,7 +344,12 @@ export function useTechCardVatScenario(id: number | undefined, vatCountryCode: s
   return useQuery({
     queryKey: [...techCardKeys.detail(id ?? 0), 'vat', vatCountryCode],
     queryFn: async () => {
-      const response = await adminService.GetTechCard({ id: id!, vatCountryCode });
+      const response = await adminService.GetTechCard({
+        id: id!,
+        vatCountryCode,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
+      });
       return response.techCard;
     },
     enabled: !!id && !!vatCountryCode,

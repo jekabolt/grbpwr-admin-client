@@ -250,7 +250,12 @@ function useConfirmColourway(techCardId: number) {
    */
   async function writeColours(colorwayId: number, bound: BoundSlot[]): Promise<ColourwayVerdict> {
     try {
-      const fresh = await adminService.GetTechCard({ id: techCardId, vatCountryCode: undefined });
+      const fresh = await adminService.GetTechCard({
+        id: techCardId,
+        vatCountryCode: undefined,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
+      });
       const ref = fresh.techCard?.colorways?.find((c) => wireInt(c.colorwayId) === colorwayId);
       if (!ref) throw new Error('the re-read card came back without this colourway');
       const plan = recipeForColourway(ref.usages, bound, fresh.techCard?.techCard);

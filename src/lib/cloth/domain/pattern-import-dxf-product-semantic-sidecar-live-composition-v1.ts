@@ -170,7 +170,12 @@ export async function composePatternImportDxfProductSemanticSidecarPersistenceV1
     expectedCompositionSealSha256: composition.compositionSeal.canonicalSha256,
   };
   const getTechCard = (techCardId: number) =>
-    service.GetTechCard({ id: techCardId, vatCountryCode: undefined });
+    service.GetTechCard({
+      id: techCardId,
+      vatCountryCode: undefined,
+      clothFormSizeId: undefined,
+      clothFormModelId: undefined,
+    });
 
   const postSave = await readBackPatternImportDxfProductMappingV1(
     postSaveReadbackInput,

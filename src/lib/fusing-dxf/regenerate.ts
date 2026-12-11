@@ -483,7 +483,12 @@ export async function regenerateFusingSheets(
 ): Promise<RegenerateFusingSheetsResult> {
   if (!Number.isInteger(techCardId) || techCardId <= 0)
     throw new Error('techCardId must be positive');
-  const response = await adminService.GetTechCard({ id: techCardId, vatCountryCode: undefined });
+  const response = await adminService.GetTechCard({
+    id: techCardId,
+    vatCountryCode: undefined,
+    clothFormSizeId: undefined,
+    clothFormModelId: undefined,
+  });
   const stored = response.techCard;
   const card = stored?.techCard;
   if (!stored || !card) throw new Error(`tech card ${techCardId} was not found`);
@@ -771,7 +776,14 @@ export async function regenerateFusingSheets(
       put,
       opts.onlyVersionMoved,
       async () =>
-        (await adminService.GetTechCard({ id: techCardId, vatCountryCode: undefined })).techCard,
+        (
+          await adminService.GetTechCard({
+            id: techCardId,
+            vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
+          })
+        ).techCard,
     );
   }
   return {

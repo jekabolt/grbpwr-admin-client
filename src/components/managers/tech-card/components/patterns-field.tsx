@@ -882,6 +882,8 @@ export function PatternsField({
           await abortableAdminService(signal).GetTechCard({
             id: techCardId,
             vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
           })
         ).techCard,
       buildCardContext: (card) =>

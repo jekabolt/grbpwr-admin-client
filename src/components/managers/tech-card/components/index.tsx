@@ -1429,7 +1429,14 @@ export function TechCardForm({
     lockOverride.current = null;
     let fresh: common_TechCard | undefined;
     try {
-      fresh = (await adminService.GetTechCard({ id: numId, vatCountryCode: undefined })).techCard;
+      fresh = (
+        await adminService.GetTechCard({
+          id: numId,
+          vatCountryCode: undefined,
+          clothFormSizeId: undefined,
+          clothFormModelId: undefined,
+        })
+      ).techCard;
     } catch {
       return 'failed';
     }
@@ -1567,7 +1574,12 @@ export function TechCardForm({
     }
     let fresh: common_TechCard | undefined;
     try {
-      const res = await adminService.GetTechCard({ id: numId, vatCountryCode: undefined });
+      const res = await adminService.GetTechCard({
+        id: numId,
+        vatCountryCode: undefined,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
+      });
       fresh = res.techCard;
     } catch {
       // Not fatal — the save itself landed. Fall back to what was sent; useUpdateTechCard's own
@@ -1738,7 +1750,14 @@ export function TechCardForm({
     if (!numId) return 'same';
     let fresh: common_TechCard | undefined;
     try {
-      fresh = (await adminService.GetTechCard({ id: numId, vatCountryCode: undefined })).techCard;
+      fresh = (
+        await adminService.GetTechCard({
+          id: numId,
+          vatCountryCode: undefined,
+          clothFormSizeId: undefined,
+          clothFormModelId: undefined,
+        })
+      ).techCard;
     } catch {
       fresh = undefined;
     }
@@ -1763,7 +1782,14 @@ export function TechCardForm({
       return false;
     let fresh: common_TechCard | undefined;
     try {
-      fresh = (await adminService.GetTechCard({ id: numId, vatCountryCode: undefined })).techCard;
+      fresh = (
+        await adminService.GetTechCard({
+          id: numId,
+          vatCountryCode: undefined,
+          clothFormSizeId: undefined,
+          clothFormModelId: undefined,
+        })
+      ).techCard;
     } catch {
       return false;
     }
@@ -2084,7 +2110,12 @@ export function TechCardForm({
         // through the UPDATE pipeline for THAT card before the panels: fields edited while the
         // operator was sorting out the failure are part of the card too, and «add» used to skip
         // straight to the panels and drop them on the way to the list.
-        const current = await adminService.GetTechCard({ id: newId, vatCountryCode: undefined });
+        const current = await adminService.GetTechCard({
+          id: newId,
+          vatCountryCode: undefined,
+          clothFormSizeId: undefined,
+          clothFormModelId: undefined,
+        });
         const { payload } = gateTechCardPayload(
           mapFormToTechCardInsert(
             data,
@@ -2884,7 +2915,14 @@ export function TechCardForm({
     for (let attempt = 0; !fresh; attempt++) {
       if (!pageMounted.current) return newId;
       try {
-        fresh = (await adminService.GetTechCard({ id: newId, vatCountryCode: undefined })).techCard;
+        fresh = (
+          await adminService.GetTechCard({
+            id: newId,
+            vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
+          })
+        ).techCard;
       } catch {
         fresh = undefined;
       }
@@ -3034,7 +3072,12 @@ export function TechCardForm({
   const keepMineAndOverwrite = async () => {
     if (!numId) return;
     try {
-      const res = await adminService.GetTechCard({ id: numId, vatCountryCode: undefined });
+      const res = await adminService.GetTechCard({
+        id: numId,
+        vatCountryCode: undefined,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
+      });
       lockOverride.current = res.techCard?.lockVersion ?? 0;
       // The operator's own choice (M-3): this page stands on their card from here, and the write below
       // claims its version. MJ-1: what the operator did NOT change takes their card first — «keep mine»
@@ -3310,6 +3353,8 @@ export function TechCardForm({
           const { techCard } = await adminService.GetTechCard({
             id: cardId,
             vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
           });
           if (!techCard) throw new Error('The saved card could not be read.');
           return techCard;

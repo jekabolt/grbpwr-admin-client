@@ -24,7 +24,12 @@ function useLinkName(link: TaskLink) {
     queryFn: async (): Promise<ResolvedLink> => {
       try {
         if (link.kind === 'techcard') {
-          const r: any = await adminService.GetTechCard({ id: link.id, vatCountryCode: undefined });
+          const r: any = await adminService.GetTechCard({
+            id: link.id,
+            vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
+          });
           return { name: r?.techCard?.techCard?.name || null };
         }
         if (link.kind === 'product') {

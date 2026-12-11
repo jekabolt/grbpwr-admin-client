@@ -58,6 +58,8 @@ export const techCardConfig: EntityConfig = {
     const r: any = await adminService.GetTechCard({
       id: value as number,
       vatCountryCode: undefined,
+      clothFormSizeId: undefined,
+      clothFormModelId: undefined,
     });
     const h = r?.techCard?.techCard;
     if (!h) return null;

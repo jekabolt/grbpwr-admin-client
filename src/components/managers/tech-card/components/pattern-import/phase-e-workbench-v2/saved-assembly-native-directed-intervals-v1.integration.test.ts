@@ -1603,6 +1603,9 @@ it('rebinds one already-saved native seam after an ordinary thread edit and relo
   ports.GetTechCard.mockImplementation(async () => ({
     techCard: structuredClone(card),
     patternViewerToken: '',
+    clothFormToken: undefined,
+    clothFormMannequin: undefined,
+    clothFormInputs: undefined,
   }));
   ports.GetTechCardSavedAssemblySnapshot.mockImplementation(async (request) => {
     const current = currentSeed.row;
@@ -1872,6 +1875,8 @@ it('rebinds one already-saved native seam after an ordinary thread edit and relo
     const { techCard: freshCard } = await ports.GetTechCard({
       id: row.techCardId,
       vatCountryCode: undefined,
+      clothFormSizeId: undefined,
+      clothFormModelId: undefined,
     });
     const readback = verifyPatternImportDxfPhaseEZeroConnectExistingLinkedN1ReadbackV1({
       mode: 'resume-metadata',

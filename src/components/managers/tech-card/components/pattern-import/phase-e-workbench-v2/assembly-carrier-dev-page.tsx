@@ -170,7 +170,12 @@ function AssemblyCarrierDevCardView({ cardId }: Readonly<{ cardId: number }>) {
         // This diagnostic is optional and local to this browser.
       }
       const client = abortableAdminService(current.signal);
-      const response = await client.GetTechCard({ id: cardId, vatCountryCode: undefined });
+      const response = await client.GetTechCard({
+        id: cardId,
+        vatCountryCode: undefined,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
+      });
       const card = response.techCard;
       if (!card?.techCard) throw new Error('Card missing in response.');
       const patterns = card.techCard.patterns ?? [];

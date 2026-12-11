@@ -11,7 +11,12 @@ export async function readColorwayVersion(
   colorwayId: number,
   fallback: number,
 ): Promise<number> {
-  const res = await adminService.GetTechCard({ id: techCardId, vatCountryCode: undefined });
+  const res = await adminService.GetTechCard({
+    id: techCardId,
+    vatCountryCode: undefined,
+    clothFormSizeId: undefined,
+    clothFormModelId: undefined,
+  });
   const ref = res.techCard?.colorways?.find((c) => c.colorwayId === colorwayId);
   return ref?.lockVersion ?? res.techCard?.lockVersion ?? fallback;
 }

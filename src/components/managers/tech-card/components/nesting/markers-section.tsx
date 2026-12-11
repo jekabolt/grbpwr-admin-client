@@ -384,6 +384,8 @@ export function MarkersSection({
           const fresh = await adminService.GetTechCard({
             id: techCardId,
             vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
           });
           const freshStep = planAutoNorm(cardMarkers(fresh.techCard?.markers)).find(
             (x) => x.scope === s.scope,

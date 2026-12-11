@@ -76,7 +76,12 @@ export function useSeamReview(): SeamReviewRead {
 /** A server list older than this is read again before a new row is written. */
 const FRESH_MS = 10_000;
 const refreshSeams = seamRefresher(async (cardId) => {
-  const res = await adminService.GetTechCard({ id: cardId, vatCountryCode: undefined });
+  const res = await adminService.GetTechCard({
+    id: cardId,
+    vatCountryCode: undefined,
+    clothFormSizeId: undefined,
+    clothFormModelId: undefined,
+  });
   if (useSeamsStore.getState().cardId !== cardId) return;
   // An older read than the list in the store (a write landed meanwhile) changes nothing.
   if (

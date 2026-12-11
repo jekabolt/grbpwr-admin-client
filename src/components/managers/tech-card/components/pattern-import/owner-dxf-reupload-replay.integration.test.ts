@@ -105,7 +105,13 @@ it.skipIf(!CASES.length).each(CASES.length ? CASES : [['', '']])(
       return { url: 'https://owner-reupload.invalid/saved.dxf', filename, sizeBytes: bytes.length };
     });
     const service = {
-      GetTechCard: vi.fn(async () => ({ techCard: structuredClone(card), patternViewerToken: '' })),
+      GetTechCard: vi.fn(async () => ({
+        techCard: structuredClone(card),
+        patternViewerToken: '',
+        clothFormToken: undefined,
+        clothFormMannequin: undefined,
+        clothFormInputs: undefined,
+      })),
       GetTechCardPatternSemanticSidecar: vi.fn<AdminService['GetTechCardPatternSemanticSidecar']>(
         async () => ({ semanticSidecar: undefined }),
       ),

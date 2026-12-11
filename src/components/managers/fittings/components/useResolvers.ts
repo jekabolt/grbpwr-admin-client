@@ -61,7 +61,14 @@ export function useTechCardsByIds(ids: number[]) {
     queries: unique.map((id) => ({
       queryKey: techCardKeys.detail(id),
       queryFn: async () =>
-        (await adminService.GetTechCard({ id, vatCountryCode: undefined })).techCard ?? null,
+        (
+          await adminService.GetTechCard({
+            id,
+            vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
+          })
+        ).techCard ?? null,
       staleTime: 5 * 60 * 1000,
     })),
   });

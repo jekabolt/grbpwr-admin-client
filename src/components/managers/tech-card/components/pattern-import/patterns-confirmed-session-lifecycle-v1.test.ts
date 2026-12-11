@@ -245,6 +245,9 @@ function service() {
     GetTechCard: vi.fn(async () => ({
       techCard: structuredClone(card),
       patternViewerToken: '',
+      clothFormToken: undefined,
+      clothFormMannequin: undefined,
+      clothFormInputs: undefined,
     })),
     GetTechCardPatternSemanticSidecar: vi.fn(async () => ({ semanticSidecar: undefined })),
     PutTechCardPatternSemanticSidecar: vi.fn(async () => ({ semanticSidecar: undefined })),
@@ -303,7 +306,13 @@ describe('confirmed pattern import session lifecycle', () => {
 
       const changed = structuredClone(card);
       changed.lockVersion = 5;
-      api.GetTechCard.mockResolvedValue({ techCard: changed, patternViewerToken: '' });
+      api.GetTechCard.mockResolvedValue({
+        techCard: changed,
+        patternViewerToken: '',
+        clothFormToken: undefined,
+        clothFormMannequin: undefined,
+        clothFormInputs: undefined,
+      });
       expect(await session!.loadDocumentEvidence('main')).toMatchObject({
         ok: true,
         evidence: { patternVersion: 7, cardLockVersion: 5, dxfSha256: sha },
@@ -334,7 +343,13 @@ describe('confirmed pattern import session lifecycle', () => {
       if (change === 'scope') pattern.bomLineKey = 'unknown-material';
       if (change === 'length') pattern.sizeBytes++;
       if (change === 'size') pattern.sizeId++;
-      api.GetTechCard.mockResolvedValue({ techCard: changed, patternViewerToken: '' });
+      api.GetTechCard.mockResolvedValue({
+        techCard: changed,
+        patternViewerToken: '',
+        clothFormToken: undefined,
+        clothFormMannequin: undefined,
+        clothFormInputs: undefined,
+      });
       const owner = lifecycle(api);
       try {
         await expect(owner.afterConfirmedSave(draft, apply)).rejects.toThrow('current saved DXF');
@@ -379,7 +394,13 @@ describe('confirmed pattern import session lifecycle', () => {
     try {
       await owner.afterConfirmedSave(draft, apply);
       const session = readPatternImportDxfPhaseECardSessionV1(156);
-      api.GetTechCard.mockResolvedValue({ techCard: changed, patternViewerToken: '' });
+      api.GetTechCard.mockResolvedValue({
+        techCard: changed,
+        patternViewerToken: '',
+        clothFormToken: undefined,
+        clothFormMannequin: undefined,
+        clothFormInputs: undefined,
+      });
       expect(await session!.loadDocumentEvidence('main')).toMatchObject({
         ok: false,
         blocker: {
@@ -437,7 +458,13 @@ describe('confirmed pattern import session lifecycle', () => {
 
   it('cancels a pending read on disposal without publishing', async () => {
     const api = service();
-    let resolve!: (value: { techCard: typeof card; patternViewerToken: string }) => void;
+    let resolve!: (value: {
+      techCard: typeof card;
+      patternViewerToken: string;
+      clothFormToken: undefined;
+      clothFormMannequin: undefined;
+      clothFormInputs: undefined;
+    }) => void;
     api.GetTechCard.mockImplementationOnce(
       () =>
         new Promise((done) => {
@@ -447,7 +474,13 @@ describe('confirmed pattern import session lifecycle', () => {
     const owner = lifecycle(api);
     const pending = owner.afterConfirmedSave(draft, apply);
     owner.dispose();
-    resolve({ techCard: card, patternViewerToken: '' });
+    resolve({
+      techCard: card,
+      patternViewerToken: '',
+      clothFormToken: undefined,
+      clothFormMannequin: undefined,
+      clothFormInputs: undefined,
+    });
     await pending;
     expect(readPatternImportDxfPhaseECardSessionV1(156)).toBeNull();
   });
