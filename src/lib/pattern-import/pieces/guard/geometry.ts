@@ -96,6 +96,11 @@ function excludeCrossingStrokes(points: Mark[], origin: PtMm, direction: PtMm): 
 export const CORNER_ARM_MM = 15;
 export const CORNER_BAND_MM = 0.8;
 
+/** A cut corner further than this from the vertex its own sides meet at is an overshoot: the
+ *  owner's cut tolerance (7 Dec, `CUT_TOLERANCE_MM`; it was 1 mm). Leah FAC_L_B 00: the fill ran
+ *  0.87 mm past a vertex printed as a tick and the guard said «ready». */
+export const CORNER_OVER_MM = 0.5;
+
 type RingAt = (i: number) => PtMm;
 function corner(at: RingAt, i: number, near: Near, size: string): Fault | undefined {
   const c = at(i),
@@ -131,7 +136,7 @@ function corner(at: RingAt, i: number, near: Near, size: string): Fault | undefi
   for (let j = -30; j < 30; j++) miss = Math.min(miss, segNearest(v, at(i + j), at(i + j + 1)).d);
   for (let j = -8; j <= 8; j++) over = Math.max(over, dist(v, at(i + j)) - Math.abs(j) * 0.5);
   if (Number(miss.toFixed(2)) >= 0.3) return { kind: 'corner_miss', at: v, mm: miss };
-  if (Number(over.toFixed(2)) >= 1) return { kind: 'corner_over', at: v, mm: over };
+  if (Number(over.toFixed(2)) >= CORNER_OVER_MM) return { kind: 'corner_over', at: v, mm: over };
 }
 
 const wrap = (i: number, n: number) => ((i % n) + n) % n;
@@ -224,14 +229,17 @@ function jogs(ring: readonly PtMm[]): Fault[] {
 }
 
 /** The reach of `acrossOwnMarks`: how far apart two marks of one size still span one printed line. */
-export const OWN_SPAN = { reachMm: 14, minMm: 1, lateralMm: 0.5, alongMm: 12 } as const;
+export const OWN_SPAN = { reachMm: 14, minMm: 1, lateralMm: 0.5, alongMm: 12, turnMm: 2 } as const;
 
 /**
  * A point off the size's marks, measured across them: the nearest mark `a` and every other mark
  * `b` of the size within reach span one printed line — the blank of a dash near a corner, the
  * stretch between two glyphs. The point's distance is to the segment a–b, or — within
  * `lateralMm` of the line through them and `alongMm` of `a` — to that line (a corner built past
- * the last mark). `far` are the size's marks within `reachMm` of `p`. The Pieces guard and the
+ * the last mark) — only where the print ends at `a`: a mark of the size off that line within
+ * `turnMm` beyond `a` means the print turns there (a corner drawn as a tick), and a cut carried on
+ * past it is off the print (Leah FAC_L_B 00, 0.87 mm). `far` are the size's marks within
+ * `reachMm` of `p`. The Pieces guard and the
  * written file's G4 / G22 read a cut across a blank by this one measure. undefined = no span.
  */
 export function acrossOwnMarks(
@@ -251,6 +259,7 @@ export function acrossOwnMarks(
     if (lateral < OWN_SPAN.lateralMm && dist(p, a) <= OWN_SPAN.alongMm && lateral < best.d) {
       // the foot of p on the line through a and b: the span runs from a to it
       const t = ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (l * l);
+      if (t < 0 && turnsAt(a, b, far)) continue;
       best = {
         d: lateral,
         span: [a, { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }],
@@ -258,4 +267,24 @@ export function acrossOwnMarks(
     }
   }
   return best;
+}
+
+/** The print turns at `a` going away from `b` (a corner drawn as a tick): a mark `m` beyond `a`
+ *  (within `turnMm`) off the line through `b` and `a`, and a further mark on the ray from `a`
+ *  through `m` — the other side starts at `a` itself. Where each side ends in its own mark and
+ *  the vertex is not printed, the other side's line misses `a`, and the side is still carried on. */
+function turnsAt(a: PtMm, b: PtMm, marks: readonly PtMm[]) {
+  const l = dist(a, b),
+    out = { x: (a.x - b.x) / l, y: (a.y - b.y) / l };
+  return marks.some((m) => {
+    const r = sub(m, a),
+      rl = len(r);
+    if (rl > OWN_SPAN.turnMm || dot(r, out) <= 0.1 || Math.abs(cross(out, r)) < OWN_SPAN.lateralMm)
+      return false;
+    const u = { x: r.x / rl, y: r.y / rl };
+    return marks.some((n) => {
+      const q = sub(n, a);
+      return dot(q, u) > rl + OWN_SPAN.minMm && Math.abs(cross(u, q)) < OWN_SPAN.lateralMm;
+    });
+  });
 }
