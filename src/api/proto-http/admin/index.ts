@@ -196,6 +196,17 @@ export type TechCardSavedAssemblySnapshotProfile =
   | "TECH_CARD_SAVED_ASSEMBLY_SNAPSHOT_PROFILE_UNKNOWN"
   | "TECH_CARD_SAVED_ASSEMBLY_SNAPSHOT_PROFILE_COMPLETE_SOURCE_V1"
   | "TECH_CARD_SAVED_ASSEMBLY_SNAPSHOT_PROFILE_COMPLETE_SOURCE_WITH_AUTHORED_FOLDS_V1";
+// TechCardClothFormSettleReason says why the solver stopped.
+export type TechCardClothFormSettleReason =
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_UNKNOWN"
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_REST"
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_STEP_LIMIT"
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_FIXED";
+export type TechCardClothFormState =
+  | "TECH_CARD_CLOTH_FORM_STATE_UNKNOWN"
+  | "TECH_CARD_CLOTH_FORM_STATE_NONE"
+  | "TECH_CARD_CLOTH_FORM_STATE_FRESH"
+  | "TECH_CARD_CLOTH_FORM_STATE_STALE";
 // AccessLevel is the level of access an account has to a section. WRITE implies READ.
 export type AccessLevel =
   | "ACCESS_LEVEL_UNSPECIFIED"
@@ -11405,6 +11416,11 @@ export type GetTechCardRequest = {
   // country, which is what a studio pricing a style means by "the margin" unless it says otherwise.
   // An ISO 3166-1 alpha-2 code with no rate on file nets nothing (export) rather than erroring.
   vatCountryCode: string | undefined;
+  // cloth_form_size_id > 0 asks for cloth_form_token of that size and fit model (0 = the default
+  // mannequin): the save token of a 3D shape, read in the same snapshot as the card. The size must be
+  // in the card's size range.
+  clothFormSizeId: number | undefined;
+  clothFormModelId: number | undefined;
 };
 
 export type GetTechCardResponse = {
@@ -11416,6 +11432,19 @@ export type GetTechCardResponse = {
   // blob, and a capability token must never reach a persisted snapshot. Never persisted;
   // empty when the pattern service is not wired.
   patternViewerToken: string | undefined;
+  // The input of a 3D shape of this card on the asked size and fit model, computed in the same
+  // snapshot as tech_card: send it back as SaveTechCardClothForm.computed_on_token. Empty unless
+  // cloth_form_size_id was set. Never persisted.
+  clothFormToken: string | undefined;
+  // The fit model the shape is draped on, read in the same snapshot as tech_card and
+  // cloth_form_token: drape on exactly these measurements, and check the pose by pose_sha256. Unset
+  // for the default mannequin (cloth_form_model_id 0) and when cloth_form_size_id was not set.
+  // Never persisted.
+  clothFormMannequin: TechCardClothFormMannequin | undefined;
+  // What the shape is computed on that tech_card does not carry, resolved as cloth_form_token hashes
+  // it and read in the same snapshot: take these values from here, never from another read. Unset
+  // when cloth_form_size_id was not set. Never persisted.
+  clothFormInputs: TechCardClothFormInputs | undefined;
 };
 
 // TechCard is a stored tech card with resolved sketch media.
@@ -12239,6 +12268,39 @@ export type common_TechCardCutStripNorm = {
   sizeNorms: common_TechCardBomSizeConsumption[] | undefined;
   // False when a size or factor is unknown, or the line is not bought in metres. Unknown is not zero.
   complete: boolean | undefined;
+};
+
+// A fit model as a 3D shape is computed on it: the inputs of the shape, not the model record.
+export type TechCardClothFormMannequin = {
+  modelId: number | undefined;
+  gender: string | undefined;
+  measurementsMm: { [key: string]: number } | undefined;
+  poseSchema: number | undefined;
+  poseSha256: string | undefined;
+};
+
+// The inputs of a 3D shape that the card does not carry (GetTechCardResponse.cloth_form_inputs). The
+// rest the shape is computed on is the card itself: its pieces, strips with their cut_mm and sewn_mm
+// on the size, confirmed seams, folds, BOM lines and sheets (a sheet with no sha256 cannot be checked).
+export type TechCardClothFormInputs = {
+  // The interlining strip width of every strip-fused piece: its own width, else the card's seam
+  // allowance, else the workshop default.
+  fusingWidths: TechCardClothFormFusingWidth[] | undefined;
+  // The catalogue fabric of every roll-goods line linked to a material.
+  fabric: TechCardClothFormFabric[] | undefined;
+};
+
+export type TechCardClothFormFusingWidth = {
+  pieceLineKey: string | undefined;
+  widthMm: googletype_Decimal | undefined;
+};
+
+// Unset or empty: unknown.
+export type TechCardClothFormFabric = {
+  bomLineKey: string | undefined;
+  weightGsm: googletype_Decimal | undefined;
+  fabricDirection: string | undefined;
+  shrinkagePct: googletype_Decimal | undefined;
 };
 
 export type UpdateTechCardRequest = {
@@ -15287,6 +15349,93 @@ export type DeleteTechCardSeamsRequest = {
 export type DeleteTechCardSeamsResponse = {
   seams: common_TechCardSeam[] | undefined;
   deleted: number | undefined;
+};
+
+// TechCardClothFormBuild describes how a shape was made: the inputs the server does not hold. Equal
+// builds on equal server inputs give interchangeable shapes. solver_version is required.
+export type TechCardClothFormBuild = {
+  solverVersion: string | undefined;
+  mesher: string | undefined;
+  sceneBuilder: string | undefined;
+  body: string | undefined;
+  fabricByPanel: { [key: string]: string } | undefined;
+};
+
+// TechCardClothFormPanel is one scene panel's contiguous vertex range.
+export type TechCardClothFormPanel = {
+  id: string | undefined;
+  vertexStart: number | undefined;
+  vertexCount: number | undefined;
+};
+
+// TechCardClothFormSettle is how a shape was obtained. The rest test: the largest per-step vertex
+// move stays strictly below threshold_mm for window_steps steps in a row (both 0 for FIXED).
+// residual_mm is the largest per-step vertex move of the last step. Required on save. threshold_mm is
+// 0.01..5 mm for REST and STEP_LIMIT; a REST needs residual_mm < threshold_mm. A second save of the
+// same input replaces the stored shape, except a non-rest never replaces a rest.
+export type TechCardClothFormSettle = {
+  reason: TechCardClothFormSettleReason | undefined;
+  thresholdMm: number | undefined;
+  windowSteps: number | undefined;
+  steps: number | undefined;
+  residualMm: number | undefined;
+};
+
+// TechCardClothForm is the shape and the mesh it was computed on. format_version 1:
+// positions f32 little-endian xyz per vertex (metres, scene frame, scene vertex order);
+// flat f32 LE uv per vertex; triangles u32 LE x3 per triangle; panels in order cover [0, vertex_count).
+// At most 100000 vertices and 400000 triangles. Positions only: a resting shape has no velocity.
+export type TechCardClothForm = {
+  formatVersion: number | undefined;
+  vertexCount: number | undefined;
+  triangleCount: number | undefined;
+  positions: string | undefined;
+  flat: string | undefined;
+  triangles: string | undefined;
+  panels: TechCardClothFormPanel[] | undefined;
+  settle: TechCardClothFormSettle | undefined;
+};
+
+export type GetTechCardClothFormRequest = {
+  techCardId: number | undefined;
+  sizeId: number | undefined;
+  modelId: number | undefined;
+  build: TechCardClothFormBuild | undefined;
+};
+
+export type GetTechCardClothFormResponse = {
+  state: TechCardClothFormState | undefined;
+  // Today's input as a state id: compare only (equal parts after the prefix = equal input). A save
+  // refuses it: the save token is GetTechCard's cloth_form_token.
+  currentToken: string | undefined;
+  form: TechCardClothForm | undefined;
+  formToken: string | undefined;
+  // What moved since the returned shape was computed (STALE only): structure never appears here;
+  // pattern, seams, folds, fabric, mannequin, build.
+  staleReasons: string[] | undefined;
+  formBuild: TechCardClothFormBuild | undefined;
+  savedAt: wellKnownTimestamp | undefined;
+  savedBy: string | undefined;
+};
+
+export type SaveTechCardClothFormRequest = {
+  techCardId: number | undefined;
+  sizeId: number | undefined;
+  modelId: number | undefined;
+  build: TechCardClothFormBuild | undefined;
+  computedOnToken: string | undefined;
+  form: TechCardClothForm | undefined;
+};
+
+export type SaveTechCardClothFormResponse = {
+  state: TechCardClothFormState | undefined;
+  currentToken: string | undefined;
+  formToken: string | undefined;
+  staleReasons: string[] | undefined;
+  savedAt: wellKnownTimestamp | undefined;
+  // The stored shape of the same input rested and the sent one did not: the sent one was not written.
+  keptExisting: boolean | undefined;
+  settle: TechCardClothFormSettle | undefined;
 };
 
 // SeamLink names one step → seam link by the step's operation_number on the card.
@@ -22747,6 +22896,22 @@ export interface AdminService {
   // or a decision the technologist takes back). Unknown keys are not an error. Same lock, same
   // released-card refusal, same echo of the full list as UpsertTechCardSeams.
   DeleteTechCardSeams(request: DeleteTechCardSeamsRequest): Promise<DeleteTechCardSeamsResponse>;
+  // GetTechCardClothForm returns the best stored 3D shape of a card on one size and one fit model
+  // (model_id 0 = the default mannequin), judged by the SERVER against today's inputs: FRESH when
+  // it was computed on today's pieces, patterns, seams, folds, fabric, mannequin and this build;
+  // STALE when only the structure and the format still match (stale_reasons names what moved, the
+  // solver re-fits from it); NONE otherwise. current_token and form_token are state ids, for
+  // comparison only; the save token is GetTechCard's cloth_form_token, read with the card data.
+  // rd(tech_cards). A POST because the build rides in the body.
+  GetTechCardClothForm(request: GetTechCardClothFormRequest): Promise<GetTechCardClothFormResponse>;
+  // SaveTechCardClothForm stores a computed shape under the input computed_on_token names (the
+  // cloth_form_token GetTechCard returned with the card data the shape was computed on). When the
+  // inputs moved meanwhile the shape is ACCEPTED AS STALE (a first drape takes minutes; it is the
+  // best start for a re-fit); when the pieces or the seam topology moved it is FailedPrecondition
+  // `structure_moved` on computed_on_token and nothing is written. At most 3 shapes per slot; the
+  // one matching today's input is never pruned. A cache, not card content: no lock_version bump, no
+  // released-card refusal. wr(tech_cards), the same right as the seams.
+  SaveTechCardClothForm(request: SaveTechCardClothFormRequest): Promise<SaveTechCardClothFormResponse>;
   // ChangeTechCardSeams applies one seam gesture atomically: upsert rows, link them to steps, detach
   // them from steps and delete rows, all in ONE transaction under the card's lock_version.
   // expected_lock_version is REQUIRED (absent = InvalidArgument); a different stored version refuses
@@ -28243,6 +28408,12 @@ export function createAdminServiceClient(
       if (request.vatCountryCode) {
         queryParams.push(`vatCountryCode=${encodeURIComponent(request.vatCountryCode.toString())}`)
       }
+      if (request.clothFormSizeId) {
+        queryParams.push(`clothFormSizeId=${encodeURIComponent(request.clothFormSizeId.toString())}`)
+      }
+      if (request.clothFormModelId) {
+        queryParams.push(`clothFormModelId=${encodeURIComponent(request.clothFormModelId.toString())}`)
+      }
       let uri = path;
       if (queryParams.length > 0) {
         uri += `?${queryParams.join("&")}`
@@ -30001,6 +30172,46 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "DeleteTechCardSeams",
       }) as Promise<DeleteTechCardSeamsResponse>;
+    },
+    GetTechCardClothForm(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.techCardId) {
+        throw new Error("missing required field request.tech_card_id");
+      }
+      const path = `api/admin/tech-card/${request.techCardId}/cloth-form:read`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetTechCardClothForm",
+      }) as Promise<GetTechCardClothFormResponse>;
+    },
+    SaveTechCardClothForm(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.techCardId) {
+        throw new Error("missing required field request.tech_card_id");
+      }
+      const path = `api/admin/tech-card/${request.techCardId}/cloth-form`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "PUT",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SaveTechCardClothForm",
+      }) as Promise<SaveTechCardClothFormResponse>;
     },
     ChangeTechCardSeams(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/tech-card/seams/change`; // eslint-disable-line quotes
