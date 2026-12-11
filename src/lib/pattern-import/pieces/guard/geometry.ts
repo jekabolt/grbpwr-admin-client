@@ -134,9 +134,30 @@ function corner(at: RingAt, i: number, near: Near, size: string): Fault | undefi
   let miss = Infinity,
     over = 0;
   for (let j = -30; j < 30; j++) miss = Math.min(miss, segNearest(v, at(i + j), at(i + j + 1)).d);
-  for (let j = -8; j <= 8; j++) over = Math.max(over, dist(v, at(i + j)) - Math.abs(j) * 0.5);
+  let far = c;
+  for (let j = -8; j <= 8; j++) {
+    const o = dist(v, at(i + j)) - Math.abs(j) * 0.5;
+    if (o > over) [over, far] = [o, at(i + j)];
+  }
   if (Number(miss.toFixed(2)) >= 0.3) return { kind: 'corner_miss', at: v, mm: miss };
-  if (Number(over.toFixed(2)) >= CORNER_OVER_MM) return { kind: 'corner_over', at: v, mm: over };
+  // The cut point furthest past the fitted vertex lies on its own print: the cut is on the drawn
+  // corner and the fit is off (Georgina 00 0/11: a short bar across a sharp printed vertex tilts a
+  // side's fit 0.68 mm away from it). Leah FAC_L_B 00: the overshoot point is off the print.
+  if (Number(over.toFixed(2)) >= CORNER_OVER_MM && !onOwnStroke(far, ink, size))
+    return { kind: 'corner_over', at: v, mm: over };
+}
+
+function onOwnStroke(p: PtMm, ink: readonly Mark[], size: string) {
+  const seen = new Set<PtMm[]>();
+  for (const m of ink) {
+    if (m.size !== size) continue;
+    if (dist(m, p) <= 0.25) return true;
+    const s = m.stroke;
+    if (!s || seen.has(s)) continue;
+    seen.add(s);
+    for (let k = 1; k < s.length; k++) if (segNearest(p, s[k - 1], s[k]).d <= 0.25) return true;
+  }
+  return false;
 }
 
 const wrap = (i: number, n: number) => ((i % n) + n) % n;

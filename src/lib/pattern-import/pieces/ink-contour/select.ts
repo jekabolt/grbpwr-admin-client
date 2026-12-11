@@ -383,6 +383,25 @@ export function selectPrintedContours(
           ),
         );
     }
+    // A printed-marks assembly held only for a corner overshoot stays the outline over a fill the
+    // guard does not pass either: the fill is not a better cut (6f, 11 Dec — Georgina 0/11, Memoir
+    // 5/5: assemblies on their own print gave way to fills with 1–3 mm spikes past the vertex).
+    function overshootOnly(
+      ring: Outline,
+      guard: NonNullable<PieceCandidate['guard']>,
+      c: PieceCandidate,
+      label: string,
+    ) {
+      return (
+        ring.source === 'printed-marks' &&
+        guard.status === 'held' &&
+        guard.issues.length > 0 &&
+        guard.issues.every((i) => i.kind === 'corner_over') &&
+        c.outcome === 'closed' &&
+        c.guard?.status !== 'ready' &&
+        judge(c.outer, label).status !== 'ready'
+      );
+    }
     function accept(c: PieceCandidate, ring: Outline | undefined) {
       const size = ranks.get(c.rank);
       if (!size || !ring || c.hole) return c;
@@ -441,7 +460,7 @@ export function selectPrintedContours(
             hasFamilyInk(size.label))
         )
           heldAssembly.set(c.rank, { points: outline.points, guard });
-        return c;
+        if (!overshootOnly(ring, guard, c, size.label)) return c;
       }
       if (fromRegion) {
         if (
