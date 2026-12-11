@@ -1,3 +1,5 @@
+import './check-panel.css';
+import { AnswerStatus, PanelCount, PanelSections, OperatorQuestion } from '../operator-panel';
 // Check by size (b9, owner 7 Dec 2026 — check-built-outlines-mockup.html). Left: one row per piece
 // (_L and _R one row), how its sizes were closed and how many are confirmed. Middle: the whole piece
 // — every printed line grey, the selected size's cut coloured by where each stretch came from.
@@ -7,7 +9,8 @@
 // «No — mend it on Pieces». A size is confirmed as a whole (confirm-sizes.ts): the gate gets per
 // block what the piece's confirmation gave it. What goes into the file without a confirmation is
 // listed, folded, under it — display only.
-import { writtenTarget } from '../piece-focus';
+import { placeOutline } from 'lib/pattern-import/pieces/ink-contour/corner';
+import { type PieceTarget, writtenTarget } from '../piece-focus';
 export { rankOfSize } from '../piece-focus';
 import { outlineLocations, remarkLines } from './outline-reasons';
 import { mendOutcome } from './check-mend-outcome';
@@ -88,16 +91,6 @@ function spotsOf(
   gaps: readonly GatePlace[] = [],
 ): Spot[] {
   const byKey = new Map<string, Spot>();
-  // A3: the gate's «no print under the cut» runs of this piece — a place within one is in a gap
-  const gapAt = (pl: GatePlace) => {
-    let best: number | undefined;
-    for (const g of gaps) {
-      if (g.block !== pl.block || g.mm == null) continue;
-      if (Math.hypot(g.at[0] - pl.at[0], g.at[1] - pl.at[1]) <= g.mm / 2 + 1)
-        best = Math.max(best ?? 0, g.mm);
-    }
-    return best;
-  };
   for (const x of items) {
     const key = placeKey(x.block, x.place, x.check);
     const had = byKey.get(key);
@@ -111,7 +104,9 @@ function spotsOf(
       x.block;
     const at = x.place ? placeOnSheet(session, scope, x.place) : null;
     const decided = decidedWords(at?.candidate);
-    const gapMm = x.place ? gapAt(x.place) : undefined;
+    const gapMm = gaps.find(
+      (g) => g.block === x.block && g.at[0] === x.place?.at[0] && g.at[1] === x.place?.at[1],
+    )?.mm;
     byKey.set(key, {
       key,
       identity,
@@ -201,9 +196,17 @@ export function sizePlaces(
   const candidate = session.pieces?.families
     .find((f) => f.seed === target?.seed)
     ?.candidates.find((c) => c.rank === target?.rank);
-  const add = (key: string, text: string, at?: PlaceView['at'], mm: number | null = null) => {
+  const add = (
+    key: string,
+    text: string,
+    at?: PlaceView['at'],
+    mm: number | null = null,
+    checks: GateCheckId[] = [],
+    gapMm?: number,
+  ) => {
     const existing = at && spots.find((s) => s.view?.at.x === at.x && s.view.at.y === at.y);
     if (existing?.view) {
+      if (gapMm != null) existing.view.gapMm = gapMm;
       existing.text += ` · ${text}`;
       existing.view.why = [existing.text, ''];
       return;
@@ -218,6 +221,7 @@ export function sizePlaces(
             piece,
             size: b.sizeToken,
             why: [text, ''],
+            gapMm,
           }
         : null;
     spots.push({
@@ -226,7 +230,7 @@ export function sizePlaces(
       identity: b.identity,
       block: b.block,
       size: b.sizeToken,
-      checks: [],
+      checks,
       place: null,
       mm,
       view,
@@ -262,7 +266,7 @@ export function sizePlaces(
       c.id,
       noteOn(c.note || 'failed', c.blocks, new Set([b.block, b.identity])),
     );
-    if (text) add(`${b.block}/${c.id}`, text);
+    if (text) add(`${b.block}/${c.id}`, text, undefined, null, [c.id]);
   }
   for (const gap of gaps ?? []) {
     if (gap.block !== b.block) continue;
@@ -272,6 +276,8 @@ export function sizePlaces(
       gap.mm == null ? 'No print under the cut' : `No print under ${gap.mm} mm of the cut`,
       on?.at,
       gap.mm,
+      [],
+      gap.mm ?? undefined,
     );
   }
   const issues = candidate?.operatorAccepted?.guard.issues ?? [];
@@ -329,6 +335,15 @@ export function CheckBoard({
   name,
   noPrint,
   side,
+  filePicker,
+  otherBlocked,
+  fileQuestion,
+  fileBlocked,
+  questionCanvas,
+  questionRows,
+  onChooseSize,
+  onFixInPieces,
+  warnings,
 }: {
   api: ImportSessionApi;
   scope: DraftScope;
@@ -338,6 +353,15 @@ export function CheckBoard({
   noPrint: readonly { identity: string; places: GatePlace[] }[];
   /** The check step's own panel (other questions, the storage, the files) under the pieces. */
   side: React.ReactNode;
+  otherBlocked?: boolean;
+  filePicker?: React.ReactNode;
+  fileBlocked?: boolean;
+  fileQuestion?: React.ReactNode;
+  questionCanvas?: React.ReactNode;
+  questionRows?: React.ReactNode;
+  onChooseSize?: () => void;
+  onFixInPieces?: (target: PieceTarget) => void;
+  warnings?: React.ReactNode;
 }) {
   const { session } = api;
   const scopeKey = scope.target.scopeKey;
@@ -352,11 +376,24 @@ export function CheckBoard({
       previous: SpotState | undefined;
       report: GateReport;
     } | null,
+    answer: null as {
+      key: string;
+      size: string;
+      label: string;
+      before: CheckConfirmation[];
+      after: CheckConfirmation[];
+    } | null,
+    section: null as 'outline' | 'mended' | 'file' | null,
+    showFinished: false,
+    inspecting: false,
     piece: null as string | null,
     size: null as string | null,
     editing: null as EditingSpot | null,
     /** The last mend saved from «mend it here», until the size is left. */
     after: null as {
+      number: number;
+      beforeEdits: PieceEdit[];
+      appliedEdits: PieceEdit[];
       identity: string;
       size: string;
       confirmed: string[];
@@ -370,6 +407,7 @@ export function CheckBoard({
     /** Selected map marker, keyed to its written block and place. */
     place: null as string | null,
   }));
+  const [viewReset, setViewReset] = useState(0);
   const [, render] = useState(0);
   const redraw = () => render((n) => n + 1);
 
@@ -388,8 +426,29 @@ export function CheckBoard({
     memo.lastKeep = null;
     redraw();
   };
+  const lastAnswer = memo.answer;
+  const undoAnswer = () => {
+    if (!lastAnswer || api.session.busy || api.writeStorage.rewriting) return;
+    memo.answer = null;
+    memo.piece = lastAnswer.key;
+    memo.size = lastAnswer.size;
+    memo.place = null;
+    memo.mend = -1;
+    memo.pick = -1;
+    void api.dispatch({
+      type: 'check-confirm-group',
+      scopeKey,
+      identities: lastAnswer.after.map((c) => c.identity),
+      confirmations: lastAnswer.before,
+    });
+    redraw();
+  };
+  const answerWritten =
+    !!lastAnswer &&
+    !api.writeStorage.rewriteError &&
+    lastAnswer.after.every((c) => given.find((x) => x.identity === c.identity)?.at === c.at);
   useEffect(() => {
-    if (!lastKeep) return;
+    if (!lastKeep && (!answerWritten || memo.editing || fileQuestion)) return;
     const undo = (event: KeyboardEvent) => {
       if (
         !(event.metaKey || event.ctrlKey) ||
@@ -412,13 +471,14 @@ export function CheckBoard({
         return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      undoKeep();
+      if (lastKeep) undoKeep();
+      else undoAnswer();
     };
     window.addEventListener('keydown', undo, true);
     return () => window.removeEventListener('keydown', undo, true);
   });
   const keptStatus = lastKeep && (
-    <div className='pieces-panel-result' role='status'>
+    <AnswerStatus className='pieces-panel-result'>
       <span>Kept: place {lastKeep.number}</span>
       <Button
         variant='underline'
@@ -428,12 +488,11 @@ export function CheckBoard({
       >
         Undo <kbd>⌘Z</kbd>
       </Button>
-    </div>
+    </AnswerStatus>
   );
   function pieceTitle(identity: string) {
     return `${identity} — ${name(identity).toUpperCase()}`;
   }
-  const stateOf = (s: Spot): SpotState | null => memo.state.get(s.key) ?? null;
 
   const busy = !!session.busy || api.writeStorage.rewriting;
 
@@ -476,8 +535,7 @@ export function CheckBoard({
     const had = g.identities.some((id) => {
       const c = givenOf(id);
       return (
-        !!c &&
-        (c.sizes ? c.sizes.some((z) => z.size === t) : c.blocks.some((b) => sizeOf(b.block) === t))
+        !!c && (c.sizes?.some((z) => z.size === t) || c.blocks.some((b) => sizeOf(b.block) === t))
       );
     });
     return had ? 'confirmed' : 'nothing';
@@ -497,24 +555,10 @@ export function CheckBoard({
     return [...n].map(([h, k]) => `${k} ${HOW_WORD[h]}`).join(' · ');
   };
   // b9/6f, 7 Dec: a piece where nothing was asked is not «confirmed» — the head says the three apart
-  const headCount = (gs: readonly Group[]) => {
-    let open = 0;
-    let mine = 0;
-    let none = 0;
-    for (const g of gs) {
-      const st = g.sizes.map((t) => sizeState(g, t));
-      if (st.includes('open')) open++;
-      else if (st.includes('confirmed')) mine++;
-      else none++;
-    }
-    return [
-      open ? `${open} to confirm` : '',
-      mine ? `${mine} confirmed by you` : '',
-      none ? `${none} need nothing` : '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
-  };
+  const openCount = (g: Group) => g.sizes.filter((t) => sizeState(g, t) === 'open').length;
+  const pending = groups.filter((g) => openCount(g));
+  const finished = groups.filter((g) => !openCount(g));
+  const totalOpen = pending.reduce((n, g) => n + openCount(g), 0);
   const group =
     groups.find((g) => g.key === memo.piece) ??
     groups.find((g) => g.sizes.some((t) => sizeState(g, t) === 'open')) ??
@@ -545,49 +589,90 @@ export function CheckBoard({
   const pictured = own ? [] : placesHere.filter((s) => s.view);
   const editing = own ? 0 : pictured.findIndex((s) => s.key === memo.editing?.key);
   const piecesPanel = (
-    <Panel
-      title='pieces'
-      aside={
-        <Text size='micro' variant='label' component='span'>
-          {headCount(groups)}
-        </Text>
-      }
-      bodyClassName='flex flex-col'
-    >
-      {groups.map((g) => {
+    <div aria-label='Pieces' className='flex flex-col'>
+      {!totalOpen && (
+        <Button
+          variant='underline'
+          size='xs'
+          aria-expanded={memo.showFinished}
+          onClick={() => {
+            memo.showFinished = !memo.showFinished;
+            redraw();
+          }}
+        >
+          {plural(groups.length, 'piece')} · {memo.showFinished ? 'hide' : 'show'}
+        </Button>
+      )}
+      {(totalOpen || memo.showFinished ? [...pending, ...finished] : []).map((g) => {
         const done = g.sizes.filter((t) => sizeState(g, t) !== 'open').length;
         return (
-          <Button
+          <div
             key={g.key}
-            variant={g === group ? 'main' : 'simpleReverse'}
-            className='flex h-auto w-full flex-col items-stretch gap-0.5 whitespace-normal border-b border-hairline px-2 py-2 text-left'
-            data-testid='check-board-piece'
-            onClick={() => {
-              memo.lastKeep = null;
-              memo.piece = g.key;
-              memo.size = null;
-              memo.after = null;
-              memo.place = null;
-              memo.mend = -1;
-              memo.editing = null;
-              memo.pick = -1;
-              redraw();
-            }}
+            className={
+              g === group && !fileQuestion && openCount(g) ? 'check-active-piece bg-pageBg' : ''
+            }
           >
-            <span className='flex w-full justify-between gap-2'>
-              <span className='min-w-0 truncate'>
-                {pieceTitle(g.identities[0]).replace(/_[LR] — /, ' — ')}
-                {sidesOf(g)}
+            <Button
+              variant='simpleReverse'
+              className='flex h-auto w-full flex-col items-stretch gap-0.5 whitespace-normal border-b border-hairline px-2 py-2 text-left'
+              data-testid='check-board-piece'
+              onClick={() => {
+                memo.inspecting = true;
+                onChooseSize?.();
+                memo.lastKeep = null;
+                memo.piece = g.key;
+                memo.size = null;
+                memo.place = null;
+                memo.mend = -1;
+                memo.editing = null;
+                memo.pick = -1;
+                redraw();
+              }}
+            >
+              <span className='flex w-full justify-between gap-2'>
+                <span className='min-w-0 truncate'>
+                  {pieceTitle(g.identities[0]).replace(/_[LR] — /, ' — ')}
+                  {sidesOf(g)}
+                </span>
+                <span
+                  hidden={g === group && !fileQuestion && done < g.sizes.length}
+                  className={
+                    done < g.sizes.length
+                      ? 'shrink-0 whitespace-nowrap text-error'
+                      : 'shrink-0 whitespace-nowrap text-labelColor'
+                  }
+                >
+                  {done < g.sizes.length
+                    ? plural(g.sizes.length - done, 'size')
+                    : g.sizes.some((t) => sizeState(g, t) === 'confirmed')
+                      ? '✓ Confirmed'
+                      : 'No confirmation needed'}
+                </span>
               </span>
-              <span className='shrink-0 whitespace-nowrap'>
-                {done} of {g.sizes.length}
-              </span>
-            </span>
-            <span className='text-micro'>{howLine(g)}</span>
-          </Button>
+              <span className='sr-only'>{howLine(g)}</span>
+            </Button>
+            {g === group && !fileQuestion && !!openCount(g) && (
+              <div className='flex flex-wrap gap-1 px-3 pb-2'>
+                {g.sizes
+                  .filter((t) => sizeState(g, t) === 'open')
+                  .map((t) => (
+                    <Button
+                      key={t}
+                      variant='simpleReverse'
+                      size='xs'
+                      aria-pressed={t === size}
+                      className='border border-dashed border-error px-1 text-error aria-pressed:bg-error aria-pressed:text-bgColor'
+                      onClick={() => pickSize(t)}
+                    >
+                      {t}
+                    </Button>
+                  ))}
+              </div>
+            )}
+          </div>
         );
       })}
-    </Panel>
+    </div>
   );
   const kept = report.checks.find((c) => c.id === 'G25-sizes-kept');
   const reads = report.checks.filter((c) => c.id === 'G1-roundtrip' || c.id === 'G27-simple-cut');
@@ -648,14 +733,6 @@ export function CheckBoard({
       )}
     </Panel>
   );
-  const left = (
-    <div className='flex min-h-0 flex-col gap-2 overflow-y-auto'>
-      {piecesPanel}
-      {filePanel}
-      {side}
-    </div>
-  );
-
   if (editing >= 0)
     return (
       <>
@@ -666,7 +743,6 @@ export function CheckBoard({
           index={editing}
           statusLine={keptStatus}
           startDrawing={!!own}
-          left={left}
           onIndex={(i) => {
             const s = pictured[i];
             if (!s) return;
@@ -709,7 +785,18 @@ export function CheckBoard({
             const cur = pictured[editing];
             const m = memo.editing?.mend;
             if (m && editId) {
-              memo.after = { identity: editId, ...m, key: cur?.key, report };
+              memo.after =
+                edits.length >= api.inputs.edits.length
+                  ? {
+                      identity: editId,
+                      ...m,
+                      number: editing + 1,
+                      beforeEdits: api.inputs.edits,
+                      appliedEdits: edits,
+                      key: cur?.key,
+                      report,
+                    }
+                  : null;
               memo.piece = group?.key ?? null;
               memo.size = m.size;
               memo.editing = null;
@@ -729,6 +816,11 @@ export function CheckBoard({
   const notes = new Map<string, Set<string>>();
   for (const spot of placesHere) {
     if (spot.view) continue;
+    if (
+      spot.checks.length &&
+      spot.checks.every((id) => id.startsWith('G4-') || id.startsWith('G5-'))
+    )
+      continue;
     const hands = notes.get(spot.text) ?? new Set<string>();
     const hand = sideOf(spot.identity);
     if (hand) hands.add(hand === 'L' ? 'Left half' : 'Right half');
@@ -751,34 +843,85 @@ export function CheckBoard({
   const sizeBlocks = new Set(blocksHere.map((b) => b.block));
   // owner, 7 Dec: «not confirm all, but all sizes of one piece at once» — the open ones
   const openSizes = group.sizes.filter((t) => sizeState(group, t) === 'open');
+  const unseenPlaces = new Set<string>();
+  for (const id of group.identities) {
+    for (const item of rowOf(id)?.items ?? []) {
+      if (!item.place || !openSizes.includes(sizeOf(item.block))) continue;
+      const key = placeKey(item.block, item.place, item.check);
+      if (!memo.state.has(key)) unseenPlaces.add(key);
+    }
+  }
   const confirmSizesOf = (ts: readonly string[]) => {
+    const before: CheckConfirmation[] = [];
+    const after: CheckConfirmation[] = [];
+    const at = new Date();
     for (const id of group.identities) {
       const row = rowOf(id);
-      if (!row || !row.items.some((x) => ts.includes(sizeOf(x.block)))) continue;
-      void api.confirmChecks(
-        scopeKey,
+      if (!row) continue;
+      const sizes = ts.filter((t) => row.items.some((x) => sizeOf(x.block) === t));
+      if (!sizes.length) continue;
+      const previous = givenOf(id);
+      if (previous) before.push(previous);
+      after.push(
         confirmSizes(
           row,
-          givenOf(id),
+          previous,
           sizeOf,
-          ts,
-          new Date(),
+          sizes,
+          at,
           (p) => !!memo.state.get(placeKey(p.block, p, 'G4-hausdorff')),
         ),
       );
     }
+    if (!after.length || busy) return;
+    memo.lastKeep = null;
+    memo.inspecting = false;
+    memo.answer = {
+      key: group.key,
+      size,
+      label:
+        ts.length === 1 ? `${group.key} · size ${ts[0]}` : `${ts.length} sizes of ${group.key}`,
+      before,
+      after,
+    };
+    const nextGroup = group.sizes.some((t) => !ts.includes(t) && sizeState(group, t) === 'open')
+      ? group
+      : pending.find((g) => g !== group);
+    memo.piece = nextGroup?.key ?? group.key;
+    memo.size =
+      nextGroup?.sizes.find(
+        (t) => sizeState(nextGroup, t) === 'open' && (nextGroup !== group || !ts.includes(t)),
+      ) ?? size;
+    memo.place = null;
+    memo.pick = -1;
+    memo.mend = -1;
+    memo.after = null;
+    void api.dispatch({
+      type: 'check-confirm-group',
+      scopeKey,
+      identities: after.map((c) => c.identity),
+      confirmations: after,
+    });
     redraw();
   };
   const undoSize = () => {
-    for (const id of group.identities) {
-      const c = givenOf(id);
-      if (c) void api.confirmChecks(scopeKey, unconfirmSize(c, sizeOf, size, new Date()));
-    }
+    memo.answer = null;
+    const at = new Date();
+    const confirmations = given
+      .filter((c) => group.identities.includes(c.identity))
+      .map((c) => unconfirmSize(c, sizeOf, size, at));
+    void api.dispatch({
+      type: 'check-confirm-group',
+      scopeKey,
+      identities: confirmations.map((c) => c.identity),
+      confirmations,
+    });
     redraw();
   };
   // «no — mend it here» (owner, Leah 8 Dec): the place window on Check, on this size's worst place;
   // a size held with no measured place opens on its own outline, on «draw it myself»
   const mendHere = (t: string, picked?: Spot) => {
+    memo.answer = null;
     const confirmed = group.sizes.filter((z) => z !== t && sizeState(group, z) !== 'open');
     const worst = picked ?? pictured.slice().sort((a, b) => howFar(b) - howFar(a))[0];
     memo.piece = group.key;
@@ -847,9 +990,9 @@ export function CheckBoard({
     redraw();
   };
   const pickSize = (t: string) => {
+    memo.inspecting = true;
     memo.lastKeep = null;
     memo.size = t;
-    memo.after = null;
     memo.pick = -1;
     memo.mend = -1;
     memo.place = null;
@@ -881,315 +1024,492 @@ export function CheckBoard({
     },
   ].filter((k): k is { word: string; lines: string[] } => !!k && k.lines.length > 0);
 
+  const needsSource = !!cand && !placeOutline(cand);
+  const placeAction = (selectedPlace || state === 'open') && (
+    <Button
+      variant='secondary'
+      size='lg'
+      disabled={busy || (!selectedPlace && !cand) || (needsSource && !onFixInPieces)}
+      data-testid={selectedPlace ? 'check-board-spot-open' : 'check-mend-size'}
+      onClick={() => {
+        if (needsSource)
+          onFixInPieces?.({
+            seed: cand.seed,
+            rank: cand.rank,
+            at: selectedPlace?.view?.at,
+            why: 'Review the source outline on Pieces.',
+          });
+        else mendHere(size, selectedPlace);
+      }}
+    >
+      {needsSource ? 'Review on Pieces' : selectedPlace ? `Mend place ${placeNumber}` : 'Mend it'}
+    </Button>
+  );
+  const remaining = `${plural(openSizes.length, 'size')} left`;
+  const bulkSummary = unseenPlaces.size
+    ? `${remaining} · ${plural(unseenPlaces.size, 'place')} not looked at`
+    : remaining;
+  const ready =
+    !totalOpen &&
+    !memo.inspecting &&
+    !memo.after &&
+    !fileQuestion &&
+    !busy &&
+    !api.writeStorage.rewriteError &&
+    !report.checks.some((c) => !c.ok && c.severity === 'block') &&
+    (given.length > 0 || !placesHere.length);
   const title = `${pieceTitle(group.identities[0]).replace(/_[LR] — /, ' — ')}${sidesOf(group)} · size ${size}`;
   return (
     <div
-      className='grid h-full min-h-0 gap-6 [&>*]:min-h-0 [&>*]:min-w-0'
-      style={{
-        gridTemplateColumns: 'minmax(0,min(300px,25%)) minmax(0,1fr) minmax(0,min(360px,30%))',
-      }}
+      className='grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(15rem,45%)_minmax(16rem,1fr)] gap-2 overflow-auto md:grid-cols-[minmax(0,1fr)_22.5rem] md:gap-6 md:grid-rows-1 [&>*]:min-h-0 [&>*]:min-w-0'
       data-testid='check-board'
     >
       <InkDefs session={session} />
-      {left}
-      <Panel
-        title={title}
-        aside={
-          <Text size='micro' variant='label' component='span'>
-            {memo.pick >= 0 ? `stretch ${memo.pick + 1} of ${stretches.length}` : 'whole piece'}
-          </Text>
-        }
-        bodyClassName='flex min-h-0 flex-col gap-2 overflow-y-auto p-2'
-      >
-        <ChipRow>
-          {group.sizes.map((t) => (
-            <Chip
-              key={t}
-              quiet
-              selected={t === size}
-              onClick={() => pickSize(t)}
-              data-testid='check-size-chip'
+      {fileQuestion ? (
+        questionCanvas
+      ) : (
+        <Panel
+          title={title}
+          aside={
+            <Button
+              variant='underline'
+              size='xs'
+              data-testid='check-reset-view'
+              onClick={() => {
+                pick(-1);
+                setViewReset((n) => n + 1);
+              }}
             >
-              {t}
-              {sizeState(group, t) !== 'open' ? ' ✓' : ''}
-            </Chip>
-          ))}
-          {memo.pick >= 0 && (
-            <Chip quiet onClick={() => pick(-1)}>
-              whole piece
-            </Chip>
-          )}
-        </ChipRow>
-        <WholePiece
-          previews={session.chains?.chainPreview}
-          rings={rings}
-          stretches={stretches}
-          pick={memo.pick}
-          focus={mends[memo.mend]?.at}
-          markers={pictured.flatMap((spot, i) =>
-            spot.identity === shownIdentity && spot.view
-              ? [
-                  {
-                    key: spot.key,
-                    at: spot.view.at,
-                    number: i + 1,
-                    label: spot.text,
-                    selected: spot === selectedPlace,
-                    onPick: () => pickPlace(spot),
-                  },
-                ]
-              : [],
-          )}
-        />
-        <KindLegend />
-      </Panel>
+              Whole piece
+            </Button>
+          }
+          bodyClassName='flex min-h-0 flex-col gap-2 overflow-y-auto p-2'
+        >
+          <ChipRow>
+            {group.sizes.map((t) => (
+              <Chip
+                key={t}
+                quiet
+                selected={t === size}
+                onClick={() => pickSize(t)}
+                data-testid='check-size-chip'
+              >
+                {t}
+                {sizeState(group, t) === 'confirmed' ? ' ✓' : ''}
+              </Chip>
+            ))}
+          </ChipRow>
+          <WholePiece
+            key={viewReset}
+            previews={session.chains?.chainPreview}
+            rings={rings}
+            stretches={stretches}
+            pick={memo.pick}
+            focus={mends[memo.mend]?.at ?? (memo.place ? selectedPlace?.view?.at : undefined)}
+            markers={pictured.flatMap((spot, i) =>
+              spot.identity === shownIdentity && spot.view
+                ? [
+                    {
+                      key: spot.key,
+                      at: spot.view.at,
+                      number: i + 1,
+                      label: spot.text,
+                      selected: spot === selectedPlace,
+                      onPick: () => pickPlace(spot),
+                    },
+                  ]
+                : [],
+            )}
+          />
+          <KindLegend stretches={stretches} hasSource={!!session.chains?.chainPreview?.length} />
+        </Panel>
+      )}
       <Panel
-        title='your decision'
+        className='operator-check-panel'
+        title={ready ? 'Check ✓' : 'Check'}
         aside={
-          <Text size='micro' variant='label' component='span'>
-            size {group.sizes.indexOf(size) + 1} of {group.sizes.length}
-          </Text>
+          <PanelCount notes={warnings}>
+            {fileBlocked
+              ? 'Cannot write the file'
+              : ready
+                ? 'All confirmed'
+                : plural(totalOpen, 'size') + ' to confirm'}
+          </PanelCount>
         }
         bodyClassName='flex min-h-0 flex-col gap-2 overflow-y-auto p-2'
       >
-        <Text size='small' component='p' className='font-bold'>
-          {cand ? howSentence(cand, labelOfRank) : `Size ${size}.`}
-        </Text>
-        <Text size='micro' component='p'>
-          Is this the outline you would cut?
-        </Text>
-        {placesHere.length > 0 && (
-          <>
-            <GroupLabel>{plural(placesHere.length, 'place')} to review</GroupLabel>
-            {selectedPlace && (
-              <div className='flex flex-col gap-2' data-testid='check-board-spot'>
-                <Text size='micro' component='p'>
-                  Select a number on the drawing
+        {ready ? (
+          <div className='py-6 text-center'>
+            <p className='font-bold'>Nothing left to confirm in this file.</p>
+            <p>
+              {otherBlocked
+                ? 'Open File and select the file marked !.'
+                : `${plural(groups.length, 'piece')} · ${plural(
+                    groups.reduce((sum, g) => sum + g.sizes.length, 0),
+                    'size',
+                  )} reviewed. Continue below to review, then download .dxf.`}
+            </p>
+          </div>
+        ) : (
+          fileQuestion || (
+            <OperatorQuestion className='flex flex-col gap-2'>
+              <Text size='micro' component='p'>
+                {title}
+              </Text>
+              <Text size='small' component='p' className='font-bold'>
+                {state === 'open'
+                  ? 'Is this the outline you would cut?'
+                  : state === 'confirmed'
+                    ? '✓ Confirmed'
+                    : 'No confirmation needed'}
+              </Text>
+              <details key={group.key + '/' + size} className='group min-w-0 text-micro'>
+                <summary className='cursor-pointer truncate group-open:overflow-visible group-open:whitespace-normal'>
+                  {cand ? howSentence(cand, labelOfRank) : `Size ${size}.`}
+                </summary>
+              </details>
+              {placesHere.length > 0 && (
+                <>
+                  <span className='sr-only'>
+                    {[
+                      pictured.length ? plural(pictured.length, 'place') + ' on the drawing' : null,
+                      notes.size ? plural(notes.size, 'note') : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                  {selectedPlace && (
+                    <div
+                      className='flex flex-col gap-2 border border-hairline p-2'
+                      data-testid='check-board-spot'
+                    >
+                      {group.identities.length > 1 && (
+                        <ChipRow>
+                          {group.identities.map((id) => {
+                            const first = pictured.find((spot) => spot.identity === id);
+                            if (!first) return null;
+                            return (
+                              <Chip
+                                key={id}
+                                selected={id === shownIdentity}
+                                onClick={() => pickPlace(first)}
+                              >
+                                {sideOf(id) === 'L'
+                                  ? 'Left half'
+                                  : sideOf(id) === 'R'
+                                    ? 'Right half'
+                                    : name(id)}
+                              </Chip>
+                            );
+                          })}
+                        </ChipRow>
+                      )}
+                      <div className='check-place-line'>
+                        <b aria-hidden='true'>{placeNumber}</b>
+                        <span className='min-w-0 truncate' title={selectedPlace.text}>
+                          {selectedPlace.text
+                            .split(' · ')
+                            .filter((part) => !part.endsWith(' mm'))
+                            .join(' · ')}
+                        </span>
+                        {selectedPlace.text
+                          .split(' · ')
+                          .filter((part) => part.endsWith(' mm'))
+                          .map((distance) => (
+                            <span className='shrink-0' key={distance}>
+                              {distance}
+                            </span>
+                          ))}
+                        <span className='ml-auto flex shrink-0 items-center gap-1'>
+                          <Button
+                            variant='secondary'
+                            size='xs'
+                            aria-label='Previous place'
+                            disabled={placeNumber === 1}
+                            onClick={() => pickPlace(pictured[placeNumber - 2])}
+                          >
+                            ‹
+                          </Button>
+                          <span>
+                            {placeNumber} of {pictured.length}
+                          </span>
+                          <Button
+                            variant='secondary'
+                            size='xs'
+                            aria-label='Next place'
+                            disabled={placeNumber === pictured.length}
+                            onClick={() => pickPlace(pictured[placeNumber])}
+                          >
+                            ›
+                          </Button>
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+              {keptStatus}
+              {memo.after?.size === size && busy && (
+                <Text
+                  size='micro'
+                  variant='label'
+                  component='p'
+                  role='status'
+                  data-testid='check-mend-writing'
+                >
+                  writing the files again with your mend — the check runs after it
                 </Text>
-                {group.identities.length > 1 && (
-                  <ChipRow>
-                    {group.identities.map((id) => {
-                      const first = pictured.find((spot) => spot.identity === id);
-                      if (!first) return null;
-                      return (
-                        <Chip
-                          key={id}
-                          selected={id === shownIdentity}
-                          onClick={() => pickPlace(first)}
-                        >
-                          {sideOf(id) === 'L'
-                            ? 'Left half'
-                            : sideOf(id) === 'R'
-                              ? 'Right half'
-                              : name(id)}
-                        </Chip>
-                      );
-                    })}
-                  </ChipRow>
+              )}
+              {after &&
+                memo.after &&
+                api.inputs.edits === memo.after.appliedEdits &&
+                !api.writeStorage.rewriteError && (
+                  <div role='status' className='pieces-panel-result'>
+                    Saved: your line at place {memo.after.number}
+                    <Button
+                      variant='underline'
+                      size='xs'
+                      disabled={busy}
+                      onClick={() => {
+                        const saved = memo.after;
+                        if (!saved || api.inputs.edits !== saved.appliedEdits) return;
+                        void api.editPlace(saved.beforeEdits);
+                        memo.after = null;
+                        redraw();
+                      }}
+                    >
+                      Undo
+                    </Button>
+                  </div>
                 )}
-                <span className='flex items-center justify-between gap-2'>
-                  <Text size='small' component='span' className='font-bold'>
-                    Place {placeNumber} of {pictured.length}
+              {after?.map((l) => (
+                <Text
+                  key={l}
+                  size='micro'
+                  component='p'
+                  role='status'
+                  data-testid='check-mend-after'
+                >
+                  {l}
+                </Text>
+              ))}
+              {state === 'open' ? (
+                <span className='flex flex-col gap-2 pt-2'>
+                  <Button
+                    variant='main'
+                    size='lg'
+                    className='h-auto flex-col items-start whitespace-normal px-3 py-3 text-left'
+                    disabled={busy}
+                    data-testid='check-confirm-size'
+                    onClick={() => confirmSizesOf([size])}
+                  >
+                    <span className='block'>Confirm size {size}</span>
+                  </Button>
+                  {placeAction}
+                </span>
+              ) : (
+                <span
+                  className='flex flex-col gap-1 border border-textColor p-2'
+                  data-testid='check-size-done'
+                >
+                  <Text size='micro' component='p' className='font-bold'>
+                    {state === 'confirmed'
+                      ? `Confirmed ✓ — size ${size} goes into the file as shown.`
+                      : `No confirmation needed for size ${size}`}
                   </Text>
-                  {pictured.length > 1 && (
-                    <span className='flex gap-1'>
+                  {placeAction}
+                  <span className='flex gap-3'>
+                    {state === 'confirmed' && (
+                      <Button variant='underline' size='xs' disabled={busy} onClick={undoSize}>
+                        undo
+                      </Button>
+                    )}
+                    {nextSize && (
+                      <Button variant='underline' size='xs' onClick={() => pickSize(nextSize)}>
+                        show size {nextSize}
+                      </Button>
+                    )}
+                  </span>
+                </span>
+              )}
+              {Array.from(notes, ([text, hands]) => (
+                <Text key={text} size='micro' component='p' data-testid='check-place-note'>
+                  {hands.size > 1
+                    ? 'Both halves · '
+                    : hands.size
+                      ? Array.from(hands)[0] + ' · '
+                      : ''}
+                  {text}
+                </Text>
+              ))}
+              {cand && notCheckedNote(cand) && (
+                <Text size='micro' component='p' data-testid='check-size-remark'>
+                  {notCheckedNote(cand)}
+                </Text>
+              )}
+              {openSizes.length > 1 && (
+                <div className='check-bulk-row'>
+                  <span title={bulkSummary}>
+                    {pictured.length && unseenPlaces.size
+                      ? bulkSummary
+                      : `This piece · ${remaining}`}
+                  </span>
+                  <Button
+                    variant='secondary'
+                    size='sm'
+                    disabled={busy}
+                    data-testid='check-confirm-piece'
+                    onClick={() => confirmSizesOf(openSizes)}
+                  >
+                    Confirm all {openSizes.length}
+                  </Button>
+                </div>
+              )}
+            </OperatorQuestion>
+          )
+        )}
+        {busy && !memo.after && <p role='status'>Writing the files again…</p>}
+        {api.writeStorage.rewriteError && (
+          <p role='alert'>
+            {api.writeStorage.rewriteError} ·{' '}
+            <Button variant='underline' onClick={() => void api.retryWrite()}>
+              Try again
+            </Button>
+          </p>
+        )}
+        {lastAnswer &&
+          !busy &&
+          !api.writeStorage.rewriteError &&
+          answerWritten &&
+          !fileQuestion && (
+            <AnswerStatus className='pieces-panel-result'>
+              Confirmed: {lastAnswer.label}
+              <Button variant='underline' size='xs' onClick={undoAnswer}>
+                Undo ⌘Z
+              </Button>
+            </AnswerStatus>
+          )}
+        {fileBlocked && questionRows}
+        {piecesPanel}
+        {!fileBlocked && questionRows}
+        <PanelSections
+          className='check-sections'
+          open={memo.section}
+          onChange={(key) => {
+            memo.section = key;
+            redraw();
+          }}
+          items={[
+            {
+              key: 'outline',
+              label: 'Outline',
+              value: fileQuestion || ready ? '—' : plural(stretches.length, 'part'),
+              disabled: !!fileQuestion || ready || !stretches.length,
+            },
+            {
+              key: 'mended',
+              label: 'Mended',
+              value: fileQuestion || ready ? '—' : mends.length,
+              disabled: !!fileQuestion || ready || !mends.length,
+            },
+            {
+              key: 'file',
+              label: 'File',
+              ask:
+                otherBlocked && !fileBlocked && memo.section !== 'file' ? 'check-scope' : undefined,
+              failed:
+                !!otherBlocked || !!fileBlocked || kept?.ok === false || reads.some((c) => !c.ok),
+              value:
+                kept?.ok === false
+                  ? `! ${plural(kept.blocks.length, 'size')} missing`
+                  : otherBlocked
+                    ? '! work in another file'
+                    : `${fileBlocked || reads.some((c) => !c.ok) ? '!' : '✓'} ${plural(scope.manifest.blocks.length, 'outline')}`,
+            },
+          ]}
+        />
+        {!fileQuestion && !ready && memo.section === 'outline' && (
+          <>
+            <StretchList stretches={stretches} size={size} pick={memo.pick} onPick={pick} />
+          </>
+        )}
+        {!fileQuestion && !ready && memo.section === 'mended' && (
+          <>
+            {mends.length > 0 && (
+              <>
+                <GroupLabel>{`mended by the program · ${mends.length}`}</GroupLabel>
+                {mends.map((m, i) => (
+                  <span
+                    key={i}
+                    className='flex flex-col gap-0.5 border-b border-hairline py-1'
+                    data-testid='check-program-mend'
+                  >
+                    <span className='flex items-baseline justify-between gap-2'>
+                      <Text size='micro' component='span' className='font-bold'>
+                        {m.word}
+                      </Text>
+                      <Text size='micro' variant='label' component='span'>
+                        {`moved ${fmt(m.shiftMm)} mm over ${Math.round(m.lenMm)} mm`}
+                      </Text>
+                    </span>
+                    <Text size='micro' variant='label' component='span'>
+                      {WITNESS_WORD[m.witness]}
+                    </Text>
+                    <span className='flex items-baseline gap-3'>
                       <Button
-                        variant='secondary'
+                        variant='underline'
                         size='xs'
-                        aria-label='Previous place'
-                        disabled={placeNumber === 1}
-                        onClick={() => pickPlace(pictured[placeNumber - 2])}
+                        aria-pressed={memo.mend === i}
+                        data-testid='check-program-mend-show'
+                        onClick={() => pickMend(i)}
                       >
-                        ‹
+                        {memo.mend === i ? 'shown' : 'show'}
                       </Button>
                       <Button
-                        variant='secondary'
+                        variant='underline'
                         size='xs'
-                        aria-label='Next place'
-                        disabled={placeNumber === pictured.length}
-                        onClick={() => pickPlace(pictured[placeNumber])}
+                        disabled={!!session.busy}
+                        data-testid='check-program-mend-undo'
+                        onClick={() => {
+                          memo.mend = -1;
+                          void api.editPieces(m.undo);
+                        }}
                       >
-                        ›
+                        undo
                       </Button>
                     </span>
-                  )}
-                </span>
-                <Text size='small' component='p'>
-                  {selectedPlace.text}
-                  {stateOf(selectedPlace) ? ` · ${STATE_WORD[stateOf(selectedPlace)!]}` : ''}
-                </Text>
-                <Button
-                  variant='main'
-                  size='sm'
-                  disabled={busy}
-                  data-testid='check-board-spot-open'
-                  onClick={() => mendHere(size, selectedPlace)}
-                >
-                  Edit selected place
-                </Button>
-              </div>
+                  </span>
+                ))}
+              </>
             )}
-            {Array.from(notes, ([text, hands]) => (
-              <Text key={text} size='micro' component='p' data-testid='check-place-note'>
-                {hands.size > 1 ? 'Both halves · ' : hands.size ? Array.from(hands)[0] + ' · ' : ''}
-                {text}
-              </Text>
-            ))}
           </>
         )}
-        <GroupLabel>what the outline is made of — click a row to see it</GroupLabel>
-        <StretchList stretches={stretches} size={size} pick={memo.pick} onPick={pick} />
-        {mends.length > 0 && (
+        {memo.section === 'file' && (
           <>
-            <GroupLabel>{`mended by the program · ${mends.length}`}</GroupLabel>
-            {mends.map((m, i) => (
-              <span
-                key={i}
-                className='flex flex-col gap-0.5 border-b border-hairline py-1'
-                data-testid='check-program-mend'
+            {filePicker}
+            {filePanel}
+            {kinds.length > 0 && (
+              <Fold
+                label={`goes into the file without a confirmation · ${plural(kinds.length, 'kind')}`}
               >
-                <span className='flex items-baseline justify-between gap-2'>
-                  <Text size='micro' component='span' className='font-bold'>
-                    {m.word}
-                  </Text>
-                  <Text size='micro' variant='label' component='span'>
-                    {`moved ${fmt(m.shiftMm)} mm over ${Math.round(m.lenMm)} mm`}
-                  </Text>
-                </span>
-                <Text size='micro' variant='label' component='span'>
-                  {WITNESS_WORD[m.witness]}
-                </Text>
-                <span className='flex items-baseline gap-3'>
-                  <Button
-                    variant='underline'
-                    size='xs'
-                    aria-pressed={memo.mend === i}
-                    data-testid='check-program-mend-show'
-                    onClick={() => pickMend(i)}
-                  >
-                    {memo.mend === i ? 'shown' : 'show'}
-                  </Button>
-                  <Button
-                    variant='underline'
-                    size='xs'
-                    disabled={!!session.busy}
-                    data-testid='check-program-mend-undo'
-                    onClick={() => {
-                      memo.mend = -1;
-                      void api.editPieces(m.undo);
-                    }}
-                  >
-                    undo
-                  </Button>
-                </span>
-              </span>
-            ))}
-          </>
-        )}
-        {cand && notCheckedNote(cand) && (
-          <Text size='micro' component='p' data-testid='check-size-remark'>
-            {notCheckedNote(cand)}
-          </Text>
-        )}
-        {keptStatus}
-        {memo.after?.size === size && busy && (
-          <Text
-            size='micro'
-            variant='label'
-            component='p'
-            role='status'
-            data-testid='check-mend-writing'
-          >
-            writing the files again with your mend — the check runs after it
-          </Text>
-        )}
-        {after?.map((l) => (
-          <Text key={l} size='micro' component='p' role='status' data-testid='check-mend-after'>
-            {l}
-          </Text>
-        ))}
-        {state === 'open' ? (
-          <span className='flex flex-col gap-2 pt-2'>
-            <Button
-              variant='main'
-              size='lg'
-              className='h-auto flex-col items-start whitespace-normal px-3 py-3 text-left'
-              disabled={busy}
-              data-testid='check-confirm-size'
-              onClick={() => confirmSizesOf([size])}
-            >
-              <span className='block'>yes — confirm size {size}</span>
-              <span className='block text-micro normal-case'>It goes into the file as shown.</span>
-            </Button>
-            <Button
-              variant='secondary'
-              size='lg'
-              className='h-auto flex-col items-start whitespace-normal px-3 py-3 text-left'
-              disabled={busy || !cand}
-              data-testid='check-mend-size'
-              onClick={() => mendHere(size)}
-            >
-              <span className='block'>no — mend it here</span>
-              <span className='block text-micro normal-case'>
-                The place window opens on this size&apos;s worst place.
-              </span>
-            </Button>
-          </span>
-        ) : (
-          <span
-            className='flex flex-col gap-1 border border-textColor p-2'
-            data-testid='check-size-done'
-          >
-            <Text size='micro' component='p' className='font-bold'>
-              {state === 'confirmed'
-                ? `Confirmed ✓ — size ${size} goes into the file as shown.`
-                : `Nothing to confirm on size ${size} ✓`}
-            </Text>
-            <span className='flex gap-3'>
-              {state === 'confirmed' && (
-                <Button variant='underline' size='xs' disabled={busy} onClick={undoSize}>
-                  undo
-                </Button>
-              )}
-              {nextSize && (
-                <Button variant='underline' size='xs' onClick={() => pickSize(nextSize)}>
-                  show size {nextSize}
-                </Button>
-              )}
-            </span>
-          </span>
-        )}
-        {openSizes.length > 1 && (
-          <Button
-            variant='underline'
-            size='xs'
-            className='self-start'
-            disabled={busy}
-            data-testid='check-confirm-piece'
-            onClick={() => confirmSizesOf(openSizes)}
-          >
-            {`confirm all ${openSizes.length} sizes of ${pieceTitle(group.identities[0]).replace(/_[LR] — /, ' — ')}`}
-          </Button>
-        )}
-        {kinds.length > 0 && (
-          <Fold
-            label={`goes into the file without a confirmation · ${plural(kinds.length, 'kind')}`}
-          >
-            <span className='flex flex-col gap-2' data-testid='check-board-unasked'>
-              {kinds.map((k) => (
-                <span key={k.word} className='flex flex-col gap-0.5'>
-                  <Text size='micro' component='p'>
-                    {k.word}
-                  </Text>
-                  {k.lines.map((l, i) => (
-                    <Text key={i} size='micro' variant='label' component='p'>
-                      {l}
-                    </Text>
+                <span className='flex flex-col gap-2' data-testid='check-board-unasked'>
+                  {kinds.map((k) => (
+                    <span key={k.word} className='flex flex-col gap-0.5'>
+                      <Text size='micro' component='p'>
+                        {k.word}
+                      </Text>
+                      {k.lines.map((l, i) => (
+                        <Text key={i} size='micro' variant='label' component='p'>
+                          {l}
+                        </Text>
+                      ))}
+                    </span>
                   ))}
                 </span>
-              ))}
-            </span>
-          </Fold>
+              </Fold>
+            )}
+            {side}
+          </>
         )}
       </Panel>
     </div>

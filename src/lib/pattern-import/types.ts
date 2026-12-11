@@ -2065,6 +2065,12 @@ export type OffsetReport = {
 };
 
 /** Where an offset failed: the size, which derived line, the worst place (sheet frame), how far. */
+export type GrowthComparison = {
+  problem?: { rank: number; at: PtMm };
+  peak: Pick<PieceSizeSpec, 'rank' | 'sizeToken' | 'areaMm2'>;
+  drop: Pick<PieceSizeSpec, 'rank' | 'sizeToken' | 'areaMm2'>;
+};
+
 export type OffsetBlock = { rank: number; line: 'seam' | 'cut'; at?: PtMm; mm: Mm };
 
 export type PairHand = 'L' | 'R';
@@ -2179,6 +2185,8 @@ export type ShapeIssue = {
 };
 
 export type PieceSizeSpec = {
+  /** Cut area independently checked against the PDF marks of this rank, in sheet space. */
+  printedCutAreaMm2?: number;
   /** Original region when separate printed size regions share one export identity. */
   sourceSeed?: SeedId;
   rank: number;
@@ -2312,7 +2320,7 @@ export type SemanticsInput = {
           // BACK-VARIANT: which labelled notch alternative the chosen model keeps
           | 'notchVariant'
         >
-      >
+      > & { removedMarkChains?: ChainId[] }
     >
   >;
   /**
@@ -2597,6 +2605,7 @@ export type SemanticsOutput = {
      * seam, or the derived cut) and the worst place (sheet frame).
      */
     offset?: OffsetBlock;
+    growth?: GrowthComparison;
   }[];
   warnings: string[];
   /** Open fold questions, one per seed blocked 'fold-question' (absent = none). */
@@ -3334,7 +3343,10 @@ export type IdentityGeometry = {
   exact?: boolean;
 };
 
+export type NotchReadback = { identity: string; size: string; expected: number; actual: number };
+
 export type GateCheck = {
+  notchReadbacks?: Record<string, NotchReadback>;
   id: GateCheckId;
   ok: boolean;
   /** 'block' fails the export; 'warn' is shown and passes. */
@@ -4309,6 +4321,12 @@ export type WizardEvent =
    */
   | { type: 'shape-fix'; identity: string; size: string; action: ShapeFixAction | 'clear' }
   /** STAGE 5: the operator confirms one piece's soft checks on the check step (scope's file). */
+  | {
+      type: 'check-confirm-group';
+      scopeKey: string;
+      identities: string[];
+      confirmations: CheckConfirmation[];
+    }
   | { type: 'check-confirm'; scopeKey: string; confirmation: CheckConfirmation }
   /**
    * 5a: the piece edits made in the place-edit window opened from the check step (an edit at a

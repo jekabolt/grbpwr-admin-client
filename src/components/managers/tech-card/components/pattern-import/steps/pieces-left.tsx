@@ -178,13 +178,13 @@ function Answer({
       variant={main ? 'main' : 'secondary'}
       size='lg'
       className='w-full !text-left'
+      title={a.note}
       aria-pressed={a.pressed}
       disabled={busy}
       data-testid={a.testid}
       onClick={a.onClick}
     >
       <span className='block uppercase'>{a.label}</span>
-      {a.note && <span className='block normal-case opacity-70'>{a.note}</span>}
     </Button>
   );
 }
@@ -258,37 +258,50 @@ export function PiecesLeft({
       <ul className='divide-y divide-hairline'>
         {leftGroups(items).map((group) => {
           const first = group[0];
+          const expanded = group.some((it) => it.key === selected);
           return (
             <li
               key={first.family.seed}
               data-left-piece={first.family.seed}
               data-left-key={first.key}
               className='pieces-panel-row'
-              data-current={group.some((it) => it.key === selected) || undefined}
+              data-current={expanded || undefined}
             >
               <Button
                 variant='simpleReverse'
                 size='xs'
                 className='min-w-0 whitespace-normal !text-left'
+                data-testid={
+                  !expanded && group.length === 1
+                    ? `left-size-${labelOf(first.candidate.rank)}`
+                    : undefined
+                }
                 onClick={() => onSelect(first)}
               >
                 {nameOf(first.family.seed).replace(/^piece (?=\d)/i, '')}
               </Button>
-              <ChipRow>
-                {group.map((it) => (
-                  <Chip
-                    key={it.key}
-                    tone='error'
-                    dashed
-                    selected={it.key === selected}
-                    pressed={it.key === selected}
-                    data-testid={`left-size-${labelOf(it.candidate.rank)}`}
-                    onClick={() => onSelect(it)}
-                  >
-                    {labelOf(it.candidate.rank)}
-                  </Chip>
-                ))}
-              </ChipRow>
+              {!expanded && (
+                <span className='pieces-size-count'>
+                  {group.length} {group.length === 1 ? 'size' : 'sizes'}
+                </span>
+              )}
+              {expanded && (
+                <ChipRow>
+                  {group.map((it) => (
+                    <Chip
+                      key={it.key}
+                      tone='error'
+                      dashed
+                      selected={it.key === selected}
+                      pressed={it.key === selected}
+                      data-testid={`left-size-${labelOf(it.candidate.rank)}`}
+                      onClick={() => onSelect(it)}
+                    >
+                      {labelOf(it.candidate.rank)}
+                    </Chip>
+                  ))}
+                </ChipRow>
+              )}
             </li>
           );
         })}
@@ -331,7 +344,7 @@ function LeftAsk({
   const look: LeftAction[] = canLook
     ? [
         {
-          label: 'Look at it on the sheet',
+          label: 'Review cut line',
           note: 'Keep the outline, or mend it, in the place window.',
           testid: 'pieces-left-look',
           onClick: () => onLook(it),
@@ -351,9 +364,7 @@ function LeftAsk({
         <Text size='micro' component='p' className='font-bold' data-testid='left-what'>
           {q.what}
         </Text>
-        <Text size='micro' component='p'>
-          {q.ask}
-        </Text>
+        <span className='sr-only'>{q.ask}</span>
         {place}
       </span>
       {panel ?? (

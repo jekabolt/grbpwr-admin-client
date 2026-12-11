@@ -287,6 +287,16 @@ describe('rectangular cut with sized corner and side symbols', () => {
     const legacy = { ...fill, operatorCorner: ring };
     expect(select([], legacy)).toBe(legacy);
     expect(select([{ kind: 'set-wall', chain: 7, rank: null }])).toBe(fill);
+    expect(select([{ kind: 'set-wall', chain: 7, rank: 1 }]).contourSource).toBe(
+      'symbolic-rectangle',
+    );
+    expect(
+      select([{ kind: 'bridge', seed: null, rank: 0, from: pt(32, 15), to: pt(33, 15) }])
+        .contourSource,
+    ).toBe('symbolic-rectangle');
+    expect(select([{ kind: 'bridge', seed: 1, rank: 0, from: pt(20, 10), to: pt(21, 10) }])).toBe(
+      fill,
+    );
     const ready: PieceCandidate = { ...fill, guard: { status: 'ready', issues: [] } };
     expect(select([], ready)).toBe(ready);
   });

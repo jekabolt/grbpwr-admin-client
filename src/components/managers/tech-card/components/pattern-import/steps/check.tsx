@@ -1,3 +1,4 @@
+import { QuestionRow } from '../operator-panel';
 import { noteOn } from './check-piece-model';
 import { checkTarget } from './place-view';
 // Step 8 · CHECK — the gate (08-CONTRACT §5), per DXF: thirteen checks, blocking vs warning, each
@@ -149,7 +150,11 @@ export function CheckStep({
 }) {
   const { session, inputs } = api;
   const scopes = session.draft?.scopes ?? [];
-  const [key, setKey] = useState<string | null>(scopes[0]?.target.scopeKey ?? null);
+  const selection = useQuizSlot('check-file-selection', () => ({
+    file: null as string | null,
+    sizeFor: new Map<string, string | null>(),
+  }));
+  const [key, setKey] = useState(selection.file);
   const scope = scopes.find((s) => s.target.scopeKey === key) ?? scopes[0];
   const report = scope ? session.gate[scope.target.scopeKey] : undefined;
   const tokens = scope?.manifest.sizes.map((s) => s.token) ?? [];
@@ -611,8 +616,19 @@ export function CheckStep({
         data-testid='check-question'
         className='flex min-w-0 flex-col gap-3'
       >
-        <Text size='micro' component='p' title={tip}>
-          {text}
+        <span className='text-micro uppercase text-labelColor'>
+          {q.kind === 'shape'
+            ? `${pieceName(q.issue.identity, allPieces)} · size ${q.issue.size}`
+            : q.kind === 'grade'
+              ? text.split(':')[0]
+              : 'File'}
+        </span>
+        <Text size='small' component='p' className='font-bold' title={tip}>
+          {q.kind === 'shape'
+            ? `Size ${q.issue.size} bends off the other sizes.`
+            : q.kind === 'grade' && text.includes(':')
+              ? text.slice(text.indexOf(':') + 1).trim()
+              : text}
           {done && (
             <Text size='micro' variant='label' component='span'>
               {' '}
@@ -663,29 +679,35 @@ export function CheckStep({
     );
   };
 
-  const dots = order.length > 0 && (
-    <span className='flex items-center gap-1.5' data-testid='check-dots'>
-      {order.map((q) => (
-        <Button
-          key={q.key}
-          aria-label={isDone(q) ? 'answered' : 'open'}
-          aria-current={q.key === qKey ? 'step' : undefined}
-          disabled={!canRevisit(q) && q.key !== open[0]?.key}
-          className={cn(
-            'size-2 border border-textColor',
-            isDone(q) && 'bg-textColor',
-            q.key === qKey && 'outline outline-1 outline-offset-2 outline-textColor',
-          )}
-          onClick={() => {
-            setMoveErr(null);
-            setRevisit(q.key === open[0]?.key ? null : q.key);
-          }}
-        >
-          {null}
-        </Button>
-      ))}
-    </span>
-  );
+  const [, refreshSelection] = useState(0);
+  const selectedSizeFor = selection.sizeFor.get(scopeKey);
+  const setSelectedSizeFor = (id: string | null) => {
+    selection.sizeFor.set(scopeKey, id);
+    refreshSelection((n) => n + 1);
+  };
+  const questionId = current ? scopeKey + '/' + current.key : null;
+  const questionRows = order.map((q) => (
+    <QuestionRow
+      key={q.key}
+      status={isDone(q) ? '✓ Answered' : 'Question'}
+      className='h-auto w-full justify-between gap-2 whitespace-normal border-t border-hairline py-2 text-left'
+      aria-current={q.key === qKey && selectedSizeFor !== questionId ? 'step' : undefined}
+      disabled={!canRevisit(q) && q.key !== open[0]?.key}
+      onClick={() => {
+        setSelectedSizeFor(null);
+        setMoveErr(null);
+        setRevisit(q.key === open[0]?.key ? null : q.key);
+      }}
+    >
+      <span>
+        {q.kind === 'grade'
+          ? gradeQuestion(q.ask, allPieces)
+          : q.kind === 'shape'
+            ? `${pieceName(q.issue.identity, allPieces)} · ${q.issue.size} bends off`
+            : CHECK_ASK[q.check.id]}
+      </span>
+    </QuestionRow>
+  ));
 
   const gradeSpec = (g: GradeAsk): PieceSpec | undefined =>
     allPieces.find((p) => p.identity === g.identity) ?? allPieces.find((p) => p.seed === g.seed);
@@ -752,44 +774,51 @@ export function CheckStep({
       )}
     </Panel>
   );
+  const filePicker = scopes.length > 1 && (
+    <span data-ask-zone=''>
+      <ChipRow>
+        {scopes.map((s) => {
+          const bad = blocking(session.gate[s.target.scopeKey]).length;
+          const here = s.target.scopeKey === scope?.target.scopeKey;
+          return (
+            <Chip
+              // this file's own failing checks answer first; another file's chip only
+              // when this one is clean
+              {...ask(
+                'check-scope',
+                !!bad && !here && !failing.length,
+                'open the file whose checks block',
+              )}
+              key={s.target.scopeKey}
+              quiet
+              selected={here}
+              tone={bad ? 'error' : 'default'}
+              title={s.target.label}
+              onClick={() => {
+                selection.file = s.target.scopeKey;
+                setKey(s.target.scopeKey);
+                setRevisit(null);
+              }}
+            >
+              {bad ? '! ' : ''}
+              {s.filename}
+            </Chip>
+          );
+        })}
+      </ChipRow>
+    </span>
+  );
   const sidePanel = (
     <Panel
       title='check'
       bodyClassName='flex flex-col gap-4'
       aside={<HeaderWarnings items={warnings} />}
     >
-      {scopes.length > 1 && (
-        <span data-ask-zone=''>
-          <ChipRow>
-            {scopes.map((s) => {
-              const bad = blocking(session.gate[s.target.scopeKey]).length;
-              const here = s.target.scopeKey === scope?.target.scopeKey;
-              return (
-                <Chip
-                  // this file's own failing checks answer first; another file's chip only
-                  // when this one is clean
-                  {...ask(
-                    'check-scope',
-                    !!bad && !here && !failing.length,
-                    'open the file whose checks block',
-                  )}
-                  key={s.target.scopeKey}
-                  quiet
-                  selected={here}
-                  tone={bad ? 'error' : 'default'}
-                  title={s.target.label}
-                  onClick={() => {
-                    setKey(s.target.scopeKey);
-                    setRevisit(null);
-                  }}
-                >
-                  {bad ? '! ' : ''}
-                  {s.filename}
-                </Chip>
-              );
-            })}
-          </ChipRow>
-        </span>
+      {!board && filePicker}
+      {!report && (
+        <p role='status'>
+          {session.error || (busy ? 'Checking the file…' : 'Waiting for a check report.')}
+        </p>
       )}
       {scope && report && (
         <>
@@ -864,10 +893,7 @@ export function CheckStep({
             />
           )}
           {current ? (
-            <>
-              {dots}
-              {quiz(current)}
-            </>
+            <>{!board && quiz(current)}</>
           ) : toConfirm.length ? null : (
             <>
               <Text size='micro' component='p' data-testid='check-ready'>
@@ -913,6 +939,7 @@ export function CheckStep({
               )}
             </>
           )}
+          {!board && questionRows}
           <DebugFold>
             <Text size='micro' variant='label' component='p'>
               {report.durationMs} ms
@@ -941,6 +968,7 @@ export function CheckStep({
   if (board)
     return (
       <CheckBoard
+        onFixInPieces={onFixInPieces}
         api={api}
         scope={scope}
         report={report}
@@ -948,9 +976,26 @@ export function CheckStep({
         name={(id) => pieceName(id, allPieces)}
         noPrint={noPrint}
         side={sidePanel}
+        filePicker={filePicker}
+        otherBlocked={scopes.some(
+          (s) =>
+            s !== scope &&
+            !!session.gate[s.target.scopeKey]?.checks.some((c) => !c.ok && c.severity === 'block'),
+        )}
+        fileQuestion={current && selectedSizeFor !== questionId ? quiz(current) : null}
+        fileBlocked={
+          current?.kind === 'check' &&
+          !isDone(current) &&
+          current.check.severity === 'block' &&
+          selectedSizeFor !== questionId
+        }
+        questionCanvas={canvas}
+        questionRows={questionRows}
+        onChooseSize={() => setSelectedSizeFor(questionId)}
+        warnings={<HeaderWarnings countOnly items={warnings} />}
       />
     );
-  return <SplitStage sideWidth={380} canvas={canvas} side={sidePanel} />;
+  return <SplitStage stackOnNarrow sideWidth={380} canvas={canvas} side={sidePanel} />;
 }
 
 /** G4's no-print stretches grouped by piece, in first-named order. */

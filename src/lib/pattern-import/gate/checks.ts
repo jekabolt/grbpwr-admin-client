@@ -532,6 +532,7 @@ export function g3g4(
     const samples = sampleAlong(line, true, 0.5);
     const explained: boolean[] = [];
     for (const p of samples) {
+      bare.push(false);
       dev.push(-1);
       explained.push(false);
       const foot = wallIdx.nearestFoot(p, 20);
@@ -553,13 +554,11 @@ export function g3g4(
       if (dw > snap && dw === foot.d && (foot.end || !Number.isFinite(dw))) {
         if (onDeclared(p)) {
           explained[explained.length - 1] = true;
-          bare.push(false);
           continue;
         }
-        bare.push(true);
+        bare[bare.length - 1] = true;
         continue;
       }
-      bare.push(false);
       if (dw > PATIMPORT.hausdorffMaxMm && onDeclared(p)) {
         explained[explained.length - 1] = true;
         continue;
@@ -1122,6 +1121,7 @@ const AAMA_MIRROR_LAYER = '6';
 const AAMA_DRILL_LAYER = '13';
 
 export function g5(ctx: GateCtx): GateCheck {
+  const notchReadbacks: NonNullable<GateCheck['notchReadbacks']> = {};
   const failed: string[] = [];
   const places: GatePlace[] = [];
   const notes: string[] = [];
@@ -1295,7 +1295,15 @@ export function g5(ctx: GateCtx): GateCheck {
       const inner = l1.inner ?? [];
       const n4 = inner.filter((p) => p.layer === LAYERS.notch).length;
       const n8 = inner.filter((p) => p.layer === LAYERS.internal).length;
-      if (n4 !== s.notches.length) bad(`card parser keeps ${n4} of ${s.notches.length} notches`);
+      if (n4 !== s.notches.length) {
+        notchReadbacks[b.block] = {
+          identity: b.spec.identity,
+          size: s.sizeToken,
+          expected: s.notches.length,
+          actual: n4,
+        };
+        bad(`card parser keeps ${n4} of ${s.notches.length} notches`);
+      }
       if (!r12 && n8 !== s.drills.length + wantInternal)
         bad(`card parser keeps ${n8} of ${s.drills.length + wantInternal} layer-8 paths`);
     }
@@ -1313,6 +1321,7 @@ export function g5(ctx: GateCtx): GateCheck {
     null,
     'exact',
   );
+  if (Object.keys(notchReadbacks).length) c.notchReadbacks = notchReadbacks;
   return places.length ? { ...c, places } : c;
 }
 
@@ -1581,10 +1590,33 @@ export function g8(ctx: GateCtx): GateCheck {
         };
       })
       .sort((x, y) => x.rank - y.rank);
+    function matchesPrint(row: (typeof rows)[number]) {
+      const area = row.b.size?.printedCutAreaMm2;
+      return (
+        area != null &&
+        row.b.spec?.allowance.meaning !== 'seam' &&
+        row.c != null &&
+        samePrintedCurve(row.c, row.b.size!.cut)
+      );
+    }
+    const printedDrops = new Set(
+      rows
+        .filter(
+          (r, i) =>
+            i > 0 &&
+            r.area < rows[i - 1].area &&
+            r.area > 0.5 * rows[i - 1].area &&
+            (r.b.size?.printedCutAreaMm2 ?? Infinity) <
+              (rows[i - 1].b.size?.printedCutAreaMm2 ?? 0) &&
+            matchesPrint(r) &&
+            matchesPrint(rows[i - 1]),
+        )
+        .map((r) => r.b.block),
+    );
     let bad = false;
     let silent = false;
     for (let i = 1; i < rows.length; i++) {
-      if (!(rows[i].area > rows[i - 1].area)) {
+      if (!(rows[i].area > rows[i - 1].area) && !printedDrops.has(rows[i].b.block)) {
         bad = true;
         // SILENT: a size under half its smaller neighbour is a sliver, whatever the run's length
         if (rows[i].area < 0.5 * rows[i - 1].area) silent = true;
@@ -1603,6 +1635,7 @@ export function g8(ctx: GateCtx): GateCheck {
     )) {
       // one outline the drawing draws once for both sizes (neither draws a line of its own beside
       // it): the run shares it by design — G8's area order says the rest
+      if (p.kind === 'perimeter-drop' && printedDrops.has(p.keys[0])) continue;
       if (p.kind === 'collapse' && ev && p.keys.every((k) => ev[k]?.drawsOwn === false)) continue;
       bad = true;
       silent = true;

@@ -73,11 +73,15 @@ export type CheckFixAction =
   /** G5: the grainline leaves this size's cut — draw it again on the piece (two clicks). */
   | { kind: 'draw-grain'; seed: SeedId }
   /** Any other details answer (a notch, the fold, a name): the piece selected, its actions shown. */
-  | { kind: 'open-piece'; seed: SeedId };
+  | {
+      kind: 'open-piece';
+      seed: SeedId;
+      readback?: import('lib/pattern-import/types').NotchReadback;
+    };
 
 /** One action per piece the check names, in block order; `seedOf` maps a block to its piece. */
 export function checkFixActions(
-  c: Pick<GateCheck, 'id' | 'blocks' | 'places'>,
+  c: Pick<GateCheck, 'id' | 'blocks' | 'places' | 'notchReadbacks'>,
   seedOf: (block: string) => SeedId | null | undefined,
 ): CheckFixAction[] {
   const out: CheckFixAction[] = [];
@@ -87,7 +91,12 @@ export function checkFixActions(
     const grain =
       c.id === 'G5-features' &&
       c.places?.some((p) => p.block === block && p.what === GRAIN_OUTSIDE);
-    out.push(grain ? { kind: 'draw-grain', seed } : { kind: 'open-piece', seed });
+    const readback = c.notchReadbacks?.[block];
+    out.push(
+      grain
+        ? { kind: 'draw-grain', seed }
+        : { kind: 'open-piece', seed, ...(readback && { readback }) },
+    );
   }
   return out;
 }

@@ -2,66 +2,28 @@
 // place of «how to fix» while the operator weighs one action — the shape from a neighbour size
 // (#b1), «not in this piece» (#c1). Display only: each confirmation is one edit the operator presses.
 import { Button, GroupLabel, Text } from 'ui';
-import type { ShapeMeasure } from 'lib/pattern-import/pieces/shape-from';
 import { plural } from '../stages';
-
-const m = (mm: number) => (mm >= 1000 ? `${(mm / 1000).toFixed(1)} m` : `${Math.round(mm)} mm`);
 
 export function ShapeChoice({
   size,
   from,
-  anchors,
-  measure,
-  labelOf,
   busy,
   onUse,
-  onShowLine,
   onCancel,
 }: {
   size: string;
   /** The anchor size the shape is named after (the nearer one). */
   from: string;
-  anchors: [string, string];
-  measure: ShapeMeasure;
-  labelOf: (rank: number) => string;
   busy: boolean;
   onUse: () => void;
-  onShowLine?: () => void;
   onCancel: () => void;
 }) {
-  const pct = measure.lengthMm ? Math.round((100 * measure.onPrintMm) / measure.lengthMm) : 0;
   return (
     <span className='flex flex-col gap-1' data-testid='left-shape-panel'>
       <GroupLabel>{`shape from size ${from}`}</GroupLabel>
-      <Text size='micro' component='p' data-testid='shape-on-print'>
-        {`lies on printed lines: ${pct} % of ${m(measure.lengthMm)}`}
-      </Text>
-      <Text size='micro' component='p' data-testid='shape-no-print'>
-        {`no print under it: ${m(measure.noPrintMm)} — red on the sheet`}
-      </Text>
-      {measure.onOther.map((o) => (
-        <Text key={o.rank} size='micro' component='p' data-testid='shape-on-other'>
-          {`runs on the outline of size ${labelOf(o.rank)} for ${m(o.mm)} — black dotted on the sheet`}
-        </Text>
-      ))}
-      <Text size='micro' component='p'>
-        {`built from sizes ${anchors[0]} and ${anchors[1]}`}
-      </Text>
-      <GroupLabel>your decision</GroupLabel>
-      <Text size='micro' component='p'>
-        {`Blue is where sizes ${anchors[0]} and ${anchors[1]} put size ${size}. It is not read from the line of size ${size}: it is a prediction, checked against what is printed. Look at the red and the dotted stretches first.`}
-      </Text>
       <Button variant='main' size='sm' disabled={busy} data-testid='shape-use' onClick={onUse}>
         {`Use it for size ${size}`}
       </Button>
-      <Text size='micro' component='p'>
-        {`The file marks this size as taken from ${from}.`}
-      </Text>
-      {onShowLine && (
-        <Button variant='secondary' size='sm' disabled={busy} onClick={onShowLine}>
-          No — I will show the line myself
-        </Button>
-      )}
       <Button variant='underline' size='sm' data-testid='shape-cancel' onClick={onCancel}>
         Cancel
       </Button>

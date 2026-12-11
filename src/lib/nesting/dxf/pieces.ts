@@ -153,6 +153,7 @@ export function groupToPieces(
   group: EntityGroup,
   tolChain: number,
   warnings: string[],
+  converter = false,
 ): RawPiece[] {
   const label = group.blockName ?? 'model';
 
@@ -252,7 +253,8 @@ export function groupToPieces(
       let budget = MAX_INNER_POINTS;
       // Одна надсечка — один путь: CLO пишет её дважды (на линии кроя и на линии шва, или точной
       // копией). Остаётся та, что лежит на контуре ЭТОЙ детали (notch.ts).
-      const twins = duplicateNotches(group.chains, cleaned);
+      // Our writer emits one layer-4 entity per notch, including overlapping slits.
+      const twins = converter ? new Set<number>() : duplicateNotches(group.chains, cleaned);
       const innerTally: InnerTally = {};
       for (const [layer, t] of Object.entries(groupTally))
         if (layer !== loop.layer) innerTally[layer] = { ...t };

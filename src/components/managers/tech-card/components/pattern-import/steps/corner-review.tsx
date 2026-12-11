@@ -730,10 +730,10 @@ function CornerEditor({
         <div data-review-actions className={windowed ? 'contents' : 'grid gap-2'}>
           {copiedFrom != null &&
             portal(
-              <div role='alert' data-testid='place-copied' className='grid gap-1'>
+              <div role='alert' data-testid='place-copied' className='place-editor-message'>
                 <p className='font-bold'>{`This size is cut exactly as size ${copiedLabel} — mend size ${copiedLabel}, or undo that first.`}</p>
                 <Button
-                  variant='secondary'
+                  variant={windowed ? 'underline' : 'secondary'}
                   size='xs'
                   disabled={!!held}
                   onClick={() =>
@@ -755,7 +755,7 @@ function CornerEditor({
                   <div key={r.edit} className='flex flex-wrap items-center gap-2'>
                     <p className='font-bold text-error'>{`Not saved — ${r.error}`}</p>
                     <Button
-                      variant='secondary'
+                      variant={windowed ? 'underline' : 'secondary'}
                       size='xs'
                       onClick={() => send(api.inputs.edits.filter((_, i) => i !== r.edit))}
                     >

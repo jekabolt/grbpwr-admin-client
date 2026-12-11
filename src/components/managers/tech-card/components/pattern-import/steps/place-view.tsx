@@ -466,13 +466,13 @@ export function PlaceWindow({
   const blue = issueMode && proposal.shown && proposal.ok;
   const what =
     (p?.issue ? placeSentence(remarks[p.issue.index]) : null) ??
-    (gap ? `The print has a gap of ${gap} mm here; the cut runs straight across it.` : p?.why[0]);
+    (gap ? `No matching print was found along ${gap} mm of this cut.` : p?.why[0]);
   const columns = left
     ? 'minmax(0,min(300px,24%)) minmax(0,1fr) minmax(0,min(360px,30%))'
     : 'minmax(0,1fr) minmax(0,min(360px,34%))';
   return (
     <div
-      className='grid h-full min-h-0 gap-2 [&>*]:min-h-0 [&>*]:min-w-0'
+      className='grid h-full min-h-0 gap-2 max-md:grid-cols-1! max-md:grid-rows-[minmax(15rem,45%)_minmax(16rem,1fr)] max-md:overflow-auto [&>*]:min-h-0 [&>*]:min-w-0'
       style={{ gridTemplateColumns: columns }}
       data-testid='place-window'
       data-place-drawing={drawing}
@@ -592,7 +592,7 @@ export function PlaceWindow({
                 variant={blue ? 'secondary' : 'main'}
                 size='lg'
                 className='w-full !text-left'
-                disabled={!p || busy || keep.saving}
+                disabled={!ring?.length || busy || keep.saving}
                 data-testid='place-keep'
                 onClick={() => {
                   if (!p) return;
@@ -615,7 +615,7 @@ export function PlaceWindow({
               variant='secondary'
               size='lg'
               className='w-full !text-left'
-              disabled={busy}
+              disabled={!ring?.length || busy}
               data-testid='place-draw'
               onClick={() => setDrawing(!drawing)}
             >

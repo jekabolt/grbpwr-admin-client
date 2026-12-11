@@ -1,3 +1,4 @@
+import { AnswerStatus, PanelSections } from '../operator-panel';
 import { placeEditApplied } from './place-edit-applied';
 import './pieces-panel.css';
 import { absentActions, leaveOutConsequence } from 'lib/pattern-import/pieces/absent-size';
@@ -10,6 +11,7 @@ import {
   PiecesLeft,
   PiecesPlaceWindow,
   targetPlace,
+  keepOnPieces,
   leftGroups,
   lookFirst,
   piecesLeft,
@@ -564,6 +566,8 @@ export function PiecesStep({
     },
   };
   const [target] = useState(initialTarget);
+  const [growthEdits] = useState(inputs.edits);
+  const growth = target?.growth;
   const [targetWindow, setTargetWindow] = useState(!!target?.at);
   const out = session.pieces;
   const runSizes = session.sizes?.run.sizes ?? [];
@@ -573,6 +577,7 @@ export function PiecesStep({
   const [tool, setTool] = useState<Tool>('pan');
   /** «not in this file» pressed once on this pair (`seed/rank`): the next press goes to sizes. */
   const [fileAsk, setFileAsk] = useState<string | null>(null);
+  const [pickedPiece, setPickedPiece] = useState<number | null>(null);
   const [sel, setSel] = useState<number | null>(() => target?.seed ?? null);
   // 5a: the «left» list's open card, and the place window opened from it
   // (undefined: not touched yet — the step opens on the first row, b9 7 Dec A1)
@@ -1294,15 +1299,10 @@ export function PiecesStep({
       ];
     }),
     ...(sheetQ ? [{ key: 'sheet', kind: 'sheet' } as const] : []),
-    ...((weakList.length || seen.promoted.size) && !seen.asideOk
-      ? [{ key: 'aside', kind: 'aside' } as const]
-      : []),
   ];
-  /** The questions that must be answered (the set-aside check is optional). */
-  const required = openProblems.filter((p) => p.kind !== 'aside');
   /** The question the operator picked (a checklist row, a region on the sheet); else the first. */
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const active = openProblems.find((p) => p.key === activeKey) ?? required[0] ?? null;
+  const active = openProblems.find((p) => p.key === activeKey) ?? openProblems[0] ?? null;
   const cardNow = active?.kind === 'aside' ? cardsLeft[0] ?? null : null;
   const quizNow = cardNow?.kind === 'one' ? cardNow.it : null;
   const groupNow = cardNow?.kind === 'group' ? cardNow : null;
@@ -3186,24 +3186,25 @@ export function PiecesStep({
     // actions that lose a shape sit under «or» (stage 3 mockup)
     // b9 (Leah 7 Dec): a size a join opened starts with what the join did and its undo — not with
     // «use the outline of size M» on every size the join opened
-    const joinUndo: LeftAction[] = c.mergeOpen
-      ? (() => {
-          pen.main = false;
-          for (const b of build) b.main = false;
-          const { opened } = joinOpened(it.family);
-          return [
-            {
-              label: 'Undo the join',
-              testid: 'left-undo-join',
-              main: true,
-              note: opened
-                ? `The join opened ${plural(opened, 'closed size')}.`
-                : 'Joined with an outline that has no line in this size.',
-              onClick: () => void undoJoin(c.mergeOpen!.part),
-            },
-          ];
-        })()
-      : [];
+    const joinUndo: LeftAction[] =
+      c.mergeOpen && !(appliedNow?.hosts?.includes(it.family.seed) && joinOpened(it.family).opened)
+        ? (() => {
+            pen.main = false;
+            for (const b of build) b.main = false;
+            const { opened } = joinOpened(it.family);
+            return [
+              {
+                label: 'Undo the join',
+                testid: 'left-undo-join',
+                main: true,
+                note: opened
+                  ? `The join opened ${plural(opened, 'closed size')}.`
+                  : 'Joined with an outline that has no line in this size.',
+                onClick: () => void undoJoin(c.mergeOpen!.part),
+              },
+            ];
+          })()
+        : [];
     // item 6 (coordinator, 7 Dec — palto: 9 of 13 sizes closed by shape): the neighbour size's
     // shape is the second answer when what the program proposes on its own does not close the size
     // (gaps left to the operator, or no found line); a size its proposals close keeps it folded
@@ -3526,9 +3527,6 @@ export function PiecesStep({
       <ShapeChoice
         size={labelOf(c.rank)}
         from={labelOf(near)}
-        anchors={[labelOf(hint.from[0]), labelOf(hint.from[1])]}
-        measure={leftPanel.m}
-        labelOf={labelOf}
         busy={busy}
         onUse={() => {
           const e = shapeFromEdit(c, leftPanel.m);
@@ -3537,7 +3535,6 @@ export function PiecesStep({
             void api.editPieces(e);
           }
         }}
-        onShowLine={() => startPen(it)}
         onCancel={() => setLeftPanel(null)}
       />
     );
@@ -3591,18 +3588,19 @@ export function PiecesStep({
           {seen.notJoined}
         </Text>
       )}
-      {joinAlert && appliedNow?.hosts && (
-        <JoinOpenedNote
-          families={families.filter((f) => appliedNow.hosts!.includes(f.seed))}
-          of={joinOpened}
-          nameOf={nameOf}
-        />
-      )}
       {resultText && (
-        <div className='pieces-panel-result'>
-          <Text size='micro' component='span'>
-            {resultText}
-          </Text>
+        <AnswerStatus className='pieces-panel-result'>
+          {joinAlert && appliedNow?.hosts ? (
+            <JoinOpenedNote
+              families={families.filter((f) => appliedNow.hosts!.includes(f.seed))}
+              of={joinOpened}
+              nameOf={nameOf}
+            />
+          ) : (
+            <Text size='micro' component='span'>
+              {resultText}
+            </Text>
+          )}
           <Button
             variant='underline'
             size='xs'
@@ -3611,9 +3609,9 @@ export function PiecesStep({
             onClick={undoResult}
             data-testid='pieces-undo'
           >
-            Undo <kbd>⌘Z</kbd>
+            {joinAlert ? 'Undo the join' : 'Undo'} <kbd>⌘Z</kbd>
           </Button>
-        </div>
+        </AnswerStatus>
       )}
       {typeof hint === 'string' && (
         <Text component='p' size='micro'>
@@ -3699,6 +3697,13 @@ export function PiecesStep({
     !unchecked.size &&
     !session.busy;
 
+  const showPicked = selected && selClosed && pickedPiece === selected.seed;
+  const review =
+    !showPicked && !left.length && !questions.length && reviewSizes.length
+      ? reviewSizes.find((item) => item.family.seed === sel && item.candidate.rank === rank) ??
+        reviewSizes[0]
+      : undefined;
+
   if (targetWindow && target && selected && selectedSize) {
     const place = targetPlace(
       target,
@@ -3714,6 +3719,11 @@ export function PiecesStep({
           item={{ family: selected, candidate: selectedSize, key: place.key }}
           name={place.piece}
           size={place.size}
+          statusLine={statusLine}
+          onSaveLine={(edit, message) => {
+            seen.savedPlace = { edit, message };
+            bump((n) => n + 1);
+          }}
           initialPlace={place}
           onBack={() => setTargetWindow(false)}
         />
@@ -3752,6 +3762,7 @@ export function PiecesStep({
 
   return (
     <SplitStage
+      stackOnNarrow
       canvas={
         <Panel
           title='pieces on the sheet'
@@ -3924,6 +3935,7 @@ export function PiecesStep({
                   setSel(null);
                   return;
                 }
+                setPickedPiece(k ? Number(k) : null);
                 setSel(k ? Number(k) : null);
                 if (k) setLeftOpen(null);
                 // a region with a question picked on the sheet becomes the card's question
@@ -4017,6 +4029,16 @@ export function PiecesStep({
                   const hit = nearestLine(previews, pt, Math.max(1.5, unitRef.current * 8));
                   if (!hit) {
                     setHint('no line under the click — zoom in and click on the line itself');
+                    return;
+                  }
+                  if (
+                    growth &&
+                    target?.seed === sel &&
+                    !allSizes &&
+                    selectedSize?.walls.includes(hit.id) &&
+                    !ignored.has(hit.id)
+                  ) {
+                    setHint(`Size ${labelOf(rank)} already follows this printed line.`);
                     return;
                   }
                   void api.editPieces({
@@ -4123,34 +4145,12 @@ export function PiecesStep({
                     </g>
                   )}
                   {leftPanel?.kind === 'shape' && (
-                    // stage 3 (#b1): the prediction in blue, no print under it in red, a run along
-                    // another size's outline black dotted
                     <g fill='none' pointerEvents='none' data-testid='shape-preview'>
                       <polygon
                         points={ptsAttr(leftPanel.pred)}
                         stroke={SHEET_INK.blue}
                         strokeWidth={unit * 1.5}
                       />
-                      {leftPanel.m.noPrint.map((st, i) => (
-                        <polyline
-                          key={`n${i}`}
-                          points={ptsAttr(st)}
-                          stroke={SHEET_INK.red}
-                          strokeWidth={unit * 4}
-                          strokeOpacity={0.6}
-                        />
-                      ))}
-                      {leftPanel.m.onOther.flatMap((o) =>
-                        o.stretches.map((st, i) => (
-                          <polyline
-                            key={`o${o.rank}-${i}`}
-                            points={ptsAttr(st)}
-                            stroke={SHEET_INK.ink}
-                            strokeWidth={unit * 3}
-                            strokeDasharray={`${unit * 1} ${unit * 2}`}
-                          />
-                        )),
-                      )}
                     </g>
                   )}
                   {stretchLine && leftPanel?.kind === 'stretch' && (
@@ -4626,14 +4626,62 @@ export function PiecesStep({
             </>
           }
         >
-          {finished && (
+          {growth && target && sel === target.seed && (
+            <div className='pieces-selected-card' data-testid='pieces-growth-review'>
+              <Text component='p' size='micro'>
+                {titleOf(target.seed)} · Details found a smaller cut area at size{' '}
+                {growth.drop.sizeToken}.
+              </Text>
+              <Text component='p' size='micro'>
+                Select a size to see its outline on the sheet.
+              </Text>
+              <div className='pieces-growth-sizes'>
+                {[growth.peak, growth.drop].map((size) => (
+                  <Chip
+                    key={size.rank}
+                    selected={rank === size.rank}
+                    pressed={rank === size.rank}
+                    aria-label={`Size ${size.sizeToken} · ${(size.areaMm2 / 100).toFixed(1)} cm²`}
+                    onClick={() => {
+                      pickTool('pan');
+                      jump({ seed: target.seed, rank: size.rank });
+                    }}
+                  >
+                    <span>
+                      <span className='pieces-size-prefix'>Size </span>
+                      {`${size.sizeToken} · ${(size.areaMm2 / 100).toFixed(1)} cm²`}
+                    </span>
+                  </Chip>
+                ))}
+              </div>
+              {[growth.peak.rank, growth.drop.rank].includes(rank) && (
+                <Button
+                  variant='secondary'
+                  size='sm'
+                  disabled={!!session.busy}
+                  onClick={() => {
+                    setAllSizes(false);
+                    pickTool('wall');
+                  }}
+                >
+                  Follow the printed line for size {labelOf(rank)}
+                </Button>
+              )}
+              {finished && (
+                <Button variant='main' size='sm' onClick={() => void api.next()}>
+                  {inputs.edits === growthEdits ? 'Return to Details' : 'Recheck in Details'}
+                </Button>
+              )}
+            </div>
+          )}
+          {finished && !showPicked && !(growth && sel === target?.seed) && (
             <div className='pieces-panel-done'>
               <Text component='p' size='micro'>
                 Nothing is left on this step.
               </Text>
-              <Button variant='main' size='sm' onClick={() => void api.next()}>
-                Continue
-              </Button>
+              <Text component='p' size='micro'>
+                {plural(families.length, 'piece')} closed. Continue in the bar below.
+              </Text>
             </div>
           )}
           {asideAt && (
@@ -4667,11 +4715,40 @@ export function PiecesStep({
               </Button>
             </span>
           )}
-          {selected && selClosed && (
+          {review && (
+            <div className='pieces-selected-card'>
+              <span>
+                {leftName(review.family.seed)} · size {labelOf(review.candidate.rank)}
+              </span>
+              <strong>Is this the outline you would cut?</strong>
+              <Button
+                variant='main'
+                disabled={!!session.busy}
+                onClick={() => {
+                  jump({ seed: review.family.seed, rank: review.candidate.rank });
+                  setLooking(review.key);
+                }}
+              >
+                Review cut line
+              </Button>
+              <Button
+                variant='secondary'
+                disabled={!!session.busy}
+                onClick={() => {
+                  const edits = keepOnPieces(inputs.edits, review.candidate);
+                  if (edits) void setEdits(edits);
+                }}
+              >
+                Keep it as it is
+              </Button>
+            </div>
+          )}
+          {selected && showPicked && (
             <div className='pieces-selected-card'>
               <Text size='micro' component='span'>
                 {leftName(selected.seed)} · {sizesOf(selected)}
               </Text>
+              <strong>Selected for inspection.</strong>
               <Button
                 variant='secondary'
                 size='sm'
@@ -5338,28 +5415,29 @@ export function PiecesStep({
             </div>
           )}
 
-          <div className='pieces-panel-more'>
-            {(
-              [
-                ['decisions', decisions.length],
-                ['pieces', families.length],
-                ['excluded', asides.length],
-              ] as const
-            ).map(([key, count]) => (
-              <Button
-                key={key}
-                variant='underline'
-                size='xs'
-                aria-expanded={drawer === key}
-                onClick={() => {
-                  setDrawer(drawer === key ? null : key);
-                  setAsideOpen(null);
-                }}
-              >
-                {key} {count}
-              </Button>
-            ))}
-          </div>
+          <PanelSections
+            className='pieces-panel-more'
+            open={drawer}
+            onChange={(key) => {
+              setDrawer(key);
+              setAsideOpen(null);
+            }}
+            items={[
+              {
+                key: 'decisions',
+                label: 'decisions',
+                value: decisions.length,
+                disabled: !decisions.length,
+              },
+              { key: 'pieces', label: 'pieces', value: families.length },
+              {
+                key: 'excluded',
+                label: 'excluded',
+                value: asides.length,
+                disabled: !asides.length,
+              },
+            ]}
+          />
           {drawer === 'decisions' && <WrittenStack rows={decisions} busy={!!session.busy} />}
           {drawer === 'pieces' && (
             <>
@@ -5419,6 +5497,7 @@ export function PiecesStep({
                         title={`${titleOf(f.seed)} · ${sizesOf(f)}`}
                         onHover={(o) => setHot(o ? { kind: 'piece', seed: f.seed } : null)}
                         onClick={() => {
+                          setPickedPiece(f.seed);
                           setSel(f.seed);
                           const waiting = left.find((item) => item.family.seed === f.seed);
                           setLeftOpen(waiting?.key ?? null);
@@ -5453,7 +5532,12 @@ export function PiecesStep({
                         asideOpen === k ? 'bg-pageBg' : 'hover:bg-pageBg',
                       )}
                     >
-                      <Text size='micro' component='span' className='min-w-0 flex-1'>
+                      <Text
+                        size='micro'
+                        component='span'
+                        className='min-w-0 flex-1 truncate'
+                        title={asideWords(list[0])}
+                      >
                         {list.length} · {asideWords(list[0])}
                       </Text>
                       <FoldCaret open={asideOpen === k} />
@@ -5527,7 +5611,7 @@ function JoinOpenedNote({
             className='font-bold text-error'
             data-testid='join-opened'
           >
-            {`Joining this outline to piece ${nameOf(f.seed)} opened ${n.opened} size${n.opened === 1 ? '' : 's'} that were closed (was ${n.was} of ${n.of}, now ${n.now} of ${n.of}). Undo the join:`}
+            {`Joining this outline to piece ${nameOf(f.seed)} opened ${n.opened} size${n.opened === 1 ? '' : 's'} that were closed (was ${n.was} of ${n.of}, now ${n.now} of ${n.of}).`}
           </Text>
         );
       })}

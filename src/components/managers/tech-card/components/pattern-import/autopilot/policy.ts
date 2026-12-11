@@ -1448,7 +1448,7 @@ function piecesStep(snap: Snap): AutopilotDecision {
       ],
     };
   }
-  // the offer: piece-sized outlines set aside on a guess — kept aside only on positive evidence
+  // Exclusions are optional. Record the evidence when available and keep the import moving.
   // UXHOOKS: a set the operator reviewed (inputs.asideReviewed, never set here) is answered
   const weak = openAsides(
     weakAsides(s.pieces?.setAside, fams, s.pieces?.seeds),
@@ -1497,12 +1497,6 @@ function piecesStep(snap: Snap): AutopilotDecision {
       };
     return { a, ev: null };
   });
-  const unproven = why.filter((w) => !w.ev);
-  if (unproven.length)
-    return stopAt(
-      'pieces',
-      `${unproven.length} piece-sized ${unproven.length === 1 ? 'outline' : 'outlines'} set aside on a guess (${[...new Set(unproven.map((w) => (w.a.reason === 'size-copy' ? 'not proven a size copy of a seeded piece' : w.a.reason)))].join(', ')}) — is it a piece?`,
-    );
   return {
     actions: [{ kind: 'proceed' }],
     assumptions: why.map((w) => {
@@ -1512,9 +1506,11 @@ function piecesStep(snap: Snap): AutopilotDecision {
         'pieces',
         'set-aside',
         `outline ${a.id} at ${mm(a.at)} (${Math.round(a.areaMm2 / 100)} cm²${a.seed?.text ? ` · «${a.seed.text.text.slice(0, 24)}»` : ''})`,
-        'not a piece',
-        `a piece-sized outline is kept aside only on positive evidence that it is not a piece${kind ? ` (${kind})` : ''}`,
-        [a.reason, ...(Array.isArray(ev) ? ev : [ev!])],
+        ev ? 'not a piece' : 'left excluded',
+        ev
+          ? `evidence for exclusion${kind ? ` (${kind})` : ''}`
+          : 'kept as read; available under Excluded',
+        [a.reason, ...(Array.isArray(ev) ? ev : ev ? [ev] : [])],
         0.5,
         true,
         undefined,

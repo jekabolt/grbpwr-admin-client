@@ -179,37 +179,6 @@ export function WholePiece({
   const pinch = useRef<number | null>(null);
   return (
     <span className='relative block h-full w-full'>
-      <span className='absolute right-1 top-1 z-10 flex gap-1'>
-        {selectedMarker && (
-          <Button
-            variant='secondary'
-            size='xs'
-            onClick={() => {
-              const point = selectedMarker.at;
-              const width = Math.min(60, base.w),
-                height = Math.min(60, base.h);
-              setCam({ x: point.x - width / 2, y: -point.y - height / 2, w: width, h: height });
-            }}
-          >
-            Zoom to place {selectedMarker.number}
-          </Button>
-        )}
-        <Button variant='secondary' size='xs' aria-label='Zoom in' onClick={() => zoom(1 / 1.5)}>
-          +
-        </Button>
-        <Button variant='secondary' size='xs' aria-label='Zoom out' onClick={() => zoom(1.5)}>
-          −
-        </Button>
-        <Button
-          variant='secondary'
-          size='xs'
-          disabled={!cam}
-          data-testid='check-reset-view'
-          onClick={() => setCam(null)}
-        >
-          Reset view
-        </Button>
-      </span>
       <svg
         ref={svg}
         viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
@@ -336,21 +305,29 @@ export function WholePiece({
 }
 
 /** The legend under the picture. */
-export function KindLegend() {
+export function KindLegend({
+  stretches,
+  hasSource,
+}: {
+  stretches: readonly Stretch[];
+  hasSource: boolean;
+}) {
   return (
     <span className='flex flex-wrap gap-x-4 gap-y-1'>
-      {(Object.keys(KIND_STROKE) as StretchKind[]).map((k) => (
+      {Array.from(new Set(stretches.map((s) => s.kind))).map((k) => (
         <Text key={k} size='micro' variant='label' component='span' className='flex items-center'>
           <Swatch kind={k} />
           {KIND_WORD[k]}
         </Text>
       ))}
-      <Text size='micro' variant='label' component='span' className='flex items-center'>
-        <svg width={22} height={6} aria-hidden className='mr-1.5'>
-          <line x1={0} y1={3} x2={22} y2={3} stroke={SHEET_INK.source} strokeWidth={1} />
-        </svg>
-        every line printed on the sheet
-      </Text>
+      {hasSource && (
+        <Text size='micro' variant='label' component='span' className='flex items-center'>
+          <svg width={22} height={6} aria-hidden className='mr-1.5'>
+            <line x1={0} y1={3} x2={22} y2={3} stroke={SHEET_INK.source} strokeWidth={1} />
+          </svg>
+          every line printed on the sheet
+        </Text>
+      )}
     </span>
   );
 }

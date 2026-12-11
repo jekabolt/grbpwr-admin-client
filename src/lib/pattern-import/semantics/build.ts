@@ -15,8 +15,10 @@
 //   5. grain   — detected/declared, else the operator's two clicks, else 'no-grain';
 //   6. pairs   — a drawn L/R twin keeps its hand; "cut 2" of an asymmetric piece / "pair" →
 //                `_L` drawn + `_R` = its mirror across the grain (G12), ppg per hand;
-//   7. growth  — cut area must not shrink with size (G8; a plateau within 0.5 % passes) → 'non-monotone' when > 2 sizes.
+//   7. growth  — a shrinking cut area needs both sizes' own printed outlines (G8; 0.5 % noise passes) → 'non-monotone' when > 2 sizes.
 
+import { prepareGuard, type GuardVerdict } from '../pieces/guard';
+import { growthComparison } from './growth-comparison';
 import { assignDrawnNotches, legendPathRanks } from './notch-owners';
 import { tileFeatureExclusions } from './tile-feature-exclusions';
 import { compatiblePrintedRegions } from '../printed-regions';
@@ -257,9 +259,6 @@ const sameLine = (g: { a: PtMm; b: PtMm }, h: { a: PtMm; b: PtMm }) => {
   const d = (p: PtMm, q: PtMm) => Math.hypot(p.x - q.x, p.y - q.y);
   return (d(g.a, h.a) <= 2 && d(g.b, h.b) <= 2) || (d(g.a, h.b) <= 2 && d(g.b, h.a) <= 2);
 };
-
-/** G8 growth: an area drop up to this share of the largest smaller size is a plateau, not a block. */
-const AREA_PLATEAU_TOL = 0.005;
 
 const blockOffset = (r: OffsetReport): BlockReason =>
   r.loops !== 1 ? 'offset-topology' : r.selfIntersects ? 'offset-self-intersection' : 'offset-hull';
@@ -799,6 +798,14 @@ function buildForMaterial(
   const { sheet, set, run, sizeMap, families, fileAllowance, pieceOverrides, operatorGrain } =
     input;
   const traced = !!input.traced;
+  let judgePrint: ReturnType<typeof prepareGuard> | undefined;
+  const labels = new Map(run.sizes.map((size) => [size.classId, size.label]));
+  const printLayers = new Map(
+    (set.printedInk ?? []).flatMap((layer) => {
+      const label = labels.get(layer.classId);
+      return label && layer.lines.length ? [[label, layer.lines] as const] : [];
+    }),
+  );
   const operatorFold = input.operatorFold ?? {};
   const foldHints = new Set(input.foldHints ?? []);
   const foldAsks: FoldAsk[] = [];
@@ -879,6 +886,7 @@ function buildForMaterial(
     detail: string,
     name?: BlockedName,
     offset?: OffsetBlock,
+    growth?: Blocked['growth'],
   ) => {
     blocked.push({
       seed,
@@ -886,6 +894,7 @@ function buildForMaterial(
       detail,
       ...(name ? { name } : {}),
       ...(offset ? { offset } : {}),
+      ...(growth ? { growth } : {}),
     });
   };
 
@@ -2466,22 +2475,59 @@ function buildForMaterial(
     const exactRulGrade = p.cands.every(({ c }) => c.dxf?.rulGraded);
     if (!p.ungraded && sizes.length > 1 && !exactRulGrade) {
       // a plateau grows too: one pocket for every size, or one block per size group (Asheville,
-      // Estoril, Verona: 0.03–0.27 % offset noise). A drop over 0.5 % stays a block — it is a
-      // size closed on a wrong line (Verona 24: −58 %) or two sizes swapped (Silverstone 4XL/5XL).
+      // Estoril, Verona: 0.03–0.27 % offset noise). A drop can also be the printed
+      // grade. Verify the final cuts in sheet space before asking the operator.
       // Against the largest smaller size, not the previous one: a slow slide (−0.4 % a step)
       // must not pass step by step.
-      let peak = 0;
-      const grows = sizes.every((s) => {
-        const ok = s.areaMm2 >= peak * (1 - AREA_PLATEAU_TOL);
-        peak = Math.max(peak, s.areaMm2);
-        return ok;
+      const verdicts = new Map<number, GuardVerdict>();
+      function checkPrintedCut(rank: number) {
+        const size = sizes.find((s) => s.rank === rank);
+        const label = run.sizes.find((s) => s.rank === rank)?.label;
+        if (!size || !label || traced || !printLayers.has(label)) return false;
+        let verdict = verdicts.get(rank);
+        if (!verdict) {
+          judgePrint ??= prepareGuard(sheet, set, run, printLayers);
+          verdict = judgePrint(size.cut, label);
+          verdicts.set(rank, verdict);
+        }
+        const accepted = p.cands.find(({ c }) => c.rank === rank)?.c.operatorAccepted;
+        if (
+          (verdict.ownShare ?? 0) < 0.98 ||
+          (verdict.status !== 'ready' &&
+            !(accepted && verdict.issues.every((i) => i.kind.startsWith('corner_'))))
+        )
+          return false;
+        size.printedCutAreaMm2 = size.areaMm2;
+        return true;
+      }
+      function printedPair(a: Pick<PieceSizeSpec, 'rank' | 'areaMm2'>, b: typeof a) {
+        const first = checkPrintedCut(a.rank);
+        const second = checkPrintedCut(b.rank);
+        return first && second && b.areaMm2 > a.areaMm2 * 0.5;
+      }
+      // Check also measures adjacent decreases smaller than the Details noise threshold.
+      sizes.forEach((s, i) => {
+        if (i && s.areaMm2 < sizes[i - 1].areaMm2) printedPair(sizes[i - 1], s);
       });
-      if (!grows) {
+      const growth = growthComparison(sizes, printedPair);
+      if (growth) {
+        for (const { rank } of [growth.drop, growth.peak]) {
+          const fault = verdicts
+            .get(rank)
+            ?.issues.find((i) => i.kind === 'jump' || i.kind === 'own');
+          if (fault) {
+            growth.problem = { rank, at: fault.at };
+            break;
+          }
+        }
         if (sizes.length > 2) {
           block(
             seed,
             'non-monotone',
             `cut area does not grow with size (${sizes.map((s) => `${s.sizeToken} ${(s.areaMm2 / 100).toFixed(1)}`).join(', ')} cm²)`,
+            undefined,
+            undefined,
+            growth,
           );
           continue;
         }
@@ -3174,6 +3220,7 @@ function buildForMaterial(
       ...(replacedFill(src.cand) ? [] : src.cand.walls),
       // the operator's ignored lines are no content of the piece (b9, 7 Dec)
       ...(input.ignoredChains ?? []),
+      ...(input.pieceOverrides[src.cand.seed]?.removedMarkChains ?? []),
     ]);
     const lines = ringContent(ring, set.chains, [], walls, PATIMPORT.snapMm)
       .inside.map((id) => set.chains[id])
@@ -3292,20 +3339,30 @@ export function buildPieceSpecsDetailed(
   input: SemanticsInput,
   progress?: Progress,
 ): SemanticsDetail {
-  const ignored = new Set(input.ignoredChains ?? []);
-  if (!ignored.size) return buildWithLining(input, progress);
-  // «ignore this line» (b9, 7 Dec): an ignored chain is no piece's content — no mark binds to it
-  const families = input.families.map((f) => ({
-    ...f,
-    candidates: f.candidates.map((c) =>
-      c.inside.some((id) => ignored.has(id))
-        ? { ...c, inside: c.inside.filter((id) => !ignored.has(id)) }
-        : c,
-    ),
-  }));
+  const global = new Set(input.ignoredChains ?? []);
+  const bySeed = new Map(
+    input.families.map((f) => {
+      const removed = input.pieceOverrides[f.seed]?.removedMarkChains;
+      return [f.seed, removed?.length ? new Set([...global, ...removed]) : global] as const;
+    }),
+  );
+  if (![...bySeed.values()].some((ids) => ids.size)) return buildWithLining(input, progress);
+  const families = input.families.map((f) => {
+    const ignored = bySeed.get(f.seed)!;
+    return {
+      ...f,
+      candidates: f.candidates.map((c) =>
+        c.inside.some((id) => ignored.has(id))
+          ? { ...c, inside: c.inside.filter((id) => !ignored.has(id)) }
+          : c,
+      ),
+    };
+  });
   const detail = buildWithLining({ ...input, families }, progress);
   for (const p of detail.output.pieces) {
     const fam = input.families.find((f) => f.seed === p.seed);
+    const ignored = bySeed.get(p.seed);
+    if (!ignored?.size) continue;
     for (const z of [...p.sizes, ...(p.liningSizes ?? [])]) {
       const c = fam?.candidates.find((x) => x.rank === z.rank);
       const n = c ? new Set(c.inside.filter((id) => ignored.has(id))).size : 0;

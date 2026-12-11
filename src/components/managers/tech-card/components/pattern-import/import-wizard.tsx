@@ -476,6 +476,7 @@ function WizardBody({
     seed: SeedId;
     n: number;
     drawGrain?: boolean;
+    readback?: import('lib/pattern-import/types').NotchReadback;
   } | null>(null);
   const jumpSeed =
     session.step === 'meaning'
@@ -510,6 +511,7 @@ function WizardBody({
       seed: a.seed,
       n: (j?.n ?? 0) + 1,
       drawGrain: a.kind === 'draw-grain',
+      readback: a.kind === 'open-piece' ? a.readback : undefined,
     }));
     void api.dispatch({ type: 'back', to: 'meaning' });
   };
@@ -795,7 +797,15 @@ function WizardBody({
       case 'pieces':
         return <PiecesStep api={api} card={api.runCard} initialTarget={pieceTarget} />;
       case 'meaning':
-        return <DetailsStep api={api} card={card} onFixInPieces={fixInPieces} jump={detailsJump} />;
+        return (
+          <DetailsStep
+            api={api}
+            card={card}
+            onFixInPieces={fixInPieces}
+            jump={detailsJump}
+            onJumpHandled={() => setDetailsJump(null)}
+          />
+        );
       case 'fabrics':
         return <FabricsStep api={api} card={card} />;
       case 'check':
@@ -1023,7 +1033,11 @@ function WizardBody({
                                   remounted the step on every run, and a place window closed on its
                                   own «save», its «Saving…» and «Saved ✓» never seen (Leah, 7 Dec). */}
                             <div
-                              className={session.busy ? 'h-full opacity-40' : 'contents'}
+                              className={
+                                session.busy
+                                  ? 'h-full opacity-40 has-[.details-panel]:opacity-100'
+                                  : 'contents'
+                              }
                               inert={!!session.busy}
                               aria-hidden={session.busy ? true : undefined}
                             >

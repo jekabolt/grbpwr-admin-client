@@ -135,7 +135,11 @@ export function affectedSeeds(s: PieceSession, chain: ChainId): SeedId[] {
 }
 
 /** affectedSeeds for any place on the sheet (a bridge's box); `chain` also matches by wall id. */
-export function affectedSeedsNear(s: PieceSession, box: BoxMm, chain?: ChainId): SeedId[] {
+export function affectedSeedsNear(
+  s: Pick<PieceSession, 'families' | 'seeds'>,
+  box: BoxMm,
+  chain?: ChainId,
+): SeedId[] {
   const cb = grow(box, 5);
   const near = grow(cb, 295);
   const at = new Map(s.seeds.map((x) => [x.id, x.at]));

@@ -33,7 +33,7 @@
   text-transform: uppercase;
 }
 .place-panel-head:has(nav) {
-  grid-template-columns: minmax(7.25em, 1fr) minmax(0, auto) minmax(7.25em, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 .place-panel-head > button {
   justify-self: start;
@@ -108,4 +108,16 @@
 .place-panel-head b span + span {
   white-space: pre;
   flex: none;
+}
+
+.place-panel .place-editor-message p,
+.place-panel [data-testid='place-not-laid'] p {
+  display: inline;
+}
+.place-panel .place-editor-message button,
+.place-panel [data-testid='place-not-laid'] button {
+  margin-left: 0.4em;
+}
+.place-panel [data-testid='place-not-laid'] > div {
+  display: block;
 }

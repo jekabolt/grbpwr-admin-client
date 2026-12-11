@@ -342,16 +342,22 @@ export function SplitStage({
   side,
   sideWidth = 360,
   sideShare = 42,
+  stackOnNarrow = false,
 }: {
   canvas: React.ReactNode;
   side: React.ReactNode;
   sideWidth?: number;
   /** The most of the stage the side column may take, %, on a narrow window (1024 px). */
   sideShare?: number;
+  stackOnNarrow?: boolean;
 }) {
   return (
     <div
-      className='grid h-full min-h-0 gap-2 [&>*]:min-h-0 [&>*]:min-w-0'
+      className={cn(
+        'grid h-full min-h-0 gap-2 [&>*]:min-h-0 [&>*]:min-w-0',
+        stackOnNarrow &&
+          'max-md:grid-cols-1! max-md:grid-rows-[minmax(15rem,45%)_minmax(16rem,1fr)] max-md:overflow-auto',
+      )}
       style={{ gridTemplateColumns: `minmax(0,1fr) min(${sideWidth}px, ${sideShare}%)` }}
     >
       {canvas}

@@ -105,12 +105,19 @@ export function programReads({
   operatorFold,
   fileAllowance,
   gradeAsks,
-  changed,
 }: {
   operatorGrain: Partial<Record<SeedId, { by?: 'program' }>>;
   operatorFold?: Partial<Record<SeedId, { by?: 'program' }>>;
   fileAllowance?: { by?: 'program' } | null;
-  gradeAsks: readonly { key: string; seed: SeedId; answer?: unknown }[];
+  gradeAsks: readonly {
+    key: string;
+    seed: SeedId;
+    answer?: unknown;
+    identity?: string | null;
+    kind?: string;
+    size?: string;
+    feature?: string;
+  }[];
   changed: ReadonlySet<string>;
 }): ProgramRead[] {
   const out: ProgramRead[] = [];
@@ -128,12 +135,14 @@ export function programReads({
         words: 'on fold · whole piece',
       });
   for (const g of gradeAsks)
-    if (!g.answer && !changed.has(readKey('grade', g.key)))
+    if (!g.answer)
       out.push({
         key: readKey('grade', g.key),
         kind: 'grade',
         seed: g.seed,
-        words: 'notches as printed',
+        words: g.kind
+          ? `${g.identity ? g.identity + ' · ' : ''}${g.kind === 'notch-lone' ? 'Single notch · size ' + g.size : { notches: 'Notch counts', drills: 'Drill counts', internal: 'Inner line counts' }[g.feature ?? 'notches']}`
+          : 'notches as printed',
       });
   return out;
 }

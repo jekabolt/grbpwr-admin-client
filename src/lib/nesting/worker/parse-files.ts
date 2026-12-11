@@ -40,7 +40,7 @@ export function parseFiles(
   );
   const raws: RawPiece[] = [];
   for (const g of groups) {
-    raws.push(...groupToPieces(g, opts.tolChain, warnings));
+    raws.push(...groupToPieces(g, opts.tolChain, warnings, converter));
   }
   return { raws, unit: parsed.unit, unitGuessed: parsed.unitGuessed, skippedBlocks, blockNames };
 }

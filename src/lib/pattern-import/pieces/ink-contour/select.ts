@@ -14,6 +14,7 @@ import { selfIntersects } from '../gfit/checks';
 import { interiorFoldEdges, printedFoldGuides } from './fold-guide';
 import {
   PATIMPORT,
+  type BoxMm,
   type ChainId,
   type ChainSet,
   type PieceFamily,
@@ -28,6 +29,7 @@ import {
 import { bboxOf, pointInPoly, quantile, resample, signedArea } from '../geom';
 import { scopePrintedSizes } from '../printed-size-scope';
 import { deriveAdjacent } from '../gfit/adjacent';
+import { affectedSeedsNear, isWallEdit } from '../operator';
 import { isMonotone } from '../fill';
 import { holeGuard } from '../holes';
 import { prepareGuard } from '../guard';
@@ -170,12 +172,89 @@ export function selectPrintedContours(
   check: () => void,
   sizeMap?: SizeMap,
   seeds: Seed[] = [],
-) {
+): PieceFamily[] {
   if (!set.printedInk?.length) return families;
-  // A wall edit can affect every detail that it touches. Keep the operator's
-  // result when its scope isn't confined to one seed.
-  if (edits.some((e) => e.kind === 'bridge' || e.kind === 'set-wall' || e.kind === 'ignore-line'))
-    return families;
+  // Keep the fill where a wall changed. Other ranks and pieces still use their
+  // printed contours and replay their recorded corner choices.
+  const walls = edits.filter(isWallEdit);
+  if (walls.length) {
+    const touched = new Map<PieceCandidate, typeof walls>();
+    const boxes = new Map<(typeof walls)[number], BoxMm>();
+    for (const edit of walls) {
+      const pts =
+        edit.kind === 'bridge'
+          ? [edit.from, edit.to]
+          : set.chains.find((chain) => chain.id === edit.chain)?.pts;
+      const box = pts?.length ? bboxOf(pts) : undefined;
+      if (box) boxes.set(edit, box);
+      const near = box
+        ? new Set(
+            affectedSeedsNear(
+              { families, seeds },
+              box,
+              edit.kind === 'bridge' ? undefined : edit.chain,
+            ),
+          )
+        : undefined;
+      for (const family of families) {
+        if (
+          near &&
+          !near.has(family.seed) &&
+          !(edit.kind === 'bridge' && edit.seed === family.seed)
+        )
+          continue;
+        for (const candidate of family.candidates) {
+          if (edit.kind === 'ignore-line' || edit.rank == null || candidate.rank === edit.rank)
+            touched.set(candidate, [...(touched.get(candidate) ?? []), edit]);
+        }
+      }
+    }
+    const selected = selectPrintedContours(
+      families,
+      sheet,
+      set,
+      run,
+      pages,
+      edits.filter((edit) => !isWallEdit(edit)),
+      snap,
+      check,
+      sizeMap,
+      seeds,
+    );
+    return selected.map((family, i) => {
+      const original = families[i];
+      if (!original.candidates.some((c) => touched.has(c))) return family;
+      const chosen = new Map(family.candidates.map((c) => [c.rank, c]));
+      const candidates = original.candidates.flatMap((c) => {
+        const constraints = touched.get(c);
+        const printed = chosen.get(c.rank);
+        if (!constraints) return printed ?? [];
+        // A ready printed contour can already use the requested wall (including
+        // a wall recorded before reopening an older session).
+        if (
+          printed &&
+          constraints.every((edit) => {
+            if (edit.kind === 'set-wall' && printed.walls.includes(edit.chain)) return true;
+            if (edit.kind === 'bridge' && edit.seed === family.seed) return false;
+            const box = boxes.get(edit);
+            if (!box || !printed.outer.length) return false;
+            // Refill also visits nearby open seeds. Their recovered print can
+            // prove that this line is entirely outside the piece.
+            const b = printed.bbox;
+            return (
+              b.maxX + snap < box.minX ||
+              box.maxX + snap < b.minX ||
+              b.maxY + snap < box.minY ||
+              box.maxY + snap < b.minY
+            );
+          })
+        )
+          return printed;
+        return c;
+      });
+      return { ...family, candidates, monotone: isMonotone(candidates) };
+    });
+  }
   const edited = new Set(
     edits.flatMap((e) =>
       'seed' in e && e.kind !== 'corner' && e.seed !== null

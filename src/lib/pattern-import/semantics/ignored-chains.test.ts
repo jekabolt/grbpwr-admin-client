@@ -83,7 +83,7 @@ const cand: PieceCandidate = {
   p95Mm: 0,
   guard: { status: 'ready', issues: [] },
 };
-const build = (ignored?: number[]) =>
+const build = (ignored?: number[], removedMarkChains?: number[]) =>
   buildPieceSpecsDetailed({
     families: [{ seed: 0, monotone: true, candidates: [cand] }],
     sheet,
@@ -93,6 +93,7 @@ const build = (ignored?: number[]) =>
     fileAllowance: { meaning: 'cut', allowanceMm: 10, origin: 'operator', evidence: [] },
     pieceOverrides: {
       0: {
+        removedMarkChains,
         code: 'BP',
         mods: [],
         displayName: 'Back',
@@ -119,6 +120,17 @@ describe('«ignore this line» takes a chain off the marks, G28 inside and the D
         { kind: 'set-wall', chain: 1, rank: 0 },
       ]),
     ).toEqual([]);
+  });
+
+  it('removing a label in Details leaves the cut intact and excludes the mark from G28', () => {
+    const before = build();
+    const after = build(undefined, [1]);
+    const piece = after.output.pieces[0];
+    expect(piece.sizes[0].cut).toEqual(before.output.pieces[0].sizes[0].cut);
+    expect(marks(before)).toBeGreaterThan(0);
+    expect(marks(after)).toBe(0);
+    expect(after.carryOf(piece.identity, 0)).toBeUndefined();
+    expect(piece.sizes[0].ignoredByOperator).toBe(1);
   });
 
   it('a letter read as a mark: ignored, no mark, not inside, counted on the size', () => {

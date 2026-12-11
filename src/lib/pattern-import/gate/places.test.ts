@@ -93,6 +93,35 @@ describe('a failed check says where in the piece it fails worst', () => {
     expect(c4.places![0].mm).not.toBeNull();
   });
 
+  it('preserves written slits that share an origin and reports an actual read-back loss', async () => {
+    const j = job();
+    const at = { x: 50, y: 0 };
+    j.pieces[0].sizes[0].notches = [1.23, 3.69].map((depthMm) => ({
+      kind: 'notch',
+      origin: 'detected',
+      ranges: [],
+      confidence: 1,
+      at,
+      depthMm,
+      seg: [at, { x: 50, y: depthMm }],
+    }));
+    const ctx = await ctxOf(j, () => []);
+    const block = ctx.blocks[0].block;
+    const cut = ctx.rtByBlock.get(block)!.find((p) => p.layer === '1')!;
+    expect(cut.inner!.filter((p) => p.layer === '4')).toHaveLength(2);
+    expect(g5(ctx).notchReadbacks).toBeUndefined();
+    cut.inner!.splice(
+      cut.inner!.findIndex((p) => p.layer === '4'),
+      1,
+    );
+    expect(g5(ctx).notchReadbacks?.[block]).toEqual({
+      identity: 'SQ',
+      size: 'M',
+      expected: 2,
+      actual: 1,
+    });
+  });
+
   it('G5 names the grainline end that leaves the cut', async () => {
     const c = g5(await ctxOf(job({ x: 50, y: 130 }), () => lowTop(0)));
     expect(c.ok).toBe(false);
@@ -145,6 +174,33 @@ describe('G4 tells a cut off the print from a print that stops', () => {
     expect(c4.noPrint![0].mm).toBeGreaterThanOrEqual(5.5);
     expect(c4.noPrint![0].what).toBe('no print under the cut');
     expect(c4.toConfirm).toBeUndefined();
+  });
+
+  it('keeps the gap marker on its corner when an earlier notch chord is excused', async () => {
+    const [, baseline] = g3g4(await ctxOf(job(), () => shortCorner(3)));
+    const ctx = await ctxOf(job(), () => [
+      [
+        { x: 0, y: 100 },
+        { x: 0, y: 0 },
+        { x: 20, y: 0 },
+      ],
+      [
+        { x: 40, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 97 },
+      ],
+      [
+        { x: 0, y: 100 },
+        { x: 97, y: 100 },
+      ],
+    ]);
+    const chord: [PtMm, PtMm] = [
+      { x: 20, y: 0 },
+      { x: 40, y: 0 },
+    ];
+    ctx.expect.notchChordsByBlock = { [ctx.blocks[0].block]: [{ chord, bump: [] }] };
+    const [, measured] = g3g4(ctx);
+    expect(measured.noPrint).toEqual(baseline.noPrint);
   });
 
   it('the same corner cut by a 3 mm chord inside the bare stretch: G4 cannot see it', async () => {

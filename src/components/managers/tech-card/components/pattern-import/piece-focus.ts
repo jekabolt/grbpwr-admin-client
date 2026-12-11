@@ -2,15 +2,39 @@ import { shownBase, waitsForOperator } from 'lib/pattern-import/pieces/accept-ou
 import type {
   BlockReason,
   DraftScope,
+  GrowthComparison,
   OffsetBlock,
   PieceFamily,
   PieceSpec,
   PtMm,
   SeedId,
+  SizeMapEntry,
 } from 'lib/pattern-import/types';
 import { rowPlace } from './steps/left-place';
 
-export type PieceTarget = { seed: SeedId; rank: number | null; at?: PtMm; why: string };
+import { growthComparison } from 'lib/pattern-import/semantics/growth-comparison';
+
+/** Older worker reports contain the measured cut areas only in their message. */
+export function reportedGrowth(detail: string, entries: readonly SizeMapEntry[]) {
+  const values = /^cut area does not grow with size \((.*) cm²\)$/.exec(detail)?.[1];
+  if (!values) return;
+  const sizes: GrowthComparison['peak'][] = [];
+  for (const value of values.split(', ')) {
+    const match = /^(.*) ([0-9.]+)$/.exec(value);
+    const entry = match && entries.find((e) => e.card?.token === match[1]);
+    if (!match || !entry) return;
+    sizes.push({ rank: entry.source.rank, sizeToken: match[1], areaMm2: Number(match[2]) * 100 });
+  }
+  return growthComparison(sizes);
+}
+
+export type PieceTarget = {
+  seed: SeedId;
+  rank: number | null;
+  at?: PtMm;
+  why: string;
+  growth?: GrowthComparison;
+};
 
 export function targetForBlock(
   block: string,
@@ -28,6 +52,7 @@ export function targetForBlock(
 
 /** The blocked reasons whose answer is on the pieces step (a region, its walls, its sizes). */
 export const PIECES_REASONS: ReadonlySet<BlockReason> = new Set<BlockReason>([
+  'outline-review',
   'leak',
   'merged',
   'tiny',
@@ -37,9 +62,23 @@ export const PIECES_REASONS: ReadonlySet<BlockReason> = new Set<BlockReason>([
 ]);
 
 export function targetFromBlocked(
-  b: { seed: SeedId; reason: BlockReason; detail: string; offset?: OffsetBlock },
+  b: {
+    seed: SeedId;
+    reason: BlockReason;
+    detail: string;
+    offset?: OffsetBlock;
+    growth?: GrowthComparison;
+  },
   family: PieceFamily | undefined,
 ): PieceTarget {
+  if (b.growth)
+    return {
+      seed: b.seed,
+      rank: b.growth.problem?.rank ?? b.growth.drop.rank,
+      ...(b.growth.problem && { at: b.growth.problem.at }),
+      why: b.detail,
+      growth: b.growth,
+    };
   if (b.offset)
     return {
       seed: b.seed,
@@ -48,7 +87,9 @@ export function targetFromBlocked(
       why: offsetWhy(b.offset, b.detail),
     };
   const cands = [...(family?.candidates ?? [])].sort((x, y) => x.rank - y.rank);
-  let rank: number | null = cands.find((c) => waitsForOperator(c, family))?.rank ?? null;
+  const section = b.reason === 'outline-review' ? cands.find((c) => c.operatorSection) : undefined;
+  let rank: number | null =
+    section?.rank ?? cands.find((c) => waitsForOperator(c, family))?.rank ?? null;
   if (rank == null && b.reason === 'non-monotone') {
     // the first size that is not larger than the one below it
     for (let i = 1; i < cands.length; i++)

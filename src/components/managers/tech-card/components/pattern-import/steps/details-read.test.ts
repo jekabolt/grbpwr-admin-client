@@ -95,6 +95,12 @@ describe('the reads shown: program answers and the unasked grade questions', () 
       ],
       changed: new Set(['grade:g3']),
     });
-    expect(reads.map((r) => r.key)).toEqual(['outline', 'grain:3', 'fold:5', 'grade:g1']);
+    expect(reads.map((r) => r.key)).toEqual([
+      'outline',
+      'grain:3',
+      'fold:5',
+      'grade:g1',
+      'grade:g3',
+    ]);
   });
 });

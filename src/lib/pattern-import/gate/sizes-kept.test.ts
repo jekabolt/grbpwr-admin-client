@@ -4,7 +4,7 @@ import { PATIMPORT, type PieceSpec, type WriteJob } from '../types';
 import { cardRules } from '../worker/card-rules';
 import { embedManifest, readManifest } from '../manifest';
 import { writeDxfDetailed } from '../write';
-import { buildCtx, g25 } from './checks';
+import { buildCtx, g8, g25 } from './checks';
 import { readRawDxf } from './reader';
 import { roundTrip } from './roundtrip';
 import { squareSpec } from '.';
@@ -63,7 +63,7 @@ async function sizesKept(j: WriteJob) {
     raw: readRawDxf(text),
     rawError: null,
   });
-  return { check: g25(ctx), manifest: d.manifest };
+  return { ctx, check: g25(ctx), manifest: d.manifest };
 }
 
 describe('G25: no size leaves the export silently', () => {
@@ -136,4 +136,27 @@ describe('G25: no size leaves the export silently', () => {
     expect(check.ok).toBe(true);
     expect(manifest.absentSizes).toBeUndefined();
   });
+});
+
+it('G8 accepts a printed area decrease only while both written cuts match their verified size', async () => {
+  const { ctx } = await sizesKept(
+    job((piece) => {
+      piece.allowance.meaning = 'cut';
+      const a = piece.sizes[0];
+      const b = {
+        ...a,
+        rank: 1,
+        sizeToken: 'L',
+        sizeId: 2,
+        cut: a.cut.map((p) => ({ x: p.x * 0.99, y: p.y })),
+        areaMm2: a.areaMm2 * 0.99,
+        printedCutAreaMm2: a.areaMm2 * 0.99,
+      };
+      a.printedCutAreaMm2 = a.areaMm2;
+      piece.sizes.push(b);
+    }),
+  );
+  expect(g8(ctx).ok).toBe(true);
+  delete ctx.blocks[1].size!.printedCutAreaMm2;
+  expect(g8(ctx).ok).toBe(false);
 });

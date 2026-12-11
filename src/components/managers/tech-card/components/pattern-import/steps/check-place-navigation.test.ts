@@ -75,6 +75,31 @@ describe('opening Pieces from a later step', () => {
     expect(t).toMatchObject({ seed: 9, rank: 4, at: pt(5, 0) });
     expect(destination(t)).toMatchObject({ seed: 9, rank: 4, at: pt(5, 0) });
   });
+  it('opens the two written sizes behind a growth warning even when their contours are closed', () => {
+    const growth = {
+      peak: { rank: 6, sizeToken: '10', areaMm2: 10000 },
+      drop: { rank: 7, sizeToken: '12', areaMm2: 9800 },
+    };
+    const issue = { seed: 9, reason: 'non-monotone' as const, detail: 'area', growth };
+    expect(targetFromBlocked(issue, family)).toEqual({ seed: 9, rank: 7, growth, why: 'area' });
+  });
+  it('opens an unfinished Details outline on the size of its accepted section', () => {
+    const partial = {
+      seed: 9,
+      candidates: [
+        family.candidates[0],
+        {
+          seed: 9,
+          rank: 7,
+          outer: ring,
+          operatorSection: { points: ring, guard: { issues: [{ kind: 'jog', at: pt(2, 0) }] } },
+        },
+      ],
+    } as unknown as PieceFamily;
+    expect(
+      targetFromBlocked({ seed: 9, reason: 'outline-review', detail: 'open' }, partial),
+    ).toMatchObject({ seed: 9, rank: 7, at: pt(2, 0) });
+  });
   it('opens a Details offset at its own size and point', () => {
     const t = targetFromBlocked(
       {
@@ -106,7 +131,7 @@ describe('places of the selected written size', () => {
       sizePlaces(session, scope, report, scope.manifest.blocks[1], 'front').map((s) => s.view),
     ).toEqual([null]);
   });
-  it('renders two selectable map markers, one editor action and a plain note', () => {
+  it('renders two selectable map markers, one editor action and only the applicable note', () => {
     const api = {
       session,
       checkConfirmations: {},
@@ -116,17 +141,22 @@ describe('places of the selected written size', () => {
       createElement(CheckBoard, {
         api,
         scope,
-        report,
+        report: {
+          ...report,
+          checks: [...report.checks, { ...report.checks[0], id: 'G5-features', places: [] }],
+        },
         rows: [],
         name: (id) => id,
         noPrint: [],
         side: null,
       }),
     );
-    expect(html).toContain('3 places');
+    expect(html).toContain('2 places on the drawing · 1 note');
     expect(html.match(/data-testid="check-board-spot"/g)).toHaveLength(1);
     expect(html.match(/data-testid="check-place-marker"/g)).toHaveLength(2);
     expect(html.match(/data-testid="check-board-spot-open"/g)).toHaveLength(1);
+    expect(html).not.toContain('data-testid="check-mend-size"');
+    expect(html).not.toContain('Notches, drills');
     expect(html.match(/data-testid="check-place-note"/g)).toHaveLength(1);
   });
   it('keeps a single editable row when the accepted guard names the same sheet point', () => {

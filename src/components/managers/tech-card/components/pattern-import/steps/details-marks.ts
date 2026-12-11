@@ -1,7 +1,7 @@
 // The Meaning step's question about a piece's marks (b9, 7 Dec; mockup meaning-marks-mockup.html):
 // every piece that goes to the file with holes or inner lines is shown with them, and the operator
-// says they are on the pattern — or boxes what is a label or a note. What the box takes off is the
-// existing «ignore this line» edit, one per chain (pieces/operator.ts ignoredChains).
+// says they are on the pattern — or boxes what is a label or a note. The box excludes marked chains from
+// this piece’s content across its sizes.
 //
 // The count in the box and what is removed are one set: the chains wholly inside the box, and the
 // marks built from those chains. A chain the box crosses is neither taken nor counted.

@@ -1487,7 +1487,8 @@ export function useImportSession(deps: {
                 e.kind === 'outline-of' ||
                 e.kind === 'stretch-open' ||
                 e.kind === 'stroke-out' ||
-                // the marks bound inside change with it (b9, 7 Dec)
+                e.kind === 'bridge' ||
+                e.kind === 'set-wall' ||
                 e.kind === 'ignore-line',
             );
           const refreshDetails = !!sRef.current.semantics && outlineChanged;
@@ -1588,13 +1589,16 @@ export function useImportSession(deps: {
           await rewrite();
           return;
         }
+        case 'check-confirm-group':
         case 'check-confirm': {
           // STAGE 5: one piece's confirmation replaces that piece's earlier one in its scope; the
           // check step's draft is written again (the gate reads it from the manifest)
           const all = { ...(iRef.current.checkConfirmations ?? {}) };
+          const identities =
+            ev.type === 'check-confirm' ? [ev.confirmation.identity] : ev.identities;
           all[ev.scopeKey] = [
-            ...(all[ev.scopeKey] ?? []).filter((c) => c.identity !== ev.confirmation.identity),
-            ev.confirmation,
+            ...(all[ev.scopeKey] ?? []).filter((c) => !identities.includes(c.identity)),
+            ...(ev.type === 'check-confirm' ? [ev.confirmation] : ev.confirmations),
           ];
           iRef.current = { ...iRef.current, checkConfirmations: all };
           patchInputs({ checkConfirmations: all });
