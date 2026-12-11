@@ -111,6 +111,7 @@ import { oneSizeRead } from './one-size';
 import { drawnProposal, proposeGrain } from './grain-propose';
 import { cutOf, replacedFill, unconfirmedBy, unconfirmedStretches } from '../pieces/operator-cut';
 import { ringContent } from '../pieces/ring-content';
+import { ownPrint } from '../pieces/ink-contour/auto-mend';
 import { ringWalls } from '../pieces/ink-contour/select';
 import { fitGrainInside, grainOutsideMm, vetProposal } from './grain-inside';
 import {
@@ -208,6 +209,12 @@ export type SemanticsDetail = {
   sharedLinesOf?: (identity: string, rank: number) => PtMm[][] | undefined;
   /** (iii) G4-shared: the size's own printed ink where a shared line is declared (same frame). */
   sharedOwnInkOf?: (identity: string, rank: number) => PtMm[][] | undefined;
+  /**
+   * G4 and G22: the print of the size's own pen near its outline — its ink layer with the blanks of
+   * its own dash, the print the outline is built on and the guard judges by — in the `wallsOf`
+   * frame. undefined = the sheet has no ink layer for the size: the gate measures as before.
+   */
+  ownPrintOf?: (identity: string, rank: number) => PtMm[][] | undefined;
   /**
    * The outline's derived edges (F4b bridges, operator bridges, band cuts) in the same frame — never
    * walls (F14b, Codex C1): the write stage passes this as `derivedOf` to `writeAndGate` (G15).
@@ -2997,6 +3004,37 @@ function buildForMaterial(
         )
       : undefined;
   };
+  /**
+   * G4 and G22 measure the written line against the print the outline was built on as well: the
+   * size's ink layer with the blanks of its own dash (`ownPrint`), the lines of it near the piece.
+   * A line of one point (a lone glyph no blank joins) is left out: it has no direction to lie on.
+   */
+  const ownPrintByRank = new Map<number, PtMm[][]>();
+  const ownPrintOf = (identity: string, rank: number): PtMm[][] | undefined => {
+    const src = sourceOf(identity, rank);
+    if (!src) return undefined;
+    const classId = run.sizes.find((z) => z.rank === src.cand.rank)?.classId;
+    if (!set.printedInk?.find((l) => l.classId === classId)?.lines.length) return undefined;
+    let all = ownPrintByRank.get(src.cand.rank);
+    if (!all) {
+      all = ownPrint(set, run, src.cand.rank).filter((l) => l.length > 1);
+      ownPrintByRank.set(src.cand.rank, all);
+    }
+    const b = src.cand.bbox;
+    const pad = PATIMPORT.hausdorffMaxMm;
+    const near = all.filter((l) =>
+      l.some(
+        (p) =>
+          p.x >= b.minX - pad && p.x <= b.maxX + pad && p.y >= b.minY - pad && p.y <= b.maxY + pad,
+      ),
+    );
+    return near.length
+      ? toFrame(
+          src.w,
+          near.map((l) => [...l]),
+        )
+      : undefined;
+  };
   /** P1 (G21): the continuity stretches of an identity × rank and their chains, its own frame. */
   const continuityOf = (identity: string, rank: number): ContinuityGeometry | undefined => {
     const src = sourceOf(identity, rank);
@@ -3324,6 +3362,7 @@ function buildForMaterial(
     wallsOf,
     sharedLinesOf,
     sharedOwnInkOf,
+    ownPrintOf,
     derivedOf,
     continuityOf,
     identityOf,

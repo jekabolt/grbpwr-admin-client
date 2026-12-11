@@ -506,6 +506,16 @@ export function g3g4(
       : null;
     const onDeclared = (p: PtMm) =>
       !!declaredIdx && declaredIdx.nearest(p, PATIMPORT.hausdorffMaxMm) <= PATIMPORT.hausdorffMaxMm;
+    // the size's own print (its ink layer with the blanks of its own dash): what the outline was
+    // built on. A sample within G4's max of it has print under it and is measured against it — the
+    // class chains alone left a cut on its own dots or across its own blank «off the print».
+    const ownPrint = ctx.expect.ownPrintByBlock?.[b.block] ?? [];
+    const ownIdx = ownPrint.length
+      ? new SegmentIndex(
+          ownPrint.map((w) => ({ pts: w, closed: false })),
+          5,
+        )
+      : null;
     // on a derived edge G15 passed, the written line is measured against the walls AND the drawn
     // tick THAT edge runs along (a carried band cut; IR both) — per edge, never another edge's;
     // what is still off them there is the bounded invention
@@ -549,6 +559,16 @@ export function g3g4(
             excused++;
             continue;
           }
+        }
+      }
+      if (dw > snap && ownIdx) {
+        const own = ownIdx.nearest(p, PATIMPORT.hausdorffMaxMm);
+        if (own <= PATIMPORT.hausdorffMaxMm) {
+          dw = Math.min(dw, own);
+          dev[dev.length - 1] = dw;
+          d.push(dw);
+          if (!far || dw > far.d) far = { p, d: dw };
+          continue;
         }
       }
       if (dw > snap && dw === foot.d && (foot.end || !Number.isFinite(dw))) {
@@ -2790,13 +2810,23 @@ export function g22(ctx: GateCtx): GateCheck {
   let kinked = 0;
   const places22: GatePlace[] = [];
   for (const b of ctx.blocks) {
-    const g = by[b.block];
-    if (!g) continue;
-    if (!g.pen) {
+    const g0 = by[b.block];
+    if (!g0) continue;
+    if (!g0.pen) {
       failed.push(b.block);
       notes.push(`${b.block}: the size's own line is not known (no key sample matches it)`);
       continue;
     }
+    // the size's own print (its ink layer with the blanks of its dash) is its own line as much as
+    // the chains of its class are: the outline was built on it
+    const print = ctx.expect.ownPrintByBlock?.[b.block] ?? [];
+    const g: IdentityGeometry = print.length
+      ? {
+          ...g0,
+          own: [...g0.own, ...print],
+          ...(g0.ownStrict ? { ownStrict: [...g0.ownStrict, ...print] } : {}),
+        }
+      : g0;
     const { line, layer } = linesFor(ctx, b);
     if (!line) {
       failed.push(b.block);

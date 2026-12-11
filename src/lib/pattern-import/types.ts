@@ -3653,6 +3653,13 @@ export type GateExpectation = {
   /** (iii) G4-shared: the size's own printed ink, per block with a declared shared line. */
   sharedOwnInkByBlock?: Record<string, PtMm[][]>;
   /**
+   * G4 and G22: the print of the size's own pen near its outline, per block — its ink layer with
+   * the blanks of its own dash, the print the outline is built on and the Pieces guard judges by.
+   * G4 measures a sample within its max of this print against it; G22 counts it as the size's own
+   * line. Absent for a block = no ink layer for its size. G3 never asks the piece to cover it.
+   */
+  ownPrintByBlock?: Record<string, PtMm[][]>;
+  /**
    * G3's denominator (M7): the stretches of the walls this block uses, cut at junctions of the
    * source chain topology — never trimmed by the written line. Absent for a block = its
    * `wallsByBlock` (a CLO block's walls are its own outline).

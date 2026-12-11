@@ -478,6 +478,7 @@ export class Session {
   private wallsOf: SemanticsDetail['wallsOf'] | null = null;
   private sharedLinesOf: SemanticsDetail['sharedLinesOf'] | null = null;
   private sharedOwnInkOf: SemanticsDetail['sharedOwnInkOf'] | null = null;
+  private ownPrintOf: SemanticsDetail['ownPrintOf'] | null = null;
   /** The outlines' derived edges per written identity × rank (F14b): gate G15, never walls. */
   private derivedOf: SemanticsDetail['derivedOf'] | null = null;
   private notchChordsOf: SemanticsDetail['notchChordsOf'] | null = null;
@@ -629,6 +630,7 @@ export class Session {
       this.wallsOf = null;
       this.sharedLinesOf = null;
       this.sharedOwnInkOf = null;
+      this.ownPrintOf = null;
       this.derivedOf = null;
       this.notchChordsOf = null;
       this.continuityOf = null;
@@ -2281,6 +2283,7 @@ export class Session {
     this.wallsOf = detail.wallsOf;
     this.sharedLinesOf = detail.sharedLinesOf ?? null;
     this.sharedOwnInkOf = detail.sharedOwnInkOf ?? null;
+    this.ownPrintOf = detail.ownPrintOf ?? null;
     this.derivedOf = detail.derivedOf;
     this.notchChordsOf = detail.notchChordsOf;
     this.continuityOf = detail.continuityOf;
@@ -2601,6 +2604,7 @@ export class Session {
       const scopeWalls = lining?.wallsOf ?? rawWalls;
       const scopeShared = lining?.sharedLinesOf ?? this.sharedLinesOf;
       const scopeOwnInk = lining?.sharedOwnInkOf ?? this.sharedOwnInkOf;
+      const scopeOwnPrint = lining?.ownPrintOf ?? this.ownPrintOf;
       const scopeDerived = lining?.derivedOf ?? derived,
         scopeChords = lining?.notchChordsOf ?? chords;
       const scopeContinuity = lining?.continuityOf ?? continuity,
@@ -2655,6 +2659,7 @@ export class Session {
           wallsOf: scopeWalls ? (id, rank) => scopeWalls(sourceId(id), rank) : undefined,
           sharedWallsOf: scopeShared ? (id, rank) => scopeShared(sourceId(id), rank) : undefined,
           sharedOwnInkOf: scopeOwnInk ? (id, rank) => scopeOwnInk(sourceId(id), rank) : undefined,
+          ownPrintOf: scopeOwnPrint ? (id, rank) => scopeOwnPrint(sourceId(id), rank) : undefined,
           wallsUsedOf: lining
             ? liningUsed
             : wallsUsed

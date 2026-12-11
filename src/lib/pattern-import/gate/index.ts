@@ -447,6 +447,8 @@ export type WriteAndGateCtx = {
   sharedWallsOf?: (sourceIdentity: string, rank: number) => PtMm[][] | undefined;
   /** (iii) G4-shared: this size's own printed ink where a line is declared shared (same frame). */
   sharedOwnInkOf?: (sourceIdentity: string, rank: number) => PtMm[][] | undefined;
+  /** G4 and G22: the size's own print near its outline (ink layer + the blanks of its dash). */
+  ownPrintOf?: (sourceIdentity: string, rank: number) => PtMm[][] | undefined;
   /**
    * The outline's derived edges (F4b bridges, operator bridges, band cuts), same frame as
    * `wallsOf` — G15 checks them; G3/G4 never use them as walls (F14b, Codex C1).
@@ -577,6 +579,7 @@ export async function writeAndGate(
     ...(ctx.sharedOwnInkOf
       ? { sharedOwnInkByBlock: wallsByBlockFor(detail, ctx.sharedOwnInkOf) }
       : {}),
+    ...(ctx.ownPrintOf ? { ownPrintByBlock: wallsByBlockFor(detail, ctx.ownPrintOf) } : {}),
     derivedByBlock: ctx.derivedOf ? derivedByBlockFor(detail, ctx.derivedOf) : undefined,
     ...(ctx.notchChordsOf
       ? { notchChordsByBlock: notchChordsByBlockFor(detail, ctx.notchChordsOf) }
