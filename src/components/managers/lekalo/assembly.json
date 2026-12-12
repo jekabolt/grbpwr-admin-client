@@ -1,0 +1,220 @@
+{
+  "sha256": "d062c8044483c42d1ee52a993aeb5d2f1380e085cda6a32ab717252fc1132b68",
+  "size": "M",
+  "preservedCutStations": [
+    ["SL_R_M", 224.476670066],
+    ["SL_L_M", 256.551612482],
+    ["SL_R_M", 363.96162927],
+    ["SL_L_M", 117.062766891],
+    ["CLR_3_M", 140.94284956],
+    ["CLR_3_M", 275.057078777]
+  ],
+  "pieces": [
+    {
+      "block": "BP_M",
+      "cutVertexCount": 114,
+      "positionM": [0, 1.3177, -0.23],
+      "rotationRad": [0, 3.141592653589793, 0]
+    },
+    {
+      "block": "FP_R_M",
+      "cutVertexCount": 470,
+      "positionM": [-0.18, 1.038, 0.22],
+      "rotationRad": [0, 0, 0]
+    },
+    {
+      "block": "SL_R_M",
+      "cutVertexCount": 482,
+      "positionM": [-0.54, 1.34, 0.02],
+      "rotationRad": [0, -1.5707963267948966, 0]
+    },
+    {
+      "block": "SL_L_M",
+      "cutVertexCount": 482,
+      "positionM": [0.54, 1.34, 0.02],
+      "rotationRad": [0, 1.5707963267948966, 0]
+    },
+    {
+      "block": "BP_1_M",
+      "cutVertexCount": 332,
+      "positionM": [0, 0.926, -0.245],
+      "rotationRad": [0, 3.141592653589793, 0]
+    },
+    {
+      "block": "CLR_3_M",
+      "cutVertexCount": 326,
+      "positionM": [0, 1.46, 0.18],
+      "rotationRad": [-1.5707963267948966, 0, 0]
+    },
+    {
+      "block": "FP_L_M",
+      "cutVertexCount": 470,
+      "positionM": [0.18, 1.038, 0.22],
+      "rotationRad": [0, 0, 0]
+    },
+    {
+      "block": "BP_2_M",
+      "cutVertexCount": 114,
+      "positionM": [0, 1.3177, -0.21],
+      "rotationRad": [0, 3.141592653589793, 0]
+    },
+    {
+      "block": "CLR_4_M",
+      "cutVertexCount": 326,
+      "positionM": [0, 1.467, 0.18],
+      "rotationRad": [-1.5707963267948966, 0, 0]
+    }
+  ],
+  "seams": [
+    {
+      "id": "shirt-99722d597a59af16ea14",
+      "label": "Right side",
+      "sideA": ["FP_R_M", 0, 1],
+      "sideB": ["BP_1_M", 0, 1],
+      "direction": "reversed"
+    },
+    {
+      "id": "shirt-5fa972f3d3ea71f735c9",
+      "label": "Left side",
+      "sideA": ["FP_L_M", 182, 183],
+      "sideB": ["BP_1_M", 326, 327],
+      "direction": "reversed"
+    },
+    {
+      "id": "shirt-ec1aa4a6e8e91c213d2e",
+      "label": "Right shoulder",
+      "sideA": ["FP_R_M", 182, 183],
+      "sideB": ["BP_M", 10, 11],
+      "direction": "reversed"
+    },
+    {
+      "id": "shirt-395e59d6db51f4edcdec",
+      "label": "Left shoulder",
+      "sideA": ["FP_L_M", 0, 1],
+      "sideB": ["BP_M", 101, 102],
+      "direction": "reversed"
+    },
+    {
+      "id": "shirt-c2e329705c2cec4e9ddc",
+      "label": "Back yoke",
+      "sideA": ["BP_M", 112, 114],
+      "sideB": ["BP_1_M", 71, 258],
+      "direction": "reversed"
+    },
+    {
+      "id": "shirt-8821e7f8eaf15d54523a",
+      "label": "Yoke facing lower edge",
+      "sideA": ["BP_M", 112, 114],
+      "sideB": ["BP_2_M", 112, 114],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-7c419b222ad025ad655e",
+      "label": "Yoke facing right shoulder",
+      "sideA": ["BP_M", 10, 11],
+      "sideB": ["BP_2_M", 10, 11],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-bc29d0b3432a57f9f881",
+      "label": "Yoke facing left shoulder",
+      "sideA": ["BP_M", 101, 102],
+      "sideB": ["BP_2_M", 101, 102],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-6d4a198956938f3a43e2",
+      "label": "R sleeve underarm",
+      "sideA": ["SL_R_M", 0, 1],
+      "sideB": ["SL_R_M", 480, 481],
+      "direction": "reversed"
+    },
+    {
+      "id": "shirt-6c962bee4a28198e5096",
+      "label": "R armhole 1",
+      "previousSleeveSpans": [[1, 236], [1, 224.476670066]],
+      "notchSections": true,
+      "sideA": ["SL_R_M", 236, 480],
+      "sideB": ["FP_R_M", 183, 470],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-8df6d5b2260e8ed28d0e",
+      "label": "R armhole 2",
+      "previousSleeveSpans": [[236, 363.96162927], [224.476670066, 363.96162927]],
+      "sideA": ["SL_R_M", 143, 236],
+      "sideB": ["BP_M", 0, 10],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-3a98b59893a2121581af",
+      "label": "R armhole 3",
+      "previousSleeveSpans": [[363.96162927, 480]],
+      "sideA": ["SL_R_M", 1, 143],
+      "sideB": ["BP_1_M", 1, 71],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-55318397ca53189d0d0a",
+      "label": "L sleeve underarm",
+      "sideA": ["SL_L_M", 0, 1],
+      "sideB": ["SL_L_M", 480, 481],
+      "direction": "reversed"
+    },
+    {
+      "id": "shirt-5b46e76a50c302471529",
+      "label": "L armhole 1",
+      "previousSleeveSpans": [[1, 117.062766891]],
+      "sideA": ["SL_L_M", 338, 480],
+      "sideB": ["BP_1_M", 258, 326],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-533f6bb748788c4c5d5e",
+      "label": "L armhole 2",
+      "previousSleeveSpans": [[117.062766891, 245], [117.062766891, 256.551612482]],
+      "sideA": ["SL_L_M", 245, 338],
+      "sideB": ["BP_M", 102, 112],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-0f251fac7a7ab2b954c4",
+      "label": "L armhole 3",
+      "previousSleeveSpans": [[245, 480], [256.551612482, 480]],
+      "notchSections": true,
+      "sideA": ["SL_L_M", 1, 245],
+      "sideB": ["FP_L_M", 183, 470],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-8a39f02aa3ddae5e0125",
+      "label": "Neckline 1",
+      "notchSections": true,
+      "sideA": ["CLR_3_M", 90, 143],
+      "sideB": ["FP_R_M", 8, 182],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-c614bed1d6d774dc118b",
+      "label": "Neckline 2",
+      "sideA": ["CLR_3_M", 143, 273],
+      "sideB": ["BP_M", 11, 101],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-34ade910db9d8a7f784d",
+      "label": "Neckline 3",
+      "notchSections": true,
+      "sideA": ["CLR_3_M", 273, 326],
+      "sideB": ["FP_L_M", 1, 175],
+      "direction": "same"
+    },
+    {
+      "id": "shirt-700b37a1558d7bdcdc30",
+      "label": "Collar outer edge + ends",
+      "sideA": ["CLR_3_M", 0, 90],
+      "sideB": ["CLR_4_M", 0, 90],
+      "direction": "same"
+    }
+  ]
+}

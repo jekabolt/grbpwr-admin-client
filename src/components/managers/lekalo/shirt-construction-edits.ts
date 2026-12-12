@@ -1,0 +1,62 @@
+import { savedShirtPatternSeam } from './fashioncraft-pattern-seams';
+import type { ShirtFixture, ShirtSide } from './fixture';
+import { applyShirtDrawnMarks, patternMarksKey, readPatternMarks } from './pattern-marks';
+import {
+  applyShirtCustomSeams,
+  readShirtCustomSeams,
+  shirtSeamStorageKey,
+  type ShirtCustomSeam,
+  type ShirtSeamSpan,
+} from './sewing';
+import { draftMWorkspaceSha256 } from './shirt-m-notch-data';
+import { shirtMNotchMigrations } from './shirt-m-notch-migration';
+
+function span(side: ShirtSide): ShirtSeamSpan {
+  return {
+    pieceId: side.pieceId,
+    from: side.vertexIds[0]!,
+    to: side.vertexIds.at(-1)!,
+    crossesOrigin: side.range[1] >= 1,
+    walkBackward: side.walkBackward,
+  };
+}
+
+export function readShirtConstructionEdits(fixture: ShirtFixture) {
+  const marks = readPatternMarks(fixture);
+  const seams = readShirtCustomSeams(fixture);
+  const edits = { marks, seams };
+  if (fixture.sha256 !== draftMWorkspaceSha256) return edits;
+
+  const versionKey = `${shirtSeamStorageKey(fixture)}:paired-construction`;
+  if (localStorage.getItem(versionKey)) return edits;
+
+  const current = applyShirtDrawnMarks(applyShirtCustomSeams(fixture, seams), marks);
+  const additions = shirtMNotchMigrations({
+    workspaceSha256: fixture.sha256,
+    pieces: current.pieces,
+    seams: current.seams
+      .filter(({ stitchOn }) => stitchOn !== 'cut')
+      .map((seam) => savedShirtPatternSeam(current, seam, 'sewing')),
+    marks,
+  });
+  const nextMarks = [...marks, ...additions.addedMarks];
+  const selected = new Set(additions.operations.map(({ id }) => id));
+  const nextSeams = new Map(seams.map((seam) => [seam.id, seam]));
+  for (const seam of current.seams) {
+    if (seam.stitchOn || !selected.has(seam.id)) continue;
+    const saved: ShirtCustomSeam = nextSeams.get(seam.id) ?? {
+      id: seam.id,
+      name: seam.name,
+      direction: seam.direction,
+      a: span(seam.sideA),
+      b: span(seam.sideB),
+      preserveBaseGeometry: true,
+    };
+    nextSeams.set(seam.id, { ...saved, stitchOn: 'sewing' });
+  }
+  const construction = { marks: nextMarks, seams: [...nextSeams.values()] };
+  localStorage.setItem(patternMarksKey(fixture), JSON.stringify(construction.marks));
+  localStorage.setItem(shirtSeamStorageKey(fixture), JSON.stringify(construction.seams));
+  localStorage.setItem(versionKey, '1');
+  return construction;
+}

@@ -1,0 +1,829 @@
+import { skippedSeamIdsSchema } from './fitting-operations';
+import { allowancePressSchema, sectionEaseSchema } from './seam-pressing';
+import { clothFoldSchema } from './cloth-fold';
+import { seamWalkRange, trimSeamSamples } from './seam-span';
+import { zipSync, unzipSync, strFromU8, strToU8, type Zippable } from 'fflate';
+import { z } from 'zod';
+
+import {
+  decodeModelMannequinPoseDocumentV2,
+  type ModelMannequinPoseDocumentV2,
+} from 'lib/cloth/body/model-mannequin-pose-document-v2';
+import { assertDxfGarmentExplicitRigidPlacementV1 } from 'lib/cloth/domain/dxf-garment-physical-initialization-v1';
+import {
+  type ClothMaterialV1,
+  validateClothMaterialV1,
+} from 'lib/cloth/material/cloth-material-v1';
+import { sha256Hex } from 'lib/features/sha256';
+import { makeShirtGradedCutsDxf, makeShirtSlotDxfs, makeShirtPatternDxf } from './export-pattern';
+import { shirtLayerGuideSchema } from './layer-guides';
+import { workspacePatternSchema, type WorkspacePatternGeometry } from './workspace-pieces';
+import { pointLineBindingsSchema } from './point-line-binding';
+import { isShirtPieceEdit, type ShirtPieceEdit, type ShirtPieceEdits } from './piece-edits';
+import type { ActivePatternSource } from './source-storage';
+import { seamSpansOverlap, type ShirtCustomSeam } from './sewing';
+import { edgeFinishSchema } from './edge-finishing';
+import { shirtFastenerSchema } from './fasteners';
+import { waistbandSchema } from './waistband';
+import { garmentLabelSchema } from './garment-label';
+import { reinforcementSchema } from './reinforcement';
+import { hardwareSchema, lacingSchema } from './hardware';
+import { zipperSchema } from './zipper';
+import { buttonRowSchema } from './button-finishing';
+import { stitchFinishSchema } from './stitch-finish';
+import { seamFinishSchema } from './seam-finish';
+import { interfacingSchema, shirtInterfacingSheets } from './interfacing';
+import { shirtReferenceSchema, type ShirtReference } from './shirt-reference';
+import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
+
+import type { ShirtFixture } from './fixture';
+import { elasticSchema, type Elastic } from './elastic';
+import { shirtDartsSchema, type ShirtDart } from './darts';
+import { draftSheetsSchema, type DraftSheet } from './draft-sheets';
+import type { ShirtPlacement } from './simulation';
+import type { ShirtPrintPlacement } from './print-placement';
+import { canLinkPatternMark, notchDistanceSchema, type PatternMark } from './pattern-marks';
+import type { ShirtTablePlacement } from './table-layout-storage';
+import { shirtColorwaysSchema, type ShirtColorways } from './colorways';
+import {
+  shirtSurfaceMeasurementsSchema,
+  type ShirtSurfaceMeasurement,
+} from './surface-measurements';
+import { shirtCalloutsSchema, type ShirtCallout } from './callouts';
+import { shirtMeasurementSpecSchema, shirtPomsSchema, type ShirtMeasurementSpec, type ShirtPom } from './points-of-measure';
+
+const projectSchemaVersion = 'lekalo-shirt-project/1';
+const sourcePath = 'source/original.dxf';
+const previewPath = 'preview.png';
+const rulesPath = 'source/grade.rul';
+
+export type ShirtDxfSource = Readonly<{
+  bytes: Blob | ArrayBuffer;
+  fileName: string;
+  draft?: true;
+  /** Present when size rules expanded the DXF used by the loaded pattern. */
+  uploadedBytes?: Blob | ArrayBuffer;
+}>;
+
+type ShirtArtworkPng = Readonly<{
+  fileName: string;
+  bytes: Blob;
+  placement?: ShirtPrintPlacement;
+  chartUrl?: string;
+}>;
+
+export type ShirtProjectState = Readonly<{
+  placements: readonly ShirtPlacement[];
+  mannequin?: Readonly<{
+    name: string;
+    measurements: readonly Readonly<{ name?: string; valueMm?: number }>[];
+    pose?: ModelMannequinPoseDocumentV2;
+  }>;
+  /** Currently applied material, including any local solver overrides. */
+  fabric?: ClothMaterialV1;
+  color?: string;
+  colorways?: ShirtColorways;
+  previewPng?: Blob;
+  /** Original PNG blobs keyed by piece ID. */
+  artwork?: ReadonlyMap<string, ShirtArtworkPng>;
+  patternMarks?: readonly PatternMark[];
+  draftSheets?: readonly DraftSheet[];
+  darts?: readonly ShirtDart[];
+  elastic?: readonly Elastic[];
+  tablePlacements?: readonly ShirtTablePlacement[];
+  shirtReference?: ShirtReference;
+  surfaceMeasurements?: readonly ShirtSurfaceMeasurement[];
+  pointsOfMeasure?: readonly ShirtPom[];
+  measurementSpec?: ShirtMeasurementSpec;
+  callouts?: readonly ShirtCallout[];
+  editable?: Readonly<{
+    draftName?: string; geometry: WorkspacePatternGeometry; edits: ShirtPieceEdits; seams: readonly ShirtCustomSeam[];
+  }>;
+  gradingRules?: File;
+  skippedSeamIds?: readonly string[];
+}>;
+
+const identifier = z.string().trim().min(1);
+const dxfFileName = z
+  .string()
+  .regex(/^[^/\\]+\.dxf$/i)
+  .refine((name) => [...name].every((character) => character.charCodeAt(0) >= 32));
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
+const byteLength = z.number().int().positive();
+const png = z.object({ mimeType: z.literal('image/png'), sha256, byteLength });
+const arc = z.number().min(0).max(1);
+const point = z.object({ x: z.number(), y: z.number() });
+const vertex = z.object({ vertexId: identifier, normalizedArc: arc, pointMm: point });
+const contour = z.object({
+  contourId: identifier,
+  role: z.literal('cut-boundary'),
+  closed: z.literal(true),
+  vertices: z.array(vertex).min(3),
+});
+const vector3 = z.tuple([z.number(), z.number(), z.number()]);
+const rotation = z.tuple([
+  z.number(),
+  z.number(),
+  z.number(),
+  z.number(),
+  z.number(),
+  z.number(),
+  z.number(),
+  z.number(),
+  z.number(),
+]);
+const placement = z.strictObject({
+  pieceId: identifier,
+  sourceOriginM: vector3,
+  translationM: vector3,
+  rotationRowMajor: rotation,
+});
+const seamSide = z.object({
+  pieceId: identifier,
+  contourId: identifier,
+  range: z.tuple([arc, z.number().min(0).max(2)]),
+  lengthMm: z.number().positive(),
+  vertexIds: z.array(identifier).min(2),
+  trim: z.tuple([z.number().min(0).lt(1), z.number().min(0).lt(1)]).optional(),
+  crossesOrigin: z.literal(true).optional(),
+  walkBackward: z.literal(true).optional(),
+});
+const customSpan = z.object({
+  pieceId: identifier, from: identifier, to: identifier,
+  crossesOrigin: z.boolean().optional(), walkBackward: z.literal(true).optional(),
+  trim: z.tuple([z.number().gte(0).lt(1), z.number().gte(0).lt(1)]).optional(),
+});
+const editableSchema = z.object({
+  draftName: z.string().trim().min(1).max(100).optional(),
+  geometry: workspacePatternSchema,
+  edits: z.record(identifier, z.custom<ShirtPieceEdit>(isShirtPieceEdit)),
+  seams: z.array(z.object({
+    id: identifier, name: identifier, direction: z.enum(['same', 'reversed']),
+    operationNumber: z.number().int().positive().optional(),
+    a: customSpan, b: customSpan, aTail: z.array(customSpan).max(15).optional(), bTail: z.array(customSpan).max(15).optional(),
+    preserveBaseGeometry: z.literal(true).optional(), replaceBaseSpans: z.literal(true).optional(), symmetryPeer: identifier.optional(), stitchOn: z.enum(['sewing', 'cut']).optional(),
+    notchSections: z.literal(true).optional(), proportional: z.literal(true).optional(),
+    skipFoldMirror: z.literal(true).optional(),
+    pressFlat: z.literal(true).optional(), equalLength: z.literal(true).optional(),
+    allowancePress: allowancePressSchema.optional(), sectionEase: sectionEaseSchema.optional(),
+    plannedRatio: z.number().positive().optional(), finish: seamFinishSchema.optional(), zipper: zipperSchema.optional(),
+  })).max(2_000),
+});
+const gradingRulesSchema = z.object({
+  fileName: z.string().regex(/^[^/\\]+\.rul$/i), byteLength, sha256, path: z.literal(rulesPath),
+});
+const projectSchema = z.strictObject({
+  skippedSeamIds: skippedSeamIdsSchema.optional(),
+  editable: editableSchema.optional(),
+  gradingRules: gradingRulesSchema.optional(),
+  schemaVersion: z.literal(projectSchemaVersion),
+  size: identifier,
+  units: z.object({ pattern: z.literal('mm'), placement: z.literal('m') }),
+  source: z.object({
+    fileName: dxfFileName,
+    path: z.literal(sourcePath),
+    sha256,
+    byteLength,
+    expandedSha256: sha256.optional(),
+  }),
+  pieces: z
+    .array(
+      z.object({
+        pieceId: identifier,
+        pieceLineKey: identifier,
+        block: identifier,
+        displayName: identifier.optional(),
+        grainDegrees: z.number(),
+        contours: z.array(contour).length(1),
+      }),
+    ),
+  draftSheets: draftSheetsSchema.optional(),
+  darts: shirtDartsSchema.optional(),
+  elastic: elasticSchema.optional(),
+  gradeSizes: z.array(identifier).min(2).optional(),
+  layers: z
+    .array(
+      z.object({
+        pieceId: identifier,
+        sourceId: identifier,
+        side: z.enum(['over', 'under']),
+      }),
+    )
+    .optional(),
+  layerGuides: z.array(shirtLayerGuideSchema).max(32).optional(),
+  seams: z.array(
+    z.object({
+      id: identifier,
+      name: identifier,
+      operationNumber: z.number().int().positive(),
+      direction: z.enum(['same', 'reversed']),
+      stitchOn: z.enum(['sewing', 'cut']).optional(),
+      notchSections: z.literal(true).optional(),
+      proportional: z.literal(true).optional(),
+      skipFoldMirror: z.literal(true).optional(),
+      plannedRatio: z.number().positive().finite().optional(),
+      equalLength: z.literal(true).optional(),
+      finish: seamFinishSchema.optional(),
+      zipper: zipperSchema.optional(),
+      pressFlat: z.literal(true).optional(),
+      allowancePress: allowancePressSchema.optional(),
+      sectionEase: sectionEaseSchema.optional(),
+      sideA: seamSide,
+      sideB: seamSide,
+      sideATail: z.array(seamSide).min(1).max(15).optional(),
+      sideBTail: z.array(seamSide).min(1).max(15).optional(),
+    }),
+  ),
+  placements: z.array(placement),
+  mannequin: z
+    .object({
+      name: identifier,
+      measurements: z
+        .array(
+          z.object({
+            name: z.string().regex(/^BODY_MEASUREMENT_NAME_(?!UNKNOWN$|UNSPECIFIED$)[A-Z0-9_]+$/),
+            valueMm: z.number().positive(),
+          }),
+        )
+        .min(1),
+      pose: z.unknown().optional(),
+    })
+    .optional(),
+  fabric: z
+    .custom<ClothMaterialV1>((value) => {
+      try {
+        return !!value && validateClothMaterialV1(value as ClothMaterialV1).length === 0;
+      } catch {
+        return false;
+      }
+    })
+    .optional(),
+  color: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .optional(),
+  preview: png.extend({ path: z.literal(previewPath) }).optional(),
+  colorways: shirtColorwaysSchema.optional(),
+  surfaceMeasurements: shirtSurfaceMeasurementsSchema.optional(),
+  pointsOfMeasure: shirtPomsSchema.optional(),
+  measurementSpec: shirtMeasurementSpecSchema.optional(),
+  callouts: shirtCalloutsSchema.optional(),
+  seamAllowances: z
+    .array(
+      z.object({
+        pieceId: identifier,
+        millimetres: z.number().min(0).max(100),
+      }),
+    )
+    .optional(),
+  fasteners: z.array(shirtFastenerSchema).optional(),
+  shirtReference: shirtReferenceSchema.optional(),
+  interfacings: z
+    .array(
+      interfacingSchema.extend({
+        pieceId: identifier,
+        areaMm2: z.number().positive(),
+        quantity: z.number().int().positive(),
+      }),
+    )
+    .optional(),
+  edgeFinishes: z
+    .array(
+      z.object({
+        pieceId: identifier,
+        edges: z.array(edgeFinishSchema).min(1),
+      }),
+    )
+    .optional(),
+  tablePlacements: z
+    .array(
+      z.object({
+        key: identifier,
+        x: z.number().finite(),
+        y: z.number().finite(),
+        degrees: z.number().finite(),
+      }),
+    )
+    .optional(),
+  patternMarks: z
+    .array(
+      z.object({
+        id: identifier,
+        pieceId: identifier,
+        mode: z.enum([
+          'line',
+          'curve',
+          'polygon',
+          'rectangle',
+          'ellipse',
+          'measure-point',
+          'measure-line',
+          'measure-edge',
+          'callout',
+          'pin',
+          'topstitch-edge',
+          'grainline',
+          'cut-fold',
+          'notch',
+          'drill',
+          'hardware',
+          'lacing',
+          'label',
+        ]),
+        points: z.array(point).max(256),
+        text: z.string().optional(),
+        stitchMm: z.number().min(1).max(10).optional(),
+        clothFold: clothFoldSchema.optional(),
+        foldGuide: z.boolean().optional(),
+        stitchFinish: stitchFinishSchema.optional(),
+        tangentFractions: z.array(point.nullable()).max(256).optional(),
+        incomingTangentFractions: z.array(point.nullable()).max(256).optional(),
+        seamTrim: z.tuple([z.number().gte(0).lt(1), z.number().gte(0).lt(1)]).optional(),
+        stitchOn: z.enum(['sewing', 'cut']).optional(),
+        edges: z.tuple([identifier, identifier]).optional(),
+        edgeFraction: z.number().min(0).max(1).optional(),
+        notchDistance: notchDistanceSchema.optional(),
+        pinScope: z.enum(['box', 'lasso', 'piece']).optional(),
+        drillDiameterMm: z.number().positive().max(50).optional(),
+        placementKind: z.enum(['drill', 'landmark', 'button', 'buttonhole']).optional(),
+        placementSizeMm: z.number().min(1).max(100).optional(),
+        buttonRow: buttonRowSchema.optional(),
+        hardware: hardwareSchema.optional(),
+        reinforcement: reinforcementSchema.optional(),
+        garmentLabel: garmentLabelSchema.optional(),
+        waistband: waistbandSchema.optional(),
+        lacing: lacingSchema.optional(),
+        guideline: z.boolean().optional(),
+        beginsOnEdge: z.boolean().optional(),
+        pointBindings: pointLineBindingsSchema.optional(),
+        offsetMm: z.number().min(0.5).max(130).optional(),
+      }),
+    )
+    .optional(),
+  artwork: z
+    .array(
+      png.extend({
+        pieceId: identifier,
+        placement: z
+          .object({
+            name: identifier,
+            widthMm: z.number().positive(),
+            heightMm: z.number().positive(),
+            xMm: z.number(),
+            yMm: z.number(),
+            rotationDeg: z.number(),
+            flipX: z.boolean(),
+            flipY: z.boolean(),
+            repeat: z.boolean(),
+          })
+          .optional(),
+        path: z.string().regex(/^artwork\/[1-9]\d*\.png$/),
+        fileName: identifier,
+      }),
+    )
+    .optional(),
+});
+
+function requireUnique<T>(items: readonly T[], label: string) {
+  if (new Set(items).size !== items.length) throw new Error(`Duplicate ${label} in project.`);
+}
+
+function validateSeamSide(
+  side: z.infer<typeof seamSide>,
+  cut: z.infer<typeof contour> | undefined,
+) {
+  const [start, end] = side.range;
+  const vertices = cut?.vertices;
+  const startIndex = vertices?.findIndex(({ vertexId }) => vertexId === side.vertexIds[0]) ?? -1;
+  if (!vertices || cut.contourId !== side.contourId || start >= end || startIndex < 0)
+    throw new Error(`Invalid seam range on ${side.pieceId}.`);
+  const endIndex = startIndex + side.vertexIds.length - 1;
+  const steps = endIndex - startIndex;
+  if (steps >= vertices.length ||
+      !side.vertexIds.every((id, i) => vertices[(startIndex + i) % vertices.length]!.vertexId === id)) {
+    throw new Error(`Seam endpoints or ordered vertices do not match ${side.pieceId}.`);
+  }
+  if (side.crossesOrigin && endIndex < vertices.length)
+    throw new Error(`Invalid seam direction on ${side.pieceId}.`);
+  const expected = seamWalkRange(vertices, startIndex, steps, side.trim);
+  if (Math.abs(expected[0] - start) > 1e-10 || Math.abs(expected[1] - end) > 1e-10)
+    throw new Error(`Seam endpoints do not match ${side.pieceId}.`);
+  const points = trimSeamSamples(
+    side.vertexIds.map((_, i) => vertices[(startIndex + i) % vertices.length]!.pointMm),
+    side.trim,
+  );
+  let lengthMm = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!;
+    lengthMm += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  if (Math.abs(lengthMm - side.lengthMm) > 1e-6)
+    throw new Error(`Seam length does not match the cut contour of ${side.pieceId}.`);
+}
+
+export type ShirtProjectDocument = Omit<z.infer<typeof projectSchema>, 'mannequin'> & {
+  mannequin?: {
+    name: string;
+    measurements: { name: string; valueMm: number }[];
+    pose?: ModelMannequinPoseDocumentV2;
+  };
+};
+
+/** Validate a decoded project.json, including references back to its native cut contours. */
+function assertProjectPointBindings(marks: readonly PatternMark[]) {
+  if (!marks.some(({ pointBindings }) => pointBindings?.length)) return;
+  const dependencies = new Map(marks.map(({ id }) => [id, 0]));
+  const dependants = new Map<string, string[]>();
+
+  for (const mark of marks) {
+    for (const { index, reference } of mark.pointBindings ?? []) {
+      if (!canLinkPatternMark(mark) || index >= mark.points.length)
+        throw new Error('A point binding refers to an unknown control point.');
+      if (reference.kind !== 'mark' || !dependencies.has(reference.markId)) continue;
+      const linked = dependants.get(reference.markId) ?? [];
+      linked.push(mark.id);
+      dependants.set(reference.markId, linked);
+      dependencies.set(mark.id, dependencies.get(mark.id)! + 1);
+    }
+  }
+
+  const ready = [...dependencies].filter(([, count]) => count === 0).map(([id]) => id);
+  for (let cursor = 0; cursor < ready.length; cursor++) {
+    for (const target of dependants.get(ready[cursor]!) ?? []) {
+      const remaining = dependencies.get(target)! - 1;
+      dependencies.set(target, remaining);
+      if (remaining === 0) ready.push(target);
+    }
+  }
+  if (ready.length !== dependencies.size)
+    throw new Error('The saved project contains circular point bindings.');
+}
+
+export function parseShirtProject(value: unknown): ShirtProjectDocument {
+  const { mannequin, ...project } = projectSchema.parse(value);
+  if (project.source.expandedSha256 && !project.gradingRules)
+    throw new Error('The saved project needs its original grading rules.');
+  if (!project.pieces.length && !project.draftSheets?.length)
+    throw new Error('The project must contain a piece or a draft sheet.');
+  const pieceIds = project.pieces.map(({ pieceId }) => pieceId);
+  requireUnique(pieceIds, 'piece IDs');
+  if (project.patternMarks?.some(({ mode, notchDistance, edges }) =>
+    notchDistance && (mode !== 'notch' || !edges || edges[0] === edges[1])))
+    throw new Error('A fixed notch needs two distinct contour points.');
+  if (project.patternMarks) assertProjectPointBindings(project.patternMarks);
+  if (project.darts?.some(({ pieceId }) => !pieceIds.includes(pieceId)))
+    throw new Error('A dart refers to an unknown piece.');
+  if (project.elastic?.some(({ pieceId }) => !pieceIds.includes(pieceId)))
+    throw new Error('An elastic operation refers to an unknown piece.');
+  if (project.shirtReference?.some(({ pieceId }) => !pieceIds.includes(pieceId)))
+    throw new Error('The reference layout refers to an unknown piece.');
+  requireUnique(
+    (project.interfacings ?? []).map(({ pieceId }) => pieceId),
+    'interfacing pieces',
+  );
+  if (project.interfacings?.some(({ pieceId }) => !pieceIds.includes(pieceId)))
+    throw new Error('An interfacing refers to an unknown piece.');
+  requireUnique(
+    (project.fasteners ?? []).map(({ id }) => id),
+    'fasteners',
+  );
+  if (
+    project.fasteners?.some(
+      ({ a, b }) => !pieceIds.includes(a.pieceId) || !pieceIds.includes(b.pieceId),
+    )
+  )
+    throw new Error('A fastener refers to an unknown piece.');
+  const allowanceIds = (project.seamAllowances ?? []).map(({ pieceId }) => pieceId);
+  requireUnique(allowanceIds, 'seam allowances');
+  if (allowanceIds.some((id) => !pieceIds.includes(id)))
+    throw new Error('A seam allowance refers to an unknown piece.');
+  requireUnique(
+    project.pieces.map(({ block }) => block),
+    'DXF blocks',
+  );
+  requireUnique(
+    project.pieces.map(({ contours }) => contours[0]!.contourId),
+    'contour IDs',
+  );
+  const cuts = new Map(project.pieces.map(({ pieceId, contours }) => [pieceId, contours[0]!]));
+  requireUnique(
+    (project.edgeFinishes ?? []).map(({ pieceId }) => pieceId),
+    'edge finish pieces',
+  );
+  for (const { pieceId, edges } of project.edgeFinishes ?? []) {
+    const cut = cuts.get(pieceId);
+    if (!cut) throw new Error('An edge finish refers to an unknown piece.');
+    requireUnique(
+      edges.map(({ from }) => from),
+      'edge finishes',
+    );
+    for (const { from, to } of edges) {
+      const index = cut.vertices.findIndex(({ vertexId }) => vertexId === from);
+      if (index < 0 || cut.vertices[(index + 1) % cut.vertices.length]!.vertexId !== to)
+        throw new Error('An edge finish refers to an unknown edge.');
+    }
+  }
+  for (const { contourId, vertices } of cuts.values()) {
+    requireUnique(
+      vertices.map(({ vertexId }) => vertexId),
+      'vertex IDs',
+    );
+    if (
+      vertices[0]!.normalizedArc !== 0 ||
+      vertices.at(-1)!.normalizedArc >= 1 ||
+      vertices.some(
+        ({ normalizedArc }, i) => i > 0 && normalizedArc <= vertices[i - 1]!.normalizedArc,
+      )
+    ) {
+      throw new Error(`Invalid ordered arc coordinates on ${contourId}.`);
+    }
+  }
+  requireUnique(
+    project.placements.map(({ pieceId }) => pieceId),
+    'placement IDs',
+  );
+  if (
+    project.placements.length !== cuts.size ||
+    project.placements.some(({ pieceId }) => !cuts.has(pieceId))
+  )
+    throw new Error('The project must contain one placement per piece.');
+  project.placements.forEach(assertDxfGarmentExplicitRigidPlacementV1);
+
+  requireUnique(
+    project.seams.map(({ id }) => id),
+    'seam IDs',
+  );
+  if (project.skippedSeamIds?.some((id) => !project.seams.some((seam) => seam.id === id)))
+    throw new Error('A skipped operation refers to an unknown seam.');
+  requireUnique(
+    project.seams.map(({ operationNumber }) => operationNumber),
+    'operation numbers',
+  );
+  for (const { id, sideA, sideB, sideATail = [], sideBTail = [] } of project.seams) {
+    const spans = [sideA, ...sideATail, sideB, ...sideBTail];
+    spans.forEach((side) => validateSeamSide(side, cuts.get(side.pieceId)));
+    if (spans.some((span, i) => spans.slice(0, i).some((other) => seamSpansOverlap(span, other))))
+      throw new Error(`Overlapping seam sides on ${id}.`);
+  }
+
+  if (project.tablePlacements) {
+    const keys = new Set(
+      project.pieces.map(({ pieceId, pieceLineKey }) =>
+        patternImportDxfPhaseECadTablePieceKeyV1(pieceId, pieceLineKey),
+      ),
+    );
+    requireUnique(
+      project.tablePlacements.map(({ key }) => key),
+      '2D placement keys',
+    );
+    if (project.tablePlacements.some(({ key }) => !keys.has(key)))
+      throw new Error('2D placement references a piece outside the project.');
+  }
+
+  if (project.artwork) {
+    requireUnique(
+      project.artwork.map(({ pieceId }) => pieceId),
+      'artwork piece IDs',
+    );
+    requireUnique(
+      project.artwork.map(({ path }) => path),
+      'artwork paths',
+    );
+    if (project.artwork.some(({ pieceId }) => !cuts.has(pieceId)))
+      throw new Error('Artwork references a piece outside the project.');
+  }
+
+  if (!mannequin) return project;
+  requireUnique(
+    mannequin.measurements.map(({ name }) => name),
+    'body measurements',
+  );
+  return {
+    ...project,
+    mannequin: {
+      name: mannequin.name,
+      measurements: mannequin.measurements,
+      ...(mannequin.pose === undefined
+        ? {}
+        : { pose: decodeModelMannequinPoseDocumentV2(mannequin.pose) }),
+    },
+  };
+}
+
+export async function makeShirtDxfDownload(fixture: ShirtFixture, source: ShirtDxfSource) {
+  // Blob snapshots an ArrayBuffer before hashing or passing it to the browser.
+  const loaded = new Blob([source.bytes], { type: 'application/dxf' });
+  if (!loaded.size || (await sha256Hex(loaded)) !== fixture.sha256)
+    throw new Error('The source DXF does not match the loaded shirt.');
+  const blob = source.uploadedBytes === undefined
+    ? loaded
+    : new Blob([source.uploadedBytes], { type: 'application/dxf' });
+  if (!blob.size) throw new Error('The uploaded DXF is empty.');
+  const fileName = dxfFileName.safeParse(source.fileName.split(/[/\\]/).at(-1));
+  return { blob, fileName: fileName.success ? fileName.data : 'original.dxf' };
+}
+
+const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+const pngEndChunk = [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];
+
+function hasProjectPngStructure(header: Uint8Array, tail: Uint8Array) {
+  const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  return pngSignature.every((byte, i) => header[i] === byte) &&
+    view.getUint32(8) === 13 &&
+    view.getUint32(12) === 0x49484452 &&
+    view.getUint32(16) !== 0 &&
+    view.getUint32(20) !== 0 &&
+    pngEndChunk.every((byte, i) => tail[i] === byte);
+}
+
+export async function canArchiveShirtProjectPng(blob: Blob) {
+  if (blob.size < 45) return false;
+  const [header, tail] = await Promise.all([
+    blob.slice(0, 24).arrayBuffer(),
+    blob.slice(-pngEndChunk.length).arrayBuffer(),
+  ]);
+  return hasProjectPngStructure(new Uint8Array(header), new Uint8Array(tail));
+}
+
+async function readPng(blob: Blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (bytes.length < 45 || !hasProjectPngStructure(bytes, bytes.subarray(-pngEndChunk.length)))
+    throw new Error('Project images must be PNG files.');
+
+  return {
+    bytes,
+    mimeType: 'image/png',
+    sha256: await sha256Hex(bytes),
+    byteLength: bytes.length,
+  } as const;
+}
+
+export async function makeShirtProjectDownload(
+  fixture: ShirtFixture,
+  source: ShirtDxfSource,
+  {
+    placements,
+    mannequin,
+    fabric,
+    color,
+    colorways,
+    previewPng,
+    artwork,
+    patternMarks,
+    draftSheets,
+    darts,
+    elastic,
+    tablePlacements,
+    shirtReference,
+    surfaceMeasurements,
+    pointsOfMeasure,
+    measurementSpec,
+    callouts,
+    editable,
+    gradingRules,
+    skippedSeamIds,
+  }: ShirtProjectState,
+) {
+  const [original, preview, prints] = await Promise.all([
+    makeShirtDxfDownload(fixture, source),
+    previewPng ? readPng(previewPng) : undefined,
+    Promise.all(
+      Array.from(artwork ?? [], async ([pieceId, image], index) => {
+        return {
+          pieceId,
+          path: `artwork/${index + 1}.png`,
+          fileName: image.fileName,
+          placement: image.placement,
+          ...(await readPng(image.bytes)),
+        };
+      }),
+    ),
+  ]);
+  const gradedCuts = source.draft ? makeShirtGradedCutsDxf(fixture, source) : undefined;
+  const ruleBytes = gradingRules ? await gradingRules.arrayBuffer() : undefined;
+  const rules = gradingRules && ruleBytes?.byteLength ? {
+    fileName: gradingRules.name, byteLength: ruleBytes.byteLength, sha256: await sha256Hex(ruleBytes), path: rulesPath,
+  } : undefined;
+  const uploaded = source.uploadedBytes !== undefined;
+  const project = parseShirtProject({
+    schemaVersion: projectSchemaVersion,
+    editable,
+    skippedSeamIds,
+    gradingRules: rules,
+    size: fixture.projection.sizeToken,
+    units: { pattern: 'mm', placement: 'm' },
+    source: {
+      fileName: original.fileName,
+      path: sourcePath,
+      sha256: uploaded ? await sha256Hex(original.blob) : fixture.sha256,
+      byteLength: original.blob.size,
+      expandedSha256: uploaded ? fixture.sha256 : undefined,
+    },
+    pieces: fixture.pieces.map((piece) => ({
+      ...piece,
+      displayName: fixture.pieceDisplayNames.get(piece.pieceId),
+    })),
+    gradeSizes: gradedCuts
+      ? [
+          ...new Set(
+            Array.from(fixture.gradeContours.values()).flatMap((sizes) => [...sizes.keys()]),
+          ),
+        ]
+      : undefined,
+    seams: fixture.seams,
+    layers: fixture.authoredLayers,
+    layerGuides: fixture.layerGuides?.length ? fixture.layerGuides : undefined,
+    seamAllowances: fixture.authoredAllowances?.size
+      ? Array.from(fixture.authoredAllowances, ([pieceId, millimetres]) => ({
+          pieceId,
+          millimetres,
+        }))
+      : undefined,
+    fasteners: fixture.authoredFasteners,
+    interfacings: fixture.authoredInterfacings?.size
+      ? Array.from(
+          fixture.authoredInterfacings,
+          ([pieceId, { article, insetMm, insetNet, weight, shape, grain, areaMm2, quantity }]) => ({
+            pieceId, article, insetMm, insetNet, weight, shape, grain, areaMm2, quantity,
+          }),
+        )
+      : undefined,
+    edgeFinishes: fixture.authoredFinishes?.size
+      ? Array.from(fixture.authoredFinishes, ([pieceId, edges]) => ({ pieceId, edges }))
+      : undefined,
+    placements,
+    patternMarks: patternMarks?.length ? patternMarks : undefined,
+    draftSheets: draftSheets?.length ? draftSheets : undefined,
+    darts: darts?.length ? darts : undefined,
+    elastic: elastic?.length ? elastic : undefined,
+    shirtReference,
+    tablePlacements: tablePlacements?.length ? tablePlacements : undefined,
+    surfaceMeasurements: surfaceMeasurements?.length ? surfaceMeasurements : undefined,
+    pointsOfMeasure: pointsOfMeasure?.length ? pointsOfMeasure : undefined,
+    measurementSpec,
+    callouts,
+    mannequin,
+    fabric,
+    color,
+    colorways,
+    preview: preview ? { ...preview, path: previewPath } : undefined,
+    artwork: prints.length ? prints : undefined,
+  });
+  const entries: Zippable = {
+    'project.json': strToU8(JSON.stringify(project, null, 2) + '\n'),
+    [sourcePath]: new Uint8Array(await original.blob.arrayBuffer()),
+  };
+  if ((source.draft || editable) && fixture.pieces.length) {
+    const current = makeShirtPatternDxf(fixture, source);
+    entries['patterns/current.dxf'] = new Uint8Array(await current.blob.arrayBuffer());
+    for (const { name, dxfText } of makeShirtSlotDxfs(fixture, source))
+      entries['patterns/slots/' + name + '.dxf'] = strToU8(dxfText);
+  }
+  if (gradedCuts)
+    entries['patterns/graded-cuts.dxf'] = new Uint8Array(await gradedCuts.blob.arrayBuffer());
+  shirtInterfacingSheets(fixture).forEach(({ filename, dxfText }) => {
+    entries['interfacing/' + filename] = strToU8(dxfText);
+  });
+  if (rules && ruleBytes) entries[rulesPath] = new Uint8Array(ruleBytes);
+  if (preview) entries[previewPath] = [preview.bytes, { level: 0 }];
+  for (const { path, bytes } of prints) entries[path] = [bytes, { level: 0 }];
+  return {
+    blob: new Blob([new Uint8Array(zipSync(entries))], { type: 'application/zip' }),
+    fileName: `lekalo-shirt-${project.size}.zip`,
+  };
+}
+
+
+export async function readShirtProjectArchive(archive: File) {
+  const limit = 120 * 1024 * 1024;
+  if (!archive.size || archive.size > limit) throw new Error('Choose a project ZIP under 120 MB.');
+  let extracted = 0;
+  const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()), { filter(info) {
+    const accepted = info.name === 'project.json' || info.name === sourcePath || info.name === rulesPath ||
+      /^artwork\/\d+\.png$/i.test(info.name);
+    if (accepted && (extracted += info.originalSize) > limit)
+      throw new Error('The saved project is too large to open.');
+    return accepted;
+  } });
+  if (!entries['project.json']) throw new Error('This archive does not contain a Lekalo project.');
+  const project = parseShirtProject(JSON.parse(strFromU8(entries['project.json'])));
+  if (!project.editable) throw new Error('This project was exported without editable workspace data.');
+  async function verified(path: string, meta: { byteLength: number; sha256: string }) {
+    const bytes = entries[path];
+    if (!bytes || bytes.byteLength !== meta.byteLength || await sha256Hex(new Uint8Array(bytes).buffer) !== meta.sha256)
+      throw new Error('An archived file is missing or has changed.');
+    return new Uint8Array(bytes);
+  }
+  const bytes = await verified(sourcePath, project.source);
+  const file = new File([bytes], project.source.fileName);
+  const rules = project.gradingRules;
+  const rul = rules ? new File([await verified(rulesPath, rules)], rules.fileName) : undefined;
+  const id = crypto.randomUUID();
+  const document: ActivePatternSource = project.editable.draftName ?
+    { kind: 'draft', id, name: project.editable.draftName, size: project.size } :
+    { file, rul, archiveId: id, size: project.size };
+  const artwork = await Promise.all((project.artwork ?? []).map(async (item) => ({
+    ...item, blob: new Blob([await verified(item.path, item)], { type: 'image/png' }),
+  })));
+  return { document, project, editable: project.editable, artwork };
+}

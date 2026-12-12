@@ -181,6 +181,9 @@ const Fittings = lazyRoute(() =>
 const Fitting = lazyRoute(() =>
   import('components/managers/fitting/page').then((m) => ({ default: m.Fitting })),
 );
+const LekaloWorkbench = lazyRoute(() =>
+  import('components/managers/lekalo/workbench').then((m) => ({ default: m.LekaloWorkbench })),
+);
 const TechCards = lazyRoute(() =>
   import('components/managers/tech-cards').then((m) => ({ default: m.TechCards })),
 );
@@ -544,6 +547,7 @@ const app = (
                   <Route path={ROUTES.fittings} element={<Fittings />} />
                   <Route path={ROUTES.addFitting} element={<Fitting />} />
                   <Route path={ROUTES.singleFitting} element={<Fitting />} />
+                  <Route path={ROUTES.lekalo} element={<LekaloWorkbench />} />
                   <Route path={ROUTES.techCards} element={<TechCards />} />
                   <Route path={ROUTES.addTechCard} element={<TechCard />} />
                   {/* Перед `singleTechCard` для читаемости; побеждает он не порядком, а

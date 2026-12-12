@@ -1,0 +1,366 @@
+import { readFile } from "node:fs/promises";
+import { beforeAll, describe, expect, it } from "vitest";
+import { readShirtDraftProject } from "./draft-project";
+import { prepareLekaloShirtFixture, type ShirtFixture } from "./fixture";
+import { pairShirtPatternSeam } from "./fashioncraft-pattern-seams";
+import {
+  hasNotchWarning,
+  seamLengthDiagnostics,
+  seamLengthOutsideTolerance,
+} from "./seam-length-check";
+import { applyShirtCustomSeams, resolveSide, seamSpanFromSide, shirtConstructionFeatures, shirtStitchingContour } from "./sewing";
+import { stitchLineBoundaryEdit, stitchLineChoices, suggestSleeveCapRepairs } from "./seam-length-repairs";
+import { applyShirtPieceEdits } from "./piece-edits";
+import assembly from "./assembly.json";
+import { applyShirtDrawnMarks } from "./pattern-marks";
+import { planSeamWalk, seamWalkContact, seamWalkPosition, seamWalkSliderPosition } from "./seam-walk";
+import { initialFashionCraftPlacements, prepareFashionCraftInput } from "./fashioncraft-input";
+import { applyWorkspacePattern, copyWorkspacePatternPiece, withWorkspaceBoundary, workspacePatternSchema } from "./workspace-pieces";
+
+let fixture: ShirtFixture;
+const outline = (height: number) => [
+  { x: 0, y: 0 },
+  { x: 100, y: 0 },
+  { x: 100, y: height },
+  { x: 0, y: height },
+];
+
+beforeAll(async () => {
+  const { fixture: draft } = await readShirtDraftProject({
+    kind: "draft",
+    id: "00000000-0000-0000-0000-000000000033",
+    name: "Sewing check",
+    size: "M",
+  });
+  const base = applyWorkspacePattern(draft, {
+    removed: [],
+    pieces: [
+      { id: "front", name: "Front", outline: outline(100) },
+      { id: "back", name: "Back", outline: outline(120) },
+    ],
+  });
+  fixture = applyShirtCustomSeams(base, [
+    {
+      id: "side",
+      name: "Side seam",
+      direction: "reversed",
+      a: { pieceId: "front", from: "front:cut:1", to: "front:cut:2" },
+      b: { pieceId: "back", from: "back:cut:1", to: "back:cut:2" },
+    },
+  ]);
+});
+
+describe("sewing length check", () => {
+  it("uses the existing sewing lengths and excludes the exact tolerance", () => {
+    const { measured: result } = seamLengthDiagnostics(fixture);
+    expect(result).toHaveLength(1);
+    expect(result[0]!.a).toBeCloseTo(100);
+    expect(result[0]!.b).toBeCloseTo(120);
+    expect(result[0]!.differenceMm).toBeCloseTo(20);
+    expect(result[0]!.differencePercent).toBeCloseTo(20);
+    expect(seamLengthOutsideTolerance(result, "mm", 3)).toEqual(result);
+    expect(seamLengthOutsideTolerance(result, "mm", 20)).toEqual([]);
+    expect(seamLengthOutsideTolerance(result, "%", 20)).toEqual([]);
+  });
+
+  it("uses the planned ease, preserves signed misses, and excludes layer guides", () => {
+    const seam = fixture.seams[0]!;
+    const { measured: result } = seamLengthDiagnostics({
+      ...fixture,
+      seams: [
+        { ...seam, plannedRatio: 1.2 },
+        { ...seam, id: "large", plannedRatio: 1.25 },
+        { ...seam, id: "layer:guide" },
+      ],
+    });
+    expect(result).toHaveLength(2);
+    expect(result[0]!.differenceMm).toBeCloseTo(0);
+    expect(result[1]!.differenceMm).toBeCloseTo(-5);
+    expect(result[1]!.differencePercent).toBeCloseTo(-4);
+    expect(
+      seamLengthOutsideTolerance(result, "%", 3).map(({ seam }) => seam.id),
+    ).toEqual(["large"]);
+  });
+  it("finds section errors hidden by matching total lengths and suggests the direction that fits", () => {
+    const seam = fixture.seams[0]!;
+    const one = { ...fixture, seams: [{ ...seam, plannedRatio: 1.2 }] };
+    const marked = applyShirtDrawnMarks(one, [
+      { id: "front-mark", pieceId: "front", mode: "notch", points: [], edges: ["front:cut:1", "front:cut:2"], edgeFraction: 0.2 },
+      { id: "back-mark", pieceId: "back", mode: "notch", points: [], edges: ["back:cut:1", "back:cut:2"], edgeFraction: 0.2 },
+    ]);
+    const { measured } = seamLengthDiagnostics(marked);
+    expect(seamLengthOutsideTolerance(measured, "mm", 3)).toEqual([]);
+    const diagnostic = measured[0]!;
+    expect(hasNotchWarning(diagnostic, "mm", 3)).toBe(true);
+    expect(diagnostic.notches?.sections?.map(({ differenceMm }) => differenceMm)).toEqual([72, -72]);
+    expect(diagnostic.notches?.opposite?.map(({ differenceMm }) => differenceMm)).toEqual([0, 0]);
+    expect(diagnostic.notches?.canReverse).toBe(true);
+    const attached = applyShirtCustomSeams(marked, [{
+      id: "adjacent", name: "Adjacent seam", direction: "same",
+      a: { pieceId: "front", from: "front:cut:0", to: "front:cut:1" },
+      b: { pieceId: "back", from: "back:cut:0", to: "back:cut:1" },
+    }]);
+    expect(seamLengthDiagnostics(attached).measured[0]!.notches?.canReverse).toBe(false);
+
+    const accepted: ShirtFixture = {
+      ...marked,
+      seams: marked.seams.map((operation) => ({ ...operation, direction: "same", notchSections: true })),
+    };
+    const plan = prepareFashionCraftInput(accepted, initialFashionCraftPlacements(accepted), {
+      bodyPositionsM: new Float32Array(48), bodyTriangles: new Uint32Array(12),
+    });
+    const stitch = plan.seams[0]!;
+    expect(stitch.chainMetrics).toBeDefined();
+    expect(stitch.pairs.some(([a, b]) =>
+      Math.abs(plan.vertices[a]!.flat[1] - 0.02) < 1e-8 &&
+      Math.abs(plan.vertices[b]!.flat[1] - 0.024) < 1e-8,
+    )).toBe(true);
+  });
+
+  it("uses the same stitch line before and after a saved resize", () => {
+    const square = outline(100);
+    const inner = [{ x: 10, y: 10 }, { x: 90, y: 10 }, { x: 90, y: 90 }, { x: 10, y: 90 }];
+    const state = { removed: [], pieces: [
+      { id: "reference", name: "Reference", outline: square, sewing: inner },
+      { id: "target", name: "Target", outline: square, unverifiedStitchContour: true as const,
+        features: { ...shirtConstructionFeatures(fixture, "front")!,
+          internal: [{ kind: "internal" as const, closed: false, pts: inner.slice(0, 3),
+            origin: "detected" as const, ranges: [], confidence: 1 }],
+        },
+      },
+    ] };
+    const source = applyWorkspacePattern(fixture, state);
+    const choices = stitchLineChoices(source, "target");
+    expect(choices.map(({ label }) => label)).toEqual(["reference · matching cut and DXF fragments"]);
+    const selected = withWorkspaceBoundary(state, source, stitchLineBoundaryEdit("target", choices[0]!));
+    const edits = { target: { widthMm: 80, heightMm: 80, name: "Target", moves: [] } };
+    const reopen = workspacePatternSchema.parse(JSON.parse(JSON.stringify(selected)));
+    const repaired = applyShirtPieceEdits(applyWorkspacePattern(fixture, reopen), edits);
+    const sewing = shirtStitchingContour(repaired, "target")!;
+    expect(Math.max(...sewing.map(({ x }) => x)) - Math.min(...sewing.map(({ x }) => x))).toBeCloseTo(64);
+    const preview = applyShirtPieceEdits(applyWorkspacePattern(fixture, selected), edits);
+    expect(shirtStitchingContour(preview, "target")).toEqual(sewing);
+  });
+
+  it.each(["fragment", "competing insets", "closed and fragmented insets", "an inset crossing the cut", "a self-crossing inset", "an open stitch contour"] as const)("holds DXF sewing when the stitch line has %s", async (mode) => {
+    const rectangle = (inset: number) => [[inset, inset], [100 - inset, inset], [100 - inset, 100 - inset], [inset, 100 - inset]];
+    const ring = (layer: number, points: number[][], closed = true) => [
+      0, "LWPOLYLINE", 8, layer, 90, points.length, 70, closed ? 1 : 0,
+      ...points.flatMap(([x, y]) => [10, x, 20, y]),
+    ];
+    const crossing = mode === "an inset crossing the cut";
+    const cut = crossing
+      ? [[0, 0], [100, 0], [100, 100], [60, 100], [60, 40], [40, 40], [40, 100], [0, 100]]
+      : rectangle(0);
+    const inner = rectangle(10);
+    const internals = {
+      fragment: ring(8, inner.slice(0, 3), false),
+      "competing insets": [...ring(8, rectangle(5)), ...ring(8, inner)],
+      "closed and fragmented insets": [
+        ...ring(8, rectangle(5)), ...ring(8, inner.slice(0, 3), false),
+        ...ring(8, [inner[2]!, inner[3]!, inner[0]!], false),
+      ],
+      "an inset crossing the cut": ring(8, rectangle(5)),
+      "a self-crossing inset": ring(8, [[5,5],[95,5],[95,95],[5,95],[5,20],[25,40],[25,20],[10,40]]),
+      "an open stitch contour": [],
+    }[mode];
+    const labelled = mode === "an open stitch contour" ? ring(14, inner.slice(0, 3), false) : ring(14, cut);
+    const dxf = [
+      0, "SECTION", 2, "HEADER", 9, "$INSUNITS", 70, 4, 0, "ENDSEC",
+      0, "SECTION", 2, "BLOCKS", 0, "BLOCK", 8, 0, 2, "Panel", 70, 0, 10, 0, 20, 0, 30, 0, 3, "Panel",
+      ...ring(1, cut), ...labelled, ...internals, 0, "ENDBLK", 0, "ENDSEC",
+      0, "SECTION", 2, "ENTITIES", 0, "INSERT", 8, 0, 2, "Panel", 10, 0, 20, 0, 30, 0,
+      0, "ENDSEC", 0, "EOF", "",
+    ].join("\n");
+    const imported = await prepareLekaloShirtFixture(new TextEncoder().encode(dxf).buffer, "uncertain.dxf");
+    expect(imported.unverifiedStitchContours).toEqual(new Set(["Panel"]));
+    const twoPieces = applyWorkspacePattern(imported, { removed: [], pieces: [{ id: "back", name: "Back", outline: outline(100) }] });
+    const sewn = applyShirtCustomSeams(twoPieces, [{
+      id: "join", name: "Join", direction: "same",
+      a: { pieceId: "Panel", from: "Panel:cut:1", to: "Panel:cut:2" },
+      b: { pieceId: "back", from: "back:cut:1", to: "back:cut:2" },
+    }]);
+    expect(seamLengthDiagnostics(sewn)).toMatchObject({
+      measured: [], unavailable: [{ id: "join" }], unverifiedPieces: ["Panel"],
+    });
+    const mannequin = { bodyPositionsM: new Float32Array(48), bodyTriangles: new Uint32Array(12) };
+    const placements = initialFashionCraftPlacements(sewn);
+    expect(() => prepareFashionCraftInput(sewn, placements, mannequin)).toThrow(/Verify the stitch line for Panel/);
+    const explicitCut: ShirtFixture = { ...sewn, seams: sewn.seams.map((seam) => ({ ...seam, stitchOn: "cut" })) };
+    expect(prepareFashionCraftInput(explicitCut, placements, mannequin).seams).toHaveLength(1);
+    const copy = copyWorkspacePatternPiece(sewn, "Panel", "Panel copy", "x");
+    const geometry = workspacePatternSchema.parse({
+      removed: ["Panel"], pieces: [copy, { id: "back", name: "Back", outline: outline(100) }],
+    });
+    const copied = applyWorkspacePattern(imported, geometry);
+    const copiedJoin = applyShirtCustomSeams(copied, [{
+      id: "copy", name: "Copy join", direction: "same",
+      a: { pieceId: copy.id, from: `${copy.id}:cut:1`, to: `${copy.id}:cut:2` },
+      b: { pieceId: "back", from: "back:cut:1", to: "back:cut:2" },
+    }]);
+    expect(seamLengthDiagnostics(copiedJoin).unverifiedPieces).toEqual(["Panel copy"]);
+  });
+
+});
+
+it.skipIf(!process.env.LEKALO_SHIRT_TEST_DXF)(
+  "aligns the front and back sleeve-cap spans with their native DXF notches",
+  async () => {
+    const bytes = await readFile(process.env.LEKALO_SHIRT_TEST_DXF!);
+    const imported = await prepareLekaloShirtFixture(Uint8Array.from(bytes).buffer);
+    for (const piece of imported.pieces) {
+      expect(shirtConstructionFeatures(imported, piece.pieceId)?.seamAllowance).toBeDefined();
+    }
+    const { measured, unavailable } = seamLengthDiagnostics(imported);
+    expect(unavailable).toEqual([]);
+    expect(measured).toHaveLength(20);
+    const lengths = (name: string) => measured.find(({ seam }) => seam.name === name)!;
+    for (const name of ["Right shoulder", "Left shoulder", "Yoke facing right shoulder"]) {
+      expect(lengths(name).a).toBeCloseTo(170, 2);
+      expect(lengths(name).b).toBeCloseTo(170, 2);
+    }
+    expect(Math.abs(lengths("Back yoke").a - lengths("Back yoke").b)).toBeLessThan(0.3);
+    const neckline = lengths("Neckline 2");
+    expect(neckline.seam.sideA.vertexIds[0]).toBe("CLR_3:cut:143");
+    expect(neckline.seam.sideA.vertexIds.at(-1)).toBe("CLR_3:cut:273");
+    expect(Math.abs(neckline.a - neckline.b)).toBeLessThan(0.5);
+    for (const name of ["Neckline 1", "Neckline 3"]) {
+      const match = pairShirtPatternSeam(imported, lengths(name).seam, 14);
+      expect(match.status).toBe("matched");
+      if (match.status === "matched") expect(match.pairs.filter(({ notch }) => notch)).toHaveLength(1);
+    }
+    for (const { frontName, yokeName, backName, sleeveId, crown, junction, frontStartsAtShoulder } of [
+      { frontName: "R armhole 1", yokeName: "R armhole 2", backName: "R armhole 3",
+        sleeveId: "SL_R", crown: 236, junction: 143, frontStartsAtShoulder: true },
+      { frontName: "L armhole 3", yokeName: "L armhole 2", backName: "L armhole 1",
+        sleeveId: "SL_L", crown: 245, junction: 338, frontStartsAtShoulder: false },
+    ]) {
+      const front = lengths(frontName).seam;
+      const yoke = lengths(yokeName).seam;
+      const back = lengths(backName).seam;
+      const sourceMarks = shirtConstructionFeatures(imported, sleeveId)!.notches;
+      const stops = (span: typeof front.sideA) => [
+        [span.vertexIds[0], span.samples[0]],
+        [span.vertexIds.at(-1), span.samples.at(-1)],
+      ] as const;
+      const assertSharedNotch = (first: typeof front.sideA, second: typeof front.sideA, index: number) => {
+        const id = `${sleeveId}:cut:${index}`;
+        const from = stops(first).find(([key]) => key === id);
+        const to = stops(second).find(([key]) => key === id);
+        expect(from).toBeDefined();
+        expect(to).toEqual(from);
+        expect(sourceMarks).toEqual(expect.arrayContaining([expect.objectContaining({ at: from![1] })]));
+      };
+      assertSharedNotch(front.sideA, yoke.sideA, crown);
+      assertSharedNotch(yoke.sideA, back.sideA, junction);
+      expect(shirtStitchingContour(imported, sleeveId)).toBeDefined();
+      for (const name of [frontName, yokeName, backName]) {
+        expect(Math.abs(lengths(name).differenceMm)).toBeLessThan(0.35);
+      }
+      const plan = pairShirtPatternSeam(imported, front, 14);
+      expect(plan.status).toBe("matched");
+      if (plan.status !== "matched") throw new Error(plan.message);
+      const knots = plan.pairs.filter(({ notch }) => notch);
+      expect(knots).toHaveLength(1);
+      const [a, b] = [knots[0]!.a.arcMm, knots[0]!.b.arcMm];
+      expect(Math.abs(a - b)).toBeLessThan(1.1);
+      expect(Math.abs((lengths(frontName).a - a) - (lengths(frontName).b - b))).toBeLessThan(1.1);
+      // The end near the neckline is the shoulder, on both pieces of the sewn front.
+      const shoulder = stops(front.sideA)[frontStartsAtShoulder ? 0 : 1];
+      expect(shoulder[0]).toBe(`${sleeveId}:cut:${crown}`);
+      expect(front.direction).toBe("same");
+    }
+    const previous = new Map(assembly.seams.map(({ id, previousSleeveSpans }) => [id, previousSleeveSpans?.[0]]));
+    const swapped = {
+      ...imported,
+      seams: imported.seams.map((operation) => {
+        const old = previous.get(operation.id);
+        if (!old) return operation;
+        const { pieceId } = operation.sideA;
+        return { ...operation, direction: "reversed" as const, sideA: resolveSide(imported, {
+          pieceId, from: `${pieceId}:cut:${old[0]}`, to: `${pieceId}:cut:${old[1]}`,
+        }) };
+      }),
+    };
+    const suggestions = suggestSleeveCapRepairs(swapped, seamLengthDiagnostics(swapped).measured);
+    expect(suggestions.map(({ pieceId }) => pieceId)).toEqual(["SL_R", "SL_L"]);
+    expect(suggestions.every(({ worstBefore, worstAfter }) => worstBefore > 48 && worstAfter < 1.1)).toBe(true);
+    const repaired = applyShirtCustomSeams(swapped, suggestions.flatMap(({ seams }) => seams.map((operation) => ({
+      id: operation.id, name: operation.name, direction: operation.direction, notchSections: operation.notchSections,
+      a: seamSpanFromSide(operation.sideA), b: seamSpanFromSide(operation.sideB), replaceBaseSpans: true as const,
+    }))));
+    expect(repaired.seams.map(({ id, operationNumber }) => [id, operationNumber]))
+      .toEqual(imported.seams.map(({ id, operationNumber }) => [id, operationNumber]));
+    const repairedRows = seamLengthDiagnostics(repaired).measured;
+    expect(repairedRows.every((row) => Math.abs(row.differenceMm) < 3 && !hasNotchWarning(row, "mm", 3))).toBe(true);
+    expect(suggestSleeveCapRepairs(repaired, repairedRows)).toEqual([]);
+
+    const original = lengths("R armhole 1").seam;
+    const wrongFlank = resolveSide(imported, { pieceId: "SL_R", from: "SL_R:cut:1", to: "SL_R:cut:236" });
+    const broken = seamLengthDiagnostics({
+      ...imported, seams: [{ ...original, direction: "reversed", sideA: wrongFlank }],
+    }).measured[0]!;
+    expect(Math.abs(broken.differenceMm)).toBeLessThan(9);
+    expect(hasNotchWarning(broken, "mm", 10)).toBe(true);
+    expect(Math.abs(broken.notches!.sections![0]!.differenceMm)).toBeGreaterThan(48);
+
+    const savedEdit = {
+      id: original.id,
+      name: original.name,
+      a: { pieceId: "SL_R", from: "SL_R:cut:1", to: "SL_R:cut:224.476670066" },
+      b: seamSpanFromSide(original.sideB),
+      direction: "reversed" as const,
+      preserveBaseGeometry: true as const,
+      pressFlat: true as const,
+    };
+    const edited = applyShirtCustomSeams(imported, [savedEdit]).seams.find(({ id }) => id === original.id)!;
+    expect(edited).toMatchObject({ sideA: original.sideA, direction: "same", notchSections: true, pressFlat: true });
+    const newOverride = { ...savedEdit, a: seamSpanFromSide(original.sideA) };
+    expect(applyShirtCustomSeams(imported, [newOverride]).seams.find(({ id }) => id === original.id))
+      .toMatchObject({ direction: "reversed", notchSections: true });
+  },
+);
+
+describe("walk selected seam", () => {
+  it("uses the same signed notch sections as Check lengths and follows the saved reversal", () => {
+    const marked = applyShirtDrawnMarks(fixture, [
+      { id: "nf", pieceId: "front", mode: "notch", edges: ["front:cut:1", "front:cut:2"], edgeFraction: 0.3, points: [] },
+      { id: "nb", pieceId: "back", mode: "notch", edges: ["back:cut:1", "back:cut:2"], edgeFraction: 0.8, points: [] },
+    ]);
+    const seam = marked.seams[0]!;
+    const walk = planSeamWalk(marked, seam);
+    expect(walk.status).toBe("ready");
+    if (walk.status !== "ready") return;
+    expect(walk.sections).toHaveLength(2);
+    const stop = walk.stops[1]!;
+    expect(stop.progress).toBeCloseTo((30 + 24) / 220);
+    expect(stop.notch).toMatchObject({
+      a: { pieceId: "front", point: { y: 30 } },
+      b: { pieceId: "back", point: { y: 96 } },
+    });
+    expect(seamWalkSliderPosition(walk, stop.progress)).toBe(1);
+    expect(seamWalkSliderPosition(walk, stop.progress / 2)).toBeCloseTo(0.5);
+    expect(seamWalkSliderPosition(walk, (1 + stop.progress) / 2)).toBeCloseTo(1.5);
+    const diagnostic = seamLengthDiagnostics(marked).measured[0]!;
+    for (const [i, section] of walk.sections.entries()) {
+      const expected = diagnostic.notches!.sections![i]!;
+      expect(section.aMm).toBeCloseTo(expected.a, 8);
+      expect(section.bMm).toBeCloseTo(expected.b, 8);
+      expect(section.deltaMm).toBeCloseTo(expected.differenceMm, 8);
+    }
+    expect(walk.sections[0]!.deltaMm).toBeCloseTo(-6, 8);
+    expect(walk.sections[1]!.deltaMm).toBeCloseTo(26, 8);
+    const atNotch = seamWalkPosition(walk, 1);
+    expect(seamWalkContact(atNotch.section.a, atNotch.fraction)?.at.y).toBeCloseTo(30);
+    expect(seamWalkContact(atNotch.section.b, atNotch.fraction)?.at.y).toBeCloseTo(96);
+  });
+
+  it("shows why a stop cannot be matched when one side has an extra notch", () => {
+    const marked = applyShirtDrawnMarks(fixture, [
+      { id: "extra", pieceId: "front", mode: "notch", edges: ["front:cut:1", "front:cut:2"], edgeFraction: 0.4, points: [] },
+    ]);
+    expect(planSeamWalk(marked, marked.seams[0]!)).toMatchObject({
+      status: "blocked", message: expect.stringContaining("different numbers"),
+    });
+  });
+});

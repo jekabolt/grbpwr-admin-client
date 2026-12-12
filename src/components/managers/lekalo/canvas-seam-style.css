@@ -1,0 +1,271 @@
+[data-lekalo-local-shirt] {
+  --lekalo-pattern-fill: color-mix(
+    in srgb,
+    var(--color-borderColor) 95%,
+    var(--color-highlightColor)
+  );
+}
+
+:is([data-lekalo-finishing-canvas], [data-lekalo-seam-actions-open], [data-lekalo-dart-inspector]) {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Give the fitted sheet its own space between the floating layout controls. */
+:is([data-lekalo-finishing-canvas], [data-lekalo-seam-actions-open]) > [data-lekalo-canvas-tools] {
+  position: relative;
+  inset: auto;
+  flex: none;
+  padding: 40px 8px 0 36px;
+}
+
+:is([data-lekalo-finishing-canvas], [data-lekalo-seam-actions-open]) > [data-cad-zero-connect-canvas-v1] {
+  flex: 1;
+  min-height: 0;
+  margin-bottom: 36px;
+}
+
+[data-lekalo-finishing-canvas] svg[data-sheet-viewport] {
+  font-family: var(--font-family-mono);
+}
+
+[data-lekalo-finishing-canvas]
+  :is(
+    [data-cad-zero-connect-contour-role='cut-boundary'],
+    [data-cad-zero-connect-contour-role='hole']
+  ) {
+  stroke: var(--color-textColor);
+  stroke-linejoin: round;
+}
+
+[data-lekalo-local-shirt] [data-cad-zero-connect-piece-selected] > [data-cad-zero-connect-material] {
+  fill: color-mix(in srgb, var(--color-bgColor) 60%, var(--color-highlightColor));
+}
+
+[data-lekalo-local-shirt] [data-cad-zero-connect-piece-selected]:not([data-cad-piece-dimmed])
+  > [data-cad-zero-connect-contour-role='cut-boundary'] {
+  stroke: var(--color-highlightColor);
+  stroke-width: 1.65;
+}
+
+[data-lekalo-finishing-canvas] [data-cad-zero-connect-contour-role='sewing-boundary'] {
+  stroke: var(--color-labelColor);
+  stroke-width: 0.9;
+  stroke-opacity: 0.8;
+  stroke-dasharray: 3 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-lekalo-seam-focus] [data-cad-piece-dimmed] > :not([data-cad-zero-connect-material]),
+[data-lekalo-walk-active] [data-cad-piece-dimmed] {
+  opacity: 0.36;
+}
+
+[data-lekalo-allowance-focus] [data-cad-piece-dimmed],
+[data-lekalo-length-focus] [data-cad-piece-dimmed],
+[data-lekalo-grade-inspection] [data-cad-piece-dimmed] {
+  opacity: 0.22;
+}
+
+:is([data-lekalo-length-focus], [data-lekalo-grade-inspection]) :is([data-grade-size], [data-cad-pattern-mark]:not([data-cad-pattern-notch]), [data-cut-on-fold-mirror]) {
+  display: none;
+}
+
+[data-lekalo-allowance-focus] [data-lekalo-canvas-tools] {
+  display: none;
+}
+
+[data-lekalo-finishing-canvas] :is([data-cad-zero-connect-grainline], [data-grainline-arrow]) {
+  stroke: var(--color-labelColor);
+}
+
+:is([data-lekalo-seam-focus], [data-lekalo-seam-actions-open], [data-lekalo-dart-inspector]) > [data-cad-zero-connect-canvas-v1] {
+  margin-bottom: 0;
+}
+
+[data-lekalo-dart-inspector] > [data-cad-zero-connect-canvas-v1] {
+  flex: 1;
+  min-height: 0;
+}
+
+[data-lekalo-dart-inspector] > [data-dart-inspector] {
+  position: relative;
+  z-index: 20;
+  order: 2;
+  flex: none;
+  max-height: 55%;
+  margin: 0 auto 48px;
+}
+
+[data-lekalo-seam-actions-open] > [data-canvas-seam-actions] {
+  position: relative;
+  inset: auto;
+  order: 2;
+  flex: none;
+  max-width: none;
+  margin: 0 auto 38px;
+}
+
+[data-lekalo-seam-actions-open] > [data-seam-walk-panel] {
+  margin-bottom: 48px;
+}
+
+[data-lekalo-finishing-canvas] :is([data-cad-zero-connect-internal], [data-edge-stitch]) {
+  stroke: var(--color-labelColor);
+  stroke-opacity: 0.6;
+}
+
+.seam-walk-slider {
+  --walk-thumb-size: 14px;
+  position: relative;
+  flex: 1;
+  min-width: 7rem;
+}
+
+.seam-walk-slider[data-has-notches] {
+  padding-bottom: 20px;
+}
+
+.seam-walk-slider input {
+  display: block;
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.seam-walk-slider input::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--color-labelColor);
+}
+
+.seam-walk-slider input::-moz-range-track {
+  height: 2px;
+  background: var(--color-labelColor);
+}
+
+.seam-walk-slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--walk-thumb-size);
+  height: var(--walk-thumb-size);
+  margin-top: -6px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-textColor);
+}
+
+.seam-walk-slider input::-moz-range-thumb {
+  width: var(--walk-thumb-size);
+  height: var(--walk-thumb-size);
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-textColor);
+}
+
+.seam-walk-ticks {
+  position: absolute;
+  inset: 13px calc(var(--walk-thumb-size) / 2) 0;
+  pointer-events: none;
+}
+
+.seam-walk-tick {
+  position: absolute;
+  top: 0;
+  display: grid;
+  width: 24px;
+  height: 25px;
+  justify-items: center;
+  align-items: end;
+  transform: translateX(-50%);
+  color: var(--walk-mark-ink);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.seam-walk-tick::before {
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 1px;
+  height: 13px;
+  background: currentColor;
+  pointer-events: none;
+  content: '';
+}
+
+.seam-walk-mark {
+  --walk-mark-ink: var(--color-labelColor);
+  --walk-mark-fill: var(--color-bgColor);
+  --walk-mark-text: var(--color-textColor);
+  --walk-mark-weight: 1;
+}
+
+.seam-walk-mark[data-walk-highlighted],
+.seam-walk-mark[aria-current] {
+  --walk-mark-ink: var(--color-highlightColor);
+  --walk-mark-text: var(--color-highlightColor);
+  --walk-mark-weight: 2;
+}
+
+.seam-walk-mark[aria-current] {
+  --walk-mark-fill: var(--color-highlightColor);
+  --walk-mark-text: var(--color-bgColor);
+}
+
+.seam-walk-mark:focus {
+  outline: none;
+}
+
+.seam-walk-tick span {
+  display: grid;
+  min-width: 16px;
+  height: 16px;
+  padding-inline: 2px;
+  place-items: center;
+  border: 1px solid var(--walk-mark-ink);
+  border-radius: 9999px;
+  background: var(--walk-mark-fill);
+  color: var(--walk-mark-text);
+  line-height: 1;
+}
+
+.seam-walk-tick[data-walk-highlighted] span {
+  box-shadow: inset 0 0 0 1px var(--walk-mark-ink);
+}
+
+.seam-walk-tick:focus-visible span {
+  outline: 1px solid var(--color-highlightColor);
+  outline-offset: 2px;
+}
+
+.seam-walk-notch {
+  cursor: pointer;
+}
+
+.seam-walk-notch-leader {
+  stroke: var(--walk-mark-ink);
+  stroke-width: var(--walk-mark-weight);
+}
+
+.seam-walk-notch-anchor,
+.seam-walk-notch-number {
+  fill: var(--walk-mark-fill);
+  stroke: var(--walk-mark-ink);
+  stroke-width: var(--walk-mark-weight);
+}
+
+.seam-walk-notch:focus-visible .seam-walk-notch-number {
+  stroke-width: 3;
+}
+
+.seam-walk-notch-label {
+  fill: var(--walk-mark-text);
+  font-weight: 600;
+}
+
+[data-lekalo-connection-active] > :is([data-cad-zero-connect-canvas-v1], [data-canvas-seam-actions]) {
+  margin-bottom: 0;
+}
