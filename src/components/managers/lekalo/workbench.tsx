@@ -274,6 +274,11 @@ import {
   type TechCardSeamContext,
 } from './tech-card-seams';
 import {
+  loadTechCardFolds,
+  prepareTechCardFolds,
+  type TechCardFoldContext,
+} from './tech-card-folds';
+import {
   readSurfaceMeasurements,
   shirtSurfaceDistanceMm,
   surfaceMeasurementsKey,
@@ -835,6 +840,7 @@ function ShirtWorkbench({
     .filter((id) => pieceEdits[id]?.hiddenIn3d)), [pieceEdits]);
   const [customSeams, setCustomSeams] = useState(initialConstruction.seams);
   const [techCardSeamContext, setTechCardSeamContext] = useState<TechCardSeamContext>();
+  const [techCardFoldContext, setTechCardFoldContext] = useState<TechCardFoldContext>();
   const [requestedSkips, setRequestedSkips] = useState(() => readSkippedSeamIds(initialFixture));
   const [symmetryFeedback, setSymmetryFeedback] = useState<{ pieceId: string; text: string; error?: true }>();
   const symmetrySummary = useRef<HTMLElement>(null);
@@ -3156,6 +3162,12 @@ function ShirtWorkbench({
       setDoneRefusal('seams unavailable');
       return;
     }
+    if (!techCardFoldContext || techCardFoldContext.techCardId !== techCardEntry.techCardId) {
+      setError(true);
+      setMessage('folds unavailable');
+      setDoneRefusal('folds unavailable');
+      return;
+    }
     const prepared = prepareTechCardSeams(
       fixture,
       source,
@@ -3169,6 +3181,19 @@ function ShirtWorkbench({
       setDoneRefusal('seams unmatched');
       return;
     }
+    const preparedFolds = prepareTechCardFolds(
+      fixture,
+      source,
+      patternMarks,
+      techCardFoldContext,
+    );
+    if (preparedFolds.issues.length) {
+      console.error('Lekalo folds not mapped', preparedFolds.issues);
+      setError(true);
+      setMessage('folds not mapped');
+      setDoneRefusal('folds unmatched');
+      return;
+    }
     if (!project.editable) {
       setError(true);
       setMessage('project unavailable');
@@ -3177,6 +3202,7 @@ function ShirtWorkbench({
     }
     const nextProject: ShirtProjectState = {
       ...project,
+      patternMarks: preparedFolds.marks,
       editable: { ...project.editable, seams: prepared.seams },
     };
     let exported: NonNullable<Awaited<ReturnType<typeof makeShirtCardPatternDxf>>>;
@@ -3198,6 +3224,7 @@ function ShirtWorkbench({
       return;
     }
     setCustomSeams(prepared.seams);
+    setPatternMarks(preparedFolds.marks);
     const saved = await saveServerProject(false, undefined, nextProject);
     if (!saved) {
       setDoneRefusal('save failed');
@@ -3212,6 +3239,7 @@ function ShirtWorkbench({
         file,
         project: saved,
         seamSync: prepared.sync,
+        foldSync: preparedFolds.sync,
       });
       const params = new URLSearchParams({ tab: 'patterns', lekaloDone: done });
       navigate(
@@ -7936,6 +7964,7 @@ function ShirtWorkbench({
       const edited = applyShirtPieceEdits(replacement, edits);
       const construction = readShirtConstructionEdits(edited);
       let restoredSeams = construction.seams;
+      let restoredMarks = construction.marks;
       let seamMessage = '';
       if (techCardEntry) {
         try {
@@ -7959,12 +7988,29 @@ function ShirtWorkbench({
             console.error('Lekalo card seams not mapped', loaded.issues);
             seamMessage = 'seams not mapped';
           }
+          const loadedFolds = loadTechCardFolds(
+            edited,
+            loadedSource,
+            response.techCard,
+            techCardEntry.scopeKey,
+            construction.marks,
+          );
+          restoredMarks = loadedFolds.marks;
+          setTechCardFoldContext(loadedFolds.context);
+          if (loadedFolds.issues.length) {
+            console.error('Lekalo card folds not mapped', loadedFolds.issues);
+            seamMessage = 'folds not mapped';
+          }
         } catch (reason) {
           console.error('Lekalo card seams unavailable', reason);
           setTechCardSeamContext(undefined);
+          setTechCardFoldContext(undefined);
           seamMessage = 'seams unavailable';
         }
-      } else setTechCardSeamContext(undefined);
+      } else {
+        setTechCardSeamContext(undefined);
+        setTechCardFoldContext(undefined);
+      }
       await writeActivePatternSource(
         isShirtDraftProject(next) ? next : { ...next, size: imported.projection.sizeToken },
       );
@@ -7985,7 +8031,7 @@ function ShirtWorkbench({
       setSewingMode(undefined);
       setMarkMode(undefined);
       shapes.begin();
-      setPatternMarks(construction.marks);
+      setPatternMarks(restoredMarks);
       setFasteners(readShirtFasteners(replacement));
       setSurfaceMeasurements(readSurfaceMeasurements(replacement));
       setPointsOfMeasure(readShirtPoms(replacement));

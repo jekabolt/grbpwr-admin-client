@@ -338,6 +338,8 @@ const projectSchema = z.strictObject({
         stitchMm: z.number().min(1).max(10).optional(),
         clothFold: clothFoldSchema.optional(),
         foldGuide: z.boolean().optional(),
+        techCardFoldKey: identifier.optional(),
+        techCardFoldKind: z.enum(['inward', 'outward', 'pleat', 'pleat_l', 'pleat_r']).optional(),
         stitchFinish: stitchFinishSchema.optional(),
         tangentFractions: z.array(point.nullable()).max(256).optional(),
         incomingTangentFractions: z.array(point.nullable()).max(256).optional(),

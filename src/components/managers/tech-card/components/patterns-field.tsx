@@ -26,7 +26,11 @@ import {
   useTechCard,
 } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { useQueryClient } from '@tanstack/react-query';
-import type { common_TechCard, common_TechCardPatternRevision } from 'api/proto-http/admin';
+import type {
+  common_TechCard,
+  common_TechCardPatternRevision,
+  common_TechCardPieceFold,
+} from 'api/proto-http/admin';
 import { abortableAdminService, adminService } from 'api/api';
 import { ROUTES } from 'constants/routes';
 import {
@@ -153,6 +157,7 @@ import { useCardDxfPack } from './nesting/card-dxf-pack';
 import { posesOf, rowsOf, useSeamsStore } from './assembly-seams/seams-store';
 import { runSeamChange } from './assembly-seams/seam-change';
 import { toWire, type TechCardSeamWire } from 'lib/seams';
+import { foldToWire } from 'lib/folds';
 import { dxfByScope, patternSheetName } from './nesting/dxf-by-scope';
 import {
   applySizeMap,
@@ -2286,59 +2291,41 @@ export function PatternsField({
     if (!techCardId || done.techCardId !== techCardId) return;
     const uploaded = await directUpload(done.scopeKey, done.file, undefined, done.targetRowId);
     if (!uploaded) return;
-    const sync = done.seamSync;
-    if (sync.upsert.length || sync.delete.length) {
-      const operations = [
-        ...((getValues('operations') ?? []) as NonNullable<TechCardFormData['operations']>),
-      ];
-      let added = false;
-      const links: Array<{ step: { historyKey: string }; seamKey: string }> = [];
-      for (const join of sync.operations) {
-        let operation = operations.find((candidate) =>
-          (candidate.seamKeys ?? []).includes(join.seamKey),
-        );
-        if (!operation && join.operationNumber)
-          operation = operations.find(
-            (candidate) => candidate.operationNumber === join.operationNumber,
-          );
-        if (!operation)
-          operation = operations.find(
-            (candidate) => candidate.historyKey === join.operationHistoryKey,
-          );
-        if (!operation) {
-          const { rowFromStep } = await import('./operations-field');
-          const park = getValues('construction.equipmentDefaults');
-          operation = {
-            ...rowFromStep(
-              {
-                inputs: [...new Set(join.pieceLineKeys)],
-                outputUnitKey: '',
-                outputUnitName: '',
-                operationType: 'MACHINE',
-                zone: 'OTHER',
-                seams: [],
-                confidence: 1,
-                reason: 'editor join',
-                source: 'geometry',
-              },
-              {
-                machines: park?.machines ?? [],
-                presses: park?.presses ?? [],
-                defaultSeamClass: getValues('construction.defaultSeamClass') ?? '',
-                bomLines: getValues('bomItems') ?? [],
-              },
-            ),
-            historyKey: join.operationHistoryKey,
-          };
-          operations.push(operation);
-          added = true;
-        }
-        links.push({ step: { historyKey: operation.historyKey! }, seamKey: join.seamKey });
-      }
-      if (added) setValue('operations', operations, { shouldDirty: true });
+    const seamSync = done.seamSync;
+    const foldSync = done.foldSync;
+    const park = getValues('construction.equipmentDefaults');
+    const { syncLekaloOperations } = await import(
+      'components/managers/lekalo/tech-card-operations'
+    );
+    const operationSync = syncLekaloOperations(
+      (getValues('operations') ?? []) as NonNullable<TechCardFormData['operations']>,
+      seamSync,
+      foldSync,
+      {
+        pieces: (getValues('pieces') ?? []).flatMap((piece) =>
+          piece.lineKey?.trim()
+            ? [{ lineKey: piece.lineKey.trim(), name: piece.name?.trim() ?? '' }]
+            : [],
+        ),
+        bomLines: getValues('bomItems') ?? [],
+        aliases: getValues('pieceDxfAliases') ?? [],
+        presses: park?.presses ?? [],
+        machines: park?.machines ?? [],
+        defaultSeamClass: getValues('construction.defaultSeamClass') ?? '',
+      },
+    );
+    if (operationSync.changed)
+      setValue('operations', operationSync.operations, { shouldDirty: true });
+
+    let cardChanged = false;
+    if (seamSync.upsert.length || seamSync.delete.length) {
       const changed = await runSeamChange(
         techCardId,
-        { upsert: sync.upsert, delete: sync.delete, link: links },
+        {
+          upsert: seamSync.upsert,
+          delete: seamSync.delete,
+          link: operationSync.seamLinks,
+        },
         { verb: 'pattern seams', quiet: true },
         { call: (request) => adminService.ChangeTechCardSeams(request) },
       );
@@ -2347,8 +2334,24 @@ export function PatternsField({
         useSnackBarStore.getState().showMessage('seams not saved', 'error');
         return;
       }
-      await queryClient.invalidateQueries({ queryKey: techCardKeys.detail(techCardId) });
+      cardChanged = true;
     }
+    if (foldSync.upsert.length || foldSync.delete.length) {
+      try {
+        await adminService.ReplaceTechCardPieceFolds({
+          techCardId,
+          deleteFoldKeys: [...foldSync.delete],
+          folds: foldSync.upsert.map(foldToWire) as common_TechCardPieceFold[],
+        });
+        cardChanged = true;
+      } catch (reason) {
+        console.error('Lekalo folds not saved', reason);
+        useSnackBarStore.getState().showMessage('folds not saved', 'error');
+        return;
+      }
+    }
+    if (cardChanged)
+      await queryClient.invalidateQueries({ queryKey: techCardKeys.detail(techCardId) });
     try {
       await attachPatternProject(adminService, done.project, techCardId);
       await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });

@@ -3,6 +3,7 @@ import { rowFromHand } from 'components/managers/tech-card/components/assembly-s
 import { segmentPiece } from 'lib/assembly-skeleton/geometry';
 import type { PieceGeom, Pt2 } from 'lib/assembly-skeleton/types';
 import type { PieceDTO } from 'lib/nesting/types';
+import { grainRotation } from 'lib/pom/upright';
 import {
   candidateSideParts,
   expandSidePart,
@@ -46,6 +47,17 @@ export type LekaloSeamOperation = Readonly<{
   operationNumber?: number;
   operationHistoryKey: string;
   pieceLineKeys: readonly string[];
+  press?: LekaloSeamPress;
+}>;
+
+export type LekaloSeamPress = Readonly<{
+  operationType: 'TECH_CARD_OPERATION_TYPE_PRESS' | 'TECH_CARD_OPERATION_TYPE_PRESS_OPEN';
+  work: 'press_flat' | 'press_open' | 'press_to_one_side';
+  pressAction:
+    | 'TECH_CARD_PRESS_ACTION_PRESS_FLAT'
+    | 'TECH_CARD_PRESS_ACTION_TO_ONE_SIDE'
+    | 'TECH_CARD_PRESS_ACTION_UNKNOWN';
+  towardPieceLineKey?: string;
 }>;
 
 export type LekaloSeamSync = Readonly<{
@@ -81,7 +93,7 @@ const aliasScope = (alias: { fabricPurpose?: string; bomLineKey?: string }) => {
     : (alias.bomLineKey ?? '').trim();
 };
 
-function pieceBindings(
+export function techCardPieceBindings(
   fixture: ShirtFixture,
   card: common_TechCard,
   scopeKey: string,
@@ -180,13 +192,14 @@ function polygonArea(points: readonly ShirtPoint[]) {
   return Math.abs(twice) / 2;
 }
 
-function geometryOf(
+export function techCardPatternGeometry(
   fixture: ShirtFixture,
   source: ShirtDxfSource,
   pieceLineKeys: ReadonlyMap<string, string>,
 ) {
   const job = shirtPatternWriteJob(fixture, source);
   const pieces: PieceGeom[] = [];
+  const grainDeg = new Map<string, number>();
   for (const spec of job.pieces) {
     const lineKey = pieceLineKeys.get(spec.identity);
     const size = spec.sizes[0];
@@ -239,10 +252,12 @@ function geometryOf(
         fused: spec.fused,
       }),
     );
+    grainDeg.set(lineKey, grainRotation(dto));
   }
   return {
     pieces,
     byKey: new Map(pieces.map((piece) => [piece.pieceKey, piece])),
+    grainDeg,
   };
 }
 
@@ -376,7 +391,7 @@ function customSeamOf(
   fixture: ShirtFixture,
   row: StoredSeam,
   operationNumber: number | undefined,
-  geoms: ReturnType<typeof geometryOf>,
+  geoms: ReturnType<typeof techCardPatternGeometry>,
   pieceIdByLineKey: ReadonlyMap<string, string>,
   index: number,
 ): ShirtCustomSeam | TechCardSeamIssue {
@@ -449,8 +464,8 @@ export function loadTechCardSeams(
   existing: readonly ShirtCustomSeam[],
 ): LoadedTechCardSeams {
   const techCardId = card.id ?? 0;
-  const bindings = pieceBindings(fixture, card, scopeKey);
-  const geoms = geometryOf(fixture, source, bindings.byPiece);
+  const bindings = techCardPieceBindings(fixture, card, scopeKey);
+  const geoms = techCardPatternGeometry(fixture, source, bindings.byPiece);
   const pieceIdByLineKey = new Map(
     [...bindings.byPiece].map(([pieceId, lineKey]) => [lineKey, pieceId]),
   );
@@ -542,6 +557,48 @@ export function loadTechCardSeams(
   };
 }
 
+function pressOfSeam(
+  seam: ShirtFixture['seams'][number],
+  pieceLineKeys: ReadonlyMap<string, string>,
+): LekaloSeamPress | undefined {
+  const press = seam.allowancePress;
+  if (press === 'open')
+    return {
+      operationType: 'TECH_CARD_OPERATION_TYPE_PRESS_OPEN',
+      work: 'press_open',
+      pressAction: 'TECH_CARD_PRESS_ACTION_UNKNOWN',
+    };
+  if (press === 'toward-a' || press === 'toward-b') {
+    const side = press === 'toward-a' ? seam.sideA : seam.sideB;
+    return {
+      operationType: 'TECH_CARD_OPERATION_TYPE_PRESS',
+      work: 'press_to_one_side',
+      pressAction: 'TECH_CARD_PRESS_ACTION_TO_ONE_SIDE',
+      ...(pieceLineKeys.get(side.pieceId)
+        ? { towardPieceLineKey: pieceLineKeys.get(side.pieceId) }
+        : {}),
+    };
+  }
+  if (seam.finish?.kind === 'plain-open' || seam.finish?.kind === 'plain-open-overlocked')
+    return {
+      operationType: 'TECH_CARD_OPERATION_TYPE_PRESS_OPEN',
+      work: 'press_open',
+      pressAction: 'TECH_CARD_PRESS_ACTION_UNKNOWN',
+    };
+  if (seam.finish?.kind === 'plain-to-one-side')
+    return {
+      operationType: 'TECH_CARD_OPERATION_TYPE_PRESS',
+      work: 'press_to_one_side',
+      pressAction: 'TECH_CARD_PRESS_ACTION_TO_ONE_SIDE',
+    };
+  if (seam.pressFlat)
+    return {
+      operationType: 'TECH_CARD_OPERATION_TYPE_PRESS',
+      work: 'press_flat',
+      pressAction: 'TECH_CARD_PRESS_ACTION_PRESS_FLAT',
+    };
+}
+
 export function prepareTechCardSeams(
   fixture: ShirtFixture,
   source: ShirtDxfSource,
@@ -552,7 +609,7 @@ export function prepareTechCardSeams(
     operationHistoryKey?: () => string;
   }> = {},
 ): PreparedTechCardSeams {
-  const geoms = geometryOf(fixture, source, context.pieceLineKeys);
+  const geoms = techCardPatternGeometry(fixture, source, context.pieceLineKeys);
   const issues: TechCardSeamIssue[] = [];
   const prepared: ShirtCustomSeam[] = [];
   const upsert: StoredSeam[] = [];
@@ -622,11 +679,13 @@ export function prepareTechCardSeams(
     };
     prepared.push(next);
     upsert.push(row);
+    const press = pressOfSeam(seam, context.pieceLineKeys);
     operations.push({
       seamKey,
       operationNumber: custom.techCardOperationNumber,
       operationHistoryKey,
       pieceLineKeys: [...mappedPieces],
+      ...(press ? { press } : {}),
     });
   }
   const kept = new Set(prepared.map((seam) => seam.techCardSeamKey!));

@@ -6,13 +6,27 @@ import type { common_TechCard } from 'api/proto-http/admin';
 import { NEST_DEFAULTS } from 'lib/nesting/types';
 import { parseSheets } from 'lib/nesting/worker/parse-files';
 import { readManifest } from 'lib/pattern-import/manifest';
+import { foldToWire } from 'lib/folds';
 import { toWire } from 'lib/seams';
 
 import { makeShirtCardPatternDxf, makeShirtPatternDxf } from './export-pattern';
 import type { ShirtDxfSource } from './export-project';
 import { prepareLekaloShirtFixture, readLekaloShirtCatalog, type ShirtFixture } from './fixture';
-import { applyShirtCustomSeams, seamSpanFromSide, type ShirtCustomSeam } from './sewing';
-import { loadTechCardSeams, prepareTechCardSeams } from './tech-card-seams';
+import { resolveFoldAxis } from './cloth-fold';
+import { toPieceFraction, type PatternMark } from './pattern-marks';
+import {
+  applyShirtCustomSeams,
+  seamSpanFromSide,
+  shirtConstructionFeatures,
+  type ShirtCustomSeam,
+} from './sewing';
+import { loadTechCardFolds, prepareTechCardFolds } from './tech-card-folds';
+import { syncLekaloOperations } from './tech-card-operations';
+import {
+  loadTechCardSeams,
+  prepareTechCardSeams,
+  techCardPatternGeometry,
+} from './tech-card-seams';
 
 const golden = fileURLToPath(
   new URL('../../../../public/lekalo/sample/allsizes-l-m-s-xl-xs.dxf', import.meta.url),
@@ -306,6 +320,116 @@ describe('editor joins and card seams', () => {
     );
   });
 
+  it('maps a seam pressed to one side onto the seam operation', () => {
+    const join = { ...firstJoin(), allowancePress: 'toward-a' as const };
+    const card = cardOf();
+    const loaded = loadTechCardSeams(fixture, source, card, scopeKey, []);
+    const prepared = prepareTechCardSeams(
+      applyShirtCustomSeams(fixture, [join]),
+      source,
+      [join],
+      loaded.context,
+      {
+        seamKey: () => '01HPRESSSIDESEAM0000000000',
+        operationHistoryKey: () => '01HPRESSSIDEOP000000000000',
+      },
+    );
+    const operations = syncLekaloOperations(
+      [],
+      prepared.sync,
+      { upsert: [], delete: [], links: [] },
+      {
+        pieces: card.techCard!.pieces!.map((piece) => ({
+          lineKey: piece.lineKey!,
+          name: piece.name ?? '',
+        })),
+        aliases: card.techCard!.pieceDxfAliases!.items!,
+        bomLines: [],
+        presses: [],
+        machines: [],
+      },
+    );
+    expect(operations.operations[0]).toEqual(
+      expect.objectContaining({
+        operationType: 'TECH_CARD_OPERATION_TYPE_PRESS',
+        work: 'press_to_one_side',
+        pressAction: 'TECH_CARD_PRESS_ACTION_TO_ONE_SIDE',
+        pressEquipment: 'TECH_CARD_PRESS_EQUIPMENT_IRON',
+      }),
+    );
+    expect(operations.operations[0]?.pressToward).not.toBe('TECH_CARD_PRESS_TOWARD_UNKNOWN');
+  });
+
+  it('stores editor knife-pleat construction lines as directional card folds', () => {
+    const loaded = loadTechCardFolds(fixture, source, cardOf(), scopeKey, []);
+    const geometry = techCardPatternGeometry(fixture, source, loaded.context.pieceLineKeys);
+    const geom = [...geometry.pieces].sort((left, right) => {
+      const area = (piece: (typeof geometry.pieces)[number]) => {
+        const xs = piece.rs.map(([x]) => x);
+        const ys = piece.rs.map(([, y]) => y);
+        return (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+      };
+      return area(right) - area(left);
+    })[0]!;
+    const pieceId = [...loaded.context.pieceLineKeys].find(([, key]) => key === geom.pieceKey)?.[0];
+    const piece = fixture.pieces.find((candidate) => candidate.pieceId === pieceId)!;
+    const ring = geom.rs.map(([x, y]) => ({ x, y }));
+    let line: readonly [(typeof ring)[number], (typeof ring)[number]] | undefined;
+    for (let left = 0; left < ring.length && !line; left += 1)
+      for (let right = left + 2; right < ring.length; right += 1) {
+        const axis = resolveFoldAxis([ring[left]!, ring[right]!], ring);
+        if (axis) {
+          line = axis.path;
+          break;
+        }
+      }
+    if (!line) throw new Error('The golden piece needs a pleat axis.');
+    const features = shirtConstructionFeatures(fixture, piece.pieceId);
+    const featureKey = [...fixture.pieceFeatures].find(([, value]) => value === features)?.[0];
+    if (!features || !featureKey) throw new Error('The golden piece needs construction features.');
+    const pieceFeatures = new Map(fixture.pieceFeatures);
+    pieceFeatures.set(featureKey, {
+      ...features,
+      internal: [
+        ...features.internal,
+        {
+          kind: 'internal',
+          origin: 'operator',
+          confidence: 1,
+          ranges: [],
+          pts: [...line],
+          closed: false,
+          label: 'pleat:knife-right',
+        },
+      ],
+    });
+    const pleated = { ...fixture, pieceFeatures };
+    const prepared = prepareTechCardFolds(pleated, source, [], loaded.context, {
+      foldKey: () => '01HEDITORPLEAT000000000000',
+    });
+    expect(prepared.issues).toEqual([]);
+    expect(prepared.sync.upsert).toEqual([
+      expect.objectContaining({
+        foldKey: '01HEDITORPLEAT000000000000',
+        kind: 'pleat_r',
+        source: 'owner',
+      }),
+    ]);
+    expect(prepared.marks).toEqual([
+      expect.objectContaining({
+        text: 'pleat',
+        techCardFoldKey: '01HEDITORPLEAT000000000000',
+        techCardFoldKind: 'pleat_r',
+      }),
+    ]);
+    const repeated = prepareTechCardFolds(pleated, source, prepared.marks, loaded.context, {
+      foldKey: () => '01HUNWANTEDDUPLICATE000000',
+    });
+    expect(repeated.sync.upsert.map(({ foldKey }) => foldKey)).toEqual([
+      '01HEDITORPLEAT000000000000',
+    ]);
+  });
+
   it('writes the opening card identity into the exported manifest', async () => {
     const exported = makeShirtPatternDxf(fixture, source, cardId);
     const manifest = readManifest(await exported.blob.text());
@@ -313,7 +437,19 @@ describe('editor joins and card seams', () => {
   });
 
   it('maps a whole-edge join after the editor DXF passes through the card importer', async () => {
-    const exported = makeShirtPatternDxf(fixture, source, cardId);
+    const exported = await makeShirtCardPatternDxf(fixture, source, {
+      techCardId: cardId,
+      scope: {
+        scopeKey,
+        fabricPurpose: scopeKey,
+        bomLineKey: '',
+        label: 'Main fabric',
+        isInterlining: false,
+      },
+      fileName: 'done-round-trip.dxf',
+    });
+    expect(exported).not.toBeNull();
+    if (!exported) throw new Error('Expected the completion DXF to export.');
     const bytes = await exported.blob.arrayBuffer();
     const reopened = await prepareLekaloShirtFixture(bytes, exported.fileName);
     const reopenedSource = { bytes, fileName: exported.fileName };
@@ -375,6 +511,7 @@ describe('editor joins and card seams', () => {
       name: 'seam 1',
       direction: 'same',
       stitchOn: 'sewing',
+      allowancePress: 'open',
       a: wholeEdge(a),
       b: wholeEdge(b),
     };
@@ -386,9 +523,115 @@ describe('editor joins and card seams', () => {
       reopenedSource,
       [join],
       loaded.context,
-      { seamKey: () => '01HROUNDTRIPSEAM0000000000' },
+      {
+        seamKey: () => '01HROUNDTRIPSEAM0000000000',
+        operationHistoryKey: () => '01HROUNDTRIPOPERATION000000',
+      },
     );
     expect(prepared.issues).toEqual([]);
     expect(prepared.sync.upsert).toHaveLength(1);
+
+    const loadedFolds = loadTechCardFolds(reopened, reopenedSource, importedCard, scopeKey, []);
+    expect(loadedFolds.issues).toEqual([]);
+    const foldPiece = a;
+    const foldLine = (() => {
+      const lineKey = loadedFolds.context.pieceLineKeys.get(foldPiece.pieceId)!;
+      const geom = techCardPatternGeometry(
+        reopened,
+        reopenedSource,
+        loadedFolds.context.pieceLineKeys,
+      ).byKey.get(lineKey)!;
+      const ring = geom.rs.map(([x, y]) => ({ x, y }));
+      for (let left = 0; left < ring.length; left += 1)
+        for (let right = left + 2; right < ring.length; right += 1) {
+          const axis = resolveFoldAxis([ring[left]!, ring[right]!], ring);
+          if (axis) return axis.path;
+        }
+      throw new Error('The round-trip piece needs a fold axis.');
+    })();
+    const foldMark: PatternMark = {
+      id: 'editor-fold',
+      pieceId: foldPiece.pieceId,
+      mode: 'line',
+      points: foldLine.map((point) => toPieceFraction(foldPiece, point)),
+      guideline: true,
+      foldGuide: true,
+      clothFold: { side: 1, toward: 'inside', angle: 90 },
+    };
+    const preparedFolds = prepareTechCardFolds(
+      reopened,
+      reopenedSource,
+      [foldMark],
+      loadedFolds.context,
+      { foldKey: () => '01HROUNDTRIPFOLD0000000000' },
+    );
+    expect(preparedFolds.issues).toEqual([]);
+    expect(preparedFolds.sync.upsert).toEqual([
+      expect.objectContaining({
+        foldKey: '01HROUNDTRIPFOLD0000000000',
+        kind: 'inward',
+        source: 'owner',
+      }),
+    ]);
+
+    const operationSync = syncLekaloOperations([], prepared.sync, preparedFolds.sync, {
+      pieces: importedPieces.map((piece) => ({
+        lineKey: piece.lineKey,
+        name: piece.name ?? '',
+      })),
+      aliases: importedAliases,
+      bomLines: [],
+      presses: [],
+      machines: [],
+      defaultSeamClass: '',
+    });
+    expect(operationSync.seamLinks).toEqual([
+      {
+        step: { historyKey: '01HROUNDTRIPOPERATION000000' },
+        seamKey: '01HROUNDTRIPSEAM0000000000',
+      },
+    ]);
+    expect(operationSync.operations[0]).toEqual(
+      expect.objectContaining({
+        operationType: 'TECH_CARD_OPERATION_TYPE_PRESS_OPEN',
+        work: 'press_open',
+        pressAction: 'TECH_CARD_PRESS_ACTION_UNKNOWN',
+        pressEquipment: 'TECH_CARD_PRESS_EQUIPMENT_IRON',
+        zone: 'TECH_CARD_GARMENT_ZONE_BACK',
+      }),
+    );
+    expect(operationSync.operations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          draft: true,
+          foldKeys: ['01HROUNDTRIPFOLD0000000000'],
+          operationType: 'TECH_CARD_OPERATION_TYPE_PRESS',
+          pressAction: 'TECH_CARD_PRESS_ACTION_PRESS_FLAT',
+          pressEquipment: 'TECH_CARD_PRESS_EQUIPMENT_IRON',
+        }),
+      ]),
+    );
+
+    const cardWithFold = {
+      ...importedCard,
+      pieceFolds: preparedFolds.sync.upsert.map(foldToWire),
+    } as unknown as common_TechCard;
+    const reopenedFolds = loadTechCardFolds(
+      reopened,
+      reopenedSource,
+      cardWithFold,
+      scopeKey,
+      preparedFolds.marks,
+    );
+    expect(reopenedFolds.issues).toEqual([]);
+    expect(reopenedFolds.marks).toEqual([
+      expect.objectContaining({
+        techCardFoldKey: '01HROUNDTRIPFOLD0000000000',
+        techCardFoldKind: 'inward',
+      }),
+    ]);
+    expect(
+      prepareTechCardFolds(reopened, reopenedSource, [], reopenedFolds.context).sync.delete,
+    ).toEqual(['01HROUNDTRIPFOLD0000000000']);
   });
 });

@@ -18,6 +18,7 @@ import { shirtWorkspaceIdentity, type ShirtFixture, type ShirtPoint } from './fi
 import { previewShirtSeamSpan, shirtConstructionFeatures } from './sewing';
 import { closestOnPolyline, signedArea } from 'lib/pattern-import/write/geom';
 import { clothFoldSchema, type ClothFold } from './cloth-fold';
+import type { FoldKind } from 'lib/folds';
 import {
   applyPointLineBindings, boundaryReferencePath, pointLineBindingsSchema,
   type PointLineBinding, type PointLineReference, type ReferencePath,
@@ -56,6 +57,8 @@ export type PatternMark = Readonly<{
   stitchMm?: number;
   clothFold?: ClothFold;
   foldGuide?: boolean;
+  techCardFoldKey?: string;
+  techCardFoldKind?: FoldKind;
   stitchFinish?: StitchFinish;
   tangentFractions?: readonly (ShirtPoint | null)[];
   incomingTangentFractions?: readonly (ShirtPoint | null)[];
@@ -391,6 +394,10 @@ export function readPatternMarks(fixture: ShirtFixture): readonly PatternMark[] 
         (mark.clothFold === undefined ||
           ((mark.mode === 'line' || mark.mode === 'curve') && clothFoldSchema.safeParse(mark.clothFold).success)) &&
         (mark.foldGuide === undefined || (mark.mode === 'line' && typeof mark.foldGuide === 'boolean')) &&
+        (mark.techCardFoldKey === undefined ||
+          (typeof mark.techCardFoldKey === 'string' && mark.techCardFoldKey.trim().length > 0)) &&
+        (mark.techCardFoldKind === undefined ||
+          ['inward', 'outward', 'pleat', 'pleat_l', 'pleat_r'].includes(mark.techCardFoldKind)) &&
         (mark.text === undefined || typeof mark.text === 'string') &&
         (mark.guideline === undefined || (mark.mode === 'line' && typeof mark.guideline === 'boolean')) &&
         (mark.beginsOnEdge === undefined || (typeof mark.beginsOnEdge === 'boolean' &&
