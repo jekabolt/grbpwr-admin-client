@@ -2258,14 +2258,20 @@ export function PatternsField({
         g.scope.key,
       );
       const reopen = patternProjectIsNewer(attached, current?.row.uploadedAt);
+      const binding = bindingForScope(g.scope);
       const search = lekaloEntrySearch({
         techCardId,
         cardName: cardName || styleNumber || 'tech card',
         scopeKey: g.scope.key,
+        ...binding,
+        isInterlining: g.scope.lines.some(
+          (line) => line.section === 'TECH_CARD_BOM_SECTION_INTERLINING',
+        ),
+        sections: [...new Set(g.scope.lines.map(({ section }) => section).filter(Boolean))],
         slotLabel: scopeLabel(g.scope),
         targetRowId: current ? sheetRowId(current.row) : undefined,
         sourceUrl: !reopen ? current?.row.url : undefined,
-        sourceName: !reopen && current ? fileNameOf(current.row) : undefined,
+        sourceName: current ? fileNameOf(current.row) : undefined,
         sourceUploadedAt: !reopen ? current?.row.uploadedAt : undefined,
         project: attached,
         openSource: !reopen && Boolean(current?.row.url),

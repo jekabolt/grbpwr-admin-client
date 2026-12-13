@@ -3,12 +3,14 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import type { common_TechCard } from 'api/proto-http/admin';
+import { NEST_DEFAULTS } from 'lib/nesting/types';
+import { parseSheets } from 'lib/nesting/worker/parse-files';
 import { readManifest } from 'lib/pattern-import/manifest';
 import { toWire } from 'lib/seams';
 
-import { makeShirtPatternDxf } from './export-pattern';
+import { makeShirtCardPatternDxf, makeShirtPatternDxf } from './export-pattern';
 import type { ShirtDxfSource } from './export-project';
-import { prepareLekaloShirtFixture, type ShirtFixture } from './fixture';
+import { prepareLekaloShirtFixture, readLekaloShirtCatalog, type ShirtFixture } from './fixture';
 import { applyShirtCustomSeams, seamSpanFromSide, type ShirtCustomSeam } from './sewing';
 import { loadTechCardSeams, prepareTechCardSeams } from './tech-card-seams';
 
@@ -84,6 +86,82 @@ function firstJoin(): ShirtCustomSeam {
 }
 
 describe('editor joins and card seams', () => {
+  it('round-trips every golden size and piece through the card completion DXF', async () => {
+    const exported = await makeShirtCardPatternDxf(fixture, source, {
+      techCardId: cardId,
+      scope: {
+        scopeKey: 'TECH_CARD_BOM_PURPOSE_CONTRAST',
+        fabricPurpose: 'TECH_CARD_BOM_PURPOSE_CONTRAST',
+        bomLineKey: '',
+        label: 'Contrast',
+        isInterlining: false,
+      },
+      fileName: 'SS27-014 contrast.dxf',
+    });
+    expect(exported).not.toBeNull();
+    if (!exported) throw new Error('Expected the golden sizes to export.');
+
+    const outputBytes = await exported.blob.arrayBuffer();
+    const reopened = await readLekaloShirtCatalog(outputBytes, exported.fileName);
+    expect(reopened.sourceSizeTokens).toEqual(fixture.sourceSizeTokens);
+    for (const token of fixture.sourceSizeTokens) {
+      const expected = [...fixture.gradeContours]
+        .filter(
+          ([identity, contours]) => fixture.ungradedIdentities.has(identity) || contours.has(token),
+        )
+        .map(([identity]) => identity)
+        .sort();
+      const actual = [...reopened.gradeContours]
+        .filter(
+          ([identity, contours]) =>
+            reopened.ungradedIdentities.has(identity) || contours.has(token),
+        )
+        .map(([identity]) => identity)
+        .sort();
+      expect(actual, token).toEqual(expected);
+    }
+
+    const manifest = readManifest(await exported.blob.text());
+    expect(manifest?.techCardId).toBe(cardId);
+    expect(manifest?.scope).toEqual({
+      fabricPurpose: 'TECH_CARD_BOM_PURPOSE_CONTRAST',
+      bomLineKey: '',
+    });
+    expect(manifest?.sizes.map(({ token }) => token)).toEqual(fixture.sourceSizeTokens);
+    expect(exported.fileName).toBe('SS27-014 contrast.dxf');
+
+    const cardRead = await parseSheets(
+      [{ name: exported.fileName, open: async () => outputBytes }],
+      { unit: 'auto', tol: NEST_DEFAULTS.tol, tolChain: NEST_DEFAULTS.tolChain },
+    );
+    expect(cardRead.failedFiles).toBe(0);
+    expect(cardRead.manifestDistrust).toEqual([null]);
+  }, 120_000);
+
+  it('refuses card completion when an editor piece cannot be exported in every source size', async () => {
+    const omitted = fixture.tableProjection.pieces[0]?.pieceId;
+    const incomplete = {
+      ...fixture,
+      tableProjection: {
+        ...fixture.tableProjection,
+        pieces: fixture.tableProjection.pieces.filter(({ pieceId }) => pieceId !== omitted),
+      },
+    };
+    expect(
+      await makeShirtCardPatternDxf(incomplete, source, {
+        techCardId: cardId,
+        scope: {
+          scopeKey,
+          fabricPurpose: scopeKey,
+          bomLineKey: '',
+          label: 'Main fabric',
+          isInterlining: false,
+        },
+        fileName: 'test.dxf',
+      }),
+    ).toBeNull();
+  });
+
   it('maps the golden DXF by scoped aliases and round-trips the saved card row', () => {
     const join = firstJoin();
     const empty = loadTechCardSeams(fixture, source, cardOf(), scopeKey, []);

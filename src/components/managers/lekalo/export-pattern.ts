@@ -3,9 +3,11 @@ import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/le
 import { PURPOSE, purposeWord, scopedSpec } from 'lib/pattern-import/fabrics/scope';
 import { shirtPatternSlots } from './pattern-slots';
 import { drawingFromDxf } from 'components/managers/lekalo/vendor/lib/pattern-export/drawing';
+import { writeAndGate } from 'lib/pattern-import/gate';
 import { writeDxfDetailed } from 'lib/pattern-import/write';
 import { applyAffine, areaOf, bboxOf } from 'lib/pattern-import/write/geom';
-import type { WriteJob } from 'lib/pattern-import/types';
+import type { DraftScopeTarget, PieceSpec, WriteJob } from 'lib/pattern-import/types';
+import { cardRules } from 'lib/pattern-import/worker/card-rules';
 import { SHIRT_SCOPE, type ShirtFixture, type ShirtPoint } from './fixture';
 import { buttonCatalog, buttonFinishDetails, underbuttonLabel } from './button-finishing';
 import { fastenerPoint } from './fasteners';
@@ -205,6 +207,162 @@ export function makeShirtPatternDxf(
       type: 'application/dxf',
     }),
     fileName: `lekalo-shirt-${fixture.projection.sizeToken}-pattern.dxf`,
+  };
+}
+
+export type ShirtCardPatternDxfOptions = Readonly<{
+  techCardId: number;
+  scope: DraftScopeTarget;
+  fileName: string;
+}>;
+
+function inCardScope(piece: PieceSpec, scope: DraftScopeTarget): PieceSpec {
+  return {
+    ...piece,
+    fabrics: [...new Set([scope.scopeKey, scope.fabricPurpose, scope.bomLineKey].filter(Boolean))],
+  };
+}
+
+function sameStrings(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  return left.size === right.size && [...left].every((value) => right.has(value));
+}
+
+function shirtCardPatternWriteJob(
+  fixture: ShirtFixture,
+  source: ShirtDxfSource,
+  options: ShirtCardPatternDxfOptions,
+): WriteJob | null {
+  const base = shirtPatternWriteJob(fixture, source, options.techCardId);
+  const pieces = base.pieces.map((piece) => inCardScope(piece, options.scope));
+  const sourceTokens = [...new Set(fixture.sourceSizeTokens)];
+  if (!sourceTokens.length) {
+    return {
+      ...base,
+      scope: options.scope,
+      pieces: pieces.map((piece) => ({
+        ...piece,
+        ungraded: fixture.ungradedIdentities.has(piece.identity),
+      })),
+    };
+  }
+
+  const sourceIdentities = new Set<string>();
+  for (const [identity, contours] of fixture.gradeContours) {
+    if (
+      fixture.ungradedIdentities.has(identity) ||
+      sourceTokens.some((token) => contours.has(token))
+    )
+      sourceIdentities.add(identity);
+  }
+  const currentIdentities = new Set(pieces.map(({ identity }) => identity));
+  if (!sameStrings(sourceIdentities, currentIdentities)) return null;
+
+  const sizes = sourceTokens.map((token, rank) => ({
+    token,
+    name: token,
+    sizeId: rank + 1,
+    sourceLabel: token,
+    rank,
+  }));
+  const currentToken = fixture.projection.sizeToken;
+  let complete = true;
+  const gradedPieces = pieces.map((piece) => {
+    const sample = piece.sizes[0];
+    const contours = fixture.gradeContours.get(piece.identity);
+    if (!sample || !contours) {
+      complete = false;
+      return piece;
+    }
+    if (fixture.ungradedIdentities.has(piece.identity)) {
+      const size = sizes.find(({ token }) => token === currentToken) ?? sizes[0];
+      if (!size) {
+        complete = false;
+        return piece;
+      }
+      return {
+        ...piece,
+        ungraded: true,
+        sizes: [{ ...sample, rank: size.rank, sizeToken: size.token, sizeId: size.sizeId }],
+      };
+    }
+    const pieceSizes = sizes.flatMap(({ token, sizeId, rank }) => {
+      const sourceCut = contours.get(token);
+      if (!sourceCut || sourceCut.length < 3) return [];
+      if (token === currentToken) return [{ ...sample, rank, sizeToken: token, sizeId }];
+      return [
+        {
+          ...sample,
+          rank,
+          sizeToken: token,
+          sizeId,
+          cut: [...sourceCut],
+          seam: null,
+          grain: null,
+          fold: null,
+          notches: [],
+          drills: [],
+          internal: [],
+          pointMarks: undefined,
+          textMarks: undefined,
+          offset: null,
+          walls: [],
+          bbox: bboxOf(sourceCut),
+          areaMm2: Math.abs(areaOf(sourceCut)),
+        },
+      ];
+    });
+    return { ...piece, ungraded: false, sizes: pieceSizes };
+  });
+
+  const expectedBySize = new Map(
+    sourceTokens.map((token) => [
+      token,
+      new Set(
+        [...fixture.gradeContours]
+          .filter(
+            ([identity, contours]) =>
+              fixture.ungradedIdentities.has(identity) || contours.has(token),
+          )
+          .map(([identity]) => identity),
+      ),
+    ]),
+  );
+  for (const token of sourceTokens) {
+    const written = new Set(
+      gradedPieces
+        .filter(
+          (piece) => piece.ungraded || piece.sizes.some(({ sizeToken }) => sizeToken === token),
+        )
+        .map(({ identity }) => identity),
+    );
+    if (!sameStrings(expectedBySize.get(token) ?? new Set(), written)) complete = false;
+  }
+  if (!complete) return null;
+  return { ...base, scope: options.scope, sizes, pieces: gradedPieces };
+}
+
+/** A card completion is lossless by size or refused before a file can be staged for upload. */
+export async function makeShirtCardPatternDxf(
+  fixture: ShirtFixture,
+  source: ShirtDxfSource,
+  options: ShirtCardPatternDxfOptions,
+): Promise<{ blob: Blob; fileName: string } | null> {
+  const job = shirtCardPatternWriteJob(fixture, source, options);
+  if (!job) return null;
+  const { dxfText, report } = await writeAndGate(job, {
+    rules: cardRules,
+    sizeTokens: new Set(job.sizes.map(({ token }) => token)),
+  });
+  if (!report.passed)
+    throw new Error(
+      report.checks
+        .filter(({ ok, severity }) => !ok && severity === 'block')
+        .map(({ note }) => note)
+        .join('; ') || 'Pattern export gate failed.',
+    );
+  return {
+    blob: new Blob([dxfText], { type: 'application/dxf' }),
+    fileName: /\.dxf$/i.test(options.fileName) ? options.fileName : `${options.fileName}.dxf`,
   };
 }
 

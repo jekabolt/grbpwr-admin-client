@@ -54,6 +54,8 @@ export async function readShirtPatternSource(files: PatternSourceFiles, size?: s
     return {
       fixture: scoped({
         ...base,
+        sourceSizeTokens: graded.sourceSizeTokens,
+        ungradedIdentities: graded.ungradedIdentities,
         sizeOptions: graded.sizeOptions,
         gradeDimensions: graded.gradeDimensions,
         gradeContours: graded.gradeContours,

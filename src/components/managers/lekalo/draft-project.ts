@@ -61,6 +61,8 @@ export async function readShirtDraftProject(
       canonicalShirt: false,
       gradedShirt: false,
       exactShirtSource: false,
+      sourceSizeTokens: [project.size],
+      ungradedIdentities: new Set(),
       sizeOptions: [project.size],
       gradeDimensions: new Map(),
       gradeContours: new Map(),

@@ -152,6 +152,10 @@ export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: stri
     { sagittaMm: 0.05, keepFills: true },
   );
   const segmentation = segmentDxf(source);
+  const sourceSizeTokens = segmentation.sizes.map(({ token }) => token);
+  const ungradedIdentities = new Set(
+    segmentation.pieces.filter(({ cut, uni }) => !!cut && uni).map(({ identity }) => identity),
+  );
   const sizeOptions = segmentation.sizes
     .map(({ token }) => token)
     .filter((token) => segmentation.pieces.some(({ size, cut }) => token === size && cut));
@@ -196,8 +200,9 @@ export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: stri
       gradedFusingSources.set(native.identity, sizes);
     }
   }
-  return { fileId: source.doc.file.id, sha256: source.doc.file.sha256, segmentation, sizeOptions,
-    gradeDimensions, gradeContours, authoredPieces, gradedFusingSources };
+  return { fileId: source.doc.file.id, sha256: source.doc.file.sha256, segmentation,
+    sourceSizeTokens, ungradedIdentities, sizeOptions, gradeDimensions, gradeContours,
+    authoredPieces, gradedFusingSources };
 }
 
 export async function prepareLekaloShirtFixture(bytes: ArrayBuffer, fileName?: string, selectedSize?: string) {
@@ -211,8 +216,8 @@ export function shirtFixtureFromCatalog(
   selectedSize?: string,
   rulSourceSha256?: string,
 ) {
-  const { fileId, sha256, segmentation, sizeOptions, gradeDimensions, gradeContours,
-    authoredPieces, gradedFusingSources } = catalog;
+  const { fileId, sha256, segmentation, sourceSizeTokens, ungradedIdentities, sizeOptions,
+    gradeDimensions, gradeContours, authoredPieces, gradedFusingSources } = catalog;
   const exactShirtSource = sha256 === assembly.sha256;
   const canonicalShirt = exactShirtSource && (!selectedSize || selectedSize === assembly.size);
   if (!fileName && !exactShirtSource)
@@ -461,6 +466,8 @@ export function shirtFixtureFromCatalog(
     canonicalShirt,
     gradedShirt,
     exactShirtSource,
+    sourceSizeTokens,
+    ungradedIdentities,
     sizeOptions,
     gradeDimensions,
     gradeContours,

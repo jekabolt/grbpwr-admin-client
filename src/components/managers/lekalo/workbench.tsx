@@ -77,7 +77,11 @@ import { ShirtArtworkCutPrint, ShirtArtworkPanel } from './artwork-panel';
 import { restoreShirtArtwork, useShirtArtwork } from './artwork-storage';
 import { ShirtExportMenu } from './export-menu';
 import type { ShirtExportTarget } from './export-readiness';
-import { makeShirtPatternDxf, shirtPatternWriteJob } from './export-pattern';
+import {
+  makeShirtCardPatternDxf,
+  makeShirtPatternDxf,
+  shirtPatternWriteJob,
+} from './export-pattern';
 import { makeShirtProjectDownload, readShirtProjectArchive, type ShirtDxfSource, type ShirtProjectState } from './export-project';
 import {
   displayPatternProjectTitle,
@@ -89,6 +93,8 @@ import {
   techCardPatternProjectTitle,
 } from './project-store';
 import {
+  lekaloDoneFileName,
+  lekaloEntryScope,
   readLekaloTechCardEntry,
   stageLekaloDone,
   takeLekaloImport,
@@ -3168,11 +3174,28 @@ function ShirtWorkbench({
       ...project,
       editable: { ...project.editable, seams: prepared.seams },
     };
+    let exported: NonNullable<Awaited<ReturnType<typeof makeShirtCardPatternDxf>>>;
+    try {
+      const candidate = await makeShirtCardPatternDxf(fixture, source, {
+        techCardId: techCardEntry.techCardId,
+        scope: lekaloEntryScope(techCardEntry),
+        fileName: lekaloDoneFileName(techCardEntry),
+      });
+      if (!candidate) {
+        setError(true);
+        setMessage('sizes missing');
+        return;
+      }
+      exported = candidate;
+    } catch {
+      setError(true);
+      setMessage('export failed');
+      return;
+    }
     setCustomSeams(prepared.seams);
     const saved = await saveServerProject(false, undefined, nextProject);
     if (!saved) return;
     try {
-      const exported = makeShirtPatternDxf(fixture, source, techCardEntry.techCardId);
       const file = new File([exported.blob], exported.fileName, { type: 'application/dxf' });
       const done = stageLekaloDone({
         techCardId: techCardEntry.techCardId,
