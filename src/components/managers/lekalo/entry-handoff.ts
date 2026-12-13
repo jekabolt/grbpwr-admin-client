@@ -1,4 +1,5 @@
 import type { PatternProject } from 'api/proto-http/admin';
+import type { LekaloSeamSync } from './tech-card-seams';
 
 export type LekaloTechCardEntry = {
   techCardId: number;
@@ -19,6 +20,7 @@ export type LekaloDone = {
   targetRowId?: string;
   file: File;
   project: PatternProject;
+  seamSync: LekaloSeamSync;
 };
 
 const imports = new Map<string, File>();

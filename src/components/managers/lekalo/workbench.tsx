@@ -263,6 +263,11 @@ import {
   type ShirtCustomSeam,
 } from './sewing';
 import {
+  loadTechCardSeams,
+  prepareTechCardSeams,
+  type TechCardSeamContext,
+} from './tech-card-seams';
+import {
   readSurfaceMeasurements,
   shirtSurfaceDistanceMm,
   surfaceMeasurementsKey,
@@ -823,6 +828,7 @@ function ShirtWorkbench({
   const hiddenPieceIds = useMemo(() => new Set(Object.keys(pieceEdits)
     .filter((id) => pieceEdits[id]?.hiddenIn3d)), [pieceEdits]);
   const [customSeams, setCustomSeams] = useState(initialConstruction.seams);
+  const [techCardSeamContext, setTechCardSeamContext] = useState<TechCardSeamContext>();
   const [requestedSkips, setRequestedSkips] = useState(() => readSkippedSeamIds(initialFixture));
   const [symmetryFeedback, setSymmetryFeedback] = useState<{ pieceId: string; text: string; error?: true }>();
   const symmetrySummary = useRef<HTMLElement>(null);
@@ -3058,12 +3064,16 @@ function ShirtWorkbench({
     navigate(`${ROUTES.lekalo}?${params.toString()}`, { replace: true });
   }
 
-  async function saveServerProject(asNew = false, title?: string) {
+  async function saveServerProject(
+    asNew = false,
+    title?: string,
+    snapshot: ShirtProjectState = project,
+  ) {
     setServerState('saving');
     setError(false);
     setMessage('');
     try {
-      const archive = await makeShirtProjectDownload(fixture, source, project);
+      const archive = await makeShirtProjectDownload(fixture, source, snapshot);
       const saved = await savePatternProjectArchive(adminService, {
         archive: archive.blob,
         title: techCardEntry
@@ -3132,10 +3142,37 @@ function ShirtWorkbench({
 
   async function finishTechCardPattern() {
     if (!techCardEntry) return;
-    const saved = await saveServerProject(false);
+    if (!techCardSeamContext || techCardSeamContext.techCardId !== techCardEntry.techCardId) {
+      setError(true);
+      setMessage('seams unavailable');
+      return;
+    }
+    const prepared = prepareTechCardSeams(
+      fixture,
+      source,
+      customSeams,
+      techCardSeamContext,
+    );
+    if (prepared.issues.length) {
+      console.error('Lekalo seams not mapped', prepared.issues);
+      setError(true);
+      setMessage('seams not mapped');
+      return;
+    }
+    if (!project.editable) {
+      setError(true);
+      setMessage('project unavailable');
+      return;
+    }
+    const nextProject: ShirtProjectState = {
+      ...project,
+      editable: { ...project.editable, seams: prepared.seams },
+    };
+    setCustomSeams(prepared.seams);
+    const saved = await saveServerProject(false, undefined, nextProject);
     if (!saved) return;
     try {
-      const exported = makeShirtPatternDxf(fixture, source);
+      const exported = makeShirtPatternDxf(fixture, source, techCardEntry.techCardId);
       const file = new File([exported.blob], exported.fileName, { type: 'application/dxf' });
       const done = stageLekaloDone({
         techCardId: techCardEntry.techCardId,
@@ -3143,6 +3180,7 @@ function ShirtWorkbench({
         targetRowId: techCardEntry.targetRowId,
         file,
         project: saved,
+        seamSync: prepared.sync,
       });
       const params = new URLSearchParams({ tab: 'patterns', lekaloDone: done });
       navigate(
@@ -7863,7 +7901,38 @@ function ShirtWorkbench({
         ];
         for (const [key, value] of entries) if (value !== undefined) localStorage.setItem(key, JSON.stringify(value));
       }
-      const construction = readShirtConstructionEdits(applyShirtPieceEdits(replacement, edits));
+      const edited = applyShirtPieceEdits(replacement, edits);
+      const construction = readShirtConstructionEdits(edited);
+      let restoredSeams = construction.seams;
+      let seamMessage = '';
+      if (techCardEntry) {
+        try {
+          const response = await adminService.GetTechCard({
+            id: techCardEntry.techCardId,
+            vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
+          });
+          if (!response.techCard) throw new Error('card unavailable');
+          const loaded = loadTechCardSeams(
+            edited,
+            loadedSource,
+            response.techCard,
+            techCardEntry.scopeKey,
+            construction.seams,
+          );
+          restoredSeams = loaded.seams;
+          setTechCardSeamContext(loaded.context);
+          if (loaded.issues.length) {
+            console.error('Lekalo card seams not mapped', loaded.issues);
+            seamMessage = 'seams not mapped';
+          }
+        } catch (reason) {
+          console.error('Lekalo card seams unavailable', reason);
+          setTechCardSeamContext(undefined);
+          seamMessage = 'seams unavailable';
+        }
+      } else setTechCardSeamContext(undefined);
       await writeActivePatternSource(
         isShirtDraftProject(next) ? next : { ...next, size: imported.projection.sizeToken },
       );
@@ -7879,7 +7948,7 @@ function ShirtWorkbench({
       draftPoint.reset();
       canvasSpecs.begin();
       setPieceEdits(edits);
-      setCustomSeams(construction.seams);
+      setCustomSeams(restoredSeams);
       setRequestedSkips(readSkippedSeamIds(imported));
       setSewingMode(undefined);
       setMarkMode(undefined);
@@ -7909,7 +7978,8 @@ function ShirtWorkbench({
       setSeamMode('none');
       draft.clear();
       designHistory.clear();
-      setMessage('');
+      setError(Boolean(seamMessage));
+      setMessage(seamMessage);
       return true;
     } catch (reason) {
       setError(true);

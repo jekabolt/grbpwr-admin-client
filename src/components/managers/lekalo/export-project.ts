@@ -160,6 +160,9 @@ const editableSchema = z.object({
   seams: z.array(z.object({
     id: identifier, name: identifier, direction: z.enum(['same', 'reversed']),
     operationNumber: z.number().int().positive().optional(),
+    techCardSeamKey: identifier.optional(),
+    techCardOperationNumber: z.number().int().positive().optional(),
+    techCardOperationHistoryKey: identifier.optional(),
     a: customSpan, b: customSpan, aTail: z.array(customSpan).max(15).optional(), bTail: z.array(customSpan).max(15).optional(),
     preserveBaseGeometry: z.literal(true).optional(), replaceBaseSpans: z.literal(true).optional(), symmetryPeer: identifier.optional(), stitchOn: z.enum(['sewing', 'cut']).optional(),
     notchSections: z.literal(true).optional(), proportional: z.literal(true).optional(),

@@ -27,6 +27,9 @@ export type ShirtCustomSeam = Readonly<{
   id: string;
   name: string;
   operationNumber?: number;
+  techCardSeamKey?: string;
+  techCardOperationNumber?: number;
+  techCardOperationHistoryKey?: string;
   direction: 'same' | 'reversed';
   stitchOn?: 'sewing' | 'cut';
   notchSections?: true;

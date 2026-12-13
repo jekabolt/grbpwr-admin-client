@@ -37,12 +37,16 @@ function writeButtonNotes(fixture: ShirtFixture) {
   return notes;
 }
 
-export function shirtPatternWriteJob(fixture: ShirtFixture, source: ShirtDxfSource): WriteJob {
+export function shirtPatternWriteJob(
+  fixture: ShirtFixture,
+  source: ShirtDxfSource,
+  techCardId = 920050,
+): WriteJob {
   const size = fixture.projection.sizeToken;
   const logoBands = logoWaistbands(fixture.authoredPatternMarks ?? []);
   const buttonNotes = writeButtonNotes(fixture);
   return {
-    techCardId: 920050,
+    techCardId,
     scope: {
       scopeKey: SHIRT_SCOPE,
       fabricPurpose: SHIRT_SCOPE,
@@ -191,9 +195,13 @@ export function makeShirtSlotDxfs(fixture: ShirtFixture, source: ShirtDxfSource)
   });
 }
 
-export function makeShirtPatternDxf(fixture: ShirtFixture, source: ShirtDxfSource) {
+export function makeShirtPatternDxf(
+  fixture: ShirtFixture,
+  source: ShirtDxfSource,
+  techCardId?: number,
+) {
   return {
-    blob: new Blob([writeDxfDetailed(shirtPatternWriteJob(fixture, source)).dxfText], {
+    blob: new Blob([writeDxfDetailed(shirtPatternWriteJob(fixture, source, techCardId)).dxfText], {
       type: 'application/dxf',
     }),
     fileName: `lekalo-shirt-${fixture.projection.sizeToken}-pattern.dxf`,

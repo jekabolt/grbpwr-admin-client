@@ -2280,6 +2280,69 @@ export function PatternsField({
     if (!techCardId || done.techCardId !== techCardId) return;
     const uploaded = await directUpload(done.scopeKey, done.file, undefined, done.targetRowId);
     if (!uploaded) return;
+    const sync = done.seamSync;
+    if (sync.upsert.length || sync.delete.length) {
+      const operations = [
+        ...((getValues('operations') ?? []) as NonNullable<TechCardFormData['operations']>),
+      ];
+      let added = false;
+      const links: Array<{ step: { historyKey: string }; seamKey: string }> = [];
+      for (const join of sync.operations) {
+        let operation = operations.find((candidate) =>
+          (candidate.seamKeys ?? []).includes(join.seamKey),
+        );
+        if (!operation && join.operationNumber)
+          operation = operations.find(
+            (candidate) => candidate.operationNumber === join.operationNumber,
+          );
+        if (!operation)
+          operation = operations.find(
+            (candidate) => candidate.historyKey === join.operationHistoryKey,
+          );
+        if (!operation) {
+          const { rowFromStep } = await import('./operations-field');
+          const park = getValues('construction.equipmentDefaults');
+          operation = {
+            ...rowFromStep(
+              {
+                inputs: [...new Set(join.pieceLineKeys)],
+                outputUnitKey: '',
+                outputUnitName: '',
+                operationType: 'MACHINE',
+                zone: 'OTHER',
+                seams: [],
+                confidence: 1,
+                reason: 'editor join',
+                source: 'geometry',
+              },
+              {
+                machines: park?.machines ?? [],
+                presses: park?.presses ?? [],
+                defaultSeamClass: getValues('construction.defaultSeamClass') ?? '',
+                bomLines: getValues('bomItems') ?? [],
+              },
+            ),
+            historyKey: join.operationHistoryKey,
+          };
+          operations.push(operation);
+          added = true;
+        }
+        links.push({ step: { historyKey: operation.historyKey! }, seamKey: join.seamKey });
+      }
+      if (added) setValue('operations', operations, { shouldDirty: true });
+      const changed = await runSeamChange(
+        techCardId,
+        { upsert: sync.upsert, delete: sync.delete, link: links },
+        { verb: 'pattern seams', quiet: true },
+        { call: (request) => adminService.ChangeTechCardSeams(request) },
+      );
+      if (!changed.ok) {
+        console.error('Lekalo seams not saved', changed.why);
+        useSnackBarStore.getState().showMessage('seams not saved', 'error');
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: techCardKeys.detail(techCardId) });
+    }
     try {
       await attachPatternProject(adminService, done.project, techCardId);
       await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
