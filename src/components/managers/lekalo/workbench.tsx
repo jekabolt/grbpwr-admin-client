@@ -9,7 +9,12 @@ import { BezierCurveIcon } from 'components/managers/lekalo/vendor/ui/icons/bezi
 import { ConfirmationModal } from 'components/managers/lekalo/vendor/ui/components/confirmation-modal';
 import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
 
-import type { common_BodyMeasurementName, common_Model } from 'api/proto-http/admin';
+import type { common_BodyMeasurementName, common_Model, PatternProject } from 'api/proto-http/admin';
+import { adminService } from 'api/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import { ROUTES } from 'constants/routes';
+import { fetchMediaBlob } from 'lib/features/media-blob';
 import type { ModelDisplayedTriangleBodyOwnedInputV1 } from 'components/cloth-simulation-spike/model-displayed-triangle-body-input-v1';
 import {
   SAVED_GENERIC_OBSERVED_SOURCE_GEOMETRY_CONVENTION_V1,
@@ -72,8 +77,22 @@ import { ShirtArtworkCutPrint, ShirtArtworkPanel } from './artwork-panel';
 import { restoreShirtArtwork, useShirtArtwork } from './artwork-storage';
 import { ShirtExportMenu } from './export-menu';
 import type { ShirtExportTarget } from './export-readiness';
-import { shirtPatternWriteJob } from './export-pattern';
-import { readShirtProjectArchive, type ShirtDxfSource, type ShirtProjectState } from './export-project';
+import { makeShirtPatternDxf, shirtPatternWriteJob } from './export-pattern';
+import { makeShirtProjectDownload, readShirtProjectArchive, type ShirtDxfSource, type ShirtProjectState } from './export-project';
+import {
+  displayPatternProjectTitle,
+  getPatternProjectArchive,
+  listPatternProjects,
+  patternProjectKeys,
+  PatternProjectConflictError,
+  savePatternProjectArchive,
+  techCardPatternProjectTitle,
+} from './project-store';
+import {
+  readLekaloTechCardEntry,
+  stageLekaloDone,
+  takeLekaloImport,
+} from './entry-handoff';
 import {
   playLocalShirtFitting,
   SHIRT_NATIVE_FITTING_AVAILABLE,
@@ -782,6 +801,10 @@ function ShirtWorkbench({
   document: ActivePatternSource;
   construction: ReturnType<typeof readShirtConstructionEdits>;
 }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const entryParams = useRef(new URLSearchParams(window.location.search));
+  const techCardEntry = useRef(readLekaloTechCardEntry(entryParams.current)).current;
   const [sourceFixture, setSourceFixture] = useState(initialFixture);
   const designHistory = useShirtDesignHistory();
   const [workspacePattern, setWorkspacePattern] = useState(() =>
@@ -1712,6 +1735,16 @@ function ShirtWorkbench({
   const [newProjectFields, setNewProjectFields] = useState<{ name: string; size: string }>();
   const [projectChoices, setProjectChoices] = useState<ShirtDraftProject[]>();
   const [projectChoice, setProjectChoice] = useState('');
+  const [serverProjectChoices, setServerProjectChoices] = useState<PatternProject[]>();
+  const [serverProjectChoice, setServerProjectChoice] = useState('');
+  const [saveAsTitle, setSaveAsTitle] = useState<string>();
+  const [remoteProject, setRemoteProject] = useState<PatternProject | undefined>(
+    techCardEntry?.project,
+  );
+  const [serverState, setServerState] = useState<
+    'idle' | 'saving' | 'saved' | 'conflict'
+  >('idle');
+  const entryOpened = useRef(false);
   const rulInputRef = useRef<HTMLInputElement>(null);
   const archiveInputRef = useRef<HTMLInputElement>(null);
   const [colorways, setColorways] = useState(() => restoreColorways(fixture));
@@ -3013,6 +3046,146 @@ function ShirtWorkbench({
   const designName =
     draftProject?.name ??
     (fixture.exactShirtSource ? 'Shirt' : source.fileName.replace(/\.dxf$/i, ''));
+
+  function setProjectAddress(saved: PatternProject) {
+    const params = new URLSearchParams(window.location.search);
+    params.set('project', saved.id ?? '');
+    params.set('projectLock', String(saved.lockVersion ?? 0));
+    params.set('projectTitle', saved.title ?? '');
+    ['entry', 'new', 'import', 'openSource', 'source', 'sourceName', 'sourceAt'].forEach((key) =>
+      params.delete(key),
+    );
+    navigate(`${ROUTES.lekalo}?${params.toString()}`, { replace: true });
+  }
+
+  async function saveServerProject(asNew = false, title?: string) {
+    setServerState('saving');
+    setError(false);
+    setMessage('');
+    try {
+      const archive = await makeShirtProjectDownload(fixture, source, project);
+      const saved = await savePatternProjectArchive(adminService, {
+        archive: archive.blob,
+        title: techCardEntry
+          ? techCardPatternProjectTitle(
+              techCardEntry.cardName,
+              techCardEntry.slotLabel,
+              techCardEntry.scopeKey,
+            )
+          : title?.trim() ||
+            (remoteProject
+              ? displayPatternProjectTitle(remoteProject.title)
+              : designName),
+        project: asNew ? undefined : remoteProject,
+        techCardId: asNew ? 0 : remoteProject?.techCardId,
+      });
+      setRemoteProject(saved);
+      setServerState('saved');
+      setProjectAddress(saved);
+      await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
+      return saved;
+    } catch (reason) {
+      if (reason instanceof PatternProjectConflictError) {
+        setServerState('conflict');
+        setError(true);
+        setMessage('project changed');
+      } else {
+        setServerState('idle');
+        setError(true);
+        setMessage('save failed');
+      }
+      return undefined;
+    }
+  }
+
+  async function openRemoteProject(id: string) {
+    setImporting(true);
+    setError(false);
+    setMessage('');
+    try {
+      const stored = await getPatternProjectArchive(adminService, id);
+      const archive = await readShirtProjectArchive(stored.archive);
+      if (!(await openDocument(archive.document, archive))) return false;
+      setRemoteProject(stored.project);
+      setServerState('idle');
+      setProjectAddress(stored.project);
+      return true;
+    } catch {
+      setError(true);
+      setMessage('open failed');
+      return false;
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function showServerProjects() {
+    try {
+      const choices = await listPatternProjects(adminService, { limit: 100 });
+      setServerProjectChoices(choices);
+      setServerProjectChoice(choices.find(({ id }) => id !== remoteProject?.id)?.id ?? '');
+    } catch {
+      setError(true);
+      setMessage('open failed');
+    }
+  }
+
+  async function finishTechCardPattern() {
+    if (!techCardEntry) return;
+    const saved = await saveServerProject(false);
+    if (!saved) return;
+    try {
+      const exported = makeShirtPatternDxf(fixture, source);
+      const file = new File([exported.blob], exported.fileName, { type: 'application/dxf' });
+      const done = stageLekaloDone({
+        techCardId: techCardEntry.techCardId,
+        scopeKey: techCardEntry.scopeKey,
+        targetRowId: techCardEntry.targetRowId,
+        file,
+        project: saved,
+      });
+      const params = new URLSearchParams({ tab: 'patterns', lekaloDone: done });
+      navigate(
+        `${ROUTES.singleTechCard.replace(':id', String(techCardEntry.techCardId))}?${params}`,
+      );
+    } catch {
+      setError(true);
+      setMessage('export failed');
+    }
+  }
+
+  useEffect(() => {
+    if (entryOpened.current) return;
+    entryOpened.current = true;
+    const params = entryParams.current;
+    const staged = params.get('entry');
+    const projectId = params.get('project');
+    void (async () => {
+      if (staged) {
+        const file = takeLekaloImport(staged);
+        if (file) await openDocument({ file });
+        return;
+      }
+      if (techCardEntry?.openSource && techCardEntry.sourceUrl) {
+        try {
+          const blob = await fetchMediaBlob(techCardEntry.sourceUrl);
+          const file = new File([blob], techCardEntry.sourceName || 'pattern.dxf', {
+            type: 'application/dxf',
+          });
+          await openDocument({ file });
+        } catch {
+          setError(true);
+          setMessage('open failed');
+        }
+        return;
+      }
+      if (projectId) {
+        await openRemoteProject(projectId);
+        return;
+      }
+      if (params.get('import') === '1') requestAnimationFrame(() => inputRef.current?.click());
+    })();
+  }, []);
 
   const fittingContext = useMemo(() => JSON.stringify({
     workspace: shirtWorkspaceIdentity(fixture), placements: draft.placements ?? placement,
@@ -7737,9 +7910,11 @@ function ShirtWorkbench({
       draft.clear();
       designHistory.clear();
       setMessage('');
+      return true;
     } catch (reason) {
       setError(true);
       setMessage(reason instanceof Error ? reason.message : String(reason));
+      return false;
     } finally {
       setImporting(false);
     }
@@ -10424,6 +10599,66 @@ function ShirtWorkbench({
           )}
         </ConfirmationModal>
       )}
+      {serverProjectChoices && (
+        <ConfirmationModal
+          open
+          title='open'
+          confirmLabel='open'
+          confirmDisabled={!serverProjectChoice}
+          onCancel={() => setServerProjectChoices(undefined)}
+          onOpenChange={(open) => {
+            if (!open) setServerProjectChoices(undefined);
+          }}
+          onConfirm={() => {
+            if (serverProjectChoice) void openRemoteProject(serverProjectChoice);
+            setServerProjectChoices(undefined);
+          }}
+        >
+          {serverProjectChoices.length ? (
+            <Select
+              name='server-project'
+              placeholder='choose project'
+              value={serverProjectChoice || undefined}
+              onValueChange={setServerProjectChoice}
+              items={serverProjectChoices.flatMap((choice) =>
+                choice.id
+                  ? [{ value: choice.id, label: displayPatternProjectTitle(choice.title) }]
+                  : [],
+              )}
+            />
+          ) : (
+            <Text component='p' size='micro'>
+              no projects
+            </Text>
+          )}
+        </ConfirmationModal>
+      )}
+      {saveAsTitle !== undefined && (
+        <ConfirmationModal
+          open
+          title='save as'
+          confirmLabel='save'
+          confirmDisabled={!saveAsTitle.trim()}
+          onCancel={() => setSaveAsTitle(undefined)}
+          onOpenChange={(open) => {
+            if (!open) setSaveAsTitle(undefined);
+          }}
+          onConfirm={() => {
+            if (saveAsTitle.trim()) void saveServerProject(true, saveAsTitle);
+            setSaveAsTitle(undefined);
+          }}
+        >
+          <label className='grid gap-1 text-micro'>
+            project name
+            <Input
+              autoFocus
+              value={saveAsTitle}
+              maxLength={255}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => setSaveAsTitle(event.target.value)}
+            />
+          </label>
+        </ConfirmationModal>
+      )}
       {referenceFields && (
         <ConfirmationModal
           open
@@ -11081,12 +11316,47 @@ function ShirtWorkbench({
         workspaceHeader={{
           left: (
             <>
-              <Text component='h1' size='control' className='font-bold'>
-                {designName} · {fixture.projection.sizeToken}
-              </Text>
+              {techCardEntry ? (
+                <Button
+                  type='button'
+                  size='xs'
+                  variant='underline'
+                  onClick={() =>
+                    navigate(
+                      `${ROUTES.singleTechCard.replace(':id', String(techCardEntry.techCardId))}?tab=patterns`,
+                    )
+                  }
+                >
+                  {techCardEntry.cardName} · {techCardEntry.slotLabel}
+                </Button>
+              ) : (
+                <Text component='h1' size='control' className='font-bold'>
+                  {designName} · {fixture.projection.sizeToken}
+                </Text>
+              )}
               <CadWorkbenchFittingActionsV1
                 part='file'
                 file={[
+                  {
+                    label: 'save',
+                    run: () => void saveServerProject(false),
+                    disabled: importing || running || serverState === 'saving',
+                  },
+                  ...(techCardEntry
+                    ? []
+                    : [
+                        {
+                          label: 'save as',
+                          run: () =>
+                            setSaveAsTitle(displayPatternProjectTitle(remoteProject?.title)),
+                          disabled: importing || running || serverState === 'saving',
+                        },
+                      ]),
+                  {
+                    label: 'open',
+                    run: () => void showServerProjects(),
+                    disabled: importing || running || draft.dirty,
+                  },
                   {
                     label: 'New project',
                     run: () => setNewProjectFields({ name: 'Untitled', size: 'M' }),
@@ -11167,6 +11437,26 @@ function ShirtWorkbench({
           ),
           right: (
             <>
+              {serverState === 'saved' && (
+                <Text component='span' size='micro' variant='label'>
+                  saved
+                </Text>
+              )}
+              {serverState === 'saving' && (
+                <Text component='span' size='micro' variant='label'>
+                  saving
+                </Text>
+              )}
+              {serverState === 'conflict' && remoteProject?.id && (
+                <Button
+                  type='button'
+                  size='xs'
+                  variant='underline'
+                  onClick={() => void openRemoteProject(remoteProject.id!)}
+                >
+                  reload
+                </Button>
+              )}
               {compareRunners && (
                 <div className='w-32 shrink-0'>
                   <Select
@@ -11180,6 +11470,18 @@ function ShirtWorkbench({
                     disabled={running}
                   />
                 </div>
+              )}
+              {techCardEntry && (
+                <Button
+                  type='button'
+                  size='xs'
+                  variant='main'
+                  loading={serverState === 'saving'}
+                  disabled={importing || running}
+                  onClick={() => void finishTechCardPattern()}
+                >
+                  done
+                </Button>
               )}
               <ShirtExportMenu
                 fixture={fixture}
@@ -12147,6 +12449,28 @@ function ShirtWorkbench({
                 selectPiece(pieceId);
               }}
             >
+              {fixture.pieces.length === 0 && (
+                <div className='pointer-events-none absolute inset-0 z-30 flex items-center justify-center'>
+                  <div className='pointer-events-auto flex items-center gap-2'>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='main'
+                      onClick={() => inputRef.current?.click()}
+                    >
+                      import dxf
+                    </Button>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='underline'
+                      onClick={() => setNewProjectFields({ name: 'Untitled', size: 'M' })}
+                    >
+                      new
+                    </Button>
+                  </div>
+                </div>
+              )}
               {viewMode === 'desktop-only' && foldTool.preview && (
                 <div className='absolute right-2 bottom-28 z-10 w-46 max-w-[42%] sm:right-3 sm:bottom-14 sm:w-56'>
                   {foldTool.preview}
@@ -13930,8 +14254,8 @@ type LoadedWorkbench = Readonly<{
   construction: ReturnType<typeof readShirtConstructionEdits>;
 }>;
 
-async function loadInitialWorkbench(): Promise<LoadedWorkbench> {
-  const saved = await readActivePatternSource().catch(() => undefined);
+async function loadInitialWorkbench(fresh = false): Promise<LoadedWorkbench> {
+  const saved = fresh ? undefined : await readActivePatternSource().catch(() => undefined);
   const document: ActivePatternSource = saved ?? {
     kind: 'draft',
     id: crypto.randomUUID(),
@@ -13954,7 +14278,11 @@ export function LekaloWorkbench() {
 
   useEffect(() => {
     let active = true;
-    void loadInitialWorkbench()
+    const params = new URLSearchParams(window.location.search);
+    const fresh =
+      params.size === 0 ||
+      ['new', 'project', 'entry', 'import', 'techCard'].some((key) => params.has(key));
+    void loadInitialWorkbench(fresh)
       .then((value) => {
         if (active) setLoaded(value);
       })

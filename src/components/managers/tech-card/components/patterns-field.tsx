@@ -28,6 +28,19 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import type { common_TechCard, common_TechCardPatternRevision } from 'api/proto-http/admin';
 import { abortableAdminService, adminService } from 'api/api';
+import { ROUTES } from 'constants/routes';
+import {
+  attachPatternProject,
+  listPatternProjects,
+  patternProjectForScope,
+  patternProjectIsNewer,
+  patternProjectKeys,
+} from 'components/managers/lekalo/project-store';
+import {
+  lekaloEntrySearch,
+  takeLekaloDone,
+  type LekaloDone,
+} from 'components/managers/lekalo/entry-handoff';
 import { NEST_DEFAULTS, type PieceDTO } from 'lib/nesting/types';
 import { fetchMediaBlob } from 'lib/features/media-blob';
 import { openMediaInNewTab, useMediaObjectUrl } from 'lib/features/media-open';
@@ -72,7 +85,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useFieldArray, useFormContext, useFormState, useWatch } from 'react-hook-form';
 import {
   Button,
@@ -713,6 +726,17 @@ export function PatternsField({
   const writeDirty = (path: string, value: unknown) =>
     setValue(path as Parameters<typeof setValue>[0], value as never, { shouldDirty: true });
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const applyLekaloDone = useRef<(done: LekaloDone) => Promise<void>>(async () => {});
+  useEffect(() => {
+    const token = params.get('lekaloDone');
+    if (!token) return;
+    const done = takeLekaloDone(token);
+    const next = new URLSearchParams(params);
+    next.delete('lekaloDone');
+    setParams(next, { replace: true });
+    if (done) void applyLekaloDone.current(done);
+  }, [params, setParams]);
   // The import wizard's apply ends in the card's own save (F7): the page has no save button.
   const autosave = useTechCardAutosave();
   const staging = useTechCardStaging();
@@ -2224,6 +2248,45 @@ export function PatternsField({
       if (!batch) settleFileBatch(null, 1, faults);
     }
   }
+
+  async function openPatternEditor(g: (typeof scopeGroups)[number]) {
+    if (!techCardId) return;
+    const current = latestDxfEntry(g.entries);
+    try {
+      const attached = patternProjectForScope(
+        await listPatternProjects(adminService, { techCardId, limit: 100 }),
+        g.scope.key,
+      );
+      const reopen = patternProjectIsNewer(attached, current?.row.uploadedAt);
+      const search = lekaloEntrySearch({
+        techCardId,
+        cardName: cardName || styleNumber || 'tech card',
+        scopeKey: g.scope.key,
+        slotLabel: scopeLabel(g.scope),
+        targetRowId: current ? sheetRowId(current.row) : undefined,
+        sourceUrl: !reopen ? current?.row.url : undefined,
+        sourceName: !reopen && current ? fileNameOf(current.row) : undefined,
+        sourceUploadedAt: !reopen ? current?.row.uploadedAt : undefined,
+        project: attached,
+        openSource: !reopen && Boolean(current?.row.url),
+      });
+      navigate(`${ROUTES.lekalo}?${search}`);
+    } catch {
+      useSnackBarStore.getState().showMessage('open failed', 'error');
+    }
+  }
+
+  applyLekaloDone.current = async (done) => {
+    if (!techCardId || done.techCardId !== techCardId) return;
+    const uploaded = await directUpload(done.scopeKey, done.file, undefined, done.targetRowId);
+    if (!uploaded) return;
+    try {
+      await attachPatternProject(adminService, done.project, techCardId);
+      await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
+    } catch {
+      useSnackBarStore.getState().showMessage('project not attached', 'error');
+    }
+  };
 
   const bumpUploading = (scopeKey: string, d: number) => {
     const current = uploadingRef.current;
@@ -4727,6 +4790,21 @@ export function PatternsField({
           >
             {dragging && primaryDxf ? `drop · v${nextRevision(primaryDxf.row)}` : '+ new version'}
           </button>
+        )}
+        {hasDxf && canEdit && (
+          <Button
+            type='button'
+            variant='underline'
+            size='xs'
+            className='mt-1'
+            disabled={busy || isSubmitting}
+            onClick={(event: React.MouseEvent) => {
+              event.stopPropagation();
+              void openPatternEditor(g);
+            }}
+          >
+            edit
+          </Button>
         )}
       </div>
     );

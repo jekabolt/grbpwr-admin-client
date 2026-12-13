@@ -8515,6 +8515,102 @@ export type RunTierBackfillResponse = {
   accountsUpgraded: number | undefined;
 };
 
+// PatternProject is searchable metadata for one live opaque editor project. tech_card_id = 0 means
+// detached. Payload bytes are returned only by GetPatternProject.
+export type PatternProject = {
+  id: string | undefined;
+  title: string | undefined;
+  techCardId: number | undefined;
+  format: string | undefined;
+  payloadSha256: string | undefined;
+  payloadSize: number | undefined;
+  currentRevision: number | undefined;
+  lockVersion: number | undefined;
+  createdBy: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  updatedBy: string | undefined;
+  updatedAt: wellKnownTimestamp | undefined;
+};
+
+export type PatternProjectRevision = {
+  revision: number | undefined;
+  payloadSha256: string | undefined;
+  payloadSize: number | undefined;
+  author: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+};
+
+export type ListPatternProjectsRequest = {
+  techCardId: number | undefined;
+  limit: number | undefined;
+  offset: number | undefined;
+};
+
+export type ListPatternProjectsResponse = {
+  projects: PatternProject[] | undefined;
+};
+
+export type GetPatternProjectRequest = {
+  id: string | undefined;
+  revision: number | undefined;
+};
+
+export type GetPatternProjectResponse = {
+  project: PatternProject | undefined;
+  revision: PatternProjectRevision | undefined;
+  payload: string | undefined;
+};
+
+export type SavePatternProjectRequest = {
+  projectId: string | undefined;
+  title: string | undefined;
+  techCardId: number | undefined;
+  format: string | undefined;
+  payload: string | undefined;
+  payloadSha256: string | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type SavePatternProjectResponse = {
+  project: PatternProject | undefined;
+};
+
+export type ListPatternProjectRevisionsRequest = {
+  id: string | undefined;
+};
+
+export type ListPatternProjectRevisionsResponse = {
+  revisions: PatternProjectRevision[] | undefined;
+};
+
+export type AttachPatternProjectRequest = {
+  projectId: string | undefined;
+  techCardId: number | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type AttachPatternProjectResponse = {
+  project: PatternProject | undefined;
+};
+
+export type DetachPatternProjectRequest = {
+  projectId: string | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type DetachPatternProjectResponse = {
+  project: PatternProject | undefined;
+};
+
+export type DeletePatternProjectRequest = {
+  id: string | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type DeletePatternProjectResponse = {
+  lockVersion: number | undefined;
+};
+
 export type CreateTechCardRequest = {
   techCard: common_TechCardInsert | undefined;
   // Client-minted key (≤64 chars, trimmed; "" = none). A repeat under the same key returns the card
@@ -22420,6 +22516,18 @@ export interface AdminService {
   // and system cards are skipped; limit defaults to 6, capped at 20. Guarded by the tech-card
   // read right; the route lives outside /tech-card/ so the {id} pattern cannot shadow it.
   ListMyRecentTechCards(request: ListMyRecentTechCardsRequest): Promise<ListMyRecentTechCardsResponse>;
+  // GetPatternProject returns one opaque prototype ZIP, latest when revision is zero.
+  GetPatternProject(request: GetPatternProjectRequest): Promise<GetPatternProjectResponse>;
+  // ListPatternProjects lists live standalone editor projects, optionally attached to one card.
+  // Declared after GetPatternProject so the literal /list route wins over /{id} in this gateway.
+  ListPatternProjects(request: ListPatternProjectsRequest): Promise<ListPatternProjectsResponse>;
+  ListPatternProjectRevisions(request: ListPatternProjectRevisionsRequest): Promise<ListPatternProjectRevisionsResponse>;
+  // SavePatternProject creates a project when project_id is empty, otherwise compares
+  // expected_lock_version and appends one immutable payload revision.
+  SavePatternProject(request: SavePatternProjectRequest): Promise<SavePatternProjectResponse>;
+  AttachPatternProject(request: AttachPatternProjectRequest): Promise<AttachPatternProjectResponse>;
+  DetachPatternProject(request: DetachPatternProjectRequest): Promise<DetachPatternProjectResponse>;
+  DeletePatternProject(request: DeletePatternProjectRequest): Promise<DeletePatternProjectResponse>;
   // GetStylePipeline returns the development board: per-stage counts + a few light cards per column
   // (gap-01), so the idea→prod pipeline loads in one call.
   // GetTechCardReadiness reports what is missing before a style can advance a stage or be released.
@@ -28616,6 +28724,155 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "ListMyRecentTechCards",
       }) as Promise<ListMyRecentTechCardsResponse>;
+    },
+    GetPatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/pattern-project/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.revision) {
+        queryParams.push(`revision=${encodeURIComponent(request.revision.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetPatternProject",
+      }) as Promise<GetPatternProjectResponse>;
+    },
+    ListPatternProjects(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/pattern-project/list`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.techCardId) {
+        queryParams.push(`techCardId=${encodeURIComponent(request.techCardId.toString())}`)
+      }
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      if (request.offset) {
+        queryParams.push(`offset=${encodeURIComponent(request.offset.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListPatternProjects",
+      }) as Promise<ListPatternProjectsResponse>;
+    },
+    ListPatternProjectRevisions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/pattern-project/${request.id}/revisions`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListPatternProjectRevisions",
+      }) as Promise<ListPatternProjectRevisionsResponse>;
+    },
+    SavePatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/pattern-project/save`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SavePatternProject",
+      }) as Promise<SavePatternProjectResponse>;
+    },
+    AttachPatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.projectId) {
+        throw new Error("missing required field request.project_id");
+      }
+      const path = `api/admin/pattern-project/${request.projectId}/attach`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "AttachPatternProject",
+      }) as Promise<AttachPatternProjectResponse>;
+    },
+    DetachPatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.projectId) {
+        throw new Error("missing required field request.project_id");
+      }
+      const path = `api/admin/pattern-project/${request.projectId}/detach`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "DetachPatternProject",
+      }) as Promise<DetachPatternProjectResponse>;
+    },
+    DeletePatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/pattern-project/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.expectedLockVersion) {
+        queryParams.push(`expectedLockVersion=${encodeURIComponent(request.expectedLockVersion.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "DELETE",
+        body,
+      }, {
+        service: "AdminService",
+        method: "DeletePatternProject",
+      }) as Promise<DeletePatternProjectResponse>;
     },
     GetTechCardReadiness(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.techCardId) {
