@@ -148,6 +148,7 @@ import {
   SHIRT_FITTING_ENGINES,
   type ShirtFittingEngine,
 } from './fashioncraft-fitting';
+import { requestedFittingEngine, resolveFittingEngine } from './fitting-engine';
 import {
   SHIRT_SCOPE,
   shirtWorkspaceIdentity,
@@ -2829,10 +2830,25 @@ function ShirtWorkbench({
   const [colorways, setColorways] = useState(() => restoreColorways(fixture));
   const currentColorway = activeColorway(colorways);
   const { design } = currentColorway;
-  const [engine, setEngine] = useState<ShirtFittingEngine>(() => {
-    const solver = new URLSearchParams(window.location.search).get('solver');
-    return solver === 'browser' || solver === 'gpu' ? solver : 'fashioncraft';
-  });
+  const [engine, setEngine] = useState<ShirtFittingEngine>(() =>
+    requestedFittingEngine(window.location.search),
+  );
+  const [engineStatus, setEngineStatus] = useState<'' | 'gpu check' | 'fashioncraft fallback'>(
+    () => (engine === 'gpu' ? 'gpu check' : ''),
+  );
+  useEffect(() => {
+    if (engine !== 'gpu') return;
+    let current = true;
+    setEngineStatus('gpu check');
+    void resolveFittingEngine(engine).then((resolved) => {
+      if (!current) return;
+      setEngine(resolved.engine);
+      setEngineStatus(resolved.status);
+    });
+    return () => {
+      current = false;
+    };
+  }, [engine]);
   const [fittingMesh, setFittingMesh] = useState<ShirtFittingMesh>(initialFittingMesh);
   const compareRunners = new URLSearchParams(window.location.search).get('compare') === '1';
   const bandLogos = useMemo(() => {
@@ -5211,24 +5227,27 @@ function ShirtWorkbench({
       !run.current &&
       !currentCloth.current?.isCurrent();
     // Play pressed while the kept fitting is still being read waits for it (simulate)
-    restoring.current = fittingCacheKey(body, fittingContext)
-      .then(async (key) => {
-        if (!key || !present) return;
-        fittingKey.current = { body, context: fittingContext, key };
-        if (!canRestore() || arranging || poseEditing) return;
-        const snapshot = await readShirtFitting(key, body);
-        if (!snapshot || !canRestore()) return;
-        if (snapshot.form) {
-          const { seedSavedFit } = await import('./gpu-fit/gpu-fit');
-          if (!canRestore()) return;
-          seedSavedFit(snapshot.form);
-        }
-        setAcceptedCloth(snapshot.frame);
-        setArtworkChart(snapshot.chart);
-        setCachedFit(true);
-        return snapshot;
+    // Keep computing the key for the next save even when the lookup misses.
+    const pendingKey = fittingCacheKey(body, fittingContext)
+      .then((key) => {
+        if (key && present) fittingKey.current = { body, context: fittingContext, key };
+        return key;
       })
       .catch(() => undefined);
+    restoring.current = (async () => {
+      if (!canRestore() || arranging || poseEditing) return;
+      const snapshot = await readShirtFitting(pendingKey, body);
+      if (!snapshot || !canRestore()) return;
+      if (snapshot.form) {
+        const { seedSavedFit } = await import('./gpu-fit/gpu-fit');
+        if (!canRestore()) return;
+        seedSavedFit(snapshot.form);
+      }
+      setAcceptedCloth(snapshot.frame);
+      setArtworkChart(snapshot.chart);
+      setCachedFit(true);
+      return snapshot;
+    })().catch(() => undefined);
     return () => {
       present = false;
     };
@@ -5272,6 +5291,7 @@ function ShirtWorkbench({
     url.searchParams.set('solver', value);
     window.history.replaceState(window.history.state, '', url);
     discardFitting();
+    setEngineStatus(value === 'gpu' ? 'gpu check' : '');
     setEngine(value as ShirtFittingEngine);
     setMessage('');
     setError(false);
@@ -6159,18 +6179,23 @@ function ShirtWorkbench({
   }, [focusFittedGarment, focusGarment]);
 
   const placedMeshes = useMemo(() => {
-    const turns = previewTurns(fixture, patternMarks, draft.placements ?? placement);
     const meshes = new Map<string, ReturnType<typeof previewMesh>>();
-    if (!turns.size || acceptedCloth) return meshes;
-    for (const piece of draft.overlay?.pieces ?? []) {
+    if (acceptedCloth) return meshes;
+    const poses = draft.placements ?? placement;
+    const turns = previewTurns(fixture, patternMarks, poses);
+    if (!turns.size) return meshes;
+    // Play changes the overlay's editing tools. Use the same physical contours
+    // and metre-to-mm conversion as the overlay without retriangulating on Play.
+    for (const piece of geometry.pieces) {
       const paths = turns.get(piece.pieceId);
-      if (!paths) continue;
+      if (!paths || !poses.some((pose) => pose.pieceId === piece.pieceId)) continue;
       const sewing = fittingSewingOutlines?.get(piece.pieceId);
-      const contours = piece.contours.map((c) =>
-        c.role !== 'hole' && sewing && sewing.length >= 3
-          ? { vertices: sewing.map((pointMm) => ({ pointMm })) }
-          : c,
-      );
+      const contours = piece.contours.map(({ role, vertices }) => ({
+        vertices:
+          role !== 'hole' && sewing && sewing.length >= 3
+            ? sewing.map((pointMm) => ({ pointMm }))
+            : vertices.map(({ positionM: [x, y] }) => ({ pointMm: { x: x * 1000, y: y * 1000 } })),
+      }));
       meshes.set(piece.pieceId, previewMesh(contours, paths));
     }
     return meshes;
@@ -6179,7 +6204,7 @@ function ShirtWorkbench({
     patternMarks,
     draft.placements,
     placement,
-    draft.overlay,
+    geometry,
     fittingSewingOutlines,
     acceptedCloth,
   ]);
@@ -22607,22 +22632,24 @@ function ShirtWorkbench({
                     status={
                       error
                         ? message
-                        : running || playbackPaused || settlingCloth
-                          ? undefined
-                          : cachedFit
+                        : engineStatus
+                          ? engineStatus
+                          : running || playbackPaused || settlingCloth
                             ? undefined
-                            : !body
-                              ? 'Preparing mannequin…'
-                              : importing
-                                ? 'Importing DXF…'
-                                : !hasSewing
-                                  ? 'Add a seam to simulate'
-                                  : skippedSeams.size
-                                    ? skippedSeams.size +
-                                      (skippedSeams.size === 1
-                                        ? ' operation skipped'
-                                        : ' operations skipped')
-                                    : undefined
+                            : cachedFit
+                              ? undefined
+                              : !body
+                                ? 'Preparing mannequin…'
+                                : importing
+                                  ? 'Importing DXF…'
+                                  : !hasSewing
+                                    ? 'Add a seam to simulate'
+                                    : skippedSeams.size
+                                      ? skippedSeams.size +
+                                        (skippedSeams.size === 1
+                                          ? ' operation skipped'
+                                          : ' operations skipped')
+                                      : undefined
                     }
                     statusError={error}
                     settings={
@@ -22669,6 +22696,7 @@ function ShirtWorkbench({
                       disabled={
                         playbackPending ||
                         fittingStarting ||
+                        engineStatus === 'gpu check' ||
                         (!running && (!body || importing || !hasSewing))
                       }
                       data-fitting-state={fittingLabel}

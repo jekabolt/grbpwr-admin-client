@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import vbd from './vendor/cloth-gpu/shaders/vbd.wgsl?raw';
 import {
+  settledContacts,
   crossingSides,
   sewingContacts,
   contactOrder,
@@ -32,6 +33,17 @@ const fold: SceneFoldLine = {
   pressed: false,
 };
 describe('sewing a laid fold', () => {
+  it('guards only the line search on an unmarked hinge after assembly', () => {
+    const initial = contactPositions(vbd);
+    const settled = settledContacts(initial);
+    const energy = 'fn energy_value(';
+    expect(settled.split(energy)[0]).toBe(initial.split(energy)[0]);
+    expect(settled.split(energy)[1]).toContain('if t.a.y==0.0');
+    expect(settled).toContain('was[local]=positions[v].xyz');
+    expect(settled).toContain('mix(oldA,na,fraction)');
+    expect(initial).not.toContain('startVolume');
+    expect(() => settledContacts('')).toThrow('missing contact shader section');
+  });
   it('keeps dispatch order and maps contact neighbours back to their own dispatch', () => {
     const original = Uint32Array.of(3, 0, 2, 1);
     expect([...contactOrder(original, 4)]).toEqual([3, 0, 2, 1, 1, 3, 2, 0]);

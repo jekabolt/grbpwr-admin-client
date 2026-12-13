@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import { fitPackageMeshCheck } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/fit-package';
+import { canResumeFolds } from './fold-resume';
+
+function state() {
+  const scene = {
+    body: {
+      vertices: [
+        [0, 0, 0],
+        [1, 1, 1],
+      ],
+      triangles: [],
+    },
+    panels: [
+      { id: 'sleeve', vertexStart: 0, vertexCount: 3 },
+      { id: 'collar', vertexStart: 3, vertexCount: 4 },
+    ],
+    vertices: Array.from({ length: 7 }, (_, i) => ({
+      flat: [i * 0.01, 0] as [number, number],
+      world: [i * 0.01, 0, 0] as [number, number, number],
+    })),
+    fabric: { bodyFriction: 0.23 },
+    seams: [
+      {
+        id: 'arm',
+        pairs: [[0, 3]],
+        stiffnessNPerM2: 50,
+        chainMetrics: { lengthsM: [0.02, 0.02], weightsM: [0.02] },
+      },
+    ],
+    triangles: [
+      [0, 1, 2],
+      [3, 4, 5],
+      [4, 5, 6],
+    ],
+    foldLines: [{ panels: ['collar'], preFold: true, angle: 170 }],
+    closures: [{ a: 3, b: 5 }],
+    layerLevels: { sleeve: 0, collar: 1 },
+  };
+  const fit = { scene, world: new Float32Array(21), body: 'same' };
+  const previous = {
+    fit,
+    groups: [[{ outerVertex: 3, lowerTriangle: [4, 5, 6] }]],
+    edgeContact: true,
+  };
+  const latest = { ...fit, world: fit.world.slice() };
+  const next = structuredClone(scene);
+  next.vertices[0]!.flat[1] = 0.001;
+  next.vertices[0]!.world[1] = 0.001;
+  const permitted = () => canResumeFolds(previous, latest, next, fitPackageMeshCheck(scene, next));
+  return { scene, latest, previous, next, permitted };
+}
+
+describe('folded fit after a local contour edit', () => {
+  it('accepts a small change on a single panel away from the held layers', () => {
+    expect(state().permitted()).toBe(true);
+  });
+  it('accepts recalculated seam lengths and ignores unrelated round-off only', () => {
+    const { next, permitted } = state();
+    next.vertices[4]!.flat[0] += Number.EPSILON;
+    next.vertices[4]!.world[0] += Number.EPSILON;
+    Object.assign(next, { meshAudit: { minAngle: 0.23 } });
+    next.seams[0]!.chainMetrics.lengthsM[0] += 0.001;
+    next.seams[0]!.chainMetrics.weightsM[0] += 0.0005;
+    expect(permitted()).toBe(true);
+  });
+  it('leaves Initial layout cold and refuses a missing or stale pose', () => {
+    const { previous, scene, latest, next } = state();
+    const check = fitPackageMeshCheck(scene, next);
+    expect(canResumeFolds(previous, latest, scene, fitPackageMeshCheck(scene, scene))).toBe(false);
+    expect(canResumeFolds(previous, latest, next, undefined)).toBe(false);
+    expect(canResumeFolds(undefined, latest, next, check)).toBe(false);
+    expect(canResumeFolds(previous, undefined, next, check)).toBe(false);
+    latest.world[2] = 0.001;
+    expect(canResumeFolds(previous, latest, next, check)).toBe(false);
+  });
+  const disallow: Record<string, (a: ReturnType<typeof state>) => void> = {
+    'body geometry': ({ next }) => (next.body.vertices[1]![2] = 0.5),
+    fabric: ({ next }) => (next.fabric.bodyFriction = 0.52),
+    'seam properties': ({ next }) => (next.seams[0]!.stiffnessNPerM2 = 100),
+    'round-off alone': ({ next }) => (next.vertices[0]!.flat[1] = Number.EPSILON),
+    'seam length': ({ next }) => (next.seams[0]!.chainMetrics.lengthsM[0] = 0.03),
+    'seam weight topology': ({ next }) => next.seams[0]!.chainMetrics.weightsM.push(0.001),
+    'unrelated seam': ({ next, scene }) => {
+      for (const s of [next, scene]) s.seams[0]!.pairs = [[3, 4]];
+      next.seams[0]!.chainMetrics.lengthsM[0] = 0.021;
+    },
+    'seam topology': ({ next }) => (next.seams[0]!.pairs[0]![0] = 1),
+    'triangle winding': ({ next }) => next.triangles[0]!.reverse(),
+    'active crossing': ({ previous }) => (previous.groups[0]![0]!.lowerTriangle[1] = 1),
+    'fold angle': ({ next }) => (next.foldLines[0]!.angle = 180),
+    'edit on folded panel': ({ next, scene }) => {
+      for (const s of [next, scene]) s.foldLines[0]!.panels.push('sleeve');
+    },
+    'two changed panels': ({ next }) => (next.vertices[4]!.flat[0] += 0.001),
+    placement: ({ next }) => (next.vertices[4]!.world[0] += 0.002),
+    'layer order': ({ next }) => (next.layerLevels.collar = 8),
+    fastening: ({ next }) => (next.closures[0]!.a = 6),
+    'distant edit': ({ next }) => (next.vertices[0]!.flat[1] = 0.012),
+    'nonfinite coordinate': ({ next }) => (next.vertices[0]!.world[1] = NaN),
+    'manual press': ({ next, scene }) => {
+      for (const s of [next, scene]) Object.assign(s, { ironPresses: [{ id: 'press' }] });
+    },
+    holds: ({ next, scene }) => {
+      for (const s of [next, scene]) Object.assign(s, { pieceHolds: { sleeve: true } });
+    },
+  };
+  for (const [name, change] of Object.entries(disallow)) {
+    it('rebuilds for ' + name, () => {
+      const x = state();
+      change(x);
+      expect(x.permitted()).toBe(false);
+    });
+  }
+});

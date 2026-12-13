@@ -215,6 +215,11 @@ export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: stri
       gradedFusingSources.set(native.identity, sizes);
     }
   }
+  const notchPoints = new Map<number, ShirtPoint>();
+  for (const path of source.doc.pages[0]!.paths) {
+    if (path.pts.length === 1 && source.meta.pathEntity[path.id] === 'POINT')
+      notchPoints.set(path.id, path.pts[0]!);
+  }
   return {
     fileId: source.doc.file.id,
     sha256: source.doc.file.sha256,
@@ -222,12 +227,13 @@ export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: stri
     sourceSizeTokens,
     ungradedIdentities,
     sizeOptions,
-    gradeDimensions,
-    gradeContours,
     generatedFusing: source.meta.generatedFusing,
     hasManifest: source.meta.manifest,
+    gradeDimensions,
+    gradeContours,
     authoredPieces,
     gradedFusingSources,
+    notchPoints,
   };
 }
 

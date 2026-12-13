@@ -123,9 +123,13 @@ export function SeamLengthCheckPanel({
   const notchWarnings = valid
     ? notchChecks.filter((entry) => hasNotchWarning(entry, unit, limit))
     : [];
-  const lengths = new Set([...warnings, ...notchWarnings].map(({ seam }) => seam.id));
+  const lengths = new Set(warnings.map(({ seam }) => seam.id));
   const shared = repeatedSeamSpans(measured.map(({ seam }) => seam));
-  const affected = new Set([...lengths, ...shared.keys()]);
+  const affected = new Set([
+    ...lengths,
+    ...notchWarnings.map(({ seam }) => seam.id),
+    ...shared.keys(),
+  ]);
   const sharedLabel = (seam: ShirtSeam) => {
     const others = shared.get(seam.id);
     return others && 'same edges as ' + [...others].map((n) => '#' + n).join(', ');
@@ -153,6 +157,9 @@ export function SeamLengthCheckPanel({
           ? affected.size + ' of ' + count + ' seams to review'
           : count + (count === 1 ? ' seam' : ' seams') + ' within tolerance';
   const seamLabel = (id: string) => pieceLabels.get(id) ?? id;
+  const rowTitle = (seam: ShirtSeam) =>
+    (seam.proportional || shared.has(seam.id) ? '#' + seam.operationNumber + ' ' : '') + seam.name;
+  const partName = (id: string, extra = 0) => seamLabel(id) + (extra ? ' +' + extra : '');
 
   return (
     <CanvasBottomPanel
@@ -323,23 +330,31 @@ export function SeamLengthCheckPanel({
                           }}
                         >
                           <span className='grid min-w-0 flex-1 gap-0.5'>
-                            <span className='font-semibold'>
-                              {shared.has(seam.id) && '#' + seam.operationNumber + ' '}
-                              {seam.name}
-                            </span>
+                            <span className='font-semibold'>{rowTitle(seam)}</span>
+                            {seam.proportional && (
+                              <span className='text-labelColor [overflow-wrap:anywhere]'>
+                                {partName(seam.sideA.pieceId, seam.sideATail?.length)} ↔{' '}
+                                {partName(seam.sideB.pieceId, seam.sideBTail?.length)}
+                              </span>
+                            )}
                             {shared.has(seam.id) && <span>{sharedLabel(seam)}</span>}
-                            {!out && sections && (
+                            {!out && !notchWarning && sections && (
                               <span className='text-labelColor'>{sections} sections</span>
                             )}
                             {out && (
                               <span>
-                                {notchWarning
+                                {warningDelta(
+                                  unit === 'mm' ? entry.differenceMm : entry.differencePercent,
+                                  unit,
+                                  limit,
+                                )}
+                              </span>
+                            )}
+                            {notchWarning && notches && (
+                              <span>
+                                {notches.countA === notches.countB
                                   ? notchWarningLabel
-                                  : warningDelta(
-                                      unit === 'mm' ? entry.differenceMm : entry.differencePercent,
-                                      unit,
-                                      limit,
-                                    )}
+                                  : 'notches ' + notches.countA + ' ↔ ' + notches.countB}
                               </span>
                             )}
                           </span>
@@ -414,10 +429,12 @@ export function SeamLengthCheckPanel({
                 tabIndex={-1}
                 className='text-small font-semibold focus:outline-none'
               >
-                {active.seam.name}
+                {rowTitle(active.seam)}
               </h3>
-              <p className={affected.has(active.seam.id) ? 'font-semibold' : 'text-labelColor'}>
-                {lengths.has(active.seam.id) ? 'Outside tolerance' : 'Within tolerance'}
+              <p className={lengths.has(active.seam.id) ? 'font-semibold' : 'text-labelColor'}>
+                {lengths.has(active.seam.id)
+                  ? 'length outside tolerance'
+                  : 'length within tolerance'}
               </p>
             </div>
             {shared.has(active.seam.id) && (
@@ -495,7 +512,13 @@ function NotchSectionDetails({
           : 'Measured along the stitch lines.'}
         {entry.ratio !== 1 && ' Compared with the planned length (' + number(entry.ratio) + '×).'}
       </p>
-      {notches?.message && <p role='alert'>{notches.message}</p>}
+      {notches?.message && (
+        <p role='alert'>
+          {notches.message}
+          {notches.countA !== notches.countB &&
+            ' (A ' + notches.countA + ', B ' + notches.countB + ')'}
+        </p>
+      )}
       {((notches?.sections?.length ?? 0) > 1 || seam.sectionEase?.length) && (
         <Button
           type='button'

@@ -105,6 +105,34 @@ export function snapshotRange(count: number) {
   return { offset: count, count: Math.ceil(count / LANES) };
 }
 
+// During a stationary sweep there is no prediction displacement. Each
+// line search moves one corner, so both normals and the signed volume of
+// the hinge are affine in the trial distance. At a volume zero, opposite
+// normals mean the faces lie over one another. Keep a flattening move.
+export function settledContacts(shader: string) {
+  const marker = 'let contact=chord_contact(local,x[0],x[1]).e;';
+  return replaceOnce(
+    shader,
+    marker,
+    `
+        if t.a.y==0.0 {
+            var was=x;
+            was[local]=positions[v].xyz;
+            let oldEdge=was[1]-was[0];
+            let oldSide=was[3]-was[0];
+            let oldA=cross(oldEdge,was[2]-was[0]);
+            let oldB=cross(oldSide,oldEdge);
+            let startVolume=dot(oldA,oldSide);
+            let endVolume=dot(na,w);
+            if (startVolume>0.0 && endVolume<=0.0) || (startVolume<0.0 && endVolume>=0.0) {
+                let fraction=startVolume/(startVolume-endVolume);
+                if dot(mix(oldA,na,fraction),mix(oldB,nb,fraction))<=0.0 {return 1e30;}
+            }
+        }
+        ${marker}`,
+  );
+}
+
 export function contactPositions(shader: string) {
   // A temporary grip on two folded plies resists pulling away from
   // its material point. Its partner still enforces the oriented gap.

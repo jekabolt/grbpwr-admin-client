@@ -1,4 +1,5 @@
-import { dist, pathOf, pointAt, type Path } from 'lib/grade-map/geom';
+import { dist, pathOf, pointAt, project, type Path } from 'lib/grade-map/geom';
+import { PATIMPORT } from 'lib/pattern-import/types';
 import { frameOf, rmsFit, runsOfPiece, runSamples, toUV, type PieceFrame } from 'lib/seams/frame';
 import { sameRunLen } from 'lib/seams/resolve';
 import { SEAMS } from 'lib/seams/types';
@@ -194,6 +195,40 @@ function segment(line: Path, start: number, end: number) {
     ...line.pts.filter((_, i) => line.cum[i]! > start && line.cum[i]! < end),
     pointAt(line, end),
   ];
+}
+
+// A shorter top edge may replace the end of a longer one once the
+// two panels are joined along an internal line. Identify that corner
+// from the actual earlier stitch, never by balancing the total length.
+export function surfaceJunction(
+  line: Path,
+  range: readonly [number, number],
+  original: number,
+  next: Path,
+  onLine: readonly ShirtPoint[],
+  onNext: readonly ShirtPoint[],
+) {
+  const [a, b] = range;
+  if ((a === 0) === (b === 1) || a < 0 || a >= b || b > 1 || onLine.length < 2 || onNext.length < 2)
+    return;
+  const from = a > 0;
+  const omitted = original * (from ? a : 1 - b);
+  if (!sameRunLen(next.total, omitted)) return;
+  const candidates: number[] = [];
+  for (const end of [0, -1]) {
+    const p = project(line, onLine.at(end)!);
+    if (p.d > PATIMPORT.snapMm || p.s <= 0 || p.s >= line.total) continue;
+    const replacement = from ? p.s : line.total - p.s;
+    if (!sameRunLen(replacement, omitted) || !sameRunLen(replacement, next.total)) continue;
+    const corner = onNext.at(end)!;
+    const sides = [next.pts[0]!, next.pts.at(-1)!].filter(
+      (q) => dist(corner, q) <= PATIMPORT.snapMm,
+    );
+    if (sides.length === 1) candidates.push(p.s / line.total);
+  }
+  if (candidates.length !== 1) return;
+  const t = candidates[0]!;
+  return from ? ([t, b] as [number, number]) : ([a, t] as [number, number]);
 }
 
 export function sheetSurfaceGuides(

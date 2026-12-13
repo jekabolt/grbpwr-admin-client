@@ -4,6 +4,7 @@
 // `positionBuffer` (vec4f per vertex, local to `origin`) however it likes.
 
 import { BALL_BYTES, termVertices } from './pack.js';
+import { bodyFieldTexture } from './body-texture.js';
 
 // ours: settings for the cloth after a hand lets go of it on a fitting screen. The default rest damping
 // (below 0.2 m/s) and the 8 s rest limit freeze a hem that is still sliding down after a yank; with these
@@ -119,8 +120,14 @@ export class ClothSolver {
    */
   static async create(device, pack, shaders, options = {}) {
     const solver = new ClothSolver(device, pack, options);
-    await solver.#build(shaders, Boolean(options.subgroups));
-    return solver;
+    try {
+      await solver.#build(shaders, Boolean(options.subgroups));
+      return solver;
+    } catch (error) {
+      // If pipeline creation fails, drop this owner's texture lease, not the live solver's.
+      solver.dispose();
+      throw error;
+    }
   }
 
   constructor(device, pack, options) {
@@ -243,36 +250,7 @@ export class ClothSolver {
     // The body's distance field: a 3D texture of f32 (the stage's eight storage buffers are taken).
     // Without a body: one cell and zero stiffness.
     const field = pack.body ?? { dimensions: [2, 2, 2], data: new Float32Array(8).fill(1e9) };
-    // rgba32float per node (ours): xyz = stored unit gradient (0 when the field has none), w = the
-    // distance minus the node's own interpolation error (the plain distance without stored errors).
-    const texels = new Float32Array(4 * field.data.length);
-    for (let i = 0; i < field.data.length; i++) {
-      if (field.nodes)
-        texels.set(
-          [
-            field.nodes[4 * i],
-            field.nodes[4 * i + 1],
-            field.nodes[4 * i + 2],
-            field.data[i] - field.nodes[4 * i + 3],
-          ],
-          4 * i,
-        );
-      else texels[4 * i + 3] = field.data[i];
-    }
-    this.bodyTexture = device.createTexture({
-      label: 'body field',
-      size: field.dimensions,
-      dimension: '3d',
-      format: 'rgba32float',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    });
-    this.#storage.push(this.bodyTexture);
-    device.queue.writeTexture(
-      { texture: this.bodyTexture },
-      texels,
-      { bytesPerRow: 16 * field.dimensions[0], rowsPerImage: field.dimensions[1] },
-      field.dimensions,
-    );
+    this.bodyTexture = bodyFieldTexture(device, field, this.#storage);
     this.body = empty('body', 96, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const vbdLayout = device.createBindGroupLayout({
       label: 'vbd',

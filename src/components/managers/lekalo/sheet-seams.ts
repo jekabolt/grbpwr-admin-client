@@ -4,8 +4,16 @@ import type { AnchorHit } from 'lib/seams/types';
 import type { ShirtFixture, ShirtPoint, ShirtSeam, ShirtSide } from './fixture';
 import { seamSpanBetweenPositions } from './seam-span';
 import { resolveSide, shirtConstructionFeatures, shirtStitchingContour } from './sewing';
-import { resolveSheetRuns, sewingRun, signedArea, type SewingPanel } from './sheet-runs';
-import { sheetSurfaceGuides } from './sheet-surfaces';
+import {
+  registeredRanges,
+  resolveSheetRuns,
+  sewingRun,
+  signedArea,
+  type SewingPanel,
+} from './sheet-runs';
+import { sheetSurfaceGuides, surfaceJunction } from './sheet-surfaces';
+import { pathOf } from 'lib/grade-map/geom';
+import { layerGuidePath } from './layer-guides';
 import { sheetFolds } from './sheet-folds';
 import { walkSheetSeams, type RunEnds } from './sheet-walk';
 import { sheetStacks } from './sheet-press';
@@ -147,8 +155,70 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
   const checkOverlap = occupiedJoins(surface.zones);
   const skipped: string[] = [];
   const folds = sheetFolds(sheets.card, byLine, runs);
+  const adjust = registeredRanges(
+    runs,
+    card,
+    fixture.sizeOptions,
+    fixture.projection.sizeToken,
+    grade,
+  );
+  const steps = new Map<string, number>();
+  for (const op of card.operations)
+    for (const key of op.seamKeys ?? []) {
+      steps.set(key, Math.min(steps.get(key) ?? Infinity, op.operationNumber));
+    }
+  const stitchedLines = surface.guides.flatMap((guide) => {
+    const key = guide.id.replace(/-\d+$/, '');
+    const row = card.seams.find((s) => s.seam_key === key);
+    if (!row || row.stale || row.review || row.side_b.length !== 1) return [];
+    return [{ guide, step: steps.get(key) ?? Infinity }];
+  });
+  const path = (h: AnchorHit) => {
+    const pts = sewingRun(runs.byKey.get(h.anchor.piece)!, h, true);
+    return pts && pathOf(pts, false);
+  };
+  function joinAtSurface(chain: readonly AnchorHit[], i: number, step: number) {
+    const hit = chain[i]!;
+    if (hit.frame !== 'asis' || (hit.anchor.range[0] === 0) === (hit.anchor.range[1] === 1))
+      return hit;
+    const base = byLine.get(hit.anchor.piece);
+    const matches = [];
+    for (const j of [i - 1, i + 1]) {
+      const mate = chain[j];
+      if (!mate || mate.frame !== 'asis' || mate.anchor.range[0] || mate.anchor.range[1] !== 1)
+        continue;
+      const panel = byLine.get(mate.anchor.piece);
+      for (const { guide, step: prior } of stitchedLines) {
+        if (
+          prior >= step ||
+          guide.b.pieceId !== base?.pieceId ||
+          guide.a.pieceId !== panel?.pieceId
+        )
+          continue;
+        const line = path(hit),
+          next = path(mate);
+        if (!line || !next) continue;
+        const range = surfaceJunction(
+          line,
+          hit.anchor.range,
+          hit.anchor.lenMm,
+          next,
+          layerGuidePath(fixture, guide.b),
+          layerGuidePath(fixture, guide.a),
+        );
+        if (range) matches.push(range);
+      }
+    }
+    return matches.length === 1 ? { ...hit, anchor: { ...hit.anchor, range: matches[0]! } } : hit;
+  }
   for (const { seam, a, b } of runs.applied) {
-    const map = (hit: AnchorHit) => side(hit, seam.kind === 'edge');
+    const whole = seam.kind === 'edge';
+    const map = (hit: AnchorHit, i: number, chain: AnchorHit[]) => {
+      if (whole || held.has(seam.seamKey)) return side(hit, whole);
+      const current = adjust(hit);
+      if (current !== hit || seam.kind !== 'composite' || seam.stale) return side(current, false);
+      return side(joinAtSurface(chain, i, steps.get(seam.seamKey) ?? -Infinity), false);
+    };
     const aa = a.map(map),
       bb = b.map(map);
     if (!aa.every((s) => s !== undefined) || !bb.every((s) => s !== undefined)) {
@@ -193,7 +263,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
   );
   const upright = new Map([...byLine].map(([key, p]) => [p.pieceId, runs.grainDeg.get(key) ?? 0]));
   const starts: PocketMount[] = [];
-  const current = { ...fixture, sheetLayers: { ...sheets, card } };
+  const current = { ...fixture, sheetLayers: { ...sheets, card, guides: surface.guides } };
   const walked = walkSheetSeams(
     pocketEdges(current, aligned, runs.byKey, starts, grade),
     partial,

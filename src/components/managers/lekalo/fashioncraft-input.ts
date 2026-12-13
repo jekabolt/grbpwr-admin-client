@@ -45,7 +45,8 @@ import {
 import type { SewingPathStation } from './pair-sewing-paths';
 import type { ShirtHemStrip } from './edge-finishing';
 import { pairSeamChain } from './seam-chain';
-import cdt2d, { type Cdt2dEdge, type Cdt2dPoint, type Cdt2dTriangle } from 'cdt2d';
+import type { Cdt2dEdge, Cdt2dPoint, Cdt2dTriangle } from 'cdt2d';
+import { triangulatePanel } from './panel-triangulation';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import type { DxfGarmentExplicitPiecePlacementV1 } from 'lib/cloth/domain/dxf-garment-assembly-explicit-placement-stage-v1';
 import {
@@ -763,9 +764,7 @@ function meshPanel(
   }
   let area = 0;
   const visited = new Uint8Array(flat.length);
-  const triangles = cdt2d(flat, edges, {
-    delaunay: true,
-    interior: true,
+  const triangles = triangulatePanel(flat, edges, {
     exterior: sewing.length > 0 || foldRuns.length > 0,
   })
     .filter((face) => {

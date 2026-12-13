@@ -1,0 +1,119 @@
+import type {
+  SolverScene,
+  SolverScenePanel,
+} from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/library-input';
+import type { FitPackageMeshCheck } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/fit-package';
+
+type Crossing = { outerVertex: number; lowerTriangle: readonly number[] };
+type Fit = { scene: SolverScene; world: Float32Array; body: string };
+export type FoldResume<T extends Crossing> = {
+  fit: Fit;
+  groups: T[][];
+  edgeContact: boolean;
+};
+
+const contains = (p: SolverScenePanel, i: number) =>
+  i >= p.vertexStart && i < p.vertexStart + p.vertexCount;
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+// Rebuilding the contour can move unrelated points by a few floating-point ulps.
+const ROUND_OFF_M = 1e-12;
+const MAX_EDIT_M = 0.0011;
+
+function smallMetricsChange(a: unknown, b: unknown) {
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (key !== 'lengthsM' && key !== 'weightsM') return false;
+    const old = (a as Record<string, unknown>)[key];
+    const next = (b as Record<string, unknown>)[key];
+    if (!Array.isArray(old) || !Array.isArray(next) || old.length !== next.length) return false;
+    if (
+      !old.every(
+        (x, i) =>
+          Number.isFinite(x) &&
+          Number.isFinite(next[i]) &&
+          x >= 0 &&
+          next[i] >= 0 &&
+          Math.abs(x - next[i]) <= 2 * MAX_EDIT_M,
+      )
+    )
+      return false;
+  }
+  return true;
+}
+
+/**
+ * Only transfer an equilibrated mesh after a small edit away from every folded panel
+ * and active crossing. The caller rebuilds the material terms and verifies all
+ * contacts on the new shape. An unchanged layout remains an explicit cold start.
+ */
+export function canResumeFolds<T extends Crossing>(
+  accepted: FoldResume<T> | undefined,
+  latest: Fit | undefined,
+  next: SolverScene,
+  check: FitPackageMeshCheck | undefined,
+): accepted is FoldResume<T> {
+  if (!accepted || !latest || !check?.sameMesh || !check.changedVertices.length) return false;
+  const { fit, groups } = accepted;
+  const previous = fit.scene;
+  // A drag replaces the stored pose. Only the exact pose associated with the
+  // saved contact order can safely bring those contacts into another fit.
+  if (
+    latest.scene !== previous ||
+    latest.body !== fit.body ||
+    fit.world.length !== 3 * next.vertices.length ||
+    latest.world.length !== fit.world.length ||
+    !fit.world.every((v, i) => Number.isFinite(v) && latest.world[i] === v)
+  )
+    return false;
+  let panel: SolverScenePanel | undefined;
+  for (const i of check.changedVertices) {
+    const a = previous.vertices[i]!.flat,
+      b = next.vertices[i]!.flat;
+    const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (distance <= ROUND_OFF_M) continue;
+    if (!(distance <= MAX_EDIT_M)) return false;
+    panel ??= next.panels.find((p) => contains(p, i));
+    if (!panel || !contains(panel, i)) return false;
+  }
+  if (!panel) return false;
+  const edited = panel;
+  const folds = next.foldLines as
+    | readonly { preFold?: boolean; panels: readonly string[] }[]
+    | undefined;
+  if (!folds?.some((f) => f.preFold) || folds.some((f) => f.panels.includes(edited.id)))
+    return false;
+  if (next.pieceHolds || (next.ironPresses as readonly unknown[] | undefined)?.length) return false;
+  for (const group of groups)
+    for (const crossing of group) {
+      if (
+        contains(panel, crossing.outerVertex) ||
+        crossing.lowerTriangle.some((i) => contains(edited, i))
+      )
+        return false;
+    }
+  for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+    if (key === 'vertices' || key === 'seams' || key === 'meshAudit') continue;
+    if (!same(previous[key], next[key])) return false;
+  }
+  // The dense builder recalculates lengths and station weights at a moved
+  // boundary. All other seam properties, including the pair order, must match.
+  for (const [i, seam] of previous.seams.entries()) {
+    const { chainMetrics: before, ...old } = seam;
+    const { chainMetrics: after, ...fresh } = next.seams[i]!;
+    if (!same(old, fresh)) return false;
+    if (same(before, after)) continue;
+    const pairs = seam.pairs as readonly (readonly number[])[];
+    if (
+      !pairs?.some((pair) => pair.some((j) => contains(edited, j))) ||
+      !smallMetricsChange(before, after)
+    )
+      return false;
+  }
+  for (let i = 0; i < next.vertices.length; i++) {
+    const a = previous.vertices[i]!,
+      b = next.vertices[i]!;
+    const movement = Math.hypot(...a.world.map((v, k) => v - b.world[k]!));
+    if (!(movement <= (contains(panel, i) ? 0.002 : ROUND_OFF_M))) return false;
+  }
+  return true;
+}

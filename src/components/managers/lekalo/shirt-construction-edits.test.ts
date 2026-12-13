@@ -7,7 +7,8 @@ import {
 } from './fixture';
 import { shirtConstructionFeatures } from './sewing';
 import { canonicalPlacketFasteners, canonicalPlacketMarks, isPlacketFastener } from './fasteners';
-import { patternMarksKey } from './pattern-marks';
+import { applyShirtDrawnMarks, patternMarksKey } from './pattern-marks';
+import { seamLengthDiagnostics } from './seam-length-check';
 import { readShirtConstructionEdits, sampleProject } from './shirt-construction-edits';
 import assembly from './assembly.json';
 import {
@@ -120,7 +121,7 @@ it.skipIf(!source)(
 );
 
 it.skipIf(!source)(
-  'opens saved operations only with the sample and respects removals',
+  'imports pre-sewing turns from the exact source and respects removals and saved projects',
   async () => {
     const pattern = await prepareLekaloShirtFixture(
       Uint8Array.from(await readFile(source!)).buffer,
@@ -158,7 +159,39 @@ it.skipIf(!source)(
     const saved = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null });
     try {
+      const turns = readShirtConstructionEdits(pattern).marks;
+      expect(turns).toEqual(
+        assembly.patternMarks.filter((m) => m.clothFold.beforeSewing && m.clothFold.preFold),
+      );
+      expect(turns.filter((m) => m.clothFold?.innerLayer)).toHaveLength(1);
+      expect(turns.filter((m) => !m.clothFold?.innerLayer).map((m) => m.clothFold?.toward)).toEqual(
+        ['inside', 'outside'],
+      );
+      expect(readShirtConstructionEdits({ ...pattern, sha256: 'changed' }).marks).toEqual([]);
+      expect(readShirtConstructionEdits({ ...pattern, canonicalShirt: false }).marks).toEqual([]);
+      const readLengths = () =>
+        seamLengthDiagnostics(
+          applyShirtDrawnMarks(pattern, readShirtConstructionEdits(pattern).marks),
+        );
+      const folded = readLengths();
+      expect(folded.unavailable).toEqual([]);
+      expect(folded.measured).toHaveLength(20);
+      saved.set(patternMarksKey(pattern), '[]');
       expect(readShirtConstructionEdits(pattern).marks).toEqual([]);
+      const flat = readLengths();
+      expect(flat.measured).toHaveLength(folded.measured.length);
+      const back = flat.measured.reduce((a, b) => (a.differenceMm > b.differenceMm ? a : b));
+      expect(back.differenceMm).toBeCloseTo(49.99, 2);
+      for (const row of folded.measured) {
+        const before = flat.measured.find((other) => other.seam.id === row.seam.id)!;
+        if (row.seam.id === back.seam.id) {
+          expect(row.differenceMm).toBeCloseTo(-0.21, 2);
+        } else {
+          expect(row.a).toBeCloseTo(before.a, 9);
+          expect(row.b).toBeCloseTo(before.b, 9);
+        }
+      }
+      saved.delete(patternMarksKey(pattern));
       expect(readShirtConstructionEdits(pattern, true).marks).toEqual(assembly.patternMarks);
       const orders = readShirtPieceEdits(sample);
       expect(Object.fromEntries(applyShirtPieceEdits(sample, orders).layerByPiece!)).toEqual(

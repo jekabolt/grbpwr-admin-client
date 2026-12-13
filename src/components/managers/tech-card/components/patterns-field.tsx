@@ -47,6 +47,7 @@ import {
   takeLekaloDone,
   type LekaloDone,
 } from 'components/managers/lekalo/entry-handoff';
+import { saveLekaloDoneInOrder } from 'components/managers/lekalo/tech-card-done-save';
 import { NEST_DEFAULTS, type PieceDTO } from 'lib/nesting/types';
 import { fetchMediaBlob } from 'lib/features/media-blob';
 import { openMediaInNewTab, useMediaObjectUrl } from 'lib/features/media-open';
@@ -2334,41 +2335,64 @@ export function PatternsField({
         defaultSeamClass: getValues('construction.defaultSeamClass') ?? '',
       },
     );
-    if (operationSync.changed)
-      setValue('operations', operationSync.operations, { shouldDirty: true });
-
     let cardChanged = false;
-    if (seamSync.upsert.length || seamSync.delete.length) {
-      const changed = await runSeamChange(
-        techCardId,
-        {
-          upsert: seamSync.upsert,
-          delete: seamSync.delete,
-          link: operationSync.seamLinks,
-        },
-        { verb: 'pattern seams', quiet: true },
-        { call: (request) => adminService.ChangeTechCardSeams(request) },
-      );
-      if (!changed.ok) {
-        console.error('Lekalo seams not saved', changed.why);
-        useSnackBarStore.getState().showMessage('seams not saved', 'error');
-        return;
-      }
-      cardChanged = true;
-    }
-    if (foldSync.upsert.length || foldSync.delete.length) {
-      try {
-        await adminService.ReplaceTechCardPieceFolds({
-          techCardId,
-          deleteFoldKeys: [...foldSync.delete],
-          folds: foldSync.upsert.map(foldToWire) as common_TechCardPieceFold[],
-        });
-        cardChanged = true;
-      } catch (reason) {
-        console.error('Lekalo folds not saved', reason);
-        useSnackBarStore.getState().showMessage('folds not saved', 'error');
-        return;
-      }
+    const saveResult = await saveLekaloDoneInOrder({
+      saveCurrentCard:
+        foldSync.upsert.length || foldSync.delete.length
+          ? async () => {
+              const result = await autosave.flush('lekalo-done-file');
+              if (result !== 'ok' && result !== 'nothing') throw new Error(result);
+            }
+          : undefined,
+      saveFolds:
+        foldSync.upsert.length || foldSync.delete.length
+          ? async () => {
+              await adminService.ReplaceTechCardPieceFolds({
+                techCardId,
+                deleteFoldKeys: [...foldSync.delete],
+                folds: foldSync.upsert.map(foldToWire) as common_TechCardPieceFold[],
+              });
+              cardChanged = true;
+            }
+          : undefined,
+      applyOperations: operationSync.changed
+        ? () => setValue('operations', operationSync.operations, { shouldDirty: true })
+        : undefined,
+      saveOperations: operationSync.changed
+        ? async () => {
+            const result = await autosave.flush('lekalo-done');
+            if (result !== 'ok' && result !== 'nothing') throw new Error(result);
+          }
+        : undefined,
+      saveSeams:
+        seamSync.upsert.length || seamSync.delete.length
+          ? async () => {
+              const changed = await runSeamChange(
+                techCardId,
+                {
+                  upsert: seamSync.upsert,
+                  delete: seamSync.delete,
+                  link: operationSync.seamLinks,
+                },
+                { verb: 'pattern seams', quiet: true },
+                { call: (request) => adminService.ChangeTechCardSeams(request) },
+              );
+              if (!changed.ok) throw new Error(changed.why);
+              cardChanged = true;
+            }
+          : undefined,
+    });
+    if (!saveResult.ok) {
+      console.error(`Lekalo ${saveResult.stage} not saved`, saveResult.reason);
+      useSnackBarStore
+        .getState()
+        .showMessage(
+          saveResult.stage === 'card' || saveResult.stage === 'operations'
+            ? 'card not saved'
+            : `${saveResult.stage} not saved`,
+          'error',
+        );
+      return;
     }
     if (cardChanged)
       await queryClient.invalidateQueries({ queryKey: techCardKeys.detail(techCardId) });

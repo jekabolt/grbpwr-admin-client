@@ -412,9 +412,10 @@ export function prewrapSleeveV1(
   ];
   let tangent = cross(axis, outward);
   const frontAzimuth = input.frontCapPointMm && Math.sin(k * polar(input.frontCapPointMm).phi);
-  const alignment = frontAzimuth !== undefined && Math.abs(frontAzimuth * tangent[2]) > 1e-4
-    ? frontAzimuth * tangent[2]
-    : dot(tangent, rigidU);
+  const alignment =
+    frontAzimuth !== undefined && Math.abs(frontAzimuth * tangent[2]) > 1e-4
+      ? frontAzimuth * tangent[2]
+      : dot(tangent, rigidU);
   if (alignment < 0) tangent = [-tangent[0], -tangent[1], -tangent[2]];
 
   const mapped = (point: Vec2) => {
@@ -443,7 +444,9 @@ export function prewrapSleeveV1(
     }
     return inside;
   };
-  const checks = carrier.filter(({ point }, index) => input.pressedPositionsMm?.has(index) || insideOutline(point));
+  const checks = carrier.filter(
+    ({ point }, index) => input.pressedPositionsMm?.has(index) || insideOutline(point),
+  );
   const stride = Math.max(1, Math.floor(outlineCount / 160));
   for (let i = 0; i < outlineCount; i += stride)
     checks.push(mapped([outline[2 * i]!, outline[2 * i + 1]!]));
@@ -487,6 +490,11 @@ export function prewrapSleeveV1(
   }
   // The inside test casts a slightly skewed lateral ray so it never runs along a mesh edge.
   const ray = unit([side === 'left' ? 1 : -1, 0.0131, 0.0173]);
+  // For either arm, Y and Z increase along the ray. Bound its travel in
+  // each by the far side of the triangle's X interval. Retain boundary hits.
+  const rayY = ray[1] / Math.abs(ray[0]);
+  const rayZ = ray[2] / Math.abs(ray[0]);
+  const padM = 1e-9;
 
   /** Signed clearance of the cloth at one station; `quick` stops at the first failing point. */
   const measure = (slideM: number, quick: boolean) => {
@@ -500,14 +508,14 @@ export function prewrapSleeveV1(
         high[lane] = Math.max(high[lane]!, p[lane]!);
       }
     const margin = quick ? requiredM : 0.06;
-    const nearby: Triangle[] = [];
-    const inLine: Triangle[] = [];
+    const nearby: typeof body = [];
+    const inLine: typeof body = [];
     for (const triangle of body) {
       const within = (lane: number, pad: number) =>
         triangle.high[lane]! >= low[lane]! - pad && triangle.low[lane]! <= high[lane]! + pad;
       if (!within(1, margin) || !within(2, margin)) continue;
-      if (within(1, 0.01) && within(2, 0.01)) inLine.push(triangle.corners);
-      if (within(0, margin)) nearby.push(triangle.corners);
+      if (within(1, 0.01) && within(2, 0.01)) inLine.push(triangle);
+      if (within(0, margin)) nearby.push(triangle);
     }
     let clearance = Infinity;
     let limiting = 0;
@@ -515,11 +523,28 @@ export function prewrapSleeveV1(
     for (let index = 0; index < points.length; index++) {
       const p = points[index]!;
       let best = Infinity;
-      for (const [a, b3, c] of nearby) best = Math.min(best, closestDistanceSquared(p, a, b3, c));
+      for (const { low: lo, high: hi, corners } of nearby) {
+        // Squared distance to the box bounds the triangle distance from below.
+        const dx = Math.max(0, lo[0] - p[0], p[0] - hi[0]);
+        const dy = Math.max(0, lo[1] - p[1], p[1] - hi[1]);
+        const dz = Math.max(0, lo[2] - p[2], p[2] - hi[2]);
+        if (dx * dx + dy * dy + dz * dz > best + 1e-12) continue;
+        best = Math.min(best, closestDistanceSquared(p, corners[0], corners[1], corners[2]));
+      }
       let distance = Math.sqrt(best);
       if (!quick || distance >= requiredM) {
         let crossings = 0;
-        for (const [a, b3, c] of inLine) if (rayCrosses(p, ray, a, b3, c)) crossings++;
+        for (const { low: lo, high: hi, corners } of inLine) {
+          if (hi[1] < p[1] - padM || hi[2] < p[2] - padM) continue;
+          const reach = ray[0] > 0 ? hi[0] - p[0] : p[0] - lo[0];
+          if (
+            reach < -padM ||
+            lo[1] > p[1] + reach * rayY + padM ||
+            lo[2] > p[2] + reach * rayZ + padM
+          )
+            continue;
+          if (rayCrosses(p, ray, corners[0], corners[1], corners[2])) crossings++;
+        }
         if (crossings % 2 === 1) {
           inside++;
           distance = -distance;
@@ -559,7 +584,9 @@ export function prewrapSleeveV1(
   }
 
   if (applied) {
-    const next = carrier.map(({ rhoM, azimuth, depthM }) => place(chosen.apexM, rhoM, azimuth, depthM));
+    const next = carrier.map(({ rhoM, azimuth, depthM }) =>
+      place(chosen.apexM, rhoM, azimuth, depthM),
+    );
     if (!next.every((p) => p.every(Number.isFinite)))
       throw new RangeError('Sleeve pre-wrap produced a non-finite position.');
     next.forEach((p, index) => worldXyzw.set(p, 4 * (vertexOffset + index)));

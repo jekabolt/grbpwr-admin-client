@@ -20,7 +20,7 @@ import {
 } from './sheet-layers';
 import { sheetInterfacings } from './sheet-fusing';
 import { projectShirtInterfacing } from './interfacing';
-import { lowerWeltLine, sheetSurfaceGuides } from './sheet-surfaces';
+import { lowerWeltLine, sheetSurfaceGuides, surfaceJunction } from './sheet-surfaces';
 import { patchSewingLine } from './sheet-patch';
 import {
   posedDirection,
@@ -29,7 +29,8 @@ import {
   registeredEnd,
   type PocketMount,
 } from './sheet-pockets';
-import { resolveSheetRuns, sewingRun } from './sheet-runs';
+import { registeredRanges, resolveSheetRuns, sewingRun } from './sheet-runs';
+import { sewingTwin } from './pattern-sheets';
 
 const empty: LayerCard = { sheets: [], pieces: [], operations: [], seams: [] };
 const cut = [
@@ -624,6 +625,234 @@ describe('pattern sheet import', () => {
     expect(walkSheetSeams([left, waist]).at(-1)!.sideA).toBe(w);
   });
 
+  it('uses the sewing copy only for a paired DXF notch on two distinct contours', () => {
+    const at = { x: 37, y: 0 },
+      twin = { x: 37, y: 8 };
+    const contour = [twin, { x: 85, y: 8 }, { x: 85, y: 43 }, { x: 11, y: 43 }, { x: 11, y: 8 }];
+    const points = new Map([
+      [1, at],
+      [2, twin],
+    ]);
+    const notch = { at, ranges: [{ path: 1 }, { path: 2 }] } as unknown as Parameters<
+      typeof sewingTwin
+    >[0];
+    expect(sewingTwin(notch, points, contour)).toEqual(twin);
+    expect(sewingTwin({ ...notch, ranges: [...notch.ranges].reverse() }, points, contour)).toEqual(
+      twin,
+    );
+    expect(sewingTwin({ ...notch, graded: { from: ['prior'] } }, points, contour)).toBeUndefined();
+    expect(
+      sewingTwin({ ...notch, ranges: notch.ranges.slice(0, 1) }, points, contour),
+    ).toBeUndefined();
+    expect(sewingTwin({ ...notch, at: { x: 17, y: 0 } }, points, contour)).toBeUndefined();
+    points.set(2, { x: 37, y: 12 });
+    expect(sewingTwin(notch, points, contour)).toBeUndefined();
+  });
+
+  it('keeps matched notch ends and a shared boundary across sizes without shifting manual selections', () => {
+    const read = (key: string, size: string) => {
+      const length = size === 'large' ? 158 : 150;
+      const h = key === 'long' ? length + 50 : length;
+      const ys = key === 'long' ? [25, 80, 25 + length] : [55];
+      const notches = ys.map((y) => ({ x: 64, y }));
+      return {
+        key,
+        grain: 90,
+        notches,
+        sewingMarks: notches,
+        contour: [
+          { x: 0, y: 0 },
+          { x: 64, y: 0 },
+          { x: 64, y: h },
+          { x: 0, y: h },
+        ],
+      };
+    };
+    const panels = (size: string) => ['short', 'long'].map((key) => read(key, size));
+    const base = resolveSheetRuns(empty, panels('original'), 'original');
+    function record(key: string) {
+      const piece = base.byKey.get(key)!;
+      const run = runsOfPiece(piece).find((r) => r.pts.every((p) => p[0] === 64))!;
+      const range: [number, number] = key === 'long' ? [0.125, 0.875] : [0, 1];
+      const a = anchorOf(piece, run, 0, range);
+      return {
+        piece_line_key: key,
+        samples: a.samples.map(([u, v]) => ({ u, v })),
+        len_mm: a.lenMm,
+        range_from: a.range[0],
+        range_to: a.range[1],
+        edge_hint: a.edgeHint,
+        contour_sig: a.contourSig,
+        perim_share: a.perimShare,
+        turn_deg: a.turnDeg,
+        notches: a.notches,
+      };
+    }
+    const row = {
+      seam_key: 'pair',
+      status: 'confirmed',
+      kind: 'partial',
+      direction: 'same',
+      side_a: [record('short')],
+      side_b: [record('long')],
+    };
+    const card = cardSchema.parse({ ...empty, seams: [row] });
+    const target = resolveSheetRuns(card, panels('large'), 'large');
+    const hit = target.applied[0]!.b[0]!;
+    const sizes = ['original', 'large'];
+    const adjust = registeredRanges(target, card, sizes, 'large', read);
+    const edge = (from: number, to: number): AnchorHit => ({
+      ...hit,
+      anchor: { ...hit.anchor, range: [from, to] },
+    });
+    expect(adjust(hit).anchor.range).toEqual([25 / 208, 183 / 208]);
+    expect(adjust(edge(0, 0.125)).anchor.range).toEqual([0, 25 / 208]);
+    expect(adjust(edge(0, 0.128)).anchor.range).toEqual([0, 0.128]);
+    expect(hit.anchor.range).toEqual([0.125, 0.875]);
+    expect(registeredRanges(target, card, [...sizes, 'copy'], 'large', read)(hit)).toBe(hit);
+    expect(
+      registeredRanges(target, card, sizes, 'large', (key, size) => {
+        const p = read(key, size);
+        if (size === 'large' && key === 'long') p.sewingMarks[1]!.y += 4;
+        return p;
+      })(hit),
+    ).toBe(hit);
+    const held = { ...card, seams: [{ ...card.seams[0]!, review: true }] };
+    expect(registeredRanges(target, held, sizes, 'large', read)(hit)).toBe(hit);
+  });
+
+  it('keeps both matching partial ends at a notch and never trims by length alone', () => {
+    const read = (key: string, size: string) => {
+      const h = key === 'small' ? 135 : size === 'large' ? 228 : 210;
+      const notches = [32, 96].map((y) => ({ x: 64, y }));
+      return {
+        key,
+        grain: 90,
+        notches,
+        sewingMarks: notches,
+        contour: [
+          { x: 0, y: 0 },
+          { x: 64, y: 0 },
+          { x: 64, y: h },
+          { x: 0, y: h },
+        ],
+      };
+    };
+    const panels = (size: string) => ['small', 'tall'].map((key) => read(key, size));
+    const base = resolveSheetRuns(empty, panels('original'), 'original');
+    function record(key: string, from = false) {
+      const piece = base.byKey.get(key)!;
+      const run = runsOfPiece(piece).find((r) => r.pts.every((p) => p[0] === 64))!;
+      const range: [number, number] = from ? [96 / run.lenMm, 1] : [0, 96 / run.lenMm];
+      const a = anchorOf(piece, run, 0, range);
+      return {
+        piece_line_key: key,
+        samples: a.samples.map(([u, v]) => ({ u, v })),
+        len_mm: a.lenMm,
+        range_from: a.range[0],
+        range_to: a.range[1],
+        edge_hint: a.edgeHint,
+        contour_sig: a.contourSig,
+        perim_share: a.perimShare,
+        turn_deg: a.turnDeg,
+        notches: a.notches,
+      };
+    }
+    const middle = {
+      seam_key: 'middle',
+      status: 'confirmed',
+      kind: 'partial',
+      direction: 'same',
+      side_a: [record('tall', true)],
+      side_b: [{ ...record('tall', true), piece_line_key: 'other' }],
+    };
+    const pair = cardSchema.parse({ ...empty, seams: [middle] });
+    const mirror = (key: string, size: string) => {
+      const panel = read(key, size);
+      return { ...panel, sewingMarks: [...panel.notches, { x: 64, y: 0 }] };
+    };
+    const halves = resolveSheetRuns(
+      pair,
+      ['tall', 'other'].map((key) => mirror(key, 'large')),
+      'large',
+    );
+    const left = halves.applied[0]!.a[0]!;
+    const sizes = ['original', 'large'];
+    const resize = registeredRanges(halves, pair, sizes, 'large', mirror);
+    expect(resize(left).anchor.range[0]).toBeCloseTo(96 / 228, 10);
+    const next: AnchorHit = {
+      ...left,
+      anchor: { ...left.anchor, range: [0, left.anchor.range[0]] },
+    };
+    expect(resize(next).anchor.range[1]).toBeCloseTo(96 / 228, 10);
+
+    const row = {
+      seam_key: 'pair',
+      status: 'confirmed',
+      kind: 'partial',
+      direction: 'same',
+      side_a: [record('small')],
+      side_b: [record('tall')],
+    };
+    const card = cardSchema.parse({ ...empty, seams: [row] });
+    const target = resolveSheetRuns(card, panels('large'), 'large');
+    const hit = target.applied[0]!.b[0]!;
+    const adjust = registeredRanges(target, card, sizes, 'large', read);
+    expect(adjust(hit).anchor.range[1]).toBeCloseTo(96 / 228, 10);
+    expect(adjust(target.applied[0]!.a[0]!).anchor.range[1]).toBeCloseTo(96 / 135, 10);
+    expect(registeredRanges(target, card, [...sizes, 'copy'], 'large', read)(hit)).toBe(hit);
+    for (const move of [0, 1]) {
+      const changed = registeredRanges(target, card, sizes, 'large', (key, size) => {
+        const panel = read(key, size);
+        if (key === 'tall' && size === 'large') panel.sewingMarks[move]!.y += 4;
+        return panel;
+      });
+      expect(changed(hit)).toBe(hit);
+    }
+  });
+
+  it('joins a partial edge to the matching end of a previously sewn internal line', () => {
+    const line = pathOf(
+      [
+        { x: 0, y: 0 },
+        { x: 230, y: 0 },
+      ],
+      false,
+    )!;
+    const edge = pathOf(
+      [
+        { x: 40, y: 70 },
+        { x: 40, y: 120 },
+      ],
+      false,
+    )!;
+    const a = [
+      { x: 121, y: 50 },
+      { x: 180, y: 0.1 },
+    ];
+    const b = [
+      { x: 112, y: 12 },
+      { x: 40, y: 70 },
+    ];
+    const chosen = [0, 0.75] as const;
+    expect(surfaceJunction(line, chosen, 200, edge, a, b)).toEqual([0, 180 / 230]);
+    expect(surfaceJunction(line, chosen, 200, edge, [...a].reverse(), [...b].reverse())).toEqual([
+      0,
+      180 / 230,
+    ]);
+    expect(surfaceJunction(line, [0.25, 1], 200, edge, [a[0]!, { x: 50, y: 0 }], b)).toEqual([
+      50 / 230,
+      1,
+    ]);
+    expect(surfaceJunction(line, chosen, 200, edge, a, [...b].reverse())).toBeUndefined();
+    expect(surfaceJunction(line, chosen, 200, edge, [a[0]!, { x: 180, y: 3 }], b)).toBeUndefined();
+    expect(surfaceJunction(line, [0, 0.6], 200, edge, a, b)).toBeUndefined();
+    expect(surfaceJunction(line, [0, 1], 200, edge, a, b)).toBeUndefined();
+    expect(
+      surfaceJunction(line, chosen, 200, edge, [a[1]!, a[1]!], [b[1]!, b[1]!]),
+    ).toBeUndefined();
+  });
+
   it('transfers pocket direction only from an unambiguous placement in a different size', () => {
     const read = (key: string, size: string) => {
       const w = key === 'bag' ? 63 : size === 'large' ? 332 : 290;
@@ -723,6 +952,99 @@ describe('pattern sheet import', () => {
     expect(run(['large']).starts).toEqual([]);
     expect(run(['large', 'original', 'other']).next).toBe(seam);
     expect(seam.direction).toBe('reversed');
+  });
+
+  it('keeps the sewn corner when a flat placement swaps the ends of the pocket opening', () => {
+    const ids = ['bag', 'shell', 'other', 'top'];
+    const shape = {
+      rs: [
+        [0, 0],
+        [100, 0],
+        [100, 100],
+        [0, 100],
+      ],
+    } as Parameters<typeof posedDirection>[2];
+    const byKey = new Map(ids.map((id) => [id, shape]));
+    const pieces = ids.map((pieceId) => ({
+      pieceId,
+      sourceCenterMm: { x: 50, y: 50 },
+      cameraMm: { minX: 0, minY: 0, maxX: 100, maxY: 100 },
+    }));
+    const side = (pieceId: string, ...points: [number, number][]) =>
+      ({ pieceId, fitSewingSamples: points.map(([x, y]) => ({ x, y })) }) as unknown as ShirtSide;
+    const seam = (
+      id: string,
+      sideA: ShirtSide,
+      sideB: ShirtSide,
+      direction: ShirtSeam['direction'],
+    ) => ({ id, sideA, sideB, direction }) as ShirtSeam;
+    const opening = seam(
+      'mouth',
+      side('bag', [0, 100], [100, 100]),
+      side('shell', [0, 100], [100, 100]),
+      'reversed',
+    );
+    const corner = seam(
+      'short',
+      side('shell', [100, 100], [80, 100]),
+      side('top', [100, 100], [80, 100]),
+      'same',
+    );
+    const wall = seam(
+      'curve',
+      side('bag', [0, 100], [0, 0], [100, 0], [100, 100]),
+      side('other', [100, 100], [100, 0], [0, 0], [0, 100]),
+      'same',
+    );
+    const placement = { x_mm: 0, y_mm: 0, rot_deg: 0, flip: false };
+    const pose = {
+      seam_key: 'place',
+      kind: 'pose',
+      status: 'confirmed',
+      side_a: [{ piece_line_key: 'bag', placement }],
+      side_b: [{ piece_line_key: 'shell' }],
+    };
+    const line = (pieceId: string) => ({
+      pieceId,
+      points: [
+        { x: 0.8, y: 1 },
+        { x: 1, y: 1 },
+      ],
+    });
+    const run = (review = '', overlap = false) => {
+      const seams = [opening, corner, wall];
+      if (overlap)
+        seams.push(seam('other-end', side('shell', [0, 100], [20, 100]), corner.sideB, 'same'));
+      const rows = seams.map((s) => ({
+        seam_key: s.id,
+        kind: s === opening ? 'edge' : 'partial',
+        status: 'confirmed',
+        direction: s.direction,
+        review: s.id === review,
+      }));
+      const guide = { id: 'mark-0', a: line('top'), b: line('other') };
+      const card = {
+        operations: [{ seamKeys: ['mouth', 'place'] }],
+        seams: [
+          ...rows,
+          pose,
+          { seam_key: 'mark', kind: 'surface', status: 'confirmed', review: review === 'mark' },
+        ],
+      };
+      const fixture = {
+        sheetLayers: { card, guides: [guide], lineByPiece: new Map(ids.map((id) => [id, id])) },
+        pieces,
+        patternSlots: new Map(['bag', 'other'].map((id) => [id, PURPOSE.pocketing])),
+      } as unknown as ShirtFixture;
+      const starts: PocketMount[] = [];
+      const next = pocketEdges(fixture, seams, byKey, starts);
+      return [next[0]?.direction, starts[0]?.flip, starts[0]?.offset];
+    };
+    expect(run()).toEqual(['reversed', true, { x: 0, y: 0 }]);
+    for (const id of ['mouth', 'short', 'curve', 'mark'])
+      expect(run(id)).toEqual(['same', false, { x: 0, y: 0 }]);
+    expect(run('', true)).toEqual(['same', false, { x: 0, y: 0 }]);
+    expect(opening.direction).toBe('reversed');
   });
 
   it('places a mirrored second pocket wall only beside a registered, matching first wall', () => {

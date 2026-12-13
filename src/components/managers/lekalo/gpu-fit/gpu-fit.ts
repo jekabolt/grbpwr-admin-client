@@ -13,6 +13,7 @@ import {
 import type { SolverScene } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/library-input';
 import { openSeams } from './open-seams';
 import { piercedChords } from './pierced-chords';
+import { canResumeFolds, type FoldResume } from './fold-resume';
 import { temporaryPlacement, type PieceHold } from '../piece-hold';
 import type { LayerPress } from '../iron';
 import { ironContacts, ironClearance, syncPressGaps } from './iron-contacts';
@@ -28,6 +29,7 @@ import {
   travelingContactShader,
 } from './pre-fold-support';
 import {
+  settledContacts,
   crossingSides,
   sewingContacts,
   contactOrder,
@@ -187,6 +189,8 @@ const point3 = (value: unknown): number[] | undefined =>
  * instead of the flat layout.
  */
 let lastFit: { scene: SolverScene; world: Float32Array; body: string } | undefined;
+type FoldCrossing = ReturnType<typeof crossedEdges>[number];
+let lastFoldRest: FoldResume<FoldCrossing> | undefined;
 /** The last fit's rest as a cloth form (by quiet or by the frame limit), for the page to keep with its fitting. */
 let restForm: SavedClothForm | undefined;
 /** A form kept by an earlier page: the next Play with no fit in this page starts from it, once. */
@@ -361,6 +365,7 @@ async function run(
     seams?: { pairs: [number, number][] }[];
     panels: { id: string; vertexStart: number; vertexCount: number }[];
     layerLevels?: Record<string, number>;
+    closures?: readonly SewingTack[];
     facingTacks?: readonly SewingTack[];
     layerTacks?: readonly SewingTack[];
     ironPresses?: LayerPress[];
@@ -663,11 +668,40 @@ async function run(
   // Reserve the extra early contact search for independent layers.
   const stacked = foldLines.filter((l) => l.preFold && l.panels.length > 1 && l.angle);
   const staged = stacked.length > 0 && grips.length > 0 && !warm;
+  // Local time/quality experiment. Ordinary Play and saved fits keep the
+  // reference path. Both experiments require a real, measured drape mass.
+  const query = new URLSearchParams(window.location.search);
+  const speed = query.get('fitSpeed');
+  const measured = files['drape-masses.bin'];
+  const trial =
+    (speed === 'trial' || speed === 'resume') &&
+    !!measured &&
+    staged &&
+    ordered &&
+    dense &&
+    !restored &&
+    !parsed.pieceHolds &&
+    !parsed.ironPresses?.length;
+  const resumed =
+    trial && canResumeFolds(lastFoldRest, lastFit, sceneNow, check) ? lastFoldRest : undefined;
+  lastFoldRest = undefined;
+  const restGroups = resumed?.groups.slice() ?? [];
+  const earlySweeps = trial && speed === 'trial' && !resumed;
+  const seams = (parsed.seams ?? []).flatMap(({ pairs }) => pairs);
   // step.wgsl caps the adaptive search radius at four times contact.
   // Limit it to the layer gap while already folded plies are sliding.
   // With relaxation below half, opposite moves cannot span that gap.
   const sewingContact = ordered ? Math.min(CONTACT, selfGap / 4) : CONTACT;
   if (ordered) {
+    if (resumed) {
+      // Rebuild every rest term from the edited pattern, in the same order
+      // as the cold solve. Only the live positions go on the device later.
+      releasePreFolds(pack.terms, preFoldStart, selfGap);
+      for (const group of restGroups)
+        pack = supportCrossings(pack, group, layerPressure, PLACKET_GAP);
+      pack.masses.set(new Float32Array(measured!));
+      warm = 'small contour edit with settled folds';
+    }
     pack.order = contactOrder(pack.order, pack.n);
     pack.colorRanges = [snapshotRange(pack.n), ...pack.colorRanges];
   }
@@ -682,8 +716,14 @@ async function run(
         ),
       }
     : SHADERS;
-  const surface = gripSurface(pack.indices, pack.masses);
-  let solver = await ClothSolver.create(device, pack, shaders, {
+  for (const group of restGroups) {
+    if (group.every((edge) => 'side' in edge))
+      shaders.selfcontact = crossingSides(shaders.selfcontact, group, seams);
+  }
+  const initialShaders =
+    resumed && restGroups.length ? { ...shaders, vbd: settledContacts(shaders.vbd) } : shaders;
+  const surface = gripSurface(pack.indices, pack.masses, parsed.closures);
+  let solver = await ClothSolver.create(device, pack, initialShaders, {
     grabs: surface.capacity,
     settings: {
       ...(pack.settings ?? {}),
@@ -703,6 +743,16 @@ async function run(
 
       // movement bound of one step (the core's shirt runs): past the pair search the cloth trembles
       contact: sewingContact,
+      ...(resumed
+        ? {
+            selfStart: 'now',
+            selfGrid: 1,
+            contact: selfGap / 2,
+            strainLimit: STRAIN_LIMIT,
+            bodyFriction,
+            edgeContact: resumed.edgeContact,
+          }
+        : {}),
     },
   });
 
@@ -723,7 +773,6 @@ async function run(
           .join('; ')}`,
       );
   };
-  const seams = (parsed.seams ?? []).flatMap(({ pairs }) => pairs);
   const n = pack.n as number;
   const keep = (world: Float64Array) =>
     (lastFit = {
@@ -779,9 +828,15 @@ async function run(
   emit(start);
   const t0 = performance.now();
   let sent = -1;
+  if (resumed) {
+    const live = (pack.positions as Float32Array).slice();
+    for (let i = 0; i < n; i++)
+      for (let k = 0; k < 3; k++) live[4 * i + k] = resumed.fit.world[3 * i + k]! - pack.origin[k];
+    device.queue.writeBuffer(solver.positionBuffer, 0, live);
+  }
   let world = await solver.readWorld();
   // `gpuframes` caps the fit for checks on a slow (software) adapter.
-  const limit = Number(new URLSearchParams(window.location.search).get('gpuframes')) || FRAME_LIMIT;
+  const limit = Number(query.get('gpuframes')) || FRAME_LIMIT;
   // Minimum movement ball of the contact integrator (step.wgsl).
   // The sewn state uses the original terms, including after a mouse grab.
   let held: ReturnType<typeof temporaryPlacement> | undefined;
@@ -847,7 +902,7 @@ async function run(
     travelOverSeams(pack, supportStart, overlaps, SELF_GAP + thicknessMm! / 1000);
   const gravity = solver.settings.gravity as number[];
   const sliding = solver.settings.selfFriction;
-  if (staged) solver.configure({ selfFriction: 0 });
+  if (staged && !resumed) solver.configure({ selfFriction: 0 });
   // Once the target reaches zero the edges can still be apart. Match
   // watchSeams' physical test on the last readback before removing support.
   const closedEnough = () => {
@@ -868,10 +923,11 @@ async function run(
     );
     return gaps[rank]! < Number(solver.settings.selfSeamGap);
   };
-  let selfOnAt = 0,
-    relax = false;
+  let selfOnAt = resumed ? 1 : 0,
+    relax = !!resumed;
   const finishSewing = (frame: number, stalled: boolean) => {
     selfOnAt = frame;
+    if (earlySweeps && !stalled) solver.configure({ iterations: ITERATIONS });
     if (carry) device.queue.writeBuffer(solver.terms, carry.sliding.byteOffset, carry.sliding);
     if (grips.length) {
       const released = releasePreFolds(pack.terms, preFoldStart, selfGap);
@@ -901,6 +957,7 @@ async function run(
   let pressed = pack,
     nextShader = shaders.selfcontact;
   const supported = new Set<string>();
+  for (const group of restGroups) for (const edge of group) supported.add(edge.key);
   const settleLayers = async (presses?: readonly LayerPress[]) => {
     const local = localPositions();
     const held = (presses ?? []).flatMap((press, index) => {
@@ -949,6 +1006,7 @@ async function run(
       if (edges.every((edge) => 'side' in edge))
         nextShader = crossingSides(nextShader, edges, seams);
       pressed = supportCrossings(pressed, edges, layerPressure, PLACKET_GAP);
+      if (trial) restGroups.push(edges);
       console.info(`[gpufit] edge pairs: ${edges.length}`);
     }
     if (ordered) {
@@ -962,6 +1020,9 @@ async function run(
       pressed,
       {
         ...shaders,
+        // Only after sewing and the first rest, when the new solver
+        // starts directly from the accepted positions without inertia.
+        vbd: settledContacts(shaders.vbd),
         selfcontact: nextShader,
       },
       { grabs: surface.capacity, settings: { ...solver.settings, selfStart: 'now' } },
@@ -977,8 +1038,7 @@ async function run(
     relax = true;
     return true;
   };
-  const measured = files['drape-masses.bin'];
-  let drapeMasses = measured ? new Float32Array(measured) : undefined;
+  let drapeMasses = measured && !resumed ? new Float32Array(measured) : undefined;
   let pending = parsed.ironPresses;
   const checkCrossings = ordered && fastenings.length > 0;
   const spent = { gpu: 0, read: 0, emit: 0, encode: 0, pause: 0, rest: 0 };
@@ -991,6 +1051,11 @@ async function run(
     if (session.ended) return;
     tick = performance.now();
     if (sewing && frame <= sewing.frames) {
+      if (earlySweeps) {
+        if (frame === 1) solver.configure({ iterations: ITERATIONS });
+        if (frame === Math.max(1, sewing.frames - 16))
+          solver.configure({ iterations: DENSE_ITERATIONS });
+      }
       // Travel is prescribed motion. Its duration must not consume
       // the settling budget, even on a widely spaced initial layout.
       if (frame === sewing.frames) solver.wake();
@@ -1034,6 +1099,18 @@ async function run(
     mark = performance.now();
     if (sewing && frame < sewing.frames) continue;
     const rest = await solver.checkRest();
+    // Measure a fresh quiet window at full precision before any rest
+    // decision, contact rebuild, or change of mass.
+    if (
+      earlySweeps &&
+      selfOnAt &&
+      solver.quietRun > 0 &&
+      Number(solver.settings.iterations) < DENSE_ITERATIONS
+    ) {
+      solver.configure({ iterations: DENSE_ITERATIONS });
+      solver.wake();
+      continue;
+    }
     if (ordered && selfOnAt && solver.quietRun > 0) relax = true;
     spent.rest += performance.now() - mark;
     // The first slow step marks the transition from free fall to
@@ -1120,6 +1197,22 @@ async function run(
     );
   }
   keep(world);
+  if (
+    trial &&
+    selfOnAt &&
+    !drapeMasses &&
+    restedBy() === ' by quiet' &&
+    seamGap(world) < Number(solver.settings.selfSeamGap) &&
+    !piercedChords(pack.terms, world, field).count &&
+    !crossedEdges(localPositions(), pack.indices, parsed.panels, pack.layerPairs ?? [], fastenings)
+      .length
+  ) {
+    lastFoldRest = {
+      fit: lastFit!,
+      groups: restGroups,
+      edgeContact: !!solver.settings.edgeContact,
+    };
+  }
   restForm = undefined;
   // the rest is kept however the run ended, marked by what ended it: the quiet test fires before
   // equilibrium anyway, and a run cut by the frame limit is still the shirt on the screen
@@ -1228,7 +1321,10 @@ async function run(
       // `active` is whether the cloth is held, as the module answers; `resting` is the core's own rest.
       const active = grab !== null;
       // a tugged cloth is not the rest the form holds
-      if (active) restForm = undefined;
+      if (active) {
+        restForm = undefined;
+        lastFoldRest = undefined;
+      }
       // `resting` lets the screen settle until the cloth rests, not for a fixed few frames
       const resting = (await solver.checkRest()) === 'resting';
       if (released && resting) {

@@ -1,2 +1,7 @@
 Copied from branch wt/cloth-gpu, commit e2ef1f665 (tools/cloth-gpu/: src/solver.js, package.js, pack.js, shaders/*.wgsl, LICENSE-FashionCraft).
 Files are verbatim; do not edit here - change them in wt/cloth-gpu and copy again.
+
+2026-12-13: src/body-texture.js copied from tools/cloth-gpu/src in wt/cloth-gpu.
+Synced only the texture upload in solver.js. This runner already owns a resource
+list for contact graph replacements. Pass that list to bodyFieldTexture and
+dispose a partial build on error. Keep these lifetime hooks when refreshing.

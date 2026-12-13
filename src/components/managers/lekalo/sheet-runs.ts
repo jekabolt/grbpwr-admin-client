@@ -1,3 +1,6 @@
+import { pathOf, project } from 'lib/grade-map/geom';
+import { PATIMPORT } from 'lib/pattern-import/types';
+import { translatedPath } from './sheet-patch';
 import { segmentPiece } from 'lib/assembly-skeleton/geometry/segment';
 import type { PieceGeom } from 'lib/assembly-skeleton/types';
 import { grainRotation } from 'lib/pom/upright';
@@ -12,6 +15,7 @@ export type SewingPanel = {
   key: string;
   contour: readonly ShirtPoint[];
   notches: readonly ShirtPoint[];
+  sewingMarks?: readonly ShirtPoint[];
   grain: number;
 };
 
@@ -145,6 +149,227 @@ export function resolveSheetRuns(card: LayerCard, panels: SewingPanel[], size: s
       .map((r) => r.seam.seamKey),
   );
   return { ...result, byKey, grainDeg, verified };
+}
+
+type Runs = ReturnType<typeof resolveSheetRuns>;
+
+function markedRun(runs: Runs, pair: readonly AnchorHit[], panel: SewingPanel, interior = false) {
+  const hit = pair.find((h) => h.anchor.piece === panel.key);
+  if (!hit || hit.frame !== 'asis' || !panel.sewingMarks?.length) return;
+  const geom = runs.byKey.get(panel.key)!;
+  const points = sewingRun(geom, hit, true);
+  const path = points && pathOf(points, false);
+  if (!path) return;
+  const marks = panel.sewingMarks
+    .map((p) => project(path, p))
+    .filter((p) => p.d <= PATIMPORT.snapMm)
+    .map((p) => p.s)
+    .sort((a, b) => a - b);
+  if (interior) {
+    if (marks[0]! <= PATIMPORT.snapMm) marks.shift();
+    if (marks.at(-1)! >= path.total - PATIMPORT.snapMm) marks.pop();
+  }
+  if (marks.length !== hit.anchor.notches || marks.some((s, i) => i > 0 && s === marks[i - 1]))
+    return;
+  return { hit, geom, path, marks, source: Math.round(hit.lenMm * 10) / 10 === hit.anchor.lenMm };
+}
+
+// One complete side is sewn between two notches on the other. Also
+// verify every interior mark, the direction and the shape of the curve.
+function matchingRange(runs: Runs, row: Row, first: SewingPanel, second: SewingPanel) {
+  const match = runs.applied.find((x) => x.seam.seamKey === row.seam_key);
+  if (!match) return;
+  const pair = [...match.a, ...match.b];
+  const full = markedRun(runs, pair, first),
+    part = markedRun(runs, pair, second);
+  if (!full || !part || part.marks.length !== full.marks.length + 2) return;
+  const from = part.marks[0]!,
+    to = part.marks.at(-1)!;
+  const range: [number, number] = [from / part.path.total, to / part.path.total];
+  const hit = { ...part.hit, anchor: { ...part.hit.anchor, range } };
+  const snippet = sewingRun(part.geom, hit, false);
+  const path = snippet && pathOf(snippet, false);
+  if (!path || Math.abs(full.path.total - path.total) > PATIMPORT.snapMm) return;
+  const reverse = row.direction === 'reversed';
+  const inner = part.marks.slice(1, -1);
+  if (reverse) inner.reverse();
+  if (
+    full.marks.some(
+      (s, i) => Math.abs(s - (reverse ? to - inner[i]! : inner[i]! - from)) > PATIMPORT.snapMm,
+    )
+  )
+    return;
+  const mirror = pathOf(
+    path.pts.map(({ x, y }) => ({ x: -x, y })),
+    false,
+  )!;
+  if (!translatedPath(full.path, path, reverse) && !translatedPath(full.path, mirror, reverse))
+    return;
+  // Same precision as anchorOf in lib/seams/anchor.
+  const source =
+    full.source &&
+    part.source &&
+    range.every((t, i) => Math.round(t * 10000) / 10000 === part.hit.anchor.range[i]);
+  return { range, source };
+}
+
+// Two partial sides can both start at a corner and finish at the
+// same numbered notch. Read along each side from its selected corner,
+// independent of the original direction in which it was digitised.
+function fromCorner(runs: Runs, pair: readonly AnchorHit[], panel: SewingPanel) {
+  const edge = markedRun(runs, pair, panel, true);
+  if (!edge || !edge.marks.length) return;
+  const { hit, marks, path } = edge;
+  const [a, b] = hit.anchor.range;
+  const start = a === 0;
+  if (start === (b === 1)) return;
+  const key = start ? b : a;
+  const offsets = start ? marks : [...marks].reverse().map((s) => path.total - s);
+  const fraction = (i: number) => (start ? offsets[i]! / path.total : 1 - offsets[i]! / path.total);
+  const choices = offsets.flatMap((_, i) =>
+    Math.round(fraction(i) * 10000) / 10000 === key ? [i] : [],
+  );
+  return {
+    ...edge,
+    start,
+    key,
+    offsets,
+    fraction,
+    index: choices.length === 1 ? choices[0] : undefined,
+  };
+}
+
+type Corner = NonNullable<ReturnType<typeof fromCorner>>;
+
+function cornerMatch(a: Corner, b: Corner, i: number) {
+  if (i < 0 || a.offsets.length <= i || b.offsets.length <= i) return false;
+  // With no interior ticks the entire two runs must be counterparts,
+  // including the remaining marks outside the selected interval.
+  if (
+    !i &&
+    (a.offsets.length !== b.offsets.length ||
+      Math.abs(a.path.total - b.path.total) > PATIMPORT.snapMm)
+  )
+    return false;
+  const ticks = i ? a.offsets.slice(0, i + 1) : a.offsets;
+  if (ticks.some((s, j) => Math.abs(s - b.offsets[j]!) > PATIMPORT.snapMm)) return false;
+  function line(c: Corner) {
+    if (!i) return c.path;
+    const t = c.fraction(i);
+    const range: [number, number] = c.start ? [0, t] : [t, 1];
+    const hit = { ...c.hit, anchor: { ...c.hit.anchor, range } };
+    const points = sewingRun(c.geom, hit, false);
+    return points && pathOf(points, false);
+  }
+  const x = line(a),
+    y = line(b);
+  if (!x || !y) return false;
+  const mirror = pathOf(
+    y.pts.map(({ x, y }) => ({ x: -x, y })),
+    false,
+  )!;
+  return (
+    translatedPath(x, y, a.start !== b.start) || translatedPath(x, mirror, a.start !== b.start)
+  );
+}
+
+// A partial join may begin and end at two explicitly drawn notches.
+// The card stores fractions rounded to four places. Identify the source
+// by both saved run lengths first. Fractions alone do not scale a notch.
+export function registeredRanges(
+  runs: Runs,
+  card: LayerCard,
+  sizes: readonly string[],
+  size: string,
+  read?: (key: string, size: string) => SewingPanel | undefined,
+) {
+  const identity = (hit: AnchorHit) => hit;
+  if (!read) return identity;
+  const rows = new Map(card.seams.filter((r) => !r.stale && !r.review).map((r) => [r.seam_key, r]));
+  const keyOf = (hit: AnchorHit, t: number) =>
+    JSON.stringify([hit.anchor.piece, hit.run, hit.anchor.lenMm, t]);
+  const mapped = new Map<string, Set<number>>();
+  function register(hit: AnchorHit, fraction: number, at: number) {
+    const key = keyOf(hit, fraction);
+    if (!mapped.has(key)) mapped.set(key, new Set());
+    mapped.get(key)!.add(at);
+  }
+  for (const { seam, a, b } of runs.applied) {
+    const row = rows.get(seam.seamKey);
+    if (!row || row.kind !== 'partial' || a.length !== 1 || b.length !== 1) continue;
+    const pair = [a[0]!, b[0]!] as const;
+    if (pair[0].anchor.piece === pair[1].anchor.piece) continue;
+    const sources = row.anchored_size ? sizes.filter((s) => s === row.anchored_size) : sizes;
+    const atGrade = (grade: string, left: AnchorHit, right: AnchorHit) => {
+      const first = read(left.anchor.piece, grade),
+        second = read(right.anchor.piece, grade);
+      if (!first?.sewingMarks?.length || !second?.sewingMarks?.length) return;
+      const data =
+        grade === size ? runs : resolveSheetRuns({ ...card, seams: [row] }, [first, second], grade);
+      return { data, first, second };
+    };
+    if (pair.every(({ anchor: h }) => h.notches && (h.range[0] === 0) !== (h.range[1] === 1))) {
+      const corners = (grade: string) => {
+        const input = atGrade(grade, ...pair);
+        if (!input) return;
+        const { data, first, second } = input;
+        const match = data.applied.find((x) => x.seam.seamKey === row.seam_key);
+        if (!match) return;
+        const found = [...match.a, ...match.b];
+        const x = fromCorner(data, found, first),
+          y = fromCorner(data, found, second);
+        if (x && y) return [x, y] as const;
+      };
+      const current = corners(size);
+      if (!current) continue;
+      const indices = sources.flatMap((s) => {
+        const source = s === size ? current : corners(s);
+        if (!source) return [];
+        const [x, y] = source;
+        return x.source &&
+          y.source &&
+          x.index !== undefined &&
+          x.index === y.index &&
+          cornerMatch(x, y, x.index)
+          ? [x.index]
+          : [];
+      });
+      if (indices.length !== 1 || !cornerMatch(...current, indices[0]!)) continue;
+      for (const edge of current) register(edge.hit, edge.key, edge.fraction(indices[0]!));
+      continue;
+    }
+    const inside = pair.find((h) => h.anchor.range[0] > 0 && h.anchor.range[1] < 1);
+    const mate = pair.find((h) => h.anchor.range[0] === 0 && h.anchor.range[1] === 1);
+    if (
+      !inside ||
+      !mate ||
+      !mate.anchor.notches ||
+      inside.anchor.notches !== mate.anchor.notches + 2
+    )
+      continue;
+    const registration = (grade: string) => {
+      const input = atGrade(grade, mate, inside);
+      return input && matchingRange(input.data, row, input.first, input.second);
+    };
+    const current = registration(size);
+    if (
+      !current ||
+      sources.filter((s) => (s === size ? current : registration(s))?.source).length !== 1
+    )
+      continue;
+    for (const [i, t] of inside.anchor.range.entries()) register(inside, t, current.range[i]!);
+  }
+  // An adjoining stitch must terminate at the very same station.
+  return (hit: AnchorHit) => {
+    const move = (t: number) => {
+      const choices = mapped.get(keyOf(hit, t));
+      return choices?.size === 1 ? [...choices][0]! : t;
+    };
+    const [a, b] = hit.anchor.range;
+    const range: [number, number] = [move(a), move(b)];
+    if (range[0] >= range[1] || (a === range[0] && b === range[1])) return hit;
+    return { ...hit, anchor: { ...hit.anchor, range } };
+  };
 }
 
 export function sewingRun(geom: PieceGeom, hit: AnchorHit, whole: boolean) {

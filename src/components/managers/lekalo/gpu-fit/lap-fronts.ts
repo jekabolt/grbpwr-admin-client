@@ -44,13 +44,17 @@ export function lapFronts(
   const triT = trisOf(T),
     triU = trisOf(U);
   // below the top button only: above it the fronts are turned open
+  // A fastener is a material point. Its triangle can change order on
+  // refinement, and the first corner may carry no weight at all.
+  const height = ({ vertices, weights }: End) =>
+    vertices.reduce((sum, v, j) => sum + weights[j]! * at(v)[1], 0);
   const buttonY = Math.max(
     ...(scene.closures ?? []).flatMap(({ a, b }) => {
       const first = a.vertices[0]!,
         second = b.vertices[0]!;
       if (!((inside(T, first) && inside(U, second)) || (inside(U, first) && inside(T, second))))
         return [];
-      return [at(first)[1], at(second)[1]];
+      return [height(a), height(b)];
     }),
   );
   let mid: Vec3 = [0, 0, 0];

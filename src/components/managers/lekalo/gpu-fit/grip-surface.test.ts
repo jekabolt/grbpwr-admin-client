@@ -12,6 +12,40 @@ describe('cloth held around a material point', () => {
     expect([...edge.values()].reduce((a, b) => a + b, 0)).toBeCloseTo(1);
     expect(fabric.shares([1, 3, 2], [1, 0, 0]).get(3)).toBeCloseTo(2 / 5);
   });
+  it('moves both sides of a closed attachment, without leaking to a nearby free ply', () => {
+    const cap = { vertices: [0, 1, 2], weights: [1, 0, 0] };
+    const eye = { vertices: [4, 5, 6], weights: [1, 0, 0] };
+    const held = gripSurface([...indices, 7, 8, 9], new Float32Array(10).fill(1), [
+      { a: cap, b: eye },
+    ]);
+    const front = held.shares(cap.vertices, cap.weights);
+    const back = held.shares(eye.vertices, eye.weights);
+    expect(front).toEqual(back);
+    expect(front.size).toBe(6);
+    for (const w of front.values()) expect(w).toBeCloseTo(1 / 6);
+    expect(held.shares([1, 3, 2], [0, 1, 0]).has(4)).toBe(false);
+    expect(held.capacity).toBeGreaterThanOrEqual(front.size);
+  });
+  it('ignores a shared corner of a distant fastening and stops at the first closed joint', () => {
+    const cap = { vertices: [1, 3, 2], weights: [0.25, 0.75, 0] };
+    const eye = { vertices: [4, 5, 6], weights: [0.5, 0.25, 0.25] };
+    const far = { vertices: [7, 8, 9], weights: [1, 0, 0] };
+    const grip = gripSurface([...indices, 7, 8, 9], new Float32Array(10).fill(1), [
+      { a: cap, b: eye },
+      { a: eye, b: far },
+    ]);
+    // The corner at 0 covers only vertex 1 of the first end (1/4).
+    const partial = grip.shares([0, 1, 2], [1, 0, 0]);
+    expect(partial.has(4)).toBe(false);
+    const complete = grip.shares([1, 3, 2], [1, 0, 0]);
+    expect(complete.get(4)).toBeCloseTo(complete.get(1)!);
+    expect(complete.has(7)).toBe(false);
+    expect(partial.has(7)).toBe(false);
+    expect([...partial.values()].reduce((s, w) => s + w, 0)).toBeCloseTo(1);
+    const a = grip.shares([0, 1, 2], [0, 0.25, 0.75]);
+    const b = grip.shares([2, 3, 1], [0.75, 0, 0.25]);
+    expect(a).toEqual(b);
+  });
   it('agrees across the shared edge and keeps the total spring stiffness', () => {
     const a = fabric.shares([0, 1, 2], [0, 0.25, 0.75]);
     const b = fabric.shares([2, 3, 1], [0.75, 0, 0.25]);

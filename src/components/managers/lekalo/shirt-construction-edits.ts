@@ -25,13 +25,16 @@ function span(side: ShirtSide): ShirtSeamSpan {
 export const sampleProject = 'sample';
 
 export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample = false) {
-  // The bundled project and a fresh import of its DXF have different
-  // starting operations. Saved projects always supply their own list.
+  // The authored seams need their pre-sewing turns, including paired plies.
+  // A project (even one with all turns removed) supplies its own operations.
   const sample = fixture.canonicalShirt && (initialSample || fixture.archiveId === sampleProject);
-  const initial = fixture.sheetLayers && [
-    ...(fixture.sheetLayers.folds ?? []),
-    ...(fixture.sheetLayers.irons ?? []),
-  ];
+  const initial = fixture.sheetLayers
+    ? [...(fixture.sheetLayers.folds ?? []), ...(fixture.sheetLayers.irons ?? [])]
+    : fixture.canonicalShirt && fixture.sha256 === assembly.sha256 && !fixture.archiveId
+      ? assembly.patternMarks.filter(
+          ({ clothFold }) => clothFold?.beforeSewing && clothFold.preFold,
+        )
+      : [];
   const marks = readPatternMarks(fixture, sample ? assembly.patternMarks : initial);
   const seams = readShirtCustomSeams(fixture);
   const edits = { marks, seams };

@@ -171,11 +171,18 @@ export function storeShirtFitting(
   return withStore('readwrite', (store) => store.put(snapshot, 'latest'));
 }
 
-export async function readShirtFitting(key: string, body: ModelDisplayedTriangleBodyOwnedInputV1) {
+export async function readShirtFitting(
+  key: string | Promise<string | undefined>,
+  body: ModelDisplayedTriangleBodyOwnedInputV1,
+) {
+  // There is only one entry. On an empty store Play can start without waiting for
+  // the build digest. A hit must still validate the full key and current body.
   const snapshot = await withStore<CachedFit | undefined>('readonly', (store) =>
     store.get('latest'),
   );
-  if (!snapshot || snapshot.key !== key || !body.isCurrent()) return;
+  if (!snapshot) return;
+  const expected = await key;
+  if (!expected || snapshot.key !== expected || !body.isCurrent()) return;
   const { cloth, chart, rails, form } = snapshot;
   const coordinates = cloth.positionsM;
   if (

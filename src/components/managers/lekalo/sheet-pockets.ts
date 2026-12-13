@@ -6,7 +6,8 @@ import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { frameOf, toUV } from 'lib/seams/frame';
 import { sameRunLen } from 'lib/seams/resolve';
 import { SEAMS } from 'lib/seams/types';
-import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
+import type { ShirtFixture, ShirtPoint, ShirtSeam, ShirtSide } from './fixture';
+import { layerGuidePath } from './layer-guides';
 import type { LayerCard } from './sheet-layers';
 import { translatedPath } from './sheet-patch';
 import { resolveSheetRuns, sewingRun, type SewingPanel } from './sheet-runs';
@@ -99,17 +100,13 @@ function pocketMount(
   };
 }
 
-// The opposite wall of a pocket can be cut face up or face down.
-// The entire curved sewing line must coincide, with only one valid
-// face, before moving an unplaced panel next to its registered mate.
-export function pairPocketMounts(
-  fixture: ShirtFixture,
-  seams: readonly ShirtSeam[],
-  starts: readonly PocketMount[],
-) {
-  const has = (id: string) => starts.filter((s) => s.part === id).length === 1;
-  const added: PocketMount[] = [];
-  const pieces = new Map(fixture.pieces.map((p) => [p.pieceId, p]));
+function matchingMount(
+  pieces: ReadonlyMap<string, ShirtFixture['pieces'][number]>,
+  host: ShirtSide,
+  child: ShirtSide,
+  reverse: boolean,
+  requireCurve: boolean,
+): PocketMount | undefined {
   const local = (side: ShirtSide) => {
     const c = pieces.get(side.pieceId)!.sourceCenterMm;
     const run = walk(side);
@@ -121,6 +118,42 @@ export function pairPocketMounts(
       )
     );
   };
+  const line = local(host),
+    mate = local(child);
+  if (
+    !line ||
+    !mate ||
+    (requireCurve && sameRunLen(dist(line.pts[0]!, line.pts.at(-1)!), line.total))
+  )
+    return;
+  const mirrored = pathOf(
+    mate.pts.map(({ x, y }) => ({ x: -x, y })),
+    false,
+  )!;
+  const flip = translatedPath(line, mirrored, reverse);
+  if (flip === translatedPath(line, mate, reverse)) return;
+  const p = line.pts[0]!,
+    q = (flip ? mirrored : mate).pts.at(reverse ? -1 : 0)!;
+  return {
+    part: child.pieceId,
+    host: host.pieceId,
+    offset: { x: p.x - q.x, y: p.y - q.y },
+    angle: 0,
+    flip,
+  };
+}
+
+// The opposite wall of a pocket can be cut face up or face down.
+// The entire curved sewing line must coincide, with only one valid
+// face, before moving an unplaced panel next to its registered mate.
+export function pairPocketMounts(
+  fixture: ShirtFixture,
+  seams: readonly ShirtSeam[],
+  starts: readonly PocketMount[],
+) {
+  const has = (id: string) => starts.filter((s) => s.part === id).length === 1;
+  const added: PocketMount[] = [];
+  const pieces = new Map(fixture.pieces.map((p) => [p.pieceId, p]));
   for (const seam of seams) {
     if (
       seam.sideATail ||
@@ -134,25 +167,8 @@ export function pairPocketMounts(
       ? [seam.sideA, seam.sideB]
       : [seam.sideB, seam.sideA];
     if (!has(host.pieceId) || starts.some((s) => s.part === child.pieceId)) continue;
-    const line = local(host),
-      mate = local(child);
-    if (!line || !mate || sameRunLen(dist(line.pts[0]!, line.pts.at(-1)!), line.total)) continue;
-    const mirrored = pathOf(
-      mate.pts.map(({ x, y }) => ({ x: -x, y })),
-      false,
-    )!;
-    const reverse = seam.direction === 'reversed';
-    const flip = translatedPath(line, mirrored, reverse);
-    if (flip === translatedPath(line, mate, reverse)) continue;
-    const p = line.pts[0]!,
-      q = (flip ? mirrored : mate).pts.at(reverse ? -1 : 0)!;
-    added.push({
-      part: child.pieceId,
-      host: host.pieceId,
-      offset: { x: p.x - q.x, y: p.y - q.y },
-      angle: 0,
-      flip,
-    });
+    const mount = matchingMount(pieces, host, child, seam.direction === 'reversed', true);
+    if (mount) added.push(mount);
   }
   const unique = (m: PocketMount, _: number, list: readonly PocketMount[]) =>
     list.filter((x) => x.part === m.part).length === 1;
@@ -277,6 +293,77 @@ function gradedPlacement(
   const [x, y] = apply(move, [a.x, a.y]);
   const pose = { ...at, x_mm: at.x_mm + b.x - x, y_mm: at.y_mm - b.y + y };
   return alignedDirection(moving, base, part, host, pose) === direction ? pose : undefined;
+}
+
+// The setup drawing can swap the ends of an opening. Trace the other
+// route to the same corner through the short seam, the surface stitch
+// and the curved join between the two pocket walls.
+function openingDirection(
+  fixture: ShirtFixture,
+  seams: readonly ShirtSeam[],
+  rows: ReadonlyMap<string, CardSeam>,
+  bag: ShirtSide,
+  shell: ShirtSide,
+) {
+  const guides = fixture.sheetLayers?.guides?.filter((g) => {
+    const row = rows.get(g.id.replace(/-\d+$/, ''));
+    return row?.kind === 'surface' && !row.review;
+  });
+  if (!guides?.length) return;
+  const same = (a: ShirtPoint, b: ShirtPoint) => sameRunLen(dist(a, b), 0);
+  const corners = (side: ShirtSide) =>
+    seams.flatMap((s) => {
+      const row = rows.get(s.id);
+      if (row?.kind !== 'partial' || row.review || s.sideATail || s.sideBTail) return [];
+      const [near, far] =
+        s.sideA.pieceId === side.pieceId ? [s.sideA, s.sideB] : [s.sideB, s.sideA];
+      if (near.pieceId !== side.pieceId || row.direction !== s.direction) return [];
+      const a = walk(near),
+        b = walk(far);
+      if (!a || !b || !sameRunLen(a.total, b.total)) return [];
+      if (
+        side === bag &&
+        (fixture.patternSlots?.get(far.pieceId) !== PURPOSE.pocketing ||
+          sameRunLen(dist(a.pts[0]!, a.pts.at(-1)!), a.total))
+      )
+        return [];
+      return [0, -1].map((i) => ({
+        here: a.pts.at(i)!,
+        id: far.pieceId,
+        there: b.pts.at(s.direction === 'reversed' ? -1 - i : i)!,
+      }));
+    });
+  const ends = corners(shell),
+    walls = corners(bag);
+  const a = walk(bag)!,
+    b = walk(shell)!;
+  const matches = (i: number, j: number) =>
+    ends.some(
+      (e) =>
+        same(e.here, b.pts.at(j)!) &&
+        walls.some(
+          (w) =>
+            same(w.here, a.pts.at(i)!) &&
+            guides.some((g) => {
+              if (g.a.pieceId !== e.id || g.b.pieceId !== w.id) return false;
+              const left = layerGuidePath(fixture, g.a),
+                right = layerGuidePath(fixture, g.b);
+              const part = pathOf(left, false),
+                mark = pathOf(right, false);
+              if (
+                !part ||
+                !mark ||
+                !translatedPath(part, mark, false) ||
+                translatedPath(part, mark, true)
+              )
+                return false;
+              return [0, -1].some((k) => same(e.there, left.at(k)!) && same(w.there, right.at(k)!));
+            }),
+        ),
+    );
+  const along = matches(0, 0) || matches(-1, -1);
+  const back = matches(0, -1) || matches(-1, 0);
+  if (along !== back) return back ? 'reversed' : 'same';
 }
 
 export function pocketEdges(
@@ -408,8 +495,22 @@ export function pocketEdges(
           pose = placed;
         }
       }
-      if (direction && isBag(child) && !isBag(base))
+      if (direction && isBag(child) && !isBag(base)) {
+        if (
+          direction !== seam.direction &&
+          source?.kind === 'edge' &&
+          !source.review &&
+          source.direction === seam.direction &&
+          openingDirection(fixture, seams, rows, child, base) === seam.direction
+        ) {
+          const matched = matchingMount(pieces, base, child, seam.direction === 'reversed', false);
+          if (matched) {
+            starts.push(matched);
+            return seam;
+          }
+        }
         starts.push(pocketMount(child, base, part, host, pose, pieces));
+      }
       return direction && direction !== seam.direction ? { ...seam, direction } : seam;
     }
     // A pair of pocket bags can have exactly the same curved sewing

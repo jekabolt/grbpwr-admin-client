@@ -1,8 +1,15 @@
+import { distanceToPolyline, dist } from 'lib/grade-map/geom';
+import { PATIMPORT, type NotchFeature } from 'lib/pattern-import/types';
 import { sha256Hex } from 'lib/features/sha256';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { readManifestBytes } from 'lib/pattern-import/manifest';
 import { patternImportDxfPhaseECadTablePieceKeyV1 as featuresKey } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
-import { readLekaloShirtCatalog, shirtFixtureFromCatalog, type ShirtFixture } from './fixture';
+import {
+  readLekaloShirtCatalog,
+  shirtFixtureFromCatalog,
+  type ShirtFixture,
+  type ShirtPoint,
+} from './fixture';
 import { isPatternSlotKey, patternSlotKeys, type PatternSlotKey } from './pattern-slots';
 import {
   cardSchema,
@@ -105,6 +112,23 @@ function bindSheet(sheet: Sheet, identity: string, block: string) {
     if (matches.size > 1) return null;
     if (matches.size) return [...matches][0];
   }
+}
+
+// DXF may draw the same notch twice. Use the sewing copy only when the
+// imported notch itself links the cut point to a unique point on the stitch.
+export function sewingTwin(
+  notch: NotchFeature,
+  points: ReadonlyMap<number, ShirtPoint>,
+  contour: readonly ShirtPoint[],
+) {
+  if (notch.authoredGroup || notch.graded || notch.ranges.length !== 2) return;
+  const [a, b] = notch.ranges.map((r) => points.get(r.path));
+  if (!a || !b || dist(a, b) <= PATIMPORT.snapMm) return;
+  const atA = dist(notch.at, a) <= PATIMPORT.snapMm,
+    atB = dist(notch.at, b) <= PATIMPORT.snapMm;
+  if (atA === atB || distanceToPolyline(notch.at, contour, true) <= PATIMPORT.snapMm) return;
+  const point = atA ? b : a;
+  if (distanceToPolyline(point, contour, true) <= PATIMPORT.snapMm) return point;
 }
 
 function combineSheets(
@@ -250,7 +274,11 @@ function combineSheets(
     const contour = features.find((f) => f.kind === 'seam')?.pts ?? p.seam?.pts;
     if (!contour) return;
     const notches = features.flatMap((f) => (f.kind === 'notch' ? [f.at] : []));
-    return { key, contour, notches, grain: p.grain?.angleDeg ?? 0 };
+    const sewingMarks = features.flatMap((f) => {
+      const twin = f.kind === 'notch' && sewingTwin(f, sheet.catalog.notchPoints, contour);
+      return twin ? [twin] : [];
+    });
+    return { key, contour, notches, sewingMarks, grain: p.grain?.angleDeg ?? 0 };
   };
   const placed = placeSheetPanels(
     attachSheetSeams({ ...fixture, sheetLayers, patternSlots: slots, ...settings }, gradePanel),

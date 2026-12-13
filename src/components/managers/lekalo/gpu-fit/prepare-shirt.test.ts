@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { lapFronts } from './lap-fronts';
 import {
   closurePanels,
   contactPressure,
@@ -14,6 +15,50 @@ const panels = ['one', 'two', 'three', 'four'].map((id, i) => ({
   vertexStart: i * 3,
   vertexCount: 3,
 }));
+it('uses the sewn point, independent of the order of its triangle corners', () => {
+  function seat(order: number[], weights: number[]) {
+    const points = [
+      [0, 0],
+      [0.02, 0],
+      [0, 0.02],
+    ];
+    const p = new Float32Array([
+      ...[0, 0.0005].flatMap((z) => points.flatMap((xy) => [...xy, z, 0])),
+      0,
+      0,
+      -0.1,
+      0,
+    ]);
+    const result = lapFronts(
+      p,
+      [0, 0, 0],
+      {
+        vertices: Array.from({ length: 7 }, () => ({ flat: [] })),
+        panels: panels.slice(0, 2),
+        triangles: [
+          [0, 1, 2],
+          [3, 4, 5],
+        ],
+        closures: [
+          {
+            id: 'closed',
+            a: { vertices: order, weights },
+            b: { vertices: order.map((v) => v + 3), weights },
+          },
+        ],
+      },
+      { top: 'two', other: 'one' },
+      { gap: 0.0015 },
+    );
+    return { result, p };
+  }
+  const corner = seat([2, 0, 1], [1, 0, 0]);
+  expect(corner.result.lifted).toBeGreaterThan(0);
+  expect(seat([0, 1, 2], [0, 0, 1])).toEqual(corner);
+  expect(seat([0, 1, 2], [0.25, 0.25, 0.5])).toEqual(corner);
+  expect(seat([2, 0, 1], [0, 1, 0]).result.lifted).toBe(0);
+});
+
 const closures = [
   { button: 'one', hole: 'two' },
   { button: 'three', hole: 'four' },

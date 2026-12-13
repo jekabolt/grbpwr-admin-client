@@ -2,7 +2,8 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { ShirtPlacement } from './simulation';
 import { pairShirtPatternSeam, useFittingNotches } from './fashioncraft-pattern-seams';
 import { seamChains } from './seam-chain';
-import cdt2d, { type Cdt2dPoint, type Cdt2dEdge } from 'cdt2d';
+import type { Cdt2dPoint, Cdt2dEdge } from 'cdt2d';
+import { triangulatePanel } from './panel-triangulation';
 import { distanceToPolyline } from 'lib/grade-map/geom';
 import type { ShirtPoint, ShirtFixture } from './fixture';
 import { fromPieceFraction, markPath, type PatternMark } from './pattern-marks';
@@ -263,7 +264,7 @@ export function previewMesh(contours: readonly Contour[], turns?: readonly Previ
       }
     }
   }
-  const triangles = cdt2d(flat, edges, { interior: true, exterior: false, delaunay: true });
+  const triangles = triangulatePanel(flat, edges, { exterior: false });
   const pair = turns.find((t) => t.offset);
   const placed = flat.map(([x, y]) => {
     const p = turnPoint([x / 1000, y / 1000], turns, pair?.offset, previewSection);
