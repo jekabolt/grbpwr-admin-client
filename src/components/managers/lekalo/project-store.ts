@@ -22,7 +22,17 @@ export type PatternProjectService = Pick<
 
 const BASE64_BYTES = 24_576;
 const BASE64_CHARS = 32_768;
-const TITLE_SUFFIX = / · #[0-9a-f]{8}$/;
+const SCOPE_SUFFIX = / · #[0-9a-f]{8}$/;
+const SOURCE_SUFFIX = / · @(\S+)(?= · #[0-9a-f]{8}$)/;
+const TITLE_SUFFIX = /(?: · @\S+)? · #[0-9a-f]{8}$/;
+
+export type PatternProjectSource = Readonly<{
+  patternId?: string;
+  version?: number;
+  url?: string;
+}>;
+
+export type PatternProjectOpenTarget = 'project' | 'source';
 
 export class PatternProjectConflictError extends Error {
   constructor() {
@@ -172,14 +182,66 @@ export function patternProjectScopeSuffix(scopeKey: string): string {
   return ` · #${shortScopeHash(scopeKey)}`;
 }
 
+function patternProjectVersionToken(source: PatternProjectSource | undefined): string | undefined {
+  const patternId = source?.patternId?.trim();
+  const version = source?.version;
+  if (patternId && Number.isSafeInteger(version) && (version ?? 0) > 0) {
+    const encoded = encodeURIComponent(patternId);
+    const storedId = encoded.length <= 96 ? encoded : `#${shortScopeHash(patternId)}`;
+    return `p=${storedId}&v=${version}`;
+  }
+  return undefined;
+}
+
+function patternProjectUrlToken(source: PatternProjectSource | undefined): string | undefined {
+  const url = source?.url?.trim();
+  return url ? `u=${shortScopeHash(url)}` : undefined;
+}
+
+function patternProjectSourceToken(source: PatternProjectSource | undefined): string | undefined {
+  return patternProjectVersionToken(source) ?? patternProjectUrlToken(source);
+}
+
+function patternProjectSourceSuffix(source: PatternProjectSource | undefined): string {
+  const token = patternProjectSourceToken(source);
+  return token ? ` · @${token}` : '';
+}
+
+export function patternProjectTitleWithSource(
+  title: string | undefined,
+  source: PatternProjectSource | undefined,
+): string {
+  const current = title?.trim() || 'untitled';
+  const scope = current.match(SCOPE_SUFFIX)?.[0];
+  if (!scope) return current;
+  const sourceSuffix = patternProjectSourceSuffix(source);
+  const base = current.slice(0, -scope.length).replace(/ · @\S+$/, '');
+  const metadata = `${sourceSuffix}${scope}`;
+  return `${base.slice(0, Math.max(1, 255 - metadata.length)).trimEnd()}${metadata}`;
+}
+
+export function patternProjectOpenTarget(
+  project: PatternProject | undefined,
+  source: PatternProjectSource | undefined,
+): PatternProjectOpenTarget {
+  if (!project) return 'source';
+  const recorded = project.title?.match(SOURCE_SUFFIX)?.[1];
+  const expected = recorded?.startsWith('u=')
+    ? patternProjectUrlToken(source)
+    : patternProjectVersionToken(source);
+  return expected && recorded === expected ? 'project' : 'source';
+}
+
 export function techCardPatternProjectTitle(
   cardName: string,
   slotLabel: string,
   scopeKey: string,
+  source?: PatternProjectSource,
 ): string {
   const suffix = patternProjectScopeSuffix(scopeKey);
   const base = `${cardName.trim() || 'tech card'} · ${slotLabel.trim() || 'pattern'}`;
-  return `${base.slice(0, Math.max(1, 255 - suffix.length)).trimEnd()}${suffix}`;
+  const title = `${base.slice(0, Math.max(1, 255 - suffix.length)).trimEnd()}${suffix}`;
+  return patternProjectTitleWithSource(title, source);
 }
 
 export function displayPatternProjectTitle(title: string | undefined): string {
@@ -189,18 +251,28 @@ export function displayPatternProjectTitle(title: string | undefined): string {
 export function patternProjectForScope(
   projects: readonly PatternProject[],
   scopeKey: string,
+  source?: PatternProjectSource,
 ): PatternProject | undefined {
   const suffix = patternProjectScopeSuffix(scopeKey);
-  return projects.find((project) => project.title?.endsWith(suffix));
+  const scoped = projects.filter((project) => project.title?.endsWith(suffix));
+  return (
+    (source
+      ? scoped.find((project) => patternProjectOpenTarget(project, source) === 'project')
+      : undefined) ?? scoped[0]
+  );
 }
 
-export function patternProjectIsNewer(
-  project: PatternProject | undefined,
-  slotUploadedAt: string | undefined,
-): boolean {
-  if (!project) return false;
-  if (!slotUploadedAt) return true;
-  const projectTime = Date.parse(project.updatedAt ?? '');
-  const slotTime = Date.parse(slotUploadedAt);
-  return Number.isFinite(projectTime) && (!Number.isFinite(slotTime) || projectTime > slotTime);
+export async function bindPatternProjectSource(
+  service: Pick<PatternProjectService, 'GetPatternProject' | 'SavePatternProject'>,
+  project: PatternProject,
+  source: PatternProjectSource,
+): Promise<PatternProject> {
+  const title = patternProjectTitleWithSource(project.title, source);
+  if (title === project.title) return project;
+  const stored = await getPatternProjectArchive(service, project.id ?? '');
+  return savePatternProjectArchive(service, {
+    archive: stored.archive,
+    title,
+    project: stored.project,
+  });
 }

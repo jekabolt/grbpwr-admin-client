@@ -35,10 +35,12 @@ import { abortableAdminService, adminService } from 'api/api';
 import { ROUTES } from 'constants/routes';
 import {
   attachPatternProject,
+  bindPatternProjectSource,
   listPatternProjects,
   patternProjectForScope,
-  patternProjectIsNewer,
+  patternProjectOpenTarget,
   patternProjectKeys,
+  type PatternProjectSource,
 } from 'components/managers/lekalo/project-store';
 import {
   lekaloEntrySearch,
@@ -2258,11 +2260,19 @@ export function PatternsField({
     if (!techCardId) return;
     const current = latestDxfEntry(g.entries);
     try {
+      const currentSource: PatternProjectSource | undefined = current
+        ? {
+            patternId: sheetRowId(current.row),
+            version: revisionOf(current.row) ?? shownRevision(current.row) ?? undefined,
+            url: current.row.url,
+          }
+        : undefined;
       const attached = patternProjectForScope(
         await listPatternProjects(adminService, { techCardId, limit: 100 }),
         g.scope.key,
+        currentSource,
       );
-      const reopen = patternProjectIsNewer(attached, current?.row.uploadedAt);
+      const reopen = patternProjectOpenTarget(attached, currentSource) === 'project';
       const binding = bindingForScope(g.scope);
       const search = lekaloEntrySearch({
         techCardId,
@@ -2275,10 +2285,11 @@ export function PatternsField({
         sections: [...new Set(g.scope.lines.map(({ section }) => section).filter(Boolean))],
         slotLabel: scopeLabel(g.scope),
         targetRowId: current ? sheetRowId(current.row) : undefined,
-        sourceUrl: !reopen ? current?.row.url : undefined,
+        sourceUrl: current?.row.url,
         sourceName: current ? fileNameOf(current.row) : undefined,
-        sourceUploadedAt: !reopen ? current?.row.uploadedAt : undefined,
-        project: attached,
+        sourceVersion: currentSource?.version,
+        sourceUploadedAt: current?.row.uploadedAt,
+        project: reopen ? attached : undefined,
         openSource: !reopen && Boolean(current?.row.url),
       });
       navigate(`${ROUTES.lekalo}?${search}`);
@@ -2291,6 +2302,15 @@ export function PatternsField({
     if (!techCardId || done.techCardId !== techCardId) return;
     const uploaded = await directUpload(done.scopeKey, done.file, undefined, done.targetRowId);
     if (!uploaded) return;
+    const current = slotOccupant(done.scopeKey, done.targetRowId);
+    // The card assigns the numeric revision during its autosave. The landed URL is already exact,
+    // so bind the project to that version without guessing the server's next revision number.
+    const projectSource: PatternProjectSource | undefined = current?.url
+      ? {
+          patternId: sheetRowId(current),
+          url: current.url,
+        }
+      : undefined;
     const seamSync = done.seamSync;
     const foldSync = done.foldSync;
     const park = getValues('construction.equipmentDefaults');
@@ -2352,8 +2372,16 @@ export function PatternsField({
     }
     if (cardChanged)
       await queryClient.invalidateQueries({ queryKey: techCardKeys.detail(techCardId) });
+    let project = done.project;
+    if (projectSource) {
+      try {
+        project = await bindPatternProjectSource(adminService, project, projectSource);
+      } catch {
+        useSnackBarStore.getState().showMessage('project source not saved', 'error');
+      }
+    }
     try {
-      await attachPatternProject(adminService, done.project, techCardId);
+      await attachPatternProject(adminService, project, techCardId);
       await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
     } catch {
       useSnackBarStore.getState().showMessage('project not attached', 'error');

@@ -18,7 +18,10 @@ const entry: LekaloTechCardEntry = {
   sections: ['TECH_CARD_BOM_SECTION_FABRIC'],
   slotLabel: 'contrast · twill',
   targetRowId: 'pattern-row',
+  sourceUrl: 'https://media.example/contrast-v4.dxf',
   sourceName: 'SS27-014 contrast.dxf',
+  sourceVersion: 4,
+  sourceUploadedAt: '2026-12-13T10:00:00Z',
   openSource: false,
 };
 

@@ -3071,9 +3071,16 @@ function ShirtWorkbench({
     params.set('project', saved.id ?? '');
     params.set('projectLock', String(saved.lockVersion ?? 0));
     params.set('projectTitle', saved.title ?? '');
-    ['entry', 'new', 'import', 'openSource', 'source', 'sourceName', 'sourceAt'].forEach((key) =>
-      params.delete(key),
-    );
+    [
+      'entry',
+      'new',
+      'import',
+      'openSource',
+      'source',
+      'sourceName',
+      'sourceVersion',
+      'sourceAt',
+    ].forEach((key) => params.delete(key));
     navigate(`${ROUTES.lekalo}?${params.toString()}`, { replace: true });
   }
 
@@ -3094,6 +3101,11 @@ function ShirtWorkbench({
               techCardEntry.cardName,
               techCardEntry.slotLabel,
               techCardEntry.scopeKey,
+              {
+                patternId: techCardEntry.targetRowId,
+                version: techCardEntry.sourceVersion,
+                url: techCardEntry.sourceUrl,
+              },
             )
           : title?.trim() ||
             (remoteProject

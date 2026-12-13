@@ -15,6 +15,7 @@ export type LekaloTechCardEntry = {
   targetRowId?: string;
   sourceUrl?: string;
   sourceName?: string;
+  sourceVersion?: number;
   sourceUploadedAt?: string;
   project?: PatternProject;
   openSource: boolean;
@@ -75,6 +76,7 @@ export function lekaloEntrySearch(entry: LekaloTechCardEntry): string {
   if (entry.targetRowId) params.set('target', entry.targetRowId);
   if (entry.sourceUrl) params.set('source', entry.sourceUrl);
   if (entry.sourceName) params.set('sourceName', entry.sourceName);
+  if (entry.sourceVersion != null) params.set('sourceVersion', String(entry.sourceVersion));
   if (entry.sourceUploadedAt) params.set('sourceAt', entry.sourceUploadedAt);
   if (entry.project?.id) params.set('project', entry.project.id);
   if (entry.project?.lockVersion != null)
@@ -93,6 +95,7 @@ export function readLekaloTechCardEntry(params: URLSearchParams): LekaloTechCard
   const fabricPurpose = explicitPurpose || purposeFallback;
   const projectId = params.get('project') ?? '';
   const projectLock = Number(params.get('projectLock'));
+  const sourceVersion = Number(params.get('sourceVersion'));
   const project: PatternProject | undefined = projectId
     ? {
         id: projectId,
@@ -121,6 +124,8 @@ export function readLekaloTechCardEntry(params: URLSearchParams): LekaloTechCard
     targetRowId: params.get('target') ?? undefined,
     sourceUrl: params.get('source') ?? undefined,
     sourceName: params.get('sourceName') ?? undefined,
+    sourceVersion:
+      Number.isSafeInteger(sourceVersion) && sourceVersion > 0 ? sourceVersion : undefined,
     sourceUploadedAt: params.get('sourceAt') ?? undefined,
     project,
     openSource: params.get('openSource') === '1',
