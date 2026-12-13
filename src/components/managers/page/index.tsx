@@ -14,7 +14,6 @@ import { useDashboardQuery } from './useDashboardQuery';
 import type { MetricsPeriod } from './useMetricsQuery';
 import type { MetricsTabId } from './useTabMetricsQuery';
 import { useTabMetricsQuery } from './useTabMetricsQuery';
-import { PatternsHome } from './components/PatternProjectsSection';
 
 // Decision-first order: how are we doing today → are we making money → what to act on → growth.
 const TAB_IDS: MetricsTabId[] = ['this-week', 'revenue', 'products', 'growth'];
@@ -152,8 +151,6 @@ export function Analitic() {
 
   return (
     <SectionStack className='pb-16'>
-      <PatternsHome />
-
       <Section>
         <div className='flex flex-wrap items-center justify-between gap-3'>
           <Text variant='uppercase' className='text-lg font-bold'>
