@@ -458,7 +458,10 @@ function RecentFiles({ me, className }: { me: string; className: string }) {
           >
             <span className={NAME}>{f.fileName}</span>
             <span className='whitespace-nowrap text-right text-labelColor'>
-              {[f.uploadedBy === me ? 'you' : f.uploadedBy && who(f.uploadedBy).label, agoWord(f.createdAt, now)]
+              {[
+                f.uploadedBy === me ? 'you' : f.uploadedBy && who(f.uploadedBy).label,
+                agoWord(f.createdAt, now),
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </span>
