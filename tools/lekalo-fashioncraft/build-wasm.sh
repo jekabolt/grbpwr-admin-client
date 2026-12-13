@@ -9,7 +9,7 @@ CG=${LEKALO_CG:-/Users/jekabolt/go/src/github.com/jekabolt/tmp/cloth-toolchain/c
 
 mkdir -p "$(dirname -- "$OUT")"
 
-EXPORTS='-C link-arg=--export=lekalo_alloc -C link-arg=--export=lekalo_dealloc -C link-arg=--export=lekalo_fit -C link-arg=--export=lekalo_commands'
+EXPORTS='-C target-feature=+simd128 -C link-arg=--export=lekalo_alloc -C link-arg=--export=lekalo_dealloc -C link-arg=--export=lekalo_fit -C link-arg=--export=lekalo_commands'
 REMAP="--remap-path-prefix=$ROOT=/workspace --remap-path-prefix=/Users/jekabolt/go/src/github.com/jekabolt/tmp/cloth-toolchain=/toolchain"
 
 if [ -x "$CG" ]; then

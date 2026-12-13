@@ -1,6 +1,6 @@
 type WorkerInput =
-  | { type: 'fit'; wasmUrl: string; request: string }
-  | { type: 'commands'; commands: string };
+  | { type: 'fit'; wasmUrl: string; request: ArrayBuffer }
+  | { type: 'commands'; commands: ArrayBuffer };
 
 type WorkerOutput =
   | {
@@ -11,12 +11,25 @@ type WorkerOutput =
       instantiateMs: number;
       missingImports: string[];
     }
-  | { type: 'record'; text: string }
-  | { type: 'fit-complete'; code: number; runMs: number; memoryBytes: number }
+  | { type: 'record'; bytes: ArrayBuffer }
+  | {
+      type: 'fit-complete';
+      code: number;
+      runMs: number;
+      memoryBytes: number;
+      outputMs: number;
+      outputBytes: number;
+      outputRecords: number;
+    }
   | { type: 'commands-complete'; code: number; runMs: number }
   | { type: 'error'; message: string };
 
-type WorkerLike = Pick<Worker, 'onmessage' | 'onerror' | 'postMessage' | 'terminate'>;
+type WorkerLike = {
+  onmessage: ((event: MessageEvent<WorkerOutput>) => void) | null;
+  onerror: ((event: ErrorEvent) => void) | null;
+  postMessage(message: WorkerInput, transfer?: Transferable[]): void;
+  terminate(): void;
+};
 
 type Session = {
   id: string;
@@ -38,6 +51,9 @@ export type FashionCraftBrowserMetrics = {
   instantiateMs: number;
   fitMs?: number;
   memoryBytes?: number;
+  outputMs?: number;
+  outputBytes?: number;
+  outputRecords?: number;
   commandMs?: number;
 };
 
@@ -70,9 +86,9 @@ function fail(session: Session, message: string) {
   close(session);
 }
 
-function emit(session: Session, text: string) {
+function emit(session: Session, buffer: ArrayBuffer) {
   if (session.closed) return;
-  const record = encoder.encode(`${text}\n`);
+  const record = new Uint8Array(buffer);
   if (session.paused) session.queued.push(record);
   else session.controller.enqueue(record);
 }
@@ -112,7 +128,7 @@ export function startFashionCraftBrowserFit(
     if (session.closed) return;
     const message = event.data;
     if (message.type === 'record') {
-      emit(session, message.text);
+      emit(session, message.bytes);
     } else if (message.type === 'ready') {
       metrics.set(id, message);
       session.readyAt = performance.now();
@@ -126,6 +142,9 @@ export function startFashionCraftBrowserFit(
         ...metrics.get(id)!,
         fitMs: message.runMs,
         memoryBytes: message.memoryBytes,
+        outputMs: message.outputMs,
+        outputBytes: message.outputBytes,
+        outputRecords: message.outputRecords,
       });
       performance.measure('lekalo-fashioncraft:fit', {
         start: session.readyAt ?? session.startedAt,
@@ -145,8 +164,10 @@ export function startFashionCraftBrowserFit(
     event.preventDefault();
     fail(session, event.message || 'FashionCraft worker failed.');
   };
-  const message: WorkerInput = { type: 'fit', wasmUrl, request: JSON.stringify(request) };
-  worker.postMessage(message);
+  const encoded = encoder.encode(JSON.stringify(request));
+  const buffer = encoded.buffer as ArrayBuffer;
+  const message: WorkerInput = { type: 'fit', wasmUrl, request: buffer };
+  worker.postMessage(message, [buffer]);
   return { body, sessionId: id };
 }
 
@@ -159,11 +180,12 @@ export function sendFashionCraftBrowserCommands(
   const session = sessions.get(sessionId);
   if (!session || session.closed)
     return Promise.reject(new Error('The browser fitting session has ended.'));
-  const message: WorkerInput = {
-    type: 'commands',
-    commands: `${commands.map((command) => JSON.stringify(command)).join('\n')}\n`,
-  };
-  session.worker.postMessage(message);
+  const encoded = encoder.encode(
+    `${commands.map((command) => JSON.stringify(command)).join('\n')}\n`,
+  );
+  const buffer = encoded.buffer as ArrayBuffer;
+  const message: WorkerInput = { type: 'commands', commands: buffer };
+  session.worker.postMessage(message, [buffer]);
   return Promise.resolve();
 }
 

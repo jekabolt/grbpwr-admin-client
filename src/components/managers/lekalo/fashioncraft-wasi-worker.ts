@@ -3,8 +3,8 @@ const EBADF = 8;
 const ESPIPE = 70;
 
 type WorkerInput =
-  | { type: 'fit'; wasmUrl: string; request: string }
-  | { type: 'commands'; commands: string };
+  | { type: 'fit'; wasmUrl: string; request: ArrayBuffer }
+  | { type: 'commands'; commands: ArrayBuffer };
 
 type WorkerOutput =
   | {
@@ -15,8 +15,16 @@ type WorkerOutput =
       instantiateMs: number;
       missingImports: string[];
     }
-  | { type: 'record'; text: string }
-  | { type: 'fit-complete'; code: number; runMs: number; memoryBytes: number }
+  | { type: 'record'; bytes: ArrayBuffer }
+  | {
+      type: 'fit-complete';
+      code: number;
+      runMs: number;
+      memoryBytes: number;
+      outputMs: number;
+      outputBytes: number;
+      outputRecords: number;
+    }
   | { type: 'commands-complete'; code: number; runMs: number }
   | { type: 'error'; message: string };
 
@@ -28,28 +36,48 @@ type FashionCraftExports = WebAssembly.Exports & {
   lekalo_commands(pointer: number, length: number): number;
 };
 
-const post = (message: WorkerOutput) =>
-  (self as unknown as { postMessage(message: WorkerOutput): void }).postMessage(message);
+const post = (message: WorkerOutput, transfer: Transferable[] = []) =>
+  (
+    self as unknown as {
+      postMessage(message: WorkerOutput, transfer: Transferable[]): void;
+    }
+  ).postMessage(message, transfer);
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
-const encoder = new TextEncoder();
+const doneRecordPrefix = new TextEncoder().encode('{"type":"done"');
 let memory: WebAssembly.Memory;
 let engineExports: FashionCraftExports | undefined;
 let stdout: Uint8Array[] = [];
 let stdoutBytes = 0;
 let stderr = '';
+let outputMs = 0;
+let outputBytes = 0;
+let outputRecords = 0;
+let fitting = false;
+let delayedDone: ArrayBuffer | undefined;
 
 const memoryView = () => new DataView(memory.buffer);
 const memoryBytes = () => new Uint8Array(memory.buffer);
 
 function flushStdoutLine() {
-  const joined = new Uint8Array(stdoutBytes);
+  const joined = new Uint8Array(stdoutBytes + 1);
   let offset = 0;
   for (const part of stdout) {
     joined.set(part, offset);
     offset += part.length;
   }
-  post({ type: 'record', text: decoder.decode(joined) });
+  joined[stdoutBytes] = 10;
+  const buffer = joined.buffer as ArrayBuffer;
+  if (
+    fitting &&
+    joined.length >= doneRecordPrefix.length &&
+    doneRecordPrefix.every((byte, index) => joined[index] === byte)
+  ) {
+    delayedDone = buffer;
+  } else {
+    post({ type: 'record', bytes: buffer }, [buffer]);
+  }
+  outputRecords += 1;
   stdout = [];
   stdoutBytes = 0;
 }
@@ -107,14 +135,17 @@ function wasiImports() {
       return 0;
     },
     fd_write(file: number, vectorsPointer: number, vectorsLength: number, writtenPointer: number) {
+      const outputStarted = performance.now();
       let written = 0;
       for (let index = 0; index < vectorsLength; index += 1) {
         const pointer = memoryView().getUint32(vectorsPointer + index * 8, true);
         const length = memoryView().getUint32(vectorsPointer + index * 8 + 4, true);
         writeOutput(file, memoryBytes().slice(pointer, pointer + length));
         written += length;
+        outputBytes += length;
       }
       memoryView().setUint32(writtenPointer, written, true);
+      outputMs += performance.now() - outputStarted;
       return 0;
     },
     fd_close() {
@@ -191,9 +222,9 @@ async function load(url: string) {
   });
 }
 
-function call(input: string, run: (pointer: number, length: number) => number) {
+function call(input: ArrayBuffer, run: (pointer: number, length: number) => number) {
   if (!engineExports) throw new Error('FashionCraft wasm is not ready.');
-  const encoded = encoder.encode(input);
+  const encoded = new Uint8Array(input);
   const pointer = engineExports.lekalo_alloc(encoded.length);
   try {
     memoryBytes().set(encoded, pointer);
@@ -208,15 +239,30 @@ self.onmessage = async (event: MessageEvent<WorkerInput>) => {
     if (event.data.type === 'fit') {
       await load(event.data.wasmUrl);
       stderr = '';
+      outputMs = 0;
+      outputBytes = 0;
+      outputRecords = 0;
+      delayedDone = undefined;
+      fitting = true;
       const started = performance.now();
       const code = call(event.data.request, (pointer, length) =>
         engineExports!.lekalo_fit(pointer, length),
       );
+      fitting = false;
+      if (delayedDone) {
+        const outputStarted = performance.now();
+        post({ type: 'record', bytes: delayedDone }, [delayedDone]);
+        outputMs += performance.now() - outputStarted;
+        delayedDone = undefined;
+      }
       post({
         type: 'fit-complete',
         code,
         runMs: performance.now() - started,
         memoryBytes: memory.buffer.byteLength,
+        outputMs,
+        outputBytes,
+        outputRecords,
       });
       return;
     }
@@ -226,6 +272,8 @@ self.onmessage = async (event: MessageEvent<WorkerInput>) => {
     );
     post({ type: 'commands-complete', code, runMs: performance.now() - started });
   } catch (error) {
+    fitting = false;
+    delayedDone = undefined;
     const message = error instanceof Error ? error.message : String(error);
     post({ type: 'error', message: stderr ? `${message}: ${stderr.trim()}` : message });
   }

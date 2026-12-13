@@ -15,6 +15,9 @@ let memory;
 let pending = [];
 let pendingBytes = 0;
 const records = [];
+let outputBytes = 0;
+let outputWrites = 0;
+let outputMs = 0;
 
 const view = () => new DataView(memory.buffer);
 const bytes = () => new Uint8Array(memory.buffer);
@@ -53,12 +56,15 @@ const wasi = {
     return 0;
   },
   fd_write: (file, vectors, length, written) => {
+    const outputStarted = performance.now();
     let total = 0;
+    outputWrites += 1;
     for (let index = 0; index < length; index += 1) {
       const pointer = view().getUint32(vectors + index * 8, true);
       const size = view().getUint32(vectors + index * 8 + 4, true);
       const chunk = bytes().slice(pointer, pointer + size);
       total += size;
+      outputBytes += size;
       if (file !== 1) continue;
       let start = 0;
       for (let offset = 0; offset < chunk.length; offset += 1) {
@@ -76,6 +82,7 @@ const wasi = {
       }
     }
     view().setUint32(written, total, true);
+    outputMs += performance.now() - outputStarted;
     return 0;
   },
   proc_exit: (code) => {
@@ -106,21 +113,28 @@ const call = (name, value) => {
 };
 
 const scene = JSON.parse(readFileSync(scenePath, 'utf8'));
-scene.options = {
-  ...scene.options,
-  sewingFramesPerOperation: 1,
-  sewingFramesByOperation: {},
-  drapeFrames: 1,
-  frameEvery: 1,
-  iterations: 2,
-  maxSubsteps: 1,
-};
+const fullProfile = process.env.LEKALO_FULL_PROFILE === '1';
+if (!fullProfile) {
+  scene.options = {
+    ...scene.options,
+    sewingFramesPerOperation: 1,
+    sewingFramesByOperation: {},
+    drapeFrames: 1,
+    frameEvery: 1,
+    iterations: 2,
+    maxSubsteps: 1,
+  };
+}
 const started = performance.now();
 call('lekalo_fit', JSON.stringify(scene));
 const fitMs = performance.now() - started;
 const done = records.findLast((record) => record.type === 'done');
 const frame = records.findLast((record) => record.type === 'frame');
 if (!done || !frame) throw new Error('The browser ABI fit did not finish');
+const fitRecords = records.length;
+const fitOutputBytes = outputBytes;
+const fitOutputWrites = outputWrites;
+const fitOutputMs = outputMs;
 
 const vertices = scene.triangles[0];
 const target = vertices
@@ -148,7 +162,15 @@ console.log(
   JSON.stringify({
     wasmBytes: wasm.length,
     fitMs: Math.round(fitMs),
+    engineMs: done.elapsedMs,
     fitSteps: done.step,
+    records: fitRecords,
+    outputBytes: fitOutputBytes,
+    outputWrites: fitOutputWrites,
+    outputMs: Math.round(fitOutputMs),
+    maxSeamGapM: done.maxSeamGapM,
+    maxClosureGapM: done.maxClosureGapM,
+    maxLayerGapM: done.maxLayerGapM,
     dragSteps: drag.map((record) => record.step),
     memoryBytes: memory.buffer.byteLength,
   }),

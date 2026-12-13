@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 
 const origin = process.env.LEKALO_URL || 'http://127.0.0.1:4186/lekalo';
 const artifacts = process.env.LEKALO_ARTIFACTS || '/private/tmp/lekalo-3d-acceptance';
+const fitTimeoutMs = Number(process.env.LEKALO_FIT_TIMEOUT_MS || 600_000);
 await mkdir(artifacts, { recursive: true });
 
 const server = process.env.LEKALO_SPAWN_SERVER
@@ -44,18 +45,33 @@ await page.addInitScript(
   (token) => localStorage.setItem('authToken', token),
   `e30.${jwtPayload}.x`,
 );
+await page.addInitScript(() => {
+  window.__lekaloWorkerCommands = [];
+  const send = Worker.prototype.postMessage;
+  Worker.prototype.postMessage = function (message, transfer) {
+    if (message?.type === 'commands' && message.commands instanceof ArrayBuffer) {
+      window.__lekaloWorkerCommands.push(
+        ...new TextDecoder()
+          .decode(message.commands)
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line).type),
+      );
+    }
+    return send.call(this, message, transfer);
+  };
+});
 if (process.env.LEKALO_FAST_ACCEPTANCE === '1') {
   await page.addInitScript(() => {
     const send = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message, transfer) {
-      if (message?.type === 'fit' && typeof message.request === 'string') {
-        const request = JSON.parse(message.request);
+      if (message?.type === 'fit' && message.request instanceof ArrayBuffer) {
+        const request = JSON.parse(new TextDecoder().decode(message.request));
         const quickOperations = Object.fromEntries(
           request.seams.map(({ operation }) => [operation, 1]),
         );
-        message = {
-          ...message,
-          request: JSON.stringify({
+        const requestBuffer = new TextEncoder().encode(
+          JSON.stringify({
             ...request,
             options: {
               ...request.options,
@@ -66,7 +82,12 @@ if (process.env.LEKALO_FAST_ACCEPTANCE === '1') {
               maxSubsteps: 4,
             },
           }),
+        ).buffer;
+        message = {
+          ...message,
+          request: requestBuffer,
         };
+        transfer = [requestBuffer];
       }
       return send.call(this, message, transfer);
     };
@@ -103,7 +124,7 @@ async function startFrameObserver() {
 }
 
 async function waitForRest() {
-  await page.locator('[data-fitting-ready]').waitFor({ timeout: 600_000 });
+  await page.locator('[data-fitting-ready]').waitFor({ timeout: fitTimeoutMs });
   const doneFrame = Number(await canvas.getAttribute('data-accepted-cloth-frame'));
   await page.waitForFunction(
     () =>
@@ -180,11 +201,13 @@ async function dragVisibleCloth() {
         y: bounds.y + bounds.height * relativeY,
       };
       await page.mouse.move(point.x, point.y);
+      const beforeFrame = Number(await canvas.getAttribute('data-accepted-cloth-frame'));
+      const beforeHash = await canvasHash();
+      await canvas.screenshot({ path: join(artifacts, 'grab-before.png') });
       await page.mouse.down();
+      await page.mouse.move(point.x + 8, point.y - 6);
       if ((await canvas.getAttribute('data-cloth-grab-active')) === 'true') {
-        const beforeFrame = Number(await canvas.getAttribute('data-accepted-cloth-frame'));
-        const beforeHash = await canvasHash();
-        await page.mouse.move(point.x + 42, point.y - 28, { steps: 12 });
+        let acknowledgedFrame = beforeFrame;
         await page.waitForFunction(
           (before) =>
             Number(
@@ -194,14 +217,44 @@ async function dragVisibleCloth() {
           beforeFrame,
           { timeout: 60_000 },
         );
+        await page
+          .getByText('Dragging cloth', { exact: true })
+          .filter({ visible: true })
+          .first()
+          .waitFor({ timeout: 10_000 });
+        assert.equal(
+          await canvas.evaluate((element) => getComputedStyle(element).cursor),
+          'grabbing',
+        );
+        acknowledgedFrame = Number(await canvas.getAttribute('data-accepted-cloth-frame'));
+        for (let step = 1; step <= 6; step += 1) {
+          await page.mouse.move(point.x + 8 + step * 7, point.y - 6 - step * 4);
+          await page.waitForFunction(
+            (previous) =>
+              Number(
+                document.querySelector('canvas[data-accepted-cloth-frame]')?.dataset
+                  .acceptedClothFrame,
+              ) > previous,
+            acknowledgedFrame,
+            { timeout: 60_000 },
+          );
+          acknowledgedFrame = Number(await canvas.getAttribute('data-accepted-cloth-frame'));
+        }
         const afterHash = await canvasHash();
         assert.notEqual(afterHash, beforeHash, 'cloth pixels follow the pointer');
+        await canvas.screenshot({ path: join(artifacts, 'grab-after.png') });
         await page.screenshot({ path: join(artifacts, 'product-after-grab.png') });
         await page.mouse.up();
-        await page.waitForTimeout(100);
+        await page.waitForFunction(
+          () =>
+            !document.querySelector('canvas[data-accepted-cloth-frame]')?.dataset.clothGrabActive,
+          undefined,
+          { timeout: 10_000 },
+        );
         return {
           beforeFrame,
           afterFrame: Number(await canvas.getAttribute('data-accepted-cloth-frame')),
+          commands: await page.evaluate(() => window.__lekaloWorkerCommands.slice()),
         };
       }
       await page.mouse.up();
@@ -225,21 +278,27 @@ try {
   await page.screenshot({ path: join(artifacts, 'product-after-play.png') });
   const drag = await dragVisibleCloth();
 
-  await button('Initial layout').click();
-  const patterns = page.getByRole('list', { name: 'Patterns' });
-  await button('Right front', patterns).click();
-  const pieceTools = page.getByRole('group', { name: '3D piece tools' });
-  if (!(await pieceTools.isVisible())) await button('Arrange pattern pieces').click();
-  await button('Move', pieceTools).click();
-  const moveX = page.getByRole('spinbutton', { name: 'Move X (mm)', exact: true });
-  const previousX = Number(await moveX.inputValue());
-  await moveX.fill(String(previousX + 20));
-  await page.keyboard.press('Enter');
+  let edit;
+  let second;
+  let secondHash;
+  if (process.env.LEKALO_SINGLE_ACCEPTANCE !== '1') {
+    await button('Initial layout').click();
+    const patterns = page.getByRole('list', { name: 'Patterns' });
+    await button('Right front', patterns).click();
+    const pieceTools = page.getByRole('group', { name: '3D piece tools' });
+    if (!(await pieceTools.isVisible())) await button('Arrange pattern pieces').click();
+    await button('Move', pieceTools).click();
+    const moveX = page.getByRole('spinbutton', { name: 'Move X (mm)', exact: true });
+    const previousX = Number(await moveX.inputValue());
+    await moveX.fill(String(previousX + 20));
+    await page.keyboard.press('Enter');
 
-  const second = await playToRest();
-  const secondHash = await canvasHash();
-  assert.notEqual(secondHash, firstHash, 'the 2D piece edit changes the next fit');
-  await page.screenshot({ path: join(artifacts, 'product-after-2d-edit-play.png') });
+    second = await playToRest();
+    secondHash = await canvasHash();
+    assert.notEqual(secondHash, firstHash, 'the 2D piece edit changes the next fit');
+    await page.screenshot({ path: join(artifacts, 'product-after-2d-edit-play.png') });
+    edit = { piece: 'Right front', moveXFromMm: previousX, moveXToMm: previousX + 20 };
+  }
 
   assert.deepEqual(pageErrors, []);
   console.log(
@@ -249,7 +308,7 @@ try {
         artifacts,
         first,
         drag,
-        edit: { piece: 'Right front', moveXFromMm: previousX, moveXToMm: previousX + 20 },
+        edit,
         second,
         canvasHashes: { first: firstHash, second: secondHash },
       },
