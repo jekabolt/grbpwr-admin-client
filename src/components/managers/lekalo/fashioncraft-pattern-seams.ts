@@ -1,16 +1,29 @@
-import { pairSewingPaths, type SavedSewingSide, type SewingNotch, type SewingPathStation } from './pair-sewing-paths';
+import {
+  pairSewingPaths,
+  type SavedSewingSide,
+  type SewingNotch,
+  type SewingPathStation,
+} from './pair-sewing-paths';
 import type { ShirtFixture, ShirtPoint, ShirtSeam, ShirtSide } from './fixture';
-import { previewShirtStitchingSide, proportionalSewingContour, seamSpansOverlap, shirtConstructionFeatures, shirtGeneratedCut, shirtStitchingContour } from './sewing';
-import { draftMWorkspaceSha256 } from './shirt-m-notch-data';
+import {
+  previewShirtStitchingSide,
+  proportionalSewingContour,
+  seamSpansOverlap,
+  shirtConstructionFeatures,
+  shirtGeneratedCut,
+  shirtStitchingContour,
+} from './sewing';
 import { minimumNotchSectionMm } from './seam-span';
-import { shirtMNotchMigrations } from './shirt-m-notch-migration';
+import { inheritedStitching, shirtMNotchMigrations } from './shirt-m-notch-migration';
 import { allowancePressAngle, type AllowancePress } from './seam-pressing';
 import { seamChains } from './seam-chain';
 import { inside } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 
 export function usedFittingCut(fixture: ShirtFixture, pieceId: string) {
   const variedCut = fixture.allowanceProfiles?.has(pieceId) && fixture.finishingCuts?.get(pieceId);
-  return fixture.authoredDartCuts?.get(pieceId) ?? (variedCut || shirtGeneratedCut(fixture, pieceId));
+  return (
+    fixture.authoredDartCuts?.get(pieceId) ?? (variedCut || shirtGeneratedCut(fixture, pieceId))
+  );
 }
 
 /** The signed side of the sewing line occupied by the panel, away from its allowance. */
@@ -52,36 +65,67 @@ export function stitchingStationRuns(stations: readonly SewingPathStation[]) {
   for (const station of stations) {
     const run = runs.at(-1);
     const last = run?.at(-1);
-    if (run && last?.pieceId === station.pieceId &&
-        last.spanIndex === station.spanIndex && last.source === station.source) run.push(station);
+    if (
+      run &&
+      last?.pieceId === station.pieceId &&
+      last.spanIndex === station.spanIndex &&
+      last.source === station.source
+    )
+      run.push(station);
     else runs.push([station]);
   }
   return runs.filter((run) => run.length > 1 && run[0]!.source === 'sewing');
 }
 
-export function allowancePressConflict(fixture: ShirtFixture, seam: ShirtSeam, press: AllowancePress) {
+export function allowancePressConflict(
+  fixture: ShirtFixture,
+  seam: ShirtSeam,
+  press: AllowancePress,
+) {
   if (seam.zipper || seam.stitchOn === 'cut') return;
   const [a, b] = seamChains(seam);
-  const targetSides = [['a', a], ['b', b]] as const;
+  const targetSides = [
+    ['a', a],
+    ['b', b],
+  ] as const;
   return fixture.seams.find((other) => {
     const otherPress = other.allowancePress;
-    if (other.id === seam.id || !otherPress || other.zipper || other.stitchOn === 'cut') return false;
+    if (other.id === seam.id || !otherPress || other.zipper || other.stitchOn === 'cut')
+      return false;
     const [otherA, otherB] = seamChains(other);
-    return targetSides.some(([side, spans]) => ([['a', otherA], ['b', otherB]] as const)
-      .some(([otherSide, otherSpans]) => allowancePressAngle(press, side) !== allowancePressAngle(otherPress, otherSide)
-        && spans.some((span) => otherSpans.some((otherSpan) => seamSpansOverlap(span, otherSpan)))));
+    return targetSides.some(([side, spans]) =>
+      (
+        [
+          ['a', otherA],
+          ['b', otherB],
+        ] as const
+      ).some(
+        ([otherSide, otherSpans]) =>
+          allowancePressAngle(press, side) !== allowancePressAngle(otherPress, otherSide) &&
+          spans.some((span) => otherSpans.some((otherSpan) => seamSpansOverlap(span, otherSpan))),
+      ),
+    );
   });
 }
 
 export function canPressSeamAllowances(fixture: ShirtFixture, seam: ShirtSeam) {
   if (seam.zipper || seam.stitchOn === 'cut' || seam.id.startsWith('layer:')) return false;
-  const pattern = pairShirtPatternSeam(fixture, seam, 14, 'sewing', useFittingNotches(fixture, seam));
+  const pattern = pairShirtPatternSeam(
+    fixture,
+    seam,
+    14,
+    'sewing',
+    useFittingNotches(fixture, seam),
+  );
   if (pattern.status !== 'matched') return false;
   return (['a', 'b'] as const).every((side) =>
     stitchingStationRuns(pattern.pairs.map((pair) => pair[side])).some((run) => {
       const pieceId = run[0]!.pieceId;
-      const cut = usedFittingCut(fixture, pieceId) ??
-        fixture.pieces.find((piece) => piece.pieceId === pieceId)?.contours[0].vertices.map(({ pointMm }) => pointMm);
+      const cut =
+        usedFittingCut(fixture, pieceId) ??
+        fixture.pieces
+          .find((piece) => piece.pieceId === pieceId)
+          ?.contours[0].vertices.map(({ pointMm }) => pointMm);
       return cut && markedShellSide(fixture, run, cut) !== undefined;
     }),
   );
@@ -89,15 +133,9 @@ export function canPressSeamAllowances(fixture: ShirtFixture, seam: ShirtSeam) {
 
 export function useFittingNotches(fixture: ShirtFixture, seam: ShirtSeam) {
   // Moving an ordinary imported operation to a stitch path must not invent notch pairs.
-  return Boolean(seam.notchSections || (usesLegacyDraftMSewingLine(fixture, seam)
-    ? seam.operationNumber !== 100 && seam.operationNumber !== 160 : seam.stitchOn));
-}
-
-// These saved M operations predate the sewing-contour option. Explicit cut choices remain editable.
-const legacyDraftMStitches = new Set([10, 20, 30, 40, 70, 80, 90, 100, 130, 160, 200]);
-export function usesLegacyDraftMSewingLine(fixture: ShirtFixture, seam: ShirtSeam) {
-  return fixture.sha256 === draftMWorkspaceSha256 && !seam.stitchOn &&
-    legacyDraftMStitches.has(seam.operationNumber);
+  return Boolean(
+    seam.notchSections || seam.stitchOn || inheritedStitching(fixture, seam)?.orderedNotches,
+  );
 }
 
 function positionOnPath(point: ShirtPoint, path: readonly ShirtPoint[]) {
@@ -132,13 +170,24 @@ function savedSide(
   const notches: SewingNotch[] = [];
   const spans = sides.map((side, spanIndex) => {
     const features = shirtConstructionFeatures(fixture, side.pieceId);
-    const sewingContour = side.fitSewingSamples ? undefined :
-      proportional ? proportionalSewingContour(fixture, side.pieceId, stitchOn) : stitchOn === 'sewing'
-        ? shirtStitchingContour(fixture, side.pieceId)
-        : shirtGeneratedCut(fixture, side.pieceId);
-    if (proportional) return { pieceId: side.pieceId, cutStations: side.samples, sewingContour,
-      sewingPath: side.fitSewingSamples, walkBackward: side.walkBackward };
-    const sewingPath = side.fitSewingSamples ?? (sewingContour && previewShirtStitchingSide(fixture, side, stitchOn)?.samples);
+    const sewingContour = side.fitSewingSamples
+      ? undefined
+      : proportional
+        ? proportionalSewingContour(fixture, side.pieceId, stitchOn)
+        : stitchOn === 'sewing'
+          ? shirtStitchingContour(fixture, side.pieceId)
+          : shirtGeneratedCut(fixture, side.pieceId);
+    if (proportional)
+      return {
+        pieceId: side.pieceId,
+        cutStations: side.samples,
+        sewingContour,
+        sewingPath: side.fitSewingSamples,
+        walkBackward: side.walkBackward,
+      };
+    const sewingPath =
+      side.fitSewingSamples ??
+      (sewingContour && previewShirtStitchingSide(fixture, side, stitchOn)?.samples);
     const ordered =
       (stitchOn === 'sewing' ? features?.notches : undefined)?.flatMap((notch) => {
         const at = notch.seamSourceAt ?? notch.at;
@@ -150,11 +199,18 @@ function savedSide(
         if (notchSections) {
           const nearStart = cut.arc < minimumNotchSectionMm;
           const nearEnd = cut.length - cut.arc < minimumNotchSectionMm;
-          if ((spanIndex === 0 && (side.walkBackward ? nearEnd : nearStart)) ||
-              (spanIndex === sides.length - 1 && (side.walkBackward ? nearStart : nearEnd))) return [];
+          if (
+            (spanIndex === 0 && (side.walkBackward ? nearEnd : nearStart)) ||
+            (spanIndex === sides.length - 1 && (side.walkBackward ? nearStart : nearEnd))
+          )
+            return [];
         }
-        const sourceId = notch.markId ?? notch.authoredGroup?.groupId ??
-          (notch.ranges.length ? JSON.stringify(notch.ranges.map(({ path, from, to }) => [path, from, to])) : undefined);
+        const sourceId =
+          notch.markId ??
+          notch.authoredGroup?.groupId ??
+          (notch.ranges.length
+            ? JSON.stringify(notch.ranges.map(({ path, from, to }) => [path, from, to]))
+            : undefined);
         return [{ point: at, spanIndex, on, cut, arc: projected.arc, sourceId }];
       }) ?? [];
     ordered.sort((a, b) => (side.walkBackward ? b.arc - a.arc : a.arc - b.arc));
@@ -215,7 +271,7 @@ export function pairShirtPatternSeam(
   useOrderedNotches = true,
 ) {
   const ordinary = savedShirtPatternSeam(fixture, seam, stitchOn);
-  if (!seam.proportional && stitchOn === 'sewing' && fixture.sha256 === draftMWorkspaceSha256) {
+  if (!seam.proportional && stitchOn === 'sewing') {
     const { operations, addedMarks } = shirtMNotchMigrations({
       workspaceSha256: fixture.sha256,
       pieces: fixture.pieces,

@@ -1,33 +1,52 @@
 import { z } from 'zod';
+import assembly from './assembly.json';
 import { shirtWorkspaceIdentity, type ShirtFixture } from './fixture';
-import { backYokePleatPairs, type FashionCraftInput } from './fashioncraft-input';
-import { distanceToPolyline } from 'lib/grade-map/geom';
+import type { FashionCraftInput } from './fashioncraft-input';
 import type { ShirtPlacement } from './simulation';
+import { layoutSchema } from './torso-placement';
 
-const roles = ['BP', 'FP_R', 'SL_R', 'SL_L', 'BP_1', 'CLR_3', 'FP_L', 'BP_2', 'CLR_4'] as const;
-const role = z.enum(roles);
+// The menu maps the pieces of the selected reference, not a second
+// hand-written list of roles. Existing archives store the source id
+// under "role" and the target id under "pieceId".
+const labels = assembly.panelLayout.labels;
+export type ShirtReferenceRole = keyof typeof labels;
+export const shirtReferenceRoles = Object.entries(labels).map(([role, label]) => ({
+  role: role as ShirtReferenceRole,
+  label,
+}));
+const role = z.enum(Object.keys(labels) as ShirtReferenceRole[]);
 export const shirtReferenceSchema = z
   .array(z.object({ role, pieceId: z.string().min(1) }))
-  .length(roles.length)
+  .length(shirtReferenceRoles.length)
   .refine(
     (value) =>
-      new Set(value.map(({ role }) => role)).size === roles.length &&
-      new Set(value.map(({ pieceId }) => pieceId)).size === roles.length,
+      new Set(value.map(({ role }) => role)).size === value.length &&
+      new Set(value.map(({ pieceId }) => pieceId)).size === value.length,
   );
 export type ShirtReference = z.infer<typeof shirtReferenceSchema>;
-export type ShirtReferenceRole = (typeof roles)[number];
-export const shirtReferenceRoles: readonly Readonly<{ role: ShirtReferenceRole; label: string }>[] =
-  [
-    { role: 'FP_R', label: 'Right front' },
-    { role: 'FP_L', label: 'Left front' },
-    { role: 'BP_1', label: 'Back' },
-    { role: 'BP', label: 'Back yoke' },
-    { role: 'BP_2', label: 'Yoke facing' },
-    { role: 'SL_R', label: 'Right sleeve' },
-    { role: 'SL_L', label: 'Left sleeve' },
-    { role: 'CLR_3', label: 'Collar facing' },
-    { role: 'CLR_4', label: 'Outer collar' },
-  ];
+
+// Same-panel rails are restricted to the pieces that the source
+// project wraps around the arms. The target IDs can be entirely new.
+export function referenceSleeves(binding?: ShirtReference) {
+  const arms = new Set(assembly.panelLayout.arms.map(({ piece }) => piece));
+  return new Set(binding?.filter(({ role }) => arms.has(role)).map(({ pieceId }) => pieceId));
+}
+
+// A saved reference can supply names for inspection groups, but has no
+// authority over the target's layer levels or its closure settings.
+export function referenceViews(binding: ShirtReference) {
+  const layout = layoutSchema.parse(assembly.panelLayout);
+  const mapped = new Map<string, string>(binding.map(({ role, pieceId }) => [role, pieceId]));
+  const mapPieces = (ids: string[]) => ids.flatMap((id) => mapped.get(id) ?? []);
+  const inspections = layout.inspections?.flatMap((group) => {
+    const stack = mapPieces(group.stack);
+    if (stack.length !== group.stack.length) return [];
+    return [{ ...group, stack, context: group.context && mapPieces(group.context) }];
+  });
+  const button = layout.buttonRow && mapped.get(layout.buttonRow.button);
+  const hole = layout.buttonRow && mapped.get(layout.buttonRow.hole);
+  return { inspections, buttonRow: button && hole ? { button, hole } : undefined };
+}
 
 export const shirtReferenceKey = (fixture: ShirtFixture) =>
   'lekalo:shirt-reference-pose:1:' + shirtWorkspaceIdentity(fixture);
@@ -107,12 +126,15 @@ export function applyShirtReferencePose(
 ): FashionCraftInput {
   const vertices = [...input.vertices];
   for (const { role, pieceId } of binding) {
-    const target = targetFixture.pieces.find((piece) => piece.pieceId === pieceId)!;
-    const source = sourceFixture.pieces.find((piece) => piece.pieceId === role)!;
-    const targetPlacement = placements.find((placement) => placement.pieceId === pieceId)!;
-    const sourcePlacement = sourcePlacements.find((placement) => placement.pieceId === role)!;
-    const targetRange = input.panels.find((panel) => panel.id === pieceId)!;
-    const sourceRange = reference.panels.find((panel) => panel.id === role)!;
+    const targetRange = input.panels.find((panel) => panel.id === pieceId);
+    if (!targetRange) continue; // An explicitly skipped piece has no fitted vertices.
+    const target = targetFixture.pieces.find((piece) => piece.pieceId === pieceId);
+    const source = sourceFixture.pieces.find((piece) => piece.pieceId === role);
+    const targetPlacement = placements.find((placement) => placement.pieceId === pieceId);
+    const sourcePlacement = sourcePlacements.find((placement) => placement.pieceId === role);
+    const sourceRange = reference.panels.find((panel) => panel.id === role);
+    if (!source || !target || !sourceRange || !sourcePlacement || !targetPlacement)
+      throw new Error(`Missing reference placement for ${labels[role]}.`);
     const triangles = reference.triangles.flatMap((face): Triangle[] =>
       face[0] >= sourceRange.vertexStart &&
       face[0] < sourceRange.vertexStart + sourceRange.vertexCount
@@ -150,96 +172,10 @@ export function applyShirtReferencePose(
         y + targetPlacement.sourceOriginM[1],
         z + targetPlacement.sourceOriginM[2],
       );
-      const yoke = input.yokeConstruction;
-      if (yoke?.back === pieceId) {
-        const fraction = Math.max(
-          0,
-          Math.min(1, (entry.flat[1] - yoke.footM) / (yoke.crownM - yoke.footM)),
-        );
-        const shift = yoke.offsetM * fraction;
-        const rotation = targetPlacement.rotationRowMajor;
-        vertices[i] = {
-          ...entry,
-          world: [
-            position[0] - shift * rotation[0],
-            position[1] - shift * rotation[3],
-            position[2] - shift * rotation[6],
-          ],
-        };
-      } else if (yoke?.facing === pieceId && Math.abs(z) > 1e-8) {
-        // The narrow facing enters the seam with a shallow turn to give both
-        // allowance layers clearance while the shoulders and yoke settle.
-        const open = at(entry.flat[0], entry.flat[1], 0);
-        vertices[i] = {
-          ...entry,
-          world: [
-            open[0] + (position[0] - open[0]) * 0.17,
-            open[1] + (position[1] - open[1]) * 0.17,
-            open[2] + (position[2] - open[2]) * 0.17,
-          ],
-        };
-      } else {
-        vertices[i] = { ...entry, world: position };
-      }
+      vertices[i] = { ...entry, world: position };
     }
   }
-  const idFor = (role: ShirtReferenceRole) => binding.find((entry) => entry.role === role)!.pieceId;
-  const torsoIds = new Set((['FP_R', 'FP_L', 'BP_1', 'BP', 'BP_2'] as const).map(idFor));
-  const torsoOperations = targetFixture.seams.filter(
-    ({ sideA, sideB }) => torsoIds.has(sideA.pieceId) && torsoIds.has(sideB.pieceId),
-  );
-  const yokeId = idFor('BP');
-  const backId = idFor('BP_1');
-  const back = targetFixture.pieces.find(({ pieceId }) => pieceId === backId)!;
-  const sourceBack = sourceFixture.pieces.find(({ pieceId }) => pieceId === 'BP_1')!;
-  const backJoin = torsoOperations.find(
-    ({ sideA, sideB }) =>
-      (sideA.pieceId === yokeId && sideB.pieceId === backId) ||
-      (sideB.pieceId === yokeId && sideA.pieceId === backId),
-  );
-  const seams = input.seams.map((seam) => {
-    if (!backJoin || seam.id !== backJoin.id || !sourceFixture.backYokePleat || seam.chainMetrics)
-      return seam;
-    const swapped = backJoin.sideA.pieceId === backId;
-    const backSide = swapped ? backJoin.sideA : backJoin.sideB;
-    const map = (axis: 'X' | 'Y', value: number) => {
-      const source = sourceBack.cameraMm;
-      const target = back.cameraMm;
-      return (
-        target[`min${axis}`] +
-        ((value - source[`min${axis}`]) / (source[`max${axis}`] - source[`min${axis}`])) *
-          (target[`max${axis}`] - target[`min${axis}`])
-      );
-    };
-    const notches = sourceFixture.backYokePleat.notches.map(({ x, y }) => ({
-      x: map('X', x),
-      y: map('Y', y),
-    }));
-    const intake = Math.hypot(notches[0]!.x - notches[2]!.x, notches[0]!.y - notches[2]!.y);
-    const excess = backSide.lengthMm - (swapped ? backJoin.sideB : backJoin.sideA).lengthMm;
-    if (
-      Math.abs(excess - intake) > 10 ||
-      notches.some((mark) => distanceToPolyline(mark, backSide.samples, false) > 2)
-    )
-      return seam;
-    const transpose = ([a, b]: readonly [number, number]) => [b, a] as const;
-    const ordered = swapped ? seam.pairs.map(transpose) : seam.pairs;
-    const pairs = backYokePleatPairs(ordered, input.vertices, notches);
-    return { ...seam, pairs: swapped ? pairs.map(transpose) : pairs };
-  });
-  return {
-    ...input,
-    vertices,
-    seams,
-    options: {
-      ...input.options,
-      closureAfterOperation: torsoOperations.length
-        ? Math.max(...torsoOperations.map(({ operationNumber }) => operationNumber))
-        : undefined,
-      holdPanelsUntilFirstSeam: [idFor('SL_R'), idFor('SL_L')],
-      iterations: 16,
-      maxSubsteps: 12,
-      drapeFrames: 65,
-    },
-  };
+  // Transferring a pose does not change the target's construction,
+  // supports, timing, material or solver settings.
+  return { ...input, vertices };
 }

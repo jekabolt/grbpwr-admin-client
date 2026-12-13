@@ -77,16 +77,6 @@ function extendCrease(from: ShirtPoint, through: ShirtPoint, cut: readonly Shirt
   return { x: from.x + first * dx, y: from.y + first * dy };
 }
 
-export function canonicalShirtYokePlan(fixture: ShirtFixture) {
-  if ((!fixture.canonicalShirt && !fixture.gradedShirt) || !fixture.backYokePleat) return;
-  try {
-    const plan = planAuthoredYoke(fixture, { yoke: 'BP', back: 'BP_1', facing: 'BP_2' });
-    if (plan?.finishedPattern) return plan;
-  } catch {
-    // Edited DXF marks no longer describe the original crease.
-  }
-}
-
 export function planAuthoredYoke(fixture: ShirtFixture, roles: AuthoredYokeRoles | undefined) {
   if (!roles) return;
   const seamFor = (first: string, second: string) =>
@@ -107,10 +97,13 @@ export function planAuthoredYoke(fixture: ShirtFixture, roles: AuthoredYokeRoles
   const join = seamFor(roles.yoke, roles.back);
   const facingJoin = seamFor(roles.yoke, roles.facing);
   const back = feature(roles.back);
-  const sewingContour = (id: string) => shirtStitchingContour(fixture, id) ??
+  const sewingContour = (id: string) =>
+    shirtStitchingContour(fixture, id) ??
     // Older imports may retain only the shared outline when no inset was provided.
-    (fixture.exactShirtSource && fixture.backYokePleat
-      ? fixture.pieces.find(({ pieceId }) => pieceId === id)?.contours[0].vertices.map(({ pointMm }) => pointMm)
+    (fixture.exactShirtSource
+      ? fixture.pieces
+          .find(({ pieceId }) => pieceId === id)
+          ?.contours[0].vertices.map(({ pointMm }) => pointMm)
       : undefined);
   const yokeSewing = sewingContour(roles.yoke);
   const facingSewing = sewingContour(roles.facing);

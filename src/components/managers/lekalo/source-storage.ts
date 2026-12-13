@@ -1,5 +1,7 @@
 import { isShirtDraftProject, type ShirtDraftProject } from './draft-project';
 import type { PatternSourceFiles } from './pattern-source';
+import { layoutSchema } from './torso-placement';
+import { cardSchema } from './sheet-layers';
 
 type PatternSource = PatternSourceFiles & Readonly<{ size?: string }>;
 export type ActivePatternSource = PatternSource | ShirtDraftProject;
@@ -38,11 +40,25 @@ export async function readActivePatternSource(): Promise<ActivePatternSource | u
     saved.file instanceof File &&
     /\.dxf$/i.test(saved.file.name)
   ) {
+    const sheets = 'sheets' in saved ? saved.sheets : undefined;
+    if (
+      sheets !== undefined &&
+      (!Array.isArray(sheets) ||
+        !sheets.every((sheet) => sheet instanceof File && /\.dxf$/i.test(sheet.name)))
+    )
+      return;
     return {
       file: saved.file,
+      sheets,
+      panelLayout:
+        'panelLayout' in saved && saved.panelLayout
+          ? layoutSchema.parse(saved.panelLayout)
+          : undefined,
+      card: 'card' in saved && saved.card ? cardSchema.parse(saved.card) : undefined,
       rul: 'rul' in saved && saved.rul instanceof File ? saved.rul : undefined,
       size: 'size' in saved && typeof saved.size === 'string' ? saved.size : undefined,
-      archiveId: 'archiveId' in saved && typeof saved.archiveId === 'string' ? saved.archiveId : undefined,
+      archiveId:
+        'archiveId' in saved && typeof saved.archiveId === 'string' ? saved.archiveId : undefined,
     };
   }
 }

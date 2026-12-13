@@ -1,7 +1,11 @@
 import { useRef, useState } from 'react';
 import { Button, Close, Input, Text } from 'ui';
 import { FitPatternIcon } from './finishing-review';
-import { CanvasBottomPanel, canvasPanelBodyClass, canvasPanelHeaderClass } from './canvas-bottom-panel';
+import {
+  CanvasBottomPanel,
+  canvasPanelBodyClass,
+  canvasPanelHeaderClass,
+} from './canvas-bottom-panel';
 import type { ShirtSeam } from './fixture';
 import type { DraftMarkRepair, SleeveCapRepair, StitchLineChoice } from './seam-length-repairs';
 
@@ -25,6 +29,7 @@ export type SeamLengthRepairs = {
 };
 import {
   hasNotchWarning,
+  repeatedSeamSpans,
   sewingDifferenceOutsideTolerance,
   type SeamLengthDiagnostic,
   type SeamLengthUnit,
@@ -115,82 +120,178 @@ export function SeamLengthCheckPanel({
   onClose: () => void;
 }) {
   const notchChecks = measured.filter(({ notches }) => notches);
-  const notchWarnings = valid ? notchChecks.filter((entry) => hasNotchWarning(entry, unit, limit)) : [];
-  const affected = new Set([...warnings, ...notchWarnings].map(({ seam }) => seam.id));
-  const hasRepairs = repairs.spans.length > 0 || repairs.stitchLines.some(({ choices }) => choices.length > 0);
+  const notchWarnings = valid
+    ? notchChecks.filter((entry) => hasNotchWarning(entry, unit, limit))
+    : [];
+  const lengths = new Set([...warnings, ...notchWarnings].map(({ seam }) => seam.id));
+  const shared = repeatedSeamSpans(measured.map(({ seam }) => seam));
+  const affected = new Set([...lengths, ...shared.keys()]);
+  const sharedLabel = (seam: ShirtSeam) => {
+    const others = shared.get(seam.id);
+    return others && 'same edges as ' + [...others].map((n) => '#' + n).join(', ');
+  };
+  const hasRepairs =
+    repairs.spans.length > 0 || repairs.stitchLines.some(({ choices }) => choices.length > 0);
   const [allSeams, setAllSeams] = useState(false);
   const active = !repairs.preview ? measured.find(({ seam }) => seam.id === selected) : undefined;
   const detailTitle = useRef<HTMLHeadingElement>(null);
   const previousRow = useRef<HTMLButtonElement>(null);
   const count = measured.length;
   const total = count + unavailable.length;
-  const rows = allSeams ? measured : affected.size ? measured.filter(({ seam }) => affected.has(seam.id)) : notchChecks;
-  const status = !valid ? 'Enter a tolerance of zero or more.'
-    : !total ? 'Sew two edges to check their lengths.'
-    : !count ? 'Stitch lines need review'
-    : affected.size ? affected.size + ' of ' + count + ' seams to review'
-    : count + (count === 1 ? ' seam' : ' seams') + ' within tolerance';
+  const rows = allSeams
+    ? measured
+    : affected.size
+      ? measured.filter(({ seam }) => affected.has(seam.id))
+      : notchChecks;
+  const status = !valid
+    ? 'Enter a tolerance of zero or more.'
+    : !total
+      ? 'Sew two edges to check their lengths.'
+      : !count
+        ? 'Stitch lines need review'
+        : affected.size
+          ? affected.size + ' of ' + count + ' seams to review'
+          : count + (count === 1 ? ' seam' : ' seams') + ' within tolerance';
   const seamLabel = (id: string) => pieceLabels.get(id) ?? id;
 
   return (
-    <CanvasBottomPanel id='lekalo-seam-lengths' label='Check sewing length' resizeLabel='Sewing lengths panel height'
-      height={height} onHeight={onHeight} onClose={onClose} className='@container/sewing'>
+    <CanvasBottomPanel
+      id='lekalo-seam-lengths'
+      label='Check sewing length'
+      resizeLabel='Sewing lengths panel height'
+      height={height}
+      onHeight={onHeight}
+      onClose={onClose}
+      className='@container/sewing'
+    >
       <header className={canvasPanelHeaderClass}>
         <div className='grid gap-0.5'>
-          <Text component='h2' size='small' className='font-semibold'>Sewing lengths</Text>
-          <Text component='p' size='micro' className='text-labelColor' role='status'>{status}</Text>
+          <Text component='h2' size='small' className='font-semibold'>
+            Sewing lengths
+          </Text>
+          <Text component='p' size='micro' className='text-labelColor' role='status'>
+            {status}
+          </Text>
         </div>
         <div className='flex items-center gap-2'>
           <label className='flex items-center gap-1.5 text-micro'>
             Tolerance
-            <Input type='number' value={value} min={0} step='any' className='w-12 tabular-nums'
+            <Input
+              type='number'
+              value={value}
+              min={0}
+              step='any'
+              className='w-12 tabular-nums'
               aria-invalid={!valid || undefined}
-              onChange={(event: React.ChangeEvent<HTMLInputElement>) => onValue(event.currentTarget.value)} />
+              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                onValue(event.currentTarget.value)
+              }
+            />
           </label>
           <div role='group' aria-label='Tolerance unit' className='flex gap-0.5'>
             {(['mm', '%'] as const).map((next) => (
-              <Button key={next} type='button' size='xs'
-                variant={unit === next ? 'main' : 'secondary'} aria-pressed={unit === next}
+              <Button
+                key={next}
+                type='button'
+                size='xs'
+                variant={unit === next ? 'main' : 'secondary'}
+                aria-pressed={unit === next}
                 aria-label={next === 'mm' ? 'Millimetres' : 'Percent'}
-                className='min-h-6 min-w-7 normal-case!' onClick={() => onUnit(next)}>{next}</Button>
+                className='min-h-6 min-w-7 normal-case!'
+                onClick={() => onUnit(next)}
+              >
+                {next}
+              </Button>
             ))}
           </div>
-          {active && <Button type='button' size='xs' variant='secondary' aria-label='Fit seam' title='Fit seam'
-            className='grid! size-7 shrink-0 place-items-center p-0!' onClick={() => onFit(active.seam.id)}><FitPatternIcon /></Button>}
+          {active && (
+            <Button
+              type='button'
+              size='xs'
+              variant='secondary'
+              aria-label='Fit seam'
+              title='Fit seam'
+              className='grid! size-7 shrink-0 place-items-center p-0!'
+              onClick={() => onFit(active.seam.id)}
+            >
+              <FitPatternIcon />
+            </Button>
+          )}
           <Close type='button' size='sm' aria-label='Close sewing length check' onClick={onClose} />
         </div>
       </header>
       <div className='flex min-h-0 flex-1 text-micro'>
-        <div className={
-          canvasPanelBodyClass + ' min-w-0 ' +
-          (active ? 'hidden @min-[40rem]/sewing:block @min-[40rem]/sewing:w-56 @min-[40rem]/sewing:flex-none @min-[40rem]/sewing:border-r @min-[40rem]/sewing:border-hairline' : '')
-        }>
+        <div
+          className={
+            canvasPanelBodyClass +
+            ' min-w-0 ' +
+            (active
+              ? 'hidden @min-[40rem]/sewing:block @min-[40rem]/sewing:w-56 @min-[40rem]/sewing:flex-none @min-[40rem]/sewing:border-r @min-[40rem]/sewing:border-hairline'
+              : '')
+          }
+        >
           {!active && !repairs.preview && sleeveCap && (
-            <Button ref={sleeveCap.ref} type='button' size='xs' variant='secondary'
-              className='mb-2 min-h-8 normal-case!' onClick={() => sleeveCap.open()}>
+            <Button
+              ref={sleeveCap.ref}
+              type='button'
+              size='xs'
+              variant='secondary'
+              className='mb-2 min-h-8 normal-case!'
+              onClick={() => sleeveCap.open()}
+            >
               Sleeve cap ease
             </Button>
           )}
           {repairs.notice && (
-            <p role={repairs.notice.error ? 'alert' : 'status'} className='mb-2'>{repairs.notice.message}</p>
+            <p role={repairs.notice.error ? 'alert' : 'status'} className='mb-2'>
+              {repairs.notice.message}
+            </p>
           )}
-          {unverifiedPieces.length > 0 && <p role='alert' className='mb-2'>Verify the stitch line on {unverifiedPieces.join(', ')}.</p>}
+          {unverifiedPieces.length > 0 && (
+            <p role='alert' className='mb-2'>
+              Verify the stitch line on {unverifiedPieces.join(', ')}.
+            </p>
+          )}
           {hasRepairs && <SeamLengthRepairActions {...repairs} />}
           {unavailable.length > 0 && (
-            <p className='my-2 text-labelColor'>Stitch path unavailable for {unavailable.map(({ name }) => name).join(', ')}.</p>
+            <p className='my-2 text-labelColor'>
+              Stitch path unavailable for {unavailable.map(({ name }) => name).join(', ')}.
+            </p>
           )}
           {valid && count > 0 && !repairs.preview && (
             <>
-              {!active && <p className='pb-2 text-labelColor'>Click a stitch line on the pattern or select a seam below.</p>}
+              {!active && (
+                <p className='pb-2 text-labelColor'>
+                  Click a stitch line on the pattern or select a seam below.
+                </p>
+              )}
               <div className='flex min-h-7 flex-wrap items-center justify-between gap-x-2'>
-                <h3 className='font-semibold'>{allSeams ? 'All seams' : affected.size ? 'Needs review' : 'Seams with notch pairs'}</h3>
+                <h3 className='font-semibold'>
+                  {allSeams
+                    ? 'All seams'
+                    : affected.size
+                      ? 'Needs review'
+                      : 'Seams with notch pairs'}
+                </h3>
                 {rows.length !== count && !allSeams && (
-                  <Button type='button' size='xs' variant='underline' className='normal-case!' onClick={() => setAllSeams(true)}>
+                  <Button
+                    type='button'
+                    size='xs'
+                    variant='underline'
+                    className='normal-case!'
+                    onClick={() => setAllSeams(true)}
+                  >
                     Show all {count} seams
                   </Button>
                 )}
                 {allSeams && (affected.size > 0 || notchChecks.length > 0) && (
-                  <Button type='button' size='xs' variant='underline' className='normal-case!' onClick={() => setAllSeams(false)}>
+                  <Button
+                    type='button'
+                    size='xs'
+                    variant='underline'
+                    className='normal-case!'
+                    onClick={() => setAllSeams(false)}
+                  >
                     {affected.size ? 'Show issues' : 'Show notch pairs'}
                   </Button>
                 )}
@@ -199,70 +300,150 @@ export function SeamLengthCheckPanel({
                 <ul aria-label='Sewing seams' className='border-t border-hairline'>
                   {rows.map((entry) => {
                     const { seam, notches } = entry;
-                    const out = affected.has(seam.id);
+                    const out = lengths.has(seam.id);
                     const sections = notches?.sections?.length;
                     const notchWarning = hasNotchWarning(entry, unit, limit);
-                    const notchWarningLabel = notches?.sections?.some(({ easeMm }) => easeMm !== undefined)
-                      ? 'Check section ease' : 'Check notch match';
-                    return <li key={seam.id} className='border-b border-hairline'>
-                      <button type='button' aria-current={active?.seam.id === seam.id || undefined}
-                        className='flex w-full items-center gap-2 px-2 py-2 text-left hover:bg-pageBg aria-current:bg-pageBg!'
-                        onClick={(event) => {
-                          previousRow.current = event.currentTarget;
-                          onSelect(seam.id);
-                          requestAnimationFrame(() => detailTitle.current?.focus({ preventScroll: true }));
-                        }}>
-                        <span className='grid min-w-0 flex-1 gap-0.5'>
-                          <span className='font-semibold'>{seam.name}</span>
-                          {!out && sections && <span className='text-labelColor'>{sections} sections</span>}
-                          {out && <span>{notchWarning ? notchWarningLabel
-                            : warningDelta(unit === 'mm' ? entry.differenceMm : entry.differencePercent, unit, limit)}</span>}
-                        </span>
-                        <span aria-hidden className='text-labelColor'>›</span>
-                      </button>
-                    </li>;
+                    const notchWarningLabel = notches?.sections?.some(
+                      ({ easeMm }) => easeMm !== undefined,
+                    )
+                      ? 'Check section ease'
+                      : 'Check notch match';
+                    return (
+                      <li key={seam.id} className='border-b border-hairline'>
+                        <button
+                          type='button'
+                          aria-current={active?.seam.id === seam.id || undefined}
+                          className='flex w-full items-center gap-2 px-2 py-2 text-left hover:bg-pageBg aria-current:bg-pageBg!'
+                          onClick={(event) => {
+                            previousRow.current = event.currentTarget;
+                            onSelect(seam.id);
+                            requestAnimationFrame(() =>
+                              detailTitle.current?.focus({ preventScroll: true }),
+                            );
+                          }}
+                        >
+                          <span className='grid min-w-0 flex-1 gap-0.5'>
+                            <span className='font-semibold'>
+                              {shared.has(seam.id) && '#' + seam.operationNumber + ' '}
+                              {seam.name}
+                            </span>
+                            {shared.has(seam.id) && <span>{sharedLabel(seam)}</span>}
+                            {!out && sections && (
+                              <span className='text-labelColor'>{sections} sections</span>
+                            )}
+                            {out && (
+                              <span>
+                                {notchWarning
+                                  ? notchWarningLabel
+                                  : warningDelta(
+                                      unit === 'mm' ? entry.differenceMm : entry.differencePercent,
+                                      unit,
+                                      limit,
+                                    )}
+                              </span>
+                            )}
+                          </span>
+                          <span aria-hidden className='text-labelColor'>
+                            ›
+                          </span>
+                        </button>
+                      </li>
+                    );
                   })}
                 </ul>
-              ) : <p className='py-1 text-labelColor'>No paired notches on the measured seams.</p>}
+              ) : (
+                <p className='py-1 text-labelColor'>No paired notches on the measured seams.</p>
+              )}
             </>
           )}
         </div>
         {valid && active && (
           <div className={canvasPanelBodyClass + ' min-w-0'}>
             <div className='mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1'>
-              <Button type='button' size='xs' variant='underline' className='inline-flex min-h-8 items-center gap-1.5 px-0! py-0! normal-case!'
+              <Button
+                type='button'
+                size='xs'
+                variant='underline'
+                className='inline-flex min-h-8 items-center gap-1.5 px-0! py-0! normal-case!'
                 onClick={() => {
                   onBack();
                   requestAnimationFrame(() => previousRow.current?.focus({ preventScroll: true }));
-                }}><span aria-hidden>{'\u2190'}</span> Back to seams</Button>
-              {sizeRange && <Button type='button' size='xs' variant='underline' className='min-h-8 normal-case!'
-                onClick={sizeRange.onBack}>Back to size range</Button>}
+                }}
+              >
+                <span aria-hidden>{'\u2190'}</span> Back to seams
+              </Button>
+              {sizeRange && (
+                <Button
+                  type='button'
+                  size='xs'
+                  variant='underline'
+                  className='min-h-8 normal-case!'
+                  onClick={sizeRange.onBack}
+                >
+                  Back to size range
+                </Button>
+              )}
               {sleeveCap && (
-                <Button ref={sleeveCap.ref} type='button' size='xs' variant='secondary'
-                  className='min-h-8 normal-case!' onClick={() => sleeveCap.open(active.seam)}>
+                <Button
+                  ref={sleeveCap.ref}
+                  type='button'
+                  size='xs'
+                  variant='secondary'
+                  className='min-h-8 normal-case!'
+                  onClick={() => sleeveCap.open(active.seam)}
+                >
                   Sleeve cap ease
                 </Button>
               )}
               {shoulderBalance && (
-                <Button ref={shoulderBalance.ref} type='button' size='xs' variant='secondary'
-                  className='min-h-8 normal-case!' onClick={() => shoulderBalance.open(active.seam)}>
+                <Button
+                  ref={shoulderBalance.ref}
+                  type='button'
+                  size='xs'
+                  variant='secondary'
+                  className='min-h-8 normal-case!'
+                  onClick={() => shoulderBalance.open(active.seam)}
+                >
                   Shoulder balance
                 </Button>
               )}
             </div>
             <div className='mb-2.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1'>
-              <h3 ref={detailTitle} tabIndex={-1} className='text-small font-semibold focus:outline-none'>{active.seam.name}</h3>
+              <h3
+                ref={detailTitle}
+                tabIndex={-1}
+                className='text-small font-semibold focus:outline-none'
+              >
+                {active.seam.name}
+              </h3>
               <p className={affected.has(active.seam.id) ? 'font-semibold' : 'text-labelColor'}>
-                {affected.has(active.seam.id) ? 'Outside tolerance' : 'Within tolerance'}
+                {lengths.has(active.seam.id) ? 'Outside tolerance' : 'Within tolerance'}
               </p>
             </div>
-            {fromSleeveCap && <p className='mb-2 text-labelColor'>
-              Sleeve cap ease uses cap {'\u2212'} armhole. This table compares side B with side A or its target.
-            </p>}
-            {sizeRange?.notchIssue && sizeRange.notchIssue !== active.notches?.message &&
-              <p className='mb-2 text-error' role='alert'>{sizeRange.notchIssue}</p>}
-            <NotchSectionDetails entry={active} label={seamLabel} limit={limit} unit={unit}
-              onMatch={onMatchNotches} onWalk={onWalk} />
+            {shared.has(active.seam.id) && (
+              <p className='mb-2' role='status'>
+                #{active.seam.operationNumber} · {sharedLabel(active.seam)}
+              </p>
+            )}
+            {fromSleeveCap && (
+              <p className='mb-2 text-labelColor'>
+                Sleeve cap ease uses cap {'\u2212'} armhole. This table compares side B with side A
+                or its target.
+              </p>
+            )}
+            {sizeRange?.notchIssue && sizeRange.notchIssue !== active.notches?.message && (
+              <p className='mb-2 text-error' role='alert'>
+                {sizeRange.notchIssue}
+              </p>
+            )}
+            <NotchSectionDetails
+              entry={active}
+              label={seamLabel}
+              limit={limit}
+              unit={unit}
+              onMatch={onMatchNotches}
+              onWalk={onWalk}
+            />
           </div>
         )}
       </div>
@@ -270,7 +451,14 @@ export function SeamLengthCheckPanel({
   );
 }
 
-function NotchSectionDetails({ entry, label, limit, unit, onMatch, onWalk }: {
+function NotchSectionDetails({
+  entry,
+  label,
+  limit,
+  unit,
+  onMatch,
+  onWalk,
+}: {
   entry: SeamLengthDiagnostic;
   label: (id: string) => string;
   limit: number;
@@ -280,14 +468,21 @@ function NotchSectionDetails({ entry, label, limit, unit, onMatch, onWalk }: {
 }) {
   const { seam, notches } = entry;
   const needsReview = hasNotchWarning(entry, unit, limit);
-  const reverse = needsReview && Boolean(notches?.opposite?.length) &&
+  const reverse =
+    needsReview &&
+    Boolean(notches?.opposite?.length) &&
     notches!.opposite!.every((part) => !sewingDifferenceOutsideTolerance(part, unit, limit));
-  const accept = !needsReview && Boolean(notches?.sections?.length) && !seam.notchSections;
+  const accept =
+    !needsReview && Boolean(notches?.sections?.length) && !seam.notchSections && !seam.proportional;
   const sideA = label(seam.sideA.pieceId);
   const sideB = label(seam.sideB.pieceId);
   const details = [
     ...(notches?.sections?.map((part, i, sections) => ({
-      ...part, label: (i === 0 ? 'Start' : 'Notch ' + i) + ' → ' + (i === sections.length - 1 ? 'End' : 'Notch ' + (i + 1)),
+      ...part,
+      label:
+        (i === 0 ? 'Start' : 'Notch ' + i) +
+        ' → ' +
+        (i === sections.length - 1 ? 'End' : 'Notch ' + (i + 1)),
     })) ?? []),
     { ...entry, label: 'Whole seam' },
   ];
@@ -295,21 +490,41 @@ function NotchSectionDetails({ entry, label, limit, unit, onMatch, onWalk }: {
   return (
     <section aria-label='Stitch line measurements' className='grid gap-3'>
       <p className='text-labelColor'>
-        {notches?.sections?.length ? 'Stitch lines measured between matching notches.' : 'Measured along the stitch lines.'}
+        {notches?.sections?.length
+          ? 'Stitch lines measured between matching notches.'
+          : 'Measured along the stitch lines.'}
         {entry.ratio !== 1 && ' Compared with the planned length (' + number(entry.ratio) + '×).'}
       </p>
       {notches?.message && <p role='alert'>{notches.message}</p>}
       {((notches?.sections?.length ?? 0) > 1 || seam.sectionEase?.length) && (
-        <Button type='button' size='xs' variant='secondary' className='justify-self-start normal-case!'
-          onClick={() => onWalk(seam)}>Walk seam</Button>
+        <Button
+          type='button'
+          size='xs'
+          variant='secondary'
+          className='justify-self-start normal-case!'
+          onClick={() => onWalk(seam)}
+        >
+          Walk seam
+        </Button>
       )}
-      <table aria-label={'Stitch lengths for ' + seam.name} className='w-full border-collapse text-left tabular-nums'>
+      <table
+        aria-label={'Stitch lengths for ' + seam.name}
+        className='w-full border-collapse text-left tabular-nums'
+      >
         <thead className='border-y border-hairline text-labelColor'>
           <tr>
-            <th scope='col' className='py-2 pr-2 font-medium'>Section</th>
-            <th scope='col' className='px-1 text-right font-medium'>{sideA} (A)</th>
-            <th scope='col' className='px-1 text-right font-medium'>{sideB} (B)</th>
-            <th scope='col' className='pl-1 text-right font-medium'>Difference</th>
+            <th scope='col' className='py-2 pr-2 font-medium'>
+              Section
+            </th>
+            <th scope='col' className='px-1 text-right font-medium'>
+              {sideA} (A)
+            </th>
+            <th scope='col' className='px-1 text-right font-medium'>
+              {sideB} (B)
+            </th>
+            <th scope='col' className='pl-1 text-right font-medium'>
+              Difference
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -318,74 +533,144 @@ function NotchSectionDetails({ entry, label, limit, unit, onMatch, onWalk }: {
             const delta = unit === 'mm' ? part.differenceMm : part.differencePercent;
             return (
               <tr key={part.label} className='border-b border-hairline last:bg-pageBg'>
-                <th scope='row' className='py-2 pr-2 font-normal'>{part.label}</th>
+                <th scope='row' className='py-2 pr-2 font-normal'>
+                  {part.label}
+                </th>
                 <td className='whitespace-nowrap px-1 text-right'>{number(part.a)} mm</td>
                 <td className='whitespace-nowrap px-1 text-right'>{number(part.b)} mm</td>
                 <td className={'pl-1 text-right ' + (out ? 'font-semibold' : 'text-labelColor')}>
-                  {out ? warningDelta(delta, unit, limit)
-                    : (Math.abs(delta) < 0.005 ? '0' : (delta < 0 ? '−' : '+') + number(Math.abs(delta))) + (unit === 'mm' ? ' mm' : '%')}
+                  {out
+                    ? warningDelta(delta, unit, limit)
+                    : (Math.abs(delta) < 0.005
+                        ? '0'
+                        : (delta < 0 ? '−' : '+') + number(Math.abs(delta))) +
+                      (unit === 'mm' ? ' mm' : '%')}
                 </td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      <p className='text-labelColor'>{entry.ratio === 1 && !notches?.sections?.some(({ easeMm }) => easeMm !== undefined) ? '+ means side B is longer. − means side A is longer.'
-        : '+ means side B is longer than planned. − means it is shorter.'}</p>
-      {reverse && <p>{notches?.canReverse ? 'These notches match in the opposite direction.'
-        : 'These notches match in the opposite direction. Review the adjoining seams before reversing.'}</p>}
+      <p className='text-labelColor'>
+        {entry.ratio === 1 && !notches?.sections?.some(({ easeMm }) => easeMm !== undefined)
+          ? '+ means side B is longer. − means side A is longer.'
+          : '+ means side B is longer than planned. − means it is shorter.'}
+      </p>
+      {reverse && (
+        <p>
+          {notches?.canReverse
+            ? 'These notches match in the opposite direction.'
+            : 'These notches match in the opposite direction. Review the adjoining seams before reversing.'}
+        </p>
+      )}
       {!seam.zipper && ((reverse && notches?.canReverse) || accept) && (
-        <Button type='button' size='xs' variant='secondary' className='justify-self-start normal-case!'
-          onClick={() => onMatch(seam.id, reverse)}>{reverse ? 'Reverse and match notches' : 'Use notch pairs'}</Button>
+        <Button
+          type='button'
+          size='xs'
+          variant='secondary'
+          className='justify-self-start normal-case!'
+          onClick={() => onMatch(seam.id, reverse)}
+        >
+          {reverse ? 'Reverse and match notches' : 'Use notch pairs'}
+        </Button>
       )}
     </section>
   );
 }
 
-function SeamLengthRepairActions({ spans, stitchLines, preview, previewError, onPreview, onApply }: SeamLengthRepairs) {
-  const span = preview && preview.kind !== 'stitch' &&
+function SeamLengthRepairActions({
+  spans,
+  stitchLines,
+  preview,
+  previewError,
+  onPreview,
+  onApply,
+}: SeamLengthRepairs) {
+  const span =
+    preview &&
+    preview.kind !== 'stitch' &&
     spans.find(({ pieceId, kind }) => pieceId === preview.pieceId && kind === preview.kind);
   const neckline = span && span.kind === 'neckline';
   const armholeMarks = span && span.kind === 'armhole-marks';
-  const stitch = preview?.kind === 'stitch' && stitchLines.find(({ pieceId }) => pieceId === preview.pieceId);
-  const actionClass = 'h-auto min-h-7 justify-start! whitespace-normal px-2 py-1 text-left normal-case!';
+  const stitch =
+    preview?.kind === 'stitch' && stitchLines.find(({ pieceId }) => pieceId === preview.pieceId);
+  const actionClass =
+    'h-auto min-h-7 justify-start! whitespace-normal px-2 py-1 text-left normal-case!';
   return (
-    <section aria-label='Sewing repairs' className='grid gap-2 border-y border-hairline py-2 text-micro'>
+    <section
+      aria-label='Sewing repairs'
+      className='grid gap-2 border-y border-hairline py-2 text-micro'
+    >
       {span ? (
         <div className='grid gap-1'>
-          <Text component='h3' size='micro' className='font-semibold'>{span.label} · {neckline ? 'Align neckline joins' : armholeMarks ? 'Update armhole notches' : 'Reconnect cap'}</Text>
-          <p>{neckline
-            ? 'Align the three seams at the shoulder notches and keep the centre notch pair.'
-            : armholeMarks
-              ? 'Remove two projected marks from the old seam layout. Keep the sewn spans and their matching notches.'
-              : 'Reconnect ' + span.seams.length + ' seams at the original notches.'}</p>
-          {!armholeMarks && <p className='tabular-nums text-labelColor'>
-            {neckline ? 'Largest difference' : 'Largest section difference'} {number(span.worstBefore)} → {number(span.worstAfter)} mm
-          </p>}
+          <Text component='h3' size='micro' className='font-semibold'>
+            {span.label} ·{' '}
+            {neckline
+              ? 'Align neckline joins'
+              : armholeMarks
+                ? 'Update armhole notches'
+                : 'Reconnect cap'}
+          </Text>
+          <p>
+            {neckline
+              ? 'Align the three seams at the shoulder notches and keep the centre notch pair.'
+              : armholeMarks
+                ? 'Remove two projected marks from the old seam layout. Keep the sewn spans and their matching notches.'
+                : 'Reconnect ' + span.seams.length + ' seams at the original notches.'}
+          </p>
+          {!armholeMarks && (
+            <p className='tabular-nums text-labelColor'>
+              {neckline ? 'Largest difference' : 'Largest section difference'}{' '}
+              {number(span.worstBefore)} → {number(span.worstAfter)} mm
+            </p>
+          )}
         </div>
       ) : stitch && preview?.kind === 'stitch' ? (
         <fieldset className='grid gap-1'>
           <legend className='font-semibold'>Stitch line · {stitch.label}</legend>
           {stitch.choices.map(({ label }, option) => (
             <label key={label} className='flex min-h-7 cursor-pointer items-start gap-2 px-1 py-1'>
-              <input type='radio' name='seam-length-stitch-line' checked={preview.option === option}
-                onChange={() => onPreview({ ...preview, option })} />
+              <input
+                type='radio'
+                name='seam-length-stitch-line'
+                checked={preview.option === option}
+                onChange={() => onPreview({ ...preview, option })}
+              />
               <span>{label}</span>
             </label>
           ))}
         </fieldset>
       ) : (
         <>
-          {stitchLines.filter(({ choices }) => choices.length).map(({ pieceId, label }) => (
-            <Button key={pieceId} type='button' size='xs' variant='secondary' className={actionClass}
-              onClick={() => onPreview({ kind: 'stitch', pieceId, option: 0 })}>
-              Choose stitch line · {label}
-            </Button>
-          ))}
+          {stitchLines
+            .filter(({ choices }) => choices.length)
+            .map(({ pieceId, label }) => (
+              <Button
+                key={pieceId}
+                type='button'
+                size='xs'
+                variant='secondary'
+                className={actionClass}
+                onClick={() => onPreview({ kind: 'stitch', pieceId, option: 0 })}
+              >
+                Choose stitch line · {label}
+              </Button>
+            ))}
           {spans.map(({ pieceId, label, kind }) => (
-            <Button key={kind + pieceId} type='button' size='xs' variant='secondary' className={actionClass}
-              onClick={() => onPreview({ kind, pieceId })}>
-              {kind === 'neckline' ? 'Align neckline joins' : kind === 'armhole-marks' ? 'Update armhole notches' : 'Reconnect cap'} · {label}
+            <Button
+              key={kind + pieceId}
+              type='button'
+              size='xs'
+              variant='secondary'
+              className={actionClass}
+              onClick={() => onPreview({ kind, pieceId })}
+            >
+              {kind === 'neckline'
+                ? 'Align neckline joins'
+                : kind === 'armhole-marks'
+                  ? 'Update armhole notches'
+                  : 'Reconnect cap'}{' '}
+              · {label}
             </Button>
           ))}
         </>
@@ -393,11 +678,31 @@ function SeamLengthRepairActions({ spans, stitchLines, preview, previewError, on
       {previewError && <p role='alert'>{previewError}</p>}
       {(span || stitch) && (
         <div className='flex flex-wrap gap-1'>
-          <Button type='button' size='xs' variant='main' className={actionClass} disabled={Boolean(previewError)} onClick={onApply}>
-            {span ? (neckline ? 'Apply neckline repair' : armholeMarks ? 'Update notches' : 'Apply cap repair') : 'Use stitch line'}
+          <Button
+            type='button'
+            size='xs'
+            variant='main'
+            className={actionClass}
+            disabled={Boolean(previewError)}
+            onClick={onApply}
+          >
+            {span
+              ? neckline
+                ? 'Apply neckline repair'
+                : armholeMarks
+                  ? 'Update notches'
+                  : 'Apply cap repair'
+              : 'Use stitch line'}
           </Button>
-          <Button type='button' size='xs' variant='secondary' className={actionClass}
-            onClick={() => onPreview()}>Cancel</Button>
+          <Button
+            type='button'
+            size='xs'
+            variant='secondary'
+            className={actionClass}
+            onClick={() => onPreview()}
+          >
+            Cancel
+          </Button>
         </div>
       )}
     </section>

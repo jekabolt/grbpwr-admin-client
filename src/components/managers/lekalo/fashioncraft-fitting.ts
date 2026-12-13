@@ -1,6 +1,5 @@
-import { collarSourceIds, collarUnitIds } from './collar-unit-ids';
-import { prepareDraftMUpperPlacketReturn } from './upper-placket-source';
-import { cottonWeaveRepeatMmV1 } from 'components/managers/lekalo/vendor/components/shared/measurement-surface-cotton-v1';
+import { displayFabric } from './display-fabric';
+import { fittedEdgeThreads } from './display-hems';
 import type { MeasurementSurfaceClothLabelV1 } from 'components/managers/lekalo/vendor/components/shared/measurement-surface-cloth-label-v1';
 import {
   projectCurrentModelDisplayedTriangleBodyInputV1,
@@ -15,10 +14,6 @@ import { BufferAttribute, BufferGeometry, Plane, Ray, Triangle, Vector3 } from '
 
 import type { ShirtArtworkCutUv } from './artwork';
 import { isFastenerClosed } from './fasteners';
-import {
-  prepareFashionCraftPlacketForming,
-  retainFashionCraftPlacketContact,
-} from './fashioncraft-placket-forming';
 import { fashionCraftButtonMarkers, prepareFashionCraftButtons } from './fashioncraft-buttons';
 import { labelCorners } from './garment-label';
 import { reinforcementShape } from './reinforcement';
@@ -28,43 +23,30 @@ import { casingFace } from './waistband';
 import { distanceToPolyline, pointInRing } from 'lib/grade-map/geom';
 import { unfoldShirtForFitting } from './cut-on-fold';
 import { prepareFashionCraftZippers, projectZipperHandles } from './fashioncraft-zippers';
-import { prepareFashionCraftZipSurfaces, projectFashionCraftZipSurfaces, remapFashionCraftZipSurfaces } from './fashioncraft-zip-surfaces';
+import {
+  prepareFashionCraftZipSurfaces,
+  projectFashionCraftZipSurfaces,
+  remapFashionCraftZipSurfaces,
+} from './fashioncraft-zip-surfaces';
 import { prepareTopstitches, projectTopstitches } from './topstitch';
 import { prepareQuiltRelief } from './stitch-finish';
 import { prepareFashionCraftLayerTacks } from './fashioncraft-layers';
-import { fashionCraftAttachment, type FashionCraftAttachment } from './fashioncraft-attachment';
-import { planAuthoredYoke } from './fashioncraft-authored-yoke';
-import { seamChains } from './seam-chain';
-import { orientShirtBackForSewing } from './fashioncraft-back-start';
-import { balanceFashionCraftBackStart, stageFlatAuthoredYoke } from './fashioncraft-back-balance';
-import { prepareFashionCraftYokePresentation } from './fashioncraft-yoke-presentation';
-import { prepareFashionCraftYokeTuck } from './fashioncraft-yoke-tuck';
-import { prepareFashionCraftSleeveUnderarm } from './fashioncraft-sleeve-underarm';
-import { prepareFashionCraftRearArmholeAllowances } from './fashioncraft-rear-cap';
 import {
-  prepareFashionCraftAuthoredCollar,
-  usesLayerAssemblyCollarStart,
-} from './fashioncraft-collar-forming';
-import {
-  prepareFinishedAuthoredBack,
-  type FashionCraftFinishedScene,
-} from './fashioncraft-finished-back';
-import { draftMLowerHem } from './draft-m-lower-hem';
-import { deriveDraftMBackAllowanceSeating } from './fashioncraft-back-allowance-seating';
-import { areaOf } from 'lib/pattern-import/write/geom';
-import { applyShirtReferencePose, shirtReferenceRoles, type ShirtReference } from './shirt-reference';
+  fashionCraftAttachment,
+  locateFashionCraftAttachment,
+  type FashionCraftAttachment,
+} from './fashioncraft-attachment';
+import type { FashionCraftFinishedScene } from './fashioncraft-finished-back';
+import { withPatternCloth } from './panel-cloth';
+import { applyShirtReferencePose, referenceSleeves, type ShirtReference } from './shirt-reference';
 import { initialFashionCraftPlacements } from './fashioncraft-input';
-import {
-  prepareFashionCraftCollarFacing,
-  prepareFashionCraftCollarRoll,
-} from './fashioncraft-collar-facing';
+import { prepareFashionCraftCollarFacing } from './fashioncraft-collar-facing';
 import { prepareFashionCraftInput, zipperRailRuns, zipperRailSeams } from './fashioncraft-input';
 import type { FashionCraftArtworkFold, FashionCraftLateCloth } from './fashioncraft-finished-back';
 import type { ShirtFixture } from './fixture';
 import type { ShirtClothFrame, ShirtPlacement } from './simulation';
 import { draftMWorkspaceSha256 } from './shirt-m-notch-data';
 import { prepareFashionCraftNetPreview } from './fashioncraft-net-preview';
-import type { OriginalFoldSeam } from './authoritative-sewing-rails';
 import type { NetChartPoint } from './net-chart';
 import type { AssemblySeam, WeldActivation } from './net-assembly-weld';
 import { shirtStitchingContour } from './sewing';
@@ -74,30 +56,30 @@ import {
   setFashionCraftBrowserPaused,
   startFashionCraftBrowserFit,
 } from './fashioncraft-browser-transport';
+import { runWasmFitCheck, wasmFitCheckEnabled } from './wasm-fit/wasm-fit-check';
+import { fittingFetch } from './wasm-fit/browser-fit';
+import { detailedTarget } from './gpu-fit/dense-target';
+import { denseSceneOf, refinePieces } from './gpu-fit/dense-scene';
+import { foldChainsForBuild } from './gpu-fit/dense-fold-chain';
+import { denseFittingMesh } from './fitting-mesh';
+import {
+  bodyClearance,
+  displayLiftWeight,
+  nearestBodyVertex,
+  type BodyClearance,
+} from './display-clearance';
+import { prepareSewnDisplay } from './display-seams';
+import { displayStitchRanges, prepareStitchFaces, type StitchLighting } from './display-stitches';
 
 export const SHIRT_FITTING_ENGINES = {
   fashioncraft: { label: 'FashionCraft', wireName: 'fashioncraft-vbd-ogc' },
   seamstress: { label: 'Seamstress', wireName: 'seamstress-core' },
+  // The same engine, computed by its wasm build inside the page (wasm-fit/browser-fit.ts).
+  browser: { label: 'Browser', wireName: 'fashioncraft-vbd-ogc' },
+  // The GPU step on the golden mannequin's baked body field (gpu-fit/gpu-fit.ts).
+  gpu: { label: 'GPU', wireName: 'fashioncraft-vbd-ogc' },
 } as const;
 export type ShirtFittingEngine = keyof typeof SHIRT_FITTING_ENGINES;
-
-// These marked joins need finishing stitch tension after the whole garment can settle.
-// Keep the initial sewing pass compliant so the pieces can approach around the mannequin.
-const draftMFinishingStiffness: Readonly<Record<number, number>> = {
-  30: 150_000,
-  40: 150_000,
-  70: 130_000,
-  80: 130_000,
-  100: 95_000,
-  110: 95_000,
-  120: 95_000,
-  140: 95_000,
-  150: 95_000,
-  160: 95_000,
-  170: 145_000,
-  180: 160_000,
-  190: 145_000,
-};
 
 type BaseFashionCraftInput = ReturnType<typeof prepareFashionCraftInput>;
 type FashionCraftInput = BaseFashionCraftInput &
@@ -129,59 +111,11 @@ type DragCommand =
   | Readonly<{ type: 'move'; target: Point3 }>
   | Readonly<{ type: 'end' | 'settle' }>;
 
-function stageAuthoredTorso(
-  scene: FashionCraftFinishedScene,
-  binding: ShirtReference,
-): FashionCraftFinishedScene {
-  const pieceId = (role: ShirtReference[number]['role']) =>
-    binding.find((part) => part.role === role)!.pieceId;
-  const torso = new Set([
-    pieceId('FP_R'),
-    pieceId('FP_L'),
-    pieceId('BP'),
-    pieceId('BP_1'),
-    pieceId('BP_2'),
-  ]);
-  const sleeves = new Set([pieceId('SL_R'), pieceId('SL_L')]);
-  const panelFor = (index: number) =>
-    scene.panels.find(
-      ({ vertexStart, vertexCount }) => index >= vertexStart && index < vertexStart + vertexCount,
-    )?.id ?? '';
-  const firstUnderarm = Math.min(
-    ...scene.seams
-      .filter(({ pairs }) =>
-        pairs.some(([a, b]) => sleeves.has(panelFor(a)) && panelFor(a) === panelFor(b)),
-      )
-      .map(({ operation }) => operation),
-  );
-  const torsoJoined = Math.max(
-    ...scene.seams
-      .filter(
-        ({ operation, pairs }) =>
-          operation < firstUnderarm &&
-          pairs.every(([a, b]) => torso.has(panelFor(a)) && torso.has(panelFor(b))),
-      )
-      .map(({ operation }) => operation),
-  );
-  return {
-    ...scene,
-    options: {
-      ...scene.options,
-      assemblyFrontPanels: [pieceId('FP_R'), pieceId('FP_L')],
-      ...(scene.lateCloth &&
-        Number.isFinite(firstUnderarm) &&
-        Number.isFinite(torsoJoined) && {
-          lateClothAfterOperation: torsoJoined,
-        }),
-    },
-  };
-}
-
 function preparePreviewChart(
   fixture: ShirtFixture,
   input: FashionCraftInput,
-  activeVertices = input.vertices.length,
-  useCottonWeave = false,
+  activeVertices: number,
+  fabric: ReturnType<typeof displayFabric>,
 ) {
   const sourcePieces = new Map(fixture.pieces.map((piece) => [piece.pieceId, piece]));
   const sourceRims = new Map<string, readonly { x: number; y: number }[]>();
@@ -193,7 +127,10 @@ function preparePreviewChart(
     faces.push(face);
     casingFaces.set(mark.pieceId, faces);
     if (!sourceRims.has(mark.pieceId))
-      sourceRims.set(mark.pieceId, sourcePieces.get(mark.pieceId)!.contours[0].vertices.map(({ pointMm }) => pointMm));
+      sourceRims.set(
+        mark.pieceId,
+        sourcePieces.get(mark.pieceId)!.contours[0].vertices.map(({ pointMm }) => pointMm),
+      );
   }
   const panelForVertex = new Uint32Array(input.vertices.length);
   const panels = input.panels.filter(({ vertexStart }) => vertexStart < activeVertices);
@@ -240,10 +177,12 @@ function preparePreviewChart(
         x: (first[0] + second[0] + third[0]) * (1000 / 3),
         y: (first[1] + second[1] + third[1]) * (1000 / 3),
       };
-      const face = faces.find(({ outline, path, waistband }) =>
-        pointInRing(centroid, outline) ||
+      const face = faces.find(
+        ({ outline, path, waistband }) =>
+          pointInRing(centroid, outline) ||
           (distanceToPolyline(centroid, path, false) <= waistband.widthMm + 1 &&
-            !pointInRing(centroid, rim)));
+            !pointInRing(centroid, rim)),
+      );
       waistbandId = face?.waistband.id;
     }
     const parts = indicesByPanel[owner - 1]!;
@@ -255,61 +194,74 @@ function preparePreviewChart(
   const corners = new Uint32Array(faceCount * 3);
   const uvsInDrawOrder = new Float32Array(corners.length * 2);
   const patternPositionsMm = new Float32Array(uvsInDrawOrder.length);
-  const cottonWeaveUvInDrawOrder = useCottonWeave ? new Float32Array(uvsInDrawOrder.length) : undefined;
-  const cottonRepeatsPerM = 1000 / cottonWeaveRepeatMmV1;
+  const cottonWeaveUvInDrawOrder = fabric.hasCotton
+    ? new Float32Array(uvsInDrawOrder.length)
+    : undefined;
   const unit = (value: number) => Math.min(1, Math.max(0, value));
   let corner = 0;
-  const ranges = panels.flatMap(({ id, sourcePieceId }, index) => {
-    const pieceId = sourcePieceId ?? id;
-    const parts = indicesByPanel[index]!;
-    if (!parts.size) throw new Error(`FashionCraft panel ${id} has no triangles.`);
-    return Array.from(parts, ([waistbandId, indices]) => ({ id, pieceId, waistbandId, indices }));
-  }).map(({ id, pieceId, waistbandId, indices }) => {
-    const { minX, minY, maxX, maxY } = sourcePieces.get(pieceId)!.cameraMm;
-    if (!(maxX > minX && maxY > minY)) throw new Error(`Invalid artwork chart for ${id}.`);
-    const triangleOffset = corner / 3;
-    const fold = input.artworkFold?.pieceId === id ? input.artworkFold : undefined;
-    const grain = (input.options?.panelFabrics?.[id]?.grainDegrees ?? 0) * Math.PI / 180;
-    const grainCos = Math.cos(grain);
-    const grainSin = Math.sin(grain);
-    for (let i = 0; i < indices.length; i += 3) {
-      const vertices = indices.slice(i, i + 3);
-      const flat = vertices.map((vertex) => input.vertices[vertex]!.flat);
-      const foldSide =
-        fold &&
-        flat.reduce((sum, [x, y]) => {
-          const [a, b] = fold.axis;
-          return sum + (x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0]);
-        }, 0) < 0;
-      for (const [j, vertex] of vertices.entries()) {
-        let [x, y] = flat[j]!;
-        if (cottonWeaveUvInDrawOrder) {
-          cottonWeaveUvInDrawOrder[corner * 2] = (x * grainCos + y * grainSin) * cottonRepeatsPerM;
-          cottonWeaveUvInDrawOrder[corner * 2 + 1] = (-x * grainSin + y * grainCos) * cottonRepeatsPerM;
+  const ranges = panels
+    .flatMap(({ id, sourcePieceId }, index) => {
+      const pieceId = sourcePieceId ?? id;
+      const parts = indicesByPanel[index]!;
+      if (!parts.size) throw new Error(`FashionCraft panel ${id} has no triangles.`);
+      return Array.from(parts, ([waistbandId, indices]) => ({ id, pieceId, waistbandId, indices }));
+    })
+    .map(({ id, pieceId, waistbandId, indices }) => {
+      const { minX, minY, maxX, maxY } = sourcePieces.get(pieceId)!.cameraMm;
+      if (!(maxX > minX && maxY > minY)) throw new Error(`Invalid artwork chart for ${id}.`);
+      const triangleOffset = corner / 3;
+      const fold = input.artworkFold?.pieceId === id ? input.artworkFold : undefined;
+      const { fabricPreset, inheritsFabric, weave } = fabric.cut(id, pieceId);
+      for (let i = 0; i < indices.length; i += 3) {
+        const vertices = indices.slice(i, i + 3);
+        const flat = vertices.map((vertex) => input.vertices[vertex]!.flat);
+        const foldSide =
+          fold &&
+          flat.reduce((sum, [x, y]) => {
+            const [a, b] = fold.axis;
+            return sum + (x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0]);
+          }, 0) < 0;
+        for (const [j, vertex] of vertices.entries()) {
+          let [x, y] = flat[j]!;
+          if (cottonWeaveUvInDrawOrder) weave(cottonWeaveUvInDrawOrder, corner, x, y);
+          if (fold && foldSide) {
+            const [a, b, c, d, e, f] = fold.leftSourceTransform;
+            [x, y] = [a * x + b * y + c, d * x + e * y + f];
+          }
+          if (!Number.isFinite(x) || !Number.isFinite(y))
+            throw new Error(`Invalid FashionCraft chart coordinates for ${id}.`);
+          corners[corner] = vertex;
+          patternPositionsMm[corner * 2] = x * 1000;
+          patternPositionsMm[corner * 2 + 1] = y * 1000;
+          uvsInDrawOrder[corner * 2] = unit((x * 1000 - minX) / (maxX - minX));
+          uvsInDrawOrder[corner * 2 + 1] = unit((y * 1000 - minY) / (maxY - minY));
+          corner++;
         }
-        if (fold && foldSide) {
-          const [a, b, c, d, e, f] = fold.leftSourceTransform;
-          [x, y] = [a * x + b * y + c, d * x + e * y + f];
-        }
-        if (!Number.isFinite(x) || !Number.isFinite(y))
-          throw new Error(`Invalid FashionCraft chart coordinates for ${id}.`);
-        corners[corner] = vertex;
-        patternPositionsMm[corner * 2] = x * 1000;
-        patternPositionsMm[corner * 2 + 1] = y * 1000;
-        uvsInDrawOrder[corner * 2] = unit((x * 1000 - minX) / (maxX - minX));
-        uvsInDrawOrder[corner * 2 + 1] = unit((y * 1000 - minY) / (maxY - minY));
-        corner++;
       }
-    }
-    return { pieceId, waistbandId, triangleOffset, triangleCount: indices.length / 3 };
-  });
+      return {
+        pieceId,
+        waistbandId,
+        triangleOffset,
+        triangleCount: indices.length / 3,
+        fabricPreset,
+        inheritsFabric,
+      };
+    });
   const artwork: ShirtArtworkCutUv = { uvsInDrawOrder, ranges };
-  return { corners, artwork, cottonWeaveUvInDrawOrder, patternPositionsMm, ranges: ranges.map((range) => ({ ...range, patternPieceId: range.pieceId, color: 0xe7d9c8 })) };
+  return {
+    corners,
+    artwork,
+    cottonWeaveUvInDrawOrder,
+    patternPositionsMm,
+    ranges: ranges.map((range) => ({ ...range, patternPieceId: range.pieceId, color: 0xe7d9c8 })),
+  };
 }
 
 function ownsZipperRun(railId: string, seamId: string) {
-  return seamId === railId ||
-    (seamId.startsWith(railId + ':zip:') && /^\d+$/.test(seamId.slice(railId.length + 5)));
+  return (
+    seamId === railId ||
+    (seamId.startsWith(railId + ':zip:') && /^\d+$/.test(seamId.slice(railId.length + 5)))
+  );
 }
 
 function orderedSeamPairs(input: FashionCraftInput) {
@@ -320,6 +272,126 @@ function orderedSeamPairs(input: FashionCraftInput) {
     else byOperation.set(operation, [...pairs]);
   }
   return byOperation;
+}
+
+/**
+ * The direction of the display lift: each vertex's own normal, but one shared normal for vertices sewn
+ * together (both sides of a seam pair, and every piece meeting at a node), so the seam's sides are
+ * lifted alike and do not part on the screen. A side facing the other way counts reversed.
+ */
+function sewnLiftNormals(
+  normals: { getComponent(index: number, component: number): number },
+  vertexCount: number,
+  seams: readonly { readonly pairs: readonly (readonly [number, number])[] }[],
+  triangles: readonly (readonly number[])[],
+): Float32Array {
+  const out = new Float32Array(vertexCount * 3);
+  for (let vertex = 0; vertex < vertexCount; vertex++)
+    for (let k = 0; k < 3; k++) out[vertex * 3 + k] = normals.getComponent(vertex, k);
+  const parent = new Int32Array(vertexCount).map((_, vertex) => vertex);
+  const root = (vertex: number) => {
+    while (parent[vertex] !== vertex) vertex = parent[vertex] = parent[parent[vertex]!]!;
+    return vertex;
+  };
+  let sewn = false;
+  for (const { pairs } of seams)
+    for (const [a, b] of pairs)
+      if (a < vertexCount && b < vertexCount && root(a) !== root(b)) {
+        parent[root(a)] = root(b);
+        sewn = true;
+      }
+  if (!sewn) return out;
+  const sum = new Float32Array(vertexCount * 3);
+  for (let vertex = 0; vertex < vertexCount; vertex++) {
+    const group = root(vertex);
+    // the group root's own normal sets which way the members count
+    let dot = 0;
+    for (let k = 0; k < 3; k++) dot += out[group * 3 + k]! * out[vertex * 3 + k]!;
+    const sign = dot < 0 ? -1 : 1;
+    for (let k = 0; k < 3; k++) sum[group * 3 + k] += sign * out[vertex * 3 + k]!;
+  }
+  for (let vertex = 0; vertex < vertexCount; vertex++) {
+    const group = root(vertex);
+    const length = Math.hypot(sum[group * 3]!, sum[group * 3 + 1]!, sum[group * 3 + 2]!);
+    if (!length) continue;
+    let dot = 0;
+    for (let k = 0; k < 3; k++) dot += sum[group * 3 + k]! * out[vertex * 3 + k]!;
+    const sign = dot < 0 ? -1 : 1;
+    for (let k = 0; k < 3; k++) out[vertex * 3 + k] = (sign * sum[group * 3 + k]!) / length;
+  }
+  // a seam's cut nodes between two of its stations (a denser mesh than its stations) take the stations'
+  // normals, mixed by their place along the run, so both sides between the stations are lifted alike too
+  for (const { from, to, path } of seamRuns(triangles, vertexCount, seams)) {
+    let dot = 0;
+    for (let k = 0; k < 3; k++) dot += out[from * 3 + k]! * out[to * 3 + k]!;
+    const sign = dot < 0 ? -1 : 1;
+    for (const [index, vertex] of path.entries()) {
+      const t = (index + 1) / (path.length + 1);
+      const n = [0, 1, 2].map((k) => (1 - t) * out[from * 3 + k]! + t * sign * out[to * 3 + k]!);
+      const length = Math.hypot(n[0]!, n[1]!, n[2]!);
+      if (!length) continue;
+      let own = 0;
+      for (let k = 0; k < 3; k++) own += n[k]! * normals.getComponent(vertex, k);
+      for (let k = 0; k < 3; k++) out[vertex * 3 + k] = ((own < 0 ? -1 : 1) * n[k]!) / length;
+    }
+  }
+  return out;
+}
+
+const seamRunCache = new WeakMap<object, { from: number; to: number; path: number[] }[]>();
+
+/** The cut nodes strictly between each two neighbouring stations of a seam side, along the cut. */
+function seamRuns(
+  triangles: readonly (readonly number[])[],
+  vertexCount: number,
+  seams: readonly { readonly pairs: readonly (readonly [number, number])[] }[],
+) {
+  const key = seams;
+  const cached = seamRunCache.get(key);
+  if (cached) return cached;
+  const edges = new Map<number, number>();
+  for (const [a, b, c] of triangles)
+    for (const [u, v] of [
+      [a!, b!],
+      [b!, c!],
+      [c!, a!],
+    ] as const) {
+      const id = Math.min(u, v) * vertexCount + Math.max(u, v);
+      edges.set(id, (edges.get(id) ?? 0) + 1);
+    }
+  const cut = new Map<number, number[]>();
+  for (const [id, count] of edges) {
+    if (count !== 1) continue;
+    const u = Math.floor(id / vertexCount),
+      v = id % vertexCount;
+    (cut.get(u) ?? cut.set(u, []).get(u)!).push(v);
+    (cut.get(v) ?? cut.set(v, []).get(v)!).push(u);
+  }
+  const sewn = new Set<number>();
+  for (const { pairs } of seams) for (const [a, b] of pairs) sewn.add(a).add(b);
+  const runs: { from: number; to: number; path: number[] }[] = [];
+  for (const { pairs } of seams)
+    for (let i = 1; i < pairs.length; i++)
+      for (const side of [0, 1] as const) {
+        const from = pairs[i - 1]![side],
+          to = pairs[i]![side];
+        for (const first of cut.get(from) ?? []) {
+          const path: number[] = [];
+          let [previous, vertex] = [from, first];
+          while (!sewn.has(vertex) && path.length < vertexCount) {
+            path.push(vertex);
+            const next = (cut.get(vertex) ?? []).find((v) => v !== previous);
+            if (next === undefined) break;
+            [previous, vertex] = [vertex, next];
+          }
+          if (vertex === to && path.length) {
+            runs.push({ from, to, path });
+            break;
+          }
+        }
+      }
+  seamRunCache.set(key, runs);
+  return runs;
 }
 
 function expandSeams(
@@ -341,23 +413,39 @@ function parseRecord(line: string): StreamRecord {
   return record as StreamRecord;
 }
 
+async function localFailure(response: Response, fallback: string): Promise<Error> {
+  const detail = (await response.text()).trim();
+  if (response.headers.get('content-type')?.includes('application/json')) {
+    try {
+      const record = parseRecord(detail);
+      const message = record.message ?? record.error;
+      if (typeof message === 'string' && message.trim())
+        return new Error(message.trim().slice(0, 420));
+    } catch {
+      // The response code remains useful when the worker or transport returned malformed JSON.
+    }
+    return new Error(fallback);
+  }
+  return new Error(detail.slice(0, 420) || fallback);
+}
+
 function prepareNetArtwork(
   fixture: ShirtFixture,
-  request: FashionCraftInput,
-  net: ReturnType<typeof prepareFashionCraftNetPreview>,
-  useCottonWeave: boolean,
+  net: ReturnType<typeof prepareFashionCraftNetPreview | typeof prepareSewnDisplay>,
+  fabric: ReturnType<typeof displayFabric>,
 ) {
   const sources = new Map(fixture.pieces.map(({ pieceId, cameraMm }) => [pieceId, cameraMm]));
   const uvsInDrawOrder = new Float32Array(net.corners.length * 2);
   const patternPositionsMm = new Float32Array(uvsInDrawOrder.length);
-  const cottonWeaveUvInDrawOrder = useCottonWeave ? new Float32Array(uvsInDrawOrder.length) : undefined;
+  const cottonWeaveUvInDrawOrder = fabric.hasCotton
+    ? new Float32Array(uvsInDrawOrder.length)
+    : undefined;
   const unit = (value: number) => Math.min(1, Math.max(0, value));
-  const cottonRepeatsPerM = 1000 / cottonWeaveRepeatMmV1;
-  const ranges = net.ranges.map(({ panelId, pieceId, triangleOffset, triangleCount }) => {
+  const ranges = net.ranges.map((range) => {
+    const { panelId, pieceId, triangleOffset, triangleCount } = range;
+    const waistbandId = 'waistbandId' in range ? range.waistbandId : undefined;
     const { minX, minY, maxX, maxY } = sources.get(pieceId)!;
-    const grain = (request.options?.panelFabrics?.[panelId]?.grainDegrees ?? 0) * Math.PI / 180;
-    const cosine = Math.cos(grain);
-    const sine = Math.sin(grain);
+    const { fabricPreset, inheritsFabric, weave } = fabric.cut(panelId, pieceId);
     for (let i = triangleOffset * 3; i < (triangleOffset + triangleCount) * 3; i++) {
       const vertex = net.corners[i]!;
       const [x, y] = net.flat(vertex);
@@ -367,11 +455,10 @@ function prepareNetArtwork(
       uvsInDrawOrder[i * 2 + 1] = unit((y * 1000 - minY) / (maxY - minY));
       if (cottonWeaveUvInDrawOrder) {
         const [u, v] = net.physicalFlat(vertex);
-        cottonWeaveUvInDrawOrder[i * 2] = (u * cosine + v * sine) * cottonRepeatsPerM;
-        cottonWeaveUvInDrawOrder[i * 2 + 1] = (-u * sine + v * cosine) * cottonRepeatsPerM;
+        weave(cottonWeaveUvInDrawOrder, i, u, v);
       }
     }
-    return { pieceId, triangleOffset, triangleCount };
+    return { pieceId, triangleOffset, triangleCount, fabricPreset, inheritsFabric, waistbandId };
   });
   const artwork: ShirtArtworkCutUv = { uvsInDrawOrder, ranges };
   return {
@@ -389,7 +476,12 @@ function clothRay({ origin, direction }: MeasurementSurfaceClothRayV1): Ray | nu
   return new Ray(new Vector3(origin.x, origin.y, origin.z), heading.normalize());
 }
 
-function pickClothPoint(ray: Ray, positions: Float32Array, corners: Uint32Array) {
+function pickClothPoint(
+  ray: Ray,
+  positions: Float32Array,
+  corners: Uint32Array,
+  triangleIndex?: number,
+) {
   const a = new Vector3();
   const b = new Vector3();
   const c = new Vector3();
@@ -398,7 +490,12 @@ function pickClothPoint(ray: Ray, positions: Float32Array, corners: Uint32Array)
   let distance = Infinity;
   let triangle = -1;
 
-  for (let i = 0; i < corners.length; i += 3) {
+  // The stage has already skipped hidden layers and tested body occlusion.
+  // Keep the exact visible face, including when a click becomes a drag later.
+  const first = (triangleIndex ?? 0) * 3;
+  const end = triangleIndex === undefined ? corners.length : first + 3;
+  if (!Number.isInteger(first) || first < 0 || end > corners.length) return null;
+  for (let i = first; i < end; i += 3) {
     a.fromArray(positions, corners[i]! * 3);
     b.fromArray(positions, corners[i + 1]! * 3);
     c.fromArray(positions, corners[i + 2]! * 3);
@@ -430,7 +527,87 @@ function pickClothPoint(ray: Ray, positions: Float32Array, corners: Uint32Array)
   };
 }
 
+/**
+ * Display only: each cloth vertex is drawn this far off the body along its normal, turned away from
+ * the nearest mannequin vertex. The solver keeps every vertex outside the body, but a large flat
+ * triangle between two such vertices can cut a convex part (the shoulder) by up to ~3.5 mm.
+ */
+const DISPLAY_LIFT_M = Number(
+  new URLSearchParams(globalThis.location?.search).get('lift') ?? 0.003,
+);
+
+// A repeat Play of the same pattern version (the editor's fixture object), placements and mannequin
+// reuses its scene: the sleeve prewrap, panel meshing and seam pairing take over a second.
+const PATTERN_SCENES_KEPT = 3;
+const patternScenes = new WeakMap<object, { key: string; scene: FashionCraftInput }[]>();
+type PatternSceneOptions = NonNullable<Parameters<typeof prepareFashionCraftInput>[3]>;
+const objectIds = new WeakMap<object, number>();
+let objectsSeen = 0;
+const objectId = (value: object | undefined) => {
+  if (!value) return 0;
+  let id = objectIds.get(value);
+  if (id === undefined) objectIds.set(value, (id = ++objectsSeen));
+  return id;
+};
+function patternSceneOf(
+  version: object,
+  key: string,
+  make: () => FashionCraftInput,
+): FashionCraftInput {
+  const kept = patternScenes.get(version) ?? [];
+  const hit = kept.find((entry) => entry.key === key);
+  if (hit) {
+    console.info('[dense] same pattern version as a recent Play, its scene reused');
+    return structuredClone(hit.scene);
+  }
+  const scene = make();
+  try {
+    kept.unshift({ key, scene: structuredClone(scene) });
+    kept.length = Math.min(kept.length, PATTERN_SCENES_KEPT);
+    patternScenes.set(version, kept);
+  } catch {
+    // a scene that cannot be copied is not kept
+  }
+  return scene;
+}
+
+/** Move an attachment from one mesh of the shirt to another by its point on the pattern. */
+function denseAttachment(from: FashionCraftInput, to: FashionCraftInput) {
+  return (attachment: FashionCraftAttachment): FashionCraftAttachment => {
+    const first = attachment.vertices[0];
+    const panel = from.panels.find(
+      ({ vertexStart, vertexCount }) => first >= vertexStart && first < vertexStart + vertexCount,
+    );
+    if (!panel) return attachment;
+    const point = [0, 1].map((axis) =>
+      attachment.vertices.reduce(
+        (sum, vertex, corner) =>
+          sum + attachment.weights[corner]! * from.vertices[vertex]!.flat[axis]!,
+        0,
+      ),
+    ) as [number, number];
+    const found = locateFashionCraftAttachment(to, panel.id, point);
+    if (found) return found;
+    const target = to.panels.find(({ id }) => id === panel.id);
+    if (!target) throw new Error(`The dense shirt has no ${panel.id}.`);
+    let best = target.vertexStart;
+    let bestDistance = Infinity;
+    for (
+      let vertex = target.vertexStart;
+      vertex < target.vertexStart + target.vertexCount;
+      vertex++
+    ) {
+      const [x, y] = to.vertices[vertex]!.flat;
+      const distance = (x - point[0]) ** 2 + (y - point[1]) ** 2;
+      if (distance < bestDistance) [best, bestDistance] = [vertex, distance];
+    }
+    return { vertices: [best, best, best], weights: [1, 0, 0] };
+  };
+}
+
 const maximumSettleFrames = 96;
+/** A runner that reports its own rest (the GPU fit) is followed until it rests, at most 15 s. */
+const maximumCoreSettleFrames = 900;
 const quietSettleFrames = 6;
 const quietRmsStepM = 0.0003;
 const quietMaximumStepM = 0.0015;
@@ -450,19 +627,26 @@ function clothNearRest(previous: Float32Array, next: Float32Array): boolean {
 
 function createClothGrab({
   sessionId,
+  sendCommands,
   settleFrameLimit,
   signal,
   isCurrent,
   getPositions,
   pick,
+  onDragChange,
   onFailure,
 }: Readonly<{
   sessionId: string;
+  sendCommands: (commands: readonly unknown[], signal: AbortSignal) => Promise<void>;
   settleFrameLimit: number | undefined;
   signal: AbortSignal;
   isCurrent: () => boolean;
   getPositions: () => Float32Array | undefined;
-  pick: (ray: Ray) => (NonNullable<ReturnType<typeof pickClothPoint>> & { sourceTarget?: Point3 }) | null;
+  onDragChange?: (active: boolean) => void;
+  pick: (
+    ray: Ray,
+    triangleIndex?: number,
+  ) => (NonNullable<ReturnType<typeof pickClothPoint>> & { sourceTarget?: Point3 }) | null;
   onFailure: (error: Error) => void;
 }>) {
   let held:
@@ -477,18 +661,21 @@ function createClothGrab({
     | undefined;
   let requestId = 0;
   let nativeGrab = false;
-  let pendingEdit: {
-    command: FittingEdit;
-    apply: () => void;
-    resolve: () => void;
-    reject: (error: Error) => void;
-  } | undefined;
+  let pendingEdit:
+    | {
+        command: FittingEdit;
+        apply: () => void;
+        resolve: () => void;
+        reject: (error: Error) => void;
+      }
+    | undefined;
   let inFlight: { command: DragCommand; requestId: number } | undefined;
   let queuedBegin: Extract<DragCommand, { type: 'begin' }> | undefined;
   let moveTarget: Point3 | undefined;
   let releaseRequested = false;
   let settling: { remaining: number | undefined; quiet: number } | undefined;
   let paused = false;
+  let atRest = false;
   let settleFrame: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -527,15 +714,12 @@ function createClothGrab({
         onFailure(new Error('The local fitting runner did not acknowledge the cloth movement.'));
     }, 30_000);
 
-    void sendFashionCraftBrowserCommands(
-      sessionId,
-      [{ ...command, requestId: pending.requestId }],
-      signal,
-    )
-      .catch((reason: unknown) => {
+    void sendCommands([{ ...command, requestId: pending.requestId }], signal).catch(
+      (reason: unknown) => {
         if (inFlight !== pending || signal.aborted) return;
         onFailure(reason instanceof Error ? reason : new Error(String(reason)));
-      });
+      },
+    );
   }
 
   function flush() {
@@ -544,7 +728,10 @@ function createClothGrab({
       const command = queuedBegin;
       queuedBegin = undefined;
       send(command);
-    } else if (pendingEdit && (pendingEdit.command.type === 'zip' || (!held && !releaseRequested))) {
+    } else if (
+      pendingEdit &&
+      (pendingEdit.command.type === 'zip' || (!held && !releaseRequested))
+    ) {
       send(pendingEdit.command);
     } else if (moveTarget) {
       const target = moveTarget;
@@ -553,7 +740,7 @@ function createClothGrab({
     } else if (releaseRequested) {
       releaseRequested = false;
       send({ type: 'end' });
-    } else if (held?.target && held.followSteps > 0) {
+    } else if (!paused && !document.hidden && held?.target && held.followSteps > 0) {
       const positions = getPositions();
       if (!positions) return;
       const { target, vertices, weights } = held;
@@ -571,7 +758,15 @@ function createClothGrab({
     } else if (!paused && settling && settleFrame === undefined && !document.hidden) {
       settleFrame = window.requestAnimationFrame(() => {
         settleFrame = undefined;
-        if (paused || !settling || inFlight || held || document.hidden || !isCurrent() || signal.aborted)
+        if (
+          paused ||
+          !settling ||
+          inFlight ||
+          held ||
+          document.hidden ||
+          !isCurrent() ||
+          signal.aborted
+        )
           return;
         if (settling.remaining !== undefined) settling.remaining--;
         send({ type: 'settle' });
@@ -580,27 +775,30 @@ function createClothGrab({
   }
 
   function startSettling() {
+    atRest = false;
     settling = { remaining: settleFrameLimit, quiet: 0 };
     flush();
   }
 
+  const canBegin = () =>
+    atRest &&
+    !paused &&
+    isCurrent() &&
+    !signal.aborted &&
+    !inFlight &&
+    !held &&
+    !pendingEdit &&
+    !queuedBegin &&
+    !releaseRequested;
   const grab: MeasurementSurfaceClothGrabV1 = {
-    begin(pointer) {
-      if (
-        paused ||
-        !isCurrent() ||
-        signal.aborted ||
-        (inFlight && inFlight.command.type !== 'settle') ||
-        held ||
-        pendingEdit?.command.type === 'freeze' ||
-        queuedBegin ||
-        releaseRequested
-      )
-        return false;
+    canBegin,
+    begin(pointer, triangleIndex) {
+      if (!canBegin()) return false;
       const ray = clothRay(pointer);
       if (!ray) return false;
-      const picked = pick(ray);
+      const picked = pick(ray, triangleIndex);
       if (!picked) return false;
+      atRest = false;
       cancelScheduledSettle();
       settling = undefined;
       held = {
@@ -612,14 +810,14 @@ function createClothGrab({
           : undefined,
         followSteps: 0,
       };
-      // Capture the triangle visible under the pointer. An already-running settle is allowed
-      // to finish, but no further gravity step may overtake this new grab.
+      // Capture the triangle visible under the pointer on this resting frame.
       queuedBegin = {
         type: 'begin',
         vertices: picked.vertices,
         weights: picked.weights,
         target: picked.sourceTarget ?? picked.target,
       };
+      onDragChange?.(true);
       flush();
       return true;
     },
@@ -629,8 +827,7 @@ function createClothGrab({
       if (!point) return;
       if (held.targetOffset) point.add(held.targetOffset);
       held.target = moveTarget = point.toArray();
-      // The collision solver may need multiple accepted steps to approach a held pointer.
-      // A blocked contact cannot create an endless sequence of native steps.
+      // Fallback for runners without feedback on the current pointer target.
       held.followSteps = 10;
       flush();
     },
@@ -638,6 +835,7 @@ function createClothGrab({
       if (!held) return;
       held = undefined;
       releaseRequested = true;
+      onDragChange?.(false);
       flush();
     },
   };
@@ -678,25 +876,67 @@ function createClothGrab({
       active: boolean,
       positions: Float32Array,
       frame: (status: string) => void,
+      resting?: boolean,
+      follow?: boolean,
     ) {
       const command = inFlight?.command.type;
       if (
         !inFlight ||
         id !== inFlight.requestId ||
-        active !== (command === 'zip' || command === 'freeze' ? nativeGrab : command === 'begin' || command === 'move')
+        active !==
+          (command === 'zip' || command === 'freeze'
+            ? nativeGrab
+            : command === 'begin' || command === 'move')
       )
         throw new Error('The local fitting runner returned an unexpected cloth movement.');
       nativeGrab = active;
-      let status = active ? 'Dragging cloth' : paused ? 'Cloth paused' : 'Cloth ready';
+      // Only the latest pointer sample can renew one follow-up. A newer
+      // mouse event replaces the target array even at identical coordinates.
+      if (
+        held &&
+        !moveTarget &&
+        inFlight.command.type === 'move' &&
+        inFlight.command.target === held.target &&
+        follow !== undefined
+      )
+        held.followSteps = follow ? 1 : 0;
+      // The last move may arrive after pointer-up. Never advertise that
+      // outstanding sample as another opportunity to take the cloth.
+      let status = active
+        ? held
+          ? 'Dragging cloth'
+          : 'Settling cloth'
+        : paused
+          ? 'Cloth paused'
+          : 'Cloth ready';
       if (command === 'zip' || command === 'freeze') {
-        if (!pendingEdit) throw new Error('The local fitting runner returned an unexpected fitting change.');
+        if (!pendingEdit)
+          throw new Error('The local fitting runner returned an unexpected fitting change.');
         pendingEdit.apply();
         pendingEdit.resolve();
         pendingEdit = undefined;
       }
       if (command === 'end' || (command === 'zip' && !active) || (command === 'freeze' && !paused))
         startSettling();
-      if (settling) {
+      if (
+        settling &&
+        resting !== undefined &&
+        settling.remaining !== undefined &&
+        command === 'end'
+      )
+        settling.remaining = maximumCoreSettleFrames;
+      if (settling && resting !== undefined) {
+        // the runner knows when its cloth rests: follow it instead of judging a few frames
+        if (resting && command === 'settle') {
+          status = 'Cloth at rest';
+          settling = undefined;
+        } else if (settling.remaining === 0) {
+          status = 'Cloth settling paused';
+          settling = undefined;
+        } else {
+          status = paused ? 'Cloth paused' : 'Settling cloth';
+        }
+      } else if (settling) {
         const previous = getPositions();
         if (command === 'settle') {
           settling.quiet = previous && clothNearRest(previous, positions) ? settling.quiet + 1 : 0;
@@ -711,6 +951,7 @@ function createClothGrab({
           status = paused ? 'Cloth paused' : 'Settling cloth';
         }
       }
+      atRest = status === 'Cloth at rest';
       frame(status);
       clearTimeout(timer);
       inFlight = undefined;
@@ -786,11 +1027,13 @@ type RequestOptions = Readonly<{
   unfastened?: readonly string[];
   onArtworkChart?: (chart: ShirtArtworkCutUv) => void;
   onFitReady?: () => void;
+  onDragChange?: (active: boolean) => void;
   onPlayback?: (setPaused: (paused: boolean) => Promise<void>) => void;
   onInteractionError?: (message: string) => void;
 }>;
 
 export const SHIRT_NATIVE_FITTING_AVAILABLE = true;
+export const FITTING_MANNEQUIN_CHANGED = 'The mannequin changed. Run the fitting again.';
 
 export async function playLocalShirtFitting(
   fixture: ShirtFixture,
@@ -800,93 +1043,58 @@ export async function playLocalShirtFitting(
   onFrame: (cloth: ShirtClothFrame, status: string) => void,
   options: RequestOptions,
 ) {
-  if (options.engine !== 'fashioncraft') throw new Error('Seamstress unavailable');
+  if (options.engine === 'seamstress') throw new Error('Seamstress unavailable');
   signal.throwIfAborted();
+  const askedAt = performance.now();
   const engine = SHIRT_FITTING_ENGINES[options.engine];
   const displayedBody = projectCurrentModelDisplayedTriangleBodyInputV1(input);
   if (!displayedBody) throw new Error('The rendered Lekalo mannequin is unavailable.');
   const bodyChanged = new AbortController();
-  const bodyChangedError = new Error('The mannequin changed. Run the fitting again.');
+  const bodyChangedError = new Error(FITTING_MANNEQUIN_CHANGED);
   const unbindBody = subscribeModelDisplayedTriangleBodyInputInvalidationV1(input, () =>
     bodyChanged.abort(bodyChangedError),
   );
   const sourceSignal = AbortSignal.any([signal, bodyChanged.signal]);
   const lostInteraction = new AbortController();
   const requestSignal = AbortSignal.any([sourceSignal, lostInteraction.signal]);
-  const isCurrent = () => !sourceSignal.aborted && input.isCurrent();
+  // The mannequin check compares the whole displayed body (~10 ms); a passed check holds for a
+  // quarter second, so frames and the stage do not repeat it many times a second.
+  let currentAt = -Infinity;
+  const isCurrent = () => {
+    if (sourceSignal.aborted) return false;
+    const now = performance.now();
+    if (now - currentAt < 250) return true;
+    const current = input.isCurrent();
+    currentAt = current ? now : -Infinity;
+    return current;
+  };
   const geometry = new BufferGeometry();
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let live: ReturnType<typeof createClothGrab> | undefined;
-  let lastFrame: ShirtClothFrame | undefined;
+  let lastFrame: (ShirtClothFrame & StitchLighting) | undefined;
   let final: { step: number; maximumSeamGapMm: number; elapsedMs: number } | undefined;
+  const patternVersion = fixture;
+  const bodyKey = `${displayedBody.hashes.bodyPositionsFloat32LeSha256}:${displayedBody.hashes.bodyTrianglesUint32LeSha256}`;
+  const placementsKey = JSON.stringify(placements);
   try {
+    const stitchPattern = fittedEdgeThreads(fixture);
     fixture = unfoldShirtForFitting(fixture);
-    const linkedCollar = collarUnitIds.every((id) => fixture.pieces.some(({ pieceId }) => pieceId === id));
-    const hasCanonicalShirtStages = (fixture.canonicalShirt || fixture.gradedShirt) && shirtReferenceRoles.every(({ role }) =>
-      fixture.pieces.some(({ pieceId }) => pieceId === role) ||
-      (linkedCollar && collarSourceIds.some((id) => id === role)));
+    const layout = fixture.panelLayout;
+    const present = new Set(fixture.pieces.map(({ pieceId }) => pieceId));
     const binding = options.reference?.binding;
-    const authoredYoke =
-      binding && options.engine === 'fashioncraft' && !fixture.canonicalShirt
-        ? {
-            yoke: binding.find(({ role }) => role === 'BP')!.pieceId,
-            facing: binding.find(({ role }) => role === 'BP_2')!.pieceId,
-            back: binding.find(({ role }) => role === 'BP_1')!.pieceId,
-          }
-        : undefined;
     const sample = options.reference?.fixture;
     const samplePlacement = sample ? initialFashionCraftPlacements(sample) : undefined;
-    // A user crease needs the original material chart. The specialized back recipe
-    // replaces the back and facing triangles. The regular yoke plan keeps their mesh.
-    const touchesBackRecipe = (pieceId: string) =>
-      pieceId === authoredYoke?.back || pieceId === authoredYoke?.facing;
-    const rebuildBack = authoredYoke && !fixture.authoredPatternMarks?.some(
-      ({ clothFold, pieceId }) => clothFold && touchesBackRecipe(pieceId),
-    ) && !fixture.seams.some((seam) => seam.allowancePress &&
-      seamChains(seam).flat().some(({ pieceId }) => touchesBackRecipe(pieceId)));
-
-    const useBackStart =
-      fixture.sha256 === draftMWorkspaceSha256 &&
-      options.useReferenceMannequin &&
-      rebuildBack &&
-      samplePlacement &&
-      binding?.every(({ role, pieceId }) => {
-        // The reference shirt's collar shell has its own neckline clearance.
-        if (role === 'CLR_3') return true;
-        const placed = placements.find((part) => part.pieceId === pieceId);
-        const reference = samplePlacement.find((part) => part.pieceId === role);
-        return (
-          placed &&
-          reference &&
-          placed.translationM.every((value, i) => value === reference.translationM[i]) &&
-          placed.rotationRowMajor.every((value, i) => value === reference.rotationRowMajor[i])
-        );
-      });
-    const shellId = binding?.find(({ role }) => role === 'CLR_3')?.pieceId;
-    const facingId = binding?.find(({ role }) => role === 'CLR_4')?.pieceId;
-    const authoredCollar =
-      useBackStart &&
-      shellId &&
-      facingId &&
-      usesLayerAssemblyCollarStart(
-        placements.find(({ pieceId }) => pieceId === shellId),
-        samplePlacement?.find(({ pieceId }) => pieceId === 'CLR_3'),
-      )
-        ? ([shellId, facingId] as const)
-        : undefined;
-    const initialRequest = prepareFashionCraftInput(fixture, placements, displayedBody, {
-      authoredYoke,
-      authoredCollar,
+    const sceneOptions: PatternSceneOptions = {
+      onSewingLine: true,
       placementSeams: options.placementSeams,
       gradedSleeveClearanceM: options.gradedSleeveClearanceM,
-      fineInteriorPieceId: useBackStart ? authoredYoke?.back : undefined,
-      signal: requestSignal,
-      useDefaultTorso: options.useDefaultTorso && hasCanonicalShirtStages,
-      stageDefaultCollar: options.buttoned !== false,
+      useDefaultTorso: options.useDefaultTorso && !!layout,
+      stageDefaultCollar: !!layout?.stage,
       simulation: {
-        assemblyFrontPanels: options.supportFrontDuringAssembly && hasCanonicalShirtStages
-          ? ['FP_R', 'FP_L']
-          : undefined,
+        assemblyFrontPanels:
+          options.supportFrontDuringAssembly && layout?.supports?.every((id) => present.has(id))
+            ? layout.supports
+            : undefined,
         sewingFramesPerOperation: 12,
         drapeFrames: 45,
         frameEvery: 1,
@@ -894,26 +1102,31 @@ export async function playLocalShirtFitting(
         maxSubsteps: 8,
         drapeFabric: options.drapeFabric,
         pressSeams: Object.fromEntries(
-          fixture.seams.filter(({ pressFlat, zipper }) => pressFlat && !zipper).map(({ id }) => [id, 6]),
-        ),
-        interfacingCoverage: Object.fromEntries(
-          Array.from(fixture.authoredInterfacings ?? [], ([pieceId, spec]) => [
-            pieceId,
-            Math.min(1, spec.areaMm2 / areaOf(spec.materialOutline)),
-          ]),
+          fixture.seams
+            .filter(({ pressFlat, zipper }) => pressFlat && !zipper)
+            .map(({ id }) => [id, 6]),
         ),
 
-        // The shoulder and yoke joins stabilize the front before the button tacks pull it in.
-        closureAfterOperation: hasCanonicalShirtStages ? 80 : fixture.seams.at(-1)?.operationNumber,
-        // Keep the prewrapped sleeves around the arms until their Assembly Order
-        // operation starts. Unconstrained panels otherwise relax while the torso sews.
-        holdPanelsUntilFirstSeam: hasCanonicalShirtStages ? ['SL_R', 'SL_L'] : undefined,
+        closureAfterOperation: layout?.closeAfter ?? fixture.seams.at(-1)?.operationNumber,
+        holdPanelsUntilFirstSeam: layout?.arms
+          .map((arm) => arm.piece)
+          .filter((id) => present.has(id)),
       },
-    });
+    };
+    const sceneKey = (keyed: PatternSceneOptions) =>
+      JSON.stringify([
+        bodyKey,
+        placementsKey,
+        objectId(keyed.placementSeams),
+        { ...keyed, placementSeams: undefined },
+      ]);
+    const initialRequest = patternSceneOf(patternVersion, sceneKey(sceneOptions), () =>
+      prepareFashionCraftInput(fixture, placements, displayedBody, {
+        ...sceneOptions,
+        signal: requestSignal,
+      }),
+    );
     let request: FashionCraftInput = initialRequest;
-    let unfoldedReferencePose: FashionCraftInput | undefined;
-    const finishedPattern =
-      rebuildBack ? planAuthoredYoke(fixture, authoredYoke)?.finishedPattern : undefined;
     if (options.reference && sample && samplePlacement) {
       const source = prepareFashionCraftInput(sample, samplePlacement, displayedBody, {
         signal: requestSignal,
@@ -930,29 +1143,17 @@ export async function playLocalShirtFitting(
         samplePlacement,
         requestSignal,
       );
-      if (finishedPattern) {
-        const unturned = prepareFashionCraftInput(fixture, placements, displayedBody, {
-          placementSeams: options.placementSeams,
-          signal: requestSignal,
-          useDefaultTorso: options.useDefaultTorso,
-          stageDefaultCollar: options.buttoned !== false,
-        });
-        unfoldedReferencePose = applyShirtReferencePose(
-          unturned,
-          source,
-          options.reference.binding,
-          fixture,
-          sample,
-          placements,
-          samplePlacement,
-          requestSignal,
-        );
-      }
     }
     let buttons = prepareFashionCraftButtons(fixture, request);
     const quilt = prepareQuiltRelief(fixture, request);
-    if (quilt) request = { ...request, options: { ...request.options, quiltingPaddingMm: quilt.paddingMm } };
-    const preparedThread = prepareTopstitches(fixture, request);
+    if (quilt)
+      request = { ...request, options: { ...request.options, quiltingPaddingMm: quilt.paddingMm } };
+    const preparedThread = prepareTopstitches(
+      stitchPattern ? unfoldShirtForFitting(stitchPattern) : fixture,
+      request,
+    );
+    const threadStitches = displayStitchRanges(preparedThread, request.panels);
+    const edgeStart = threadStitches.find((r) => r.edge)?.segmentOffset;
     // Zip graphics originate on the authored chart, even when sewing rebuilds that chart’s mesh.
     const zipMaterialChart = request;
     let attachZip = (anchor: FashionCraftAttachment) => anchor;
@@ -965,8 +1166,11 @@ export async function playLocalShirtFitting(
       if (!spec || spec.kind === 'Interfacing band') return [];
       const outline = reinforcementShape(fixture, mark.pieceId, spec, markPath(fixture, mark));
       const anchors = [...outline, outline[0]!].flatMap(({ x, y }) => {
-        try { return [fashionCraftAttachment(request, mark.pieceId, [x / 1000, y / 1000])]; }
-        catch { return []; }
+        try {
+          return [fashionCraftAttachment(request, mark.pieceId, [x / 1000, y / 1000])];
+        } catch {
+          return [];
+        }
       });
       const color = Number.parseInt(spec.color.slice(1), 16);
       return anchors.slice(1).map((b, index) => ({ a: anchors[index]!, b, color }));
@@ -978,25 +1182,44 @@ export async function playLocalShirtFitting(
       const at = label && markPath(fixture, mark)[0];
       if (!label || !at) return [];
       try {
-        return [{
-          id: mark.id, name: label.kind, words: label.words, color: label.color, stitch: label.stitch,
-          ratio: label.widthMm / label.heightMm,
-          widthM: label.widthMm / 1000, heightM: label.heightMm / 1000, turn: label.turn,
-          anchors: (label.stitch === 'Thread loop' ? [at] : labelCorners(label, at))
-            .map((point) => attachmentAt(mark.pieceId, point)),
-        }];
-      } catch { return []; }
+        return [
+          {
+            id: mark.id,
+            name: label.kind,
+            words: label.words,
+            color: label.color,
+            stitch: label.stitch,
+            ratio: label.widthMm / label.heightMm,
+            widthM: label.widthMm / 1000,
+            heightM: label.heightMm / 1000,
+            turn: label.turn,
+            anchors: (label.stitch === 'Thread loop' ? [at] : labelCorners(label, at)).map(
+              (point) => attachmentAt(mark.pieceId, point),
+            ),
+          },
+        ];
+      } catch {
+        return [];
+      }
     });
     const hardware = (fixture.authoredPatternMarks ?? []).flatMap((mark) => {
       if (!mark.hardware) return [];
       const point = markPath(fixture, mark)[0];
       if (!point) return [];
       const anchor = attachmentAt(mark.pieceId, point);
-      return [{ id: 'hardware:' + mark.id, anchor,
-        radiusM: mark.hardware.sizeMm / 2000, color: Number.parseInt(mark.hardware.color.slice(1), 16),
-        style: hardwareIsTape(mark.hardware) || ['Hook and eye', 'Trouser hook', 'Buckle', 'Slider'].includes(mark.hardware.kind)
-          ? 'toggle' : 'hardware',
-      }];
+      return [
+        {
+          id: 'hardware:' + mark.id,
+          anchor,
+          radiusM: mark.hardware.sizeMm / 2000,
+          color: Number.parseInt(mark.hardware.color.slice(1), 16),
+          style:
+            hardwareIsTape(mark.hardware) ||
+            ['Hook and eye', 'Trouser hook', 'Buckle', 'Slider'].includes(mark.hardware.kind)
+              ? 'toggle'
+              : 'hardware',
+        },
+      ];
     });
     const laceAnchors = (fixture.authoredPatternMarks ?? []).flatMap(({ lacing }) => {
       if (!lacing) return [];
@@ -1004,18 +1227,29 @@ export async function playLocalShirtFitting(
       const aAnchors = a.map((point) => attachmentAt(lacing.a.pieceId, point));
       const bAnchors = b.map((point) => attachmentAt(lacing.b.pieceId, point));
       const color = Number.parseInt(lacing.color.slice(1), 16);
-      hardware.push(...[...aAnchors, ...bAnchors].map((anchor, index) => ({
-        id: 'eyelet:' + index, anchor, color: 0x777572, radiusM: lacing.diameterMm / 2000, style: 'hardware',
-      })));
+      hardware.push(
+        ...[...aAnchors, ...bAnchors].map((anchor, index) => ({
+          id: 'eyelet:' + index,
+          anchor,
+          color: 0x777572,
+          radiusM: lacing.diameterMm / 2000,
+          style: 'hardware',
+        })),
+      );
       return lacingRungs(lacing).map(([i, j]) => ({ a: aAnchors[i]!, b: bAnchors[j]!, color }));
     });
     let markers = hardware.map(({ id, anchor, color, radiusM, style }) => ({
-      id, anchor, color, radiusM, style,
+      id,
+      anchor,
+      color,
+      radiusM,
+      style,
     }));
     laceAnchors.push(...reinforcementLines);
     let thread = [...preparedThread.anchors, ...laceAnchors.flatMap(({ a, b }) => [a, b])];
     const threadColors = Uint32Array.from([
-      ...preparedThread.colors, ...laceAnchors.flatMap(({ color }) => [color, color]),
+      ...preparedThread.colors,
+      ...laceAnchors.flatMap(({ color }) => [color, color]),
     ]);
     const closures =
       options.buttoned === false
@@ -1024,67 +1258,10 @@ export async function playLocalShirtFitting(
             .filter((button) => isFastenerClosed(true, options.unfastened, button))
             .map(({ id, a, b }) => ({ id, a, b }));
     const closedButtons = new Set(closures.map(({ id }) => id));
-    const [topButton, secondButton] = ['placket-button-1', 'placket-button-2'].map((id) =>
-      closures.find((closure) => closure.id === id),
-    );
-    const stagedCollar = request.options?.stagePanelsUntilFirstSeam?.includes('CLR_3');
-    const facingTacks = stagedCollar
-      ? [
-          ...prepareFashionCraftCollarFacing(fixture, request),
-          // The roll stations refer to path IDs on the original M chart.
-          ...(fixture.gradedShirt ? [] : prepareFashionCraftCollarRoll(fixture, request)),
-        ]
-      : [];
+    // Placement affects where sewing starts. It cannot remove a saved seam.
+    const facingTacks = prepareFashionCraftCollarFacing(fixture, request);
     const layerTacks = prepareFashionCraftLayerTacks(fixture, request, 64);
-    const { yokeConstruction, ...baseScene } = request;
-    const hasFinishedBack = authoredYoke && finishedPattern && unfoldedReferencePose;
-    if (
-      !hasFinishedBack &&
-      yokeConstruction &&
-      layerTacks.length + yokeConstruction.stitches.length <= 64
-    ) {
-      for (const { id, yoke, backing } of yokeConstruction.stitches) {
-        layerTacks.push({
-          id,
-          a: fashionCraftAttachment(request, yokeConstruction.yoke, [
-            yoke.x * 0.001,
-            yoke.y * 0.001,
-          ]),
-          b: fashionCraftAttachment(request, yokeConstruction.back, [
-            backing.x * 0.001,
-            backing.y * 0.001,
-          ]),
-          afterOperation: yokeConstruction.operation,
-        });
-      }
-    }
-    let scene: FashionCraftFinishedScene = { ...baseScene, closures, facingTacks, layerTacks };
-    if (hasFinishedBack) {
-      const { scene: finished, remapAttachment } = prepareFinishedAuthoredBack(
-        scene,
-        unfoldedReferencePose!,
-        authoredYoke!,
-        finishedPattern!,
-        draftMLowerHem(fixture, authoredYoke!.back),
-      );
-      scene = useBackStart
-        ? orientShirtBackForSewing(
-            finished,
-            authoredYoke,
-            finishedPattern.joinId,
-            finishedPattern.joinBackSide,
-          )
-        : finished;
-      buttons = buttons.map((button) => ({
-        ...button,
-        a: remapAttachment(button.a),
-        b: remapAttachment(button.b),
-      }));
-      thread = thread.map(remapAttachment);
-      labels = labels.map((label) => ({ ...label, anchors: label.anchors.map(remapAttachment) }));
-      markers = markers.map((trim) => ({ ...trim, anchor: remapAttachment(trim.anchor) }));
-      remapZip(remapAttachment);
-    }
+    let scene: FashionCraftFinishedScene = { ...request, closures, facingTacks, layerTacks };
     const heldBacking =
       fixture.layerGuides?.flatMap(({ b, holdBacking }) => (holdBacking ? [b.pieceId] : [])) ?? [];
     const stagedShell =
@@ -1109,113 +1286,96 @@ export async function playLocalShirtFitting(
         }),
       },
     };
-    if (useBackStart && hasFinishedBack && binding) {
-      if (scene.lateCloth) {
-        scene = {
-          ...scene,
-          lateCloth: {
-            ...scene.lateCloth,
-            seamStiffness: { ...scene.lateCloth.seamStiffness, ...draftMFinishingStiffness },
-          },
-        };
-      }
-      scene = stageAuthoredTorso(scene, binding);
-      scene = prepareFashionCraftYokeTuck(
-        scene,
-        authoredYoke!,
-        finishedPattern!.joinId,
-        finishedPattern!.joinBackSide,
-      );
-      const yokePresentation = prepareFashionCraftYokePresentation(
-        scene,
-        unfoldedReferencePose!,
-        fixture,
-        authoredYoke!,
-        finishedPattern!,
-      );
-      if (yokePresentation) {
-        scene = yokePresentation.scene;
-        const attach = yokePresentation.remapAttachment;
-        buttons = buttons.map((button) => ({
-          ...button,
-          a: attach(button.a),
-          b: attach(button.b),
-        }));
-        thread = thread.map(attach);
-        remapZip(attach);
-      }
-      const sleeves = binding.flatMap(({ role, pieceId }) =>
-        role === 'SL_R' || role === 'SL_L' ? [pieceId] : [],
-      );
-      scene = prepareFashionCraftSleeveUnderarm(scene, sleeves);
-      scene = prepareFashionCraftRearArmholeAllowances(scene, sleeves);
-      if (authoredCollar) {
-        const collar = prepareFashionCraftAuthoredCollar(scene, fixture, binding);
-        const collarPrepared = collar !== scene;
-        scene = collar;
-        if (collarPrepared && options.formPlacket) {
-          const placketForming = prepareFashionCraftPlacketForming(
-            scene,
-            fixture,
-            binding,
-            options.stageLastPlacketButton,
-          );
-          if (placketForming) scene = { ...scene, options: { ...scene.options, placketForming } };
-        }
-        if (collarPrepared && options.retainPlacketContact) {
-          scene = retainFashionCraftPlacketContact(scene, fixture, binding);
+    request = scene;
+    const detailed = denseFittingMesh();
+    const pieceSizes = fixture.meshByPiece;
+    if (detailed || pieceSizes?.size) {
+      // Build from this project's seam lines, placement and attachments,
+      // including on the very first Play. denseSceneOf caches matching inputs.
+      if (quilt && detailed) throw new Error('Quilting needs the fast mesh.');
+      console.info(`[dense] pattern scene ready in ${(performance.now() - askedAt).toFixed(0)} ms`);
+      let dense: FashionCraftInput = detailed
+        ? await denseSceneOf(foldChainsForBuild(request), detailedTarget(request), requestSignal)
+        : request;
+      // Levels are editor settings and can change without a change of cut.
+      dense = {
+        ...withPatternCloth(dense, request),
+        layerLevels: request.layerLevels,
+        ironPresses: request.ironPresses,
+        pieceHolds: request.pieceHolds,
+      };
+      if (request.fabric) dense = { ...dense, fabric: request.fabric };
+      // fold lines are drawn in the pattern's flat chart, not on vertices: they fold any mesh of it
+      // the browser folds by the pattern's path; the builder's chains (or none) are the mesh's
+      if (request.foldLines?.length) dense = { ...dense, foldLines: request.foldLines };
+      if (pieceSizes?.size) {
+        try {
+          const refined = await refinePieces(foldChainsForBuild(dense), pieceSizes, requestSignal);
+          dense = { ...refined, foldLines: dense.foldLines };
+          console.info(`[dense] piece mesh: ${dense.vertices.length} vertices`);
+        } catch (reason) {
+          if (requestSignal?.aborted) throw reason;
+          const detail = reason instanceof Error ? reason.message : 'check mesh settings';
+          window.dispatchEvent(new CustomEvent('cloth-iron-warning', { detail }));
         }
       }
-    }
-    if (useBackStart && hasFinishedBack && authoredYoke) {
-      scene = balanceFashionCraftBackStart(scene, authoredYoke.back);
-      const capOperations = [100, 110, 120, 140, 150, 160];
-      if (capOperations.every((operationNumber) => fixture.seams.some((seam) =>
-        seam.operationNumber === operationNumber && seam.notchSections && seam.stitchOn === 'sewing',
-      ))) scene = stageFlatAuthoredYoke(scene, authoredYoke, placements);
-      const allowanceSeating = finishedPattern &&
-        deriveDraftMBackAllowanceSeating(scene, authoredYoke, finishedPattern);
-      request = allowanceSeating ? { ...scene, options: { ...scene.options, allowanceSeating } } : scene;
-    } else {
-      request = scene;
+      const remap = denseAttachment(request, dense);
+      buttons = buttons.map((button) => ({ ...button, a: remap(button.a), b: remap(button.b) }));
+      thread = thread.map(remap);
+      labels = labels.map((label) => ({ ...label, anchors: label.anchors.map(remap) }));
+      markers = markers.map((trim) => ({ ...trim, anchor: remap(trim.anchor) }));
+      remapZip(remap);
+      request = dense;
+      scene = dense as typeof scene;
     }
     function bindZipGraphics(sections: ShirtFixture) {
       const markers = prepareFashionCraftZippers(sections, zipMaterialChart);
-      const station = (entry: (typeof markers)[number]['at']) => (
-        { ...entry, anchor: attachZip(entry.anchor) }
-      );
+      const station = (entry: (typeof markers)[number]['at']) => ({
+        ...entry,
+        anchor: attachZip(entry.anchor),
+      });
       return {
         hardware: markers.map(({ at, path, ...handle }) => ({
-          ...handle, at: station(at), path: path.map(station),
+          ...handle,
+          at: station(at),
+          path: path.map(station),
         })),
         surfaces: remapFashionCraftZipSurfaces(
-          prepareFashionCraftZipSurfaces(sections, zipMaterialChart), attachZip,
+          prepareFashionCraftZipSurfaces(sections, zipMaterialChart),
+          attachZip,
         ),
       };
     }
     const mountedZips = bindZipGraphics(fixture);
+    const stitchFaces = prepareStitchFaces(thread, preparedThread.ranges, request.panels);
     let zippers = mountedZips.hardware;
     let zipSurfaces = mountedZips.surfaces;
-    const useCottonWeave = options.drapeFabric === 'cotton' &&
-      Object.values(request.options?.panelFabrics ?? {}).every(({ preset }) => preset === 'cotton');
+    const fabricView = displayFabric(options.drapeFabric, request.options?.panelFabrics, fixture);
     let activeVertices = request.lateCloth?.baseVertexCount ?? request.vertices.length;
-    let preview = preparePreviewChart(fixture, request, activeVertices, useCottonWeave);
+    let preview = preparePreviewChart(fixture, request, activeVertices, fabricView);
     // The clean surface follows the original native cloth, while DXF and 2D
     // retain the cut perimeter, allowances and other manufacturing markings.
     const sewingRings = new Map<string, readonly NetChartPoint[]>();
-    const cleanSource = fixture.sha256 === draftMWorkspaceSha256 &&
-      !fixture.authoredHems?.size && !fixture.authoredFinishes?.size &&
+    const cleanSource =
+      fixture.sha256 === draftMWorkspaceSha256 &&
+      !fixture.authoredHems?.size &&
+      !fixture.authoredFinishes?.size &&
       (fixture.authoredAllowances?.size ?? 0) === 0;
     if (cleanSource) {
       for (const { pieceId } of fixture.pieces) {
         const contour = shirtStitchingContour(fixture, pieceId);
-        if (contour?.length) sewingRings.set(pieceId, contour.map(({ x, y }) => [x * 0.001, y * 0.001]));
+        if (contour?.length)
+          sewingRings.set(
+            pieceId,
+            contour.map(({ x, y }) => [x * 0.001, y * 0.001]),
+          );
       }
     }
-    const usesCutConstruction = fixture.seams.some(({ stitchOn, zipper }) => stitchOn === 'cut' || zipper);
+    const usesCutConstruction = fixture.seams.some(
+      ({ stitchOn, zipper }) => stitchOn === 'cut' || zipper,
+    );
     const acceptedSeams = new Map(fixture.seams.map((seam) => [seam.id, seam]));
-    const sleeveIds = new Set(binding?.filter(({ role }) => role === 'SL_R' || role === 'SL_L')
-      .map(({ pieceId }) => pieceId));
+    const sleeveIds = referenceSleeves(binding);
     const assemblySeams = request.seams.flatMap((seam): AssemblySeam[] => {
       const source = acceptedSeams.get(seam.id);
       if (!source || source.zipper || source.stitchOn === 'cut') return [];
@@ -1225,37 +1385,49 @@ export async function playLocalShirtFitting(
       // The rails adapter also verifies these same-piece rails have no overlap in 2D.
       return [{ ...seam, kind: pieceA === pieceB ? 'underarm' : 'assembly' }];
     });
-    let foldedSource: OriginalFoldSeam | undefined;
-    if (finishedPattern && request.artworkFold) {
-      const { joinId, joinBackSide, plan } = finishedPattern;
-      const sourcePoint = ({ x, y }: { x: number; y: number }): NetChartPoint => [x * 0.001, y * 0.001];
-      const { lengthsM, weightsM } = plan.chainMetrics;
-      foldedSource = {
-        seamId: joinId,
-        pairs: plan.stitchPairs.map(({ yoke, back }) => {
-          const yokePoint = sourcePoint(yoke.sewing);
-          const backPoint = sourcePoint(back.sewing);
-          return joinBackSide === 1 ? [yokePoint, backPoint] : [backPoint, yokePoint];
-        }),
-        chainMetrics: {
-          lengthsM: joinBackSide === 1 ? lengthsM : [lengthsM[1], lengthsM[0]],
-          weightsM,
-        },
-      };
-    }
     function cleanPreview(count: number) {
-      if (sewingRings.size === 0 || sewingRings.size !== fixture.pieces.length || usesCutConstruction) return;
-      const mesh = prepareFashionCraftNetPreview(
-        request, count, sewingRings, assemblySeams, foldedSource,
-      );
-      return { mesh, ...prepareNetArtwork(fixture, request, mesh, useCottonWeave) };
+      if (options.engine === 'gpu' && !request.artworkFold && count === request.vertices.length) {
+        const sewn = request.seams.filter(({ id }) => {
+          const seam = acceptedSeams.get(id);
+          return seam && !seam.zipper;
+        });
+        if (sewn.length) {
+          const paths = seamRuns(request.triangles, count, sewn);
+          const fastened = new Set<number>();
+          for (const { id, a, b } of buttons) {
+            if (!closedButtons.has(id)) continue;
+            for (const { vertices, weights } of [a, b])
+              vertices.forEach((v, i) => {
+                if (weights[i]! > 0) fastened.add(v);
+              });
+          }
+          const mesh = prepareSewnDisplay(
+            request,
+            preview.corners,
+            sewn,
+            paths,
+            fastened,
+            preview.ranges,
+          );
+          return { mesh, ...prepareNetArtwork(fixture, mesh, fabricView) };
+        }
+      }
+      if (
+        sewingRings.size === 0 ||
+        sewingRings.size !== fixture.pieces.length ||
+        usesCutConstruction
+      )
+        return;
+      const mesh = prepareFashionCraftNetPreview(request, count, sewingRings, assemblySeams);
+      return { mesh, ...prepareNetArtwork(fixture, mesh, fabricView) };
     }
     let net = cleanPreview(activeVertices);
-    const fitMapSampler = () => prepareShirtFitMap(
-      request.vertices,
-      net?.mesh.corners ?? preview.corners,
-      net?.mesh.sourceHit,
-    );
+    const fitMapSampler = () =>
+      prepareShirtFitMap(
+        request.vertices,
+        net?.mesh.corners ?? preview.corners,
+        net?.mesh.sourceHit,
+      );
     let sampleFitMap = fitMapSampler();
     let weldActivation: WeldActivation = { phase: 'placement' };
     let activeThroughOperation = -Infinity;
@@ -1266,7 +1438,7 @@ export async function playLocalShirtFitting(
       if (count < activeVertices || count > request.vertices.length)
         throw new Error('The local runner returned invalid folded cloth topology.');
       activeVertices = count;
-      preview = preparePreviewChart(fixture, request, count, useCottonWeave);
+      preview = preparePreviewChart(fixture, request, count, fabricView);
       net = cleanPreview(count);
       sampleFitMap = fitMapSampler();
       geometry.setIndex(new BufferAttribute(preview.corners, 1));
@@ -1277,19 +1449,28 @@ export async function playLocalShirtFitting(
     ).length;
     let pairs = orderedSeamPairs(request);
     let visualSeams = request.seams;
-    const registeredRails = engine.wireName === 'fashioncraft-vbd-ogc'
-      ? request.zipperRails ?? [] : [];
+    const registeredRails =
+      engine.wireName === 'fashioncraft-vbd-ogc' ? request.zipperRails ?? [] : [];
     const baseVertexCount = request.lateCloth?.baseVertexCount ?? request.vertices.length;
-    const alteredGroups = new Set(registeredRails.flatMap((rail) =>
-      rail.pairs.some(([a, b]) => a >= baseVertexCount || b >= baseVertexCount) || request.seams.some((seam) =>
-      ownsZipperRun(rail.id, seam.id) && !rail.pairs.some((_, from) =>
-        from + seam.pairs.length <= rail.pairs.length &&
-        seam.pairs.every(([a, b], offset) => {
-          const pair = rail.pairs[from + offset]!;
-          return pair[0] === a && pair[1] === b;
-        }),
+    const alteredGroups = new Set(
+      registeredRails.flatMap((rail) =>
+        rail.pairs.some(([a, b]) => a >= baseVertexCount || b >= baseVertexCount) ||
+        request.seams.some(
+          (seam) =>
+            ownsZipperRun(rail.id, seam.id) &&
+            !rail.pairs.some(
+              (_, from) =>
+                from + seam.pairs.length <= rail.pairs.length &&
+                seam.pairs.every(([a, b], offset) => {
+                  const pair = rail.pairs[from + offset]!;
+                  return pair[0] === a && pair[1] === b;
+                }),
+            ),
+        )
+          ? [rail.group]
+          : [],
       ),
-    ) ? [rail.group] : []));
+    );
     const nativeRails = registeredRails.filter(({ group }) => !alteredGroups.has(group));
     const layeredSeamOperations = new Set([
       ...(request.options?.contactSewingOperations ?? []),
@@ -1303,69 +1484,120 @@ export async function playLocalShirtFitting(
     options.onArtworkChart?.((net ?? preview).artwork);
     if (!isCurrent()) throw bodyChangedError;
 
-    const upperPlacketReturn =
-      useBackStart && hasFinishedBack && authoredCollar && options.formPlacket
-        ? prepareDraftMUpperPlacketReturn(request, [...closedButtons])
-        : undefined;
-    const response = startFashionCraftBrowserFit(
-      {
-        ...scene,
-        zipperRails: nativeRails.map(({ group, id, operation, pairs }) => ({ group, id, operation, pairs })),
-        options: {
-          ...request.options,
-          ...(upperPlacketReturn && { placketUpperReturn: upperPlacketReturn }),
-          // Tighten the two loaded fasteners after the collar and fabric have settled.
-          closureFinishingStiffnessNPerM: options.reference
-            ? Object.fromEntries(
-                buttons.flatMap(({ id }, index) =>
-                  closedButtons.has(id) ? [[id, index === 0 ? 26000 : 10500]] : [],
-                ),
-              )
-            : {
-                ...(topButton && {
-                  // The cotton M pleat changes how the neckline loads the top fastener.
-                  [topButton.id]:
-                    stagedCollar && fixture.backYokePleat && options.drapeFabric === 'cotton'
-                      ? 26000
-                      : 12000,
-                }),
-                ...(secondButton && { [secondButton.id]: 2500 }),
-              },
-        },
-        panels: options.materialId
-          ? request.panels.map((panel) => ({ ...panel, material: options.materialId }))
-          : request.panels,
-      },
-      requestSignal,
-    );
+    const fitPayload = {
+      ...scene,
+      zipperRails: nativeRails.map(({ group, id, operation, pairs }) => ({
+        group,
+        id,
+        operation,
+        pairs,
+      })),
+      options: request.options,
+      panels: options.materialId
+        ? request.panels.map((panel) => ({ ...panel, material: options.materialId }))
+        : request.panels,
+    };
+    const fitBody = JSON.stringify(fitPayload);
+    if (wasmFitCheckEnabled() && options.engine === 'fashioncraft') void runWasmFitCheck(fitBody);
+    let fitStream: ReadableStream<Uint8Array>;
+    let sessionId: string;
+    let nativePlayback: boolean;
+    let sendCommands: (commands: readonly unknown[], signal: AbortSignal) => Promise<void>;
+    let setNativePaused: (paused: boolean) => Promise<void>;
+    if (options.engine === 'fashioncraft') {
+      const response = startFashionCraftBrowserFit(fitPayload, requestSignal);
+      fitStream = response.body;
+      sessionId = response.sessionId;
+      nativePlayback = true;
+      sendCommands = (commands, commandSignal) =>
+        sendFashionCraftBrowserCommands(sessionId, commands, commandSignal);
+      setNativePaused = (paused) => setFashionCraftBrowserPaused(sessionId, paused, requestSignal);
+    } else {
+      const fitUrl = new URL('./fashioncraft/fit?interactive=1', window.location.href);
+      fitUrl.searchParams.set('solver', options.engine);
+      const response = await fittingFetch(fitUrl, {
+        method: 'POST',
+        mode: 'same-origin',
+        credentials: 'omit',
+        redirect: 'error',
+        headers: { Accept: 'application/x-ndjson', 'Content-Type': 'application/json' },
+        body: fitBody,
+        signal: requestSignal,
+      });
+      if (!response.ok)
+        throw await localFailure(
+          response,
+          `Browser ${engine.label} request failed (${response.status}).`,
+        );
+      if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson'))
+        throw new Error(`The browser ${engine.label} runner did not return a frame stream.`);
+      const openedSession = response.headers.get('X-Lekalo-Fitting-Session');
+      if (!openedSession)
+        throw new Error(`The browser ${engine.label} runner did not open a drag session.`);
+      fitStream = response.body;
+      sessionId = openedSession;
+      nativePlayback = response.headers.get('X-Lekalo-Fitting-Playback') === '1';
+      const grabUrl = new URL('./fashioncraft/grab', window.location.href);
+      const playbackUrl = new URL('./fashioncraft/playback', window.location.href);
+      sendCommands = async (commands, commandSignal) => {
+        const result = await fittingFetch(grabUrl, {
+          method: 'POST',
+          mode: 'same-origin',
+          credentials: 'omit',
+          redirect: 'error',
+          signal: commandSignal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId, commands }),
+        });
+        if (result.status !== 204)
+          throw await localFailure(result, 'Fitting interaction is unavailable.');
+      };
+      setNativePaused = async (paused) => {
+        const result = await fittingFetch(playbackUrl, {
+          method: 'POST',
+          mode: 'same-origin',
+          credentials: 'omit',
+          redirect: 'error',
+          signal: requestSignal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId, paused }),
+        });
+        if (result.status !== 204)
+          throw await localFailure(result, 'Fitting playback is unavailable.');
+      };
+    }
 
-    reader = response.body.getReader();
-    const { sessionId } = response;
+    reader = fitStream.getReader();
     const vertexCount = request.vertices.length;
     let latestIndexed: Float32Array | undefined;
     let latestDisplay: Float32Array | undefined;
     const interaction = createClothGrab({
       sessionId,
+      sendCommands,
       // This assembled garment can keep settling after its initial fit. Stop only when quiet
       // or when the user aborts or changes the live fitting session.
       settleFrameLimit: request.options?.assemblyFrontPanels ? undefined : maximumSettleFrames,
       signal: requestSignal,
       isCurrent,
       getPositions: () => latestIndexed,
-      pick: (ray) => {
+      onDragChange: options.onDragChange,
+      pick: (ray, triangleIndex) => {
         if (net && latestDisplay && latestIndexed) {
-          const hit = pickClothPoint(ray, latestDisplay, net.mesh.corners);
+          const hit = pickClothPoint(ray, latestDisplay, net.mesh.corners, triangleIndex);
           if (!hit) return null;
           const { vertices, weights } = net.mesh.sourceHit(hit.triangleOffset, hit.weights);
           const sourcePosition = latestIndexed;
-          const sample = (axis: number) => vertices.reduce(
-            (sum, vertex, corner) => sum + sourcePosition[vertex * 3 + axis]! * weights[corner]!,
-            0,
-          );
+          const sample = (axis: number) =>
+            vertices.reduce(
+              (sum, vertex, corner) => sum + sourcePosition[vertex * 3 + axis]! * weights[corner]!,
+              0,
+            );
           const sourceTarget: Point3 = [sample(0), sample(1), sample(2)];
           return { ...hit, vertices, weights, sourceTarget };
         }
-        return latestIndexed ? pickClothPoint(ray, latestIndexed, preview.corners) : null;
+        return latestIndexed
+          ? pickClothPoint(ray, latestIndexed, preview.corners, triangleIndex)
+          : null;
       },
       onFailure: (error) => lostInteraction.abort(error),
     });
@@ -1376,9 +1608,6 @@ export async function playLocalShirtFitting(
     const frozenPieces = new Set<string>();
     const frozenDisplay = new Map<string, Float32Array>();
     let liveZipContact = false;
-    const nativePlayback = true;
-    const setNativePaused = (paused: boolean) =>
-      setFashionCraftBrowserPaused(sessionId, paused, requestSignal);
     let requestedPause = false;
     let nativePaused = false;
     let nativeCommand = Promise.resolve();
@@ -1412,35 +1641,47 @@ export async function playLocalShirtFitting(
     let lastStep = -1;
 
     const freezePiece: NonNullable<ShirtClothFrame['freezePiece']> = (pieceId, frozen) => {
-      const panels = request.panels.filter((panel) => (panel.sourcePieceId ?? panel.id) === pieceId);
+      const panels = request.panels.filter(
+        (panel) => (panel.sourcePieceId ?? panel.id) === pieceId,
+      );
       if (!liveFreeze || !final || !panels.length)
         return Promise.reject(new Error('This piece is unavailable in the live fitting.'));
-      return interaction.edit({ type: 'freeze', panels: panels.map(({ id }) => id), frozen }, () => {
-        if (frozen) {
-          frozenPieces.add(pieceId);
-          if (latestDisplay) for (const { id } of panels) frozenDisplay.set(id, latestDisplay);
-        } else {
-          frozenPieces.delete(pieceId);
-          for (const { id } of panels) frozenDisplay.delete(id);
-        }
-      });
+      return interaction.edit(
+        { type: 'freeze', panels: panels.map(({ id }) => id), frozen },
+        () => {
+          if (frozen) {
+            frozenPieces.add(pieceId);
+            if (latestDisplay) for (const { id } of panels) frozenDisplay.set(id, latestDisplay);
+          } else {
+            frozenPieces.delete(pieceId);
+            for (const { id } of panels) frozenDisplay.delete(id);
+          }
+        },
+      );
     };
 
     const updateZipper: NonNullable<ShirtClothFrame['updateZipper']> = (group, values) => {
       if (!liveZips || !final) return;
       const rails = nativeRails.filter((rail) => rail.group === group);
-      if (!rails.length || (!liveZipContact && rails.some(({ operation }) => layeredSeamOperations.has(operation)))) return;
-      const changed = fixture.seams.flatMap((seam) => seam.zipper?.group === group
-        ? [{ ...seam, zipper: { ...seam.zipper, ...values } }] : []);
+      if (
+        !rails.length ||
+        (!liveZipContact && rails.some(({ operation }) => layeredSeamOperations.has(operation)))
+      )
+        return;
+      const changed = fixture.seams.flatMap((seam) =>
+        seam.zipper?.group === group ? [{ ...seam, zipper: { ...seam.zipper, ...values } }] : [],
+      );
       const zipById = new Map(changed.map(({ id, zipper }) => [id, zipper]));
       const updates = rails.map((rail) => {
         // Casing joins use the setting on their owning physical seam.
         const id = rail.endpoint === undefined ? rail.id : rail.id.split(':casing:')[0]!;
         const zip = zipById.get(id);
         if (!zip) throw new Error('The fitted zipper path could not be found.');
-        const runs = zipperRailRuns(rail, zip).map(({ from, to, metrics }) =>
-          ({ from, to, ...(metrics ? { chainMetrics: metrics } : {}) }),
-        );
+        const runs = zipperRailRuns(rail, zip).map(({ from, to, metrics }) => ({
+          from,
+          to,
+          ...(metrics ? { chainMetrics: metrics } : {}),
+        }));
         return { rail, zip, runs };
       });
       const sections = { ...fixture, seams: changed };
@@ -1450,18 +1691,27 @@ export async function playLocalShirtFitting(
         ...visualSeams.filter(({ id }) => !removed(id)),
         ...updates.flatMap(({ rail, zip }) => zipperRailSeams(rail, zip)),
       ];
-      return interaction.edit({
-        type: 'zip',
-        group,
-        rails: updates.map(({ rail, runs }) => ({ id: rail.id, runs })),
-      }, () => {
-        visualSeams = nextSeams;
-        pairs = orderedSeamPairs({ ...request, seams: visualSeams });
-        zippers = [...zippers.filter(({ id }) => id.split(':')[1] !== group), ...nextHardware];
-        zipSurfaces = [...zipSurfaces.filter(({ surface }) => surface.zipperId !== group), ...nextSurfaces];
-      });
+      return interaction.edit(
+        {
+          type: 'zip',
+          group,
+          rails: updates.map(({ rail, runs }) => ({ id: rail.id, runs })),
+        },
+        () => {
+          visualSeams = nextSeams;
+          pairs = orderedSeamPairs({ ...request, seams: visualSeams });
+          zippers = [...zippers.filter(({ id }) => id.split(':')[1] !== group), ...nextHardware];
+          zipSurfaces = [
+            ...zipSurfaces.filter(({ surface }) => surface.zipperId !== group),
+            ...nextSurfaces,
+          ];
+        },
+      );
     };
 
+    let nearestBody: ReturnType<typeof nearestBodyVertex> | undefined;
+    let stoppedAtLimit = false;
+    let clearance: BodyClearance | undefined;
     const publish = (
       record: StreamRecord,
       step: number,
@@ -1469,32 +1719,123 @@ export async function playLocalShirtFitting(
       indexed = readPositions(record.positions, vertexCount),
     ) => {
       const { corners, ranges, cottonWeaveUvInDrawOrder, patternPositionsMm } = net
-        ? { corners: net.mesh.corners, ranges: net.ranges,
-            cottonWeaveUvInDrawOrder: net.cottonWeaveUvInDrawOrder, patternPositionsMm: net.patternPositionsMm }
+        ? {
+            corners: net.mesh.corners,
+            ranges: net.ranges,
+            cottonWeaveUvInDrawOrder: net.cottonWeaveUvInDrawOrder,
+            patternPositionsMm: net.patternPositionsMm,
+          }
         : preview;
       const maximumSeamGapMm = gapMillimeters(record.maxSeamGapM);
       geometry.setAttribute('position', new BufferAttribute(indexed, 3));
       geometry.computeVertexNormals();
       const indexedNormals = geometry.getAttribute('normal');
-      const sample = (vertex: number, axis: number) => indexed[vertex * 3 + axis]! +
-        (quilt?.reliefM[vertex] ?? 0) * indexedNormals.getComponent(vertex, axis);
-      const surface = net?.mesh.render(sample, weldActivation, frozenDisplay);
+      const liftNormals = sewnLiftNormals(
+        indexedNormals,
+        vertexCount,
+        visualSeams,
+        request.triangles,
+      );
+      // the display lift for each vertex: along its normal, away from the nearest body vertex
+      nearestBody ??= nearestBodyVertex(request.body);
+      const liftSide = new Float32Array(vertexCount);
+      const liftWeight = new Float32Array(vertexCount);
+      const mesh = net?.mesh;
+      if (DISPLAY_LIFT_M)
+        for (let vertex = 0; vertex < vertexCount; vertex++) {
+          const at = vertex * 3;
+          const body = nearestBody(indexed[at]!, indexed[at + 1]!, indexed[at + 2]!);
+          if (!body) continue;
+          // full lift unless the normal is within ~20° of edge-on to the way off the body: there it
+          // fades to nothing, so the two sides of a fold do not split apart
+          let along = 0;
+          let off = 0;
+          for (let k = 0; k < 3; k++) {
+            const away = indexed[at + k]! - body[k]!;
+            along += away * liftNormals[vertex * 3 + k]!;
+            off += away * away;
+          }
+          const distance = Math.sqrt(off);
+          liftSide[vertex] = distance > 0 ? Math.max(-1, Math.min(1, (3 * along) / distance)) : 0;
+          liftWeight[vertex] = displayLiftWeight(distance);
+        }
+      if (mesh && 'limitEdgeLift' in mesh)
+        mesh.limitEdgeLift(
+          liftNormals,
+          liftSide,
+          DISPLAY_LIFT_M,
+          (request.fabric?.thicknessMm ?? 0) * 0.001,
+        );
+      const foldLift =
+        mesh && 'foldLift' in mesh
+          ? mesh.foldLift(liftNormals, liftSide, DISPLAY_LIFT_M)
+          : undefined;
+      const lifted = (vertex: number, axis: number) =>
+        indexed[vertex * 3 + axis]! +
+        (quilt?.reliefM[vertex] ?? 0) * indexedNormals.getComponent(vertex, axis) +
+        // Apply this reduction after the fold and closure limits to keep their bounds.
+        liftWeight[vertex]! *
+          (foldLift?.[vertex * 3 + axis] ??
+            DISPLAY_LIFT_M * liftSide[vertex]! * liftNormals[vertex * 3 + axis]!);
+      // where a lifted face still cuts the body, its vertices are raised until it clears
+      clearance ??= bodyClearance(request.body);
+      const raise = DISPLAY_LIFT_M
+        ? clearance(
+            Float32Array.from({ length: indexed.length }, (_, at) =>
+              lifted(Math.floor(at / 3), at % 3),
+            ),
+            request.triangles,
+            liftNormals,
+            visualSeams,
+            liftSide,
+          )
+        : undefined;
+      const sample = (vertex: number, axis: number) =>
+        lifted(vertex, axis) + (raise?.[vertex] ?? 0) * liftNormals[vertex * 3 + axis]!;
+      // The GPU stream calls even its first, still widely separated pieces "drape".
+      // Wait until sewing has brought the edges together before sharing their points.
+      const surface =
+        mesh &&
+        ('draw' in mesh
+          ? mesh.draw(
+              sample,
+              (v, k) => indexedNormals.getComponent(v, k),
+              Boolean(final) || maximumSeamGapMm <= DISPLAY_LIFT_M * 1000,
+            )
+          : mesh.render(sample, weldActivation, frozenDisplay));
+      const normalCorners = surface && 'normalCorners' in surface ? surface.normalCorners : corners;
+      if (mesh && 'limitSeamStretch' in mesh && surface && !quilt)
+        mesh.limitSeamStretch(surface.positions, indexed, DISPLAY_LIFT_M, nearestBody, raise);
       latestDisplay = surface?.positions;
       const positionsM = new Float32Array(corners.length * 3);
       const normals = new Float32Array(positionsM.length);
       for (const [corner, vertex] of corners.entries()) {
         const out = corner * 3;
         const source = vertex * 3;
+        const normalSource = normalCorners[corner]! * 3;
         for (let k = 0; k < 3; k++) {
           positionsM[out + k] = surface ? surface.positions[source + k]! : sample(vertex, k);
-          normals[out + k] = surface ? surface.normals[source + k]! : indexedNormals.getComponent(vertex, k);
+          normals[out + k] = surface
+            ? surface.normals[normalSource + k]!
+            : indexedNormals.getComponent(vertex, k);
         }
       }
+      // buttons sit on the cloth as drawn, its display lift included
+      let drawnPositions: Float32Array | undefined;
+      const drawn = () =>
+        (drawnPositions ??= Float32Array.from({ length: indexed.length }, (_, at) =>
+          sample(Math.floor(at / 3), at % 3),
+        ));
       latestIndexed = indexed;
       lastStep = step;
+      const edgeThreadNormals =
+        edgeStart === undefined
+          ? undefined
+          : new Float32Array((preparedThread.anchors.length / 2) * 3);
       lastFrame = {
         positionsM,
         normals,
+        seamDistancesM: surface && 'seamDistancesM' in surface ? surface.seamDistancesM : undefined,
         cottonWeaveUvInDrawOrder,
         patternPositionsMm,
         frameNumber: step,
@@ -1502,64 +1843,135 @@ export async function playLocalShirtFitting(
         ranges,
         isCurrent,
         showBackside: true,
-        grab: final ? interaction.grab : undefined,
+        // Keep an active drag alive. New grabs need a confirmed resting frame.
+        grab:
+          final && !stoppedAtLimit && (status === 'Cloth at rest' || status === 'Dragging cloth')
+            ? interaction.grab
+            : undefined,
         freezePiece: final && liveFreeze ? freezePiece : undefined,
         frozenPieces: frozenPieces.size ? new Set(frozenPieces) : undefined,
         updateZipper: final && liveZips ? updateZipper : undefined,
-        zippers: projectFashionCraftZipSurfaces(
-          zipSurfaces, indexed, (vertex, axis) => indexedNormals.getComponent(vertex, axis),
+        zippers: projectFashionCraftZipSurfaces(zipSurfaces, indexed, (vertex, axis) =>
+          indexedNormals.getComponent(vertex, axis),
         ),
         buttons: [
-          ...fashionCraftButtonMarkers(buttons, indexed, closedButtons),
-          ...projectZipperHandles(zippers, indexed, (vertex, axis) => indexedNormals.getComponent(vertex, axis)),
+          ...fashionCraftButtonMarkers(
+            buttons,
+            surface && 'normalCorners' in surface ? surface.positions : drawn(),
+            closedButtons,
+            (vertex, axis) =>
+              surface && 'normalCorners' in surface
+                ? surface.normals[vertex * 3 + axis]!
+                : indexedNormals.getComponent(vertex, axis),
+            { positionsM, patternPositionsMm, ranges, nearestBody },
+          ),
+          ...projectZipperHandles(zippers, indexed, (vertex, axis) =>
+            indexedNormals.getComponent(vertex, axis),
+          ),
           ...markers.flatMap(({ anchor: { vertices, weights }, ...trim }) => {
             if (vertices.some((vertex) => vertex * 3 >= indexed.length)) return [];
             const read = (sample: (vertex: number, axis: number) => number) => {
-              const at = (axis: number) => vertices.reduce(
-                (sum, vertex, corner) => sum + weights[corner]! * sample(vertex, axis), 0);
+              const at = (axis: number) =>
+                vertices.reduce(
+                  (sum, vertex, corner) => sum + weights[corner]! * sample(vertex, axis),
+                  0,
+                );
               return [at(0), at(1), at(2)] as const;
             };
-            return [{ ...trim, positionM: read((vertex, axis) => indexed[vertex * 3 + axis]!),
-              normal: read((vertex, axis) => indexedNormals.getComponent(vertex, axis)) }];
+            return [
+              {
+                ...trim,
+                positionM: read((vertex, axis) => indexed[vertex * 3 + axis]!),
+                normal: read((vertex, axis) => indexedNormals.getComponent(vertex, axis)),
+              },
+            ];
           }),
         ],
-        labels: labels.flatMap<MeasurementSurfaceClothLabelV1>(({ anchors, widthM, heightM, turn, ...label }) => {
-          if (anchors.some(({ vertices }) => vertices.some((vertex) => vertex * 3 >= indexed.length))) return [];
-          const offset = label.name === 'Woven patch' || label.name === 'Hang tag' || label.name === 'Flag label' ? 0.0012 : -0.0012;
-          const project = ({ vertices, weights }: (typeof anchors)[number], axis: number, rise = offset) =>
-            vertices.reduce((sum, vertex, corner) =>
-              sum + weights[corner]! * (indexed[vertex * 3 + axis]! + rise * indexedNormals.getComponent(vertex, axis)), 0);
-          if (label.stitch === 'Thread loop') {
-            const attachment = anchors[0]!;
-            const anchor = new Vector3(project(attachment, 0), project(attachment, 1), project(attachment, 2));
-            const out = new Vector3(...[0, 1, 2].map((axis) =>
-              (project(attachment, axis, 0.002) - project(attachment, axis, 0)) / 0.002) as [number, number, number]);
-            if (out.lengthSq() < 1e-8) out.set(0, 0, 1);
-            out.normalize();
-            const axis = new Vector3(0, 1, 0);
-            const across = axis.clone().cross(out);
-            if (across.lengthSq() < 1e-8) across.set(1, 0, 0);
-            across.normalize().applyAxisAngle(axis, turn * Math.PI / 180).multiplyScalar(widthM / 2);
-            const top = anchor.clone().addScaledVector(out, 0.006).addScaledVector(axis, -0.013);
-            const bottom = top.clone().addScaledVector(axis, -heightM);
-            const positionsM = Float32Array.from([
-              ...bottom.clone().sub(across).toArray(), ...bottom.clone().add(across).toArray(),
-              ...top.clone().add(across).toArray(), ...top.clone().sub(across).toArray(),
-            ]);
-            const middle = anchor.clone().lerp(top, 0.5).addScaledVector(out, 0.003);
-            const loopM = Float32Array.from([...anchor.toArray(), ...middle.toArray(), ...middle.toArray(), ...top.toArray()]);
-            return [{ ...label, positionsM, loopM }];
-          }
-          const positionsM = Float32Array.from(anchors.flatMap((anchor) => [0, 1, 2].map((axis) => project(anchor, axis))));
-          return [{ ...label, positionsM }];
-        }),
+        labels: labels.flatMap<MeasurementSurfaceClothLabelV1>(
+          ({ anchors, widthM, heightM, turn, ...label }) => {
+            if (
+              anchors.some(({ vertices }) =>
+                vertices.some((vertex) => vertex * 3 >= indexed.length),
+              )
+            )
+              return [];
+            const offset =
+              label.name === 'Woven patch' ||
+              label.name === 'Hang tag' ||
+              label.name === 'Flag label'
+                ? 0.0012
+                : -0.0012;
+            const project = (
+              { vertices, weights }: (typeof anchors)[number],
+              axis: number,
+              rise = offset,
+            ) =>
+              vertices.reduce(
+                (sum, vertex, corner) =>
+                  sum +
+                  weights[corner]! *
+                    (indexed[vertex * 3 + axis]! +
+                      rise * indexedNormals.getComponent(vertex, axis)),
+                0,
+              );
+            if (label.stitch === 'Thread loop') {
+              const attachment = anchors[0]!;
+              const anchor = new Vector3(
+                project(attachment, 0),
+                project(attachment, 1),
+                project(attachment, 2),
+              );
+              const out = new Vector3(
+                ...([0, 1, 2].map(
+                  (axis) =>
+                    (project(attachment, axis, 0.002) - project(attachment, axis, 0)) / 0.002,
+                ) as [number, number, number]),
+              );
+              if (out.lengthSq() < 1e-8) out.set(0, 0, 1);
+              out.normalize();
+              const axis = new Vector3(0, 1, 0);
+              const across = axis.clone().cross(out);
+              if (across.lengthSq() < 1e-8) across.set(1, 0, 0);
+              across
+                .normalize()
+                .applyAxisAngle(axis, (turn * Math.PI) / 180)
+                .multiplyScalar(widthM / 2);
+              const top = anchor.clone().addScaledVector(out, 0.006).addScaledVector(axis, -0.013);
+              const bottom = top.clone().addScaledVector(axis, -heightM);
+              const positionsM = Float32Array.from([
+                ...bottom.clone().sub(across).toArray(),
+                ...bottom.clone().add(across).toArray(),
+                ...top.clone().add(across).toArray(),
+                ...top.clone().sub(across).toArray(),
+              ]);
+              const middle = anchor.clone().lerp(top, 0.5).addScaledVector(out, 0.003);
+              const loopM = Float32Array.from([
+                ...anchor.toArray(),
+                ...middle.toArray(),
+                ...middle.toArray(),
+                ...top.toArray(),
+              ]);
+              return [{ ...label, positionsM, loopM }];
+            }
+            const positionsM = Float32Array.from(
+              anchors.flatMap((anchor) => [0, 1, 2].map((axis) => project(anchor, axis))),
+            );
+            return [{ ...label, positionsM }];
+          },
+        ),
         maximumSeamGapMm,
         stitchVertexCount: preparedThread.anchors.length,
-        threadStitches: preparedThread.ranges,
+        threadStitches,
+        edgeThreadNormals,
         threadColors: thread.length ? threadColors : undefined,
         threadSegmentsM: thread.length
-          ? projectTopstitches(thread, indexed, (vertex, axis) =>
-              indexedNormals.getComponent(vertex, axis),
+          ? projectTopstitches(
+              thread,
+              surface && 'normalCorners' in surface ? surface.positions : drawn(),
+              (vertex, axis) => indexedNormals.getComponent(vertex, axis),
+              stitchFaces?.(liftSide, Boolean(final)),
+              edgeThreadNormals,
+              edgeStart,
             )
           : undefined,
         seamPairsForOperation: (operationOrder) =>
@@ -1615,8 +2027,19 @@ export async function playLocalShirtFitting(
           throw new Error(`${engine.label} returned an invalid live cloth frame.`);
         const { step, active } = record;
         const positions = readPositions(record.positions, vertexCount);
-        interaction.acknowledge(record.requestId, active, positions, (status) =>
-          publish(record, step, status, positions),
+        interaction.acknowledge(
+          record.requestId,
+          active,
+          positions,
+          (status) =>
+            publish(
+              record,
+              step,
+              stoppedAtLimit && status === 'Cloth at rest' ? 'Cloth settling paused' : status,
+              positions,
+            ),
+          typeof record.resting === 'boolean' ? record.resting : undefined,
+          typeof record.follow === 'boolean' ? record.follow : undefined,
         );
         continue;
       }
@@ -1634,19 +2057,27 @@ export async function playLocalShirtFitting(
         const pinCount = request.options?.pinnedVertices?.length ?? 0;
         const hasPress = Object.keys(request.options?.pressSeams ?? {}).length > 0;
         const quiltedCount = Object.keys(request.options?.quiltingPaddingMm ?? {}).length;
-        const panelFabricCount = Object.keys(request.options?.panelFabrics ?? {}).length;
+        // The core also binds a personal copy of the drape fabric
+        // for every panel with a measured weight.
+        const panelFabricCount = request.panels.filter(
+          ({ id, arealDensityKgPerM2 }) =>
+            request.options?.panelFabrics?.[id] ||
+            (request.options?.drapeFabric && arealDensityKgPerM2 !== undefined),
+        ).length;
         const interfacedCount = Object.values(request.options?.interfacingCoverage ?? {}).filter(
           (value) => value > 0,
         ).length;
         const chainCount = request.seams.filter(({ chainMetrics }) => chainMetrics).length;
         const hemCount = request.options?.hemCreases?.length ?? 0;
-        const elasticSegments = request.elasticLines?.reduce((sum, line) => sum + line.vertices.length - 1, 0) ?? 0;
+        const elasticSegments =
+          request.elasticLines?.reduce((sum, line) => sum + line.vertices.length - 1, 0) ?? 0;
 
         const pressedAllowanceCount = request.options?.pressedAllowanceCreases?.length ?? 0;
         const allowanceSeatingStations = request.options?.allowanceSeating?.stations.length ?? 0;
         const collarNeedleOperations = request.options?.collarNeedleFollow?.operations ?? [];
         const collarNeedleStations = request.seams.reduce(
-          (count, seam) => count + (collarNeedleOperations.includes(seam.operation) ? seam.pairs.length : 0),
+          (count, seam) =>
+            count + (collarNeedleOperations.includes(seam.operation) ? seam.pairs.length : 0),
           0,
         );
         if (
@@ -1654,7 +2085,8 @@ export async function playLocalShirtFitting(
           (hemCount && record.hemCreases !== hemCount) ||
           (elasticSegments && record.elasticSegments !== elasticSegments) ||
           (pressedAllowanceCount && record.pressedAllowanceCreases !== pressedAllowanceCount) ||
-          (allowanceSeatingStations && record.allowanceSeatingStations !== allowanceSeatingStations) ||
+          (allowanceSeatingStations &&
+            record.allowanceSeatingStations !== allowanceSeatingStations) ||
           (collarNeedleStations && record.collarNeedleStations !== collarNeedleStations) ||
           (chainCount && record.chainSeams !== chainCount) ||
           (scene.layerTacks.length && record.layerTacks !== scene.layerTacks.length) ||
@@ -1668,7 +2100,9 @@ export async function playLocalShirtFitting(
           (hasPress && !(typeof record.pressHinges === 'number' && record.pressHinges > 0)) ||
           (interfacedCount && record.interfacedPanels !== interfacedCount) ||
           (panelFabricCount > 0 && record.panelFabricCount !== panelFabricCount) ||
-          (engine.wireName === 'fashioncraft-vbd-ogc' && quiltedCount > 0 && record.quiltedPanels !== quiltedCount)
+          (engine.wireName === 'fashioncraft-vbd-ogc' &&
+            quiltedCount > 0 &&
+            record.quiltedPanels !== quiltedCount)
         )
           throw new Error(
             'The active fitting runner does not support a requested seam, pin or finishing operation.',
@@ -1696,6 +2130,13 @@ export async function playLocalShirtFitting(
           maximumSeamGapMm: gapMillimeters(record.maxSeamGapM),
           elapsedMs: record.elapsedMs,
         };
+        // A completed stream can also be the step budget expiring. The saved
+        // GPU form distinguishes that case from a physically quiet garment.
+        if (options.engine === 'gpu') {
+          const { lastClothForm } = await import('./gpu-fit/gpu-fit');
+          requestSignal.throwIfAborted();
+          stoppedAtLimit = lastClothForm()?.shape.settle.reason === 'step-limit';
+        }
         // Once the initial fit ends, pause only the interactive settling loop.
         // Release the native process after any pending pause command has finished.
         if (requestedPause) interaction.setPaused(true);
@@ -1703,8 +2144,10 @@ export async function playLocalShirtFitting(
         weldActivation = { phase: 'done' };
         lastFrame = {
           ...lastFrame,
-          fitMapValues: latestIndexed ? sampleFitMap(latestIndexed, record.contactPressurePa) : undefined,
-          grab: interaction.grab,
+          fitMapValues: latestIndexed
+            ? sampleFitMap(latestIndexed, record.contactPressurePa)
+            : undefined,
+          grab: undefined,
           freezePiece: liveFreeze ? freezePiece : undefined,
           updateZipper: liveZips ? updateZipper : undefined,
         };
@@ -1776,7 +2219,16 @@ export async function playLocalShirtFitting(
     if (final && lastFrame) {
       const reason = lostInteraction.signal.reason ?? error;
       const message = reason instanceof Error ? reason.message : String(reason);
-      onFrame({ ...lastFrame, grab: undefined, updateZipper: undefined, freezePiece: undefined, frozenPieces: undefined }, message);
+      onFrame(
+        {
+          ...lastFrame,
+          grab: undefined,
+          updateZipper: undefined,
+          freezePiece: undefined,
+          frozenPieces: undefined,
+        },
+        message,
+      );
       options.onInteractionError?.(message);
       return final;
     }

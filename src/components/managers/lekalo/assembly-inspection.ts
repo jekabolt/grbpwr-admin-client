@@ -1,4 +1,5 @@
-import { Ray, Vector3 } from 'three';
+import { Ray, Triangle, Vector3 } from 'three';
+import { referenceViews, type ShirtReference } from './shirt-reference';
 import { pathOf, pointAt } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint, ShirtSeam } from './fixture';
 import { effectiveShirtFasteners, fastenerPoint, type ShirtFastener } from './fasteners';
@@ -6,7 +7,6 @@ import { placketBorderAt } from './placket-border';
 import { indexPomSurface } from './pom-surface';
 import { seamChains } from './seam-chain';
 import { previewShirtStitchingSide, shirtStitchingContour } from './sewing';
-import type { ShirtReferenceRole } from './shirt-reference';
 import type { ShirtClothFrame } from './simulation';
 import { worldShirtSurfacePoint } from './surface-measurements';
 
@@ -45,15 +45,10 @@ const maxAllowanceMm = 100;
 
 export function assemblyInspections(
   fixture: ShirtFixture,
-  reference: readonly Readonly<{ role: ShirtReferenceRole; pieceId: string }>[] = [],
   selected?: ShirtSeam,
   selectedFastener?: string,
+  reference?: ShirtReference,
 ): AssemblyInspection[] {
-  const size = fixture.projection.sizeToken;
-  const role = (name: ShirtReferenceRole) =>
-    reference.find(({ role }) => role === name)?.pieceId ??
-    fixture.pieces.find(({ block, pieceId }) => pieceId === name || block === name + '_' + size)
-      ?.pieceId;
   const sides = (seam: ShirtSeam) =>
     seamChains(seam)
       .flat()
@@ -73,7 +68,11 @@ export function assemblyInspections(
       return [
         {
           pieceId,
-          label: label ?? fixture.pieceDisplayNames.get(pieceId) ?? pieceId,
+          label:
+            label ??
+            fixture.pieceDisplayNames.get(pieceId) ??
+            fixture.panelLayout?.labels?.[pieceId] ??
+            pieceId,
           color: palette[(seen.size - 1) % palette.length]!,
         },
       ];
@@ -96,49 +95,46 @@ export function assemblyInspections(
         fasteners: [],
       });
   }
-  const collar = layers([
-    [role('CLR_4'), 'Outer collar'],
-    [role('CLR_3'), 'Collar facing'],
-  ]);
-  if (collar.length === 2)
-    targets.push({
-      id: 'collar',
-      label: 'Collar',
-      layers: collar,
-      seams: related(collar.map(({ pieceId }) => pieceId)),
+  // Inspection groups and the camera fallback belong to the pattern.
+  // Layer edits override saved levels, including explicit zeroes.
+  const layout = fixture.panelLayout;
+  const source = reference && referenceViews(reference);
+  const order = (ids: readonly string[]) => {
+    const level = (id: string) =>
+      fixture.layerByPiece ? fixture.layerByPiece.get(id) : layout?.layers?.[id];
+    const levels = ids.map(level);
+    if (levels.some((value) => value === undefined) || new Set(levels).size !== ids.length) return;
+    return [...ids].sort((a, b) => level(b)! - level(a)!);
+  };
+  const groups: AssemblyInspection[] = [];
+  for (const { id, label, stack, context = [], insideHint } of layout?.inspections ??
+    source?.inspections ??
+    []) {
+    const ordered = order(stack);
+    const entries = layers([...(ordered ?? stack), ...context].map((pieceId) => [pieceId]));
+    if (!stack.every((id) => entries.some((layer) => layer.pieceId === id))) continue;
+    groups.push({
+      id: 'group:' + id,
+      label,
+      layers: entries,
+      seams: related(entries.map(({ pieceId }) => pieceId)),
       fasteners: [],
-      insideHint: [0, 0.18, -1],
-      declaredOutsideFirst: collar.map(({ pieceId }) => pieceId),
+      insideHint,
+      declaredOutsideFirst: ordered,
     });
-  const shell = role('BP');
-  const facing = role('BP_2');
-  const yoke = layers([
-    [shell, 'Outer yoke'],
-    [facing, 'Yoke facing'],
-    [role('BP_1'), 'Back'],
-  ]);
-  if (shell && facing && yoke.length >= 2)
-    targets.push({
-      id: 'yoke',
-      label: 'Back yoke',
-      layers: yoke,
-      seams: related(yoke.map(({ pieceId }) => pieceId)),
-      fasteners: [],
-      declaredOutsideFirst: [shell, facing],
-      insideHint: [0, 0.08, 1],
-    });
+  }
+  targets.push(...groups);
   const fasteners = effectiveShirtFasteners(fixture);
-  const right = role('FP_R'),
-    left = role('FP_L');
-  const isPlacket = ({ a, b }: (typeof fasteners)[number]) =>
-    (a.pieceId === right && b.pieceId === left) || (a.pieceId === left && b.pieceId === right);
-  const picked = fasteners.find((pair) => pair.id === selectedFastener && isPlacket(pair));
-  const closure = picked ?? fasteners.find(isPlacket);
+  const row = layout?.buttonRow === undefined ? source?.buttonRow : layout.buttonRow;
+  const picked = fasteners.find((pair) => pair.id === selectedFastener);
+  const closure =
+    picked ??
+    (row && fasteners.find(({ a, b }) => a.pieceId === row.button && b.pieceId === row.hole));
   if (closure) {
     const { a, b } = closure;
     targets.push({
-      id: 'placket',
-      label: 'Placket',
+      id: 'closure',
+      label: 'Closure',
       layers: layers([
         [b.pieceId, 'Buttonhole side'],
         [a.pieceId, 'Button side'],
@@ -147,17 +143,14 @@ export function assemblyInspections(
       fasteners: fasteners.filter(
         (pair) => pair.a.pieceId === a.pieceId && pair.b.pieceId === b.pieceId,
       ),
-      declaredOutsideFirst: [b.pieceId, a.pieceId],
-      insideHint: [0, 0.05, -1],
+      declaredOutsideFirst: order([b.pieceId, a.pieceId]),
       focusFastener: picked?.id,
     });
   }
   if (selected) {
     const at = targets.findIndex(({ id }) => id === 'seam:' + selected.id);
-    const group = targets.find(
-      ({ id, layers }) =>
-        (id === 'collar' || id === 'yoke') &&
-        sides(selected).every((pieceId) => layers.some((layer) => layer.pieceId === pieceId)),
+    const group = groups.find(({ layers }) =>
+      sides(selected).every((pieceId) => layers.some((layer) => layer.pieceId === pieceId)),
     );
     if (at >= 0 && group) {
       const operation = targets[at]!;
@@ -394,11 +387,39 @@ type MaterialCorner = { pieceId: string; at: ShirtPoint };
 
 const positionKey = ([x, y, z]: Vec3) => x + '/' + y + '/' + z;
 
+// The solver's stations are on the physical mesh. The visible mesh may
+// already have been welded, subdivided and lifted away from the avatar.
+// Locate the station only on its own piece, even on a multi-part seam.
+function visibleStation(frame: ShirtClothFrame, ids: ReadonlySet<string>, at: Vec3) {
+  const point = new Vector3(...at);
+  const nearest = new Vector3();
+  const face = new Triangle();
+  let best: { pieceId: string; sewing: Vec3 } | undefined;
+  let gap = Infinity;
+  for (const { sourcePiece, patternPieceId, triangleOffset, triangleCount } of frame.ranges) {
+    const pieceId = sourcePiece?.pieceId ?? patternPieceId;
+    if (!pieceId || !ids.has(pieceId)) continue;
+    for (let i = triangleOffset * 9; i < (triangleOffset + triangleCount) * 9; i += 9) {
+      face.a.fromArray(frame.positionsM, i);
+      face.b.fromArray(frame.positionsM, i + 3);
+      face.c.fromArray(frame.positionsM, i + 6);
+      face.closestPointToPoint(point, nearest);
+      const distance = nearest.distanceToSquared(point);
+      if (distance < gap) {
+        best = { pieceId, sewing: nearest.toArray() };
+        gap = distance;
+        if (!gap) return best;
+      }
+    }
+  }
+  return best;
+}
+
 function actualSeamLines(
   target: AssemblyInspection,
   fixture: ShirtFixture,
   frame: ShirtClothFrame,
-  cutOutlines: ReadonlyMap<string, readonly ShirtPoint[]>,
+  cutOutlines: ReadonlyMap<string, readonly ShirtPoint[]> | undefined,
   locate: ReturnType<typeof indexPomSurface> | undefined,
 ) {
   const traces = target.seams.flatMap((seam) => {
@@ -441,20 +462,22 @@ function actualSeamLines(
       }
     }
   }
-  const contours = new Map(
-    target.layers.map(({ pieceId }) => {
-      const original = fixture.pieces
-        .find((piece) => piece.pieceId === pieceId)
-        ?.contours[0].vertices.map(({ pointMm }) => pointMm);
-      return [
-        pieceId,
-        {
-          cut: cutOutlines.get(pieceId) ?? original,
-          sewing: shirtStitchingContour(fixture, pieceId) ?? original,
-        },
-      ];
-    }),
-  );
+  const contours =
+    cutOutlines &&
+    new Map(
+      target.layers.map(({ pieceId }) => {
+        const original = fixture.pieces
+          .find((piece) => piece.pieceId === pieceId)
+          ?.contours[0].vertices.map(({ pointMm }) => pointMm);
+        return [
+          pieceId,
+          {
+            cut: cutOutlines.get(pieceId) ?? original,
+            sewing: shirtStitchingContour(fixture, pieceId) ?? original,
+          },
+        ];
+      }),
+    );
   for (const { seam, points } of traces) {
     for (const [side, spans] of seamChains(seam).entries()) {
       const ids = new Set(spans.map(({ pieceId }) => pieceId));
@@ -490,6 +513,10 @@ function actualSeamLines(
                 }))
                 .sort((a, b) => a.gap - b.gap);
         const corner = ranked[0];
+        if (!cutOutlines && !corner) {
+          const hit = visibleStation(frame, ids, sewing);
+          return { corner, pieceId: hit?.pieceId, sewing: hit?.sewing ?? sewing };
+        }
         const pieceId = corner?.pieceId ?? (ids.size === 1 ? spans[0]?.pieceId : undefined);
         return { corner, pieceId, sewing };
       });
@@ -503,8 +530,9 @@ function actualSeamLines(
           after = stations[index + 1];
         const from = before?.pieceId === pieceId ? before.corner?.at : corner?.at;
         const to = after?.pieceId === pieceId ? after.corner?.at : corner?.at;
-        const contour = contours.get(pieceId);
+        const contour = contours?.get(pieceId);
         const measured =
+          contour &&
           corner &&
           (seam.stitchOn === 'cut'
             ? { at: corner.at, distance: 0 }
@@ -636,7 +664,9 @@ export function inspectAssembly(
   target: AssemblyInspection,
   fixture: ShirtFixture,
   frame: ShirtClothFrame,
-  cuttingOutlines: ReadonlyMap<string, readonly ShirtPoint[]>,
+  // Only an explicit pattern measurement has a cut outline. The 3D
+  // fitting ends at the stitching and must not construct fabric past it.
+  cuttingOutlines: ReadonlyMap<string, readonly ShirtPoint[]> | undefined,
   locate: ReturnType<typeof indexPomSurface> | undefined,
 ) {
   const positions = frame.positionsM;
@@ -667,7 +697,29 @@ export function inspectAssembly(
     cuttingOutlines,
     locate,
   );
-  if (locate) {
+  if (locate && !cuttingOutlines) {
+    // When the solver did not record a seam trace, locate the sewing
+    // path on the fitted surface without visiting the allowance.
+    for (const seam of target.seams) {
+      if (handled.has(seam.id)) continue;
+      for (const side of seamChains(seam).flat()) {
+        const path = previewShirtStitchingSide(fixture, side, 'sewing', seam.proportional);
+        if (!path) continue;
+        let previous: Vec3 | undefined;
+        for (const at of path.samples) {
+          const hit = locate({ pieceId: side.pieceId, at });
+          const stitch = hit && worldShirtSurfacePoint(frame, hit);
+          if (stitch) {
+            anchors.push(stitch);
+            if (previous)
+              lines.push({ pieceId: side.pieceId, a: previous, b: stitch, color: seamColor });
+          }
+          previous = stitch;
+        }
+      }
+    }
+  }
+  if (locate && cuttingOutlines) {
     for (const run of inspectionRuns(target, fixture, cuttingOutlines, handled)) {
       const chart = pathOf(run.sewing, false);
       if (!chart || chart.total < 1) continue;

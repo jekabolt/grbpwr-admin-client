@@ -24,6 +24,90 @@ export type DraftMMatchRecipe = Readonly<{
 export const draftMWorkspaceSha256 =
   '32adddd781cacba0667dc0d0ad7e641038e2c55e77081b30a251d99b47ece395';
 
+// Original implicit order and authored sewing choices in this archive.
+// Later edits may set an explicit contour, which always takes precedence.
+export const draftMSequence: readonly {
+  id: string;
+  operation: number;
+  stitching?: { orderedNotches: boolean; finish?: 'turn' | 'stitch' };
+}[] = [
+  {
+    id: '028107cc-f8a1-4aae-ac90-38c547d09075',
+    operation: 10,
+    stitching: { orderedNotches: true, finish: 'turn' },
+  },
+  {
+    id: 'd5d4c33a-caeb-4680-aebe-25f5fa3fd21f',
+    operation: 20,
+    stitching: { orderedNotches: true, finish: 'turn' },
+  },
+  {
+    id: '2f76f9c5-6fa8-43a0-bdc3-14e9a03a5163',
+    operation: 30,
+    stitching: { orderedNotches: true, finish: 'turn' },
+  },
+  {
+    id: 'abc7c21f-1971-4a64-837e-301efba02c76',
+    operation: 40,
+    stitching: { orderedNotches: true, finish: 'turn' },
+  },
+  { id: '4317f422-6088-494d-958c-d7166f62200a', operation: 50 },
+  { id: 'f2d70efe-92c0-4a5c-a65e-0dc64b284075', operation: 60 },
+  {
+    id: '727cde2d-6c20-4f25-8193-7db80165a269',
+    operation: 70,
+    stitching: { orderedNotches: true },
+  },
+  {
+    id: '4398f9f2-009c-433b-aff9-51c3a3b9f71f',
+    operation: 80,
+    stitching: { orderedNotches: true },
+  },
+  {
+    id: '6de91ca4-19af-493f-9262-b422b0e29de6',
+    operation: 90,
+    stitching: { orderedNotches: true },
+  },
+  {
+    id: 'd5dd473c-777d-4a90-b86e-46a6dcb7f21a',
+    operation: 100,
+    stitching: { orderedNotches: false, finish: 'turn' },
+  },
+  { id: '5f6d62a8-f4b5-4eb5-831f-d5fb3afd9532', operation: 110 },
+  { id: '0afe4f03-823a-4fa2-aa09-3464fd3f0a0c', operation: 120 },
+  {
+    id: '3dcda38c-a2e9-4c96-9eec-456323c2a139',
+    operation: 130,
+    stitching: { orderedNotches: true },
+  },
+  { id: '86902f2f-b3e6-4f53-b62a-eac2c9610e83', operation: 140 },
+  { id: 'ee4f5701-883b-4b48-8055-bc99085bc8a1', operation: 150 },
+  {
+    id: 'c32a70ac-2ff2-421a-93ae-06578171a199',
+    operation: 160,
+    stitching: { orderedNotches: false, finish: 'turn' },
+  },
+  { id: 'a6db1ab1-5c54-4d6c-a68f-3456d1a9541d', operation: 170 },
+  { id: '4c4a0d97-bdf0-4c86-ac98-b14b4cc5a60b', operation: 180 },
+  { id: '3b8d0953-99c1-4f45-b4d2-ecdc03f32033', operation: 190 },
+  {
+    id: '6d72987b-94ba-426a-9673-9958dce22af0',
+    operation: 200,
+    stitching: { orderedNotches: true, finish: 'stitch' },
+  },
+];
+export const draftMPartialSequences = [
+  '100,110,120',
+  '140,150,160',
+  '100,110,120,230,240,250',
+  '260,270,280,140,150,160',
+];
+export const draftMRepairedPositions = [9, 10, 11, 13, 14, 15];
+export const draftMSharedNotches = [
+  { operation: 170, neighbour: 180, index: 0 },
+  { operation: 190, neighbour: 180, index: -1 },
+];
+
 export const draftMMatchRecipes: readonly DraftMMatchRecipe[] = [
   {
     id: '5f6d62a8-f4b5-4eb5-831f-d5fb3afd9532',

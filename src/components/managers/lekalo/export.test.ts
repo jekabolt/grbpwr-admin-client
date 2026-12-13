@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { MeasurementSurfaceAcceptedClothV1 } from 'components/managers/lekalo/vendor/components/shared/measurement-watertight-surface-v1-stage';
 import { sha256Hex } from 'lib/features/sha256';
 
+import assembly from './assembly.json';
 import { canExportShirtGlb } from './export-glb';
 import {
   makeShirtDxfDownload,
@@ -78,14 +79,21 @@ function smallProject() {
 describe('shirt project validation', () => {
   it('round-trips an editable fixed-notch rule and rejects it without a contour reference', () => {
     const mark = {
-      id: 'notch', pieceId: 'panel', mode: 'notch', points: [],
-      edges: ['v0', 'v1'], notchDistance: { from: 'end', mm: 30 },
+      id: 'notch',
+      pieceId: 'panel',
+      mode: 'notch',
+      points: [],
+      edges: ['v0', 'v1'],
+      notchDistance: { from: 'end', mm: 30 },
     };
     const project = { ...smallProject(), patternMarks: [mark] };
     expect(parseShirtProject(project).patternMarks).toEqual([mark]);
-    expect(() => parseShirtProject({
-      ...project, patternMarks: [{ ...mark, edges: undefined }],
-    })).toThrow('fixed notch needs two distinct contour points');
+    expect(() =>
+      parseShirtProject({
+        ...project,
+        patternMarks: [{ ...mark, edges: undefined }],
+      }),
+    ).toThrow('fixed notch needs two distinct contour points');
   });
 
   it('accepts a seam ending at the closure of a cut contour', () => {
@@ -167,8 +175,13 @@ it.skipIf(!originalPath)(
           rotationRowMajor: [1, 0, 0, 0, 1, 0, 0, 0, 1],
         }) satisfies ShirtProjectState['placements'][number],
     );
-    const skippedSeamIds = [fixture.seams.find(({ operationNumber }) => operationNumber === 90)!.id];
-    const { blob } = await makeShirtProjectDownload(fixture, source, { placements, skippedSeamIds });
+    const skippedSeamIds = [
+      fixture.seams.find(({ operationNumber }) => operationNumber === 90)!.id,
+    ];
+    const { blob } = await makeShirtProjectDownload(fixture, source, {
+      placements,
+      skippedSeamIds,
+    });
     const archive = unzipSync(new Uint8Array(await blob.arrayBuffer()));
     const project = parseShirtProject(
       JSON.parse(new TextDecoder().decode(archive['project.json'])),
@@ -179,6 +192,7 @@ it.skipIf(!originalPath)(
     );
     expect(project.pieces).toHaveLength(9);
     expect(project.seams).toHaveLength(20);
+    expect(project.panelLayout?.meshDetail).toEqual(assembly.panelLayout.meshDetail);
     expect(project.skippedSeamIds).toEqual(skippedSeamIds);
     expect(project.placements).toEqual(placements);
     expect(project.source.sha256).toBe(await sha256Hex(archive[project.source.path]!));
@@ -223,9 +237,20 @@ it.skipIf(!gradedSourcePath)(
     const { fixture, source } = await readShirtPatternSource({ file, rul });
     expect(fixture.projection.sizeToken).toBe('M');
     expect(fixture.sizeOptions).toEqual(['XS', 'S', 'M', 'L', 'XL']);
-    expect(await sha256Hex(raw)).not.toBe(fixture.sha256);
+    // The sample size retains the original geometry and its saved operations.
+    // Other sizes must use the expanded pattern, including when imported from the sample.
+    const original = await sha256Hex(raw);
+    if (original === assembly.sha256 && assembly.size === fixture.projection.sizeToken) {
+      expect(fixture.sha256).toBe(original);
+      expect(fixture.canonicalShirt).toBe(true);
+      expect(source.bytes).toEqual(raw.buffer);
+    } else {
+      expect(fixture.sha256).not.toBe(original);
+    }
     const chosen = await readShirtPatternSource({ file, rul }, 'L');
     expect(chosen.fixture.projection.sizeToken).toBe('L');
+    expect(chosen.fixture.sha256).not.toBe(original);
+    expect(await sha256Hex(new Uint8Array(chosen.source.bytes))).toBe(chosen.fixture.sha256);
     const { blob } = await makeShirtProjectDownload(chosen.fixture, chosen.source, {
       placements: chosen.fixture.pieces.map(({ pieceId, positionM, sourceCenterMm }) => ({
         pieceId,

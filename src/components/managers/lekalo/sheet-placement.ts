@@ -1,0 +1,256 @@
+import { pathOf, pointAt } from 'lib/grade-map/geom';
+import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
+import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
+import type { ShirtFixture, ShirtPoint, ShirtSide } from './fixture';
+import { pairSeamChain, type ChainStation } from './seam-chain';
+import { layerGuidePath } from './layer-guides';
+import { assemblyMounts } from './sheet-units';
+import { sheetIronMarks } from './sheet-press';
+import { sheetStitches } from './sheet-plies';
+
+type Panel = ShirtFixture['pieces'][number];
+type Pose = { x: number; y: number; angle: number; back: boolean; mirrored?: boolean };
+type Link = { id: string; peer: string; weight: number; offset: ShirtPoint; other: ShirtPoint };
+
+// Each common portion of two sewn spans supplies a registration point.
+// The material coordinates are relative to the same pivot as the 3D editor.
+function connections(fixture: ShirtFixture) {
+  const centers = new Map(fixture.pieces.map((p) => [p.pieceId, p.sourceCenterMm]));
+  const links: Link[] = [];
+  for (const seam of sheetStitches(fixture, fixture.seams)) {
+    const arcs = new Map<ShirtSide, NonNullable<ReturnType<typeof pathOf>>>();
+    function stitch(side: ShirtSide) {
+      const arc = pathOf(side.fitSewingSamples ?? side.samples, false);
+      if (!arc) return side;
+      const copy = { ...side, lengthMm: arc.total };
+      arcs.set(copy, arc);
+      return copy;
+    }
+    const chain = pairSeamChain(
+      {
+        ...seam,
+        sideA: stitch(seam.sideA),
+        sideB: stitch(seam.sideB),
+        sideATail: seam.sideATail?.map(stitch),
+        sideBTail: seam.sideBTail?.map(stitch),
+      },
+      Number.MAX_VALUE,
+    );
+    function local(a: ChainStation, b: ChainStation) {
+      const arc = arcs.get(a.side);
+      if (!arc || a.side !== b.side) return;
+      const pt = pointAt(arc, ((a.fraction + b.fraction) * arc.total) / 2);
+      const c = centers.get(a.side.pieceId)!;
+      return { x: (pt.x - c.x) / 1000, y: (pt.y - c.y) / 1000 };
+    }
+    for (let i = 1; i < chain.pairs.length; i++) {
+      const from = chain.pairs[i - 1]!,
+        to = chain.pairs[i]!;
+      const id = from.a.side.pieceId,
+        peer = from.b.side.pieceId;
+      if (id === peer || from.progress === to.progress) continue;
+      const offset = local(from.a, to.a),
+        other = local(from.b, to.b);
+      if (!offset || !other) continue;
+      const weight = (to.progress - from.progress) * Math.min(...chain.lengthsM);
+      links.push(
+        { id, peer, weight, offset, other },
+        { id: peer, peer: id, weight, offset: other, other: offset },
+      );
+    }
+  }
+  for (const { a, b } of fixture.sheetLayers?.guides ?? []) {
+    const mid = (end: typeof a) => {
+      const arc = pathOf(layerGuidePath(fixture, end), false)!;
+      const point = pointAt(arc, arc.total / 2);
+      const c = centers.get(end.pieceId)!;
+      return { x: (point.x - c.x) / 1000, y: (point.y - c.y) / 1000, length: arc.total / 1000 };
+    };
+    const offset = mid(a),
+      other = mid(b);
+    const weight = Math.min(offset.length, other.length);
+    links.push(
+      { id: a.pieceId, peer: b.pieceId, weight, offset, other },
+      { id: b.pieceId, peer: a.pieceId, weight, offset: other, other: offset },
+    );
+  }
+  return links.sort((a, b) => b.weight - a.weight);
+}
+
+function rotated({ x, y }: ShirtPoint, pose: Pose) {
+  const c = Math.cos(pose.angle),
+    s = Math.sin(pose.angle);
+  const u = pose.mirrored ?? pose.back ? -x : x;
+  return { x: c * u - s * y, y: s * u + c * y };
+}
+
+function align(link: Link, target: Pose, pose: Pose) {
+  const here = rotated(link.offset, pose),
+    there = rotated(link.other, target);
+  return { ...pose, x: target.x + there.x - here.x, y: target.y + there.y - here.y };
+}
+
+function mountedPanels(
+  fixture: ShirtFixture,
+  links: Link[],
+  arrangement: ReturnType<typeof assemblyMounts>,
+) {
+  const poses = new Map<string, Pose>();
+  const anchored = new Set<string>();
+  for (const p of fixture.pieces) {
+    const mount = arrangement.mounts.get(p.pieceId);
+    if (!mount) continue;
+    const { back, angle, height, x } = mount;
+    const top = (p.cameraMm.maxY - p.sourceCenterMm.y) / 1000;
+    const pose = { x, y: height, angle, back };
+    const delta = rotated({ x: 0, y: top }, pose);
+    poses.set(p.pieceId, { ...pose, x: x - delta.x, y: height - delta.y });
+    if (arrangement.direct.has(p.pieceId)) anchored.add(p.pieceId);
+  }
+  if (!poses.size) return poses;
+  // Extend the explicit placements through the longest common seam first.
+  // A panel without either an anchor or a path stays in the staging row.
+  for (;;) {
+    const link = links.find((l) => !poses.has(l.id) && poses.has(l.peer));
+    if (!link) break;
+    const parent = poses.get(link.peer)!;
+    poses.set(link.id, align(link, parent, parent));
+  }
+  // Minimize the in-plane seam error, with the original mount of each
+  // anchored panel weighted by its own width. This also places panels
+  // below a yoke instead of starting both at the neck.
+  const mounts = new Map(poses);
+  const widths = new Map(
+    fixture.pieces.map((p) => [p.pieceId, (p.cameraMm.maxX - p.cameraMm.minX) / 1000]),
+  );
+  const neighbours = new Map([...poses.keys()].map((id) => [id, links.filter((l) => l.id === id)]));
+  for (let pass = 0; pass < poses.size; pass++) {
+    for (const [id, pose] of poses) {
+      const m = mounts.get(id)!;
+      let total = anchored.has(id) ? widths.get(id)! : 0;
+      let x = m.x * total,
+        y = m.y * total;
+      for (const l of neighbours.get(id)!) {
+        const peer = poses.get(l.peer)!;
+        const p = align(l, peer, pose);
+        x += p.x * l.weight;
+        y += p.y * l.weight;
+        total += l.weight;
+      }
+      if (total) poses.set(id, { ...pose, x: x / total, y: y / total });
+    }
+  }
+  return poses;
+}
+
+export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
+  if (!fixture.sheetLayers) return fixture;
+  const links = connections(fixture);
+  const arrangement = assemblyMounts(fixture, links);
+  const poses = mountedPanels(fixture, links, arrangement);
+  for (const mount of fixture.sheetLayers.pocketMounts ?? []) {
+    const host = poses.get(mount.host);
+    if (!host) continue;
+    const mirrored = host.mirrored ?? host.back;
+    const at = rotated({ x: mount.offset.x / 1000, y: mount.offset.y / 1000 }, host);
+    const angle = host.angle + (mirrored ? -mount.angle : mount.angle);
+    poses.set(mount.part, {
+      x: host.x + at.x,
+      y: host.y + at.y,
+      back: host.back,
+      angle: Math.atan2(Math.sin(angle), Math.cos(angle)),
+      mirrored: mirrored !== mount.flip,
+    });
+  }
+  const hints = fixture.sheetLayers?.card?.mounts ?? [];
+  const depth = (back: boolean) =>
+    Math.max(0, ...hints.filter((h) => h.back === back).map((h) => h.depth));
+  // Only for the initial position. The pocket bag starts between lining
+  // and shell, without adding global collision constraints to either.
+  const insideOut = [PURPOSE.lining, PURPOSE.pocketing] as readonly string[];
+  const initialDepth = (p: Panel) => {
+    if (arrangement.inner.has(p.pieceId)) return 0;
+    const index = insideOut.indexOf(fixture.patternSlots?.get(p.pieceId) ?? '');
+    return index < 0 ? insideOut.length : index;
+  };
+  const sorted = [...fixture.pieces].sort((a, b) => initialDepth(a) - initialDepth(b));
+  const stacks = fixture.sheetLayers.stackedEdges ?? [];
+  for (const { upper, lower } of stacks) {
+    const u = poses.get(upper),
+      l = poses.get(lower);
+    if (!u || !l || u.angle !== l.angle || u.back !== l.back) continue;
+    const origin = arrangement.direct.has(lower) ? l : u;
+    poses.set(upper, origin);
+    poses.set(lower, origin);
+    // The local order applies only to this setup, never to the user's
+    // global layer order. Leave unrelated panels in their original order.
+    const i = sorted.findIndex((p) => p.pieceId === upper);
+    const j = sorted.findIndex((p) => p.pieceId === lower);
+    if (i < j) sorted.splice(i, 0, ...sorted.splice(j, 1));
+  }
+  // Only intersecting footprints need distinct starting planes. Count the
+  // two sides of the mannequin separately so extra sheets do not displace
+  // a sleeve by the thickness of every panel of the garment.
+  const planes = new Map<string, { pose: Pose; w: number; h: number; index: number }>();
+  const gap = 2 * SELF_GAP;
+  for (const p of sorted) {
+    const pose = poses.get(p.pieceId);
+    if (!pose) continue;
+    const box = p.cameraMm;
+    const halfX = (box.maxX - box.minX) / 2000,
+      halfY = (box.maxY - box.minY) / 2000;
+    const c = Math.abs(Math.cos(pose.angle)),
+      s = Math.abs(Math.sin(pose.angle));
+    const w = halfX * c + halfY * s,
+      h = halfX * s + halfY * c;
+    let index = 0;
+    for (const q of planes.values()) {
+      if (
+        q.pose.back === pose.back &&
+        Math.abs(q.pose.x - pose.x) <= w + q.w + gap &&
+        Math.abs(q.pose.y - pose.y) <= h + q.h + gap
+      )
+        index = Math.max(index, q.index + 1);
+    }
+    planes.set(p.pieceId, { pose, w, h, index });
+  }
+  const pieces = fixture.pieces.map((p) => {
+    const pose = poses.get(p.pieceId);
+    const clear = gap * (planes.get(p.pieceId)?.index ?? sorted.indexOf(p));
+    const [x, y, z] = p.positionM;
+    const halfWidth = (p.cameraMm.maxX - p.cameraMm.minX) / 2000;
+    const positionM: typeof p.positionM = pose
+      ? [pose.x, pose.y, (pose.back ? -1 : 1) * (depth(pose.back) + clear)]
+      : [
+          Math.sign(x) * halfWidth,
+          y,
+          Math.max(z, depth(false) + 2 * SELF_GAP * sorted.length) + clear,
+        ];
+    const rotationRad: typeof p.rotationRad = !pose
+      ? p.rotationRad
+      : pose.mirrored ?? pose.back
+        ? [0, Math.PI, -pose.angle]
+        : [0, 0, pose.angle];
+    return { ...p, positionM, rotationRad };
+  });
+  const staged = new Map(pieces.map((p) => [p.pieceId, p]));
+  const irons = sheetIronMarks(stacks, staged);
+  const sleeves = new Map(
+    [...arrangement.mounts].flatMap(([id, m]) =>
+      m.arm ? [[id, { side: m.arm, back: m.back, inner: arrangement.inner.has(id) }] as const] : [],
+    ),
+  );
+  return {
+    ...fixture,
+    pieces,
+    sheetLayers: { ...fixture.sheetLayers, irons, sleeves },
+    projection: { ...fixture.projection, pieces },
+    tableProjection: {
+      ...fixture.tableProjection,
+      pieces: fixture.tableProjection.pieces.map((p) => {
+        const { positionM, rotationRad } = staged.get(p.pieceId)!;
+        return { ...p, positionM, rotationRad };
+      }),
+    },
+  };
+}

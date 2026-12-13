@@ -8,8 +8,21 @@ import { z } from 'zod';
 import { edgeLengthSpan } from './edge-length';
 import { waistbandSchema, type Waistband } from './waistband';
 import { garmentLabelSchema, labelCorners, type GarmentLabel } from './garment-label';
-import { reinforcementLabel, reinforcementPath, reinforcementSchema, reinforcementShape, type Reinforcement } from './reinforcement';
-import { hardwareFootprint, hardwareSchema, lacingRoutes, lacingSchema, type Hardware, type Lacing } from './hardware';
+import {
+  reinforcementLabel,
+  reinforcementPath,
+  reinforcementSchema,
+  reinforcementShape,
+  type Reinforcement,
+} from './reinforcement';
+import {
+  hardwareFootprint,
+  hardwareSchema,
+  lacingRoutes,
+  lacingSchema,
+  type Hardware,
+  type Lacing,
+} from './hardware';
 import { buttonRowSchema, type ButtonRow } from './button-finishing';
 import { stitchFinishSchema, type StitchFinish } from './stitch-finish';
 import type { SeamEndTrim } from './seam-span';
@@ -17,11 +30,18 @@ import { allowanceCutSpan, allowanceStations, moveAllowanceNotch } from './seam-
 import { shirtWorkspaceIdentity, type ShirtFixture, type ShirtPoint } from './fixture';
 import { previewShirtSeamSpan, shirtConstructionFeatures } from './sewing';
 import { closestOnPolyline, signedArea } from 'lib/pattern-import/write/geom';
+import { placementSchema, type PieceHold, type PieceAction } from './piece-hold';
+import { cellMm } from './piece-mesh';
+import { ironSchema, mapIron, type Iron } from './iron';
 import { clothFoldSchema, type ClothFold } from './cloth-fold';
 import type { FoldKind } from 'lib/folds';
 import {
-  applyPointLineBindings, boundaryReferencePath, pointLineBindingsSchema,
-  type PointLineBinding, type PointLineReference, type ReferencePath,
+  applyPointLineBindings,
+  boundaryReferencePath,
+  pointLineBindingsSchema,
+  type PointLineBinding,
+  type PointLineReference,
+  type ReferencePath,
 } from './point-line-binding';
 
 export const internalCurveSamplesPerSegment = 12;
@@ -56,6 +76,10 @@ export type PatternMark = Readonly<{
   text?: string;
   stitchMm?: number;
   clothFold?: ClothFold;
+  iron?: Iron;
+  meshMm?: number;
+  skipFitting?: true;
+  hold?: PieceAction;
   foldGuide?: boolean;
   techCardFoldKey?: string;
   techCardFoldKind?: FoldKind;
@@ -67,6 +91,8 @@ export type PatternMark = Readonly<{
   edgeFraction?: number;
   notchDistance?: NotchDistance;
   offsetMm?: number;
+  /** the collar fall's offset counts from the neck seam (older marks: from the cut) */
+  offsetFrom?: 'seam';
   edges?: readonly [string, string];
   pinScope?: 'box' | 'lasso' | 'piece';
   drillDiameterMm?: number;
@@ -101,52 +127,107 @@ export function fromPieceFraction(piece: Piece, { x, y }: ShirtPoint): ShirtPoin
 export const patternMarksKey = (fixture: ShirtFixture) =>
   `lekalo:shirt-pattern-marks:1:${shirtWorkspaceIdentity(fixture)}`;
 
-export function canLinkPatternMark(mark: Pick<PatternMark, 'mode' | 'placementKind' | 'clothFold' |
-  'foldGuide' | 'reinforcement' | 'waistband' | 'buttonRow'>) {
-  return !mark.clothFold && !mark.foldGuide && !mark.reinforcement && !mark.waistband && !mark.buttonRow &&
+export function canLinkPatternMark(
+  mark: Pick<
+    PatternMark,
+    | 'mode'
+    | 'placementKind'
+    | 'clothFold'
+    | 'iron'
+    | 'meshMm'
+    | 'skipFitting'
+    | 'hold'
+    | 'foldGuide'
+    | 'reinforcement'
+    | 'waistband'
+    | 'buttonRow'
+  >,
+) {
+  return (
+    !mark.skipFitting &&
+    !mark.hold &&
+    !mark.meshMm &&
+    !mark.iron &&
+    !mark.clothFold &&
+    !mark.foldGuide &&
+    !mark.reinforcement &&
+    !mark.waistband &&
+    !mark.buttonRow &&
     (internalMarkModes.some((mode) => mode === mark.mode) ||
-      (mark.mode === 'drill' && (!mark.placementKind || ['drill', 'landmark'].includes(mark.placementKind))));
+      (mark.mode === 'drill' &&
+        (!mark.placementKind || ['drill', 'landmark'].includes(mark.placementKind))))
+  );
 }
 
 export function canReferencePatternLine(mark: PatternMark) {
-  return canLinkPatternMark(mark) && (mark.mode === 'line' || mark.mode === 'curve') && mark.points.length >= 2;
+  return (
+    canLinkPatternMark(mark) &&
+    (mark.mode === 'line' || mark.mode === 'curve') &&
+    mark.points.length >= 2
+  );
 }
 
 export function patternBindingDependsOn(
-  marks: readonly PatternMark[], sourceId: string, targetId: string, visited = new Set<string>(),
+  marks: readonly PatternMark[],
+  sourceId: string,
+  targetId: string,
+  visited = new Set<string>(),
 ): boolean {
   if (sourceId === targetId) return true;
   if (visited.has(sourceId)) return false;
   visited.add(sourceId);
-  return Boolean(marks.find(({ id }) => id === sourceId)?.pointBindings?.some(({ reference }) =>
-    reference.kind === 'mark' && patternBindingDependsOn(marks, reference.markId, targetId, visited),
-  ));
+  return Boolean(
+    marks
+      .find(({ id }) => id === sourceId)
+      ?.pointBindings?.some(
+        ({ reference }) =>
+          reference.kind === 'mark' &&
+          patternBindingDependsOn(marks, reference.markId, targetId, visited),
+      ),
+  );
 }
 
 export function patternBindingReference(
-  fixture: ShirtFixture, pieceId: string, reference: PointLineReference, visiting = new Set<string>(),
+  fixture: ShirtFixture,
+  pieceId: string,
+  reference: PointLineReference,
+  visiting = new Set<string>(),
 ): ReferencePath | undefined {
   if (reference.kind === 'boundary') return boundaryReferencePath(fixture, pieceId, reference);
   const mark = fixture.authoredPatternMarks?.find(({ id }) => id === reference.markId);
   const piece = fixture.pieces.find((piece) => piece.pieceId === pieceId);
-  if (!mark || !piece || mark.pieceId !== pieceId || !canReferencePatternLine(mark) ||
-      visiting.has(mark.id) || visiting.size >= 64) return;
+  if (
+    !mark ||
+    !piece ||
+    mark.pieceId !== pieceId ||
+    !canReferencePatternLine(mark) ||
+    visiting.has(mark.id) ||
+    visiting.size >= 64
+  )
+    return;
   const controls = patternMarkControls(fixture, mark, visiting);
   if (controls.results.some(({ geometry }) => !geometry)) return;
   const points = markPath(fixture, {
-    ...mark, pointBindings: undefined, points: controls.points.map((point) => toPieceFraction(piece, point)),
+    ...mark,
+    pointBindings: undefined,
+    points: controls.points.map((point) => toPieceFraction(piece, point)),
   });
   return { points };
 }
 
-export function patternMarkControls(fixture: ShirtFixture, mark: PatternMark, visiting = new Set<string>()) {
+export function patternMarkControls(
+  fixture: ShirtFixture,
+  mark: PatternMark,
+  visiting = new Set<string>(),
+) {
   const piece = fixture.pieces.find(({ pieceId }) => pieceId === mark.pieceId);
   const points = piece ? mark.points.map((point) => fromPieceFraction(piece, point)) : [];
   if (!mark.pointBindings?.length) return { points, results: [] };
   visiting.add(mark.id);
   try {
     return applyPointLineBindings(points, mark.pointBindings, (reference) =>
-      patternBindingReference(fixture, mark.pieceId, reference, visiting));
+      patternBindingReference(fixture, mark.pieceId, reference, visiting),
+    );
   } finally {
     visiting.delete(mark.id);
   }
@@ -154,12 +235,19 @@ export function patternMarkControls(fixture: ShirtFixture, mark: PatternMark, vi
 
 function notchAllowanceProfile(fixture: ShirtFixture, pieceId: string) {
   const width = fixture.authoredAllowances?.get(pieceId);
-  return fixture.allowanceProfiles?.get(pieceId) ??
+  return (
+    fixture.allowanceProfiles?.get(pieceId) ??
     (width !== undefined && !fixture.authoredFinishes?.has(pieceId)
-      ? { defaultMm: width, edges: [], corners: [] } : undefined);
+      ? { defaultMm: width, edges: [], corners: [] }
+      : undefined)
+  );
 }
 
-export function notchCutSpan(fixture: ShirtFixture, piece: Piece, edges: readonly [string, string]) {
+export function notchCutSpan(
+  fixture: ShirtFixture,
+  piece: Piece,
+  edges: readonly [string, string],
+) {
   const vertices = piece.contours[0].vertices;
   const source = edgeLengthSpan(vertices, ...edges)?.map(({ pointMm }) => pointMm);
   if (!source) return;
@@ -169,16 +257,25 @@ export function notchCutSpan(fixture: ShirtFixture, piece: Piece, edges: readonl
   const table = fixture.tableProjection.pieces.find(({ pieceId }) => pieceId === piece.pieceId);
   const { sewing, cut } = features.seamAllowance;
   const stations = allowanceStations(table, vertices, sewing);
-  return allowanceCutSpan(source, vertices.map(({ pointMm }) => pointMm), stations, cut,
-    profile, features.fold ?? undefined);
+  return allowanceCutSpan(
+    source,
+    vertices.map(({ pointMm }) => pointMm),
+    stations,
+    cut,
+    profile,
+    features.fold ?? undefined,
+  );
 }
 
 export function markPath(fixture: ShirtFixture, mark: PatternMark): readonly ShirtPoint[] {
   const piece = fixture.pieces.find(({ pieceId }) => pieceId === mark.pieceId);
   if (!piece) return [];
-  if (mark.reinforcement?.edge) return reinforcementPath(fixture, mark.pieceId, mark.reinforcement.edge);
+  if (mark.reinforcement?.edge)
+    return reinforcementPath(fixture, mark.pieceId, mark.reinforcement.edge);
   if (
-    (mark.mode === 'notch' || mark.mode === 'cut-fold' || mark.mode === 'topstitch-edge' ||
+    (mark.mode === 'notch' ||
+      mark.mode === 'cut-fold' ||
+      mark.mode === 'topstitch-edge' ||
       mark.waistband?.construction === 'cut-on') &&
     mark.edges
   ) {
@@ -186,19 +283,38 @@ export function markPath(fixture: ShirtFixture, mark: PatternMark): readonly Shi
     const ring = piece.contours[0].vertices;
     const start = ring.findIndex(({ vertexId }) => vertexId === from);
     const end = ring.findIndex(({ vertexId }) => vertexId === to);
-    const notchEdge = mark.mode === 'notch' && start >= 0 && end === (start + 1) % ring.length &&
-      !mark.seamTrim && mark.stitchOn === undefined;
+    const notchEdge =
+      mark.mode === 'notch' &&
+      start >= 0 &&
+      end === (start + 1) % ring.length &&
+      !mark.seamTrim &&
+      mark.stitchOn === undefined;
     const fixed = mark.mode === 'notch' ? mark.notchDistance : undefined;
-    const samples = fixed ? notchCutSpan(fixture, piece, mark.edges)
-      : notchEdge ? [ring[start]!.pointMm, ring[end]!.pointMm] : undefined;
-    const span = samples ? { samples, lengthMm: polylineLength(samples) }
-      : fixed ? undefined : previewShirtSeamSpan(fixture, {
-        pieceId: piece.pieceId, from, to, crossesOrigin: start > end, trim: mark.seamTrim,
-      }, mark.stitchOn);
+    const samples = fixed
+      ? notchCutSpan(fixture, piece, mark.edges)
+      : notchEdge
+        ? [ring[start]!.pointMm, ring[end]!.pointMm]
+        : undefined;
+    const span = samples
+      ? { samples, lengthMm: polylineLength(samples) }
+      : fixed
+        ? undefined
+        : previewShirtSeamSpan(
+            fixture,
+            {
+              pieceId: piece.pieceId,
+              from,
+              to,
+              crossesOrigin: start > end,
+              trim: mark.seamTrim,
+            },
+            mark.stitchOn,
+          );
     if (!span || span.lengthMm <= 1e-8) return [];
     if (mark.mode === 'topstitch-edge' || mark.waistband?.construction === 'cut-on') {
       const offset = mark.offsetMm ?? 3;
-      const casingRow = mark.waistband?.construction === 'cut-on' ||
+      const casingRow =
+        mark.waistband?.construction === 'cut-on' ||
         mark.stitchFinish?.groupId?.startsWith('waistband:');
       const margin = Math.min(casingRow ? 1 : offset * 1.7, span.lengthMm / 4);
       const winding = Math.sign(signedArea(ring.map(({ pointMm }) => pointMm)));
@@ -229,7 +345,9 @@ export function markPath(fixture: ShirtFixture, mark: PatternMark): readonly Shi
     if (mark.mode === 'cut-fold') return [span.samples[0]!, span.samples.at(-1)!];
     if (fixed && fixed.mm > span.lengthMm + 1e-8) return [];
     let remaining = fixed
-      ? (fixed.from === 'start' ? fixed.mm : Math.max(0, span.lengthMm - fixed.mm))
+      ? fixed.from === 'start'
+        ? fixed.mm
+        : Math.max(0, span.lengthMm - fixed.mm)
       : (mark.edgeFraction ?? 0.5) * span.lengthMm;
     for (let i = 1; i < span.samples.length; i++) {
       const a = span.samples[i - 1]!,
@@ -269,19 +387,25 @@ export function markPath(fixture: ShirtFixture, mark: PatternMark): readonly Shi
     if (mark.pinScope === 'lasso' && a) return [...points, a];
   }
   if (!a || !b) return points;
-  if ((mark.tangentFractions?.some(Boolean) || mark.incomingTangentFractions?.some(Boolean)) &&
-      ['line', 'polygon'].includes(mark.mode)) {
+  if (
+    (mark.tangentFractions?.some(Boolean) || mark.incomingTangentFractions?.some(Boolean)) &&
+    ['line', 'polygon'].includes(mark.mode)
+  ) {
     const ring = mark.mode === 'polygon' ? [...points, a] : points;
     const { minX, maxX, minY, maxY } = piece.cameraMm;
     const vector = (index: number, incoming = false) => {
-      const vectors = incoming ? mark.incomingTangentFractions ?? mark.tangentFractions : mark.tangentFractions;
+      const vectors = incoming
+        ? mark.incomingTangentFractions ?? mark.tangentFractions
+        : mark.tangentFractions;
       const t = vectors?.[index % points.length];
       return t ? { x: t.x * (maxX - minX), y: t.y * (maxY - minY) } : undefined;
     };
     const sampled = [a];
     for (let i = 1; i < ring.length; i++) {
-      const p = ring[i - 1]!, q = ring[i]!;
-      const first = vector(i - 1), last = vector(i, true);
+      const p = ring[i - 1]!,
+        q = ring[i]!;
+      const first = vector(i - 1),
+        last = vector(i, true);
       if (!first && !last) {
         sampled.push(q);
         continue;
@@ -364,9 +488,14 @@ export function markLabel(
   return display(length);
 }
 
-export function readPatternMarks(fixture: ShirtFixture): readonly PatternMark[] {
+export function readPatternMarks(
+  fixture: ShirtFixture,
+  initial: readonly unknown[] = [],
+): readonly PatternMark[] {
   try {
-    const data: unknown = JSON.parse(localStorage.getItem(patternMarksKey(fixture)) ?? '[]');
+    const stored = localStorage.getItem(patternMarksKey(fixture));
+    // An empty saved list is meaningful: the user removed all operations.
+    const data: unknown = stored === null ? initial : JSON.parse(stored);
     if (!Array.isArray(data)) return [];
     return data.filter(
       (mark): mark is PatternMark =>
@@ -391,43 +520,92 @@ export function readPatternMarks(fixture: ShirtFixture): readonly PatternMark[] 
         mark.points.every(
           (point: ShirtPoint) => point && Number.isFinite(point.x) && Number.isFinite(point.y),
         ) &&
+        (mark.hold === undefined ||
+          (mark.mode === 'line' &&
+            mark.guideline === true &&
+            placementSchema.safeParse(mark.hold).success &&
+            fixture.pieces.some((piece) => piece.pieceId === mark.pieceId))) &&
+        (mark.skipFitting === undefined ||
+          (mark.skipFitting === true &&
+            mark.mode === 'line' &&
+            mark.guideline === true &&
+            !mark.points.length &&
+            !mark.hold &&
+            !mark.meshMm &&
+            !mark.iron &&
+            !mark.clothFold)) &&
+        (mark.meshMm === undefined ||
+          (mark.mode === 'line' &&
+            mark.guideline === true &&
+            cellMm.safeParse(mark.meshMm).success &&
+            fixture.pieces.some((piece) => piece.pieceId === mark.pieceId))) &&
+        (mark.iron === undefined ||
+          (mark.mode === 'line' &&
+            mark.guideline === true &&
+            ironSchema.safeParse(mark.iron).success &&
+            mark.iron.upper.pieceId === mark.pieceId &&
+            fixture.pieces.some((piece) => piece.pieceId === mark.iron.lower.pieceId))) &&
         (mark.clothFold === undefined ||
-          ((mark.mode === 'line' || mark.mode === 'curve') && clothFoldSchema.safeParse(mark.clothFold).success)) &&
-        (mark.foldGuide === undefined || (mark.mode === 'line' && typeof mark.foldGuide === 'boolean')) &&
+          ((mark.mode === 'line' || mark.mode === 'curve') &&
+            clothFoldSchema.safeParse(mark.clothFold).success)) &&
+        (mark.foldGuide === undefined ||
+          (mark.mode === 'line' && typeof mark.foldGuide === 'boolean')) &&
         (mark.techCardFoldKey === undefined ||
           (typeof mark.techCardFoldKey === 'string' && mark.techCardFoldKey.trim().length > 0)) &&
         (mark.techCardFoldKind === undefined ||
           ['inward', 'outward', 'pleat', 'pleat_l', 'pleat_r'].includes(mark.techCardFoldKind)) &&
         (mark.text === undefined || typeof mark.text === 'string') &&
-        (mark.guideline === undefined || (mark.mode === 'line' && typeof mark.guideline === 'boolean')) &&
-        (mark.beginsOnEdge === undefined || (typeof mark.beginsOnEdge === 'boolean' &&
-          (mark.mode === 'line' || (mark.mode === 'drill' && mark.placementKind === 'landmark')))) &&
-        (mark.notchDistance === undefined || (mark.mode === 'notch' && Array.isArray(mark.edges) &&
-          mark.edges.length === 2 && mark.edges.every((edge: unknown) => typeof edge === 'string') &&
-          mark.edges[0] !== mark.edges[1] && notchDistanceSchema.safeParse(mark.notchDistance).success)) &&
-        (mark.pointBindings === undefined || (canLinkPatternMark(mark) &&
-          pointLineBindingsSchema.safeParse(mark.pointBindings).success &&
-          mark.pointBindings.every(({ index }: PointLineBinding) => index < mark.points.length))) &&
+        (mark.guideline === undefined ||
+          (mark.mode === 'line' && typeof mark.guideline === 'boolean')) &&
+        (mark.beginsOnEdge === undefined ||
+          (typeof mark.beginsOnEdge === 'boolean' &&
+            (mark.mode === 'line' ||
+              (mark.mode === 'drill' && mark.placementKind === 'landmark')))) &&
+        (mark.notchDistance === undefined ||
+          (mark.mode === 'notch' &&
+            Array.isArray(mark.edges) &&
+            mark.edges.length === 2 &&
+            mark.edges.every((edge: unknown) => typeof edge === 'string') &&
+            mark.edges[0] !== mark.edges[1] &&
+            notchDistanceSchema.safeParse(mark.notchDistance).success)) &&
+        (mark.pointBindings === undefined ||
+          (canLinkPatternMark(mark) &&
+            pointLineBindingsSchema.safeParse(mark.pointBindings).success &&
+            mark.pointBindings.every(
+              ({ index }: PointLineBinding) => index < mark.points.length,
+            ))) &&
         (mark.mode !== 'hardware' || hardwareSchema.safeParse(mark.hardware).success) &&
         (mark.waistband === undefined || waistbandSchema.safeParse(mark.waistband).success) &&
-        (mark.reinforcement === undefined || reinforcementSchema.safeParse(mark.reinforcement).success) &&
+        (mark.reinforcement === undefined ||
+          reinforcementSchema.safeParse(mark.reinforcement).success) &&
         (mark.mode !== 'label' || garmentLabelSchema.safeParse(mark.garmentLabel).success) &&
         (mark.mode !== 'lacing' || lacingSchema.safeParse(mark.lacing).success) &&
         (mark.buttonRow === undefined || buttonRowSchema.safeParse(mark.buttonRow).success) &&
         (mark.placementKind === undefined ||
-          (mark.mode === 'drill' && ['drill', 'landmark', 'button', 'buttonhole'].includes(mark.placementKind))) &&
+          (mark.mode === 'drill' &&
+            ['drill', 'landmark', 'button', 'buttonhole'].includes(mark.placementKind))) &&
         (mark.placementSizeMm === undefined ||
-          (Number.isFinite(mark.placementSizeMm) && mark.placementSizeMm >= 1 && mark.placementSizeMm <= 100)) &&
+          (Number.isFinite(mark.placementSizeMm) &&
+            mark.placementSizeMm >= 1 &&
+            mark.placementSizeMm <= 100)) &&
         (mark.drillDiameterMm === undefined ||
           (mark.mode === 'drill' && mark.drillDiameterMm > 0 && mark.drillDiameterMm <= 50)) &&
         (mark.pinScope === undefined ||
           (mark.mode === 'pin' && ['box', 'lasso', 'piece'].includes(mark.pinScope))) &&
         (mark.edgeFraction === undefined || (mark.edgeFraction >= 0 && mark.edgeFraction <= 1)) &&
         (mark.offsetMm === undefined || (mark.offsetMm >= 0.5 && mark.offsetMm <= 130)) &&
-        [mark.tangentFractions, mark.incomingTangentFractions].every((vectors) =>
-          vectors === undefined || (Array.isArray(vectors) && vectors.length <= mark.points.length &&
-            vectors.every((p: ShirtPoint | null) => p === null || (p && Number.isFinite(p.x) && Number.isFinite(p.y))))) &&
-        (mark.stitchFinish === undefined || (mark.stitchMm && stitchFinishSchema.safeParse(mark.stitchFinish).success)) &&
+        [mark.tangentFractions, mark.incomingTangentFractions].every(
+          (vectors) =>
+            vectors === undefined ||
+            (Array.isArray(vectors) &&
+              vectors.length <= mark.points.length &&
+              vectors.every(
+                (p: ShirtPoint | null) =>
+                  p === null || (p && Number.isFinite(p.x) && Number.isFinite(p.y)),
+              )),
+        ) &&
+        (mark.stitchFinish === undefined ||
+          (mark.stitchMm && stitchFinishSchema.safeParse(mark.stitchFinish).success)) &&
         (mark.stitchMm === undefined ||
           ((mark.mode === 'topstitch-edge' ||
             internalMarkModes.some((mode) => mode === mark.mode)) &&
@@ -444,10 +622,35 @@ export function applyShirtDrawnMarks(
   fixture: ShirtFixture,
   marks: readonly PatternMark[],
 ): ShirtFixture {
-  if (marks.length) fixture = { ...fixture, authoredPatternMarks: marks };
+  if (marks.length || fixture.authoredPatternMarks?.length)
+    fixture = { ...fixture, authoredPatternMarks: marks };
+  if (fixture.pieceHolds || marks.some((m) => m.hold)) {
+    const holds = new Map<string, PieceHold>();
+    for (const { pieceId, hold } of marks)
+      if (hold) holds.set(pieceId, { ...holds.get(pieceId), ...hold });
+    fixture = { ...fixture, pieceHolds: holds.size ? Object.fromEntries(holds) : undefined };
+  }
+  if (fixture.meshByPiece?.size || marks.some((m) => m.meshMm !== undefined)) {
+    const meshByPiece = new Map<string, number>();
+    for (const mark of marks)
+      if (mark.meshMm !== undefined) meshByPiece.set(mark.pieceId, mark.meshMm);
+    fixture = { ...fixture, meshByPiece };
+  }
+  if (fixture.layerPresses?.length || marks.some((mark) => mark.iron)) {
+    const pieces = new Map(fixture.pieces.map((piece) => [piece.pieceId, piece]));
+    const layerPresses = marks.flatMap(({ id, iron }) => {
+      if (!iron || !pieces.has(iron.upper.pieceId) || !pieces.has(iron.lower.pieceId)) return [];
+      return [{ id, ...mapIron(iron, (key, p) => fromPieceFraction(pieces.get(key)!, p)) }];
+    });
+    fixture = { ...fixture, layerPresses };
+  }
   const drawings = marks.filter(
     ({ mode, guideline }) =>
-      !guideline && (mode === 'topstitch-edge' || mode === 'hardware' || mode === 'lacing' || mode === 'label' ||
+      !guideline &&
+      (mode === 'topstitch-edge' ||
+        mode === 'hardware' ||
+        mode === 'lacing' ||
+        mode === 'label' ||
         [...internalMarkModes, ...constructionMarkModes].some((drawing) => mode === drawing)),
   );
   const authoredPins = marks
@@ -473,10 +676,23 @@ export function applyShirtDrawnMarks(
       const label = mark.garmentLabel;
       pieceFeatures.set(key, {
         ...features,
-        internal: label.kind === 'Hang tag' ? features.internal : [...features.internal, {
-          ...author, kind: 'internal', label: label.kind, pts: labelCorners(label, a), closed: true,
-        }],
-        pointMarks: label.kind === 'Hang tag' ? [...(features.pointMarks ?? []), { kind: 'point-only', at: a }] : features.pointMarks,
+        internal:
+          label.kind === 'Hang tag'
+            ? features.internal
+            : [
+                ...features.internal,
+                {
+                  ...author,
+                  kind: 'internal',
+                  label: label.kind,
+                  pts: labelCorners(label, a),
+                  closed: true,
+                },
+              ],
+        pointMarks:
+          label.kind === 'Hang tag'
+            ? [...(features.pointMarks ?? []), { kind: 'point-only', at: a }]
+            : features.pointMarks,
         textMarks: [...(features.textMarks ?? []), { at: a, text: label.words || label.kind }],
       });
       continue;
@@ -485,22 +701,42 @@ export function applyShirtDrawnMarks(
       try {
         const outline = reinforcementShape(fixture, mark.pieceId, mark.reinforcement, pts);
         pieceFeatures.set(key, {
-          ...features, internal: [...features.internal, {
-            ...author, kind: 'internal', label: reinforcementLabel(mark.reinforcement), pts: outline, closed: true,
-          }],
+          ...features,
+          internal: [
+            ...features.internal,
+            {
+              ...author,
+              kind: 'internal',
+              label: reinforcementLabel(mark.reinforcement),
+              pts: outline,
+              closed: true,
+            },
+          ],
         });
-      } catch { /* Leave unresolved marks in the project for correction. */ }
+      } catch {
+        /* Leave unresolved marks in the project for correction. */
+      }
       continue;
     }
     if (mark.mode === 'hardware' && a && mark.hardware) {
       const item = mark.hardware;
       pieceFeatures.set(key, {
         ...features,
-        internal: [...features.internal, {
-          ...author, kind: 'internal', label: item.kind, pts: hardwareFootprint(item, a), closed: true,
-        }],
+        internal: [
+          ...features.internal,
+          {
+            ...author,
+            kind: 'internal',
+            label: item.kind,
+            pts: hardwareFootprint(item, a),
+            closed: true,
+          },
+        ],
         pointMarks: [...(features.pointMarks ?? []), { kind: 'point-only', at: a }],
-        textMarks: [...(features.textMarks ?? []), { at: a, text: item.kind + ' ' + item.sizeMm + ' mm' }],
+        textMarks: [
+          ...(features.textMarks ?? []),
+          { at: a, text: item.kind + ' ' + item.sizeMm + ' mm' },
+        ],
       });
       continue;
     }
@@ -511,16 +747,29 @@ export function applyShirtDrawnMarks(
         for (const [index, target] of [lacing.a, lacing.b].entries()) {
           const panel = fixture.pieces.find(({ pieceId }) => pieceId === target.pieceId);
           if (!panel) continue;
-          const featureKey = patternImportDxfPhaseECadTablePieceKeyV1(panel.pieceId, panel.pieceLineKey);
+          const featureKey = patternImportDxfPhaseECadTablePieceKeyV1(
+            panel.pieceId,
+            panel.pieceLineKey,
+          );
           const data = pieceFeatures.get(featureKey);
-          if (data) pieceFeatures.set(featureKey, {
-            ...data,
-            drills: [...data.drills, ...routes[index]!.map((at) => ({
-              ...author, kind: 'drill' as const, form: 'circle' as const, at, sizeMm: lacing.diameterMm,
-            }))],
-          });
+          if (data)
+            pieceFeatures.set(featureKey, {
+              ...data,
+              drills: [
+                ...data.drills,
+                ...routes[index]!.map((at) => ({
+                  ...author,
+                  kind: 'drill' as const,
+                  form: 'circle' as const,
+                  at,
+                  sizeMm: lacing.diameterMm,
+                })),
+              ],
+            });
         }
-      } catch { /* A missing edge remains available to Check and can be removed. */ }
+      } catch {
+        /* A missing edge remains available to Check and can be removed. */
+      }
       continue;
     }
     if (mark.mode === 'drill' && a && mark.placementKind && mark.placementKind !== 'drill') {
@@ -534,11 +783,16 @@ export function applyShirtDrawnMarks(
     if (mark.mode === 'drill' && a) {
       pieceFeatures.set(key, {
         ...features,
-        drills: [...features.drills, {
-          ...author, kind: 'drill', at: a,
-          form: mark.drillDiameterMm ? 'circle' : 'point',
-          sizeMm: mark.drillDiameterMm,
-        }],
+        drills: [
+          ...features.drills,
+          {
+            ...author,
+            kind: 'drill',
+            at: a,
+            form: mark.drillDiameterMm ? 'circle' : 'point',
+            sizeMm: mark.drillDiameterMm,
+          },
+        ],
       });
       continue;
     }
@@ -566,7 +820,11 @@ export function applyShirtDrawnMarks(
     }
     if (mark.mode === 'notch') {
       const notch = {
-        ...author, kind: 'notch' as const, at: a, seg: [a, b] as [ShirtPoint, ShirtPoint], markId: mark.id,
+        ...author,
+        kind: 'notch' as const,
+        at: a,
+        seg: [a, b] as [ShirtPoint, ShirtPoint],
+        markId: mark.id,
         depthMm: Math.hypot(b.x - a.x, b.y - a.y),
       };
       const hasAllowance = mark.notchDistance
@@ -608,8 +866,22 @@ export function applyShirtDrawnMarks(
       ],
     });
   }
-  const stitchedSeams = new Set(marks.flatMap(({ stitchFinish }) => stitchFinish?.seamId ? [stitchFinish.seamId] : []));
-  const seams = stitchedSeams.size ? fixture.seams.map((seam) => seam.finish || !stitchedSeams.has(seam.id) ? seam :
-    { ...seam, finish: { kind: 'plain-to-one-side', allowances: 'keep' } as const }) : fixture.seams;
-  return { ...fixture, seams, pieceFeatures, authoredTopstitches, authoredPins, authoredPatternMarks: marks };
+  const stitchedSeams = new Set(
+    marks.flatMap(({ stitchFinish }) => (stitchFinish?.seamId ? [stitchFinish.seamId] : [])),
+  );
+  const seams = stitchedSeams.size
+    ? fixture.seams.map((seam) =>
+        seam.finish || !stitchedSeams.has(seam.id)
+          ? seam
+          : { ...seam, finish: { kind: 'plain-to-one-side', allowances: 'keep' } as const },
+      )
+    : fixture.seams;
+  return {
+    ...fixture,
+    seams,
+    pieceFeatures,
+    authoredTopstitches,
+    authoredPins,
+    authoredPatternMarks: marks,
+  };
 }

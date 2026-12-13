@@ -1,4 +1,10 @@
-import { allowancePressSchema, sectionEaseSchema, type AllowancePress, type SectionEase } from './seam-pressing';
+import { pathOf } from 'lib/grade-map/geom';
+import {
+  allowancePressSchema,
+  sectionEaseSchema,
+  type AllowancePress,
+  type SectionEase,
+} from './seam-pressing';
 import { seamWalkRange, trimSeamSamples, type SeamEndTrim } from './seam-span';
 import { zipperSchema, type Zipper } from './zipper';
 import { seamFinishSchema, type SeamFinish } from './seam-finish';
@@ -12,8 +18,8 @@ import {
 } from './fixture';
 import { seamChains } from './seam-chain';
 import assembly from './assembly.json';
-import { measuredYokeSeam } from './seam-course-measurements';
-import { draftMWorkspaceSha256 } from './shirt-m-notch-data';
+import { measuredFoldedSeam } from './seam-course-measurements';
+import { restoredOperationOrder } from './shirt-m-notch-migration';
 
 export type ShirtSeamSpan = Readonly<{
   pieceId: string;
@@ -73,14 +79,22 @@ export function shirtStitchingContour(fixture: ShirtFixture, pieceId: string) {
 }
 
 export function shirtHasUnverifiedStitchContour(fixture: ShirtFixture, pieceId: string) {
-  return fixture.unverifiedStitchContours.has(pieceId) &&
-    !fixture.allowanceProfiles?.has(pieceId) && !shirtStitchingContour(fixture, pieceId);
+  return (
+    fixture.unverifiedStitchContours.has(pieceId) &&
+    !fixture.allowanceProfiles?.has(pieceId) &&
+    !shirtStitchingContour(fixture, pieceId)
+  );
 }
 
 export function shirtUnverifiedStitchPieces(fixture: ShirtFixture, seam: ShirtSeam) {
   if (!fixture.unverifiedStitchContours.size) return [];
-  return [...new Set(seamChains(seam).flat().map(({ pieceId }) => pieceId))]
-    .filter((pieceId) => shirtHasUnverifiedStitchContour(fixture, pieceId));
+  return [
+    ...new Set(
+      seamChains(seam)
+        .flat()
+        .map(({ pieceId }) => pieceId),
+    ),
+  ].filter((pieceId) => shirtHasUnverifiedStitchContour(fixture, pieceId));
 }
 
 export function shirtGeneratedCut(fixture: ShirtFixture, pieceId: string) {
@@ -93,7 +107,9 @@ export function shirtGeneratedCut(fixture: ShirtFixture, pieceId: string) {
 }
 
 export function proportionalSewingContour(
-  fixture: ShirtFixture, pieceId: string, stitchOn: 'sewing' | 'cut',
+  fixture: ShirtFixture,
+  pieceId: string,
+  stitchOn: 'sewing' | 'cut',
 ) {
   const sewing = stitchOn === 'sewing' ? shirtStitchingContour(fixture, pieceId) : undefined;
   return sewing ?? shirtGeneratedCut(fixture, pieceId);
@@ -122,8 +138,11 @@ export function resolveSide(fixture: ShirtFixture, span: ShirtSeamSpan): ShirtSi
   const vertices = span.crossesOrigin
     ? [...contour.vertices.slice(first), ...contour.vertices.slice(0, last + 1)]
     : contour.vertices.slice(first, last + 1);
-  if (span.trim && (span.trim.length !== 2 ||
-      span.trim.some((fraction) => !Number.isFinite(fraction) || fraction < 0 || fraction >= 1)))
+  if (
+    span.trim &&
+    (span.trim.length !== 2 ||
+      span.trim.some((fraction) => !Number.isFinite(fraction) || fraction < 0 || fraction >= 1))
+  )
     throw new Error('Invalid seam endpoints.');
   const [start, end] = seamWalkRange(contour.vertices, first, vertices.length - 1, span.trim);
   const lengthMm = (end - start) * piece.total;
@@ -134,7 +153,10 @@ export function resolveSide(fixture: ShirtFixture, span: ShirtSeamSpan): ShirtSi
     range: [start, end],
     lengthMm,
     vertexIds: vertices.map(({ vertexId }) => vertexId),
-    samples: trimSeamSamples(vertices.map(({ pointMm }) => pointMm), span.trim),
+    samples: trimSeamSamples(
+      vertices.map(({ pointMm }) => pointMm),
+      span.trim,
+    ),
     trim: span.trim,
     crossesOrigin: span.trim && span.crossesOrigin ? true : undefined,
     walkBackward: span.walkBackward,
@@ -147,8 +169,9 @@ export function previewShirtStitchingSide(
   stitchOn: 'sewing' | 'cut' = 'cut',
   proportional?: true,
 ): ShirtSide | undefined {
-  const sewingContour =
-    proportional ? proportionalSewingContour(fixture, side.pieceId, stitchOn) : stitchOn === 'sewing'
+  const sewingContour = proportional
+    ? proportionalSewingContour(fixture, side.pieceId, stitchOn)
+    : stitchOn === 'sewing'
       ? shirtStitchingContour(fixture, side.pieceId)
       : shirtGeneratedCut(fixture, side.pieceId);
   if (!sewingContour) return side;
@@ -160,26 +183,44 @@ export function previewShirtStitchingSide(
   }
 }
 
+// Proportional spacing controls stitching. Review a copy with the exact
+// saved paths and their notches, without changing how the seam is sewn.
+export function seamForNotchReview(seam: ShirtSeam): ShirtSeam {
+  const exact =
+    seam.proportional &&
+    seam.stitchOn === 'sewing' &&
+    seamChains(seam).every((chain) => chain.every((side) => side.fitSewingSamples?.length));
+  return { ...seam, proportional: exact ? undefined : seam.proportional, notchSections: true };
+}
+
 function resolveShirtSeamReview(fixture: ShirtFixture, seam: ShirtSeam, sewingContourOnly = false) {
   const [a, b] = seamChains(seam);
   let measurable = true;
   const proportional = sewingContourOnly ? undefined : seam.proportional;
   const stitchOn = proportional ? seam.stitchOn ?? 'sewing' : 'sewing';
   const onSewingLine = (side: ShirtSide) => {
+    // A selected cut span is only a handle for an imported stitching
+    // path. Projecting it a second time can move either endpoint.
+    if (seam.stitchOn === 'sewing' && side.fitSewingSamples) {
+      const path = pathOf(side.fitSewingSamples, false);
+      if (path) return { ...side, samples: side.fitSewingSamples, lengthMm: path.total };
+      measurable = false;
+      return side;
+    }
     const mapped = previewShirtStitchingSide(fixture, side, stitchOn, proportional);
     if (!mapped) measurable = false;
     return mapped ?? side;
   };
   const left = a.map(onSewingLine);
   const right = b.map(onSewingLine);
-  const yoke = measuredYokeSeam(fixture, seam);
-  if (yoke && left.length === 1 && right.length === 1) {
-    left[0] = { ...left[0]!, lengthMm: yoke.lengths[0] };
-    right[0] = { ...right[0]!, lengthMm: yoke.lengths[1] };
-    if (sewingContourOnly && yoke.backing) {
-      const backing = yoke.backing.side === 0 ? left : right;
+  const folded = measuredFoldedSeam(fixture, seam);
+  if (folded && left.length === 1 && right.length === 1) {
+    left[0] = { ...left[0]!, lengthMm: folded.lengths[0] };
+    right[0] = { ...right[0]!, lengthMm: folded.lengths[1] };
+    if (sewingContourOnly && folded.backing) {
+      const backing = folded.backing.side === 0 ? left : right;
       const source = backing[0]!;
-      backing.splice(0, 1, ...yoke.backing.runs.map((run) => ({ ...source, ...run })));
+      backing.splice(0, 1, ...folded.backing.runs.map((run) => ({ ...source, ...run })));
     }
     measurable = true;
   }
@@ -232,13 +273,16 @@ export function seamSpansOverlap(
   );
 }
 
-
 function rebaseShirtArmholeEdit(base: ShirtSeam, edit: ShirtCustomSeam): ShirtCustomSeam {
   const prior = assembly.seams.find(({ id }) => id === edit.id)?.previousSleeveSpans;
   const { pieceId, contourId } = base.sideA;
-  if (edit.a.pieceId !== pieceId || !prior?.some(([from, to]) =>
-    edit.a.from === `${contourId}:${from}` && edit.a.to === `${contourId}:${to}`,
-  )) return edit;
+  if (
+    edit.a.pieceId !== pieceId ||
+    !prior?.some(
+      ([from, to]) => edit.a.from === `${contourId}:${from}` && edit.a.to === `${contourId}:${to}`,
+    )
+  )
+    return edit;
   // A saved override records direction relative to the old cap flank.
   return {
     ...edit,
@@ -246,31 +290,6 @@ function rebaseShirtArmholeEdit(base: ShirtSeam, edit: ShirtCustomSeam): ShirtCu
     direction: edit.direction === 'same' ? 'reversed' : 'same',
     notchSections: edit.notchSections ?? base.notchSections,
   };
-}
-
-// A previous cap repair wrote operation numbers onto only the six repaired
-// seams. Restore the original implicit sequence for that exact saved draft.
-function restoreDraftMAssemblyOrder(fixture: ShirtFixture, seams: readonly ShirtCustomSeam[]) {
-  if (fixture.sha256 !== draftMWorkspaceSha256) return seams;
-  const draftOrder = [
-    '028107cc-f8a1-4aae-ac90-38c547d09075', 'd5d4c33a-caeb-4680-aebe-25f5fa3fd21f',
-    '2f76f9c5-6fa8-43a0-bdc3-14e9a03a5163', 'abc7c21f-1971-4a64-837e-301efba02c76',
-    '4317f422-6088-494d-958c-d7166f62200a', 'f2d70efe-92c0-4a5c-a65e-0dc64b284075',
-    '727cde2d-6c20-4f25-8193-7db80165a269', '4398f9f2-009c-433b-aff9-51c3a3b9f71f',
-    '6de91ca4-19af-493f-9262-b422b0e29de6', 'd5dd473c-777d-4a90-b86e-46a6dcb7f21a',
-    '5f6d62a8-f4b5-4eb5-831f-d5fb3afd9532', '0afe4f03-823a-4fa2-aa09-3464fd3f0a0c',
-    '3dcda38c-a2e9-4c96-9eec-456323c2a139', '86902f2f-b3e6-4f53-b62a-eac2c9610e83',
-    'ee4f5701-883b-4b48-8055-bc99085bc8a1', 'c32a70ac-2ff2-421a-93ae-06578171a199',
-    'a6db1ab1-5c54-4d6c-a68f-3456d1a9541d', '4c4a0d97-bdf0-4c86-ac98-b14b4cc5a60b',
-    '3b8d0953-99c1-4f45-b4d2-ecdc03f32033', '6d72987b-94ba-426a-9673-9958dce22af0',
-  ];
-  if (seams.length !== draftOrder.length || seams.some(({ id }, index) => id !== draftOrder[index])) return seams;
-  const numbers = seams.flatMap(({ operationNumber }) => operationNumber ?? []).join(',');
-  const known = ['100,110,120', '140,150,160', '100,110,120,230,240,250', '260,270,280,140,150,160'];
-  if (!known.includes(numbers) ||
-      seams.some(({ operationNumber }, i) => operationNumber !== undefined &&
-        (i < 9 || i === 12 || i > 15))) return seams;
-  return seams.map((seam) => seam.operationNumber === undefined ? seam : { ...seam, operationNumber: undefined });
 }
 
 export function applyShirtCustomSeams(
@@ -302,17 +321,23 @@ export function applyShirtCustomSeams(
   });
   if (!custom.length && !layers.length) return fixture;
   const seams = [...fixture.seams];
-  const ordered = restoreDraftMAssemblyOrder(fixture, custom);
-  let latestOperation = Math.max(0, ...seams.map(({ operationNumber }) => operationNumber),
-    ...ordered.map(({ operationNumber }) => operationNumber ?? 0));
+  const ordered = restoredOperationOrder(fixture, custom);
+  let latestOperation = Math.max(
+    0,
+    ...seams.map(({ operationNumber }) => operationNumber),
+    ...ordered.map(({ operationNumber }) => operationNumber ?? 0),
+  );
   for (const seam of [...ordered, ...layers]) {
     if (
       !seam.id ||
       !seam.name.trim() ||
-      (seam.operationNumber !== undefined && (!Number.isSafeInteger(seam.operationNumber) || seam.operationNumber <= 0)) ||
+      (seam.operationNumber !== undefined &&
+        (!Number.isSafeInteger(seam.operationNumber) || seam.operationNumber <= 0)) ||
       (seam.direction !== 'same' && seam.direction !== 'reversed') ||
-      (seam.plannedRatio !== undefined && (!Number.isFinite(seam.plannedRatio) || seam.plannedRatio <= 0)) ||
-      (seam.allowancePress !== undefined && !allowancePressSchema.safeParse(seam.allowancePress).success) ||
+      (seam.plannedRatio !== undefined &&
+        (!Number.isFinite(seam.plannedRatio) || seam.plannedRatio <= 0)) ||
+      (seam.allowancePress !== undefined &&
+        !allowancePressSchema.safeParse(seam.allowancePress).success) ||
       (seam.sectionEase !== undefined && !sectionEaseSchema.safeParse(seam.sectionEase).success) ||
       (seam.stitchOn !== undefined && seam.stitchOn !== 'sewing' && seam.stitchOn !== 'cut')
     )
@@ -345,9 +370,13 @@ export function applyShirtCustomSeams(
       continue;
     }
     const base = seam.replaceBaseSpans ? fixture.seams[baseIndex] : undefined;
-    if (seam.replaceBaseSpans && (!base || base.sideA.pieceId !== seam.a.pieceId || base.sideB.pieceId !== seam.b.pieceId))
+    if (
+      seam.replaceBaseSpans &&
+      (!base || base.sideA.pieceId !== seam.a.pieceId || base.sideB.pieceId !== seam.b.pieceId)
+    )
       throw new Error('The original seam pieces could not be verified.');
-    if (!base && seams.some(({ id }) => id === seam.id)) throw new Error('Choose a unique seam ID.');
+    if (!base && seams.some(({ id }) => id === seam.id))
+      throw new Error('Choose a unique seam ID.');
     const sideA = resolveSide(fixture, seam.a);
     const sideB = resolveSide(fixture, seam.b);
     const sideATail = seam.aTail?.map((span) => resolveSide(fixture, span));
@@ -365,7 +394,7 @@ export function applyShirtCustomSeams(
       proportional: seam.proportional,
       skipFoldMirror: seam.skipFoldMirror,
       plannedRatio: seam.plannedRatio,
-        equalLength: seam.equalLength,
+      equalLength: seam.equalLength,
       finish: seam.finish,
       zipper: seam.zipper,
       pressFlat: seam.pressFlat,
@@ -388,7 +417,7 @@ export function readShirtCustomSeams(fixture: ShirtFixture): readonly ShirtCusto
     const value: unknown = JSON.parse(localStorage.getItem(shirtSeamStorageKey(fixture)) ?? '[]');
     if (!Array.isArray(value)) return [];
     applyShirtCustomSeams(fixture, value);
-    if (!fixture.canonicalShirt) return restoreDraftMAssemblyOrder(fixture, value);
+    if (!fixture.canonicalShirt) return restoredOperationOrder(fixture, value);
     return (value as ShirtCustomSeam[]).map((edit) => {
       const base = edit.preserveBaseGeometry && fixture.seams.find(({ id }) => id === edit.id);
       return base ? rebaseShirtArmholeEdit(base, edit) : edit;

@@ -1,17 +1,26 @@
 import { sampleAlong } from 'lib/pattern-import/semantics/geom';
-import { fashionCraftAttachment, locateFashionCraftAttachment, type FashionCraftAttachment } from './fashioncraft-attachment';
+import {
+  fashionCraftAttachment,
+  locateFashionCraftAttachment,
+  type FashionCraftAttachment,
+} from './fashioncraft-attachment';
 import { EDGE_FINISH_STITCH_COLOR } from './edge-treatment-geometry';
 import type { FashionCraftInput } from './fashioncraft-input';
 import type { ShirtFixture } from './fixture';
-import { authoredFlatStitch, edgeFlatStitch, type FlatStitch, type FlatStitchRange } from './flat-stitch-notation';
+import { authoredFlatStitch, edgeFlatStitch, type FlatStitch } from './flat-stitch-notation';
+import { threadOnInside, type ProjectedStitchRange } from './display-stitches';
 
 export function prepareTopstitches(fixture: ShirtFixture, input: FashionCraftInput) {
   const anchors: FashionCraftAttachment[] = [];
   const colors: number[] = [];
-  const ranges: FlatStitchRange[] = [];
-  function record(first: number, stitch: FlatStitch) {
+  const ranges: ProjectedStitchRange[] = [];
+  function record(
+    first: number,
+    stitch: FlatStitch,
+    face: Pick<ProjectedStitchRange, 'inside' | 'edge'>,
+  ) {
     const segmentCount = (anchors.length - first) / 2;
-    if (segmentCount) ranges.push({ segmentOffset: first / 2, segmentCount, stitch });
+    if (segmentCount) ranges.push({ segmentOffset: first / 2, segmentCount, stitch, ...face });
   }
   for (const { pieceId, points, stitchMm, finish } of fixture.authoredTopstitches ?? []) {
     const first = anchors.length;
@@ -33,11 +42,13 @@ export function prepareTopstitches(fixture: ShirtFixture, input: FashionCraftInp
       );
       colors.push(color, color);
     }
-    record(first, authoredFlatStitch(finish));
+    record(first, authoredFlatStitch(finish), { inside: threadOnInside(finish) });
   }
   const edgeStitches = [...(fixture.authoredEdgeStitches ?? [])];
-  const edgeSegments = edgeStitches.reduce((sum, [, strokes]) =>
-    sum + strokes.reduce((count, { points }) => count + points.length - 1, 0), 0);
+  const edgeSegments = edgeStitches.reduce(
+    (sum, [, strokes]) => sum + strokes.reduce((count, { points }) => count + points.length - 1, 0),
+    0,
+  );
   // Very large projects retain full DXF detail while sampling the fitted decoration.
   const stride = Math.max(1, Math.ceil(edgeSegments / 8000));
   const edgeColor = Number.parseInt(EDGE_FINISH_STITCH_COLOR.slice(1), 16);
@@ -57,7 +68,7 @@ export function prepareTopstitches(fixture: ShirtFixture, input: FashionCraftInp
         anchors.push(start, end);
         colors.push(edgeColor, edgeColor);
       }
-      record(first, edgeFlatStitch(kind));
+      record(first, edgeFlatStitch(kind), { edge: true });
     }
   }
   return { anchors, colors: Uint32Array.from(colors), ranges };
@@ -67,16 +78,27 @@ export function projectTopstitches(
   anchors: readonly FashionCraftAttachment[],
   positions: Float32Array,
   normalAt: (vertex: number, axis: number) => number,
+  sides?: Int8Array,
+  edgeNormals?: Float32Array,
+  edgeStart = 0,
 ) {
   const buffer = new Float32Array(anchors.length * 3);
   anchors.forEach(({ vertices, weights }, index) => {
+    const side = sides?.[index] ?? 1;
+    const offset = 0.0004 * side;
+    const segment = Math.floor(index / 2);
+    const matching = segment >= edgeStart && edgeNormals && segment * 3 < edgeNormals.length;
     for (let axis = 0; axis < 3; axis++)
-      buffer[index * 3 + axis] = vertices.reduce(
-        (sum, vertex, corner) =>
-          sum +
-          weights[corner]! * (positions[vertex * 3 + axis]! + 0.0004 * normalAt(vertex, axis)),
-        0,
-      );
+      buffer[index * 3 + axis] = vertices.reduce((sum, vertex, corner) => {
+        const normal = normalAt(vertex, axis);
+        if (edgeNormals && matching) {
+          // Half from each end of the segment, using the same triangle
+          // and barycentric weights as the moving stitch.
+          const k = segment * 3 + axis;
+          edgeNormals[k] = edgeNormals[k]! + 0.5 * side * weights[corner]! * normal;
+        }
+        return sum + weights[corner]! * (positions[vertex * 3 + axis]! + offset * normal);
+      }, 0);
   });
   return buffer;
 }

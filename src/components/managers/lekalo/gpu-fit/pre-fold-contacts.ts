@@ -1,0 +1,285 @@
+import type { SceneFoldLine } from './fold-terms';
+
+type LayerPair = { a: readonly string[]; b: readonly string[] };
+
+type Panel = { id: string; vertexStart: number; vertexCount: number };
+
+// While seams travel, previously unrelated panels can approach from the
+// wrong side. Only guard folds and pairs of layers already laid in place.
+// Once the closing terms are released, use the normal whole-scene search.
+export function sewingContacts(
+  source: string,
+  panels: readonly Panel[],
+  lines: readonly SceneFoldLine[],
+  closingTerm: number,
+  layers: readonly LayerPair[] = [],
+) {
+  const groups: Set<string>[] = [];
+  for (const line of lines) {
+    if (!line.preFold || !line.angle) continue;
+    const group = new Set(line.panels);
+    for (let i = groups.length - 1; i >= 0; i--) {
+      const current = groups[i]!;
+      if (!line.panels.some((id) => current.has(id))) continue;
+      for (const id of current) group.add(id);
+      groups.splice(i, 1);
+    }
+    groups.push(group);
+  }
+  const spans = panels.flatMap(({ id, vertexStart, vertexCount }) => {
+    const g = groups.findIndex((group) => group.has(id));
+    return g < 0
+      ? []
+      : [`if v>=${vertexStart}u && v<${vertexStart + vertexCount}u {return ${g + 1}u;}`];
+  });
+  const point = 'fn is_near(v:u32,w:u32)->bool {';
+  if ((!spans.length && !layers.length) || !source.includes(point))
+    throw Error('missing sewing contact ranges');
+  // Different pockets can share a host. Store direct connections only.
+  // Connecting A to B and B to C must not create A to C contacts.
+  const ranges = panels.flatMap(({ id, vertexStart, vertexCount }) => {
+    const others = new Set(
+      layers.flatMap(({ a, b }) => (a.includes(id) ? b : b.includes(id) ? a : [])),
+    );
+    if (!others.size) return [];
+    const tests = panels
+      .filter((p) => others.has(p.id))
+      .map((p) => `(w>=${p.vertexStart}u && w<${p.vertexStart + p.vertexCount}u)`);
+    if (tests.length !== others.size) throw Error('missing opposite layer for ' + id);
+    return [
+      `if v>=${vertexStart}u && v<${vertexStart + vertexCount}u {return ${tests.join(' || ')};}`,
+    ];
+  });
+  const switchOn = layers.length ? 'find.sewing!=0u' : `terms[${closingTerm}u].info.y!=0u`;
+  if (layers.length) {
+    source = replaceOnce(source, 'cells:u32, cap:u32 }', 'cells:u32, cap:u32, sewing:u32 }');
+  }
+  // Preserve the original shader exactly on a project with folds alone.
+  const pairFunction = layers.length
+    ? `fn sewing_pair(v:u32,w:u32)->bool {
+  ${ranges.join('\n  ')}
+  return false;
+}
+`
+    : '';
+  const skip = layers.length
+    ? '!sewing_pair(v,w) && (group_id==0u || group_id!=sewing_group(w))'
+    : 'group_id==0u || group_id!=sewing_group(w)';
+  // Specialize the shared shader's neighbourhood test for this mesh. Both
+  // grid and exhaustive searches use it, before filling any candidate slots.
+  return source.replace(
+    point,
+    `
+${pairFunction}fn sewing_group(v:u32)->u32 {
+  ${spans.join('\n  ')}
+  return 0u;
+}
+${point}
+    if ${switchOn} {
+        let group_id=sewing_group(v);
+        if ${skip} {return true;}
+    }`,
+  );
+}
+
+// Self contacts appear after the material graph has been coloured. Two
+// vertices in one dispatch can therefore touch. In that case consult the
+// immutable position at the start of this sweep, never a concurrent writer.
+export function contactOrder(order: Uint32Array, count: number) {
+  const full = new Uint32Array(2 * count).fill(0xffffffff);
+  full.set(order);
+  for (const [i, v] of order.entries()) full[count + v] = i;
+  return full;
+}
+
+function replaceOnce(shader: string, marker: string, replacement: string) {
+  if (shader.split(marker).length !== 2) throw Error('missing contact shader section');
+  return shader.replace(marker, replacement);
+}
+
+// One copy dispatch precedes the real colours on every sweep. It
+// stores only position data in the existing diagnostics scratch buffer.
+// The order buffer's second half starts beyond every real colour.
+const LANES = 32; // workgroup_size of iterate in the packaged shader
+export function snapshotRange(count: number) {
+  return { offset: count, count: Math.ceil(count / LANES) };
+}
+
+export function contactPositions(shader: string) {
+  // A temporary grip on two folded plies resists pulling away from
+  // its material point. Its partner still enforces the oriented gap.
+  const layer = 'fn layer_gap(t:Term,x:array<vec3f,4>)->Layer {';
+  shader = replaceOnce(
+    shader,
+    layer,
+    layer +
+      `
+    if t.info.x==14u && t.info.w==1u {
+        // Two sliding segments. The oriented normal is inherited
+        // from the two faces at detection. Release outside either end.
+        let empty=Layer(0.0,vec3f(0),vec4f(0));
+        let e=x[1]-x[0];let f=x[3]-x[2];let d=x[2]-x[0];
+        let axis=cross(e,f);let den=dot(t.c.xyz,axis);
+        if den==0.0 {return empty;}
+        let u=dot(t.c.xyz,cross(d,f))/den;
+        let v=dot(t.c.xyz,cross(d,e))/den;
+        if u<0.0 || u>1.0 || v<0.0 || v>1.0 {return empty;}
+        let n=normalize(axis)*sign(den);
+        return Layer(t.a.x+dot(d,n),n,vec4f(1.0-u,u,v-1.0,-v));
+    }
+    if t.info.x==14u && t.a.x<0.0 && t.b.x<0.0 {
+        let w = vec4f(1, t.b.y + t.b.z - 1, -t.b.y, -t.b.z);
+        let delta = (x[0]-x[1]) - t.b.y*(x[2]-x[1]) - t.b.z*(x[3]-x[1]);
+        let span = length(delta);
+        return Layer(span+t.a.x, -delta/max(span,1e-20), w);
+    }`,
+  );
+  const marker = 'if group.x>=config.count{return;}let v=order[config.offset+group.x];';
+  // A fastening spans the clearance of the two cloth mid-surfaces.
+  // Its tension vanishes inside the gap. Seams and mouse grabs retain
+  // the original quadratic term (b.y = 0). Match the line search energy.
+  shader = replaceOnce(
+    shader,
+    'r.e=0.5*t.b.x*dot(d,d);r.g=t.b.x*weight*d;r.h=I*(t.b.x*weight*weight);',
+    `
+        if t.b.y > 0.0 {
+            let len=length(d);
+            if len>t.b.y {
+                let stretch=len-t.b.y;
+                let axis=d/len;
+                let along=outer(axis,axis);
+                r.e=0.5*t.b.x*stretch*stretch;
+                r.g=t.b.x*weight*stretch*axis;
+                r.h=(t.b.x*weight*weight)*(along+(stretch/len)*(I-along));
+            }
+        } else {
+            r.e=0.5*t.b.x*dot(d,d);r.g=t.b.x*weight*d;r.h=I*(t.b.x*weight*weight);
+        }`,
+  );
+  shader = replaceOnce(
+    shader,
+    'return 0.5*t.b.x*dot(d,d);',
+    `
+        if t.b.y > 0.0 {
+            let stretch=max(length(d)-t.b.y,0.0);
+            return 0.5*t.b.x*stretch*stretch;
+        }
+        return 0.5*t.b.x*dot(d,d);`,
+  );
+  const sweep = replaceOnce(
+    shader,
+    marker,
+    `
+    if config.offset == config.moving {
+        let copyIndex = group.x * ${LANES}u + lane;
+        if copyIndex < config.moving {
+            probes[copyIndex] = positions[copyIndex];
+        }
+        return;
+    }
+    ${marker}`,
+  );
+  return replaceOnce(
+    sweep,
+    'x[j]=positions[t.ids[j]].xyz;',
+    `
+            let other = t.ids[j];
+            let run = order[config.moving + other];
+            if run >= config.offset && run < config.offset + config.count {
+                x[j] = probes[other].xyz;
+            } else {
+                x[j] = positions[other].xyz;
+            }`,
+  );
+}
+
+// When a sewn corner pierces a face, all plies at the very same
+// stitch must approach that face from the same material side. Never
+// propagate along an edge or across an entire panel.
+export function crossingSides(
+  shader: string,
+  corners: readonly { outerVertex: number; lowerTriangle: readonly number[]; side: number }[],
+  seams: readonly (readonly [number, number])[],
+) {
+  if (!corners.length) return shader;
+  const linked = new Map<number, Set<number>>();
+  for (const [a, b] of seams) {
+    if (!linked.has(a)) linked.set(a, new Set());
+    if (!linked.has(b)) linked.set(b, new Set());
+    linked.get(a)!.add(b);
+    linked.get(b)!.add(a);
+  }
+  const guards = corners.map(({ outerVertex, lowerTriangle, side }) => {
+    const stitch = new Set([outerVertex]);
+    for (const v of stitch) for (const w of linked.get(v) ?? []) stitch.add(w);
+    if (lowerTriangle.some((v) => stitch.has(v))) return '';
+    const match = [...stitch].map((v) => 'v==' + v + 'u').join(' || ');
+    const face = lowerTriangle.map((v) => v + 'u').join(',');
+    return 'if (' + match + ') && all(f.xyz==vec3u(' + face + ')) {s = ' + Math.sign(side) + '.0;}';
+  });
+  const marker = 'let w=closest(p,a,b,c);let m=a+w.x*(b-a)+w.y*(c-a);';
+  return replaceOnce(shader, marker, guards.join('\n            ') + '\n            ' + marker);
+}
+
+// The grid is filled by parallel invocations. Break ties by triangle
+// number. Keep reaction terms in a stable order too: an atomic insertion
+// carries the smaller slot down until it finds an empty cell. Zero is
+// reserved because all self slots follow material terms and grab slots.
+export function orderedContacts(shader: string) {
+  for (const [size, radius] of [
+    ['SELF_CANDIDATES', 'r2'],
+    ['SELF_SLOTS', 'q2'],
+  ]) {
+    const end = size + '-1u';
+    shader = replaceOnce(
+      shader,
+      'if d>=' + radius + ' || d>=best[' + end + ']',
+      'if d>=' +
+        radius +
+        ' || d>best[' +
+        end +
+        '] || (d==best[' +
+        end +
+        '] && t>=which[' +
+        end +
+        '])',
+    );
+  }
+  shader = shader.replaceAll(
+    'while k>0u && best[k-1u]>d',
+    'while k>0u && (best[k-1u]>d || (best[k-1u]==d && which[k-1u]>t))',
+  );
+  shader = replaceOnce(
+    shader,
+    'terms[find.base+find.n*SELF_SLOTS+2u*v].ids.x=0u;',
+    `
+    let head = find.base + find.n * SELF_SLOTS + 2u * v;
+    let blank = Term(vec4u(0),vec4u(0),vec4f(0),vec4f(0),vec4f(0));
+    terms[head] = blank;
+    terms[head + 1u] = blank;`,
+  );
+  // Match layer_gap: friction needs actual support, not proximity to
+  // a triangle's infinite plane. Use the closest point at its boundary.
+  shader = replaceOnce(
+    shader,
+    'let push=max(find.gap-s*dot(p-a,normal),0.0);',
+    `
+            let faceDistance = s * dot(p-a, normal);
+            let edge = w.x<=0.0 || w.y<=0.0 || w.x+w.y>=1.0;
+            let edgeDistance = select(find.gap, distance(p,m), faceDistance>0.0);
+            let push = max(find.gap-select(faceDistance,edgeDistance,edge),0.0);`,
+  );
+  return replaceOnce(
+    shader,
+    `let at=atomicAdd(&words[list],1u);
+            if at<SELF_CORNERS {atomicStore(&words[list+1u+at],slot);}`,
+    `
+            atomicAdd(&words[list],1u);
+            var pending = slot;
+            for (var i=0u; i<SELF_CORNERS; i++) {
+                let prior = atomicMax(&words[list+1u+i], pending);
+                if prior==0u {break;}
+                pending = min(pending,prior);
+            }`,
+  );
+}

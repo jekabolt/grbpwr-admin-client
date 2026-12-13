@@ -30,22 +30,11 @@ export type ShirtArtworkImage = Readonly<{
 export type ShirtArtworkImages = ReadonlyMap<string, ShirtArtworkImage>;
 type ShirtArtworkTextures = ReadonlyMap<string, Pick<ShirtArtworkImage, 'texture'>>;
 
-const pieceNames: Readonly<Record<string, string>> = {
-  BP_M: 'Back yoke (BP)',
-  BP_1_M: 'Back',
-  BP_2_M: 'Back yoke (BP_2)',
-  FP_R_M: 'Right front',
-  FP_L_M: 'Left front',
-  SL_R_M: 'Right sleeve',
-  SL_L_M: 'Left sleeve',
-  CLR_3_M: 'Collar (CLR_3)',
-  CLR_4_M: 'Collar (CLR_4)',
-};
-
 export function getShirtArtworkPieces(fixture: ShirtFixture): readonly ShirtArtworkPiece[] {
   return fixture.pieces.map(({ pieceId, block, cameraMm, contours }) => ({
     pieceId,
-    label: fixture.pieceDisplayNames.get(pieceId) ?? pieceNames[block] ?? block,
+    label:
+      fixture.pieceDisplayNames.get(pieceId) ?? fixture.panelLayout?.labels?.[pieceId] ?? block,
     boundsMm: {
       minX: cameraMm.minX,
       minY: cameraMm.minY,

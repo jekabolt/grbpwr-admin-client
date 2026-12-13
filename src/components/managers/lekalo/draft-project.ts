@@ -14,10 +14,17 @@ export function isShirtDraftProject(value: unknown): value is ShirtDraftProject 
   return (
     !!value &&
     typeof value === 'object' &&
-    'kind' in value && value.kind === 'draft' &&
-    'id' in value && typeof value.id === 'string' && /^[a-f0-9-]{36}$/.test(value.id) &&
-    'name' in value && typeof value.name === 'string' && !!value.name.trim() &&
-    'size' in value && typeof value.size === 'string' && /^[A-Za-z0-9_-]{1,16}$/.test(value.size)
+    'kind' in value &&
+    value.kind === 'draft' &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    /^[a-f0-9-]{36}$/.test(value.id) &&
+    'name' in value &&
+    typeof value.name === 'string' &&
+    !!value.name.trim() &&
+    'size' in value &&
+    typeof value.size === 'string' &&
+    /^[A-Za-z0-9_-]{1,16}$/.test(value.size)
   );
 }
 
@@ -56,7 +63,6 @@ export async function readShirtDraftProject(
       pieceDisplayNames: new Map(),
       pieces: [],
       seams: [],
-      backYokePleat: undefined,
       sha256,
       canonicalShirt: false,
       gradedShirt: false,

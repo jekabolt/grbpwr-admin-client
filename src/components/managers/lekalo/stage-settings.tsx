@@ -24,7 +24,7 @@ const lighting = [
   { label: 'None', value: 'none', levels: [1, 0, 0] },
   { label: 'Flat', value: 'flat', levels: [2.8, 0, 0] },
   { label: 'Studio', value: 'studio', levels: [1.5, 2.8, 1.8] },
-  { label: 'Product', value: 'product', levels: [2.25, 2.4, 1.05] },
+  { label: 'Product', value: 'product', levels: [1.95, 1.85, 1.18] },
   { label: 'Editorial', value: 'editorial', levels: [1.6, 3.2, 0.6] },
   { label: 'Dramatic', value: 'dramatic', levels: [0.55, 3.5, 2.75] },
   { label: 'Thumbnail', value: 'thumbnail', levels: [3, 1.6, 1.2] },
@@ -58,14 +58,25 @@ export type ShirtStageSettings = typeof defaultStageSettings;
 
 export function shirtStageAppearance(
   value: ShirtStageSettings,
+  fitted = false,
+  settling = false,
 ): MeasurementSurfaceWorkbenchAppearanceV1 {
+  const quality = fitted && value.quality === 'auto' ? 'ultra' : value.quality;
+  // Resolve the weave at up to 2x on high-density screens. Keep the existing
+  // drawing budget while the GPU is assembling or moving the cloth.
+  const pixelBudget =
+    fitted && !settling && quality === 'ultra'
+      ? 4_800_000
+      : qualityOptions.find(({ value: id }) => id === quality)?.pixels;
   return {
     visibleBackground: value.showBackground && value.environment !== 'none',
     visibleDesign: value.showDesign,
     backgroundColor: value.environment.startsWith('#') ? value.environment : undefined,
     bodyColor: value.bodyColor.startsWith('#') ? value.bodyColor : undefined,
     lighting: lighting.find(({ value: id }) => id === value.lighting)?.levels,
-    pixelBudget: qualityOptions.find(({ value: id }) => id === value.quality)?.pixels,
+    antialias: true,
+    clothShadows: true,
+    pixelBudget,
   };
 }
 

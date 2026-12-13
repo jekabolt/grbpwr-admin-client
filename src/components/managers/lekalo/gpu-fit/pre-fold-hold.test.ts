@@ -1,0 +1,169 @@
+import { describe, expect, it } from 'vitest';
+import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
+import vbd from './vendor/cloth-gpu/shaders/vbd.wgsl?raw';
+import {
+  crossingSides,
+  sewingContacts,
+  contactOrder,
+  contactPositions,
+  orderedContacts,
+  snapshotRange,
+} from './pre-fold-contacts';
+import search from './vendor/cloth-gpu/shaders/selfcontact.wgsl?raw';
+import type { SceneFoldLine } from './fold-terms';
+
+const base = {
+  positions: new Float32Array([-1, -1, 0, 0, 1, -1, 0, 0, 0, -0.1, 0, 0, 0, -0.4, 0.002, 0]),
+  uv: new Float32Array([-1, -1, 1, -1, 0, -0.1, 0, 0.4]),
+  indices: [0, 1, 2],
+};
+const panel = { id: 'a', vertexStart: 0, vertexCount: 4 };
+const fold: SceneFoldLine = {
+  id: 'fold',
+  panels: ['a'],
+  side: 1,
+  toward: 'inside',
+  preFold: true,
+  path: [
+    [-1, 0],
+    [1, 0],
+  ],
+  angle: 180,
+  pressed: false,
+};
+describe('sewing a laid fold', () => {
+  it('keeps dispatch order and maps contact neighbours back to their own dispatch', () => {
+    const original = Uint32Array.of(3, 0, 2, 1);
+    expect([...contactOrder(original, 4)]).toEqual([3, 0, 2, 1, 1, 3, 2, 0]);
+    expect([...original]).toEqual([3, 0, 2, 1]);
+    expect(snapshotRange(33)).toEqual({ offset: 33, count: 2 });
+    expect(contactPositions(vbd)).toContain('probes[other].xyz');
+    const changed = orderedContacts(search);
+    expect(changed).toContain('atomicMax(&words[list');
+    expect(changed).toContain('distance(p,m)');
+    expect(crossingSides(changed, [], [])).toEqual(changed);
+    const corner = { outerVertex: 3, lowerTriangle: [6, 7, 8], side: -1 };
+    const first = crossingSides(
+      changed,
+      [corner],
+      [
+        [2, 1],
+        [3, 2],
+        [1, 3],
+        [4, 5],
+      ],
+    );
+    const guarded = crossingSides(first, [{ ...corner, outerVertex: 9, side: 1 }], []);
+    expect(guarded).toContain(
+      '(v==3u || v==2u || v==1u) && all(f.xyz==vec3u(6u,7u,8u)) {s = -1.0;}',
+    );
+    expect(guarded).toContain('(v==9u) && all(f.xyz==vec3u(6u,7u,8u)) {s = 1.0;}');
+    expect(guarded.indexOf('s = -1.0;')).toBeLessThan(guarded.indexOf('let faceDistance'));
+    expect(crossingSides(changed, [corner], [[3, 6]])).not.toContain('v==3u || v==6u');
+    expect(changed).not.toContain('let push=max(find.gap-s*dot(p-a,normal),0.0);');
+    expect(changed.match(/which\[k-1u\]>t/g)).toHaveLength(2);
+  });
+  it('restricts early contacts to a connected fold until release', () => {
+    const pieces = ['a', 'b', 'c', 'd', 'e'].map((id, i) => ({
+      ...panel,
+      id,
+      vertexStart: i * panel.vertexCount,
+    }));
+    const shader = sewingContacts(
+      search,
+      pieces,
+      [
+        { ...fold, panels: ['a', 'b'] },
+        { ...fold, panels: ['c'] },
+        { ...fold, panels: ['b', 'd'] },
+        { ...fold, panels: ['e'], angle: 0 },
+      ],
+      7,
+    );
+    expect(shader).toContain('terms[7u].info.y!=0u');
+    expect(shader).toContain('v>=0u && v<4u {return 2u;}');
+    expect(shader).toContain('v>=8u && v<12u {return 1u;}');
+    expect(shader).toContain('v>=12u && v<16u {return 2u;}');
+    expect(shader).not.toContain('v>=16u && v<20u');
+  });
+  it('only protects opposite surfaces, including two pairs sharing a panel', () => {
+    const pieces = ['a', 'b', 'c', 'd', 'e'].map((id, i) => ({
+      ...panel,
+      id,
+      vertexStart: i * panel.vertexCount,
+    }));
+    const shader = sewingContacts(search, pieces, [], 0, [
+      { a: ['a'], b: ['b'] },
+      { a: ['c'], b: ['b', 'd'] },
+    ]);
+    expect(shader).toContain('if find.sewing!=0u');
+    expect(shader).not.toContain('if terms[0u].info.y!=0u');
+    expect(shader).toContain('v>=0u && v<4u {return (w>=4u && w<8u);}');
+    expect(shader).toContain('v>=4u && v<8u {return (w>=0u && w<4u) || (w>=8u && w<12u);}');
+    expect(shader).toContain('v>=8u && v<12u {return (w>=4u && w<8u) || (w>=12u && w<16u);}');
+    expect(shader).toContain('v>=12u && v<16u {return (w>=8u && w<12u);}');
+    expect(shader).not.toContain('v>=16u && v<20u');
+    expect(shader).toContain('if !sewing_pair(v,w)');
+    expect(orderedContacts(shader)).toContain('find.sewing');
+  });
+  it('holds only overlapping folded faces, never an ordinary drawn line', () => {
+    const pairs = preFoldGrips(base, [panel], [fold], 0.0021);
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0]!.height).toBeCloseTo(0.002, 7);
+    expect(preFoldGrips(base, [panel], [{ ...fold, preFold: false }], 0.0021)).toEqual([]);
+    expect(preFoldGrips(base, [panel], [{ ...fold, angle: 0 }], 0.0021)).toEqual([]);
+  });
+  it('holds a pair by the outside until release and allows the inside to slide', () => {
+    const pitch = 0.002;
+    const pack = {
+      positions: new Float32Array([...base.positions, ...base.positions]),
+      uv: new Float32Array([...base.uv, ...base.uv]),
+      indices: [0, 1, 2, 4, 5, 6],
+      n: 8,
+      termCount: 0,
+      terms: new ArrayBuffer(0),
+      ranges: new Uint32Array(32),
+      incident: new Uint32Array(0),
+    };
+    const pieces = [panel, { ...panel, id: 'b', vertexStart: 4 }];
+    for (const toward of ['inside', 'outside'] as const) {
+      const pairs = preFoldGrips(pack, pieces, [{ ...fold, panels: ['a', 'b'], toward }], pitch);
+      expect(pairs).toHaveLength(2);
+      expect(pairs[0]!.anchor?.toArray().reduce((a, b) => a + b)).toBeCloseTo(1);
+      expect(pairs[1]!.anchor).toBeUndefined();
+      const held = holdPreFolds(pack, pairs, { stiffness: 1, massRef: 0 });
+      const values = new Float32Array(held.terms);
+      expect(values[48]).toBeCloseTo(-3 * pitch, 7);
+      expect(values[52]).toBe(-1);
+      expect(values[68]).toBeCloseTo(-pitch, 7);
+      expect(values[72]).toBe(0);
+      const released = releasePreFolds(held.terms, 0, pitch);
+      expect([released[45], released[65]]).toEqual([0, 0]);
+    }
+  });
+  it('releases attraction but keeps the non-crossing side without changing existing terms', () => {
+    const pack = {
+      ...base,
+      n: 4,
+      termCount: 1,
+      terms: new ArrayBuffer(80),
+      ranges: new Uint32Array(16),
+      incident: new Uint32Array(0),
+    };
+    new Uint32Array(pack.terms).set([0, 1, 2, 0, 0, 3]);
+    const held = holdPreFolds(pack, preFoldGrips(pack, [panel], [fold], 0.0021), {
+      stiffness: 1,
+      massRef: 0,
+    });
+    expect(held.termCount).toBe(3);
+    const reals = new Float32Array(held.terms);
+    expect(reals[28]).toBe(-reals[48]!);
+    expect(reals[35]).toBe(-reals[55]!);
+    const off = releasePreFolds(held.terms, pack.termCount, 0.0015);
+    expect(off.byteOffset).toBe(80);
+    expect([off[5], off[25]]).toEqual([4, 0]);
+    expect(reals[28]).toBeCloseTo(0.0015, 7);
+    expect(reals[32]).toBe(1);
+    expect(held.terms.slice(0, 80)).toEqual(pack.terms);
+  });
+});

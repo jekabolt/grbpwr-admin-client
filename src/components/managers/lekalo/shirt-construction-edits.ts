@@ -1,3 +1,4 @@
+import assembly from './assembly.json';
 import { savedShirtPatternSeam } from './fashioncraft-pattern-seams';
 import type { ShirtFixture, ShirtSide } from './fixture';
 import { applyShirtDrawnMarks, patternMarksKey, readPatternMarks } from './pattern-marks';
@@ -21,8 +22,17 @@ function span(side: ShirtSide): ShirtSeamSpan {
   };
 }
 
-export function readShirtConstructionEdits(fixture: ShirtFixture) {
-  const marks = readPatternMarks(fixture);
+export const sampleProject = 'sample';
+
+export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample = false) {
+  // The bundled project and a fresh import of its DXF have different
+  // starting operations. Saved projects always supply their own list.
+  const sample = fixture.canonicalShirt && (initialSample || fixture.archiveId === sampleProject);
+  const initial = fixture.sheetLayers && [
+    ...(fixture.sheetLayers.folds ?? []),
+    ...(fixture.sheetLayers.irons ?? []),
+  ];
+  const marks = readPatternMarks(fixture, sample ? assembly.patternMarks : initial);
   const seams = readShirtCustomSeams(fixture);
   const edits = { marks, seams };
   if (fixture.sha256 !== draftMWorkspaceSha256) return edits;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import assembly from './assembly.json';
 import { shirtWorkspaceIdentity, type ShirtFixture } from './fixture';
 import type { PatternMark } from './pattern-marks';
 import { fromPieceFraction } from './pattern-marks';
@@ -60,26 +61,7 @@ export function patternCallouts(marks: readonly PatternMark[]): ShirtCallout[] {
 
 export function demoCallouts(fixture: ShirtFixture): ShirtCallout[] {
   if (!fixture.canonicalShirt) return [];
-  const notes = [
-    {
-      id: 'placket',
-      pieceId: 'FP_R',
-      at: { x: 0.53, y: 0.43 },
-      text: 'Topstitch the front placket parallel to the folded edge.',
-    },
-    {
-      id: 'yoke',
-      pieceId: 'BP_1',
-      at: { x: 0.5, y: 0.87 },
-      text: 'Center the back pleat between the yoke notches before stitching.',
-    },
-    {
-      id: 'collar',
-      pieceId: 'CLR_3',
-      at: { x: 0.5, y: 0.5 },
-      text: 'Align the collar center with the neckline match point.',
-    },
-  ];
+  const notes = assembly.patternViews.notes;
   return notes.flatMap(({ id, pieceId, at, text }) => {
     const piece = fixture.pieces.find((piece) => piece.pieceId === pieceId);
     if (!piece) return [];

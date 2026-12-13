@@ -5,6 +5,8 @@ import {
 } from 'components/cloth-simulation-spike/model-displayed-triangle-body-input-v1';
 import type { ShirtArtworkCutUv } from './artwork';
 import type { ShirtClothFrame } from './simulation';
+import type { StitchLighting } from './display-stitches';
+import type { SavedClothForm } from './form-shape';
 
 type CacheFrame = Pick<
   ShirtClothFrame,
@@ -15,6 +17,7 @@ type CacheFrame = Pick<
   | 'maximumSeamGapMm'
   | 'patternPositionsMm'
   | 'cottonWeaveUvInDrawOrder'
+  | 'seamDistancesM'
   | 'showBackside'
   | 'fitMapValues'
   | 'zippers'
@@ -24,14 +27,46 @@ type CacheFrame = Pick<
   | 'threadStitches'
   | 'stitchVertexCount'
   | 'threadColors'
->;
+> &
+  StitchLighting;
 type CachedFit = Readonly<{
   key: string;
   cloth: CacheFrame;
   chart?: ShirtArtworkCutUv;
   rails: readonly (readonly [number, Float32Array])[];
+  /** The GPU fit's rest as a cloth form: a reload starts Play from it. */
+  form?: SavedClothForm;
 }>;
 const storeName = 'final-frame';
+// The mesh the page fits (?pack=5k and the screen's own mesh draw different shirts of one pattern).
+// Read per key: fast | detailed switches it without a reload.
+function fittingMesh() {
+  const query = new URLSearchParams(globalThis.location?.search);
+  return { pack: query.get('pack') ?? undefined, densefile: query.get('densefile') ?? undefined };
+}
+
+// The code that made the fitting (serve.mjs build.json): a fitting kept by older code is not this code's shirt.
+// Asked once per page load; code edits reload the page.
+let buildOnce: Promise<unknown> | undefined;
+function fittingBuild() {
+  buildOnce ??= fetch(new URL('build.json', globalThis.location?.href), { cache: 'no-store' })
+    .then((response) => (response.ok ? response.json() : undefined))
+    .catch(() => undefined);
+  return buildOnce;
+}
+
+// The fitting's context with every object's keys in one order: a reload rebuilds the same edits with their
+// pieces in another order, and the same project must give the same key.
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
+    );
+  return value;
+}
 
 export async function fittingCacheKey(
   body: ModelDisplayedTriangleBodyOwnedInputV1,
@@ -42,10 +77,13 @@ export async function fittingCacheKey(
   return sha256Hex(
     new TextEncoder().encode(
       JSON.stringify({
-        version: 1,
+        // 2: frames kept before the key named the mesh may be another mesh's or an older scene's
+        version: 2,
+        mesh: fittingMesh(),
+        build: await fittingBuild(),
         body: projection.hashes,
         pose: projection.identity.poseDocumentCanonicalKey,
-        context,
+        context: canonical(JSON.parse(context)),
       }),
     ),
   );
@@ -79,9 +117,10 @@ function withStore<T>(mode: IDBTransactionMode, access: (store: IDBObjectStore) 
 
 export function storeShirtFitting(
   key: string,
-  frame: ShirtClothFrame,
+  frame: ShirtClothFrame & StitchLighting,
   operations: readonly number[],
   chart?: ShirtArtworkCutUv,
+  form?: SavedClothForm,
 ) {
   const {
     positionsM,
@@ -91,6 +130,7 @@ export function storeShirtFitting(
     maximumSeamGapMm,
     patternPositionsMm,
     cottonWeaveUvInDrawOrder,
+    seamDistancesM,
     showBackside,
     fitMapValues,
     zippers,
@@ -100,10 +140,12 @@ export function storeShirtFitting(
     threadStitches,
     stitchVertexCount,
     threadColors,
+    edgeThreadNormals,
   } = frame;
   const snapshot: CachedFit = {
     key,
     chart,
+    form,
     rails: operations.map((operation) => [operation, frame.seamPairsForOperation(operation)]),
     cloth: {
       positionsM,
@@ -113,6 +155,7 @@ export function storeShirtFitting(
       maximumSeamGapMm,
       patternPositionsMm,
       cottonWeaveUvInDrawOrder,
+      seamDistancesM,
       showBackside,
       fitMapValues,
       zippers,
@@ -122,6 +165,7 @@ export function storeShirtFitting(
       threadStitches,
       stitchVertexCount,
       threadColors,
+      edgeThreadNormals,
     },
   };
   return withStore('readwrite', (store) => store.put(snapshot, 'latest'));
@@ -132,7 +176,7 @@ export async function readShirtFitting(key: string, body: ModelDisplayedTriangle
     store.get('latest'),
   );
   if (!snapshot || snapshot.key !== key || !body.isCurrent()) return;
-  const { cloth, chart, rails } = snapshot;
+  const { cloth, chart, rails, form } = snapshot;
   const coordinates = cloth.positionsM;
   if (
     !(coordinates instanceof Float32Array) ||
@@ -157,5 +201,5 @@ export async function readShirtFitting(key: string, body: ModelDisplayedTriangle
     isCurrent: () => body.isCurrent(),
     seamPairsForOperation: (operation) => seamPairs.get(operation) ?? new Float32Array(),
   };
-  return { frame, chart };
+  return { frame, chart, form };
 }

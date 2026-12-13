@@ -1,4 +1,5 @@
 import { fastenerPoint } from './fasteners';
+import assembly from './assembly.json';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import { shirtStitchingContour } from './sewing';
 import { draftMWorkspaceSha256 } from './shirt-m-notch-data';
@@ -9,7 +10,9 @@ export function draftMPlacketFold(fixture: ShirtFixture, pieceId: string): Shirt
   const contour = shirtStitchingContour(fixture, pieceId);
   if (!piece || !contour) return [];
   const role = fixture.pieceDisplayNames.get(pieceId) ?? piece.block;
-  if (role !== 'FP_R' && role !== 'FP_L') return [];
+  const { button, hole } = assembly.panelLayout.buttonRow;
+  if (role !== button && role !== hole) return [];
+  const { maxDriftMm, minOffsetMm, maxOffsetMm, stepMm } = assembly.patternViews.placket;
   const stations = (fixture.authoredFasteners ?? []).flatMap(({ a, b }) =>
     [a, b].filter((side) => side.pieceId === pieceId).map((side) => fastenerPoint(fixture, side)),
   );
@@ -25,14 +28,14 @@ export function draftMPlacketFold(fixture: ShirtFixture, pieceId: string): Shirt
     return (
       Math.min(a.y, b.y) <= low &&
       Math.max(a.y, b.y) >= high &&
-      Math.abs(a.x - b.x) < 1 &&
-      Math.min(widthA, widthB) >= 6 &&
-      Math.max(widthA, widthB) <= 21
+      Math.abs(a.x - b.x) < maxDriftMm &&
+      Math.min(widthA, widthB) >= minOffsetMm &&
+      Math.max(widthA, widthB) <= maxOffsetMm
     );
   });
   if (!line) return [];
   const end = contour[(contour.indexOf(line) + 1) % contour.length]!;
-  const count = Math.ceil(Math.hypot(end.x - line.x, end.y - line.y) / 14);
+  const count = Math.ceil(Math.hypot(end.x - line.x, end.y - line.y) / stepMm);
   return Array.from({ length: count + 1 }, (_, index) => ({
     x: line.x + ((end.x - line.x) * index) / count,
     y: line.y + ((end.y - line.y) * index) / count,

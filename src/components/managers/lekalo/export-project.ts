@@ -1,5 +1,9 @@
 import { skippedSeamIdsSchema } from './fitting-operations';
 import { allowancePressSchema, sectionEaseSchema } from './seam-pressing';
+import { layoutSchema } from './torso-placement';
+import { placementSchema } from './piece-hold';
+import { cellMm } from './piece-mesh';
+import { ironSchema } from './iron';
 import { clothFoldSchema } from './cloth-fold';
 import { seamWalkRange, trimSeamSamples } from './seam-span';
 import { zipSync, unzipSync, strFromU8, strToU8, type Zippable } from 'fflate';
@@ -21,6 +25,8 @@ import { workspacePatternSchema, type WorkspacePatternGeometry } from './workspa
 import { pointLineBindingsSchema } from './point-line-binding';
 import { isShirtPieceEdit, type ShirtPieceEdit, type ShirtPieceEdits } from './piece-edits';
 import type { ActivePatternSource } from './source-storage';
+import { sheetSetDigest, type SheetOriginal } from './pattern-sheets';
+import { cardSchema, type LayerCard } from './sheet-layers';
 import { seamSpansOverlap, type ShirtCustomSeam } from './sewing';
 import { edgeFinishSchema } from './edge-finishing';
 import { shirtFastenerSchema } from './fasteners';
@@ -50,7 +56,12 @@ import {
   type ShirtSurfaceMeasurement,
 } from './surface-measurements';
 import { shirtCalloutsSchema, type ShirtCallout } from './callouts';
-import { shirtMeasurementSpecSchema, shirtPomsSchema, type ShirtMeasurementSpec, type ShirtPom } from './points-of-measure';
+import {
+  shirtMeasurementSpecSchema,
+  shirtPomsSchema,
+  type ShirtMeasurementSpec,
+  type ShirtPom,
+} from './points-of-measure';
 
 const projectSchemaVersion = 'lekalo-shirt-project/1';
 const sourcePath = 'source/original.dxf';
@@ -60,6 +71,8 @@ const rulesPath = 'source/grade.rul';
 export type ShirtDxfSource = Readonly<{
   bytes: Blob | ArrayBuffer;
   fileName: string;
+  originals?: readonly SheetOriginal[];
+  card?: LayerCard;
   draft?: true;
   /** Present when size rules expanded the DXF used by the loaded pattern. */
   uploadedBytes?: Blob | ArrayBuffer;
@@ -97,7 +110,10 @@ export type ShirtProjectState = Readonly<{
   measurementSpec?: ShirtMeasurementSpec;
   callouts?: readonly ShirtCallout[];
   editable?: Readonly<{
-    draftName?: string; geometry: WorkspacePatternGeometry; edits: ShirtPieceEdits; seams: readonly ShirtCustomSeam[];
+    draftName?: string;
+    geometry: WorkspacePatternGeometry;
+    edits: ShirtPieceEdits;
+    seams: readonly ShirtCustomSeam[];
   }>;
   gradingRules?: File;
   skippedSeamIds?: readonly string[];
@@ -149,31 +165,54 @@ const seamSide = z.object({
   walkBackward: z.literal(true).optional(),
 });
 const customSpan = z.object({
-  pieceId: identifier, from: identifier, to: identifier,
-  crossesOrigin: z.boolean().optional(), walkBackward: z.literal(true).optional(),
+  pieceId: identifier,
+  from: identifier,
+  to: identifier,
+  crossesOrigin: z.boolean().optional(),
+  walkBackward: z.literal(true).optional(),
   trim: z.tuple([z.number().gte(0).lt(1), z.number().gte(0).lt(1)]).optional(),
 });
 const editableSchema = z.object({
   draftName: z.string().trim().min(1).max(100).optional(),
   geometry: workspacePatternSchema,
   edits: z.record(identifier, z.custom<ShirtPieceEdit>(isShirtPieceEdit)),
-  seams: z.array(z.object({
-    id: identifier, name: identifier, direction: z.enum(['same', 'reversed']),
-    operationNumber: z.number().int().positive().optional(),
-    techCardSeamKey: identifier.optional(),
-    techCardOperationNumber: z.number().int().positive().optional(),
-    techCardOperationHistoryKey: identifier.optional(),
-    a: customSpan, b: customSpan, aTail: z.array(customSpan).max(15).optional(), bTail: z.array(customSpan).max(15).optional(),
-    preserveBaseGeometry: z.literal(true).optional(), replaceBaseSpans: z.literal(true).optional(), symmetryPeer: identifier.optional(), stitchOn: z.enum(['sewing', 'cut']).optional(),
-    notchSections: z.literal(true).optional(), proportional: z.literal(true).optional(),
-    skipFoldMirror: z.literal(true).optional(),
-    pressFlat: z.literal(true).optional(), equalLength: z.literal(true).optional(),
-    allowancePress: allowancePressSchema.optional(), sectionEase: sectionEaseSchema.optional(),
-    plannedRatio: z.number().positive().optional(), finish: seamFinishSchema.optional(), zipper: zipperSchema.optional(),
-  })).max(2_000),
+  seams: z
+    .array(
+      z.object({
+        id: identifier,
+        name: identifier,
+        direction: z.enum(['same', 'reversed']),
+        operationNumber: z.number().int().positive().optional(),
+        techCardSeamKey: identifier.optional(),
+        techCardOperationNumber: z.number().int().positive().optional(),
+        techCardOperationHistoryKey: identifier.optional(),
+        a: customSpan,
+        b: customSpan,
+        aTail: z.array(customSpan).max(15).optional(),
+        bTail: z.array(customSpan).max(15).optional(),
+        preserveBaseGeometry: z.literal(true).optional(),
+        replaceBaseSpans: z.literal(true).optional(),
+        symmetryPeer: identifier.optional(),
+        stitchOn: z.enum(['sewing', 'cut']).optional(),
+        notchSections: z.literal(true).optional(),
+        proportional: z.literal(true).optional(),
+        skipFoldMirror: z.literal(true).optional(),
+        pressFlat: z.literal(true).optional(),
+        equalLength: z.literal(true).optional(),
+        allowancePress: allowancePressSchema.optional(),
+        sectionEase: sectionEaseSchema.optional(),
+        plannedRatio: z.number().positive().optional(),
+        finish: seamFinishSchema.optional(),
+        zipper: zipperSchema.optional(),
+      }),
+    )
+    .max(2_000),
 });
 const gradingRulesSchema = z.object({
-  fileName: z.string().regex(/^[^/\\]+\.rul$/i), byteLength, sha256, path: z.literal(rulesPath),
+  fileName: z.string().regex(/^[^/\\]+\.rul$/i),
+  byteLength,
+  sha256,
+  path: z.literal(rulesPath),
 });
 const projectSchema = z.strictObject({
   skippedSeamIds: skippedSeamIdsSchema.optional(),
@@ -188,18 +227,22 @@ const projectSchema = z.strictObject({
     sha256,
     byteLength,
     expandedSha256: sha256.optional(),
+    sheets: z
+      .array(z.object({ fileName: dxfFileName, sha256, byteLength }))
+      .min(1)
+      .optional(),
+    card: cardSchema.optional(),
   }),
-  pieces: z
-    .array(
-      z.object({
-        pieceId: identifier,
-        pieceLineKey: identifier,
-        block: identifier,
-        displayName: identifier.optional(),
-        grainDegrees: z.number(),
-        contours: z.array(contour).length(1),
-      }),
-    ),
+  pieces: z.array(
+    z.object({
+      pieceId: identifier,
+      pieceLineKey: identifier,
+      block: identifier,
+      displayName: identifier.optional(),
+      grainDegrees: z.number(),
+      contours: z.array(contour).length(1),
+    }),
+  ),
   draftSheets: draftSheetsSchema.optional(),
   darts: shirtDartsSchema.optional(),
   elastic: elasticSchema.optional(),
@@ -238,6 +281,7 @@ const projectSchema = z.strictObject({
     }),
   ),
   placements: z.array(placement),
+  panelLayout: layoutSchema.optional(),
   mannequin: z
     .object({
       name: identifier,
@@ -337,6 +381,10 @@ const projectSchema = z.strictObject({
         text: z.string().optional(),
         stitchMm: z.number().min(1).max(10).optional(),
         clothFold: clothFoldSchema.optional(),
+        iron: ironSchema.optional(),
+        skipFitting: z.literal(true).optional(),
+        meshMm: cellMm.optional(),
+        hold: placementSchema.optional(),
         foldGuide: z.boolean().optional(),
         techCardFoldKey: identifier.optional(),
         techCardFoldKind: z.enum(['inward', 'outward', 'pleat', 'pleat_l', 'pleat_r']).optional(),
@@ -404,8 +452,10 @@ function validateSeamSide(
     throw new Error(`Invalid seam range on ${side.pieceId}.`);
   const endIndex = startIndex + side.vertexIds.length - 1;
   const steps = endIndex - startIndex;
-  if (steps >= vertices.length ||
-      !side.vertexIds.every((id, i) => vertices[(startIndex + i) % vertices.length]!.vertexId === id)) {
+  if (
+    steps >= vertices.length ||
+    !side.vertexIds.every((id, i) => vertices[(startIndex + i) % vertices.length]!.vertexId === id)
+  ) {
     throw new Error(`Seam endpoints or ordered vertices do not match ${side.pieceId}.`);
   }
   if (side.crossesOrigin && endIndex < vertices.length)
@@ -419,7 +469,8 @@ function validateSeamSide(
   );
   let lengthMm = 0;
   for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!, b = points[i]!;
+    const a = points[i - 1]!,
+      b = points[i]!;
     lengthMm += Math.hypot(b.x - a.x, b.y - a.y);
   }
   if (Math.abs(lengthMm - side.lengthMm) > 1e-6)
@@ -472,9 +523,68 @@ export function parseShirtProject(value: unknown): ShirtProjectDocument {
     throw new Error('The project must contain a piece or a draft sheet.');
   const pieceIds = project.pieces.map(({ pieceId }) => pieceId);
   requireUnique(pieceIds, 'piece IDs');
-  if (project.patternMarks?.some(({ mode, notchDistance, edges }) =>
-    notchDistance && (mode !== 'notch' || !edges || edges[0] === edges[1])))
+  if (
+    project.patternMarks?.some(
+      ({ mode, notchDistance, edges }) =>
+        notchDistance && (mode !== 'notch' || !edges || edges[0] === edges[1]),
+    )
+  )
     throw new Error('A fixed notch needs two distinct contour points.');
+  const held = new Set<string>();
+  for (const mark of project.patternMarks ?? []) {
+    if (!mark.hold) continue;
+    const key = JSON.stringify([mark.pieceId, 'frozen' in mark.hold]);
+    if (
+      mark.mode !== 'line' ||
+      !mark.guideline ||
+      !pieceIds.includes(mark.pieceId) ||
+      held.has(key)
+    )
+      throw new Error('Invalid held piece.');
+    held.add(key);
+  }
+  const skipped = new Set<string>();
+  for (const mark of project.patternMarks ?? []) {
+    if (!mark.skipFitting) continue;
+    if (
+      mark.mode !== 'line' ||
+      !mark.guideline ||
+      mark.points.length ||
+      mark.meshMm ||
+      mark.hold ||
+      mark.iron ||
+      mark.clothFold ||
+      !pieceIds.includes(mark.pieceId) ||
+      skipped.has(mark.pieceId)
+    )
+      throw new Error('Invalid skipped piece.');
+    skipped.add(mark.pieceId);
+  }
+  if (skipped.size && skipped.size === pieceIds.length) throw new Error('Missing active fabric.');
+  const meshed = new Set<string>();
+  for (const mark of project.patternMarks ?? []) {
+    if (mark.meshMm === undefined) continue;
+    if (
+      mark.mode !== 'line' ||
+      !mark.guideline ||
+      !pieceIds.includes(mark.pieceId) ||
+      meshed.has(mark.pieceId)
+    )
+      throw new Error('Invalid mesh piece.');
+    meshed.add(mark.pieceId);
+  }
+  if (
+    project.patternMarks?.some(
+      ({ iron, pieceId, mode, guideline }) =>
+        iron &&
+        (mode !== 'line' ||
+          !guideline ||
+          iron.upper.pieceId !== pieceId ||
+          !pieceIds.includes(pieceId) ||
+          !pieceIds.includes(iron.lower.pieceId)),
+    )
+  )
+    throw new Error('Missing iron layer.');
   if (project.patternMarks) assertProjectPointBindings(project.patternMarks);
   if (project.darts?.some(({ pieceId }) => !pieceIds.includes(pieceId)))
     throw new Error('A dart refers to an unknown piece.');
@@ -615,17 +725,37 @@ export function parseShirtProject(value: unknown): ShirtProjectDocument {
   };
 }
 
-export async function makeShirtDxfDownload(fixture: ShirtFixture, source: ShirtDxfSource) {
+async function primaryDxf(fixture: ShirtFixture, source: ShirtDxfSource) {
   // Blob snapshots an ArrayBuffer before hashing or passing it to the browser.
   const loaded = new Blob([source.bytes], { type: 'application/dxf' });
-  if (!loaded.size || (await sha256Hex(loaded)) !== fixture.sha256)
+  const expected = source.originals?.[0]?.sha256 ?? fixture.sha256;
+  if (
+    !loaded.size ||
+    (await sha256Hex(loaded)) !== expected ||
+    (source.originals && (await sheetSetDigest(source.originals, source.card)) !== fixture.sha256)
+  )
     throw new Error('The source DXF does not match the loaded shirt.');
-  const blob = source.uploadedBytes === undefined
-    ? loaded
-    : new Blob([source.uploadedBytes], { type: 'application/dxf' });
+  const blob =
+    source.uploadedBytes === undefined
+      ? loaded
+      : new Blob([source.uploadedBytes], { type: 'application/dxf' });
   if (!blob.size) throw new Error('The uploaded DXF is empty.');
   const fileName = dxfFileName.safeParse(source.fileName.split(/[/\\]/).at(-1));
   return { blob, fileName: fileName.success ? fileName.data : 'original.dxf' };
+}
+
+export async function makeShirtDxfDownload(fixture: ShirtFixture, source: ShirtDxfSource) {
+  const primary = await primaryDxf(fixture, source);
+  if (!source.originals) return primary;
+  const entries: Zippable = {};
+  for (const [i, { file }] of source.originals.entries()) {
+    const name = dxfFileName.parse(file.name);
+    entries[i + 1 + '/' + name] = new Uint8Array(await file.arrayBuffer());
+  }
+  return {
+    blob: new Blob([new Uint8Array(zipSync(entries))], { type: 'application/zip' }),
+    fileName: 'sheets.zip',
+  };
 }
 
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -633,12 +763,14 @@ const pngEndChunk = [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];
 
 function hasProjectPngStructure(header: Uint8Array, tail: Uint8Array) {
   const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
-  return pngSignature.every((byte, i) => header[i] === byte) &&
+  return (
+    pngSignature.every((byte, i) => header[i] === byte) &&
     view.getUint32(8) === 13 &&
     view.getUint32(12) === 0x49484452 &&
     view.getUint32(16) !== 0 &&
     view.getUint32(20) !== 0 &&
-    pngEndChunk.every((byte, i) => tail[i] === byte);
+    pngEndChunk.every((byte, i) => tail[i] === byte)
+  );
 }
 
 export async function canArchiveShirtProjectPng(blob: Blob) {
@@ -690,7 +822,7 @@ export async function makeShirtProjectDownload(
   }: ShirtProjectState,
 ) {
   const [original, preview, prints] = await Promise.all([
-    makeShirtDxfDownload(fixture, source),
+    primaryDxf(fixture, source),
     previewPng ? readPng(previewPng) : undefined,
     Promise.all(
       Array.from(artwork ?? [], async ([pieceId, image], index) => {
@@ -706,9 +838,15 @@ export async function makeShirtProjectDownload(
   ]);
   const gradedCuts = source.draft ? makeShirtGradedCutsDxf(fixture, source) : undefined;
   const ruleBytes = gradingRules ? await gradingRules.arrayBuffer() : undefined;
-  const rules = gradingRules && ruleBytes?.byteLength ? {
-    fileName: gradingRules.name, byteLength: ruleBytes.byteLength, sha256: await sha256Hex(ruleBytes), path: rulesPath,
-  } : undefined;
+  const rules =
+    gradingRules && ruleBytes?.byteLength
+      ? {
+          fileName: gradingRules.name,
+          byteLength: ruleBytes.byteLength,
+          sha256: await sha256Hex(ruleBytes),
+          path: rulesPath,
+        }
+      : undefined;
   const uploaded = source.uploadedBytes !== undefined;
   const project = parseShirtProject({
     schemaVersion: projectSchemaVersion,
@@ -720,7 +858,13 @@ export async function makeShirtProjectDownload(
     source: {
       fileName: original.fileName,
       path: sourcePath,
-      sha256: uploaded ? await sha256Hex(original.blob) : fixture.sha256,
+      sha256: uploaded
+        ? await sha256Hex(original.blob)
+        : source.originals?.[0]?.sha256 ?? fixture.sha256,
+      sheets: source.originals
+        ?.slice(1)
+        .map(({ file, sha256 }) => ({ fileName: file.name, byteLength: file.size, sha256 })),
+      card: source.card,
       byteLength: original.blob.size,
       expandedSha256: uploaded ? fixture.sha256 : undefined,
     },
@@ -749,7 +893,15 @@ export async function makeShirtProjectDownload(
       ? Array.from(
           fixture.authoredInterfacings,
           ([pieceId, { article, insetMm, insetNet, weight, shape, grain, areaMm2, quantity }]) => ({
-            pieceId, article, insetMm, insetNet, weight, shape, grain, areaMm2, quantity,
+            pieceId,
+            article,
+            insetMm,
+            insetNet,
+            weight,
+            shape,
+            grain,
+            areaMm2,
+            quantity,
           }),
         )
       : undefined,
@@ -757,6 +909,7 @@ export async function makeShirtProjectDownload(
       ? Array.from(fixture.authoredFinishes, ([pieceId, edges]) => ({ pieceId, edges }))
       : undefined,
     placements,
+    panelLayout: fixture.panelLayout,
     patternMarks: patternMarks?.length ? patternMarks : undefined,
     draftSheets: draftSheets?.length ? draftSheets : undefined,
     darts: darts?.length ? darts : undefined,
@@ -778,6 +931,9 @@ export async function makeShirtProjectDownload(
     'project.json': strToU8(JSON.stringify(project, null, 2) + '\n'),
     [sourcePath]: new Uint8Array(await original.blob.arrayBuffer()),
   };
+  for (const [i, { file }] of source.originals?.slice(1).entries() ?? []) {
+    entries['source/sheets/' + i + '.dxf'] = new Uint8Array(await file.arrayBuffer());
+  }
   if ((source.draft || editable) && fixture.pieces.length) {
     const current = makeShirtPatternDxf(fixture, source);
     entries['patterns/current.dxf'] = new Uint8Array(await current.blob.arrayBuffer());
@@ -798,37 +954,66 @@ export async function makeShirtProjectDownload(
   };
 }
 
-
 export async function readShirtProjectArchive(archive: File) {
   const limit = 120 * 1024 * 1024;
   if (!archive.size || archive.size > limit) throw new Error('Choose a project ZIP under 120 MB.');
   let extracted = 0;
-  const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()), { filter(info) {
-    const accepted = info.name === 'project.json' || info.name === sourcePath || info.name === rulesPath ||
-      /^artwork\/\d+\.png$/i.test(info.name);
-    if (accepted && (extracted += info.originalSize) > limit)
-      throw new Error('The saved project is too large to open.');
-    return accepted;
-  } });
+  const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()), {
+    filter(info) {
+      const accepted =
+        info.name === 'project.json' ||
+        info.name === sourcePath ||
+        info.name === rulesPath ||
+        /^source\/sheets\/\d+\.dxf$/.test(info.name) ||
+        /^artwork\/\d+\.png$/i.test(info.name);
+      if (accepted && (extracted += info.originalSize) > limit)
+        throw new Error('The saved project is too large to open.');
+      return accepted;
+    },
+  });
   if (!entries['project.json']) throw new Error('This archive does not contain a Lekalo project.');
   const project = parseShirtProject(JSON.parse(strFromU8(entries['project.json'])));
-  if (!project.editable) throw new Error('This project was exported without editable workspace data.');
+  if (!project.editable)
+    throw new Error('This project was exported without editable workspace data.');
   async function verified(path: string, meta: { byteLength: number; sha256: string }) {
     const bytes = entries[path];
-    if (!bytes || bytes.byteLength !== meta.byteLength || await sha256Hex(new Uint8Array(bytes).buffer) !== meta.sha256)
+    if (
+      !bytes ||
+      bytes.byteLength !== meta.byteLength ||
+      (await sha256Hex(new Uint8Array(bytes).buffer)) !== meta.sha256
+    )
       throw new Error('An archived file is missing or has changed.');
     return new Uint8Array(bytes);
   }
   const bytes = await verified(sourcePath, project.source);
   const file = new File([bytes], project.source.fileName);
+  const sheets =
+    project.source.sheets &&
+    (await Promise.all(
+      project.source.sheets.map(
+        async (meta, index) =>
+          new File([await verified('source/sheets/' + index + '.dxf', meta)], meta.fileName),
+      ),
+    ));
   const rules = project.gradingRules;
   const rul = rules ? new File([await verified(rulesPath, rules)], rules.fileName) : undefined;
   const id = crypto.randomUUID();
-  const document: ActivePatternSource = project.editable.draftName ?
-    { kind: 'draft', id, name: project.editable.draftName, size: project.size } :
-    { file, rul, archiveId: id, size: project.size };
-  const artwork = await Promise.all((project.artwork ?? []).map(async (item) => ({
-    ...item, blob: new Blob([await verified(item.path, item)], { type: 'image/png' }),
-  })));
+  const document: ActivePatternSource = project.editable.draftName
+    ? { kind: 'draft', id, name: project.editable.draftName, size: project.size }
+    : {
+        file,
+        rul,
+        sheets,
+        card: project.source.card,
+        archiveId: id,
+        size: project.size,
+        panelLayout: project.panelLayout,
+      };
+  const artwork = await Promise.all(
+    (project.artwork ?? []).map(async (item) => ({
+      ...item,
+      blob: new Blob([await verified(item.path, item)], { type: 'image/png' }),
+    })),
+  );
   return { document, project, editable: project.editable, artwork };
 }

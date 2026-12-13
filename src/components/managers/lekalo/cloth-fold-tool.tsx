@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type PointerEvent } from 'react';
-import { Button } from 'ui';
+import { useMemo, useRef, useState, type ChangeEvent, type PointerEvent, type Ref } from 'react';
+import { Button, Input } from 'ui';
 import { distanceToPolyline } from 'lib/grade-map/geom';
 import cdt2d, { type Cdt2dEdge, type Cdt2dPoint } from 'cdt2d';
 import {
@@ -9,7 +9,9 @@ import {
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import {
   crossingFoldAxes,
+  foldAngleShown,
   foldCloth,
+  foldTurnStored,
   initialClothFold,
   insertClothCreases,
   resolveFoldAxis,
@@ -18,8 +20,11 @@ import {
   type FoldPoint,
 } from './cloth-fold';
 import { markPath, toPieceFraction, type PatternMark } from './pattern-marks';
-import { shirtConstructionFeatures } from './sewing';
-import { draftMPlacketFold } from './draft-m-placket-fold';
+import {
+  shirtConstructionFeatures,
+  shirtStitchingContour,
+  shirtHasUnverifiedStitchContour,
+} from './sewing';
 
 type Candidate = Omit<ClothFoldLine, 'fold'> & {
   markId?: string;
@@ -36,8 +41,17 @@ const sameEndpoints = (a: readonly ShirtPoint[], b: readonly ShirtPoint[]) => {
   );
 };
 
+function pieceName(fixture: ShirtFixture, id: string) {
+  const name = fixture.pieceDisplayNames.get(id);
+  if (name && name !== id) return name;
+  return (
+    fixture.panelLayout?.labels?.[id] ??
+    'piece ' + (fixture.pieces.findIndex(({ pieceId }) => pieceId === id) + 1)
+  );
+}
+
 function foldName(line: Pick<Candidate, 'title' | 'pieceId'>, fixture: ShirtFixture) {
-  return (fixture.pieceDisplayNames.get(line.pieceId) ?? line.pieceId) + ' · ' + line.title;
+  return pieceName(fixture, line.pieceId) + ' · ' + line.title;
 }
 
 export function ClothFoldIcon() {
@@ -80,8 +94,11 @@ export function useClothFoldTool(
       new Map(
         fixture.pieces.map((piece) => [
           piece.pieceId,
-          cuttingOutlines.get(piece.pieceId) ??
-            piece.contours[0].vertices.map(({ pointMm }) => pointMm),
+          shirtHasUnverifiedStitchContour(fixture, piece.pieceId)
+            ? []
+            : shirtStitchingContour(fixture, piece.pieceId) ??
+              cuttingOutlines.get(piece.pieceId) ??
+              piece.contours[0].vertices.map(({ pointMm }) => pointMm),
         ]),
       ),
     [fixture, cuttingOutlines],
@@ -96,6 +113,7 @@ export function useClothFoldTool(
               mark.pieceId !== pieceId ||
               (mark.mode !== 'line' && mark.mode !== 'curve') ||
               mark.reinforcement ||
+              mark.clothFold?.beforeSewing ||
               mark.lacing ||
               mark.stitchMm
             )
@@ -116,25 +134,15 @@ export function useClothFoldTool(
                 ]
               : [];
           });
-          const placket = draftMPlacketFold(fixture, pieceId);
-          const role = fixture.pieceDisplayNames.get(pieceId) ?? pieceId;
-          const isFront = role === 'FP_L' || role === 'FP_R';
-          const placketAxis = resolveFoldAxis(placket, cut);
           const lines: Candidate[] = (
             shirtConstructionFeatures(fixture, pieceId)?.internal ?? []
           ).flatMap(({ closed, pts, label }, index) => {
-            if (
-              closed ||
-              pts.length < 2 ||
-              /buttonhole|button|zipper|grain/i.test(label ?? '') ||
-              Math.hypot(pts[0]!.x - pts.at(-1)!.x, pts[0]!.y - pts.at(-1)!.y) < 25
-            )
+            if (closed || pts.length < 2 || /buttonhole|button|zipper|grain/i.test(label ?? ''))
               return [];
             const axis = resolveFoldAxis(pts, cut);
             if (
               !axis ||
-              authored.some((line) => line.axis && sameEndpoints(line.axis.path, axis.path)) ||
-              (placketAxis && sameEndpoints(placketAxis.path, axis.path))
+              authored.some((line) => line.axis && sameEndpoints(line.axis.path, axis.path))
             )
               return [];
             return [
@@ -146,24 +154,10 @@ export function useClothFoldTool(
                 title:
                   label && !/^internal line$/i.test(label)
                     ? label + ' ' + (index + 1)
-                    : (isFront && Math.abs(pts[0]!.x - pts.at(-1)!.x) < 1
-                        ? 'Placket line '
-                        : 'Line ') +
-                      (index + 1),
+                    : 'Line ' + (index + 1),
               },
             ];
           });
-          if (
-            placketAxis &&
-            !authored.some((line) => line.axis && sameEndpoints(line.axis.path, placketAxis.path))
-          )
-            lines.unshift({
-              id: pieceId + ':placket',
-              pieceId,
-              path: placket,
-              axis: placketAxis,
-              title: 'Placket',
-            });
           return [pieceId, [...authored, ...lines]] as const;
         }),
       ),
@@ -304,6 +298,10 @@ export function useClothFoldTool(
     const matrix = group?.getScreenCTM();
     const ring = pieceId && outlines.get(pieceId);
     if (!pieceId || !matrix || !ring) return false;
+    if (!ring.length) {
+      setMessage('Confirm the sewing line before folding this piece.');
+      return true;
+    }
     const position = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
     if (!drawing) {
       const unit = Math.hypot(matrix.a, matrix.b);
@@ -334,7 +332,7 @@ export function useClothFoldTool(
     const at = { x: position.x, y: -position.y };
     if (!first) {
       if (!inside(at, ring) && distanceToPolyline(at, ring, true) > 0.25) {
-        setMessage('Choose a point inside the cut outline.');
+        setMessage('Choose a point inside the sewing line.');
         return true;
       }
       setFirst({ at, pieceId });
@@ -347,9 +345,13 @@ export function useClothFoldTool(
 
   function drawLine(pieceId: string, path: readonly [ShirtPoint, ShirtPoint]) {
     const ring = outlines.get(pieceId);
+    if (!ring?.length) {
+      setMessage('Confirm the sewing line before folding this piece.');
+      return;
+    }
     const axis = ring && resolveFoldAxis(path, ring);
     if (!axis) {
-      setMessage('Choose two distinct points on a straight line inside the cut outline.');
+      setMessage('Choose two distinct points on a straight line inside the sewing line.');
       return;
     }
     const existing = candidates
@@ -602,7 +604,7 @@ export function useClothFoldTool(
             </option>
             {drawn && <option value={drawn.id}>{foldName(drawn, fixture)}</option>}
             {availableLineGroups.map(([id, lines]) => (
-              <optgroup key={id} label={fixture.pieceDisplayNames.get(id) ?? id}>
+              <optgroup key={id} label={pieceName(fixture, id)}>
                 {lines.map((line) => (
                   <option key={line.id} value={line.id}>
                     {foldName(line, fixture)}
@@ -653,7 +655,7 @@ export function useClothFoldTool(
               </option>
               {fixture.pieces.map(({ pieceId }) => (
                 <option key={pieceId} value={pieceId}>
-                  {fixture.pieceDisplayNames.get(pieceId) ?? pieceId}
+                  {pieceName(fixture, pieceId)}
                 </option>
               ))}
             </select>
@@ -738,7 +740,7 @@ export function useClothFoldTool(
         </fieldset>
       )}
       {selection && !selection.axis && !drawing && (
-        <span role='alert'>This line no longer crosses the cut outline.</span>
+        <span role='alert'>This line no longer crosses the sewing line.</span>
       )}
       {selection?.axis && settings && !drawing && (
         <>
@@ -771,21 +773,7 @@ export function useClothFoldTool(
               ))}
             </div>
           </div>
-          <label className='flex items-center gap-2'>
-            Angle
-            <input
-              ref={angleControl}
-              type='range'
-              className='accent-textColor'
-              aria-label='Fold angle'
-              min={5}
-              max={175}
-              step={1}
-              value={settings.angle}
-              onChange={(event) => update({ ...settings, angle: Number(event.target.value) })}
-            />
-            <span>{settings.angle}°</span>
-          </label>
+          <FoldFields fold={settings} angleRef={angleControl} onChange={update} />
         </>
       )}
       {selection && !drawing && (
@@ -816,6 +804,58 @@ export function useClothFoldTool(
     </section>
   ) : undefined;
   return { active, begin, close, pick, overlay, controls, preview };
+}
+
+/** A fold line's angle on the owner's scale (180 flat, 0 folded right over) and its strength, a multiple of
+ * the fabric's own bending stiffness. */
+export function FoldFields({
+  fold,
+  onChange,
+  angleRef,
+}: {
+  fold: ClothFold;
+  onChange: (fold: ClothFold) => void;
+  angleRef?: Ref<HTMLInputElement>;
+}) {
+  const shown = foldAngleShown(fold.angle);
+  return (
+    <div className='flex flex-wrap items-center gap-2'>
+      <label className='flex items-center gap-2'>
+        angle
+        <input
+          ref={angleRef}
+          type='range'
+          className='accent-textColor'
+          min={0}
+          max={180}
+          step={1}
+          value={shown}
+          onChange={(event) =>
+            onChange({ ...fold, angle: foldTurnStored(Number(event.target.value)) })
+          }
+        />
+        <span className='tabular-nums'>{shown}°</span>
+      </label>
+      <label className='flex items-center gap-1'>
+        strength
+        <Input
+          type='number'
+          className='min-h-7 w-14 px-1 text-micro'
+          min={1}
+          max={100}
+          step={0.5}
+          value={fold.pressWeight ?? 1}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => {
+            const value = Number(event.target.value);
+            if (!(value >= 1 && value <= 100)) return;
+            const next: ClothFold = { ...fold, pressWeight: value };
+            if (value === 1) delete next.pressWeight;
+            onChange(next);
+          }}
+        />
+      </label>
+    </div>
+  );
 }
 
 export function ClothFoldPreview({

@@ -19,7 +19,7 @@ const mix = (a: Point, b: Point, t: number): Point => ({
 });
 const wrap = (value: number, length: number) => ((value % length) + length) % length;
 
-function path(points: readonly Point[], closed = false): Path {
+export function path(points: readonly Point[], closed = false): Path {
   const segments: Segment[] = [];
   let length = 0;
   const count = closed ? points.length : points.length - 1;
@@ -36,7 +36,7 @@ function path(points: readonly Point[], closed = false): Path {
   return { segments, length };
 }
 
-function nearest(point: Point, curve: Path): Projection {
+export function nearest(point: Point, curve: Path): Projection {
   let best: Projection | undefined;
   for (const { a, b, start, length } of curve.segments) {
     const along =
@@ -72,7 +72,7 @@ function allowance(sewing: Point, cut: Point) {
   };
 }
 
-function clothStation(curve: Path, cut: Path, arcMm: number) {
+export function clothStation(curve: Path, cut: Path, arcMm: number) {
   const sewing = at(curve, arcMm);
   return { sewing, arcMm, ...allowance(sewing, nearest(sewing, cut).point) };
 }

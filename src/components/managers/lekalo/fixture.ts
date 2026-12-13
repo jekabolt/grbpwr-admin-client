@@ -1,5 +1,8 @@
 import type { AllowancePress, SectionEase } from './seam-pressing';
 import type { PatternSlotKey } from './pattern-slots';
+import type { PieceHold } from './piece-hold';
+import type { LayerPress } from './iron';
+import type { SheetLayers, SheetFabric } from './sheet-layers';
 import type { Zipper } from './zipper';
 import type { StitchFinish } from './stitch-finish';
 import type { SeamFinish } from './seam-finish';
@@ -8,10 +11,7 @@ import type { CadTablePieceFeatures } from 'components/managers/lekalo/vendor/co
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import { ringStrictlyInside } from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
 import { distanceToPolyline } from 'lib/grade-map/geom';
-import {
-  dxfFastPath,
-  readDxf,
-} from 'lib/pattern-import/adapters/dxf';
+import { dxfFastPath, readDxf } from 'lib/pattern-import/adapters/dxf';
 import { segmentDxf } from 'components/managers/lekalo/vendor/lib/pattern-import/adapters/dxf/segment';
 import type { DxfPieceCandidate } from 'components/managers/lekalo/vendor/lib/pattern-import/adapters/dxf/dxf-types';
 import {
@@ -19,6 +19,7 @@ import {
   type PatternImportDxfProductPhaseEAssemblyProjectionV1,
 } from 'lib/pattern-import/dxf-product-phase-e-assembly-workbench-v1';
 import assembly from './assembly.json';
+import { layoutSchema, type PanelLayout } from './torso-placement';
 import type { ShirtEdgeFinish, ShirtHemStrip } from './edge-finishing';
 import type { EdgeFinishStroke } from './edge-treatment-geometry';
 import type { ShirtFastener } from './fasteners';
@@ -38,9 +39,13 @@ type Triple = readonly [number, number, number];
 export type ShirtFixture = Awaited<ReturnType<typeof prepareLekaloShirtFixture>> &
   Readonly<{
     archiveId?: string;
+    panelLayout?: PanelLayout;
     chestGradeSource?: ShirtFixture;
     chestGradeFixtures?: ReadonlyMap<string, ShirtFixture>;
     patternSlots?: ReadonlyMap<string, PatternSlotKey>;
+    sheetLayers?: SheetLayers;
+    layerByPiece?: ReadonlyMap<string, number>;
+    fabricByPiece?: ReadonlyMap<string, SheetFabric & { grainDegrees: number }>;
     authoredElastic?: readonly ElasticPaths[];
     authoredDarts?: readonly ProjectedDart[];
     authoredDartCuts?: ReadonlyMap<string, readonly ShirtPoint[]>;
@@ -71,9 +76,15 @@ export type ShirtFixture = Awaited<ReturnType<typeof prepareLekaloShirtFixture>>
       side: 'over' | 'under';
     }>[];
     layerGuides?: readonly ShirtLayerGuide[];
+    layerPresses?: readonly LayerPress[];
+    meshByPiece?: ReadonlyMap<string, number>;
+    pieceHolds?: Readonly<Record<string, PieceHold>>;
     authoredHems?: ReadonlyMap<string, readonly ShirtHemStrip[]>;
     authoredHemShells?: ReadonlyMap<string, readonly ShirtPoint[]>;
-    authoredEdgeStitches?: ReadonlyMap<string, readonly import('./edge-treatment-geometry').EdgeFinishStroke[]>;
+    authoredEdgeStitches?: ReadonlyMap<
+      string,
+      readonly import('./edge-treatment-geometry').EdgeFinishStroke[]
+    >;
     authoredFinishes?: ReadonlyMap<string, readonly ShirtEdgeFinish[]>;
   }>;
 export type ShirtSide = Readonly<{
@@ -190,22 +201,41 @@ export async function readLekaloShirtCatalog(bytes: ArrayBuffer, fileName?: stri
     for (const candidate of candidates as DxfPieceCandidate[]) {
       const native = candidate.dxf;
       authoredPieces.set(native.block, native);
-      const sizes = gradedFusingSources.get(native.identity) ?? new Map<string, InterfacingSource>();
+      const sizes =
+        gradedFusingSources.get(native.identity) ?? new Map<string, InterfacingSource>();
       const block = segmentation.pieces.find(({ block }) => block === native.block);
       sizes.set(native.size || 'Sample', {
         sewing: native.features.find((feature) => feature.kind === 'seam')?.pts ?? block?.seam?.pts,
-        internals: native.features.flatMap((feature) => feature.kind === 'internal'
-          ? [{ layer: feature.label || 'Internal', closed: feature.closed, points: feature.pts }] : []),
+        internals: native.features.flatMap((feature) =>
+          feature.kind === 'internal'
+            ? [{ layer: feature.label || 'Internal', closed: feature.closed, points: feature.pts }]
+            : [],
+        ),
       });
       gradedFusingSources.set(native.identity, sizes);
     }
   }
-  return { fileId: source.doc.file.id, sha256: source.doc.file.sha256, segmentation,
-    sourceSizeTokens, ungradedIdentities, sizeOptions, gradeDimensions, gradeContours,
-    authoredPieces, gradedFusingSources };
+  return {
+    fileId: source.doc.file.id,
+    sha256: source.doc.file.sha256,
+    segmentation,
+    sourceSizeTokens,
+    ungradedIdentities,
+    sizeOptions,
+    gradeDimensions,
+    gradeContours,
+    generatedFusing: source.meta.generatedFusing,
+    hasManifest: source.meta.manifest,
+    authoredPieces,
+    gradedFusingSources,
+  };
 }
 
-export async function prepareLekaloShirtFixture(bytes: ArrayBuffer, fileName?: string, selectedSize?: string) {
+export async function prepareLekaloShirtFixture(
+  bytes: ArrayBuffer,
+  fileName?: string,
+  selectedSize?: string,
+) {
   const catalog = await readLekaloShirtCatalog(bytes, fileName);
   return shirtFixtureFromCatalog(catalog, fileName, selectedSize);
 }
@@ -216,8 +246,18 @@ export function shirtFixtureFromCatalog(
   selectedSize?: string,
   rulSourceSha256?: string,
 ) {
-  const { fileId, sha256, segmentation, sourceSizeTokens, ungradedIdentities, sizeOptions,
-    gradeDimensions, gradeContours, authoredPieces, gradedFusingSources } = catalog;
+  const {
+    fileId,
+    sha256,
+    segmentation,
+    sourceSizeTokens,
+    ungradedIdentities,
+    sizeOptions,
+    gradeDimensions,
+    gradeContours,
+    authoredPieces,
+    gradedFusingSources,
+  } = catalog;
   const exactShirtSource = sha256 === assembly.sha256;
   const canonicalShirt = exactShirtSource && (!selectedSize || selectedSize === assembly.size);
   if (!fileName && !exactShirtSource)
@@ -241,7 +281,8 @@ export function shirtFixtureFromCatalog(
   // on a grade expanded from this exact shirt and verified to have every original piece.
   const gradedShirt = rulSourceSha256 === assembly.sha256 && sizeToken !== assembly.size;
   const authoredAssembly = canonicalShirt || gradedShirt;
-  const blockForSize = (block: string) => gradedShirt ? block.slice(0, -assembly.size.length) + sizeToken : block;
+  const blockForSize = (block: string) =>
+    gradedShirt ? block.slice(0, -assembly.size.length) + sizeToken : block;
   if (gradedShirt && detected.length !== assembly.pieces.length)
     throw new Error('The graded shirt no longer has all nine verified pattern pieces.');
   const assemblySeams = authoredAssembly ? assembly.seams : [];
@@ -267,7 +308,12 @@ export function shirtFixtureFromCatalog(
     if (authoredAssembly) {
       // Preserve references to the original split points in saved projects.
       for (const [stationBlock, index] of assembly.preservedCutStations) {
-        if (typeof stationBlock === 'string' && blockForSize(stationBlock) === block && typeof index === 'number') coordinates.add(index);
+        if (
+          typeof stationBlock === 'string' &&
+          blockForSize(stationBlock) === block &&
+          typeof index === 'number'
+        )
+          coordinates.add(index);
       }
     }
     savedSides.forEach(([sideBlock, lo, hi]) => {
@@ -341,21 +387,23 @@ export function shirtFixtureFromCatalog(
       samples: selected.map(({ pointMm }) => pointMm),
     };
   };
-  const seams: ShirtSeam[] = assemblySeams.map(({ id, label, sideA, sideB, direction, notchSections }, index) => {
-    const a = resolveSide(sideA);
-    const b = resolveSide(sideB);
-    if (a.pieceId === b.pieceId && a.range[0] < b.range[1] && b.range[0] < a.range[1])
-      throw new Error(`The two arms of ${label} overlap on the same piece.`);
-    return {
-      id,
-      name: label,
-      operationNumber: 10 * (index + 1),
-      direction: direction === 'same' ? ('same' as const) : ('reversed' as const),
-      ...(notchSections && { notchSections: true as const }),
-      sideA: a,
-      sideB: b,
-    };
-  });
+  const seams: ShirtSeam[] = assemblySeams.map(
+    ({ id, label, sideA, sideB, direction, notchSections }, index) => {
+      const a = resolveSide(sideA);
+      const b = resolveSide(sideB);
+      if (a.pieceId === b.pieceId && a.range[0] < b.range[1] && b.range[0] < a.range[1])
+        throw new Error(`The two arms of ${label} overlap on the same piece.`);
+      return {
+        id,
+        name: label,
+        operationNumber: 10 * (index + 1),
+        direction: direction === 'same' ? ('same' as const) : ('reversed' as const),
+        ...(notchSections && { notchSections: true as const }),
+        sideA: a,
+        sideB: b,
+      };
+    },
+  );
   const projection = {
     schemaVersion: PATTERN_IMPORT_DXF_PRODUCT_PHASE_E_ASSEMBLY_PROJECTION_V1,
     expectedCatalogCanonicalSha256: sha256,
@@ -366,22 +414,6 @@ export function shirtFixtureFromCatalog(
     pieces,
     geometryPlacementApplied: false,
   } satisfies PatternImportDxfProductPhaseEAssemblyProjectionV1;
-  // The cut-only projection remains the source of all physical placements and stitch stations.
-  const yokeJoin = seams.find(
-    ({ sideA, sideB }) => sideA.pieceId === 'BP' && sideB.pieceId === 'BP_1',
-  );
-  const yokeMarks = yokeJoin
-    ? authoredPieces
-        .get(blockForSize('BP_1_M'))
-        ?.features.flatMap((feature) =>
-          feature.kind === 'notch' &&
-          distanceToPolyline(feature.at, yokeJoin.sideB.samples, false) < 0.1
-            ? [feature.at]
-            : [],
-        )
-    : undefined;
-  const backYokePleat =
-    yokeJoin && yokeMarks?.length === 3 ? { seamId: yokeJoin.id, notches: yokeMarks } : undefined;
   const unverifiedStitchContours = new Set<string>();
   const pieceFeatures = new Map<string, CadTablePieceFeatures>();
   const pieceDisplayNames = new Map<string, string>();
@@ -415,13 +447,7 @@ export function shirtFixtureFromCatalog(
         internal: features
           .filter((feature) => feature.kind === 'internal')
           .filter(
-            (feature) =>
-              !(
-                piece.block === 'BP_1_M' &&
-                feature.closed &&
-                sewing &&
-                sameSewingOutline(feature.pts, sewing)
-              ),
+            (feature) => !(feature.closed && sewing && sameSewingOutline(feature.pts, sewing)),
           ),
         notches: features.filter((feature) => feature.kind === 'notch'),
         drills: features.filter((feature) => feature.kind === 'drill'),
@@ -461,7 +487,7 @@ export function shirtFixtureFromCatalog(
     pieceDisplayNames,
     pieces,
     seams,
-    backYokePleat,
+    ...(authoredAssembly && { panelLayout: layoutSchema.parse(assembly.panelLayout) }),
     sha256,
     canonicalShirt,
     gradedShirt,
@@ -476,7 +502,8 @@ export function shirtFixtureFromCatalog(
 }
 
 export function shirtWorkspaceIdentity(fixture: ShirtFixture) {
-  if (fixture.archiveId) return fixture.sha256 + ':' + fixture.archiveId + ':' + fixture.projection.sizeToken;
+  if (fixture.archiveId)
+    return fixture.sha256 + ':' + fixture.archiveId + ':' + fixture.projection.sizeToken;
   return fixture.canonicalShirt
     ? fixture.sha256
     : `${fixture.sha256}:${fixture.projection.sizeToken}`;

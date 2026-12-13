@@ -1,11 +1,51 @@
+import type { ShirtFixture, ShirtSeam } from './fixture';
+import type { ShirtCustomSeam } from './sewing';
 import { pairSewingPaths, type SavedSewingSide, type SewingNotch } from './pair-sewing-paths';
 import type { PatternMark } from './pattern-marks';
 import {
   draftMMatchRecipes,
+  draftMSequence,
+  draftMPartialSequences,
+  draftMRepairedPositions,
+  draftMSharedNotches,
   draftMWorkspaceSha256,
   type DraftMMatchRecipe,
   type DraftMPoint,
 } from './shirt-m-notch-data';
+
+export function inheritedStitching(
+  fixture: Pick<ShirtFixture, 'sha256'>,
+  seam: Pick<ShirtSeam, 'stitchOn' | 'operationNumber'>,
+) {
+  if (fixture.sha256 !== draftMWorkspaceSha256 || seam.stitchOn) return;
+  return draftMSequence.find(({ operation }) => operation === seam.operationNumber)?.stitching;
+}
+
+// A repair once numbered just part of the archive. Restrict sequence
+// recovery to an exact copy of the saved operations in their original order.
+export function restoredOperationOrder(
+  fixture: Pick<ShirtFixture, 'sha256'>,
+  seams: readonly ShirtCustomSeam[],
+) {
+  if (
+    fixture.sha256 !== draftMWorkspaceSha256 ||
+    seams.length !== draftMSequence.length ||
+    seams.some(({ id }, index) => id !== draftMSequence[index]!.id)
+  )
+    return seams;
+  const numbers = seams.flatMap(({ operationNumber }) => operationNumber ?? []).join(',');
+  if (
+    !draftMPartialSequences.includes(numbers) ||
+    seams.some(
+      ({ operationNumber }, i) =>
+        operationNumber !== undefined && !draftMRepairedPositions.includes(i),
+    )
+  )
+    return seams;
+  return seams.map((seam) =>
+    seam.operationNumber === undefined ? seam : { ...seam, operationNumber: undefined },
+  );
+}
 
 type Point = Readonly<{ x: number; y: number }>;
 type Camera = Readonly<{ minX: number; minY: number; maxX: number; maxY: number }>;
@@ -75,13 +115,13 @@ function addNotchPair(
   return { ...saved, notches };
 }
 
-function adjacentCollarNotch(operation: number, side: 'a' | 'b', notch: SewingNotch) {
-  if (side !== 'a' || notch.spanIndex !== 0 || (operation !== 170 && operation !== 190))
-    return false;
-  const middle = draftMMatchRecipes.find(({ operationNumber }) => operationNumber === 180)!;
-  // The cut marks are 1.9 mm past the ends of the adjacent collar runs.
-  const mark = operation === 170 ? middle.pairs[0]!.a : middle.pairs.at(-1)!.a;
-  return near(notch.point, mark[notch.on === 'sewing' ? 'sewing' : 'cut']);
+function sharedEndNotch(operation: number, side: 'a' | 'b', notch: SewingNotch) {
+  if (side !== 'a' || notch.spanIndex !== 0) return false;
+  const shared = draftMSharedNotches.find((row) => row.operation === operation);
+  if (!shared) return false;
+  const other = draftMMatchRecipes.find((row) => row.operationNumber === shared.neighbour);
+  const mark = other?.pairs.at(shared.index)?.a;
+  return !!mark && near(notch.point, mark[notch.on === 'sewing' ? 'sewing' : 'cut']);
 }
 
 /** Resolve seven operations in one known M draft. A changed span or mark requires a fresh match. */
@@ -130,7 +170,7 @@ export function shirtMNotchMigrations(
         const side = sideName as 'a' | 'b';
         return seam[side].notches?.some(
           (notch) =>
-            !adjacentCollarNotch(seam.operationNumber, side, notch) &&
+            !sharedEndNotch(seam.operationNumber, side, notch) &&
             (notch.spanIndex !== 0 ||
               !recipe.pairs.some((pair) =>
                 near(notch.point, pair[side][notch.on === 'sewing' ? 'sewing' : 'cut']),

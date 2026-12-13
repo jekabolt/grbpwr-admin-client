@@ -2,10 +2,30 @@ import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject 
 import type { ButtonLook } from 'components/managers/lekalo/vendor/lib/cloth/material/button-look-v1';
 import type { ZipperHardware } from 'components/managers/lekalo/vendor/lib/cloth/material/zipper-hardware-v1';
 import { pickClothSliderTarget, sampleClothSlider } from './measurement-surface-zip-hardware-v1';
-import { makeClothZipMesh, releaseClothZipMesh, updateClothZipMesh, type ClothZipMeshV1, type MeasurementSurfaceClothZipMeshV1 } from './measurement-surface-cloth-zip-v1';
-import { createClothStitchLinesV1, updateClothStitchLinesV1 } from './measurement-surface-cloth-stitch-v1';
-import { createSurfaceButton, positionSurfaceButton, releaseSurfaceButton } from './measurement-surface-cloth-button-v1';
-import { createMeasurementSurfaceClothLabelV1, updateMeasurementSurfaceClothLabelV1, type MeasurementSurfaceClothLabelV1 } from './measurement-surface-cloth-label-v1';
+import {
+  makeClothZipMesh,
+  releaseClothZipMesh,
+  updateClothZipMesh,
+  type ClothZipMeshV1,
+  type MeasurementSurfaceClothZipMeshV1,
+} from './measurement-surface-cloth-zip-v1';
+import {
+  createClothStitchLinesV1,
+  DEFAULT_GARMENT_THREAD_DIAMETER_M,
+  updateClothStitchLinesV1,
+} from './measurement-surface-cloth-stitch-v1';
+import { compileClothHemV1 } from './measurement-surface-cloth-hem-v1';
+import { fittedLighting, mannequinOcclusion } from './measurement-surface-body-shade-v1';
+import {
+  createSurfaceButton,
+  positionSurfaceButton,
+  releaseSurfaceButton,
+} from './measurement-surface-cloth-button-v1';
+import {
+  createMeasurementSurfaceClothLabelV1,
+  updateMeasurementSurfaceClothLabelV1,
+  type MeasurementSurfaceClothLabelV1,
+} from './measurement-surface-cloth-label-v1';
 import * as THREE from 'three';
 import {
   cottonSurfaceRoughnessV1,
@@ -14,7 +34,10 @@ import {
   syncMeasurementSurfaceCottonColorV1,
 } from './measurement-surface-cotton-v1';
 import { MEASUREMENT_SURFACE_PRINCIPAL_STRAIN_SCALE_V1 as principalStrainScale } from 'components/shared/measurement-surface-principal-strain-scale-v1';
-import { MEASUREMENT_SURFACE_FIT_MAP_COLORS_V1, type MeasurementSurfaceFitMapKindV1 } from './measurement-surface-fit-map-scale-v1';
+import {
+  MEASUREMENT_SURFACE_FIT_MAP_COLORS_V1,
+  type MeasurementSurfaceFitMapKindV1,
+} from './measurement-surface-fit-map-scale-v1';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { VertexNormalsHelper } from 'three/examples/jsm/helpers/VertexNormalsHelper.js';
@@ -112,6 +135,8 @@ export type MeasurementSurfaceWorkbenchAppearanceV1 = Readonly<{
   bodyColor?: string;
   lighting?: readonly [number, number, number];
   pixelBudget?: number;
+  antialias?: boolean;
+  clothShadows?: boolean;
 }>;
 
 export type MeasurementSurfaceWorkbenchCaptureRequestV1 = Readonly<{
@@ -205,6 +230,13 @@ export interface MeasurementSurfacePatternPieceV1 {
   readonly contours: readonly MeasurementSurfacePatternPieceContourV1[];
   /** Optional 3D panel shape and visible outline in the same source chart. */
   readonly displayContours?: readonly MeasurementSurfacePatternPieceContourV1[];
+  /** A posed triangulation on the same material chart, before simulation. */
+  readonly placedMesh?: Readonly<{
+    flat: readonly (readonly [number, number])[];
+    placed: readonly (readonly [number, number, number])[];
+    indices: readonly number[];
+    boundary: readonly (readonly number[])[];
+  }>;
   readonly selected: boolean;
   readonly swatchCss: string | null;
   readonly transform: MeasurementSurfacePatternPieceTransformV1 | null;
@@ -250,9 +282,14 @@ export type MeasurementSurfaceAnnotationProjectionV1 = (
   project: (point: readonly [number, number, number]) => readonly [number, number] | undefined,
   viewport: DOMRect,
   isOccluded?: (point: readonly [number, number, number]) => boolean,
-  patternPointWorld?: (pieceId: string, pointMm: Readonly<{ x: number; y: number }>) =>
-    readonly [number, number, number] | undefined,
-  pickClothPoint?: (clientX: number, clientY: number) => MeasurementSurfaceAcceptedClothPointV1 | null,
+  patternPointWorld?: (
+    pieceId: string,
+    pointMm: Readonly<{ x: number; y: number }>,
+  ) => readonly [number, number, number] | undefined,
+  pickClothPoint?: (
+    clientX: number,
+    clientY: number,
+  ) => MeasurementSurfaceAcceptedClothPointV1 | null,
 ) => void;
 
 export interface MeasurementSurfacePatternPieceOverlayV1 {
@@ -326,12 +363,21 @@ export type MeasurementSurfaceClothRayV1 = Readonly<{
 }>;
 
 export type MeasurementSurfaceClothGrabV1 = Readonly<{
-  begin: (ray: MeasurementSurfaceClothRayV1) => boolean;
+  /** Check before capturing a press, even if the previous frame is still on screen. */
+  canBegin?: () => boolean;
+  /** The visible draw triangle may be behind one or more hidden layers. */
+  begin: (ray: MeasurementSurfaceClothRayV1, triangleIndex?: number) => boolean;
   move: (ray: MeasurementSurfaceClothRayV1) => void;
   end: () => void;
 }>;
 
 export type MeasurementSurfaceClothButtonV1 = Readonly<{
+  /** Distance from the attachment on the fabric to the underside of the cap. */
+  standOffM?: number;
+  shadePieceId?: string;
+  /** A closed head normally rests on the hole. Keep the sewn point for layer isolation. */
+  sewnPieceId?: string;
+  through?: Readonly<{ pieceId: string; sewnPositionM: readonly [number, number, number] }>;
   positionM: readonly [number, number, number];
   normal: readonly [number, number, number];
   radiusM: number;
@@ -356,12 +402,27 @@ export type MeasurementSurfaceAcceptedClothV1 = Readonly<{
   normals?: Float32Array;
   /** Optional repeated textile chart in draw order, independent of artwork UVs. */
   cottonWeaveUvInDrawOrder?: Float32Array;
+  /** Three distances per corner to the sewn edges of its triangle in the material chart. */
+  seamDistancesM?: Float32Array;
+  /** Cut-space distance, station, length (mm) and finished width, row count, pitch. */
+  hemChart?: Readonly<{
+    coordinates: Float32Array;
+    finish: Float32Array;
+    /** Turn count of bias tape, only on garments with binding. */
+    binding?: Float32Array;
+    /** Existing hem at a partial edge treatment, on faces spanning its ends. */
+    originalHem?: Readonly<{ coordinates: Float32Array; finish: Float32Array }>;
+  }>;
   frameNumber: number;
   ranges: readonly Readonly<{
     triangleOffset: number;
     triangleCount: number;
     color: number;
     roughness?: number;
+    /** Material of this cut. Older frames have a single weave for every range. */
+    fabricPreset?: string | null;
+    /** A cut with its own assignment keeps it when the main article is changed. */
+    inheritsFabric?: boolean;
     visible?: boolean;
     sourcePiece?: MeasurementSurfaceAcceptedClothPieceV1;
     /** Piece identity for accepted frames without an admin source row. */
@@ -387,7 +448,7 @@ export type MeasurementSurfaceAcceptedClothV1 = Readonly<{
     segmentsM: Float32Array;
     threadStart?: number;
     threadColors?: Uint32Array;
-    stitches?: Readonly<{ segmentsM: Float32Array; colors?: Uint32Array }>;
+    stitches?: Readonly<{ segmentsM: Float32Array; colors?: Uint32Array; normals?: Float32Array }>;
   }>;
   principalStrain?: Readonly<{
     frameNumber: number;
@@ -467,12 +528,51 @@ function sameAcceptedClothFrame(
     previous.positionsM === next.positionsM &&
     previous.normals === next.normals &&
     previous.cottonWeaveUvInDrawOrder === next.cottonWeaveUvInDrawOrder &&
+    previous.seamDistancesM === next.seamDistancesM &&
+    previous.hemChart === next.hemChart &&
     previous.ranges === next.ranges &&
     previous.isCurrent === next.isCurrent
   );
 }
 
 type AcceptedClothMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial[]>;
+
+// Tighten the depth range to keep the back of a fold from winning individual
+// depth samples along its silhouette. Leave half the empty space in front of
+// the closest bound. Zooming inside a bound restores the original near plane.
+export function fittedClothNearV1(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+  const axis = camera.getWorldDirection(new THREE.Vector3());
+  const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+  const sphere = new THREE.Sphere();
+  let nearest = Infinity;
+  scene.traverseVisible((object) => {
+    if (nearest <= camera.near) return;
+    if (object instanceof THREE.Sprite) {
+      nearest = Math.min(
+        nearest,
+        sphere.center.setFromMatrixPosition(object.matrixWorld).sub(eye).dot(axis),
+      );
+      return;
+    }
+    if (
+      !(
+        object instanceof THREE.Mesh ||
+        object instanceof THREE.Line ||
+        object instanceof THREE.Points
+      )
+    )
+      return;
+    const source = object instanceof THREE.InstancedMesh ? object : object.geometry;
+    if (!source.boundingSphere) source.computeBoundingSphere();
+    if (!source.boundingSphere || source.boundingSphere.isEmpty()) return;
+    sphere.copy(source.boundingSphere).applyMatrix4(object.matrixWorld);
+    const depth = sphere.center.sub(eye).dot(axis) - sphere.radius;
+    nearest = Math.min(nearest, depth);
+  });
+  return nearest > camera.near && nearest < camera.far
+    ? Math.max(camera.near, nearest * 0.5)
+    : camera.near;
+}
 
 function syncAcceptedClothPieceHighlight(
   mesh: AcceptedClothMesh,
@@ -489,6 +589,7 @@ function syncAcceptedClothPieceHighlight(
 }
 
 function compileMeasurementSurfaceArtworkV1(shader: THREE.WebGLProgramParametersWithUniforms) {
+  if (shader.defines?.FABRIC_HEM) compileClothHemV1(shader, DEFAULT_GARMENT_THREAD_DIAMETER_M);
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <map_fragment>',
     `
@@ -501,13 +602,426 @@ function compileMeasurementSurfaceArtworkV1(shader: THREE.WebGLProgramParameters
   );
 }
 
+// Only the garment casts into these maps. The mannequin can therefore
+// receive soft shadows from close fabric without biasing its own geometry.
+function compileFittedMannequin(shader: THREE.WebGLProgramParametersWithUniforms) {
+  shader.vertexShader =
+    'attribute float bodyOcclusion; varying float obscured;\n' +
+    shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\n obscured = bodyOcclusion;',
+    );
+  shader.fragmentShader =
+    'varying float obscured;\n' +
+    shader.fragmentShader
+      .replace(
+        '#include <lights_lambert_pars_fragment>',
+        fittedLighting(THREE.ShaderChunk.lights_lambert_pars_fragment),
+      )
+      .replace(
+        '#include <shadowmap_pars_fragment>',
+        `
+      #include <shadowmap_pars_fragment>
+      #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+        // Both depth and spread are fractions of the fitted light volume.
+        // Sample a disc with more weight at the point of contact.
+        float garmentShade(inout float localCover, float facing, sampler2D depths,
+                           vec2 size, float bias, float radius, vec4 coord) {
+          // Both direct light and the contribution to localCover vanish here.
+          if (facing <= -max(fittingSourceRadius, 0.25)) return 1.0;
+          vec3 q = coord.xyz / coord.w;
+          if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) return 1.0;
+          const mat2 turn = mat2(-0.73737, 0.67549, -0.67549, -0.73737);
+          vec2 dir = vec2(1.0, 0.0);
+          float cover = 0.0;
+          for (int i = 0; i < 24; ++i) {
+            float t = (float(i) + 0.5) / 24.0;
+            float spread = mix(0.005, 0.011, t) * t;
+            vec2 sampleUv = q.xy + dir * spread;
+            float gap = q.z - unpackRGBAToDepth(texture2D(depths, sampleUv));
+            float nearby = 1.0 - 0.93 * smoothstep(0.008, 0.062, gap);
+            cover += nearby * smoothstep(0.0, 2.0 * spread + 0.0005, gap);
+            dir = turn * dir;
+          }
+          localCover += (cover / 24.0) * smoothstep(-0.25, 0.75, facing);
+          return 1.0 - cover * (0.88 / 24.0);
+        }
+      #endif
+    `,
+      )
+      .replace(
+        '#include <lights_fragment_begin>',
+        'float localCover = 0.0;\n' +
+          THREE.ShaderChunk.lights_fragment_begin.replace(
+            'getShadow( directionalShadowMap',
+            'garmentShade(localCover, dot(geometryNormal, directLight.direction), directionalShadowMap',
+          ),
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        `
+      #include <aomap_fragment>
+      #if NUM_DIR_LIGHTS > 0
+        // Keep the unshaded light presets and the fit map unchanged.
+        vec3 sources = vec3(0.0);
+        for (int i = 0; i < NUM_DIR_LIGHTS; i++) sources += directionalLights[i].color;
+        if (receiveShadow && any(greaterThan(sources, vec3(0.0)))) {
+          float blocked = clamp(obscured, 0.0, 0.75);
+          reflectedLight.indirectDiffuse *= 1.0 - 0.70 * blocked;
+          reflectedLight.directDiffuse *= 1.0 - 0.26 * blocked;
+        }
+      #endif
+      // Fabric nearby screens some of the sky even outside the direct light.
+      // Bound the loss where the different views of the cloth overlap.
+      reflectedLight.indirectDiffuse *= 1.0 - 0.46 * min(1.0, localCover / 1.6);
+    `,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `
+      // Roll off bright highlights together to preserve the material's hue.
+      if (receiveShadow) {
+        float peak = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
+        outgoingLight /= 1.0 + 0.24 * peak;
+      }
+      #include <opaque_fragment>
+    `,
+      );
+}
+
+// The cloth on a covered button uses the same yarns and light as its cut.
+// It has its own chart, with no print, seam groove or selection highlight.
+function compileFabricFinish(shader: THREE.WebGLProgramParametersWithUniforms) {
+  // Match the source used for diffuse lighting in the specular terms too.
+  const lighting = fittedLighting(THREE.ShaderChunk.lights_physical_pars_fragment).replaceAll(
+    'saturate( dot( normal, lightDir ) )',
+    'fabricCosine( dot( normal, lightDir ) )',
+  );
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <color_fragment>',
+      `
+      #include <color_fragment>
+      #ifndef USE_COLOR
+        #if defined(USE_AOMAP) && defined(USE_NORMALMAP)
+          // When individual fibers become subpixel, their short repeat can read
+          // as checks. Resolve the two yarns per weave repeat over a longer chart.
+          vec2 stride = vNormalMapUv;
+          float distant = smoothstep(0.18, 0.64, max(length(dFdx(stride)), length(dFdy(stride))));
+          float fiber = texture2D(aoMap, vAoMapUv).g;
+          float threads = texture2D(aoMap, stride * (2.0 / vec2(textureSize(aoMap, 0)))).b;
+          diffuseColor.rgb *= 1.0 + 0.38 * (fiber - 0.5) * (1.0 - 0.84 * distant)
+            + 0.142 * distant * (threads - 0.5);
+        #endif
+      #endif
+    `,
+    )
+    // Filter the narrow direct reflection over the light's apparent disc.
+    // The half vector spreads more at grazing angles. Keep the cloth's
+    // roughness for visibility, indirect light and the material itself.
+    .replace(
+      '#include <lights_physical_pars_fragment>',
+      lighting.replaceAll(
+        'float D = D_GGX( alpha, dotNH );',
+        `
+          float sourceAlpha = alpha;
+          #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && !defined(USE_COLOR) && !defined(PHYSICAL)
+            if (receiveShadow && alpha < 0.4) {
+              float spread = (1.0 - smoothstep(0.20, 0.40, alpha)) * 0.38;
+              float delta = min(1.0, spread / max(2.0 * dotVH, 0.125));
+              sourceAlpha = sqrt(mix(pow2(alpha), 1.0, pow2(delta)));
+            }
+          #endif
+          float D = D_GGX( sourceAlpha, dotNH );
+        `,
+      ),
+    )
+    .replace(
+      '#include <opaque_fragment>',
+      `
+      #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && !defined(USE_COLOR) && !defined(PHYSICAL)
+        // Fit the highlight into the remaining range without clipping the
+        // brightest dye channel. The diffuse color and matte cuts stay put.
+        float gloss = 1.0 - smoothstep(0.20, 0.40, pow2(material.roughness));
+        if (receiveShadow && gloss > 0.0) {
+          vec3 detail = reflectedLight.directSpecular;
+          vec3 matte = outgoingLight - detail;
+          float peak = max(matte.r, max(matte.g, matte.b));
+          float shine = max(detail.r, max(detail.g, detail.b));
+          float room = max(0.001, 1.0 - peak);
+          outgoingLight = matte + detail * (room / (room + shine * gloss));
+        }
+      #endif
+      #include <opaque_fragment>
+    `,
+    );
+  // At grazing angles a pixel may cover only a sliver of a triangle.
+  // Sample the shadow inside that sliver. Interpolating at the pixel centre
+  // can extrapolate far past the fold and leave a dotted line on the cloth.
+  const coveredShadow = (source: string) =>
+    source.replace(
+      'varying vec4 vDirectionalShadowCoord',
+      'centroid varying vec4 vDirectionalShadowCoord',
+    );
+  shader.vertexShader = shader.vertexShader.replace(
+    '#include <shadowmap_pars_vertex>',
+    coveredShadow(THREE.ShaderChunk.shadowmap_pars_vertex),
+  );
+
+  // In the fitted orthographic light volume, depth and UV have the same
+  // scale. Keep contact shadows crisp, widen the filter only for a raised fold.
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <shadowmap_pars_fragment>',
+      `
+      ${coveredShadow(THREE.ShaderChunk.shadowmap_pars_fragment)}
+      #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+        uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
+        // A tilted face can span many depth texels even if its interpolated
+        // normal points at the lamp. Compare each sample to the receiving
+        // plane at the sample centre, so a moving fold cannot shadow itself.
+        float fabricCover(sampler2D depths, vec2 size, vec3 q, vec2 slope, float scale, bool nearby) {
+          vec2 local = fract(q.xy * size) - 0.5;
+          float cover = 0.0;
+          for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
+              vec2 offset = vec2(float(x), float(y)) - local;
+              float depth = unpackRGBAToDepth(texture2D(depths, q.xy + offset / size));
+              float gap = ((q.z - depth) * size.x + dot(slope, offset)) * scale;
+              // Quadratic weights keep the shadow continuous across texels.
+              vec2 tail = 1.5 - abs(offset);
+              vec2 w = mix(0.75 - offset * offset, 0.5 * tail * tail, step(0.5, abs(offset)));
+              float blocked = nearby
+                ? smoothstep(0.21, 1.05, gap) * (1.0 - smoothstep(3.0, 6.0, gap))
+                : smoothstep(0.5, 2.5, gap);
+              cover += w.x * w.y * blocked;
+            }
+          }
+          return cover;
+        }
+        // Preserve the soft shadow's 4x4 footprint and bias. Its diagonal
+        // samples can land beyond the bias even on a flat face. Ignore
+        // only matches to that same plane on the side facing the light.
+        float fabricContact(sampler2D depths, vec2 size, vec3 q, vec2 gradient, float bias, float facing) {
+          vec2 local = fract(q.xy * size + 0.5);
+          float cover = 0.0;
+          for (int y = -1; y <= 2; ++y) {
+            for (int x = -1; x <= 2; ++x) {
+              vec2 offset = vec2(float(x), float(y)) - local;
+              float depth = unpackRGBAToDepth(texture2D(depths, q.xy + offset / size));
+              vec2 weight = min(vec2(1.0), 2.0 - abs(offset));
+              float gap = (q.z - depth) * size.x + dot(gradient, offset);
+              float onPlane = 1.0 - smoothstep(0.02, 0.16, abs(gap));
+              // Filter the depth comparison as well as its position. A hard
+              // threshold leaves diagonal stripes beneath small, raised trims.
+              float shade = smoothstep(-0.5, 0.5, (q.z + bias - depth) * size.x);
+              cover += shade * weight.x * weight.y * (1.0 - facing * onPlane);
+            }
+          }
+          return 1.0 - cover / 9.0;
+        }
+        float fabricShadow(vec3 lightNormal, float facing, inout float cover, sampler2D depths,
+                           vec2 size, float bias, float radius, vec4 coord) {
+          vec3 q = coord.xyz / coord.w;
+          vec3 dx = dFdx(q), dy = dFdy(q);
+          vec3 plane = cross(dx, dy);
+          if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) return 1.0;
+          vec2 gradient = -plane.xy * sign(plane.z) / max(abs(plane.z), 1e-14);
+          // Estimate nearby cover from both sides of the rear hemisphere.
+          if (radius == 0.0) {
+            // A smoothed normal can still face the lamp when the actual
+            // surface turns away. The reverse side must not occlude itself.
+            float planeFacing = plane.z / max(length(plane), 1e-14);
+            if (facing > 0.18 && planeFacing > 0.18) {
+              float shade = fabricCover(depths, size, q, gradient, facing, true);
+              cover = max(cover, shade * smoothstep(0.18, 0.58, min(facing, planeFacing)));
+            }
+            return 1.0;
+          }
+          float incidence = abs(facing);
+          float slope = clamp(sqrt(max(0.0, 1.0 - incidence * incidence)) / max(incidence, 0.125), 1.0, 8.0);
+          bias *= slope;
+          float planeSlope = length(plane.xy) / max(abs(plane.z), 1e-14);
+          // Correct only the face turned toward the lamp. The opposite
+          // face belongs in shadow even if its smooth normal is still lit.
+          float towardLight = plane.z / max(length(plane), 1e-14);
+          // Close to grazing incidence a single face can fill the filter
+          // with its own shadow. Follow the smooth normal in the light's
+          // image plane so neighbouring faces share the same sampling bias.
+          vec2 away = lightNormal.xy / max(length(lightNormal), 1e-14);
+          float fraction = (1.0 - smoothstep(0.25, 0.62, facing)) * smoothstep(-0.15, 0.08, facing);
+          q.xy += away * (3.0 * fraction) / size;
+          float litSide = smoothstep(0.0, 0.1, towardLight);
+          float grazing = smoothstep(0.0, 1.0, planeSlope - slope) * litSide;
+          float contact = grazing < 1.0 ? fabricContact(depths, size, q, gradient, bias, litSide) : 1.0;
+          if (grazing > 0.0) {
+            float shade = fabricCover(depths, size, q, gradient, 1.0 / max(planeSlope, 1.0), false);
+            contact = mix(contact, 1.0 - shade, grazing);
+          }
+          vec2 pixel = 1.0 / size;
+          q.z += bias;
+          float blocked = 0.0;
+          float separation = 0.0;
+          const mat2 turn = mat2(-0.73737, 0.67549, -0.67549, -0.73737);
+          vec2 stepDir = vec2(1.0, 0.0);
+          // A single nearest texel can flip the entire penumbra on a slanted
+          // fold. Interpolate blocker weights and gaps separately so the empty
+          // texel beside an edge never contributes a fictitious depth.
+          for (int i = 0; i < 10; ++i) {
+            vec2 uv = q.xy + stepDir * pixel * sqrt(4.0 * float(i));
+            vec2 local = fract(uv * size - 0.5);
+            for (int y = 0; y < 2; ++y) {
+              for (int x = 0; x < 2; ++x) {
+                vec2 offset = vec2(float(x), float(y)) - local;
+                vec2 weight = 1.0 - abs(offset);
+                float depth = unpackRGBAToDepth(texture2D(depths, uv + offset * pixel));
+                float gap = (q.z - depth) * size.x;
+                float w = weight.x * weight.y * smoothstep(5.0, 12.0, gap / slope);
+                separation += w * gap;
+                blocked += w;
+              }
+            }
+            stepDir = turn * stepDir;
+          }
+          if (blocked < 0.01) return contact;
+          float width = clamp(0.20 * separation / blocked, 1.0, 8.0);
+          float visibility = 0.0;
+          // In a close-up a single shadow texel can cover several pixels.
+          // Fade to bilinear filtering of the comparisons, never the depths.
+          // Keep the single lookup per tap at normal viewing distances.
+          float footprint = min(length(dx), length(dy)) * size.x;
+          float softness = 1.0 - smoothstep(0.20, 0.55, footprint);
+          for (int i = 0; i < 32; ++i) {
+            float spread = width * sqrt((float(i) + 0.5) / 32.0);
+            vec2 uv = q.xy + stepDir * pixel * spread;
+            if (softness == 0.0) {
+              float depth = unpackRGBAToDepth(texture2D(depths, uv));
+              visibility += smoothstep(-1.0, 1.0, (depth - q.z) * size.x + spread);
+            } else {
+              vec2 local = fract(uv * size - 0.5);
+              vec2 blend = mix(step(vec2(0.5), local), local, softness);
+              for (int y = 0; y < 2; ++y) {
+                for (int x = 0; x < 2; ++x) {
+                  vec2 corner = vec2(float(x), float(y));
+                  vec2 weight = 1.0 - abs(corner - blend);
+                  float depth = unpackRGBAToDepth(texture2D(depths, uv + (corner - local) * pixel));
+                  visibility += weight.x * weight.y * smoothstep(-1.0, 1.0, (depth - q.z) * size.x + spread);
+                }
+              }
+            }
+            stepDir = turn * stepDir;
+          }
+          return mix(contact, visibility / 32.0, smoothstep(1.0, 3.0, width) * min(1.0, blocked * 0.5));
+        }
+      #endif
+    `,
+    )
+    .replace(
+      '#include <lights_fragment_begin>',
+      'float layerCover = 0.0;\n' +
+        THREE.ShaderChunk.lights_fragment_begin.replace(
+          'getShadow( directionalShadowMap',
+          'fabricShadow(mat3(directionalShadowMatrix[ i ]) * inverseTransformDirection(nonPerturbedNormal, viewMatrix), ' +
+            'dot(nonPerturbedNormal, directLight.direction), layerCover, directionalShadowMap',
+        ),
+    )
+    .replace(
+      '#include <aomap_fragment>',
+      `
+      #include <aomap_fragment>
+      reflectedLight.indirectDiffuse *= 1.0 - 0.28 * layerCover;
+    `,
+    );
+}
+
+// A filtered, tone-on-tone sewing line on the cloth itself. Shares its depth, print
+// and dye. There is no overlay bridging separated pieces or covering the body.
+function compileSewnSurface(shader: THREE.WebGLProgramParametersWithUniforms) {
+  compileMeasurementSurfaceArtworkV1(shader);
+  shader.uniforms.threadDiameter = { value: DEFAULT_GARMENT_THREAD_DIAMETER_M };
+  shader.vertexShader =
+    'attribute vec3 seamDistance; varying vec3 vSeam;\n' +
+    shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\n vSeam = seamDistance;',
+    );
+  shader.fragmentShader =
+    'varying vec3 vSeam; uniform float threadDiameter;\n' +
+    shader.fragmentShader
+      .replace(
+        '#include <color_fragment>',
+        `
+      #include <color_fragment>
+      #ifndef USE_COLOR
+        // A diagonal stitch covers the same width as a horizontal one.
+        vec3 seamDx = dFdx(vSeam), seamDy = dFdy(vSeam);
+        vec3 pixel = sqrt(seamDx * seamDx + seamDy * seamDy + vec3(1e-14));
+        vec3 width = max(pixel, vec3(threadDiameter));
+        vec3 edge = 1.0 - smoothstep(0.25 * width, width, vSeam);
+        // Resolve the thread in its groove only while it spans a pixel.
+        // On stretched triangles the chart alone can overstate its width.
+        vec3 dx = -dFdx(vViewPosition), dy = -dFdy(vViewPosition);
+        float footprint = min(length(dx), length(dy));
+        vec3 closeUp = 1.0 - smoothstep(0.35, 1.05, max(pixel, footprint) / threadDiameter);
+        vec3 relative = vSeam / threadDiameter;
+        vec3 valley = closeUp * exp(-0.5 * relative * relative);
+        vec3 thread = closeUp * exp(-8.0 * relative * relative);
+        vec3 shade = 0.27 * edge + 0.15 * valley - 0.23 * thread;
+        diffuseColor.rgb *= 1.0 - max(max(shade.x, shade.y), shade.z);
+      #endif
+    `,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `
+      #include <normal_fragment_maps>
+      #ifndef USE_COLOR
+        // A shallow groove at the stitch. Filter its profile at the current
+        // pixel footprint and bend only the shading normal, never the cut.
+        vec3 plane = cross(dx, dy);
+        // At a very tight turn, the shared shading normal can point into
+        // the visible face. Reflect that component back out, fading to zero
+        // at grazing angles. Keep the two sides independent of camera motion.
+        vec3 geometric = normalize(plane);
+        float inward = min(0.0, dot(nonPerturbedNormal, geometric));
+        if (inward < 0.0) {
+          float weight = inward * inward * inward * inward;
+          #if NUM_DIR_LIGHTS > 0 && !defined(FLAT_SHADED)
+            // A sliver that turns back on itself can face a lamp even though
+            // the entire smooth patch faces away. Keep that patch in shade.
+            // A short interpolated normal indicates disagreeing corners.
+            float lit = -1.0;
+            for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
+              if (any(greaterThan(directionalLights[i].color, vec3(0.0))))
+                lit = max(lit, dot(nonPerturbedNormal, directionalLights[i].direction));
+            }
+            float reversal = inward * inward * dot(vNormal, vNormal);
+            weight *= 1.0 - smoothstep(0.50, 0.70, reversal) * (1.0 - smoothstep(-0.15, 0.0, lit));
+          #endif
+          nonPerturbedNormal = normalize(nonPerturbedNormal - 2.0 * inward * weight * geometric);
+          normal = normalize(normal - 2.0 * weight * dot(normal, geometric) * geometric);
+        }
+        vec3 band = sqrt(vec3(pow(4.0 * threadDiameter, 2.0)) + pixel * pixel);
+        vec3 t = vSeam / band;
+        vec3 profile = 3.0 * threadDiameter / band * t * exp(-2.0 * t * t);
+        profile += relative * (0.18 * valley - 1.6 * thread);
+        vec3 along = dx * dot(seamDy, profile) - dy * dot(seamDx, profile);
+        vec3 slope = cross(plane, along) / max(dot(plane, plane), 1e-20);
+        normal = normalize(normal - slope * min(1.0, 0.42 / max(length(slope), 0.0001)));
+      #endif
+    `,
+      );
+  compileFabricFinish(shader);
+}
+
 function setMeasurementSurfaceArtworkMapV1(
   material: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial,
   texture: THREE.Texture | undefined,
 ) {
   if (material.map === (texture ?? null)) return;
   material.map = texture ?? null;
-  if (texture) material.onBeforeCompile = compileMeasurementSurfaceArtworkV1;
+  if (texture && material.onBeforeCompile !== compileSewnSurface)
+    material.onBeforeCompile = compileMeasurementSurfaceArtworkV1;
   material.needsUpdate = true;
 }
 
@@ -543,8 +1057,11 @@ function acceptedNativeLineOverlayV1(cloth: MeasurementSurfaceAcceptedClothV1) {
 }
 
 function isAcceptedLineBufferV1(segmentsM: Float32Array) {
-  return segmentsM.length > 0 && segmentsM.length % 6 === 0 &&
-    finiteMeasurementSurfaceValuesV1(segmentsM);
+  return (
+    segmentsM.length > 0 &&
+    segmentsM.length % 6 === 0 &&
+    finiteMeasurementSurfaceValuesV1(segmentsM)
+  );
 }
 
 function acceptedInternalLineSegmentsV1(cloth: MeasurementSurfaceAcceptedClothV1) {
@@ -570,7 +1087,11 @@ export function createMeasurementSurfaceAcceptedInternalLinesV1(
     toneMapped: false,
   });
   const lines = new THREE.LineSegments(geometry, material);
-  colorAcceptedInternalLines(lines, cloth.nativeInternalLines?.threadStart, cloth.nativeInternalLines?.threadColors);
+  colorAcceptedInternalLines(
+    lines,
+    cloth.nativeInternalLines?.threadStart,
+    cloth.nativeInternalLines?.threadColors,
+  );
   lines.renderOrder = 1;
   return lines;
 }
@@ -580,7 +1101,11 @@ function colorAcceptedInternalLines(
   threadStart?: number,
   threadColors?: Uint32Array,
 ) {
-  if (lines.geometry.userData.threadStart === threadStart && lines.geometry.userData.threadColors === threadColors) return;
+  if (
+    lines.geometry.userData.threadStart === threadStart &&
+    lines.geometry.userData.threadColors === threadColors
+  )
+    return;
   lines.geometry.userData.threadStart = threadStart;
   lines.geometry.userData.threadColors = threadColors;
   if (threadStart === undefined) {
@@ -593,8 +1118,10 @@ function colorAcceptedInternalLines(
     const seam = new THREE.Color(0xee8657);
     const stitch = new THREE.Color();
     for (let vertex = 0; vertex < positions.count; vertex++)
-      (vertex < threadStart ? seam : stitch.setHex(threadColors?.[vertex - threadStart] ?? 0x5d5145))
-        .toArray(colors, vertex * 3);
+      (vertex < threadStart
+        ? seam
+        : stitch.setHex(threadColors?.[vertex - threadStart] ?? 0x5d5145)
+      ).toArray(colors, vertex * 3);
     lines.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     lines.material.color.setHex(0xffffff);
     lines.material.vertexColors = true;
@@ -616,7 +1143,11 @@ export function updateMeasurementSurfaceAcceptedInternalLinesV1(
   )
     return false;
   positions.copyArray(segmentsM);
-  colorAcceptedInternalLines(lines, cloth.nativeInternalLines?.threadStart, cloth.nativeInternalLines?.threadColors);
+  colorAcceptedInternalLines(
+    lines,
+    cloth.nativeInternalLines?.threadStart,
+    cloth.nativeInternalLines?.threadColors,
+  );
   positions.needsUpdate = true;
   lines.geometry.computeBoundingSphere();
   return true;
@@ -723,8 +1254,12 @@ export function createMeasurementSurfaceAcceptedClothMeshV1(
   (geometry.getAttribute('position') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
   (geometry.getAttribute('normal') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
   const weaveUv = cloth.cottonWeaveUvInDrawOrder;
+  const cottonRanges = cloth.ranges.map(
+    ({ fabricPreset }) => fabricPreset === undefined || fabricPreset === 'cotton',
+  );
   const cotton =
     weaveUv &&
+    cottonRanges.includes(true) &&
     weaveUv.length === geometry.getAttribute('position').count * 2 &&
     finiteMeasurementSurfaceValuesV1(weaveUv)
       ? createMeasurementSurfaceCottonMapsV1()
@@ -737,12 +1272,63 @@ export function createMeasurementSurfaceAcceptedClothMeshV1(
       cotton.aoMap.dispose();
     });
   }
+  const seams = cloth.seamDistancesM;
+  if (seams?.length === cloth.positionsM.length && finiteMeasurementSurfaceValuesV1(seams))
+    geometry.setAttribute('seamDistance', new THREE.BufferAttribute(seams, 3));
+  const hem = cloth.hemChart;
+  if (
+    hem &&
+    hem.coordinates.length === cloth.positionsM.length &&
+    hem.finish.length === cloth.positionsM.length &&
+    finiteMeasurementSurfaceValuesV1(hem.coordinates) &&
+    finiteMeasurementSurfaceValuesV1(hem.finish)
+  ) {
+    geometry.setAttribute('hemPath', new THREE.BufferAttribute(hem.coordinates, 3));
+    geometry.setAttribute('hemStyle', new THREE.BufferAttribute(hem.finish, 3));
+    if (
+      hem.binding &&
+      hem.binding.length * 3 === cloth.positionsM.length &&
+      finiteMeasurementSurfaceValuesV1(hem.binding)
+    )
+      geometry.setAttribute('biasTurns', new THREE.BufferAttribute(hem.binding, 1));
+    const original = hem.originalHem;
+    if (
+      original &&
+      original.coordinates.length === cloth.positionsM.length &&
+      original.finish.length === cloth.positionsM.length &&
+      finiteMeasurementSurfaceValuesV1(original.coordinates) &&
+      finiteMeasurementSurfaceValuesV1(original.finish)
+    ) {
+      geometry.setAttribute('originalHemPath', new THREE.BufferAttribute(original.coordinates, 3));
+      geometry.setAttribute('originalHemStyle', new THREE.BufferAttribute(original.finish, 3));
+    }
+  }
   const materials = cloth.ranges.map(
     ({ triangleOffset, triangleCount, color, roughness, visible }, index) => {
       geometry.addGroup(triangleOffset * 3, triangleCount * 3, index);
-      const material = cotton
-        ? createMeasurementSurfaceCottonMaterialV1(color, cotton, roughness)
-        : new THREE.MeshStandardMaterial({ color, roughness: roughness ?? 0.75 });
+      const material =
+        cotton && cottonRanges[index]
+          ? createMeasurementSurfaceCottonMaterialV1(color, cotton, roughness)
+          : new THREE.MeshStandardMaterial({ color, roughness: roughness ?? 0.75 });
+      if (geometry.hasAttribute('hemPath')) {
+        material.defines = { ...material.defines, FABRIC_HEM: 1 };
+        const binding = geometry.getAttribute('biasTurns');
+        if (
+          binding?.array
+            .subarray(triangleOffset * 3, (triangleOffset + triangleCount) * 3)
+            .some(Boolean)
+        )
+          material.defines.FABRIC_BINDING = 1;
+        const original = geometry.getAttribute('originalHemStyle');
+        if (
+          original?.array
+            .subarray(triangleOffset * 9, (triangleOffset + triangleCount) * 9)
+            .some(Boolean)
+        )
+          material.defines.FABRIC_HEM_JOIN = 1;
+        material.onBeforeCompile = compileMeasurementSurfaceArtworkV1;
+      }
+      if (geometry.hasAttribute('seamDistance')) material.onBeforeCompile = compileSewnSurface;
       material.visible = visible !== false;
       return material;
     },
@@ -791,6 +1377,8 @@ export function updateMeasurementSurfaceAcceptedClothFrameV1(
     normals.array.length !== next.positionsM.length ||
     previous.positionsM.length !== next.positionsM.length ||
     previous.cottonWeaveUvInDrawOrder !== next.cottonWeaveUvInDrawOrder ||
+    previous.seamDistancesM !== next.seamDistancesM ||
+    previous.hemChart !== next.hemChart ||
     previous.ranges.length !== next.ranges.length ||
     mesh.material.length !== next.ranges.length
   )
@@ -800,7 +1388,8 @@ export function updateMeasurementSurfaceAcceptedClothFrameV1(
     const after = next.ranges[index];
     if (
       before.triangleOffset !== after.triangleOffset ||
-      before.triangleCount !== after.triangleCount
+      before.triangleCount !== after.triangleCount ||
+      before.fabricPreset !== after.fabricPreset
     )
       return false;
   }
@@ -844,10 +1433,12 @@ function intersectAcceptedCloth(
   cloth: MeasurementSurfaceAcceptedClothV1,
 ) {
   if (!cloth.isCurrent()) return null;
-  const hit = raycaster.intersectObjects(
-    bodyMesh?.visible ? [bodyMesh, clothMesh] : [clothMesh],
-    false,
-  ).find(({ object, face }) => object !== clothMesh || cloth.ranges[face?.materialIndex ?? 0]?.visible !== false);
+  const hit = raycaster
+    .intersectObjects(bodyMesh?.visible ? [bodyMesh, clothMesh] : [clothMesh], false)
+    .find(
+      ({ object, face }) =>
+        object !== clothMesh || cloth.ranges[face?.materialIndex ?? 0]?.visible !== false,
+    );
   return hit?.object === clothMesh && hit.faceIndex != null && cloth.isCurrent() ? hit : null;
 }
 
@@ -2302,6 +2893,11 @@ function createPatternPieceLayerV1(
     const displayContours = piece.displayContours ?? piece.contours;
     const outerContours = displayContours.filter(({ role }) => role !== 'hole');
     const holeContours = displayContours.filter(({ role }) => role === 'hole');
+    const placed = physical && outerContours.length === 1 ? piece.placedMesh : undefined;
+    const displayedPoint = (i: number) => {
+      const [x, y, z] = placed!.placed[i]!;
+      return localPoint({ x: x * 1000, y: y * 1000 }, z);
+    };
     const trace = (path: THREE.Path, contour: MeasurementSurfacePatternPieceContourV1) => {
       contour.vertices.forEach(({ pointMm }, index) => {
         const { x, y } = localPoint(pointMm);
@@ -2323,7 +2919,13 @@ function createPatternPieceLayerV1(
           shape.holes.push(path);
         });
       }
-      const geometry = new THREE.ShapeGeometry(shape);
+      const geometry = placed ? new THREE.BufferGeometry() : new THREE.ShapeGeometry(shape);
+      if (placed) {
+        const chart = placed.flat.flatMap(([x, y]) => localPoint({ x, y }).toArray());
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(chart, 3));
+        geometry.setAttribute('uv', new THREE.Float32BufferAttribute(placed.flat.flat(), 2));
+        geometry.setIndex([...placed.indices]);
+      }
       const sourceOriginZ = piece.physicalPlacement?.sourceOriginM[2];
       if (sourceOriginZ) geometry.translate(0, 0, -sourceOriginZ);
       const material = new THREE.MeshLambertMaterial({
@@ -2353,6 +2955,11 @@ function createPatternPieceLayerV1(
           setMeasurementSurfaceArtworkMapV1(material, artwork.texture);
         }
       }
+      if (placed) {
+        const xyz = placed.placed.flatMap((_, i) => displayedPoint(i).toArray());
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+        geometry.computeVertexNormals();
+      }
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = `pattern-piece-mesh:${piece.pieceKey}:${outer.contourId}`;
       mesh.renderOrder = 4;
@@ -2365,8 +2972,10 @@ function createPatternPieceLayerV1(
     });
 
     if (overlay.visibility.edges) {
-      displayContours.forEach((contour) => {
-        const points = contour.vertices.map(({ pointMm }) => localPoint(pointMm, 0.004));
+      displayContours.forEach((contour, index) => {
+        const points =
+          placed?.boundary[index]?.map(displayedPoint) ??
+          contour.vertices.map(({ pointMm }) => localPoint(pointMm, 0.004));
         if (points.length > 1) points.push(points[0].clone());
         const edge = patternPieceLine(
           points,
@@ -2740,6 +3349,7 @@ export function MeasurementWatertightSurfaceV1Stage({
             transform,
             physicalPlacement,
             displayContours,
+            placedMesh,
             artwork,
             seams,
             topstitch,
@@ -2750,6 +3360,7 @@ export function MeasurementWatertightSurfaceV1Stage({
             transform,
             physicalPlacement,
             displayContours,
+            placedMesh,
             artwork && [artwork.texture.uuid, artwork.boundsMm],
             seams,
             topstitch,
@@ -2822,12 +3433,15 @@ export function MeasurementWatertightSurfaceV1Stage({
     let scene: THREE.Scene | null = null;
     let surface: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial> | null = null;
     let camera: THREE.PerspectiveCamera | null = null;
+    const clothCamera = new THREE.PerspectiveCamera();
     let bodyCenter: THREE.Vector3 | null = null;
     let bodyRadius = 0;
     let cameraFitRadius = 0;
     let patternPieceLayer: THREE.Group | null = null;
     let acceptedClothMesh: AcceptedClothMesh | null = null;
-    let acceptedClothMapPoint: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial> | undefined;
+    let acceptedClothMapPoint:
+      | THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>
+      | undefined;
     let acceptedClothInternalLines: ReturnType<
       typeof createMeasurementSurfaceAcceptedInternalLinesV1
     > = null;
@@ -2854,8 +3468,10 @@ export function MeasurementWatertightSurfaceV1Stage({
       x: number;
       y: number;
       clickPieceId?: string;
+      clickButtonId?: string;
       /** Keep the solver idle until a selectable cloth press actually becomes a drag. */
       pendingRay?: THREE.Ray;
+      triangleIndex: number;
     } | null = null;
     function finishClothGrab() {
       const action = activeClothGrab;
@@ -2901,11 +3517,15 @@ export function MeasurementWatertightSurfaceV1Stage({
       if (!acceptedClothButtons) return;
       const { positionM, normal, radiusM, style } = button;
       buttonNormal.set(...normal).normalize();
-      buttonTransform.position.set(...positionM).addScaledVector(buttonNormal, 0.0016);
+      const height = style === 'shank' ? 0.003 : 0.002;
+      const center = button.standOffM === undefined ? 0.0016 : height / 2 + button.standOffM;
+      buttonTransform.position.set(...positionM).addScaledVector(buttonNormal, center);
       buttonTransform.quaternion.setFromUnitVectors(buttonUp, buttonNormal);
       const extended = style === 'toggle' || style === 'frog' || style === 'zip-slider';
       buttonTransform.scale.set(
-        radiusM * (extended ? 1.6 : 1), style === 'shank' ? 0.003 : 0.002, radiusM * (extended ? 0.55 : 1),
+        radiusM * (extended ? 1.6 : 1),
+        height,
+        radiusM * (extended ? 0.55 : 1),
       );
       buttonTransform.updateMatrix();
       acceptedClothButtons.setMatrixAt(index, buttonTransform.matrix);
@@ -2920,7 +3540,8 @@ export function MeasurementWatertightSurfaceV1Stage({
         contextCanvas.style.cursor = '';
         delete contextCanvas.dataset.clothSlider;
         delete contextCanvas.dataset.clothSliderFraction;
-        if (contextCanvas.hasPointerCapture(pointer.id)) contextCanvas.releasePointerCapture(pointer.id);
+        if (contextCanvas.hasPointerCapture(pointer.id))
+          contextCanvas.releasePointerCapture(pointer.id);
       }
       const current = findClothSlider(pointer.slide);
       if (current) writeClothButtonPose(current.button, current.index);
@@ -2966,20 +3587,27 @@ export function MeasurementWatertightSurfaceV1Stage({
       buttons.material.dispose();
       buttons.dispose();
     };
-    const acceptedClothLabels = new Map<string, NonNullable<ReturnType<typeof createMeasurementSurfaceClothLabelV1>>>();
-    const releaseLabel = (label: NonNullable<ReturnType<typeof createMeasurementSurfaceClothLabelV1>>) => {
+    const acceptedClothLabels = new Map<
+      string,
+      NonNullable<ReturnType<typeof createMeasurementSurfaceClothLabelV1>>
+    >();
+    const releaseLabel = (
+      label: NonNullable<ReturnType<typeof createMeasurementSurfaceClothLabelV1>>,
+    ) => {
       label.removeFromParent();
       label.geometry.dispose();
       label.material.map?.dispose();
       label.material.dispose();
-      for (const object of label.children) if (object instanceof THREE.LineSegments) {
-        object.geometry.dispose();
-        object.material.dispose();
-      }
+      for (const object of label.children)
+        if (object instanceof THREE.LineSegments) {
+          object.geometry.dispose();
+          object.material.dispose();
+        }
     };
     const removeAcceptedCloth = () => {
       const previous = acceptedClothMesh;
       acceptedClothMesh = null;
+      if (surface) surface.receiveShadow = false;
       releaseClothSlider();
       mountedCloth = undefined;
       acceptedClothPointer = null;
@@ -3080,16 +3708,25 @@ export function MeasurementWatertightSurfaceV1Stage({
 
     function pickAnnotationClothPoint(clientX: number, clientY: number) {
       const cloth = mountedCloth;
-      if (disposed || !interactive || !camera || !acceptedClothMesh || !cloth?.isCurrent()) return null;
+      if (disposed || !interactive || !camera || !acceptedClothMesh || !cloth?.isCurrent())
+        return null;
       const point = normalizedTransformPointer({ clientX, clientY }, 0);
       if (!point || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return null;
       camera.updateMatrixWorld();
       const raycaster = new THREE.Raycaster();
       raycaster.setFromCamera(new THREE.Vector2(point.x, point.y), camera);
-      return pickMeasurementSurfaceAcceptedClothPointV1(raycaster, acceptedClothMesh, surface, cloth);
+      return pickMeasurementSurfaceAcceptedClothPointV1(
+        raycaster,
+        acceptedClothMesh,
+        surface,
+        cloth,
+      );
     }
 
-    function normalizedTransformPointer(event: Pick<PointerEvent, 'clientX' | 'clientY'>, button: number) {
+    function normalizedTransformPointer(
+      event: Pick<PointerEvent, 'clientX' | 'clientY'>,
+      button: number,
+    ) {
       if (!contextCanvas) return null;
       const rect = contextCanvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
@@ -3101,8 +3738,13 @@ export function MeasurementWatertightSurfaceV1Stage({
     }
 
     function patternPieceHit(event: PointerEvent) {
-      if (!contextCanvas || !camera || !patternPieceLayer?.visible ||
-          !runtimeRef.current?.patternPieceBindings.size) return null;
+      if (
+        !contextCanvas ||
+        !camera ||
+        !patternPieceLayer?.visible ||
+        !runtimeRef.current?.patternPieceBindings.size
+      )
+        return null;
       const pointer = normalizedTransformPointer(event, event.button);
       if (!pointer) return null;
       const raycaster = new THREE.Raycaster();
@@ -3810,6 +4452,9 @@ export function MeasurementWatertightSurfaceV1Stage({
         grid.geometry.dispose();
         disposeMaterial(grid.material);
       }
+      scene?.children.forEach((light) => {
+        if (light instanceof THREE.DirectionalLight) light.shadow.dispose();
+      });
       scene?.clear();
       if (renderer) {
         renderer.renderLists.dispose();
@@ -3851,8 +4496,17 @@ export function MeasurementWatertightSurfaceV1Stage({
             rendererSize.width,
             rendererSize.height,
           );
-          renderer.render(scene, controls.object);
-          const projectAnnotations = mountedCloth?.onProjectAnnotations ??
+          const eye = controls.object;
+          if (acceptedClothMesh?.visible && eye instanceof THREE.PerspectiveCamera) {
+            // Use a separate projection so picking, measurements and layout keep their camera.
+            const near = fittedClothNearV1(scene, eye);
+            clothCamera.copy(eye, false);
+            clothCamera.near = near;
+            clothCamera.updateProjectionMatrix();
+            renderer.render(scene, clothCamera);
+          } else renderer.render(scene, eye);
+          const projectAnnotations =
+            mountedCloth?.onProjectAnnotations ??
             patternPieceOverlayRef.current?.onProjectAnnotations;
           if (projectAnnotations) {
             const point = new THREE.Vector3();
@@ -3862,26 +4516,52 @@ export function MeasurementWatertightSurfaceV1Stage({
             const target = new THREE.Vector3();
             const direction = new THREE.Vector3();
             const blockers = mesh && surface?.visible ? [mesh, surface] : mesh ? [mesh] : [];
-            const pieces = cloth ? undefined : new Map(
-              Array.from(runtime.patternPieceBindings.values(), (binding) => [binding.piece.pieceId, binding]),
+            const pieces = cloth
+              ? undefined
+              : new Map(
+                  Array.from(runtime.patternPieceBindings.values(), (binding) => [
+                    binding.piece.pieceId,
+                    binding,
+                  ]),
+                );
+            projectAnnotations(
+              (position) => {
+                point.set(...position).project(controls!.object);
+                if (
+                  !Number.isFinite(point.x) ||
+                  !Number.isFinite(point.y) ||
+                  point.z < -1 ||
+                  point.z > 1
+                )
+                  return;
+                return [(point.x + 1) * 50, (1 - point.y) * 50];
+              },
+              renderer.domElement.getBoundingClientRect(),
+              sight &&
+                ((position) => {
+                  target.set(...position);
+                  const origin = controls!.object.position;
+                  direction.subVectors(target, origin);
+                  sight.far = Math.max(0, direction.length() - 0.018);
+                  sight.set(origin, direction.normalize());
+                  return sight
+                    .intersectObjects(blockers, false)
+                    .some(
+                      ({ object, face }) =>
+                        object !== mesh ||
+                        cloth?.ranges[face?.materialIndex ?? 0]?.visible !== false,
+                    );
+                }),
+              pieces &&
+                ((id, at) => {
+                  const binding = pieces.get(id);
+                  return binding
+                    ?.localPoint(at)
+                    .applyMatrix4(binding.content.matrixWorld)
+                    .toArray();
+                }),
+              cloth && pickAnnotationClothPoint,
             );
-            projectAnnotations((position) => {
-              point.set(...position).project(controls!.object);
-              if (!Number.isFinite(point.x) || !Number.isFinite(point.y) ||
-                point.z < -1 || point.z > 1) return;
-              return [(point.x + 1) * 50, (1 - point.y) * 50];
-            }, renderer.domElement.getBoundingClientRect(), sight && ((position) => {
-              target.set(...position);
-              const origin = controls!.object.position;
-              direction.subVectors(target, origin);
-              sight.far = Math.max(0, direction.length() - 0.018);
-              sight.set(origin, direction.normalize());
-              return sight.intersectObjects(blockers, false).some(({ object, face }) =>
-                object !== mesh || cloth?.ranges[face?.materialIndex ?? 0]?.visible !== false);
-            }), pieces && ((id, at) => {
-              const binding = pieces.get(id);
-              return binding?.localPoint(at).applyMatrix4(binding.content.matrixWorld).toArray();
-            }), cloth && pickAnnotationClothPoint);
           }
           renderCount += 1;
           renderer.domElement.dataset.renderCount = String(renderCount);
@@ -4037,10 +4717,53 @@ export function MeasurementWatertightSurfaceV1Stage({
       scene.add(ambientLight);
       const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
       keyLight.position.set(1.8, 2.5, 2.2);
-      scene.add(keyLight);
       const rimLight = new THREE.DirectionalLight(0xffffff, 1.05);
       rimLight.position.set(-1.6, 1.2, -1.4);
-      scene.add(rimLight);
+      scene.add(keyLight, rimLight);
+      const shadowLights: THREE.DirectionalLight[] = [];
+      if (appearanceRef.current?.clothShadows) {
+        geometry.setAttribute(
+          'bodyOcclusion',
+          new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count), 1),
+        );
+        surfaceMaterial.onBeforeCompile = compileFittedMannequin;
+        // The rim and its mirror measure how much sky a nearby layer blocks
+        // from either side. The mirror contributes depth only, never color.
+        const mirror = new THREE.DirectionalLight(0xffffff, 0);
+        mirror.position.copy(rimLight.position);
+        mirror.position.x *= -1;
+        scene.add(mirror);
+        shadowLights.push(keyLight, rimLight, mirror);
+        const radius = bodyGeometryRadius;
+        for (const light of shadowLights) {
+          const distance = light.position.length();
+          light.target.position.copy(center);
+          light.position.add(center);
+          scene.add(light.target);
+          light.castShadow = true;
+          const shadow = light.shadow;
+          Object.assign(shadow.camera, {
+            left: -radius,
+            right: radius,
+            bottom: -radius,
+            top: radius,
+            near: Math.max(0.01, distance - radius),
+            far: distance + radius,
+          });
+          shadow.camera.updateProjectionMatrix();
+          const resolution = light === keyLight ? 2048 : 1024;
+          shadow.mapSize.set(resolution, resolution);
+          shadow.bias = -2 / resolution;
+          // Zero filter radius selects the cloth's local depth filter.
+          if (light !== keyLight) shadow.radius = 0;
+          shadow.autoUpdate = false;
+          shadow.needsUpdate = true;
+        }
+      }
+      // Orbit and zoom leave the light and garment in the same world pose.
+      const refreshClothShadows = () => {
+        for (const light of shadowLights) light.shadow.needsUpdate = true;
+      };
 
       const gridSize = Math.max(size.x, size.z, 1.2) * 1.25;
       grid = new THREE.GridHelper(
@@ -4063,13 +4786,18 @@ export function MeasurementWatertightSurfaceV1Stage({
       }
       renderer = new THREE.WebGLRenderer({
         canvas,
-        antialias: measurementGuidePresentation === 'capture',
+        antialias:
+          measurementGuidePresentation === 'capture' || appearanceRef.current?.antialias === true,
         powerPreference: 'high-performance',
       });
       if (exclusiveContextGroup) {
         exclusiveRendererLeases.set(exclusiveContextGroup, { canvas, renderer });
       }
       rendererLifetimeRef.current = renderer;
+      if (keyLight.castShadow) {
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      }
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.domElement.style.display = 'block';
       renderer.domElement.style.width = '100%';
@@ -4356,8 +5084,8 @@ export function MeasurementWatertightSurfaceV1Stage({
         const projected = path.map(({ positionM, fraction, span }) => {
           point.set(...positionM).project(camera!);
           return {
-            x: bounds.left + (point.x + 1) * bounds.width / 2,
-            y: bounds.top + (1 - point.y) * bounds.height / 2,
+            x: bounds.left + ((point.x + 1) * bounds.width) / 2,
+            y: bounds.top + ((1 - point.y) * bounds.height) / 2,
             fraction,
             span,
           };
@@ -4366,15 +5094,25 @@ export function MeasurementWatertightSurfaceV1Stage({
       }
 
       function interestInButton(event: PointerEvent) {
-        if (!event.isPrimary || !interactive || (!mountedCloth?.onActivateButton && !mountedCloth?.onSlideButton) || !mountedCloth.isCurrent() ||
-            !acceptedClothButtons?.visible) return;
+        if (
+          !event.isPrimary ||
+          !interactive ||
+          (!mountedCloth?.onActivateButton && !mountedCloth?.onSlideButton) ||
+          !mountedCloth.isCurrent() ||
+          !acceptedClothButtons?.visible
+        )
+          return;
         const ray = clothPointerRay(event, event.button);
-        const hit = ray?.intersectObject(acceptedClothButtons)
+        const hit = ray
+          ?.intersectObject(acceptedClothButtons)
           .find(({ instanceId }) => instanceId !== undefined && !detailedButtons.has(instanceId));
-        const detail = detailedButtons.size ? ray?.intersectObject(detailedButtonLayer, true)[0] : undefined;
-        const index = detail && (!hit || detail.distance < hit.distance)
-          ? detail.object.parent?.userData.buttonIndex
-          : hit?.instanceId;
+        const detail = detailedButtons.size
+          ? ray?.intersectObject(detailedButtonLayer, true)[0]
+          : undefined;
+        const index =
+          detail && (!hit || detail.distance < hit.distance)
+            ? detail.object.parent?.userData.buttonIndex
+            : hit?.instanceId;
         const exact = typeof index === 'number' ? mountedCloth.buttons?.[index] : undefined;
         if (exact || !mountedCloth.onSlideButton || !camera || !contextCanvas) return exact;
         const bounds = contextCanvas.getBoundingClientRect();
@@ -4384,11 +5122,15 @@ export function MeasurementWatertightSurfaceV1Stage({
         for (const candidate of mountedCloth.buttons ?? []) {
           if (!candidate.slidePath?.length) continue;
           point.set(...candidate.positionM).project(camera);
-          if (point.z < -1 || point.z > 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) continue;
-          const x = bounds.left + (point.x + 1) * bounds.width / 2;
-          const y = bounds.top + (1 - point.y) * bounds.height / 2;
+          if (point.z < -1 || point.z > 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > 1)
+            continue;
+          const x = bounds.left + ((point.x + 1) * bounds.width) / 2;
+          const y = bounds.top + ((1 - point.y) * bounds.height) / 2;
           const distance = Math.hypot(event.clientX - x, event.clientY - y);
-          if (distance < minimum) { minimum = distance; best = candidate; }
+          if (distance < minimum) {
+            minimum = distance;
+            best = candidate;
+          }
         }
         return best;
       }
@@ -4400,7 +5142,11 @@ export function MeasurementWatertightSurfaceV1Stage({
         if (hardware && mountedCloth) {
           const slide = hardware.slidePath && mountedCloth.onSlideButton ? hardware : undefined;
           acceptedClothPointer = {
-            id: event.pointerId, x: event.clientX, y: event.clientY, frame: mountedCloth, slide,
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            frame: mountedCloth,
+            slide,
           };
           if (slide) {
             if (controls) controls.enabled = false;
@@ -4412,32 +5158,55 @@ export function MeasurementWatertightSurfaceV1Stage({
             event.preventDefault();
             event.stopImmediatePropagation();
           }
-          return;
+          // A slider owns the drag. On other hardware a click activates
+          // the button, while dragging pulls the fabric immediately below.
+          if (slide || !hardware.id) return;
         }
         if (
           event.isPrimary &&
           interactive &&
           mountedCloth?.grab &&
+          mountedCloth.grab.canBegin?.() !== false &&
           mountedCloth.isCurrent() &&
-          acceptedClothMesh
+          acceptedClothMesh?.visible
         ) {
           const raycaster = clothPointerRay(event, event.button);
-          const hit = raycaster && pickMeasurementSurfaceAcceptedClothPointV1(
-            raycaster, acceptedClothMesh, surface, mountedCloth,
-          );
-          const range = hit && mountedCloth.onSelectPatternPiece && mountedCloth.ranges.find(
-            ({ triangleOffset, triangleCount }) =>
-              hit.triangleIndex >= triangleOffset && hit.triangleIndex < triangleOffset + triangleCount,
-          );
-          const clickPieceId = range ? range.sourcePiece?.pieceId ?? range.patternPieceId : undefined;
-          if (hit && raycaster && (clickPieceId || mountedCloth.grab.begin(raycaster.ray))) {
+          const hit =
+            raycaster &&
+            pickMeasurementSurfaceAcceptedClothPointV1(
+              raycaster,
+              acceptedClothMesh,
+              surface,
+              mountedCloth,
+            );
+          const range =
+            hit &&
+            mountedCloth.onSelectPatternPiece &&
+            mountedCloth.ranges.find(
+              ({ triangleOffset, triangleCount }) =>
+                hit.triangleIndex >= triangleOffset &&
+                hit.triangleIndex < triangleOffset + triangleCount,
+            );
+          const clickPieceId = range
+            ? range.sourcePiece?.pieceId ?? range.patternPieceId
+            : undefined;
+          const clickButtonId = hardware?.id;
+          const pending = clickButtonId || clickPieceId;
+          if (
+            hit &&
+            raycaster &&
+            (pending || mountedCloth.grab.begin(raycaster.ray, hit.triangleIndex))
+          ) {
+            acceptedClothPointer = null;
             activeClothGrab = {
               pointerId: event.pointerId,
               grab: mountedCloth.grab,
               x: event.clientX,
               y: event.clientY,
               clickPieceId,
-              pendingRay: clickPieceId ? raycaster.ray.clone() : undefined,
+              clickButtonId,
+              pendingRay: pending ? raycaster.ray.clone() : undefined,
+              triangleIndex: hit.triangleIndex,
             };
             if (controls) controls.enabled = false;
             contextCanvas?.setPointerCapture(event.pointerId);
@@ -4450,10 +5219,13 @@ export function MeasurementWatertightSurfaceV1Stage({
             return;
           }
         }
+        if (hardware) return;
         if (
           event.isPrimary &&
           interactive &&
-          (mountedCloth?.onSelectPiece || mountedCloth?.onSelectPatternPiece || mountedCloth?.onMeasurePoint) &&
+          (mountedCloth?.onSelectPiece ||
+            mountedCloth?.onSelectPatternPiece ||
+            mountedCloth?.onMeasurePoint) &&
           mountedCloth === resolveMeasurementSurfaceAcceptedClothV1(acceptedClothRef.current) &&
           mountedCloth.isCurrent()
         ) {
@@ -4570,10 +5342,15 @@ export function MeasurementWatertightSurfaceV1Stage({
       patternPiecePointerMoveHandler = (event) => {
         if (activeClothGrab?.pointerId === event.pointerId) {
           const action = activeClothGrab;
-          if (action.pendingRay && Math.hypot(event.clientX - action.x, event.clientY - action.y) <= 4) return;
+          if (
+            action.pendingRay &&
+            Math.hypot(event.clientX - action.x, event.clientY - action.y) <= 4
+          )
+            return;
           if (action.pendingRay) {
             action.clickPieceId = undefined;
-            if (!action.grab.begin(action.pendingRay)) {
+            action.clickButtonId = undefined;
+            if (!action.grab.begin(action.pendingRay, action.triangleIndex)) {
               finishClothGrab();
               return;
             }
@@ -4597,7 +5374,13 @@ export function MeasurementWatertightSurfaceV1Stage({
           if (current && target) {
             acceptedClothPointer.sliderTarget = target;
             if (contextCanvas) contextCanvas.dataset.clothSliderFraction = String(target.fraction);
-            writeClothButtonPose({ ...current.button, ...sampleClothSlider(current.button, target.fraction, target.span) }, current.index);
+            writeClothButtonPose(
+              {
+                ...current.button,
+                ...sampleClothSlider(current.button, target.fraction, target.span),
+              },
+              current.index,
+            );
             scheduleRender();
           } else if (current && acceptedClothPointer.sliderTarget) {
             acceptedClothPointer.sliderTarget = undefined;
@@ -4672,10 +5455,14 @@ export function MeasurementWatertightSurfaceV1Stage({
       };
       patternPiecePointerFinishHandler = (event) => {
         if (activeClothGrab?.pointerId === event.pointerId) {
-          const { clickPieceId, x, y } = activeClothGrab;
+          const { clickPieceId, clickButtonId, x, y } = activeClothGrab;
           finishClothGrab();
-          if (event.type === 'pointerup' && clickPieceId && Math.hypot(event.clientX - x, event.clientY - y) <= 4)
-            mountedCloth?.onSelectPatternPiece?.(clickPieceId);
+          if (event.type === 'pointerup' && Math.hypot(event.clientX - x, event.clientY - y) <= 4) {
+            if (clickButtonId) {
+              if (interestInButton(event)?.id === clickButtonId)
+                mountedCloth?.onActivateButton?.(clickButtonId);
+            } else if (clickPieceId) mountedCloth?.onSelectPatternPiece?.(clickPieceId);
+          }
           event.preventDefault();
           event.stopImmediatePropagation();
           return;
@@ -4685,9 +5472,12 @@ export function MeasurementWatertightSurfaceV1Stage({
           if (sliding) {
             const { x, y } = acceptedClothPointer;
             const current = findClothSlider(sliding);
-            const fraction = event.type === 'pointerup' && current &&
+            const fraction =
+              event.type === 'pointerup' &&
+              current &&
               Math.hypot(event.clientX - x, event.clientY - y) > 4
-              ? projectClothSlider(event, current.button)?.fraction : undefined;
+                ? projectClothSlider(event, current.button)?.fraction
+                : undefined;
             releaseClothSlider();
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -4732,11 +5522,19 @@ export function MeasurementWatertightSurfaceV1Stage({
             return;
           }
           if (mountedCloth.onSelectPatternPiece) {
-            const triangle = intersectAcceptedCloth(raycaster, acceptedClothMesh, surface, mountedCloth)?.faceIndex;
-            const range = triangle == null ? undefined : mountedCloth.ranges.find(
-              ({ triangleOffset, triangleCount }) =>
-                triangle >= triangleOffset && triangle < triangleOffset + triangleCount,
-            );
+            const triangle = intersectAcceptedCloth(
+              raycaster,
+              acceptedClothMesh,
+              surface,
+              mountedCloth,
+            )?.faceIndex;
+            const range =
+              triangle == null
+                ? undefined
+                : mountedCloth.ranges.find(
+                    ({ triangleOffset, triangleCount }) =>
+                      triangle >= triangleOffset && triangle < triangleOffset + triangleCount,
+                  );
             const id = range?.sourcePiece?.pieceId ?? range?.patternPieceId;
             if (id) mountedCloth.onSelectPatternPiece(id);
             return;
@@ -4758,17 +5556,34 @@ export function MeasurementWatertightSurfaceV1Stage({
         finishPatternPieceGesture(event.type === 'pointerup' ? 'commit' : 'cancel');
       };
       const captureSlider = { capture: true, signal: clothSliderEvents.signal };
-      contextCanvas.addEventListener('pointerdown', (event) => {
-        if (event.button === 0 && !event.altKey && mountedCloth?.onSlideButton &&
-          interestInButton(event)?.slidePath) patternPiecePointerDownHandler?.(event);
-      }, captureSlider);
-      contextCanvas.addEventListener('pointermove', (event) => {
-        if (acceptedClothPointer?.slide) patternPiecePointerMoveHandler?.(event);
-      }, captureSlider);
+      contextCanvas.addEventListener(
+        'pointerdown',
+        (event) => {
+          if (
+            event.button === 0 &&
+            !event.altKey &&
+            mountedCloth?.onSlideButton &&
+            interestInButton(event)?.slidePath
+          )
+            patternPiecePointerDownHandler?.(event);
+        },
+        captureSlider,
+      );
+      contextCanvas.addEventListener(
+        'pointermove',
+        (event) => {
+          if (acceptedClothPointer?.slide) patternPiecePointerMoveHandler?.(event);
+        },
+        captureSlider,
+      );
       for (const type of ['pointerup', 'pointercancel'] as const) {
-        contextCanvas.addEventListener(type, (event) => {
-          if (acceptedClothPointer?.slide) patternPiecePointerFinishHandler?.(event);
-        }, captureSlider);
+        contextCanvas.addEventListener(
+          type,
+          (event) => {
+            if (acceptedClothPointer?.slide) patternPiecePointerFinishHandler?.(event);
+          },
+          captureSlider,
+        );
       }
       contextCanvas.addEventListener('pointerdown', patternPiecePointerDownHandler);
       contextCanvas.addEventListener('pointermove', patternPiecePointerMoveHandler);
@@ -4886,7 +5701,8 @@ export function MeasurementWatertightSurfaceV1Stage({
         const pieceIds = new Set(ids);
         const cloth = resolveMeasurementSurfaceAcceptedClothV1(acceptedClothRef.current);
         if (!cloth && patternPieceLayer?.visible) {
-          for (const { piece, content } of runtimeRef.current?.patternPieceBindings.values() ?? []) {
+          for (const { piece, content } of runtimeRef.current?.patternPieceBindings.values() ??
+            []) {
             if (pieceIds.has(piece.pieceId)) bounds.expandByObject(content, true);
           }
         }
@@ -4908,8 +5724,12 @@ export function MeasurementWatertightSurfaceV1Stage({
         if (sphere.radius <= 0) return false;
         releaseGuideCamera();
         const direction = camera.position.clone().sub(controls.target).normalize();
-        if (cloth?.highlightedPatternPieceIds && selectedRanges?.length &&
-            selectedRanges.length !== visibleRanges?.length && acceptedClothMesh?.visible) {
+        if (
+          cloth?.highlightedPatternPieceIds &&
+          selectedRanges?.length &&
+          selectedRanges.length !== visibleRanges?.length &&
+          acceptedClothMesh?.visible
+        ) {
           const outward = sphere.center.clone().sub(center);
           outward.y = 0;
           // A front-facing close-up cannot show a piece on the back of the body.
@@ -4951,6 +5771,11 @@ export function MeasurementWatertightSurfaceV1Stage({
           surfaceMaterial?.color.set(appearance.bodyColor ?? cssColor('--color-bgColor'));
           [ambientLight.intensity, keyLight.intensity, rimLight.intensity] =
             appearance.lighting ?? [2.25, 2.4, 1.05];
+          // None and Flat have no directional contribution or layer shadows.
+          for (const light of shadowLights)
+            if (light !== keyLight) light.shadow.radius = rimLight.intensity ? 0 : 1;
+          if (acceptedClothMesh && acceptedClothMesh.visible !== appearance.visibleDesign)
+            refreshClothShadows();
           for (const object of [
             patternPieceLayer,
             acceptedClothMesh,
@@ -4961,7 +5786,9 @@ export function MeasurementWatertightSurfaceV1Stage({
             zipperLayer,
           ])
             if (object) object.visible = appearance.visibleDesign;
-          acceptedClothLabels.forEach((label) => { label.visible = appearance.visibleDesign; });
+          acceptedClothLabels.forEach((label) => {
+            label.visible = appearance.visibleDesign;
+          });
           resize();
         }
         canvas.dataset.bodyVisible = String(showBody);
@@ -4986,13 +5813,17 @@ export function MeasurementWatertightSurfaceV1Stage({
           applyAcceptedCloth();
           const overlay = patternPieceOverlayRef.current;
           if (!acceptedClothMesh && overlay?.pieces.some(({ selected }) => selected)) {
-            exportPatternLayer = createPatternPieceLayerV1({
-              ...overlay,
-              pieces: overlay.pieces.map((piece) => ({ ...piece, selected: false })),
-              tool: 'select',
-              rotationGroup: undefined,
-              translationGroup: undefined,
-            }, center, bodyGeometryRadius).layer;
+            exportPatternLayer = createPatternPieceLayerV1(
+              {
+                ...overlay,
+                pieces: overlay.pieces.map((piece) => ({ ...piece, selected: false })),
+                tool: 'select',
+                rotationGroup: undefined,
+                translationGroup: undefined,
+              },
+              center,
+              bodyGeometryRadius,
+            ).layer;
           }
           const garment = acceptedClothMesh ?? exportPatternLayer ?? patternPieceLayer;
           if (!garment) throw new Error('There is no garment to export.');
@@ -5005,7 +5836,8 @@ export function MeasurementWatertightSurfaceV1Stage({
               : null;
           const bounds = new THREE.Box3().setFromObject(garment);
           if (includeBody && surface) bounds.expandByObject(surface);
-          if (bounds.isEmpty()) throw new Error('There is no displayed garment geometry to export.');
+          if (bounds.isEmpty())
+            throw new Error('There is no displayed garment geometry to export.');
           for (const light of scene.children)
             if (light instanceof THREE.Light) captured.add(light.clone());
           const visibleGarment = garment.clone();
@@ -5118,7 +5950,33 @@ export function MeasurementWatertightSurfaceV1Stage({
           controls.minDistance = Math.max(0.012, target.radiusM * 0.25);
         }
         canvas.dataset.insideView = 'true';
-        fit(new THREE.Vector3(...target.direction), new THREE.Vector3(...target.centerM), target.radiusM);
+        fit(
+          new THREE.Vector3(...target.direction),
+          new THREE.Vector3(...target.centerM),
+          target.radiusM,
+        );
+      };
+
+      // Only a new body shape needs a new estimate. Cloth frames, pulls and
+      // camera motion reuse the values on the same display geometry.
+      let shadedVersion = -1;
+      const updateMannequinShade = () => {
+        if (!surface?.receiveShadow || !geometry?.index) return;
+        const position = geometry.getAttribute('position');
+        if (!(position instanceof THREE.BufferAttribute) || shadedVersion === position.version)
+          return;
+        const shade = geometry.getAttribute('bodyOcclusion');
+        if (!shade) return;
+        shade.array.set(
+          mannequinOcclusion(
+            position.array,
+            geometry.getAttribute('normal').array,
+            geometry.index.array,
+            geometry.boundingSphere?.radius ?? bodyGeometryRadius,
+          ),
+        );
+        shade.needsUpdate = true;
+        shadedVersion = position.version;
       };
 
       const syncAcceptedClothStrain = (
@@ -5126,17 +5984,27 @@ export function MeasurementWatertightSurfaceV1Stage({
         frame: MeasurementSurfaceAcceptedClothV1,
       ) => {
         const show = updateMeasurementSurfaceAcceptedClothStrainV1(mesh, frame);
+        mesh.castShadow = mesh.receiveShadow = !show && keyLight.castShadow;
+        if (surface) surface.receiveShadow = mesh.castShadow;
+        updateMannequinShade();
         const point = show ? frame.fitMap?.selectedPoint : undefined;
         const triangle = point?.triangleIndex;
-        const range = triangle === undefined ? undefined : frame.ranges.find(
-          ({ triangleOffset, triangleCount }) =>
-            triangle >= triangleOffset && triangle < triangleOffset + triangleCount,
-        );
+        const range =
+          triangle === undefined
+            ? undefined
+            : frame.ranges.find(
+                ({ triangleOffset, triangleCount }) =>
+                  triangle >= triangleOffset && triangle < triangleOffset + triangleCount,
+              );
         if (point && range && range.visible !== false) {
           if (!acceptedClothMapPoint) {
             acceptedClothMapPoint = new THREE.Mesh(
-              new THREE.SphereGeometry(0.010, 12, 8),
-              new THREE.MeshBasicMaterial({ color: 0x3522d4, depthWrite: false, toneMapped: false }),
+              new THREE.SphereGeometry(0.01, 12, 8),
+              new THREE.MeshBasicMaterial({
+                color: 0x3522d4,
+                depthWrite: false,
+                toneMapped: false,
+              }),
             );
             acceptedClothMapPoint.renderOrder = 6;
             mesh.add(acceptedClothMapPoint);
@@ -5144,8 +6012,10 @@ export function MeasurementWatertightSurfaceV1Stage({
           const offset = point.triangleIndex * 9;
           const [a, b, c] = point.barycentric;
           const positions = frame.positionsM;
-          const axis = (i: number) => a * positions[offset + i]! +
-            b * positions[offset + 3 + i]! + c * positions[offset + 6 + i]!;
+          const axis = (i: number) =>
+            a * positions[offset + i]! +
+            b * positions[offset + 3 + i]! +
+            c * positions[offset + 6 + i]!;
           acceptedClothMapPoint.position.set(axis(0), axis(1), axis(2));
           acceptedClothMapPoint.visible = true;
           canvas.dataset.acceptedClothMapPoint = String(point.triangleIndex);
@@ -5166,7 +6036,11 @@ export function MeasurementWatertightSurfaceV1Stage({
         acceptedClothInternalLines = createMeasurementSurfaceAcceptedInternalLinesV1(frame);
         const stitches = acceptedStitchLinesV1(frame);
         if (stitches)
-          acceptedClothStitches = createClothStitchLinesV1(stitches.segmentsM, stitches.colors);
+          acceptedClothStitches = createClothStitchLinesV1(
+            stitches.segmentsM,
+            stitches.colors,
+            stitches.normals,
+          );
         for (const lines of [acceptedClothInternalLines, acceptedClothStitches]) {
           if (!lines) continue;
           lines.visible = appearanceRef.current?.visibleDesign ?? true;
@@ -5197,23 +6071,58 @@ export function MeasurementWatertightSurfaceV1Stage({
         buttons.forEach((button, index) => {
           const { id, positionM, radiusM, color, style, look, zipperHardware } = button;
           const prior = detailedButtons.get(index);
-          const key = (look || zipperHardware) && JSON.stringify([id, look, zipperHardware, radiusM, color, style]);
+          const pieceId = look?.material === 'cloth' ? look.clothPieceId : undefined;
+          const cut = pieceId
+            ? frame.ranges.findIndex(
+                (range) => (range.sourcePiece?.pieceId ?? range.patternPieceId) === pieceId,
+              )
+            : -1;
+          const wrap = cut >= 0 ? acceptedClothMesh?.material[cut] : undefined;
+          const dye = color ?? (wrap ? frame.ranges[cut].color : undefined);
+          const key =
+            (look || zipperHardware) &&
+            JSON.stringify([
+              id,
+              look,
+              zipperHardware,
+              radiusM,
+              dye,
+              style,
+              wrap?.id,
+              wrap?.roughness,
+            ]);
           if (prior && prior.key !== key) {
             releaseSurfaceButton(prior.mesh);
             detailedButtons.delete(index);
           }
           if (key) {
-            const detail = prior?.key === key ? prior.mesh : createSurfaceButton(button);
+            const detail =
+              prior?.key === key
+                ? prior.mesh
+                : createSurfaceButton(
+                    dye === color ? button : { ...button, color: dye },
+                    wrap && { source: wrap, finish: compileFabricFinish },
+                  );
             if (detail) {
               if (detail !== prior?.mesh) {
                 detail.userData.buttonIndex = index;
+                if (keyLight.castShadow && button.standOffM !== undefined)
+                  detail.traverse((child) => {
+                    if (child instanceof THREE.Mesh) child.castShadow = true;
+                  });
                 detailedButtons.set(index, { key, mesh: detail });
                 detailedButtonLayer.add(detail);
               }
-              const preview = acceptedClothPointer?.slide?.id === id
-                ? acceptedClothPointer?.sliderTarget : undefined;
-              positionSurfaceButton(detail, preview
-                ? { ...button, ...sampleClothSlider(button, preview.fraction, preview.span) } : button);
+              const preview =
+                acceptedClothPointer?.slide?.id === id
+                  ? acceptedClothPointer?.sliderTarget
+                  : undefined;
+              positionSurfaceButton(
+                detail,
+                preview
+                  ? { ...button, ...sampleClothSlider(button, preview.fraction, preview.span) }
+                  : button,
+              );
               // Zero out the legacy instanced marker for this button. Rich mesh owns its picking.
               buttonTransform.position.set(...positionM);
               buttonTransform.scale.setScalar(0);
@@ -5226,10 +6135,12 @@ export function MeasurementWatertightSurfaceV1Stage({
           writeClothButtonPose(button, index);
         });
         acceptedClothButtons.instanceMatrix.needsUpdate = true;
-        if (acceptedClothButtons.instanceColor) acceptedClothButtons.instanceColor.needsUpdate = true;
+        if (acceptedClothButtons.instanceColor)
+          acceptedClothButtons.instanceColor.needsUpdate = true;
         acceptedClothButtons.computeBoundingSphere();
         canvas.dataset.clothButtonCount = String(buttons.length);
-        if (detailedButtons.size) canvas.dataset.clothDetailedButtonCount = String(detailedButtons.size);
+        if (detailedButtons.size)
+          canvas.dataset.clothDetailedButtonCount = String(detailedButtons.size);
         else delete canvas.dataset.clothDetailedButtonCount;
         const zipCount = buttons.filter(({ zipperHardware }) => zipperHardware).length;
         if (zipCount) canvas.dataset.clothZipperHardwareCount = String(zipCount);
@@ -5267,7 +6178,14 @@ export function MeasurementWatertightSurfaceV1Stage({
       const syncAcceptedClothLabels = (frame: MeasurementSurfaceAcceptedClothV1) => {
         const active = new Set<string>();
         for (const label of frame.labels ?? []) {
-          const key = JSON.stringify([label.id, label.name, label.words, label.color, label.stitch, label.ratio]);
+          const key = JSON.stringify([
+            label.id,
+            label.name,
+            label.words,
+            label.color,
+            label.stitch,
+            label.ratio,
+          ]);
           active.add(key);
           const prior = acceptedClothLabels.get(key);
           if (prior) {
@@ -5285,7 +6203,8 @@ export function MeasurementWatertightSurfaceV1Stage({
           releaseLabel(mesh);
           acceptedClothLabels.delete(key);
         });
-        if (acceptedClothLabels.size) canvas.dataset.clothLabelCount = String(acceptedClothLabels.size);
+        if (acceptedClothLabels.size)
+          canvas.dataset.clothLabelCount = String(acceptedClothLabels.size);
         else delete canvas.dataset.clothLabelCount;
       };
 
@@ -5294,16 +6213,19 @@ export function MeasurementWatertightSurfaceV1Stage({
         const next = resolveMeasurementSurfaceAcceptedClothV1(acceptedClothRef.current);
         if (activeClothGrab && activeClothGrab.grab !== next?.grab) finishClothGrab();
         if (next === mountedCloth) return false;
+        refreshClothShadows();
         if (
           next &&
           mountedCloth &&
           acceptedClothMesh &&
           sameAcceptedClothFrame(mountedCloth, next)
         ) {
-          const strainChanged = mountedCloth.principalStrain !== next.principalStrain ||
+          const strainChanged =
+            mountedCloth.principalStrain !== next.principalStrain ||
             mountedCloth.fitMap !== next.fitMap;
           const backsideChanged = mountedCloth.showBackside !== next.showBackside;
-          const highlightChanged = mountedCloth.highlightedPatternPieceIds !== next.highlightedPatternPieceIds;
+          const highlightChanged =
+            mountedCloth.highlightedPatternPieceIds !== next.highlightedPatternPieceIds;
           if (highlightChanged) syncAcceptedClothPieceHighlight(acceptedClothMesh, next);
           const internalLinesChanged =
             mountedCloth.nativeInternalLines !== next.nativeInternalLines;
@@ -5327,7 +6249,10 @@ export function MeasurementWatertightSurfaceV1Stage({
             highlightChanged ||
             internalLinesChanged ||
             artworkChanged ||
-            buttonsChanged || labelsChanged || zippersChanged || Boolean(next.onProjectAnnotations)
+            buttonsChanged ||
+            labelsChanged ||
+            zippersChanged ||
+            Boolean(next.onProjectAnnotations)
           );
         }
         if (
@@ -5338,12 +6263,22 @@ export function MeasurementWatertightSurfaceV1Stage({
         ) {
           // Retain a continuous zipper drag while new positions arrive. A cloth click is frame-local.
           if (!acceptedClothPointer?.slide) acceptedClothPointer = null;
-          if (mountedCloth.principalStrain || next.principalStrain || mountedCloth.fitMap || next.fitMap)
+          if (
+            mountedCloth.principalStrain ||
+            next.principalStrain ||
+            mountedCloth.fitMap ||
+            next.fitMap
+          )
             syncAcceptedClothStrain(acceptedClothMesh, next);
           const stitches = acceptedStitchLinesV1(next);
           const stitchesUpdated = acceptedClothStitches
             ? stitches &&
-              updateClothStitchLinesV1(acceptedClothStitches, stitches.segmentsM, stitches.colors)
+              updateClothStitchLinesV1(
+                acceptedClothStitches,
+                stitches.segmentsM,
+                stitches.colors,
+                stitches.normals,
+              )
             : !stitches;
           const linesUpdated = acceptedClothInternalLines
             ? updateMeasurementSurfaceAcceptedInternalLinesV1(acceptedClothInternalLines, next)
@@ -5351,7 +6286,12 @@ export function MeasurementWatertightSurfaceV1Stage({
           if (!stitchesUpdated || !linesUpdated) syncAcceptedClothInternalLines(next);
           else if (acceptedClothInternalLines || acceptedClothStitches)
             canvas.dataset.acceptedClothInternalLinesFrame = String(next.frameNumber);
-          if (mountedCloth.buttons !== next.buttons) syncAcceptedClothButtons(next);
+          if (
+            mountedCloth.buttons !== next.buttons ||
+            (mountedCloth.ranges !== next.ranges &&
+              next.buttons?.some((button) => button.look?.material === 'cloth'))
+          )
+            syncAcceptedClothButtons(next);
           if (mountedCloth.labels !== next.labels) syncAcceptedClothLabels(next);
           if (mountedCloth.zippers !== next.zippers) syncAcceptedClothZippers(next);
           canvas.dataset.acceptedClothFrame = String(next.frameNumber);
@@ -5583,6 +6523,7 @@ export function MeasurementWatertightSurfaceV1Stage({
           return result;
         }
         delete contextCanvas.dataset.livePositionError;
+        updateMannequinShade();
         publishAcceptedGeometry(positions);
         if (normals?.visible) normals.update();
         updateMeasurementSurfaceGuideLayerPositionsV1(

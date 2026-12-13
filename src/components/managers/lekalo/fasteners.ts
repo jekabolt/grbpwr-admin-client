@@ -34,9 +34,12 @@ export const fastenersKey = (fixture: ShirtFixture) =>
 export function readShirtFasteners(fixture: ShirtFixture): readonly ShirtFastener[] {
   try {
     const pieces = new Set(fixture.pieces.map(({ pieceId }) => pieceId));
-    const data = z
-      .array(shirtFastenerSchema)
-      .parse(JSON.parse(localStorage.getItem(fastenersKey(fixture)) ?? '[]'));
+    // A saved empty list is a deliberate removal, including after ZIP import.
+    const saved = localStorage.getItem(fastenersKey(fixture));
+    const data =
+      saved === null
+        ? fixture.sheetLayers?.fasteners ?? []
+        : z.array(shirtFastenerSchema).parse(JSON.parse(saved));
     return data.filter(({ a, b }) => pieces.has(a.pieceId) && pieces.has(b.pieceId));
   } catch {
     return [];
@@ -131,14 +134,20 @@ export function fastenerClearances(
     const station = pair[side];
     const center = fastenerPoint(fixture, station);
     const piece = fixture.pieces.find(({ pieceId }) => pieceId === station.pieceId)!;
-    const [boundary, ...voids] = piece.contours.filter(({ closed }) => closed).map(({ vertices }) =>
-      vertices.map(({ pointMm }) => pointMm));
-    const cut = cuts?.get(station.pieceId) ?? fixture.authoredDartCuts?.get(station.pieceId) ??
-      fixture.finishingCuts?.get(station.pieceId) ?? shirtGeneratedCut(fixture, station.pieceId) ?? boundary!;
+    const [boundary, ...voids] = piece.contours
+      .filter(({ closed }) => closed)
+      .map(({ vertices }) => vertices.map(({ pointMm }) => pointMm));
+    const cut =
+      cuts?.get(station.pieceId) ??
+      fixture.authoredDartCuts?.get(station.pieceId) ??
+      fixture.finishingCuts?.get(station.pieceId) ??
+      shirtGeneratedCut(fixture, station.pieceId) ??
+      boundary!;
     const rings = [cut, ...voids];
-    const onCloth = (point: ShirtPoint) => inside(point, cut) &&
-      !voids.some((ring) => inside(point, ring));
-    const pointClearance = (point: ShirtPoint) => (onCloth(point) ? 1 : -1) *
+    const onCloth = (point: ShirtPoint) =>
+      inside(point, cut) && !voids.some((ring) => inside(point, ring));
+    const pointClearance = (point: ShirtPoint) =>
+      (onCloth(point) ? 1 : -1) *
       Math.min(...rings.map((ring) => distanceToPolyline(point, ring, true)));
     return { center, rings, pointClearance };
   };
@@ -182,13 +191,18 @@ export function checkFastenerFit(
     throw new Error('The buttonhole needs to be at least as long as the button is wide.');
 }
 
-export function isPlacketFastener(pair: ShirtFastener) {
-  return pair.a.pieceId === 'FP_R' && pair.b.pieceId === 'FP_L' &&
-    (Boolean(pair.replacesPlacket) || /^placket-button-[1-6]$/.test(pair.id));
+export function isPlacketFastener(fixture: ShirtFixture, pair: ShirtFastener) {
+  const row = fixture.panelLayout?.buttonRow;
+  return (
+    !!row &&
+    pair.a.pieceId === row.button &&
+    pair.b.pieceId === row.hole &&
+    (Boolean(pair.replacesPlacket) || /^placket-button-[1-9]\d*$/.test(pair.id))
+  );
 }
 
 export function replacesCanonicalPlacket(fasteners: readonly ShirtFastener[]) {
-  return fasteners.some((pair) => pair.replacesPlacket && isPlacketFastener(pair));
+  return fasteners.some((pair) => pair.replacesPlacket);
 }
 
 export function applyShirtFasteners(
@@ -198,7 +212,8 @@ export function applyShirtFasteners(
   if (!fasteners.length) return fixture;
   const pieceFeatures = new Map(fixture.pieceFeatures);
   const projectedFastenerMarks = new Set<DrillFeature | InternalFeature>();
-  const placketPieces = ['FP_R', 'FP_L'] as const;
+  const row = fixture.panelLayout?.buttonRow;
+  const placketPieces = row ? [row.button, row.hole] : [];
   const sourcePlacketDrills = new Map(
     placketPieces.map((id) => [id, canonicalPlacketMarks(fixture, id)]),
   );
@@ -213,7 +228,10 @@ export function applyShirtFasteners(
       const station = key(pieceId);
       const features = pieceFeatures.get(station)!;
       const originalDrills = new Set(sourcePlacketDrills.get(pieceId));
-      pieceFeatures.set(station, { ...features, drills: features.drills.filter((mark) => !originalDrills.has(mark)) });
+      pieceFeatures.set(station, {
+        ...features,
+        drills: features.drills.filter((mark) => !originalDrills.has(mark)),
+      });
     }
   }
   for (const fastener of fasteners) {
@@ -239,8 +257,8 @@ export function applyShirtFasteners(
     if (!replacesPlacket && index >= 0) {
       const original = canonicalPairs[index]!;
       for (const [pieceId, part] of [
-        [placketPieces[0], original.a],
-        [placketPieces[1], original.b],
+        [original.a.pieceId, original.a],
+        [original.b.pieceId, original.b],
       ] as const) {
         const station = key(part.pieceId);
         const features = pieceFeatures.get(station)!;
@@ -303,7 +321,8 @@ export function isFastenerClosed(
 }
 
 export function canonicalPlacketMarks(fixture: ShirtFixture, pieceId: string) {
-  if ((!fixture.canonicalShirt && !fixture.gradedShirt) || (pieceId !== 'FP_R' && pieceId !== 'FP_L')) return [];
+  const row = fixture.panelLayout?.buttonRow;
+  if (!row || (pieceId !== row.button && pieceId !== row.hole)) return [];
   const original = fixture.sourcePlacketDrills?.get(pieceId);
   if (original) return original;
   const piece = fixture.tableProjection.pieces.find((value) => value.pieceId === pieceId);
@@ -312,22 +331,23 @@ export function canonicalPlacketMarks(fixture: ShirtFixture, pieceId: string) {
   const drills = fixture.pieceFeatures.get(key)?.drills ?? [];
   return drills
     .filter(
-      ({ origin, form, sizeMm }) =>
-        origin === 'detected' && form === 'circle' && Math.abs((sizeMm ?? 0) - 10) < 0.02,
+      ({ origin, form, sizeMm }) => origin === 'detected' && form === 'circle' && (sizeMm ?? 0) > 0,
     )
     .sort((a, b) => b.at.y - a.at.y);
 }
 
 export function canonicalPlacketFasteners(fixture: ShirtFixture): ShirtFastener[] {
-  const right = fixture.pieces.find(({ pieceId }) => pieceId === 'FP_R');
-  const left = fixture.pieces.find(({ pieceId }) => pieceId === 'FP_L');
-  const buttons = canonicalPlacketMarks(fixture, 'FP_R');
-  const holes = canonicalPlacketMarks(fixture, 'FP_L');
-  if (!right || !left || buttons.length !== 6 || holes.length !== buttons.length) return [];
+  const row = fixture.panelLayout?.buttonRow;
+  if (!row) return [];
+  const right = fixture.pieces.find(({ pieceId }) => pieceId === row.button);
+  const left = fixture.pieces.find(({ pieceId }) => pieceId === row.hole);
+  const buttons = canonicalPlacketMarks(fixture, row.button);
+  const holes = canonicalPlacketMarks(fixture, row.hole);
+  if (!right || !left || !buttons.length || holes.length !== buttons.length) return [];
   return buttons.map(({ at, sizeMm }, index) => ({
     id: 'placket-button-' + (index + 1),
     name: 'Placket button',
-    diameterMm: sizeMm ?? 10,
+    diameterMm: sizeMm!,
     holeAngle: (left.grainDegrees ?? 90) - 90,
     a: { pieceId: right.pieceId, point: toPieceFraction(right, at) },
     b: { pieceId: left.pieceId, point: toPieceFraction(left, holes[index]!.at) },
@@ -339,7 +359,10 @@ export function effectiveShirtFasteners(fixture: ShirtFixture): readonly ShirtFa
   const canonical = canonicalPlacketFasteners(fixture);
   if (!canonical.length) return authored;
   if (replacesCanonicalPlacket(authored))
-    return [...authored.filter(isPlacketFastener), ...authored.filter((pair) => !isPlacketFastener(pair))];
+    return [
+      ...authored.filter((pair) => isPlacketFastener(fixture, pair)),
+      ...authored.filter((pair) => !isPlacketFastener(fixture, pair)),
+    ];
   const byId = new Map(canonical.map((pair) => [pair.id, pair]));
   for (const pair of authored) byId.set(pair.id, pair);
   return [...byId.values()];

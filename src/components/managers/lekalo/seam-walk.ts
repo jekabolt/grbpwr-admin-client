@@ -2,7 +2,7 @@ import { plannedSectionEase } from './seam-pressing';
 import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
 import type { ShirtFixture, ShirtPoint, ShirtSeam } from './fixture';
 import { sewingPathStops, sewingSectionKey, type SewingPathStation } from './pair-sewing-paths';
-import { shirtSeamCheckGeometry, shirtUnverifiedStitchPieces } from './sewing';
+import { seamForNotchReview, shirtSeamCheckGeometry, shirtUnverifiedStitchPieces } from './sewing';
 
 type SeamWalkRun = {
   pieceId: string;
@@ -49,20 +49,31 @@ function sectionRuns(stations: readonly SewingPathStation[]) {
   return runs.filter(({ stations: points }) => points.length > 1);
 }
 
-export function planSeamWalk(fixture: ShirtFixture, seam: ShirtSeam): SeamWalkPlan | { status: 'blocked'; message: string } {
+export function planSeamWalk(
+  fixture: ShirtFixture,
+  seam: ShirtSeam,
+): SeamWalkPlan | { status: 'blocked'; message: string } {
   const blocked = (message: string) => ({ status: 'blocked' as const, message });
   const unverified = shirtUnverifiedStitchPieces(fixture, seam);
   if (unverified.length) {
     const pieces = unverified.map((id) => fixture.pieceDisplayNames.get(id) ?? id);
     return blocked('Verify the stitch line on ' + pieces.join(', ') + ' in Check lengths.');
   }
-  if (seam.stitchOn === 'cut') return blocked('This seam uses the cut edge. Choose the stitch line in Edit seam.');
+  if (seam.stitchOn === 'cut')
+    return blocked('This seam uses the cut edge. Choose the stitch line in Edit seam.');
   const geometry = shirtSeamCheckGeometry(fixture, seam);
-  if (!geometry) return blocked('A stitch line could not be resolved. Review this seam in Check lengths.');
-  const pair = pairShirtPatternSeam(fixture, { ...seam, notchSections: true }, 2);
+  if (!geometry)
+    return blocked('A stitch line could not be resolved. Review this seam in Check lengths.');
+  const pair = pairShirtPatternSeam(fixture, seamForNotchReview(seam), 2);
   if (pair.status === 'ambiguous') return blocked(pair.message);
-  if (pair.chainMetrics.lengthsM.some((length, i) => Math.abs(length * 1000 - geometry.lengths[i]!) > 0.1))
-    return blocked('This seam takes up fabric before sewing. Review its finished stitch lengths in Check lengths.');
+  if (
+    pair.chainMetrics.lengthsM.some(
+      (length, i) => Math.abs(length * 1000 - geometry.lengths[i]!) > 0.1,
+    )
+  )
+    return blocked(
+      'This seam takes up fabric before sewing. Review its finished stitch lengths in Check lengths.',
+    );
   const ratio = seam.plannedRatio ?? 1;
   const stops = sewingPathStops(pair.pairs);
   const sections = stops.slice(1).map((endIndex, i) => {
@@ -75,8 +86,13 @@ export function planSeamWalk(fixture: ShirtFixture, seam: ShirtSeam): SeamWalkPl
     const key = sewingSectionKey(start, end);
     const easeMm = stops.length > 2 ? plannedSectionEase(seam.sectionEase, key, aMm) : undefined;
     return {
-      a: sectionRuns(span.map(({ a }) => a)), b: sectionRuns(span.map(({ b }) => b)),
-      key, easeMm, aMm, bMm, deltaMm: bMm - aMm,
+      a: sectionRuns(span.map(({ a }) => a)),
+      b: sectionRuns(span.map(({ b }) => b)),
+      key,
+      easeMm,
+      aMm,
+      bMm,
+      deltaMm: bMm - aMm,
       residualMm: bMm - (easeMm === undefined ? aMm * ratio : aMm + easeMm),
     };
   });
@@ -94,9 +110,11 @@ export function planSeamWalk(fixture: ShirtFixture, seam: ShirtSeam): SeamWalkPl
       },
     };
   });
-  const staleEase = Boolean(seam.sectionEase?.some(({ section }) =>
-    !sections.some(({ key, easeMm }) => key === section && easeMm !== undefined),
-  ));
+  const staleEase = Boolean(
+    seam.sectionEase?.some(
+      ({ section }) => !sections.some(({ key, easeMm }) => key === section && easeMm !== undefined),
+    ),
+  );
   return { status: 'ready', sections, stops: walkStops, ratio, staleEase };
 }
 
@@ -125,7 +143,8 @@ export function seamWalkContact(runs: readonly SeamWalkRun[], fraction: number) 
   const run = runs.find(({ stations }) => arc <= stations.at(-1)!.arcMm + 1e-6) ?? last;
   const index = run.stations.findIndex((point, i) => i > 0 && point.arcMm >= arc);
   const to = index < 0 ? run.stations.length - 1 : index;
-  const a = run.stations[to - 1]!, b = run.stations[to]!;
+  const a = run.stations[to - 1]!,
+    b = run.stations[to]!;
   const t = Math.max(0, Math.min(1, (arc - a.arcMm) / (b.arcMm - a.arcMm)));
   const tangent = {
     x: b.pointMm.x - a.pointMm.x,

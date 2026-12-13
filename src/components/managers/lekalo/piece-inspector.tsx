@@ -2,6 +2,9 @@ import { useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'r
 import { Button, Input, Select, Text, Tooltip, TooltipProvider, TrashIcon } from 'ui';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { isPatternSlotKey, shirtPatternSlots, type PatternSlotKey } from './pattern-slots';
+import { fuseWeights, type FuseWeight } from './reinforcement';
+
+const stiffness = { Light: 'soft', Medium: 'medium', Heavy: 'firm' };
 
 type Icon = 'eye' | 'hidden' | 'lock' | 'unlock' | 'fit' | 'mirror' | 'lining' | 'copy' | 'pencil';
 
@@ -17,14 +20,27 @@ export function InspectorIcon({ kind }: { kind: Icon }) {
     copy: 'M5 5h10v10H5zM2 12V2h10',
     pencil: 'm3 15 1-4 8-8 3 3-8 8-4 1Zm7-10 3 3',
   };
-  return <svg viewBox='0 0 18 18' width={16} height={16} fill='none'
-    stroke='currentColor' strokeWidth='1.45' strokeLinejoin='round' strokeLinecap='round' aria-hidden>
-    <path d={paths[kind]} />
-  </svg>;
+  return (
+    <svg
+      viewBox='0 0 18 18'
+      width={16}
+      height={16}
+      fill='none'
+      stroke='currentColor'
+      strokeWidth='1.45'
+      strokeLinejoin='round'
+      strokeLinecap='round'
+      aria-hidden
+    >
+      <path d={paths[kind]} />
+    </svg>
+  );
 }
 
-export const pieceActionGrid = 'grid min-h-8 w-full min-w-0 grid-cols-[1rem_minmax(0,1fr)_1rem] items-center gap-x-2 px-1!';
-export const pieceActionRow = pieceActionGrid + ' text-left text-control! normal-case! hover:bg-pageBg';
+export const pieceActionGrid =
+  'grid min-h-8 w-full min-w-0 grid-cols-[1rem_minmax(0,1fr)_1rem] items-center gap-x-2 px-1!';
+export const pieceActionRow =
+  pieceActionGrid + ' text-left text-control! normal-case! hover:bg-pageBg';
 
 function commitOnEnter(event: KeyboardEvent<HTMLInputElement>) {
   if (event.key === 'Enter') event.currentTarget.blur();
@@ -35,15 +51,56 @@ function commitOnEnter(event: KeyboardEvent<HTMLInputElement>) {
 }
 
 export function ShirtPieceInspector({
-  name, canvasLabel, grain, quantity, slot, hidden, locked, disabled, deleteReason, canCreateLining, allowance, canEditAllowance, allowanceVisible, onToggleAllowance, fusing,
-  onName, onCanvasLabel, onGrain, onQuantity, onSlot, onToggleVisibility, onToggleLock, onFit, onDelete,
-  onAllowance, mirror, onLining, onFacing, onDuplicate, onDetach,
+  name,
+  canvasLabel,
+  grain,
+  quantity,
+  slot,
+  hidden,
+  locked,
+  disabled,
+  deleteReason,
+  canCreateLining,
+  allowance,
+  canEditAllowance,
+  allowanceVisible,
+  onToggleAllowance,
+  fusing,
+  order,
+  onOrder,
+  weightGsm,
+  unresolvedSeams,
+  attachmentNotice,
+  fuseWeight,
+  onFuseWeight,
+  onName,
+  onCanvasLabel,
+  onGrain,
+  onQuantity,
+  onSlot,
+  onToggleVisibility,
+  onToggleLock,
+  onFit,
+  onDelete,
+  onAllowance,
+  mirror,
+  onLining,
+  onFacing,
+  onDuplicate,
+  onDetach,
 }: {
   name: string;
   canvasLabel: string;
   grain?: number;
   quantity: number;
   slot?: PatternSlotKey;
+  weightGsm?: number;
+  unresolvedSeams?: number;
+  attachmentNotice?: 'no joining seam' | 'unattached group';
+  order?: number;
+  fuseWeight?: FuseWeight;
+  onFuseWeight?: (weight?: FuseWeight) => void;
+  onOrder?: (value?: number) => void;
   hidden?: boolean;
   locked?: boolean;
   disabled: boolean;
@@ -74,8 +131,18 @@ export function ShirtPieceInspector({
   const numberClass = 'h-8 w-20 text-right tabular-nums';
   const actionClass = 'flex h-8 w-8 shrink-0 items-center justify-center p-0';
   const actions = [
-    { label: hidden ? 'Show in 3D' : 'Hide in 3D', icon: hidden ? 'hidden' : 'eye', pressed: Boolean(hidden), onClick: onToggleVisibility },
-    { label: locked ? 'Unlock movement' : 'Lock movement', icon: locked ? 'lock' : 'unlock', pressed: Boolean(locked), onClick: onToggleLock },
+    {
+      label: hidden ? 'Show in 3D' : 'Hide in 3D',
+      icon: hidden ? 'hidden' : 'eye',
+      pressed: Boolean(hidden),
+      onClick: onToggleVisibility,
+    },
+    {
+      label: locked ? 'Unlock movement' : 'Lock movement',
+      icon: locked ? 'lock' : 'unlock',
+      pressed: Boolean(locked),
+      onClick: onToggleLock,
+    },
     { label: 'Fit piece', icon: 'fit', pressed: undefined, onClick: onFit },
   ] as const;
   return (
@@ -83,19 +150,40 @@ export function ShirtPieceInspector({
       <section aria-label='Selected pattern piece' className='space-y-3 pb-2'>
         <div className='flex min-h-8 items-center gap-1'>
           {renaming ? (
-            <Input autoFocus aria-label='Piece name' defaultValue={name} maxLength={80}
+            <Input
+              autoFocus
+              aria-label='Piece name'
+              defaultValue={name}
+              maxLength={80}
               onKeyDown={commitOnEnter}
               onBlur={(event: FocusEvent<HTMLInputElement>) => {
                 const next = event.currentTarget.value.trim();
                 setRenaming(false);
                 if (next && next !== name) onName(next);
-              }} />
+              }}
+            />
           ) : (
             <>
-              <Text component='h3' size='control' className='min-w-0 break-words font-bold'>{name}</Text>
-              <Tooltip trigger={<Button type='button' size='xs' variant='default' aria-label='Rename piece'
-                disabled={disabled} className={actionClass + ' text-labelColor hover:bg-pageBg hover:text-textColor'}
-                onClick={() => setRenaming(true)}><InspectorIcon kind='pencil' /></Button>}>
+              <Text component='h3' size='control' className='min-w-0 break-words font-bold'>
+                {name}
+              </Text>
+              <Tooltip
+                trigger={
+                  <Button
+                    type='button'
+                    size='xs'
+                    variant='default'
+                    aria-label='Rename piece'
+                    disabled={disabled}
+                    className={
+                      actionClass + ' text-labelColor hover:bg-pageBg hover:text-textColor'
+                    }
+                    onClick={() => setRenaming(true)}
+                  >
+                    <InspectorIcon kind='pencil' />
+                  </Button>
+                }
+              >
                 Rename piece
               </Tooltip>
             </>
@@ -103,115 +191,318 @@ export function ShirtPieceInspector({
         </div>
         <label className='flex items-center justify-between gap-2 text-micro'>
           Canvas label
-          <Input key={canvasLabel} defaultValue={canvasLabel} maxLength={80}
-            className='h-7 w-32' disabled={disabled} onKeyDown={commitOnEnter}
+          <Input
+            key={canvasLabel}
+            defaultValue={canvasLabel}
+            maxLength={80}
+            className='h-7 w-32'
+            disabled={disabled}
+            onKeyDown={commitOnEnter}
             onBlur={(event: FocusEvent<HTMLInputElement>) => {
               const next = event.currentTarget.value.trim();
               if (next && next !== canvasLabel) onCanvasLabel(next);
               else event.currentTarget.value = canvasLabel;
-            }} />
+            }}
+          />
         </label>
         <div role='group' aria-label='Piece actions' className='flex items-center gap-1'>
           {actions.map(({ label, icon, pressed, onClick }) => (
-            <Tooltip key={icon} trigger={<Button type='button' size='xs' variant={pressed ? 'main' : 'default'}
-              className={actionClass + (pressed ? '' : ' hover:bg-pageBg')} aria-label={label}
-              aria-pressed={pressed} disabled={disabled} onClick={onClick}><InspectorIcon kind={icon} /></Button>}>
+            <Tooltip
+              key={icon}
+              trigger={
+                <Button
+                  type='button'
+                  size='xs'
+                  variant={pressed ? 'main' : 'default'}
+                  className={actionClass + (pressed ? '' : ' hover:bg-pageBg')}
+                  aria-label={label}
+                  aria-pressed={pressed}
+                  disabled={disabled}
+                  onClick={onClick}
+                >
+                  <InspectorIcon kind={icon} />
+                </Button>
+              }
+            >
               {label}
             </Tooltip>
           ))}
-          <Tooltip trigger={<span className='ml-auto' tabIndex={deleteReason ? 0 : undefined}
-            aria-label={deleteReason || undefined}>
-            <Button type='button' size='xs' variant='default' className={actionClass + ' text-error hover:bg-pageBg'}
-              aria-label='Delete piece' disabled={disabled || Boolean(deleteReason)} onClick={onDelete}>
-              <TrashIcon width={16} height={16} aria-hidden />
-            </Button>
-          </span>}>
+          <Tooltip
+            trigger={
+              <span
+                className='ml-auto'
+                tabIndex={deleteReason ? 0 : undefined}
+                aria-label={deleteReason || undefined}
+              >
+                <Button
+                  type='button'
+                  size='xs'
+                  variant='default'
+                  className={actionClass + ' text-error hover:bg-pageBg'}
+                  aria-label='Delete piece'
+                  disabled={disabled || Boolean(deleteReason)}
+                  onClick={onDelete}
+                >
+                  <TrashIcon width={16} height={16} aria-hidden />
+                </Button>
+              </span>
+            }
+          >
             {deleteReason || 'Delete piece'}
           </Tooltip>
         </div>
-        <div role='group' aria-label='Cutting and materials' className='grid gap-2 border-t border-hairline pt-3'>
-          <Text component='h4' size='micro' className='font-bold'>Cutting &amp; materials</Text>
+        <div
+          role='group'
+          aria-label='Cutting and materials'
+          className='grid gap-2 border-t border-hairline pt-3'
+        >
+          <Text component='h4' size='micro' className='font-bold'>
+            Cutting &amp; materials
+          </Text>
           <div className='flex items-center justify-between gap-2 text-control'>
             <label htmlFor='shirt-inspector-quantity'>Cut quantity</label>
             <div className='flex items-center gap-1'>
-              <Button type='button' size='xs' variant='secondary' aria-label='Decrease cut quantity'
-                className='min-h-8 min-w-8' disabled={disabled || quantity <= 1} onClick={() => onQuantity(quantity - 1)}>−</Button>
-              <Input id='shirt-inspector-quantity' key={quantity} defaultValue={quantity} type='number'
-                min={1} max={99} step={1} className='h-8 w-12 [appearance:textfield] text-center tabular-nums [&::-webkit-inner-spin-button]:appearance-none'
-                disabled={disabled} onKeyDown={commitOnEnter} onBlur={(event: FocusEvent<HTMLInputElement>) => {
+              <Button
+                type='button'
+                size='xs'
+                variant='secondary'
+                aria-label='Decrease cut quantity'
+                className='min-h-8 min-w-8'
+                disabled={disabled || quantity <= 1}
+                onClick={() => onQuantity(quantity - 1)}
+              >
+                −
+              </Button>
+              <Input
+                id='shirt-inspector-quantity'
+                key={quantity}
+                defaultValue={quantity}
+                type='number'
+                min={1}
+                max={99}
+                step={1}
+                className='h-8 w-12 [appearance:textfield] text-center tabular-nums [&::-webkit-inner-spin-button]:appearance-none'
+                disabled={disabled}
+                onKeyDown={commitOnEnter}
+                onBlur={(event: FocusEvent<HTMLInputElement>) => {
                   const value = event.currentTarget.valueAsNumber;
                   if (Number.isInteger(value) && value >= 1 && value <= 99) {
                     if (value !== quantity) onQuantity(value);
                   } else event.currentTarget.value = String(quantity);
-                }} />
-              <Button type='button' size='xs' variant='secondary' aria-label='Increase cut quantity'
-                className='min-h-8 min-w-8' disabled={disabled || quantity >= 99} onClick={() => onQuantity(quantity + 1)}>+</Button>
+                }}
+              />
+              <Button
+                type='button'
+                size='xs'
+                variant='secondary'
+                aria-label='Increase cut quantity'
+                className='min-h-8 min-w-8'
+                disabled={disabled || quantity >= 99}
+                onClick={() => onQuantity(quantity + 1)}
+              >
+                +
+              </Button>
             </div>
           </div>
           <label className='grid gap-1 text-control'>
-            Cut from
-            <Select name='pattern-slot' aria-label='Cut from' value={slot ?? PURPOSE.main}
-              items={Object.values(shirtPatternSlots).map(({ scopeKey, label }) => ({ value: scopeKey, label }))}
-              onValueChange={(value) => { if (isPatternSlotKey(value)) onSlot(value); }} disabled={disabled} />
+            <span className='flex justify-between'>
+              layer{weightGsm && <span>{weightGsm} g/m²</span>}
+            </span>
+            <Select
+              name='pattern-slot'
+              aria-label='layer'
+              value={slot ?? PURPOSE.main}
+              items={Object.values(shirtPatternSlots).map(({ scopeKey, label }) => ({
+                value: scopeKey,
+                label: <span className='normal-case'>{label}</span>,
+              }))}
+              onValueChange={(value) => {
+                if (isPatternSlotKey(value)) onSlot(value);
+              }}
+              disabled={disabled}
+            />
           </label>
+          {(!!unresolvedSeams || attachmentNotice) && (
+            <Text component='p' size='micro' className='m-0 text-labelColor'>
+              {unresolvedSeams
+                ? `${unresolvedSeams} unresolved ${unresolvedSeams === 1 ? 'seam' : 'seams'}`
+                : attachmentNotice}
+            </Text>
+          )}
+          {onOrder && slot !== PURPOSE.interfacing && (
+            <label className='flex items-center justify-between gap-2 text-control'>
+              layer order
+              <Input
+                key={order ?? 'auto'}
+                defaultValue={order ?? ''}
+                placeholder='—'
+                type='number'
+                step={1}
+                className='h-8 w-20 tabular-nums'
+                disabled={disabled}
+                onKeyDown={commitOnEnter}
+                onBlur={(event: FocusEvent<HTMLInputElement>) => {
+                  const field = event.currentTarget;
+                  if (field.value === '' && !field.validity.badInput) {
+                    if (order !== undefined) onOrder(undefined);
+                  } else if (Number.isSafeInteger(field.valueAsNumber)) {
+                    if (order !== field.valueAsNumber) onOrder(field.valueAsNumber);
+                  } else field.value = field.defaultValue;
+                }}
+              />
+            </label>
+          )}
+          {onFuseWeight && (
+            <label className='grid gap-1 text-control'>
+              stiffness
+              <Select
+                name='fuse-weight'
+                aria-label='stiffness'
+                value={fuseWeight ?? 'unset'}
+                items={['unset', ...fuseWeights].map((value) => ({
+                  value,
+                  label: (
+                    <span className='normal-case'>
+                      {value === 'unset' ? 'unset' : stiffness[value as FuseWeight]}
+                    </span>
+                  ),
+                }))}
+                onValueChange={(value) => onFuseWeight(fuseWeights.find((w) => w === value))}
+                disabled={disabled}
+              />
+            </label>
+          )}
           {fusing}
         </div>
-        <div role='group' aria-label='Piece operations' className='grid border-t border-hairline pt-3'>
-          <Text component='h4' size='micro' className='mb-1 font-bold'>Piece operations</Text>
+        <div
+          role='group'
+          aria-label='Piece operations'
+          className='grid border-t border-hairline pt-3'
+        >
+          <Text component='h4' size='micro' className='mb-1 font-bold'>
+            Piece operations
+          </Text>
           {mirror}
-          {([
-            ['Create lining', 'Create lining linked to this piece', 'lining', onLining, !canCreateLining],
-            ['Duplicate piece', 'Duplicate this piece', 'copy', onDuplicate, false],
-          ] as const).map(([label, hint, icon, onClick, blocked]) => (
-            <Tooltip key={icon} trigger={<span className='block'>
-              <Button type='button' size='xs' variant='default' disabled={disabled || blocked}
-                className={pieceActionRow}
-                aria-label={hint} onClick={onClick}>
-                <InspectorIcon kind={icon} />
-                <span>{label}</span>
-              </Button>
-            </span>}>
+          {(
+            [
+              [
+                'Create lining',
+                'Create lining linked to this piece',
+                'lining',
+                onLining,
+                !canCreateLining,
+              ],
+              ['Duplicate piece', 'Duplicate this piece', 'copy', onDuplicate, false],
+            ] as const
+          ).map(([label, hint, icon, onClick, blocked]) => (
+            <Tooltip
+              key={icon}
+              trigger={
+                <span className='block'>
+                  <Button
+                    type='button'
+                    size='xs'
+                    variant='default'
+                    disabled={disabled || blocked}
+                    className={pieceActionRow}
+                    aria-label={hint}
+                    onClick={onClick}
+                  >
+                    <InspectorIcon kind={icon} />
+                    <span>{label}</span>
+                  </Button>
+                </span>
+              }
+            >
               {blocked ? 'This piece already has a linked lining or belongs to one' : hint}
             </Tooltip>
           ))}
-          {onFacing && <Button type='button' size='xs' variant='default' disabled={disabled}
-            className={pieceActionRow}
-            onClick={(event: React.MouseEvent<HTMLButtonElement>) => onFacing(event.currentTarget)}>
-            <InspectorIcon kind='copy' />
-            <span>Create facing from edge</span>
-          </Button>}
-          {onDetach && <Button type='button' size='xs' variant='underline' disabled={disabled} onClick={onDetach}
-            className='min-h-8 justify-self-start normal-case!'>
-            Unlink lining shape
-          </Button>}
+          {onFacing && (
+            <Button
+              type='button'
+              size='xs'
+              variant='default'
+              disabled={disabled}
+              className={pieceActionRow}
+              onClick={(event: React.MouseEvent<HTMLButtonElement>) =>
+                onFacing(event.currentTarget)
+              }
+            >
+              <InspectorIcon kind='copy' />
+              <span>Create facing from edge</span>
+            </Button>
+          )}
+          {onDetach && (
+            <Button
+              type='button'
+              size='xs'
+              variant='underline'
+              disabled={disabled}
+              onClick={onDetach}
+              className='min-h-8 justify-self-start normal-case!'
+            >
+              Unlink lining shape
+            </Button>
+          )}
         </div>
         <div role='group' aria-label='Shape' className='grid gap-2 border-t border-hairline pt-3'>
-          <Text component='h4' size='micro' className='font-bold'>Shape</Text>
+          <Text component='h4' size='micro' className='font-bold'>
+            Shape
+          </Text>
           <label className='flex items-center justify-between gap-2 text-micro'>
             Grain angle (°)
-            <Input key={grain ?? 'auto'} defaultValue={grain === undefined ? '' : Number(grain.toFixed(2))}
-              placeholder='—' type='number' step='any' className={numberClass} disabled={disabled}
-              onKeyDown={commitOnEnter} onBlur={(event: FocusEvent<HTMLInputElement>) => {
+            <Input
+              key={grain ?? 'auto'}
+              defaultValue={grain === undefined ? '' : Number(grain.toFixed(2))}
+              placeholder='—'
+              type='number'
+              step='any'
+              className={numberClass}
+              disabled={disabled}
+              onKeyDown={commitOnEnter}
+              onBlur={(event: FocusEvent<HTMLInputElement>) => {
                 const value = event.currentTarget.valueAsNumber;
                 if (Number.isFinite(value) && value !== grain) onGrain(value);
                 else event.currentTarget.value = event.currentTarget.defaultValue;
-              }} />
+              }}
+            />
           </label>
           {(canEditAllowance || allowance !== undefined) && (
             <label className='flex items-center justify-between gap-2 text-micro'>
               Seam allowance
-              {canEditAllowance ? <Input aria-label='Seam allowance (mm)' key={allowance}
-                defaultValue={typeof allowance === 'number' ? allowance : 0} type='number'
-                min={0} max={100} step='any' className={numberClass} disabled={disabled}
-                onKeyDown={commitOnEnter}
-                onBlur={(event: FocusEvent<HTMLInputElement>) => {
-                  const value = event.currentTarget.valueAsNumber;
-                  if (Number.isFinite(value) && value >= 0 && value <= 100) onAllowance(value);
-                  else event.currentTarget.value = event.currentTarget.defaultValue;
-                }} />
-                : <Button type='button' size='xs' variant='underline' disabled={disabled}
-                  aria-pressed={allowanceVisible} aria-label={String(allowance)} title='Toggle the imported cut contour'
-                  className='normal-case!' onClick={onToggleAllowance}>{allowance}</Button>}
+              {canEditAllowance ? (
+                <Input
+                  aria-label='Seam allowance (mm)'
+                  key={allowance}
+                  defaultValue={typeof allowance === 'number' ? allowance : 0}
+                  type='number'
+                  min={0}
+                  max={100}
+                  step='any'
+                  className={numberClass}
+                  disabled={disabled}
+                  onKeyDown={commitOnEnter}
+                  onBlur={(event: FocusEvent<HTMLInputElement>) => {
+                    const value = event.currentTarget.valueAsNumber;
+                    if (Number.isFinite(value) && value >= 0 && value <= 100) onAllowance(value);
+                    else event.currentTarget.value = event.currentTarget.defaultValue;
+                  }}
+                />
+              ) : (
+                <Button
+                  type='button'
+                  size='xs'
+                  variant='underline'
+                  disabled={disabled}
+                  aria-pressed={allowanceVisible}
+                  aria-label={String(allowance)}
+                  title='Toggle the imported cut contour'
+                  className='normal-case!'
+                  onClick={onToggleAllowance}
+                >
+                  {allowance}
+                </Button>
+              )}
             </label>
           )}
         </div>

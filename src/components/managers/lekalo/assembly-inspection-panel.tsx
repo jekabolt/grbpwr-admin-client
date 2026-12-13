@@ -1,20 +1,12 @@
 import { Button } from 'ui';
 import type { AssemblyInspection } from './assembly-inspection';
 
-const mm = (value: number) => Number(value.toFixed(1)).toString();
-function span([low, high]: readonly [number, number]) {
-  return Math.round(low * 10) === Math.round(high * 10) ? mm(high) : mm(low) + '–' + mm(high);
-}
-
 export function AssemblyInspectionPanel({
   target,
   targets,
-  widths,
   observedOrder,
-  showAllowance,
   solo,
   onTarget,
-  onAllowance,
   onSolo,
   onClose,
   outside,
@@ -22,12 +14,9 @@ export function AssemblyInspectionPanel({
 }: {
   target: AssemblyInspection;
   targets: readonly AssemblyInspection[];
-  widths: ReadonlyMap<string, [number, number]>;
   observedOrder?: readonly string[];
-  showAllowance: boolean;
   solo?: string;
   onTarget: (id: string) => void;
-  onAllowance: (show: boolean) => void;
   onSolo: (id: string | undefined) => void;
   onClose: () => void;
   outside: boolean;
@@ -99,7 +88,6 @@ export function AssemblyInspectionPanel({
         <ul className='grid gap-0.5' aria-label='Assembly layers'>
           {layers.map(({ pieceId, label, color }) => {
             const index = order.indexOf(pieceId);
-            const width = widths.get(pieceId);
             return (
               <li key={pieceId} className='flex items-center gap-1.5'>
                 <span
@@ -117,36 +105,11 @@ export function AssemblyInspectionPanel({
                   {index >= 0 ? index + 1 + '. ' : ''}
                   {label}
                 </button>
-                {showAllowance && width && (
-                  <span className='shrink-0 tabular-nums'>{span(width)} mm</span>
-                )}
               </li>
             );
           })}
         </ul>
       </div>
-      <label className='flex min-h-7 items-center gap-2'>
-        <input
-          type='checkbox'
-          checked={showAllowance}
-          onChange={(event) => onAllowance(event.target.checked)}
-        />
-        Seam allowance
-      </label>
-      {showAllowance &&
-        (widths.size ? (
-          <div className='flex flex-wrap gap-x-3 gap-y-1'>
-            <span className='flex items-center gap-1'>
-              <i className='h-0.5 w-3 bg-[#373832]' />{' '}
-              {target.id === 'placket' ? 'Fold line' : 'Stitch line'}
-            </span>
-            <span className='flex items-center gap-1'>
-              <i className='h-0.5 w-3 bg-[#ffc371]' /> Cut edge
-            </span>
-          </div>
-        ) : (
-          <span>Allowance measurements require a mapped cut and stitch line.</span>
-        ))}
     </section>
   );
 }

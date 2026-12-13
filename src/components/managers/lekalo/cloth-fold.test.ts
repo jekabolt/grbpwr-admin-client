@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { foldCloth, resolveFoldAxis, type ClothFold, type ClothFoldLine } from './cloth-fold';
+import {
+  foldCloth,
+  pleatClothFolds,
+  resolveFoldAxis,
+  type ClothFold,
+  type ClothFoldLine,
+} from './cloth-fold';
 import { readShirtDraftProject } from './draft-project';
 import { initialFashionCraftPlacements, prepareFashionCraftInput } from './fashioncraft-input';
 import { applyShirtDrawnMarks, toPieceFraction } from './pattern-marks';
@@ -19,6 +25,58 @@ const fold: ClothFold = { side: 1, angle: 90, toward: 'inside' };
 const line: ClothFoldLine = { id: 'crease', pieceId: 'panel', path, fold };
 
 describe('cloth fold', () => {
+  it('lays fullness pleats as folds: the fold shows, the pleat goes under, the panel runs on', () => {
+    const wide = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 120 },
+      { x: 0, y: 120 },
+    ];
+    const lines = (label: string, xs: number[], down = false) =>
+      xs.map((x) => ({
+        label,
+        pts: down
+          ? [
+              { x, y: 120 },
+              { x, y: 0 },
+            ]
+          : [
+              { x, y: 0 },
+              { x, y: 120 },
+            ],
+      }));
+    const pose = (label: string, xs: number[], down?: boolean) => {
+      const turn = foldCloth(pleatClothFolds('panel', lines(label, xs, down)), wide);
+      return (x: number) => turn({ x, y: 60 }).map((v) => Math.round(v * 10) / 10);
+    };
+    for (const down of [false, true]) {
+      // visible fold at 40 facing +x; the cloth to its right comes back 20 mm under it
+      const right = pose('pleat:knife-right', [40, 50, 60], down);
+      expect(right(40)).toEqual([40, 60, 0]);
+      expect(right(30)).toEqual([30, 60, 0]);
+      expect(right(80)[0]).toBeCloseTo(60, 0);
+      expect(right(80)[2]).toBeLessThan(0);
+      expect(right(50)[0]).toBeCloseTo(30, 0);
+      // facing -x: the fold is the line at 60, the left panel slides under toward it
+      const left = pose('pleat:knife-left', [40, 50, 60], down);
+      expect(left(80)).toEqual([80, 60, 0]);
+      expect(left(20)[0]).toBeCloseTo(40, 0);
+      expect(left(20)[2]).toBeLessThan(0);
+      // inverted: both folds meet at the middle on the face, the box lies behind
+      const inverted = pose('pleat:inverted', [30, 40, 50, 60, 70], down);
+      expect(inverted(30)[0]).toBeCloseTo(inverted(70)[0], 0);
+      expect(inverted(50)[2]).toBeLessThan(inverted(30)[2]);
+      // box: the same seen from the back, the box on top
+      const box = pose('pleat:box', [30, 40, 50, 60, 70], down);
+      expect(box(50)[2]).toBeGreaterThan(box(30)[2]);
+      expect(box(40)[0]).toBeCloseTo(40, 0);
+      expect(box(60)[0]).toBeCloseTo(60, 0);
+    }
+    expect(
+      pleatClothFolds('panel', [...lines('pleat:box', [30, 40]), ...lines('gather', [50])]),
+    ).toEqual([]);
+  });
+
   it('extends the axis to the cut and turns both end corners of the selected flap', () => {
     expect(resolveFoldAxis(path, panel)).toMatchObject({
       path: [

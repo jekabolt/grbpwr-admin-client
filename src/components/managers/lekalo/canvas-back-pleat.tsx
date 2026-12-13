@@ -1,28 +1,27 @@
 import { ptsAttr } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 import { lerp } from 'lib/grade-map/geom';
-import { planAuthoredYoke } from './fashioncraft-authored-yoke';
 import type { ShirtFixture, ShirtPoint } from './fixture';
-import type { ShirtReference, ShirtReferenceRole } from './shirt-reference';
+import { foldedCourses } from './seam-course-measurements';
 
-export function readCanvasBackPleat(fixture: ShirtFixture, reference?: ShirtReference) {
-  const pieceId = (role: ShirtReferenceRole) =>
-    reference?.find((entry) => entry.role === role)?.pieceId ??
-    (fixture.canonicalShirt ? role : undefined);
-  const back = pieceId('BP_1');
-  const yoke = pieceId('BP');
-  const facing = pieceId('BP_2');
-  if (!back || !yoke || !facing) return;
-  try {
-    const fold = planAuthoredYoke(fixture, { back, yoke, facing })?.finishedPattern;
-    if (fold) return { back, yoke, ...fold };
-  } catch {
-    // When the saved guides and sewing no longer agree, there is no verified match to show.
-  }
+export function canvasPleats(fixture: ShirtFixture) {
+  const courses = foldedCourses(fixture);
+  return fixture.seams.flatMap((seam) => {
+    const folded = courses.get(seam.id)?.backing;
+    if (!folded) return [];
+    const panel = folded.side === 0 ? seam.sideA : seam.sideB;
+    const mate = folded.side === 0 ? seam.sideB : seam.sideA;
+    return folded.guides.map((guide, index) => ({
+      ...guide,
+      id: seam.id + ':' + index,
+      panel: panel.pieceId,
+      mate: mate.pieceId,
+    }));
+  });
 }
 
-type BackPleat = NonNullable<ReturnType<typeof readCanvasBackPleat>>;
+type Pleat = ReturnType<typeof canvasPleats>[number];
 
-export function CanvasBackPleat({
+export function CanvasPleat({
   pleat,
   pieceId,
   unit,
@@ -30,18 +29,18 @@ export function CanvasBackPleat({
   interactive,
   onToggle,
 }: {
-  pleat: BackPleat;
+  pleat: Pleat;
   pieceId: string;
   unit: number;
   selected: boolean;
   interactive: boolean;
   onToggle: () => void;
 }) {
-  const { first, last, yokeCatch } = pleat.plan.pleat;
+  const { from, to, catchPoint } = pleat;
   const paper = 'var(--color-bgColor)';
   const accent = 'var(--color-highlightColor)';
-  if (pieceId === pleat.yoke && selected) {
-    const { x, y } = yokeCatch.sewing;
+  if (pieceId === pleat.mate && selected) {
+    const { x, y } = catchPoint;
     const r = 5 * unit;
     return (
       <polygon
@@ -60,15 +59,18 @@ export function CanvasBackPleat({
       />
     );
   }
-  if (pieceId !== pleat.back) return null;
+  if (pieceId !== pleat.panel) return null;
 
   const { outer, inner } = pleat;
-  const creaseLength = Math.hypot(outer[1].x - outer[0].x, outer[1].y - outer[0].y);
-  const inset = Math.min(0.35, (22 * unit) / creaseLength);
-  const anchor = lerp(lerp(outer[1], outer[0], inset), lerp(inner[1], inner[0], inset), 0.5);
-  // The moving outer notch lands on the fixed notch at the outer crease.
-  const dx = last.cut.x - first.cut.x;
-  const dy = last.cut.y - first.cut.y;
+  const inset = (line: readonly ShirtPoint[], distance: number) => {
+    const crown = line.at(-1)!;
+    const foot = line[0]!;
+    const length = Math.hypot(crown.x - foot.x, crown.y - foot.y);
+    return lerp(crown, foot, Math.min(0.35, (distance * unit) / length));
+  };
+  const anchor = lerp(inset(outer, 22), inset(inner, 22), 0.5);
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
   const length = Math.hypot(dx, dy);
   const along = { x: dx / length, y: dy / length };
   const at = (forward: number, across = 0): ShirtPoint => ({
@@ -77,17 +79,14 @@ export function CanvasBackPleat({
   });
   const arrow = [at(-13), at(13), at(7, 5), at(13), at(7, -5)];
   const guides = [outer, inner];
-  const guideHits = guides.map(([foot, crown]) => [
-    foot,
-    lerp(crown, foot, Math.min(0.35, (12 * unit) / creaseLength)),
-  ]);
+  const guideHits = guides.map((guide) => [guide[0]!, inset(guide, 12)]);
   const ink = selected ? accent : 'var(--color-textColor)';
 
   return (
     <g
       data-back-pleat=''
       role={interactive ? 'button' : undefined}
-      aria-label={interactive ? 'Back pleat' : undefined}
+      aria-label={interactive ? 'pleat' : undefined}
       aria-pressed={interactive ? selected : undefined}
       tabIndex={interactive ? 0 : undefined}
       className={interactive ? 'group cursor-pointer outline-none' : undefined}
@@ -134,7 +133,7 @@ export function CanvasBackPleat({
         [arrow, ...guideHits].map((line, index) => (
           <polyline
             key={index}
-            data-back-pleat-hit=''
+            data-back-pleat-hit={pleat.id}
             points={ptsAttr(line)}
             fill='none'
             stroke='transparent'
@@ -144,7 +143,7 @@ export function CanvasBackPleat({
           />
         ))}
       {selected &&
-        [first.cut, last.cut].map(({ x, y }, index) => (
+        [from, to].map(({ x, y }, index) => (
           <circle
             key={index}
             data-back-pleat-notch=''

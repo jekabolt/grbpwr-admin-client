@@ -33,7 +33,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => mocks.queryClient }));
 
-vi.mock('./saved-full-assembly-physical-snapshot-production-v1', () => {
+vi.mock(
+  'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/saved-full-assembly-physical-snapshot-production-v1',
+  () => {
   class PhysicalError extends Error {
     constructor(
       readonly code: string,
@@ -47,15 +49,19 @@ vi.mock('./saved-full-assembly-physical-snapshot-production-v1', () => {
     readSavedFullAssemblyPhysicalSnapshotV1: mocks.read,
     disposeSavedFullAssemblyPhysicalSnapshotV1: mocks.disposeReceipt,
   };
-});
-vi.mock('./saved-full-assembly-generic-native-handoff-v1', () => ({
-  prepareSavedFullAssemblyGenericNativeHandoffV1: mocks.prepare,
-}));
+  },
+);
+vi.mock(
+  'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/saved-full-assembly-generic-native-handoff-v1',
+  () => ({
+    prepareSavedFullAssemblyGenericNativeHandoffV1: mocks.prepare,
+  }),
+);
 vi.mock(
   'components/cloth-simulation-spike/saved-generic-durable-physical-host-v1',
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import('components/managers/lekalo/vendor/components/cloth-simulation-spike/saved-generic-durable-physical-host-v1')
+      typeof import('components/cloth-simulation-spike/saved-generic-durable-physical-host-v1')
     >()),
     createSavedGenericDurablePhysicalHostV1: mocks.createHost,
   }),
@@ -70,20 +76,29 @@ vi.mock('components/cloth-simulation-spike/saved-generic-observed-physical-host-
   createSavedGenericObservedPhysicalHostV1: mocks.createObservedHost,
   projectSavedGenericObservedPhysicalHostAuthoringContextV1: mocks.projectAuthoring,
 }));
-vi.mock('./saved-full-assembly-generic-first-bootstrap-v1', () => ({
-  prepareSavedFullAssemblyGenericFirstBootstrapV1: mocks.prepareFirst,
-  buildSavedFullAssemblyGenericFirstCompileRequestV1: mocks.buildFirst,
-}));
-vi.mock('./saved-full-assembly-generic-first-authoring-v1', () => ({
-  bindSavedFullAssemblyGenericFirstAuthoringV1: mocks.bindFirst,
-}));
-vi.mock('./saved-full-assembly-physical-document-production-v1', () => ({
-  SAVED_FULL_ASSEMBLY_PHYSICAL_DOCUMENT_PERSISTENCE_V1:
-    'saved-full-assembly-physical-document-persistence/1',
-  persistCurrentSavedGenericObservedPhysicalHostV1: mocks.persistFirst,
-}));
+vi.mock(
+  'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/saved-full-assembly-generic-first-bootstrap-v1',
+  () => ({
+    prepareSavedFullAssemblyGenericFirstBootstrapV1: mocks.prepareFirst,
+    buildSavedFullAssemblyGenericFirstCompileRequestV1: mocks.buildFirst,
+  }),
+);
+vi.mock(
+  'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/saved-full-assembly-generic-first-authoring-v1',
+  () => ({
+    bindSavedFullAssemblyGenericFirstAuthoringV1: mocks.bindFirst,
+  }),
+);
+vi.mock(
+  'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/saved-full-assembly-physical-document-production-v1',
+  () => ({
+    SAVED_FULL_ASSEMBLY_PHYSICAL_DOCUMENT_PERSISTENCE_V1:
+      'saved-full-assembly-physical-document-persistence/1',
+    persistCurrentSavedGenericObservedPhysicalHostV1: mocks.persistFirst,
+  }),
+);
 
-import { SavedV7PlacementPersistenceErrorV1 } from 'components/managers/lekalo/vendor/components/cloth-simulation-spike/saved-generic-durable-physical-host-v1';
+import { SavedV7PlacementPersistenceErrorV1 } from 'components/cloth-simulation-spike/saved-generic-durable-physical-host-v1';
 import { SAVED_FULL_ASSEMBLY_PHYSICAL_DOCUMENT_PERSISTENCE_V1 } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/saved-full-assembly-physical-document-production-v1';
 import { SavedFullAssemblyPhysicalSnapshotErrorV1 } from 'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/saved-full-assembly-physical-snapshot-production-v1';
 import {

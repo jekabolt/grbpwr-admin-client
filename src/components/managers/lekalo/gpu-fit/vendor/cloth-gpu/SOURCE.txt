@@ -1,0 +1,2 @@
+Copied from branch wt/cloth-gpu, commit e2ef1f665 (tools/cloth-gpu/: src/solver.js, package.js, pack.js, shaders/*.wgsl, LICENSE-FashionCraft).
+Files are verbatim; do not edit here - change them in wt/cloth-gpu and copy again.

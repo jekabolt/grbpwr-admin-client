@@ -47,7 +47,40 @@ describe('inspection of actual fitted layers', () => {
     const cuts = new Map(
       fixture.pieces.map(({ pieceId }) => [pieceId, shirtGeneratedCut(fixture, pieceId)!]),
     );
-    const layers = assemblyInspections(fixture, [], seam)[0]!;
+    const levels = { shell: 0, facing: 1 };
+    const grouped = {
+      ...fixture,
+      panelLayout: {
+        steps: [],
+        arms: [],
+        layers: levels,
+        inspections: [{ id: 'pair', label: 'Pair', stack: ['shell', 'facing'] }],
+      },
+    };
+    const named = assemblyInspections(grouped, seam);
+    expect(named.map((item) => item.label)).toEqual([
+      seam.operationNumber + ' · ' + seam.name,
+      'Pair',
+    ]);
+    expect(named[0]!.declaredOutsideFirst).toEqual(['facing', 'shell']);
+    const editedOrder = new Map([
+      ['shell', 1],
+      ['facing', 0],
+    ]);
+    expect(
+      assemblyInspections({ ...grouped, layerByPiece: editedOrder })[0]!.declaredOutsideFirst,
+    ).toEqual(['shell', 'facing']);
+    editedOrder.set('shell', 0);
+    expect(
+      assemblyInspections({ ...grouped, layerByPiece: editedOrder })[0]!.declaredOutsideFirst,
+    ).toBeUndefined();
+    editedOrder.delete('shell');
+    expect(
+      assemblyInspections({ ...grouped, layerByPiece: editedOrder })[0]!.declaredOutsideFirst,
+    ).toBeUndefined();
+    expect(assemblyInspections({ ...grouped, pieces: grouped.pieces.slice(1) })).toHaveLength(0);
+    expect(assemblyInspections(fixture)).toHaveLength(0);
+    const layers = assemblyInspections(fixture, seam)[0]!;
     expect(layers.layers.map(({ pieceId }) => pieceId)).toEqual(['shell', 'facing']);
     const sheet = [
       [-10, -10],
@@ -72,6 +105,10 @@ describe('inspection of actual fitted layers', () => {
       seamPairsForOperation: () => new Float32Array(),
     };
     const locate = indexPomSurface(frame.patternPositionsMm!, frame.ranges);
+    const view = inspectAssembly(layers, fixture, frame, undefined, locate)!;
+    expect(view.widths.size).toBe(0);
+    expect(view.lines.length).toBeGreaterThan(0);
+    expect(view.lines.every(({ allowance }) => !allowance)).toBe(true);
     const fit = inspectAssembly(
       { ...layers, insideHint: [0, 0, -1] },
       fixture,
@@ -102,6 +139,22 @@ describe('inspection of actual fitted layers', () => {
           -0.01, -0.01, 0.12, -0.01, -0.01, 0.11, 0.15, -0.01, 0.12, 0.15, -0.01, 0.11,
         ]),
     };
+    // The raw station is closer to the wrong ply after lifting.
+    // Bind each side to the piece it was actually sewn on.
+    const lifted = {
+      ...exact,
+      positionsM: exact.positionsM.map((v, i) => (i % 3 === 2 ? v + 0.009 : v)),
+    };
+    const adjusted = inspectAssembly(layers, fixture, lifted, undefined, locate)!;
+    expect(adjusted.lines).toHaveLength(2);
+    for (const { a, b, pieceId } of adjusted.lines) {
+      expect(a[2]).toBeCloseTo(pieceId === 'shell' ? 0.129 : 0.119, 6);
+      expect(b[2]).toBeCloseTo(a[2], 6);
+    }
+    const stitched = inspectAssembly(layers, fixture, exact, undefined, locate)!;
+    expect(stitched.widths.size).toBe(0);
+    expect(stitched.lines).toHaveLength(2);
+    expect(stitched.lines.every(({ allowance }) => !allowance)).toBe(true);
     const cutFit = inspectAssembly({ ...layers, seams: [cutSeam] }, fixture, exact, cuts, locate)!;
     expect(cutFit.widths.get('shell')).toEqual([0, 0]);
     expect(cutFit.widths.get('facing')).toEqual([0, 0]);

@@ -1,0 +1,194 @@
+import { readFile } from 'node:fs/promises';
+import { expect, it, vi } from 'vitest';
+import {
+  prepareLekaloShirtFixture,
+  readLekaloShirtCatalog,
+  shirtFixtureFromCatalog,
+} from './fixture';
+import { shirtConstructionFeatures } from './sewing';
+import { canonicalPlacketFasteners, canonicalPlacketMarks, isPlacketFastener } from './fasteners';
+import { patternMarksKey } from './pattern-marks';
+import { readShirtConstructionEdits, sampleProject } from './shirt-construction-edits';
+import assembly from './assembly.json';
+import {
+  applyShirtReferencePose,
+  referenceSleeves,
+  referenceViews,
+  shirtReferenceRoles,
+  shirtReferenceSchema,
+} from './shirt-reference';
+import { initialFashionCraftPlacements, prepareFashionCraftInput } from './fashioncraft-input';
+import {
+  applyShirtPieceEdits,
+  readShirtPieceEdits,
+  restoredPieceOrders,
+  shirtPieceStorageKey,
+} from './piece-edits';
+
+const source = process.env.LEKALO_SHIRT_TEST_DXF ?? process.env.LEKALO_SHIRT_DXF;
+it.skipIf(!source)('drops only closed copies of the sewing outline on every piece', async () => {
+  const catalog = await readLekaloShirtCatalog(Uint8Array.from(await readFile(source!)).buffer);
+  const original = shirtFixtureFromCatalog(catalog);
+  const checked = new Set<string>();
+  const authoredPieces = new Map(catalog.authoredPieces);
+  for (const { block, pieceId } of original.pieces) {
+    const native = authoredPieces.get(block);
+    const seam = native?.features.find(({ kind }) => kind === 'seam');
+    if (!native || !seam || seam.kind !== 'seam') continue;
+    const duplicate = {
+      ...seam,
+      kind: 'internal' as const,
+      closed: true,
+      pts: seam.pts.slice().reverse(),
+    };
+    authoredPieces.set(block, {
+      ...native,
+      features: [...native.features, duplicate, { ...duplicate, closed: false }],
+    });
+    checked.add(pieceId);
+  }
+  expect(checked.size).toBeGreaterThan(1);
+  const imported = shirtFixtureFromCatalog({ ...catalog, authoredPieces });
+  for (const pieceId of checked) {
+    const before = shirtConstructionFeatures(original, pieceId)!;
+    const after = shirtConstructionFeatures(imported, pieceId)!;
+    expect(after.fold).toEqual(before.fold);
+    expect(after.internal.slice(0, -1)).toEqual(before.internal);
+    expect(after.internal.at(-1)?.closed).toBe(false);
+  }
+});
+
+it.skipIf(!source)(
+  'transfers only the placement, preserving the target solver settings',
+  async () => {
+    const sample = await prepareLekaloShirtFixture(Uint8Array.from(await readFile(source!)).buffer);
+
+    const binding = shirtReferenceSchema.parse(
+      shirtReferenceRoles.map(({ role }) => ({ role, pieceId: role })),
+    );
+    expect(shirtReferenceRoles.map(({ label }) => label)).toEqual(
+      Object.values(sample.panelLayout!.labels!),
+    );
+    expect(shirtReferenceSchema.safeParse(binding.slice(1)).success).toBe(false);
+    expect(
+      shirtReferenceSchema.safeParse(binding.map((entry) => ({ ...entry, pieceId: 'one' })))
+        .success,
+    ).toBe(false);
+    const renamed = binding.map(({ role }, i) => ({ role, pieceId: 'other-' + i }));
+    const renamedViews = referenceViews(renamed);
+    const sleeves = assembly.panelLayout.arms.map(
+      ({ piece }) => renamed.find(({ role }) => role === piece)!.pieceId,
+    );
+    expect(referenceSleeves(renamed.slice().reverse())).toEqual(new Set(sleeves));
+    expect(referenceSleeves().size).toBe(0);
+    expect(
+      renamedViews.inspections?.every((view) =>
+        view.stack.every((piece) => piece.startsWith('other-')),
+      ),
+    ).toBe(true);
+    expect(renamedViews.buttonRow?.hole.startsWith('other-')).toBe(true);
+    const placement = initialFashionCraftPlacements(sample);
+    const body = { bodyPositionsM: new Float32Array(48), bodyTriangles: new Uint32Array(12) };
+    // Test pose transfer on the flat pieces without wrapping around an avatar.
+    const flat = { ...sample, panelLayout: { ...sample.panelLayout!, arms: [] } };
+    const scene = prepareFashionCraftInput(flat, placement, body, { onSewingLine: true });
+    const options = {
+      ...scene.options,
+      iterations: 3,
+      maxSubsteps: 2,
+      drapeFrames: 1,
+      holdPanelsUntilFirstSeam: [],
+    };
+    const signal = new AbortController().signal;
+    const transfer = applyShirtReferencePose(
+      { ...scene, options },
+      scene,
+      binding,
+      sample,
+      sample,
+      placement,
+      placement,
+      signal,
+    );
+    expect(transfer.options).toBe(options);
+    expect(transfer.vertices.every(({ world }) => world.every(Number.isFinite))).toBe(true);
+    expect(() =>
+      applyShirtReferencePose(scene, scene, binding, sample, sample, placement, [], signal),
+    ).toThrow('Missing reference placement');
+  },
+  30000,
+);
+
+it.skipIf(!source)(
+  'opens saved operations only with the sample and respects removals',
+  async () => {
+    const pattern = await prepareLekaloShirtFixture(
+      Uint8Array.from(await readFile(source!)).buffer,
+    );
+    const sample = { ...pattern, archiveId: sampleProject };
+    const sourceRow = sample.panelLayout!.buttonRow!;
+    const original = canonicalPlacketFasteners(sample);
+    expect(original).toHaveLength(6);
+    const buttonRow = { button: 'piece-a', hole: 'piece-b' };
+    const renamed = {
+      ...sample,
+      canonicalShirt: false,
+      gradedShirt: false,
+      panelLayout: { ...sample.panelLayout!, buttonRow },
+      pieces: sample.pieces.map((p) =>
+        p.pieceId === sourceRow.button
+          ? { ...p, pieceId: buttonRow.button }
+          : p.pieceId === sourceRow.hole
+            ? { ...p, pieceId: buttonRow.hole }
+            : p,
+      ),
+      sourcePlacketDrills: new Map(
+        Object.entries(buttonRow).map(([role, id]) => [
+          id,
+          canonicalPlacketMarks(sample, sourceRow[role as keyof typeof sourceRow])
+            .slice(0, 3)
+            .map((station) => ({ ...station, sizeMm: 12 })),
+        ]),
+      ),
+    };
+    const closure = canonicalPlacketFasteners(renamed);
+    expect(closure.map((pair) => pair.diameterMm)).toEqual([12, 12, 12]);
+    expect(closure.every((pair) => isPlacketFastener(renamed, pair))).toBe(true);
+    expect(canonicalPlacketFasteners({ ...sample, panelLayout: undefined })).toEqual([]);
+    const saved = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null });
+    try {
+      expect(readShirtConstructionEdits(pattern).marks).toEqual([]);
+      expect(readShirtConstructionEdits(pattern, true).marks).toEqual(assembly.patternMarks);
+      const orders = readShirtPieceEdits(sample);
+      expect(Object.fromEntries(applyShirtPieceEdits(sample, orders).layerByPiece!)).toEqual(
+        assembly.panelLayout.layers,
+      );
+      expect(orders.BP?.name).toBe(assembly.panelLayout.labels.BP);
+      expect(orders.BP?.canvasLabel).not.toBe(orders.BP?.name);
+      const id = Object.keys(assembly.panelLayout.layers)[0]!;
+      const changed = { [id]: { ...orders[id]!, layerOrder: -1 } };
+      expect(restoredPieceOrders(sample, changed)[id]!.layerOrder).toBe(-1);
+      expect(restoredPieceOrders(sample, {})).toEqual(orders);
+      saved.set(
+        shirtPieceStorageKey(sample),
+        JSON.stringify({ [id]: { ...orders[id]!, layerOrder: undefined } }),
+      );
+      expect(readShirtPieceEdits(sample)[id]!.layerOrder).toBeUndefined();
+      const marks = readShirtConstructionEdits(sample).marks;
+      expect(marks).toEqual(assembly.patternMarks);
+      expect(marks.some((m) => m.clothFold?.innerLayer)).toBe(true);
+      expect(readShirtConstructionEdits({ ...pattern, archiveId: 'archive' }).marks).toEqual([]);
+      expect(readShirtConstructionEdits({ ...sample, canonicalShirt: false }).marks).toEqual([]);
+      saved.set(patternMarksKey(pattern), JSON.stringify(marks.slice(1)));
+      expect(readShirtConstructionEdits(pattern, true).marks).toEqual(marks.slice(1));
+      expect(readShirtConstructionEdits(sample).marks).toEqual(marks);
+      saved.set(patternMarksKey(sample), '[]');
+      expect(readShirtConstructionEdits(sample).marks).toEqual([]);
+      expect(readShirtConstructionEdits(pattern).marks).toEqual(marks.slice(1));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+  30000,
+);

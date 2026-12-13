@@ -1,36 +1,57 @@
-import { collarSourceIds, collarUnitIds } from './collar-unit-ids';
+import type { MeshDetail } from './torso-placement';
+import { panelCloth, type PanelCloth } from './panel-cloth';
 import { reinforcementCenterline, reinforcementGain, reinforcementShape } from './reinforcement';
 import { waistbandElastic, waistbandMaterial } from './waistband';
 import { startClosedWaistband } from './fashioncraft-waistband-start';
-import { markPath } from './pattern-marks';
-import { insertClothCreases, resolveFoldAxis, savedClothFolds, splitClothEdge, type ClothFoldLine } from './cloth-fold';
+import { fromPieceFraction, markPath } from './pattern-marks';
+import { guideTranslation, pairedFoldSpan } from './pre-fold-guides';
+import { normalizedTurn } from './gpu-fit/pre-fold-start';
+import { foldTurnDegrees, type SceneFoldLine } from './gpu-fit/fold-terms';
+import { sceneFabric, type SceneFabric } from './gpu-fit/gpu-fit-shared';
+import {
+  insertClothCreases,
+  pleatClothFolds,
+  resolveFoldAxis,
+  savedClothFolds,
+  splitClothEdge,
+  type ClothFoldLine,
+} from './cloth-fold';
 import { lacingRoutes, lacingRungs } from './hardware';
 import { zipIsClosedAt, zipperClosedRuns, type Zipper } from './zipper';
 import { applyZipperFoldPose, zipperFoldConstruction, zipperFoldStitches } from './zipper-fold';
 import type { FashionCraftPlacketForming } from './fashioncraft-placket-forming';
 import { dartMix } from './darts';
 import { appendHemStrips } from './hem-mesh';
-import {
-  authoredCollarRollMeshPaths,
-  type FashionCraftCollarForming,
-} from './fashioncraft-collar-forming';
-import { draftMPlacketFold } from './draft-m-placket-fold';
-import { defaultCollarOuterSeam } from './fashioncraft-collar-facing';
-import { draftMLowerHem } from './draft-m-lower-hem';
+import type { FashionCraftCollarForming } from './fashioncraft-collar-forming';
 import { addSewingLine, type NeedleStation, type SewingLine } from './fashioncraft-sewing-line';
-import { canonicalShirtYokePlan, planAuthoredYoke, type AuthoredYokeRoles } from './fashioncraft-authored-yoke';
+import { foldedJoints, seamSpacingMm } from './folded-seam';
 import { unfoldShirtForFitting } from './cut-on-fold';
 import type { FashionCraftArtworkFold, FashionCraftLateCloth } from './fashioncraft-finished-back';
-import { allowancePressConflict, markedShellSide, pairShirtPatternSeam, stitchingStationRuns, usedFittingCut, useFittingNotches, usesLegacyDraftMSewingLine } from './fashioncraft-pattern-seams';
+import {
+  allowancePressConflict,
+  markedShellSide,
+  pairShirtPatternSeam,
+  stitchingStationRuns,
+  usedFittingCut,
+  useFittingNotches,
+} from './fashioncraft-pattern-seams';
+import { inheritedStitching } from './shirt-m-notch-migration';
 import { allowancePressAngle } from './seam-pressing';
-import { shirtConstructionFeatures, shirtStitchingContour, shirtUnverifiedStitchPieces } from './sewing';
+import {
+  shirtConstructionFeatures,
+  shirtStitchingContour,
+  shirtUnverifiedStitchPieces,
+} from './sewing';
 import type { SewingPathStation } from './pair-sewing-paths';
 import type { ShirtHemStrip } from './edge-finishing';
 import { pairSeamChain } from './seam-chain';
 import cdt2d, { type Cdt2dEdge, type Cdt2dPoint, type Cdt2dTriangle } from 'cdt2d';
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import type { DxfGarmentExplicitPiecePlacementV1 } from 'lib/cloth/domain/dxf-garment-assembly-explicit-placement-stage-v1';
-import { prewrapSleeveV1, type SleevePrewrapInputV1 } from 'components/managers/lekalo/vendor/lib/cloth/domain/sleeve-prewrap-v1';
+import {
+  prewrapSleeveV1,
+  type SleevePrewrapInputV1,
+} from 'components/managers/lekalo/vendor/lib/cloth/domain/sleeve-prewrap-v1';
 import {
   createGarmentInteriorLatticePlanV1,
   GARMENT_INTERIOR_LATTICE_GEOMETRY_V1,
@@ -42,7 +63,8 @@ import { OFFSET_SCALE } from 'lib/pattern-import/semantics/offset';
 import { simplify } from 'lib/pattern-import/write/geom';
 import { distanceToPolyline, pathOf, resampled } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint, ShirtSeam, ShirtSide } from './fixture';
-import { applyShirtTorsoStart } from './torso-placement';
+import { placeSheetGarment } from './sheet-sleeves';
+import { layPanels, moveWrappedPanel, samePlacement } from './torso-placement';
 import { inside } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 
 export type FashionCraftAllowanceSeating = Readonly<{
@@ -106,7 +128,12 @@ export type FashionCraftOptions = Readonly<{
   }>;
   placketForming?: FashionCraftPlacketForming;
   pressedAllowanceCreases?: readonly Vec2[];
-  fabricFoldCreases?: readonly Readonly<{ edge: Vec2; angleDegrees: number; fixedVertex: number; foldStep: number }>[];
+  fabricFoldCreases?: readonly Readonly<{
+    edge: Vec2;
+    angleDegrees: number;
+    fixedVertex: number;
+    foldStep: number;
+  }>[];
   pressSeams?: Readonly<Record<string, number>>;
   pressSeamShellSides?: Readonly<Record<string, readonly [ShellSide, ShellSide]>>;
   drapeContactDistanceM?: Readonly<Record<string, number>>;
@@ -141,25 +168,52 @@ type FashionCraftSeam = Readonly<{
   chainMetrics?: Readonly<{ lengthsM: Vec2; weightsM: readonly number[] }>;
 }>;
 
-export type FashionCraftZipRail = FashionCraftSeam & Readonly<{
-  group: string;
-  arcs?: readonly Vec2[];
-  endpoint?: number;
+export type FashionCraftZipRail = FashionCraftSeam &
+  Readonly<{
+    group: string;
+    arcs?: readonly Vec2[];
+    endpoint?: number;
+  }>;
+
+/** Mesh step (mm) in the band of a before-sewing fold, and how far past the band it reaches; 0 keeps
+ * the garment lattice. */
+export const FOLD_BAND_MESH_MM = 5;
+/** Half-width of the fine mesh along the line. Collar on the roll stitch: ±25 mm is the narrowest that lets it
+ * fall. ±20 leaves the edge 9 mm up and the front ends flared, ±15 and ±10 leave it standing; ±20 saves only 1 s
+ * of Play. */
+const FOLD_BAND_MESH_HALF_MM = 25;
+type FoldMeshBand = Readonly<{
+  path: readonly ShirtPoint[];
+  halfMm: number;
+  stepMm: number;
+  aligned?: boolean;
+  singleTurn?: boolean;
 }>;
 
 export type FashionCraftInput = Readonly<{
   version: 1;
   vertices: readonly Readonly<{ flat: Vec2; world: Vec3 }>[];
   triangles: readonly Triangle[];
-  panels: readonly Readonly<{
-    id: string;
-    vertexStart: number;
-    vertexCount: number;
-    material?: string;
-    sourcePieceId?: string;
-  }>[];
+  panels: readonly Readonly<
+    PanelCloth & {
+      id: string;
+      vertexStart: number;
+      vertexCount: number;
+      material?: string;
+      sourcePieceId?: string;
+      meshDetail?: MeshDetail;
+    }
+  >[];
   seams: readonly FashionCraftSeam[];
   zipperRails?: readonly FashionCraftZipRail[];
+  /** Explicit relative levels in the editor. Only listed panels have a chosen order. */
+  layerLevels?: Readonly<Record<string, number>>;
+  ironPresses?: ShirtFixture['layerPresses'];
+  pieceHolds?: ShirtFixture['pieceHolds'];
+  /** Folds set before sewing; the browser fit puts them on its bend terms (gpu-fit/fold-terms). */
+  foldLines?: readonly SceneFoldLine[];
+  /** The fabric's thickness and friction on the body, for the browser fit (gpu-fit). */
+  fabric?: SceneFabric;
   elasticLines?: readonly Readonly<{
     vertices: readonly number[];
     ratio: number;
@@ -173,7 +227,6 @@ export type FashionCraftInput = Readonly<{
   }>[];
   body: Readonly<{ vertices: readonly Vec3[]; triangles: readonly Triangle[] }>;
   options?: FashionCraftOptions;
-  yokeConstruction?: NonNullable<ReturnType<typeof planAuthoredYoke>>['construction'];
   artworkFold?: FashionCraftArtworkFold;
   /** Rendering metadata for covers already made of simulated garment triangles. */
   zipperClothFolds?: readonly string[];
@@ -192,8 +245,12 @@ export function remapFashionCraftZipRails(
       const first = index(a);
       const second = index(b);
       const previous = pairs.at(-1);
-      if (first === undefined || second === undefined || first === second ||
-        (previous && first === previous[0] && second === previous[1])) {
+      if (
+        first === undefined ||
+        second === undefined ||
+        first === second ||
+        (previous && first === previous[0] && second === previous[1])
+      ) {
         missing.add(rail.group);
         return [];
       }
@@ -207,27 +264,30 @@ export function remapFashionCraftZipRails(
 export function zipperRailRuns(rail: FashionCraftZipRail, zip: Zipper) {
   return rail.endpoint === undefined
     ? zipperClosedRuns(zip, rail.pairs.length, rail.arcs, rail.chainMetrics)
-    : zipIsClosedAt(zip, rail.endpoint) ? [{ from: 0, to: rail.pairs.length, metrics: undefined }] : [];
+    : zipIsClosedAt(zip, rail.endpoint)
+      ? [{ from: 0, to: rail.pairs.length, metrics: undefined }]
+      : [];
 }
 
 export function zipperRailSeams(rail: FashionCraftZipRail, zip: Zipper) {
-  return zipperRailRuns(rail, zip).map(({ from, to, metrics }, index): FashionCraftSeam => ({
-    id: index === 0 ? rail.id : rail.id + ':zip:' + index,
-    operation: rail.operation,
-    pairs: rail.pairs.slice(from, to),
-    ...(metrics ? { chainMetrics: metrics } : {}),
-  }));
+  return zipperRailRuns(rail, zip).map(
+    ({ from, to, metrics }, index): FashionCraftSeam => ({
+      id: index === 0 ? rail.id : rail.id + ':zip:' + index,
+      operation: rail.operation,
+      pairs: rail.pairs.slice(from, to),
+      ...(metrics ? { chainMetrics: metrics } : {}),
+    }),
+  );
 }
 
 // Sampling of the native cut tolerates sub-millimetre DXF subdivisions, while seam stations
 // selected from the exact authored spans remain explicitly represented in the triangle mesh.
-const seamSpacingMm = 14;
 const outlineSpacingMm = 25;
 const outlineToleranceMm = 0.2;
 const sameStationMm = 1e-6;
+/** Stations of one outline closer than this are one mesh node: the editor's own point weld. */
+export const stationWeldMm = 0.5;
 const generatedBoundaryToleranceMm = 1 / OFFSET_SCALE;
-const sleeveSewingFrames = { 90: 6, 100: 6, 110: 6, 120: 6, 130: 6, 140: 6, 150: 6, 160: 6 };
-const draftMFinishedRuns = new Set([10, 20, 30, 40, 100, 160, 200]);
 
 const distance = (a: ShirtPoint, b: ShirtPoint) => Math.hypot(a.x - b.x, a.y - b.y);
 const mix = (a: ShirtPoint, b: ShirtPoint, t: number): ShirtPoint => ({
@@ -261,15 +321,6 @@ export function initialFashionCraftPlacements(fixture: ShirtFixture): readonly S
   });
 }
 
-function samePlacement(placed: ShirtPlacement, original: ShirtPlacement | undefined) {
-  return (
-    original !== undefined &&
-    placed.sourceOriginM.every((value, i) => value === original.sourceOriginM[i]) &&
-    placed.rotationRowMajor.every((value, i) => value === original.rotationRowMajor[i]) &&
-    placed.translationM.every((value, i) => value === original.translationM[i])
-  );
-}
-
 type Station = { arc: number; node: number };
 
 function sampleSide(side: ShirtSide, count: number, reverse: boolean, total: number) {
@@ -278,65 +329,6 @@ function sampleSide(side: ShirtSide, count: number, reverse: boolean, total: num
     const t = (reverse ? count - index : index) / count;
     const mm = ((start + (end - start) * t) % 1) * total;
     return { arc: total - mm < sameStationMm ? 0 : mm, node: -1 };
-  });
-}
-
-function closestIndex(count: number, distanceAt: (index: number) => number) {
-  let closest = 0;
-  let distance = Infinity;
-  for (let index = 0; index < count; index++) {
-    const candidate = distanceAt(index);
-    if (candidate < distance) {
-      closest = index;
-      distance = candidate;
-    }
-  }
-  return closest;
-}
-
-export function backYokePleatPairs(
-  pairs: readonly Vec2[],
-  vertices: FashionCraftInput['vertices'],
-  notches: readonly ShirtPoint[],
-): readonly Vec2[] {
-  const station = notches.map(({ x, y }) =>
-    closestIndex(pairs.length, (index) => {
-      const [u, v] = vertices[pairs[index]![1]]!.flat;
-      return Math.hypot(u - x * 0.001, v - y * 0.001);
-    }),
-  );
-  const [first, middle, last] = station.sort((a, b) => a - b);
-  if (
-    first === undefined ||
-    middle === undefined ||
-    last === undefined ||
-    first === 0 ||
-    first === middle ||
-    middle === last ||
-    last === pairs.length - 1
-  )
-    throw new Error('The three back pleat marks need distinct stations along the yoke seam.');
-
-  const stationArcs = (side: 0 | 1) => {
-    const length = [0];
-    for (let index = 1; index < pairs.length; index++) {
-      const [a, b] = vertices[pairs[index - 1]![side]]!.flat;
-      const [c, d] = vertices[pairs[index]![side]]!.flat;
-      length.push(length[index - 1]! + Math.hypot(c - a, d - b));
-    }
-    return length;
-  };
-  const yoke = stationArcs(0);
-  const back = stationArcs(1);
-  const intake = back[last]! - back[first]!;
-  const joinedLength = back[first]! + (back.at(-1)! - back[last]!);
-  // Both outer notches meet on the yoke. The fabric between them remains free to fold.
-  return pairs.flatMap(([, vertex], index): Vec2[] => {
-    if (index > first && index < last) return [];
-    const sewnArc = index === last ? back[first]! : back[index]! - (index > last ? intake : 0);
-    const target = (sewnArc / joinedLength) * yoke.at(-1)!;
-    const match = closestIndex(yoke.length, (i) => Math.abs(yoke[i]! - target));
-    return [[pairs[match]![0], vertex]];
   });
 }
 
@@ -387,7 +379,8 @@ function boundaryStation(piece: ShirtPiece, point: ShirtPoint, cornerTolerance =
     const gap = Math.hypot(point.x - a.pointMm.x - t * dx, point.y - a.pointMm.y - t * dy);
     if (gap < nearest.gap) {
       const along = t * length;
-      const snapped = along < cornerTolerance ? 0 : length - along < cornerTolerance ? length : along;
+      const snapped =
+        along < cornerTolerance ? 0 : length - along < cornerTolerance ? length : along;
       nearest = { arc: (a.normalizedArc * piece.total + snapped) % piece.total, gap };
     }
   }
@@ -407,9 +400,13 @@ function delayedHemCreases(
   };
   return hems.map(({ edge: [a, b], foldStep }): Crease => {
     const incident = triangles.flatMap(([u, v, w]) =>
-      ([[u, v, w], [v, w, u], [w, u, v]] as const).filter(([i, j]) =>
-        (i === a && j === b) || (i === b && j === a),
-      ),
+      (
+        [
+          [u, v, w],
+          [v, w, u],
+          [w, u, v],
+        ] as const
+      ).filter(([i, j]) => (i === a && j === b) || (i === b && j === a)),
     );
     if (incident.length !== 2)
       throw new Error('The hem needs two attached cloth faces at its fold line.');
@@ -419,8 +416,11 @@ function delayedHemCreases(
     const axis = xyz(v).sub(start).normalize();
     const leftNormal = axis.clone().cross(xyz(left).sub(start)).normalize();
     const rightNormal = xyz(right).sub(start).cross(axis).normalize();
-    const angle = Math.atan2(leftNormal.clone().cross(rightNormal).dot(axis), leftNormal.dot(rightNormal));
-    const angleDegrees = angle * 180 / Math.PI;
+    const angle = Math.atan2(
+      leftNormal.clone().cross(rightNormal).dot(axis),
+      leftNormal.dot(rightNormal),
+    );
+    const angleDegrees = (angle * 180) / Math.PI;
     return {
       edge: [a, b],
       angleDegrees: Math.max(-175, Math.min(175, angleDegrees)),
@@ -441,6 +441,7 @@ function meshPanel(
   needleStations: readonly NeedleStation[] = [],
   allowanceLines: readonly SewingLine[] = [],
   clothFolds: readonly ClothFoldLine[] = [],
+  denseBands: readonly FoldMeshBand[] = [],
 ) {
   const points = piece.contours[0].vertices.map(({ pointMm, normalizedArc }) => ({
     point: pointMm,
@@ -463,8 +464,14 @@ function meshPanel(
   const stationGroups: { arc: number; stations: Station[] }[] = [{ arc: 0, stations: [] }];
   for (const station of stations.sort((a, b) => a.arc - b.arc)) {
     const last = stationGroups.at(-1)!;
-    if (station.arc - last.arc < sameStationMm) last.stations.push(station);
+    if (station.arc - last.arc < stationWeldMm) last.stations.push(station);
     else stationGroups.push({ arc: station.arc, stations: [station] });
+  }
+  // the outline is a ring: a station just short of its end is the station at its start
+  const closing = stationGroups.at(-1)!;
+  if (stationGroups.length > 1 && piece.total - closing.arc < stationWeldMm) {
+    stationGroups[0]!.stations.push(...closing.stations);
+    stationGroups.pop();
   }
   stationGroups.push({ arc: piece.total, stations: [] });
 
@@ -532,6 +539,128 @@ function meshPanel(
     if (!(error instanceof GarmentInteriorLatticeErrorV1) || error.code !== 'empty-result')
       throw error;
   }
+  // Bands of fine mesh along fold lines. All bands are cleared first and share one lattice (anchored at the
+  // origin, so overlapping bands give the same points); the nodes on every line go in last, so a later band
+  // cannot drop an earlier line's nodes and no lattice point sits next to any line.
+  const local = (points: readonly ShirtPoint[]) =>
+    points.map(({ x, y }) => ({ x: x - origin.x, y: y - origin.y }));
+  const ring = materialBoundary.map(([x, y]) => ({ x, y }));
+  const stitches = allowanceLines.map((line) => local(line.path.map(({ point }) => point)));
+  const bands = denseBands.map((band) => ({ ...band, path: local(band.path) }));
+  const fixedPoints = local(needleStations.map(({ point }) => point));
+  const clearOf = (p: ShirtPoint, step: number) =>
+    inside(p, ring) &&
+    distanceToPolyline(p, ring, true) > 0.6 * step &&
+    fixedPoints.every((q) => distance(p, q) >= 0.45 * step) &&
+    stitches.every((line) => line.length < 2 || distanceToPolyline(p, line, false) > 0.4 * step);
+  for (let i = flat.length - 1; i >= materialBoundary.length; i--) {
+    const [x, y] = flat[i]!;
+    if (
+      bands.some(
+        (band) => distanceToPolyline({ x, y }, band.path, false) < band.halfMm + band.stepMm,
+      )
+    )
+      flat.splice(i, 1);
+  }
+  const lattice = new Set<string>();
+  for (const band of bands) {
+    const { path, stepMm: step } = band;
+    if (band.aligned) continue;
+    const reach = band.halfMm + step;
+    const xs = path.map(({ x }) => x),
+      ys = path.map(({ y }) => y);
+    const rowHeight = (step * Math.sqrt(3)) / 2;
+    for (
+      let row = Math.floor((Math.min(...ys) - reach) / rowHeight);
+      row * rowHeight <= Math.max(...ys) + reach;
+      row++
+    ) {
+      const y = row * rowHeight,
+        shift = Math.abs(row) % 2 ? step / 2 : 0;
+      for (
+        let col = Math.floor((Math.min(...xs) - reach) / step);
+        col * step <= Math.max(...xs) + reach;
+        col++
+      ) {
+        const p = { x: col * step + shift, y };
+        const key = `${step}:${row}:${col}`;
+        if (
+          !lattice.has(key) &&
+          distanceToPolyline(p, path, false) <= band.halfMm &&
+          bands.every((other) => distanceToPolyline(p, other.path, false) > 0.45 * other.stepMm) &&
+          clearOf(p, step)
+        ) {
+          lattice.add(key);
+          flat.push([p.x, p.y]);
+        }
+      }
+    }
+  }
+  // nodes right on each line, a step apart, so the mesh has edges along the fold and the fold no triangle across
+  // A tapered return has two distinct axes all the way to their common
+  // endpoint. Merging them for a whole mesh cell changes the opening
+  // abruptly. Only weld at the pattern join tolerance across these axes.
+  const joinMm = 0.1;
+  const onLines: { point: ShirtPoint; path: readonly ShirtPoint[] }[] = [];
+  const foldRows: { points: ShirtPoint[]; step: number; half: number }[] = [];
+  for (const { path, stepMm: step, aligned, halfMm, singleTurn } of bands) {
+    const shared = new Set<readonly ShirtPoint[]>(
+      bands
+        .filter(
+          (other) =>
+            singleTurn &&
+            other.singleTurn &&
+            other.path !== path &&
+            path.length &&
+            other.path.length &&
+            [path[0]!, path.at(-1)!].some((a) =>
+              [other.path[0]!, other.path.at(-1)!].some((b) => distance(a, b) < joinMm),
+            ),
+        )
+        .map((b) => b.path),
+    );
+    const points: ShirtPoint[] = [];
+    if (aligned) foldRows.push({ points, step, half: halfMm });
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1]!,
+        b = path[i]!,
+        length = Math.hypot(b.x - a.x, b.y - a.y);
+      for (let k = i === 1 ? 0 : 1, n = Math.max(1, Math.round(length / step)); k <= n; k++) {
+        const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
+        // where two lines meet, one node
+        if (
+          !clearOf(p, step) ||
+          onLines.some((q) => distance(q.point, p) < (shared.has(q.path) ? joinMm : 0.45 * step))
+        )
+          continue;
+        onLines.push({ point: p, path });
+        points.push(p);
+        flat.push([p.x, p.y]);
+      }
+    }
+  }
+  // With paired plies a world-aligned lattice puts different triangles on
+  // opposite sides of the very same bend. Sample both from its local normal.
+  for (const { points, step, half } of foldRows) {
+    for (const [i, p] of points.entries()) {
+      const a = points[i - 1] ?? p,
+        b = points[i + 1] ?? p;
+      const length = distance(a, b);
+      if (!length) continue;
+      for (let row = step; row <= half; row += step) {
+        for (const d of [-row, row]) {
+          const x = p.x - (d * (b.y - a.y)) / length,
+            y = p.y + (d * (b.x - a.x)) / length;
+          if (
+            !clearOf({ x, y }, step) ||
+            flat.some(([u, v]) => Math.hypot(u - x, v - y) < 0.45 * step)
+          )
+            continue;
+          flat.push([x, y]);
+        }
+      }
+    }
+  }
   const pinNodes = new Set<number>();
   for (const { points, scope } of pins) {
     if (scope) {
@@ -568,18 +697,32 @@ function meshPanel(
       const index = flat.findIndex(([u, v]) => Math.hypot(u - local[0], v - local[1]) < 0.002);
       return index >= 0 ? index : flat.push(local) - 1;
     };
-    return [{
-      id: zipperFold.id,
-      pairs: stitches.map(([front, back]): Vec2 => [nodeAt(front), nodeAt(back)]),
-    }];
+    return [
+      {
+        id: zipperFold.id,
+        pairs: stitches.map(([front, back]): Vec2 => [nodeAt(front), nodeAt(back)]),
+      },
+    ];
   });
   const outlineEdges = [...edges];
   const sewing = [sewingLine, ...allowanceLines].flatMap((line) =>
-    line ? [{ ...addSewingLine(line, flat, edges, origin), pressed: line.pressed, zipper: Boolean(line.zipperFold), allowancePress: line.allowancePress }] : [],
+    line
+      ? [
+          {
+            ...addSewingLine(line, flat, edges, origin),
+            pressed: line.pressed,
+            zipper: Boolean(line.zipperFold),
+            allowancePress: line.allowancePress,
+          },
+        ]
+      : [],
   );
   const foldLines = clothFolds.map((line) => {
     const axis = resolveFoldAxis(line.path, boundary);
-    if (!axis) throw new Error('Review the saved fold on ' + piece.pieceId + '. Its line must cross the cut outline.');
+    if (!axis)
+      throw new Error(
+        'Review the saved fold on ' + piece.pieceId + '. Its line must cross the cut outline.',
+      );
     return { ...line, path: axis.path };
   });
   const previousVertexCount = flat.length;
@@ -589,16 +732,16 @@ function meshPanel(
     const ring = points.slice(0, -1);
     for (let i = previousVertexCount; i < flat.length; i++) {
       const [x, y] = flat[i]!;
-      if (scope === 'piece' || inside({ x: x + origin.x, y: y + origin.y }, ring))
-        pinNodes.add(i);
+      if (scope === 'piece' || inside({ x: x + origin.x, y: y + origin.y }, ring)) pinNodes.add(i);
     }
   }
   const stripOffset = flat.length;
   const stripVertices = hems.length ? flat.slice() : flat;
   const stripTriangles: Cdt2dTriangle[] = [];
-  const stripBoundary = (hems.length && foldRuns.length
-    ? outlineEdges.flatMap((edge) => splitClothEdge(flat, edge))
-    : outlineEdges
+  const stripBoundary = (
+    hems.length && foldRuns.length
+      ? outlineEdges.flatMap((edge) => splitClothEdge(flat, edge))
+      : outlineEdges
   ).map(([a]) => a);
   const strips = appendHemStrips(hems, origin, stripBoundary, stripVertices, stripTriangles);
   const casingRows: { band: string; pairs: Cdt2dEdge[] }[] = [];
@@ -685,7 +828,9 @@ function meshPanel(
     const seen = new Set(creases.map(([a, b]) => `${Math.min(a, b)}:${Math.max(a, b)}`));
     for (const { creases: lineEdges, pressed, allowancePress } of sewing) {
       if (allowancePress) continue;
-      for (const [a, b] of foldRuns.length ? lineEdges.flatMap((edge) => splitClothEdge(flat, edge)) : lineEdges) {
+      for (const [a, b] of foldRuns.length
+        ? lineEdges.flatMap((edge) => splitClothEdge(flat, edge))
+        : lineEdges) {
         const key = `${Math.min(a, b)}:${Math.max(a, b)}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -700,7 +845,11 @@ function meshPanel(
     const edgeKey = (a: number, b: number) => Math.min(a, b) + ':' + Math.max(a, b);
     const uses = new Map<string, number[]>();
     for (const [a, b, c] of triangles) {
-      for (const [u, v, opposite] of [[a, b, c], [b, c, a], [c, a, b]] as const) {
+      for (const [u, v, opposite] of [
+        [a, b, c],
+        [b, c, a],
+        [c, a, b],
+      ] as const) {
         const key = edgeKey(u, v);
         const attached = uses.get(key) ?? [];
         attached.push(opposite);
@@ -710,22 +859,29 @@ function meshPanel(
     const claimed = new Map<string, number>();
     for (const [index, run] of foldRuns.entries()) {
       const { fold } = foldLines[index]!;
-      const angleDegrees = fold.toward === 'inside' ? fold.angle : -fold.angle;
+      const angleDegrees =
+        fold.toward === 'inside' ? foldTurnDegrees(fold.angle) : -foldTurnDegrees(fold.angle);
       const previous = fabricFoldCreases.length;
       for (const [a, b] of run) {
         const key = edgeKey(a, b);
         const attached = uses.get(key);
         if (attached?.length !== 2) continue;
         if (claimed.has(key))
-          throw new Error('Review the saved folds on ' + piece.pieceId + '. Two folds share the same line.');
+          throw new Error(
+            'Review the saved folds on ' + piece.pieceId + '. Two folds share the same line.',
+          );
         claimed.set(key, angleDegrees);
-        const fixedVertex = attached.find((node) =>
-          cross(flat[a]!, flat[b]!, flat[node]!) * fold.side < 0);
-        if (fixedVertex === undefined) throw new Error('The saved fold has no stationary side on ' + piece.pieceId + '.');
+        const fixedVertex = attached.find(
+          (node) => cross(flat[a]!, flat[b]!, flat[node]!) * fold.side < 0,
+        );
+        if (fixedVertex === undefined)
+          throw new Error('The saved fold has no stationary side on ' + piece.pieceId + '.');
         fabricFoldCreases.push({ edge: [a, b], angleDegrees, fixedVertex, foldStep: index });
       }
       if (previous === fabricFoldCreases.length)
-        throw new Error('Review the saved fold on ' + piece.pieceId + '. It has no internal mesh edges.');
+        throw new Error(
+          'Review the saved fold on ' + piece.pieceId + '. It has no internal mesh edges.',
+        );
     }
     for (const { creases: lineEdges, allowancePress } of pressedRuns) {
       const { shellSide, angleDegrees } = allowancePress!;
@@ -736,19 +892,37 @@ function meshPanel(
         const previousAngle = claimed.get(key);
         if (previousAngle !== undefined) {
           if (previousAngle !== angleDegrees)
-            throw new Error('Review the fold and allowance press on ' + piece.pieceId + '. They share a stitch line.');
+            throw new Error(
+              'Review the fold and allowance press on ' +
+                piece.pieceId +
+                '. They share a stitch line.',
+            );
           continue;
         }
-        const fixedVertex = attached.find((node) =>
-          cross(flat[a]!, flat[b]!, flat[node]!) * shellSide > 0);
+        const fixedVertex = attached.find(
+          (node) => cross(flat[a]!, flat[b]!, flat[node]!) * shellSide > 0,
+        );
         if (fixedVertex === undefined) continue;
         claimed.set(key, angleDegrees);
         fabricFoldCreases.push({ edge: [a, b], angleDegrees, fixedVertex, foldStep: 0 });
       }
     }
   }
-  return { flat, triangles, pinNodes, folded, creases, pressedCreases, casingEnds, casingStitches, zipperPose, zipperStitches, fabricFoldCreases, hemPose, hemFoldSteps };
-
+  return {
+    flat,
+    triangles,
+    pinNodes,
+    folded,
+    creases,
+    pressedCreases,
+    casingEnds,
+    casingStitches,
+    zipperPose,
+    zipperStitches,
+    fabricFoldCreases,
+    hemPose,
+    hemFoldSteps,
+  };
 }
 
 function applyPlacement(
@@ -765,63 +939,6 @@ function applyPlacement(
     t[1] + r[3] * x + r[4] * y + r[5] * z,
     t[2] + r[6] * x + r[7] * y + r[8] * z,
   ];
-}
-
-function smoothStep(low: number, high: number, value: number) {
-  const t = Math.max(0, Math.min(1, (value - low) / (high - low)));
-  return t * t * (3 - 2 * t);
-}
-
-/** Tight, collision-checked starting geometry of the default M mannequin in its rest pose. */
-function bringShirtShouldersAndCollarCloser(
-  world: Float32Array,
-  ranges: readonly PanelRange[],
-  placements: readonly ShirtPlacement[],
-  defaults: readonly ShirtPlacement[],
-  wrapLinkedCollar: boolean,
-) {
-  const unchanged = (id: string) => {
-    const placed = placements.find(({ pieceId }) => pieceId === id);
-    return (
-      placed !== undefined &&
-      samePlacement(
-        placed,
-        defaults.find(({ pieceId }) => pieceId === id),
-      )
-    );
-  };
-  // Move both layers of each pair together to preserve the facing clearance.
-  const moveYoke = unchanged('BP') && unchanged('BP_2');
-  const collar = wrapLinkedCollar ? collarUnitIds : collarSourceIds.every(unchanged) ? collarSourceIds : [];
-  const shoulderRiseM = 0.038;
-  for (const { pieceId, vertexOffset, vertexCount } of ranges) {
-    const front = (pieceId === 'FP_R' || pieceId === 'FP_L') && unchanged(pieceId);
-    const yoke = moveYoke && (pieceId === 'BP' || pieceId === 'BP_2');
-    const collarPanel = collar.some((id) => id === pieceId);
-    if (!front && !yoke && !collarPanel) continue;
-    for (let i = vertexOffset; i < vertexOffset + vertexCount; i++) {
-      const at = i * 4;
-      const x = world[at]!;
-      const y = world[at + 1]!;
-      const z = world[at + 2]!;
-      if (front || yoke) {
-        // Keep the torso sides under the prior wrap. The back ramp starts above the
-        // overlap with the lower back panel, which would otherwise cross the facing.
-        const blend = front ? smoothStep(1.09, 1.34, y) : smoothStep(1.274, 1.342, y);
-        const targetDepthM = front ? 0.15 : pieceId === 'BP' ? -0.135 : -0.135 + 0.02;
-        world[at + 1] = y + blend * shoulderRiseM;
-        world[at + 2] = z + blend * (targetDepthM - z);
-      } else {
-        // Turn the collar into an open arc around the neck. Its midpoint starts
-        // behind the neck and its two ends stay in front for the placket seams.
-        const azimuth = x * 11.3;
-        const radialOffsetM = (z - 0.18) * 0.43;
-        world[at] = Math.sin(azimuth) * (0.11 + radialOffsetM);
-        world[at + 1] = y + 0.014;
-        world[at + 2] = 0.026 - Math.cos(azimuth) * (0.115 + radialOffsetM);
-      }
-    }
-  }
 }
 
 function unpackTriples(array: ArrayLike<number>): Vec3[] {
@@ -853,9 +970,8 @@ export function prepareFashionCraftInput(
     fineInteriorPieceId,
     signal,
     simulation,
-    authoredYoke,
-    authoredCollar,
     placementSeams,
+    onSewingLine = false,
   }: {
     useDefaultTorso?: boolean;
     stageDefaultCollar?: boolean;
@@ -865,8 +981,8 @@ export function prepareFashionCraftInput(
     fineInteriorPieceId?: string;
     signal?: AbortSignal;
     simulation?: FashionCraftOptions;
-    authoredYoke?: AuthoredYokeRoles;
-    authoredCollar?: readonly [string, string];
+    /** Each piece ends on its sewing line: no seam allowance or hem is meshed, turned or pressed. */
+    onSewingLine?: boolean;
   } = {},
 ): FashionCraftInput {
   signal?.throwIfAborted();
@@ -880,31 +996,60 @@ export function prepareFashionCraftInput(
   )
     throw new Error('Lekalo mannequin geometry is unavailable.');
 
-  const unverified = new Set(fixture.seams
-    .filter(({ stitchOn }) => stitchOn !== 'cut')
-    .flatMap((seam) => shirtUnverifiedStitchPieces(fixture, seam)));
+  const unverified = new Set(
+    fixture.seams
+      .filter(({ stitchOn }) => stitchOn !== 'cut')
+      .flatMap((seam) => shirtUnverifiedStitchPieces(fixture, seam)),
+  );
   if (unverified.size) {
     const names = [...unverified].map((id) => fixture.pieceDisplayNames.get(id) ?? id).join(', ');
-    throw new Error(`Verify the stitch line for ${names} before fitting. The DXF stitch contour is ambiguous or incomplete.`);
+    throw new Error(
+      `Verify the stitch line for ${names} before fitting. The DXF stitch contour is ambiguous or incomplete.`,
+    );
   }
   fixture = unfoldShirtForFitting(fixture);
   for (const seam of fixture.seams) {
-    if (!seam.allowancePress) continue;
+    if (onSewingLine || !seam.allowancePress) continue;
     const conflict = allowancePressConflict(fixture, seam, seam.allowancePress);
     if (conflict)
-      throw new Error('Review allowance press on #' + seam.operationNumber + ' ' + seam.name +
-        ' and #' + conflict.operationNumber + ' ' + conflict.name + '. They share the same strip.');
+      throw new Error(
+        'Review allowance press on #' +
+          seam.operationNumber +
+          ' ' +
+          seam.name +
+          ' and #' +
+          conflict.operationNumber +
+          ' ' +
+          conflict.name +
+          '. They share the same strip.',
+      );
   }
   const pieceById = new Map(fixture.pieces.map((piece) => [piece.pieceId, piece]));
-  const zipperConstruction = new Map(fixture.pieces.map((piece) => {
-    const authoredCut = usedFittingCut(fixture, piece.pieceId);
-    const outline = authoredCut ?? piece.contours[0].vertices.map(({ pointMm }) => pointMm);
-    return [piece.pieceId, { ...zipperFoldConstruction(fixture, piece.pieceId, outline), outlineSeed: outline, authoredCut }] as const;
-  }));
-  const physicalPieceById = new Map(fixture.pieces.map((piece) => {
-    const { outline, outlineSeed, authoredCut } = zipperConstruction.get(piece.pieceId)!;
-    return [piece.pieceId, authoredCut || outline !== outlineSeed ? physicalCut(piece, outline) : piece] as const;
-  }));
+  const zipperConstruction = new Map(
+    fixture.pieces.map((piece) => {
+      // sewn on the sewing line: the piece ends there, no seam allowance or hem hangs past it
+      const netCut = onSewingLine ? shirtStitchingContour(fixture, piece.pieceId) : undefined;
+      const authoredCut = netCut ?? usedFittingCut(fixture, piece.pieceId);
+      const outline = authoredCut ?? piece.contours[0].vertices.map(({ pointMm }) => pointMm);
+      return [
+        piece.pieceId,
+        {
+          ...zipperFoldConstruction(fixture, piece.pieceId, outline),
+          outlineSeed: outline,
+          authoredCut,
+        },
+      ] as const;
+    }),
+  );
+  const physicalPieceById = new Map(
+    fixture.pieces.map((piece) => {
+      const { outline, outlineSeed, authoredCut } = zipperConstruction.get(piece.pieceId)!;
+      return [
+        piece.pieceId,
+        authoredCut || outline !== outlineSeed ? physicalCut(piece, outline) : piece,
+      ] as const;
+    }),
+  );
   const stations = new Map(fixture.pieces.map(({ pieceId }) => [pieceId, [] as Station[]]));
   const interiorStations = new Map(
     fixture.pieces.map(({ pieceId }) => [pieceId, [] as NeedleStation[]]),
@@ -914,8 +1059,11 @@ export function prepareFashionCraftInput(
     // Keep sewing endpoints on the boundary after Clipper's grid rounding.
     // Reuse a nearby corner rather than creating a sliver at the same endpoint.
     const generated = piece !== pieceById.get(pieceId);
-    const boundaryTolerance = fixture.allowanceProfiles?.has(pieceId) ? 0.002
-      : generated ? generatedBoundaryToleranceMm : 1e-5;
+    const boundaryTolerance = fixture.allowanceProfiles?.has(pieceId)
+      ? 0.002
+      : generated
+        ? generatedBoundaryToleranceMm
+        : 1e-5;
     const edge = boundaryStation(piece, pointMm, generated ? boundaryTolerance : 0);
     const zipperAddsAllowance = zipperConstruction.get(pieceId)!.folds.length > 0;
     if (edge.gap < boundaryTolerance || (source === 'cut' && !zipperAddsAllowance)) {
@@ -933,41 +1081,15 @@ export function prepareFashionCraftInput(
     }
     return { pieceId, station };
   }
-  const constructedYoke = planAuthoredYoke(fixture, authoredYoke);
-  const yoke = constructedYoke ?? canonicalShirtYokePlan(fixture);
+  const turns = savedClothFolds(fixture);
+  const joins = foldedJoints(fixture, turns, seamSpacingMm);
   const allowanceLines = new Map<string, SewingLine[]>();
-  const hemLines = new Map<string, SewingLine>();
-  for (const piece of fixture.pieces) {
-    const role = fixture.pieceDisplayNames.get(piece.pieceId) ?? piece.block;
-    if (piece.pieceId === authoredYoke?.back || role === 'BP_1') continue;
-    const stations = draftMLowerHem(fixture, piece.pieceId);
-    if (!stations.length) continue;
-    const cut = physicalPieceById
-      .get(piece.pieceId)!
-      .contours[0].vertices.map(({ pointMm }) => pointMm);
-    hemLines.set(piece.pieceId, {
-      path: stations.map((point) => ({ point, node: -1 })),
-      cut: [...cut, cut[0]!],
-      hem: true,
-    });
-  }
-  for (const piece of fixture.pieces) {
-    const run = draftMPlacketFold(fixture, piece.pieceId);
-    if (!run.length) continue;
-    const cut = physicalPieceById
-      .get(piece.pieceId)!
-      .contours[0].vertices.map(({ pointMm }) => pointMm);
-    allowanceLines.set(piece.pieceId, [
-      {
-        path: run.map((point) => ({ point, node: -1 })),
-        cut: [...cut, cut[0]!],
-        hem: true,
-        pressed: true,
-      },
-    ]);
-  }
   const pressSeamShellSides: Record<string, readonly [ShellSide, ShellSide]> = {};
-  function captureAllowance(stations: readonly SewingPathStation[], stitchOnly: boolean, angleDegrees?: number) {
+  function captureAllowance(
+    stations: readonly SewingPathStation[],
+    stitchOnly: boolean,
+    angleDegrees?: number,
+  ) {
     const owner = stations[0]?.pieceId;
     if (
       !owner ||
@@ -975,13 +1097,13 @@ export function prepareFashionCraftInput(
       stations.some(({ pieceId, source }) => pieceId !== owner || source !== 'sewing')
     )
       return;
-    // These two panels are retopologized after the authored knife pleat is prepared.
-    if (angleDegrees === undefined && (owner === authoredYoke?.back || owner === authoredYoke?.facing)) return;
     const cut = physicalPieceById.get(owner)!.contours[0].vertices.map(({ pointMm }) => pointMm);
-    const shellSide = angleDegrees === undefined ? undefined : markedShellSide(fixture, stations, cut);
+    const shellSide =
+      angleDegrees === undefined ? undefined : markedShellSide(fixture, stations, cut);
     if (angleDegrees !== undefined && !shellSide) return;
     const line: SewingLine = {
-      allowancePress: shellSide && angleDegrees !== undefined ? { shellSide, angleDegrees } : undefined,
+      allowancePress:
+        shellSide && angleDegrees !== undefined ? { shellSide, angleDegrees } : undefined,
       path: stations.map(({ pointMm }) => ({ point: pointMm, node: -1 })),
       cut: [...cut, cut[0]!],
       stitchOnly,
@@ -1001,26 +1123,36 @@ export function prepareFashionCraftInput(
       station,
       pieceId,
     });
-    const press = !seam.zipper && seam.stitchOn !== 'cut' ? seam.allowancePress : undefined;
+    const press =
+      !onSewingLine && !seam.zipper && seam.stitchOn !== 'cut' ? seam.allowancePress : undefined;
     const pressAllowances = (a: readonly SewingPathStation[], b: readonly SewingPathStation[]) => {
       if (!press) return;
-      for (const [side, stations] of [['a', a], ['b', b]] as const) {
+      for (const [side, stations] of [
+        ['a', a],
+        ['b', b],
+      ] as const) {
         for (const run of stitchingStationRuns(stations)) {
           captureAllowance(run, true, allowancePressAngle(press, side));
         }
       }
     };
-    const joint = yoke?.joints.get(id);
+    const joint = joins.get(id);
     if (joint) {
-      const pathStation = (station: NeedleStation, pieceId: string): SewingPathStation =>
-        ({ pieceId, pointMm: station.point, source: 'sewing', arcMm: 0, spanArcMm: 0, spanIndex: 0 });
-      if (press) pressAllowances(
-        joint.pairs.map(({ a }) => pathStation(a, sideA.pieceId)),
-        joint.pairs.map(({ b }) => pathStation(b, sideB.pieceId)),
-      );
-      const pin = (station: NeedleStation, pieceId: string) => constructedYoke
-        ? tagged(station, pieceId)
-        : physicalStation(pathStation(station, pieceId));
+      const pathStation = (station: NeedleStation, pieceId: string): SewingPathStation => ({
+        pieceId,
+        pointMm: station.point,
+        source: 'sewing',
+        arcMm: 0,
+        spanArcMm: 0,
+        spanIndex: 0,
+      });
+      if (press)
+        pressAllowances(
+          joint.pairs.map(({ a }) => pathStation(a, sideA.pieceId)),
+          joint.pairs.map(({ b }) => pathStation(b, sideB.pieceId)),
+        );
+      const pin = (station: NeedleStation, pieceId: string) =>
+        physicalStation(pathStation(station, pieceId));
       return {
         id,
         operation: operationNumber,
@@ -1030,18 +1162,24 @@ export function prepareFashionCraftInput(
       };
     }
     const spans = [sideA, ...(seam.sideATail ?? []), sideB, ...(seam.sideBTail ?? [])];
-    const generated = spans.some(({ pieceId }) => pieceById.get(pieceId) !== physicalPieceById.get(pieceId));
-    const needsAuthoredSewingLine = usesLegacyDraftMSewingLine(fixture, seam);
-    const usesSewingLine = seam.stitchOn === 'sewing' ||
-      (!seam.stitchOn && spans.some(({ pieceId }) =>
-        fixture.allowanceProfiles?.has(pieceId) || shirtStitchingContour(fixture, pieceId),
-      ));
+    const generated = spans.some(
+      ({ pieceId }) => pieceById.get(pieceId) !== physicalPieceById.get(pieceId),
+    );
+    const inherited = inheritedStitching(fixture, seam);
+    const usesSewingLine =
+      seam.stitchOn === 'sewing' ||
+      (!seam.stitchOn &&
+        spans.some(
+          ({ pieceId }) =>
+            fixture.allowanceProfiles?.has(pieceId) || shirtStitchingContour(fixture, pieceId),
+        ));
     if (
-      needsAuthoredSewingLine ||
+      inherited ||
       seam.proportional ||
       (seam.notchSections && seam.stitchOn !== 'cut') ||
       usesSewingLine ||
-      (seam.stitchOn === 'cut' && generated) || press
+      (seam.stitchOn === 'cut' && generated) ||
+      press
     ) {
       const useNotches = useFittingNotches(fixture, seam);
       let pattern = pairShirtPatternSeam(
@@ -1053,20 +1191,28 @@ export function prepareFashionCraftInput(
       );
       if (seam.proportional && pattern.status === 'matched' && pattern.pairs.length < 4) {
         // A very short self-seam may share one or both end vertices.
-        const finerSpacing = Math.min(seamSpacingMm, Math.max(...pattern.chainMetrics.lengthsM) * 250);
-        pattern = pairShirtPatternSeam(fixture, seam, finerSpacing, seam.stitchOn ?? 'sewing', useNotches);
+        const finerSpacing = Math.min(
+          seamSpacingMm,
+          Math.max(...pattern.chainMetrics.lengthsM) * 250,
+        );
+        pattern = pairShirtPatternSeam(
+          fixture,
+          seam,
+          finerSpacing,
+          seam.stitchOn ?? 'sewing',
+          useNotches,
+        );
       }
       if (pattern.status === 'ambiguous') throw new Error(`${seam.name}. ${pattern.message}`);
       const sideA = pattern.pairs.map(({ a }) => a);
       const sideB = pattern.pairs.map(({ b }) => b);
       if (press) pressAllowances(sideA, sideB);
-      else if (needsAuthoredSewingLine && draftMFinishedRuns.has(operationNumber)) {
-        // The collar's two curved leaves need to wrap the neckline before their edges turn.
-        const stitchOnly = operationNumber === 200;
+      else if (!onSewingLine && inherited?.finish) {
+        const stitchOnly = inherited.finish === 'stitch';
         captureAllowance(sideA, stitchOnly);
         captureAllowance(sideB, stitchOnly);
       }
-      if (simulation?.pressSeams?.[id] && (needsAuthoredSewingLine || usesSewingLine)) {
+      if (simulation?.pressSeams?.[id] && (inherited || usesSewingLine)) {
         const a = markedShellSide(fixture, sideA);
         const b = markedShellSide(fixture, sideB);
         if (a && b) pressSeamShellSides[id] = [a, b];
@@ -1126,7 +1272,10 @@ export function prepareFashionCraftInput(
       chainMetrics: plan ? { lengthsM: plan.lengthsM, weightsM: plan.weightsM } : undefined,
       zipperArcsM:
         seam.zipper && plan
-          ? plan.pairs.map(({ progress }) => [plan.lengthsM[0] * progress, plan.lengthsM[1] * progress])
+          ? plan.pairs.map(({ progress }) => [
+              plan.lengthsM[0] * progress,
+              plan.lengthsM[1] * progress,
+            ])
           : undefined,
     };
   });
@@ -1292,32 +1441,40 @@ export function prepareFashionCraftInput(
     }));
   });
   const defaults = initialFashionCraftPlacements(fixture);
-  const wrapLinkedCollar = useDefaultTorso && collarUnitIds.every((id) => {
-    const placed = placements.find(({ pieceId }) => pieceId === id);
-    return placed && samePlacement(placed, defaults.find(({ pieceId }) => pieceId === id));
-  });
-  const stageCollar =
+  const layout = fixture.panelLayout;
+  const stage = layout?.stage;
+  const linked = stage?.linked;
+  const wrapLinked =
+    useDefaultTorso &&
+    linked?.length &&
+    linked.every((id) => {
+      const placed = placements.find(({ pieceId }) => pieceId === id);
+      return (
+        placed &&
+        samePlacement(
+          placed,
+          defaults.find(({ pieceId }) => pieceId === id),
+        )
+      );
+    });
+  const stagePair =
     useDefaultTorso &&
     stageDefaultCollar &&
-    defaultCollarOuterSeam(fixture) &&
-    placements.length === defaults.length &&
-    placements.every((placement) =>
-      samePlacement(
-        placement,
-        defaults.find(({ pieceId }) => pieceId === placement.pieceId),
-      ),
-    );
-  function collarRollMesh(pieceId: string): SewingLine[] {
-    if (!authoredCollar) return [];
-    const paths = authoredCollarRollMeshPaths(fixture, pieceId, authoredCollar);
-    if (!paths.length) return [];
-    const cut = physicalPieceById.get(pieceId)!.contours[0].vertices.map(({ pointMm }) => pointMm);
-    return paths.map((path) => ({
-      path: path.map((point) => ({ point, node: -1 })),
-      cut: [...cut, cut[0]!],
-      stitchOnly: true,
-    }));
-  }
+    stage &&
+    fixture.seams.some(
+      ({ id, sideA, sideB }) =>
+        id === stage.seam && sideA.pieceId === stage.first && sideB.pieceId === stage.second,
+    ) &&
+    [stage.first, stage.second].every((id) => {
+      const placed = placements.find(({ pieceId }) => pieceId === id);
+      return (
+        placed &&
+        samePlacement(
+          placed,
+          defaults.find(({ pieceId }) => pieceId === id),
+        )
+      );
+    });
   function zipperFoldLines(pieceId: string): SewingLine[] {
     const { folds, outline } = zipperConstruction.get(pieceId)!;
     if (!folds.length) return [];
@@ -1329,25 +1486,111 @@ export function prepareFashionCraftInput(
       pressed: true,
     }));
   }
-  const clothFolds = savedClothFolds(fixture);
+  const savedFolds = [
+    ...turns,
+    ...fixture.pieces.flatMap(({ pieceId }) =>
+      pleatClothFolds(pieceId, shirtConstructionFeatures(fixture, pieceId)?.internal ?? []),
+    ),
+  ];
+  const clothFolds = savedFolds.filter(({ fold }) => !fold.beforeSewing);
+  // A fold set before sewing stays on the flat mesh: the fit gives its band a rest angle instead.
+  const foldLines: SceneFoldLine[] = savedFolds.flatMap(
+    ({ id, pieceId, path, fold }): SceneFoldLine[] => {
+      if (!fold.beforeSewing || path.length < 2) return [];
+      const turn = normalizedTurn(fold);
+      const plies =
+        fold.preFold && fold.innerLayer
+          ? [pieceId, fold.innerLayer.pieceId]
+          : !fold.preFold && stage && (pieceId === stage.first || pieceId === stage.second)
+            ? [pieceId, pieceId === stage.first ? stage.second : stage.first]
+            : [pieceId];
+      let innerOffset: Vec2 | undefined;
+      if (fold.preFold && fold.innerLayer) {
+        const layer = fold.innerLayer;
+        const piece = fixture.pieces.find((p) => p.pieceId === layer.pieceId);
+        if (!piece || pieceId === layer.pieceId || !physicalPieceById.has(layer.pieceId))
+          throw Error('missing fold layer');
+        const delta = guideTranslation(
+          path,
+          layer.points.map((p) => fromPieceFraction(piece, p)),
+        );
+        if (!delta) throw Error('fold lines differ');
+        innerOffset = [delta.x / 1000, delta.y / 1000];
+      }
+      const span =
+        fold.preFold && fold.innerLayer
+          ? pairedFoldSpan(
+              path,
+              physicalPieceById.get(pieceId)!.contours[0].vertices.map(({ pointMm }) => pointMm),
+            )
+          : path;
+      return [
+        {
+          id,
+          panels: plies,
+          ...(innerOffset ? { innerOffset } : {}),
+          path: span.map(({ x, y }) => [x * 0.001, y * 0.001] as const),
+          side: fold.side,
+          toward: turn.toward,
+          angle: turn.angle,
+          pressed: fold.pressed ?? false,
+          ...(fold.taper ? { taper: fold.taper } : {}),
+          ...(fold.taperFloor ? { taperFloor: fold.taperFloor } : {}),
+          ...(fold.preFold ? { preFold: true } : {}),
+          ...(fold.pressWeight !== undefined ? { pressWeight: fold.pressWeight } : {}),
+        },
+      ];
+    },
+  );
+  // A fine mesh along a before-sewing fold, on every ply that folds with it, shifted by the ply's place.
+  function foldMeshBands(pieceId: string): FoldMeshBand[] {
+    if (!FOLD_BAND_MESH_MM) return [];
+    const corner = (id: string) => {
+      const points =
+        physicalPieceById.get(id)?.contours[0].vertices.map(({ pointMm }) => pointMm) ?? [];
+      return { x: Math.min(...points.map(({ x }) => x)), y: Math.min(...points.map(({ y }) => y)) };
+    };
+    return foldLines.flatMap((line) => {
+      if (!line.panels.includes(pieceId) || (line.preFold && !line.angle)) return [];
+      const from = corner(line.panels[0]!);
+      let to = corner(pieceId);
+      if (line.innerOffset && pieceId === line.panels[1]) {
+        const picked = {
+          x: from.x + 1000 * line.innerOffset[0],
+          y: from.y + 1000 * line.innerOffset[1],
+        };
+        // Preserve the contour snap within the imported guide precision.
+        if (distance(picked, to) >= 0.1) to = picked;
+      }
+      return [
+        {
+          path: line.path.map(([x, y]) => ({
+            x: x * 1000 - from.x + to.x,
+            y: y * 1000 - from.y + to.y,
+          })),
+          // One row for the bend and one for the flat tangent on each side.
+          halfMm: line.preFold ? 2 * FOLD_BAND_MESH_MM : FOLD_BAND_MESH_HALF_MM,
+          stepMm: FOLD_BAND_MESH_MM,
+          aligned: line.preFold && line.panels.length > 1,
+          singleTurn: line.preFold && line.panels.length === 1,
+        },
+      ];
+    });
+  }
   const meshes = fixture.pieces.map((piece) => ({
     piece,
     ...meshPanel(
       physicalPieceById.get(piece.pieceId)!,
       stations.get(piece.pieceId)!,
       (fixture.authoredPins ?? []).filter(({ pieceId }) => pieceId === piece.pieceId),
-      fixture.authoredHems?.get(piece.pieceId) ?? [],
+      (onSewingLine ? undefined : fixture.authoredHems?.get(piece.pieceId)) ?? [],
       reduceInterior && piece.pieceId !== fineInteriorPieceId,
       signal,
-      constructedYoke?.lines.get(piece.pieceId),
+      undefined,
       interiorStations.get(piece.pieceId),
-      [
-        ...(allowanceLines.get(piece.pieceId) ?? []),
-        ...collarRollMesh(piece.pieceId),
-        ...zipperFoldLines(piece.pieceId),
-        ...(hemLines.has(piece.pieceId) ? [hemLines.get(piece.pieceId)!] : []),
-      ],
+      [...(allowanceLines.get(piece.pieceId) ?? []), ...zipperFoldLines(piece.pieceId)],
       clothFolds.filter(({ pieceId }) => pieceId === piece.pieceId),
+      foldMeshBands(piece.pieceId),
     ),
   }));
   const count = meshes.reduce((sum, { flat }) => sum + flat.length, 0);
@@ -1395,52 +1638,59 @@ export function prepareFashionCraftInput(
     ranges.push({ pieceId: piece.pieceId, vertexOffset: offset, vertexCount: flat.length });
     offset += flat.length;
   }
-  if (useDefaultTorso) {
-    applyShirtTorsoStart(world, ranges, placements, defaults);
-    bringShirtShouldersAndCollarCloser(world, ranges, placements, defaults, wrapLinkedCollar);
-  }
-  if (stageCollar) {
-    // On the default M body, this rigid lift leaves clearance at the first collar join.
-    // The native solver keeps the unsewn leaf out of contact until that operation starts.
-    const { vertexOffset, vertexCount } = ranges.find(({ pieceId }) => pieceId === 'CLR_3')!;
+  if (useDefaultTorso) layPanels(world, ranges, placements, defaults, layout);
+  placeSheetGarment(
+    fixture,
+    placements,
+    defaults,
+    ranges,
+    bodyPositionsM,
+    bodyTriangles,
+    sourceMm,
+    world,
+    triangles,
+  );
+  if (stagePair && stage) {
+    const initial = ranges.find(({ pieceId }) => pieceId === stage.first);
+    if (!initial) throw Error('missing staged piece');
+    const { vertexOffset, vertexCount } = initial;
     for (let vertex = vertexOffset; vertex < vertexOffset + vertexCount; vertex++) {
-      world[vertex * 4 + 1]! += 0.065;
-      world[vertex * 4 + 2]! += 0.026;
+      world[vertex * 4 + 1]! += stage.liftM;
+      world[vertex * 4 + 2]! += stage.depthM;
     }
   }
   for (const [index, { pieceId, vertexOffset, vertexCount }] of ranges.entries()) {
     const piece = pieceById.get(pieceId)!;
-    const leftSleeve = fixture.gradedShirt ? pieceId === 'SL_L' : piece.block === 'SL_L_M';
-    const rightSleeve = fixture.gradedShirt ? pieceId === 'SL_R' : piece.block === 'SL_R_M';
-    const side = leftSleeve ? 'left' : rightSleeve ? 'right' : null;
-    if (!side) continue;
+    const arm = layout?.arms.find((entry) => entry.piece === pieceId);
+    if (!arm) continue;
+    const { side, front: frontId } = arm;
     const placed = placements.find((placement) => placement.pieceId === pieceId)!;
-    if (
-      !samePlacement(
-        placed,
-        defaults.find((placement) => placement.pieceId === pieceId),
-      )
-    )
-      continue;
+    const base = defaults.find((placement) => placement.pieceId === pieceId);
+    if (!base) continue;
+    const moved = !samePlacement(placed, base);
     signal?.throwIfAborted();
     // A skipped underarm still provides the placement landmarks for the open sleeve.
-    const joinsSleeve = ({ sideA, sideB }: ShirtSeam) => sideA.pieceId === pieceId && sideB.pieceId === pieceId;
+    const joinsSleeve = ({ sideA, sideB }: ShirtSeam) =>
+      sideA.pieceId === pieceId && sideB.pieceId === pieceId;
     const underarm = (placementSeams ?? fixture.seams).find(joinsSleeve);
     if (!underarm) throw new Error(`Missing underarm seam for ${pieceId}.`);
-    const front = side === 'left' ? 'FP_L' : 'FP_R';
-    const frontId = fixture.pieces.find(({ block, pieceId }) => fixture.gradedShirt
-      ? pieceId === front : block === front + '_M')?.pieceId;
     const joinsFrontCap = ({ sideA, sideB }: ShirtSeam) =>
       (sideA.pieceId === pieceId && sideB.pieceId === frontId) ||
       (sideB.pieceId === pieceId && sideA.pieceId === frontId);
     const frontJoin = (placementSeams ?? fixture.seams).find(joinsFrontCap);
-    const frontCap = frontJoin && (frontJoin.sideA.pieceId === pieceId ? frontJoin.sideA : frontJoin.sideB);
+    const frontCap =
+      frontJoin && (frontJoin.sideA.pieceId === pieceId ? frontJoin.sideA : frontJoin.sideB);
     const capPoint = frontCap && frontCap.samples[Math.floor(frontCap.samples.length / 2)];
     const center = piece.sourceCenterMm;
     const hemPose = meshes[index]!.hemPose;
-    const pressedPositionsMm = hemPose.size ? new Map(
-      Array.from(hemPose, ([vertex, [x, y, z]]) => [vertex, [x + center.x, y + center.y, z] as const]),
-    ) : undefined;
+    const pressedPositionsMm = hemPose.size
+      ? new Map(
+          Array.from(hemPose, ([vertex, [x, y, z]]) => [
+            vertex,
+            [x + center.x, y + center.y, z] as const,
+          ]),
+        )
+      : undefined;
     const prewrap: SleevePrewrapInputV1 = {
       side,
       bodyPositionsM,
@@ -1450,8 +1700,8 @@ export function prepareFashionCraftInput(
       vertexOffset,
       vertexCount,
       underarmMm: [endpoints(underarm.sideA), endpoints(underarm.sideB)] as const,
-      rigidRotationRowMajor: placed.rotationRowMajor,
-      frontCapPointMm: capPoint && [capPoint.x, capPoint.y] as const,
+      rigidRotationRowMajor: base.rotationRowMajor,
+      frontCapPointMm: capPoint && ([capPoint.x, capPoint.y] as const),
     };
     let report = prewrapSleeveV1({ ...prewrap, pressedPositionsMm }, world);
     if (!report.applied && pressedPositionsMm) {
@@ -1469,6 +1719,7 @@ export function prepareFashionCraftInput(
       }
     }
     if (!report.applied) {
+      if (moved) continue; // the operator's rigid placement is still intact
       throw new Error(
         `The default ${pieceId} sleeve does not clear this Lekalo mannequin. Move the part to use a manual placement.`,
       );
@@ -1476,17 +1727,21 @@ export function prepareFashionCraftInput(
     if (fixture.gradedShirt && gradedSleeveClearanceM > 0) {
       // A wider sleeve may meet the back before assembly. Give it room along
       // the arm without changing its cut, shoulder stations or wrapping radius.
-      const [x, y, z] = report.arm.directionM.map((direction) => direction * gradedSleeveClearanceM);
+      const [x, y, z] = report.arm.directionM.map(
+        (direction) => direction * gradedSleeveClearanceM,
+      );
       for (let vertex = vertexOffset; vertex < vertexOffset + vertexCount; vertex++) {
         world[vertex * 4]! += x!;
         world[vertex * 4 + 1]! += y!;
         world[vertex * 4 + 2]! += z!;
       }
     }
+    if (moved) moveWrappedPanel(world, { vertexOffset, vertexCount }, base, placed);
   }
 
   for (const [index, { flat, triangles, zipperPose }] of meshes.entries()) {
-    if (zipperPose.size) applyZipperFoldPose(world, ranges[index]!.vertexOffset, flat, triangles, zipperPose);
+    if (zipperPose.size)
+      applyZipperFoldPose(world, ranges[index]!.vertexOffset, flat, triangles, zipperPose);
   }
   const offsetById = new Map(ranges.map(({ pieceId, vertexOffset }) => [pieceId, vertexOffset]));
   const vertexAt = (piece: string, station: Readonly<{ node: number }>) => {
@@ -1500,18 +1755,37 @@ export function prepareFashionCraftInput(
     const range = ranges.find((item) => item.pieceId === pieceId);
     const attach = stationPlan.find(({ id }) => id === 'waistband:' + waistband.id + ':attach');
     const placement = placements.find((item) => item.pieceId === pieceId);
-    if (!piece || !range || !attach || !placement ||
-      !samePlacement(placement, defaults.find((item) => item.pieceId === pieceId))) continue;
+    if (
+      !piece ||
+      !range ||
+      !attach ||
+      !placement ||
+      !samePlacement(
+        placement,
+        defaults.find((item) => item.pieceId === pieceId),
+      )
+    )
+      continue;
     const waistPointsM = attach.a.map(({ pieceId, station }): Vec3 => {
       const i = vertexAt(pieceId, station) * 4;
       return [world[i]!, world[i + 1]!, world[i + 2]!];
     });
-    if (startClosedWaistband({
-      bodyPositionsM, bodyTriangles, waistPointsM, chartMm: sourceMm, worldM: world,
-      vertexStart: range.vertexOffset, vertexCount: range.vertexCount,
-      startX: piece.cameraMm.minX, startY: piece.cameraMm.minY,
-      widthMm: waistband.widthMm, lengthMm: waistband.stock.workingMm,
-    })) heldWaistbands.add(pieceId);
+    if (
+      startClosedWaistband({
+        bodyPositionsM,
+        bodyTriangles,
+        waistPointsM,
+        chartMm: sourceMm,
+        worldM: world,
+        vertexStart: range.vertexOffset,
+        vertexCount: range.vertexCount,
+        startX: piece.cameraMm.minX,
+        startY: piece.cameraMm.minY,
+        widthMm: waistband.widthMm,
+        lengthMm: waistband.stock.workingMm,
+      })
+    )
+      heldWaistbands.add(pieceId);
   }
   const casingAtFold = new Map<number, { band: string; raw: number }[]>();
   for (const { piece, casingEnds } of meshes) {
@@ -1528,71 +1802,83 @@ export function prepareFashionCraftInput(
   const zippers = new Map(
     fixture.seams.flatMap(({ id, zipper }) => (zipper ? [[id, zipper] as const] : [])),
   );
-  const proportionalSeams = new Set(fixture.seams.flatMap(({ id, proportional }) => proportional ? [id] : []));
+  const proportionalSeams = new Set(
+    fixture.seams.flatMap(({ id, proportional }) => (proportional ? [id] : [])),
+  );
   const zipperRails: FashionCraftZipRail[] = [];
-  const seams = stationPlan.flatMap(({ id, operation, a, b, chainMetrics: metrics, zipperArcsM }) => {
-    const keep: number[] = [];
-    const pairs = a.flatMap((station, i): Vec2[] => {
-      const first = vertexAt(station.pieceId, station.station);
-      const second = vertexAt(b[i]!.pieceId, b[i]!.station);
-      if (first === second) {
-        // A shared corner is already one vertex in the cloth and needs no constraint.
-        if (proportionalSeams.has(id)) return [];
-        throw new Error(`Degenerate stitch pair on ${id}.`);
-      }
-      keep.push(i);
-      return [[first, second]];
-    });
-    if (pairs.length < 2 && proportionalSeams.has(id)) throw new Error('Choose sewing paths with two distinct stitch pairs.');
-    let chainMetrics = metrics;
-    if (metrics && pairs.length !== a.length) {
-      // Move the deleted constraint's measure to the nearest retained station.
-      // The native solver requires the total to equal the mean of the chain lengths.
-      const weightsM = keep.map(() => 0);
-      let retained = 0;
-      metrics.weightsM.forEach((weight, index) => {
-        const next = keep[retained + 1];
-        if (next !== undefined && Math.abs(next - index) < Math.abs(keep[retained]! - index)) retained++;
-        weightsM[retained]! += weight;
+  const seams = stationPlan.flatMap(
+    ({ id, operation, a, b, chainMetrics: metrics, zipperArcsM }) => {
+      const keep: number[] = [];
+      const pairs = a.flatMap((station, i): Vec2[] => {
+        const first = vertexAt(station.pieceId, station.station);
+        const second = vertexAt(b[i]!.pieceId, b[i]!.station);
+        if (first === second) {
+          // A shared corner is already one vertex in the cloth and needs no constraint.
+          if (proportionalSeams.has(id)) return [];
+          throw new Error(`Degenerate stitch pair on ${id}.`);
+        }
+        keep.push(i);
+        return [[first, second]];
       });
-      chainMetrics = { ...metrics, weightsM };
-    }
-    const zipper = zippers.get(id);
-    const casingJoins =
-      pairs.length < 2 || id.startsWith('layer:')
-        ? []
-        : [pairs[0]!, pairs.at(-1)!].flatMap(([a, b], side) => {
-            const first = casingAtFold.get(a);
-            const second = casingAtFold.get(b);
-            return (first ?? []).flatMap(({ band, raw: rawA }) =>
-              (second ?? []).flatMap(({ band: other, raw: rawB }) =>
-                band === other && rawA !== rawB
-                  ? [
-                      {
-                        id: id + ':casing:' + side + ':' + band,
-                        endpoint: side,
-                        operation,
-                        pairs: [
-                          [a, b],
-                          [rawA, rawB],
-                        ] as Vec2[],
-                      },
-                    ]
-                  : [],
-              ),
-            );
-          });
-    if (!zipper || pairs.length < 2)
-      return [
-        { id, operation, pairs, ...(chainMetrics ? { chainMetrics } : {}) },
-        ...casingJoins.map(({ id, operation, pairs }) => ({ id, operation, pairs })),
-      ];
-    const rail = { id, operation, pairs, chainMetrics,
-      arcs: zipperArcsM && keep.map((index) => zipperArcsM[index]!), group: zipper.group };
-    const endpoints = casingJoins.map((join) => ({ ...join, group: zipper.group }));
-    zipperRails.push(rail, ...endpoints);
-    return [rail, ...endpoints].flatMap((run) => zipperRailSeams(run, zipper));
-  });
+      if (pairs.length < 2 && proportionalSeams.has(id))
+        throw new Error('Choose sewing paths with two distinct stitch pairs.');
+      let chainMetrics = metrics;
+      if (metrics && pairs.length !== a.length) {
+        // Move the deleted constraint's measure to the nearest retained station.
+        // The native solver requires the total to equal the mean of the chain lengths.
+        const weightsM = keep.map(() => 0);
+        let retained = 0;
+        metrics.weightsM.forEach((weight, index) => {
+          const next = keep[retained + 1];
+          if (next !== undefined && Math.abs(next - index) < Math.abs(keep[retained]! - index))
+            retained++;
+          weightsM[retained]! += weight;
+        });
+        chainMetrics = { ...metrics, weightsM };
+      }
+      const zipper = zippers.get(id);
+      const casingJoins =
+        pairs.length < 2 || id.startsWith('layer:')
+          ? []
+          : [pairs[0]!, pairs.at(-1)!].flatMap(([a, b], side) => {
+              const first = casingAtFold.get(a);
+              const second = casingAtFold.get(b);
+              return (first ?? []).flatMap(({ band, raw: rawA }) =>
+                (second ?? []).flatMap(({ band: other, raw: rawB }) =>
+                  band === other && rawA !== rawB
+                    ? [
+                        {
+                          id: id + ':casing:' + side + ':' + band,
+                          endpoint: side,
+                          operation,
+                          pairs: [
+                            [a, b],
+                            [rawA, rawB],
+                          ] as Vec2[],
+                        },
+                      ]
+                    : [],
+                ),
+              );
+            });
+      if (!zipper || pairs.length < 2)
+        return [
+          { id, operation, pairs, ...(chainMetrics ? { chainMetrics } : {}) },
+          ...casingJoins.map(({ id, operation, pairs }) => ({ id, operation, pairs })),
+        ];
+      const rail = {
+        id,
+        operation,
+        pairs,
+        chainMetrics,
+        arcs: zipperArcsM && keep.map((index) => zipperArcsM[index]!),
+        group: zipper.group,
+      };
+      const endpoints = casingJoins.map((join) => ({ ...join, group: zipper.group }));
+      zipperRails.push(rail, ...endpoints);
+      return [rail, ...endpoints].flatMap((run) => zipperRailSeams(run, zipper));
+    },
+  );
   const casingStitches = meshes.flatMap(({ piece, casingStitches }) => {
     const pieceId = piece.pieceId;
     const operation = Math.max(
@@ -1613,8 +1899,13 @@ export function prepareFashionCraftInput(
     }));
   });
   // Finish turning the zipper returns once the structural seams have captured the garment.
-  const zipperFinishingOperation = Math.max(lastOperation, 0, ...seams.map(({ operation }) => operation),
-    ...casingStitches.map(({ operation }) => operation)) + 10;
+  const zipperFinishingOperation =
+    Math.max(
+      lastOperation,
+      0,
+      ...seams.map(({ operation }) => operation),
+      ...casingStitches.map(({ operation }) => operation),
+    ) + 10;
   const zipperStitches = meshes.flatMap(({ piece, zipperStitches }) => {
     const offset = offsetById.get(piece.pieceId)!;
     return zipperStitches.map(({ id, pairs }) => ({
@@ -1653,50 +1944,78 @@ export function prepareFashionCraftInput(
             .filter(({ operation }) => operation <= requestedClosure)
             .map(({ operation }) => operation),
         );
+  const panels = ranges.map(({ pieceId, vertexOffset, vertexCount }) => {
+    const fuse = fixture.authoredInterfacings?.get(pieceId);
+    const stock = fixture.fabricByPiece?.get(pieceId);
+    const { selection, panel } = panelCloth(
+      stock,
+      fuse,
+      fuse?.weight ? shirtConstructionFeatures(fixture, pieceId)?.grain?.angleDeg : undefined,
+      panelFabrics[pieceId],
+    );
+    if (selection) panelFabrics[pieceId] = selection;
+    const meshDetail = layout?.meshDetail?.[pieceId];
+    return {
+      id: pieceId,
+      vertexStart: vertexOffset,
+      vertexCount,
+      ...panel,
+      ...(meshDetail && { meshDetail }),
+    };
+  });
   const hasPanelFabrics = Object.keys(panelFabrics).length > 0;
-  const setup = simulation || hasPanelFabrics || heldWaistbands.size
-    ? { ...simulation, closureAfterOperation, ...(hasPanelFabrics && { panelFabrics }),
-        ...(heldWaistbands.size && { holdPanelsUntilFirstSeam: [
-          ...new Set([...(simulation?.holdPanelsUntilFirstSeam ?? []), ...heldWaistbands]),
-        ] }),
-      }
-    : undefined;
+  const setup =
+    simulation || hasPanelFabrics || heldWaistbands.size
+      ? {
+          ...simulation,
+          closureAfterOperation,
+          ...(hasPanelFabrics && { panelFabrics }),
+          ...(heldWaistbands.size && {
+            holdPanelsUntilFirstSeam: [
+              ...new Set([...(simulation?.holdPanelsUntilFirstSeam ?? []), ...heldWaistbands]),
+            ],
+          }),
+        }
+      : undefined;
   const activeSewingOperations = new Set(seams.map(({ operation }) => operation));
-  const options = stageCollar
-    ? {
-        ...setup,
-        // A fully open rail remains interactive without scheduling a sewing stage.
-        sewingFramesByOperation: Object.fromEntries(
-          Object.entries(sleeveSewingFrames).filter(([operation]) =>
-            activeSewingOperations.has(Number(operation)),
+  const options =
+    stagePair && stage
+      ? {
+          ...setup,
+          // A fully open rail remains interactive without scheduling a sewing stage.
+          sewingFramesByOperation: Object.fromEntries(
+            Object.entries(stage.sewingFrames).filter(([operation]) =>
+              activeSewingOperations.has(Number(operation)),
+            ),
           ),
-        ),
-        stagePanelsUntilFirstSeam: ['CLR_3'],
-        // Keep the facing near the neckline while the other leaf is sewn onto the shirt.
-        holdPanelsUntilFirstSeam: [...(setup?.holdPanelsUntilFirstSeam ?? []), 'CLR_4'],
-      }
-    : wrapLinkedCollar
-      ? { ...setup, holdPanelsUntilFirstSeam: [...(setup?.holdPanelsUntilFirstSeam ?? []), ...collarUnitIds] }
-      : setup;
-  const constructed = constructedYoke?.construction;
+          stagePanelsUntilFirstSeam: [stage.first],
+          holdPanelsUntilFirstSeam: [...(setup?.holdPanelsUntilFirstSeam ?? []), stage.second],
+        }
+      : wrapLinked && linked
+        ? {
+            ...setup,
+            holdPanelsUntilFirstSeam: [...(setup?.holdPanelsUntilFirstSeam ?? []), ...linked],
+          }
+        : setup;
   // The standard cloth contact margin opens very narrow double turns.
   const narrowHemContact = Object.fromEntries(
-    [...(fixture.authoredFinishes ?? [])].flatMap(([pieceId, edges]): [string, number][] => {
-      const width = Math.min(...edges.flatMap(({ kind, foldIn3d, widthMm }) =>
-        kind === 'double-hem' && foldIn3d ? [widthMm] : [],
-      ));
-      return width < 5
-        ? [[pieceId, Math.min(0.0008, Math.max(0.0001, width * 0.00035))]]
-        : [];
-    }),
+    [...(onSewingLine ? [] : fixture.authoredFinishes ?? [])].flatMap(
+      ([pieceId, edges]): [string, number][] => {
+        const width = Math.min(
+          ...edges.flatMap(({ kind, foldIn3d, widthMm }) =>
+            kind === 'double-hem' && foldIn3d ? [widthMm] : [],
+          ),
+        );
+        return width < 5 ? [[pieceId, Math.min(0.0008, Math.max(0.0001, width * 0.00035))]] : [];
+      },
+    ),
   );
   const hasNarrowHems = Object.keys(narrowHemContact).length > 0;
-  const configured = constructed || zipperStitches.length
+  const configured = zipperStitches.length
     ? {
         ...options,
         sewingFramesByOperation: {
           ...options?.sewingFramesByOperation,
-          ...(constructed && { [constructed.operation]: 24, [constructed.facingOperation]: 18 }),
           ...(zipperStitches.length && { [zipperFinishingOperation]: 5 }),
         },
         ...(zipperStitches.length && {
@@ -1711,7 +2030,6 @@ export function prepareFashionCraftInput(
         }),
       }
     : options;
-  const pleat = fixture.backYokePleat;
   const zipperClothFolds = [...zipperConstruction].flatMap(([pieceId, { folds }]) =>
     folds.map(({ id }) => pieceId + ':' + id),
   );
@@ -1720,17 +2038,20 @@ export function prepareFashionCraftInput(
     ...(zipperClothFolds.length ? { zipperClothFolds } : {}),
     vertices,
     triangles,
-    panels: ranges.map(({ pieceId, vertexOffset, vertexCount }) => ({
-      id: pieceId,
-      vertexStart: vertexOffset,
-      vertexCount,
-    })),
+    panels,
     ...(zipperRails.length ? { zipperRails } : {}),
-    seams: [...seams, ...casingStitches, ...zipperStitches].map((seam) =>
-      seam.id === pleat?.seamId && !yoke?.joints.has(seam.id)
-        ? { ...seam, pairs: backYokePleatPairs(seam.pairs, vertices, pleat.notches) }
-        : seam,
-    ),
+    ...(foldLines.length ? { foldLines } : {}),
+    ...(fixture.pieceHolds ? { pieceHolds: fixture.pieceHolds } : {}),
+    ...(fixture.layerPresses?.length ? { ironPresses: fixture.layerPresses } : {}),
+    ...(fixture.layerByPiece?.size
+      ? { layerLevels: Object.fromEntries(fixture.layerByPiece) }
+      : {}),
+    fabric: {
+      ...sceneFabric(simulation?.drapeFabric),
+      sourceVertices: vertices.length,
+      layerReferenceMassKg: layout?.layerReferenceMassKg,
+    },
+    seams: [...seams, ...casingStitches, ...zipperStitches],
     ...(elasticLines.length ? { elasticLines } : {}),
     ...(reinforcementZones.length ? { reinforcementZones } : {}),
     ...(cordStations.length
@@ -1742,14 +2063,22 @@ export function prepareFashionCraftInput(
         }
       : {}),
     body: { vertices: unpackTriples(bodyPositionsM), triangles: unpackTriples(bodyTriangles) },
-    ...(constructed && { yokeConstruction: constructed }),
-    ...(configured || pinnedVertices.size || hemCreases.length || fabricFoldCreases.length || hasNarrowHems
+    ...(configured ||
+    pinnedVertices.size ||
+    hemCreases.length ||
+    fabricFoldCreases.length ||
+    hasNarrowHems
       ? {
           options: {
             ...configured,
-            ...(hasNarrowHems ? {
-              drapeContactDistanceM: { ...narrowHemContact, ...simulation?.drapeContactDistanceM },
-            } : {}),
+            ...(hasNarrowHems
+              ? {
+                  drapeContactDistanceM: {
+                    ...narrowHemContact,
+                    ...simulation?.drapeContactDistanceM,
+                  },
+                }
+              : {}),
             ...(pinnedVertices.size ? { pinnedVertices: [...pinnedVertices] } : {}),
             ...(hemCreases.length ? { hemCreases } : {}),
             ...(fabricFoldCreases.length ? { fabricFoldCreases } : {}),

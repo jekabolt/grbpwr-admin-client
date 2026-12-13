@@ -28,7 +28,7 @@ import { createXpbdDeviceSession } from 'lib/cloth/runtime/webgpu/xpbd-device-se
 import { simplify } from 'lib/pattern-import/write/geom';
 
 import type { ShirtFixture, ShirtSide } from './fixture';
-import { applyShirtTorsoStart } from './torso-placement';
+import { layPanels } from './torso-placement';
 
 export type ShirtPlacement = DxfGarmentExplicitPiecePlacementV1;
 
@@ -230,7 +230,14 @@ export function prepareShirtSimulation(
     }
   }
   if (useDefaultTorso)
-    applyShirtTorsoStart(world, mesh.pieceRanges, placements, initialShirtPlacements(fixture));
+    layPanels(
+      world,
+      mesh.pieceRanges,
+      placements,
+      initialShirtPlacements(fixture),
+      fixture.panelLayout,
+      true,
+    );
   const material = prepareGarmentStagedSourceCutCoreV1(
     {
       mesh,
@@ -317,9 +324,10 @@ export type ShirtClothFrame = Omit<MeasurementSurfaceAcceptedClothV1, 'ranges'> 
       group: string,
       values: Pick<import('./zipper').Zipper, 'opening' | 'bottomOpening'>,
     ) => Promise<void> | undefined;
-    ranges: readonly (MeasurementSurfaceAcceptedClothV1['ranges'][number] & Readonly<{
-      waistbandId?: string;
-    }>)[];
+    ranges: readonly (MeasurementSurfaceAcceptedClothV1['ranges'][number] &
+      Readonly<{
+        waistbandId?: string;
+      }>)[];
     threadSegmentsM?: Float32Array;
     /** Semantic ranges in the same segment order as threadSegmentsM, before any view filtering. */
     threadStitches?: readonly import('./flat-stitch-notation').FlatStitchRange[];

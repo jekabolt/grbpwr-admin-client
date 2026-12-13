@@ -40,7 +40,7 @@ export function neighboringButtonSpacing(
 ) {
   const axis = slideAxis(fixture, selected.a.pieceId);
   const center = fastenerPoint(fixture, selected.a);
-  const template = isPlacketFastener;
+  const template = (pair: ShirtFastener) => isPlacketFastener(fixture, pair);
   const group = selected.finish?.groupId;
   let above: number | undefined;
   let below: number | undefined;
@@ -51,11 +51,7 @@ export function neighboringButtonSpacing(
       pair.b.pieceId !== selected.b.pieceId
     )
       continue;
-    if (
-      template(selected)
-        ? !template(pair)
-        : pair.finish?.groupId !== group || template(pair)
-    )
+    if (template(selected) ? !template(pair) : pair.finish?.groupId !== group || template(pair))
       continue;
 
     const point = fastenerPoint(fixture, pair.a);

@@ -2,12 +2,49 @@ import { z } from 'zod';
 import { distanceToPolyline, pointInRing, signedArea } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import { markPath, type PatternMark } from './pattern-marks';
+import {
+  collarFallGeometry,
+  collarFallMarkOffset,
+  collarFallPath,
+  isCollarFall,
+} from './collar-fall';
 
-export const clothFoldSchema = z.object({
-  side: z.union([z.literal(-1), z.literal(1)]),
-  toward: z.enum(['inside', 'outside']),
-  angle: z.number().min(5).max(175),
-});
+export const clothFoldSchema = z
+  .object({
+    side: z.union([z.literal(-1), z.literal(1)]),
+    toward: z.enum(['inside', 'outside']),
+    /** Stored as the turn out of the flat pattern, degrees: 0 flat, 180 folded right over. The screen shows
+     * the owner's scale, 180 - angle (180 flat, 0 folded); the solver caps the turn (FOLD_TURN_LIMIT_DEG). */
+    angle: z.number().min(0).max(360),
+    /** Set before sewing (a collar's fall line): the cloth keeps the angle over a band along the line,
+     * the line may curve, and `side` is the side left (+1) or right (-1) of the line's direction. */
+    beforeSewing: z.boolean().optional(),
+    preFold: z.boolean().optional(),
+    /** Explicit second ply on the inside of this turn, with its own guide in pattern space. */
+    innerLayer: z
+      .object({
+        pieceId: z.string().min(1),
+        points: z
+          .array(z.object({ x: z.number(), y: z.number() }))
+          .min(2)
+          .max(256),
+      })
+      .optional(),
+    /** Pressed: the band's bend terms go without the solver's weight cap. */
+    pressed: z.boolean().optional(),
+    /** Tacks holding the fold closed (a pleat's crown), as pattern points in mm. */
+    tacks: z.array(z.object({ x: z.number(), y: z.number() })).optional(),
+    /** Before sewing: the angle dies out toward the line's ends as 1 - u^taper (u = 0 mid-line, 1 at
+     * the ends). Absent: the angle is the same all along. */
+    taper: z.number().min(1).max(16).optional(),
+    /** What the taper leaves at the ends, 0..1 (absent: 0). */
+    taperFloor: z.number().min(0).max(1).optional(),
+    /** Strength: the band's bend weight as a multiple of the fabric's own bending stiffness (absent: 1). */
+    pressWeight: z.number().min(0).max(100).optional(),
+  })
+  .refine((fold) =>
+    fold.preFold ? fold.beforeSewing : fold.angle <= 180 && (fold.pressWeight ?? 1) >= 1,
+  );
 export type ClothFold = z.infer<typeof clothFoldSchema>;
 export type FoldPoint = readonly [number, number, number];
 export type ClothFoldLine = Readonly<{
@@ -17,7 +54,11 @@ export type ClothFoldLine = Readonly<{
   fold: ClothFold;
 }>;
 
-export const initialClothFold: ClothFold = { side: 1, toward: 'inside', angle: 90 };
+/** A new fold is folded right over; the owner opens it from there. */
+export const initialClothFold: ClothFold = { side: 1, toward: 'inside', angle: 180 };
+/** The owner's scale for a stored turn: 180 flat, 0 folded right over (and back). */
+export const foldAngleShown = (turn: number) => 180 - turn;
+export const foldTurnStored = (shown: number) => 180 - shown;
 const length = (a: ShirtPoint, b: ShirtPoint) => Math.hypot(b.x - a.x, b.y - a.y);
 const mix = (a: ShirtPoint, b: ShirtPoint, t: number) => ({
   x: a.x + (b.x - a.x) * t,
@@ -118,11 +159,96 @@ export function savedClothFolds(
   fixture: ShirtFixture,
   marks: readonly PatternMark[] = fixture.authoredPatternMarks ?? [],
 ) {
+  const collar = collarFallGeometry(fixture);
   return marks.flatMap((mark): ClothFoldLine[] => {
     const fold = clothFoldSchema.safeParse(mark.clothFold);
     if (!fold.success) return [];
-    const path = markPath(fixture, mark);
+    // the collar fall is the pattern's roll stitch (moved by the tool's offset), read anew from the pattern
+    const onStitch =
+      collar && isCollarFall(mark) && mark.pieceId === collar.pieceId && mark.offsetMm !== undefined
+        ? collarFallPath(collar, collarFallMarkOffset(collar, mark)!)
+        : undefined;
+    const path = onStitch && onStitch.length > 1 ? onStitch : markPath(fixture, mark);
     return [{ id: mark.id, pieceId: mark.pieceId, path, fold: fold.data }];
+  });
+}
+
+/** A pleat's turn: the folded cloth lies flat but for a hair, so its layers do not start in each other. */
+const PLEAT_ANGLE = 175;
+const PLEAT_LINES: Record<string, number> = {
+  'knife-right': 3,
+  'knife-left': 3,
+  box: 5,
+  inverted: 5,
+};
+
+/** Pleats laid by the fullness tool (internal lines labelled `pleat:<style>`, from fold to return,
+ * three to a knife pleat and five to a box or inverted one) as folds in the same form as a saved fold.
+ * Knife right and left: the visible fold faces +x or -x on the pattern; the pleat goes under. The 2D view
+ * draws no direction for these pleats (only the labelled lines), so that reading is this file's own. */
+export function pleatClothFolds(
+  pieceId: string,
+  internal: readonly Readonly<{
+    label?: string | null;
+    pts: readonly ShirtPoint[];
+    closed?: boolean;
+  }>[],
+): ClothFoldLine[] {
+  const groups = new Map<string, (readonly ShirtPoint[])[]>();
+  for (const { label, pts, closed } of internal) {
+    const style = label?.startsWith('pleat:') ? label.slice(6) : undefined;
+    if (!style || !PLEAT_LINES[style] || closed || !usableFoldLine(pts)) continue;
+    groups.set(style, [...(groups.get(style) ?? []), pts]);
+  }
+  return [...groups].flatMap(([style, lines]) => {
+    const size = PLEAT_LINES[style]!;
+    return Array.from({ length: Math.floor(lines.length / size) }, (_, n) => {
+      const pleat = lines.slice(n * size, n * size + size);
+      const middle = (line: readonly ShirtPoint[]) => mix(line[0]!, line.at(-1)!, 0.5);
+      // the side of a crease toward the pleat's last line: one step along first-to-last from its middle
+      const first = middle(pleat[0]!),
+        last = middle(pleat.at(-1)!);
+      const far = (line: readonly ShirtPoint[]): ClothFold['side'] => {
+        const [a, b] = [line[0]!, line.at(-1)!];
+        const m = middle(line);
+        const p = { x: m.x + last.x - first.x, y: m.y + last.y - first.y };
+        return (p.y - a.y) * (b.x - a.x) - (p.x - a.x) * (b.y - a.y) > 0 ? 1 : -1;
+      };
+      const crease = (
+        index: number,
+        toward: ClothFold['toward'],
+        moves: 'far' | 'near',
+        flip = false,
+      ) => {
+        const line = pleat[index]!;
+        const side = far(line);
+        return {
+          id: `${pieceId}:pleat:${style}:${n}:${index}`,
+          pieceId,
+          path: line,
+          fold: {
+            side: moves === 'far' ? side : (-side as ClothFold['side']),
+            toward: flip ? (toward === 'inside' ? 'outside' : 'inside') : toward,
+            angle: PLEAT_ANGLE,
+          } satisfies ClothFold,
+        };
+      };
+      if (size === 3) {
+        const rightward = middle(pleat[2]!).x > middle(pleat[0]!).x;
+        // the near line folds under and faces the far side, or the far line faces the near side
+        return (style === 'knife-right') === rightward
+          ? [crease(0, 'inside', 'far'), crease(1, 'outside', 'far')]
+          : [crease(2, 'inside', 'near'), crease(1, 'outside', 'near')];
+      }
+      // inverted: two knife pleats facing each other; a box is the same seen from the back
+      const flip = style === 'box';
+      return [
+        crease(0, 'inside', 'far', flip),
+        crease(1, 'outside', 'far', flip),
+        crease(4, 'inside', 'near', flip),
+        crease(3, 'outside', 'near', flip),
+      ];
+    }).flat();
   });
 }
 
