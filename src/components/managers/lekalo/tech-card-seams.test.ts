@@ -311,4 +311,84 @@ describe('editor joins and card seams', () => {
     const manifest = readManifest(await exported.blob.text());
     expect(manifest?.techCardId).toBe(cardId);
   });
+
+  it('maps a whole-edge join after the editor DXF passes through the card importer', async () => {
+    const exported = makeShirtPatternDxf(fixture, source, cardId);
+    const bytes = await exported.blob.arrayBuffer();
+    const reopened = await prepareLekaloShirtFixture(bytes, exported.fileName);
+    const reopenedSource = { bytes, fileName: exported.fileName };
+    const parsed = await parseSheets([{ name: exported.fileName, open: async () => bytes }], {
+      unit: 'auto',
+      tol: NEST_DEFAULTS.tol,
+      tolChain: NEST_DEFAULTS.tolChain,
+    });
+    expect(parsed.failedFiles).toBe(0);
+
+    const importedByBlock = new Map(
+      parsed.pieces
+        .filter((piece) => piece.layer === '1' && piece.blockName)
+        .map((piece) => [piece.blockName, piece]),
+    );
+    const imported = [...importedByBlock.values()];
+    const importedPieces = imported.map((piece, index) => ({
+      name: piece.name,
+      lineKey: `01ROUNDTRIP${String(index).padStart(14, '0')}`,
+    }));
+    const importedAliases = imported.map((piece, index) => ({
+      fabricPurpose: scopeKey,
+      bomLineKey: '',
+      blockName: piece.blockName,
+      pieceLineKey: importedPieces[index]!.lineKey,
+    }));
+    const importedCard = {
+      id: cardId,
+      techCard: {
+        pieces: importedPieces,
+        pieceDxfAliases: { items: importedAliases },
+        operations: [],
+      },
+      seams: [],
+    } as unknown as common_TechCard;
+
+    const a = reopened.pieces.find(({ pieceId }) => pieceId === 'BP_2');
+    const b = reopened.pieces.find(({ pieceId }) => pieceId === 'BP_1');
+    const cardA = importedPieces.find(({ name }) => name === 'BP_2_M');
+    const cardB = importedPieces.find(({ name }) => name === 'BP_1_M');
+    expect(a?.block).toBe('BP_2_M');
+    expect(b?.block).toBe('BP_1_M');
+    expect(cardA?.lineKey).toMatch(/^01ROUNDTRIP/);
+    expect(cardB?.lineKey).toMatch(/^01ROUNDTRIP/);
+    expect(importedAliases).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ blockName: 'BP_2_M', pieceLineKey: cardA?.lineKey }),
+        expect.objectContaining({ blockName: 'BP_1_M', pieceLineKey: cardB?.lineKey }),
+      ]),
+    );
+    if (!a || !b) throw new Error('The round-trip DXF needs BP_2 and BP_1.');
+    const wholeEdge = (piece: typeof a) => ({
+      pieceId: piece.pieceId,
+      from: piece.contours[0]!.vertices[0]!.vertexId,
+      to: piece.contours[0]!.vertices[1]!.vertexId,
+    });
+    const join: ShirtCustomSeam = {
+      id: 'round-trip-whole-edge',
+      name: 'seam 1',
+      direction: 'same',
+      stitchOn: 'sewing',
+      a: wholeEdge(a),
+      b: wholeEdge(b),
+    };
+    const loaded = loadTechCardSeams(reopened, reopenedSource, importedCard, scopeKey, [join]);
+    expect(loaded.issues).toEqual([]);
+
+    const prepared = prepareTechCardSeams(
+      applyShirtCustomSeams(reopened, [join]),
+      reopenedSource,
+      [join],
+      loaded.context,
+      { seamKey: () => '01HROUNDTRIPSEAM0000000000' },
+    );
+    expect(prepared.issues).toEqual([]);
+    expect(prepared.sync.upsert).toHaveLength(1);
+  });
 });

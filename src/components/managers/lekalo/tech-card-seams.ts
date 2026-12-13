@@ -112,6 +112,9 @@ function pieceBindings(
         .map(normalizedName)
         .filter(Boolean),
     );
+    // The card's ordinary piece review keeps the physical DXF block spelling. Unlike pieceId,
+    // this includes the edited size (BP_1_M) and survives the editor's export/read-back cycle.
+    const blockNames = new Set([piece.block].map(normalizedName).filter(Boolean));
     const exactLineKeys = new Set<string>();
     for (const cardPiece of cardPieces) {
       const lineKey = (cardPiece.lineKey ?? '').trim();
@@ -121,14 +124,15 @@ function pieceBindings(
     for (const alias of aliases) {
       const lineKey = (alias.pieceLineKey ?? '').trim();
       const blockName = normalizedName(alias.blockName);
-      if (lineKey && (names.has(blockName) || lineKeys.has(blockName)))
+      if (lineKey && (blockNames.has(blockName) || names.has(blockName) || lineKeys.has(blockName)))
         aliasCandidates.add(lineKey);
     }
     const nameCandidates = new Set<string>();
     if (!exactLineKeys.size && !aliasCandidates.size) {
       for (const cardPiece of cardPieces) {
         const lineKey = (cardPiece.lineKey ?? '').trim();
-        if (lineKey && names.has(normalizedName(cardPiece.name))) nameCandidates.add(lineKey);
+        const name = normalizedName(cardPiece.name);
+        if (lineKey && (blockNames.has(name) || names.has(name))) nameCandidates.add(lineKey);
       }
     }
     const candidates = exactLineKeys.size

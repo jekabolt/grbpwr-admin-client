@@ -1869,6 +1869,7 @@ function ShirtWorkbench({
   const { buttoned } = design;
   const [message, setMessage] = useState('');
   const [error, setError] = useState(false);
+  const [doneRefusal, setDoneRefusal] = useState('');
   const run = useRef<AbortController | null>(null);
   const closeFitting = useCallback(() => {
     const active = run.current;
@@ -3148,9 +3149,11 @@ function ShirtWorkbench({
 
   async function finishTechCardPattern() {
     if (!techCardEntry) return;
+    setDoneRefusal('');
     if (!techCardSeamContext || techCardSeamContext.techCardId !== techCardEntry.techCardId) {
       setError(true);
       setMessage('seams unavailable');
+      setDoneRefusal('seams unavailable');
       return;
     }
     const prepared = prepareTechCardSeams(
@@ -3163,11 +3166,13 @@ function ShirtWorkbench({
       console.error('Lekalo seams not mapped', prepared.issues);
       setError(true);
       setMessage('seams not mapped');
+      setDoneRefusal('seams unmatched');
       return;
     }
     if (!project.editable) {
       setError(true);
       setMessage('project unavailable');
+      setDoneRefusal('project unavailable');
       return;
     }
     const nextProject: ShirtProjectState = {
@@ -3194,7 +3199,10 @@ function ShirtWorkbench({
     }
     setCustomSeams(prepared.seams);
     const saved = await saveServerProject(false, undefined, nextProject);
-    if (!saved) return;
+    if (!saved) {
+      setDoneRefusal('save failed');
+      return;
+    }
     try {
       const file = new File([exported.blob], exported.fileName, { type: 'application/dxf' });
       const done = stageLekaloDone({
@@ -3212,6 +3220,7 @@ function ShirtWorkbench({
     } catch {
       setError(true);
       setMessage('export failed');
+      setDoneRefusal('export failed');
     }
   }
 
@@ -11563,6 +11572,11 @@ function ShirtWorkbench({
                     disabled={running}
                   />
                 </div>
+              )}
+              {techCardEntry && doneRefusal && (
+                <Text component='span' role='alert' size='micro' variant='errorLabel'>
+                  {doneRefusal}
+                </Text>
               )}
               {techCardEntry && (
                 <Button
