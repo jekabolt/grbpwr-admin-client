@@ -187,7 +187,8 @@ export function syncLekaloOperations(
     if (operations.some((operation) => (operation.foldKeys ?? []).includes(foldKey))) continue;
     const step = pieceFoldStep(operations, pieceLineKey, pieceFoldKeys.get(pieceLineKey)!);
     if (step === null) {
-      operations.push(rowForFold(pieceLineKey, [foldKey]) as CardOperation);
+      const fold = rowForFold(pieceLineKey, [foldKey]) as CardOperation;
+      operations.push({ ...fold, zone: inferredZone(operations, fold, card) });
       continue;
     }
     operations[step] = {

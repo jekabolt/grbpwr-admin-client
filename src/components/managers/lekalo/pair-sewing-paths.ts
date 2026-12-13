@@ -91,6 +91,7 @@ type Chain = Readonly<{ runs: readonly Run[]; length: number }>;
 type ProjectedNotch = Readonly<{ mark: SewingNotch; arcMm: number }>;
 
 const epsilonMm = 1e-6;
+const notchProjectionMm = 2;
 const projectionTieMm = 0.02;
 const ambiguousBranchesMm = 1;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -279,6 +280,22 @@ function projectNotches(
   return result;
 }
 
+/** Inspect one side without requiring the opposite side to have the same marks. */
+export function sewingNotchDistances(side: Side, saved: SavedSewingSide, reverse: boolean) {
+  const chain = resolveChain(side, saved, reverse);
+  if ('status' in chain) return;
+  const marks = saved.notches ?? [];
+  // Two neighbouring pieces may both mark a junction. Keep both readings.
+  // Pairing below still requires distinct stations in the correct order.
+  const positions: number[] = [];
+  for (const mark of reverse ? [...marks].reverse() : marks) {
+    const projected = projectNotches(side, chain, [mark], notchProjectionMm);
+    if ('status' in projected) return;
+    positions.push(projected[0]!.arcMm);
+  }
+  return positions;
+}
+
 function station(chain: Chain, arcMm: number, before: boolean): SewingPathStation {
   const run =
     chain.runs.find(
@@ -324,8 +341,12 @@ export function sewingPathStops(pairs: readonly Pair[]) {
   for (let i = 1; i < pairs.length - 1; i++) {
     const current = pairs[i]!;
     const previous = pairs[stops.at(-1)!]!;
-    if (current.notch && current.a.arcMm - previous.a.arcMm > epsilonMm &&
-        current.b.arcMm - previous.b.arcMm > epsilonMm) stops.push(i);
+    if (
+      current.notch &&
+      current.a.arcMm - previous.a.arcMm > epsilonMm &&
+      current.b.arcMm - previous.b.arcMm > epsilonMm
+    )
+      stops.push(i);
   }
   if (pairs.length > 1) stops.push(pairs.length - 1);
   return stops;
@@ -342,7 +363,7 @@ export function pairSewingPaths(
   }>,
 ): PairedSewingPaths {
   const spacingMm = request.spacingMm ?? 14;
-  const toleranceMm = request.notchToleranceMm ?? 2;
+  const toleranceMm = request.notchToleranceMm ?? notchProjectionMm;
   if (
     !Number.isFinite(spacingMm) ||
     spacingMm <= 0 ||

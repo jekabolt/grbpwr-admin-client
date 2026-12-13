@@ -2048,6 +2048,7 @@ export function prepareFashionCraftInput(
     fabric: {
       ...sceneFabric(simulation?.drapeFabric),
       sourceVertices: vertices.length,
+      sourcePanelVertices: Object.fromEntries(panels.map((p) => [p.id, p.vertexCount])),
       layerReferenceMassKg: layout?.layerReferenceMassKg,
     },
     seams: [...seams, ...casingStitches, ...zipperStitches],

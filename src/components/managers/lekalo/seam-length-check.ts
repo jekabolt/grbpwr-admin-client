@@ -4,7 +4,12 @@ import { seamForNotchReview, shirtSeamCheckGeometry, shirtUnverifiedStitchPieces
 import { pairShirtPatternSeam, savedShirtPatternSeam } from './fashioncraft-pattern-seams';
 import { distanceToPolyline } from 'lib/grade-map/geom';
 import { seamChains } from './seam-chain';
-import { pairSewingPaths, sewingPathStops, sewingSectionKey } from './pair-sewing-paths';
+import {
+  pairSewingPaths,
+  sewingNotchDistances,
+  sewingPathStops,
+  sewingSectionKey,
+} from './pair-sewing-paths';
 
 export type SeamLengthUnit = 'mm' | '%';
 
@@ -36,16 +41,58 @@ function hasAdjoiningSeam(fixture: ShirtFixture, seam: ShirtSeam) {
     });
 }
 
+type ReviewPaths = ReturnType<typeof savedShirtPatternSeam>;
+
+// Unlike the notch walk, the proportional plan has no forced notch pairs.
+// Even at coarse spacing it includes both sides of each junction.
+function stitchPositions(
+  fixture: ShirtFixture,
+  seam: ShirtSeam,
+  paths: ReviewPaths,
+  lengths: readonly [number, number],
+) {
+  if (!seam.proportional || (!seam.sideATail?.length && !seam.sideBTail?.length)) return;
+  const plan = pairShirtPatternSeam(fixture, seam, Math.max(...lengths));
+  if (
+    plan.status !== 'matched' ||
+    plan.chainMetrics.lengthsM.some((length, i) => Math.abs(length * 1000 - lengths[i]!) > 0.1)
+  )
+    return;
+  const { a, b, direction } = paths;
+  const joins = plan.pairs.flatMap((next, i) => {
+    const prev = plan.pairs[i - 1];
+    if (!prev) return [];
+    return (['a', 'b'] as const).flatMap((side) =>
+      prev[side].spanIndex === next[side].spanIndex
+        ? []
+        : [
+            {
+              side,
+              from: prev[side].pieceId,
+              to: next[side].pieceId,
+              a: next.a.arcMm,
+              b: next.b.arcMm,
+            },
+          ],
+    );
+  });
+  if (!joins.length) return;
+  return {
+    joins,
+    a: sewingNotchDistances('a', a, false),
+    b: sewingNotchDistances('b', b, direction === 'reversed'),
+  };
+}
+
 function checkNotches(
   fixture: ShirtFixture,
   seam: ShirtSeam,
+  review: ShirtSeam,
+  paths: ReviewPaths,
   lengths: readonly [number, number],
   ratio: number,
 ) {
-  if (seam.stitchOn === 'cut') return;
-  const review = seamForNotchReview(seam);
-  if (review.proportional) return;
-  const { a, b, direction } = savedShirtPatternSeam(fixture, review, 'sewing');
+  const { a, b, direction } = paths;
   const countA = a.notches?.length ?? 0;
   const countB = b.notches?.length ?? 0;
   if (!countA && !countB && !seam.sectionEase?.length) return;
@@ -156,8 +203,13 @@ export function seamLengthDiagnostics(fixture: ShirtFixture) {
       unavailable.push(seam);
       return [];
     }
+    const review = seamForNotchReview(seam);
+    const paths =
+      seam.stitchOn === 'cut' || review.proportional
+        ? undefined
+        : savedShirtPatternSeam(fixture, review, 'sewing');
     const notches =
-      checkNotches(fixture, seam, geometry.lengths, ratio) ??
+      (paths && checkNotches(fixture, seam, review, paths, geometry.lengths, ratio)) ??
       (seam.sectionEase?.length
         ? {
             countA: 0,
@@ -175,6 +227,7 @@ export function seamLengthDiagnostics(fixture: ShirtFixture) {
       {
         seam,
         sides: geometry.sides,
+        positions: paths && stitchPositions(fixture, seam, paths, geometry.lengths),
         ratio,
         ...difference(a, b, ratio, expectedEase),
         notches,

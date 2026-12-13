@@ -1,6 +1,7 @@
 import { fashionCraftAttachment } from './fashioncraft-attachment';
 import type { FashionCraftInput } from './fashioncraft-input';
-import type { ShirtFixture } from './fixture';
+import type { ShirtFixture, ShirtPoint } from './fixture';
+import { registeredSurfaceStitches } from './sheet-surfaces';
 import { layerGuidePath, stationsOnLayerGuide, validateLayerGuides } from './layer-guides';
 import { sampleAlong } from 'lib/pattern-import/semantics/geom';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
@@ -17,22 +18,44 @@ export function prepareFashionCraftLayerTacks(
     b: ReturnType<typeof fashionCraftAttachment>;
   }[] = [];
   validateLayerGuides(fixture, fixture.layerGuides ?? []);
-  const operations = [...new Set(input.seams.map(({ operation }) => operation))].sort((a, b) => a - b);
+  const operations = [...new Set(input.seams.map(({ operation }) => operation))].sort(
+    (a, b) => a - b,
+  );
+  const stitches = registeredSurfaceStitches(fixture);
   for (const guide of fixture.layerGuides ?? []) {
-    const a = stationsOnLayerGuide(layerGuidePath(fixture, guide.a), guide.stations);
-    const b = stationsOnLayerGuide(layerGuidePath(fixture, guide.b), guide.stations);
     const requested = fixture.seams.find(({ id }) => id === guide.afterSeamId)?.operationNumber;
     // Fully open zipper sections can remain in the design without a scheduled weld.
-    const afterOperation = requested === undefined ? undefined : operations.findLast((operation) => operation <= requested);
-    for (const [i, point] of a.entries()) {
-      const other = b[i]!;
-      tacks.push({
-        id: guide.id + ':' + i,
-        a: fashionCraftAttachment(input, guide.a.pieceId, [point.x * 0.001, point.y * 0.001]),
-        b: fashionCraftAttachment(input, guide.b.pieceId, [other.x * 0.001, other.y * 0.001]),
-        afterOperation,
+    const afterOperation =
+      requested === undefined
+        ? undefined
+        : operations.findLast((operation) => operation <= requested);
+    const attach = (a: ShirtPoint[], b: ShirtPoint[]) =>
+      a.map((point, i) => {
+        const other = b[i]!;
+        return {
+          id: guide.id + ':' + i,
+          a: fashionCraftAttachment(input, guide.a.pieceId, [point.x * 0.001, point.y * 0.001]),
+          b: fashionCraftAttachment(input, guide.b.pieceId, [other.x * 0.001, other.y * 0.001]),
+          afterOperation,
+        };
       });
+    const exact = stitches.get(guide.id);
+    if (exact) {
+      // A trimmed mesh may end before a guide. Fall back as a pair,
+      // never leave half a row of stitches or prevent Play.
+      try {
+        tacks.push(...attach(exact.a, exact.b));
+        continue;
+      } catch {
+        /* use the original interior tacks below */
+      }
     }
+    tacks.push(
+      ...attach(
+        stationsOnLayerGuide(layerGuidePath(fixture, guide.a), guide.stations),
+        stationsOnLayerGuide(layerGuidePath(fixture, guide.b), guide.stations),
+      ),
+    );
   }
   for (const { pieceId, sourceId } of fixture.authoredLayers ?? []) {
     const source = fixture.pieces.find(({ pieceId }) => pieceId === sourceId)!;

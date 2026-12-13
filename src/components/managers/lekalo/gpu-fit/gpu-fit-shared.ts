@@ -23,6 +23,8 @@ export type SceneFabric = Readonly<{
   bodyFriction: number;
   /** Number of cloth vertices before global or local refinement. */
   sourceVertices?: number;
+  /** Vertex counts by panel before changing the resolution of the mesh. */
+  sourcePanelVertices?: Readonly<Record<string, number>>;
   /** Measured vertex mass for an archived contact calibration. */
   layerReferenceMassKg?: number;
   source: string;

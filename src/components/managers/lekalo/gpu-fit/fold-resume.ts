@@ -2,7 +2,10 @@ import type {
   SolverScene,
   SolverScenePanel,
 } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/library-input';
-import type { FitPackageMeshCheck } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/fit-package';
+import {
+  fitPackageMeshCheck,
+  type FitPackageMeshCheck,
+} from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/fit-package';
 
 type Crossing = { outerVertex: number; lowerTriangle: readonly number[] };
 type Fit = { scene: SolverScene; world: Float32Array; body: string };
@@ -10,6 +13,10 @@ export type FoldResume<T extends Crossing> = {
   fit: Fit;
   groups: T[][];
   edgeContact: boolean;
+};
+export type FoldHistory<T extends Crossing> = {
+  reference: FoldResume<T>;
+  current: FoldResume<T>;
 };
 
 const contains = (p: SolverScenePanel, i: number) =>
@@ -39,6 +46,33 @@ function smallMetricsChange(a: unknown, b: unknown) {
       return false;
   }
   return true;
+}
+
+/**
+ * Check every edit against both the live cloth and the last cold fit. Taking
+ * the latest result as the next starting point accumulates settling motion,
+ * even on an Undo/Redo pair with byte-identical inputs. A large cumulative
+ * edit starts a new cold fit. Only two rests are retained, never a chain.
+ */
+export function foldStart<T extends Crossing>(
+  history: FoldHistory<T> | undefined,
+  latest: Fit | undefined,
+  next: SolverScene,
+  check: FitPackageMeshCheck | undefined,
+): FoldResume<T> | undefined {
+  if (!history || !canResumeFolds(history.current, latest, next, check)) return;
+  const { reference, current } = history;
+  if (current === reference) return reference;
+  if (reference.fit.body !== current.fit.body) return;
+  const from = reference.fit.scene;
+  const referenceCheck = fitPackageMeshCheck(from, next);
+  if (!referenceCheck.sameMesh) return;
+  if (!referenceCheck.changedVertices.length) {
+    // The live cut really changed (checked above). Undo back to the exact
+    // reference goes through a fresh quiet window and contact checks too.
+    return same(from, next) ? reference : undefined;
+  }
+  return canResumeFolds(reference, reference.fit, next, referenceCheck) ? reference : undefined;
 }
 
 /**

@@ -11,7 +11,7 @@ import {
   signedArea,
   type SewingPanel,
 } from './sheet-runs';
-import { sheetSurfaceGuides, surfaceJunction } from './sheet-surfaces';
+import { sheetSurfaceGuides, sizeSurfaceGuides, surfaceJunction } from './sheet-surfaces';
 import { pathOf } from 'lib/grade-map/geom';
 import { layerGuidePath } from './layer-guides';
 import { sheetFolds } from './sheet-folds';
@@ -274,12 +274,18 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
   // before using any seam correspondence to move the panels.
   const { joins, mounts } = assemblyMounts({ ...fixture, seams: walked }, []);
   const oriented = orientUnitJoins(walked, joins, mounts, partial);
-  return {
+  const assembled = {
     ...fixture,
     seams: [...oriented],
+    sheetLayers: { ...sheets, guides: surface.guides },
+  };
+  const guides = sizeSurfaceGuides(assembled, surface.guides);
+  return {
+    ...fixture,
+    seams: assembled.seams,
     sheetLayers: {
       ...sheets,
-      guides: surface.guides,
+      guides,
       folds: folds.marks,
       verified: runs.verified,
       stackedEdges,

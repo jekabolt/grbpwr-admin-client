@@ -4,8 +4,16 @@ import { frameOf, rmsFit, runsOfPiece, runSamples, toUV, type PieceFrame } from 
 import { sameRunLen } from 'lib/seams/resolve';
 import { SEAMS } from 'lib/seams/types';
 import type { ShirtFixture, ShirtPoint } from './fixture';
-import { shirtLayerGuideSchema, validateLayerGuides, type ShirtLayerGuide } from './layer-guides';
-import { patchSewingLine } from './sheet-patch';
+import {
+  layerGuidePath,
+  maxGarmentGuideStations,
+  maxGuideStations,
+  shirtLayerGuideSchema,
+  surfaceStitchPoints,
+  validateLayerGuides,
+  type ShirtLayerGuide,
+} from './layer-guides';
+import { patchSewingLine, translatedPath } from './sheet-patch';
 import { toPieceFraction } from './pattern-marks';
 import { shirtConstructionFeatures } from './sewing';
 import type { LayerCard } from './sheet-layers';
@@ -231,6 +239,163 @@ export function surfaceJunction(
   return from ? ([t, b] as [number, number]) : ([a, t] as [number, number]);
 }
 
+// Imported lines can meet on the same panel. Only sew a common end if
+// both parts still share an earlier seam there in the active assembly.
+// A hand-drawn or edited guide keeps its own interior placement tacks.
+export function registeredSurfaceStitches(fixture: ShirtFixture) {
+  const found = new Map<string, NonNullable<ReturnType<typeof surfaceStitchPoints>>>();
+  const { card, guides } = fixture.sheetLayers ?? {};
+  if (!card || !guides?.length || !fixture.layerGuides?.length) return found;
+  const rows = new Map(
+    card.seams
+      .filter((r) => r.status === 'confirmed' && !r.stale && !r.review)
+      .map((r) => [r.seam_key, r]),
+  );
+  const steps = new Map<string, number>();
+  for (const op of card.operations)
+    for (const key of op.seamKeys ?? [])
+      steps.set(key, Math.min(steps.get(key) ?? Infinity, op.operationNumber));
+  const unchanged = (a: ShirtLayerGuide['a'], b: ShirtLayerGuide['a']) =>
+    a.pieceId === b.pieceId &&
+    a.points.length === b.points.length &&
+    a.points.every((p, i) => dist(p, b.points[i]!) <= Number.EPSILON);
+  const current = new Map(fixture.layerGuides.map((g) => [g.id, g]));
+  for (const [key, row] of rows) {
+    const step = steps.get(key);
+    if (row.kind !== 'surface' || step === undefined || !row.side_b.length) continue;
+    const joins = row.side_b.flatMap((_, i) => {
+      const id = key + '-' + i;
+      const base = guides.find((g) => g.id === id),
+        guide = current.get(id);
+      if (
+        !base ||
+        !guide ||
+        guide.stations !== base.stations ||
+        !unchanged(base.a, guide.a) ||
+        !unchanged(base.b, guide.b)
+      )
+        return [];
+      const a = layerGuidePath(fixture, guide.a),
+        b = layerGuidePath(fixture, guide.b);
+      const points = surfaceStitchPoints(a, b, guide.stations);
+      if (!points) return [];
+      const path = pathOf(a, false)!,
+        mate = pathOf(b, false)!;
+      return [
+        {
+          id,
+          part: guide.a.pieceId,
+          host: guide.b.pieceId,
+          points,
+          aligned: translatedPath(path, mate, false) && !translatedPath(path, mate, true),
+        },
+      ];
+    });
+    if (joins.length !== row.side_b.length || !joins.some((j) => j.aligned)) continue;
+    // A single straight, unmarked edge has no unique starting end.
+    if (joins.length === 1 && !joins[0]!.points.hasCorner) continue;
+    const continuous = joins.slice(1).every((right, i) => {
+      const left = joins[i]!;
+      if (
+        left.host !== right.host ||
+        left.part === right.part ||
+        dist(left.points.b.at(-1)!, right.points.b[0]!) > PATIMPORT.snapMm
+      )
+        return false;
+      const matching = fixture.seams.filter((s) => {
+        if (
+          !rows.has(s.id) ||
+          (steps.get(s.id) ?? Infinity) >= step ||
+          s.zipper ||
+          s.sideATail?.length ||
+          s.sideBTail?.length
+        )
+          return false;
+        const [a, b] = s.sideA.pieceId === left.part ? [s.sideA, s.sideB] : [s.sideB, s.sideA];
+        if (a.pieceId !== left.part || b.pieceId !== right.part) return false;
+        const x = a.fitSewingSamples,
+          y = b.fitSewingSamples;
+        if (!x?.length || !y?.length) return false;
+        const reversed =
+          (Boolean(a.walkBackward) !== Boolean(b.walkBackward)) !== (s.direction === 'reversed');
+        return [0, -1].some(
+          (k) =>
+            dist(x.at(k)!, left.points.a.at(-1)!) <= PATIMPORT.snapMm &&
+            dist(y.at(reversed ? -1 - k : k)!, right.points.a[0]!) <= PATIMPORT.snapMm,
+        );
+      });
+      return matching.length === 1;
+    });
+    if (continuous) for (const j of joins) found.set(j.id, j.points);
+  }
+  return found;
+}
+
+// The interior guide count describes the number of intervals needed
+// for the imported pitch. Including both ends needs one more point.
+// Do this only on import, never borrowing a station from another row.
+export function sizeSurfaceGuides(fixture: ShirtFixture, guides: ShirtLayerGuide[]) {
+  if (!guides.length) return guides;
+  const stitches = registeredSurfaceStitches({ ...fixture, layerGuides: guides });
+  const result = guides.map((g) =>
+    stitches.has(g.id) && g.stations < maxGuideStations ? { ...g, stations: g.stations + 1 } : g,
+  );
+  return result.reduce((sum, g) => sum + g.stations, 0) <= maxGarmentGuideStations
+    ? result
+    : guides;
+}
+
+// These rows join an edge to the inside of a panel. They do not have
+// two selectable seam spans and are never candidates for an edge repair.
+export function surfaceStitchPlan(fixture: ShirtFixture) {
+  const { card, guides, unresolved } = fixture.sheetLayers ?? {};
+  if (!card) return [];
+  const pieces = new Set(fixture.pieces.map((p) => p.pieceId));
+  const active = new Map(
+    fixture.layerGuides
+      ?.filter((g) => pieces.has(g.a.pieceId) && pieces.has(g.b.pieceId))
+      .map((g) => [g.id, g]),
+  );
+  const exact = registeredSurfaceStitches({ ...fixture, layerGuides: [...active.values()] });
+  const review = card.seams.filter((r) => r.kind === 'surface' && r.status === 'confirmed');
+  return review
+    .map((row) => {
+      const key = row.seam_key;
+      const steps = card.operations
+        .filter((op) => op.seamKeys?.includes(key))
+        .map((op) => op.operationNumber);
+      const paths = row.side_b.flatMap((_, i) => {
+        const id = key + '-' + i;
+        const guide = active.get(id);
+        if (!guide || !guides?.some((g) => g.id === id)) return [];
+        const a = pathOf(layerGuidePath(fixture, guide.a), false);
+        const b = pathOf(layerGuidePath(fixture, guide.b), false);
+        if (!a || !b || a.total < 1 || b.total < 1) return [];
+        const pinned = exact.get(id);
+        const inset = (length: number) => (pinned ? 0 : length / (guide.stations + 1));
+        return [
+          {
+            id,
+            part: guide.a.pieceId,
+            host: guide.b.pieceId,
+            stations: guide.stations,
+            a: a.total,
+            b: b.total,
+            differenceMm: b.total - a.total,
+            differencePercent: (100 * (b.total - a.total)) / a.total,
+            insetA: inset(a.total),
+            insetB: inset(b.total),
+            corners: pinned?.hasCorner,
+          },
+        ];
+      });
+      const unavailable = !!unresolved?.surfaces.includes(key);
+      const missing = unavailable || !paths.length || paths.length !== row.side_b.length;
+      return { key, steps, paths, missing, unavailable };
+    })
+    .sort((a, b) => (a.steps[0] ?? Infinity) - (b.steps[0] ?? Infinity));
+}
+
 export function sheetSurfaceGuides(
   fixture: ShirtFixture,
   card: LayerCard,
@@ -313,7 +478,7 @@ export function sheetSurfaceGuides(
           name: 'surface seam',
           a: endpoint(panel, partPts),
           b: endpoint(piece, hostPts),
-          stations: Math.min(24, Math.max(2, Math.ceil(part.total / 14))),
+          stations: Math.min(maxGuideStations, Math.max(2, Math.ceil(part.total / 14))),
         };
       },
     );

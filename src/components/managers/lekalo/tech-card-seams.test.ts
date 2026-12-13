@@ -611,6 +611,10 @@ describe('editor joins and card seams', () => {
         }),
       ]),
     );
+    const foldOperation = operationSync.operations.find((operation) =>
+      (operation.foldKeys ?? []).includes('01HROUNDTRIPFOLD0000000000'),
+    );
+    expect(foldOperation?.zone).not.toBe('TECH_CARD_GARMENT_ZONE_OTHER');
 
     const cardWithFold = {
       ...importedCard,

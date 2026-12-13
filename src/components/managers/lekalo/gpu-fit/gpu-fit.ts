@@ -13,7 +13,7 @@ import {
 import type { SolverScene } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/library-input';
 import { openSeams } from './open-seams';
 import { piercedChords } from './pierced-chords';
-import { canResumeFolds, type FoldResume } from './fold-resume';
+import { foldStart, type FoldHistory } from './fold-resume';
 import { temporaryPlacement, type PieceHold } from '../piece-hold';
 import type { LayerPress } from '../iron';
 import { ironContacts, ironClearance, syncPressGaps } from './iron-contacts';
@@ -190,7 +190,7 @@ const point3 = (value: unknown): number[] | undefined =>
  */
 let lastFit: { scene: SolverScene; world: Float32Array; body: string } | undefined;
 type FoldCrossing = ReturnType<typeof crossedEdges>[number];
-let lastFoldRest: FoldResume<FoldCrossing> | undefined;
+let foldHistory: FoldHistory<FoldCrossing> | undefined;
 /** The last fit's rest as a cloth form (by quiet or by the frame limit), for the page to keep with its fitting. */
 let restForm: SavedClothForm | undefined;
 /** A form kept by an earlier page: the next Play with no fit in this page starts from it, once. */
@@ -682,9 +682,8 @@ async function run(
     !restored &&
     !parsed.pieceHolds &&
     !parsed.ironPresses?.length;
-  const resumed =
-    trial && canResumeFolds(lastFoldRest, lastFit, sceneNow, check) ? lastFoldRest : undefined;
-  lastFoldRest = undefined;
+  const resumed = trial ? foldStart(foldHistory, lastFit, sceneNow, check) : undefined;
+  foldHistory = undefined;
   const restGroups = resumed?.groups.slice() ?? [];
   const earlySweeps = trial && speed === 'trial' && !resumed;
   const seams = (parsed.seams ?? []).flatMap(({ pairs }) => pairs);
@@ -722,7 +721,11 @@ async function run(
   }
   const initialShaders =
     resumed && restGroups.length ? { ...shaders, vbd: settledContacts(shaders.vbd) } : shaders;
-  const surface = gripSurface(pack.indices, pack.masses, parsed.closures);
+  const surface = gripSurface(pack.indices, pack.masses, parsed.closures, {
+    panels: parsed.panels,
+    source: parsed.fabric?.sourcePanelVertices,
+    uv: pack.uv,
+  });
   let solver = await ClothSolver.create(device, pack, initialShaders, {
     grabs: surface.capacity,
     settings: {
@@ -1207,11 +1210,12 @@ async function run(
     !crossedEdges(localPositions(), pack.indices, parsed.panels, pack.layerPairs ?? [], fastenings)
       .length
   ) {
-    lastFoldRest = {
+    const current = {
       fit: lastFit!,
       groups: restGroups,
       edgeContact: !!solver.settings.edgeContact,
     };
+    foldHistory = { reference: resumed ?? current, current };
   }
   restForm = undefined;
   // the rest is kept however the run ended, marked by what ended it: the quiet test fires before
@@ -1323,7 +1327,7 @@ async function run(
       // a tugged cloth is not the rest the form holds
       if (active) {
         restForm = undefined;
-        lastFoldRest = undefined;
+        foldHistory = undefined;
       }
       // `resting` lets the screen settle until the cloth rests, not for a fixed few frames
       const resting = (await solver.checkRest()) === 'resting';

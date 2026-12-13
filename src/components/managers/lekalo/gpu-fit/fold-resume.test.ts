@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fitPackageMeshCheck } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/fit-package';
-import { canResumeFolds } from './fold-resume';
+import { canResumeFolds, foldStart } from './fold-resume';
 
 function state() {
   const scene = {
@@ -52,6 +52,65 @@ function state() {
 }
 
 describe('folded fit after a local contour edit', () => {
+  function edited() {
+    const { scene, previous: reference, next } = state();
+    const current = {
+      fit: { scene: next, world: new Float32Array(21).fill(0.02), body: 'same' },
+      groups: [...reference.groups, [{ outerVertex: 4, lowerTriangle: [3, 5, 6] }]],
+      edgeContact: true,
+    };
+    const history = { current, reference };
+    const live = { ...current.fit, world: current.fit.world.slice() };
+    const select = (target: typeof scene) =>
+      foldStart(history, live, target, fitPackageMeshCheck(next, target));
+    return { scene, history, live, select, next };
+  }
+  it('starts on the cold pose and keeps exactly its contact set', () => {
+    const { previous, latest, next, scene } = state();
+    expect(
+      foldStart(
+        { current: previous, reference: previous },
+        latest,
+        next,
+        fitPackageMeshCheck(scene, next),
+      ),
+    ).toBe(previous);
+    const { select, history, scene: original } = edited();
+    const target = structuredClone(original);
+    target.vertices[0]!.flat[1] = 0.0007;
+    expect(select(target)).toBe(history.reference);
+    expect(select(target)?.groups).toHaveLength(1);
+    expect(history.current.groups).toHaveLength(2);
+  });
+  it('accepts a true undo but not an unchanged layout', () => {
+    const { select, history, scene, next } = edited();
+    expect(select(structuredClone(scene))).toBe(history.reference);
+    expect(select(structuredClone(next))).toBeUndefined();
+  });
+  it('will not walk away from the reference through many tiny edits', () => {
+    const { select, next } = edited();
+    const target = structuredClone(next);
+    target.vertices[0]!.flat[1] += 0.001;
+    expect(select(target)).toBeUndefined();
+  });
+  it('checks both the latest contact set and stale live coordinates on undo', () => {
+    const { history, select, live, scene } = edited();
+    history.current.groups[1]![0]!.lowerTriangle[0] = 1;
+    expect(select(scene)).toBeUndefined();
+    history.current.groups[1]![0]!.lowerTriangle[0] = 3;
+    live.world[2] = 0.1;
+    expect(select(scene)).toBeUndefined();
+  });
+  it('refuses another mannequin or a new seam at the reference', () => {
+    const { history, select, scene, next } = edited();
+    history.reference = { ...history.reference, fit: { ...history.reference.fit, body: 'other' } };
+    expect(select(scene)).toBeUndefined();
+    history.reference.fit.body = 'same';
+    const target = structuredClone(next);
+    target.vertices[0]!.flat[1] = 0.0008;
+    history.reference.fit.scene.seams[0]!.pairs[0]![0] = 2;
+    expect(select(target)).toBeUndefined();
+  });
   it('accepts a small change on a single panel away from the held layers', () => {
     expect(state().permitted()).toBe(true);
   });

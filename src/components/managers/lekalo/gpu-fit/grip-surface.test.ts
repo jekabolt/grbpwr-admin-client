@@ -12,6 +12,38 @@ describe('cloth held around a material point', () => {
     expect([...edge.values()].reduce((a, b) => a + b, 0)).toBeCloseTo(1);
     expect(fabric.shares([1, 3, 2], [1, 0, 0]).get(3)).toBeCloseTo(2 / 5);
   });
+  it('preserves the area held on a refined piece and leaves other pieces alone', () => {
+    const strip = [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4];
+    const xy = [0, 0, 1, 0, 0, 1, 1, 1, 0, 2, 1, 2];
+    const areas = [1, 2, 3, 3, 2, 1];
+    const panels = [
+      { id: 'a', vertexStart: 0, vertexCount: 6 },
+      { id: 'b', vertexStart: 6, vertexCount: 6 },
+    ];
+    const a = { vertices: [0, 1, 2], weights: [1, 0, 0] };
+    const b = { vertices: [6, 7, 8], weights: [1, 0, 0] };
+    const mesh = (count: number, closed = false) =>
+      gripSurface(
+        [...strip, ...strip.map((v) => v + 6)],
+        [...areas, ...areas],
+        closed ? [{ a, b }] : [],
+        { uv: [...xy, ...xy], panels, source: { a: count, b: 6 } },
+      );
+    const grip = mesh(4);
+    const held = grip.shares(a.vertices, a.weights);
+    // Area of the first ring is 6. Refining 4 to 6 vertices needs
+    // 3 more units, so take 3/5 of the next ring, of area 3 + 2.
+    expect([...held.keys()]).toEqual([0, 1, 2, 3, 4]);
+    expect(held.get(0)).toBeCloseTo(1 / 9);
+    expect(held.get(3)).toBeCloseTo((3 * 3) / 5 / 9);
+    expect(held.get(4)).toBeCloseTo((2 * 3) / 5 / 9);
+    expect([...held.values()].reduce((s, w) => s + w, 0)).toBeCloseTo(1);
+    expect([...grip.shares(b.vertices, b.weights).keys()]).toEqual([6, 7, 8]);
+    expect(mesh(3).shares(a.vertices, a.weights).get(5)).toBeCloseTo(1 / 12);
+    const closed = mesh(4, true);
+    expect(closed.shares(a.vertices, a.weights)).toEqual(closed.shares(b.vertices, b.weights));
+    expect(closed.capacity).toBeGreaterThanOrEqual(closed.shares(a.vertices, a.weights).size);
+  });
   it('moves both sides of a closed attachment, without leaking to a nearby free ply', () => {
     const cap = { vertices: [0, 1, 2], weights: [1, 0, 0] };
     const eye = { vertices: [4, 5, 6], weights: [1, 0, 0] };

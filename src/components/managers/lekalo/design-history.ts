@@ -1,6 +1,37 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 type Revision = Readonly<{ undo: () => void; redo: () => void }>;
+
+type Writer<T> = (key: string, value: T) => void;
+
+// Keep the values and their storage key. Saving a writer created by the
+// workbench render itself would also retain the entire fit at that point.
+export function valueRevision<T>(
+  writer: { readonly current: Writer<T> },
+  key: string,
+  before: T,
+  after: T,
+): Revision {
+  return {
+    undo: () => writer.current(key, before),
+    redo: () => writer.current(key, after),
+  };
+}
+
+export function useValueHistory<T>(
+  record: (undo: () => void, redo: () => void) => void,
+  write: Writer<T>,
+) {
+  const writer = useRef(write);
+  useLayoutEffect(() => {
+    writer.current = write;
+  }, [write]);
+  return (key: string, before: T, after: T) => {
+    const revision = valueRevision(writer, key, before, after);
+    revision.redo();
+    record(revision.undo, revision.redo);
+  };
+}
 
 export function useShirtDesignHistory() {
   const [history, setHistory] = useState<{

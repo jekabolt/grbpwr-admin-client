@@ -1,12 +1,13 @@
-import { useRef, useState } from 'react';
-import { Button, Close, Input, Text } from 'ui';
+import { useMemo, useRef, useState } from 'react';
+import { Button, Close, EmptyCell, Input, Text } from 'ui';
 import { FitPatternIcon } from './finishing-review';
 import {
   CanvasBottomPanel,
   canvasPanelBodyClass,
   canvasPanelHeaderClass,
 } from './canvas-bottom-panel';
-import type { ShirtSeam } from './fixture';
+import type { ShirtFixture, ShirtSeam } from './fixture';
+import { surfaceStitchPlan } from './sheet-surfaces';
 import type { DraftMarkRepair, SleeveCapRepair, StitchLineChoice } from './seam-length-repairs';
 
 export type SeamRepairPreview =
@@ -48,6 +49,83 @@ function warningDelta(value: number, unit: SeamLengthUnit, limit: number) {
   return value < 0 ? `Below −${limit}${suffix}` : `Above +${limit}${suffix}`;
 }
 
+const surfaceMm = new Intl.NumberFormat('en', { maximumFractionDigits: 3 });
+
+function SurfaceLengthCheck({
+  fixture,
+  label,
+  unit,
+  limit,
+}: {
+  fixture: ShirtFixture;
+  label: (id: string) => string;
+  unit: SeamLengthUnit;
+  limit: number;
+}) {
+  const rows = useMemo(() => surfaceStitchPlan(fixture), [fixture]);
+  if (!rows.length) return null;
+  const paths = rows.flatMap((r) => r.paths);
+  const stations = paths.reduce((total, p) => total + p.stations, 0);
+  const outside = (p: (typeof paths)[number]) => sewingDifferenceOutsideTolerance(p, unit, limit);
+  const missing = rows.filter((r) => r.missing).length;
+  const over = paths.filter(outside).length;
+  return (
+    <details className='mb-2 border-b border-hairline' aria-label='Surface seams'>
+      <summary className='cursor-pointer py-1.5'>
+        <span className='font-semibold'>Surface seams</span>{' '}
+        <span className='ml-2 text-labelColor'>
+          {paths.length} {paths.length === 1 ? 'path' : 'paths'} · {stations} stitches
+        </span>
+        {missing > 0 && <span className='ml-2'>{missing} incomplete</span>}
+        {over > 0 && <span className='ml-2'>{over} outside tolerance</span>}
+      </summary>
+      <ul className='divide-y divide-hairline'>
+        {rows.map(({ key, steps, paths, missing, unavailable }) => (
+          <li key={key} className='py-1.5'>
+            <span className='font-medium'>
+              {steps.length ? 'Step ' + steps.join(', ') : 'No step assigned'}
+            </span>
+            {missing && (
+              <span className='ml-2'>{unavailable ? 'Path unavailable' : 'Missing from fit'}</span>
+            )}
+            {paths.map((p) => (
+              <div
+                key={p.id}
+                className='mt-1 grid gap-x-3 gap-y-0.5 tabular-nums @min-[42rem]/sewing:grid-cols-[1fr_auto_1fr]'
+              >
+                <span className='min-w-0 wrap-anywhere'>
+                  {label(p.part)} ↔ {label(p.host)}
+                </span>
+                <span>
+                  {surfaceMm.format(p.a)} ↔ {surfaceMm.format(p.b)} mm
+                </span>
+                <span className='text-labelColor @min-[42rem]/sewing:text-right'>
+                  {p.stations} stitches ·{' '}
+                  {p.insetA
+                    ? 'End insets ' + number(p.insetA) + ' ↔ ' + number(p.insetB) + ' mm'
+                    : p.corners
+                      ? 'Ends and turns stitched'
+                      : 'Ends stitched'}
+                </span>
+                {outside(p) && (
+                  <span className='col-span-full'>
+                    Outside tolerance ·{' '}
+                    {warningDelta(
+                      unit === 'mm' ? p.differenceMm : p.differencePercent,
+                      unit,
+                      limit,
+                    )}
+                  </span>
+                )}
+              </div>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function SeamLengthCheckIcon() {
   return (
     <svg
@@ -67,6 +145,7 @@ export function SeamLengthCheckIcon() {
 }
 
 export function SeamLengthCheckPanel({
+  fitAssembly,
   measured,
   unavailable,
   unverifiedPieces,
@@ -93,6 +172,7 @@ export function SeamLengthCheckPanel({
   sizeRange,
   onClose,
 }: {
+  fitAssembly: ShirtFixture;
   measured: readonly SeamLengthDiagnostic[];
   unavailable: readonly ShirtSeam[];
   unverifiedPieces: readonly string[];
@@ -253,6 +333,9 @@ export function SeamLengthCheckPanel({
             <p role={repairs.notice.error ? 'alert' : 'status'} className='mb-2'>
               {repairs.notice.message}
             </p>
+          )}
+          {valid && !active && !repairs.preview && (
+            <SurfaceLengthCheck fixture={fitAssembly} label={seamLabel} unit={unit} limit={limit} />
           )}
           {unverifiedPieces.length > 0 && (
             <p role='alert' className='mb-2'>
@@ -491,8 +574,13 @@ function NotchSectionDetails({
     notches!.opposite!.every((part) => !sewingDifferenceOutsideTolerance(part, unit, limit));
   const accept =
     !needsReview && Boolean(notches?.sections?.length) && !seam.notchSections && !seam.proportional;
-  const sideA = label(seam.sideA.pieceId);
-  const sideB = label(seam.sideB.pieceId);
+  const { positions } = entry;
+  const sideName = (id: string, extra = 0) => {
+    if (!extra) return label(id);
+    return positions ? extra + 1 + ' spans' : label(id) + ' +' + extra;
+  };
+  const sideA = sideName(seam.sideA.pieceId, seam.sideATail?.length);
+  const sideB = sideName(seam.sideB.pieceId, seam.sideBTail?.length);
   const details = [
     ...(notches?.sections?.map((part, i, sections) => ({
       ...part,
@@ -506,12 +594,16 @@ function NotchSectionDetails({
 
   return (
     <section aria-label='Stitch line measurements' className='grid gap-3'>
-      <p className='text-labelColor'>
-        {notches?.sections?.length
-          ? 'Stitch lines measured between matching notches.'
-          : 'Measured along the stitch lines.'}
-        {entry.ratio !== 1 && ' Compared with the planned length (' + number(entry.ratio) + '×).'}
-      </p>
+      {(!positions || Boolean(notches?.sections?.length) || entry.ratio !== 1) && (
+        <p className='text-labelColor'>
+          {notches?.sections?.length
+            ? positions
+              ? 'notches only'
+              : 'between notches'
+            : 'Measured along the stitch lines.'}
+          {entry.ratio !== 1 && ' Compared with the planned length (' + number(entry.ratio) + '×).'}
+        </p>
+      )}
       {notches?.message && (
         <p role='alert'>
           {notches.message}
@@ -574,6 +666,47 @@ function NotchSectionDetails({
           })}
         </tbody>
       </table>
+      {positions && (
+        <table
+          aria-label='Stitch positions'
+          className='w-full border-collapse text-left tabular-nums'
+        >
+          <thead className='border-y border-hairline text-labelColor'>
+            <tr>
+              <th scope='col' className='py-1 pr-2 font-medium'>
+                Stitch positions · mm from start
+              </th>
+              <th scope='col' className='px-1 text-right font-medium'>
+                A
+              </th>
+              <th scope='col' className='pl-1 text-right font-medium'>
+                B
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {positions.joins.map((join, i) => (
+              <tr key={i} className='border-b border-hairline'>
+                <th scope='row' className='py-1 pr-2 font-normal [overflow-wrap:anywhere]'>
+                  Join {join.side.toUpperCase()} · {label(join.from)} → {label(join.to)}
+                </th>
+                <td className='px-1 text-right'>{number(join.a)}</td>
+                <td className='pl-1 text-right'>{number(join.b)}</td>
+              </tr>
+            ))}
+            <tr className='bg-pageBg'>
+              <th scope='row' className='py-1 pr-2 font-normal'>
+                Notches
+              </th>
+              {[positions.a, positions.b].map((marks, i) => (
+                <td key={i} className={i ? 'pl-1 text-right' : 'px-1 text-right'}>
+                  {marks ? marks.map(number).join(' · ') || <EmptyCell /> : 'Check marks'}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      )}
       <p className='text-labelColor'>
         {entry.ratio === 1 && !notches?.sections?.some(({ easeMm }) => easeMm !== undefined)
           ? '+ means side B is longer. − means side A is longer.'

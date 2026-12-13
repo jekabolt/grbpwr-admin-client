@@ -791,7 +791,7 @@ import {
   type AllowanceScope,
 } from './seam-allowance-panel';
 import { ringStrictlyInside } from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
-import { useShirtDesignHistory } from './design-history';
+import { useShirtDesignHistory, useValueHistory } from './design-history';
 import {
   applyWorkspacePattern,
   assertPatternOutline,
@@ -6945,14 +6945,19 @@ function ShirtWorkbench({
     commitPieceEdits(next);
   }
 
-  function commitPieceEdits(next: typeof pieceEdits) {
-    recordChange(pieceEdits, next, (value) => {
-      localStorage.setItem(shirtPieceStorageKey(baseFixture), JSON.stringify(value));
+  const recordPieceEdits = useValueHistory<typeof pieceEdits>(
+    designHistory.record,
+    (key, value) => {
+      localStorage.setItem(key, JSON.stringify(value));
       discardFitting();
       setPieceEdits(value);
       setError(false);
       setMessage('');
-    });
+    },
+  );
+
+  function commitPieceEdits(next: typeof pieceEdits) {
+    recordPieceEdits(shirtPieceStorageKey(baseFixture), pieceEdits, next);
   }
 
   function changeFocusedPiece(changes: Partial<ShirtPieceEdit>) {
@@ -22086,6 +22091,7 @@ function ShirtWorkbench({
                     measured={seamLengths}
                     unavailable={unavailableSeamLengths}
                     warnings={seamLengthWarnings}
+                    fitAssembly={fitAssembly}
                     unverifiedPieces={unverifiedStitchPieces}
                     pieceLabels={patternToolLabels}
                     height={seamLengthPanelHeight}

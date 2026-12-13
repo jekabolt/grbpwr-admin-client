@@ -149,6 +149,48 @@ describe('sewing length check', () => {
     ).toBeUndefined();
   });
 
+  it('reads consecutive stitch joins in sewing order without inventing a notch match', () => {
+    const side = fixture.seams[0]!;
+    const part = (pieceId: string, length: number) => ({
+      ...side.sideB,
+      pieceId,
+      fitSewingSamples: [
+        { x: 100, y: 0 },
+        { x: 100, y: length },
+      ],
+    });
+    const seam = {
+      ...side,
+      stitchOn: 'sewing' as const,
+      proportional: true as const,
+      sideA: { ...side.sideA, fitSewingSamples: side.sideA.samples },
+      sideB: part('one', 60),
+      sideBTail: [part('two', 36), part('three', 24)],
+    };
+    const marked = applyShirtDrawnMarks({ ...fixture, seams: [seam] }, [
+      {
+        id: 'm',
+        pieceId: 'front',
+        mode: 'notch',
+        points: [],
+        edges: ['front:cut:1', 'front:cut:2'],
+        edgeFraction: 0.2,
+      },
+    ]);
+    const before = pairShirtPatternSeam(marked, seam, 1);
+    const row = seamLengthDiagnostics(marked).measured[0]!;
+    expect(row.positions).toEqual({
+      a: [20],
+      b: [],
+      joins: [
+        { side: 'b', from: 'three', to: 'two', a: 20, b: 24 },
+        { side: 'b', from: 'two', to: 'one', a: 50, b: 60 },
+      ],
+    });
+    expect(row.notches?.message).toBeTruthy();
+    expect(pairShirtPatternSeam(marked, seam, 1)).toEqual(before);
+  });
+
   it('uses the existing sewing lengths and excludes the exact tolerance', () => {
     const { measured: result } = seamLengthDiagnostics(fixture);
     expect(result).toHaveLength(1);

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { pairSewingPaths, sewingPathStops, type PairedSewingPaths, type SavedSewingSide } from './pair-sewing-paths';
+import {
+  pairSewingPaths,
+  sewingNotchDistances,
+  sewingPathStops,
+  type PairedSewingPaths,
+  type SavedSewingSide,
+} from './pair-sewing-paths';
 
 const point = (x: number, y = 0) => ({ x, y });
 const line = (pieceId: string, a: number, b: number, y = 0) => ({
@@ -29,6 +35,24 @@ const metric = (result: ReturnType<typeof matched>) => {
     (values.lengthsM[0] + values.lengthsM[1]) / 2,
   );
 };
+
+test('reads marks at both ends of a join without relaxing the notch order for sewing', () => {
+  const b = {
+    spans: [line('first', 0, 60), line('second', 130, 170)],
+    notches: [
+      { spanIndex: 0, point: point(10) },
+      { spanIndex: 0, point: point(60) },
+      { spanIndex: 1, point: point(130) },
+    ],
+  };
+  assert.deepEqual(sewingNotchDistances('b', b, true), [40, 40, 90]);
+  assert.deepEqual(sewingNotchDistances('b', b, false), [10, 60, 60]);
+  assert.equal(
+    sewingNotchDistances('a', { ...b, notches: [{ spanIndex: 2, point: point(0) }] }, false),
+    undefined,
+  );
+  hasCode(pairSewingPaths({ a: side('a', 0, 100), b, direction: 'reversed' }), 'notch-order');
+});
 
 test('maps the saved cut spans to authored interior and anchors asymmetric notch stations', () => {
   const a = {
@@ -146,6 +170,12 @@ test('a matching notch at a piece junction creates one stop', () => {
   const b = { ...side('B', 0, 100), notches: [{ spanIndex: 0, point: point(37.5) }] };
   const { pairs } = matched(pairSewingPaths({ a, b }));
   assert.equal(pairs.filter((row) => row.notch).length, 2);
-  assert.deepEqual(sewingPathStops(pairs).map((i) => [pairs[i]!.a.arcMm, pairs[i]!.b.arcMm]),
-    [[0, 0], [30, 37.5], [80, 100]]);
+  assert.deepEqual(
+    sewingPathStops(pairs).map((i) => [pairs[i]!.a.arcMm, pairs[i]!.b.arcMm]),
+    [
+      [0, 0],
+      [30, 37.5],
+      [80, 100],
+    ],
+  );
 });
