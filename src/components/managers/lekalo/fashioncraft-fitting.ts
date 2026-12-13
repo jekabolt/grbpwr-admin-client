@@ -69,6 +69,11 @@ import type { NetChartPoint } from './net-chart';
 import type { AssemblySeam, WeldActivation } from './net-assembly-weld';
 import { shirtStitchingContour } from './sewing';
 import { prepareShirtFitMap } from './fit-map-data';
+import {
+  sendFashionCraftBrowserCommands,
+  setFashionCraftBrowserPaused,
+  startFashionCraftBrowserFit,
+} from './fashioncraft-browser-transport';
 
 export const SHIRT_FITTING_ENGINES = {
   fashioncraft: { label: 'FashionCraft', wireName: 'fashioncraft-vbd-ogc' },
@@ -336,21 +341,6 @@ function parseRecord(line: string): StreamRecord {
   return record as StreamRecord;
 }
 
-async function localFailure(response: Response, fallback: string): Promise<Error> {
-  const detail = (await response.text()).trim();
-  if (response.headers.get('content-type')?.includes('application/json')) {
-    try {
-      const { message } = parseRecord(detail);
-      if (typeof message === 'string' && message.trim())
-        return new Error(message.trim().slice(0, 420));
-    } catch {
-      // The response code remains useful when the worker or transport returned malformed JSON.
-    }
-    return new Error(fallback);
-  }
-  return new Error(detail.slice(0, 420) || fallback);
-}
-
 function prepareNetArtwork(
   fixture: ShirtFixture,
   request: FashionCraftInput,
@@ -475,7 +465,6 @@ function createClothGrab({
   pick: (ray: Ray) => (NonNullable<ReturnType<typeof pickClothPoint>> & { sourceTarget?: Point3 }) | null;
   onFailure: (error: Error) => void;
 }>) {
-  const endpoint = new URL('./fashioncraft/grab', window.location.href);
   let held:
     | {
         plane: Plane;
@@ -538,22 +527,11 @@ function createClothGrab({
         onFailure(new Error('The local fitting runner did not acknowledge the cloth movement.'));
     }, 30_000);
 
-    void fetch(endpoint, {
-      method: 'POST',
-      mode: 'same-origin',
-      credentials: 'omit',
-      redirect: 'error',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, commands: [{ ...command, requestId: pending.requestId }] }),
+    void sendFashionCraftBrowserCommands(
+      sessionId,
+      [{ ...command, requestId: pending.requestId }],
       signal,
-    })
-      .then(async (response) => {
-        if (response.status !== 204)
-          throw await localFailure(
-            response,
-            `The local fitting runner could not move the cloth (${response.status}).`,
-          );
-      })
+    )
       .catch((reason: unknown) => {
         if (inFlight !== pending || signal.aborted) return;
         onFailure(reason instanceof Error ? reason : new Error(String(reason)));
@@ -812,7 +790,7 @@ type RequestOptions = Readonly<{
   onInteractionError?: (message: string) => void;
 }>;
 
-export const SHIRT_NATIVE_FITTING_AVAILABLE = false;
+export const SHIRT_NATIVE_FITTING_AVAILABLE = true;
 
 export async function playLocalShirtFitting(
   fixture: ShirtFixture,
@@ -822,7 +800,7 @@ export async function playLocalShirtFitting(
   onFrame: (cloth: ShirtClothFrame, status: string) => void,
   options: RequestOptions,
 ) {
-  if (!SHIRT_NATIVE_FITTING_AVAILABLE) throw new Error('3D unavailable');
+  if (options.engine !== 'fashioncraft') throw new Error('Seamstress unavailable');
   signal.throwIfAborted();
   const engine = SHIRT_FITTING_ENGINES[options.engine];
   const displayedBody = projectCurrentModelDisplayedTriangleBodyInputV1(input);
@@ -1326,18 +1304,11 @@ export async function playLocalShirtFitting(
     if (!isCurrent()) throw bodyChangedError;
 
     const upperPlacketReturn =
-      useBackStart && hasFinishedBack && authoredCollar && options.formPlacket && options.engine !== 'seamstress'
+      useBackStart && hasFinishedBack && authoredCollar && options.formPlacket
         ? prepareDraftMUpperPlacketReturn(request, [...closedButtons])
         : undefined;
-    const fitUrl = new URL('./fashioncraft/fit?interactive=1', window.location.href);
-    if (options.engine === 'seamstress') fitUrl.searchParams.set('solver', options.engine);
-    const response = await fetch(fitUrl, {
-      method: 'POST',
-      mode: 'same-origin',
-      credentials: 'omit',
-      redirect: 'error',
-      headers: { Accept: 'application/x-ndjson', 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const response = startFashionCraftBrowserFit(
+      {
         ...scene,
         zipperRails: nativeRails.map(({ group, id, operation, pairs }) => ({ group, id, operation, pairs })),
         options: {
@@ -1364,21 +1335,12 @@ export async function playLocalShirtFitting(
         panels: options.materialId
           ? request.panels.map((panel) => ({ ...panel, material: options.materialId }))
           : request.panels,
-      }),
-      signal: requestSignal,
-    });
-    if (!response.ok)
-      throw await localFailure(
-        response,
-        `Local ${engine.label} request failed (${response.status}).`,
-      );
-    if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson'))
-      throw new Error(`The local ${engine.label} runner did not return a frame stream.`);
+      },
+      requestSignal,
+    );
 
     reader = response.body.getReader();
-    const sessionId = response.headers.get('X-Lekalo-Fitting-Session');
-    if (!sessionId)
-      throw new Error(`The local ${engine.label} runner did not open a drag session.`);
+    const { sessionId } = response;
     const vertexCount = request.vertices.length;
     let latestIndexed: Float32Array | undefined;
     let latestDisplay: Float32Array | undefined;
@@ -1414,17 +1376,9 @@ export async function playLocalShirtFitting(
     const frozenPieces = new Set<string>();
     const frozenDisplay = new Map<string, Float32Array>();
     let liveZipContact = false;
-    const nativePlayback = response.headers.get('X-Lekalo-Fitting-Playback') === '1';
-    const playbackUrl = new URL('./fashioncraft/playback', window.location.href);
-    const setNativePaused = async (paused: boolean) => {
-      const result = await fetch(playbackUrl, {
-        method: 'POST', mode: 'same-origin', credentials: 'omit', redirect: 'error',
-        signal: requestSignal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, paused }),
-      });
-      if (result.status !== 204) throw await localFailure(result, 'Fitting playback is unavailable.');
-    };
+    const nativePlayback = true;
+    const setNativePaused = (paused: boolean) =>
+      setFashionCraftBrowserPaused(sessionId, paused, requestSignal);
     let requestedPause = false;
     let nativePaused = false;
     let nativeCommand = Promise.resolve();

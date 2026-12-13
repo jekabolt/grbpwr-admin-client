@@ -14243,8 +14243,17 @@ function ShirtWorkbench({
   );
 }
 
-async function loadShirtSampleFiles(_signal?: AbortSignal): Promise<PatternSourceFiles> {
-  throw new Error('Sample unavailable');
+async function loadShirtSampleFiles(signal?: AbortSignal): Promise<PatternSourceFiles> {
+  const base = import.meta.env.BASE_URL.endsWith('/')
+    ? import.meta.env.BASE_URL
+    : `${import.meta.env.BASE_URL}/`;
+  const sample = (name: string) =>
+    new URL(`${base}lekalo/sample/${name}`, window.location.href).href;
+  const dxf = await fetch(sample('allsizes-l-m-s-xl-xs.dxf'), { signal });
+  if (!dxf.ok) throw new Error('Sample DXF unavailable');
+  return {
+    file: new File([await dxf.blob()], 'allsizes-l-m-s-xl-xs.dxf'),
+  };
 }
 
 type LoadedWorkbench = Readonly<{

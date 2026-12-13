@@ -1,0 +1,15 @@
+[package]
+name = "lekalo-fashioncraft"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fashioncraft = { git = "https://github.com/opopina/fashioncraft.git", rev = "c887aff0a2c466b3915298526c13c6a0b0a9ab26", default-features = false }
+glam = "0.34.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
