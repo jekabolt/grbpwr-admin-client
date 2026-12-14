@@ -1,5 +1,6 @@
 import { pathOf, pointAt } from 'lib/grade-map/geom';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
+import { sameRunLen } from 'lib/seams/resolve';
 import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
 import type { ShirtFixture, ShirtPoint, ShirtSide } from './fixture';
 import { pairSeamChain, seamChains, type ChainStation } from './seam-chain';
@@ -7,6 +8,8 @@ import { layerGuidePath } from './layer-guides';
 import { assemblyMounts } from './sheet-units';
 import { sheetIronMarks } from './sheet-press';
 import { sheetStitches } from './sheet-plies';
+import { registeredSurfaceStitches } from './sheet-surfaces';
+import { translatedPath } from './sheet-patch';
 import { effectiveSkippedSeams, readSkippedSeamIds } from './fitting-operations';
 
 type Panel = ShirtFixture['pieces'][number];
@@ -233,12 +236,18 @@ function aboveJoin(
   if (!faces.has(true) || !faces.has(false)) return;
   let bottom = Infinity,
     top = -Infinity;
+  const span = () => ({ left: Infinity, right: -Infinity });
+  const strip = span(),
+    panels = span();
   for (const s of [...band, ...base]) {
     const pose = poses.get(s.pieceId);
     const center = fixture.pieces.find((p) => p.pieceId === s.pieceId)?.sourceCenterMm;
     if (!pose || !center) return;
     for (const p of s.fitSewingSamples ?? s.samples) {
-      const { y } = rotated({ x: (p.x - center.x) / 1000, y: (p.y - center.y) / 1000 }, pose);
+      const { x, y } = rotated({ x: (p.x - center.x) / 1000, y: (p.y - center.y) / 1000 }, pose);
+      const extent = onBand(s) ? strip : panels;
+      extent.left = Math.min(extent.left, x + pose.x);
+      extent.right = Math.max(extent.right, x + pose.x);
       if (onBand(s)) {
         if (y >= 0) return;
         bottom = Math.min(bottom, pose.y + y);
@@ -248,7 +257,119 @@ function aboveJoin(
       }
     }
   }
-  if (Number.isFinite(top - bottom)) return Math.max(0, top - bottom);
+  if (!Number.isFinite(top - bottom)) return;
+  // Centre the whole span across the two faces. Preserve the same
+  // clearance at the lower edge as between adjacent panels.
+  return {
+    x: (panels.left + panels.right - strip.left - strip.right) / 2,
+    y: Math.max(0, top - bottom + 2 * SELF_GAP),
+  };
+}
+
+// The corner of two sections of the same pocket opening is also the
+// end of a seam in the shell. Use it as the pivot on both panels.
+// registeredSurfaceStitches checks the earlier seam and its direction.
+function registerJunctions(f: ShirtFixture, poses: Map<string, Pose>, direct: ReadonlySet<string>) {
+  const { guides, pocketMounts, card } = f.sheetLayers!;
+  if (!guides?.length || !pocketMounts?.length || !card) return;
+  const exact = registeredSurfaceStitches({ ...f, layerGuides: f.layerGuides ?? guides });
+  const centers = new Map(f.pieces.map((p) => [p.pieceId, p.sourceCenterMm]));
+  const shell = (id: string) => f.patternSlots?.get(id) === PURPOSE.main;
+  const bag = (id: string) => f.patternSlots?.get(id) === PURPOSE.pocketing;
+  const joined = (x: string, y: string) => {
+    const matches = f.seams.filter(
+      (s) =>
+        !s.sideATail?.length &&
+        !s.sideBTail?.length &&
+        ((s.sideA.pieceId === x && s.sideB.pieceId === y) ||
+          (s.sideA.pieceId === y && s.sideB.pieceId === x)),
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const path = (points: readonly ShirtPoint[], piece: string, frame: Pose, reverse: boolean) => {
+    const c = centers.get(piece)!;
+    const pts = points.map((p) => rotated({ x: p.x - c.x, y: p.y - c.y }, frame));
+    return pathOf(reverse ? pts.reverse() : pts, false);
+  };
+  for (const { part, host } of pocketMounts) {
+    if (!bag(part) || !bag(host) || !joined(part, host)) continue;
+    const base = pocketMounts.find((m) => m.part === host)?.host;
+    const target = poses.get(part);
+    if (!target || !base || !shell(base) || !joined(host, base)) continue;
+    const rows = guides.filter((g) => g.b.pieceId === part);
+    if (rows.length !== 2) continue;
+    const seam = card.seams.find(
+      (s) =>
+        s.kind === 'surface' &&
+        s.side_b.length === 2 &&
+        rows.every((g) => g.id === s.seam_key + '-0' || g.id === s.seam_key + '-1'),
+    );
+    if (!seam) continue;
+    const updates = rows.map((g) => {
+      const pair = exact.get(g.id);
+      const id = g.a.pieceId,
+        pose = poses.get(id);
+      if (
+        !pair ||
+        !pose ||
+        pose.back !== target.back ||
+        direct.has(id) ||
+        f.layerByPiece?.has(id) ||
+        !shell(id) ||
+        guides.some((other) => other !== g && (other.a.pieceId === id || other.b.pieceId === id))
+      )
+        return;
+      const start = g.id === seam.seam_key + '-0' ? -1 : 0;
+      const end = start === -1 ? 0 : -1;
+      const angleOf = (path: readonly ShirtPoint[], frame: Pose) => {
+        const a = path.at(start)!,
+          b = path.at(end)!;
+        const v = rotated({ x: b.x - a.x, y: b.y - a.y }, frame);
+        return Math.atan2(v.y, v.x);
+      };
+      const turn = pose.angle + angleOf(pair.b, target) - angleOf(pair.a, pose);
+      const aligned = { ...pose, angle: Math.atan2(Math.sin(turn), Math.cos(turn)) };
+      const a = path(pair.a, id, aligned, start !== 0),
+        b = path(pair.b, part, target, start !== 0);
+      if (!a || !b || !translatedPath(a, b, false)) return;
+      return {
+        id,
+        pose: {
+          ...aligned,
+          x: target.x + (b.pts[0]!.x - a.pts[0]!.x) / 1000,
+          y: target.y + (b.pts[0]!.y - a.pts[0]!.y) / 1000,
+        },
+      };
+    });
+    const [first, second] = updates;
+    if (!first || !second) continue;
+    // The opening alone cannot justify pulling the far end of the
+    // earlier seam apart. Require both the joint and the full run.
+    const previous = joined(first.id, second.id);
+    if (!previous) continue;
+    const run = (s: ShirtSide, flip: boolean) => {
+      const pose = s.pieceId === first.id ? first.pose : second.pose;
+      const arc = path(
+        s.fitSewingSamples ?? s.samples,
+        s.pieceId,
+        pose,
+        Boolean(s.walkBackward) !== flip,
+      );
+      if (!arc) return;
+      return { arc, x: pose.x * 1000 + arc.pts[0]!.x, y: pose.y * 1000 + arc.pts[0]!.y };
+    };
+    const a = run(previous.sideA, false),
+      b = run(previous.sideB, previous.direction === 'reversed');
+    if (
+      !a ||
+      !b ||
+      !sameRunLen(Math.hypot(a.x - b.x, a.y - b.y), 0) ||
+      !translatedPath(a.arc, b.arc, false)
+    )
+      continue;
+    poses.set(first.id, first.pose);
+    poses.set(second.id, second.pose);
+  }
 }
 
 export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
@@ -276,6 +397,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
       mirrored: mirrored !== mount.flip,
     });
   }
+  registerJunctions(joining, poses, arrangement.direct);
   const hints = fixture.sheetLayers?.card?.mounts ?? [];
   const depth = (back: boolean) =>
     Math.max(0, ...hints.filter((h) => h.back === back).map((h) => h.depth));
@@ -306,9 +428,9 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
           stacks.filter((s) => s.upper === id || s.lower === id).length !== 1,
       )
     ) {
-      const rise = aboveJoin(joining, poses, upper, lower);
-      if (rise !== undefined) {
-        const placed = { ...origin, y: origin.y + rise };
+      const offset = aboveJoin(joining, poses, upper, lower);
+      if (offset) {
+        const placed = { ...origin, x: origin.x + offset.x, y: origin.y + offset.y };
         poses.set(upper, placed);
         poses.set(lower, placed);
         doubled.set(upper, lower);

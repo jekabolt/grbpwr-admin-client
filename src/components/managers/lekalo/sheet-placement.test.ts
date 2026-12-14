@@ -164,10 +164,98 @@ it('keeps a doubled band above its joining paths and reserves adjacent planes', 
   const actual = placeSheetPanels(f);
   const [lower, front, back, upper] = actual.pieces.map((p) => p.positionM);
   expect(lower!.slice(0, 2)).toEqual(upper!.slice(0, 2));
-  expect(upper![1] - 0.03).toBeCloseTo(Math.max(front![1] + 0.04, back![1] + 0.025));
+  expect(upper![1] - 0.03).toBeCloseTo(
+    Math.max(front![1] + 0.04, back![1] + 0.025) + 2 * SELF_GAP,
+    6,
+  );
   expect(upper![2] - lower![2]).toBeCloseTo(2 * SELF_GAP);
   expect(front![2]).toBeLessThan(lower![2]);
   expect(placeSheetPanels(band(false)).pieces[0]!.positionM[1]).toBeLessThan(lower![1]);
   vi.stubGlobal('localStorage', { getItem: () => '["bottom"]' });
   expect(placeSheetPanels(f).pieces[0]!.positionM[1]).toBe(0);
+});
+
+function junction(twist = false) {
+  const panel = (pieceId: string) => ({ ...sample().pieces[0]!, pieceId });
+  const pieces = ['base', 'wall', 'bag', 'p', 'q'].map(panel);
+  const pt = (x: number, y: number) => ({ x, y });
+  const edge = (pieceId: string, x: number) => {
+    const samples = [pt(x, 0), pt(x, 20)];
+    return { pieceId, fitSewingSamples: samples, samples, lengthMm: 20 };
+  };
+  const seam = (id: string, a: string, b: string) => ({
+    id,
+    direction: 'same',
+    sideA: edge(a, 50),
+    sideB: edge(b, 10),
+  });
+  const raw = [seam('opening', 'base', 'wall'), seam('curve', 'wall', 'bag'), seam('s', 'p', 'q')];
+  const guides = [
+    {
+      id: 'group-0',
+      stations: 5,
+      a: { pieceId: 'p', points: [pt(0, 0), pt(0.5, 0)] },
+      b: { pieceId: 'bag', points: [pt(0, 0.1), pt(0.5, 0.1)] },
+    },
+    {
+      id: 'group-1',
+      stations: 5,
+      a: { pieceId: 'q', points: [pt(0.1, 0), twist ? pt(0.1, 0.5) : pt(0.6, 0)] },
+      b: { pieceId: 'bag', points: [pt(0.5, 0.1), pt(1, 0.1)] },
+    },
+  ];
+  const card = {
+    mounts: [{ lineKey: 'base', x: 0, height: 1, angle: 0, back: false, depth: 0.3 }],
+    operations: [
+      { operationNumber: 1, seamKeys: ['s'] },
+      { operationNumber: 2, seamKeys: ['group'] },
+    ],
+    seams: [
+      { seam_key: 's', status: 'confirmed', kind: 'edge' },
+      { seam_key: 'group', status: 'confirmed', kind: 'surface', side_b: [{}, {}] },
+    ],
+  };
+  const mount = (part: string, host: string) => ({
+    part,
+    host,
+    angle: 0,
+    flip: false,
+    offset: pt(0, 0),
+  });
+  return {
+    ...sample(),
+    seams: raw,
+    pieces,
+    tableProjection: { pieces },
+    layerGuides: guides,
+    patternSlots: new Map(
+      pieces.map(({ pieceId: id }) => [
+        id,
+        ['wall', 'bag'].includes(id) ? PURPOSE.pocketing : PURPOSE.main,
+      ]),
+    ),
+    sheetLayers: {
+      card,
+      guides,
+      lineByPiece: new Map(pieces.map((p) => [p.pieceId, p.pieceId])),
+      pocketMounts: [mount('wall', 'base'), mount('bag', 'wall')],
+    },
+  } as unknown as ShirtFixture;
+}
+
+it('registers both sections at the shared stitch only while the pocket and earlier seam agree', () => {
+  vi.stubGlobal('localStorage', { getItem: () => null });
+  const f = junction();
+  const [, , bag, p, q] = placeSheetPanels(f).pieces;
+  expect(p!.positionM[0]).toBeCloseTo(bag!.positionM[0], 6);
+  expect(q!.positionM[0]).toBeCloseTo(bag!.positionM[0] + 0.04, 6);
+  expect(p!.positionM[1]).toBeCloseTo(bag!.positionM[1] + 0.01, 6);
+  expect(q!.positionM[1]).toBeCloseTo(p!.positionM[1], 6);
+  const twisted = junction(true);
+  const manual = { ...twisted, layerByPiece: new Map([['q', 2]]) };
+  expect(placeSheetPanels(twisted).pieces).toEqual(placeSheetPanels(manual).pieces);
+  vi.stubGlobal('localStorage', { getItem: () => '["s"]' });
+  expect(placeSheetPanels(f).pieces).toEqual(
+    placeSheetPanels({ ...f, layerByPiece: manual.layerByPiece }).pieces,
+  );
 });
