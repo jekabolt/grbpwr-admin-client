@@ -1,11 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { fittingOptions, fittingSearch, guardedFittingGrid } from './fitting-search';
+import {
+  fittingOptions,
+  fittingSearch,
+  guardedFittingGrid,
+  parallelFittingGrid,
+} from './fitting-search';
 import { orderedContacts, sewingContacts } from './pre-fold-contacts';
 import { DEFAULT_SETTINGS } from './vendor/cloth-gpu/src/solver.js';
 import selfcontact from './vendor/cloth-gpu/shaders/selfcontact.wgsl?raw';
 import step from './vendor/cloth-gpu/shaders/step.wgsl?raw';
 
 describe('fitting contact search', () => {
+  it('reserves one range per cell, keeps ordered ties and falls back on a clipped search', () => {
+    const standard = guardedFittingGrid(orderedContacts(selfcontact));
+    const s = parallelFittingGrid(standard);
+    expect(s).toContain('@workgroup_size(64)\nfn grid_reserve(');
+    expect(s).not.toContain('fn grid_scan(');
+    expect(s).not.toContain('find.cells+h+1u');
+    expect(s).toContain('atomicStore(&grid[2u*find.cells],0u)');
+    expect(s).toContain('atomicAdd(&grid[2u*find.cells],n)');
+    expect(s).toContain('atomicLoad(&grid[2u*find.cells+1u+h])');
+    expect(s).toContain('if used<SELF_CANDIDATES {candidates[v*SELF_CANDIDATES+used]=NONE;}');
+    expect(s).toContain('best[k-1u]==d && which[k-1u]>t');
+    expect(s).toContain('if k>0u && which[k-1u]==t {continue;}');
+    expect(s).toContain('if !indexed && (is_near(');
+    expect(s).toContain('atomicOr(&grid[3u*find.cells+1u+find.cap],0x80000000u)');
+    expect(() => parallelFittingGrid(orderedContacts(selfcontact))).toThrow();
+    expect(() => parallelFittingGrid(guardedFittingGrid(selfcontact))).toThrow();
+    expect(() => parallelFittingGrid(s)).toThrow();
+    expect(() => parallelFittingGrid(standard.replace('t==NONE', 'false'))).toThrow();
+  });
   it('keeps reference iterations on resume even when both technical options are requested', () => {
     const options = (key: string) => fittingOptions(new URLSearchParams(key));
     const both = '&fitGrid=local&fitPrep=shared';

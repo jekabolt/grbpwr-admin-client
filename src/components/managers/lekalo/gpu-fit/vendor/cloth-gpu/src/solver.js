@@ -138,6 +138,9 @@ export class ClothSolver {
     this.origin = pack.origin;
     this.settings = { ...DEFAULT_SETTINGS, ...pack.settings, ...options.settings };
     this.steps = 0;
+    // The alternate shader reserves independent ranges, one thread per cell.
+    // Select its entry point and dispatch width together at construction.
+    this.parallelGrid = Boolean(options.parallelGrid);
     this.grabCapacity = options.grabs ?? 4; // slots kept in the tail so a grab never rebuilds buffers
     this.grabs = new Map();
   }
@@ -225,7 +228,7 @@ export class ClothSolver {
     );
     this.motion = empty('motion', 32, S | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
     this.order = buffer('order', pack.order, S);
-    this.probes = empty('probes', n * 64, S | GPUBufferUsage.COPY_SRC);
+    this.probes = empty('probes', n * 64, S | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
     this.start = empty('start', n * 16, S | GPUBufferUsage.COPY_DST);
     this.velocity = empty(
       'velocity',
@@ -411,7 +414,7 @@ export class ClothSolver {
       pipeline(step, stepLayout, 'recentre'),
       pipeline(step, stepLayout, 'settle'),
     ]);
-    // Build the interactive sweep only when the stationary fit is grabbed.
+    // Build the rest sweep on demand for a grip or an eligible local edit.
     // Play keeps its original shader module and pipelines.
     this.buildRestSweep = async (transform) => {
       const shader = await module(
@@ -439,7 +442,7 @@ export class ClothSolver {
         'scatter',
         'grid_clear',
         'grid_count',
-        'grid_scan',
+        this.parallelGrid ? 'grid_reserve' : 'grid_scan',
         'grid_fill',
         'grid_gather',
       ].map((name) => pipeline(selfShader, findLayout, name)),
@@ -626,10 +629,15 @@ export class ClothSolver {
 
   /** Record the stationary load once, before the first grip term. The
    * grip shader uses the second n slots of the diagnostic buffer. */
-  async rememberRest(transform) {
+  async rememberRest(transform, reference) {
     if (this.grabs.size || this.restSweep) throw Error('Expected unheld cloth at rest.');
     const { device } = this;
     const { record, iterate } = await this.buildRestSweep(transform);
+    if (reference) {
+      this.writeRestGradient(reference);
+      this.restSweep = iterate;
+      return;
+    }
     const encoder = device.createCommandEncoder();
     encoder.clearBuffer(this.velocity);
     const pass = encoder.beginComputePass();
@@ -640,6 +648,12 @@ export class ClothSolver {
     pass.end();
     device.queue.submit([encoder.finish()]);
     this.restSweep = iterate;
+  }
+
+  /** A later grip must record the new pose, after any support rebuild. */
+  forgetRest() {
+    if (this.grabs.size) throw Error('Cannot replace the load during a grip.');
+    this.restSweep = undefined;
   }
 
   #begin(pass) {
@@ -661,7 +675,7 @@ export class ClothSolver {
         pass.setPipeline(this.gridCount);
         pass.dispatchWorkgroups(Math.ceil(this.selfTriangles / 64));
         pass.setPipeline(this.gridScan);
-        pass.dispatchWorkgroups(1);
+        pass.dispatchWorkgroups(this.parallelGrid ? Math.ceil(this.gridCells / 64) : 1);
         pass.setPipeline(this.gridFill);
         pass.dispatchWorkgroups(Math.ceil(this.selfTriangles / 64));
         pass.setPipeline(this.gridGather);
@@ -1129,6 +1143,41 @@ export class ClothSolver {
     for (let i = 0; i < this.n; i++)
       for (let a = 0; a < 3; a++) world[3 * i + a] = local[4 * i + a] + this.origin[a];
     return world;
+  }
+
+  /**
+   * Measure the stationary load of an accepted pose before editing its material.
+   * Keep the original contacts and gravity, remove residual velocity. A single
+   * read copies a vec4f (gradient xyz, energy w) per vertex, never the field.
+   */
+  async readRestGradient() {
+    const { quietSteps, dt } = this.settings;
+    if (this.state !== 'resting' || !(this.quietRun >= quietSteps / (60 * dt)) || this.restSweep)
+      throw Error('Expected unheld cloth after a full quiet window.');
+    const encoder = this.device.createCommandEncoder();
+    encoder.clearBuffer(this.velocity);
+    const pass = encoder.beginComputePass();
+    this.#begin(pass);
+    pass.setPipeline(this.probe);
+    pass.setBindGroup(0, this.vbdBind, [0]);
+    pass.dispatchWorkgroups(this.n);
+    pass.end();
+    const load = await this.#read(this.probes, this.n * 16, encoder);
+    if (!load.every(Number.isFinite)) throw Error('Non-finite rest gradient.');
+    return load;
+  }
+
+  /** Slot 0 is also the contact snapshot. Reserve slot 1 for the prior load. */
+  writeRestGradient(load) {
+    if (
+      this.grabs.size ||
+      this.restSweep ||
+      !(load instanceof Float32Array) ||
+      load.length !== 4 * this.n ||
+      !load.every(Number.isFinite)
+    )
+      throw Error('Invalid rest gradient for this solver.');
+    this.device.queue.writeBuffer(this.probes, this.n * 16, load);
   }
 
   /** What `begin` prepares for the next step (targets, balls), without running the step. */

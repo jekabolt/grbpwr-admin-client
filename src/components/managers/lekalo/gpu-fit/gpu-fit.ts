@@ -44,6 +44,7 @@ import { closureClearance, sewingPath, stagedStitches, type SewingTack } from '.
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import {
   crossedEdges,
+  crossedPlies,
   hingeSupports,
   supportCrossings,
   prepareShirt,
@@ -59,7 +60,12 @@ import { clothFormShapeProblem, type SavedClothForm } from '../form-shape';
 import { layerInputFromScene, layerOrder, type LayerScene } from '../layer-order';
 import { loadPackage } from './vendor/cloth-gpu/src/package.js';
 import { gripSurface } from './grip-surface';
-import { fittingOptions, fittingSearch, guardedFittingGrid } from './fitting-search';
+import {
+  fittingOptions,
+  fittingSearch,
+  guardedFittingGrid,
+  parallelFittingGrid,
+} from './fitting-search';
 import { denseFittingMesh } from '../fitting-mesh';
 import { fastSettling, freeFoldTips } from './fast-settling';
 import { AFTER_RELEASE, ClothSolver } from './vendor/cloth-gpu/src/solver.js';
@@ -792,6 +798,16 @@ async function run(
       shaders.selfcontact = crossingSides(shaders.selfcontact, group, seams);
   }
   if (localSearch) shaders.selfcontact = guardedFittingGrid(shaders.selfcontact);
+  const parallelGrid = !!(
+    profile &&
+    localSearch &&
+    (shoulder || resumed?.restGradient) &&
+    query.get('fitCells') === 'parallel'
+  );
+  if (parallelGrid) {
+    shaders.selfcontact = parallelFittingGrid(shaders.selfcontact);
+    console.info('[gpufit] parallel cell ranges');
+  }
   const tips =
     earlySweeps &&
     localSearch &&
@@ -821,6 +837,7 @@ async function run(
   });
   let solver = await ClothSolver.create(device, pack, initialShaders, {
     sweepMask: shoulder?.mask,
+    parallelGrid,
     grabs: surface.capacity,
     settings: {
       ...(pack.settings ?? {}),
@@ -940,6 +957,14 @@ async function run(
     for (let i = 0; i < n; i++)
       for (let k = 0; k < 3; k++) live[4 * i + k] = resumed.fit.world[3 * i + k]! - pack.origin[k];
     device.queue.writeBuffer(solver.positionBuffer, 0, live);
+  }
+  // Remove only a component already present before this contour edit.
+  // Measuring the load on the edited cut would also cancel the edit itself.
+  let referenceGradient = profile ? resumed?.restGradient : undefined;
+  if (referenceGradient) {
+    await solver.rememberRest(restSweep, referenceGradient);
+    if (session.ended) return;
+    console.info('[gpufit] resumed with the cold rest gradient');
   }
   let world = await solver.readWorld();
   // `gpuframes` caps the fit for checks on a slow (software) adapter.
@@ -1130,6 +1155,24 @@ async function run(
         console.info(`[gpufit] collar edge contacts: ${rim.length}`);
         beforeRim = closedRim = undefined;
       }
+      if (!reach && !drapeMasses && !contacts.length) {
+        const plies = crossedPlies(
+          local,
+          pack.indices,
+          parsed.panels,
+          pack.layerPairs ?? [],
+          sewnLayers,
+          seams,
+        );
+        if (plies.length) {
+          keepContactSides = true;
+          console.info(`[gpufit] sewn layer crossings: ${plies.length}`);
+          // Several incident edges can all appear reversed around
+          // one pierced corner. Correct its remembered side first.
+          const corners = plies.filter((p) => 'side' in p && !supported.has(p.key));
+          contacts.push(...(corners.length ? corners : plies));
+        }
+      }
       if (!reach && !drapeMasses && !contacts.length && thicknessMm) {
         const touching = hingeSupports(local, pack.terms, parsed.panels, (panel) =>
           panelThicknessMm(panel, parsed.options, thicknessMm),
@@ -1184,7 +1227,7 @@ async function run(
         vbd: settledContacts(shaders.vbd),
         selfcontact: nextShader,
       },
-      { grabs: surface.capacity, settings: { ...solver.settings, selfStart: 'now' } },
+      { parallelGrid, grabs: surface.capacity, settings: { ...solver.settings, selfStart: 'now' } },
     );
     if (session.ended) return false;
     if (uncap.length) {
@@ -1193,6 +1236,10 @@ async function run(
     }
     device.queue.writeBuffer(next.positionBuffer, 0, local);
     if (keepContactSides) next.inheritContactSides(solver);
+    if (referenceGradient && !reach) {
+      await next.rememberRest(restSweep, referenceGradient);
+      if (session.ended) return false;
+    }
     solver.dispose();
     solver = next;
     tips?.bind(solver);
@@ -1201,7 +1248,8 @@ async function run(
   };
   let drapeMasses = measured && !resumed ? new Float32Array(measured) : undefined;
   let pending = parsed.ironPresses;
-  const checkCrossings = ordered && fastenings.length > 0;
+  const checkCrossings =
+    ordered && (fastenings.length > 0 || sewnLayers.some((r) => r.source === 'set' && !r.turned));
   const spent = { gpu: 0, read: 0, emit: 0, encode: 0, pause: 0, rest: 0 };
   const spentLine = (frames: number) =>
     `per frame: wall ${((performance.now() - t0) / frames).toFixed(1)} ms, gpu wait ${(spent.gpu / frames).toFixed(1)}, read back ${(spent.read / frames).toFixed(1)}, to screen ${(spent.emit / frames).toFixed(1)}, encode ${(spent.encode / frames).toFixed(1)}, pause check ${(spent.pause / frames).toFixed(1)}, rest check ${(spent.rest / frames).toFixed(1)}`;
@@ -1437,6 +1485,11 @@ async function run(
     }
   }
   if (session.ended) return;
+  if (referenceGradient) {
+    // The first grip must record the new pose, including any new edge supports.
+    solver.forgetRest();
+    referenceGradient = undefined;
+  }
   tips?.verify(solver);
   if (delayed?.pending !== undefined)
     throw Error('Incomplete layer stitching after operation ' + delayed.pending);
@@ -1482,10 +1535,13 @@ async function run(
     !crossedEdges(localPositions(), pack.indices, parsed.panels, pack.layerPairs ?? [], fastenings)
       .length
   ) {
+    const restGradient = shoulder ? await solver.readRestGradient() : undefined;
+    if (session.ended) return;
     const current = {
       fit: lastFit!,
       groups: restGroups,
       edgeContact: !!solver.settings.edgeContact,
+      ...(restGradient ? { restGradient } : {}),
     };
     foldHistory = { reference: resumed ?? current, current };
   }

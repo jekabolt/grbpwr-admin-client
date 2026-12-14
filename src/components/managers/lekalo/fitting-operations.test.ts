@@ -1,4 +1,6 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
+import * as plies from './sheet-plies';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { readShirtDraftProject } from './draft-project';
 import { initialFashionCraftPlacements, prepareFashionCraftInput } from './fashioncraft-input';
@@ -60,6 +62,46 @@ beforeAll(async () => {
       b: side('back', 1, 2),
     },
   ]);
+});
+
+describe('derived notch stations for fitting', () => {
+  function sample() {
+    const seam = fixture.seams.find((s) => s.id === 'bottom')!;
+    const pattern = pairShirtPatternSeam(fixture, seam, 10);
+    if (pattern.status !== 'matched') throw Error(pattern.message);
+    return { ...seam, notchPlan: { spacingMm: 10, pattern } };
+  }
+
+  it('uses the verified stations only on the matching ordered sewing path', () => {
+    const seam = sample();
+    const planned = seam.notchPlan.pattern;
+    expect(pairShirtPatternSeam(fixture, seam, 10)).toBe(planned);
+    expect(pairShirtPatternSeam(fixture, seam, 20)).not.toBe(planned);
+    expect(pairShirtPatternSeam(fixture, seam, 10, 'sewing', false)).not.toBe(planned);
+    expect(pairShirtPatternSeam(fixture, seam, 10, 'cut')).not.toBe(planned);
+    const foldPly = { ...planned };
+    expect(pairShirtPatternSeam(fixture, { ...seam, foldPly }, 10)).toBe(foldPly);
+  });
+
+  it('keeps new station assignments with the same seam count without modifying the draft', () => {
+    const input = {
+      ...fixture,
+      sheetLayers: { lineByPiece: new Map(), fabrics: new Map(), fusing: [] },
+    };
+    const seam = sample();
+    const active = input.seams.map((s) => (s.id === seam.id ? seam : s));
+    const stitches = vi.spyOn(plies, 'sheetStitches');
+    try {
+      stitches.mockReturnValueOnce([...input.seams]).mockReturnValueOnce(active);
+      expect(fittingAssembly(input, new Set())).toBe(input);
+      const fit = fittingAssembly(input, new Set());
+      expect(fit.seams).toHaveLength(input.seams.length);
+      expect(fit.seams.find((s) => s.id === seam.id)).toBe(seam);
+      expect(input.seams.find((s) => s.id === seam.id)?.notchPlan).toBeUndefined();
+    } finally {
+      stitches.mockRestore();
+    }
+  });
 });
 
 describe('temporarily skipped fitting operations', () => {

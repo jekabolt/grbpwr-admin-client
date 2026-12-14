@@ -190,7 +190,8 @@ export function seamForNotchReview(seam: ShirtSeam): ShirtSeam {
     seam.proportional &&
     seam.stitchOn === 'sewing' &&
     seamChains(seam).every((chain) => chain.every((side) => side.fitSewingSamples?.length));
-  return { ...seam, proportional: exact ? undefined : seam.proportional, notchSections: true };
+  const { notchPlan: _fit, ...editable } = seam;
+  return { ...editable, proportional: exact ? undefined : seam.proportional, notchSections: true };
 }
 
 function resolveShirtSeamReview(fixture: ShirtFixture, seam: ShirtSeam, sewingContourOnly = false) {

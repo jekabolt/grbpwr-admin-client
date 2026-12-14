@@ -1,4 +1,5 @@
 import { minimumNotchSectionMm } from './seam-span';
+import { seamSpacingMm } from './folded-seam';
 import { plannedSectionEase } from './seam-pressing';
 import type { ShirtFixture, ShirtSeam } from './fixture';
 import {
@@ -344,6 +345,55 @@ export type SeamLengthDiagnostic = Measurement & {
   combined?: Measurement;
   ends?: EndMark[];
 };
+
+// The section comparison walks from notch to notch. A proportional
+// join may instead pass between two stitches at a different station.
+// Read the active plan, in sewing order, before mesh welding or draping.
+export function notchLandings(fit: ShirtFixture, row: SeamLengthDiagnostic) {
+  const sections = row.notches?.sections;
+  if (!row.seam.proportional || row.passes || !sections || sections.length < 2) return;
+  const seam = fit.seams.find((s) => s.id === row.seam.id);
+  if (
+    !seam?.proportional ||
+    seam.stitchOn !== 'sewing' ||
+    seam.zipper ||
+    seam.foldPly ||
+    seam.joinedPlyOf ||
+    seam.intervalOf ||
+    seam.direction !== row.seam.direction
+  )
+    return;
+  const plan = pairShirtPatternSeam(fit, seam, seamSpacingMm);
+  if (plan.status !== 'matched') return;
+  const { pairs } = plan;
+  const first = pairs[0],
+    last = pairs.at(-1);
+  if (
+    !first ||
+    !last ||
+    first.a.arcMm !== 0 ||
+    first.b.arcMm !== 0 ||
+    Math.abs(last.a.arcMm - row.a) > 1e-6 ||
+    Math.abs(last.b.arcMm - row.b) > 1e-6
+  )
+    return;
+  const readings = [];
+  let a = 0,
+    b = 0,
+    i = 1;
+  for (const part of sections.slice(0, -1)) {
+    a += part.a;
+    b += part.b;
+    while (i < pairs.length && pairs[i]!.a.arcMm < a) i++;
+    const p = pairs[i - 1],
+      q = pairs[i];
+    if (!p || !q || !(q.a.arcMm > p.a.arcMm)) return;
+    const t = (a - p.a.arcMm) / (q.a.arcMm - p.a.arcMm);
+    const onB = p.b.arcMm + t * (q.b.arcMm - p.b.arcMm);
+    readings.push({ a, b, onB, offset: onB - b });
+  }
+  return readings;
+}
 
 type EndMark = { run: number; end: 'start' | 'end'; a: number; b: number };
 

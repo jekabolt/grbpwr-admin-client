@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
 import type { ShirtFixture } from './fixture';
-import { placeSheetPanels } from './sheet-placement';
+import { placeSheetPanels, separateBackUnits, staggerPocketPlanes } from './sheet-placement';
 
 function sample() {
   const pieces = ['a', 'b'].map((pieceId) => ({
@@ -37,6 +37,128 @@ function sample() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('keeps both pocket walls at the same depths relative to each host in either order', () => {
+  for (const reversed of [true, false]) {
+    const units = new Map([
+      ['a', ['a', 'c', 'e', 'i', 'g']],
+      ['b', ['b', 'd', 'f', 'h', 'j']],
+    ]);
+    const planes = new Map(
+      ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].map((id, i) => [
+        id,
+        { index: [2, 3, 1, 1, 0, 0, 4, 4, 5, 5][i]! },
+      ]),
+    );
+    staggerPocketPlanes(planes, reversed ? new Map([...units].reverse()) : units);
+    expect([...planes.values()].map((q) => q.index)).toEqual([
+      2, 2.5, 1, 1.5, 0, 0.5, 3, 3.5, 4, 4.5,
+    ]);
+    const once = structuredClone(planes);
+    staggerPocketPlanes(planes, units);
+    expect(planes).toEqual(once);
+  }
+});
+
+it('leaves separately placed or missing inner walls alone', () => {
+  const units = new Map([
+    ['a', ['a', 'c', 'e']],
+    ['b', ['b', 'd', 'f']],
+  ]);
+  const planes = new Map(
+    ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => [id, { index: [2, 3, 1, 2, 0, 1][i]! }]),
+  );
+  const before = structuredClone(planes);
+  staggerPocketPlanes(planes, units);
+  expect(planes).toEqual(before);
+  planes.set('d', { index: 1 });
+  planes.set('f', { index: 0 });
+  planes.delete('e');
+  const missing = structuredClone(planes);
+  staggerPocketPlanes(planes, units);
+  expect(planes).toEqual(missing);
+});
+
+function fourCorners(offset = 0) {
+  const tips = new Map([
+    ['a', 160],
+    ['b', -160],
+    ['c', -120],
+    ['d', 120],
+  ]);
+  const side = (pieceId: string, end: number, reverse = false, dx = 0) => {
+    const fitSewingSamples = [
+      { x: tips.get(pieceId)! + dx, y: 0 },
+      { x: 0, y: end },
+    ];
+    if (reverse) fitSewingSamples.reverse();
+    return { pieceId, fitSewingSamples };
+  };
+  const seams = [
+    { sideA: side('a', 20), sideB: side('b', 20, true), direction: 'reversed' },
+    { sideA: side('c', 10), sideB: side('d', 10) },
+    { sideA: { ...side('a', -10, true, offset), walkBackward: true }, sideB: side('c', -10) },
+    { sideA: side('b', -20), sideB: side('d', -20) },
+  ];
+  const poses = new Map(
+    ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => [
+      id,
+      {
+        x: i % 2 ? -0.1 : 0.1,
+        y: 1,
+        angle: 0,
+        back: id !== 'c' && id !== 'd',
+      },
+    ]),
+  );
+  const pieces = [...poses.keys()].map((pieceId) => ({ pieceId, sourceCenterMm: { x: 0, y: 0 } }));
+  const units = new Map([
+    ['a', ['a', 'e']],
+    ['b', ['b', 'f']],
+  ]);
+  const direct = new Set(tips.keys());
+  const fixture = { pieces, seams } as unknown as ShirtFixture;
+  return { fixture, poses, direct, units, seams };
+}
+
+it('moves the registered back assemblies together before allocating overlapping planes', () => {
+  for (const delta of [0, Number.EPSILON * 160]) {
+    const { fixture, poses, direct, units } = fourCorners(delta);
+    const before = structuredClone(poses);
+    expect(separateBackUnits(fixture, poses, direct, units)).toBe(true);
+    for (const [id, pose] of poses) {
+      const expected = before.get(id)!;
+      if (expected.back) expected.x *= 1.2;
+      expect(pose.x).toBeCloseTo(expected.x, 12);
+      expect({ ...pose, x: expected.x }).toEqual(expected);
+    }
+  }
+});
+
+it('leaves an incomplete, ambiguous or manually arranged junction in its existing position', () => {
+  for (const kind of [
+    'offset',
+    'missing',
+    'duplicate',
+    'layout',
+    'layers',
+    'unattached',
+    'overlap',
+    'flipped',
+  ]) {
+    const { fixture, poses, direct, units, seams } = fourCorners(kind === 'offset' ? 0.01 : 0);
+    if (kind === 'missing') seams.pop();
+    if (kind === 'duplicate') seams.push(seams[0]!);
+    if (kind === 'layout') Object.assign(fixture, { panelLayout: {} });
+    if (kind === 'layers') Object.assign(fixture, { layerByPiece: new Map([['a', 1]]) });
+    if (kind === 'unattached') units.get('a')!.pop();
+    if (kind === 'overlap') units.get('a')!.push('e');
+    if (kind === 'flipped') Object.assign(seams[0]!, { direction: 'same' });
+    const before = structuredClone(poses);
+    expect(separateBackUnits(fixture, poses, direct, units)).toBe(false);
+    expect(poses, kind).toEqual(before);
+  }
+});
 
 it('keeps the deferred seam editable without using it to position fabric', () => {
   vi.stubGlobal('localStorage', { getItem: () => null });
@@ -124,6 +246,60 @@ it('keeps the previous order for ambiguous, edited or deferred pocket joins', ()
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify([id]) });
     const deferred = depth(f);
     expect(deferred.a).toBeLessThan(deferred.b);
+  }
+});
+
+function crowdedOpening(condition: 'clear' | 'blocked' | 'unknown') {
+  const f = pocket(true);
+  const added = ['u', 'v'];
+  const ids = ['b', ...added, 'a', 'c', 'd'];
+  const pieces = ids.map((pieceId) => {
+    const low = pieceId === 'v' && condition === 'clear' ? 80 : 10;
+    const vertices = [
+      [10, low],
+      [90, low],
+      [90, low + 10],
+      [10, low + 10],
+    ].map(([x, y]) => ({ pointMm: { x, y } }));
+    const contours =
+      pieceId === 'v' && condition === 'unknown'
+        ? []
+        : [{ role: 'sewing-boundary', closed: true, vertices }];
+    return { ...f.pieces[0]!, pieceId, pieceLineKey: pieceId, contours };
+  });
+  const mounts = f.sheetLayers.card.mounts;
+  return {
+    ...f,
+    pieces,
+    pieceFeatures: new Map(),
+    projection: { ...f.projection, pieces },
+    tableProjection: { ...f.tableProjection, pieces },
+    patternSlots: new Map(ids.map((id) => [id, f.patternSlots.get(id) ?? PURPOSE.pocketing])),
+    sheetLayers: {
+      ...f.sheetLayers,
+      lineByPiece: new Map(ids.map((id) => [id, id])),
+      card: {
+        ...f.sheetLayers.card,
+        mounts: [...mounts, ...added.map((lineKey) => ({ ...mounts[0], lineKey }))],
+      },
+    },
+  } as unknown as ShirtFixture;
+}
+
+it('balances the opening only across free space between the actual sewing outlines', () => {
+  vi.stubGlobal('localStorage', { getItem: () => null });
+  const f = crowdedOpening('clear');
+  const clear = depth(f);
+  expect(clear.a - clear.b).toBeCloseTo(clear.c - clear.a, 12);
+  for (const other of [
+    crowdedOpening('blocked'),
+    crowdedOpening('unknown'),
+    { ...f, layerByPiece: new Map([['c', 1]]) },
+  ]) {
+    const held = depth(other);
+    expect(held.c).toBe(clear.c);
+    expect(held.b).toBe(clear.b);
+    expect(held.a - held.b).toBeGreaterThan(held.c - held.a);
   }
 });
 

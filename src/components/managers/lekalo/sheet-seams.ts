@@ -24,6 +24,7 @@ import { walkSheetSeams, type RunEnds } from './sheet-walk';
 import { sheetStacks } from './sheet-press';
 import { assemblyMounts } from './sheet-units';
 import { orientUnitJoins } from './sheet-joins';
+import { sheetNotchPlans } from './sheet-plies';
 import { pocketEdges, pairPocketMounts, type GradePanel, type PocketMount } from './sheet-pockets';
 
 // A confirmed operation may reuse an earlier edge intentionally.
@@ -325,6 +326,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     seams: assembled.seams,
     sheetLayers: {
       ...sheets,
+      notchPlans: sheetNotchPlans(assembled),
       guides,
       folds: folds.marks,
       verified: runs.verified,

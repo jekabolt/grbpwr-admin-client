@@ -82,6 +82,17 @@ describe('folded fit after a local contour edit', () => {
     expect(select(target)?.groups).toHaveLength(1);
     expect(history.current.groups).toHaveLength(2);
   });
+  it('keeps only the reference gradient through undo and rejects a corrupt snapshot', () => {
+    const { select, history, scene } = edited();
+    const load = new Float32Array(4 * scene.vertices.length).fill(1);
+    Object.assign(history.reference, { restGradient: load });
+    Object.assign(history.current, { restGradient: load.slice().fill(2) });
+    expect(select(scene)?.restGradient).toBe(load);
+    load[0] = NaN;
+    expect(select(scene)).toBeUndefined();
+    Object.assign(history.reference, { restGradient: load.slice(1) });
+    expect(select(scene)).toBeUndefined();
+  });
   it('accepts a true undo but not an unchanged layout', () => {
     const { select, history, scene, next } = edited();
     expect(select(structuredClone(scene))).toBe(history.reference);

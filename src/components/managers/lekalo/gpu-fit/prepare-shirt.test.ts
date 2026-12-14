@@ -6,6 +6,7 @@ import {
   contactPressure,
   prepareShirt,
   crossedEdges,
+  crossedPlies,
   hingeSupports,
   supportCrossings,
 } from './prepare-shirt';
@@ -200,6 +201,36 @@ it('separates pierced edges only with a known closure order and a surface crossi
   expect(new Float32Array(added.terms)[start + 8]).toBeCloseTo(0.001, 7);
   for (const i of [0, 1, 2]) positions[4 * i + 2] = 1;
   expect(find()).toEqual([]);
+});
+
+it('separates ordered sewn plies only away from their common stitches', () => {
+  const { positions, indices } = pack();
+  positions.set([-2, 0, -1, 0, 2, 0, 1, 0, 0, 3, 0, 0, -1, -1, 0, 0, 1, -1, 0, 0, 0, 1, 0, 0]);
+  const layers = [
+    { outerVertex: 0, lowerTriangle: [3, 4, 5], side: 1 },
+    { outerVertex: 3, lowerTriangle: [0, 1, 2], side: -1 },
+  ];
+  const pair = { over: 'one', under: 'two', by: 'sewn-layers', source: 'set' } as const;
+  const find = (list: Parameters<typeof crossedPlies>[4], seams: [number, number][] = []) =>
+    crossedPlies(positions, indices, panels, layers, list, seams);
+  const hits = find([pair]);
+  expect(hits.length).toBeGreaterThan(0);
+  expect(
+    find(
+      [pair],
+      [
+        [0, 6],
+        [6, 3],
+      ],
+    ),
+  ).toEqual(hits);
+  expect(find([pair], [[0, 3]])).toEqual([]);
+  expect(find([pair], [[3, 0]])).toEqual([]);
+  expect(find([{ ...pair, turned: { over: 'two', under: 'one', fold: 'turn' } }])).toEqual([]);
+  expect(find([{ ...pair, source: 'derived' }])).toEqual([]);
+  expect(find([{ ...pair, by: 'closure' }])).toEqual([]);
+  expect(find([])).toEqual([]);
+  expect(crossedPlies(positions, indices, panels, layers.slice(1), [pair], [])).toEqual([]);
 });
 
 it('guards only facing edge interiors within reach and preserves their settled gap', () => {

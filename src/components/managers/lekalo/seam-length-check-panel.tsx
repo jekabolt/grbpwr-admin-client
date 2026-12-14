@@ -33,6 +33,7 @@ export type SeamLengthRepairs = {
 };
 import {
   hasNotchWarning,
+  notchLandings,
   repeatedSeamSpans,
   sheetEdgeDistances,
   sewingDifferenceOutsideTolerance,
@@ -134,9 +135,7 @@ function FoldStitches({
           </>
         ) : (
           <span className='text-error'>
-            {pair.status === 'missing'
-              ? 'Fold not in fit'
-              : 'Check fold · stitches not verified'}
+            {pair.status === 'missing' ? 'Fold not in fit' : 'Check fold · stitches not verified'}
           </span>
         )}
       </div>
@@ -811,6 +810,7 @@ export function SeamLengthCheckPanel({
                 label={seamLabel}
                 limit={limit}
                 unit={unit}
+                fit={fitAssembly}
                 onMatch={onMatchNotches}
                 onWalk={onWalk}
               />
@@ -895,6 +895,60 @@ function UnpairedNotches({ entry }: { entry: SeamLengthDiagnostic }) {
   );
 }
 
+function NotchLandings({ readings }: { readings: NonNullable<ReturnType<typeof notchLandings>> }) {
+  const maximum = Math.max(...readings.map((r) => Math.abs(r.offset)));
+  const mm = (value: number) => (value < 0.005 ? '< 0.01' : number(value));
+  return (
+    <details className='min-w-0 tabular-nums'>
+      <summary className='cursor-pointer py-1'>
+        Notch alignment · {mm(maximum)} mm max offset
+      </summary>
+      <p className='my-1 text-labelColor'>
+        Distances from the start in mm. Follow each A notch across the planned stitches to B.
+      </p>
+      <table aria-label='Notch alignment' className='w-full border-collapse text-right'>
+        <thead className='border-y border-hairline text-labelColor'>
+          <tr>
+            <th scope='col' className='py-1 text-left font-medium'>
+              No.
+            </th>
+            <th scope='col' className='font-medium'>
+              A notch
+            </th>
+            <th scope='col' className='font-medium'>
+              B notch
+            </th>
+            <th scope='col' className='font-medium'>
+              A on B
+            </th>
+            <th scope='col' className='font-medium'>
+              Offset
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {readings.map(({ a, b, onB, offset }, i) => (
+            <tr key={i} className='border-b border-hairline'>
+              <th scope='row' className='py-1 text-left font-normal'>
+                {i + 1}
+              </th>
+              <td>{number(a)}</td>
+              <td>{number(b)}</td>
+              <td>{number(onB)}</td>
+              <td>
+                {Math.abs(offset) < 0.005
+                  ? mm(Math.abs(offset))
+                  : (offset < 0 ? '−' : '+') + number(Math.abs(offset))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className='mt-1 text-labelColor'>− before the B notch · + past it</p>
+    </details>
+  );
+}
+
 function NotchSectionDetails({
   entry,
   label,
@@ -902,7 +956,9 @@ function NotchSectionDetails({
   unit,
   onMatch,
   onWalk,
+  fit,
 }: {
+  fit?: ShirtFixture;
   entry: SeamLengthDiagnostic;
   label: (id: string) => string;
   limit: number;
@@ -911,6 +967,8 @@ function NotchSectionDetails({
   onWalk: (seam: ShirtSeam) => void;
 }) {
   const { seam, notches } = entry;
+  const landings = useMemo(() => fit && notchLandings(fit, entry), [entry, fit]);
+  const aligned = landings && fit?.seams.some((s) => s.id === seam.id && s.notchPlan);
   const needsReview = hasNotchWarning(entry, unit, limit);
   const reverse =
     needsReview &&
@@ -939,14 +997,18 @@ function NotchSectionDetails({
   return (
     <section
       aria-label='Stitch line measurements'
-      className={positions && !positions.joins.length ? 'grid gap-1.5' : 'grid gap-3'}
+      className={landings || (positions && !positions.joins.length) ? 'grid gap-1.5' : 'grid gap-3'}
     >
       {(!positions || Boolean(notches?.sections?.length) || entry.ratio !== 1) && (
         <p className='text-labelColor'>
           {notches?.sections?.length
-            ? positions
-              ? 'notches only'
-              : 'between notches'
+            ? aligned
+              ? 'notches aligned'
+              : landings
+                ? 'marks in order'
+                : positions
+                  ? 'notches only'
+                  : 'between notches'
             : 'Measured along the stitch lines.'}
           {entry.ratio !== 1 && ' Compared with the planned length (' + number(entry.ratio) + '×).'}
         </p>
@@ -961,15 +1023,18 @@ function NotchSectionDetails({
       {!seam.joinedPlyOf &&
         !seam.intervalOf &&
         ((notches?.sections?.length ?? 0) > 1 || seam.sectionEase?.length) && (
-          <Button
-            type='button'
-            size='xs'
-            variant='secondary'
-            className='justify-self-start normal-case!'
-            onClick={() => onWalk(seam)}
-          >
-            Walk seam
-          </Button>
+          <div className='flex flex-wrap items-start gap-x-3 gap-y-1'>
+            <Button
+              type='button'
+              size='xs'
+              variant='secondary'
+              className='normal-case!'
+              onClick={() => onWalk(seam)}
+            >
+              Walk seam
+            </Button>
+            {landings && <NotchLandings readings={landings} />}
+          </div>
         )}
       <table
         aria-label={'Stitch lengths for ' + seam.name}
@@ -997,7 +1062,10 @@ function NotchSectionDetails({
             const delta = unit === 'mm' ? part.differenceMm : part.differencePercent;
             return (
               <tr key={part.label} className='border-b border-hairline last:bg-pageBg'>
-                <th scope='row' className='py-2 pr-2 font-normal'>
+                <th
+                  scope='row'
+                  className={landings ? 'py-1 pr-2 font-normal' : 'py-2 pr-2 font-normal'}
+                >
                   {part.label}
                 </th>
                 <td className='whitespace-nowrap px-1 text-right'>{number(part.a)} mm</td>

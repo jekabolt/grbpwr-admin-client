@@ -11,6 +11,7 @@ export function tableStitches(fixture: ShirtFixture, fit: Pick<ShirtFixture, 'se
   // Keep the editable path first so its guide indices stay stable.
   for (const [id, { parent, extra }] of foldedStitchEdges(fit)) groups.set(id, [parent, extra]);
   for (const seam of fit.seams) {
+    if (seam.notchPlan) groups.set(seam.id, [seam]);
     const source = seam.intervalOf ?? seam.joinedPlyOf;
     if (!source) continue;
     const paths = groups.get(source) ?? [];

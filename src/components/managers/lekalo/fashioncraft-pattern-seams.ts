@@ -271,6 +271,8 @@ export function pairShirtPatternSeam(
   useOrderedNotches = true,
 ) {
   if (stitchOn === 'sewing' && seam.foldPly) return seam.foldPly;
+  if (stitchOn === 'sewing' && useOrderedNotches && seam.notchPlan?.spacingMm === spacingMm)
+    return seam.notchPlan.pattern;
   const ordinary = savedShirtPatternSeam(fixture, seam, stitchOn);
   if (!seam.proportional && stitchOn === 'sewing') {
     const { operations, addedMarks } = shirtMNotchMigrations({

@@ -13,6 +13,8 @@ export type FoldResume<T extends Crossing> = {
   fit: Fit;
   groups: T[][];
   edgeContact: boolean;
+  // Only the accepted cold pose owns a load. An edit never becomes its own prior.
+  restGradient?: Float32Array;
 };
 export type FoldHistory<T extends Crossing> = {
   reference: FoldResume<T>;
@@ -62,6 +64,8 @@ export function foldStart<T extends Crossing>(
 ): FoldResume<T> | undefined {
   if (!history || !canResumeFolds(history.current, latest, next, check)) return;
   const { reference, current } = history;
+  const load = reference.restGradient;
+  if (load && (load.length !== 4 * next.vertices.length || !load.every(Number.isFinite))) return;
   if (current === reference) return reference;
   if (reference.fit.body !== current.fit.body) return;
   const from = reference.fit.scene;

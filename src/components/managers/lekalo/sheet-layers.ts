@@ -198,6 +198,7 @@ export type SheetEdgeSection = { run: string; length: number; from: number; to: 
 export type SheetLayers = Readonly<{
   card?: LayerCard;
   verified?: ReadonlySet<string>;
+  notchPlans?: ReturnType<typeof import('./sheet-plies').sheetNotchPlans>;
   edgeSections?: ReadonlyMap<readonly ShirtPoint[], SheetEdgeSection>;
   lineByPiece: ReadonlyMap<string, string>;
   fabrics: ReadonlyMap<PatternSlotKey, SheetFabric>;

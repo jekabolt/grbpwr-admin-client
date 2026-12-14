@@ -122,6 +122,11 @@ export type ShirtSeam = Readonly<{
   /** Derived for fitting only. Each station follows the original join on the folded edge. */
   foldPly?: Extract<import('./pair-sewing-paths').PairedSewingPaths, { status: 'matched' }>;
   foldPlyOf?: { id: string; side: 'A' | 'B' };
+  /** Derived for an unchanged sheet edge when the grid can register its interior marks. */
+  notchPlan?: {
+    spacingMm: number;
+    pattern: Extract<import('./pair-sewing-paths').PairedSewingPaths, { status: 'matched' }>;
+  };
   skipFoldMirror?: true;
   sideA: ShirtSide;
   sideB: ShirtSide;

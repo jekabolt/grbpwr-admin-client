@@ -22,13 +22,16 @@ export class ClothSolver {
       subgroups?: boolean;
       grabs?: number;
       sweepMask?: Uint8Array;
+      parallelGrid?: boolean;
     },
   ): Promise<ClothSolver>;
   readonly n: number;
   readonly settings: Record<string, unknown>;
   reset(): void;
   inheritContactSides(previous: ClothSolver): void;
-  rememberRest(transform: (source: string) => string): Promise<void>;
+  readRestGradient(): Promise<Float32Array>;
+  rememberRest(transform: (source: string) => string, reference?: Float32Array): Promise<void>;
+  forgetRest(): void;
   dispose(): void;
   origin: number[];
   steps: number;

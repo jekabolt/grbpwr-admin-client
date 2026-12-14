@@ -5,6 +5,7 @@ import { prepareLekaloShirtFixture, type ShirtFixture } from './fixture';
 import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
 import {
   hasNotchWarning,
+  notchLandings,
   repeatedSeamSpans,
   sheetEdgeDistances,
   seamLengthDiagnostics,
@@ -412,12 +413,20 @@ describe('sewing length check', () => {
     const original = pairShirtPatternSeam(marked, seam, 2);
     const [row] = seamLengthDiagnostics(marked).measured;
     expect(row!.notches?.sections?.map((s) => s.differenceMm)).toEqual([72, -72]);
+    const [landing] = notchLandings(marked, row!)!;
+    expect(landing!.onB).toBeCloseTo((landing!.a * row!.b) / row!.a, 8);
+    expect(landing!.offset).toBeCloseTo(-72, 8);
+    expect(notchLandings({ ...marked, seams: [] }, row!)).toBeUndefined();
+    expect(
+      notchLandings({ ...marked, seams: [{ ...seam, direction: 'same' }] }, row!),
+    ).toBeUndefined();
     expect(row!.notches?.canReverse).toBe(false);
     const walk = planSeamWalk(marked, seam);
     expect(walk.status !== 'blocked' && walk.sections.map((s) => s.residualMm)).toEqual([72, -72]);
     expect(pairShirtPatternSeam(marked, seam, 2)).toEqual(original);
     expect(seam.proportional).toBe(true);
     const one = applyShirtDrawnMarks(base, [mark('front')]);
+    expect(notchLandings(one, seamLengthDiagnostics(one).measured[0]!)).toBeUndefined();
     expect(seamLengthDiagnostics(one).measured[0]!.notches?.message).toBeTruthy();
     const legacy = { ...seam, sideA: side.sideA };
     expect(

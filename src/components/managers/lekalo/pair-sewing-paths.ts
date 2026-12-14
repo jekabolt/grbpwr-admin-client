@@ -1,5 +1,8 @@
 import { mapCutSpanToSewing, type Point } from './authored-yoke';
 import { stationWeldMm } from './mesh-station';
+import { minimumNotchSectionMm } from './seam-span';
+import { sameRunLen } from 'lib/seams/resolve';
+import { SKELETON } from 'lib/assembly-skeleton/types';
 
 export type SavedSewingSpan = Readonly<{
   pieceId: string;
@@ -70,6 +73,7 @@ type Pair = Readonly<{ a: SewingPathStation; b: SewingPathStation; notch?: Match
 
 type Matched = Readonly<{
   status: 'matched';
+  interpolated?: true;
   geometry: Readonly<{ a: readonly SpanGeometry[]; b: readonly SpanGeometry[] }>;
   pairs: readonly Pair[];
   chainMetrics: Readonly<{ lengthsM: readonly [number, number]; weightsM: readonly number[] }>;
@@ -418,6 +422,67 @@ export function sewingPathStops(pairs: readonly Pair[]) {
   return stops;
 }
 
+type ArcPair = { a: number; b: number };
+
+// Register the fraction of a stitch at a mark without forcing a mesh node
+// there. Only simple, uniquely directed runs with at least two interior
+// marks qualify. The ordinary proportional row remains the fallback.
+function alignBetween(knots: readonly ArcPair[], spacing: number): ArcPair[] | undefined {
+  if (knots.length < 4) return;
+  const last = knots.at(-1)!;
+  const count = Math.ceil(Math.max(last.a, last.b) / spacing);
+  if (!Number.isSafeInteger(count) || count > 32768 || count <= 0) return;
+  const runs = knots.slice(1).map((p, i) => ({ a: p.a - knots[i]!.a, b: p.b - knots[i]!.b }));
+  const agrees = ({ a, b }: ArcPair) =>
+    Math.min(a, b) >= minimumNotchSectionMm && Math.abs(a - b) <= SKELETON.lenAbsMm;
+  if (
+    !agrees(last) ||
+    !runs.every(agrees) ||
+    runs.every(({ a }, i) => {
+      const b = runs[runs.length - 1 - i]!.b;
+      return sameRunLen(Math.max(a, b), Math.min(a, b));
+    }) ||
+    knots.every(
+      (p) => Math.abs(p.a * last.b - p.b * last.a) <= epsilonMm * Math.min(last.a, last.b),
+    )
+  )
+    return;
+
+  // Sample a shared ruler using the longer side of each section. Across
+  // a mark both sides advance equally. Share the remaining difference
+  // between the free stitches leading into and out of that interval.
+  const track = [0];
+  for (const { a, b } of runs) track.push(track.at(-1)! + Math.max(a, b));
+  const step = track.at(-1)! / count;
+  if (step > spacing + epsilonMm) return;
+  const stops = [{ i: 0, a: 0, b: 0 }];
+  for (let k = 1; k < knots.length - 1; k++) {
+    const t = track[k]!;
+    const nearest = Math.round(t / step);
+    const exact = Math.abs(nearest * step - t) <= epsilonMm;
+    const lo = exact ? nearest : Math.floor(t / step);
+    const hi = exact ? nearest : lo + 1;
+    if (lo <= stops.at(-1)!.i || hi >= count) return;
+    for (let i = lo; i <= hi; i++) {
+      const d = exact ? 0 : i * step - t;
+      stops.push({ i, a: knots[k]!.a + d, b: knots[k]!.b + d });
+    }
+  }
+  stops.push({ i: count, a: last.a, b: last.b });
+  const result = [knots[0]!];
+  for (let k = 1; k < stops.length; k++) {
+    const u = stops[k - 1]!,
+      v = stops[k]!,
+      n = v.i - u.i;
+    const a = (v.a - u.a) / n,
+      b = (v.b - u.b) / n;
+    if (Math.min(a, b) <= stationWeldMm || Math.max(a, b) > spacing + epsilonMm) return;
+    for (let j = 1; j < n; j++) result.push({ a: u.a + j * a, b: u.b + j * b });
+    result.push({ a: v.a, b: v.b });
+  }
+  return result;
+}
+
 /** Build physical stitch correspondences on matching material paths. */
 export function pairSewingPaths(
   request: Readonly<{
@@ -426,6 +491,8 @@ export function pairSewingPaths(
     direction?: 'same' | 'reversed';
     spacingMm?: number;
     notchToleranceMm?: number;
+    /** Try a regular grid with matching fractions between stitches on simple edges. */
+    interpolateNotches?: boolean;
   }>,
 ): PairedSewingPaths {
   const spacingMm = request.spacingMm ?? 14;
@@ -479,8 +546,12 @@ export function pairSewingPaths(
   knots.push(endpoints[1]);
   const aJoints = joints(a);
   const bJoints = joints(b);
-  const ticks: Knot[] = [knots[0]!];
-  for (let i = 1; i < knots.length; i++) {
+  const aligned =
+    request.interpolateNotches && !aJoints.length && !bJoints.length
+      ? alignBetween(knots, spacingMm)
+      : undefined;
+  const ticks: Knot[] = aligned ?? [knots[0]!];
+  for (let i = 1; !aligned && i < knots.length; i++) {
     const start = knots[i - 1]!;
     const end = knots[i]!;
     const da = end.a - start.a;
@@ -532,6 +603,7 @@ export function pairSewingPaths(
   }
   return {
     status: 'matched',
+    ...(aligned && { interpolated: true as const }),
     geometry: { a: spanGeometry(a), b: spanGeometry(b) },
     pairs,
     chainMetrics: { lengthsM: [a.length * 0.001, b.length * 0.001], weightsM },

@@ -39,8 +39,7 @@ type Crossing = {
 } & ({ direction: Vector3; clearance?: number } | { side: number });
 
 // A crossed edge can leave both its endpoints outside the other
-// triangle. Inspect only the panels of a fastened pair with a known
-// orientation. Use their actual moving surfaces, including open ends.
+// triangle. Use the actual moving surfaces, including open ends.
 export function crossedEdges(
   positions: Float32Array,
   indices: Uint32Array,
@@ -48,6 +47,55 @@ export function crossedEdges(
   layers: readonly LayerPair[],
   closures: readonly Fastening[],
   reach = 0,
+) {
+  return surfaceCrossings(
+    positions,
+    indices,
+    panels,
+    layers,
+    closures.map(({ button, hole }) => [button, hole]),
+    reach,
+  );
+}
+
+// For a double layer the normal order is known on both charts only
+// until a turn reverses it. The shared stitch itself closes to zero.
+export function crossedPlies(
+  positions: Float32Array,
+  indices: Uint32Array,
+  panels: readonly PanelRange[],
+  layers: readonly LayerPair[],
+  relations: readonly LayerRelation[],
+  seams: readonly (readonly [number, number])[],
+) {
+  const pairs = relations.filter((r) => r.by === 'sewn-layers' && r.source === 'set' && !r.turned);
+  if (!pairs.length) return [];
+  const linked = new Map<number, Set<number>>();
+  for (const [a, b] of seams) {
+    if (!linked.has(a)) linked.set(a, new Set());
+    if (!linked.has(b)) linked.set(b, new Set());
+    linked.get(a)!.add(b);
+    linked.get(b)!.add(a);
+  }
+  return surfaceCrossings(
+    positions,
+    indices,
+    panels,
+    layers,
+    pairs.map(({ over, under }) => [over, under]),
+    0,
+    linked,
+  );
+}
+
+function surfaceCrossings(
+  positions: Float32Array,
+  indices: Uint32Array,
+  panels: readonly PanelRange[],
+  layers: readonly LayerPair[],
+  pairs: readonly [string, string][],
+  reach: number,
+  linked?: ReadonlyMap<number, ReadonlySet<number>>,
 ) {
   const edges = new Map<string, Crossing>();
   const points = new Map<string, Crossing>();
@@ -99,9 +147,9 @@ export function crossedEdges(
       return [{ depth, contact: { key, outerVertex, lowerTriangle, side } }];
     });
   };
-  for (const { button, hole } of closures) {
-    const a = panels.find((p) => p.id === button),
-      b = panels.find((p) => p.id === hole);
+  for (const [firstId, secondId] of pairs) {
+    const a = panels.find((p) => p.id === firstId),
+      b = panels.find((p) => p.id === secondId);
     if (!a || !b) continue;
     const side = (u: PanelRange, v: PanelRange) =>
       layers.find((l) => on(u, l.outerVertex) && on(v, l.lowerTriangle[0]!))?.side;
@@ -116,6 +164,7 @@ export function crossedEdges(
         const right = other[z]!;
         if (right.box.min.y > left.box.max.y) break;
         if (!left.box.intersectsBox(right.box)) continue;
+        if (linked && left.ids.some((v) => right.ids.some((w) => linked.get(v)?.has(w)))) continue;
         if (!reach) {
           if (!(crossesFace(left, right) || crossesFace(right, left))) continue;
           const nearest = [...inside(left, right, ab), ...inside(right, left, ba)].sort(

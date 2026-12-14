@@ -9,3 +9,10 @@ dispose a partial build on error. Keep these lifetime hooks when refreshing.
 2026-12-14: src/sweep-region.js and the optional sweepMask / localIterations
 support in solver.js synced from the same tools/cloth-gpu/src. Retained
 this runner's resource ownership and contact graph changes.
+
+2026-12-14: synced readRestGradient, writeRestGradient and the probe buffer
+copy destination flag from tools/cloth-gpu/src/solver.js. The local grip
+sweep can also take a saved load, only until the edited garment settles.
+
+2026-12-14: synced the optional parallelGrid entry point and dispatch width
+from tools/cloth-gpu/src/solver.js. Requires a grid_reserve shader.

@@ -1,9 +1,96 @@
-import { Triangle, Vector3 } from 'three';
+import { Box3, Triangle, Vector3 } from 'three';
 import { regionTest, regionsOverlap, type LayerPress } from '../iron';
 
 type Panel = { id: string; sourcePieceId?: string; vertexStart: number; vertexCount: number };
 type Mesh = { positions: Float32Array; uv: Float32Array; indices: Uint32Array | number[] };
-type Contact = { outerVertex: number; lowerTriangle: [number, number, number]; height: number };
+type Contact = {
+  outerVertex: number;
+  lowerTriangle: [number, number, number];
+  height: number;
+  anchor?: Vector3;
+};
+
+// A convex ridge or peak can be the closest point of the lower cloth
+// even when neither adjacent face contains the perpendicular foot.
+// Only support interior features. At a cut the upper ply may overhang.
+function interiorFeatures(at: (v: number) => Vector3) {
+  // A directed edge points to the third vertex of its incident
+  // face. Duplicate directed edges have no unambiguous normal.
+  const fans = new Map<number, Map<number, number | null>>();
+  function connect(a: number, b: number, c: number) {
+    const row = fans.get(a) ?? new Map<number, number | null>();
+    row.set(b, row.has(b) ? null : c);
+    fans.set(a, row);
+  }
+  function face(a: number, b: number, c: number) {
+    connect(a, b, c);
+    connect(b, c, a);
+    connect(c, a, b);
+  }
+  function internal(a: number, b: number) {
+    const left = fans.get(a)?.get(b),
+      right = fans.get(b)?.get(a);
+    return left != null && right != null && left !== right;
+  }
+  function closedRing(v: number, start: number) {
+    const row = fans.get(v)!;
+    let next = start;
+    for (let i = 0; i < row.size; i++) {
+      if (!internal(v, next)) return false;
+      next = row.get(next)!;
+      if (next === start) return i + 1 === row.size;
+    }
+    return false;
+  }
+  function anchor(
+    ids: Contact['lowerTriangle'],
+    tri: Triangle,
+    p: Vector3,
+    foot: Vector3,
+    weights: Vector3,
+  ) {
+    const vertex = [tri.a, tri.b, tri.c].findIndex((p) => p.equals(foot));
+    if (vertex >= 0) {
+      if (!closedRing(ids[vertex]!, ids[(vertex + 1) % 3]!)) return;
+      // A peak is the nearest point of the ring only when none of
+      // its outgoing edges point towards the upper layer.
+      const offset = p.clone().sub(foot);
+      for (const other of fans.get(ids[vertex]!)!.keys())
+        if (offset.dot(at(other).sub(foot)) > 0) return;
+      return new Vector3().setComponent(vertex, 1);
+    }
+    // For a clamped point strictly between corners the opposite
+    // barycentric coordinate vanishes (up to roundoff).
+    const other = weights.toArray().indexOf(Math.min(weights.x, weights.y, weights.z));
+    let u = (other + 1) % 3,
+      v = (other + 2) % 3;
+    if (!internal(ids[u]!, ids[v]!)) return;
+    // Use the same endpoints in the same order on both sides.
+    // Otherwise rounding in the two closest-point queries can pick
+    // a different normal when the triangle corners are cycled.
+    if (ids[u]! > ids[v]!) [u, v] = [v, u];
+    const corners = [tri.a, tri.b, tri.c],
+      start = corners[u]!;
+    const edge = corners[v]!.clone().sub(start);
+    const value = p.clone().sub(start).dot(edge) / edge.lengthSq();
+    if (!(value > 0 && value < 1)) return;
+    // A clamped point must be nearest on both incident faces.
+    // Otherwise an unpainted part of the neighbouring face is
+    // closer and the edge would pull sideways across the mask.
+    const closest = start.clone().addScaledVector(edge, value);
+    const offset = p.clone().sub(closest);
+    const a = ids[u]!,
+      b = ids[v]!;
+    if (
+      offset.dot(at(fans.get(a)!.get(b)!).sub(closest)) > 0 ||
+      offset.dot(at(fans.get(b)!.get(a)!).sub(closest)) > 0
+    )
+      return;
+    foot.copy(closest);
+    return new Vector3().setComponent(u, 1 - value).setComponent(v, value);
+  }
+  return { face, anchor };
+}
 
 // Limit the press to the overlap of the two painted regions after the folds
 // have been laid out. Membership on the lower layer is tested at the material
@@ -32,48 +119,75 @@ export function ironContacts(
   for (let v = upper.vertexStart; v < upper.vertexStart + upper.vertexCount; v++)
     if (inUpper(xy(v))) points.set(v, at(v));
   if (!points.size) throw Error('widen upper area');
-  // A point can project onto the opposite wall of a fold while the
-  // nearest surface is an edge. In that case there is no face to press.
-  const contacts = new Map<number, { distance: number; pair?: Contact }>();
+  // Keep the nearest feature even if it is a free edge. A farther
+  // face can belong to the opposite wall of a fold.
+  const features = interiorFeatures(at);
+  const triangles = [];
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i]!;
+    if (a < lower.vertexStart || a >= lower.vertexStart + lower.vertexCount) continue;
+    const b = indices[i + 1]!,
+      c = indices[i + 2]!;
+    const tri = new Triangle(at(a), at(b), at(c));
+    if (!tri.getArea()) continue;
+    features.face(a, b, c);
+    const bounds = new Box3().setFromPoints([tri.a, tri.b, tri.c]);
+    const ids: Contact['lowerTriangle'] = [a, b, c];
+    triangles.push({ a, b, c, tri, bounds, ids });
+  }
+  const outside = new Map<number, number>();
+  const contacts = new Map<number, { distance: number; normalGap: number; pair?: Contact }>();
   const n = new Vector3(),
     nearest = new Vector3(),
-    weight = new Vector3();
-  for (let i = 0; i < indices.length; i += 3) {
-    const a = indices[i]!,
-      b = indices[i + 1]!,
-      c = indices[i + 2]!;
-    if (a < lower.vertexStart || a >= lower.vertexStart + lower.vertexCount) continue;
-    const tri = new Triangle(at(a), at(b), at(c));
+    weight = new Vector3(),
+    projected = new Vector3();
+  for (const { a, b, c, tri, bounds, ids } of triangles) {
     tri.getNormal(n);
-    if (!n.lengthSq()) continue;
     const u = xy(a),
       v = xy(b),
       w = xy(c);
     for (const [vertex, p] of points) {
       if (vertex === a || vertex === b || vertex === c) continue;
-      tri.closestPointToPoint(p, nearest);
-      const distance = nearest.distanceToSquared(p);
       const prior = contacts.get(vertex);
-      if (prior && (distance > prior.distance || (distance === prior.distance && prior.pair)))
-        continue;
+      if (prior && bounds.clampPoint(p, nearest).distanceToSquared(p) > prior.distance) continue;
+      tri.closestPointToPoint(p, nearest);
       if (!tri.getBarycoord(nearest, weight)) continue;
-      if (
-        !inLower({
-          x: weight.x * u.x + weight.y * v.x + weight.z * w.x,
-          y: weight.x * u.y + weight.y * v.y + weight.z * w.y,
-        })
-      )
+      const projection = tri.getBarycoord(p, projected);
+      const inside = projection && Math.min(projection.x, projection.y, projection.z) >= 0;
+      const anchor = inside ? undefined : features.anchor(ids, tri, p, nearest, weight);
+      const distance = nearest.distanceToSquared(p);
+      if (prior && distance > prior.distance) continue;
+      if (anchor) weight.copy(anchor);
+      const foot = {
+        x: weight.x * u.x + weight.y * v.x + weight.z * w.x,
+        y: weight.x * u.y + weight.y * v.y + weight.z * w.y,
+      };
+      if (!inLower(foot)) {
+        // The entire other panel can occlude a farther painted face.
+        // On one panel a different fold may intentionally lie closer.
+        if (upper !== lower && distance < (outside.get(vertex) ?? Infinity))
+          outside.set(vertex, distance);
         continue;
-      // Keep edge distances as blockers. A face term requires a real
-      // perpendicular foot inside the triangle, not a clamped position.
-      const inside = tri.getBarycoord(p, weight) && Math.min(weight.x, weight.y, weight.z) >= 0;
-      contacts.set(vertex, {
-        distance,
-        ...(inside && { pair: { outerVertex: vertex, lowerTriangle: [a, b, c], height } }),
-      });
+      }
+      const normalGap = Math.abs(n.dot(p) - n.dot(nearest));
+      // Prefer a perpendicular foot, then the face normal most
+      // closely aligned with the separation at the common feature.
+      if (prior && distance === prior.distance && prior.pair) {
+        if (!prior.pair.anchor) continue;
+        if (!inside && (!anchor || normalGap < prior.normalGap)) continue;
+        if (anchor && normalGap === prior.normalGap) {
+          const old = prior.pair.lowerTriangle;
+          const first = Math.min(...ids.filter((i) => !old.includes(i)));
+          if (first >= Math.min(...old.filter((i) => !ids.includes(i)))) continue;
+        }
+      }
+      const pair = { outerVertex: vertex, lowerTriangle: ids, height, ...(anchor && { anchor }) };
+      contacts.set(vertex, { distance, normalGap, ...((inside || anchor) && { pair }) });
     }
   }
-  const pairs = Array.from(contacts.values()).flatMap(({ pair }) => (pair ? [pair] : []));
+  const pairs = Array.from(contacts.values()).flatMap(({ pair, distance }) =>
+    pair && distance <= (outside.get(pair.outerVertex) ?? Infinity) ? [pair] : [],
+  );
   if (!pairs.length) throw Error('align iron areas');
   return pairs;
 }

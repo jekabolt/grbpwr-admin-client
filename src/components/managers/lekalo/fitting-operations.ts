@@ -115,7 +115,10 @@ export function fittingAssembly(fixture: ShirtFixture, skipped: ReadonlySet<stri
   if (!skipped.size) {
     if (!fixture.sheetLayers) return fixture;
     const active = sheetStitches(fixture, fixture.seams);
-    return active.length === fixture.seams.length ? fixture : { ...fixture, seams: active };
+    return active.length === fixture.seams.length &&
+      active.every((seam, i) => seam === fixture.seams[i])
+      ? fixture
+      : { ...fixture, seams: active };
   }
   const seams = fixture.seams.filter(({ id }) => !skipped.has(id));
   const order = new Map(fixture.seams.map(({ id, operationNumber }) => [id, operationNumber]));

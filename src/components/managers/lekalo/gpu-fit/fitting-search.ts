@@ -83,3 +83,64 @@ export function guardedFittingGrid(shader: string): string {
     .replace('if find.grid==1u {', 'if indexed {')
     .replace('if find.grid==0u &&', 'if !indexed &&');
 }
+
+// The cell order is immaterial. Reserve a disjoint range for each occupied
+// cell in parallel. After grid_fill its cursor is the exclusive end, even
+// when the table overflows. Keep the existing full-search overflow path.
+export function parallelFittingGrid(shader: string): string {
+  const change = (before: string, after: string) => {
+    if (shader.split(before).length !== 2)
+      throw Error('Unexpected fitting grid section: ' + before);
+    shader = shader.replace(before, () => after);
+  };
+  if (
+    !shader.includes(
+      'let indexed=find.grid==1u && atomicLoad(&grid[3u*find.cells+1u+find.cap])==0u',
+    ) ||
+    !shader.includes('let at=atomicAdd(&grid[2u*find.cells+1u+hash(vec3i(x,y,z))],1u);') ||
+    !shader.includes('while k>0u && (best[k-1u]>d || (best[k-1u]==d && which[k-1u]>t))') ||
+    !shader.includes('t=candidates[v*SELF_CANDIDATES+i];if t==NONE {break;}') ||
+    shader.split('t=candidates[').length !== 2 ||
+    shader.includes('fn closest_edge(')
+  )
+    throw Error('Expected ordered point contacts with guarded grid capacity');
+
+  const reset = 'atomicStore(&grid[3u*find.cells+1u+find.cap],0u);';
+  change(reset, reset + 'atomicStore(&grid[2u*find.cells],0u);');
+  const scan = shader.match(/\/\/ one workgroup: starts = [^]*?fn grid_scan\([^]*?\n\}/)?.[0];
+  if (!scan?.includes('atomicStore(&grid[2u*find.cells],run);'))
+    throw Error('Expected serial scan');
+  change(
+    scan,
+    `@compute @workgroup_size(64)
+fn grid_reserve(@builtin(global_invocation_id) id:vec3u) {
+    let c=id.x;
+    if c>=find.cells {return;}
+    let n=atomicLoad(&grid[c]);
+    var start=0u;
+    if n>0u {start=atomicAdd(&grid[2u*find.cells],n);}
+    atomicStore(&grid[find.cells+c],start);
+    atomicStore(&grid[2u*find.cells+1u+c],start);
+}`,
+  );
+  change('atomicLoad(&grid[find.cells+h+1u])', 'atomicLoad(&grid[2u*find.cells+1u+h])');
+
+  // Keep the same sorted top 24, including tie order and duplicate removal.
+  // Empty slots past NONE are never read. Avoid shifting or writing them.
+  change('for(var k=0u;k<SELF_CANDIDATES;k++){best[k]=1e30;which[k]=NONE;}', 'var used=0u;');
+  const full =
+    'd>best[SELF_CANDIDATES-1u] || (d==best[SELF_CANDIDATES-1u] && t>=which[SELF_CANDIDATES-1u])';
+  change('if d>=r2 || ' + full, 'if d>=r2 || (used==SELF_CANDIDATES && (' + full + '))');
+  change('var k=SELF_CANDIDATES-1u;', 'let tail=min(used,SELF_CANDIDATES-1u);var k=tail;');
+  change(
+    'for(var j=SELF_CANDIDATES-1u;j>k;j--){best[j]=best[j-1u];which[j]=which[j-1u];}',
+    `for(var j=tail;j>k;j--){best[j]=best[j-1u];which[j]=which[j-1u];}
+            used=min(used+1u,SELF_CANDIDATES);`,
+  );
+  change(
+    'for(var k=0u;k<SELF_CANDIDATES;k++){candidates[v*SELF_CANDIDATES+k]=which[k];}',
+    `for(var k=0u;k<used;k++){candidates[v*SELF_CANDIDATES+k]=which[k];}
+    if used<SELF_CANDIDATES {candidates[v*SELF_CANDIDATES+used]=NONE;}`,
+  );
+  return shader;
+}

@@ -8,6 +8,7 @@ import { layerGuidePath } from './layer-guides';
 import { assemblyMounts } from './sheet-units';
 import { sheetIronMarks } from './sheet-press';
 import { sheetStitches } from './sheet-plies';
+import { shirtStitchingContour } from './sewing';
 import { checkFoldedEdges } from './sheet-fold-plies';
 import { registeredSurfaceStitches } from './sheet-surfaces';
 import { translatedPath } from './sheet-patch';
@@ -162,8 +163,10 @@ function orderPocketWalls(
   poses: Map<string, Pose>,
   registered: ReadonlyMap<string, SplitOpening>,
 ) {
+  const units = new Map<string, string[]>();
+  const sides: [string, string, string][] = [];
   const mounts = fixture.sheetLayers?.pocketMounts;
-  if (!mounts?.length) return;
+  if (!mounts?.length) return { units, sides };
   const slots = fixture.patternSlots;
   const bag = (id: string) => slots?.get(id) === PURPOSE.pocketing;
   const shell = (id: string) => slots?.get(id) === PURPOSE.main;
@@ -225,17 +228,20 @@ function orderPocketWalls(
         const p = poses.get(id)!;
         poses.set(id, { ...p, x: p.x + split.shift.x, y: p.y + split.shift.y });
       }
+      if (side) units.set(host, [host, wall, inner, ...split.panels]);
     } else if (
       inside.length !== 2 ||
       !inside.some((p) => p.some(shell) && p.every((id) => poses.get(id)?.back === !side))
     )
       continue;
+    if (!split && !side) sides.push([host, wall, inner]);
     const i = sorted.findIndex((p) => p.pieceId === wall);
     const j = sorted.findIndex((p) => p.pieceId === inner);
     if (i >= 0 && i < j && j < sorted.findIndex((p) => p.pieceId === host)) {
       [sorted[i], sorted[j]] = [sorted[j]!, sorted[i]!];
     }
   }
+  return { units, sides };
 }
 
 // A doubled band sewn across both faces cannot follow the body while
@@ -499,6 +505,187 @@ function placeSharedFacings(
   }
 }
 
+// A pair of split openings can meet above a four-panel junction.
+// Keep the front closure in place. If both rear corners reach past
+// their opposite front corners, share each transverse overhang with
+// its front. Move each registered back unit as a whole, without turning
+// or resampling a seam. The two sides move away from one another.
+export function separateBackUnits(
+  f: ShirtFixture,
+  poses: Map<string, Pose>,
+  direct: ReadonlySet<string>,
+  units: ReadonlyMap<string, readonly string[]>,
+): boolean {
+  if (units.size !== 2 || f.panelLayout || f.layerByPiece?.size) return false;
+  const back = [...poses.values()].filter((p) => p.back);
+  const owners = new Map<string, string>();
+  for (const [base, members] of units) {
+    if (!direct.has(base) || !poses.has(base) || !members.includes(base)) return false;
+    const sign = Math.sign(poses.get(base)!.x);
+    for (const id of members) {
+      const p = poses.get(id);
+      if (!p?.back || !sign || Math.sign(p.x) !== sign || owners.has(id)) return false;
+      owners.set(id, base);
+    }
+  }
+  if (back.length !== owners.size) return false;
+  const centers = new Map(f.pieces.map((p) => [p.pieceId, p.sourceCenterMm]));
+  const ends = sheetStitches(f, f.seams).flatMap((seam) => {
+    const { sideA, sideB } = seam;
+    if (
+      seam.sideATail?.length ||
+      seam.sideBTail?.length ||
+      seam.zipper ||
+      seam.foldPly ||
+      !direct.has(sideA.pieceId) ||
+      !direct.has(sideB.pieceId) ||
+      !poses.has(sideA.pieceId) ||
+      !poses.has(sideB.pieceId) ||
+      !centers.has(sideA.pieceId) ||
+      !centers.has(sideB.pieceId) ||
+      (sideA.fitSewingSamples?.length ?? 0) < 2 ||
+      (sideB.fitSewingSamples?.length ?? 0) < 2
+    )
+      return [];
+    function end(s: ShirtSide, last: boolean) {
+      const id = s.pieceId,
+        point = s.fitSewingSamples!.at(last !== !!s.walkBackward ? -1 : 0)!;
+      const frame = poses.get(id)!,
+        c = centers.get(id)!;
+      const local = rotated({ x: point.x - c.x, y: point.y - c.y }, frame);
+      return { id, point, x: frame.x + local.x / 1000 };
+    }
+    return [false, true].flatMap((last) => {
+      const a = end(sideA, last),
+        b = end(sideB, last !== (seam.direction === 'reversed'));
+      return [
+        { a, b },
+        { a: b, b: a },
+      ];
+    });
+  });
+  type Corner = (typeof ends)[number]['a'];
+  // Require the very same sewing station at each turn, not a close cut point.
+  const same = (a: Corner, b: Corner) =>
+    a.id === b.id &&
+    Math.hypot(a.point.x - b.point.x, a.point.y - b.point.y) <=
+      Number.EPSILON *
+        Math.max(1, Math.hypot(a.point.x, a.point.y), Math.hypot(b.point.x, b.point.y));
+  const fronts = (corner: Corner) =>
+    ends.filter((e) => same(corner, e.a) && !poses.get(e.b.id)!.back);
+  const candidates = ends.flatMap(({ a, b }) => {
+    if (!units.has(a.id) || !units.has(b.id) || a.id >= b.id) return [];
+    const left = fronts(a),
+      right = fronts(b);
+    if (left.length !== 1 || right.length !== 1) return [];
+    const x = left[0]!.b,
+      y = right[0]!.b;
+    if (x.id === y.id || ends.filter((e) => same(e.a, x) && same(e.b, y)).length !== 1) return [];
+    const crossed = (rear: Corner, front: Corner) => {
+      const side = Math.sign(poses.get(rear.id)!.x);
+      return (
+        side === Math.sign(poses.get(front.id)!.x) &&
+        side * rear.x < side * front.x &&
+        side * front.x < 0
+      );
+    };
+    if (a.x * b.x >= 0 || !crossed(a, x) || !crossed(b, y)) return [];
+    // Move halfway towards the front separation, keeping the midpoint fixed.
+    const shift = (x.x - a.x - (y.x - b.x)) / 4;
+    return [
+      new Map([
+        [a.id, shift],
+        [b.id, -shift],
+      ]),
+    ];
+  });
+  if (candidates.length !== 1) return false;
+  for (const [id, base] of owners) {
+    const pose = poses.get(id)!;
+    poses.set(id, { ...pose, x: pose.x + candidates[0]!.get(base)! });
+  }
+  return true;
+}
+
+// The hosts overlap, though the corresponding walls and upper panels
+// on opposite sides have their own footprints. Keep equal spacing inside
+// each registered stack. Stagger the pair by one cloth clearance so the
+// two hosts still have separate planes without skipping a level above a wall.
+export function staggerPocketPlanes(
+  planes: ReadonlyMap<string, Pick<Plane, 'index'>>,
+  units: ReadonlyMap<string, readonly string[]>,
+) {
+  if (units.size !== 2) return;
+  type Level = { index: number };
+  const stacks: Level[][] = [];
+  for (const [base, ids] of units) {
+    const [host, wall, inner, ...top] = ids.flatMap((id) => planes.get(id) ?? []);
+    if (!host || !wall || !inner || base !== ids[0] || top.length + 3 !== ids.length) return;
+    stacks.push([inner, wall, host, ...top.sort((a, b) => a.index - b.index)]);
+  }
+  const [a, b] = stacks.sort((u, v) => u[2]!.index - v[2]!.index);
+  if (!a || !b || a.length !== b.length) return;
+  const start = a[0]!.index;
+  // Only compact the single extra plane reserved for the second host.
+  for (let i = 0; i < a.length; i++) {
+    const level = start + i;
+    if (a[i]!.index !== (i > 2 ? level + 1 : level) || b[i]!.index !== (i >= 2 ? level + 1 : level))
+      return;
+  }
+  a.forEach((plane, i) => {
+    plane.index = start + i;
+    b[i]!.index = start + i + 0.5;
+  });
+}
+
+// The opening wall is held both by the host and by the second wall.
+// Put it halfway between them if the longer approach is on the inside.
+// Never cross another layer, even when rotated cut boxes overestimate
+// the overlap of two sewing outlines.
+function balanceOpeningWall(
+  f: ShirtFixture,
+  planes: Map<string, Plane>,
+  ids: [string, string, string],
+) {
+  if (f.panelLayout || f.layerByPiece?.size) return;
+  const [base, near, far] = ids;
+  const host = planes.get(base),
+    wall = planes.get(near),
+    inner = planes.get(far);
+  if (!host || !wall || !inner || wall.index >= host.index || wall.index <= inner.index) return;
+  const target = (host.index + inner.index) / 2;
+  if (target >= wall.index) return;
+  const extent = (id: string, pose: Pose) => {
+    const center = f.pieces.find((p) => p.pieceId === id)?.sourceCenterMm;
+    const points = shirtStitchingContour(f, id);
+    if (!points?.length || !center) return;
+    let low = Infinity,
+      high = -Infinity;
+    for (const p of points) {
+      const local = rotated({ x: p.x - center.x, y: p.y - center.y }, pose);
+      const y = pose.y + local.y / 1000;
+      low = Math.min(low, y);
+      high = Math.max(high, y);
+    }
+    return { low, high };
+  };
+  const height = extent(near, wall.pose);
+  if (!height) return;
+  for (const [id, q] of planes) {
+    if (
+      q === wall ||
+      q.pose.back !== wall.pose.back ||
+      q.index < target ||
+      q.index > wall.index ||
+      Math.abs(q.pose.x - wall.pose.x) > q.w + wall.w + SELF_GAP
+    )
+      continue;
+    const next = extent(id, q.pose);
+    if (!next || !(height.high + SELF_GAP < next.low || next.high + SELF_GAP < height.low)) return;
+  }
+  wall.index = target;
+}
+
 export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   if (!fixture.sheetLayers) return fixture;
   // Use the same joins as the initial fitting. A deferred row stays on
@@ -537,7 +724,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     return index < 0 ? insideOut.length : index;
   };
   const sorted = [...fixture.pieces].sort((a, b) => initialDepth(a) - initialDepth(b));
-  orderPocketWalls(sorted, joining, poses, registered);
+  const { units, sides } = orderPocketWalls(sorted, joining, poses, registered);
   const stacks = (fixture.sheetLayers.stackedEdges ?? []).filter((s) => !skipped.has(s.seamId));
   const doubled = new Map<string, string>();
   for (const { upper, lower } of stacks) {
@@ -572,6 +759,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   // Only intersecting footprints need distinct starting planes. Count the
   // two sides of the mannequin separately so extra sheets do not displace
   // a sleeve by the thickness of every panel of the garment.
+  const separated = separateBackUnits(joining, poses, arrangement.direct, units);
   const planes = new Map<string, Plane>();
   const gap = 2 * SELF_GAP;
   for (const p of sorted) {
@@ -606,6 +794,8 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     planes.set(p.pieceId, { pose, w, h, index });
   }
   placeSharedFacings(joining, planes, arrangement.direct);
+  if (separated) staggerPocketPlanes(planes, units);
+  for (const ids of sides) balanceOpeningWall(joining, planes, ids);
   const pieces = fixture.pieces.map((p) => {
     const pose = poses.get(p.pieceId);
     const clear = gap * (planes.get(p.pieceId)?.index ?? sorted.indexOf(p));

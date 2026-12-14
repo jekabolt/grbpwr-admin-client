@@ -4,6 +4,63 @@ import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
 import { seamChains } from './seam-chain';
 import { sheetStitchIntervals } from './sheet-walk';
 import { foldedPly } from './sheet-fold-plies';
+import { savedShirtPatternSeam } from './fashioncraft-pattern-seams';
+import { seamForNotchReview, shirtConstructionFeatures } from './sewing';
+import { pairSewingPaths } from './pair-sewing-paths';
+import { seamSpacingMm } from './folded-seam';
+
+// Keep optional registration off the editable seam. Edits replace the
+// seam or its marks, and must never inherit an old plan for that id.
+export function sheetNotchPlans(fixture: ShirtFixture) {
+  type Marks = NonNullable<ReturnType<typeof shirtConstructionFeatures>>['notches'];
+  const plans = new Map<
+    string,
+    {
+      seam: ShirtSeam;
+      a: Marks;
+      b: Marks;
+      plan: NonNullable<ShirtSeam['notchPlan']>;
+    }
+  >();
+  const rows = fixture.sheetLayers?.card?.seams ?? [];
+  for (const seam of fixture.seams) {
+    const row = rows.find((r) => r.seam_key === seam.id);
+    if (
+      !row ||
+      row.status !== 'confirmed' ||
+      row.stale ||
+      row.review ||
+      row.throughFold ||
+      seam.stitchOn !== 'sewing' ||
+      !seam.proportional ||
+      seam.notchSections ||
+      seam.zipper ||
+      seam.plannedRatio !== undefined ||
+      seam.sectionEase ||
+      seam.equalLength ||
+      seam.sideATail?.length ||
+      seam.sideBTail?.length ||
+      seam.sideA.pieceId === seam.sideB.pieceId ||
+      !seam.sideA.fitSewingSamples?.length ||
+      !seam.sideB.fitSewingSamples?.length
+    )
+      continue;
+    const a = shirtConstructionFeatures(fixture, seam.sideA.pieceId)?.notches;
+    const b = shirtConstructionFeatures(fixture, seam.sideB.pieceId)?.notches;
+    if (!a || !b || a.length < 2 || b.length < 2) continue;
+    const saved = savedShirtPatternSeam(fixture, seamForNotchReview(seam), 'sewing');
+    if ((saved.a.notches?.length ?? 0) < 2 || saved.a.notches?.length !== saved.b.notches?.length)
+      continue;
+    const pattern = pairSewingPaths({
+      ...saved,
+      spacingMm: seamSpacingMm,
+      interpolateNotches: true,
+    });
+    if (pattern.status === 'matched' && pattern.interpolated)
+      plans.set(seam.id, { seam, a, b, plan: { spacingMm: seamSpacingMm, pattern } });
+  }
+  return plans;
+}
 
 // A joining operation can pick both edges of an already sewn unit.
 // The host passes along BOTH plies, not half along one and half along
@@ -111,6 +168,26 @@ export function sheetStitches(fixture: ShirtFixture, active: readonly ShirtSeam[
         if (ply) return [ply, join];
       }
     }
+    const registered = fixture.sheetLayers?.notchPlans?.get(join.id);
+    if (
+      registered &&
+      live.has(join.id) &&
+      registered.seam.sideA === join.sideA &&
+      registered.seam.sideB === join.sideB &&
+      registered.seam.direction === join.direction &&
+      !join.sideATail?.length &&
+      !join.sideBTail?.length &&
+      join.stitchOn === 'sewing' &&
+      join.proportional &&
+      !join.notchSections &&
+      !join.zipper &&
+      !join.sectionEase &&
+      join.plannedRatio === undefined &&
+      !join.equalLength &&
+      registered.a === shirtConstructionFeatures(fixture, join.sideA.pieceId)?.notches &&
+      registered.b === shirtConstructionFeatures(fixture, join.sideB.pieceId)?.notches
+    )
+      return [{ ...join, notchPlan: registered.plan }];
     return sheetStitchIntervals(join);
   });
 }

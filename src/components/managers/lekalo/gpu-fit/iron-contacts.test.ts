@@ -94,6 +94,136 @@ it('does not press through a nearby edge onto the opposite wall of a fold', () =
     expect(pairs).toEqual([{ outerVertex: 7, lowerTriangle: [3, 4, 5], height: 0.0005 }]);
   }
 });
+it('presses an interior ridge but leaves the same edge free at a cut', () => {
+  const shape = {
+    positions: new Float32Array([
+      0, -0.05, 0, 0, 0, 0.05, 0, 0, 0.05, 0, -0.05, 0, -0.05, 0, -0.05, 0, 0, 0, 0.001, 0,
+    ]),
+    uv: new Float32Array([0.02, 0, 0.02, 0.04, 0.04, 0.02, 0, 0.02, 0.2, 0.02]),
+    indices: [1, 0, 2, 0, 1, 3],
+  };
+  const sheets = [
+    { id: 'a', vertexStart: 0, vertexCount: 4 },
+    { id: 'b', vertexStart: 4, vertexCount: 1 },
+  ];
+  const pairs = ironContacts(shape, sheets, press, thickness);
+  expect(pairs).toHaveLength(1);
+  expect(pairs[0]!.anchor!.toArray()).toEqual([0.5, 0.5, 0]);
+  const reversed = ironContacts(
+    { ...shape, indices: [0, 1, 3, 1, 0, 2] },
+    sheets,
+    press,
+    thickness,
+  );
+  expect(reversed).toEqual(pairs);
+  const turned = { ...shape, indices: [1, 3, 0, 0, 2, 1] };
+  const again = ironContacts(turned, sheets, press, thickness);
+  expect(again[0]!.lowerTriangle).toEqual([0, 2, 1]);
+  expect(again[0]!.anchor!.toArray()).toEqual([0.5, 0, 0.5]);
+  // Offset towards the other face while staying in the Voronoi
+  // region of the ridge. Reversing the traversal cannot change it.
+  shape.positions[16] = -0.0004;
+  shape.positions[17] = 0.012;
+  for (const indices of [
+    [1, 0, 2, 0, 1, 3],
+    [1, 3, 0, 0, 2, 1],
+  ]) {
+    const [pair] = ironContacts({ ...shape, indices }, sheets, press, thickness);
+    expect(pair!.lowerTriangle).toContain(3);
+    const anchor = pair!.anchor!.toArray();
+    expect(anchor[pair!.lowerTriangle.indexOf(3)]).toBe(0);
+    expect(anchor[pair!.lowerTriangle.indexOf(1)]).toBeCloseTo(0.62, 6);
+  }
+  for (const indices of [
+    [1, 0, 2],
+    [0, 1, 3],
+    [1, 0, 2, 0, 1, 1],
+    [1, 0, 2, 1, 0, 2],
+    [1, 0, 2, 0, 1, 2],
+    [1, 0, 2, 0, 1, 3, 0, 1, 3],
+  ])
+    expect(() => ironContacts({ ...shape, indices }, sheets, press, thickness)).toThrow(
+      'align iron areas',
+    );
+});
+
+it('does not pull an overhang sideways to a painted edge on the same flat surface', () => {
+  const shape = {
+    positions: new Float32Array([
+      0, -0.05, 0, 0, 0, 0.05, 0, 0, 0.05, 0, 0, 0, -0.05, 0, 0, 0, 0.02, 0, 0.001, 0,
+    ]),
+    uv: new Float32Array([0.02, 0, 0.02, 0.04, 0.05, 0.02, 0, 0.02, 0.2, 0.02]),
+  };
+  const sheets = [
+    { id: 'a', vertexStart: 0, vertexCount: 4 },
+    { id: 'b', vertexStart: 4, vertexCount: 1 },
+  ];
+  const folded = [{ id: 'a', vertexStart: 0, vertexCount: 5 }];
+  const same = { ...press, upper: { ...press.upper, pieceId: 'a' } };
+  // The foot is at x = 32 mm, just outside the lower paint ending
+  // at x = 30 mm. Its neighbouring face clamps to the edge at x = 20.
+  for (const indices of [
+    [1, 0, 2, 0, 1, 3],
+    [0, 1, 3, 1, 0, 2],
+  ]) {
+    const input = { ...shape, indices };
+    expect(() => ironContacts(input, sheets, press, thickness)).toThrow('align iron areas');
+    expect(() => ironContacts(input, folded, same, thickness)).toThrow('align iron areas');
+    const lower = { ...press.lower, points: corners({ x: 10, y: 10 }, { x: 40, y: 30 }) };
+    const [pair] = ironContacts(input, sheets, { ...press, lower }, thickness);
+    expect(pair!.lowerTriangle).toEqual([1, 0, 2]);
+    expect(pair!.anchor).toBeUndefined();
+  }
+});
+
+it('does not press through an unpainted wall of the lower piece', () => {
+  const shape = {
+    positions: new Float32Array([
+      0, 0, 0, 0, 0.1, 0, 0, 0, 0, 0.1, 0, 0, 0, 0, 0.01, 0, 0.1, 0, 0.01, 0, 0, 0.1, 0.01, 0, 0.02,
+      0.02, 0.011, 0,
+    ]),
+    uv: new Float32Array([0, 0, 0.1, 0, 0, 0.1, 0.12, 0, 0.22, 0, 0.12, 0.1, 0.2, 0.02]),
+  };
+  const sheets = [
+    { id: 'a', vertexStart: 0, vertexCount: 6 },
+    { id: 'b', vertexStart: 6, vertexCount: 1 },
+  ];
+  for (const indices of [
+    [0, 1, 2, 3, 4, 5],
+    [3, 4, 5, 0, 1, 2],
+  ]) {
+    const input = { ...shape, indices };
+    expect(() => ironContacts(input, sheets, press, thickness)).toThrow('align iron areas');
+    // When folding a single piece, a neighbouring triangle on the
+    // upper ply must not hide the specified opposite surface.
+    const single = [{ id: 'a', vertexStart: 0, vertexCount: 7 }];
+    const upper = { ...press.upper, pieceId: 'a' };
+    const [pair] = ironContacts(input, single, { ...press, upper }, thickness);
+    expect(pair!.lowerTriangle).toEqual([0, 1, 2]);
+  }
+});
+
+it('supports a surrounded peak only while its ring is closed', () => {
+  const shape = {
+    positions: new Float32Array([
+      0, 0, 0, 0, 0.05, 0, -0.01, 0, 0, 0.05, -0.01, 0, -0.05, 0, -0.01, 0, 0, -0.05, -0.01, 0, 0,
+      0, 0.001, 0,
+    ]),
+    uv: new Float32Array([0.02, 0.02, 0.04, 0.02, 0.02, 0.04, 0, 0.02, 0.02, 0, 0.2, 0.02]),
+    indices: [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1],
+  };
+  const sheets = [
+    { id: 'a', vertexStart: 0, vertexCount: 5 },
+    { id: 'b', vertexStart: 5, vertexCount: 1 },
+  ];
+  const pairs = ironContacts(shape, sheets, { ...press, side: -1 }, thickness);
+  expect(pairs).toHaveLength(1);
+  expect(pairs[0]!.height).toBe(-0.0005);
+  expect(pairs[0]!.anchor!.toArray()).toEqual([1, 0, 0]);
+  shape.indices.splice(-3);
+  expect(() => ironContacts(shape, sheets, press, thickness)).toThrow('align iron areas');
+});
+
 it('measures a stroke by full width and checks crossing paths, including their ends', () => {
   const stroke = {
     kind: 'line' as const,
