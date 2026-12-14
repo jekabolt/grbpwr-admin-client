@@ -1546,6 +1546,7 @@ async function run(
 
   // Live cloth: one answer per command, as the module's interactive loop does.
   let stepNumber = sent;
+  let pendingGrip: { vertices: number[]; weights: number[]; target: number[] } | null = null;
   let grab: ReturnType<typeof surface.hold> | null = null;
   let released = false;
   let settling = false;
@@ -1567,44 +1568,56 @@ async function run(
         const weights = point3(command.weights);
         const target = point3(command.target);
         if (!vertices || !weights || !target) throw new Error('Invalid cloth grab.');
-        grab?.release();
-        if (protectEdges) {
-          // Only reinforce edges already touching in the rested fit.
-          // A separate pair must still be free to turn and slide.
-          await settleLayers(undefined, selfGap);
-          if (session.ended) return;
-          protectEdges = false;
-        }
-        if (remember) {
-          remember = false;
-          try {
-            await solver.rememberRest(restSweep);
-          } catch (reason) {
-            console.warn('[gpufit] continuing with the ordinary grip sweep', reason);
-          }
-          if (session.ended) return;
-        }
-        released = false;
-        // A relaxed equilibrium is stationary only with the same prediction
-        // used to find it. Don't restart free fall across the entire garment
-        // just because one material point is now held.
-        settling = relax;
-        grab = surface.hold(solver, world, vertices, weights, target);
+        // Picking a point takes no simulation time. A click without
+        // motion must not wake the solver or invalidate the saved fit.
+        if (pendingGrip || grab) throw new Error('Already holding the cloth.');
+        pendingGrip = { vertices, weights, target };
       } else if (command.type === 'move') {
         const target = point3(command.target);
         if (!target) throw new Error('Invalid cloth grab target.');
+        if (pendingGrip) {
+          if (protectEdges) {
+            // Only reinforce edges already touching in the rested fit.
+            // A separate pair must still be free to turn and slide.
+            await settleLayers(undefined, selfGap);
+            if (session.ended) return;
+            protectEdges = false;
+          }
+          if (remember) {
+            remember = false;
+            try {
+              await solver.rememberRest(restSweep);
+            } catch (reason) {
+              console.warn('[gpufit] continuing with the ordinary grip sweep', reason);
+            }
+            if (session.ended) return;
+          }
+          released = false;
+          // Keep the drape's prediction so a local drag cannot restart free fall.
+          settling = relax;
+          grab = surface.hold(
+            solver,
+            world,
+            pendingGrip.vertices,
+            pendingGrip.weights,
+            pendingGrip.target,
+          );
+          pendingGrip = null;
+        }
+        if (!grab) throw new Error('Missing cloth grab.');
         // Use the nominal travel of a material point in one frame
         // (step.wgsl, lower bound on the contact query radius).
         const travel =
           2 * Number(solver.settings.contact) * Number(solver.settings.relaxation) * stepsPerFrame;
-        following = grab?.move(target, world, travel);
+        following = grab.move(target, world, travel);
       } else if (command.type === 'end') {
-        grab?.release();
-        // Keep the drape's damping for stationary solves. A dynamic
-        // release still needs the longer slide under its own weight.
-        if (!relax) solver.configure(AFTER_RELEASE);
-        grab = null;
-        released = true;
+        pendingGrip = null;
+        if (grab) {
+          grab.release();
+          if (!relax) solver.configure(AFTER_RELEASE);
+          grab = null;
+          released = true;
+        }
       } else if (command.type !== 'settle') {
         throw new Error('The GPU fitting does not support this edit yet.');
       }
@@ -1612,22 +1625,23 @@ async function run(
       if (session.ended) return;
       // A dynamic release can also enter the slow settling phase.
       if (released && solver.quietRun > 0) settling = true;
-      if (solver.state !== 'resting') advance(true, settling);
-      world = await solver.readWorld();
+      if (!pendingGrip && solver.state !== 'resting') {
+        advance(true, settling);
+        world = await solver.readWorld();
+      }
       // `active` is whether the cloth is held, as the module answers; `resting` is the core's own rest.
       const follow = following?.(
         world,
         Number(solver.settings.quiet),
         Number(solver.settings.quietSteps),
       );
-      const active = grab !== null;
-      // a tugged cloth is not the rest the form holds
-      if (active) {
+      const active = pendingGrip !== null || grab !== null;
+      if (grab) {
         restForm = undefined;
         foldHistory = undefined;
       }
       // `resting` lets the screen settle until the cloth rests, not for a fixed few frames
-      const resting = (await solver.checkRest()) === 'resting';
+      const resting = !pendingGrip && (await solver.checkRest()) === 'resting';
       if (released && resting) {
         released = false;
         reportGaps();
