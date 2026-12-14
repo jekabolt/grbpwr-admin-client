@@ -5209,7 +5209,7 @@ function ShirtWorkbench({
         }
         return;
       }
-      if (projectId) {
+      if (projectId && projectId !== sampleProject) {
         await openRemoteProject(projectId);
         return;
       }
