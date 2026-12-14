@@ -1,10 +1,21 @@
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { AssemblyError } from './assembly-error';
-import { placementPreflight, seamPreflight } from './assembly-preflight';
+import {
+  loosePiecePreflight,
+  placementPreflight,
+  seamPreflight,
+  unlistedPlayFailure,
+} from './assembly-preflight';
 import { readShirtDraftProject } from './draft-project';
+import { fallenPiecesError } from './fallen-pieces';
 import { initialFashionCraftPlacements, prepareFashionCraftInput } from './fashioncraft-input';
 import * as patternSeams from './fashioncraft-pattern-seams';
-import type { ShirtFixture } from './fixture';
+import { fittingAssembly } from './fitting-operations';
+import { prepareLekaloShirtFixture, type ShirtFixture } from './fixture';
+import type { PatternMark } from './pattern-marks';
 import { applyShirtCustomSeams } from './sewing';
 import { applyWorkspacePattern } from './workspace-pieces';
 
@@ -21,6 +32,8 @@ const side = (pieceId: string, a: number, b: number) => ({
 });
 
 let panels: ShirtFixture;
+let trio: ShirtFixture;
+let shirt: ShirtFixture;
 beforeAll(async () => {
   const draft = await readShirtDraftProject({
     kind: 'draft',
@@ -37,7 +50,23 @@ beforeAll(async () => {
       sewing: box(10, 90),
     })),
   });
-});
+  trio = applyWorkspacePattern(draft.fixture, {
+    removed: [],
+    pieces: ['front', 'back', 'pocket'].map((id) => ({
+      id,
+      name: id,
+      outline: box(0, 100),
+      sewing: box(10, 90),
+    })),
+  });
+  const sample = fileURLToPath(
+    new URL('../../../../public/lekalo/sample/allsizes-l-m-s-xl-xs.dxf', import.meta.url),
+  );
+  shirt = await prepareLekaloShirtFixture(
+    Uint8Array.from(await readFile(sample)).buffer,
+    'allsizes-l-m-s-xl-xs.dxf',
+  );
+}, 30_000);
 
 const seams = (extra: Parameters<typeof applyShirtCustomSeams>[1] = []) =>
   applyShirtCustomSeams(panels, [
@@ -122,5 +151,69 @@ describe('placementPreflight', () => {
       ['no placement', 'back'],
     ]);
     expect(placementPreflight(fixture, placements)).toEqual([]);
+  });
+});
+
+describe('loosePiecePreflight', () => {
+  const sewn = (fixture: ShirtFixture) =>
+    applyShirtCustomSeams(fixture, [
+      {
+        id: 'bottom',
+        name: 'Bottom',
+        direction: 'same',
+        stitchOn: 'sewing',
+        a: side('front', 0, 1),
+        b: side('back', 0, 1),
+      },
+    ]);
+  const fit = (fixture: ShirtFixture) => loosePiecePreflight(fittingAssembly(fixture, new Set()));
+
+  it('names a piece nothing sews or holds, and not the sewn pair', () => {
+    const problems = fit(sewn(trio));
+    expect(problems.map(({ kind, what, target, fixes }) => [kind, what, target, fixes])).toEqual([
+      ['placement', 'not sewn', { pieceId: 'pocket', pieceIds: ['pocket'] }, ['hold-out']],
+    ]);
+    expect(problems[0]!.message).toContain('pocket');
+    expect(fit(seams())).toEqual([]);
+  });
+
+  it('lists the piece again once its only seam is skipped in 3D', () => {
+    expect(loosePiecePreflight(fittingAssembly(seams(), new Set(['bottom'])))).toHaveLength(2);
+  });
+
+  it('keeps a pinned, frozen, interfacing or held-out piece off the list', () => {
+    const base = sewn(trio);
+    const pinned = { ...base, authoredPins: [{ pieceId: 'pocket', points: box(20, 30) }] };
+    const frozen = { ...base, pieceHolds: { pocket: { frozen: true as const } } };
+    const fused = { ...base, patternSlots: new Map([['pocket', PURPOSE.interfacing]]) };
+    const heldOut = {
+      ...base,
+      authoredPatternMarks: [
+        {
+          id: 'hold',
+          pieceId: 'pocket',
+          mode: 'line',
+          points: [],
+          guideline: true,
+          skipFitting: true,
+        } as PatternMark,
+      ],
+    };
+    for (const fixture of [pinned, frozen, fused, heldOut]) expect(fit(fixture)).toEqual([]);
+  });
+
+  it('finds nothing loose on the sample shirt', () => {
+    expect(shirt.pieces.length).toBeGreaterThan(2);
+    expect(shirt.seams.length).toBeGreaterThan(0);
+    expect(fit(shirt)).toEqual([]);
+  });
+
+  it('drops the pieces a not-sewn row lists from the Play «fell off» row', () => {
+    const rows = fit(sewn(trio));
+    expect(unlistedPlayFailure(rows, fallenPiecesError(['pocket']))).toBeUndefined();
+    const rest = unlistedPlayFailure(rows, fallenPiecesError(['pocket', 'back']));
+    expect([rest?.what, rest?.target?.pieceIds]).toEqual(['fell off', ['back']]);
+    const other = fallenPiecesError(['front']);
+    expect(unlistedPlayFailure(rows, other)).toBe(other);
   });
 });

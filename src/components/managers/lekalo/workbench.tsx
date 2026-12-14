@@ -539,13 +539,17 @@ import {
 import { DrawingActions } from './drawing-actions';
 import { AssemblyChecklist } from './assembly-checklist';
 import {
-  listedAssemblyProblem,
   toAssemblyError,
   type AssemblyContext,
   type AssemblyError,
   type FixId,
 } from './assembly-error';
-import { placementPreflight, seamPreflight } from './assembly-preflight';
+import {
+  loosePiecePreflight,
+  placementPreflight,
+  seamPreflight,
+  unlistedPlayFailure,
+} from './assembly-preflight';
 import {
   dartDrawingSnapTargets,
   drawingSnapTargets,
@@ -3125,15 +3129,26 @@ function ShirtWorkbench({
     () => (assemblyShown && hasSewing ? placementPreflight(fitAssembly, fitPositions) : undefined),
     [assemblyShown, hasSewing, fitAssembly, fitPositions],
   );
+  const looseProblems = useMemo(
+    () => (assemblyShown && hasSewing ? loosePiecePreflight(checkedAssembly) : undefined),
+    [assemblyShown, hasSewing, checkedAssembly],
+  );
   // A Play failure stays listed while its message is the screen's current error.
   const playFailure =
     assemblyFailure && error && message === assemblyFailure.message ? assemblyFailure : undefined;
   const assemblyProblems = useMemo(() => {
-    if (!seamProblems || !placementProblems) return playFailure && [playFailure];
-    const problems = [...seamProblems, ...placementProblems];
-    if (playFailure && !listedAssemblyProblem(problems, playFailure)) problems.push(playFailure);
+    if (!seamProblems || !placementProblems || !looseProblems) return playFailure && [playFailure];
+    const problems = [...seamProblems, ...placementProblems, ...looseProblems];
+    const failure =
+      playFailure &&
+      unlistedPlayFailure(
+        problems,
+        playFailure,
+        (pieceId) => checkedAssembly.pieceDisplayNames.get(pieceId) ?? pieceId,
+      );
+    if (failure) problems.push(failure);
     return problems;
-  }, [seamProblems, placementProblems, playFailure]);
+  }, [seamProblems, placementProblems, looseProblems, playFailure, checkedAssembly]);
   const assemblyName = (pieceId: string) =>
     patternToolLabels.get(pieceId) ?? fixture.pieceDisplayNames.get(pieceId);
   const seam = fixture.seams[selectedIndex];

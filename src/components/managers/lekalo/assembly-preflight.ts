@@ -1,9 +1,11 @@
-import { AssemblyError, toAssemblyError } from './assembly-error';
+import { AssemblyError, listedAssemblyProblem, toAssemblyError } from './assembly-error';
 import { savedClothFolds } from './cloth-fold';
 import { unfoldShirtForFitting } from './cut-on-fold';
+import { fallenPiecesError } from './fallen-pieces';
 import { pairShirtPatternSeam, useFittingNotches } from './fashioncraft-pattern-seams';
 import type { ShirtFixture, ShirtSeam } from './fixture';
 import { foldedJoints, seamSpacingMm } from './folded-seam';
+import { seamChains } from './seam-chain';
 import { shirtStitchingContour, shirtUnverifiedStitchPieces } from './sewing';
 import { inheritedStitching } from './shirt-m-notch-migration';
 import type { ShirtPlacement } from './simulation';
@@ -96,6 +98,82 @@ export function seamPreflight(assembly: ShirtFixture): AssemblyError[] {
     }
   }
   return problems;
+}
+
+/**
+ * Pieces the 3D build attaches to nothing and holds nowhere, so they fall off the mannequin.
+ * Run on the fitting assembly: skipped seams and held-out or interfacing pieces are already gone.
+ *
+ * A piece counts as attached when any stitch the build makes reaches another piece: a seam span
+ * (tails and fold-joined seams included), a layer join or layer tack, a fastener, lacing, an iron
+ * press or a two-ply fold. A seam from a piece to itself (a sleeve tube) also counts, as does a pin
+ * or a frozen hold on the piece. A group sewn only to itself is not listed: a second garment in the
+ * project or a closed tube stays on the body, and the build gives no way to tell that apart.
+ */
+export function loosePiecePreflight(assembly: ShirtFixture): AssemblyError[] {
+  let fixture: ShirtFixture;
+  try {
+    fixture = unfoldShirtForFitting(assembly);
+  } catch {
+    // seamPreflight reports the unfold itself; the pieces keep their ids either way.
+    fixture = assembly;
+  }
+  const present = new Set(fixture.pieces.map(({ pieceId }) => pieceId));
+  const held = new Set<string>();
+  const join = (...pieceIds: readonly (string | undefined)[]) => {
+    const ids = pieceIds.filter((id): id is string => id !== undefined && present.has(id));
+    if (ids.length > 1) for (const id of ids) held.add(id);
+  };
+  for (const seam of fixture.seams) {
+    const ids = seamChains(seam)
+      .flat()
+      .map(({ pieceId }) => pieceId);
+    if (new Set(ids).size === 1) held.add(ids[0]!);
+    else join(...ids);
+  }
+  for (const { a, b } of fixture.layerGuides ?? []) join(a.pieceId, b.pieceId);
+  for (const { pieceId, sourceId } of fixture.authoredLayers ?? []) join(pieceId, sourceId);
+  for (const { a, b } of fixture.authoredFasteners ?? []) join(a.pieceId, b.pieceId);
+  for (const { upper, lower } of fixture.layerPresses ?? []) join(upper.pieceId, lower.pieceId);
+  for (const { pieceId, lacing, clothFold } of fixture.authoredPatternMarks ?? []) {
+    if (lacing) join(lacing.a.pieceId, lacing.b.pieceId);
+    if (clothFold?.innerLayer) join(pieceId, clothFold.innerLayer.pieceId);
+  }
+  for (const { pieceId } of fixture.authoredPins ?? []) held.add(pieceId);
+  for (const [pieceId, hold] of Object.entries(fixture.pieceHolds ?? {}))
+    if (hold.frozen) held.add(pieceId);
+  return fixture.pieces
+    .filter(({ pieceId }) => !held.has(pieceId))
+    .map(({ pieceId }) => {
+      const name = fixture.pieceDisplayNames.get(pieceId) ?? pieceId;
+      return new AssemblyError(
+        'placement',
+        `${name} is not sewn to the garment and will fall off the mannequin.`,
+        { target: { pieceId, pieceIds: [pieceId] }, what: 'not sewn', fixes: ['hold-out'] },
+      );
+    });
+}
+
+/**
+ * The Play failure as the checklist still has to list it: «fell off» without the pieces a
+ * not-sewn row already names, or nothing when every piece is listed.
+ */
+export function unlistedPlayFailure(
+  problems: readonly AssemblyError[],
+  failure: AssemblyError,
+  name?: (pieceId: string) => string,
+): AssemblyError | undefined {
+  if (listedAssemblyProblem(problems, failure)) return;
+  const pieceIds = failure.target?.pieceIds;
+  if (failure.what !== 'fell off' || !pieceIds?.length) return failure;
+  const loose = new Set(
+    problems.flatMap(({ kind, what, target }) =>
+      kind === 'placement' && what === 'not sewn' ? target?.pieceIds ?? [] : [],
+    ),
+  );
+  const rest = pieceIds.filter((pieceId) => !loose.has(pieceId));
+  if (!rest.length) return;
+  return rest.length === pieceIds.length ? failure : fallenPiecesError(rest, name);
 }
 
 const finite = (value: unknown): boolean =>
