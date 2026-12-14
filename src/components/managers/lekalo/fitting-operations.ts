@@ -139,10 +139,14 @@ export function fittingAssembly(fixture: ShirtFixture, skipped: ReadonlySet<stri
   const authoredLayers = fixture.authoredLayers?.filter(
     ({ pieceId }) => !skipped.has('layer:' + pieceId),
   );
+  const authoredElastic = fixture.authoredElastic?.filter(
+    ({ operation: { target } }) => target.type !== 'seam' || !skipped.has(target.seamKey),
+  );
   return {
     ...fixture,
     seams: fixture.sheetLayers ? sheetStitches(fixture, seams) : seams,
     layerGuides,
     authoredLayers,
+    authoredElastic,
   };
 }

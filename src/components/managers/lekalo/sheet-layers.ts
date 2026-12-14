@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sheetConnections } from './sheet-connections';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import type { ShirtLayerGuide } from './layer-guides';
@@ -132,6 +133,18 @@ export const cardSchema = z.object({
       inputKeys: z.array(z.string()).optional(),
       outputUnitKey: z.string().optional(),
       pressAction: z.string().optional(),
+      elastic: z
+        .object({
+          pieceLineKey: z.string(),
+          seamKey: z.string(),
+          widthMm: z.number().positive(),
+          takeUpMm: z.number().nonnegative(),
+          trimStartMm: z.number().nonnegative(),
+          trimEndMm: z.number().nonnegative(),
+        })
+        .optional()
+        .catch(undefined),
+      layerOrder: z.array(z.string()).optional().catch(undefined),
       fastening: z
         .discriminatedUnion('role', [
           z.object({
@@ -165,15 +178,26 @@ export const cardSchema = z.object({
       fitting: z.enum(['verify', 'join']).optional(),
       review: z.boolean().optional(),
       weltEdge: z.enum(['lower', 'upper']).optional(),
+      throughFold: z.string().min(1).optional(),
+      preserveSectionOn: z.string().min(1).optional(),
     }),
   ),
   pieceFolds: z.array(fold).optional(),
+  // Local recheck requests. The original fold and its stale flag are kept.
+  verifyFoldKeys: z.array(z.string().min(1)).optional().catch(undefined),
+  // Keep old projects on their original set of grade-specific stitches.
+  gradeCompleteEdges: z.literal(true).optional(),
 });
 export type LayerCard = z.infer<typeof cardSchema>;
 export type SheetFabric = z.infer<typeof fabric> & { preset?: string };
+// Key by the sewing samples themselves. Replacing an imported path
+// must not carry the old offsets into a manual edit.
+export type SheetEdgeSection = { run: string; length: number; from: number; to: number };
+
 export type SheetLayers = Readonly<{
   card?: LayerCard;
   verified?: ReadonlySet<string>;
+  edgeSections?: ReadonlyMap<readonly ShirtPoint[], SheetEdgeSection>;
   lineByPiece: ReadonlyMap<string, string>;
   fabrics: ReadonlyMap<PatternSlotKey, SheetFabric>;
   originByPiece?: ReadonlyMap<string, { slot: PatternSlotKey; fabric?: SheetFabric }>;
@@ -225,25 +249,10 @@ export function sheetAttachment(fixture: ShirtFixture, pieceId: string) {
   if (!sheets?.card || fixture.pieces.length < 2) return;
   const active = new Set(fixture.pieces.map((p) => p.pieceId));
   if (!active.has(pieceId)) return;
-  const graph = new Map<string, Set<string>>();
-  const join = (a: string, b: string) => {
-    if (a === b || !active.has(a) || !active.has(b)) return;
-    if (!graph.has(a)) graph.set(a, new Set());
-    if (!graph.has(b)) graph.set(b, new Set());
-    graph.get(a)!.add(b);
-    graph.get(b)!.add(a);
-  };
-  for (const seam of fixture.seams) {
-    for (const end of [seam.sideB, ...(seam.sideATail ?? []), ...(seam.sideBTail ?? [])])
-      join(seam.sideA.pieceId, end.pieceId);
-  }
-  for (const { a, b } of fixture.layerGuides ?? []) join(a.pieceId, b.pieceId);
-  for (const { a, b, initiallyOpen } of fixture.authoredFasteners ?? []) {
-    if (!initiallyOpen) join(a.pieceId, b.pieceId);
-  }
-  if (!graph.has(pieceId)) return 'no joining seam';
-  const unit = new Set([pieceId]);
-  for (const id of unit) for (const next of graph.get(id)!) unit.add(next);
+  const { closed, unchecked } = sheetConnections(fixture);
+  if (unchecked.length) return;
+  const unit = new Set(closed.find((group) => group.includes(pieceId)));
+  if (unit.size === 1) return 'no joining seam';
   if (unit.size === active.size || !sheets.card.seams.some((s) => s.kind === 'pose')) return;
   const here = new Set<string>(),
     elsewhere = new Set<string>();

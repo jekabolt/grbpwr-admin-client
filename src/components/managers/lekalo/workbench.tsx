@@ -1349,7 +1349,7 @@ function ShirtWorkbench({
     readWorkspacePattern(initialFixture),
   );
   const [elasticOperations, setElasticOperations] = useState(() =>
-    readElastic(shirtWorkspaceIdentity(initialFixture)),
+    readElastic(shirtWorkspaceIdentity(initialFixture), initialFixture),
   );
   const [darts, setDarts] = useState(() => readShirtDarts(shirtWorkspaceIdentity(initialFixture)));
   const [draftSheets, setDraftSheets] = useState(() =>
@@ -2092,6 +2092,14 @@ function ShirtWorkbench({
   const seamLengthLimit = Number(seamLengthValue);
   const validSeamLengthLimit =
     seamLengthValue.trim() !== '' && Number.isFinite(seamLengthLimit) && seamLengthLimit >= 0;
+  const skippedSeams = useMemo(
+    () => effectiveSkippedSeams(fixture.seams, requestedSkips),
+    [fixture.seams, requestedSkips],
+  );
+  const fitAssembly = useMemo(
+    () => fittingAssembly(fixture, skippedSeams),
+    [fixture, skippedSeams],
+  );
   const {
     measured: seamLengths,
     unavailable: unavailableSeamLengths,
@@ -2100,9 +2108,9 @@ function ShirtWorkbench({
   } = useMemo(
     () =>
       seamLengthCheckOpen
-        ? seamLengthDiagnostics(fixture)
+        ? seamLengthDiagnostics(fixture, fitAssembly)
         : { measured: [], unavailable: [], unverifiedPieces: [], unverifiedPieceIds: [] },
-    [fixture, seamLengthCheckOpen],
+    [fixture, fitAssembly, seamLengthCheckOpen],
   );
   const capOpen = Boolean(seamLengthCheckOpen && capSelection);
   const capCanvasSelection = seamLengthCheckOpen ? capSelection ?? capLink?.selection : undefined;
@@ -2222,14 +2230,6 @@ function ShirtWorkbench({
   const differenceLabels = useMemo(
     () => seamDifferences(fixture, display.seams, canvasUnits),
     [display.seams, fixture, canvasUnits],
-  );
-  const skippedSeams = useMemo(
-    () => effectiveSkippedSeams(fixture.seams, requestedSkips),
-    [fixture.seams, requestedSkips],
-  );
-  const fitAssembly = useMemo(
-    () => fittingAssembly(fixture, skippedSeams),
-    [fixture, skippedSeams],
   );
   const mixedFabrics = useMemo(() => hasMixedSheetFabrics(fitAssembly), [fitAssembly]);
   const hasSewing =
@@ -12223,7 +12223,7 @@ function ShirtWorkbench({
       setWorkspacePattern(savedGeometry);
       setDraftSheets(readDraftSheets(shirtWorkspaceIdentity(imported)));
       setDarts(readShirtDarts(shirtWorkspaceIdentity(imported)));
-      setElasticOperations(readElastic(shirtWorkspaceIdentity(imported)));
+      setElasticOperations(readElastic(shirtWorkspaceIdentity(imported), imported));
       draftPoint.reset();
       canvasSpecs.begin();
       setPieceEdits(edits);

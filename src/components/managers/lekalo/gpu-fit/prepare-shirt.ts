@@ -35,7 +35,7 @@ type Crossing = {
   key: string;
   outerVertex: number;
   lowerTriangle: [number, number, number];
-} & ({ direction: Vector3 } | { side: number });
+} & ({ direction: Vector3; clearance?: number } | { side: number });
 
 // A crossed edge can leave both its endpoints outside the other
 // triangle. Inspect only the panels of a fastened pair with a known
@@ -46,6 +46,7 @@ export function crossedEdges(
   panels: readonly PanelRange[],
   layers: readonly LayerPair[],
   closures: readonly Fastening[],
+  reach = 0,
 ) {
   const edges = new Map<string, Crossing>();
   const points = new Map<string, Crossing>();
@@ -58,7 +59,7 @@ export function crossedEdges(
       const ids = [indices[i]!, indices[i + 1]!, indices[i + 2]!];
       const p = ids.map(point);
       const triangle = new Triangle(p[0]!, p[1]!, p[2]!);
-      const box = new Box3().setFromPoints(p);
+      const box = new Box3().setFromPoints(p).expandByScalar(reach / 2);
       faces.push({ ids, p, triangle, box });
     }
     return faces.sort((a, b) => a.box.min.y - b.box.min.y);
@@ -113,15 +114,14 @@ export function crossedEdges(
       for (let z = first; z < other.length; z++) {
         const right = other[z]!;
         if (right.box.min.y > left.box.max.y) break;
-        if (
-          !left.box.intersectsBox(right.box) ||
-          !(crossesFace(left, right) || crossesFace(right, left))
-        )
-          continue;
-        const nearest = [...inside(left, right, ab), ...inside(right, left, ba)].sort(
-          (x, y) => x.depth - y.depth,
-        )[0]?.contact;
-        if (nearest) points.set(nearest.key, nearest);
+        if (!left.box.intersectsBox(right.box)) continue;
+        if (!reach) {
+          if (!(crossesFace(left, right) || crossesFace(right, left))) continue;
+          const nearest = [...inside(left, right, ab), ...inside(right, left, ba)].sort(
+            (x, y) => x.depth - y.depth,
+          )[0]?.contact;
+          if (nearest) points.set(nearest.key, nearest);
+        }
         const direction = right.triangle
           .getNormal(new Vector3())
           .multiplyScalar(ab)
@@ -141,13 +141,21 @@ export function crossedEdges(
             const d = q.sub(p);
             const u = d.clone().cross(f).dot(direction) / den;
             const v = d.clone().cross(e).dot(direction) / den;
-            if (u < 0 || u > 1 || v < 0 || v > 1 || d.dot(axis) / den <= 0) continue;
+            if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+            const distance = -d.dot(axis) / den;
+            // Before a drag, protect the interior of nearby edges even
+            // when all four endpoints have ample face clearance. Keep
+            // their current normal gap if narrower than the fabric gap.
+            if (reach) {
+              if (!(distance > 0 && distance <= reach) || !u || !v || u === 1 || v === 1) continue;
+            } else if (distance >= 0) continue;
             const key = [i, j, k, l].join('/');
             edges.set(key, {
               key,
               outerVertex: i,
               lowerTriangle: [j, k, l],
               direction,
+              ...(reach ? { clearance: (distance * Math.abs(den)) / axis.length() } : {}),
             });
           }
       }
@@ -169,6 +177,7 @@ export function supportCrossings<
     const start = 20 * (pack.termCount + i);
     if ('direction' in contact) {
       words[start + 7] = 1;
+      if (contact.clearance !== undefined) values[start + 8] = Math.min(gap, contact.clearance);
       contact.direction.toArray(values, start + 16);
     } else {
       values[start + 12] = 1;

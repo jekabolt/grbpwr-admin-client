@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readSkippedSeamIds } from './fitting-operations';
+import { projectElastic, readElastic, sheetElastic } from './elastic';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { pathOf } from 'lib/grade-map/geom';
 import { anchorOf, outlineAnchor } from 'lib/seams/anchor';
@@ -41,6 +42,118 @@ const cut = [
 ];
 
 describe('pattern sheet import', () => {
+  it('uses the sewing line for elastic and preserves edits and removal', () => {
+    const piece = {
+      pieceId: 'p',
+      pieceLineKey: 'first',
+      contours: [
+        {
+          vertices: [
+            { x: -9, y: -9 },
+            { x: 178, y: -9 },
+            { x: 178, y: 29 },
+            { x: -9, y: 29 },
+          ].map((pointMm) => ({ pointMm })),
+        },
+      ],
+    };
+    const samples = [
+      { x: 0, y: 0 },
+      { x: 50, y: 0 },
+      { x: 162, y: 0 },
+    ];
+    const line = { pieceId: 'p', samples, fitSewingSamples: samples, walkBackward: true };
+    const fixture = {
+      pieces: [piece],
+      tableProjection: { pieces: [piece] },
+      pieceFeatures: new Map(),
+      seams: [
+        {
+          id: 'edge',
+          sideA: line,
+          sideB: { ...line, pieceId: 'b' },
+          direction: 'same',
+          stitchOn: 'sewing',
+          proportional: true,
+        },
+      ],
+      sheetLayers: {
+        lineByPiece: new Map([['p', 'first']]),
+        card: {
+          seams: [{ seam_key: 'edge', status: 'confirmed' }],
+          operations: [
+            {
+              operationNumber: 1,
+              seamKeys: ['edge'],
+              pieceLineKeys: ['first'],
+              outputUnitKey: 'joined',
+            },
+            {
+              operationNumber: 2,
+              inputKeys: ['joined'],
+              elastic: {
+                pieceLineKey: 'first',
+                widthMm: 15,
+                seamKey: 'edge',
+                trimStartMm: 2,
+                trimEndMm: 10,
+                takeUpMm: 30,
+              },
+            },
+          ],
+        },
+      },
+    } as unknown as ShirtFixture;
+    let value: string | null = null;
+    vi.stubGlobal('localStorage', { getItem: () => value });
+    try {
+      const imported = sheetElastic(fixture);
+      expect(readElastic('first', fixture)).toEqual(imported);
+      const [op] = imported;
+      expect(op?.ratio).toBe(1.25);
+      const path = projectElastic(fixture, [], op!);
+      expect(path.cutLengthMm).toBeCloseTo(120);
+      const points = path.rows[0]!;
+      expect(points[0]!.x).toBeCloseTo(2);
+      expect(points.at(-1)!.x).toBeCloseTo(152);
+      expect(points).toHaveLength(13);
+      for (let i = 1; i < points.length - 1; i++) expect(points[i]!.x).toBeCloseTo(i * 13.5);
+      const layers = fixture.sheetLayers!,
+        card = layers.card!;
+      expect(
+        sheetElastic({
+          ...fixture,
+          sheetLayers: {
+            ...layers,
+            card: {
+              ...card,
+              seams: [{ ...card.seams[0]!, review: true }],
+            },
+          },
+        }),
+      ).toEqual([]);
+      expect(
+        sheetElastic({
+          ...fixture,
+          sheetLayers: {
+            ...layers,
+            card: {
+              ...card,
+              operations: card.operations.slice(1),
+            },
+          },
+        }),
+      ).toEqual([]);
+      value = JSON.stringify([{ ...op, ratio: 1.5 }]);
+      expect(readElastic('first', fixture)[0]?.ratio).toBe(1.5);
+      value = '[]';
+      expect(readElastic('first', fixture)).toEqual([]);
+      expect(sheetElastic({ ...fixture, seams: [] })).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('starts with the owner review list and honours a saved empty selection', () => {
     const fixture = {
       sha256: 'local',
@@ -721,6 +834,96 @@ describe('pattern sheet import', () => {
     expect(registeredRanges(target, held, sizes, 'large', read)(hit)).toBe(hit);
   });
 
+  it('keeps an unmarked end inside a fixed section only when the entire join is unchanged', () => {
+    const sizes = ['sample', 'graded', 'drift'];
+    const read = (key: string, size: string) => {
+      const height = size === 'graded' ? 208 : size === 'drift' ? 210 : 200;
+      const h = key === 'long' ? height : key === 'cap' ? 28 : 98;
+      return {
+        key,
+        grain: 90,
+        notches: [],
+        sewingMarks: [] as { x: number; y: number }[],
+        openMarks:
+          key === 'long'
+            ? [
+                [
+                  { x: 64, y: 87 },
+                  { x: 24, y: 84 },
+                ],
+              ]
+            : [],
+        contour: [
+          { x: 0, y: 0 },
+          { x: 64, y: 0 },
+          { x: 64, y: h },
+          { x: 0, y: h },
+        ],
+      };
+    };
+    const panels = (size: string) => ['mate', 'long', 'cap'].map((key) => read(key, size));
+    const base = resolveSheetRuns(empty, panels('sample'), 'sample');
+    function record(key: string) {
+      const piece = base.byKey.get(key)!;
+      const run = runsOfPiece(piece).find((r) => r.pts.every((p) => p[0] === 64))!;
+      const a = anchorOf(piece, run, base.grainDeg.get(key), key === 'long' ? [0, 0.35] : [0, 1]);
+      return {
+        piece_line_key: key,
+        samples: a.samples.map(([u, v]) => ({ u, v })),
+        len_mm: a.lenMm,
+        range_from: a.range[0],
+        range_to: a.range[1],
+        edge_hint: a.edgeHint,
+        contour_sig: a.contourSig,
+        perim_share: a.perimShare,
+        turn_deg: a.turnDeg,
+        notches: a.notches,
+      };
+    }
+    const row = {
+      seam_key: 'join',
+      status: 'confirmed',
+      kind: 'composite',
+      direction: 'same',
+      side_a: [record('mate')],
+      side_b: [record('long'), record('cap')],
+      preserveSectionOn: 'long',
+    };
+    const card = cardSchema.parse({ ...empty, seams: [row] });
+    const target = resolveSheetRuns(card, panels('graded'), 'graded');
+    expect(target.stale).toEqual([]);
+    expect(target.orphan).toEqual([]);
+    const hit = target.applied[0]!.b[0]!;
+    expect(registeredRanges(target, card, sizes, 'graded', read)(hit).anchor.range[1]).toBeCloseTo(
+      70 / 208,
+      8,
+    );
+    const drift = resolveSheetRuns(card, panels('drift'), 'drift');
+    expect(drift.stale[0]?.reason).toBe('drift');
+    expect(registeredRanges(drift, card, sizes, 'drift', read)(hit)).toBe(hit);
+    expect(hit.anchor.range[1]).toBe(0.35);
+    expect(registeredRanges(target, card, [...sizes, 'copy'], 'graded', read)(hit)).toBe(hit);
+    for (const edit of [{ review: true }, { stale: true }, { preserveSectionOn: undefined }]) {
+      const changed = { ...card, seams: [{ ...card.seams[0]!, ...edit }] };
+      expect(registeredRanges(target, changed, sizes, 'graded', read)(hit)).toBe(hit);
+    }
+    for (const trial of ['missing', 'shift', 'extra', 'mate', 'mark']) {
+      const adjust = registeredRanges(target, card, sizes, 'graded', (key, size) => {
+        const panel = read(key, size);
+        if (key === 'long' && size === 'graded') {
+          if (trial === 'missing') panel.openMarks = [];
+          if (trial === 'shift') panel.openMarks[0]![0]!.y += 1;
+          if (trial === 'extra') panel.openMarks.push(panel.openMarks[0]!);
+        }
+        if (key === 'mate' && size === 'sample' && trial === 'mate') panel.contour[2]!.y += 1;
+        if (key === 'mate' && size === 'graded' && trial === 'mark')
+          panel.sewingMarks.push({ x: 64, y: 51 });
+        return panel;
+      });
+      expect(adjust(hit), trial).toBe(hit);
+    }
+  });
+
   it('keeps both matching partial ends at a notch and never trims by length alone', () => {
     const read = (key: string, size: string) => {
       const h = key === 'small' ? 135 : size === 'large' ? 228 : 210;
@@ -1192,6 +1395,39 @@ describe('pattern sheet import', () => {
       ['b', settings.fabricByPiece!.get('b')!],
     ]);
     expect(hasMixedSheetFabrics({ pieces, fabricByPiece: same })).toBe(false);
+  });
+
+  it('keeps the input order for each operation separate from the editable layer order', () => {
+    const join = {
+      operationNumber: 1,
+      operationType: 'join',
+      inputKeys: ['a', 'b'],
+      layerOrder: ['b', 'a'],
+    };
+    const card = cardSchema.parse({
+      ...empty,
+      operations: [
+        join,
+        { ...join, operationNumber: 2, layerOrder: ['a', 'b'] },
+        { ...join, operationNumber: 3, layerOrder: null },
+      ],
+    });
+    expect(card.operations.map((o) => o.layerOrder)).toEqual([['b', 'a'], ['a', 'b'], undefined]);
+    expect(card.operations[0]?.inputKeys).toEqual(['a', 'b']);
+    const pieces = ['a', 'b'].map((pieceId) => ({ pieceId })) as unknown as ShirtFixture['pieces'];
+    const sheet = {
+      lineByPiece: new Map([
+        ['a', 'a'],
+        ['b', 'b'],
+      ]),
+      fabrics: new Map(),
+      fusing: [],
+      card,
+    };
+    expect(layerSettings(pieces, new Map(), sheet).layerByPiece).toBeUndefined();
+    const changed = layerSettings(pieces, new Map(), sheet, { b: { layerOrder: 1 } });
+    expect(changed.layerByPiece?.get('b')).toBe(1);
+    expect(card.operations[0]?.layerOrder).toEqual(['b', 'a']);
   });
 
   it('keeps global ordering opt-in even on lining and carries the chosen stock and grain', () => {

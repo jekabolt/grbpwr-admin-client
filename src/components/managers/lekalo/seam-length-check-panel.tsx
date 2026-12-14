@@ -8,6 +8,7 @@ import {
 } from './canvas-bottom-panel';
 import type { ShirtFixture, ShirtSeam } from './fixture';
 import { surfaceStitchPlan } from './sheet-surfaces';
+import { sheetConnections, sheetPieceSteps } from './sheet-connections';
 import type { DraftMarkRepair, SleeveCapRepair, StitchLineChoice } from './seam-length-repairs';
 
 export type SeamRepairPreview =
@@ -31,6 +32,7 @@ export type SeamLengthRepairs = {
 import {
   hasNotchWarning,
   repeatedSeamSpans,
+  sheetEdgeDistances,
   sewingDifferenceOutsideTolerance,
   type SeamLengthDiagnostic,
   type SeamLengthUnit,
@@ -50,6 +52,151 @@ function warningDelta(value: number, unit: SeamLengthUnit, limit: number) {
 }
 
 const surfaceMm = new Intl.NumberFormat('en', { maximumFractionDigits: 3 });
+
+function EdgeDistances({
+  fixture,
+  seam,
+  label,
+}: {
+  fixture: ShirtFixture;
+  seam: ShirtSeam;
+  label: (id: string) => string;
+}) {
+  const rows = useMemo(() => sheetEdgeDistances(fixture, seam), [fixture, seam]);
+  if (!rows.length) return null;
+  const reading = ({ mm, seams }: (typeof rows)[number]['before']) =>
+    (mm > 1e-8 && mm < 0.005 ? '<0.01' : number(mm)) +
+    ' mm to ' +
+    (seams.length ? seams.map((n) => '#' + n).join(', ') : 'edge end');
+  return (
+    <table
+      aria-label='Edge distances'
+      className='mt-3 w-full border-collapse text-left tabular-nums'
+    >
+      <thead className='border-y border-hairline text-labelColor'>
+        <tr>
+          <th scope='col' className='py-1 pr-2 font-medium'>
+            Same DXF edge
+          </th>
+          <th scope='col' className='px-1 text-right font-medium'>
+            Before start
+          </th>
+          <th scope='col' className='pl-1 text-right font-medium'>
+            After end
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, i) => (
+          <tr key={i} className='border-b border-hairline'>
+            <th scope='row' className='py-1 pr-2 font-normal [overflow-wrap:anywhere]'>
+              {row.side} · {label(row.piece)}
+            </th>
+            <td className='px-1 text-right'>{reading(row.before)}</td>
+            <td className='pl-1 text-right'>{reading(row.after)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function FoldStitches({
+  fixture,
+  seam,
+  label,
+}: {
+  fixture: ShirtFixture;
+  seam: ShirtSeam;
+  label: (id: string) => string;
+}) {
+  const sheets = fixture.sheetLayers;
+  const key = sheets?.card?.seams.find((row) => row.seam_key === seam.id)?.throughFold;
+  if (!key) return null;
+  const mark = sheets?.folds?.find((m) => m.id === key);
+  const extra = fixture.seams.find((row) => row.id === seam.id + '-fold-ply')?.foldPly;
+  const sewn = fixture.seams.some((row) => row.id === seam.id);
+  return (
+    <p className='mb-2' role='status'>
+      {mark && <span className='font-semibold'>{label(mark.pieceId)} · </span>}
+      {!sewn ? (
+        'Seam skipped'
+      ) : extra ? (
+        `Both layers · ${extra.pairs.length} added stitches`
+      ) : (
+        <span className='text-error'>Check fold · second layer missing</span>
+      )}
+    </p>
+  );
+}
+
+function PieceConnections({
+  fixture,
+  label,
+}: {
+  fixture: ShirtFixture;
+  label: (id: string) => string;
+}) {
+  const groups = useMemo(
+    () =>
+      fixture.sheetLayers && fixture.pieces.length > 1 ? sheetConnections(fixture) : undefined,
+    [fixture],
+  );
+  if (!groups) return null;
+  const { edges, stitched, closed, unchecked } = groups;
+  if (unchecked.length)
+    return (
+      <p className='mb-2'>
+        Piece connections unverified · {unchecked.map((n) => '#' + n).join(', ')}
+      </p>
+    );
+  if (edges.length < 2) return null;
+
+  const isolated = closed.filter((group) => group.length === 1).map((group) => group[0]!);
+  const joined = closed.filter((group) => group.length > 1);
+  const sizes = (rows: string[][]) => rows.map((row) => row.length).join(' + ');
+  return (
+    <details className='mb-2 border-b border-hairline' aria-label='Piece connections'>
+      <summary className='cursor-pointer py-1.5 wrap-anywhere'>
+        <span className='font-semibold'>Piece connections</span>{' '}
+        <span className='ml-2'>
+          {closed.length === 1
+            ? 'All ' + fixture.pieces.length + ' connected'
+            : isolated.length === 1 && joined.length === 1
+              ? label(isolated[0]!) + ' separate'
+              : closed.length + ' separate groups'}
+        </span>
+      </summary>
+      <p className='pb-1 text-labelColor'>
+        Edge seams {sizes(edges)}
+        {stitched.length !== edges.length && <> · With surface seams {sizes(stitched)}</>}
+        {closed.length !== stitched.length && <> · With closed fasteners {sizes(closed)}</>}
+      </p>
+      <ul className='divide-y divide-hairline'>
+        {isolated.map((id) => {
+          const steps = sheetPieceSteps(fixture, id);
+          return (
+            <li key={id} className='py-1.5 wrap-anywhere'>
+              <span className='font-semibold'>{label(id)}</span> · No joining seam
+              {steps.length > 0 && (
+                <span className='ml-2 text-labelColor'>
+                  {steps.length === 1 ? 'Step ' : 'Steps '}
+                  {steps.join(', ')}
+                </span>
+              )}
+            </li>
+          );
+        })}
+        {joined.map((unit) => (
+          <li key={unit[0]} className='py-1.5 wrap-anywhere'>
+            <span className='font-semibold'>{unit.length} pieces</span> ·{' '}
+            {unit.map(label).join(', ')}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 function SurfaceLengthCheck({
   fixture,
@@ -100,6 +247,7 @@ function SurfaceLengthCheck({
                   {surfaceMm.format(p.a)} ↔ {surfaceMm.format(p.b)} mm
                 </span>
                 <span className='text-labelColor @min-[42rem]/sewing:text-right'>
+                  {p.after !== undefined && <>After seam #{p.after} · </>}
                   {p.stations} stitches ·{' '}
                   {p.insetA
                     ? 'End insets ' + number(p.insetA) + ' ↔ ' + number(p.insetB) + ' mm'
@@ -205,6 +353,10 @@ export function SeamLengthCheckPanel({
     : [];
   const lengths = new Set(warnings.map(({ seam }) => seam.id));
   const shared = repeatedSeamSpans(measured.map(({ seam }) => seam));
+  const inFit = new Set(fitAssembly.seams.map((s) => s.id));
+  const omitted = new Set(
+    measured.filter(({ seam }) => !inFit.has(seam.id)).map(({ seam }) => seam.operationNumber),
+  );
   const affected = new Set([
     ...lengths,
     ...notchWarnings.map(({ seam }) => seam.id),
@@ -212,7 +364,11 @@ export function SeamLengthCheckPanel({
   ]);
   const sharedLabel = (seam: ShirtSeam) => {
     const others = shared.get(seam.id);
-    return others && 'same edges as ' + [...others].map((n) => '#' + n).join(', ');
+    return (
+      others &&
+      'same edges as ' +
+        [...others].map((n) => '#' + n + (omitted.has(n) ? ' (skipped)' : '')).join(', ')
+    );
   };
   const hasRepairs =
     repairs.spans.length > 0 || repairs.stitchLines.some(({ choices }) => choices.length > 0);
@@ -238,7 +394,9 @@ export function SeamLengthCheckPanel({
           : count + (count === 1 ? ' seam' : ' seams') + ' within tolerance';
   const seamLabel = (id: string) => pieceLabels.get(id) ?? id;
   const rowTitle = (seam: ShirtSeam) =>
-    (seam.proportional || shared.has(seam.id) ? '#' + seam.operationNumber + ' ' : '') + seam.name;
+    (seam.proportional || shared.has(seam.id) ? '#' + seam.operationNumber + ' ' : '') +
+    seam.name +
+    (inFit.has(seam.id) ? '' : ' · Skipped in fit');
   const partName = (id: string, extra = 0) => seamLabel(id) + (extra ? ' +' + extra : '');
 
   return (
@@ -334,6 +492,9 @@ export function SeamLengthCheckPanel({
               {repairs.notice.message}
             </p>
           )}
+          {!active && !repairs.preview && (
+            <PieceConnections fixture={fitAssembly} label={seamLabel} />
+          )}
           {valid && !active && !repairs.preview && (
             <SurfaceLengthCheck fixture={fitAssembly} label={seamLabel} unit={unit} limit={limit} />
           )}
@@ -421,7 +582,12 @@ export function SeamLengthCheckPanel({
                               </span>
                             )}
                             {shared.has(seam.id) && <span>{sharedLabel(seam)}</span>}
-                            {!out && !notchWarning && sections && (
+                            {entry.passes && (
+                              <span className='text-labelColor'>
+                                Both layers · checked separately
+                              </span>
+                            )}
+                            {!entry.passes && !out && !notchWarning && sections && (
                               <span className='text-labelColor'>{sections} sections</span>
                             )}
                             {out && (
@@ -435,7 +601,7 @@ export function SeamLengthCheckPanel({
                             )}
                             {notchWarning && notches && (
                               <span>
-                                {notches.countA === notches.countB
+                                {entry.passes || notches.countA === notches.countB
                                   ? notchWarningLabel
                                   : 'notches ' + notches.countA + ' ↔ ' + notches.countB}
                               </span>
@@ -456,7 +622,7 @@ export function SeamLengthCheckPanel({
           )}
         </div>
         {valid && active && (
-          <div className={canvasPanelBodyClass + ' min-w-0'}>
+          <div key={active.seam.id} className={canvasPanelBodyClass + ' min-w-0'}>
             <div className='mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1'>
               <Button
                 type='button'
@@ -520,6 +686,7 @@ export function SeamLengthCheckPanel({
                   : 'length within tolerance'}
               </p>
             </div>
+            <FoldStitches fixture={fitAssembly} seam={active.seam} label={seamLabel} />
             {shared.has(active.seam.id) && (
               <p className='mb-2' role='status'>
                 #{active.seam.operationNumber} · {sharedLabel(active.seam)}
@@ -536,14 +703,35 @@ export function SeamLengthCheckPanel({
                 {sizeRange.notchIssue}
               </p>
             )}
-            <NotchSectionDetails
-              entry={active}
-              label={seamLabel}
-              limit={limit}
-              unit={unit}
-              onMatch={onMatchNotches}
-              onWalk={onWalk}
-            />
+            {active.passes ? (
+              active.passes.map((pass, index) => (
+                <div key={pass.seam.id} className='mt-3 border-t border-hairline pt-2'>
+                  <h4 className='mb-2 font-semibold'>
+                    Layer {index + 1} of {active.passes!.length}
+                  </h4>
+                  <NotchSectionDetails
+                    entry={pass}
+                    label={seamLabel}
+                    limit={limit}
+                    unit={unit}
+                    onMatch={onMatchNotches}
+                    onWalk={onWalk}
+                  />
+                </div>
+              ))
+            ) : (
+              <NotchSectionDetails
+                entry={active}
+                label={seamLabel}
+                limit={limit}
+                unit={unit}
+                onMatch={onMatchNotches}
+                onWalk={onWalk}
+              />
+            )}
+            {!active.passes && (
+              <EdgeDistances fixture={fitAssembly} seam={active.seam} label={seamLabel} />
+            )}
           </div>
         )}
       </div>
@@ -611,7 +799,7 @@ function NotchSectionDetails({
             ' (A ' + notches.countA + ', B ' + notches.countB + ')'}
         </p>
       )}
-      {((notches?.sections?.length ?? 0) > 1 || seam.sectionEase?.length) && (
+      {!seam.joinedPlyOf && ((notches?.sections?.length ?? 0) > 1 || seam.sectionEase?.length) && (
         <Button
           type='button'
           size='xs'
@@ -700,10 +888,25 @@ function NotchSectionDetails({
               </th>
               {[positions.a, positions.b].map((marks, i) => (
                 <td key={i} className={i ? 'pl-1 text-right' : 'px-1 text-right'}>
-                  {marks ? marks.map(number).join(' · ') || <EmptyCell /> : 'Check marks'}
+                  {marks
+                    ? marks
+                        .map((mm, j) =>
+                          mm === undefined
+                            ? '?'
+                            : number(mm) + (positions.directed?.[i]?.[j] ? '*' : ''),
+                        )
+                        .join(' · ') || <EmptyCell />
+                    : 'Check marks'}
                 </td>
               ))}
             </tr>
+            {positions.directed && (
+              <tr>
+                <td colSpan={3} className='pt-1 text-labelColor'>
+                  * Notch direction only
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       )}
@@ -719,7 +922,7 @@ function NotchSectionDetails({
             : 'These notches match in the opposite direction. Review the adjoining seams before reversing.'}
         </p>
       )}
-      {!seam.zipper && ((reverse && notches?.canReverse) || accept) && (
+      {!seam.joinedPlyOf && !seam.zipper && ((reverse && notches?.canReverse) || accept) && (
         <Button
           type='button'
           size='xs'

@@ -189,6 +189,37 @@ it('separates pierced edges only with a known closure order and a surface crossi
   expect(find()).toEqual([]);
 });
 
+it('guards only facing edge interiors within reach and preserves their settled gap', () => {
+  const packed = pack();
+  const positions = packed.positions;
+  positions.set([
+    -2, 0, 0.125, 0, 2, 0, 0.125, 0, 0, 3, 0.125, 0, -1, -1, 0, 0, 1, -1, 0, 0, 0, 1, 0, 0,
+  ]);
+  const layers = [
+    { outerVertex: 0, lowerTriangle: [3, 4, 5], side: 1 },
+    { outerVertex: 3, lowerTriangle: [0, 1, 2], side: -1 },
+  ];
+  const find = (reach: number, list = layers) =>
+    crossedEdges(positions, packed.indices, panels, list, fastenings, reach);
+  expect(find(0)).toEqual([]);
+  expect(find(0.1)).toEqual([]);
+  expect(find(0.2, [])).toEqual([]);
+  const support = find(0.2);
+  expect(support).toHaveLength(2);
+  for (const gap of [0.0625, 0.25]) {
+    const next = supportCrossings(packed, support, contactPressure(packed.masses), gap);
+    const values = new Float32Array(next.terms, packed.termCount * 80);
+    expect(values[8]).toBe(Math.min(gap, 0.125));
+    expect(values[28]).toBe(values[8]);
+  }
+  expect(
+    find(
+      0.2,
+      layers.map((l) => ({ ...l, side: -l.side })),
+    ),
+  ).toEqual([]);
+});
+
 it('pushes out an interior corner without tethering it beyond the touched face', () => {
   const packed = pack();
   packed.positions.set([

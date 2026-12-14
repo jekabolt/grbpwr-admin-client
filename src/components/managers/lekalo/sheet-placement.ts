@@ -7,6 +7,7 @@ import { layerGuidePath } from './layer-guides';
 import { assemblyMounts } from './sheet-units';
 import { sheetIronMarks } from './sheet-press';
 import { sheetStitches } from './sheet-plies';
+import { effectiveSkippedSeams, readSkippedSeamIds } from './fitting-operations';
 
 type Panel = ShirtFixture['pieces'][number];
 type Pose = { x: number; y: number; angle: number; back: boolean; mirrored?: boolean };
@@ -18,6 +19,8 @@ function connections(fixture: ShirtFixture) {
   const centers = new Map(fixture.pieces.map((p) => [p.pieceId, p.sourceCenterMm]));
   const links: Link[] = [];
   for (const seam of sheetStitches(fixture, fixture.seams)) {
+    // Both layers of a single turn move with the same panel.
+    if (seam.foldPly) continue;
     const arcs = new Map<ShirtSide, NonNullable<ReturnType<typeof pathOf>>>();
     function stitch(side: ShirtSide) {
       const arc = pathOf(side.fitSewingSamples ?? side.samples, false);
@@ -145,8 +148,14 @@ function mountedPanels(
 
 export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   if (!fixture.sheetLayers) return fixture;
-  const links = connections(fixture);
-  const arrangement = assemblyMounts(fixture, links);
+  // Use the same joins as the initial fitting. A deferred row stays on
+  // the table, but cannot pull panels around or register a second ply.
+  const skipped = effectiveSkippedSeams(fixture.seams, readSkippedSeamIds(fixture));
+  const joining = skipped.size
+    ? { ...fixture, seams: fixture.seams.filter((s) => !skipped.has(s.id)) }
+    : fixture;
+  const links = connections(joining);
+  const arrangement = assemblyMounts(joining, links);
   const poses = mountedPanels(fixture, links, arrangement);
   for (const mount of fixture.sheetLayers.pocketMounts ?? []) {
     const host = poses.get(mount.host);
@@ -174,7 +183,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     return index < 0 ? insideOut.length : index;
   };
   const sorted = [...fixture.pieces].sort((a, b) => initialDepth(a) - initialDepth(b));
-  const stacks = fixture.sheetLayers.stackedEdges ?? [];
+  const stacks = (fixture.sheetLayers.stackedEdges ?? []).filter((s) => !skipped.has(s.seamId));
   for (const { upper, lower } of stacks) {
     const u = poses.get(upper),
       l = poses.get(lower);

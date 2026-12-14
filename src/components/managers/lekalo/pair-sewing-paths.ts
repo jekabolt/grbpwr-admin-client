@@ -280,20 +280,65 @@ function projectNotches(
   return result;
 }
 
+// A notch cut into a corner can be equally close to two sewing positions.
+// For inspection only, extend its recorded direction. Require one crossing,
+// at one of the original near-tied stations. Never assign a sewing pair here.
+function directedNotch(run: Run, mark: SewingNotch, tip: Point) {
+  const cut = project(run.cut, mark.point);
+  if (!cut || cut.gapMm > epsilonMm || project(run.sewing, cut.point)) return;
+  const dx = tip.x - mark.point.x,
+    dy = tip.y - mark.point.y;
+  const depth = Math.hypot(dx, dy);
+  if (!(depth > epsilonMm)) return;
+  let arc: number | undefined;
+  for (const { a, b, start, length } of run.sewing.segments) {
+    const ex = b.x - a.x,
+      ey = b.y - a.y;
+    const x = a.x - mark.point.x,
+      y = a.y - mark.point.y;
+    const cross = dx * ey - dy * ex;
+    if (Math.abs(cross) <= epsilonMm * depth) {
+      if (Math.abs(dx * y - dy * x) <= epsilonMm * depth) return;
+      continue;
+    }
+    const t = (x * ey - y * ex) / cross;
+    const u = (x * dy - y * dx) / cross;
+    if (t <= 0 || u < 0 || u > 1) continue;
+    const s = start + length * u;
+    if (arc !== undefined && Math.abs(arc - s) > epsilonMm) return;
+    arc = s;
+  }
+  if (arc === undefined || !project(run.sewing, cut.point, arc)) return;
+  return run.start + arc;
+}
+
 /** Inspect one side without requiring the opposite side to have the same marks. */
-export function sewingNotchDistances(side: Side, saved: SavedSewingSide, reverse: boolean) {
+export function sewingNotchReadings(
+  side: Side,
+  saved: SavedSewingSide,
+  reverse: boolean,
+  tipOf?: (mark: SewingNotch, pieceId: string) => Point | undefined,
+) {
   const chain = resolveChain(side, saved, reverse);
   if ('status' in chain) return;
   const marks = saved.notches ?? [];
   // Two neighbouring pieces may both mark a junction. Keep both readings.
   // Pairing below still requires distinct stations in the correct order.
-  const positions: number[] = [];
-  for (const mark of reverse ? [...marks].reverse() : marks) {
+  return (reverse ? [...marks].reverse() : marks).map((mark) => {
     const projected = projectNotches(side, chain, [mark], notchProjectionMm);
-    if ('status' in projected) return;
-    positions.push(projected[0]!.arcMm);
-  }
-  return positions;
+    if (!('status' in projected)) return { mm: projected[0]!.arcMm, directed: false };
+    if (!tipOf || mark.on !== 'cut' || projected.code !== 'notch-location') return;
+    const run = chain.runs.find((r) => r.spanIndex === mark.spanIndex);
+    if (!run || run.source !== 'sewing') return;
+    const tip = tipOf(mark, run.pieceId);
+    const mm = tip && directedNotch(run, mark, tip);
+    if (mm !== undefined) return { mm, directed: true };
+  });
+}
+
+export function sewingNotchDistances(side: Side, saved: SavedSewingSide, reverse: boolean) {
+  const marks = sewingNotchReadings(side, saved, reverse);
+  if (marks && marks.every((m) => m !== undefined)) return marks.map((m) => m.mm);
 }
 
 function station(chain: Chain, arcMm: number, before: boolean): SewingPathStation {

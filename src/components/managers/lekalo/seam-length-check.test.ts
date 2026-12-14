@@ -6,6 +6,7 @@ import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
 import {
   hasNotchWarning,
   repeatedSeamSpans,
+  sheetEdgeDistances,
   seamLengthDiagnostics,
   seamLengthOutsideTolerance,
 } from './seam-length-check';
@@ -30,6 +31,8 @@ import {
   seamWalkPosition,
   seamWalkSliderPosition,
 } from './seam-walk';
+import { fittingAssembly } from './fitting-operations';
+import { checkShirtSize } from './size-range';
 import { initialFashionCraftPlacements, prepareFashionCraftInput } from './fashioncraft-input';
 import {
   applyWorkspacePattern,
@@ -92,7 +95,179 @@ beforeAll(async () => {
   ]);
 });
 
+describe('partial sewing edges', () => {
+  function example() {
+    const seed = fixture.seams[0]!;
+    const edgeSections = new Map<
+      readonly { x: number; y: number }[],
+      { run: string; from: number; to: number; length: number }
+    >();
+    const side = (pieceId: string, from: number, to: number, run = 'edge') => {
+      const fitSewingSamples = [
+        { x: from, y: 0 },
+        { x: to, y: 0 },
+      ];
+      edgeSections.set(fitSewingSamples, { run, from, to, length: 100 });
+      return { ...seed.sideA, pieceId, fitSewingSamples };
+    };
+    const seam = {
+      ...seed,
+      operationNumber: 1,
+      proportional: true as const,
+      stitchOn: 'sewing' as const,
+      direction: 'reversed' as const,
+      sideA: side('a', 10, 70),
+      sideB: side('b', 80, 20),
+    };
+    const neighbor = (n: number, start: number, end: number, run?: string) => ({
+      ...seam,
+      id: String(n),
+      operationNumber: n,
+      sideA: side('a', start, end, run),
+      sideB: side('c', 0, 100),
+    });
+    const model = {
+      ...fixture,
+      seams: [seam],
+      sheetLayers: {
+        lineByPiece: new Map(),
+        fabrics: new Map(),
+        fusing: [],
+        edgeSections,
+      },
+    };
+    return { model, seam, side, neighbor };
+  }
+
+  it('uses the nearest active stitch on the same piece and edge, including ties and overlaps', () => {
+    const { model, seam, neighbor } = example();
+    const omitted = neighbor(2, 70, 76);
+    const others = [
+      neighbor(3, 0, 12),
+      neighbor(7, 95, 98),
+      neighbor(6, 90, 75),
+      neighbor(4, 75, 96),
+      neighbor(5, 70, 80, 'other'),
+    ];
+    const fit = { ...model, seams: [seam, ...others] };
+    expect(sheetEdgeDistances(fit, seam)[0]).toEqual({
+      piece: 'a',
+      side: 'A',
+      before: { mm: 0, seams: [3] },
+      after: { mm: 5, seams: [4, 6] },
+    });
+    expect(sheetEdgeDistances(fit, omitted)).toEqual([]);
+    expect(sheetEdgeDistances({ ...fit, seams: [...fit.seams, omitted] }, seam)[0]!.after).toEqual({
+      mm: 0,
+      seams: [2],
+    });
+  });
+
+  it('follows chain order and the direction of each walk, including a mirrored interval', () => {
+    const { model, seam, side } = example();
+    const join = {
+      ...seam,
+      sideA: { ...seam.sideA, walkBackward: true as const },
+      sideB: side('b', 86, 20),
+      sideBTail: [{ ...side('c', 4, 72), walkBackward: true as const }],
+    };
+    const rows = sheetEdgeDistances({ ...model, seams: [join] }, join);
+    expect(rows.map((r) => [r.side, r.piece, r.before.mm, r.after.mm])).toEqual([
+      ['A', 'a', 30, 10],
+      ['B', 'c', 4, 28],
+      ['B', 'b', 20, 14],
+    ]);
+  });
+
+  it('omits full edges, replaced samples, mirrored fold passes and projects without edge data', () => {
+    const { model, seam, side } = example();
+    const edited = {
+      ...seam,
+      sideA: side('a', 100, 0),
+      sideB: { ...seam.sideB, fitSewingSamples: [...seam.sideB.fitSewingSamples] },
+    };
+    expect(sheetEdgeDistances({ ...model, seams: [edited] }, edited)).toEqual([]);
+    expect(sheetEdgeDistances({ ...model, sheetLayers: undefined }, seam)).toEqual([]);
+    const ply = {
+      ...seam,
+      foldPly: { status: 'matched' },
+    } as unknown as ShirtFixture['seams'][number];
+    expect(sheetEdgeDistances({ ...model, seams: [ply] }, seam)).toEqual([]);
+  });
+});
+
 describe('sewing length check', () => {
+  it('checks one host length per joined ply, including a notch present only on the second pass', () => {
+    const side = fixture.seams[0]!;
+    const ply = (pieceId: string, y: number) => ({
+      ...side.sideB,
+      pieceId,
+      fitSewingSamples: [
+        { x: 100, y: 0 },
+        { x: 100, y },
+      ],
+    });
+    const first = {
+      ...side,
+      id: 'previous',
+      operationNumber: 1,
+      proportional: true as const,
+      stitchOn: 'sewing' as const,
+      sideA: ply('back', 101),
+      sideB: ply('lining', 100),
+    };
+    const join = {
+      ...first,
+      id: 'unit',
+      operationNumber: 2,
+      sideA: { ...side.sideA, fitSewingSamples: side.sideA.samples },
+      sideB: first.sideA,
+      sideBTail: [first.sideB],
+    };
+    const pattern = applyShirtDrawnMarks({ ...fixture, seams: [first, join] }, [
+      {
+        id: 'm',
+        pieceId: 'back',
+        mode: 'notch',
+        points: [],
+        edges: ['back:cut:1', 'back:cut:2'],
+        edgeFraction: 0.2,
+      },
+    ]);
+    const layers = {
+      card: {
+        operations: [
+          { operationNumber: 10, seamKeys: [first.id], outputUnitKey: 'both' },
+          { operationNumber: 20, seamKeys: [join.id], inputKeys: ['both'] },
+        ],
+        seams: [first, join].map((s) => ({ seam_key: s.id, status: 'confirmed' })),
+      },
+    } as unknown as ShirtFixture['sheetLayers'];
+    const model = { ...pattern, sheetLayers: layers };
+    const checked = seamLengthDiagnostics(model, fittingAssembly(model, new Set())).measured[1]!;
+    expect(checked.seam).toBe(join);
+    expect(checked.sides[1]).toHaveLength(2);
+    expect(checked.passes?.map((p) => [p.a, p.b])).toEqual([
+      [100, 100],
+      [100, 101],
+    ]);
+    expect(checked.differenceMm).toBe(1);
+    expect(hasNotchWarning(checked.passes![0]!, 'mm', 3)).toBe(false);
+    expect(hasNotchWarning(checked, 'mm', 3)).toBe(true);
+    expect(seamLengthOutsideTolerance([checked], 'mm', 0.9)).toEqual([checked]);
+    expect(seamLengthOutsideTolerance([checked], '%', 1)).toEqual([]);
+    expect(checkShirtSize(model)[1]).toMatchObject({
+      lengths: [100, 101],
+      lengthDeltaMm: 1,
+      lengthIssue: false,
+    });
+    for (const id of [first.id, join.id]) {
+      const held = seamLengthDiagnostics(model, fittingAssembly(model, new Set([id]))).measured[1]!;
+      expect(held.passes).toBeUndefined();
+      expect(held.b).toBe(201);
+    }
+  });
+
   it('measures saved stitch paths instead of remapping the selected cut spans', () => {
     const side = fixture.seams[0]!;
     const stitch = (length: number) => [

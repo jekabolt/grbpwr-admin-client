@@ -63,6 +63,47 @@ beforeAll(async () => {
 });
 
 describe('temporarily skipped fitting operations', () => {
+  it('omits only elastic attached to the skipped seam and preserves the project', () => {
+    const linked = (seamKey: string) => ({
+      type: 'seam' as const,
+      seamKey,
+      trimStartMm: 0,
+      trimEndMm: 0,
+    });
+    const targets = [
+      linked('bottom'),
+      linked('right'),
+      { type: 'line' as const, markId: 'bottom', inward: 1 as const },
+      { type: 'edge' as const, from: 'bottom', to: 'right' },
+    ];
+    const source: ShirtFixture = {
+      ...fixture,
+      authoredElastic: targets.map((target, i) => ({
+        operation: {
+          id: String(i),
+          pieceId: 'front',
+          kind: 'elastic',
+          target,
+          ratio: 1.5,
+          rows: 1,
+          spacingMm: 10,
+          widthMm: 10,
+        },
+        rows: [
+          [
+            { x: 10, y: 10 },
+            { x: 90, y: 10 },
+          ],
+        ],
+        cutLengthMm: 80 / 1.5,
+      })),
+    };
+    const fit = fittingAssembly(source, new Set(['bottom']));
+    expect(fit.authoredElastic?.map((p) => p.operation.target)).toEqual(targets.slice(1));
+    expect(
+      fittingAssembly(source, new Set()).authoredElastic?.map((p) => p.operation.target),
+    ).toEqual(targets);
+  });
   it('skips a piece for the fit, retaining its pattern and settings for re-inclusion', () => {
     const source: ShirtFixture = {
       ...fixture,

@@ -1,8 +1,8 @@
 import { clothCard } from '../cloth-cards';
 
-export type GpuPrepRequest = { module: WebAssembly.Module; scene: string };
+export type GpuPrepRequest = { module: WebAssembly.Module; scene: string; shared?: boolean };
 export type GpuPrepReply =
-  | { ok: true; start: string; files: Record<string, ArrayBuffer> }
+  | { ok: true; start: string; files: Record<string, ArrayBuffer>; shared?: boolean }
   | { ok: false; message: string };
 
 /** One run of the cloth module: the scene is /work/scene.json, the answer is read from /work/out.json. */

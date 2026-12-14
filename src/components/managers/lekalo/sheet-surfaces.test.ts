@@ -6,9 +6,59 @@ import {
   surfaceStitchPoints,
   type ShirtLayerGuide,
 } from './layer-guides';
-import { registeredSurfaceStitches, sizeSurfaceGuides, surfaceStitchPlan } from './sheet-surfaces';
+import {
+  orderSurfaceGuides,
+  registeredOpenMark,
+  registeredSurfaceStitches,
+  sizeSurfaceGuides,
+  surfaceStitchPlan,
+} from './sheet-surfaces';
+import { pathOf } from 'lib/grade-map/geom';
+import { boundarySupport } from './fashioncraft-layers';
+import type { FashionCraftInput } from './fashioncraft-input';
 
 const p = (x: number, y = 0) => ({ x, y });
+it('keeps a sub-micron rounding residual off a boundary without changing a shared triangle edge', () => {
+  const triangle = [0, 1, 2] as const;
+  const model = {
+    triangles: [triangle],
+    vertices: [
+      [0, 0],
+      [0.1, 0],
+      [0, 0.1],
+      [0, -0.1],
+    ].map((flat) => ({ flat })),
+  } as unknown as FashionCraftInput;
+  const near = { vertices: triangle, weights: [0.749995, 0.25, 0.000005] } as const;
+  expect(boundarySupport(model, near).weights).toEqual([0.75, 0.25, 0]);
+  const inside = { vertices: triangle, weights: [0.7499, 0.25, 0.0001] } as const;
+  expect(boundarySupport(model, inside)).toBe(inside);
+  const shared = {
+    ...model,
+    triangles: [triangle, [1, 0, 3] as const],
+  } as unknown as FashionCraftInput;
+  expect(boundarySupport(shared, near)).toBe(near);
+});
+it('registers a single whole internal mark by its outline ends and the full mating path', () => {
+  const contour = [p(0), p(40), p(40, 20), p(0, 20)];
+  const mate = pathOf([p(70, 5), p(90, 5), p(110, 5)], false)!;
+  const mark = [p(40, 11), p(30, 11), p(0, 11)];
+  expect(registeredOpenMark(contour, [mark], mate)).toMatchObject({
+    reverse: true,
+    from: 'e1',
+    to: 'e3',
+  });
+  expect(registeredOpenMark(contour, [[...mark].reverse()], mate)).toMatchObject({
+    reverse: false,
+    from: 'e3',
+    to: 'e1',
+  });
+  expect(registeredOpenMark(contour, [mark, [p(0, 6), p(40, 6)]], mate)).toBeUndefined();
+  expect(registeredOpenMark(contour, [[p(1, 11), p(41, 11)]], mate)).toBeUndefined();
+  expect(registeredOpenMark(contour, [[p(0, 11), p(20, 11.01), p(40, 11)]], mate)).toBeUndefined();
+  expect(registeredOpenMark(contour, [mark], pathOf([p(0), p(40.01)], false)!)).toBeUndefined();
+});
+
 const end = (pieceId: string, ...points: ShirtPoint[]) => ({ pieceId, points });
 const row = (n: number, a: ShirtLayerGuide['a'], b: ShirtLayerGuide['b']): ShirtLayerGuide => ({
   id: 'group-' + n,
@@ -88,6 +138,23 @@ describe('surface stitches', () => {
     expect(run(first).size).toBe(0);
   });
 
+  it('pins a complete straight line only when both the import and the saved guide register the ends', () => {
+    const guide = { ...first, fullSpan: true as const };
+    const f = sample({ guides: [guide] });
+    expect(
+      registeredSurfaceStitches(f)
+        .get(guide.id)
+        ?.a.map((q) => q.x),
+    ).toEqual([0, 12.5, 25, 37.5, 50]);
+    const current = (g: ShirtLayerGuide) => registeredSurfaceStitches({ ...f, layerGuides: [g] });
+    expect(current(first).size).toBe(0);
+    expect(current({ ...guide, stations: guide.stations + 1 }).size).toBe(0);
+    expect(current({ ...guide, b: end('body', p(0, 0.2), p(0.5, 0.2)) }).size).toBe(0);
+    expect(
+      registeredSurfaceStitches({ ...sample({ guides: [first] }), layerGuides: [guide] }).size,
+    ).toBe(0);
+  });
+
   it('joins both parts at the same host station only for the active earlier seam', () => {
     const f = sample(),
       match = registeredSurfaceStitches(f);
@@ -135,6 +202,44 @@ describe('surface stitches', () => {
       missing: true,
       unavailable: true,
     });
+  });
+
+  it('only assigns the immediately preceding edge in the original sequence during import', () => {
+    const f = sample(),
+      g = [first, next];
+    const edges = [
+      { ...f.seams[0]!, operationNumber: 1 },
+      { ...f.seams[0]!, id: 'later', operationNumber: 2 },
+    ];
+    const base = f.sheetLayers!.card!;
+    const set = (step = 3, seams = edges, guide = g, ops = base.operations) => {
+      const card = {
+        ...base,
+        seams: [...base.seams, { ...base.seams[0]!, seam_key: 'later' }],
+        operations: [
+          ...ops,
+          { ...base.operations[0]!, seamKeys: ['later'], operationNumber: step },
+        ],
+      };
+      return orderSurfaceGuides(
+        { ...f, seams, sheetLayers: { ...f.sheetLayers!, card } },
+        guide,
+      ).map((row) => row.afterSeamId);
+    };
+    expect(set()).toEqual(['s', 's']);
+    expect(set(2)).toEqual([undefined, undefined]);
+    expect(set(1)).toEqual([undefined, undefined]);
+    expect(set(3, [edges[0]!])).toEqual([undefined, undefined]);
+    expect(set(3, [edges[0]!, { ...edges[1]!, operationNumber: 3 }])).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(set(3, edges, [{ ...first, afterSeamId: 'later' }, next])).toEqual(['later', 's']);
+    expect(set(3, edges, g, [...base.operations, base.operations[1]!])).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(first.afterSeamId).toBeUndefined();
   });
 
   it('keeps the import pitch only within the original garment budget', () => {

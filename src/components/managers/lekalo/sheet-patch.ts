@@ -1,8 +1,9 @@
 import { dist, pathOf, pointAt, type Path } from 'lib/grade-map/geom';
 import { sameRunLen } from 'lib/seams/resolve';
 
-export function translatedPath(line: Path, mate: Path, reversed: boolean) {
+export function translatedPath(line: Path, mate: Path, reversed: boolean, exactMm?: number) {
   if (!sameRunLen(line.total, mate.total)) return false;
+  if (exactMm !== undefined && Math.abs(line.total - mate.total) > exactMm) return false;
   const origin = mate.pts[reversed ? mate.pts.length - 1 : 0]!;
   const dx = line.pts[0]!.x - origin.x,
     dy = line.pts[0]!.y - origin.y;
@@ -13,7 +14,8 @@ export function translatedPath(line: Path, mate: Path, reversed: boolean) {
   return samples.every((t) => {
     const a = pointAt(line, t * line.total);
     const b = pointAt(mate, (reversed ? 1 - t : t) * mate.total);
-    return sameRunLen(Math.hypot(a.x - b.x - dx, a.y - b.y - dy), 0);
+    const error = Math.hypot(a.x - b.x - dx, a.y - b.y - dy);
+    return exactMm === undefined ? sameRunLen(error, 0) : error <= exactMm;
   });
 }
 

@@ -22,6 +22,7 @@ export class ClothSolver {
   readonly n: number;
   readonly settings: Record<string, unknown>;
   reset(): void;
+  inheritContactSides(previous: ClothSolver): void;
   dispose(): void;
   origin: number[];
   steps: number;
@@ -30,6 +31,7 @@ export class ClothSolver {
   readonly start: GPUBuffer;
   readonly velocity: GPUBuffer;
   readonly history: GPUBuffer;
+  readonly body: GPUBuffer;
   readonly quietRun: number;
   /** The term list on the device (the package's terms, then grab and self-contact slots). */
   readonly terms: GPUBuffer;

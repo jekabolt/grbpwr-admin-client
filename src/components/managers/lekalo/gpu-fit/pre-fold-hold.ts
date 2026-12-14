@@ -1,5 +1,6 @@
 import { Vector3, Triangle } from 'three';
 import { turnPoint } from './pre-fold-start';
+import { panelBands, type Band } from './stack-bands';
 import type { SceneFoldLine } from './fold-terms';
 import { foldPathForPanel, sideDistance } from './fold-terms';
 import { withLayerPairs } from './vendor/cloth-gpu/src/package.js';
@@ -25,6 +26,8 @@ export function preFoldGrips(
   const { uv, indices } = mesh;
   const placed = (i: number) => new Vector3().fromArray(mesh.positions, 4 * i);
   const charts = new Map<string, Vector3[]>();
+  const supported = new Set<string>();
+  const bands = new Map<SceneFoldLine, Band>();
   for (const line of lines) {
     if (!line.preFold || line.angle !== 180) continue;
     for (const id of line.panels) {
@@ -41,14 +44,24 @@ export function preFoldGrips(
       const turns = lines.filter(
         (l) => l.preFold && l.panels.length === 1 && l.panels[0] === id && l.angle === 180,
       );
-      if (turns.length === 2 && turns[0]!.toward !== turns[1]!.toward && !charts.has(id)) {
+      const pair = turns.length === 2 && turns[0]!.toward !== turns[1]!.toward;
+      if ((pair || turns.length >= 3) && !charts.has(id)) {
         const profile = turns.map((t) => ({ ...t, widthM: (Math.PI * pitch) / 2 }));
-        charts.set(
-          id,
-          Array.from({ length: panel.vertexCount }, (_, i) =>
-            turnPoint([uv[2 * (start + i)]!, uv[2 * (start + i) + 1]!], profile),
-          ),
-        );
+        const stack = panelBands(profile, uv, panel);
+        stack?.forEach((band, i) => bands.set(turns[i]!, band));
+        if (pair || stack)
+          charts.set(
+            id,
+            Array.from({ length: panel.vertexCount }, (_, i) =>
+              turnPoint(
+                [uv[2 * (start + i)]!, uv[2 * (start + i) + 1]!],
+                profile,
+                0,
+                undefined,
+                stack ?? [],
+              ),
+            ),
+          );
       }
       // The same material point sits three pitches from its return on the
       // outer ply, but only one on the inner ply. Use both faces as supports
@@ -70,9 +83,11 @@ export function preFoldGrips(
         const wings = new Map<number, Vector3>(),
           fixed = new Set<number>();
         for (let i = start; i < end; i++) {
-          const d = side * distance(i);
-          if (d > half) wings.set(i, at(i));
-          if (d < -half) fixed.add(i);
+          const bend = bands.get(line);
+          const d = side * (distance(i) - (bend?.shiftM ?? 0));
+          const edge = bend ? bend.widthM / 2 : half;
+          if (d > edge) wings.set(i, at(i));
+          if (d < -edge) fixed.add(i);
         }
         const nearest = new Map<number, Grip>();
         const normal = new Vector3(),
@@ -113,7 +128,15 @@ export function preFoldGrips(
             }
           }
         }
-        grips.push(...nearest.values());
+        // The same contact may straddle multiple creases in a stack.
+        for (const grip of nearest.values()) {
+          if (bands.has(line)) {
+            const key = [grip.outerVertex, ...grip.lowerTriangle].join(',');
+            if (supported.has(key)) continue;
+            supported.add(key);
+          }
+          grips.push(grip);
+        }
       }
     }
   }

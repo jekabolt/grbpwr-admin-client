@@ -8,6 +8,7 @@ import { distanceToPolyline } from 'lib/grade-map/geom';
 import type { ShirtPoint, ShirtFixture } from './fixture';
 import { fromPieceFraction, markPath, type PatternMark } from './pattern-marks';
 import { foldBandWidth } from './gpu-fit/fold-terms';
+import { FoldStackError, fullTurnBands, arcStops } from './gpu-fit/stack-bands';
 import { normalizedTurn, previewSection, turnPoint, type Turn } from './gpu-fit/pre-fold-start';
 import { SELF_GAP, DEFAULT_SCENE_FABRIC } from './gpu-fit/gpu-fit-shared';
 import { guideTranslation, pairedFoldSpan } from './pre-fold-guides';
@@ -176,8 +177,9 @@ const edgeMm = 0.1;
 
 // The three stations of a turn must appear on the outline as well.
 // Otherwise a triangle can straddle the bend next to a free edge.
-function splitAtTurns(points: ShirtPoint[], turns: readonly PreviewTurn[]) {
-  const paired = turns.filter((t) => t.offset);
+type Stops = Map<PreviewTurn, number[]>;
+function splitAtTurns(points: ShirtPoint[], turns: readonly PreviewTurn[], stops: Stops) {
+  const paired = turns.filter((t) => t.offset || stops.has(t));
   if (!paired.length) return points;
   const heights = paired.map((line) =>
     points.map((p) => previewSection([p.x / 1000, p.y / 1000], line).d),
@@ -194,7 +196,7 @@ function splitAtTurns(points: ShirtPoint[], turns: readonly PreviewTurn[]) {
         a = row[i]!,
         b = row[j]!;
       if (a === b) continue;
-      for (const stop of [-line.widthM / 2, 0, line.widthM / 2]) {
+      for (const stop of stops.get(line) ?? [-line.widthM / 2, 0, line.widthM / 2]) {
         const u = (stop - a) / (b - a);
         if (u * length >= edgeMm && (1 - u) * length >= edgeMm) cuts.push(u);
       }
@@ -213,6 +215,21 @@ function splitAtTurns(points: ShirtPoint[], turns: readonly PreviewTurn[]) {
 // Keep the chart for artwork; bend only the displayed vertices, never the source pattern.
 export function previewMesh(contours: readonly Contour[], turns?: readonly PreviewTurn[]) {
   if (!turns?.length) return;
+  const stops: Stops = new Map();
+  let bands: ReturnType<typeof fullTurnBands>;
+  if (!turns.some((line) => line.offset)) {
+    try {
+      const outline = contours.flatMap((c) =>
+        c.vertices.map(({ pointMm: { x, y } }) => [x / 1000, y / 1000] as const),
+      );
+      bands = fullTurnBands(turns, outline);
+      bands?.forEach((band, i) => stops.set(turns[i]!, arcStops(band, edgeMm / 1000)));
+    } catch (error) {
+      // Keep the flat piece editable. The fit reports the missing clearance.
+      if (error instanceof FoldStackError) return;
+      throw error;
+    }
+  }
   const flat: Cdt2dPoint[] = [],
     edges: Cdt2dEdge[] = [];
   const index = new Map<string, number>();
@@ -228,7 +245,11 @@ export function previewMesh(contours: readonly Contour[], turns?: readonly Previ
   const boundary = contours.map(({ vertices }) => {
     const points = vertices.map((v) => v.pointMm);
     if (!points.length) return [];
-    const ring = splitAtTurns(sampleFoldLine([...points, points[0]!], width).slice(0, -1), turns);
+    const ring = splitAtTurns(
+      sampleFoldLine([...points, points[0]!], width).slice(0, -1),
+      turns,
+      stops,
+    );
     rings.push(ring);
     const ids = ring.map(({ x, y }) => node(x, y));
     for (const [i, a] of ids.entries()) {
@@ -254,11 +275,14 @@ export function previewMesh(contours: readonly Contour[], turns?: readonly Previ
         dy = b.y - a.y,
         len = Math.hypot(dx, dy);
       if (!len) continue;
-      for (const t of [-0.5, 0, 0.5]) {
-        const d = t * line.widthM * 1000;
+      for (const stop of stops.get(line) ?? [-line.widthM / 2, 0, line.widthM / 2]) {
+        const d = (stops.has(line) ? line.side : 1) * stop * 1000;
         const x = p.x - (d * dy) / len,
           y = p.y + (d * dx) / len;
-        if (line.offset && rings.some((ring) => distanceToPolyline({ x, y }, ring, true) < edgeMm))
+        if (
+          (line.offset || stops.has(line)) &&
+          rings.some((ring) => distanceToPolyline({ x, y }, ring, true) < edgeMm)
+        )
           continue;
         node(x, y);
       }
@@ -267,7 +291,7 @@ export function previewMesh(contours: readonly Contour[], turns?: readonly Previ
   const triangles = triangulatePanel(flat, edges, { exterior: false });
   const pair = turns.find((t) => t.offset);
   const placed = flat.map(([x, y]) => {
-    const p = turnPoint([x / 1000, y / 1000], turns, pair?.offset, previewSection);
+    const p = turnPoint([x / 1000, y / 1000], turns, pair?.offset, previewSection, bands ?? []);
     return (pair?.frame ? pair.frame(p) : p).toArray();
   });
   return { flat, placed, indices: triangles.flat(), boundary, anchor: pair?.anchor };

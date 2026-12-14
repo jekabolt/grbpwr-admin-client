@@ -3,6 +3,7 @@ import { test } from 'vitest';
 import {
   pairSewingPaths,
   sewingNotchDistances,
+  sewingNotchReadings,
   sewingPathStops,
   type PairedSewingPaths,
   type SavedSewingSide,
@@ -35,6 +36,27 @@ const metric = (result: ReturnType<typeof matched>) => {
     (values.lengthsM[0] + values.lengthsM[1]) / 2,
   );
 };
+
+test('reads one recorded direction at a tied projection without changing the paired walk', () => {
+  const span = { ...line('p', -10, 10), sewingPath: [point(-10, 1), point(0, 11), point(10, 1)] };
+  const b: SavedSewingSide = {
+    spans: [span],
+    notches: [{ spanIndex: 0, point: point(0), on: 'cut' }],
+  };
+  const read = (x: number, y: number, reverse = false, s = b) =>
+    sewingNotchReadings('b', s, reverse, () => point(x, y))?.[0];
+  assert.equal(sewingNotchDistances('b', b, false), undefined);
+  assert.equal(read(1, 1)?.directed, true);
+  close(read(1, 1)!.mm, 15.5 * Math.SQRT2);
+  close(read(1, 1, true)!.mm, 4.5 * Math.SQRT2);
+  close(read(-1, 1)!.mm, 4.5 * Math.SQRT2);
+  assert.equal(read(0, 1), undefined);
+  assert.equal(read(1, -1), undefined);
+  assert.equal(read(0, 0), undefined);
+  const twice = { ...span, sewingPath: [...span.sewingPath, point(10, 20)] };
+  assert.equal(read(1, 1, false, { ...b, spans: [twice] }), undefined);
+  hasCode(pairSewingPaths({ a: b, b, direction: 'same' }), 'notch-location');
+});
 
 test('reads marks at both ends of a join without relaxing the notch order for sewing', () => {
   const b = {

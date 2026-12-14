@@ -29,6 +29,17 @@ async function documentStore<T>(
   }
 }
 
+// Sheet workspaces include the serialized card in their identity. A local
+// decision may append a field after import. Schema parsing validates that
+// decision but emits fields in schema order, changing the workspace key.
+// Keep the stored field order while using only validated keys and values.
+export function readStoredCard(value: unknown) {
+  const card = cardSchema.parse(value);
+  const keys = Object.keys(value as object);
+  const ordered = Object.entries(card).sort(([a], [b]) => keys.indexOf(a) - keys.indexOf(b));
+  return Object.fromEntries(ordered) as typeof card;
+}
+
 export async function readActivePatternSource(): Promise<ActivePatternSource | undefined> {
   const saved: unknown = await documentStore('readonly', (store) => store.get('active'));
   if (isShirtDraftProject(saved)) return saved;
@@ -54,7 +65,7 @@ export async function readActivePatternSource(): Promise<ActivePatternSource | u
         'panelLayout' in saved && saved.panelLayout
           ? layoutSchema.parse(saved.panelLayout)
           : undefined,
-      card: 'card' in saved && saved.card ? cardSchema.parse(saved.card) : undefined,
+      card: 'card' in saved && saved.card ? readStoredCard(saved.card) : undefined,
       rul: 'rul' in saved && saved.rul instanceof File ? saved.rul : undefined,
       size: 'size' in saved && typeof saved.size === 'string' ? saved.size : undefined,
       archiveId:

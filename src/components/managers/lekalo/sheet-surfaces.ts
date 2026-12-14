@@ -2,6 +2,7 @@ import { dist, pathOf, pointAt, project, type Path } from 'lib/grade-map/geom';
 import { PATIMPORT } from 'lib/pattern-import/types';
 import { frameOf, rmsFit, runsOfPiece, runSamples, toUV, type PieceFrame } from 'lib/seams/frame';
 import { sameRunLen } from 'lib/seams/resolve';
+import { anchorOf } from 'lib/seams/anchor';
 import { SEAMS } from 'lib/seams/types';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import {
@@ -15,7 +16,7 @@ import {
 } from './layer-guides';
 import { patchSewingLine, translatedPath } from './sheet-patch';
 import { toPieceFraction } from './pattern-marks';
-import { shirtConstructionFeatures } from './sewing';
+import { shirtConstructionFeatures, shirtStitchingContour } from './sewing';
 import type { LayerCard } from './sheet-layers';
 import { resolveSheetRuns } from './sheet-runs';
 import { poseSize, type GradePanel } from './sheet-pockets';
@@ -197,6 +198,113 @@ function gradedRing(
   return match && { closed: true, line: match };
 }
 
+// An open internal line spanning an entire panel can move in the normalized
+// frame when the panel is graded. Match both ends on the original outline
+// and the whole mating edge before using points from the new size.
+export function registeredOpenMark(
+  contour: readonly ShirtPoint[],
+  marks: readonly (readonly ShirtPoint[])[],
+  mate: Path,
+) {
+  const ring = pathOf([...contour], true);
+  if (!ring) return;
+  const position = (point: ShirtPoint) => {
+    const hit = project(ring, point);
+    if (hit.d > 0.001) return;
+    const vertex = ring.pts.findIndex((p) => dist(point, p) <= 0.001);
+    return vertex >= 0 ? 'v' + vertex : 'e' + ring.cum.findLastIndex((s) => s <= hit.s);
+  };
+  const matches = [];
+  for (const mark of marks) {
+    const line = pathOf([...mark], false);
+    if (!line || Math.abs(line.total - mate.total) > 0.001) continue;
+    const from = position(line.pts[0]!),
+      to = position(line.pts.at(-1)!);
+    if (!from || !to || from === to) continue;
+    for (const reverse of [false, true]) {
+      if (translatedPath(line, mate, reverse, 0.001))
+        matches.push({ line, from, to, reverse, count: ring.pts.length });
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function gradedOpenMark(
+  fixture: ShirtFixture,
+  row: LayerCard['seams'][number],
+  piece: Piece,
+  mate: { line: Path; run: string },
+  runs: Runs,
+  read: GradePanel,
+) {
+  const card = fixture.sheetLayers?.card,
+    size = row.anchored_size;
+  const a = row.side_a[0]!,
+    b = row.side_b[0]!;
+  if (
+    !card ||
+    !size ||
+    size === fixture.projection.sizeToken ||
+    row.review ||
+    !fixture.sizeOptions.includes(size) ||
+    row.fitting !== 'verify' ||
+    row.direction !== 'unknown' ||
+    [a, b].some((s) => s.samples.length !== 5 || s.range_from || (s.range_to && s.range_to !== 1))
+  )
+    return;
+  const host = read(a.piece_line_key, size),
+    other = read(b.piece_line_key, size);
+  const contour = shirtStitchingContour(fixture, piece.pieceId);
+  if (!host?.openMarks || !other || !contour || host.key === other.key) return;
+  const source = resolveSheetRuns({ ...card, seams: [] }, [host, other], size);
+  const panel = source.byKey.get(other.key)!;
+  const edges = runsOfPiece(panel, SEAMS.maxChain).filter((edge) => {
+    if (edge.notches !== b.notches || Math.round(edge.lenMm * 10) / 10 !== b.len_mm) return false;
+    const exact = anchorOf(panel, edge, source.grainDeg.get(other.key));
+    return exact.samples.every(([x, y], i) => x === b.samples[i]!.u && y === b.samples[i]!.v);
+  });
+  const edge = edges[0],
+    target = runs.byKey.get(other.key);
+  if (
+    !edge ||
+    edges.length !== 1 ||
+    !target ||
+    target.edges.length !== panel.edges.length ||
+    edge.id !== mate.run ||
+    !runsOfPiece(target, SEAMS.maxChain).some((r) => r.id === mate.run && r.notches === b.notches)
+  )
+    return;
+  const original = pathOf(
+    edge.pts.map(([x, y]) => ({ x, y })),
+    false,
+  );
+  const old = original && registeredOpenMark(host.contour, host.openMarks, original);
+  if (!old || Math.round(old.line.total * 10) / 10 !== a.len_mm) return;
+  const frame = frameOf(source.byKey.get(host.key)!, source.grainDeg.get(host.key));
+  const stations = runSamples(frame, { pts: old.line.pts.map((p) => [p.x, p.y]) });
+  if (
+    !stations.every(
+      ([x, y], i) =>
+        Math.round(x * 1000) / 1000 === a.samples[i]!.u &&
+        Math.round(y * 1000) / 1000 === a.samples[i]!.v,
+    )
+  )
+    return;
+  const marks = shirtConstructionFeatures(fixture, piece.pieceId)
+    ?.internal.filter((m) => !m.closed)
+    .map((m) => m.pts);
+  const current = marks && registeredOpenMark(contour, marks, mate.line);
+  if (
+    !current ||
+    old.count !== current.count ||
+    old.from !== current.from ||
+    old.to !== current.to ||
+    old.reverse !== current.reverse
+  )
+    return;
+  return { closed: false, line: current.line };
+}
+
 function segment(line: Path, start: number, end: number) {
   return [
     pointAt(line, start),
@@ -248,7 +356,12 @@ export function registeredSurfaceStitches(fixture: ShirtFixture) {
   if (!card || !guides?.length || !fixture.layerGuides?.length) return found;
   const rows = new Map(
     card.seams
-      .filter((r) => r.status === 'confirmed' && !r.stale && !r.review)
+      .filter(
+        (r) =>
+          r.status === 'confirmed' &&
+          !r.review &&
+          (!r.stale || (r.kind === 'surface' && r.fitting === 'verify' && r.anchored_size)),
+      )
       .map((r) => [r.seam_key, r]),
   );
   const steps = new Map<string, number>();
@@ -281,19 +394,27 @@ export function registeredSurfaceStitches(fixture: ShirtFixture) {
       if (!points) return [];
       const path = pathOf(a, false)!,
         mate = pathOf(b, false)!;
+      const full =
+        base.fullSpan &&
+        guide.fullSpan &&
+        row.side_b.length === 1 &&
+        translatedPath(path, mate, false, 0.001) &&
+        !translatedPath(path, mate, true, 0.001);
+      if (row.stale && !full) return [];
       return [
         {
           id,
           part: guide.a.pieceId,
           host: guide.b.pieceId,
           points,
+          full,
           aligned: translatedPath(path, mate, false) && !translatedPath(path, mate, true),
         },
       ];
     });
     if (joins.length !== row.side_b.length || !joins.some((j) => j.aligned)) continue;
     // A single straight, unmarked edge has no unique starting end.
-    if (joins.length === 1 && !joins[0]!.points.hasCorner) continue;
+    if (joins.length === 1 && !joins[0]!.points.hasCorner && !joins[0]!.full) continue;
     const continuous = joins.slice(1).every((right, i) => {
       const left = joins[i]!;
       if (
@@ -345,6 +466,50 @@ export function sizeSurfaceGuides(fixture: ShirtFixture, guides: ShirtLayerGuide
     : guides;
 }
 
+// Match an internal sewing step to a gap in the ordered edge seams.
+// Only a fresh import may provide this default. An unknown, skipped or
+// conflicting step must not move any constraint ahead of an active seam.
+export function orderSurfaceGuides(fixture: ShirtFixture, guides: ShirtLayerGuide[]) {
+  const card = fixture.sheetLayers?.card;
+  if (!card || !guides.length) return guides;
+  const live = new Set(
+    card.seams
+      .filter((r) => r.status === 'confirmed' && !r.stale && !r.review)
+      .map((r) => r.seam_key),
+  );
+  const order = new Map<string, number>();
+  for (const op of card.operations)
+    for (const id of op.seamKeys ?? []) {
+      if (!live.has(id)) continue;
+      order.set(id, order.has(id) ? NaN : op.operationNumber);
+    }
+  const active = fixture.seams.filter((s) => Number.isFinite(order.get(s.id)));
+  const exact = registeredSurfaceStitches({ ...fixture, layerGuides: guides });
+  return guides.map((g) => {
+    if (g.afterSeamId || !exact.has(g.id)) return g;
+    const step = order.get(g.id.replace(/-\d+$/, ''));
+    if (step === undefined || !Number.isFinite(step)) return g;
+    if (active.some((s) => order.get(s.id) === step)) return g;
+    const before = active.filter((s) => order.get(s.id)! < step);
+    const after = active.filter((s) => order.get(s.id)! > step);
+    const start = before.at(-1),
+      next = after[0];
+    if (
+      !start ||
+      !next ||
+      start.operationNumber + 1 !== next.operationNumber ||
+      before.some(
+        (s) => s.operationNumber > start.operationNumber || order.get(s.id)! > order.get(start.id)!,
+      ) ||
+      after.some(
+        (s) => s.operationNumber < next.operationNumber || order.get(s.id)! < order.get(next.id)!,
+      )
+    )
+      return g;
+    return { ...g, afterSeamId: start.id };
+  });
+}
+
 // These rows join an edge to the inside of a panel. They do not have
 // two selectable seam spans and are never candidates for an edge repair.
 export function surfaceStitchPlan(fixture: ShirtFixture) {
@@ -379,6 +544,9 @@ export function surfaceStitchPlan(fixture: ShirtFixture) {
             part: guide.a.pieceId,
             host: guide.b.pieceId,
             stations: guide.stations,
+            after: guide.afterSeamId
+              ? fixture.seams.find((s) => s.id === guide.afterSeamId)?.operationNumber
+              : undefined,
             a: a.total,
             b: b.total,
             differenceMm: b.total - a.total,
@@ -394,6 +562,50 @@ export function surfaceStitchPlan(fixture: ShirtFixture) {
       return { key, steps, paths, missing, unavailable };
     })
     .sort((a, b) => (a.steps[0] ?? Infinity) - (b.steps[0] ?? Infinity));
+}
+
+// A straight join has a known orientation if both recorded placements
+// agree without rotation or reflection, and a single line spans the
+// host from boundary to boundary with exactly the same shape as its mate.
+function fullSurfaceSpan(
+  fixture: ShirtFixture,
+  row: LayerCard['seams'][number],
+  piece: Piece,
+  mate: Path,
+  line: Path,
+  reverse: boolean,
+) {
+  const host = row.side_a[0]!,
+    part = row.side_b[0]!;
+  const a = host.placement,
+    b = part.placement;
+  if (
+    row.review ||
+    !row.anchored_size ||
+    row.fitting !== 'verify' ||
+    row.direction !== 'unknown' ||
+    !a ||
+    !b ||
+    a.flip ||
+    b.flip ||
+    a.rot_deg ||
+    b.rot_deg ||
+    a.x_mm !== b.x_mm ||
+    a.y_mm !== b.y_mm ||
+    !part.notches ||
+    !translatedPath(line, mate, reverse, 0.001)
+  )
+    return false;
+  const contour = shirtStitchingContour(fixture, piece.pieceId);
+  const marks = shirtConstructionFeatures(fixture, piece.pieceId)
+    ?.internal.filter((m) => !m.closed)
+    .map((m) => m.pts);
+  const match = marks && contour && registeredOpenMark(contour, marks, mate);
+  return (
+    match &&
+    match.line.pts.length === line.pts.length &&
+    match.line.pts.every((p, i) => dist(p, line.pts[i]!) <= 0.001)
+  );
 }
 
 export function sheetSurfaceGuides(
@@ -437,7 +649,8 @@ export function sheetSurfaceGuides(
     const mark =
       findSurfaceLine(fixture, piece, host!, runs, length) ??
       (grade && parts.length === 1
-        ? gradedRing(fixture, row, piece, length, runs, grade)
+        ? gradedRing(fixture, row, piece, length, runs, grade) ??
+          gradedOpenMark(fixture, row, piece, parts[0]!, runs, grade)
         : undefined);
     const patch =
       mark?.closed && parts.every((p) => p.panel === parts[0]?.panel)
@@ -466,18 +679,22 @@ export function sheetSurfaceGuides(
           b = hostPts.at(-1)!,
           c = partPts[0]!,
           d = partPts.at(-1)!;
-        if (
+        const backwards =
           reverse ||
           (!patch &&
             row.direction === 'unknown' &&
-            (b.x - a.x) * (d.x - c.x) + (b.y - a.y) * (d.y - c.y) < 0)
-        )
-          partPts.reverse();
+            (b.x - a.x) * (d.x - c.x) + (b.y - a.y) * (d.y - c.y) < 0);
+        if (backwards) partPts.reverse();
         return {
           id: key + '-' + i,
           name: 'surface seam',
           a: endpoint(panel, partPts),
           b: endpoint(piece, hostPts),
+          ...(!mark?.closed &&
+          parts.length === 1 &&
+          fullSurfaceSpan(fixture, row, piece, part, line, backwards)
+            ? { fullSpan: true as const }
+            : {}),
           stations: Math.min(maxGuideStations, Math.max(2, Math.ceil(part.total / 14))),
         };
       },

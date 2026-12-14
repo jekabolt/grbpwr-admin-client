@@ -534,6 +534,21 @@ export class ClothSolver {
     this.device.queue.writeBuffer(this.body, 28, new Float32Array([share]));
   }
 
+  /** Keep the contact sides when adding terms to an unchanged, resting mesh. */
+  inheritContactSides(previous) {
+    if (!this.selfActive || !previous.selfActive) return;
+    if (previous.device !== this.device || previous.n !== this.n ||
+        !this.pack.indices || previous.pack.indices !== this.pack.indices)
+      throw new Error('Contact history requires the same mesh and device.');
+    // find_pairs reads the previous triangle and side in each slot.
+    // The following corner lists contain absolute term indices and
+    // must be rebuilt by scatter at the new base.
+    const commands = this.device.createCommandEncoder();
+    commands.copyBufferToBuffer(previous.terms, previous.selfBase * TERM_BYTES,
+      this.terms, this.selfBase * TERM_BYTES, this.n * SELF_SLOTS * TERM_BYTES);
+    this.device.queue.submit([commands.finish()]);
+  }
+
   /** Back to the packed start pose at rest. */
   reset() {
     this.origin = this.pack.origin;

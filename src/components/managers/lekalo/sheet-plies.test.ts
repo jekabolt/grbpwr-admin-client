@@ -58,6 +58,9 @@ const fixture = (stale = false, input = 'unit') =>
 it('walks the entire host on each prejoined ply, preserving their earlier registration', () => {
   const stitched = sheetStitches(fixture(), [edge, host]);
   expect(stitched.map((s) => s.id)).toEqual(['pair', 'join-ply', 'join']);
+  expect(stitched.map((s) => s.joinedPlyOf)).toEqual([undefined, 'join', 'join']);
+  const taken = [edge, host, { ...edge, id: 'join-ply' }];
+  expect(sheetStitches(fixture(), taken)).toEqual(taken);
   const walks = stitched.slice(1).map((s) => pairSeamChain(s, 1000));
   for (const w of walks) expect(w.lengthsM).toEqual([0.1, 0.1]);
   const starts = walks.map((w) => w.pairs[0]!.b);

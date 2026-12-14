@@ -6,6 +6,38 @@ import { layerGuidePath, stationsOnLayerGuide, validateLayerGuides } from './lay
 import { sampleAlong } from 'lib/pattern-import/semantics/geom';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 
+// A DXF endpoint can round just inside the edge. For a registered
+// boundary-to-boundary line, store that edge as the support, avoiding
+// a near-zero triangle when the detailed mesh inserts the endpoint.
+export function boundarySupport(
+  input: FashionCraftInput,
+  hit: ReturnType<typeof fashionCraftAttachment>,
+) {
+  const { vertices, weights } = hit;
+  const pts = vertices.map((i) => input.vertices[i]!.flat);
+  const x = pts.reduce((v, p, k) => v + weights[k]! * p[0], 0);
+  const y = pts.reduce((v, p, k) => v + weights[k]! * p[1], 0);
+  for (let k = 0; k < 3; k++) {
+    const j = (k + 1) % 3;
+    const [u, v] = pts[k]!,
+      dx = pts[j]![0] - u,
+      dy = pts[j]![1] - v;
+    const length2 = dx * dx + dy * dy;
+    if (!length2) continue;
+    const t = Math.max(0, Math.min(1, ((x - u) * dx + (y - v) * dy) / length2));
+    if (Math.hypot(x - u - dx * t, y - v - dy * t) > 1e-6) continue;
+    const a = vertices[k]!,
+      b = vertices[j]!;
+    if (input.triangles.some((face) => face !== vertices && face.includes(a) && face.includes(b)))
+      continue;
+    const along: [number, number, number] = [0, 0, 0];
+    along[k] = 1 - t;
+    along[j] = t;
+    return { vertices, weights: along };
+  }
+  return hit;
+}
+
 export function prepareFashionCraftLayerTacks(
   fixture: ShirtFixture,
   input: FashionCraftInput,
@@ -29,13 +61,17 @@ export function prepareFashionCraftLayerTacks(
       requested === undefined
         ? undefined
         : operations.findLast((operation) => operation <= requested);
-    const attach = (a: ShirtPoint[], b: ShirtPoint[]) =>
+    const attach = (a: ShirtPoint[], b: ShirtPoint[], full = false) =>
       a.map((point, i) => {
         const other = b[i]!;
+        const target = fashionCraftAttachment(input, guide.b.pieceId, [
+          other.x * 0.001,
+          other.y * 0.001,
+        ]);
         return {
           id: guide.id + ':' + i,
           a: fashionCraftAttachment(input, guide.a.pieceId, [point.x * 0.001, point.y * 0.001]),
-          b: fashionCraftAttachment(input, guide.b.pieceId, [other.x * 0.001, other.y * 0.001]),
+          b: full && (i === 0 || i === b.length - 1) ? boundarySupport(input, target) : target,
           afterOperation,
         };
       });
@@ -44,7 +80,7 @@ export function prepareFashionCraftLayerTacks(
       // A trimmed mesh may end before a guide. Fall back as a pair,
       // never leave half a row of stitches or prevent Play.
       try {
-        tacks.push(...attach(exact.a, exact.b));
+        tacks.push(...attach(exact.a, exact.b, guide.fullSpan));
         continue;
       } catch {
         /* use the original interior tacks below */

@@ -1,6 +1,8 @@
+import { openSeams } from './open-seams';
+
 type End = { vertices: readonly number[]; weights: readonly number[] };
 type Closure = { a: End; b: End };
-export type SewingTack = { a: End; b: End };
+export type SewingTack = { a: End; b: End; afterOperation?: number };
 
 const attachmentKey = (entries: [number, number][]) =>
   entries
@@ -10,6 +12,151 @@ const attachmentKey = (entries: [number, number][]) =>
 const weighted = (end: End, sign: number): [number, number][] =>
   end.vertices.flatMap((v, i) => (end.weights[i] ? [[v, sign * end.weights[i]!]] : []));
 const tackKey = ({ a, b }: SewingTack) => attachmentKey([...weighted(a, 1), ...weighted(b, -1)]);
+
+// Mirror garment-shirt/src/input.rs barycentric and compile_closure.
+// In particular an endpoint on a cut can lose a round-off weight when
+// the core packs it. Compare the actual remaining material coordinates.
+function compiledTackKey({ a, b }: SewingTack) {
+  const values = new Map<number, number>();
+  for (const [end, sign] of [
+    [a, 1],
+    [b, -1],
+  ] as const) {
+    const weights = end.weights.map((w) => Math.min(1, Math.max(0, w)));
+    const sum = weights.reduce((s, w) => s + w, 0);
+    end.vertices.forEach((v, j) =>
+      values.set(v, (values.get(v) ?? 0) + sign * (weights[j]! / sum)),
+    );
+  }
+  const terms = [...values].filter(([, w]) => Math.abs(w) > 1e-12).sort(([i], [j]) => i - j);
+  if (!terms.length) throw Error('A layer stitch needs two distinct material points.');
+  terms[0]![1] -= terms.reduce((sum, [, w]) => sum + w, 0);
+  return attachmentKey(terms);
+}
+
+// Preserve packed vertex order and match material points by all their
+// signed weights. A neighbouring button can share the same triangles.
+export function layerTackStages(
+  pack: { terms: ArrayBuffer; termCount: number },
+  seams: readonly { operation?: number; pairs: readonly (readonly [number, number])[] }[],
+  tacks: readonly SewingTack[],
+) {
+  const requested = tacks.filter((t) => t.afterOperation !== undefined);
+  if (!requested.length) return [];
+  const matches = new Map(requested.map((t) => [compiledTackKey(t), [] as number[]]));
+  const words = new Uint32Array(pack.terms);
+  const values = new Float32Array(pack.terms);
+  for (let t = 0; t < pack.termCount; t++) {
+    const o = 20 * t;
+    const count = words[o + 5]!;
+    if (words[o + 4] === 15) {
+      if (count < 5 || count > 6 || values[o + 15] !== 0) continue;
+    } else if (words[o + 4] !== 2 || count < 2 || count > 4 || values[o + 19] !== 0) continue;
+    if (values[o + 16] || values[o + 17] || values[o + 18]) continue;
+    const key = attachmentKey(
+      Array.from({ length: count }, (_, i) => [
+        words[o + (i < 4 ? i : i + 2)]!,
+        values[o + (i < 4 ? 8 + i : 9 + i)]!,
+      ]),
+    );
+    matches.get(key)?.push(t);
+  }
+  const stages = new Map<number, { tack: SewingTack; term: number; stiffness: number }[]>();
+  for (const tack of requested) {
+    const operation = tack.afterOperation!;
+    const slots = matches.get(compiledTackKey(tack))!;
+    if (slots.length !== 1)
+      throw Error('Expected one matching layer stitch after operation ' + operation);
+    const term = slots.pop()!;
+    const stage = stages.get(operation) ?? [];
+    stage.push({ tack, term, stiffness: values[20 * term + 12]! });
+    stages.set(operation, stage);
+  }
+  return [...stages]
+    .sort(([a], [b]) => a - b)
+    .map(([operation, stitches]) => {
+      const support = seams.filter((s) => s.operation === operation && s.pairs.length);
+      if (!support.length) throw Error('Missing supporting seam for operation ' + operation);
+      return { operation, stitches, support };
+    });
+}
+
+// The solver already coloured these terms. While they wait, leave
+// their incidence intact and set only the spring stiffness to zero.
+// At activation, begin at the two *current* points on the cloth.
+export function stagedStitches(
+  pack: { terms: ArrayBuffer; termCount: number; n: number },
+  seams: Parameters<typeof layerTackStages>[1],
+  tacks: Parameters<typeof layerTackStages>[2],
+) {
+  const groups = layerTackStages(pack, seams, tacks);
+  if (!groups.length) return;
+  const terms = new Float32Array(pack.terms);
+  for (const { stitches } of groups) for (const { term } of stitches) terms[20 * term + 12] = 0;
+  let next = 0;
+  let active: { path: ReturnType<typeof sewingPath>; frame: number } | undefined;
+
+  return {
+    get pending() {
+      return groups[next]?.operation;
+    },
+    get moving() {
+      return !!active;
+    },
+    begin(
+      world: Float64Array,
+      local: () => Float32Array,
+      gap: number,
+      share: number,
+      travel: number,
+    ) {
+      const group = groups[next];
+      if (!group || active) return;
+      const measured = openSeams(world, group.support, gap, share);
+      if (measured.rankMm === undefined || measured.rankMm >= gap * 1000) return;
+      if (!(travel > 0)) throw Error('Missing motion per frame for layer stitches.');
+      const positions = local();
+      const path = sewingPath(
+        { ...pack, positions },
+        travel,
+        [],
+        true,
+        group.stitches.map((s) => s.tack),
+      );
+      active = { path, frame: 0 };
+      return {
+        operation: group.operation,
+        count: group.stitches.length,
+        frames: path?.frames ?? 1,
+      };
+    },
+    advance(write: (offset: number, row: Float32Array<ArrayBuffer>) => void) {
+      if (!active) return false;
+      const { path } = active;
+      const step = path?.at(++active.frame);
+      const done = !step || step.closed === 1;
+      for (const { term, stiffness } of groups[next]!.stitches) {
+        const start = 20 * term;
+        terms[start + 12] = stiffness;
+        if (path && step) {
+          const at = start + 16 - path.offset / Float32Array.BYTES_PER_ELEMENT;
+          terms.set(step.buffer.subarray(at, at + 3), start + 16);
+        }
+        // Do not overwrite any seam, button or support between stitches.
+        write(
+          (start + 12) * Float32Array.BYTES_PER_ELEMENT,
+          terms.subarray(start + 12, start + 19),
+        );
+      }
+      if (done) {
+        active = undefined;
+        next++;
+      }
+      return done;
+    },
+  };
+}
+
 type LayerPair = { outerVertex: number; lowerTriangle: readonly number[]; side?: number };
 
 // Keep the signed separation of the two cloth surfaces at an
@@ -123,7 +270,9 @@ export function sewingPath(
   relativeMotion = false,
   tacks: readonly SewingTack[] = [],
 ) {
-  const stitched = new Set(tacks.map(tackKey));
+  const stitched = new Set(
+    tacks.map((t) => (t.afterOperation === undefined ? tackKey(t) : compiledTackKey(t))),
+  );
   const edge = (a: number, b: number) => Math.min(a, b) * pack.n + Math.max(a, b);
   const joining = seams && new Set(seams.map(([a, b]) => edge(a, b)));
   const words = new Uint32Array(pack.terms),

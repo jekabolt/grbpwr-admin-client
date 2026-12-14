@@ -1,15 +1,91 @@
 import { plannedSectionEase } from './seam-pressing';
 import type { ShirtFixture, ShirtSeam } from './fixture';
-import { seamForNotchReview, shirtSeamCheckGeometry, shirtUnverifiedStitchPieces } from './sewing';
+import {
+  seamForNotchReview,
+  shirtConstructionFeatures,
+  shirtSeamCheckGeometry,
+  shirtUnverifiedStitchPieces,
+} from './sewing';
 import { pairShirtPatternSeam, savedShirtPatternSeam } from './fashioncraft-pattern-seams';
 import { distanceToPolyline } from 'lib/grade-map/geom';
 import { seamChains } from './seam-chain';
+import { effectiveSkippedSeams, fittingAssembly, readSkippedSeamIds } from './fitting-operations';
 import {
   pairSewingPaths,
-  sewingNotchDistances,
+  sewingNotchReadings,
   sewingPathStops,
   sewingSectionKey,
+  type SewingNotch,
 } from './pair-sewing-paths';
+
+// Measure outwards from each end in sewing order. Only compare spans
+// on the same recorded edge. These distances say nothing about other
+// edges or attachments across the surface.
+export function sheetEdgeDistances(fixture: ShirtFixture, selected: ShirtSeam) {
+  const sections = fixture.sheetLayers?.edgeSections;
+  if (
+    !sections?.size ||
+    !selected.proportional ||
+    selected.stitchOn !== 'sewing' ||
+    fixture.seams.some((s) => s.foldPly && s.operationNumber === selected.operationNumber) ||
+    !fixture.seams.some((s) => s.id === selected.id || s.joinedPlyOf === selected.id)
+  )
+    return [];
+  const active = fixture.seams.flatMap((seam) =>
+    seam.stitchOn === 'sewing' && !seam.foldPly
+      ? seamChains(seam)
+          .flat()
+          .flatMap((side) => {
+            const interval = side.fitSewingSamples && sections.get(side.fitSewingSamples);
+            return interval
+              ? [{ ...interval, piece: side.pieceId, number: seam.operationNumber }]
+              : [];
+          })
+      : [],
+  );
+  return seamChains(selected).flatMap((chain, index) => {
+    const reverse = index === 1 && selected.direction === 'reversed';
+    return (reverse ? [...chain].reverse() : chain).flatMap((side) => {
+      const edge = side.fitSewingSamples && sections.get(side.fitSewingSamples);
+      if (!edge || Math.abs(edge.from - edge.to) === edge.length) return [];
+      const a = Math.min(edge.from, edge.to),
+        b = Math.max(edge.from, edge.to);
+      const neighbors = active.filter(
+        (s) =>
+          s.piece === side.pieceId &&
+          s.run === edge.run &&
+          s.number !== selected.operationNumber &&
+          Math.abs(s.length - edge.length) < 1e-4,
+      );
+      const outward = (at: number, sign: 1 | -1) => {
+        let mm = sign === 1 ? edge.length - at : at;
+        const seams = new Set<number>();
+        for (const other of neighbors) {
+          const x = (other.from - at) * sign,
+            y = (other.to - at) * sign;
+          if (Math.max(x, y) <= 0) continue;
+          const distance = Math.max(0, Math.min(x, y));
+          if (distance > mm + 1e-4) continue;
+          if (distance < mm - 1e-4) seams.clear();
+          seams.add(other.number);
+          mm = Math.min(mm, distance);
+        }
+        return { mm, seams: [...seams].sort((x, y) => x - y) };
+      };
+      const low = outward(a, -1),
+        high = outward(b, 1);
+      const backward = edge.from > edge.to !== (!!side.walkBackward !== reverse);
+      return [
+        {
+          side: index ? 'B' : 'A',
+          piece: side.pieceId,
+          before: backward ? high : low,
+          after: backward ? low : high,
+        },
+      ];
+    });
+  });
+}
 
 export type SeamLengthUnit = 'mm' | '%';
 
@@ -77,10 +153,26 @@ function stitchPositions(
     );
   });
   if (!joins.length) return;
+  const tipOf = (mark: SewingNotch, pieceId: string) => {
+    const matches = shirtConstructionFeatures(fixture, pieceId)?.notches.filter(
+      (n) =>
+        n.origin === 'detected' &&
+        n.ranges.length === 1 &&
+        n.seg[0].x === mark.point.x &&
+        n.seg[0].y === mark.point.y,
+    );
+    if (matches?.length === 1) return matches[0]!.seg[1];
+  };
+  const readings = [
+    sewingNotchReadings('a', a, false, tipOf),
+    sewingNotchReadings('b', b, direction === 'reversed', tipOf),
+  ] as const;
+  const directed = readings.map((side) => side?.map((m) => !!m?.directed));
   return {
     joins,
-    a: sewingNotchDistances('a', a, false),
-    b: sewingNotchDistances('b', b, direction === 'reversed'),
+    a: readings[0]?.map((m) => m?.mm),
+    b: readings[1]?.map((m) => m?.mm),
+    ...(directed.some((side) => side?.some(Boolean)) ? { directed } : {}),
   };
 }
 
@@ -180,10 +272,10 @@ export function repeatedSeamSpans(seams: readonly ShirtSeam[]) {
   return repeated;
 }
 
-export function seamLengthDiagnostics(fixture: ShirtFixture) {
+function measureSeams(fixture: ShirtFixture, seams: readonly ShirtSeam[]) {
   const unavailable: ShirtSeam[] = [];
   const unverifiedPieceIds = new Set<string>();
-  const measured = fixture.seams.flatMap((seam) => {
+  const measured = seams.flatMap((seam) => {
     if (seam.id.startsWith('layer:')) return [];
     const suspect = shirtUnverifiedStitchPieces(fixture, seam);
     if (suspect.length) {
@@ -242,7 +334,45 @@ export function seamLengthDiagnostics(fixture: ShirtFixture) {
   };
 }
 
-export type SeamLengthDiagnostic = ReturnType<typeof seamLengthDiagnostics>['measured'][number];
+type Measurement = ReturnType<typeof measureSeams>['measured'][number];
+export type SeamLengthDiagnostic = Measurement & { passes?: readonly Measurement[] };
+
+// Keep the editable row and both original highlights, but compare the host
+// separately with each ply only when the fitting plan actually does so.
+export function seamLengthDiagnostics(fixture: ShirtFixture, fit?: Pick<ShirtFixture, 'seams'>) {
+  const report = measureSeams(fixture, fixture.seams);
+  const assembled =
+    fit ??
+    (fixture.sheetLayers?.card && !fixture.seams.some((s) => s.joinedPlyOf)
+      ? fittingAssembly(fixture, effectiveSkippedSeams(fixture.seams, readSkippedSeamIds(fixture)))
+      : fixture);
+  const plies = new Map<string, ShirtSeam[]>();
+  for (const seam of assembled.seams) {
+    if (!seam.joinedPlyOf) continue;
+    const group = plies.get(seam.joinedPlyOf) ?? [];
+    group.push(seam);
+    plies.set(seam.joinedPlyOf, group);
+  }
+  const measured = report.measured.map((row): SeamLengthDiagnostic => {
+    const pair = plies.get(row.seam.id);
+    if (row.seam.joinedPlyOf || pair?.length !== 2) return row;
+    const passes = measureSeams(fixture, pair).measured;
+    if (passes.length !== pair.length) return row;
+    const worst = (key: 'differenceMm' | 'differencePercent') =>
+      passes.reduce((a, b) => (Math.abs(a[key]) >= Math.abs(b[key]) ? a : b));
+    return {
+      ...worst('differenceMm'),
+      differencePercent: worst('differencePercent').differencePercent,
+      notches:
+        passes.find((p) => p.notches?.message)?.notches ?? passes.find((p) => p.notches)?.notches,
+      seam: row.seam,
+      sides: row.sides,
+      positions: undefined,
+      passes,
+    };
+  });
+  return { ...report, measured };
+}
 
 export function seamLengthOutsideTolerance(
   diagnostics: readonly SeamLengthDiagnostic[],
@@ -266,7 +396,12 @@ export function sewingDifferenceOutsideTolerance(
   return Math.abs(unit === 'mm' ? entry.differenceMm : entry.differencePercent) - limit > 1e-8;
 }
 
-export function hasNotchWarning(entry: SeamLengthDiagnostic, unit: SeamLengthUnit, limit: number) {
+export function hasNotchWarning(
+  entry: SeamLengthDiagnostic,
+  unit: SeamLengthUnit,
+  limit: number,
+): boolean {
+  if (entry.passes) return entry.passes.some((pass) => hasNotchWarning(pass, unit, limit));
   const notches = entry.notches;
   return Boolean(
     notches &&

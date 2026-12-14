@@ -11,7 +11,12 @@ import {
   signedArea,
   type SewingPanel,
 } from './sheet-runs';
-import { sheetSurfaceGuides, sizeSurfaceGuides, surfaceJunction } from './sheet-surfaces';
+import {
+  orderSurfaceGuides,
+  sheetSurfaceGuides,
+  sizeSurfaceGuides,
+  surfaceJunction,
+} from './sheet-surfaces';
 import { pathOf } from 'lib/grade-map/geom';
 import { layerGuidePath } from './layer-guides';
 import { sheetFolds } from './sheet-folds';
@@ -87,7 +92,14 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     panels.push({ key, contour, notches, grain: piece.grainDegrees });
     byLine.set(key, piece);
   }
-  const runs = resolveSheetRuns(sheets.card, panels, fixture.projection.sizeToken);
+  const runs = resolveSheetRuns(
+    sheets.card,
+    panels,
+    fixture.projection.sizeToken,
+    gradePanel && sheets.card.gradeCompleteEdges
+      ? { sizes: fixture.sizeOptions, read: gradePanel }
+      : undefined,
+  );
   const card = runs.verified.size
     ? {
         ...sheets.card,
@@ -98,6 +110,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     : sheets.card;
   const held = new Set(card.seams.filter((r) => r.review).map((r) => r.seam_key));
   const partial = new Map<ShirtSide, RunEnds>();
+  const edgeSections = new Map<readonly ShirtPoint[], import('./sheet-layers').SheetEdgeSection>();
   function side(hit: AnchorHit, whole: boolean): ShirtSide[] | undefined {
     const piece = byLine.get(hit.anchor.piece)!;
     const path = sewingRun(runs.byKey.get(hit.anchor.piece)!, hit, whole);
@@ -125,6 +138,16 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     const one = portion(path);
     if (one) {
       const [start, end] = hit.anchor.range;
+      const length = hit.lenMm;
+      const station = (t: number) => (reverses(hit.frame) ? 1 - t : t) * length;
+      const from = station(whole ? 0 : start),
+        to = station(whole ? 1 : end);
+      edgeSections.set(one.fitSewingSamples, {
+        run: hit.run,
+        length,
+        from: backward ? to : from,
+        to: backward ? from : to,
+      });
       if (!whole && (start > 0 || end < 1)) {
         const full = sewingRun(runs.byKey.get(hit.anchor.piece)!, hit, true);
         if (full)
@@ -154,7 +177,12 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
   const surface = sheetSurfaceGuides(fixture, sheets.card, byLine, runs, grade);
   const checkOverlap = occupiedJoins(surface.zones);
   const skipped: string[] = [];
-  const folds = sheetFolds(sheets.card, byLine, runs);
+  const folds = sheetFolds(
+    sheets.card,
+    byLine,
+    runs,
+    (id) => shirtConstructionFeatures(fixture, id)?.internal ?? [],
+  );
   const adjust = registeredRanges(
     runs,
     card,
@@ -279,7 +307,11 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     seams: [...oriented],
     sheetLayers: { ...sheets, guides: surface.guides },
   };
-  const guides = sizeSurfaceGuides(assembled, surface.guides);
+  const sized = sizeSurfaceGuides(assembled, surface.guides);
+  const guides = orderSurfaceGuides(
+    { ...assembled, sheetLayers: { ...sheets, guides: sized } },
+    sized,
+  );
   return {
     ...fixture,
     seams: assembled.seams,
@@ -288,6 +320,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       guides,
       folds: folds.marks,
       verified: runs.verified,
+      edgeSections,
       stackedEdges,
       pocketMounts,
       unresolved: {

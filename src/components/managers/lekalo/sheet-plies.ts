@@ -3,6 +3,7 @@ import { sameRunLen } from 'lib/seams/resolve';
 import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
 import { seamChains } from './seam-chain';
 import { sheetStitchIntervals } from './sheet-walk';
+import { foldedPly } from './sheet-fold-plies';
 
 // A joining operation can pick both edges of an already sewn unit.
 // The host passes along BOTH plies, not half along one and half along
@@ -12,6 +13,11 @@ export function sheetStitches(fixture: ShirtFixture, active: readonly ShirtSeam[
   const card = fixture.sheetLayers?.card;
   if (!card) return active.flatMap(sheetStitchIntervals);
   const steps = card.operations;
+  const folded = new Map(
+    card.seams.flatMap((s) =>
+      s.throughFold && !s.review ? [[s.seam_key, s.throughFold] as const] : [],
+    ),
+  );
   const live = new Set(
     card.seams
       .filter(
@@ -39,7 +45,7 @@ export function sheetStitches(fixture: ShirtFixture, active: readonly ShirtSeam[
     host: readonly ShirtSide[],
     a: boolean,
   ) {
-    if (pair.length !== 2 || !host.length) return;
+    if (pair.length !== 2 || !host.length || active.some((s) => s.id === join.id + '-ply')) return;
     const one = pair[0]!,
       two = pair[1]!;
     if (
@@ -80,6 +86,7 @@ export function sheetStitches(fixture: ShirtFixture, active: readonly ShirtSeam[
       (ply, i): ShirtSeam => ({
         ...join,
         id: i ? join.id : join.id + '-ply',
+        joinedPlyOf: join.id,
         ...(a ? { sideA: ply, sideATail: undefined } : { sideB: ply, sideBTail: undefined }),
         direction: reverse !== (i === 1 && flip) ? 'reversed' : 'same',
       }),
@@ -98,6 +105,11 @@ export function sheetStitches(fixture: ShirtFixture, active: readonly ShirtSeam[
         right = through(join, b, a, false);
       if (left && !right) return left;
       if (right && !left) return right;
+      const fold = folded.get(join.id);
+      if (fold && !active.some((s) => s.id === join.id + '-fold-ply')) {
+        const ply = foldedPly(fixture, join, fold, active);
+        if (ply) return [ply, join];
+      }
     }
     return sheetStitchIntervals(join);
   });

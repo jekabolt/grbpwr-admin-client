@@ -60,6 +60,7 @@ import { runWasmFitCheck, wasmFitCheckEnabled } from './wasm-fit/wasm-fit-check'
 import { fittingFetch } from './wasm-fit/browser-fit';
 import { detailedTarget } from './gpu-fit/dense-target';
 import { denseSceneOf, refinePieces } from './gpu-fit/dense-scene';
+import { fasteningFans } from './gpu-fit/fastening-fans';
 import { foldChainsForBuild } from './gpu-fit/dense-fold-chain';
 import { denseFittingMesh } from './fitting-mesh';
 import {
@@ -1294,9 +1295,15 @@ export async function playLocalShirtFitting(
       // including on the very first Play. denseSceneOf caches matching inputs.
       if (quilt && detailed) throw new Error('Quilting needs the fast mesh.');
       console.info(`[dense] pattern scene ready in ${(performance.now() - askedAt).toFixed(0)} ms`);
+      // Opening a button releases a constraint. Its material points
+      // still exist on the cloth and must stay in the remeshing input.
+      const hasOpen = closures.length !== buttons.length;
+      const pattern = hasOpen
+        ? { ...scene, closures: buttons.map(({ id, a, b }) => ({ id, a, b })) }
+        : scene;
       let dense: FashionCraftInput = detailed
-        ? await denseSceneOf(foldChainsForBuild(request), detailedTarget(request), requestSignal)
-        : request;
+        ? await denseSceneOf(foldChainsForBuild(pattern), detailedTarget(pattern), requestSignal)
+        : pattern;
       // Levels are editor settings and can change without a change of cut.
       dense = {
         ...withPatternCloth(dense, request),
@@ -1318,6 +1325,15 @@ export async function playLocalShirtFitting(
           const detail = reason instanceof Error ? reason.message : 'check mesh settings';
           window.dispatchEvent(new CustomEvent('cloth-iron-warning', { detail }));
         }
+      }
+      dense = fasteningFans(dense as FashionCraftFinishedScene);
+      if (hasOpen) {
+        const refined = dense as FashionCraftFinishedScene;
+        const active = refined.closures.filter(({ id }) => closedButtons.has(id));
+        if (active.length !== closures.length)
+          throw Error('Missing fastening on the refined mesh.');
+        scene = { ...refined, closures: active };
+        dense = scene;
       }
       const remap = denseAttachment(request, dense);
       buttons = buttons.map((button) => ({ ...button, a: remap(button.a), b: remap(button.b) }));

@@ -7,7 +7,8 @@ import { fromPieceFraction, markPath } from './pattern-marks';
 import { guideTranslation, pairedFoldSpan } from './pre-fold-guides';
 import { normalizedTurn } from './gpu-fit/pre-fold-start';
 import { foldTurnDegrees, type SceneFoldLine } from './gpu-fit/fold-terms';
-import { sceneFabric, type SceneFabric } from './gpu-fit/gpu-fit-shared';
+import { fullTurnBands, arcStops } from './gpu-fit/stack-bands';
+import { sceneFabric, SELF_GAP, type SceneFabric } from './gpu-fit/gpu-fit-shared';
 import {
   insertClothCreases,
   pleatClothFolds,
@@ -189,6 +190,7 @@ type FoldMeshBand = Readonly<{
   stepMm: number;
   aligned?: boolean;
   singleTurn?: boolean;
+  stops?: readonly number[];
 }>;
 
 export type FashionCraftInput = Readonly<{
@@ -484,6 +486,16 @@ function meshPanel(
     const b = full[segment + 1]!;
     return mix(a.point, b.point, (arc - a.arc) / (b.arc - a.arc));
   }
+  const segments = denseBands.flatMap(({ path, stops }) => {
+    if (!stops) return [];
+    const start = path[0]!,
+      end = path.at(-1)!,
+      span = distance(start, end);
+    if (!span) return [];
+    const signed = (v: ShirtPoint) =>
+      ((v.y - start.y) * (end.x - start.x) - (v.x - start.x) * (end.y - start.y)) / span;
+    return [{ signed, stops }];
+  });
   const boundary: ShirtPoint[] = [];
   for (let i = 0; i + 1 < stationGroups.length; i++) {
     const begin = stationGroups[i]!;
@@ -500,7 +512,31 @@ function meshPanel(
       const a = simplified[index - 1]!;
       const b = simplified[index]!;
       const steps = Math.ceil(distance(a, b) / outlineSpacingMm);
-      for (let step = 0; step < steps; step++) boundary.push(mix(a, b, step / steps));
+      for (let step = 0; step < steps; step++) {
+        const p = mix(a, b, step / steps);
+        boundary.push(p);
+        if (!segments.length) continue;
+        // Cut the boundary before assigning the next stitch index. Retain
+        // existing seam vertices when a tangent falls within weld distance.
+        const q = mix(a, b, (step + 1) / steps),
+          length = distance(p, q);
+        const cuts: number[] = [];
+        for (const { signed, stops } of segments) {
+          const h = signed(p),
+            k = signed(q);
+          if (h === k) continue;
+          for (const d of stops) {
+            const u = (d - h) / (k - h);
+            if (u > 0 && u < 1) cuts.push(u);
+          }
+        }
+        let last = 0;
+        for (const u of cuts.sort((x, y) => x - y)) {
+          if ((u - last) * length < stationWeldMm || (1 - u) * length < stationWeldMm) continue;
+          boundary.push(mix(p, q, u));
+          last = u;
+        }
+      }
     }
   }
   const origin = piece.sourceCenterMm;
@@ -566,7 +602,7 @@ function meshPanel(
   const lattice = new Set<string>();
   for (const band of bands) {
     const { path, stepMm: step } = band;
-    if (band.aligned) continue;
+    if (band.aligned || band.stops) continue;
     const reach = band.halfMm + step;
     const xs = path.map(({ x }) => x),
       ys = path.map(({ y }) => y);
@@ -604,7 +640,28 @@ function meshPanel(
   const joinMm = 0.1;
   const onLines: { point: ShirtPoint; path: readonly ShirtPoint[] }[] = [];
   const foldRows: { points: ShirtPoint[]; step: number; half: number }[] = [];
-  for (const { path, stepMm: step, aligned, halfMm, singleTurn } of bands) {
+  for (const { path, stepMm: step, aligned, halfMm, singleTurn, stops } of bands) {
+    // Sample all tangents along the same stations. A staggered grid can
+    // connect both wings directly across a narrow turn.
+    if (stops) {
+      const a = path[0]!,
+        b = path.at(-1)!,
+        length = distance(a, b);
+      if (!length) continue;
+      const n = Math.max(1, Math.round(length / step));
+      const offsets = [...stops, stops[0]! - step, stops.at(-1)! + step];
+      for (const d of offsets) {
+        for (let i = 0; i <= n; i++) {
+          const q = mix(a, b, i / n);
+          const p = { x: q.x - (d * (b.y - a.y)) / length, y: q.y + (d * (b.x - a.x)) / length };
+          if (!clearOf(p, step) || onLines.some((v) => distance(v.point, p) < stationWeldMm))
+            continue;
+          onLines.push({ point: p, path });
+          flat.push([p.x, p.y]);
+        }
+      }
+      continue;
+    }
     const shared = new Set<readonly ShirtPoint[]>(
       bands
         .filter(
@@ -1549,6 +1606,26 @@ export function prepareFashionCraftInput(
         physicalPieceById.get(id)?.contours[0].vertices.map(({ pointMm }) => pointMm) ?? [];
       return { x: Math.min(...points.map(({ x }) => x)), y: Math.min(...points.map(({ y }) => y)) };
     };
+    const turns = foldLines.filter(
+      (l) => l.preFold && l.panels.length === 1 && l.panels[0] === pieceId && l.angle,
+    );
+    const stops = new Map<SceneFoldLine, number[]>();
+    if (turns.length) {
+      const pitch = SELF_GAP + sceneFabric(simulation?.drapeFabric).thicknessMm / 1000;
+      const outline = physicalPieceById.get(pieceId)!.contours[0].vertices;
+      const stack = fullTurnBands(
+        turns.map((t) => ({ ...t, widthM: (Math.PI * pitch) / 2 })),
+        outline.map(({ pointMm: p }) => [p.x / 1000, p.y / 1000] as const),
+      );
+      // Facing chords can each consume half the clearance between sheets.
+      stack?.forEach((band, i) => {
+        const line = turns[i]!;
+        stops.set(
+          line,
+          arcStops(band, SELF_GAP / 2).map((d) => d * 1000 * line.side),
+        );
+      });
+    }
     return foldLines.flatMap((line) => {
       if (!line.panels.includes(pieceId) || (line.preFold && !line.angle)) return [];
       const from = corner(line.panels[0]!);
@@ -1572,6 +1649,7 @@ export function prepareFashionCraftInput(
           stepMm: FOLD_BAND_MESH_MM,
           aligned: line.preFold && line.panels.length > 1,
           singleTurn: line.preFold && line.panels.length === 1,
+          stops: stops.get(line),
         },
       ];
     });

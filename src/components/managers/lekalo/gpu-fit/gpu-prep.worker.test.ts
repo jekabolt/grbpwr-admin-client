@@ -122,6 +122,7 @@ it('packs the same elastic on Fast, Detailed and a locally refined neighbour', a
       onmessage!: (event: { data: DenseBuildReply }) => void;
       terminate() {}
       postMessage({ scene, args }: DenseBuildRequest) {
+        expect(JSON.parse(scene)).not.toHaveProperty('originalGripAreaM2');
         built(args[0]);
         const files = new Map([['scene.json', new TextEncoder().encode(scene)]]);
         const run = runWasiSolver(module, new Uint8Array(0), () => undefined, {
@@ -167,6 +168,22 @@ it('packs the same elastic on Fast, Detailed and a locally refined neighbour', a
       100,
     );
     expect(built.mock.calls.filter(([name]) => name === 'dense-build-clean')).toHaveLength(1);
+    const source = {
+      ...coarse,
+      fabric: {
+        source: 'test',
+        thicknessMm: 1,
+        bodyFriction: 0.5,
+        sourcePanelVertices: { A: 4, B: 4 },
+      },
+    };
+    const fine = await denseSceneOf(source, 100);
+    const finer = await refinePieces(fine, new Map([['A', 25]]));
+    for (const refined of [fine, finer]) {
+      const area = (refined as typeof fine & { originalGripAreaM2: number[] }).originalGripAreaM2;
+      expect(area).toHaveLength(refined.vertices.length);
+      expect(area[0]).toBeGreaterThan(0);
+    }
     for (const scene of [coarse, detailed, local, both, edited]) {
       await worker.onmessage({ data: { module, scene: JSON.stringify(scene) } });
       const reply = worker.postMessage.mock.lastCall![0];

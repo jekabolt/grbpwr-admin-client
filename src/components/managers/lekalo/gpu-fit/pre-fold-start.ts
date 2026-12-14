@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
+import { panelBands, stackBands } from './stack-bands';
 import type { FoldVec2, SceneFoldLine } from './fold-terms';
 
 /** A point `d` (m, + on the turning side) across a fold of `turn` radians spread over a band `width` wide,
@@ -171,7 +172,13 @@ export function previewSection(uv: FoldVec2, line: Turn) {
 
 /** Develop the circular bend in material space. The next bend acts in the local frame left
  * by earlier bends, so a return fold lifts the third ply instead of sending it through the first. */
-export function turnPoint(uv: FoldVec2, lines: readonly Turn[], layerOffset = 0, at = section) {
+export function turnPoint(
+  uv: FoldVec2,
+  lines: readonly Turn[],
+  layerOffset = 0,
+  at = section,
+  bands = layerOffset ? undefined : stackBands(lines),
+) {
   if (!layerOffset && lines.length === 2) {
     const [a, b] = lines as readonly [Turn, Turn];
     if (a.toward !== b.toward && a.angle === b.angle && a.angle > 0) {
@@ -181,15 +188,17 @@ export function turnPoint(uv: FoldVec2, lines: readonly Turn[], layerOffset = 0,
   }
   const point = new Vector3(uv[0], uv[1], 0);
   const frame = new Quaternion();
-  for (const line of lines) {
-    const { d, nx, ny } = at(uv, line);
-    if (d <= -line.widthM / 2 || !line.angle) continue;
+  for (const [i, line] of lines.entries()) {
+    const { d: distance, nx, ny } = at(uv, line);
+    const d = distance - (bands?.[i]?.shiftM ?? 0);
+    const width = bands?.[i]?.widthM ?? line.widthM;
+    if (d <= -width / 2 || !line.angle) continue;
     const angle = (line.angle * Math.PI) / 180;
     const sense = line.toward === 'outside' ? -1 : 1;
-    const [across, lift] = foldProfile(d, line.widthM, angle);
+    const [across, lift] = foldProfile(d, width, angle);
     const delta = new Vector3(nx * (across - d), ny * (across - d), lift * sense);
     point.add(delta.applyQuaternion(frame));
-    const phi = Math.min(1, d / line.widthM + 0.5) * angle * sense;
+    const phi = Math.min(1, d / width + 0.5) * angle * sense;
     frame.multiply(new Quaternion().setFromAxisAngle(new Vector3(ny, -nx, 0), phi));
   }
   // A paired ply follows the normal after *all* turns, including on the fixed side.
@@ -226,11 +235,12 @@ export function layPreFold({ positions, uv, indices }: Mesh, panel: Panel, lines
     triangles.push({ x, y, u, v, r, s, det, p, e, f, normal });
   }
   if (!triangles.length) throw Error('missing panel triangles');
+  const bands = panelBands(lines, uv, panel) ?? [];
   let moved = 0;
   for (let i = from; i < to; i++) {
     const a = uv[2 * i]!,
       b = uv[2 * i + 1]!;
-    const q = turnPoint([a, b], lines);
+    const q = turnPoint([a, b], lines, 0, section, bands);
     if (q.x === a && q.y === b && !q.z) continue;
     let best = Infinity;
     const result = new Vector3();

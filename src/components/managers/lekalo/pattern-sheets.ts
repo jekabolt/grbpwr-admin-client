@@ -46,7 +46,7 @@ async function localCard(key: string) {
   const load = cards['../../../.protofit/layer-cards/' + key + '.json'];
   if (!load) return;
   const text = (await load()) as string;
-  const original = cardSchema.parse(JSON.parse(text));
+  const original = cardSchema.parse({ ...JSON.parse(text), gradeCompleteEdges: true });
   // Owner decisions belong to exactly this card export, not just
   // to a set of sheets that a later revision could share with it.
   const updates = import.meta.glob('../../../.protofit/layer-decisions/*.json', {
@@ -54,10 +54,10 @@ async function localCard(key: string) {
   });
   const read = updates['../../../.protofit/layer-decisions/' + (await digest(text)) + '.json'];
   if (!read) return original;
-  const { seams, operations } = cardSchema
-    .pick({ seams: true, operations: true })
+  const local = cardSchema
+    .pick({ seams: true, operations: true, verifyFoldKeys: true })
     .parse(await read());
-  return { ...original, seams, operations };
+  return { ...original, ...local };
 }
 
 function sheetSlot(fileName: string) {
@@ -278,7 +278,8 @@ function combineSheets(
       const twin = f.kind === 'notch' && sewingTwin(f, sheet.catalog.notchPoints, contour);
       return twin ? [twin] : [];
     });
-    return { key, contour, notches, sewingMarks, grain: p.grain?.angleDeg ?? 0 };
+    const openMarks = features.flatMap((f) => (f.kind === 'internal' && !f.closed ? [f.pts] : []));
+    return { key, contour, notches, sewingMarks, openMarks, grain: p.grain?.angleDeg ?? 0 };
   };
   const placed = placeSheetPanels(
     attachSheetSeams({ ...fixture, sheetLayers, patternSlots: slots, ...settings }, gradePanel),

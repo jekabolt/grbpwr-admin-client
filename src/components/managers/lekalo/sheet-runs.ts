@@ -4,7 +4,10 @@ import { translatedPath } from './sheet-patch';
 import { segmentPiece } from 'lib/assembly-skeleton/geometry/segment';
 import type { PieceGeom } from 'lib/assembly-skeleton/types';
 import { grainRotation } from 'lib/pom/upright';
-import { reverses, runById } from 'lib/seams/frame';
+import { reverses, runById, runsOfPiece } from 'lib/seams/frame';
+import { anchorOf } from 'lib/seams/anchor';
+import { resolveAcrossSizes, type SizePieces } from 'lib/seams/transfer';
+import { SEAMS } from 'lib/seams/types';
 import { resolveSeamDecisions } from 'lib/seams/resolve';
 import type { AnchorHit, EdgeAnchor, StoredSeam } from 'lib/seams/types';
 import type { ShirtPoint } from './fixture';
@@ -16,6 +19,7 @@ export type SewingPanel = {
   contour: readonly ShirtPoint[];
   notches: readonly ShirtPoint[];
   sewingMarks?: readonly ShirtPoint[];
+  openMarks?: readonly (readonly ShirtPoint[])[];
   grain: number;
 };
 
@@ -83,7 +87,7 @@ export function signedArea(points: readonly ShirtPoint[]) {
 
 // Use the card editor's own corner segmentation, frame and stale checks.
 // Its input is in centimetres. All output and all workbench paths are in mm.
-export function resolveSheetRuns(card: LayerCard, panels: SewingPanel[], size: string) {
+function sheetGeometry(card: LayerCard, panels: SewingPanel[]) {
   const grainDeg = new Map<string, number>();
   const byKey = new Map<string, PieceGeom>();
   const pieces = new Map(card.pieces.map((p) => [p.lineKey, p]));
@@ -119,13 +123,115 @@ export function resolveSheetRuns(card: LayerCard, panels: SewingPanel[], size: s
       }),
     );
   }
+  return { byKey, grainDeg };
+}
+
+type GradeReader = {
+  sizes: readonly string[];
+  read: (key: string, size: string) => SewingPanel | undefined;
+};
+
+function exactRun(piece: PieceGeom, a: EdgeAnchor, grain: number | undefined) {
+  const matches = runsOfPiece(piece, SEAMS.maxChain).filter((run) => {
+    if (run.notches !== a.notches || Math.round(run.lenMm * 10) / 10 !== a.lenMm) return false;
+    const saved = anchorOf(piece, run, grain);
+    return saved.samples.every(([x, y], i) => x === a.samples[i]![0] && y === a.samples[i]![1]);
+  });
+  return matches.length === 1 ? matches[0]!.id : undefined;
+}
+
+// A shape check can lose the same edge on a distant size. Recover only complete
+// edges when ONE source grade reproduces every saved station on both sides.
+// The card resolver then checks the target topology, overlap and length ratio.
+function gradePartners(card: LayerCard, row: StoredSeam, target: SizePieces, grades: GradeReader) {
+  const anchors = [...row.sideA, ...row.sideB];
+  if (
+    !anchors.length ||
+    anchors.some((a) => a.range[0] !== 0 || a.range[1] !== 1 || a.samples.length !== 5)
+  )
+    return;
+  const keys = [...new Set(anchors.map((a) => a.piece))];
+  const choices: { origin: SizePieces; ids: string[] }[] = [];
+  for (const size of grades.sizes) {
+    if (size === target.size || (row.anchoredSize && row.anchoredSize !== size)) continue;
+    const input = keys.flatMap((key) => {
+      const panel = grades.read(key, size);
+      return panel?.key === key && panel.contour.length >= 3 ? [panel] : [];
+    });
+    if (input.length !== keys.length) continue;
+    const { byKey, grainDeg } = sheetGeometry(card, input);
+    const ids = anchors.map((a) => exactRun(byKey.get(a.piece)!, a, grainDeg.get(a.piece)));
+    if (ids.every((id): id is string => id !== undefined)) {
+      choices.push({ origin: { size, pieces: [...byKey.values()], grainDeg }, ids });
+    }
+  }
+  if (choices.length !== 1) return;
+  const { origin, ids } = choices[0]!;
+  const found = resolveAcrossSizes(
+    [{ ...row, stale: false, anchoredSize: origin.size }],
+    [origin, target],
+  );
+  const start = found.get(origin.size)?.applied[0],
+    end = found.get(target.size)?.applied[0];
+  if (
+    !start ||
+    !end ||
+    [...start.a, ...start.b].some((h, i) => h.frame !== 'asis' || h.run !== ids[i])
+  )
+    return;
+  const hits = [...end.a, ...end.b];
+  if (
+    hits.length !== anchors.length ||
+    hits.some((hit) => {
+      const { anchor, lenMm } = hit;
+      const panel = target.pieces.find((p) => p.pieceKey === anchor.piece);
+      const run = panel && runById(panel, hit.run);
+      return (
+        hit.how !== 'topology' ||
+        hit.frame !== 'asis' ||
+        run?.notches !== anchor.notches ||
+        lenMm < anchor.lenMm * SEAMS.lenRatio[0] ||
+        lenMm > anchor.lenMm * SEAMS.lenRatio[1]
+      );
+    })
+  )
+    return;
+  return hits;
+}
+
+export function resolveSheetRuns(
+  card: LayerCard,
+  panels: SewingPanel[],
+  size: string,
+  grades?: GradeReader,
+) {
+  const { byKey, grainDeg } = sheetGeometry(card, panels);
+  const target = { pieces: [...byKey.values()], grainDeg, size };
+  const partners = new Map<EdgeAnchor, AnchorHit>();
   const rows = storedRows(card);
   const resolve = (input: StoredSeam[]) =>
-    resolveSeamDecisions(input, [...byKey.values()], { grainDeg, size });
+    resolveSeamDecisions(input, target.pieces, {
+      grainDeg,
+      size,
+      preHit: (anchor) => partners.get(anchor),
+    });
   let result = resolve(rows);
+  if (grades && grades.sizes.includes(size)) {
+    const active = new Set(
+      card.seams
+        .filter((r) => !r.review && (!r.stale || r.fitting === 'verify'))
+        .map((r) => r.seam_key),
+    );
+    for (const { seam, reason } of result.stale) {
+      if (reason !== 'geometry' || !active.has(seam.seamKey)) continue;
+      const hits = gradePartners(card, seam, target, grades);
+      for (const hit of hits ?? []) partners.set(hit.anchor, hit);
+    }
+    if (partners.size) result = resolve(rows);
+  }
   // The server record stays stale. Only a locally approved row that
   // passed both sides, ties, notches and length drift in this size
-  // may be rechecked for this fitting. Never carry hits across sizes.
+  // may be rechecked for this fitting. Never reuse another size's verdict.
   const approved = new Set(
     card.seams.filter((r) => r.fitting === 'verify' && r.stale).map((r) => r.seam_key),
   );
@@ -273,6 +379,135 @@ function cornerMatch(a: Corner, b: Corner, i: number) {
   );
 }
 
+// Reuse a distance inside an unchanged part of a graded edge only
+// when the pattern supplies an independent end for the entire section.
+// An internal line is a reference, never a new notch or stitch.
+function fixedSection(geom: PieceGeom, hit: AnchorHit, panel: SewingPanel) {
+  const [a, b] = hit.anchor.range;
+  if (hit.anchor.notches || (a === 0) === (b === 1)) return;
+  const points = sewingRun(geom, hit, true);
+  const path = points && pathOf(points, false);
+  if (!path) return;
+  const ends = panel.openMarks
+    ?.flatMap((line) => (line.length > 1 ? [line[0]!, line.at(-1)!] : []))
+    .map((p) => project(path, p))
+    .filter((p) => p.d <= 0.001 && p.s > 0.001 && path.total - p.s > 0.001);
+  if (ends?.length !== 1) return;
+  const at = ends[0]!.s / path.total;
+  const range: [number, number] = a === 0 ? [0, at] : [at, 1];
+  const section = sewingRun(geom, { ...hit, anchor: { ...hit.anchor, range } }, false);
+  const line = section && pathOf(section, false);
+  if (!line) return;
+  return { line, total: path.total, length: (b - a) * path.total, start: a === 0 };
+}
+
+function sameSection(
+  source: NonNullable<ReturnType<typeof fixedSection>>,
+  target: NonNullable<ReturnType<typeof fixedSection>>,
+) {
+  if (
+    source.start !== target.start ||
+    source.length >= source.line.total ||
+    source.length >= target.line.total ||
+    !translatedPath(source.line, target.line, false, 0.001)
+  )
+    return;
+  const station = source.length / target.total;
+  return target.start ? station : 1 - station;
+}
+
+function unchangedJoin(
+  runs: Runs,
+  card: LayerCard,
+  row: Row,
+  hits: AnchorHit[],
+  grades: GradeReader,
+  size: string,
+  adjust: (hit: AnchorHit) => AnchorHit,
+) {
+  const key = row.preserveSectionOn;
+  const hit = hits.find((h) => h.anchor.piece === key);
+  if (
+    !key ||
+    !hit ||
+    hits.some((h) => h.frame !== 'asis') ||
+    adjust(hit) !== hit ||
+    new Set(hits.map((h) => h.anchor.piece)).size !== hits.length
+  )
+    return;
+  const panel = grades.read(key, size);
+  const section = panel && fixedSection(runs.byKey.get(key)!, hit, panel);
+  if (!section) return;
+  const choices = grades.sizes.flatMap((grade) => {
+    if (row.anchored_size && grade !== row.anchored_size) return [];
+    const panels = hits.map((h) => grades.read(h.anchor.piece, grade));
+    if (
+      !panels.every(
+        (p, i): p is SewingPanel => p?.key === hits[i]!.anchor.piece && p.contour.length >= 3,
+      )
+    )
+      return [];
+    const data = resolveSheetRuns({ ...card, seams: [row] }, panels, grade);
+    const match = data.applied[0];
+    if (!match) return [];
+    const pair = [...match.a, ...match.b];
+    if (
+      pair.length !== hits.length ||
+      pair.some(
+        (h, i) =>
+          h.frame !== 'asis' ||
+          h.run !== hits[i]!.run ||
+          h.anchor.samples.length !== 5 ||
+          exactRun(data.byKey.get(h.anchor.piece)!, h.anchor, data.grainDeg.get(h.anchor.piece)) !==
+            h.run,
+      )
+    )
+      return [];
+    return [{ grade, panels, data, pair }];
+  });
+  const origin = choices[0];
+  if (!origin || choices.length !== 1 || origin.grade === size) return;
+  const { panels, data, pair } = origin;
+  const i = hits.indexOf(hit);
+  const source = fixedSection(data.byKey.get(key)!, pair[i]!, panels[i]!);
+  const to = source && sameSection(source, section);
+  if (to === undefined) return;
+
+  // Check all the other spans too, including a junction already
+  // registered against a notch by an adjacent seam.
+  for (const [j, mate] of hits.entries()) {
+    if (j === i) continue;
+    const piece = mate.anchor.piece;
+    const target = adjust(mate);
+    let initial = pair[j]!;
+    if (target !== mate) {
+      const c = fromCorner(data, pair, panels[j]!);
+      if (c?.index === undefined) return;
+      const t = c.fraction(c.index);
+      const range: [number, number] = c.start ? [0, t] : [t, 1];
+      initial = { ...initial, anchor: { ...initial.anchor, range } };
+    }
+    const before = sewingRun(data.byKey.get(piece)!, initial, false);
+    const after = sewingRun(runs.byKey.get(piece)!, target, false);
+    const left = before && pathOf(before, false),
+      right = after && pathOf(after, false);
+    if (!left || !right || !translatedPath(left, right, false, 0.001)) return;
+    const now = grades.read(piece, size);
+    if (!now) return;
+    const marks = (p: SewingPanel, path: NonNullable<typeof left>) =>
+      (p.sewingMarks ?? [])
+        .map((q) => project(path, q))
+        .filter((q) => q.d <= 0.001)
+        .map((q) => q.s)
+        .sort((a, b) => a - b);
+    const old = marks(panels[j]!, left),
+      current = marks(now, right);
+    if (old.length !== current.length || old.some((s, k) => Math.abs(s - current[k]!) > 0.001))
+      return;
+  }
+  return { hit, from: hit.anchor.range[section.start ? 1 : 0], to };
+}
+
 // A partial join may begin and end at two explicitly drawn notches.
 // The card stores fractions rounded to four places. Identify the source
 // by both saved run lengths first. Fractions alone do not scale a notch.
@@ -360,7 +595,7 @@ export function registeredRanges(
     for (const [i, t] of inside.anchor.range.entries()) register(inside, t, current.range[i]!);
   }
   // An adjoining stitch must terminate at the very same station.
-  return (hit: AnchorHit) => {
+  const adjust = (hit: AnchorHit) => {
     const move = (t: number) => {
       const choices = mapped.get(keyOf(hit, t));
       return choices?.size === 1 ? [...choices][0]! : t;
@@ -370,6 +605,14 @@ export function registeredRanges(
     if (range[0] >= range[1] || (a === range[0] && b === range[1])) return hit;
     return { ...hit, anchor: { ...hit.anchor, range } };
   };
+  const fixed = runs.applied.flatMap(({ seam, a, b }) => {
+    const row = rows.get(seam.seamKey);
+    if (!row?.preserveSectionOn || row.kind !== 'composite') return [];
+    const span = unchangedJoin(runs, card, row, [...a, ...b], { sizes, read }, size, adjust);
+    return span ? [span] : [];
+  });
+  for (const { hit, from, to } of fixed) register(hit, from, to);
+  return adjust;
 }
 
 export function sewingRun(geom: PieceGeom, hit: AnchorHit, whole: boolean) {

@@ -44,6 +44,41 @@ describe('cloth held around a material point', () => {
     expect(closed.shares(a.vertices, a.weights)).toEqual(closed.shares(b.vertices, b.weights));
     expect(closed.capacity).toBeGreaterThanOrEqual(closed.shares(a.vertices, a.weights).size);
   });
+  it('transfers only the covered fraction of a closing point on a refined outer ring', () => {
+    const strip = [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4];
+    const xy = [0, 0, 1, 0, 0, 1, 1, 1, 0, 2, 1, 2];
+    const a = { vertices: [2, 3, 4], weights: [0, 1, 0] };
+    const b = { vertices: [6, 7, 8], weights: [1, 0, 0] };
+    const hand = gripSurface([...strip, 6, 7, 8], new Float32Array(9).fill(1), [{ a, b }], {
+      uv: [...xy, 0, 0, 1, 0, 0, 1],
+      panels: [
+        { id: 'a', vertexStart: 0, vertexCount: 6 },
+        { id: 'b', vertexStart: 6, vertexCount: 3 },
+      ],
+      source: { a: 4, b: 3 },
+    });
+    const held = hand.shares([0, 1, 2], [1, 0, 0]);
+    // The fractional outer ring includes the fastening at 3. Its mate
+    // receives the same fraction as this corner, with equal masses.
+    expect(held.get(6)).toBeCloseTo((held.get(0)! * 3) / 5);
+    expect(held.get(6)).toBeCloseTo(held.get(3)!);
+    expect(held.has(5)).toBe(false);
+    expect([...held.values()].reduce((s, w) => s + w, 0)).toBeCloseTo(1);
+    expect(hand.capacity).toBeGreaterThanOrEqual(held.size);
+  });
+  it('uses the measured area near the grip before the average density ratio', () => {
+    const indices = [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4];
+    const hand = gripSurface(indices, [1, 2, 3, 3, 2, 1], [], {
+      uv: [0, 0, 1, 0, 0, 1, 1, 1, 0, 2, 1, 2],
+      panels: [{ id: 'a', vertexStart: 0, vertexCount: 6 }],
+      source: { a: 4 },
+      originalAreaM2: [2, 0, 0, 0, 0, 1],
+    });
+    const grip = hand.shares([0, 1, 2], [1, 0, 0]);
+    expect(grip.size).toBe(6);
+    expect(grip.get(5)).toBeCloseTo(1 / 12);
+    expect(hand.shares([3, 5, 4], [0, 1, 0]).size).toBe(3);
+  });
   it('moves both sides of a closed attachment, without leaking to a nearby free ply', () => {
     const cap = { vertices: [0, 1, 2], weights: [1, 0, 0] };
     const eye = { vertices: [4, 5, 6], weights: [1, 0, 0] };
@@ -107,7 +142,7 @@ describe('cloth held around a material point', () => {
     hand.release();
     expect(solver.release).toHaveBeenCalledTimes(4);
   });
-  it('bounds the spring energy per vertex even if several moves were skipped', () => {
+  it('bounds the total translation energy even if several moves were skipped', () => {
     const solver = {
       grab: ({ vertices }: { vertices: number[] }) => vertices[0]!,
       moveGrab: vi.fn(),
@@ -119,11 +154,101 @@ describe('cloth held around a material point', () => {
     hand.move([3, 4, 0], world, 0.5);
     hand.move([6, 8, 0], world, 0.5);
     const target = solver.moveGrab.mock.calls.at(-3)![1] as number[];
-    expect(Math.hypot(...target) ** 2 / 3).toBeCloseTo(0.5 ** 2);
+    expect(Math.hypot(...target) ** 2).toBeCloseTo(0.5 ** 2);
     expect(target[0]! / target[1]!).toBeCloseTo(3 / 4);
     const moved = world.map((x, i) => (i % 3 === 0 ? x + 1 : x));
     hand.move([4, 4, 0], moved, 0.5);
     expect(solver.moveGrab.mock.calls.at(-3)![1][0]).toBeCloseTo(1 + target[0]!);
+  });
+  it('integrates pressure across a shared edge but never across coincident fabric', () => {
+    const grip = gripSurface(indices, [1, 2, 2, 1, 1, 1, 1], [], {
+      uv: [0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 1],
+      panels: [
+        { id: 'a', vertexStart: 0, vertexCount: 4 },
+        { id: 'b', vertexStart: 4, vertexCount: 3 },
+      ],
+    });
+    const load = new Map<number, number>();
+    const solver = {
+      grab: ({
+        vertices,
+        stiffness = GRAB_STIFFNESS,
+      }: {
+        vertices: number[];
+        stiffness?: number;
+      }) => {
+        load.set(vertices[0]!, stiffness / GRAB_STIFFNESS);
+        return vertices[0]!;
+      },
+      moveGrab: vi.fn(),
+      release: vi.fn(),
+    };
+    grip.hold(solver, world, [0, 1, 2], [1, 0, 0], [0, 0, 0]);
+    // The fourth vertex receives a quarter of the contribution of
+    // corners 1 and 2 on the second triangle, each of weight 1/5.
+    expect(load.size).toBe(4);
+    expect(load.size).toBeLessThanOrEqual(grip.capacity);
+    expect(load.get(3)).toBeCloseTo(0.1);
+    expect(load.get(0)).toBeCloseTo(0.2);
+    expect(load.get(1)).toBeCloseTo(0.35);
+    expect(load.get(2)).toBeCloseTo(0.35);
+    expect([...load.values()].reduce((s, f) => s + f, 0)).toBeCloseTo(1);
+  });
+  it('keeps the original spring energy bound after subdivision', () => {
+    const solver = {
+      grab: ({ vertices }: { vertices: number[] }) => vertices[0]!,
+      moveGrab: vi.fn(),
+      release: vi.fn(),
+    };
+    const grip = gripSurface(indices, [1, 1, 1, 2, 1, 1, 1], [], {
+      uv: [0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 1],
+      panels: [{ id: 'a', vertexStart: 0, vertexCount: 4 }],
+      source: { a: 3 },
+      originalAreaM2: [1],
+    });
+    const hand = grip.hold(solver, world, [0, 1, 2], [1, 0, 0], [0, 0, 0]);
+    const follow = hand.move([5, 0, 0], world, 1);
+    expect(solver.moveGrab.mock.calls[0]![1][0]).toBeCloseTo(1);
+    // With one fifth of the requested extension the progress
+    // threshold is 0.02. No cap applies on approaching the target.
+    const moved = world.slice();
+    moved[0] = 0.021;
+    expect(follow(moved, 0.1)).toBe(true);
+    moved[0] = 0.019;
+    expect(follow(moved, 0.1)).toBe(false);
+    moved[0] = -0.021;
+    expect(follow(moved, 0.1)).toBe(false);
+    const near = hand.move([1, 0, 0], world, 1);
+    moved[0] = 0.09;
+    expect(near(moved, 0.1)).toBe(false);
+    moved[0] = 1;
+    expect(near(moved, 0.1)).toBe(false);
+  });
+  it('keeps total spring energy independent of the number of layers', () => {
+    const a = { vertices: [0, 1, 2], weights: [1, 0, 0] };
+    const b = { vertices: [4, 5, 6], weights: [1, 0, 0] };
+    const pattern = {
+      uv: [0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 1],
+      panels: [
+        { id: 'a', vertexStart: 0, vertexCount: 4 },
+        { id: 'b', vertexStart: 4, vertexCount: 3 },
+      ],
+    };
+    const distance = (end: typeof a, closed: boolean) => {
+      const grip = gripSurface(indices, [1, 1, 1, 1, 2, 2, 2], closed ? [{ a, b }] : [], pattern);
+      const solver = {
+        grab: ({ vertices }: { vertices: number[] }) => vertices[0]!,
+        moveGrab: vi.fn(),
+        release: vi.fn(),
+      };
+      const hand = grip.hold(solver, world, end.vertices, end.weights, [0, 0, 0]);
+      hand.move([5, 0, 0], world, 1);
+      return solver.moveGrab.mock.calls[0]![1][0];
+    };
+    expect(distance(a, true)).toBeCloseTo(1);
+    expect(distance(b, true)).toBeCloseTo(1);
+    expect(distance(a, false)).toBeCloseTo(1);
+    expect(distance(b, false)).toBeCloseTo(1);
   });
   it('limits the most loaded node and lets go of the load on reversal', () => {
     const solver = {
@@ -134,7 +259,7 @@ describe('cloth held around a material point', () => {
     const hand = fabric.hold(solver, world, [1, 3, 2], [1, 0, 0], [1, 0, 0]);
     hand.move([5, 0, 0], world, 0.5);
     const heavy = solver.moveGrab.mock.calls.find(([id]) => id === 3)![1] as number[];
-    expect(((heavy[0]! - 1) ** 2 * 2) / 5).toBeCloseTo(0.5 ** 2);
+    expect((heavy[0]! - 1) ** 2).toBeCloseTo(0.5 ** 2);
     // The cloth never moved. Returning the mouse should remove all load.
     solver.moveGrab.mockClear();
     hand.move([1, 0, 0], world, 0.5);
@@ -157,6 +282,27 @@ describe('cloth held around a material point', () => {
     active[0] = 0;
     active[1] = 0.5;
     expect(follow(active, 0.125)).toBe(false);
+  });
+  it('allows sustained slow progress until the quiet window or a blocked step', () => {
+    const solver = {
+      grab: ({ vertices }: { vertices: number[] }) => vertices[0]!,
+      moveGrab: vi.fn(),
+      release: vi.fn(),
+    };
+    const hand = fabric.hold(solver, world, [0, 1, 2], [1, 0, 0], [0, 0, 0]);
+    const point = (x: number) => world.map((p, i) => (i % 3 ? p : p + x));
+    const step = (x: number, after: number, target = 1) =>
+      hand.move([target, 0, 0], point(x), 2)(point(after), 0.1, 3);
+    expect(step(0, 0.01)).toBe(true);
+    expect(step(0.01, 0.02)).toBe(true);
+    expect(step(0.02, 0.03)).toBe(false);
+    expect(step(0.03, 0.04, 2)).toBe(true);
+    expect(step(0.04, 0.05, 2)).toBe(true);
+    expect(step(0.05, 0.2, 2)).toBe(true);
+    expect(step(0.2, 0.21, 2)).toBe(true);
+    expect(step(0.21, 0.21, 2)).toBe(false);
+    expect(step(0.21, 0.2, 2)).toBe(false);
+    expect(step(0.2, 0.21, 0.25)).toBe(false);
   });
   it('releases partial holds if a slot is unavailable', () => {
     const solver = {

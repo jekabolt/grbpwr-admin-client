@@ -11,6 +11,7 @@
  */
 
 import { foldProfile, turnPoint } from './pre-fold-start';
+import { panelBands, type Band } from './stack-bands';
 export { foldProfile };
 
 export type FoldVec2 = readonly [number, number];
@@ -255,6 +256,7 @@ export function applyFoldLines(
   // creases must see that surface once, especially at a shared tip.
   const returns = new Map<number, V3>();
   const applied = new Set<number>();
+  const stacked = new Map<SceneFoldLine, Band>();
   for (const panel of panels) {
     const bends = lines.filter(
       (l) =>
@@ -265,18 +267,20 @@ export function applyFoldLines(
         !l.taper &&
         l.pressWeight !== 0,
     );
-    if (
-      bends.length !== 2 ||
-      bends[0]!.toward === bends[1]!.toward ||
-      bends[0]!.angle !== bends[1]!.angle
-    )
-      continue;
+    const pair =
+      bends.length === 2 &&
+      bends[0]!.toward !== bends[1]!.toward &&
+      bends[0]!.angle === bends[1]!.angle;
+    if (!pair && bends.length < 3) continue;
     const profile = bends.map((l) => ({
       ...l,
       widthM: foldBandWidth(fabric, 1, (l.angle * Math.PI) / 180, 0),
     }));
+    const bands = panelBands(profile, uv, panel);
+    if (!pair && !bands) continue;
+    bands?.forEach((band, i) => stacked.set(bends[i]!, band));
     for (let v = panel.vertexStart; v < panel.vertexStart + panel.vertexCount; v++) {
-      const q = turnPoint([uv[2 * v]!, uv[2 * v + 1]!], profile);
+      const q = turnPoint([uv[2 * v]!, uv[2 * v + 1]!], profile, 0, undefined, bands ?? []);
       returns.set(v, [q.x, q.y, q.z]);
     }
   }
@@ -386,7 +390,11 @@ export function applyFoldLines(
         turn *= floor + (1 - floor) * (1 - u ** line.taper);
       }
       const ds = ids.map((v) => dist[v]!);
-      if (turn < 1e-6 || Math.max(...ds) < -width / 2 || Math.min(...ds) > width / 2) continue;
+      const stack = stacked.get(line);
+      const half = (stack?.widthM ?? width) / 2;
+      const center = stack?.shiftM ?? 0;
+      if (turn < 1e-6 || Math.max(...ds) < center - half || Math.min(...ds) > center + half)
+        continue;
       const normal = pathNormal(mid, plyPath[ids[0]!]!, line.side);
       const flat = ids.map((v): V3 => [uv[2 * v]!, uv[2 * v + 1]!, 0]) as [V3, V3, V3, V3];
       const offset =

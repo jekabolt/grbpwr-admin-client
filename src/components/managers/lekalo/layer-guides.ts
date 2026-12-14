@@ -25,6 +25,7 @@ export const shirtLayerGuideSchema = z
     b: endpoint,
     stations: z.number().int().min(2).max(maxGuideStations),
     afterSeamId: z.string().min(1).optional(),
+    fullSpan: z.literal(true).optional(),
     holdBacking: z.literal(true).optional(),
     stageA: z.literal(true).optional(),
   })

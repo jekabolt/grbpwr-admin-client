@@ -8,6 +8,7 @@
 // cannot, the reason goes to the console and the shirt is built anew. Where the moved mesh is good
 // but its edges grew a quarter or more, the module splits them the same way; where it cannot, the
 // moved mesh is kept.
+import { originalGripAreas } from './grip-area';
 import { meshGroups } from '../piece-mesh';
 import { denseLimit } from './dense-target';
 import { solverModuleOf } from './solver-module';
@@ -108,16 +109,25 @@ async function remesh(
 // one on the same pattern piece, including after a neighbouring piece grows.
 type ElasticMesh = Pick<
   import('../fashioncraft-input').FashionCraftInput,
-  'vertices' | 'panels' | 'elasticLines'
->;
+  'vertices' | 'panels' | 'elasticLines' | 'fabric'
+> & {
+  triangles?: readonly (readonly number[])[];
+  originalGripAreaM2?: readonly number[];
+  originalGripPeak?: readonly number[];
+};
 
 function meshInput<T extends ElasticMesh>(scene: T): T {
-  if (!scene.elasticLines?.length) return scene;
-  const { elasticLines: _, ...mesh } = scene;
+  if (!scene.elasticLines?.length && !scene.originalGripAreaM2) return scene;
+  const { elasticLines: _, originalGripAreaM2: _area, originalGripPeak: _peak, ...mesh } = scene;
   return mesh as T;
 }
 
-function restoreElastic<T extends ElasticMesh>(source: T, mesh: T): T {
+function restoreFeatures<T extends ElasticMesh>(source: T, mesh: T): T {
+  // Derived grab data never enters the mesher, its cache or the WASM pack.
+  if (source.fabric?.sourcePanelVertices && source.triangles) {
+    const grip = originalGripAreas({ ...source, triangles: source.triangles }, mesh);
+    if (grip) mesh = { ...mesh, ...grip };
+  }
   if (!source.elasticLines?.length) return mesh;
   const owns = (p: T['panels'][number], v: number) =>
     v >= p.vertexStart && v < p.vertexStart + p.vertexCount;
@@ -166,7 +176,7 @@ export async function refinePieces<T extends ElasticMesh>(
     if (next.vertices.length > denseLimit) throw new Error('increase cell size');
     scene = next;
   }
-  return restoreElastic(base, scene);
+  return restoreFeatures(base, scene);
 }
 
 async function build(scene: string, vertices: number, signal?: AbortSignal): Promise<unknown> {
@@ -252,5 +262,5 @@ export async function denseSceneOf<T extends ElasticMesh>(
     `[dense] pattern ${pattern.slice(0, 16)} → scene ${(await shaOf(dense)).slice(0, 16)}`,
   );
   // a copy: the fitting rewrites its scene's options
-  return restoreElastic(scene, structuredClone(dense) as T);
+  return restoreFeatures(scene, structuredClone(dense) as T);
 }

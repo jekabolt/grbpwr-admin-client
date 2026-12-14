@@ -1,7 +1,72 @@
 import { describe, it, expect } from 'vitest';
-import { closureClearance, sewingPath } from './pre-fold-sewing';
+import { closureClearance, sewingPath, stagedStitches } from './pre-fold-sewing';
 
 describe('sewing a laid garment', () => {
+  it('only closes explicit stitches after their own supporting seam, in order', () => {
+    const terms = new ArrayBuffer(3 * 80);
+    const words = new Uint32Array(terms),
+      values = new Float32Array(terms);
+    words.set([0, 1, 2, 3, 15, 6, 4, 5]);
+    values.set([0.25, 0.25, 0.5, -0.5, 500, -0.125, -0.375], 8);
+    words.set([0, 1, 3, 4, 2, 4], 20);
+    values.set([0.5, 0.5, -0.5, -0.5, 700], 28);
+    words.set([3, 4, 0, 0, 2, 2], 40);
+    values.set([1, -1, 0, 0, 100], 48);
+    const original = words.slice();
+    const pack = { terms, n: 6, termCount: 3 };
+    const exact = {
+      a: { vertices: [2, 1, 0], weights: [0.5, 0.25, 0.25] },
+      b: { vertices: [5, 3, 4], weights: [0.375, 0.5, 0.125] },
+    };
+    const edge = {
+      a: { vertices: [0, 1, 2], weights: [0.5, 0.5, Number.EPSILON] },
+      b: { vertices: [3, 4, 5], weights: [0.5, 0.5, 0] },
+    };
+    const seams = [
+      { operation: 1, pairs: [[0, 1]] },
+      { operation: 2, pairs: [[3, 4]] },
+    ] as const;
+    expect(stagedStitches(pack, seams, [edge, exact])).toBeUndefined();
+    expect(() => stagedStitches(pack, seams, [{ ...edge, afterOperation: 3 }])).toThrow('seam');
+    expect(words).toEqual(original);
+    const path = stagedStitches(pack, seams, [
+      { ...exact, afterOperation: 2 },
+      { ...edge, afterOperation: 1 },
+    ])!;
+    expect([values[12], values[32], values[52]]).toEqual([0, 0, 100]);
+    const world = new Float64Array(18);
+    const local = new Float32Array(24);
+    const start = () => path.begin(world, () => local, 0.01, 0.9, 0.01);
+    world[3] = 1;
+    expect(start()).toBeUndefined();
+    world[3] = 0;
+    for (const [operation, term] of [
+      [1, 1],
+      [2, 0],
+    ] as const) {
+      // The layer moved again between the two activations.
+      const distance = operation / 8;
+      for (const v of [3, 4, 5]) local[4 * v] = distance;
+      expect(path.pending).toBe(operation);
+      const stage = start()!;
+      expect(stage.operation).toBe(operation);
+      expect(start()).toBeUndefined();
+      let previous = -distance;
+      for (let frame = 1; frame <= stage.frames; frame++) {
+        const done = path.advance((offset, row) => {
+          expect(offset).toBe(4 * (20 * term + 12));
+          expect(row[0]).toBe(term ? 700 : 500);
+          expect(row[4]).toBeGreaterThan(previous);
+          expect(row[4]! - previous).toBeLessThanOrEqual(0.02);
+          previous = row[4]!;
+        });
+        expect(done).toBe(frame === stage.frames);
+      }
+      expect(previous).toBe(0);
+    }
+    expect(path.pending).toBeUndefined();
+    expect(words).toEqual(original);
+  });
   it('allows clearance only at a fastening with two supported mesh vertices', () => {
     const terms = new ArrayBuffer(4 * 80);
     const words = new Uint32Array(terms),
