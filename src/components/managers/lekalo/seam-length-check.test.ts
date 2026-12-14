@@ -32,6 +32,8 @@ import {
   seamWalkSliderPosition,
 } from './seam-walk';
 import { fittingAssembly } from './fitting-operations';
+import { tableStitches } from './sheet-stitch-preview';
+import { shirtStitches } from './simulation';
 import { checkShirtSize } from './size-range';
 import { initialFashionCraftPlacements, prepareFashionCraftInput } from './fashioncraft-input';
 import {
@@ -197,6 +199,106 @@ describe('partial sewing edges', () => {
 });
 
 describe('sewing length check', () => {
+  it('accounts for marks at a run end without losing one-sided warnings', () => {
+    const seed = fixture.seams[0]!;
+    const path = [
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ];
+    const part = (pieceId: string) => ({
+      ...seed.sideA,
+      pieceId,
+      lengthMm: 100,
+      samples: path,
+      fitSewingSamples: path,
+    });
+    const seam = {
+      ...seed,
+      proportional: true as const,
+      direction: 'same' as const,
+      stitchOn: 'sewing' as const,
+      sideA: part('front'),
+      sideATail: [part('next')],
+      sideB: part('back'),
+      sideBTail: [part('mate')],
+    };
+    const read = (both: boolean) => {
+      const marks = applyShirtDrawnMarks(
+        fixture,
+        [
+          {
+            id: 'a',
+            pieceId: 'front',
+            mode: 'notch' as const,
+            points: [],
+            edges: ['front:cut:1', 'front:cut:2'] as const,
+            edgeFraction: 99.5 / 100,
+          },
+          {
+            id: 'b',
+            pieceId: 'back',
+            mode: 'notch' as const,
+            points: [],
+            edges: ['back:cut:1', 'back:cut:2'] as const,
+            edgeFraction: 99.5 / 120,
+          },
+        ].slice(0, both ? 2 : 1),
+      );
+      const model = { ...marks, seams: [seam], sheetLayers: {} as ShirtFixture['sheetLayers'] };
+      return seamLengthDiagnostics(model, fittingAssembly(model, new Set())).measured[0]!;
+    };
+    const pair = read(true);
+    expect(pair.ends).toHaveLength(1);
+    expect(pair.ends![0]!.a).toBeCloseTo(0.5, 6);
+    expect(pair.ends![0]!.b).toBeCloseTo(0.5, 6);
+    expect(pair.passes).toHaveLength(2);
+    const single = read(false);
+    expect(single.combined).toBeUndefined();
+    expect(hasNotchWarning(single, 'mm', 3)).toBe(true);
+  });
+
+  it('keeps reversed runs separate in the preview, checks each run and keeps the total length warning', () => {
+    const seed = fixture.seams[0]!;
+    const part = (pieceId: string, length: number) => {
+      const path = [
+        { x: 100, y: 0 },
+        { x: 100, y: length },
+      ];
+      return { ...seed.sideA, pieceId, lengthMm: length, samples: path, fitSewingSamples: path };
+    };
+    const seam = {
+      ...seed,
+      proportional: true as const,
+      stitchOn: 'sewing' as const,
+      sideA: part('north', 100),
+      sideATail: [part('south', 100)],
+      sideB: part('bottom', 102.00001),
+      sideBTail: [part('top', 102)],
+    };
+    const table = { ...fixture, seams: [seam], sheetLayers: {} as ShirtFixture['sheetLayers'] };
+    const fit = fittingAssembly(table, new Set());
+    const row = seamLengthDiagnostics(table, fit).measured[0]!;
+    expect(row.seam).toBe(seam);
+    expect(row.passes?.map((p) => [p.a, p.b])).toEqual([
+      [100, 102],
+      [100, 102.00001],
+    ]);
+    expect(row.combined?.a).toBe(200);
+    expect(row.combined?.b).toBeCloseTo(204.00001, 6);
+    expect(seamLengthOutsideTolerance([row], 'mm', 3)).toEqual([row]);
+    const preview = tableStitches(table, fit);
+    expect(preview.map((p) => p.sourcePairIndex)).toEqual(preview.map((_, i) => i));
+    expect(preview.every((p) => p.seamId === seam.id)).toBe(true);
+    const ids = preview.map((p) => p.sideA.pieceId + '/' + p.sideB.pieceId);
+    expect(new Set(ids)).toEqual(new Set(['north/top', 'south/bottom']));
+    expect(preview.map(({ sideA, sideB }) => [sideA, sideB])).toEqual(
+      shirtStitches(fit).map(({ sideA, sideB }) => [sideA, sideB]),
+    );
+    const skipped = fittingAssembly(table, new Set([seam.id]));
+    expect(tableStitches(table, skipped)).toEqual(shirtStitches(table));
+    expect(seamLengthDiagnostics(table, skipped).measured[0]!.passes).toBeUndefined();
+  });
+
   it('checks one host length per joined ply, including a notch present only on the second pass', () => {
     const side = fixture.seams[0]!;
     const ply = (pieceId: string, y: number) => ({

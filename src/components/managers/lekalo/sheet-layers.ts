@@ -180,6 +180,7 @@ export const cardSchema = z.object({
       weltEdge: z.enum(['lower', 'upper']).optional(),
       throughFold: z.string().min(1).optional(),
       preserveSectionOn: z.string().min(1).optional(),
+      gradeNotchEnds: z.literal(true).optional(),
     }),
   ),
   pieceFolds: z.array(fold).optional(),

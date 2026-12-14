@@ -818,10 +818,11 @@ import {
   initialShirtPlacements,
   sameShirtPlacement,
   shirtFabric,
-  shirtStitches,
   type ShirtClothFrame,
   type ShirtPlacement,
 } from './simulation';
+import { tableStitches } from './sheet-stitch-preview';
+import { checkedSeamBounds } from './seam-check-focus';
 import '../../../global.css';
 import './canvas-seam-style.css';
 
@@ -3166,14 +3167,14 @@ function ShirtWorkbench({
         : 'Remove seam') + (seam?.zipper ? ' and remove zipper' : '');
   const seamBeingEdited = fixture.seams.find(({ id }) => id === sewingEditId);
   const stitchPairs = useMemo(() => {
-    const bySeam = new Map<string, ReturnType<typeof shirtStitches>>();
-    for (const pair of shirtStitches(fixture)) {
+    const bySeam = new Map<string, ReturnType<typeof tableStitches>>();
+    for (const pair of tableStitches(fixture, fitAssembly)) {
       const pairs = bySeam.get(pair.seamId);
       if (pairs) pairs.push(pair);
       else bySeam.set(pair.seamId, [pair]);
     }
     return bySeam;
-  }, [fixture]);
+  }, [fixture, fitAssembly]);
   function selectSeam(index: number) {
     setZipSelection(undefined);
     setSelectedFastenerId(undefined);
@@ -3288,6 +3289,7 @@ function ShirtWorkbench({
     seamMode === 'single' ? fixture.seams[selectedIndex] : undefined,
     checkedSeamSides,
     skippedSeams,
+    seamLengthCheckOpen ? fitAssembly : undefined,
   );
   const reviewTrace = seamReview.hovered ?? seamReview.selected;
   const connectionTrace =
@@ -12822,6 +12824,29 @@ function ShirtWorkbench({
     const target = fixture.seams[index];
     if (!target) return;
     selectSeam(index);
+    if (seamLengthCheckOpen && tablePieces && canvasSurface.current) {
+      const area = canvasSurface.current;
+      const sheet = area.querySelector('svg[data-sheet-viewport]')?.getBoundingClientRect();
+      const tools = area.querySelector('[data-lekalo-canvas-tools]')?.getBoundingClientRect();
+      const bounds =
+        sheet &&
+        checkedSeamBounds(
+          target.id,
+          seamReview.spans,
+          tablePieces,
+          sheet.height,
+          tools ? Math.max(0, tools.bottom - sheet.top) : 0,
+        );
+      if (bounds) {
+        setKeyboardView((previous) => ({
+          action: 'focus',
+          bounds,
+          paddingRatio: 0,
+          sequence: (previous?.sequence ?? 0) + 1,
+        }));
+        return;
+      }
+    }
     focusPatternPieces(
       new Set(
         seamChains(target)

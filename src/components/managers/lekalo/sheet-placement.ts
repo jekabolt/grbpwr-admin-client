@@ -2,7 +2,7 @@ import { pathOf, pointAt } from 'lib/grade-map/geom';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
 import type { ShirtFixture, ShirtPoint, ShirtSide } from './fixture';
-import { pairSeamChain, type ChainStation } from './seam-chain';
+import { pairSeamChain, seamChains, type ChainStation } from './seam-chain';
 import { layerGuidePath } from './layer-guides';
 import { assemblyMounts } from './sheet-units';
 import { sheetIronMarks } from './sheet-press';
@@ -146,6 +146,111 @@ function mountedPanels(
   return poses;
 }
 
+// A side pocket can be closed by a seam on the opposite face of the
+// garment. In that case the wall at the opening goes next to its shell,
+// with the other wall towards the body. Mounts already establish which
+// curved edges coincide. Check that the joins are still in use.
+function orderPocketWalls(
+  sorted: Panel[],
+  fixture: ShirtFixture,
+  poses: ReadonlyMap<string, Pose>,
+) {
+  const mounts = fixture.sheetLayers?.pocketMounts;
+  if (!mounts?.length) return;
+  const slots = fixture.patternSlots;
+  const bag = (id: string) => slots?.get(id) === PURPOSE.pocketing;
+  const shell = (id: string) => slots?.get(id) === PURPOSE.main;
+  const joins = fixture.seams.map(seamChains);
+  const partners = (id: string) =>
+    joins.flatMap(([a, b]) => {
+      if (a.some((s) => s.pieceId === id)) return [a.length === 1 ? b.map((s) => s.pieceId) : []];
+      if (b.some((s) => s.pieceId === id)) return [b.length === 1 ? a.map((s) => s.pieceId) : []];
+      return [];
+    });
+  const only = (ids: string[], id: string) => ids.length === 1 && ids[0] === id;
+  for (const { part: inner, host: wall } of mounts) {
+    if (!bag(inner) || !bag(wall)) continue;
+    const host = mounts.find((m) => m.part === wall)?.host;
+    if (!host || !shell(host)) continue;
+    const side = poses.get(host)?.back;
+    if (
+      side === undefined ||
+      [inner, wall].some(
+        (id) =>
+          poses.get(id)?.back !== side ||
+          fixture.layerByPiece?.has(id) ||
+          fixture.sheetLayers?.guides?.some((g) => g.a.pieceId === id || g.b.pieceId === id),
+      )
+    )
+      continue;
+    const opening = partners(wall),
+      inside = partners(inner);
+    if (
+      opening.length !== 2 ||
+      !opening.some((p) => only(p, host)) ||
+      !opening.some((p) => only(p, inner)) ||
+      inside.length !== 2 ||
+      !inside.some((p) => p.some(shell) && p.every((id) => poses.get(id)?.back === !side))
+    )
+      continue;
+    const i = sorted.findIndex((p) => p.pieceId === wall);
+    const j = sorted.findIndex((p) => p.pieceId === inner);
+    if (i >= 0 && i < j && j < sorted.findIndex((p) => p.pieceId === host)) {
+      [sorted[i], sorted[j]] = [sorted[j]!, sorted[i]!];
+    }
+  }
+}
+
+// A doubled band sewn across both faces cannot follow the body while
+// all pieces are still flat. Keep it clear of the panels below it until
+// the seam closes. Require the complete joining edge on each side to
+// face the other unit. Do not infer this from the material or cut box.
+function aboveJoin(
+  fixture: ShirtFixture,
+  poses: ReadonlyMap<string, Pose>,
+  upper: string,
+  lower: string,
+) {
+  const members = new Set([upper, lower]);
+  const onBand = (s: ShirtSide) => members.has(s.pieceId);
+  if (
+    fixture.sheetLayers?.guides?.some(
+      (g) => members.has(g.a.pieceId) || members.has(g.b.pieceId),
+    ) ||
+    fixture.sheetLayers?.pocketMounts?.some((m) => members.has(m.part) || members.has(m.host))
+  )
+    return;
+  const links = fixture.seams
+    .map(seamChains)
+    .filter(
+      ([a, b]) => (a.some(onBand) || b.some(onBand)) && !(a.every(onBand) && b.every(onBand)),
+    );
+  if (links.length !== 1) return;
+  const [a, b] = links[0]!;
+  const [band, base] = a.every(onBand) ? [a, b] : [b, a];
+  if (!band.every(onBand) || base.some(onBand)) return;
+  const faces = new Set(base.map((s) => poses.get(s.pieceId)?.back));
+  if (!faces.has(true) || !faces.has(false)) return;
+  let bottom = Infinity,
+    top = -Infinity;
+  for (const s of [...band, ...base]) {
+    const pose = poses.get(s.pieceId);
+    const center = fixture.pieces.find((p) => p.pieceId === s.pieceId)?.sourceCenterMm;
+    if (!pose || !center) return;
+    for (const p of s.fitSewingSamples ?? s.samples) {
+      const { y } = rotated({ x: (p.x - center.x) / 1000, y: (p.y - center.y) / 1000 }, pose);
+      if (onBand(s)) {
+        if (y >= 0) return;
+        bottom = Math.min(bottom, pose.y + y);
+      } else {
+        if (y <= 0) return;
+        top = Math.max(top, pose.y + y);
+      }
+    }
+  }
+  if (Number.isFinite(top - bottom)) return Math.max(0, top - bottom);
+}
+
 export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   if (!fixture.sheetLayers) return fixture;
   // Use the same joins as the initial fitting. A deferred row stays on
@@ -183,7 +288,9 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     return index < 0 ? insideOut.length : index;
   };
   const sorted = [...fixture.pieces].sort((a, b) => initialDepth(a) - initialDepth(b));
+  orderPocketWalls(sorted, joining, poses);
   const stacks = (fixture.sheetLayers.stackedEdges ?? []).filter((s) => !skipped.has(s.seamId));
+  const doubled = new Map<string, string>();
   for (const { upper, lower } of stacks) {
     const u = poses.get(upper),
       l = poses.get(lower);
@@ -191,6 +298,22 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     const origin = arrangement.direct.has(lower) ? l : u;
     poses.set(upper, origin);
     poses.set(lower, origin);
+    if (
+      ![upper, lower].some(
+        (id) =>
+          arrangement.direct.has(id) ||
+          fixture.layerByPiece?.has(id) ||
+          stacks.filter((s) => s.upper === id || s.lower === id).length !== 1,
+      )
+    ) {
+      const rise = aboveJoin(joining, poses, upper, lower);
+      if (rise !== undefined) {
+        const placed = { ...origin, y: origin.y + rise };
+        poses.set(upper, placed);
+        poses.set(lower, placed);
+        doubled.set(upper, lower);
+      }
+    }
     // The local order applies only to this setup, never to the user's
     // global layer order. Leave unrelated panels in their original order.
     const i = sorted.findIndex((p) => p.pieceId === upper);
@@ -212,14 +335,24 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
       s = Math.abs(Math.sin(pose.angle));
     const w = halfX * c + halfY * s,
       h = halfX * s + halfY * c;
+    const mate = doubled.get(p.pieceId);
+    const inner = mate ? planes.get(mate) : undefined;
+    const halfWidth = Math.max(w, inner?.w ?? 0),
+      halfHeight = Math.max(h, inner?.h ?? 0);
     let index = 0;
     for (const q of planes.values()) {
       if (
         q.pose.back === pose.back &&
-        Math.abs(q.pose.x - pose.x) <= w + q.w + gap &&
-        Math.abs(q.pose.y - pose.y) <= h + q.h + gap
+        Math.abs(q.pose.x - pose.x) <= halfWidth + q.w + gap &&
+        Math.abs(q.pose.y - pose.y) <= halfHeight + q.h + gap
       )
         index = Math.max(index, q.index + 1);
+    }
+    // Reserve adjacent planes at the outside ply, leaving the space
+    // already allocated for unrelated pieces intact.
+    if (inner && inner.index + 1 < index) {
+      inner.index = index;
+      index++;
     }
     planes.set(p.pieceId, { pose, w, h, index });
   }

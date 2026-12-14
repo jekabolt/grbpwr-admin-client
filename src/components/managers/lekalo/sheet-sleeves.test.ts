@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type { ShirtFixture } from './fixture';
 import type { ShirtPlacement } from './simulation';
 import { placeSheetGarment } from './sheet-sleeves';
+import { sleeveSlideM } from './sheet-sleeve-clearance';
 
 vi.mock('components/managers/lekalo/vendor/lib/cloth/domain/sleeve-prewrap-v1', () => ({
   fitSleevePrewrapArmAxisV1: () => ({
@@ -60,6 +61,59 @@ function start(placement = initial, sewn = seams, sleeves = marks) {
   );
   return { points, groups };
 }
+
+it('clears only a real crossing, then tests again for a second obstruction within the allowed slide', () => {
+  const cloth = Float32Array.of(0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1);
+  const shift = (limit: number, ...xyz: number[]) =>
+    sleeveSlideM(
+      [0, 0, 1],
+      limit,
+      0.01,
+      cloth,
+      [[0, 1, 2]],
+      [{ vertexOffset: 0, vertexCount: 3 }],
+      Float32Array.from(xyz),
+      Uint32Array.from({ length: xyz.length / 3 }, (_, i) => i),
+    );
+  const blocker = [0.25, 0, -0.5, 0.25, 0.5, -0.5, 0.25, 0.25, 0.125];
+  const farther = [0.25, 0, 0.125, 0.25, 0.5, 0.125, 0.25, 0.25, 0.25];
+  // The collision test and the final world positions both use Float32.
+  expect(Math.fround(shift(1, ...blocker))).toBe(Math.fround(0.135));
+  expect(Math.fround(shift(1, ...blocker, ...farther))).toBe(Math.fround(0.26));
+  expect(shift(0.2, ...blocker, ...farther)).toBe(0);
+  expect(shift(1, ...farther)).toBe(0);
+  expect(shift(1, 1, 1, 0, 1, 0.5, 0, 0.5, 1, 0)).toBe(0);
+  expect(shift(1, 0.25, 0.25, 0, 0.5, 0.25, 0, 0.25, 0.5, 0)).toBe(0.01);
+});
+
+it('slides both plies together along the arm and keeps manual placement untouched', () => {
+  const { points: raw } = start();
+  const fixture = { sheetLayers: { sleeves: marks }, seams } as unknown as ShirtFixture;
+  const move = (placement: ShirtPlacement[]) => {
+    const world = new Float32Array(raw.length).fill(1);
+    const groups = placeSheetGarment(
+      fixture,
+      placement,
+      initial,
+      ranges,
+      Float32Array.of(-1, -0.01, -1, 1, -0.01, -1, 0, -0.01, 1),
+      Uint32Array.of(0, 1, 2),
+      flat,
+      world,
+      faces,
+    );
+    return { world, groups };
+  };
+  const { world, groups } = move(initial);
+  const [a, b] = groups[0]!.axisM;
+  expect(a[1]).toBeLessThan(-0.01);
+  expect(b[1] - a[1]).toBeCloseTo(-0.34, 8);
+  for (let i = 0; i < world.length; i++) {
+    expect(world[i]! - raw[i]!).toBeCloseTo(i % 4 === 1 ? a[1] : 0, 6);
+  }
+  const edited = initial.map((p, i) => (i ? p : { ...p, translationM: [0, 0, 0.1] as const }));
+  expect(move(edited).world.every((x) => x === 1)).toBe(true);
+});
 
 it('starts the lining inside the shell and leaves the fourth coordinate alone', () => {
   const { points: p, groups } = start();

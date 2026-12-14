@@ -12,6 +12,7 @@ import type { ShirtFixture, ShirtPoint, ShirtSeam, ShirtSide } from './fixture';
 import { shirtSeamDisplaySides } from './sewing';
 import { allowancePressSchema, type AllowancePress } from './seam-pressing';
 import { planSeamWalk } from './seam-walk';
+import { foldedStitchEdges } from './sheet-fold-plies';
 
 type SeamSides = ReturnType<typeof shirtSeamDisplaySides>;
 
@@ -31,7 +32,11 @@ function seamReview(fixture: ShirtFixture, seam: ShirtSeam, sides: SeamSides, sk
       ? readyPlan.sections.reduce((sum, section) => sum + section.deltaMm - section.residualMm, 0)
       : a * (targetRatio - 1),
     matches: sectionPlan
-      ? Boolean(readyPlan && !readyPlan.staleEase && readyPlan.sections.every(({ residualMm }) => Math.abs(residualMm) < 1))
+      ? Boolean(
+          readyPlan &&
+            !readyPlan.staleEase &&
+            readyPlan.sections.every(({ residualMm }) => Math.abs(residualMm) < 1),
+        )
       : Math.abs(b - a * targetRatio) < 1,
   };
 }
@@ -65,6 +70,7 @@ export function useCanvasSeamReview(
   selected: ShirtSeam | undefined,
   checkedSides?: ReadonlyMap<string, SeamSides>,
   skippedSeams?: ReadonlySet<string>,
+  checkedFit?: Pick<ShirtFixture, 'seams'>,
 ) {
   const [hover, setHover] = useState<CanvasSeamHit>();
   const [choice, setChoice] = useState<readonly CanvasSeamHit[]>();
@@ -75,6 +81,7 @@ export function useCanvasSeamReview(
   const entries = useMemo(() => {
     const byId = new Map<string, SeamReview>();
     const byPiece = new Map<string, CanvasSeamSpan[]>();
+    const folded = checkedSides && checkedFit && foldedStitchEdges(checkedFit);
     for (const seam of fixture.seams) {
       if (seam.id.startsWith('layer:')) continue;
       const sides = checkedSides ? checkedSides.get(seam.id) : shirtSeamDisplaySides(fixture, seam);
@@ -89,13 +96,24 @@ export function useCanvasSeamReview(
         );
         for (const part of sideParts) {
           const parts = byPiece.get(part.pieceId) ?? [];
-          parts.push({ seam, part, side: index === 0 ? 'A' : 'B', showNumber: part === labelSpan, skipped });
+          parts.push({
+            seam,
+            part,
+            side: index === 0 ? 'A' : 'B',
+            showNumber: part === labelSpan,
+            skipped,
+          });
           byPiece.set(part.pieceId, parts);
         }
       });
+      const edge = folded?.get(seam.id);
+      if (edge && !skipped) {
+        const { part, side } = edge;
+        byPiece.get(part.pieceId)?.push({ seam, part, side, showNumber: false, skipped });
+      }
     }
     return { byId, byPiece };
-  }, [fixture, checkedSides, skippedSeams]);
+  }, [fixture, checkedSides, skippedSeams, checkedFit]);
 
   function locateAll(event: SeamPointer, throughInternalLine = false): CanvasSeamHit[] {
     if (
@@ -194,9 +212,13 @@ export function useCanvasSeamReview(
     dismissChoices: () => setChoice(undefined),
     move(event: PointerEvent<HTMLDivElement>) {
       // Internal marks can cover the sewing curve at fit zoom with their wider hit areas.
-      const overLine = event.target instanceof Element && Boolean(event.target.closest(
-        '[data-shirt-internal-line-editor],[data-cad-pattern-mark]:not([data-cad-pattern-notch])',
-      ));
+      const overLine =
+        event.target instanceof Element &&
+        Boolean(
+          event.target.closest(
+            '[data-shirt-internal-line-editor],[data-cad-pattern-mark]:not([data-cad-pattern-notch])',
+          ),
+        );
       const next = event.buttons || choice ? undefined : locateAll(event, overLine)[0];
       setHover((prior) =>
         prior?.id === next?.id && prior?.pieceId === next?.pieceId ? prior : next,
@@ -304,8 +326,12 @@ export function CanvasSeamLayer({
     (a, b) => Number(a.seam.id === selectedId) - Number(b.seam.id === selectedId),
   );
   const visible = ordered.filter(
-    ({ seam }) => seam.id === selectedId || (!onlySelected &&
-      (warningsOnly ? warningIds?.has(seam.id) || seam.id === hoveredId : showColors || seam.id === hoveredId)),
+    ({ seam }) =>
+      seam.id === selectedId ||
+      (!onlySelected &&
+        (warningsOnly
+          ? warningIds?.has(seam.id) || seam.id === hoveredId
+          : showColors || seam.id === hoveredId)),
   );
   const labels: { span: CanvasSeamSpan; at: ShirtPoint }[] = [];
   if (showNumbers || onlySelected || (warningsOnly && selectedId)) {
@@ -338,12 +364,21 @@ export function CanvasSeamLayer({
         const selected = seam.id === selectedId;
         const active = selected || seam.id === hoveredId;
         const warning = Boolean(warningIds?.has(seam.id));
-        const color = selected ? 'var(--color-highlightColor)'
-          : warning ? 'var(--color-error)' : operationColor(seam.operationNumber);
+        const color = selected
+          ? 'var(--color-highlightColor)'
+          : warning
+            ? 'var(--color-error)'
+            : operationColor(seam.operationNumber);
         return (
           <g key={`${seam.id}:${side}:${index}`} stroke={color}>
-            <polyline points={ptsAttr(part.samples)} stroke='var(--color-bgColor)' strokeWidth={4.5}
-              strokeLinecap='round' strokeLinejoin='round' vectorEffect='non-scaling-stroke' />
+            <polyline
+              points={ptsAttr(part.samples)}
+              stroke='var(--color-bgColor)'
+              strokeWidth={4.5}
+              strokeLinecap='round'
+              strokeLinejoin='round'
+              vectorEffect='non-scaling-stroke'
+            />
             <polyline
               data-canvas-seam-path={seam.id}
               data-seam-side={side}
@@ -390,7 +425,9 @@ export function CanvasSeamLayer({
           fontSize={10 * unit}
           fontWeight={700}
           fill={
-            span.seam.id === selectedId ? 'var(--color-highlightColor)' : operationColor(span.seam.operationNumber)
+            span.seam.id === selectedId
+              ? 'var(--color-highlightColor)'
+              : operationColor(span.seam.operationNumber)
           }
           stroke='var(--color-bgColor)'
           strokeWidth={3 * unit}
@@ -405,13 +442,16 @@ export function CanvasSeamLayer({
 }
 
 function SeamMatch({ review, compact = false }: { review: SeamReview; compact?: boolean }) {
-  if (review.skipped) return <span className='whitespace-nowrap text-labelColor'>Skipped in fitting</span>;
+  if (review.skipped)
+    return <span className='whitespace-nowrap text-labelColor'>Skipped in fitting</span>;
   return (
     <span
       data-seam-match={review.matches ? 'matched' : 'unmatched'}
-      className={'whitespace-nowrap ' +
+      className={
+        'whitespace-nowrap ' +
         (compact ? '' : 'border border-current px-1.5 py-0.5 ') +
-        (review.matches ? 'text-[#136a37]' : 'text-[#854a10]')}
+        (review.matches ? 'text-[#136a37]' : 'text-[#854a10]')
+      }
     >
       {review.matches ? 'Matches' : 'Check ease'}
     </span>
@@ -462,7 +502,14 @@ export function CanvasSeamHint({
   );
 }
 
-export function AllowancePressControl({ value, sides, available, disabled, conflicts, onChange }: {
+export function AllowancePressControl({
+  value,
+  sides,
+  available,
+  disabled,
+  conflicts,
+  onChange,
+}: {
   value?: AllowancePress;
   sides: readonly [string, string];
   available: boolean;
@@ -477,25 +524,36 @@ export function AllowancePressControl({ value, sides, available, disabled, confl
     { value: 'toward-a', label: 'Toward A · ' + sides[0] },
     { value: 'toward-b', label: 'Toward B · ' + sides[1] },
   ];
-  const items = choices.filter((item) => available || item.value === 'default' || item.value === value)
+  const items = choices
+    .filter((item) => available || item.value === 'default' || item.value === value)
     .map((item) => {
       const conflict = item.value === 'default' ? undefined : conflicts?.get(item.value);
-      return conflict === undefined ? item : {
-        ...item, disabled: true, label: item.label + ' · conflicts with #' + conflict,
-      };
+      return conflict === undefined
+        ? item
+        : {
+            ...item,
+            disabled: true,
+            label: item.label + ' · conflicts with #' + conflict,
+          };
     });
   return (
     <div className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'>
       <span className='text-labelColor'>Allowance press</span>
-      <Select name='allowance-press' aria-label='Allowance press' size='sm'
-        className='h-7! min-w-36 max-w-full [&_p]:normal-case!' value={value ?? 'default'}
-        items={items} disabled={disabled}
+      <Select
+        name='allowance-press'
+        aria-label='Allowance press'
+        size='sm'
+        className='h-7! min-w-36 max-w-full [&_p]:normal-case!'
+        value={value ?? 'default'}
+        items={items}
+        disabled={disabled}
         onValueChange={(next) => {
           if (next === 'default') onChange();
           else if (available) onChange(allowancePressSchema.parse(next));
-        }} />
+        }}
+      />
       {value && available && <AllowancePressSection value={value} />}
-      {!available && <span className='text-labelColor'>Check the stitch lines and cut allowances.</span>}
+      {!available && <span className='text-labelColor'>check stitch lines</span>}
     </div>
   );
 }
@@ -506,15 +564,23 @@ function AllowancePressSection({ value }: { value: AllowancePress }) {
     { towardLeft: value === 'toward-a', className: 'w-4', degree: 29 },
   ];
   return (
-    <span aria-hidden className='relative block h-7 w-20 shrink-0 text-[9px] leading-none text-labelColor'>
+    <span
+      aria-hidden
+      className='relative block h-7 w-20 shrink-0 text-[9px] leading-none text-labelColor'
+    >
       <span className='absolute top-0 left-1'>A</span>
       <span className='absolute top-0 right-1'>B</span>
       <span className='absolute inset-x-1 top-3 border-t border-current' />
       {turns.map(({ towardLeft, className, degree }) => (
-        <span key={degree} className={
-          'absolute top-3 border-t-2 border-current ' + className +
-          (towardLeft ? ' right-1/2 origin-right' : ' left-1/2 origin-left')
-        } style={{ rotate: (towardLeft ? -degree : degree) + 'deg' }} />
+        <span
+          key={degree}
+          className={
+            'absolute top-3 border-t-2 border-current ' +
+            className +
+            (towardLeft ? ' right-1/2 origin-right' : ' left-1/2 origin-left')
+          }
+          style={{ rotate: (towardLeft ? -degree : degree) + 'deg' }}
+        />
       ))}
       <span className='absolute top-3 left-1/2 size-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current' />
     </span>
@@ -553,7 +619,14 @@ export function CanvasSeamActions({
   const ratio = review.seam.plannedRatio ?? 1;
   const [moreOpen, setMoreOpen] = useState(false);
   const secondaryActions = [
-    ...(toggleLock ? [{ label: review.seam.equalLength ? 'Unlock equal length' : 'Lock equal length', run: toggleLock }] : []),
+    ...(toggleLock
+      ? [
+          {
+            label: review.seam.equalLength ? 'Unlock equal length' : 'Lock equal length',
+            run: toggleLock,
+          },
+        ]
+      : []),
     ...(reverse ? [{ label: 'Reverse seam', run: reverse }] : []),
     ...(mirror ? [{ label: 'Go to mirrored seam ' + mirror.number, run: mirror.select }] : []),
     ...(unlink ? [{ label: 'Unlink M:N', run: unlink.run, reason: unlink.reason }] : []),
@@ -577,12 +650,23 @@ export function CanvasSeamActions({
           </h3>
           <SeamMatch review={review} compact />
         </div>
-        {dismiss && <Close type='button' size='sm' title='Clear seam focus' aria-label='Clear focus' onClick={dismiss} />}
+        {dismiss && (
+          <Close
+            type='button'
+            size='sm'
+            title='Clear seam focus'
+            aria-label='Clear focus'
+            onClick={dismiss}
+          />
+        )}
       </header>
       {measurements && <CanvasSeamLengths review={review} {...measurements} />}
       {allowancePress && <div className='border-t border-hairline px-3 py-2'>{allowancePress}</div>}
-      <div role='group' aria-label='Selected seam actions'
-        className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-hairline px-3 py-2'>
+      <div
+        role='group'
+        aria-label='Selected seam actions'
+        className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-hairline px-3 py-2'
+      >
         <div className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5'>
           <span className='text-labelColor'>Whole seam ease</span>
           <Select
@@ -593,7 +677,14 @@ export function CanvasSeamActions({
             value={ratio === 1 ? 'same' : 'planned'}
             items={[
               { value: 'same', label: <span className='normal-case'>Same length</span> },
-              ...(ratio === 1 ? [] : [{ value: 'planned', label: <span className='normal-case'>Ratio {ratio.toFixed(3)}</span> }]),
+              ...(ratio === 1
+                ? []
+                : [
+                    {
+                      value: 'planned',
+                      label: <span className='normal-case'>Ratio {ratio.toFixed(3)}</span>,
+                    },
+                  ]),
               { value: 'current', label: <span className='normal-case'>Use current ease</span> },
             ]}
             onValueChange={(value) => {
@@ -603,33 +694,93 @@ export function CanvasSeamActions({
             }}
           />
           {review.seam.equalLength && <span className='text-labelColor'>Length locked</span>}
-          {!!review.seam.sectionEase?.length && <span className='text-labelColor'>
-            {review.seam.sectionEase.length} section {review.seam.sectionEase.length === 1 ? 'target' : 'targets'}
-          </span>}
+          {!!review.seam.sectionEase?.length && (
+            <span className='text-labelColor'>
+              {review.seam.sectionEase.length} section{' '}
+              {review.seam.sectionEase.length === 1 ? 'target' : 'targets'}
+            </span>
+          )}
         </div>
         <div className='ml-auto flex flex-wrap items-center justify-end gap-1.5'>
-          {walk && <Button size='xs' type='button' variant='secondary' className={actionClass}
-            data-walk-selected-seam='' onClick={walk}>Walk seam</Button>}
-          {trueCurves && <Button size='xs' type='button' variant='secondary' className={actionClass}
-            data-true-selected-seam='' onClick={trueCurves}>True at seam</Button>}
-          <Button size='xs' type='button' variant='secondary' className={actionClass} onClick={edit}>Edit seam</Button>
+          {walk && (
+            <Button
+              size='xs'
+              type='button'
+              variant='secondary'
+              className={actionClass}
+              data-walk-selected-seam=''
+              onClick={walk}
+            >
+              Walk seam
+            </Button>
+          )}
+          {trueCurves && (
+            <Button
+              size='xs'
+              type='button'
+              variant='secondary'
+              className={actionClass}
+              data-true-selected-seam=''
+              onClick={trueCurves}
+            >
+              True at seam
+            </Button>
+          )}
+          <Button
+            size='xs'
+            type='button'
+            variant='secondary'
+            className={actionClass}
+            onClick={edit}
+          >
+            Edit seam
+          </Button>
           {secondaryActions.length > 0 && (
-            <GenericPopover open={moreOpen} onOpenChange={setMoreOpen} noTail
-              contentProps={{ side: 'top', align: 'end', sideOffset: 4, 'aria-label': 'More seam actions' }}
+            <GenericPopover
+              open={moreOpen}
+              onOpenChange={setMoreOpen}
+              noTail
+              contentProps={{
+                side: 'top',
+                align: 'end',
+                sideOffset: 4,
+                'aria-label': 'More seam actions',
+              }}
               triggerProps={{ asChild: true }}
-              openElement={<Button size='xs' type='button' variant='secondary' className='grid! size-7 place-items-center p-0!'
-                title='More seam actions' aria-label='More seam actions'><DotsHorizontalIcon width={16} height={16} /></Button>}>
+              openElement={
+                <Button
+                  size='xs'
+                  type='button'
+                  variant='secondary'
+                  className='grid! size-7 place-items-center p-0!'
+                  title='More seam actions'
+                  aria-label='More seam actions'
+                >
+                  <DotsHorizontalIcon width={16} height={16} />
+                </Button>
+              }
+            >
               <ul className='grid gap-0.5'>
                 {secondaryActions.map((action) => {
                   const reason = 'reason' in action ? action.reason : undefined;
-                  return <li key={action.label}>
-                    <Button type='button' size='xs' variant='default' disabled={Boolean(reason)}
-                      className='min-h-7 w-full px-2 text-left normal-case! hover:bg-pageBg'
-                      onClick={() => { setMoreOpen(false); action.run(); }}>
-                      {action.label}
-                    </Button>
-                    {reason && <p className='px-2 text-micro text-labelColor'>{reason}</p>}
-                  </li>;
+                  return (
+                    <li key={action.label}>
+                      <Button
+                        type='button'
+                        size='xs'
+                        variant='default'
+                        disabled={Boolean(reason)}
+                        className='min-h-7 w-full px-2 text-left normal-case! hover:bg-pageBg'
+                        onClick={() => {
+                          setMoreOpen(false);
+                          action.run();
+                        }}
+                      >
+                        {action.label}
+                      </Button>
+                      {reason && <p className='px-2 text-micro text-labelColor'>{reason}</p>}
+                    </li>
+                  );
                 })}
               </ul>
             </GenericPopover>
@@ -701,7 +852,10 @@ export function CanvasSeamConnections({
   const resolve = (end: { pieceId: string; point: ShirtPoint } | undefined) => {
     const piece = layout.find(({ identity }) => identity.pieceId === end?.pieceId);
     return piece && end
-      ? { key: piece.identity.key, point: cadTablePieceRigidTransformV1(piece).toDisplay(end.point) }
+      ? {
+          key: piece.identity.key,
+          point: cadTablePieceRigidTransformV1(piece).toDisplay(end.point),
+        }
       : undefined;
   };
   return (
@@ -740,21 +894,26 @@ export function previewCanvasSeamConnections(svg: SVGSVGElement, pieceKeys: Read
     if ((!fromMoves && !toMoves) || line.points.length !== 2) return [];
     const from = line.points.getItem(0);
     const to = line.points.getItem(1);
-    return [{
-      line,
-      points: [{ x: from.x, y: from.y }, { x: to.x, y: to.y }],
-      moves: [fromMoves, toMoves],
-      original: line.getAttribute('points')!,
-    }];
+    return [
+      {
+        line,
+        points: [
+          { x: from.x, y: from.y },
+          { x: to.x, y: to.y },
+        ],
+        moves: [fromMoves, toMoves],
+        original: line.getAttribute('points')!,
+      },
+    ];
   });
   if (!traces.length) return;
   return (delta: ShirtPoint | null) => {
     for (const { line, points, moves, original } of traces) {
       const current = delta
         ? points
-            .map(({ x, y }, index) => moves[index]
-              ? `${x + delta.x},${y - delta.y}`
-              : `${x},${y}`)
+            .map(({ x, y }, index) =>
+              moves[index] ? `${x + delta.x},${y - delta.y}` : `${x},${y}`,
+            )
             .join(' ')
         : original;
       line.setAttribute('points', current);

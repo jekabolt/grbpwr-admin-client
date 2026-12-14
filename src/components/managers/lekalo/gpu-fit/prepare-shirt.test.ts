@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { lapFronts } from './lap-fronts';
+import { SELF_GAP } from './gpu-fit-shared';
 import {
   closurePanels,
   contactPressure,
@@ -137,6 +138,17 @@ it('keeps fastening endpoints when the operator reverses the order of the panels
     closurePanels([], [{ over: 'three', under: 'four', by: 'closure', source: 'set' }]),
   ).toEqual([]);
 });
+it('uses the self-contact clearance for closed layers unless the caller supplies one', () => {
+  for (const gap of [undefined, SELF_GAP * 2]) {
+    const input = pack();
+    const out = prepareShirt(input, { fastenings, gap });
+    const data = new Float32Array(out.terms);
+    expect(out.termCount).toBeGreaterThan(input.termCount);
+    for (let i = input.termCount; i < out.termCount; i++)
+      expect(data[i * 20 + 8]).toBe(Math.fround(gap ?? SELF_GAP));
+  }
+});
+
 it('keeps every packed stiffness and the contacts of each separate fastening', () => {
   const input = pack();
   const out = prepareShirt(input, { fastenings });

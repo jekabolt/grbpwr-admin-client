@@ -146,6 +146,7 @@ function companion(
     proportional: true,
     sideA: segment(left ? side : mate, 'a'),
     sideB: segment(left ? mate : side, 'b'),
+    foldPlyOf: { id: seam.id, side: left ? 'A' : 'B' },
     foldPly: {
       status: 'matched',
       pairs,
@@ -156,6 +157,25 @@ function companion(
 }
 
 type Station = { fold: SewingPathStation; mate: SewingPathStation };
+
+// A mirrored edge is parallel to an existing span. It adds stitches
+// and a selectable edge, never another length to the original path.
+export function foldedStitchEdges(fit: Pick<ShirtFixture, 'seams'>) {
+  const edges = new Map<
+    string,
+    { parent: ShirtSeam; extra: ShirtSeam; side: 'A' | 'B'; part: ShirtSide }
+  >();
+  for (const extra of fit.seams) {
+    if (!extra.foldPly || !extra.foldPlyOf) continue;
+    const { id, side } = extra.foldPlyOf;
+    const parent = fit.seams.find(
+      (row) => row.id === id && row.operationNumber === extra.operationNumber && !row.foldPly,
+    );
+    if (parent)
+      edges.set(id, { parent, extra, side, part: side === 'A' ? extra.sideA : extra.sideB });
+  }
+  return edges;
+}
 
 function mirrorStations(run: readonly Station[], axis: readonly ShirtPoint[], ring: Path) {
   if (axis.length !== 2 || !ring.closed) return;

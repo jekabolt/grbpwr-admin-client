@@ -9,6 +9,7 @@ import {
 
 import { Box3, Ray, Triangle, Vector3 } from 'three';
 import type { LayerClosure, LayerRelation } from '../layer-order';
+import { SELF_GAP } from './gpu-fit-shared';
 
 type Fastening = LayerClosure & { top: string };
 
@@ -204,7 +205,7 @@ export type TwoLayers = {
 };
 export function prepareShirt(pack: any, o: ShirtOptions = {}): any {
   let out = freeVertices(pack);
-  const gap = o.gap ?? PLACKET_GAP;
+  const gap = o.gap ?? SELF_GAP;
   const massRef = o.layerReferenceMassKg ?? contactPressure(pack.masses).massRef;
   for (const pair of o.fastenings ?? []) out = placketAndButtons(out, pair, gap, massRef);
   for (const layers of o.twoLayers ?? []) out = twoLayerPairs(out, layers, gap, massRef);
@@ -212,7 +213,6 @@ export function prepareShirt(pack: any, o: ShirtOptions = {}): any {
   return out;
 }
 
-export const PLACKET_GAP = 0.0015;
 const PAIR_STIFFNESS = 5000;
 // The solver scales a vertex contact by its mass. Using the source
 // mesh as the denominator keeps the total stiffness unchanged when

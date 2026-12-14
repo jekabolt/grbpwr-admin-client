@@ -8,6 +8,7 @@ import {
 import type { ShirtFixture, ShirtPoint, ShirtSide } from './fixture';
 import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
 import { samePlacement } from './torso-placement';
+import { sleeveSlideM } from './sheet-sleeve-clearance';
 import type { ShirtPlacement } from './simulation';
 
 type Range = { pieceId: string; vertexOffset: number; vertexCount: number };
@@ -349,15 +350,33 @@ export function placeSheetSleeves(
     )
       continue;
     wrap(arm, panels, phase, world);
+    const [dx, dy, dz] = arm.directionM;
+    const slide = sleeveSlideM(
+      arm.directionM,
+      arm.maximumRadiusM,
+      SELF_GAP,
+      world,
+      faces,
+      panels.map((p) => p.range),
+      bodyPositionsM,
+      bodyTriangles,
+    );
+    if (slide)
+      for (const { range } of panels) {
+        for (let i = range.vertexOffset; i < range.vertexOffset + range.vertexCount; i++) {
+          for (let k = 0; k < 3; k++)
+            world[i * 4 + k] = world[i * 4 + k]! + arm.directionM[k]! * slide;
+        }
+      }
     // Report only the two complete shells that were actually wrapped.
     // The wrist facing joins their ends, and is not a third sleeve.
     if (lining.length && reach > 0) {
-      const [x, y, z] = arm.rootM,
-        [dx, dy, dz] = arm.directionM;
+      const [x, y, z] = arm.rootM;
+      const at = (s: number): Point3 => [x + dx * s, y + dy * s, z + dz * s];
       wrapped.push({
         inner: lining.map((p) => p.range.pieceId),
         outer: shell.map((p) => p.range.pieceId),
-        axisM: [arm.rootM, [x + dx * reach, y + dy * reach, z + dz * reach]],
+        axisM: [at(slide), at(slide + reach)],
       });
     }
   }

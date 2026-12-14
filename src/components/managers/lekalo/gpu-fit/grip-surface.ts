@@ -133,15 +133,12 @@ export function gripSurface(
   }
   const { patchAt, largestPanel, integrate } = materialPatches(rings, indices, pattern);
 
-  // A closed attachment is reached if the material patch covers all
-  // supporting corners of its point. Index by one required corner.
-  // Never look up attachments on the far patch: this is a single hop.
+  // A contact can straddle the edge of a patch. Index every loaded
+  // corner and count each attachment once. Only follow a single hop.
   type Link = { from: End; far: Map<number, number> };
   const links = new Map<number, Link[]>();
   const possible = new Set<number>();
   function connect(from: End, to: End) {
-    const start = from.vertices.find((_, j) => from.weights[j]! > 0);
-    if (start === undefined || !rings.has(start)) return;
     const far = new Map<number, number>();
     to.vertices.forEach((v, j) => {
       const w = to.weights[j]!;
@@ -151,23 +148,50 @@ export function gripSurface(
         far.set(i, Math.min(1, (far.get(i) ?? 0) + w * fraction));
       }
     });
-    const row = links.get(start) ?? [];
-    row.push({ from, far });
-    links.set(start, row);
+    const link = { from, far };
+    from.vertices.forEach((v, j) => {
+      if (!(from.weights[j]! > 0) || !rings.has(v)) return;
+      const row = links.get(v) ?? [];
+      row.push(link);
+      links.set(v, row);
+    });
   }
   for (const { a, b } of closures) {
     connect(a, b);
     connect(b, a);
   }
 
-  function attached(patch: Map<number, number>) {
+  // A long incident triangle can touch the grip at one corner while
+  // its fastening is far outside. Bound partial contacts by the actual
+  // reach of this patch on the flat piece, measured from its centre.
+  function withinReach(center: number, patch: Map<number, number>, end: End) {
+    if (!pattern) return false;
+    const { uv } = pattern;
+    const x = uv[2 * center]!;
+    const y = uv[2 * center + 1]!;
+    let radius2 = 0;
+    for (const i of patch.keys()) {
+      radius2 = Math.max(radius2, (uv[2 * i]! - x) ** 2 + (uv[2 * i + 1]! - y) ** 2);
+    }
+    const offset = (axis: number, origin: number) =>
+      end.vertices.reduce((s, i, j) => s + end.weights[j]! * (uv[2 * i + axis]! - origin), 0);
+    return radius2 > 0 && offset(0, x) ** 2 + offset(1, y) ** 2 <= radius2;
+  }
+
+  function attached(center: number, patch: Map<number, number>) {
     const extra = new Map<number, number>();
+    const seen = new Set<Link>();
     for (const v of patch.keys()) {
       for (const link of links.get(v) ?? []) {
+        if (seen.has(link)) continue;
+        seen.add(link);
         const { from, far } = link;
-        if (from.vertices.some((i, j) => from.weights[j]! > 0 && !patch.has(i))) continue;
-        // Interpolate the fraction covered by the final ring at the
-        // actual attachment, so an edge contact transfers a partial load.
+        // Across a boundary the joint must be on a triangle incident
+        // to the loaded vertex. Sample its linear pressure only there.
+        if (from.vertices.some((i, j) => from.weights[j]! > 0 && !patch.has(i))) {
+          if (!withinReach(center, patch, from)) continue;
+          if (from.vertices.some((i, j) => from.weights[j]! > 0 && !rings.get(v)!.has(i))) continue;
+        }
         const share = from.vertices.reduce(
           (sum, i, j) => sum + from.weights[j]! * (patch.get(i) ?? 0),
           0,
@@ -191,7 +215,7 @@ export function gripSurface(
       const patch = patchAt(v);
       let mass = 0;
       for (const [i, fraction] of patch) mass += masses[i]! * fraction;
-      const extra = attached(patch);
+      const extra = attached(v, patch);
       for (const [i, share] of extra) mass += masses[i]! * share;
       if (!(mass > 0)) throw new Error('Missing cloth mass at the grab.');
       for (const [i, fraction] of patch)

@@ -42,7 +42,6 @@ import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import {
   crossedEdges,
   supportCrossings,
-  PLACKET_GAP,
   prepareShirt,
   contactPressure,
   closurePanels,
@@ -636,7 +635,7 @@ async function run(
       pack.terms,
       pack.manifest?.closures ?? pack.closures ?? [],
       pack.layerPairs ?? [],
-      PLACKET_GAP,
+      SELF_GAP,
       pack.indices,
     );
     console.info(`[gpufit] ${n} fastenings with clearance`);
@@ -711,8 +710,7 @@ async function run(
       // Rebuild every rest term from the edited pattern, in the same order
       // as the cold solve. Only the live positions go on the device later.
       releasePreFolds(pack.terms, preFoldStart, selfGap);
-      for (const group of restGroups)
-        pack = supportCrossings(pack, group, layerPressure, PLACKET_GAP);
+      for (const group of restGroups) pack = supportCrossings(pack, group, layerPressure, SELF_GAP);
       pack.masses.set(new Float32Array(measured!));
       warm = 'small contour edit with settled folds';
     }
@@ -1064,7 +1062,7 @@ async function run(
       for (const edge of edges) supported.add(edge.key);
       if (edges.every((edge) => 'side' in edge))
         nextShader = crossingSides(nextShader, edges, seams);
-      pressed = supportCrossings(pressed, edges, layerPressure, PLACKET_GAP);
+      pressed = supportCrossings(pressed, edges, layerPressure, SELF_GAP);
       if (trial) restGroups.push(edges);
       console.info(`[gpufit] edge pairs: ${edges.length}`);
     }

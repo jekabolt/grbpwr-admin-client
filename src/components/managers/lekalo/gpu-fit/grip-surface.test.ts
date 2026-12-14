@@ -113,6 +113,33 @@ describe('cloth held around a material point', () => {
     const b = grip.shares([2, 3, 1], [0.75, 0, 0.25]);
     expect(a).toEqual(b);
   });
+  it('samples a joint across the pressure boundary once, in any corner order', () => {
+    const b = { vertices: [4, 5, 6], weights: [1, 0, 0] };
+    const c = { vertices: [7, 8, 9], weights: [1, 0, 0] };
+    const uv = [0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1];
+    const mesh = [...indices, 7, 8, 9];
+    const sample = (vertices: number[], weights: number[]) =>
+      gripSurface(
+        mesh,
+        new Float64Array(10).fill(1),
+        [
+          { a: { vertices, weights }, b },
+          { a: b, b: c },
+        ],
+        { uv, panels: [] },
+      ).shares([0, 1, 2], [1, 0, 0]);
+    const partial = sample([3, 1, 2], [0.25, 0.375, 0.375]);
+    expect(partial).toEqual(sample([1, 2, 3], [0.375, 0.375, 0.25]));
+    // Pressure is 1 at vertices 1 and 2, tapering to 0 at vertex 3.
+    expect(partial.get(4)).toBeCloseTo(partial.get(0)! * 0.75);
+    // The point (0.75, 0.75) on the same triangle lies beyond the
+    // farthest held vertex, one unit from this grip at (0, 0).
+    expect(sample([3, 1, 2], [0.5, 0.25, 0.25]).has(4)).toBe(false);
+    expect(partial.has(7)).toBe(false);
+    expect([...partial.values()].reduce((s, w) => s + w, 0)).toBeCloseTo(1);
+    expect(sample([3, 1, 2], [1, 0, 0]).has(4)).toBe(false);
+    expect(sample([3, 1, 2], [0, 1, 0]).get(4)).toBeCloseTo(1 / 6);
+  });
   it('agrees across the shared edge and keeps the total spring stiffness', () => {
     const a = fabric.shares([0, 1, 2], [0, 0.25, 0.75]);
     const b = fabric.shares([2, 3, 1], [0.75, 0, 0.25]);

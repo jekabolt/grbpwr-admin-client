@@ -1,3 +1,4 @@
+import { minimumNotchSectionMm } from './seam-span';
 import { plannedSectionEase } from './seam-pressing';
 import type { ShirtFixture, ShirtSeam } from './fixture';
 import {
@@ -335,7 +336,65 @@ function measureSeams(fixture: ShirtFixture, seams: readonly ShirtSeam[]) {
 }
 
 type Measurement = ReturnType<typeof measureSeams>['measured'][number];
-export type SeamLengthDiagnostic = Measurement & { passes?: readonly Measurement[] };
+export type SeamLengthDiagnostic = Measurement & {
+  passes?: readonly Measurement[];
+  combined?: Measurement;
+  ends?: EndMark[];
+};
+
+type EndMark = { run: number; end: 'start' | 'end'; a: number; b: number };
+
+// The notch reader excludes marks at the ends of each sewing path. Keep
+// their distances visible. Account for every mark before replacing the
+// unsplit diagnostic, including both copies at a coincident boundary.
+function intervalEnds(fixture: ShirtFixture, row: Measurement, passes: Measurement[]) {
+  if (!row.notches) return [];
+  if (!row.positions) return;
+  const paths = savedShirtPatternSeam(fixture, seamForNotchReview(row.seam), 'sewing');
+  const results: EndMark[] = [];
+  for (const [k, key] of (['a', 'b'] as const).entries()) {
+    const reverse = key === 'b' && paths.direction === 'reversed';
+    const raw = paths[key].notches ?? [];
+    const marks = reverse ? [...raw].reverse() : raw;
+    const readings = row.positions[key];
+    if (!readings || readings.length !== marks.length) return;
+    let offset = 0,
+      span = 0;
+    for (const [run, pass] of passes.entries()) {
+      const count = seamChains(pass.seam)[k]!.length;
+      const interior = key === 'a' ? pass.notches?.countA : pass.notches?.countB;
+      const end = offset + pass[key];
+      let retained = 0;
+      for (const [i, mark] of marks.entries()) {
+        const index = reverse ? paths[key].spans.length - mark.spanIndex - 1 : mark.spanIndex;
+        if (index < span || index >= span + count) continue;
+        const at = readings[i];
+        if (at === undefined || row.positions.directed?.[k]?.[i]) return;
+        const first = index === span && run > 0 && Math.abs(at - offset) < minimumNotchSectionMm;
+        const last =
+          index === span + count - 1 &&
+          run + 1 < passes.length &&
+          Math.abs(at - end) < minimumNotchSectionMm;
+        if (!first && !last) {
+          retained++;
+          continue;
+        }
+        if (first && last) return;
+        const label = first ? 'start' : 'end';
+        const edge = results.find((m) => m.run === run && m.end === label);
+        const distance = Math.abs(at - (first ? offset : end));
+        if (key === 'a' && !edge) results.push({ run, end: label, a: distance, b: NaN });
+        else if (key === 'b' && edge && Number.isNaN(edge.b)) edge.b = distance;
+        else return;
+      }
+      if (retained !== (interior ?? 0)) return;
+      span += count;
+      offset = end;
+    }
+    if (span !== paths[key].spans.length) return;
+  }
+  if (results.every((mark) => Number.isFinite(mark.b))) return results;
+}
 
 // Keep the editable row and both original highlights, but compare the host
 // separately with each ply only when the fitting plan actually does so.
@@ -343,23 +402,33 @@ export function seamLengthDiagnostics(fixture: ShirtFixture, fit?: Pick<ShirtFix
   const report = measureSeams(fixture, fixture.seams);
   const assembled =
     fit ??
-    (fixture.sheetLayers?.card && !fixture.seams.some((s) => s.joinedPlyOf)
+    (fixture.sheetLayers?.card && !fixture.seams.some((s) => s.joinedPlyOf || s.intervalOf)
       ? fittingAssembly(fixture, effectiveSkippedSeams(fixture.seams, readSkippedSeamIds(fixture)))
       : fixture);
-  const plies = new Map<string, ShirtSeam[]>();
+  const groups = new Map<string, ShirtSeam[]>();
   for (const seam of assembled.seams) {
-    if (!seam.joinedPlyOf) continue;
-    const group = plies.get(seam.joinedPlyOf) ?? [];
+    const source = seam.joinedPlyOf ?? seam.intervalOf;
+    if (!source) continue;
+    const group = groups.get(source) ?? [];
     group.push(seam);
-    plies.set(seam.joinedPlyOf, group);
+    groups.set(source, group);
   }
   const measured = report.measured.map((row): SeamLengthDiagnostic => {
-    const pair = plies.get(row.seam.id);
-    if (row.seam.joinedPlyOf || pair?.length !== 2) return row;
+    const pair = groups.get(row.seam.id);
+    if (!pair || row.seam.joinedPlyOf || row.seam.intervalOf) return row;
+    const intervals = pair.length > 1 && pair.every((s) => s.intervalOf === row.seam.id);
+    if (!intervals && (pair.length !== 2 || !pair.every((s) => s.joinedPlyOf === row.seam.id)))
+      return row;
     const passes = measureSeams(fixture, pair).measured;
     if (passes.length !== pair.length) return row;
+    // Independent runs add up to the whole. Their notches stop at the
+    // ends of each run, so there is no section bridging those two ends.
+    const ends = intervals ? intervalEnds(fixture, row, passes) : undefined;
+    if (intervals && !ends) return row;
+    const combined = intervals ? { ...row, positions: undefined, notches: undefined } : undefined;
+    const checks = combined ? [combined, ...passes] : passes;
     const worst = (key: 'differenceMm' | 'differencePercent') =>
-      passes.reduce((a, b) => (Math.abs(a[key]) >= Math.abs(b[key]) ? a : b));
+      checks.reduce((a, b) => (Math.abs(a[key]) >= Math.abs(b[key]) ? a : b));
     return {
       ...worst('differenceMm'),
       differencePercent: worst('differencePercent').differencePercent,
@@ -369,6 +438,8 @@ export function seamLengthDiagnostics(fixture: ShirtFixture, fit?: Pick<ShirtFix
       sides: row.sides,
       positions: undefined,
       passes,
+      combined,
+      ends,
     };
   });
   return { ...report, measured };

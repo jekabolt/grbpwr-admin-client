@@ -140,33 +140,126 @@ function exactRun(piece: PieceGeom, a: EdgeAnchor, grain: number | undefined) {
   return matches.length === 1 ? matches[0]!.id : undefined;
 }
 
-// A shape check can lose the same edge on a distant size. Recover only complete
-// edges when ONE source grade reproduces every saved station on both sides.
-// The card resolver then checks the target topology, overlap and length ratio.
-function gradePartners(card: LayerCard, row: StoredSeam, target: SizePieces, grades: GradeReader) {
-  const anchors = [...row.sideA, ...row.sideB];
+const clipped = (a: EdgeAnchor) => a.range[0] !== 0 || a.range[1] !== 1;
+type NotchEnd = { hit: AnchorHit; from: number; to: number };
+
+// For a straight, entire return next to a verified partial run, both
+// corners, turn, length and share are independent of intermediate sample
+// rounding. The card resolver must also choose that same edge by shape.
+function straightReturn(
+  piece: PieceGeom,
+  a: EdgeAnchor,
+  grain: number | undefined,
+  anchors: EdgeAnchor[],
+) {
+  if (clipped(a) || a.turnDeg || a.notches) return;
+  const same = (v: number[], w: number[]) => v[0] === w[0] && v[1] === w[1];
   if (
-    !anchors.length ||
-    anchors.some((a) => a.range[0] !== 0 || a.range[1] !== 1 || a.samples.length !== 5)
+    !anchors.some(
+      (b) =>
+        b.piece === a.piece &&
+        clipped(b) &&
+        ((b.range[1] === 1 && same(b.samples[4]!, a.samples[0]!)) ||
+          (b.range[0] === 0 && same(b.samples[0]!, a.samples[4]!))),
+    )
   )
     return;
+  // Two independently rounded endpoints and their interpolated
+  // sample each carry half a unit of rounding in the stored frame.
+  const straight = (points: number[][]) =>
+    points.every((p, i) =>
+      p.every(
+        (v, k) => Math.abs(v - ((4 - i) * points[0]![k]! + i * points[4]![k]!) / 4) < 1 / 1000,
+      ),
+    );
+  if (!straight(a.samples)) return;
+  const candidates = runsOfPiece(piece, 1).filter((run) => {
+    const saved = anchorOf(piece, run, grain);
+    return (
+      !saved.notches &&
+      !saved.turnDeg &&
+      straight(saved.samples) &&
+      saved.lenMm === a.lenMm &&
+      saved.perimShare === a.perimShare &&
+      same(saved.samples[0]!, a.samples[0]!) &&
+      same(saved.samples[4]!, a.samples[4]!)
+    );
+  });
+  return candidates.length === 1 ? candidates[0]!.id : undefined;
+}
+
+// Project cut notches onto the full sewing contour first. A notch on
+// another edge must never count just because it is near this one.
+function notchStations(p: PieceGeom, hit: AnchorHit, panel: SewingPanel) {
+  const run = runById(p, hit.run);
+  const ring = pathOf(panel.contour, true);
+  if (!run || !ring || run.edges.length !== 1 || !run.notches || hit.frame !== 'asis') return;
+  const line = pathOf(
+    run.pts.map(([x, y]) => ({ x, y })),
+    false,
+  );
+  if (!line) return;
+  const marks = panel.notches
+    .flatMap((q) => {
+      const nearest = project(ring, q);
+      const { d, s } = project(line, q);
+      return d <= nearest.d + 1e-6 && s > 0 && s < line.total ? [s / line.total] : [];
+    })
+    .sort((a, b) => a - b);
+  if (
+    marks.length !== hit.anchor.notches ||
+    marks.some((t, i) => i > 0 && Math.round(t * 10000) === Math.round(marks[i - 1]! * 10000))
+  )
+    return;
+  return marks;
+}
+
+// Only an explicitly marked composite may transfer partial edges. Every
+// cut must reproduce a unique source notch at the precision of the card.
+// Retain the same numbered notch in the target, including adjacent seams.
+function gradePartners(
+  card: LayerCard,
+  row: StoredSeam,
+  target: SizePieces,
+  grades: GradeReader,
+  marked = false,
+) {
+  const anchors = [...row.sideA, ...row.sideB];
+  if (!anchors.length || anchors.some((a) => a.samples.length !== 5)) return;
+  if (marked) {
+    if (
+      row.stale ||
+      row.kind !== 'composite' ||
+      !row.sideA.some(clipped) ||
+      !row.sideB.some(clipped)
+    )
+      return;
+  } else if (anchors.some(clipped)) return;
   const keys = [...new Set(anchors.map((a) => a.piece))];
   const choices: { origin: SizePieces; ids: string[] }[] = [];
   for (const size of grades.sizes) {
-    if (size === target.size || (row.anchoredSize && row.anchoredSize !== size)) continue;
+    if ((!marked && size === target.size) || (row.anchoredSize && row.anchoredSize !== size))
+      continue;
     const input = keys.flatMap((key) => {
       const panel = grades.read(key, size);
       return panel?.key === key && panel.contour.length >= 3 ? [panel] : [];
     });
     if (input.length !== keys.length) continue;
     const { byKey, grainDeg } = sheetGeometry(card, input);
-    const ids = anchors.map((a) => exactRun(byKey.get(a.piece)!, a, grainDeg.get(a.piece)));
+    const ids = anchors.map((a) => {
+      const piece = byKey.get(a.piece)!,
+        grain = grainDeg.get(a.piece);
+      return (
+        exactRun(piece, a, grain) ?? (marked ? straightReturn(piece, a, grain, anchors) : undefined)
+      );
+    });
     if (ids.every((id): id is string => id !== undefined)) {
       choices.push({ origin: { size, pieces: [...byKey.values()], grainDeg }, ids });
     }
   }
   if (choices.length !== 1) return;
   const { origin, ids } = choices[0]!;
+  if (origin.size === target.size) return;
   const found = resolveAcrossSizes(
     [{ ...row, stale: false, anchoredSize: origin.size }],
     [origin, target],
@@ -196,7 +289,31 @@ function gradePartners(card: LayerCard, row: StoredSeam, target: SizePieces, gra
     })
   )
     return;
-  return hits;
+  const changes: NotchEnd[] = [];
+  if (marked) {
+    const originals = [...start.a, ...start.b];
+    for (const [i, hit] of hits.entries()) {
+      if (!clipped(hit.anchor)) continue;
+      const key = hit.anchor.piece;
+      const before = grades.read(key, origin.size),
+        after = grades.read(key, target.size);
+      if (!before || !after || before.key !== key || after.key !== key) return;
+      const a = notchStations(
+        origin.pieces.find((p) => p.pieceKey === key)!,
+        originals[i]!,
+        before,
+      );
+      const b = notchStations(target.pieces.find((p) => p.pieceKey === key)!, hit, after);
+      if (!a || !b || a.length !== b.length) return;
+      for (const from of hit.anchor.range) {
+        if (from === 0 || from === 1) continue;
+        const index = a.findIndex((t) => Math.round(t * 10000) / 10000 === from);
+        if (index < 0) return;
+        changes.push({ hit, from, to: b[index]! });
+      }
+    }
+  }
+  return { hits, changes };
 }
 
 export function resolveSheetRuns(
@@ -208,6 +325,7 @@ export function resolveSheetRuns(
   const { byKey, grainDeg } = sheetGeometry(card, panels);
   const target = { pieces: [...byKey.values()], grainDeg, size };
   const partners = new Map<EdgeAnchor, AnchorHit>();
+  const notchEnds = new Map<string, NotchEnd[]>();
   const rows = storedRows(card);
   const resolve = (input: StoredSeam[]) =>
     resolveSeamDecisions(input, target.pieces, {
@@ -222,10 +340,24 @@ export function resolveSheetRuns(
         .filter((r) => !r.review && (!r.stale || r.fitting === 'verify'))
         .map((r) => r.seam_key),
     );
+    const marked = new Set(
+      card.seams.filter((r) => r.gradeNotchEnds && !r.review && !r.stale).map((r) => r.seam_key),
+    );
+    const transferable = new Set([
+      ...result.applied.map((r) => r.seam.seamKey),
+      ...result.stale.filter((r) => r.reason === 'geometry').map((r) => r.seam.seamKey),
+    ]);
+    for (const row of rows) {
+      if (!marked.has(row.seamKey) || !transferable.has(row.seamKey)) continue;
+      const resolved = gradePartners(card, row, target, grades, true);
+      if (!resolved) continue;
+      for (const hit of resolved.hits) partners.set(hit.anchor, hit);
+      notchEnds.set(row.seamKey, resolved.changes);
+    }
     for (const { seam, reason } of result.stale) {
       if (reason !== 'geometry' || !active.has(seam.seamKey)) continue;
-      const hits = gradePartners(card, seam, target, grades);
-      for (const hit of hits ?? []) partners.set(hit.anchor, hit);
+      const resolved = gradePartners(card, seam, target, grades);
+      for (const hit of resolved?.hits ?? []) partners.set(hit.anchor, hit);
     }
     if (partners.size) result = resolve(rows);
   }
@@ -254,7 +386,7 @@ export function resolveSheetRuns(
       )
       .map((r) => r.seam.seamKey),
   );
-  return { ...result, byKey, grainDeg, verified };
+  return { ...result, byKey, grainDeg, verified, notchEnds };
 }
 
 type Runs = ReturnType<typeof resolveSheetRuns>;
@@ -531,6 +663,7 @@ export function registeredRanges(
   }
   for (const { seam, a, b } of runs.applied) {
     const row = rows.get(seam.seamKey);
+    for (const end of runs.notchEnds.get(seam.seamKey) ?? []) register(end.hit, end.from, end.to);
     if (!row || row.kind !== 'partial' || a.length !== 1 || b.length !== 1) continue;
     const pair = [a[0]!, b[0]!] as const;
     if (pair[0].anchor.piece === pair[1].anchor.piece) continue;

@@ -3,6 +3,8 @@ import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
 import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
 import { seamSpacingMm } from './folded-seam';
 import { sheetStitches } from './sheet-plies';
+import { tableStitches } from './sheet-stitch-preview';
+import { foldedStitchEdges } from './sheet-fold-plies';
 
 function edge(pieceId: string, width: number): ShirtSide {
   const samples = [
@@ -103,6 +105,28 @@ it('shares the original mate stations and keeps the following panel and crease o
     10,
   );
   expect(sheetStitches(f, rows)).toEqual(rows);
+});
+
+it('draws the approved second ply from its real stations without renumbering the original guides', () => {
+  const f = workspace();
+  const seams = sheetStitches(f, [join]);
+  const first = tableStitches(f, { seams: [join] });
+  const both = tableStitches(f, { seams });
+  const edges = foldedStitchEdges({ seams });
+  expect([...edges.keys()]).toEqual([join.id]);
+  expect(edges.get(join.id)).toMatchObject({ side: 'A', part: seams[0]!.sideA });
+  expect(foldedStitchEdges({ seams: seams.slice(0, 1) }).size).toBe(0);
+  const extra = seams[0]!.foldPly!.pairs;
+  expect(both).toHaveLength(first.length + extra.length);
+  expect(both.slice(0, first.length)).toEqual(first);
+  expect(both.every((p, i) => p.seamId === join.id && p.sourcePairIndex === i)).toBe(true);
+  for (const [i, pair] of extra.entries()) {
+    const station = both[first.length + i]!;
+    expect(station.sideA.positionMm).toEqual([pair.a.pointMm.x, pair.a.pointMm.y]);
+    expect(station.sideB.positionMm).toEqual([pair.b.pointMm.x, pair.b.pointMm.y]);
+  }
+  expect(tableStitches(f, { seams: seams.slice(0, 1) })).toEqual(first);
+  expect(tableStitches(f, { seams: [] })).toEqual(first);
 });
 
 it('respects approval, operation order, deleted or edited folds and manual seams', () => {

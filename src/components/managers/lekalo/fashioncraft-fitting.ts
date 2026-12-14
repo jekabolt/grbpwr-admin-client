@@ -657,7 +657,7 @@ function createClothGrab({
         weights: Point3;
         targetOffset?: Vector3;
         target?: Point3;
-        followSteps: number;
+        followSteps: number | 'solver';
       }
     | undefined;
   let requestId = 0;
@@ -741,7 +741,14 @@ function createClothGrab({
     } else if (releaseRequested) {
       releaseRequested = false;
       send({ type: 'end' });
-    } else if (!paused && !document.hidden && held?.target && held.followSteps > 0) {
+    } else if (!paused && !document.hidden && held?.target && held.followSteps) {
+      // The solver measures progress on the physical triangle. A separate
+      // cutoff here loses short pulls in a close view.
+      if (held.followSteps === 'solver') {
+        held.followSteps = 0;
+        send({ type: 'move', target: held.target });
+        return;
+      }
       const positions = getPositions();
       if (!positions) return;
       const { target, vertices, weights } = held;
@@ -900,7 +907,7 @@ function createClothGrab({
         inFlight.command.target === held.target &&
         follow !== undefined
       )
-        held.followSteps = follow ? 1 : 0;
+        held.followSteps = follow ? 'solver' : 0;
       // The last move may arrive after pointer-up. Never advertise that
       // outstanding sample as another opportunity to take the cloth.
       let status = active

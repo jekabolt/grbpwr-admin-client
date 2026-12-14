@@ -117,8 +117,11 @@ export type ShirtSeam = Readonly<{
   foldReflection?: true;
   /** Derived for fitting. Both plies follow the full path of one editable operation. */
   joinedPlyOf?: string;
+  /** One independent run of a composite operation, expanded only for fitting. */
+  intervalOf?: string;
   /** Derived for fitting only. Each station follows the original join on the folded edge. */
   foldPly?: Extract<import('./pair-sewing-paths').PairedSewingPaths, { status: 'matched' }>;
+  foldPlyOf?: { id: string; side: 'A' | 'B' };
   skipFoldMirror?: true;
   sideA: ShirtSide;
   sideB: ShirtSide;

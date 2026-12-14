@@ -56,6 +56,7 @@ export function sheetStitchIntervals(seam: ShirtSeam): ShirtSeam[] {
     result.push({
       ...seam,
       id,
+      intervalOf: seam.id,
       sideA,
       sideB,
       sideATail: tailA.length ? tailA : undefined,

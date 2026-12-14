@@ -762,6 +762,97 @@ describe('pattern sheet import', () => {
     expect(sewingTwin(notch, points, contour)).toBeUndefined();
   });
 
+  it('carries both ends of a marked composite by their cut notches only with a unique source on both sides', () => {
+    const panel = (key: string, size: string) => {
+      const h = size === 'target' ? 212 : 200;
+      const notches = [40, h - 40].map((y) => ({ x: 74, y }));
+      return {
+        key,
+        grain: 90,
+        notches,
+        contour: [
+          { x: 0, y: 0 },
+          { x: 64, y: 0 },
+          { x: 64, y: h },
+          { x: 0, y: h },
+        ],
+      };
+    };
+    const keys = ['one', 'two'];
+    const base = resolveSheetRuns(
+      empty,
+      keys.map((k) => panel(k, 'base')),
+      'base',
+    );
+    function record(key: string, turn: boolean) {
+      const piece = base.byKey.get(key)!;
+      const run = runsOfPiece(piece).find((r) =>
+        r.pts.every((p) => (turn ? p[1] === 200 : p[0] === 64)),
+      )!;
+      const a = anchorOf(piece, run, base.grainDeg.get(key), turn ? [0, 1] : [0.2, 1]);
+      return {
+        piece_line_key: key,
+        samples: a.samples.map(([u, v]) => ({ u, v })),
+        len_mm: a.lenMm,
+        range_from: a.range[0],
+        range_to: a.range[1],
+        edge_hint: a.edgeHint,
+        contour_sig: a.contourSig,
+        perim_share: a.perimShare,
+        turn_deg: a.turnDeg,
+        notches: a.notches,
+      };
+    }
+    const chain = (k: string) => [record(k, false), record(k, true)];
+    const row = {
+      seam_key: 'pair',
+      status: 'confirmed',
+      kind: 'composite',
+      direction: 'same',
+      gradeNotchEnds: true,
+      side_a: chain('one'),
+      side_b: chain('two'),
+    };
+    const run = (change = '') => {
+      const read = (key: string, size: string) => {
+        const p = panel(key, size);
+        if (key === 'two' && size === 'target' && change === 'lost') p.notches.pop();
+        return p;
+      };
+      const sizes = ['base', 'target', ...(change === 'ambiguous' ? ['copy'] : [])];
+      const card = cardSchema.parse({
+        ...empty,
+        seams: [
+          {
+            ...row,
+            gradeNotchEnds: change === 'saved' ? undefined : true,
+            review: change === 'review' ? true : undefined,
+          },
+        ],
+      });
+      if (change === 'manual') card.seams[0]!.side_b[0]!.range_from = 0.21;
+      const hits = resolveSheetRuns(
+        card,
+        keys.map((k) => read(k, 'target')),
+        'target',
+        { sizes, read },
+      );
+      const adjust = registeredRanges(hits, card, sizes, 'target', read);
+      return hits.applied.flatMap((r) =>
+        [r.a[0]!, r.b[0]!].flatMap((h) => {
+          const next = adjust(h);
+          if (next === h) return [];
+          const shared: AnchorHit = { ...h, anchor: { ...h.anchor, range: [0, 0.2] } };
+          expect(adjust(shared).anchor.range[1]).toBe(next.anchor.range[0]);
+          return [next.anchor.range[0]];
+        }),
+      );
+    };
+    expect(run()).toEqual([40 / 212, 40 / 212]);
+    for (const change of ['lost', 'ambiguous', 'saved', 'manual', 'review'])
+      expect(run(change)).toEqual([]);
+  });
+
   it('keeps matched notch ends and a shared boundary across sizes without shifting manual selections', () => {
     const read = (key: string, size: string) => {
       const length = size === 'large' ? 158 : 150;
