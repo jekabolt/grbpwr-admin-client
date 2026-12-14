@@ -6,6 +6,7 @@ import {
   parallelFittingGrid,
 } from './fitting-search';
 import { orderedContacts, sewingContacts } from './pre-fold-contacts';
+import { ironClearance } from './iron-contacts';
 import { DEFAULT_SETTINGS } from './vendor/cloth-gpu/src/solver.js';
 import selfcontact from './vendor/cloth-gpu/shaders/selfcontact.wgsl?raw';
 import step from './vendor/cloth-gpu/shaders/step.wgsl?raw';
@@ -29,6 +30,34 @@ describe('fitting contact search', () => {
     expect(() => parallelFittingGrid(guardedFittingGrid(selfcontact))).toThrow();
     expect(() => parallelFittingGrid(s)).toThrow();
     expect(() => parallelFittingGrid(standard.replace('t==NONE', 'false'))).toThrow();
+  });
+  it('preserves direct layer exclusions during sewing in indexed and overflow searches', () => {
+    const panels = ['front', 'facing', 'pocket'].map((id, i) => ({
+      id,
+      vertexStart: 3 * i,
+      vertexCount: 3,
+    }));
+    const sewing = sewingContacts(selfcontact, panels, [], 0, [
+      { a: ['front'], b: ['facing'] },
+      { a: ['front'], b: ['pocket'] },
+    ]);
+    const source = guardedFittingGrid(orderedContacts(sewing));
+    const parallel = parallelFittingGrid(source);
+    const filters = (text: string) =>
+      text.slice(text.indexOf('fn sewing_pair('), text.indexOf('fn closest('));
+    expect(filters(parallel)).toContain('if find.sewing!=0u');
+    expect(filters(parallel)).toEqual(filters(source));
+    expect(parallel).toContain('if is_near(v,f.x) || is_near(v,f.y) || is_near(v,f.z)');
+    expect(parallel).toContain(
+      'if !indexed && (is_near(v,f.x) || is_near(v,f.y) || is_near(v,f.z))',
+    );
+  });
+  it('retains the pressed gap when rebuilding the parallel search after draping', () => {
+    const parallel = parallelFittingGrid(guardedFittingGrid(orderedContacts(selfcontact)));
+    const pressed = ironClearance(parallel, 321, 17);
+    expect(pressed).toContain('fn grid_reserve(');
+    expect(pressed).toContain('var pairIndex = 321u; pairIndex < 338u');
+    expect(pressed).toContain('term.a=vec4f(clearance,find.stiffness');
   });
   it('keeps reference iterations on resume even when both technical options are requested', () => {
     const options = (key: string) => fittingOptions(new URLSearchParams(key));

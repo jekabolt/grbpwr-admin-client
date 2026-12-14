@@ -294,7 +294,7 @@ export function withLayerPairs(
  * 9 on 5 031). With the candidates off (`count` 0), this drops them from the tails and recolours
  * over the remaining terms; the other tail terms (closures, tacks: kind 3) stay.
  */
-export function withoutCandidates(pack, appendFrom = pack.termCount) {
+export function withoutCandidates(pack) {
   const n = pack.n;
   const u32 = new Uint32Array(pack.terms);
   const candidate = (t) => u32[20 * t + 4] >= 10 && u32[20 * t + 4] <= 13;
@@ -306,14 +306,6 @@ export function withoutCandidates(pack, appendFrom = pack.termCount) {
     const tail = [...pack.incident.subarray(r[2], r[3])].filter((t) => !candidate(t));
     lists.push([main, tail]);
     total += main.length + tail.length;
-  }
-  // New six-vertex supports belong to the material incidence, not the
-  // per-step candidate tail. Recolour every participant in the same pass.
-  for (let t = appendFrom; t < pack.termCount; t++) {
-    for (const v of termVertices(u32, 20 * t, u32[20 * t + 5])) {
-      lists[v][0].push(t);
-      total++;
-    }
   }
   const incident = new Uint32Array(total);
   const ranges = new Uint32Array(4 * n);

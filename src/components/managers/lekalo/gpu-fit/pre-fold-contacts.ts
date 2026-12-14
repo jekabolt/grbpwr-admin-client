@@ -4,6 +4,14 @@ type LayerPair = { a: readonly string[]; b: readonly string[] };
 
 type Panel = { id: string; vertexStart: number; vertexCount: number };
 
+// Pinned vertices do not issue queries. Also omit their faces when
+// the project explicitly stages a panel outside contact. Ordinary pins
+// (w = 1) still support other pieces. Both search routes use is_near.
+export function excludeWaitingPanels(shader: string) {
+  const marker = 'fn is_near(v:u32,w:u32)->bool {';
+  return replaceOnce(shader, marker, marker + '\n    if positions[w].w==2.0 {return true;}');
+}
+
 // While seams travel, previously unrelated panels can approach from the
 // wrong side. Only guard folds and pairs of layers already laid in place.
 // Once the closing terms are released, use the normal whole-scene search.

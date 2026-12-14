@@ -12,7 +12,6 @@ import {
 } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/fit-package';
 import type { SolverScene } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/library-input';
 import { openSeams } from './open-seams';
-import { coveredCaps, capSupportShader, type SewingLayer } from './covered-caps';
 import { piercedChords } from './pierced-chords';
 import { matchesAssembly, shoulderStart, collarRim } from './shoulder-assembly';
 import { foldStart, type FoldHistory } from './fold-resume';
@@ -32,6 +31,7 @@ import {
   travelingContactShader,
 } from './pre-fold-support';
 import {
+  excludeWaitingPanels,
   gripSweep,
   restSweep,
   settledContacts,
@@ -42,7 +42,14 @@ import {
   orderedContacts,
   snapshotRange,
 } from './pre-fold-contacts';
-import { closureClearance, sewingPath, stagedStitches, type SewingTack } from './pre-fold-sewing';
+import {
+  closureClearance,
+  sewingPath,
+  stagedStitches,
+  waitingPanels,
+  type SewingHolds,
+  type SewingTack,
+} from './pre-fold-sewing';
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import {
   crossedEdges,
@@ -390,12 +397,12 @@ async function run(
     body?: { vertices?: number[][]; triangles?: number[][] };
     seams?: { operation?: number; pairs: [number, number][] }[];
     panels: { id: string; sourcePieceId?: string; vertexStart: number; vertexCount: number }[];
-    options?: { panelFabrics?: Record<string, { preset?: string }> };
+    options?: SewingHolds & { panelFabrics?: Record<string, { preset?: string }> };
     layerLevels?: Record<string, number>;
-    closures?: readonly (SewingTack & { id?: string })[];
+    closures?: readonly SewingTack[];
     facingTacks?: readonly SewingTack[];
     layerTacks?: readonly SewingTack[];
-    sewingLayers?: readonly SewingLayer[];
+    sewingLayers?: readonly { a: readonly string[]; b: readonly string[] }[];
     ironPresses?: LayerPress[];
     pieceHolds?: Record<string, PieceHold>;
     foldLines?: SceneFoldLine[];
@@ -680,22 +687,6 @@ async function run(
       }
     }
   }
-  // A folded fastening is carried by the turned ply, which only
-  // exists once all the authored turns have been laid out.
-  const beforeCaps = pack.termCount;
-  if (parsed.sewingLayers?.some((layer) => layer.caps?.length)) {
-    pack = coveredCaps(
-      pack,
-      parsed.panels,
-      parsed.sewingLayers,
-      parsed.closures ?? [],
-      (panel) => panelThicknessMm(panel, parsed.options, thicknessMm),
-      layerPressure,
-      SELF_GAP,
-    );
-  }
-  const capCount = pack.termCount - beforeCaps;
-  if (capCount) console.info(`[gpufit] covered fastening contacts: ${capCount}`);
   const measured = files['drape-masses.bin'];
   const eligible =
     speed.enabled &&
@@ -813,6 +804,20 @@ async function run(
     pack.order = contactOrder(pack.order, pack.n);
     pack.colorRanges = [snapshotRange(pack.n), ...pack.colorRanges];
   }
+  const delayed =
+    !resumed && parsed.layerTacks?.some((t) => t.afterOperation !== undefined)
+      ? stagedStitches(pack, parsed.seams ?? [], parsed.layerTacks)
+      : undefined;
+  const staging = delayed
+    ? waitingPanels(
+        pack,
+        parsed.panels,
+        seams,
+        [...tacks, ...(parsed.closures ?? [])],
+        parsed.options,
+        supportStart,
+      )
+    : undefined;
   const shaders = ordered
     ? {
         ...SHADERS,
@@ -829,12 +834,14 @@ async function run(
             : selfcontact,
         ),
       }
-    : SHADERS;
-  if (capCount) shaders.vbd = capSupportShader(shaders.vbd);
+    : staging?.exclude
+      ? { ...SHADERS }
+      : SHADERS;
   for (const group of restGroups) {
     if (group.every((edge) => 'side' in edge))
       shaders.selfcontact = crossingSides(shaders.selfcontact, group, seams);
   }
+  if (staging?.exclude) shaders.selfcontact = excludeWaitingPanels(shaders.selfcontact);
   if (localSearch) shaders.selfcontact = guardedFittingGrid(shaders.selfcontact);
   const parallelGrid = !!(
     profile &&
@@ -863,10 +870,6 @@ async function run(
   if (tips) shaders.vbd = tips.shader;
   const initialShaders =
     resumed && restGroups.length ? { ...shaders, vbd: settledContacts(shaders.vbd) } : shaders;
-  const delayed =
-    !resumed && parsed.layerTacks?.some((t) => t.afterOperation !== undefined)
-      ? stagedStitches(pack, parsed.seams ?? [], parsed.layerTacks)
-      : undefined;
   const surface = gripSurface(pack.indices, pack.masses, parsed.closures, {
     panels: parsed.panels,
     source: parsed.fabric?.sourcePanelVertices,
@@ -908,6 +911,8 @@ async function run(
     },
   });
 
+  for (const { offset, fixed } of staging?.blocks ?? [])
+    device.queue.writeBuffer(solver.positionBuffer, offset, fixed);
   const search = localSearch ? fittingSearch(solver.settings) : undefined;
   if (search) {
     if (resumed) solver.configure(search.settled);
@@ -1367,6 +1372,9 @@ async function run(
     spent.gpu += performance.now() - mark;
     mark = performance.now();
     world = await solver.readWorld();
+    staging?.follow(world, pack.origin, (offset, row) =>
+      device.queue.writeBuffer(solver.positionBuffer, offset, row),
+    );
     spent.read += performance.now() - mark;
     mark = performance.now();
     sent = frame;
@@ -1387,6 +1395,9 @@ async function run(
         2 * sewingContact * Number(solver.settings.relaxation) * stepsPerFrame,
       );
       if (stage) {
+        for (const { id, operation } of staging?.resume(stage.operation, device.queue, solver) ??
+          [])
+          console.info(`[gpufit] released ${id} at operation ${operation}, frame ${frame}`);
         console.info(
           `[gpufit] ${stage.count} layer stitches after operation ${stage.operation} at frame ${frame}, travel ${stage.frames}`,
         );

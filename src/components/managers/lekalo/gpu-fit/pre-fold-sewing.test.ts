@@ -1,7 +1,125 @@
 import { describe, it, expect } from 'vitest';
-import { closureClearance, sewingPath, stagedStitches } from './pre-fold-sewing';
+import { closureClearance, sewingPath, stagedStitches, waitingPanels } from './pre-fold-sewing';
 
 describe('sewing a laid garment', () => {
+  it('carries a staged panel with its moving stitch frame, without stretching or changing the stored layout', () => {
+    const positions = new Float32Array([
+      0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0,
+    ]);
+    const before = positions.slice();
+    const panels = [
+      { id: 'loose', vertexStart: 0, vertexCount: 3 },
+      { id: 'base', vertexStart: 3, vertexCount: 3 },
+    ];
+    const end = (i: number, j: number) => ({
+      vertices: [i, i + 1, i + 2],
+      weights: [0, 1, 2].map((n) => Number(n === j)),
+    });
+    const links = [0, 1, 2].map((k) => ({ a: end(0, k), b: end(3, k), afterOperation: 2 }));
+    const staged = { stagePanelsUntilFirstSeam: ['loose'] };
+    const plan = (options: typeof staged | { holdPanelsUntilFirstSeam: string[] }, tacks = links) =>
+      waitingPanels({ positions, terms: new ArrayBuffer(0) }, panels, [], tacks, options)!;
+    const movement = plan(staged);
+    const origin = [10, 20, 30];
+    const world = new Float64Array([
+      10, 20, 31, 11, 20, 31, 10, 21, 31, 12, 24, 30, 12, 25, 30, 11, 24, 30,
+    ]);
+    const written: number[][] = [];
+    const write = (offset: number, row: Float32Array) => {
+      expect(offset).toBe(0);
+      written.push([...row]);
+    };
+    movement.follow(world, origin, write);
+    const check = (v: ArrayLike<number>, expected: number[]) =>
+      expected.forEach((value, i) => expect(v[i]).toBeCloseTo(value));
+    check(written[0]!, [2, 4, 1, 2, 2, 5, 1, 2, 1, 4, 1, 2]);
+    check(world, [12, 24, 31, 12, 25, 31, 11, 24, 31]);
+    expect(positions).toEqual(before);
+    const queue = {
+      writeBuffer: (_buffer: GPUBuffer, offset: number, row: Float32Array) => write(offset, row),
+    };
+    const free = movement.resume(2, queue as unknown as GPUQueue, {
+      positionBuffer: {} as GPUBuffer,
+      terms: {} as GPUBuffer,
+      configure: () => {},
+    });
+    expect(free).toHaveLength(1);
+    check(written[1]!, [2, 4, 1, 0, 2, 5, 1, 0, 1, 4, 1, 0]);
+    movement.follow(world, origin, write);
+    expect(written).toHaveLength(2);
+    expect(plan({ holdPanelsUntilFirstSeam: ['loose'] }).blocks[0]!.placement).toBeUndefined();
+    expect(plan(staged, [links[0]!, links[0]!, links[1]!]).blocks[0]!.placement).toBeUndefined();
+    positions[3] = 1;
+    expect(plan(staged).blocks[0]!.placement).toBeUndefined();
+  });
+
+  it('only waits for the first stitch on explicitly held or staged panels', () => {
+    const panels = Array.from({ length: 7 }, (_, i) => ({
+      id: 'piece' + i,
+      vertexStart: 3 * i,
+      vertexCount: 3,
+    }));
+    const positions = new Float32Array(4 * 22).subarray(4);
+    positions[12] = 2;
+    positions[4 * 9 + 3] = 1;
+    const terms = new ArrayBuffer(3 * 80);
+    const words = new Uint32Array(terms),
+      values = new Float32Array(terms);
+    for (const [o, a, b] of [
+      [0, 3, 0],
+      [20, 3, 9],
+      [40, 6, 15],
+    ] as const) {
+      words.set([a, b, b + 1, b + 2, 14, 4], o);
+      values[o + 9] = 500;
+    }
+    const pack = { positions, terms };
+    const end = (i: number) => ({ vertices: [i, i + 1, i + 2], weights: [0, 0.5, 0.5] });
+    const stitch = (a: number, b: number, afterOperation?: number) => ({
+      a: end(a),
+      b: end(b),
+      afterOperation,
+    });
+    const links = [
+      stitch(0, 3, 10),
+      stitch(3, 6, 8),
+      stitch(6, 9, 10),
+      stitch(12, 0),
+      stitch(12, 6, 8),
+      stitch(0, 15, 8),
+      stitch(0, 18, 8),
+    ];
+    const seams = [[0, 6]] as const;
+    expect(waitingPanels(pack, panels, seams, links)).toBeUndefined();
+    expect(() =>
+      waitingPanels(pack, panels, seams, links, { stagePanelsUntilFirstSeam: ['missing'] }),
+    ).toThrow('missing');
+    const before = words.slice();
+    const waiting = waitingPanels(pack, panels, seams, links, {
+      stagePanelsUntilFirstSeam: ['piece0', 'piece1', 'piece3', 'piece4'],
+      holdPanelsUntilFirstSeam: ['piece5'],
+    })!;
+    // 0 and 6 have a seam. 12 already has a stitch. 18 is unmarked.
+    expect(waiting.blocks.map((b) => [b.id, b.operation])).toEqual([
+      ['piece1', 8],
+      ['piece3', 10],
+      ['piece5', 8],
+    ]);
+    const [a, b, c] = waiting.blocks;
+    expect(a!.offset).toBe(12 * Float32Array.BYTES_PER_ELEMENT);
+    expect([...a!.fixed]).toEqual([2, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2]);
+    expect([...a!.original]).toEqual([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(b!.original[3]).toBe(1);
+    expect(b!.fixed[3]).toBe(2);
+    expect(c!.fixed[3]).toBe(1);
+    expect([values[9], values[29], values[49]]).toEqual([0, 0, 500]);
+    const writes: number[] = [];
+    waiting.release(8, (field) => writes.push(field.byteOffset));
+    expect([values[9], values[29]]).toEqual([500, 0]);
+    waiting.release(10, (field) => writes.push(field.byteOffset));
+    expect(writes).toEqual([36, 116]);
+    expect(words).toEqual(before);
+  });
   it('only closes explicit stitches after their own supporting seam, in order', () => {
     const terms = new ArrayBuffer(3 * 80);
     const words = new Uint32Array(terms),

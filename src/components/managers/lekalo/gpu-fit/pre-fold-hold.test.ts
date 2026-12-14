@@ -5,6 +5,7 @@ import { ClothSolver, DEFAULT_SETTINGS } from './vendor/cloth-gpu/src/solver.js'
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import vbd from './vendor/cloth-gpu/shaders/vbd.wgsl?raw';
 import {
+  excludeWaitingPanels,
   gripSweep,
   restSweep,
   settledContacts,
@@ -38,6 +39,14 @@ const fold: SceneFoldLine = {
   pressed: false,
 };
 describe('sewing a laid fold', () => {
+  it('excludes only staged faces from grid and exhaustive searches', () => {
+    const changed = excludeWaitingPanels(orderedContacts(search));
+    expect(changed).toContain(
+      'fn is_near(v:u32,w:u32)->bool {\n    if positions[w].w==2.0 {return true;}',
+    );
+    expect(changed.match(/is_near\(v,f.x\)/g)).toHaveLength(2);
+    expect(changed.match(/if positions\[v\].w<=0.5/g)).toHaveLength(2);
+  });
   it('uses a separate slot for the rest gradient and keeps the full energy test', () => {
     const initial = contactPositions(vbd);
     for (const source of [initial, settledContacts(initial)]) {
