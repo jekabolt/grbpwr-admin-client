@@ -71,6 +71,7 @@ import {
   type BodyClearance,
 } from './display-clearance';
 import { prepareSewnDisplay } from './display-seams';
+import { fallenPieceLimitY, fallenPieces, fallenPiecesError } from './fallen-pieces';
 import { displayStitchRanges, prepareStitchFaces, type StitchLighting } from './display-stitches';
 
 export const SHIRT_FITTING_ENGINES = {
@@ -1735,6 +1736,9 @@ export async function playLocalShirtFitting(
 
     let nearestBody: ReturnType<typeof nearestBodyVertex> | undefined;
     let stoppedAtLimit = false;
+    // Cloth wholly below the mannequin's soles touches nothing and only falls. Stop with the
+    // pieces named, instead of spending the step budget on empty frames.
+    let fallLimitY: number | undefined;
     let clearance: BodyClearance | undefined;
     const publish = (
       record: StreamRecord,
@@ -2232,7 +2236,12 @@ export async function playLocalShirtFitting(
               : operation
                 ? `Sewing op. ${operation}`
                 : 'Sewing';
-      publish(record, step, status);
+      const positions = readPositions(record.positions, vertexCount);
+      fallLimitY ??= fallenPieceLimitY(request.body.vertices);
+      const fallen = fallenPieces(positions, request.panels, fallLimitY, activeVertices);
+      if (fallen.length)
+        throw fallenPiecesError(fallen, (id) => fixture.pieceDisplayNames.get(id) ?? id);
+      publish(record, step, status, positions);
     }
     requestSignal.throwIfAborted();
     throw new Error(
