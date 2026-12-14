@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sewingDepth } from './sheet-sewing-layers';
+import { coversEye, sewingDepth } from './sheet-sewing-layers';
 
 function stack(depth: number, outer: number, offset = 0) {
   const panel = (id: string, vertexStart: number) => ({ id, vertexStart, vertexCount: 3 });
@@ -38,4 +38,15 @@ describe('contact at registered openings', () => {
     mesh.vertices[1] = { flat: [1, 0], world: [1, 0, 2.1] };
     expect(sewingDepth(mesh)('a', 'b', false)).toBe(false);
   });
+});
+
+it('checks the individual eye even if part of the strip lies under the cover', () => {
+  const mesh = stack(1, 2, 0.5);
+  const at = { vertices: [0, 1, 2], weights: [0.8, 0.1, 0.1] } as const;
+  expect(sewingDepth(mesh)('a', 'b', false)).toBe(true);
+  expect(coversEye(mesh, 'a', 'b', at)).toBe(true);
+  expect(coversEye(mesh, 'a', 'b', { ...at, weights: [0.1, 0.8, 0.1] })).toBe(false);
+  expect(coversEye(stack(2, 1), 'a', 'b', at)).toBe(false);
+  expect(coversEye(mesh, 'b', 'a', at)).toBe(false);
+  expect(coversEye(mesh, 'a', 'removed', at)).toBe(false);
 });

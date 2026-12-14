@@ -1,3 +1,7 @@
+import { Ray, Vector3 } from 'three';
+import type { FashionCraftAttachment } from './fashioncraft-attachment';
+import { closedHeadSizes } from './sheet-button-support';
+import { coveredRow } from './sheet-covered-row';
 import type { FashionCraftInput } from './fashioncraft-input';
 import { initialFashionCraftPlacements } from './fashioncraft-input';
 import type { ShirtFixture } from './fixture';
@@ -9,7 +13,11 @@ import { samePlacement } from './torso-placement';
 
 type Mesh = Pick<FashionCraftInput, 'vertices' | 'panels' | 'triangles'>;
 type Box = { left: number; right: number; bottom: number; top: number; near: number; far: number };
-type LayerPair = { a: string[]; b: string[] };
+type LayerPair = {
+  a: string[];
+  b: string[];
+  caps?: { id: string; radiusM: number; heightM: number; folded: true; above?: string[] }[];
+};
 
 // Prove a separating depth on the actual mesh at every overlap. A
 // turned corner elsewhere on the panel does not set the order here.
@@ -53,6 +61,30 @@ export function sewingDepth(mesh: Mesh) {
   };
 }
 
+// The fronts start in vertical planes. A layer order for the whole
+// strip doesn't prove that a particular hole is underneath the cover.
+// Test its material point again, including after local remeshing.
+export function coversEye(mesh: Mesh, eye: string, cover: string, at: FashionCraftAttachment) {
+  const has = (id: string) => {
+    const panel = mesh.panels.find((p) => p.id === id);
+    return (v: number) =>
+      !!panel && v >= panel.vertexStart && v < panel.vertexStart + panel.vertexCount;
+  };
+  if (!at.vertices.every(has(eye))) return false;
+  const center = new Vector3();
+  const point = (i: number) => new Vector3().fromArray(mesh.vertices[i]!.world);
+  at.vertices.forEach((v, k) => center.addScaledVector(point(v), at.weights[k]!));
+  const ray = new Ray(center, new Vector3(0, 0, 1));
+  const hit = new Vector3(),
+    onCover = has(cover);
+  return mesh.triangles.some(
+    (t) =>
+      t.every(onCover) &&
+      !!ray.intersectTriangle(point(t[0]), point(t[1]), point(t[2]), false, hit) &&
+      hit.z > center.z,
+  );
+}
+
 // Verify both planes again on the final mesh. A manual move or wrap
 // must never turn a stale guide into a contact against unrelated cloth.
 function turnedPairs(f: ShirtFixture, scene: Mesh, placements: readonly ShirtPlacement[]) {
@@ -86,24 +118,26 @@ function turnedPairs(f: ShirtFixture, scene: Mesh, placements: readonly ShirtPla
 // inside/outside pairs of a registered opening, never a global layer level.
 export function sheetSewingLayers(
   f: ShirtFixture,
-  scene: Mesh,
+  scene: Mesh & {
+    closures?: readonly { id: string; b: FashionCraftAttachment }[];
+  },
   placements: readonly ShirtPlacement[],
 ) {
   const sheets = f.sheetLayers,
     rear = sheets?.rearJunction;
   const manual = turnedPairs(f, scene, placements);
   if (
-    !rear ||
     !sheets ||
     f.panelLayout ||
     f.layerByPiece?.size ||
     f.authoredLayers?.length ||
     f.pieceHolds ||
     f.authoredPins?.length ||
-    f.authoredHems?.size ||
-    !rear.units.size
+    f.authoredHems?.size
   )
     return manual;
+  const row = coveredRow(f, f.authoredFasteners ?? []);
+  if (!row && !rear?.units.size) return manual;
   const defaults = initialFashionCraftPlacements(f);
   if (
     placements.length !== defaults.length ||
@@ -118,22 +152,48 @@ export function sheetSewingLayers(
     return manual;
   const rows = f.seams.filter((s) => !s.foldPly);
   if (
-    rows.length !== rear.seams.length ||
-    rear.seams.some((s) => {
-      const now = rows.find((t) => t.id === s.id);
-      return (
-        !now ||
-        now.direction !== s.direction ||
-        seamChains(s).some((chain, k) => {
-          const current = seamChains(now)[k]!;
-          return chain.length !== current.length || chain.some((side, j) => side !== current[j]);
-        })
-      );
-    })
+    rear &&
+    (rows.length !== rear.seams.length ||
+      rear.seams.some((s) => {
+        const now = rows.find((t) => t.id === s.id);
+        return (
+          !now ||
+          now.direction !== s.direction ||
+          seamChains(s).some((chain, k) => {
+            const current = seamChains(now)[k]!;
+            return chain.length !== current.length || chain.some((side, j) => side !== current[j]);
+          })
+        );
+      }))
   )
     return manual;
   const inside = sewingDepth(scene);
   const pairs: LayerPair[] = manual ?? [];
+  if (row) {
+    for (const [k, id] of row.stack.entries()) {
+      const above = row.stack.slice(k + 1).filter((t) => inside(id, t, false));
+      // Only a closed fastening can support the facing. The closure id
+      // follows the remeshed material point even when its triangle changes.
+      if (id === row.eye && above.includes(row.facing) && scene.closures?.length) {
+        const outer = above.includes(row.cover) && inside(row.facing, row.cover, false);
+        const eyes = new Map(
+          scene.closures
+            .filter((c) => coversEye(scene, row.eye, row.facing, c.b))
+            .map((c) => [c.id, c.b] as const),
+        );
+        const caps = closedHeadSizes(f.authoredFasteners ?? [], new Set(eyes.keys())).map((c) => {
+          const covered = outer && coversEye(scene, row.eye, row.cover, eyes.get(c.id)!);
+          return { ...c, folded: true as const, ...(covered ? { above: [row.cover] } : {}) };
+        });
+        if (caps.length) {
+          pairs.push({ a: [id], b: [row.facing], caps });
+          above.splice(above.indexOf(row.facing), 1);
+        }
+      }
+      if (above.length) pairs.push({ a: [id], b: above });
+    }
+  }
+  if (!rear?.units.size) return pairs.length ? pairs : undefined;
   for (const [back, units] of [
     [true, [...rear.units.values()]],
     [false, rear.sides ?? []],

@@ -112,8 +112,10 @@ export function sheetSplitBridge(f: ShirtFixture, prior: ShirtLayerGuide[]): Bri
       afterSeamId: last.id,
       a: { pieceId: panel.pieceId, points: a.map((p) => toPieceFraction(panel, p)) },
       b: { pieceId: host.pieceId, points: b.map((p) => toPieceFraction(host, p)) },
+      // This panel has no other seam to hold it before the first short end.
       stations: 2,
       fullSpan: true,
+      stageA: true,
     });
   }
   try {

@@ -156,6 +156,13 @@ function capSupport(
     hit = new Vector3();
   const avg = new Vector3(),
     eye = new Vector3();
+  const reference = outward?.lengthSq() ? outward : normal;
+  const toward = new Vector3(),
+    eyeToward = new Vector3();
+  const ray = new Vector3(),
+    temp = new Vector3();
+  let sides = 0,
+    eyeSides = 0;
   const nearby: number[] = [];
   const support = 8 * radius;
   for (const range of surface.ranges) {
@@ -194,7 +201,20 @@ function capSupport(
           }
         }
         const patch = range.patternPieceId === pieceId ? avg : eye;
-        patch.addScaledVector(b.cross(c), weight * winding);
+        // A ray through the centre can meet both sides of one folded
+        // cut. Only then orient its faces consistently before averaging.
+        ray.subVectors(center, a);
+        const u = temp.crossVectors(ray, c).dot(reference);
+        const v = temp.crossVectors(b, ray).dot(reference);
+        const d = b.cross(c).dot(reference);
+        patch.addScaledVector(b, weight * winding);
+        const aligned = patch === avg ? toward : eyeToward;
+        aligned.addScaledVector(b, d < 0 ? -weight : weight);
+        if (d && u * d >= 0 && v * d >= 0 && (d - u - v) * d >= 0) {
+          const side = d * winding < 0 ? 1 : 2;
+          if (patch === avg) sides |= side;
+          else eyeSides |= side;
+        }
         nearby.push(i);
       } else if (
         distance <
@@ -206,6 +226,8 @@ function capSupport(
   }
   // Mirrored cuts can face opposite ways. Align their patches before
   // averaging, then choose the outside from the body or the visible cap.
+  if (sides === 3) avg.copy(toward);
+  if (eyeSides === 3) eye.copy(eyeToward);
   avg.addScaledVector(eye, avg.dot(eye) < 0 ? -1 : 1);
   if (outward && avg.dot(outward) < 0) avg.negate();
   if (avg.lengthSq()) normal.copy(avg).normalize();

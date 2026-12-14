@@ -148,6 +148,53 @@ it('tracks the hole as the fabric moves without hopping onto unrelated cloth', (
   expect(draw(-0.002, 0).standOffM).toBeCloseTo(0.002, 7);
 });
 
+it('keeps the head flat over the two faces of a folded strip in either winding', () => {
+  const size = 0.02;
+  const flat = [-size, -size, size, -size, 0, size];
+  for (const sign of [-1, 1])
+    for (const flip of [false, true])
+      for (const closed of [false, true]) {
+        const xyz: number[] = [],
+          uv: number[] = [];
+        const panel = (height: number) => {
+          for (const turn of [false, true]) {
+            for (const j of flip ? [1, 0, 2] : [0, 1, 2]) {
+              const u = flat[2 * j]!,
+                v = flat[2 * j + 1]!,
+                x = turn ? -u : u;
+              xyz.push(x, v, sign * (height + (turn ? 0.003 + x * 0.12 : 0)));
+              uv.push(1000 * u, 1000 * v);
+            }
+          }
+        };
+        panel(0);
+        panel(0.004);
+        const positionsM = Float32Array.from(xyz);
+        const ranges = ['sewn', 'eye'].map((patternPieceId, i) => ({
+          patternPieceId,
+          triangleOffset: i * 2,
+          triangleCount: 2,
+        }));
+        const pair = { ...pin, b: { ...pin.b, vertices: [6, 7, 8] as const } };
+        const [cap] = fashionCraftButtonMarkers(
+          [pair],
+          positionsM,
+          new Set(closed ? ['pin'] : []),
+          undefined,
+          {
+            positionsM,
+            ranges,
+            patternPositionsMm: Float32Array.from(uv),
+            nearestBody: () => [0, 0, -0.05 * sign],
+          },
+        );
+        expect(cap!.through !== undefined).toBe(closed);
+        expect(sign * cap!.normal[2]).toBeGreaterThan(0.98);
+        expect(cap!.standOffM!).toBeGreaterThanOrEqual(0.0029);
+        expect(cap!.standOffM!).toBeLessThan(0.004);
+      }
+});
+
 it('keeps mirrored panels facing away from the body, even if a layer is hidden', () => {
   const ranges = ['sewn', 'eye'].map((patternPieceId, triangleOffset) => ({
     patternPieceId,

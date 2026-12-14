@@ -1,3 +1,9 @@
+import { PATIMPORT } from 'lib/pattern-import/types';
+import { sideOf } from 'lib/folds/folded';
+import { fromPieceFraction } from './pattern-marks';
+import { coveredRow } from './sheet-covered-row';
+import { sheetFasteners } from './sheet-fasteners';
+import { fastenerPoint } from './fasteners';
 import { pathOf, pointAt } from 'lib/grade-map/geom';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { sameRunLen } from 'lib/seams/resolve';
@@ -506,6 +512,111 @@ function placeSharedFacings(
   }
 }
 
+// Apply only an explicit order for a covered row. Register the fixed
+// side of the folded buttonhole strip, then move the other strip by
+// one rigid transform matching the actual button marks.
+function placeCoveredRow(
+  f: ShirtFixture,
+  planes: Map<string, Plane>,
+  direct: ReadonlySet<string>,
+  links: Link[],
+  sides: readonly [string, string, string][],
+) {
+  const sheets = f.sheetLayers;
+  if (!sheets?.card?.operations.some((op) => op.layerOrder?.length)) return;
+  const fit = {
+    ...f,
+    authoredPatternMarks: f.authoredPatternMarks ?? sheets.folds,
+    layerGuides: f.layerGuides ?? sheets.guides,
+  };
+  const buttons = sheetFasteners(fit);
+  const c = coveredRow(fit, buttons);
+  if (
+    !c ||
+    [c.facing, c.head, c.eye].some((id) => direct.has(id)) ||
+    c.stack.some((id) => {
+      const p = planes.get(id);
+      return !p || p.pose.back || p.pose.mirrored || f.layerByPiece?.has(id);
+    })
+  )
+    return;
+  // A bag caught into the top of the cover must travel with the
+  // cover, otherwise its stitches can spear the button extension.
+  const bag = sides.find(([host]) => host === c.cover);
+  const stack = [...c.stack];
+  if (bag) {
+    const [, wall, inner] = bag;
+    if (
+      [wall, inner].some(
+        (id) =>
+          !planes.has(id) ||
+          planes.get(id)!.pose.back ||
+          stack.includes(id) ||
+          direct.has(id) ||
+          f.layerByPiece?.has(id),
+      )
+    )
+      return;
+    stack.splice(stack.indexOf(c.eye), 0, inner, wall);
+  }
+  const pieces = new Map(f.pieces.map((p) => [p.pieceId, p]));
+  const eye = pieces.get(c.eye),
+    head = pieces.get(c.head);
+  const guide = fit.authoredPatternMarks?.find((m) => m.pieceId === c.eye && m.clothFold?.preFold);
+  if (!eye || !head || !guide?.clothFold || guide.points.length !== 2) return;
+  const [a, b] = guide.points.map((p): [number, number] => {
+    const q = fromPieceFraction(eye, p);
+    return [q.x, q.y];
+  });
+  const register = links.filter(
+    (l) =>
+      l.id === c.eye &&
+      l.peer === c.facing &&
+      sideOf(a!, b!, [
+        eye.sourceCenterMm.x + l.offset.x * 1000,
+        eye.sourceCenterMm.y + l.offset.y * 1000,
+      ]) !== guide.clothFold!.side,
+  );
+  if (register.length !== 1) return;
+  // Anchor the facing on the outer stitching before
+  // registering the folded edge. Moving only the two strips leaves
+  // the cover short of one button edge on an angled seam.
+  const path = fit.layerGuides?.find((g) => g.a.pieceId === c.facing && g.b.pieceId === c.cover);
+  const anchors = path && registeredSurfaceStitches(fit).get(path.id);
+  const join = links.filter((l) => l.id === c.facing && l.peer === c.cover);
+  if (!anchors?.hasCorner || join.length !== 1) return;
+  const outer = planes.get(c.cover)!.pose;
+  const target = align(join[0]!, outer, planes.get(c.facing)!.pose);
+  const hole = align(register[0]!, target, planes.get(c.eye)!.pose);
+  const button = { ...planes.get(c.head)!.pose };
+  const local = (p: Panel, q: ShirtPoint) => ({
+    x: (q.x - p.sourceCenterMm.x) / 1000,
+    y: (q.y - p.sourceCenterMm.y) / 1000,
+  });
+  const rows = buttons.map((pair) => ({
+    u: local(head, fastenerPoint(fit, pair.a)),
+    v: local(eye, fastenerPoint(fit, pair.b)),
+  }));
+  const start = rows[0]!,
+    end = rows.at(-1)!;
+  const angle = (p: ShirtPoint, q: ShirtPoint) => Math.atan2(q.y - p.y, q.x - p.x);
+  button.angle = hole.angle + angle(start.v, end.v) - angle(start.u, end.u);
+  const same = rows.map((r) =>
+    align({ id: c.head, peer: c.eye, offset: r.u, other: r.v, weight: 1 }, hole, button),
+  );
+  if (same.some((p) => Math.hypot(p.x - same[0]!.x, p.y - same[0]!.y) * 1000 > PATIMPORT.snapMm))
+    return;
+  Object.assign(planes.get(c.facing)!.pose, target);
+  Object.assign(planes.get(c.eye)!.pose, hole);
+  Object.assign(planes.get(c.head)!.pose, same[0]);
+  // One extra starting plane per folded component for the return ply.
+  let depth = Math.min(...c.stack.map((id) => planes.get(id)!.index));
+  for (const id of stack) {
+    planes.get(id)!.index = depth;
+    depth += id === c.eye || id === c.head ? 2 : 1;
+  }
+}
+
 // A pair of split openings can meet above a four-panel junction.
 // Keep the front closure in place. If both rear corners reach past
 // their opposite front corners, share each transverse overhang with
@@ -945,6 +1056,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     planes.set(p.pieceId, { pose, w, h, index });
   }
   placeSharedFacings(joining, planes, arrangement.direct);
+  placeCoveredRow(joining, planes, arrangement.direct, links, sides);
   if (separated) staggerPocketPlanes(planes, units);
   for (const ids of sides) balanceOpeningWall(joining, planes, ids);
   const pieces = fixture.pieces.map((p) => {
