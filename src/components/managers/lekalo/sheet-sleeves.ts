@@ -9,6 +9,7 @@ import type { ShirtFixture, ShirtPoint, ShirtSide } from './fixture';
 import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
 import { samePlacement } from './torso-placement';
 import { sleeveSlideM } from './sheet-sleeve-clearance';
+import { startRearCorners } from './sheet-corner-start';
 import type { ShirtPlacement } from './simulation';
 
 type Range = { pieceId: string; vertexOffset: number; vertexCount: number };
@@ -384,5 +385,6 @@ export function placeSheetSleeves(
 }
 
 export function placeSheetGarment(...args: Parameters<typeof placeSheetSleeves>) {
+  startRearCorners(...args);
   return placeSheetSleeves(...args);
 }

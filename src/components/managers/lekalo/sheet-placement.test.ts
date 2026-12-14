@@ -153,7 +153,7 @@ it('leaves an incomplete, ambiguous or manually arranged junction in its existin
     if (kind === 'layers') Object.assign(fixture, { layerByPiece: new Map([['a', 1]]) });
     if (kind === 'unattached') units.get('a')!.pop();
     if (kind === 'overlap') units.get('a')!.push('e');
-    if (kind === 'flipped') Object.assign(seams[0]!, { direction: 'same' });
+    if (kind === 'flipped') seams[0] = { ...seams[0]!, direction: 'same' };
     const before = structuredClone(poses);
     expect(separateBackUnits(fixture, poses, direct, units)).toBe(false);
     expect(poses, kind).toEqual(before);

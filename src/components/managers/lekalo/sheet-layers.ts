@@ -209,6 +209,10 @@ export type SheetLayers = Readonly<{
   folds?: readonly PatternMark[];
   irons?: readonly PatternMark[];
   pocketMounts?: readonly PocketMount[];
+  rearJunction?: {
+    units: ReadonlyMap<string, readonly string[]>;
+    seams: ShirtFixture['seams'];
+  };
   sleeves?: ReadonlyMap<string, { side: 'left' | 'right'; back: boolean; inner: boolean }>;
   fasteners?: readonly ShirtFastener[];
   foldedEdges?: readonly { seamId: string; secondId: string; pieceId: string }[];

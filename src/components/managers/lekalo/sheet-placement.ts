@@ -822,10 +822,13 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
       m.arm ? [[id, { side: m.arm, back: m.back, inner: arrangement.inner.has(id) }] as const] : [],
     ),
   );
+  const rearJunction = separated
+    ? { units, seams: sheetStitches(joining, joining.seams).filter((s) => !s.foldPly) }
+    : undefined;
   return {
     ...fixture,
     pieces,
-    sheetLayers: { ...fixture.sheetLayers, irons, sleeves },
+    sheetLayers: { ...fixture.sheetLayers, irons, sleeves, rearJunction },
     projection: { ...fixture.projection, pieces },
     tableProjection: {
       ...fixture.tableProjection,
