@@ -171,6 +171,19 @@ fn remember_rest(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_in
   );
 }
 
+// Once a quiet drape is disturbed, do not spend a fixed amount
+// of extra energy on every vertex far from the grip. Allow a zero
+// step so unperturbed vertices still leave the search immediately.
+export function gripSweep(source: string) {
+  const ordinary = 'energies[0]<=initial_energy+1e-9';
+  const adaptive = 'energies[0]<=initial_energy+slack';
+  return replaceOnce(
+    restSweep(source),
+    source.includes(adaptive) ? adaptive : ordinary,
+    'energies[0]<=initial_energy',
+  );
+}
+
 export function contactPositions(shader: string) {
   // A temporary grip on two folded plies resists pulling away from
   // its material point. Its partner still enforces the oriented gap.

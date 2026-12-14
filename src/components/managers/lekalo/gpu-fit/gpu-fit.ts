@@ -31,6 +31,7 @@ import {
   travelingContactShader,
 } from './pre-fold-support';
 import {
+  gripSweep,
   restSweep,
   settledContacts,
   crossingSides,
@@ -1642,7 +1643,7 @@ async function run(
           if (remember) {
             remember = false;
             try {
-              await solver.rememberRest(restSweep);
+              await solver.rememberRest(gripSweep);
             } catch (reason) {
               console.warn('[gpufit] continuing with the ordinary grip sweep', reason);
             }

@@ -4,6 +4,7 @@ import { supportCrossings } from './prepare-shirt';
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import vbd from './vendor/cloth-gpu/shaders/vbd.wgsl?raw';
 import {
+  gripSweep,
   restSweep,
   settledContacts,
   crossingSides,
@@ -49,6 +50,15 @@ describe('sewing a laid fold', () => {
       expect(source).not.toContain('remember_rest');
     }
     expect(() => restSweep('')).toThrow('missing contact shader section');
+  });
+  it('does not allow energy growth during a grip with either line search', () => {
+    const source = settledContacts(contactPositions(vbd));
+    for (const shader of [source, source.replace('initial_energy+1e-9', 'initial_energy+slack')]) {
+      const grip = gripSweep(shader);
+      expect(grip).toContain('energies[0]<=initial_energy && energies[0]<1e25');
+      expect(grip).toContain('let load=g-share*r');
+      expect(restSweep(shader)).toContain('energies[0]<=initial_energy+');
+    }
   });
   it('guards only the line search on an unmarked hinge after assembly', () => {
     const initial = contactPositions(vbd);
