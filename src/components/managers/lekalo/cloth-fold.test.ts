@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FOLD_NODE_WELD_MM,
   foldCloth,
   pleatClothFolds,
   resolveFoldAxis,
@@ -238,5 +239,56 @@ describe('cloth fold', () => {
       ),
     ).toEqual(new Set(['120:0', '-75:1']));
     expect(crossed.options?.pinnedVertices).toHaveLength(crossed.vertices.length);
+  });
+
+  it('starts a fold drawn a few microns beside a corner at that corner, not on a sliver', async () => {
+    const { fixture: draft } = await readShirtDraftProject({
+      kind: 'draft',
+      id: '00000000-0000-0000-0000-000000000038',
+      name: 'Fold by a corner',
+      size: 'M',
+    });
+    const outline = [
+      { x: 0, y: 0 },
+      { x: 40, y: -5 },
+      { x: 100, y: 0 },
+      { x: 100, y: 120 },
+      { x: 0, y: 120 },
+    ];
+    const base = applyWorkspacePattern(draft, {
+      removed: [],
+      pieces: [{ id: 'panel', name: 'Panel', outline }],
+    });
+    const piece = base.pieces[0]!;
+    const input = prepareFashionCraftInput(
+      applyShirtDrawnMarks(base, [
+        {
+          id: line.id,
+          pieceId: piece.pieceId,
+          mode: 'line',
+          guideline: true,
+          // 0.01 mm right of the corner at (40, -5), as a fold snapped to it and saved rounded
+          points: [
+            { x: 40.01, y: -5 },
+            { x: 40.01, y: 120 },
+          ].map((point) => toPieceFraction(piece, point)),
+          clothFold: { ...fold, angle: 0 },
+        },
+      ]),
+      initialFashionCraftPlacements(base),
+      { bodyPositionsM: new Float32Array(48), bodyTriangles: new Uint32Array(12) },
+    );
+    expect(input.options?.fabricFoldCreases?.length).toBeGreaterThan(1);
+    const edgeMm = (a: number, b: number) =>
+      1000 *
+      Math.hypot(
+        input.vertices[a]!.flat[0] - input.vertices[b]!.flat[0],
+        input.vertices[a]!.flat[1] - input.vertices[b]!.flat[1],
+      );
+    const shortest = Math.min(
+      ...input.triangles.flatMap(([a, b, c]) => [edgeMm(a, b), edgeMm(b, c), edgeMm(c, a)]),
+    );
+    // the solver cannot move a vertex held by an edge a thousand times shorter than the mesh step
+    expect(shortest).toBeGreaterThan(FOLD_NODE_WELD_MM);
   });
 });

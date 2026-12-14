@@ -403,6 +403,13 @@ export function splitClothEdge(flat: readonly Vertex[], [start, end]: Edge): Edg
   return chain.slice(1).map((right, i) => [chain[i]!, right]);
 }
 
+/**
+ * A fold node this close (mm) to a mesh node takes that node. A fold drawn from a pattern
+ * corner often ends a few microns beside it; a node of its own there leaves an edge a thousand
+ * times shorter than the mesh step, and the cloth solver cannot move it: the piece hangs in the air.
+ */
+export const FOLD_NODE_WELD_MM = 0.5;
+
 /** Recover a constrained mesh with a vertex at every crossing. Existing vertex ids stay stable. */
 export function insertClothCreases(
   flat: Vertex[],
@@ -412,12 +419,19 @@ export function insertClothCreases(
 ) {
   if (!lines.length) return [];
   const local = ({ x, y }: ShirtPoint): Vertex => [x - origin.x, y - origin.y];
-  const nodeAt = (point: Vertex) => {
-    const i = flat.findIndex(([x, y]) => Math.hypot(x - point[0], y - point[1]) < 1e-6);
-    return i < 0 ? flat.push(point) - 1 : i;
+  const nodeAt = (point: Vertex, weld = 1e-6) => {
+    let nearest = -1;
+    let reach = weld;
+    flat.forEach(([x, y], i) => {
+      const gap = Math.hypot(x - point[0], y - point[1]);
+      if (gap < reach) [nearest, reach] = [i, gap];
+    });
+    return nearest < 0 ? flat.push(point) - 1 : nearest;
   };
   const runs = lines.map(({ path }) => {
-    const ids = sampleFoldLine(path).map((point) => nodeAt(local(point)));
+    const ids = sampleFoldLine(path)
+      .map((point) => nodeAt(local(point), FOLD_NODE_WELD_MM))
+      .filter((id, index, all) => index === 0 || id !== all[index - 1]);
     return ids.slice(1).map((end, index): Edge => [ids[index]!, end]);
   });
   const spans = runs.flat();
