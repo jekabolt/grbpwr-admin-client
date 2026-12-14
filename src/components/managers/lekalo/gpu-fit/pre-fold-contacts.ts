@@ -14,6 +14,14 @@ export function sewingContacts(
   closingTerm: number,
   layers: readonly LayerPair[] = [],
 ) {
+  for (const { a, b } of layers) {
+    if (!a?.length || !b?.length) throw Error('missing sewing layer');
+    for (const id of [...a, ...b]) {
+      if (!panels.some((panel) => panel.id === id)) throw Error('missing sewing panel ' + id);
+      if (a.includes(id) && b.includes(id))
+        throw Error('same panel on both sides of sewing layer ' + id);
+    }
+  }
   const groups: Set<string>[] = [];
   for (const line of lines) {
     if (!line.preFold || !line.angle) continue;

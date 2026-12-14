@@ -45,6 +45,7 @@ import { closureClearance, sewingPath, stagedStitches, type SewingTack } from '.
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import {
   crossedEdges,
+  crossedMargins,
   crossedPlies,
   hingeSupports,
   supportCrossings,
@@ -393,6 +394,7 @@ async function run(
     closures?: readonly SewingTack[];
     facingTacks?: readonly SewingTack[];
     layerTacks?: readonly SewingTack[];
+    sewingLayers?: readonly { a: readonly string[]; b: readonly string[] }[];
     ironPresses?: LayerPress[];
     pieceHolds?: Record<string, PieceHold>;
     foldLines?: SceneFoldLine[];
@@ -468,7 +470,8 @@ async function run(
         parsed.fabric ||
         parsed.layerLevels ||
         parsed.ironPresses ||
-        parsed.pieceHolds
+        parsed.pieceHolds ||
+        parsed.sewingLayers
         ? JSON.stringify({
             ...parsed,
             foldLines: undefined,
@@ -476,6 +479,7 @@ async function run(
             layerLevels: undefined,
             ironPresses: undefined,
             pieceHolds: undefined,
+            sewingLayers: undefined,
           })
         : scene,
     );
@@ -727,9 +731,15 @@ async function run(
     console.info(`[gpufit] pre-fold: holding ${grips.length} pairs until seam closure`);
   }
   const preBent = foldLines.some((line) => line.preFold && line.angle > 0);
-  const selfGap = pack.layerPairs?.length || preBent ? SELF_GAP : 0;
+  // Only the assembly knows which separate surfaces start on the
+  // intended side of one another. Keep these contacts while sewing,
+  // even without a multi-panel fold or any temporary fold supports.
+  const sewingLayers = parsed.sewingLayers ?? [];
+  const guarded = sewingLayers.length > 0;
+  const selfGap = pack.layerPairs?.length || preBent || guarded ? SELF_GAP : 0;
   const tacks = [...(parsed.facingTacks ?? []), ...(parsed.layerTacks ?? [])];
-  const ordered = preBent || ((fastenings.length > 0 || tacks.length > 0) && selfGap > 0);
+  const ordered =
+    guarded || preBent || ((fastenings.length > 0 || tacks.length > 0) && selfGap > 0);
   if (ordered && fastenings.length) {
     const n = closureClearance(
       pack.terms,
@@ -760,7 +770,10 @@ async function run(
   // Reserve the extra early contact search for independent layers.
   const stacked = foldLines.filter((l) => l.preFold && l.panels.length > 1 && l.angle);
   const staged = stacked.length > 0 && grips.length > 0 && !warm;
-  const trial = eligible && staged && ordered;
+  const earlyContacts = staged || (guarded && !warm);
+  if (guarded && !warm)
+    console.info(`[gpufit] early layer contacts: ${sewingLayers.length} groups`);
+  const trial = eligible && staged && ordered && !guarded;
   const resumed = trial ? candidate : undefined;
   foldHistory = undefined;
   const restGroups = resumed?.groups.slice() ?? [];
@@ -788,8 +801,14 @@ async function run(
         ...SHADERS,
         vbd: contactPositions(staged && overlaps.length ? travelingContactShader(vbd) : vbd),
         selfcontact: orderedContacts(
-          staged
-            ? sewingContacts(selfcontact, parsed.panels, stacked, preFoldStart + grips.length)
+          earlyContacts
+            ? sewingContacts(
+                selfcontact,
+                parsed.panels,
+                staged ? stacked : [],
+                preFoldStart + grips.length,
+                sewingLayers,
+              )
             : selfcontact,
         ),
       }
@@ -849,12 +868,12 @@ async function run(
       quietLimit: FRAME_LIMIT,
       // cloth against cloth for a shirt with a placket (as the core's stand): 1.5 mm, from when the seams close
       selfGap,
-      ...(contactWidths.length
-        ? {
-            selfExclude: Math.min(...contactWidths),
-            ...(staged || !parsed.seams?.some((s) => s.pairs.length) ? { selfStart: 'now' } : {}),
-          }
+      ...(contactWidths.length ? { selfExclude: Math.min(...contactWidths) } : {}),
+      ...(guarded ||
+      (contactWidths.length && (staged || !parsed.seams?.some((s) => s.pairs.length)))
+        ? { selfStart: 'now' }
         : {}),
+      ...(guarded && !warm ? { selfSewing: true } : {}),
 
       // movement bound of one step (the core's shirt runs): past the pair search the cloth trembles
       contact: sewingContact,
@@ -1043,11 +1062,11 @@ async function run(
     travelOverSeams(pack, supportStart, overlaps, SELF_GAP + thicknessMm! / 1000);
   const gravity = solver.settings.gravity as number[];
   const sliding = solver.settings.selfFriction;
-  if (staged && !resumed) solver.configure({ selfFriction: 0 });
+  if (earlyContacts && !resumed) solver.configure({ selfFriction: 0 });
   // Once the target reaches zero the edges can still be apart. Match
   // watchSeams' physical test on the last readback before removing support.
   const closedEnough = () => {
-    if (!staged || !seams.length) return true;
+    if (!earlyContacts || !seams.length) return true;
     if (sewing && sent < sewing.frames) return false;
     const gaps = seams
       .map(([a, b]) =>
@@ -1086,7 +1105,8 @@ async function run(
       bodyFriction,
       // Once the supports come off, a fresh candidate list must see
       // both sides of the fold at the start of each physical step.
-      ...(staged ? { selfFriction: sliding, selfGrid: 1 } : {}),
+      ...(earlyContacts ? { selfFriction: sliding, selfGrid: 1 } : {}),
+      ...(guarded ? { selfSewing: false } : {}),
       ...search?.settled,
       ...(ordered ? { contact: selfGap / 2 } : {}),
     });
@@ -1183,6 +1203,14 @@ async function run(
           keepContactSides = true;
           console.info(`[gpufit] opposite edges at hinges: ${extra.length}`);
           contacts.push(...extra);
+        }
+      }
+      if (!reach && !drapeMasses && !contacts.length) {
+        const margins = crossedMargins(local, pack.indices, parsed.panels, fastenings);
+        if (margins.length) {
+          keepContactSides = true;
+          console.info(`[gpufit] crossed margin edges: ${margins.length}`);
+          contacts.push(...margins);
         }
       }
       const fresh = contacts.filter((contact) => !supported.has(contact.key));
@@ -1409,7 +1437,7 @@ async function run(
       // If the seams cannot close against provisional supports, a quiet
       // or exhausted held solve is not an assembled garment. Remove the
       // supports and let the normal contact solve use its own rest test.
-      if (staged && !selfOnAt && solver.selfActive) {
+      if (earlyContacts && !selfOnAt && solver.selfActive) {
         finishSewing(frame, true);
         continue;
       }

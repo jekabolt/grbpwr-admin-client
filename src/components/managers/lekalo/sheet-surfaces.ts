@@ -1,3 +1,4 @@
+import { bridgeInPlace } from './sheet-band-bridge';
 import { dist, pathOf, pointAt, project, type Path } from 'lib/grade-map/geom';
 import { PATIMPORT } from 'lib/pattern-import/types';
 import { frameOf, rmsFit, runsOfPiece, runSamples, toUV, type PieceFrame } from 'lib/seams/frame';
@@ -7,8 +8,6 @@ import { SEAMS } from 'lib/seams/types';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import {
   layerGuidePath,
-  maxGarmentGuideStations,
-  maxGuideStations,
   shirtLayerGuideSchema,
   surfaceStitchPoints,
   validateLayerGuides,
@@ -347,9 +346,40 @@ export function surfaceJunction(
   return from ? ([t, b] as [number, number]) : ([a, t] as [number, number]);
 }
 
+const unchanged = (a: ShirtLayerGuide['a'], b: ShirtLayerGuide['a']) =>
+  a.pieceId === b.pieceId &&
+  a.points.length === b.points.length &&
+  a.points.every((p, i) => dist(p, b.points[i]!) <= Number.EPSILON);
+
+// An edit to the pitch alone keeps the anchors of a registered line.
+// Older edited guides without this intent must keep their interior tacks.
+export function preserveGuideEnds(fixture: ShirtFixture, draft: ShirtLayerGuide) {
+  const saved = fixture.layerGuides ?? [];
+  const prior = saved.find((g) => g.id === draft.id);
+  if (
+    !prior ||
+    prior.afterSeamId !== draft.afterSeamId ||
+    !unchanged(prior.a, draft.a) ||
+    !unchanged(prior.b, draft.b) ||
+    !registeredSurfaceStitches(fixture).has(prior.id)
+  )
+    return draft;
+  const guide = {
+    ...draft,
+    a: prior.a,
+    b: prior.b,
+    fullSpan: prior.fullSpan,
+    keepEnds: true as const,
+  };
+  const layerGuides = saved.map((g) => (g.id === guide.id ? guide : g));
+  if (!registeredSurfaceStitches({ ...fixture, layerGuides }).has(guide.id))
+    throw new Error('Adjust the stitch count to include both ends and every turn.');
+  return guide;
+}
+
 // Imported lines can meet on the same panel. Only sew a common end if
 // both parts still share an earlier seam there in the active assembly.
-// A hand-drawn or edited guide keeps its own interior placement tacks.
+// A hand-drawn or reshaped guide keeps its own interior placement tacks.
 export function registeredSurfaceStitches(fixture: ShirtFixture) {
   const found = new Map<string, NonNullable<ReturnType<typeof surfaceStitchPoints>>>();
   const { card, guides } = fixture.sheetLayers ?? {};
@@ -368,10 +398,15 @@ export function registeredSurfaceStitches(fixture: ShirtFixture) {
   for (const op of card.operations)
     for (const key of op.seamKeys ?? [])
       steps.set(key, Math.min(steps.get(key) ?? Infinity, op.operationNumber));
-  const unchanged = (a: ShirtLayerGuide['a'], b: ShirtLayerGuide['a']) =>
-    a.pieceId === b.pieceId &&
-    a.points.length === b.points.length &&
-    a.points.every((p, i) => dist(p, b.points[i]!) <= Number.EPSILON);
+  const insert = bridgeInPlace(fixture);
+  for (const g of insert?.guides ?? []) {
+    const points = surfaceStitchPoints(
+      layerGuidePath(fixture, g.a),
+      layerGuidePath(fixture, g.b),
+      g.stations,
+    );
+    if (points) found.set(g.id, points);
+  }
   const current = new Map(fixture.layerGuides.map((g) => [g.id, g]));
   for (const [key, row] of rows) {
     const step = steps.get(key);
@@ -383,7 +418,7 @@ export function registeredSurfaceStitches(fixture: ShirtFixture) {
       if (
         !base ||
         !guide ||
-        guide.stations !== base.stations ||
+        (guide.stations !== base.stations && !guide.keepEnds) ||
         !unchanged(base.a, guide.a) ||
         !unchanged(base.b, guide.b)
       )
@@ -458,12 +493,7 @@ export function registeredSurfaceStitches(fixture: ShirtFixture) {
 export function sizeSurfaceGuides(fixture: ShirtFixture, guides: ShirtLayerGuide[]) {
   if (!guides.length) return guides;
   const stitches = registeredSurfaceStitches({ ...fixture, layerGuides: guides });
-  const result = guides.map((g) =>
-    stitches.has(g.id) && g.stations < maxGuideStations ? { ...g, stations: g.stations + 1 } : g,
-  );
-  return result.reduce((sum, g) => sum + g.stations, 0) <= maxGarmentGuideStations
-    ? result
-    : guides;
+  return guides.map((g) => (stitches.has(g.id) ? { ...g, stations: g.stations + 1 } : g));
 }
 
 // Match an internal sewing step to a gap in the ordered edge seams.
@@ -523,13 +553,23 @@ export function surfaceStitchPlan(fixture: ShirtFixture) {
   );
   const exact = registeredSurfaceStitches({ ...fixture, layerGuides: [...active.values()] });
   const review = card.seams.filter((r) => r.kind === 'surface' && r.status === 'confirmed');
-  return review
-    .map((row) => {
-      const key = row.seam_key;
-      const steps = card.operations
-        .filter((op) => op.seamKeys?.includes(key))
-        .map((op) => op.operationNumber);
-      const paths = row.side_b.flatMap((_, i) => {
+  const groups = review.map((row) => ({
+    key: row.seam_key,
+    count: row.side_b.length,
+    steps: card.operations
+      .filter((op) => op.seamKeys?.includes(row.seam_key))
+      .map((op) => op.operationNumber),
+  }));
+  for (const op of card.operations)
+    if (op.bridgeTurns)
+      groups.push({
+        key: 'bridge-' + op.operationNumber,
+        count: 2,
+        steps: [op.operationNumber],
+      });
+  return groups
+    .map(({ key, steps, count }) => {
+      const paths = Array.from({ length: count }, (_, i) => i).flatMap((i) => {
         const id = key + '-' + i;
         const guide = active.get(id);
         if (!guide || !guides?.some((g) => g.id === id)) return [];
@@ -558,7 +598,7 @@ export function surfaceStitchPlan(fixture: ShirtFixture) {
         ];
       });
       const unavailable = !!unresolved?.surfaces.includes(key);
-      const missing = unavailable || !paths.length || paths.length !== row.side_b.length;
+      const missing = unavailable || !paths.length || paths.length !== count;
       return { key, steps, paths, missing, unavailable };
     })
     .sort((a, b) => (a.steps[0] ?? Infinity) - (b.steps[0] ?? Infinity));
@@ -695,7 +735,7 @@ export function sheetSurfaceGuides(
           fullSurfaceSpan(fixture, row, piece, part, line, backwards)
             ? { fullSpan: true as const }
             : {}),
-          stations: Math.min(maxGuideStations, Math.max(2, Math.ceil(part.total / 14))),
+          stations: Math.max(2, Math.ceil(part.total / 14)),
         };
       },
     );

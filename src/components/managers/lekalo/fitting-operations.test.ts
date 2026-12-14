@@ -313,13 +313,19 @@ describe('temporarily skipped fitting operations', () => {
       body,
     );
     const earlier = { ...physical, seams: physical.seams.slice(0, 1) };
+    for (const counts of [[23, 22, 22], [67], [...Array(33).fill(2), 3]]) {
+      const many = counts.map((stations, i) => ({ ...guide, id: 'line-' + i, stations }));
+      const prepared = prepareFashionCraftLayerTacks({ ...design, layerGuides: many }, earlier);
+      const total = counts.reduce((sum, n) => sum + n, 0);
+      expect(prepared).toHaveLength(total);
+      expect(new Set(prepared.map((t) => t.id)).size).toBe(total);
+      expect(prepared.at(-1)?.afterOperation).toBe(10);
+    }
     expect(
-      prepareFashionCraftLayerTacks(design, earlier, 64).map(
-        ({ afterOperation }) => afterOperation,
-      ),
+      prepareFashionCraftLayerTacks(design, earlier).map(({ afterOperation }) => afterOperation),
     ).toEqual([10, 10, 10]);
     expect(
-      prepareFashionCraftLayerTacks(design, { ...physical, seams: [] }, 64).every(
+      prepareFashionCraftLayerTacks(design, { ...physical, seams: [] }).every(
         ({ afterOperation }) => afterOperation === undefined,
       ),
     ).toBe(true);

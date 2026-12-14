@@ -14,8 +14,16 @@ const endpoint = z.object({
     .max(256),
 });
 
-export const maxGuideStations = 24;
-export const maxGarmentGuideStations = 64;
+// Probe even a sparse join along its full length. For denser joins use
+// the same resolution as snapping on the paper. Check before allocating
+// arrays since the count may come from an edited project.
+const minimumProbes = 32;
+function guideCapacity(lengthMm: number) {
+  return Number.isFinite(lengthMm)
+    ? Math.max(minimumProbes, 1 + Math.ceil(lengthMm / PATIMPORT.snapMm))
+    : 0;
+}
+const isCount = (n: number) => Number.isSafeInteger(n) && n >= 2;
 
 export const shirtLayerGuideSchema = z
   .object({
@@ -23,9 +31,10 @@ export const shirtLayerGuideSchema = z
     name: z.string().trim().min(1).max(80),
     a: endpoint,
     b: endpoint,
-    stations: z.number().int().min(2).max(maxGuideStations),
+    stations: z.number().refine(isCount),
     afterSeamId: z.string().min(1).optional(),
     fullSpan: z.literal(true).optional(),
+    keepEnds: z.literal(true).optional(),
     holdBacking: z.literal(true).optional(),
     stageA: z.literal(true).optional(),
   })
@@ -47,6 +56,10 @@ export function stationsOnLayerGuide(points: readonly ShirtPoint[], count: numbe
   }
   const total = lengths.at(-1)!;
   if (total < 1) throw new Error('Each guide must be at least one millimetre long.');
+  if (!isCount(count) || count > guideCapacity(total))
+    throw new Error(
+      `Choose a whole number of stitches from 2 up to ${guideCapacity(total)} for this guide.`,
+    );
   return Array.from({ length: count }, (_, station) => {
     const distance = (total * (station + 1)) / (count + 1);
     const i = lengths.findIndex((length) => length >= distance);
@@ -76,8 +89,8 @@ export function surfaceStitchPoints(
   if (
     !a ||
     !b ||
-    !Number.isInteger(count) ||
-    count > maxGuideStations ||
+    !isCount(count) ||
+    count > guideCapacity(Math.min(a.path.total, b.path.total)) ||
     count < a.distances.length ||
     a.distances.length !== b.distances.length
   )
@@ -107,19 +120,27 @@ export function surfaceStitchPoints(
 }
 
 export function validateLayerGuides(fixture: ShirtFixture, guides: readonly ShirtLayerGuide[]) {
-  let stations = 0;
   for (const guide of guides) {
-    stations += guide.stations;
-    if (stations > maxGarmentGuideStations)
-      throw new Error(`Use up to ${maxGarmentGuideStations} guide stitches across the garment.`);
     if (guide.afterSeamId && !fixture.seams.some(({ id }) => id === guide.afterSeamId))
       throw new Error('Choose a sewing operation that is still in Assembly Order.');
+    if (!isCount(guide.stations)) throw new Error('Use at least two stitches on each guide.');
     for (const end of [guide.a, guide.b]) {
       const piece = fixture.pieces.find(({ pieceId }) => pieceId === end.pieceId);
       if (!piece) throw new Error('Choose an existing piece for each guide.');
       const ring = piece.contours[0].vertices.map(({ pointMm }) => pointMm);
       const path = layerGuidePath(fixture, end);
-      const probes = stationsOnLayerGuide(path, Math.max(guide.stations, 32));
+      const { minX, minY, maxX, maxY } = piece.cameraMm;
+      if (
+        path.some(
+          ({ x, y }) =>
+            x < minX - PATIMPORT.snapMm ||
+            x > maxX + PATIMPORT.snapMm ||
+            y < minY - PATIMPORT.snapMm ||
+            y > maxY + PATIMPORT.snapMm,
+        )
+      )
+        throw new Error('Keep each layer guide on its pattern piece.');
+      const probes = stationsOnLayerGuide(path, Math.max(guide.stations, minimumProbes));
       if (probes.some((point) => !inside(point, ring)))
         throw new Error(
           `The guide on ${fixture.pieceDisplayNames.get(piece.pieceId) ?? piece.pieceId} must stay inside the cut edge.`,

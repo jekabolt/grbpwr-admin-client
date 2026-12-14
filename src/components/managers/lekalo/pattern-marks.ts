@@ -83,6 +83,7 @@ export type PatternMark = Readonly<{
   foldGuide?: boolean;
   techCardFoldKey?: string;
   techCardFoldKind?: FoldKind;
+  foldAtSeam?: { seamId: string; side: 'a' | 'b'; toward: 'inside' };
   stitchFinish?: StitchFinish;
   tangentFractions?: readonly (ShirtPoint | null)[];
   incomingTangentFractions?: readonly (ShirtPoint | null)[];
@@ -463,6 +464,7 @@ export function markLabel(
 ) {
   if (mark.stitchMm) return `${mark.stitchFinish?.technique ?? 'Topstitch'} · ${mark.stitchMm} mm`;
   if (mark.mode === 'callout') return mark.text;
+  if (mark.foldAtSeam) return 'Fold inside';
   if (mark.mode === 'pin') {
     if (mark.pinScope === 'piece') return 'Pinned pattern';
     return mark.pinScope ? 'Pinned area' : 'Pin';
@@ -554,6 +556,15 @@ export function readPatternMarks(
           (typeof mark.techCardFoldKey === 'string' && mark.techCardFoldKey.trim().length > 0)) &&
         (mark.techCardFoldKind === undefined ||
           ['inward', 'outward', 'pleat', 'pleat_l', 'pleat_r'].includes(mark.techCardFoldKind)) &&
+        (mark.foldAtSeam === undefined ||
+          (mark.foldGuide &&
+            mark.guideline &&
+            !mark.clothFold &&
+            !mark.iron &&
+            mark.foldAtSeam?.toward === 'inside' &&
+            typeof mark.foldAtSeam.seamId === 'string' &&
+            mark.foldAtSeam.seamId.length > 0 &&
+            ['a', 'b'].includes(mark.foldAtSeam.side))) &&
         (mark.text === undefined || typeof mark.text === 'string') &&
         (mark.guideline === undefined ||
           (mark.mode === 'line' && typeof mark.guideline === 'boolean')) &&

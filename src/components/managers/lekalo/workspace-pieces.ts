@@ -75,7 +75,7 @@ export const workspacePatternSchema = z.object({
   removed: z.array(z.string()),
   boundaryEdits: z.array(boundaryEditSchema).optional(),
   outlineInsertions: z.array(outlineInsertion).max(1024).optional(),
-  layerGuides: z.array(shirtLayerGuideSchema).max(32).optional(),
+  layerGuides: z.array(shirtLayerGuideSchema).optional(),
   symmetryLinks: z
     .array(z.object({ a: z.string().min(1), b: z.string().min(1), sewing: z.boolean() }))
     .max(128)

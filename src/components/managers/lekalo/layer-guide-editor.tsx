@@ -3,6 +3,7 @@ import { Button, Input, Select, Text } from 'ui';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import { inside, ptsAttr } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 import { layerGuidePath, shirtLayerGuideSchema, type ShirtLayerGuide } from './layer-guides';
+import { preserveGuideEnds } from './sheet-surfaces';
 import { toPieceFraction } from './pattern-marks';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 
@@ -60,8 +61,8 @@ export function ShirtLayerGuideEditor({
             holdBacking: holdBacking ? true : undefined,
             stageA: stageA ? true : undefined,
           });
-          if (!parsed.success) throw new Error('Choose two pieces, pick at least two points per guide and use 2 to 24 stitches.');
-          onSave(parsed.data);
+          if (!parsed.success) throw new Error('Choose two pieces, pick at least two points per guide and use at least two stitches.');
+          onSave(preserveGuideEnds(fixture, parsed.data));
           setSaved(parsed.data.name + ' saved');
           setError('');
           clear();
@@ -78,7 +79,7 @@ export function ShirtLayerGuideEditor({
           </label>
           <label className='w-20 text-micro' htmlFor={id + '-stations'}>
             Stitches
-            <Input id={id + '-stations'} name={id + '-stations'} type='number' min={2} max={24} required
+            <Input id={id + '-stations'} name={id + '-stations'} type='number' min={2} step={1} required
               value={stations} onChange={(event: ChangeEvent<HTMLInputElement>) => setStations(event.target.value)} />
           </label>
           <div className='min-w-44 flex-1'>

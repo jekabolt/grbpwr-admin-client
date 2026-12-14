@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ironClearance, syncPressGaps } from './iron-contacts';
 import { supportCrossings } from './prepare-shirt';
+import { ClothSolver, DEFAULT_SETTINGS } from './vendor/cloth-gpu/src/solver.js';
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import vbd from './vendor/cloth-gpu/shaders/vbd.wgsl?raw';
 import {
@@ -127,6 +128,50 @@ describe('sewing a laid fold', () => {
     expect(shader).toContain('v>=8u && v<12u {return 1u;}');
     expect(shader).toContain('v>=12u && v<16u {return 2u;}');
     expect(shader).not.toContain('v>=16u && v<20u');
+  });
+  it('keeps the sewing mask through gravity updates and releases it at closure', () => {
+    const find = {};
+    const writes: number[][] = [];
+    const solver = {
+      settings: { ...DEFAULT_SETTINGS },
+      device: {
+        queue: {
+          writeBuffer(target: object, offset: number, data: ArrayBuffer) {
+            if (target !== find) return;
+            expect(offset).toBe(0);
+            expect(data.byteLength).toBe(64);
+            writes.push(Array.from(new Uint32Array(data, 40, 3)));
+          },
+        },
+      },
+      find,
+      gridCells: 16,
+      gridCap: 128,
+      pack: {},
+      n: 4,
+      alignment: 256,
+      colors: [],
+    };
+    for (const settings of [
+      {},
+      { selfSewing: true },
+      { gravity: [0, 0, 0] },
+      { selfSewing: false },
+    ])
+      ClothSolver.prototype.configure.call(solver, settings);
+    expect(writes).toEqual([
+      [16, 128, 0],
+      [16, 128, 1],
+      [16, 128, 1],
+      [16, 128, 0],
+    ]);
+  });
+  it('requires both sides of every early contact to exist and be distinct', () => {
+    const run = (a: string[], b: string[]) =>
+      sewingContacts(search, [{ ...panel, id: 'a' }], [], 0, [{ a, b }]);
+    expect(() => run([], ['a'])).toThrow('missing sewing layer');
+    expect(() => run(['a'], ['a'])).toThrow('same panel');
+    expect(() => run(['missing'], ['absent'])).toThrow('missing sewing panel missing');
   });
   it('only protects opposite surfaces, including two pairs sharing a panel', () => {
     const pieces = ['a', 'b', 'c', 'd', 'e'].map((id, i) => ({

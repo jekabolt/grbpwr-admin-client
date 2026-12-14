@@ -100,6 +100,7 @@ export type ShirtProjectState = Readonly<{
   /** Original PNG blobs keyed by piece ID. */
   artwork?: ReadonlyMap<string, ShirtArtworkPng>;
   patternMarks?: readonly PatternMark[];
+  seamTurns?: true;
   draftSheets?: readonly DraftSheet[];
   darts?: readonly ShirtDart[];
   elastic?: readonly Elastic[];
@@ -256,7 +257,7 @@ const projectSchema = z.strictObject({
       }),
     )
     .optional(),
-  layerGuides: z.array(shirtLayerGuideSchema).max(32).optional(),
+  layerGuides: z.array(shirtLayerGuideSchema).optional(),
   seams: z.array(
     z.object({
       id: identifier,
@@ -352,6 +353,7 @@ const projectSchema = z.strictObject({
       }),
     )
     .optional(),
+  seamTurns: z.literal(true).optional(),
   patternMarks: z
     .array(
       z.object({
@@ -388,6 +390,13 @@ const projectSchema = z.strictObject({
         foldGuide: z.boolean().optional(),
         techCardFoldKey: identifier.optional(),
         techCardFoldKind: z.enum(['inward', 'outward', 'pleat', 'pleat_l', 'pleat_r']).optional(),
+        foldAtSeam: z
+          .object({
+            seamId: z.string().min(1),
+            side: z.enum(['a', 'b']),
+            toward: z.literal('inside'),
+          })
+          .optional(),
         stitchFinish: stitchFinishSchema.optional(),
         tangentFractions: z.array(point.nullable()).max(256).optional(),
         incomingTangentFractions: z.array(point.nullable()).max(256).optional(),
@@ -585,6 +594,20 @@ export function parseShirtProject(value: unknown): ShirtProjectDocument {
     )
   )
     throw new Error('Missing iron layer.');
+  if (
+    project.patternMarks?.some(
+      (m) =>
+        m.foldAtSeam &&
+        (m.mode !== 'line' ||
+          !m.foldGuide ||
+          !m.guideline ||
+          m.iron ||
+          m.clothFold ||
+          m.points.length < 2 ||
+          !pieceIds.includes(m.pieceId)),
+    )
+  )
+    throw new Error('Invalid fold at seam.');
   if (project.patternMarks) assertProjectPointBindings(project.patternMarks);
   if (project.darts?.some(({ pieceId }) => !pieceIds.includes(pieceId)))
     throw new Error('A dart refers to an unknown piece.');
@@ -910,6 +933,7 @@ export async function makeShirtProjectDownload(
       : undefined,
     placements,
     panelLayout: fixture.panelLayout,
+    seamTurns: fixture.sheetLayers?.folds?.some((m) => m.foldAtSeam) ? true : undefined,
     patternMarks: patternMarks?.length ? patternMarks : undefined,
     draftSheets: draftSheets?.length ? draftSheets : undefined,
     darts: darts?.length ? darts : undefined,

@@ -828,9 +828,21 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   const active = skipped.size
     ? { ...fixture, seams: fixture.seams.filter((s) => !skipped.has(s.id)) }
     : fixture;
-  const joining = returns.size
+  const edges = returns.size
     ? { ...active, seams: active.seams.filter((s) => !returns.has(s.id)) }
     : active;
+  // A split insert follows both facings after they turn. Its two local
+  // tacks cannot determine the mounting of the whole rear assembly.
+  const insert = fixture.sheetLayers.splitBridge;
+  const joining = insert
+    ? {
+        ...edges,
+        sheetLayers: {
+          ...fixture.sheetLayers,
+          guides: fixture.sheetLayers.guides?.filter((g) => !insert.guides.includes(g)),
+        },
+      }
+    : edges;
   const links = connections(joining);
   const arrangement = assemblyMounts(joining, links);
   const poses = mountedPanels(fixture, links, arrangement);
@@ -965,6 +977,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     ? {
         units,
         fronts,
+        sides,
         pocketOffsets: pocketApproaches(units, sides, links, planes, depth(true) + depth(false)),
         seams: sheetStitches(active, active.seams).filter((s) => !s.foldPly),
       }

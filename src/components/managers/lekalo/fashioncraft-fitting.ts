@@ -41,6 +41,7 @@ import type { FashionCraftFinishedScene } from './fashioncraft-finished-back';
 import { withPatternCloth } from './panel-cloth';
 import { applyShirtReferencePose, referenceSleeves, type ShirtReference } from './shirt-reference';
 import { initialFashionCraftPlacements } from './fashioncraft-input';
+import { sheetSewingLayers } from './sheet-sewing-layers';
 import { prepareFashionCraftCollarFacing } from './fashioncraft-collar-facing';
 import { prepareFashionCraftInput, zipperRailRuns, zipperRailSeams } from './fashioncraft-input';
 import type { FashionCraftArtworkFold, FashionCraftLateCloth } from './fashioncraft-finished-back';
@@ -1270,7 +1271,7 @@ export async function playLocalShirtFitting(
     const closedButtons = new Set(closures.map(({ id }) => id));
     // Placement affects where sewing starts. It cannot remove a saved seam.
     const facingTacks = prepareFashionCraftCollarFacing(fixture, request);
-    const layerTacks = prepareFashionCraftLayerTacks(fixture, request, 64);
+    const layerTacks = prepareFashionCraftLayerTacks(fixture, request);
     let scene: FashionCraftFinishedScene = { ...request, closures, facingTacks, layerTacks };
     const heldBacking =
       fixture.layerGuides?.flatMap(({ b, holdBacking }) => (holdBacking ? [b.pieceId] : [])) ?? [];
@@ -1511,6 +1512,8 @@ export async function playLocalShirtFitting(
 
     const fitPayload = {
       ...scene,
+      sewingLayers:
+        options.engine === 'gpu' ? sheetSewingLayers(fixture, scene, placements) : undefined,
       zipperRails: nativeRails.map(({ group, id, operation, pairs }) => ({
         group,
         id,

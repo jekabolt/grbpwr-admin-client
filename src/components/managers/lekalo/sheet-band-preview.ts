@@ -1,3 +1,4 @@
+import { bridgeInPlace } from './sheet-band-bridge';
 import type { Cdt2dPoint } from 'cdt2d';
 import {
   projectCurrentModelDisplayedTriangleBodyInputV1,
@@ -13,6 +14,7 @@ import type { ShirtFixture } from './fixture';
 import type { previewMesh } from './pre-fold-preview';
 import type { ShirtPlacement } from './simulation';
 import { samePlacement } from './torso-placement';
+import { bandTurnEdges } from './sheet-seam-turn';
 
 // Keep the original material chart for picking. The editor applies the
 // rigid placement on top, so convert the prepared world points back to
@@ -20,12 +22,17 @@ import { samePlacement } from './torso-placement';
 export function bandPreviewMesh(
   scene: Pick<FashionCraftInput, 'vertices' | 'panels' | 'triangles'>,
   pose: ShirtPlacement,
+  allowFlat = false,
 ): ReturnType<typeof previewMesh> {
   const panel = scene.panels.find((p) => p.id === pose.pieceId);
   if (!panel) return;
   const { vertexStart: start, vertexCount: count } = panel;
   const vertices = scene.vertices.slice(start, start + count);
-  if (!vertices.length || vertices.every((v) => v.world[2] === vertices[0]!.world[2])) return;
+  if (
+    !vertices.length ||
+    (!allowFlat && vertices.every((v) => v.world[2] === vertices[0]!.world[2]))
+  )
+    return;
   const flat = vertices.map(({ flat: [x, y] }): Cdt2dPoint => [1000 * x, 1000 * y]);
   const { sourceOriginM: o, translationM: t, rotationRowMajor: r } = pose;
   const placed = vertices.map(({ world }) => {
@@ -75,12 +82,22 @@ export function previewSheetBands(
   meshes: Map<string, ReturnType<typeof previewMesh>>,
 ) {
   const sheets = fixture.sheetLayers;
-  const marked = sheets?.card?.seams.filter((s) => s.turnUnderAt);
-  if (!body || marked?.length !== 2 || !sheets?.stackedEdges?.length) return;
-  const ids = sheets.stackedEdges
-    .filter((s) => marked.some((r) => r.seam_key === s.seamId))
-    .flatMap((pair) => [pair.upper, pair.lower]);
-  if (ids.length !== 4 || ids.some((id) => meshes.has(id))) return;
+  const marked = bandTurnEdges(fixture);
+  if (!body) return;
+  const manual = fixture.authoredPatternMarks?.filter((m) => m.foldAtSeam) ?? [];
+  const bands =
+    marked?.length === 2
+      ? sheets?.stackedEdges
+          ?.filter((s) => marked.some((r) => r.seam_key === s.seamId))
+          .flatMap((pair) => [pair.upper, pair.lower]) ?? []
+      : [];
+  const ids = [...new Set([...bands, ...manual.map((m) => m.pieceId)])].filter(
+    (id) => !meshes.has(id),
+  );
+  if (!ids.length) return;
+  const insert = bridgeInPlace(fixture);
+  if (insert && !ids.includes(insert.pieceId) && !meshes.has(insert.pieceId))
+    ids.push(insert.pieceId);
   const defaults = initialFashionCraftPlacements(fixture);
   if (
     poses.some(
@@ -100,11 +117,11 @@ export function previewSheetBands(
     const scene = prepareFashionCraftInput(unfoldShirtForFitting(fixture), poses, form, {
       onSewingLine: true,
     });
-    const panels = poses
-      .filter((p) => ids.includes(p.pieceId))
-      .map((p) => [p.pieceId, bandPreviewMesh(scene, p)] as const);
-    if (panels.length !== ids.length || panels.some(([, panel]) => !panel)) return;
-    for (const [id, panel] of panels) meshes.set(id, panel);
+    for (const pose of poses)
+      if (ids.includes(pose.pieceId)) {
+        const mesh = bandPreviewMesh(scene, pose, !bands.includes(pose.pieceId));
+        if (mesh) meshes.set(pose.pieceId, mesh);
+      }
   } catch {
     // The full fitting reports construction errors when the user presses Play.
   }

@@ -464,6 +464,7 @@ import {
 } from './pom-annotations';
 import { assemblyInspections, inspectAssembly } from './assembly-inspection';
 import { AssemblyInspectionPanel } from './assembly-inspection-panel';
+import { FoldSeamControl } from './sheet-seam-turn-control';
 import {
   bindPomPath,
   indexPomSurface,
@@ -6090,7 +6091,10 @@ function ShirtWorkbench({
     items: fixture.seams.map((operation, index) => ({
       index,
       operationNumber: operation.operationNumber,
-      title: operation.name + (skippedSeams.has(operation.id) ? ' · Skipped' : ''),
+      title:
+        operation.name +
+        (patternMarks.some((m) => m.foldAtSeam?.seamId === operation.id) ? ' · Fold inside' : '') +
+        (skippedSeams.has(operation.id) ? ' · Skipped' : ''),
       work: 'Sew',
       typeLabel: operation.finish
         ? seamFinishPresets[operation.finish.kind].label
@@ -9364,6 +9368,7 @@ function ShirtWorkbench({
       }
     }
     const neededForFit = (mark: PatternMark) =>
+      mark.foldAtSeam ||
       mark.clothFold ||
       mark.iron ||
       mark.meshMm ||
@@ -12335,6 +12340,7 @@ function ShirtWorkbench({
           [shirtPieceStorageKey(replacement), edits],
           [shirtSeamStorageKey(replacement), archive.editable.seams],
           [patternMarksKey(replacement), snapshot.patternMarks ?? []],
+          [patternMarksKey(replacement) + ':seam-turns', snapshot.seamTurns ?? false],
           [skippedSeamIdsKey(imported), snapshot.skippedSeamIds ?? []],
           [fastenersKey(replacement), snapshot.fasteners ?? []],
           [storageKey(replacement), snapshot.placements],
@@ -17661,6 +17667,13 @@ function ShirtWorkbench({
                       {seam.finish ? 'Edit seam finish' : 'Set seam finish'}
                     </Button>
                   </section>
+                  <FoldSeamControl
+                    fixture={fixture}
+                    seam={seam}
+                    marks={patternMarks}
+                    disabled={running || importing || seamSkipped || Boolean(pendingZipOpening)}
+                    onChange={writePatternMarks}
+                  />
                   {!finishing && (allowancePressAvailable || seam.allowancePress) && (
                     <AllowancePressControl
                       value={seam.allowancePress}

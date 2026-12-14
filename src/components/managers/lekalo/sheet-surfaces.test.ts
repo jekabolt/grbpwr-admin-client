@@ -7,6 +7,7 @@ import {
   type ShirtLayerGuide,
 } from './layer-guides';
 import {
+  preserveGuideEnds,
   orderSurfaceGuides,
   registeredOpenMark,
   registeredSurfaceStitches,
@@ -129,6 +130,22 @@ describe('surface stitches', () => {
     expect(surfaceStitchPoints(a, [p(0), p(5), p(5, 8)], 6)).toBeUndefined();
   });
 
+  it('keeps the ends of long joins and validates the pitch before allocating samples', () => {
+    const guides = [
+      { ...first, stations: 24 },
+      { ...next, stations: 66 },
+    ];
+    const imported = sizeSurfaceGuides(sample({ guides }), guides);
+    expect(imported.map((g) => g.stations)).toEqual([25, 67]);
+    const joins = registeredSurfaceStitches(sample({ guides: imported }));
+    expect(joins.get(next.id)?.a).toHaveLength(67);
+    expect(joins.get(first.id)?.b.at(-1)).toEqual(joins.get(next.id)?.b[0]);
+    expect(stationsOnLayerGuide([p(0), p(400)], 128)).toHaveLength(128);
+    expect(() => stationsOnLayerGuide([p(0), p(4)], 1e9)).toThrow(/stitches/);
+    expect(surfaceStitchPoints([p(0), p(4)], [p(0), p(4)], 1e9)).toBeUndefined();
+    expect(shirtLayerGuideSchema.safeParse({ ...first, stations: 2.5 }).success).toBe(false);
+  });
+
   it('requires an unambiguous turn for a single imported row', () => {
     const a = end('p', p(0), p(0.2), p(0.2, 0.4));
     const b = end('body', p(0, 0.2), p(0.2, 0.2), p(0.2, 0.6));
@@ -148,6 +165,12 @@ describe('surface stitches', () => {
     ).toEqual([0, 12.5, 25, 37.5, 50]);
     const current = (g: ShirtLayerGuide) => registeredSurfaceStitches({ ...f, layerGuides: [g] });
     expect(current(first).size).toBe(0);
+    const updated = preserveGuideEnds(f, { ...first, stations: 67 });
+    expect(current(updated).get(guide.id)?.a).toHaveLength(67);
+    expect(current(updated).get(guide.id)?.a.at(-1)).toEqual(p(50));
+    expect(
+      preserveGuideEnds(f, { ...first, stations: 67, b: end('body', p(0.1), p(0.4)) }).keepEnds,
+    ).toBeUndefined();
     expect(current({ ...guide, stations: guide.stations + 1 }).size).toBe(0);
     expect(current({ ...guide, b: end('body', p(0, 0.2), p(0.5, 0.2)) }).size).toBe(0);
     expect(
@@ -242,7 +265,7 @@ describe('surface stitches', () => {
     expect(first.afterSeamId).toBeUndefined();
   });
 
-  it('keeps the import pitch only within the original garment budget', () => {
+  it('keeps both ends and the same pitch when other lines take the total past 64', () => {
     const f = sample();
     expect(sizeSurfaceGuides(f, [first, next]).map((g) => g.stations)).toEqual([6, 6]);
     const full = [
@@ -250,7 +273,7 @@ describe('surface stitches', () => {
       next,
       ...[2, 3, 4].map((i) => ({ ...first, id: 'other-' + i, stations: 18 })),
     ];
-    expect(sizeSurfaceGuides(f, full)).toBe(full);
+    expect(sizeSurfaceGuides(f, full).map((g) => g.stations)).toEqual([6, 6, 18, 18, 18]);
     expect(first.stations).toBe(5);
   });
 });

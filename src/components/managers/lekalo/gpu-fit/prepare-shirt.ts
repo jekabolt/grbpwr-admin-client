@@ -88,6 +88,28 @@ export function crossedPlies(
   );
 }
 
+// A fastening can turn the free margin through its own panel. In
+// that case there is no prescribed layer order. Only separate actual
+// intersections with an interior edge pair on opposite support planes.
+export function crossedMargins(
+  positions: Float32Array,
+  indices: Uint32Array,
+  panels: readonly PanelRange[],
+  closures: readonly Fastening[],
+) {
+  const ids = new Set(closures.flatMap(({ button, hole }) => [button, hole]));
+  return surfaceCrossings(
+    positions,
+    indices,
+    panels,
+    [],
+    Array.from(ids, (id) => [id, id]),
+    0,
+    undefined,
+    true,
+  );
+}
+
 function surfaceCrossings(
   positions: Float32Array,
   indices: Uint32Array,
@@ -96,6 +118,7 @@ function surfaceCrossings(
   pairs: readonly [string, string][],
   reach: number,
   linked?: ReadonlyMap<number, ReadonlySet<number>>,
+  self = false,
 ) {
   const edges = new Map<string, Crossing>();
   const points = new Map<string, Crossing>();
@@ -147,10 +170,57 @@ function surfaceCrossings(
       return [{ depth, contact: { key, outerVertex, lowerTriangle, side } }];
     });
   };
+  // Shortest separating translation supported by a pair of line
+  // segments. Reject vertex contacts and axes that would leave the
+  // opposite corner on the wrong side of either support plane.
+  const separate = (a: Face, b: Face) => {
+    let best: Crossing | undefined,
+      depth = Infinity;
+    for (const [i, j] of ends(a))
+      for (const [k, l] of ends(b)) {
+        const p = point(i),
+          q = point(k),
+          e = point(j).sub(p),
+          f = point(l).sub(q);
+        const axis = e.clone().cross(f);
+        const den = axis.lengthSq();
+        if (!den) continue;
+        const d = q.clone().sub(p);
+        const u = d.clone().cross(f).dot(axis) / den;
+        const v = d.clone().cross(e).dot(axis) / den;
+        if (!(u > 0 && u < 1 && v > 0 && v < 1)) continue;
+        const distance = d.dot(axis.normalize());
+        if (!distance || Math.abs(distance) >= depth) continue;
+        axis.multiplyScalar(Math.sign(distance));
+        const r = point(a.ids.find((t) => t !== i && t !== j)!);
+        const s = point(b.ids.find((t) => t !== k && t !== l)!);
+        if (r.sub(p).dot(axis) < 0 || s.sub(q).dot(axis) > 0) continue;
+        depth = Math.abs(distance);
+        const key = 'margin/' + [i, j, k, l].sort((x, y) => x - y).join('/');
+        best = { key, outerVertex: i, lowerTriangle: [j, k, l], direction: axis };
+      }
+    return best;
+  };
   for (const [firstId, secondId] of pairs) {
     const a = panels.find((p) => p.id === firstId),
       b = panels.find((p) => p.id === secondId);
     if (!a || !b) continue;
+    if (self) {
+      const faces = surface(a);
+      for (let i = 0; i < faces.length; i++) {
+        const left = faces[i]!;
+        for (let j = i + 1; j < faces.length; j++) {
+          const right = faces[j]!;
+          if (right.box.min.y > left.box.max.y) break;
+          if (!left.box.intersectsBox(right.box) || left.ids.some((v) => right.ids.includes(v)))
+            continue;
+          if (!crossesFace(left, right) && !crossesFace(right, left)) continue;
+          const support = separate(left, right);
+          if (support) edges.set(support.key, support);
+        }
+      }
+      continue;
+    }
     const side = (u: PanelRange, v: PanelRange) =>
       layers.find((l) => on(u, l.outerVertex) && on(v, l.lowerTriangle[0]!))?.side;
     const ab = side(a, b),

@@ -358,7 +358,7 @@ export class ClothSolver {
     );
     this.candidates = empty('self candidates', n * SELF_CANDIDATES * 4, S);
     this.selfAge = 0;
-    this.find = empty('self find', 48, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    this.find = empty('self find', 64, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const findLayout = device.createBindGroupLayout({
       label: 'self contact',
       entries: [
@@ -537,7 +537,7 @@ export class ClothSolver {
     new Uint32Array(body, 76, 1)[0] = this.selfActive ? this.selfBase : 0; // self contact
     new Float32Array(body, 80, 2).set([this.settings.strainLimit, this.settings.strainStiffness]); // stretch limit (ours)
     new Float32Array(body, 88, 1)[0] = this.settings.edgeContact ? 1 : 0;
-    const find = new ArrayBuffer(48);
+    const find = new ArrayBuffer(64);
     new Uint32Array(find, 0, 4).set([
       this.n,
       this.selfTriangles,
@@ -552,7 +552,13 @@ export class ClothSolver {
       this.settings.selfCell || 2.5 * (this.settings.selfReach || 2 * this.settings.selfQuery),
       this.settings.selfReach || 2 * this.settings.selfQuery,
     ]);
-    new Uint32Array(find, 40, 2).set([this.gridCells, this.gridCap]);
+    // Optional sewing shader reads a thirteenth word. Its uniform
+    // remains aligned to a full vec4 when using the ordinary shader.
+    new Uint32Array(find, 40, 3).set([
+      this.gridCells,
+      this.gridCap,
+      this.settings.selfSewing ? 1 : 0,
+    ]);
     this.selfAge = 0; // rebuild the grid at the next step
     this.device.queue.writeBuffer(this.find, 0, find);
     new Uint32Array(body, 48, 1)[0] =

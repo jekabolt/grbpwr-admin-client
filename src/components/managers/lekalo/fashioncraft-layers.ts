@@ -38,11 +38,7 @@ export function boundarySupport(
   return hit;
 }
 
-export function prepareFashionCraftLayerTacks(
-  fixture: ShirtFixture,
-  input: FashionCraftInput,
-  limit: number,
-) {
+export function prepareFashionCraftLayerTacks(fixture: ShirtFixture, input: FashionCraftInput) {
   const tacks: {
     id: string;
     afterOperation?: number;
@@ -105,7 +101,6 @@ export function prepareFashionCraftLayerTacks(
       const stride = Math.max(1, Math.ceil(samples.length / 8));
       for (const [i, { x, y }] of samples.entries()) {
         if (i % stride !== 0) continue;
-        if (tacks.length >= limit) return tacks;
         try {
           tacks.push({
             id: 'layer-' + tacks.length,

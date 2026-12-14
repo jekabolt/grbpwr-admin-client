@@ -1,3 +1,4 @@
+import { sheetSplitBridge } from './sheet-band-bridge';
 import { finishSheetEdges } from './sheet-band-joins';
 import { reverses } from 'lib/seams/frame';
 import { sameRunLen } from 'lib/seams/resolve';
@@ -22,6 +23,7 @@ import {
 import { pathOf } from 'lib/grade-map/geom';
 import { layerGuidePath } from './layer-guides';
 import { sheetFolds } from './sheet-folds';
+import { importedSeamTurns } from './sheet-seam-turn';
 import { walkSheetSeams, type RunEnds } from './sheet-walk';
 import { sheetStacks } from './sheet-press';
 import { assemblyMounts } from './sheet-units';
@@ -375,11 +377,16 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     seams: closed,
     sheetLayers: { ...sheets, guides: surface.guides },
   };
+  const splitBridge = sheetSplitBridge(assembled, surface.guides);
   const sized = sizeSurfaceGuides(assembled, surface.guides);
-  const guides = orderSurfaceGuides(
+  const ordered = orderSurfaceGuides(
     { ...assembled, sheetLayers: { ...sheets, guides: sized } },
     sized,
   );
+  const guides = splitBridge ? [...ordered, ...splitBridge.guides] : ordered;
+  const absent = card.operations
+    .filter((op) => op.bridgeTurns && !splitBridge)
+    .map((op) => 'bridge-' + op.operationNumber);
   return {
     ...fixture,
     seams: assembled.seams,
@@ -387,7 +394,11 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       ...sheets,
       notchPlans: sheetNotchPlans(assembled),
       guides,
-      folds: folds.marks,
+      splitBridge,
+      folds: [
+        ...folds.marks,
+        ...importedSeamTurns({ ...assembled, sheetLayers: { ...sheets, stackedEdges } }),
+      ],
       verified: runs.verified,
       edgeSections,
       foldedEdges,
@@ -395,7 +406,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       finishing,
       pocketMounts,
       unresolved: {
-        surfaces: surface.unresolved,
+        surfaces: [...surface.unresolved, ...absent],
         skipped,
         stale: runs.stale.map((r) => r.seam.seamKey),
         missing: runs.orphan.map((r) => r.seam.seamKey),

@@ -6,6 +6,7 @@ import {
   contactPressure,
   prepareShirt,
   crossedEdges,
+  crossedMargins,
   crossedPlies,
   hingeSupports,
   supportCrossings,
@@ -201,6 +202,34 @@ it('separates pierced edges only with a known closure order and a surface crossi
   expect(new Float32Array(added.terms)[start + 8]).toBeCloseTo(0.001, 7);
   for (const i of [0, 1, 2]) positions[4 * i + 2] = 1;
   expect(find()).toEqual([]);
+});
+
+it('separates crossed edges on the same fastened panel without assigning a layer order', () => {
+  const panel = [{ id: 'one', vertexStart: 0, vertexCount: 6 }];
+  const positions = new Float32Array([
+    -1, 0, 0.1, 0, 1, 0, 0.1, 0, 0, 0, -1, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0,
+  ]);
+  const indices = Uint32Array.of(0, 1, 2, 3, 4, 5);
+  const hits = () => crossedMargins(positions, indices, panel, fastenings);
+  expect(crossedMargins(positions, indices, panel, [])).toEqual([]);
+  expect(crossedMargins(positions, indices, panels, fastenings)).toEqual([]);
+  expect(hits()).toHaveLength(1);
+  const contact = hits()[0]!;
+  if (!('direction' in contact)) throw Error('Expected separating axis');
+  expect([contact.outerVertex, ...contact.lowerTriangle].sort()).toEqual([0, 1, 3, 4]);
+  expect(contact.direction.z).toBe(contact.outerVertex < 3 ? -1 : 1);
+  // Swapping the input faces, their winding, or the fastening
+  // multiplicity cannot change the side preserved by the solver.
+  const reverse = crossedMargins(positions, indices.reverse(), panel, [
+    ...fastenings,
+    ...fastenings,
+  ]);
+  expect(reverse).toEqual([contact]);
+  indices.set([0, 1, 2, 0, 4, 5]);
+  expect(hits()).toEqual([]);
+  indices.set([0, 1, 2, 3, 4, 5]);
+  positions[2] = positions[6] = -0.1;
+  expect(hits()).toEqual([]);
 });
 
 it('separates ordered sewn plies only away from their common stitches', () => {

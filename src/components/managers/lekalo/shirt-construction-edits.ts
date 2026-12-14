@@ -35,7 +35,20 @@ export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample 
           ({ clothFold }) => clothFold?.beforeSewing && clothFold.preFold,
         )
       : [];
-  const marks = readPatternMarks(fixture, sample ? assembly.patternMarks : initial);
+  let marks = readPatternMarks(fixture, sample ? assembly.patternMarks : initial);
+  // Before seam turns were editable the card provided them implicitly.
+  // Migrate once. A later removal, including an empty list, is intentional.
+  const turns = fixture.sheetLayers?.folds?.filter((m) => m.foldAtSeam);
+  if (turns?.length) {
+    const key = patternMarksKey(fixture);
+    if (localStorage.getItem(key + ':seam-turns') !== 'true') {
+      if (marks.length && !marks.some((m) => m.foldAtSeam) && marks.some((m) => m.iron)) {
+        marks = [...marks, ...turns];
+        localStorage.setItem(key, JSON.stringify(marks));
+      }
+      localStorage.setItem(key + ':seam-turns', 'true');
+    }
+  }
   const seams = readShirtCustomSeams(fixture);
   const edits = { marks, seams };
   if (fixture.sha256 !== draftMWorkspaceSha256) return edits;

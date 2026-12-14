@@ -133,6 +133,7 @@ export const cardSchema = z.object({
       inputKeys: z.array(z.string()).optional(),
       outputUnitKey: z.string().optional(),
       pressAction: z.string().optional(),
+      bridgeTurns: z.tuple([z.string().min(1), z.string().min(1)]).optional(),
       elastic: z
         .object({
           pieceLineKey: z.string(),
@@ -234,6 +235,7 @@ export type SheetLayers = Readonly<{
   pocketMounts?: readonly PocketMount[];
   rearJunction?: {
     units: ReadonlyMap<string, readonly string[]>;
+    sides?: readonly (readonly [string, string, string])[];
     fronts: readonly FrontCorner[];
     pocketOffsets?: ReadonlyMap<string, ShirtPoint>;
     seams: ShirtFixture['seams'];
@@ -241,6 +243,14 @@ export type SheetLayers = Readonly<{
   sleeves?: ReadonlyMap<string, { side: 'left' | 'right'; back: boolean; inner: boolean }>;
   fasteners?: readonly ShirtFastener[];
   foldedEdges?: readonly { seamId: string; secondId: string; pieceId: string }[];
+  splitBridge?: {
+    key: string;
+    pieceId: string;
+    cx: number;
+    cy: number;
+    depth: number;
+    guides: ShirtLayerGuide[];
+  };
   finishing?: ReadonlySet<string>;
   stackedEdges?: readonly { seamId: string; upper: string; lower: string; pressed: boolean }[];
   unresolved?: {

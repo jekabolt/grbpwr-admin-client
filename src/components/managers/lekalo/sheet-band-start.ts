@@ -1,3 +1,4 @@
+import { bridgeInPlace } from './sheet-band-bridge';
 import { pathOf, pointAt, project, type Path } from 'lib/grade-map/geom';
 import { PATIMPORT } from 'lib/pattern-import/types';
 import type { ShirtFixture, ShirtPoint } from './fixture';
@@ -5,6 +6,8 @@ import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
 import { seamChains } from './seam-chain';
 import type { ShirtPlacement } from './simulation';
 import { samePlacement } from './torso-placement';
+import { bandTurnEdges } from './sheet-seam-turn';
+import { laySeamTurns } from './sheet-seam-turn-start';
 
 type Range = { pieceId: string; vertexOffset: number; vertexCount: number };
 type Face = readonly [number, number, number];
@@ -36,13 +39,13 @@ function develop(
   world: Float32Array,
 ) {
   const sheets = f.sheetLayers!;
-  const turns = sheets.card?.seams.filter((row) => row.turnUnderAt);
+  const turns = bandTurnEdges(f);
   if (turns?.length !== 2) return;
   const byId = new Map(ranges.map((r) => [r.pieceId, r]));
   const bands = new Set<string>(),
     hosts = new Set<string>(),
     presses = new Set<string>();
-  const halves: { hand: number; points: Station[] }[] = [];
+  const halves: { hand: number; points: Station[]; enabled: boolean; press: string }[] = [];
   for (const row of turns) {
     if (row.stale || row.review || row.status !== 'confirmed') return;
     const stack = sheets.stackedEdges?.find((r) => r.seamId === row.seam_key);
@@ -139,7 +142,21 @@ function develop(
       point.u = u;
       point.h = h;
     }
-    halves.push({ hand, points });
+    const implicit =
+      sheets.card?.seams.some((r) => r.turnUnderAt === edge.id) &&
+      (!sheets.folds?.some((m) => m.foldAtSeam?.seamId === edge.id) || !f.authoredPatternMarks);
+    const enabled =
+      !!implicit ||
+      [upper, lower].every((id) =>
+        f.authoredPatternMarks?.some(
+          (m) =>
+            m.pieceId === id &&
+            m.foldAtSeam?.seamId === edge.id &&
+            m.foldAtSeam.side === (band === a ? 'a' : 'b') &&
+            m.foldAtSeam.toward === 'inside',
+        ),
+      );
+    halves.push({ hand, points, enabled, press: 'press-' + stack.seamId });
   }
   if (halves[0]!.hand * halves[1]!.hand !== -1 || [...hosts].some((id) => bands.has(id))) return;
   return { bands, hosts, halves, presses };
@@ -201,11 +218,12 @@ export function turnSheetBands(
   world: Float32Array,
   faces: readonly Face[],
 ) {
+  laySeamTurns(f, placements, defaults, ranges, flat, world);
   const keep = f.layerPresses,
     rear = f.sheetLayers?.rearJunction;
   if (
     !rear ||
-    !f.sheetLayers?.card?.seams.some((s) => s.turnUnderAt) ||
+    !bandTurnEdges(f).length ||
     f.panelLayout ||
     f.layerByPiece?.size ||
     f.pieceHolds ||
@@ -264,7 +282,8 @@ export function turnSheetBands(
         return keep;
     }
   }
-  if (f.authoredPatternMarks?.some((m) => bands.has(m.pieceId) && !m.iron)) return keep;
+  if (f.authoredPatternMarks?.some((m) => bands.has(m.pieceId) && !m.iron && !m.foldAtSeam))
+    return keep;
   let seamHeight = -Infinity,
     width = 0,
     depth = 0,
@@ -290,6 +309,13 @@ export function turnSheetBands(
   let front = Infinity,
     back = -Infinity;
   const touched = new Set(halves.flatMap((half) => half.points.map((p) => p.i)));
+  const insert = halves.every((h) => h.enabled) ? bridgeInPlace(f) : undefined;
+  const panel = insert && ranges.find((r) => r.pieceId === insert.pieceId);
+  if (panel && insert) {
+    if (bands.has(panel.pieceId) || hosts.has(panel.pieceId)) return keep;
+    for (let i = panel.vertexOffset; i < panel.vertexOffset + panel.vertexCount; i++)
+      touched.add(i);
+  }
   for (const face of faces) {
     if (
       touched.has(face[0]) ||
@@ -344,6 +370,19 @@ export function turnSheetBands(
       next[4 * i + 1] = top - h;
       next[4 * i + 2] = center + p.z;
     }
+  // The added strip sits one ply nearer the body behind the split.
+  // Leave the short ends to the same surface stitches shown on the table.
+  const innermost = panel ? 2 * inset : inset;
+  if (panel && insert)
+    for (let i = panel.vertexOffset; i < panel.vertexOffset + panel.vertexCount; i++) {
+      const across = (insert.cx - flat[2 * i]!) / 1000;
+      const h = (flat[2 * i + 1]! - insert.cy + insert.depth / 2) / 1000;
+      if (h < 0 || h > depth + gap) return keep;
+      const p = bandSection(Math.abs(across), radius, straight, innermost);
+      next[4 * i] = Math.sign(across) * p.x;
+      next[4 * i + 1] = top - h;
+      next[4 * i + 2] = center + p.z;
+    }
   let chord = 0;
   for (const face of faces)
     if (touched.has(face[0])) {
@@ -353,8 +392,8 @@ export function turnSheetBands(
         chord = Math.max(chord, Math.hypot(next[i]! - next[j]!, next[i + 2]! - next[j + 2]!));
       }
     }
-  const clear = Math.sqrt((radius - inset) ** 2 - chord ** 2 / 4) - gap;
-  if (!(radius - inset - clear < inset)) return keep;
+  const clear = Math.sqrt((radius - innermost) ** 2 - chord ** 2 / 4) - gap;
+  if (!(radius - innermost - clear < inset)) return keep;
   if (
     !(clear > 0) ||
     !fitsBody(
@@ -369,6 +408,11 @@ export function turnSheetBands(
     )
   )
     return keep;
+  for (const half of halves)
+    if (!half.enabled) {
+      for (const { i } of half.points) next.set(world.subarray(i * 4, i * 4 + 4), i * 4);
+      presses.delete(half.press);
+    }
   world.set(next);
   // A turned strip has its material normal pointing inwards. Preserve
   // the user's other iron regions and the original saved instructions.
