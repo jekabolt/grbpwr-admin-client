@@ -269,6 +269,7 @@ export function sewingPath(
   seams?: readonly (readonly [number, number])[],
   relativeMotion = false,
   tacks: readonly SewingTack[] = [],
+  schedule?: (far: number, speed: number) => { frames: number; at: (frame: number) => number },
 ) {
   const stitched = new Set(
     tacks.map((t) => (t.afterOperation === undefined ? tackKey(t) : compiledTackKey(t))),
@@ -325,16 +326,18 @@ export function sewingPath(
   const buffer = data.slice(start, end);
   // Smoothstep has zero end velocities and peak slope 3/2.
   const frames = Math.ceil(((3 / 2) * far) / motionPerFrame);
+  const paced = schedule?.(far, motionPerFrame);
   return {
-    frames,
+    frames: paced?.frames ?? frames,
     offset: start * 4,
     at(frame: number) {
       const t = Math.max(0, Math.min(1, frame / frames)),
         closed = t * t * (3 - 2 * t);
+      const progress = paced?.at(frame) ?? closed;
       for (const { o, delta } of goals)
         for (let k = 0; k < 3; k++)
-          buffer[o - start + k] = closed === 1 ? 0 : delta[k]! * (1 - closed);
-      return { buffer, closed };
+          buffer[o - start + k] = progress === 1 ? 0 : delta[k]! * (1 - progress);
+      return { buffer, closed: progress };
     },
   };
 }

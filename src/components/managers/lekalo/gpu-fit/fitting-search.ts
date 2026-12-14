@@ -1,14 +1,15 @@
-// Both local modes may opt into the same preparation and contact search.
-// Only the trial can shorten the initial sweeps. Resume on its own keeps
-// the reference first fit and the usual packing and search defaults.
+// The staged profile uses shared packing and a guarded contact search.
+// Only a matching input can change the initial assembly schedule.
+// Resume by itself keeps the reference preparation and first fit.
 export function fittingOptions(query: URLSearchParams) {
   const speed = query.get('fitSpeed');
-  const enabled = speed === 'trial' || speed === 'resume';
+  const staged = speed === 'staged';
+  const enabled = staged || speed === 'trial' || speed === 'resume';
   return {
     enabled,
     earlySweeps: speed === 'trial',
-    shared: enabled && query.get('fitPrep') === 'shared',
-    local: enabled && query.get('fitGrid') === 'local',
+    shared: staged || (enabled && query.get('fitPrep') === 'shared'),
+    local: staged || (enabled && query.get('fitGrid') === 'local'),
   };
 }
 

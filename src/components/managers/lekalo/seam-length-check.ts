@@ -128,7 +128,10 @@ function stitchPositions(
   paths: ReviewPaths,
   lengths: readonly [number, number],
 ) {
-  if (!seam.proportional || (!seam.sideATail?.length && !seam.sideBTail?.length)) return;
+  if (!seam.proportional) return;
+  const composite = Boolean(seam.sideATail?.length || seam.sideBTail?.length);
+  const oneSided = Boolean(paths.a.notches?.length) !== Boolean(paths.b.notches?.length);
+  if (!composite && !oneSided) return;
   const plan = pairShirtPatternSeam(fixture, seam, Math.max(...lengths));
   if (
     plan.status !== 'matched' ||
@@ -153,7 +156,7 @@ function stitchPositions(
           ],
     );
   });
-  if (!joins.length) return;
+  if (!joins.length && !oneSided) return;
   const tipOf = (mark: SewingNotch, pieceId: string) => {
     const matches = shirtConstructionFeatures(fixture, pieceId)?.notches.filter(
       (n) =>

@@ -4,6 +4,7 @@ import { supportCrossings } from './prepare-shirt';
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import vbd from './vendor/cloth-gpu/shaders/vbd.wgsl?raw';
 import {
+  restSweep,
   settledContacts,
   crossingSides,
   sewingContacts,
@@ -35,6 +36,20 @@ const fold: SceneFoldLine = {
   pressed: false,
 };
 describe('sewing a laid fold', () => {
+  it('uses a separate slot for the rest gradient and keeps the full energy test', () => {
+    const initial = contactPositions(vbd);
+    for (const source of [initial, settledContacts(initial)]) {
+      const drag = restSweep(source);
+      expect(drag).toContain('probes[config.moving+v]=vec4f(gradients[0]');
+      expect(drag).toContain('let r=probes[config.moving+v].xyz');
+      expect(drag).toContain('probes[copyIndex] = positions[copyIndex]');
+      expect(drag.slice(drag.indexOf('initial_energy=energies[0];'))).toContain(
+        source.slice(source.indexOf('initial_energy=energies[0];')),
+      );
+      expect(source).not.toContain('remember_rest');
+    }
+    expect(() => restSweep('')).toThrow('missing contact shader section');
+  });
   it('guards only the line search on an unmarked hinge after assembly', () => {
     const initial = contactPositions(vbd);
     const settled = settledContacts(initial);
@@ -127,6 +142,46 @@ describe('sewing a laid fold', () => {
     expect(preFoldGrips(base, [panel], [{ ...fold, preFold: false }], 0.0021)).toEqual([]);
     expect(preFoldGrips(base, [panel], [{ ...fold, angle: 0 }], 0.0021)).toEqual([]);
   });
+  it('keeps projected points at reach on a vertical support and visits wings in vertex order', () => {
+    const mesh = {
+      positions: Float32Array.of(
+        0,
+        -1,
+        -1,
+        0,
+        0,
+        -1,
+        1,
+        0,
+        0,
+        -0.1,
+        0,
+        0,
+        0.002,
+        -0.4,
+        0,
+        0,
+        8,
+        -0.4,
+        0,
+        0,
+        -0.002,
+        -0.5,
+        0,
+        0,
+      ),
+      uv: Float32Array.of(...base.uv, 0, 0.5, 0, 0.6),
+      indices: [0, 1, 2, 0, 2, 1],
+    };
+    const pieces = [{ ...panel, vertexCount: 6 }];
+    const pairs = preFoldGrips(mesh, pieces, [fold], 0.002, true);
+    expect(pairs.map((p) => p.outerVertex)).toEqual([3, 5]);
+    expect(pairs.map((p) => p.lowerTriangle)).toEqual([
+      [0, 1, 2],
+      [0, 1, 2],
+    ]);
+    expect(pairs).toEqual(preFoldGrips(mesh, pieces, [fold], 0.002));
+  });
   it('holds a pair by the outside until release and allows the inside to slide', () => {
     const pitch = 0.002;
     const pack = {
@@ -142,6 +197,9 @@ describe('sewing a laid fold', () => {
     const pieces = [panel, { ...panel, id: 'b', vertexStart: 4 }];
     for (const toward of ['inside', 'outside'] as const) {
       const pairs = preFoldGrips(pack, pieces, [{ ...fold, panels: ['a', 'b'], toward }], pitch);
+      expect(
+        preFoldGrips(pack, pieces, [{ ...fold, panels: ['a', 'b'], toward }], pitch, true),
+      ).toEqual(pairs);
       expect(pairs).toHaveLength(2);
       expect(pairs[0]!.anchor?.toArray().reduce((a, b) => a + b)).toBeCloseTo(1);
       expect(pairs[1]!.anchor).toBeUndefined();

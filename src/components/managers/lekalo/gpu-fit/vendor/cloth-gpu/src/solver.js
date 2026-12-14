@@ -4,6 +4,7 @@
 // `positionBuffer` (vec4f per vertex, local to `origin`) however it likes.
 
 import { BALL_BYTES, termVertices } from './pack.js';
+import { sweepRegion } from './sweep-region.js';
 import { bodyFieldTexture } from './body-texture.js';
 
 // ours: settings for the cloth after a hand lets go of it on a fitting screen. The default rest damping
@@ -121,7 +122,7 @@ export class ClothSolver {
   static async create(device, pack, shaders, options = {}) {
     const solver = new ClothSolver(device, pack, options);
     try {
-      await solver.#build(shaders, Boolean(options.subgroups));
+      await solver.#build(shaders, Boolean(options.subgroups), options.sweepMask);
       return solver;
     } catch (error) {
       // If pipeline creation fails, drop this owner's texture lease, not the live solver's.
@@ -149,7 +150,7 @@ export class ClothSolver {
     this.#storage.length = 0;
   }
 
-  async #build(shaders, subgroups) {
+  async #build(shaders, subgroups, sweepMask) {
     const { device, pack, n } = this;
     this.subgroups = subgroups;
     // The engine swaps the lane builtin and the reduction file for subgroup devices; the copy
@@ -268,28 +269,35 @@ export class ClothSolver {
         entry(10, 'uniform'),
       ],
     });
-    const vbdBuffers = [
-      this.positionBuffer,
-      this.targets,
-      this.ranges,
-      this.terms,
-      this.incident,
-      this.balls,
-      this.order,
-      this.config,
-      this.probes,
-    ];
-    this.vbdBind = device.createBindGroup({
-      layout: vbdLayout,
-      entries: [
-        ...vbdBuffers.map((b, binding) => ({
-          binding,
-          resource: binding === 7 ? { buffer: b, offset: 0, size: 16 } : { buffer: b },
-        })),
-        { binding: 9, resource: this.bodyTexture.createView() },
-        { binding: 10, resource: { buffer: this.body } },
-      ],
-    });
+    const bindOrder = (order) => {
+      const vbdBuffers = [
+        this.positionBuffer,
+        this.targets,
+        this.ranges,
+        this.terms,
+        this.incident,
+        this.balls,
+        order,
+        this.config,
+        this.probes,
+      ];
+      return device.createBindGroup({
+        layout: vbdLayout,
+        entries: [
+          ...vbdBuffers.map((b, binding) => ({
+            binding,
+            resource: binding === 7 ? { buffer: b, offset: 0, size: 16 } : { buffer: b },
+          })),
+          { binding: 9, resource: this.bodyTexture.createView() },
+          { binding: 10, resource: { buffer: this.body } },
+        ],
+      });
+    };
+    this.vbdBind = bindOrder(this.order);
+    if (sweepMask) {
+      const { order, counts } = sweepRegion(pack, sweepMask);
+      this.region = { counts, bind: bindOrder(buffer('sweep order', order, S)) };
+    }
     const stepLayout = device.createBindGroupLayout({
       label: 'step',
       entries: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => entry(i, i === 6 ? 'uniform' : 'storage')),
@@ -403,6 +411,19 @@ export class ClothSolver {
       pipeline(step, stepLayout, 'recentre'),
       pipeline(step, stepLayout, 'settle'),
     ]);
+    // Build the interactive sweep only when the stationary fit is grabbed.
+    // Play keeps its original shader module and pipelines.
+    this.buildRestSweep = async (transform) => {
+      const shader = await module(
+        device,
+        'grip',
+        transform(code).replaceAll('@builtin(local_invocation_index)', lane),
+      );
+      const [record, iterate] = await Promise.all(
+        ['remember_rest', 'iterate'].map((name) => pipeline(shader, vbdLayout, name)),
+      );
+      return { record, iterate };
+    };
     const selfShader = await module(device, 'selfcontact', shaders.selfcontact);
     [
       this.findPairs,
@@ -437,7 +458,11 @@ export class ClothSolver {
 
   /** Dispatches one step issues: (clear + measure) + begin + predict + iterations x colours + finish. */
   get dispatchesPerStep() {
+    const local = this.settings.localIterations
+      ? this.settings.localIterations * this.region.counts.filter(Boolean).length
+      : 0;
     return (
+      local +
       3 +
       (this.settings.contact > 0 ? 2 : 0) +
       this.settings.iterations * (this.colors.length + (this.settings.refresh ? 3 : 0))
@@ -446,6 +471,17 @@ export class ClothSolver {
 
   /** Change settings; they apply from the next encoded step. */
   configure(settings = {}) {
+    const extra = settings.localIterations ?? this.settings.localIterations ?? 0;
+    if (
+      !Number.isSafeInteger(extra) ||
+      extra < 0 ||
+      (extra &&
+        (!this.region ||
+          (settings.refresh ?? this.settings.refresh) ||
+          (settings.chebyshev ?? this.settings.chebyshev) > 0))
+    ) {
+      throw Error('Local sweeps require a region without refresh or acceleration');
+    }
     Object.assign(this.settings, settings);
     this.selfOn ??= this.settings.selfStart === 'now';
     const { dt, damping, gravity, radius, contact, relaxation } = this.settings;
@@ -537,20 +573,30 @@ export class ClothSolver {
   /** Keep the contact sides when adding terms to an unchanged, resting mesh. */
   inheritContactSides(previous) {
     if (!this.selfActive || !previous.selfActive) return;
-    if (previous.device !== this.device || previous.n !== this.n ||
-        !this.pack.indices || previous.pack.indices !== this.pack.indices)
+    if (
+      previous.device !== this.device ||
+      previous.n !== this.n ||
+      !this.pack.indices ||
+      previous.pack.indices !== this.pack.indices
+    )
       throw new Error('Contact history requires the same mesh and device.');
     // find_pairs reads the previous triangle and side in each slot.
     // The following corner lists contain absolute term indices and
     // must be rebuilt by scatter at the new base.
     const commands = this.device.createCommandEncoder();
-    commands.copyBufferToBuffer(previous.terms, previous.selfBase * TERM_BYTES,
-      this.terms, this.selfBase * TERM_BYTES, this.n * SELF_SLOTS * TERM_BYTES);
+    commands.copyBufferToBuffer(
+      previous.terms,
+      previous.selfBase * TERM_BYTES,
+      this.terms,
+      this.selfBase * TERM_BYTES,
+      this.n * SELF_SLOTS * TERM_BYTES,
+    );
     this.device.queue.submit([commands.finish()]);
   }
 
   /** Back to the packed start pose at rest. */
   reset() {
+    this.restSweep = undefined;
     this.origin = this.pack.origin;
     this.selfAge = 0; // the grid's lists belong to the old pose
     this.selfOn = this.settings.selfStart === 'now'; // from a reset, self contact waits for the seams again
@@ -576,6 +622,24 @@ export class ClothSolver {
     this.configure();
     this.steps = 0;
     this.wake();
+  }
+
+  /** Record the stationary load once, before the first grip term. The
+   * grip shader uses the second n slots of the diagnostic buffer. */
+  async rememberRest(transform) {
+    if (this.grabs.size || this.restSweep) throw Error('Expected unheld cloth at rest.');
+    const { device } = this;
+    const { record, iterate } = await this.buildRestSweep(transform);
+    const encoder = device.createCommandEncoder();
+    encoder.clearBuffer(this.velocity);
+    const pass = encoder.beginComputePass();
+    this.#begin(pass);
+    pass.setPipeline(record);
+    pass.setBindGroup(0, this.vbdBind, [0]);
+    pass.dispatchWorkgroups(this.n);
+    pass.end();
+    device.queue.submit([encoder.finish()]);
+    this.restSweep = iterate;
   }
 
   #begin(pass) {
@@ -844,7 +908,7 @@ export class ClothSolver {
         pass.setPipeline(this.recentre);
         pass.dispatchWorkgroups(groups);
       }
-      pass.setPipeline(this.iterate);
+      pass.setPipeline(this.restSweep ?? this.iterate);
       this.colors.forEach((color, i) => {
         if (!color.count) return;
         pass.setBindGroup(0, this.vbdBind, [i * this.alignment]);
@@ -872,13 +936,19 @@ export class ClothSolver {
       this.#begin(pass);
       this.#sweeps(pass, true, 0);
     });
-    for (let sweep = 1; sweep <= this.settings.iterations; sweep++) {
+    for (
+      let sweep = 1;
+      sweep <= this.settings.iterations + (this.settings.localIterations ?? 0);
+      sweep++
+    ) {
+      const region = sweep > this.settings.iterations ? this.region : undefined;
       for (let i = 0; i < this.colors.length; i++) {
-        if (!this.colors[i].count) continue;
+        const count = region ? region.counts[i] : this.colors[i].count;
+        if (!count) continue;
         await submit('color', sweep, i, (pass) => {
-          pass.setPipeline(this.iterate);
-          pass.setBindGroup(0, this.vbdBind, [i * this.alignment]);
-          pass.dispatchWorkgroups(this.colors[i].count);
+          pass.setPipeline(this.restSweep ?? this.iterate);
+          pass.setBindGroup(0, region ? region.bind : this.vbdBind, [i * this.alignment]);
+          pass.dispatchWorkgroups(count);
         });
       }
     }
@@ -905,6 +975,17 @@ export class ClothSolver {
     for (let s = 0; s < count; s++) {
       this.#begin(pass);
       this.#sweeps(pass, true, this.settings.iterations);
+      if (this.settings.localIterations) {
+        pass.setPipeline(this.restSweep ?? this.iterate);
+        const { bind, counts } = this.region;
+        for (let sweep = 0; sweep < this.settings.localIterations; sweep++) {
+          counts.forEach((count, i) => {
+            if (!count) return;
+            pass.setBindGroup(0, bind, [i * this.alignment]);
+            pass.dispatchWorkgroups(count);
+          });
+        }
+      }
       pass.setPipeline(this.finish);
       pass.setBindGroup(0, this.stepBind);
       pass.dispatchWorkgroups(Math.ceil(this.n / 64));
@@ -1082,6 +1163,7 @@ export class ClothSolver {
    * every vertex still sits on its start position). The state is left mid-step: `reset` after.
    */
   async probeSystems(partial = 0) {
+    if (this.restSweep) throw Error('Reset cloth before reusing the grip residual buffer.');
     const n = this.n;
     let encoder = this.device.createCommandEncoder();
     let pass = encoder.beginComputePass();

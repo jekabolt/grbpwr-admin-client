@@ -13,6 +13,7 @@ import {
 import type { SolverScene } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/library-input';
 import { openSeams } from './open-seams';
 import { piercedChords } from './pierced-chords';
+import { matchesAssembly, shoulderStart, collarRim } from './shoulder-assembly';
 import { foldStart, type FoldHistory } from './fold-resume';
 import { temporaryPlacement, type PieceHold } from '../piece-hold';
 import type { LayerPress } from '../iron';
@@ -30,6 +31,7 @@ import {
   travelingContactShader,
 } from './pre-fold-support';
 import {
+  restSweep,
   settledContacts,
   crossingSides,
   sewingContacts,
@@ -42,6 +44,7 @@ import { closureClearance, sewingPath, stagedStitches, type SewingTack } from '.
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import {
   crossedEdges,
+  hingeSupports,
   supportCrossings,
   prepareShirt,
   contactPressure,
@@ -406,26 +409,85 @@ async function run(
       "The fitting has fold lines but no fabric thickness (the scene's fabric.thicknessMm).",
     );
   const preparedAt = performance.now();
-  const { start, files } = await preparedOf(
-    foldLines.length ||
-      parsed.fabric ||
-      parsed.layerLevels ||
-      parsed.ironPresses ||
-      parsed.pieceHolds
-      ? JSON.stringify({
-          ...parsed,
-          foldLines: undefined,
-          fabric: undefined,
-          layerLevels: undefined,
-          ironPresses: undefined,
-          pieceHolds: undefined,
-        })
-      : scene,
-  );
+  const query = new URLSearchParams(window.location.search);
+  const speed = fittingOptions(query);
+  // Calibration belongs to the local comparison fixture. Regular Play
+  // and production builds do not load a mannequin-specific profile.
+  const profile =
+    import.meta.env.DEV &&
+    query.get('fitSpeed') === 'staged' &&
+    denseFittingMesh() &&
+    !query.has('gpuframes')
+      ? (await import('../solver-comparison/shirt-m-detailed.json')).default
+      : undefined;
+  const reference = profile && (await matchesAssembly(scene, parsed.vertices.length, profile));
   if (session.ended) return;
-  console.info(
-    `[gpufit] scene checked and packed in ${(performance.now() - preparedAt).toFixed(0)} ms`,
-  );
+  const { vertices: bodyVertices, triangles: bodyTriangles } = body;
+  const prepareField = async () => {
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (session.ended) return;
+    if (!adapter) throw new Error('No WebGPU adapter.');
+    const device = await adapter.requestDevice({
+      requiredFeatures: [...adapter.features] as GPUFeatureName[],
+      requiredLimits: {
+        maxStorageBuffersPerShaderStage: Math.min(
+          10,
+          adapter.limits.maxStorageBuffersPerShaderStage,
+        ),
+      },
+    });
+    session.device = device;
+    device.addEventListener('uncapturederror', (event) =>
+      console.error(`[gpufit] ${(event as GPUUncapturedErrorEvent).error.message}`),
+    );
+    if (session.ended) return device.destroy();
+    // The body is the current mannequin's distance field, baked here on the solver's own device.
+    const fieldKey = await bodyFieldKey(bodyVertices, bodyTriangles);
+    if (session.ended) return;
+    let field = fields.get(fieldKey);
+    if (field) console.info('[gpufit] same mannequin as a recent Play, its body field reused');
+    else {
+      field = await bakeBodyField(device, bodyVertices.flat(), bodyTriangles.flat());
+      if (session.ended) return;
+      fields.set(fieldKey, field);
+      while (fields.size > FIELDS_KEPT) fields.delete(fields.keys().next().value!);
+      console.info(`[gpufit] body field baked in ${field.timing.totalMs.toFixed(0)} ms`);
+    }
+    return { device, field };
+  };
+  const prepareCloth = async () => {
+    const filesAndStart = await preparedOf(
+      foldLines.length ||
+        parsed.fabric ||
+        parsed.layerLevels ||
+        parsed.ironPresses ||
+        parsed.pieceHolds
+        ? JSON.stringify({
+            ...parsed,
+            foldLines: undefined,
+            fabric: undefined,
+            layerLevels: undefined,
+            ironPresses: undefined,
+            pieceHolds: undefined,
+          })
+        : scene,
+    );
+    if (session.ended) return;
+    console.info(
+      `[gpufit] scene checked and packed in ${(performance.now() - preparedAt).toFixed(0)} ms`,
+    );
+    return filesAndStart;
+  };
+  // Only bake in parallel on a known input. An invalid scene normally
+  // fails the worker's checks before we ask for a device.
+  const parallel = reference;
+  const [cloth, earlyField] = await Promise.all([
+    prepareCloth(),
+    parallel ? prepareField() : undefined,
+  ]);
+  if (session.ended || !cloth) return;
+  if (parallel) console.info('[gpufit] parallel preparation joined');
+  const { start, files } = cloth;
   // The package's own loader, with its size checks, reads the files the module wrote.
   const base = 'https://package.invalid/';
   let pack = await loadPackage(base, async (url) => {
@@ -606,6 +668,35 @@ async function run(
       }
     }
   }
+  const measured = files['drape-masses.bin'];
+  const eligible =
+    speed.enabled &&
+    !!measured &&
+    dense &&
+    !warm &&
+    !restored &&
+    !parsed.pieceHolds &&
+    !parsed.ironPresses?.length;
+  const candidate =
+    eligible && foldLines.some((f) => f.preFold)
+      ? foldStart(foldHistory, lastFit, sceneNow, check)
+      : undefined;
+  const timing = profile?.trajectory;
+  const shoulder =
+    profile &&
+    reference &&
+    eligible &&
+    !candidate &&
+    folds &&
+    timing &&
+    stepsPerFrame === timing.stepsPerFrame &&
+    DENSE_ITERATIONS === timing.fullIterations &&
+    SEND_EVERY === timing.sendEvery &&
+    !parsed.layerTacks?.some((t) => t.afterOperation !== undefined)
+      ? await shoulderStart(pack, parsed, profile)
+      : undefined;
+  if (session.ended) return;
+  if (shoulder) console.info('[gpufit] shoulder assembly with local armhole sweeps');
   const supportStart = pack.termCount;
   const overlaps = folds
     ? seamSupports(
@@ -622,7 +713,7 @@ async function run(
   }
   const preFoldStart = pack.termCount;
   const grips = folds
-    ? preFoldGrips(pack, parsed.panels, foldLines, SELF_GAP + thicknessMm! / 1000)
+    ? preFoldGrips(pack, parsed.panels, foldLines, SELF_GAP + thicknessMm! / 1000, !!profile)
     : [];
   if (grips.length) {
     pack = holdPreFolds(pack, grips, layerPressure);
@@ -648,30 +739,9 @@ async function run(
   for (let t = 0; t < words.length / 20; t++)
     if (words[20 * t + 4]! >= 10 && words[20 * t + 4]! <= 13) words[20 * t + 5] = 0;
 
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) throw new Error('No WebGPU adapter.');
-  const device = await adapter.requestDevice({
-    requiredFeatures: [...adapter.features] as GPUFeatureName[],
-    requiredLimits: {
-      maxStorageBuffersPerShaderStage: Math.min(10, adapter.limits.maxStorageBuffersPerShaderStage),
-    },
-  });
-  session.device = device;
-  device.addEventListener('uncapturederror', (event) =>
-    console.error(`[gpufit] ${(event as GPUUncapturedErrorEvent).error.message}`),
-  );
-  if (session.ended) return device.destroy();
-  // The body is the current mannequin's distance field, baked here on the solver's own device.
-  const fieldKey = await bodyFieldKey(body.vertices, body.triangles);
-  let field = fields.get(fieldKey);
-  if (field) console.info('[gpufit] same mannequin as a recent Play, its body field reused');
-  else {
-    field = await bakeBodyField(device, body.vertices.flat(), body.triangles.flat());
-    if (session.ended) return;
-    fields.set(fieldKey, field);
-    while (fields.size > FIELDS_KEPT) fields.delete(fields.keys().next().value!);
-    console.info(`[gpufit] body field baked in ${field.timing.totalMs.toFixed(0)} ms`);
-  }
+  const baked = earlyField ?? (await prepareField());
+  if (session.ended || !baked) return;
+  const { device, field } = baked;
   pack.body = field;
   // A full fold brings otherwise distant faces right next to each other.
   // Exclude the bend itself, not both faces out to the default seam radius.
@@ -683,21 +753,8 @@ async function run(
   // Reserve the extra early contact search for independent layers.
   const stacked = foldLines.filter((l) => l.preFold && l.panels.length > 1 && l.angle);
   const staged = stacked.length > 0 && grips.length > 0 && !warm;
-  // Local time/quality experiment. Ordinary Play and saved fits keep the
-  // reference path. Both experiments require a real, measured drape mass.
-  const query = new URLSearchParams(window.location.search);
-  const speed = fittingOptions(query);
-  const measured = files['drape-masses.bin'];
-  const trial =
-    speed.enabled &&
-    !!measured &&
-    staged &&
-    ordered &&
-    dense &&
-    !restored &&
-    !parsed.pieceHolds &&
-    !parsed.ironPresses?.length;
-  const resumed = trial ? foldStart(foldHistory, lastFit, sceneNow, check) : undefined;
+  const trial = eligible && staged && ordered;
+  const resumed = trial ? candidate : undefined;
   foldHistory = undefined;
   const restGroups = resumed?.groups.slice() ?? [];
   const earlySweeps = trial && speed.earlySweeps && !resumed;
@@ -763,6 +820,7 @@ async function run(
     uv: pack.uv,
   });
   let solver = await ClothSolver.create(device, pack, initialShaders, {
+    sweepMask: shoulder?.mask,
     grabs: surface.capacity,
     settings: {
       ...(pack.settings ?? {}),
@@ -950,6 +1008,7 @@ async function run(
                   ...(parsed.layerTacks ?? []).filter((t) => t.afterOperation === undefined),
                 ]
               : tacks,
+          shoulder?.travel,
         )
       : undefined;
   const carry =
@@ -1015,8 +1074,11 @@ async function run(
     nextShader = shaders.selfcontact;
   const supported = new Set<string>();
   for (const group of restGroups) for (const edge of group) supported.add(edge.key);
+  let beforeRim: Float32Array | undefined, closedRim: Float32Array | undefined;
+  let useAssemblyPressure = false;
   const settleLayers = async (presses?: readonly LayerPress[], reach = 0) => {
     const local = localPositions();
+    let keepContactSides = !!(reach || presses);
     const held = (presses ?? []).flatMap((press, index) => {
       try {
         const pairs = ironContacts({ ...pack, positions: local }, parsed.panels, press, (panel) =>
@@ -1053,6 +1115,32 @@ async function run(
         fastenings,
         reach,
       );
+      if (!reach && beforeRim && closedRim) {
+        const rim = collarRim(
+          parsed,
+          pack.indices,
+          fastenings,
+          foldLines,
+          beforeRim,
+          closedRim,
+          local,
+          SELF_GAP,
+        );
+        contacts.push(...rim);
+        console.info(`[gpufit] collar edge contacts: ${rim.length}`);
+        beforeRim = closedRim = undefined;
+      }
+      if (!reach && !drapeMasses && !contacts.length && thicknessMm) {
+        const touching = hingeSupports(local, pack.terms, parsed.panels, (panel) =>
+          panelThicknessMm(panel, parsed.options, thicknessMm),
+        );
+        const extra = touching.filter((edge) => !supported.has(edge.key));
+        if (extra.length) {
+          keepContactSides = true;
+          console.info(`[gpufit] opposite edges at hinges: ${extra.length}`);
+          contacts.push(...extra);
+        }
+      }
       const fresh = contacts.filter((contact) => !supported.has(contact.key));
       const segments = fresh.filter((contact) => 'direction' in contact);
       const edges = segments.length ? segments : fresh;
@@ -1064,7 +1152,19 @@ async function run(
       for (const edge of edges) supported.add(edge.key);
       if (edges.every((edge) => 'side' in edge))
         nextShader = crossingSides(nextShader, edges, seams);
-      pressed = supportCrossings(pressed, edges, layerPressure, SELF_GAP);
+      if (shoulder && useAssemblyPressure) {
+        // Keep the original pressure scale across solver rebuilds. Only
+        // the inertia comes from the measured drape mass during settling.
+        pressed = supportCrossings(
+          { ...pressed, masses: shoulder.assemblyMass },
+          edges,
+          layerPressure,
+          SELF_GAP,
+        );
+        pressed.masses = pack.masses;
+      } else {
+        pressed = supportCrossings(pressed, edges, layerPressure, SELF_GAP);
+      }
       if (trial) restGroups.push(edges);
       console.info(`[gpufit] edge pairs: ${edges.length}`);
     }
@@ -1092,7 +1192,7 @@ async function run(
       device.queue.writeBuffer(next.terms, 0, pressed.terms);
     }
     device.queue.writeBuffer(next.positionBuffer, 0, local);
-    if (reach || presses) next.inheritContactSides(solver);
+    if (keepContactSides) next.inheritContactSides(solver);
     solver.dispose();
     solver = next;
     tips?.bind(solver);
@@ -1105,13 +1205,34 @@ async function run(
   const spent = { gpu: 0, read: 0, emit: 0, encode: 0, pause: 0, rest: 0 };
   const spentLine = (frames: number) =>
     `per frame: wall ${((performance.now() - t0) / frames).toFixed(1)} ms, gpu wait ${(spent.gpu / frames).toFixed(1)}, read back ${(spent.read / frames).toFixed(1)}, to screen ${(spent.emit / frames).toFixed(1)}, encode ${(spent.encode / frames).toFixed(1)}, pause check ${(spent.pause / frames).toFixed(1)}, rest check ${(spent.rest / frames).toFixed(1)}`;
+  // A resumed fit has no moving stitches. Wait for the motion counter
+  // before giving the frame to the renderer. The next batch can then
+  // start while the page draws the last sample, also after a local edit.
+  const queueResume = !!(profile && resumed && !sewing && !delayed);
+  const showFrame = (frame: number) => {
+    const start = performance.now();
+    emit({
+      type: 'frame',
+      step: frame,
+      phase: 'drape',
+      positions: positions(world),
+      maxSeamGapM: seamGap(world),
+    });
+    spent.emit += performance.now() - start;
+  };
   for (let frame = 1; frame <= limit && !session.ended; frame++) {
     let tick = performance.now();
-    await waitWhilePaused();
+    // A real pause or a pending seam watch must still yield.
+    if ((!shoulder && !queueResume) || session.paused || !solver.selfActive)
+      await waitWhilePaused();
     spent.pause += performance.now() - tick;
     if (session.ended) return;
     tick = performance.now();
     if (sewing && frame <= sewing.frames) {
+      if (shoulder) {
+        const passes = shoulder.passes(frame, sewing.frames);
+        if (passes) solver.configure(passes);
+      }
       if (earlySweeps) {
         if (frame === 1) solver.configure({ iterations: ITERATIONS });
         if (frame === Math.max(1, sewing.frames - 16))
@@ -1154,14 +1275,12 @@ async function run(
     spent.read += performance.now() - mark;
     mark = performance.now();
     sent = frame;
-    emit({
-      type: 'frame',
-      step: frame,
-      phase: 'drape',
-      positions: positions(world),
-      maxSeamGapM: seamGap(world),
-    });
-    spent.emit += performance.now() - mark;
+    if (shoulder && sewing) {
+      const fullAt = sewing.frames - shoulder.fullLead;
+      if (frame <= fullAt && frame + SEND_EVERY > fullAt) beforeRim = localPositions();
+      if (beforeRim && !closedRim && frame >= sewing.frames) closedRim = localPositions();
+    }
+    if (!queueResume) showFrame(frame);
     mark = performance.now();
     if ((sewing && frame < sewing.frames) || delayed?.moving) continue;
     if (delayed?.pending !== undefined) {
@@ -1181,6 +1300,13 @@ async function run(
       }
     }
     const rest = await solver.checkRest();
+    if (queueResume) {
+      if (session.ended) return;
+      const readTime = performance.now() - mark;
+      spent.rest += readTime;
+      showFrame(frame);
+      mark = performance.now();
+    }
     // Measure a fresh quiet window at full precision before any rest
     // decision, contact rebuild, or change of mass.
     if (
@@ -1191,6 +1317,29 @@ async function run(
     ) {
       solver.configure({ iterations: DENSE_ITERATIONS });
       solver.wake();
+      continue;
+    }
+    if (
+      shoulder &&
+      drapeMasses &&
+      selfOnAt &&
+      frame > selfOnAt &&
+      frame <= selfOnAt + SEND_EVERY &&
+      !relax &&
+      solver.quietRun === 0 &&
+      rest !== 'resting' &&
+      solver.selfActive
+    ) {
+      // Switch at the first free-fall readback. The next begin() fills
+      // start.xyz with live positions. Leave position and velocity alone.
+      const startMass = new Float32Array(4 * n);
+      for (let i = 0; i < n; i++) startMass[4 * i + 3] = drapeMasses[i]!;
+      device.queue.writeBuffer(solver.start, 0, startMass);
+      pack.masses.set(drapeMasses);
+      drapeMasses = undefined;
+      useAssemblyPressure = true;
+      solver.wake();
+      console.info(`[gpufit] drape mass on at frame ${frame}`);
       continue;
     }
     if (ordered && selfOnAt && solver.quietRun > 0) relax = true;
@@ -1207,19 +1356,6 @@ async function run(
     )
       continue;
     spent.rest += performance.now() - mark;
-    // The first slow step marks the transition from free fall to
-    // settling. Pinning a panel during free fall swings everything
-    // attached to it. Measure a fresh quiet window under the new load.
-    if (
-      waiting &&
-      delayed?.pending === undefined &&
-      frame < limit &&
-      (selfOnAt || !selfGap) &&
-      solver.quietRun > 0
-    ) {
-      holdPieces(frame);
-      if (held) continue;
-    }
     if (rest === 'resting') {
       // If the seams cannot close against provisional supports, a quiet
       // or exhausted held solve is not an assembled garment. Remove the
@@ -1248,6 +1384,34 @@ async function run(
         }
       }
       if (checkCrossings && frame < limit && (await settleLayers())) continue;
+    }
+    // A slow frame can still have crossed fastened panels. Keep them
+    // free until the normal contact pass above can untangle them.
+    // Once there are no new supports, run the hold for its own quiet
+    // window and recheck contacts in the original material on release.
+    if (
+      waiting &&
+      delayed?.pending === undefined &&
+      frame < limit &&
+      (selfOnAt || !selfGap) &&
+      solver.quietRun > 0
+    ) {
+      if (
+        checkCrossings &&
+        rest !== 'resting' &&
+        crossedEdges(
+          localPositions(),
+          pack.indices,
+          parsed.panels,
+          pack.layerPairs ?? [],
+          fastenings,
+        ).length
+      )
+        continue;
+      holdPieces(frame);
+      if (held) continue;
+    }
+    if (rest === 'resting') {
       if (drapeMasses && frame < limit) {
         // Keep all active contacts. The fourth component of start is
         // mass, not the pin flag in the live position buffer.
@@ -1290,6 +1454,8 @@ async function run(
     const report = openSeams(world, parsed.seams ?? [], gap, Number(solver.settings.selfSeamShare));
     if (force || report.rows.length) console.warn('[gpufit] open seams ' + JSON.stringify(report));
   };
+  useAssemblyPressure = false;
+  beforeRim = closedRim = undefined;
   reportGaps(restedBy() !== ' by quiet' || (!selfOnAt && grips.length > 0));
   if (waiting || (!selfOnAt && grips.length)) {
     const detail = waiting ? 'piece hold incomplete' : 'check open seams';
@@ -1384,6 +1550,7 @@ async function run(
   let released = false;
   let settling = false;
   let protectEdges = checkCrossings && relax;
+  let remember = ordered && relax && restedBy() === ' by quiet';
   for (;;) {
     if (!session.commands.length)
       await new Promise<void>((resolve) => (session.wakeCommands = resolve));
@@ -1407,6 +1574,15 @@ async function run(
           await settleLayers(undefined, selfGap);
           if (session.ended) return;
           protectEdges = false;
+        }
+        if (remember) {
+          remember = false;
+          try {
+            await solver.rememberRest(restSweep);
+          } catch (reason) {
+            console.warn('[gpufit] continuing with the ordinary grip sweep', reason);
+          }
+          if (session.ended) return;
         }
         released = false;
         // A relaxed equilibrium is stationary only with the same prediction

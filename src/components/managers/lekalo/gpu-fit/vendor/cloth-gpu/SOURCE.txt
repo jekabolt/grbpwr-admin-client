@@ -5,3 +5,7 @@ Files are verbatim; do not edit here - change them in wt/cloth-gpu and copy agai
 Synced only the texture upload in solver.js. This runner already owns a resource
 list for contact graph replacements. Pass that list to bodyFieldTexture and
 dispose a partial build on error. Keep these lifetime hooks when refreshing.
+
+2026-12-14: src/sweep-region.js and the optional sweepMask / localIterations
+support in solver.js synced from the same tools/cloth-gpu/src. Retained
+this runner's resource ownership and contact graph changes.

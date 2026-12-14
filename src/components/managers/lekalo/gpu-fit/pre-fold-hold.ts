@@ -21,6 +21,7 @@ export function preFoldGrips(
   panels: readonly Panel[],
   lines: readonly SceneFoldLine[],
   pitch: number,
+  bounded = false,
 ) {
   const grips: Grip[] = [];
   const { uv, indices } = mesh;
@@ -80,13 +81,17 @@ export function preFoldGrips(
         : charts.get(id);
       const at = (i: number) => chart?.[i - start] ?? placed(i);
       for (const side of chart ? [1, -1] : [1]) {
-        const wings = new Map<number, Vector3>(),
-          fixed = new Set<number>();
+        const points: Vector3[] = [],
+          ids: number[] = [];
+        const fixed = new Set<number>();
         for (let i = start; i < end; i++) {
           const bend = bands.get(line);
           const d = side * (distance(i) - (bend?.shiftM ?? 0));
           const edge = bend ? bend.widthM / 2 : half;
-          if (d > edge) wings.set(i, at(i));
+          if (d > edge) {
+            points.push(at(i));
+            ids.push(i);
+          }
           if (d < -edge) fixed.add(i);
         }
         const nearest = new Map<number, Grip>();
@@ -102,6 +107,7 @@ export function preFoldGrips(
         }
         const count = paired && id === line.panels[0] ? 2 * line.panels.length - 1 : 1;
         const reach = count * pitch + roundoff.length() * 2 ** -23;
+        const margin = reach + (1 + roundoff.length()) * 2 ** -23;
         for (let k = 0; k < indices.length; k += 3) {
           const a = indices[k]!,
             b = indices[k + 1]!,
@@ -110,7 +116,23 @@ export function preFoldGrips(
           const tri = new Triangle(at(a), at(b), at(c));
           tri.getNormal(normal);
           if (!normal.lengthSq()) continue;
-          for (const [i, p] of wings) {
+          // A point whose projection is in the triangle must be within
+          // reach of its box on every axis. Keep the full test on slivers
+          // where the barycentric calculation can be ill-conditioned.
+          const spanSq = Math.max(
+            tri.a.distanceToSquared(tri.b),
+            tri.b.distanceToSquared(tri.c),
+            tri.c.distanceToSquared(tri.a),
+          );
+          const pad = bounded && tri.getArea() > 0.001 * spanSq ? margin : Infinity;
+          const lowX = Math.min(tri.a.x, tri.b.x, tri.c.x) - pad;
+          const highX = Math.max(tri.a.x, tri.b.x, tri.c.x) + pad;
+          const lowY = Math.min(tri.a.y, tri.b.y, tri.c.y) - pad;
+          const highY = Math.max(tri.a.y, tri.b.y, tri.c.y) + pad;
+          for (let j = 0; j < points.length; j++) {
+            const p = points[j]!;
+            if (p.x < lowX || p.x > highX || p.y < lowY || p.y > highY) continue;
+            const i = ids[j]!;
             const height = offset.subVectors(p, tri.a).dot(normal);
             if (
               !height ||

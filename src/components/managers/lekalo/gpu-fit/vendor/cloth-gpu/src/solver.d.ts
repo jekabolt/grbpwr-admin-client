@@ -17,12 +17,18 @@ export class ClothSolver {
     device: GPUDevice,
     pack: any,
     shaders: Record<string, string>,
-    options?: { settings?: Record<string, unknown>; subgroups?: boolean; grabs?: number },
+    options?: {
+      settings?: Record<string, unknown>;
+      subgroups?: boolean;
+      grabs?: number;
+      sweepMask?: Uint8Array;
+    },
   ): Promise<ClothSolver>;
   readonly n: number;
   readonly settings: Record<string, unknown>;
   reset(): void;
   inheritContactSides(previous: ClothSolver): void;
+  rememberRest(transform: (source: string) => string): Promise<void>;
   dispose(): void;
   origin: number[];
   steps: number;

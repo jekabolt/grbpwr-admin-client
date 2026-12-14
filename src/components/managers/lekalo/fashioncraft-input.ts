@@ -1,3 +1,4 @@
+import { stationWeldMm } from './mesh-station';
 import type { MeshDetail } from './torso-placement';
 import { panelCloth, type PanelCloth } from './panel-cloth';
 import { reinforcementCenterline, reinforcementGain, reinforcementShape } from './reinforcement';
@@ -288,8 +289,7 @@ export function zipperRailSeams(rail: FashionCraftZipRail, zip: Zipper) {
 const outlineSpacingMm = 25;
 const outlineToleranceMm = 0.2;
 const sameStationMm = 1e-6;
-/** Stations of one outline closer than this are one mesh node: the editor's own point weld. */
-export const stationWeldMm = 0.5;
+export { stationWeldMm };
 const generatedBoundaryToleranceMm = 1 / OFFSET_SCALE;
 
 const distance = (a: ShirtPoint, b: ShirtPoint) => Math.hypot(a.x - b.x, a.y - b.y);

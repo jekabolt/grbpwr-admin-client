@@ -149,6 +149,38 @@ test('keeps reversed chains and per-span traversal coherent with notch identitie
   metric(r);
 });
 
+test('a free stitch clears a join on a continuous edge in either direction', () => {
+  const a = side('one', 0, 30);
+  const b = { spans: [line('first', 0, 10.25), line('second', 50, 69.75)] };
+  for (const direction of ['same', 'reversed'] as const) {
+    const r = matched(pairSewingPaths({ a, b, direction, spacingMm: 10 }));
+    const expected =
+      direction === 'same' ? [0, 5.125, 10.25, 10.25, 20, 30] : [0, 10, 19.75, 19.75, 24.875, 30];
+    assert.equal(r.pairs.length, expected.length);
+    r.pairs.forEach((v, i) => {
+      close(v.a.arcMm, expected[i]!);
+      close(v.b.arcMm, expected[i]!);
+    });
+    const ends = r.pairs.slice(2, 4).map((v) => v.b.pieceId);
+    assert.deepEqual(ends, direction === 'same' ? ['first', 'second'] : ['second', 'first']);
+    metric(r);
+  }
+  const swapped = matched(pairSewingPaths({ a: b, b: a, spacingMm: 10 }));
+  close(swapped.pairs[1]!.b.arcMm, 5.125);
+});
+
+test('preserves exact joins, close fixed stops and two composite edges', () => {
+  const a = side('one', 0, 30);
+  const split = (n: number) => ({ spans: [line('left', 0, n), line('right', n, 30)] });
+  const walk = (b: SavedSewingSide, first = a) =>
+    matched(pairSewingPaths({ a: first, b, spacingMm: 10 })).pairs.map((v) => v.b.arcMm);
+  assert.deepEqual(walk(split(10)), [0, 10, 10, 20, 30]);
+  const tight = { spans: [line('x', 0, 9.75), line('y', 0, 0.5), line('z', 10.25, 30)] };
+  assert.ok(walk(tight).includes(10));
+  assert.ok(walk(split(10.25), split(17)).includes(10));
+  assert.ok(walk(split(10.75)).includes(10));
+});
+
 test('tail joints carry both local material limits and no world distance', () => {
   const a = { spans: [line('A0', 0, 30), line('A1', 1024, 1074)] };
   const b = side('B', 0, 100);

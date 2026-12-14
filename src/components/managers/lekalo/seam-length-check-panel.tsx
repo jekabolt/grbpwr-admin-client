@@ -9,6 +9,7 @@ import {
 import type { ShirtFixture, ShirtSeam } from './fixture';
 import { surfaceStitchPlan } from './sheet-surfaces';
 import { foldedStitchEdges } from './sheet-fold-plies';
+import { checkFoldedEdges } from './sheet-stitch-preview';
 import { sheetConnections, sheetPieceSteps } from './sheet-connections';
 import type { DraftMarkRepair, SleeveCapRepair, StitchLineChoice } from './seam-length-repairs';
 
@@ -106,11 +107,40 @@ function FoldStitches({
   fixture,
   seam,
   label,
+  onPartner,
 }: {
   fixture: ShirtFixture;
   seam: ShirtSeam;
   label: (id: string) => string;
+  onPartner: (id: string) => void;
 }) {
+  const pair = useMemo(() => checkFoldedEdges(fixture, seam.id), [fixture, seam.id]);
+  if (pair)
+    return (
+      <div className='mb-2' role='status'>
+        {pair.operation !== undefined && (
+          <span className='font-semibold'>Step {pair.operation} · </span>
+        )}
+        {pair.status === 'matched' ? (
+          <>
+            Both layers ·{' '}
+            <Button variant='underline' onClick={() => onPartner(pair.partner.id)}>
+              See seam #{pair.partner.operationNumber}
+            </Button>
+            <p>
+              {pair.count} matching stitches
+              {pair.later.length > 0 && <> · Shared with step {pair.later.join(', ')}</>}
+            </p>
+          </>
+        ) : (
+          <span className='text-error'>
+            {pair.status === 'missing'
+              ? 'Fold not in fit'
+              : 'Check fold · stitches not verified'}
+          </span>
+        )}
+      </div>
+    );
   const sheets = fixture.sheetLayers;
   const key = sheets?.card?.seams.find((row) => row.seam_key === seam.id)?.throughFold;
   if (!key) return null;
@@ -689,7 +719,16 @@ export function SeamLengthCheckPanel({
                   : 'length within tolerance'}
               </p>
             </div>
-            <FoldStitches fixture={fitAssembly} seam={active.seam} label={seamLabel} />
+            <FoldStitches
+              fixture={fitAssembly}
+              seam={active.seam}
+              label={seamLabel}
+              onPartner={(id) => {
+                if (!rows.some((row) => row.seam.id === id)) setAllSeams(true);
+                onSelect(id);
+                requestAnimationFrame(() => detailTitle.current?.focus({ preventScroll: true }));
+              }}
+            />
             {shared.has(active.seam.id) && (
               <p className='mb-2' role='status'>
                 #{active.seam.operationNumber} · {sharedLabel(active.seam)}
@@ -786,6 +825,76 @@ export function SeamLengthCheckPanel({
   );
 }
 
+function UnpairedNotches({ entry }: { entry: SeamLengthDiagnostic }) {
+  const { positions, notches } = entry;
+  if (!positions || !notches) return null;
+  const side = notches.countA ? 'a' : 'b';
+  const marks = positions[side];
+  if (!marks?.length) return <p>Check notches on side {side.toUpperCase()}.</p>;
+  const distance = (mm: number | undefined) => {
+    if (mm === undefined || mm < 0) return 'Check';
+    return (mm > 0 && mm < 0.01 ? '<0.01' : number(mm)) + ' mm';
+  };
+  return (
+    <table aria-label='Unpaired notches' className='w-full border-collapse text-left tabular-nums'>
+      <thead className='border-y border-hairline text-labelColor'>
+        <tr>
+          <th scope='col' className='py-1 font-medium'>
+            Unpaired notch
+          </th>
+          <th scope='col' className='text-right font-medium'>
+            From start
+          </th>
+          {marks.length > 1 && (
+            <th scope='col' className='text-right font-medium'>
+              From previous
+            </th>
+          )}
+          <th scope='col' className='text-right font-medium'>
+            To end
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {marks.map((mm, i) => {
+          const previous = marks[i - 1];
+          const directed = positions.directed?.[side === 'a' ? 0 : 1]?.[i];
+          return (
+            <tr key={i} className='border-b border-hairline'>
+              <th scope='row' className='py-1 font-normal'>
+                {side.toUpperCase()}
+                {i + 1}
+                {directed && '*'}
+                {mm === 0 ? ' · Start' : mm === entry[side] ? ' · End' : ''}
+              </th>
+              <td className='text-right'>{distance(mm)}</td>
+              {marks.length > 1 && (
+                <td className='text-right'>
+                  {!i ? (
+                    <EmptyCell />
+                  ) : (
+                    distance(mm !== undefined && previous !== undefined ? mm - previous : undefined)
+                  )}
+                </td>
+              )}
+              <td className='text-right'>
+                {distance(mm !== undefined ? entry[side] - mm : undefined)}
+              </td>
+            </tr>
+          );
+        })}
+        {positions.directed && (
+          <tr>
+            <td colSpan={marks.length > 1 ? 4 : 3} className='pt-1 text-labelColor'>
+              * Along the notch direction.
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+}
+
 function NotchSectionDetails({
   entry,
   label,
@@ -828,7 +937,10 @@ function NotchSectionDetails({
   ];
 
   return (
-    <section aria-label='Stitch line measurements' className='grid gap-3'>
+    <section
+      aria-label='Stitch line measurements'
+      className={positions && !positions.joins.length ? 'grid gap-1.5' : 'grid gap-3'}
+    >
       {(!positions || Boolean(notches?.sections?.length) || entry.ratio !== 1) && (
         <p className='text-labelColor'>
           {notches?.sections?.length
@@ -903,7 +1015,8 @@ function NotchSectionDetails({
           })}
         </tbody>
       </table>
-      {positions && (
+      {positions && !positions.joins.length && <UnpairedNotches entry={entry} />}
+      {positions && positions.joins.length > 0 && (
         <table
           aria-label='Stitch positions'
           className='w-full border-collapse text-left tabular-nums'

@@ -133,6 +133,44 @@ export function settledContacts(shader: string) {
   );
 }
 
+// A quiet solve can stop with a nonzero residual r at each vertex.
+// During a grab project the gradient onto the segment [0,r] in the
+// local inverse Hessian metric. Only the remainder drives a step.
+// A changed load opposite to r gets the full unconstrained step.
+// Keep the original energy test, in particular on opening a contact.
+export function restSweep(source: string) {
+  const marker = '        initial_energy=energies[0];';
+  const sweep = replaceOnce(
+    source,
+    marker,
+    `
+        let r=probes[config.moving+v].xyz;
+        let adjR=vec3f(dot(a,r),dot(b,r),dot(c,r));
+        let normR=dot(r,adjR);
+        if normR>0.0 {
+            let adjG=vec3f(dot(a,g),dot(b,g),dot(c,g));
+            let share=clamp(dot(r,adjG)/normR,0.0,1.0);
+            let load=g-share*r;
+            direction=-vec3f(dot(a,load),dot(b,load),dot(c,load))/max(det,1e-20);
+        }
+        ${marker}`,
+  );
+  // The snapshot at the start of each sweep uses the first n slots.
+  // This dispatch reads all positions in place, before adding any grip.
+  return (
+    sweep +
+    `
+@compute @workgroup_size(32)
+fn remember_rest(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) lane:u32){
+    let v=group.x;
+    if v>=config.moving {return;}
+    assemble(v,lane);
+    if lane==0u {probes[config.moving+v]=vec4f(gradients[0],0.0);}
+}
+`
+  );
+}
+
 export function contactPositions(shader: string) {
   // A temporary grip on two folded plies resists pulling away from
   // its material point. Its partner still enforces the oriented gap.

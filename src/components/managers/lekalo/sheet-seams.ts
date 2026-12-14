@@ -167,6 +167,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     if (left && right) return [left, right];
   }
   const seams: ShirtSeam[] = [];
+  const foldedEdges: { seamId: string; secondId: string; pieceId: string }[] = [];
   const changedFrames = new Set(
     runs.applied.flatMap(({ a, b }) =>
       [...a, ...b].filter((h) => h.frame !== 'asis').map((h) => h.anchor.piece),
@@ -265,8 +266,15 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     for (let ply = 0; ply < (stackedA || stackedB ? 2 : 1); ply++) {
       const [sideA, ...tailA] = stackedA ? aa[ply]! : aa.flat();
       const [sideB, ...tailB] = stackedB ? bb[reverse ? 1 - ply : ply]! : bb.flat();
+      const id = ply ? seam.seamKey + '-fold' : seam.seamKey;
+      if (ply)
+        foldedEdges.push({
+          seamId: seam.seamKey,
+          secondId: id,
+          pieceId: (stackedA ? sideA : sideB).pieceId,
+        });
       seams.push({
-        id: ply ? seam.seamKey + '-fold' : seam.seamKey,
+        id,
         name: ply ? 'fold seam' : review ? 'check overlap' : seam.kind + ' seam',
         operationNumber: seams.length + 1,
         direction: reverse !== Boolean(ply) ? 'reversed' : 'same',
@@ -321,6 +329,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       folds: folds.marks,
       verified: runs.verified,
       edgeSections,
+      foldedEdges,
       stackedEdges,
       pocketMounts,
       unresolved: {

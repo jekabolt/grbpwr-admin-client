@@ -1,12 +1,119 @@
 import { dist, mod, pathOf, pointAt, project, type Path } from 'lib/grade-map/geom';
 import { PATIMPORT } from 'lib/pattern-import/types';
 import { savedClothFolds } from './cloth-fold';
-import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
+import { pairShirtPatternSeam, useFittingNotches } from './fashioncraft-pattern-seams';
+import { registeredSurfaceStitches } from './sheet-surfaces';
+import { reflect } from 'lib/folds/folded';
 import type { ShirtFixture, ShirtPoint, ShirtSeam, ShirtSide } from './fixture';
 import { seamSpacingMm } from './folded-seam';
 import type { SewingPathStation } from './pair-sewing-paths';
 import { seamChains } from './seam-chain';
 import { shirtStitchingContour } from './sewing';
+
+// The card may already specify both edges of a turn. In that case
+// there are two editable rows, not a mirrored copy of one row. Check
+// each actual stitch against its partner before reporting a shared row.
+export function checkFoldedEdges(fit: ShirtFixture, selected: string) {
+  const sheets = fit.sheetLayers;
+  const join = sheets?.foldedEdges?.find((e) => selected === e.seamId || selected === e.secondId);
+  if (!sheets?.card || !join) return;
+  const { pieceId, seamId, secondId } = join;
+  const { operations } = sheets.card;
+  const step = (key: string) => {
+    const ops = operations.filter((op) => op.seamKeys?.includes(key));
+    return ops.length === 1 ? ops[0]!.operationNumber : undefined;
+  };
+  const operation = step(seamId);
+  const a = fit.seams.find((s) => s.id === seamId),
+    b = fit.seams.find((s) => s.id === secondId);
+  const base = { pieceId, operation };
+  if (!a || !b) return { ...base, status: 'missing' as const };
+  const check = { ...base, status: 'check' as const };
+  if (operation === undefined) return check;
+  try {
+    const marks =
+      fit.authoredPatternMarks?.filter((m) => m.pieceId === pieceId && !m.skipFitting) ?? [];
+    const turns = savedClothFolds(fit, marks);
+    const turn = turns[0];
+    if (
+      turns.length !== 1 ||
+      !turn?.fold.beforeSewing ||
+      !turn.fold.preFold ||
+      turn.fold.angle !== 180 ||
+      turn.path.length !== 2 ||
+      !operations.some((op) => op.foldKeys?.includes(turn.id) && op.operationNumber < operation)
+    )
+      return check;
+    const run = (s: ShirtSeam) => {
+      if (s.zipper || s.stitchOn !== 'sewing' || s.sideATail?.length || s.sideBTail?.length) return;
+      const plan = pairShirtPatternSeam(fit, s, seamSpacingMm, 'sewing', useFittingNotches(fit, s));
+      if (plan.status !== 'matched') return;
+      return plan.pairs.map(({ a, b }) =>
+        a.pieceId === pieceId ? { fold: a, mate: b } : { fold: b, mate: a },
+      );
+    };
+    const first = run(a),
+      other = run(b);
+    if (!first || !other || first.length < 2 || first.length !== other.length) return check;
+    const xy = (p: ShirtPoint): [number, number] => [p.x, p.y];
+    if (dist(turn.path[0]!, turn.path[1]!) <= PATIMPORT.snapMm) return check;
+    const axis = turn.path.map(xy);
+    const near = (p: ShirtPoint, q: ShirtPoint) => dist(p, q) <= PATIMPORT.snapMm;
+    const axisPath = pathOf(turn.path, false);
+    if (!axisPath || !first.some((p) => project(axisPath, p.fold.pointMm).d > PATIMPORT.snapMm))
+      return check;
+    const matches = (reverse: boolean) =>
+      first.every(({ fold, mate }, i) => {
+        const pair = other[reverse ? other.length - 1 - i : i]!;
+        if (
+          fold.pieceId !== pieceId ||
+          pair.fold.pieceId !== pieceId ||
+          mate.pieceId === pieceId ||
+          mate.pieceId !== pair.mate.pieceId ||
+          !near(mate.pointMm, pair.mate.pointMm)
+        )
+          return false;
+        const [x, y] = reflect(xy(fold.pointMm), axis[0]!, axis[1]!);
+        const mid = { x: (x + fold.pointMm.x) / 2, y: (y + fold.pointMm.y) / 2 };
+        return near({ x, y }, pair.fold.pointMm) && project(axisPath, mid).d <= PATIMPORT.snapMm;
+      });
+    if (matches(false) === matches(true)) return check;
+    const points = first.map((p) => p.mate.pointMm);
+    const mate = first[0]!.mate.pieceId;
+    const exact = registeredSurfaceStitches(fit);
+    const shared = (path: readonly ShirtPoint[]) =>
+      path.some(
+        (_, i) =>
+          i + points.length <= path.length &&
+          [false, true].some((rev) =>
+            points.every((p, k) => near(p, path[i + (rev ? points.length - 1 - k : k)]!)),
+          ),
+      );
+    const later = (fit.layerGuides ?? []).flatMap((g) => {
+      const row = exact.get(g.id);
+      if (!row) return [];
+      const next = step(g.id.replace(/-\d+$/, ''));
+      if (next === undefined || next <= operation) return [];
+      return (g.a.pieceId === mate && shared(row.a)) || (g.b.pieceId === mate && shared(row.b))
+        ? [{ next, id: g.id }]
+        : [];
+    });
+    return {
+      pieceId,
+      operation,
+      status: 'matched' as const,
+      count: points.length,
+      partner: selected === seamId ? b : a,
+      later: [...new Set(later.map((l) => l.next))],
+      mate,
+      toward: turn.fold.toward,
+      sharedGuides: later.map((l) => l.id),
+    };
+  } catch {
+    // A user-edited path can be incomplete while the table is open.
+    return check;
+  }
+}
 
 // A folded edge can occupy just one part of a longer join. Follow the
 // existing stations on the mate. Dividing the short run again would

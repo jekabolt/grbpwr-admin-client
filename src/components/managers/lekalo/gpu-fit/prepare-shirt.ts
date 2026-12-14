@@ -167,6 +167,84 @@ export function crossedEdges(
   return [...edges.values(), ...points.values()];
 }
 
+// The self-contact search excludes one-ring neighbours. A fold can
+// then close completely over its own hinge and block every move that
+// would reverse the signed volume. Protect the two non-adjacent edges
+// where their projections meet, while allowing them to slide apart.
+export function hingeSupports(
+  positions: Float32Array,
+  terms: ArrayBuffer,
+  panels: readonly PanelRange[],
+  thickness: (panel: PanelRange) => number | undefined,
+) {
+  const words = new Uint32Array(terms);
+  const values = new Float32Array(terms);
+  const p = new Vector3(),
+    q = new Vector3(),
+    r = new Vector3(),
+    s = new Vector3();
+  const edge = new Vector3(),
+    left = new Vector3(),
+    right = new Vector3();
+  const n = new Vector3(),
+    m = new Vector3();
+  const supports: Crossing[] = [];
+  for (let o = 0; o < words.length; o += 20) {
+    // Intentional folds have their own prescribed angle and support.
+    if (words[o + 4] !== 1 || words[o + 5] !== 4 || values[o + 9] !== 0) continue;
+    const a = words[o]!,
+      b = words[o + 1]!,
+      c = words[o + 2]!,
+      d = words[o + 3]!;
+    p.fromArray(positions, 4 * a);
+    q.fromArray(positions, 4 * b);
+    r.fromArray(positions, 4 * c);
+    s.fromArray(positions, 4 * d);
+    edge.subVectors(q, p);
+    left.subVectors(r, p);
+    right.subVectors(s, p);
+    n.crossVectors(edge, left);
+    m.crossVectors(right, edge);
+    if (n.dot(m) >= 0) continue;
+    const panel = panels.find((t) => a >= t.vertexStart && a < t.vertexStart + t.vertexCount);
+    if (!panel) throw Error('missing hinge panel');
+    const mm = thickness(panel);
+    if (!mm || mm <= 0 || !Number.isFinite(mm)) throw Error('missing fabric thickness');
+    const gap = mm / 1000;
+    n.normalize();
+    m.normalize();
+    // Require both wings to lie within a cloth thickness of the
+    // opposite plane. Short edges alone do not indicate a collapse.
+    if (Math.max(Math.abs(n.dot(right)), Math.abs(m.dot(left))) >= gap) continue;
+    const normal = n.clone().sub(m).normalize();
+    for (const [i, j, first, second] of [
+      [a, b, p, q],
+      [b, a, q, p],
+    ] as const) {
+      const e = r.clone().sub(first),
+        f = s.clone().sub(second);
+      const axis = e.clone().cross(f);
+      const den = normal.dot(axis);
+      if (!den) continue;
+      const delta = second.clone().sub(first);
+      const u = delta.clone().cross(f).dot(normal) / den;
+      const v = delta.clone().cross(e).dot(normal) / den;
+      if (u <= 0 || u >= 1 || v <= 0 || v >= 1) continue;
+      const sign = Math.sign(-delta.dot(axis) / den);
+      if (!sign) continue;
+      supports.push({
+        key: 'hinge/' + o,
+        outerVertex: i,
+        lowerTriangle: [c, j, d],
+        direction: normal.multiplyScalar(sign),
+        clearance: gap,
+      });
+      break;
+    }
+  }
+  return supports;
+}
+
 export function supportCrossings<
   T extends { terms: ArrayBuffer; termCount: number; layerPairs?: unknown[] },
 >(pack: T, edges: Crossing[], pressure: ReturnType<typeof contactPressure>, gap: number): T {

@@ -210,6 +210,7 @@ export type SheetLayers = Readonly<{
   pocketMounts?: readonly PocketMount[];
   sleeves?: ReadonlyMap<string, { side: 'left' | 'right'; back: boolean; inner: boolean }>;
   fasteners?: readonly ShirtFastener[];
+  foldedEdges?: readonly { seamId: string; secondId: string; pieceId: string }[];
   stackedEdges?: readonly { seamId: string; upper: string; lower: string; pressed: boolean }[];
   unresolved?: {
     skipped: string[];

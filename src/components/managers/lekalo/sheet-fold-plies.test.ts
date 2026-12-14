@@ -3,8 +3,10 @@ import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
 import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
 import { seamSpacingMm } from './folded-seam';
 import { sheetStitches } from './sheet-plies';
-import { tableStitches } from './sheet-stitch-preview';
+import { checkFoldedEdges, tableStitches } from './sheet-stitch-preview';
 import { foldedStitchEdges } from './sheet-fold-plies';
+import { placeSheetPanels } from './sheet-placement';
+import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
 
 function edge(pieceId: string, width: number): ShirtSide {
   const samples = [
@@ -105,6 +107,122 @@ it('shares the original mate stations and keeps the following panel and crease o
     10,
   );
   expect(sheetStitches(f, rows)).toEqual(rows);
+});
+
+function sharedTurn() {
+  const f = workspace();
+  const a: ShirtSeam = {
+    ...join,
+    sideATail: undefined,
+    direction: 'same',
+    sideB: edge('mate', 42),
+  };
+  const b: ShirtSeam = { ...a, id: 'second', operationNumber: 3, sideA: edge('turn', -42) };
+  const panels = ['mate', 'base'].map((pieceId) => ({ ...f.pieces[0]!, pieceId }));
+  const points = [
+    { x: 0.5, y: 0.5 },
+    { x: 0.5, y: 0 },
+    { x: 1, y: 0 },
+  ];
+  const guides = [
+    {
+      id: 'surface-0',
+      stations: 7,
+      a: { pieceId: 'mate', points },
+      b: { pieceId: 'base', points },
+    },
+  ];
+  const foldedEdges = [{ seamId: 'join', secondId: 'second', pieceId: 'turn' }];
+  const card = f.sheetLayers!.card!;
+  const fit = {
+    ...f,
+    pieces: [...f.pieces, ...panels],
+    seams: [a, b],
+    layerGuides: guides,
+    sheetLayers: {
+      ...f.sheetLayers,
+      guides,
+      foldedEdges,
+      card: {
+        operations: [...card.operations, { operationNumber: 4, seamKeys: ['surface'] }],
+        seams: [{ seam_key: 'surface', kind: 'surface', status: 'confirmed', side_b: [{}] }],
+      },
+    },
+  } as unknown as ShirtFixture;
+  return { fit, a, b };
+}
+
+it('verifies each station of two editable layers and any later shared path', () => {
+  const { fit, a, b } = sharedTurn();
+  const f = workspace();
+  expect(checkFoldedEdges(fit, 'join')).toMatchObject({
+    status: 'matched',
+    count: 4,
+    operation: 2,
+    partner: b,
+    later: [4],
+  });
+  expect(checkFoldedEdges({ ...fit, layerGuides: [] }, 'second')).toMatchObject({
+    status: 'matched',
+    partner: a,
+    later: [],
+  });
+  expect(checkFoldedEdges({ ...fit, seams: [a] }, 'join')?.status).toBe('missing');
+  expect(checkFoldedEdges({ ...fit, authoredPatternMarks: [] }, 'join')?.status).toBe('check');
+  expect(
+    checkFoldedEdges({ ...fit, seams: [a, { ...b, direction: 'reversed' }] }, 'join')?.status,
+  ).toBe('check');
+  expect(
+    checkFoldedEdges({ ...fit, seams: [a, { ...b, sideA: edge('turn', -41) }] }, 'join')?.status,
+  ).toBe('check');
+  const shifted = f.authoredPatternMarks!.map((m) => ({
+    ...m,
+    points: m.points.map((p) => ({ ...p, x: p.x + 0.1 })),
+  }));
+  expect(checkFoldedEdges({ ...fit, authoredPatternMarks: shifted }, 'join')?.status).toBe('check');
+  expect(checkFoldedEdges({ ...fit, seams: [a, { ...b, sideA: a.sideA }] }, 'join')?.status).toBe(
+    'check',
+  );
+  expect(checkFoldedEdges(f, 'join')).toBeUndefined();
+});
+
+it('positions only the shared facing between the host and the fold on initial import', () => {
+  const { fit, a } = sharedTurn();
+  const pieces = ['base', 'turn', 'mate'].map((pieceId) => ({
+    ...fit.pieces.find((p) => p.pieceId === pieceId)!,
+    sourceCenterMm: { x: 0, y: 36 },
+    positionM: [0, 0, 0],
+    rotationRad: [0, 0, 0],
+  }));
+  const input = {
+    ...fit,
+    pieces,
+    sha256: 'example',
+    tableProjection: { pieces },
+    projection: { pieces, sizeToken: 'small' },
+    sheetLayers: {
+      ...fit.sheetLayers,
+      lineByPiece: new Map(pieces.map((p) => [p.pieceId, p.pieceId])),
+      card: {
+        ...fit.sheetLayers!.card,
+        mounts: [{ lineKey: 'base', x: 0, height: 1, angle: 0, back: false, depth: 0.3 }],
+      },
+    },
+  } as unknown as ShirtFixture;
+  const depths = (f: ShirtFixture) => placeSheetPanels(f).pieces.map((p) => p.positionM[2]);
+  const [base, turn, facing] = depths(input);
+  expect(facing! - base!).toBeCloseTo(SELF_GAP, 9);
+  expect(turn! - facing!).toBeCloseTo(SELF_GAP, 9);
+  for (const draft of [
+    { ...input, layerGuides: [] },
+    { ...input, authoredPatternMarks: [] },
+    { ...input, seams: [a] },
+    { ...input, layerByPiece: new Map<string, number>([['mate', 1]]) },
+  ]) {
+    const [main, outer, free] = depths(draft);
+    expect([main, outer]).toEqual([base, turn]);
+    expect(free).toBeGreaterThan(outer!);
+  }
 });
 
 it('draws the approved second ply from its real stations without renumbering the original guides', () => {

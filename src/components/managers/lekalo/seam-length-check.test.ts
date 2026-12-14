@@ -190,10 +190,9 @@ describe('partial sewing edges', () => {
     };
     expect(sheetEdgeDistances({ ...model, seams: [edited] }, edited)).toEqual([]);
     expect(sheetEdgeDistances({ ...model, sheetLayers: undefined }, seam)).toEqual([]);
-    const ply = {
-      ...seam,
-      foldPly: { status: 'matched' },
-    } as unknown as ShirtFixture['seams'][number];
+    const foldPly = pairShirtPatternSeam(model, seam, 10);
+    if (foldPly.status !== 'matched') throw Error(foldPly.message);
+    const ply = { ...seam, foldPly };
     expect(sheetEdgeDistances({ ...model, seams: [ply] }, seam)).toEqual([]);
   });
 });
@@ -424,6 +423,43 @@ describe('sewing length check', () => {
     expect(
       seamLengthDiagnostics({ ...marked, seams: [legacy] }).measured[0]!.notches,
     ).toBeUndefined();
+  });
+
+  it('keeps a mark at the stitch endpoint separate from the next one after reversal', () => {
+    const side = fixture.seams[0]!;
+    const seam = {
+      ...side,
+      stitchOn: 'sewing' as const,
+      proportional: true as const,
+      sideA: { ...side.sideA, fitSewingSamples: side.sideA.samples },
+      sideB: {
+        ...side.sideB,
+        fitSewingSamples: [
+          { x: 100, y: 0 },
+          { x: 100, y: 100 },
+        ],
+      },
+    };
+    const marked = applyShirtDrawnMarks(
+      { ...fixture, seams: [seam] },
+      [0.5, 0.9].map((edgeFraction) => ({
+        id: 'm-' + edgeFraction,
+        pieceId: 'back',
+        mode: 'notch' as const,
+        points: [],
+        edges: ['back:cut:1', 'back:cut:2'] as const,
+        edgeFraction,
+      })),
+    );
+    const before = pairShirtPatternSeam(marked, seam, 1);
+    const row = seamLengthDiagnostics(marked).measured[0]!;
+    expect(row.positions).toEqual({ a: [], b: [0, 40], joins: [] });
+    expect(row.notches).toMatchObject({ countA: 0, countB: 2 });
+    expect(hasNotchWarning(row, 'mm', 1)).toBe(true);
+    expect(row.notches?.sections).toBeUndefined();
+    expect(pairShirtPatternSeam(marked, seam, 1)).toEqual(before);
+    const forward = seamLengthDiagnostics({ ...marked, seams: [{ ...seam, direction: 'same' }] });
+    expect(forward.measured[0]!.positions?.b).toEqual([60, 100]);
   });
 
   it('reads consecutive stitch joins in sewing order without inventing a notch match', () => {

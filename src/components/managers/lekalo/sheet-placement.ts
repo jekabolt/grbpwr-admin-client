@@ -8,6 +8,7 @@ import { layerGuidePath } from './layer-guides';
 import { assemblyMounts } from './sheet-units';
 import { sheetIronMarks } from './sheet-press';
 import { sheetStitches } from './sheet-plies';
+import { checkFoldedEdges } from './sheet-fold-plies';
 import { registeredSurfaceStitches } from './sheet-surfaces';
 import { translatedPath } from './sheet-patch';
 import { effectiveSkippedSeams, readSkippedSeamIds } from './fitting-operations';
@@ -15,6 +16,7 @@ import { effectiveSkippedSeams, readSkippedSeamIds } from './fitting-operations'
 type Panel = ShirtFixture['pieces'][number];
 type SplitOpening = { panels: string[]; shift: ShirtPoint };
 type Pose = { x: number; y: number; angle: number; back: boolean; mirrored?: boolean };
+type Plane = { pose: Pose; w: number; h: number; index: number };
 type Link = { id: string; peer: string; weight: number; offset: ShirtPoint; other: ShirtPoint };
 
 // Each common portion of two sewn spans supplies a registration point.
@@ -448,6 +450,55 @@ function registerJunctions(f: ShirtFixture, poses: Map<string, Pose>, direct: Re
   return registered;
 }
 
+// The same edge of a facing can be sewn to both sides of a turn and
+// then onto a host panel. Keep its two neighbours in place. The gap
+// between adjacent planes is sufficient for one intervening layer.
+function placeSharedFacings(
+  f: ShirtFixture,
+  planes: Map<string, Plane>,
+  direct: ReadonlySet<string>,
+) {
+  const { foldedEdges, folds, guides, stackedEdges, pocketMounts } = f.sheetLayers!;
+  if (!foldedEdges?.length || !guides?.length || !folds?.length) return;
+  const fit = {
+    ...f,
+    authoredPatternMarks: f.authoredPatternMarks ?? folds,
+    layerGuides: f.layerGuides ?? guides,
+  };
+  for (const { seamId, pieceId } of foldedEdges) {
+    const shared = checkFoldedEdges(fit, seamId);
+    if (shared?.status !== 'matched' || shared.sharedGuides.length !== 1) continue;
+    const g = guides.find((g) => g.id === shared.sharedGuides[0]);
+    if (!g || g.a.pieceId !== shared.mate) continue;
+    const id = g.a.pieceId,
+      host = g.b.pieceId;
+    if (
+      direct.has(id) ||
+      host === pieceId ||
+      guides.some((other) => other !== g && (other.a.pieceId === id || other.b.pieceId === id)) ||
+      stackedEdges?.some((p) => p.lower === id || p.upper === id) ||
+      pocketMounts?.some((p) => p.part === id || p.host === id)
+    )
+      continue;
+    const base = planes.get(host),
+      flap = planes.get(pieceId),
+      facing = planes.get(id);
+    if (
+      !base ||
+      !flap ||
+      !facing ||
+      [id, host, pieceId].some((k) => f.layerByPiece?.has(k)) ||
+      base.pose.back !== flap.pose.back ||
+      base.pose.back !== facing.pose.back ||
+      (flap.pose.mirrored ?? flap.pose.back) !== flap.pose.back ||
+      shared.toward !== 'inside'
+    )
+      continue;
+    if (base.index + 1 === flap.index && flap.index + 1 === facing.index)
+      facing.index = (base.index + flap.index) / 2;
+  }
+}
+
 export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   if (!fixture.sheetLayers) return fixture;
   // Use the same joins as the initial fitting. A deferred row stays on
@@ -521,7 +572,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   // Only intersecting footprints need distinct starting planes. Count the
   // two sides of the mannequin separately so extra sheets do not displace
   // a sleeve by the thickness of every panel of the garment.
-  const planes = new Map<string, { pose: Pose; w: number; h: number; index: number }>();
+  const planes = new Map<string, Plane>();
   const gap = 2 * SELF_GAP;
   for (const p of sorted) {
     const pose = poses.get(p.pieceId);
@@ -554,6 +605,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     }
     planes.set(p.pieceId, { pose, w, h, index });
   }
+  placeSharedFacings(joining, planes, arrangement.direct);
   const pieces = fixture.pieces.map((p) => {
     const pose = poses.get(p.pieceId);
     const clear = gap * (planes.get(p.pieceId)?.index ?? sorted.indexOf(p));

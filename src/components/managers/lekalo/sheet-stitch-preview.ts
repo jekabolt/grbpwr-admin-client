@@ -1,6 +1,7 @@
 import type { ShirtFixture, ShirtSeam } from './fixture';
 import { shirtStitches } from './simulation';
 import { foldedStitchEdges } from './sheet-fold-plies';
+export { checkFoldedEdges } from './sheet-fold-plies';
 
 // One row can contain several independent paths. Use exactly the runs
 // passed to fitting, retaining the editable id and a single guide index

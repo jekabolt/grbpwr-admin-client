@@ -6,6 +6,7 @@ import {
   contactPressure,
   prepareShirt,
   crossedEdges,
+  hingeSupports,
   supportCrossings,
 } from './prepare-shirt';
 import { selfTopology } from './vendor/cloth-gpu/src/solver.js';
@@ -250,6 +251,35 @@ it('pushes out an interior corner without tethering it beyond the touched face',
   expect(values[15]).toBe(1);
   packed.positions[2] = 0.5;
   expect(crossedEdges(packed.positions, packed.indices, panels, layers, fastenings)).toEqual([]);
+});
+
+it('separates the opposite edges of a collapsed hinge on their original sides', () => {
+  const panel = [{ id: 'test', vertexStart: 0, vertexCount: 4 }];
+  const positions = new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0]);
+  const terms = new ArrayBuffer(80);
+  new Uint32Array(terms).set([0, 1, 2, 3, 1, 4]);
+  const find = (mm = 0.6) => hingeSupports(positions, terms, panel, () => mm);
+  for (const sign of [-1, 1]) {
+    positions[14] = sign * 0.0004;
+    const contacts = find();
+    expect(contacts).toHaveLength(1);
+    const edge = contacts[0]!;
+    if (!('direction' in edge)) throw Error('missing opposite edges');
+    expect(edge.outerVertex).toBe(0);
+    expect(edge.lowerTriangle).toEqual([2, 1, 3]);
+    expect(Math.sign(edge.direction.z)).toBe(-sign);
+    expect(edge.clearance).toBeCloseTo(0.0006, 12);
+    expect(find(0.3)).toEqual([]);
+  }
+  expect(() => find(0)).toThrow('missing fabric thickness');
+  new Float32Array(terms)[9] = Math.PI;
+  expect(find()).toEqual([]);
+  new Float32Array(terms)[9] = 0;
+  new Uint32Array(terms)[5] = 0;
+  expect(find()).toEqual([]);
+  new Uint32Array(terms)[5] = 4;
+  positions[13] = -1;
+  expect(find()).toEqual([]);
 });
 
 it('reports a missing panel instead of selecting any other fastening', () => {

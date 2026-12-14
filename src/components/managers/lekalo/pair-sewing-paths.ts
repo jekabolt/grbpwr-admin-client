@@ -1,4 +1,5 @@
 import { mapCutSpanToSewing, type Point } from './authored-yoke';
+import { stationWeldMm } from './mesh-station';
 
 export type SavedSewingSpan = Readonly<{
   pieceId: string;
@@ -357,6 +358,26 @@ function station(chain: Chain, arcMm: number, before: boolean): SewingPathStatio
   };
 }
 
+// One continuous edge takes both ends of each join on the other side.
+// If the mesh would weld a free stitch to that join, centre it in the
+// remaining interval. Neither new gap can exceed the old uniform step.
+function spaceAroundJoins(count: number, joins: readonly number[], shorterMm: number) {
+  const ticks: number[] = [];
+  for (let j = 1; j < count; j++) {
+    const t = j / count;
+    let left = ticks.at(-1) ?? 0;
+    let right = (j + 1) / count;
+    for (const join of joins) {
+      if (join < t) left = Math.max(left, join);
+      else right = Math.min(right, join);
+    }
+    const gap = Math.min(t - left, right - t) * shorterMm;
+    const room = (right - left) * shorterMm >= 2 * stationWeldMm;
+    ticks.push(gap > epsilonMm && gap < stationWeldMm && room ? (left + right) / 2 : t);
+  }
+  return ticks;
+}
+
 const joints = (chain: Chain) => chain.runs.slice(0, -1).map(({ end }) => end);
 const spanGeometry = (chain: Chain) =>
   chain.runs.map(({ pieceId, spanIndex, source, lengthMm }) => ({
@@ -468,11 +489,17 @@ export function pairSewingPaths(
     if (!Number.isSafeInteger(count) || count > 32768)
       return fail('path-invalid', 'The requested station spacing exceeds the seam resolution.');
     const atFraction = (arc: number, offset: number, length: number) => (arc - offset) / length;
-    const fractions = [
-      ...Array.from({ length: count - 1 }, (_, j) => (j + 1) / count),
+    const joins = [
       ...aJoints.map((arc) => atFraction(arc, start.a, da)),
       ...bJoints.map((arc) => atFraction(arc, start.b, db)),
-    ]
+    ];
+    // Two composite edges can have separate joins on the same interval.
+    // Preserve their original registration until both have been checked.
+    const oneContinuousEdge = (aJoints.length === 0) !== (bJoints.length === 0);
+    const regular = oneContinuousEdge
+      ? spaceAroundJoins(count, joins, Math.min(da, db))
+      : Array.from({ length: count - 1 }, (_, j) => (j + 1) / count);
+    const fractions = [...regular, ...joins]
       .filter((t) => t > epsilonMm / Math.max(da, db) && t < 1 - epsilonMm / Math.max(da, db))
       .sort((x, y) => x - y);
     let previous = 0;
