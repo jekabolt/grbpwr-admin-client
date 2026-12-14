@@ -1259,6 +1259,17 @@ export function prepareFashionCraftInput(
           useNotches,
         );
       }
+      if (pattern.status === 'ambiguous' && useNotches && pattern.code.startsWith('notch-')) {
+        // The cut keeps its notches and the seam check lists them as unpaired.
+        // The fitting sews such a seam end to end, as the size comparison does.
+        pattern = pairShirtPatternSeam(
+          fixture,
+          seam,
+          seamSpacingMm,
+          seam.stitchOn ?? 'sewing',
+          false,
+        );
+      }
       if (pattern.status === 'ambiguous') throw new Error(`${seam.name}. ${pattern.message}`);
       const sideA = pattern.pairs.map(({ a }) => a);
       const sideB = pattern.pairs.map(({ b }) => b);
