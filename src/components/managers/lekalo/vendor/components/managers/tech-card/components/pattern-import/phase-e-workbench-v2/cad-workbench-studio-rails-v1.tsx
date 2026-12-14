@@ -100,6 +100,8 @@ export type CadWorkbenchStudioRailsPropsV1 = Readonly<{
   reviewOnly?: boolean;
   /** In review, use the right rail for Assembly Order without covering the 3D canvas. */
   reviewOperations?: ReactNode;
+  /** Opens the summary rail: what stops the 3D build, above the piece and design summary. */
+  assembly?: ReactNode;
   /** Replaces the graphics list with caller-owned controls, such as a per-piece print editor. */
   libraryContent?: ReactNode;
   libraryMaterialPicker?: ReactNode;
@@ -560,6 +562,7 @@ export function CadWorkbenchStudioRailsV1({
   allSeams,
   reviewOnly,
   reviewOperations,
+  assembly,
 }: CadWorkbenchStudioRailsPropsV1) {
   const { fittingTools, ...workspace } = shellProps;
   const id = useId();
@@ -857,10 +860,12 @@ export function CadWorkbenchStudioRailsV1({
           'summary',
           showAssembly && reviewOperations ? (
             <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain'>
+              {assembly && <div className='px-3 pt-3'>{assembly}</div>}
               {reviewOperations}
             </div>
           ) : (
             <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'>
+              {!replaceSummary && assembly}
               {selectedSummary}
               {!replaceSummary && (
                 <DesignSummary

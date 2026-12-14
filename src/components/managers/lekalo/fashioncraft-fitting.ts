@@ -1,3 +1,4 @@
+import { toAssemblyError } from './assembly-error';
 import { displayFabric } from './display-fabric';
 import { fittedEdgeThreads } from './display-hems';
 import type { MeasurementSurfaceClothLabelV1 } from 'components/managers/lekalo/vendor/components/shared/measurement-surface-cloth-label-v1';
@@ -2025,10 +2026,12 @@ export async function playLocalShirtFitting(
       requestSignal.throwIfAborted();
       if (!isCurrent()) throw bodyChangedError;
       if (record.type === 'error')
-        throw new Error(
+        // the solver names faces and vertices of the request: they lead back to its pieces
+        throw toAssemblyError(
           typeof record.message === 'string' && record.message.trim()
             ? record.message.trim().slice(0, 420)
             : `The local ${engine.label} fitting stopped.`,
+          { panels: fitPayload.panels, triangles: fitPayload.triangles },
         );
       if (final) {
         if (record.type === 'dragError') {

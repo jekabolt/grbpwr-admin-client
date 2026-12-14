@@ -7,6 +7,7 @@ import { FinishToolPicker, FinishToolMenuAction, FinishToolHint } from './finish
 import { finishMaterialLabel, type FinishMaterial } from './finish-material';
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -536,6 +537,15 @@ import {
   skippedSeamIdsKey,
 } from './fitting-operations';
 import { DrawingActions } from './drawing-actions';
+import { AssemblyChecklist } from './assembly-checklist';
+import {
+  listedAssemblyProblem,
+  toAssemblyError,
+  type AssemblyContext,
+  type AssemblyError,
+  type FixId,
+} from './assembly-error';
+import { placementPreflight, seamPreflight } from './assembly-preflight';
 import {
   dartDrawingSnapTargets,
   drawingSnapTargets,
@@ -3102,6 +3112,30 @@ function ShirtWorkbench({
   const canResetPlacement = (draft.placements ?? placement).some(
     (piece, index) => !sameShirtPlacement(piece, defaultPlacements[index]),
   );
+  // Assembly checklist: every problem the 3D build would stop on, checked while the rail shows it.
+  const [assemblyShown, setAssemblyShown] = useState(false);
+  const [assemblyFailure, setAssemblyFailure] = useState<AssemblyError>();
+  const checkedAssembly = useDeferredValue(fitAssembly);
+  const fitPositions = draft.placements ?? placement;
+  const seamProblems = useMemo(
+    () => (assemblyShown && hasSewing ? seamPreflight(checkedAssembly) : undefined),
+    [assemblyShown, hasSewing, checkedAssembly],
+  );
+  const placementProblems = useMemo(
+    () => (assemblyShown && hasSewing ? placementPreflight(fitAssembly, fitPositions) : undefined),
+    [assemblyShown, hasSewing, fitAssembly, fitPositions],
+  );
+  // A Play failure stays listed while its message is the screen's current error.
+  const playFailure =
+    assemblyFailure && error && message === assemblyFailure.message ? assemblyFailure : undefined;
+  const assemblyProblems = useMemo(() => {
+    if (!seamProblems || !placementProblems) return playFailure && [playFailure];
+    const problems = [...seamProblems, ...placementProblems];
+    if (playFailure && !listedAssemblyProblem(problems, playFailure)) problems.push(playFailure);
+    return problems;
+  }, [seamProblems, placementProblems, playFailure]);
+  const assemblyName = (pieceId: string) =>
+    patternToolLabels.get(pieceId) ?? fixture.pieceDisplayNames.get(pieceId);
   const seam = fixture.seams[selectedIndex];
   const notchMatchKey = ({ seamId, peer }: (typeof notchMatches)[number]) =>
     JSON.stringify([seamId, peer.id]);
@@ -7130,14 +7164,17 @@ function ShirtWorkbench({
   }
 
   function toggleOperationInFitting(target: ShirtFixture['seams'][number]) {
-    if (running || importing || liveZipPending.current) return;
-    const group = fittingOperationGroup(fixture.seams, target);
-    const skip = !skippedSeams.has(target.id);
+    skipInFitting([target], !skippedSeams.has(target.id));
+  }
+
+  function skipInFitting(targets: readonly ShirtFixture['seams'][number][], skip: boolean) {
+    if (running || importing || liveZipPending.current || !targets.length) return false;
     const ids = new Set(requestedSkips);
-    for (const { id } of group) {
-      if (skip) ids.add(id);
-      else ids.delete(id);
-    }
+    for (const target of targets)
+      for (const { id } of fittingOperationGroup(fixture.seams, target)) {
+        if (skip) ids.add(id);
+        else ids.delete(id);
+      }
     const key = skippedSeamIdsKey(sourceFixture);
     recordChange(requestedSkips, [...ids], (value) => {
       localStorage.setItem(key, JSON.stringify(value));
@@ -7146,6 +7183,139 @@ function ShirtWorkbench({
       setError(false);
       setMessage('');
     });
+    return true;
+  }
+
+  function assemblyContext(): AssemblyContext {
+    return {
+      pieces: fitAssembly.pieces.map(({ pieceId }) => ({ pieceId, name: assemblyName(pieceId) })),
+      seams: fitAssembly.seams.map(({ id, name, operationNumber }) => ({
+        id,
+        name,
+        operationNumber,
+      })),
+    };
+  }
+
+  function assemblySeam(seamId: string | undefined) {
+    return seamId === undefined ? undefined : fixture.seams.find(({ id }) => id === seamId);
+  }
+
+  function assemblyWhere({ target }: AssemblyError) {
+    const seamId = target?.seamId;
+    const named =
+      seamId && (assemblySeam(seamId) ?? fitAssembly.seams.find(({ id }) => id === seamId));
+    if (named && named.name) return named.name;
+    const names = (target?.pieceIds ?? (target?.pieceId ? [target.pieceId] : [])).flatMap(
+      (pieceId) => assemblyName(pieceId) ?? [],
+    );
+    if (!names.length) return;
+    return names.length > 2
+      ? names.slice(0, 2).join(' · ') + ' +' + (names.length - 2)
+      : names.join(' · ');
+  }
+
+  /** The message for a hover: seam and piece names in place of their ids. */
+  function assemblyDetail({ message: text }: AssemblyError) {
+    const names = [
+      ...fitAssembly.seams.map(({ id, name }) => [id, name] as const),
+      ...fitAssembly.pieces.map(({ pieceId }) => [pieceId, assemblyName(pieceId)] as const),
+    ];
+    let detail = text;
+    for (const [id, name] of names) {
+      if (!name || id === name) continue;
+      const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      detail = detail.replace(new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`, 'g'), name);
+    }
+    return detail.replace(
+      /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b[0-9A-HJKMNP-TV-Z]{26}\b/gi,
+      '…',
+    );
+  }
+
+  /** Marks that hold the piece out of the 3D build, or nothing when it has to stay. */
+  function holdOutMarks(pieceId: string) {
+    const counts = (id: string) =>
+      fixture.patternSlots?.get(id) !== PURPOSE.interfacing &&
+      !patternMarks.some((mark) => mark.pieceId === id && mark.skipFitting);
+    if (!fixture.pieces.some((piece) => piece.pieceId === pieceId) || !counts(pieceId)) return;
+    if (!fixture.pieces.some((piece) => piece.pieceId !== pieceId && counts(piece.pieceId))) return;
+    const mark: PatternMark = {
+      id: crypto.randomUUID(),
+      pieceId,
+      mode: 'line',
+      points: [],
+      guideline: true,
+      skipFitting: true,
+    };
+    return [...patternMarks, mark];
+  }
+
+  function assemblyFixes(problem: AssemblyError): FixId[] {
+    const { seamId, pieceId } = problem.target ?? {};
+    return problem.fixes.filter((fix) =>
+      fix === 'skip'
+        ? Boolean(seamId && assemblySeam(seamId) && !skippedSeams.has(seamId))
+        : fix === 'step-apart'
+          ? Boolean(body)
+          : fix === 'reset-layout'
+            ? canResetPlacement
+            : fix === 'fast'
+              ? fittingMesh !== 'fast'
+              : fix === 'hold-out'
+                ? Boolean(pieceId && holdOutMarks(pieceId))
+                : true,
+    );
+  }
+
+  function showPatternCanvas() {
+    if (viewMode === 'mannequin-only')
+      setViewMode(window.matchMedia('(max-width: 608px)').matches ? 'desktop-only' : 'split');
+  }
+
+  function selectAssemblyProblem({ target }: AssemblyError) {
+    const index = target?.seamId ? fixture.seams.findIndex(({ id }) => id === target.seamId) : -1;
+    if (index >= 0) selectSeam(index);
+    else if (target?.pieceId) selectPiece(target.pieceId);
+    else return;
+    showPatternCanvas();
+  }
+
+  function fixAssembly(fix: FixId, problem: AssemblyError) {
+    if (running || importing) return;
+    const { seamId, pieceId } = problem.target ?? {};
+    if (fix === 'skip') {
+      const target = assemblySeam(seamId);
+      if (target) skipInFitting([target], true);
+    } else if (fix === 'step-apart') {
+      discardFitting();
+      if (viewMode === 'desktop-only') setViewMode('split');
+      if (pieceId) selectPiece(pieceId);
+      setArranging(true);
+      draft.setTool('move');
+      setError(false);
+      setMessage('');
+    } else if (fix === 'reset-layout') resetPlacement();
+    else if (fix === 'fast') switchFittingMesh('fast');
+    else if (fix === 'hold-out') {
+      const next = pieceId && holdOutMarks(pieceId);
+      if (!next) return;
+      writePatternMarks(next);
+      setError(false);
+      setMessage('');
+    } else void simulate();
+  }
+
+  /** Skip every listed seam the build can leave out, then Play. */
+  function playAnyway() {
+    if (running || importing) return;
+    const targets = fixture.seams.filter(
+      ({ id }) =>
+        !skippedSeams.has(id) &&
+        (assemblyProblems ?? []).some(({ target }) => target?.seamId === id),
+    );
+    if (!targets.length) void simulate();
+    else if (skipInFitting(targets, true)) requestedFitting.current = true;
   }
 
   function useConstructionPaths() {
@@ -12695,6 +12865,7 @@ function ShirtWorkbench({
         setMessage('');
       } else {
         const failure = reason instanceof Error ? reason.message : String(reason);
+        setAssemblyFailure(toAssemblyError(reason, assemblyContext()));
         setError(true);
         setMessage(failure);
       }
@@ -17348,6 +17519,40 @@ function ShirtWorkbench({
               />
             </div>
           </div>
+        }
+        assembly={
+          hasSewing && (
+            <AssemblyChecklist
+              problems={assemblyProblems}
+              skippedSeams={fixture.seams
+                .filter(({ id }) => skippedSeams.has(id))
+                .map(({ id, name }) => ({ id, name: name || 'seam' }))}
+              heldOutPieces={[
+                ...new Set(
+                  patternMarks.flatMap(({ pieceId, skipFitting }) =>
+                    skipFitting ? [pieceId] : [],
+                  ),
+                ),
+              ].map((id) => ({ id, name: assemblyName(id) ?? 'piece' }))}
+              where={assemblyWhere}
+              detail={assemblyDetail}
+              fixes={assemblyFixes}
+              disabled={running || importing}
+              onSelect={selectAssemblyProblem}
+              onFix={fixAssembly}
+              onUnskipSeam={(id) => {
+                const target = assemblySeam(id);
+                if (target) skipInFitting([target], false);
+              }}
+              onRestorePiece={(id) =>
+                writePatternMarks(
+                  patternMarks.filter((mark) => !(mark.pieceId === id && mark.skipFitting)),
+                )
+              }
+              onPlayAnyway={playAnyway}
+              onShownChange={setAssemblyShown}
+            />
+          )
         }
         reviewOperations={
           <PatternImportDxfPhaseECadTableDraftOperationsPanelV1
@@ -22672,7 +22877,7 @@ function ShirtWorkbench({
                         : undefined
                     }
                     status={
-                      error
+                      error && !(assemblyShown && playFailure)
                         ? message
                         : engineStatus
                           ? engineStatus
@@ -22693,7 +22898,7 @@ function ShirtWorkbench({
                                           : ' operations skipped')
                                       : undefined
                     }
-                    statusError={error}
+                    statusError={error && !(assemblyShown && playFailure)}
                     settings={
                       <ShirtStageSettingsMenu
                         settings={stageSettings}

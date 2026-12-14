@@ -1,4 +1,5 @@
 import { stationWeldMm } from './mesh-station';
+import { AssemblyError } from './assembly-error';
 import type { MeshDetail } from './torso-placement';
 import { panelCloth, type PanelCloth } from './panel-cloth';
 import { reinforcementCenterline, reinforcementGain, reinforcementShape } from './reinforcement';
@@ -413,7 +414,7 @@ function delayedHemCreases(
       ).filter(([i, j]) => (i === a && j === b) || (i === b && j === a)),
     );
     if (incident.length !== 2)
-      throw new Error('The hem needs two attached cloth faces at its fold line.');
+      throw new AssemblyError('hem', 'The hem needs two attached cloth faces at its fold line.');
     const [u, v, left] = incident[0]!;
     const right = incident[1]![2];
     const start = xyz(u);
@@ -455,13 +456,18 @@ function meshPanel(
     for (const endpoint of sewing) {
       const station = boundaryStation(piece, endpoint, generatedBoundaryToleranceMm);
       if (station.gap > generatedBoundaryToleranceMm)
-        throw new Error('A 3D hem endpoint must be on the outline.');
+        throw new AssemblyError('hem', 'A 3D hem endpoint must be on the outline.', {
+          target: { pieceId: piece.pieceId },
+        });
       stations.push({ arc: station.arc, node: -1 });
     }
   }
   for (const { point } of sewingLine?.knifePleat?.boundary ?? []) {
     const nearest = boundaryStation(piece, point);
-    if (nearest.gap > 1e-5) throw new Error('The fold does not match the cut outline.');
+    if (nearest.gap > 1e-5)
+      throw new AssemblyError('pleat', 'The fold does not match the cut outline.', {
+        target: { pieceId: piece.pieceId },
+      });
     stations.push({ arc: nearest.arc, node: -1 });
   }
   const first = points[0]!;
@@ -779,8 +785,10 @@ function meshPanel(
   const foldLines = clothFolds.map((line) => {
     const axis = resolveFoldAxis(line.path, boundary);
     if (!axis)
-      throw new Error(
+      throw new AssemblyError(
+        'fold',
         'Review the saved fold on ' + piece.pieceId + '. Its line must cross the cut outline.',
+        { target: { pieceId: piece.pieceId, markId: line.id } },
       );
     return { ...line, path: axis.path };
   });
@@ -842,7 +850,9 @@ function meshPanel(
     .map(([i, j, k]): Cdt2dTriangle => {
       const twiceArea = cross(flat[i]!, flat[j]!, flat[k]!);
       if (!Number.isFinite(twiceArea) || Math.abs(twiceArea) < 1e-7)
-        throw new Error(`Degenerate cloth triangle on ${piece.pieceId}.`);
+        throw new AssemblyError('piece-mesh', `Degenerate cloth triangle on ${piece.pieceId}.`, {
+          target: { pieceId: piece.pieceId },
+        });
       visited[i] = visited[j] = visited[k] = 1;
       area += Math.abs(twiceArea);
       return twiceArea > 0 ? [i, j, k] : [i, k, j];
@@ -855,7 +865,11 @@ function meshPanel(
     }, 0),
   );
   if (visited.includes(0) || Math.abs(area - boundaryArea) > boundaryArea * 1e-8)
-    throw new Error(`Cloth triangles do not cover the cut outline on ${piece.pieceId}.`);
+    throw new AssemblyError(
+      'piece-mesh',
+      `Cloth triangles do not cover the cut outline on ${piece.pieceId}.`,
+      { target: { pieceId: piece.pieceId } },
+    );
   const shift = flat.length - stripOffset;
   const vertex = (index: number) => (index < stripOffset ? index : index + shift);
   const hemPose = new Map(Array.from(strips.folded, ([index, v]) => [vertex(index), v]));
@@ -924,20 +938,28 @@ function meshPanel(
         const attached = uses.get(key);
         if (attached?.length !== 2) continue;
         if (claimed.has(key))
-          throw new Error(
+          throw new AssemblyError(
+            'fold',
             'Review the saved folds on ' + piece.pieceId + '. Two folds share the same line.',
+            { target: { pieceId: piece.pieceId, markId: foldLines[index]!.id } },
           );
         claimed.set(key, angleDegrees);
         const fixedVertex = attached.find(
           (node) => cross(flat[a]!, flat[b]!, flat[node]!) * fold.side < 0,
         );
         if (fixedVertex === undefined)
-          throw new Error('The saved fold has no stationary side on ' + piece.pieceId + '.');
+          throw new AssemblyError(
+            'fold',
+            'The saved fold has no stationary side on ' + piece.pieceId + '.',
+            { target: { pieceId: piece.pieceId, markId: foldLines[index]!.id } },
+          );
         fabricFoldCreases.push({ edge: [a, b], angleDegrees, fixedVertex, foldStep: index });
       }
       if (previous === fabricFoldCreases.length)
-        throw new Error(
+        throw new AssemblyError(
+          'fold',
           'Review the saved fold on ' + piece.pieceId + '. It has no internal mesh edges.',
+          { target: { pieceId: piece.pieceId, markId: foldLines[index]!.id } },
         );
     }
     for (const { creases: lineEdges, allowancePress } of pressedRuns) {
@@ -949,10 +971,12 @@ function meshPanel(
         const previousAngle = claimed.get(key);
         if (previousAngle !== undefined) {
           if (previousAngle !== angleDegrees)
-            throw new Error(
+            throw new AssemblyError(
+              'fold',
               'Review the fold and allowance press on ' +
                 piece.pieceId +
                 '. They share a stitch line.',
+              { target: { pieceId: piece.pieceId } },
             );
           continue;
         }
@@ -1051,7 +1075,7 @@ export function prepareFashionCraftInput(
     bodyPositionsM.some((value) => !Number.isFinite(value)) ||
     bodyTriangles.some((value) => value >= bodyPositionsM.length / 3)
   )
-    throw new Error('Lekalo mannequin geometry is unavailable.');
+    throw new AssemblyError('mannequin', 'Lekalo mannequin geometry is unavailable.');
 
   const unverified = new Set(
     fixture.seams
@@ -1060,8 +1084,10 @@ export function prepareFashionCraftInput(
   );
   if (unverified.size) {
     const names = [...unverified].map((id) => fixture.pieceDisplayNames.get(id) ?? id).join(', ');
-    throw new Error(
+    throw new AssemblyError(
+      'seam',
       `Verify the stitch line for ${names} before fitting. The DXF stitch contour is ambiguous or incomplete.`,
+      { target: { pieceId: [...unverified][0], pieceIds: [...unverified] } },
     );
   }
   fixture = unfoldShirtForFitting(fixture);
@@ -1069,7 +1095,8 @@ export function prepareFashionCraftInput(
     if (onSewingLine || !seam.allowancePress) continue;
     const conflict = allowancePressConflict(fixture, seam, seam.allowancePress);
     if (conflict)
-      throw new Error(
+      throw new AssemblyError(
+        'fold',
         'Review allowance press on #' +
           seam.operationNumber +
           ' ' +
@@ -1079,6 +1106,7 @@ export function prepareFashionCraftInput(
           ' ' +
           conflict.name +
           '. They share the same strip.',
+        { target: { seamId: seam.id } },
       );
   }
   const pieceById = new Map(fixture.pieces.map((piece) => [piece.pieceId, piece]));
@@ -1124,7 +1152,10 @@ export function prepareFashionCraftInput(
     const edge = boundaryStation(piece, pointMm, generated ? boundaryTolerance : 0);
     const zipperAddsAllowance = zipperConstruction.get(pieceId)!.folds.length > 0;
     if (edge.gap < boundaryTolerance || (source === 'cut' && !zipperAddsAllowance)) {
-      if (edge.gap > 0.02) throw new Error('The saved seam span no longer follows its cut.');
+      if (edge.gap > 0.02)
+        throw new AssemblyError('seam', 'The saved seam span no longer follows its cut.', {
+          target: { pieceId },
+        });
       const list = stations.get(pieceId)!;
       const station = { arc: edge.arc, node: -1 };
       list.push(station);
@@ -1271,7 +1302,11 @@ export function prepareFashionCraftInput(
           false,
         );
       }
-      if (pattern.status === 'ambiguous') throw new Error(`${seam.name}. ${pattern.message}`);
+      if (pattern.status === 'ambiguous')
+        throw new AssemblyError('seam', `${seam.name}. ${pattern.message}`, {
+          code: pattern.code,
+          target: { seamId: seam.id },
+        });
       const sideA = pattern.pairs.map(({ a }) => a);
       const sideB = pattern.pairs.map(({ b }) => b);
       if (press) pressAllowances(sideA, sideB);
@@ -1577,12 +1612,15 @@ export function prepareFashionCraftInput(
         const layer = fold.innerLayer;
         const piece = fixture.pieces.find((p) => p.pieceId === layer.pieceId);
         if (!piece || pieceId === layer.pieceId || !physicalPieceById.has(layer.pieceId))
-          throw Error('missing fold layer');
+          throw new AssemblyError('fold', 'missing fold layer', {
+            target: { pieceId, markId: id },
+          });
         const delta = guideTranslation(
           path,
           layer.points.map((p) => fromPieceFraction(piece, p)),
         );
-        if (!delta) throw Error('fold lines differ');
+        if (!delta)
+          throw new AssemblyError('fold', 'fold lines differ', { target: { pieceId, markId: id } });
         innerOffset = [delta.x / 1000, delta.y / 1000];
       }
       const span =
@@ -1712,14 +1750,19 @@ export function prepareFashionCraftInput(
     for (const [a, b] of pressedCreases) pressedAllowanceCreases.push([offset + a, offset + b]);
     for (const vertex of pinNodes) pinnedVertices.add(offset + vertex);
     const placed = placements.find(({ pieceId }) => pieceId === piece.pieceId);
-    if (!placed) throw new Error(`Missing placement for ${piece.pieceId}.`);
+    if (!placed)
+      throw new AssemblyError('placement', `Missing placement for ${piece.pieceId}.`, {
+        target: { pieceId: piece.pieceId },
+      });
     signal?.throwIfAborted();
     const center = piece.sourceCenterMm;
     for (const [i, point] of flat.entries()) {
       const index = offset + i;
       const position = applyPlacement(folded.get(i) ?? point, center, placed);
       if (position.some((value) => !Number.isFinite(value)))
-        throw new Error(`Non-finite placement for ${piece.pieceId}.`);
+        throw new AssemblyError('placement', `Non-finite placement for ${piece.pieceId}.`, {
+          target: { pieceId: piece.pieceId },
+        });
       world.set(position, index * 4);
       sourceMm.set([point[0] + center.x, point[1] + center.y], index * 2);
     }
@@ -1752,7 +1795,10 @@ export function prepareFashionCraftInput(
   );
   if (stagePair && stage) {
     const initial = ranges.find(({ pieceId }) => pieceId === stage.first);
-    if (!initial) throw Error('missing staged piece');
+    if (!initial)
+      throw new AssemblyError('placement', 'missing staged piece', {
+        target: { pieceId: stage.first },
+      });
     const { vertexOffset, vertexCount } = initial;
     for (let vertex = vertexOffset; vertex < vertexOffset + vertexCount; vertex++) {
       world[vertex * 4 + 1]! += stage.liftM;
@@ -1773,7 +1819,10 @@ export function prepareFashionCraftInput(
     const joinsSleeve = ({ sideA, sideB }: ShirtSeam) =>
       sideA.pieceId === pieceId && sideB.pieceId === pieceId;
     const underarm = (placementSeams ?? fixture.seams).find(joinsSleeve);
-    if (!underarm) throw new Error(`Missing underarm seam for ${pieceId}.`);
+    if (!underarm)
+      throw new AssemblyError('seam', `Missing underarm seam for ${pieceId}.`, {
+        target: { pieceId },
+      });
     const joinsFrontCap = ({ sideA, sideB }: ShirtSeam) =>
       (sideA.pieceId === pieceId && sideB.pieceId === frontId) ||
       (sideB.pieceId === pieceId && sideA.pieceId === frontId);
@@ -1820,8 +1869,10 @@ export function prepareFashionCraftInput(
     }
     if (!report.applied) {
       if (moved) continue; // the operator's rigid placement is still intact
-      throw new Error(
+      throw new AssemblyError(
+        'placement',
         `The default ${pieceId} sleeve does not clear this Lekalo mannequin. Move the part to use a manual placement.`,
+        { target: { pieceId } },
       );
     }
     if (fixture.gradedShirt && gradedSleeveClearanceM > 0) {
@@ -1846,7 +1897,10 @@ export function prepareFashionCraftInput(
   separateOverlappingFlatPanels(world, ranges);
   const offsetById = new Map(ranges.map(({ pieceId, vertexOffset }) => [pieceId, vertexOffset]));
   const vertexAt = (piece: string, station: Readonly<{ node: number }>) => {
-    if (station.node < 0) throw new Error(`Missing mesh vertex for a seam on ${piece}.`);
+    if (station.node < 0)
+      throw new AssemblyError('piece-mesh', `Missing mesh vertex for a seam on ${piece}.`, {
+        target: { pieceId: piece },
+      });
     return offsetById.get(piece)! + station.node;
   };
   const heldWaistbands = new Set<string>();
@@ -1916,13 +1970,17 @@ export function prepareFashionCraftInput(
         if (first === second) {
           // A shared corner is already one vertex in the cloth and needs no constraint.
           if (proportionalSeams.has(id)) return [];
-          throw new Error(`Degenerate stitch pair on ${id}.`);
+          throw new AssemblyError('seam', `Degenerate stitch pair on ${id}.`, {
+            target: { seamId: id },
+          });
         }
         keep.push(i);
         return [[first, second]];
       });
       if (pairs.length < 2 && proportionalSeams.has(id))
-        throw new Error('Choose sewing paths with two distinct stitch pairs.');
+        throw new AssemblyError('seam', 'Choose sewing paths with two distinct stitch pairs.', {
+          target: { seamId: id },
+        });
       let chainMetrics = metrics;
       if (metrics && pairs.length !== a.length) {
         // Move the deleted constraint's measure to the nearest retained station.
