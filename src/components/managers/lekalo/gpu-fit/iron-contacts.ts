@@ -1,7 +1,7 @@
 import { Triangle, Vector3 } from 'three';
 import { regionTest, regionsOverlap, type LayerPress } from '../iron';
 
-type Panel = { id: string; vertexStart: number; vertexCount: number };
+type Panel = { id: string; sourcePieceId?: string; vertexStart: number; vertexCount: number };
 type Mesh = { positions: Float32Array; uv: Float32Array; indices: Uint32Array | number[] };
 type Contact = { outerVertex: number; lowerTriangle: [number, number, number]; height: number };
 
@@ -12,14 +12,14 @@ export function ironContacts(
   mesh: Mesh,
   panels: readonly Panel[],
   press: LayerPress,
-  thicknessMm: (id: string) => number | undefined,
+  thicknessMm: (panel: Panel) => number | undefined,
 ) {
   const upper = panels.find((p) => p.id === press.upper.pieceId),
     lower = panels.find((p) => p.id === press.lower.pieceId);
   if (!upper || !lower) throw Error('missing iron layer');
   if (regionsOverlap(press.upper, press.lower)) throw Error('separate iron areas');
-  const top = thicknessMm(upper.id),
-    base = thicknessMm(lower.id);
+  const top = thicknessMm(upper),
+    base = thicknessMm(lower);
   if (!top || !base || top <= 0 || base <= 0 || !Number.isFinite(top + base))
     throw Error('missing fabric thickness');
   const height = (press.side * (top + base)) / 2000;

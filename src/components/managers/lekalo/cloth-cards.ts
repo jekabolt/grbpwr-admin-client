@@ -73,12 +73,32 @@ export function clothCard(preset?: string) {
 type Panel = { id: string; sourcePieceId?: string; arealDensityKgPerM2?: number };
 type Options = { drapeFabric?: string; panelFabrics?: Record<string, { preset?: string }> };
 
+function panelFabric(panel: Panel, options?: Options) {
+  const fabrics = options?.panelFabrics;
+  if (!fabrics) return;
+  if (Object.hasOwn(fabrics, panel.id)) return fabrics[panel.id];
+  if (panel.sourcePieceId && Object.hasOwn(fabrics, panel.sourcePieceId))
+    return fabrics[panel.sourcePieceId];
+}
+
+// A measured mass does not determine thickness. When a panel has an
+// explicit card, require that card instead of borrowing the base material.
+export function panelThicknessMm(
+  panel: Panel,
+  options: Options | undefined,
+  baseThicknessMm: number | undefined,
+) {
+  const fabric = panelFabric(panel, options);
+  if (!fabric) return baseThicknessMm;
+  const card = clothCard(fabric.preset);
+  return card && card.parameters.thickness * 1000;
+}
+
 export function drapePanels(panels: readonly Panel[], options?: Options) {
   let changed = false;
   const weighted = panels.map((panel) => {
     if (panel.arealDensityKgPerM2 !== undefined) return panel;
-    const piece =
-      options?.panelFabrics?.[panel.id] ?? options?.panelFabrics?.[panel.sourcePieceId ?? panel.id];
+    const piece = panelFabric(panel, options);
     const card = clothCard(piece ? piece.preset : options?.drapeFabric);
     if (!card) return panel;
     changed = true;

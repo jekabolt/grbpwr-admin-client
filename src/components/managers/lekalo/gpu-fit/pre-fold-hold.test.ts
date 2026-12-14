@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { ironClearance, syncPressGaps } from './iron-contacts';
+import { supportCrossings } from './prepare-shirt';
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import vbd from './vendor/cloth-gpu/shaders/vbd.wgsl?raw';
 import {
@@ -152,6 +154,39 @@ describe('sewing a laid fold', () => {
       const released = releasePreFolds(held.terms, 0, pitch);
       expect([released[45], released[65]]).toEqual([0, 0]);
     }
+  });
+  it('appends a press after separating a sewn corner without replacing its contact or side', () => {
+    const pack = {
+      positions: new Float32Array([...base.positions, ...base.positions]),
+      uv: new Float32Array([...base.uv, ...base.uv]),
+      indices: [0, 1, 2, 4, 5, 6],
+      n: 8,
+      termCount: 1,
+      terms: new ArrayBuffer(80),
+      ranges: new Uint32Array(32),
+      incident: new Uint32Array(0),
+    };
+    new Uint32Array(pack.terms).set([3, 0, 1, 2, 14, 4]);
+    const guard = {
+      key: 'corner',
+      outerVertex: 7,
+      lowerTriangle: [4, 5, 6] as [number, number, number],
+      side: -1,
+    };
+    const pressure = { stiffness: 1, massRef: 0 };
+    const separated = supportCrossings(pack, [guard], pressure, 0.0015);
+    const shader = crossingSides(orderedContacts(search), [guard], []);
+    const pairs = [
+      { outerVertex: 3, lowerTriangle: [0, 1, 2] as [number, number, number], height: 0.0006 },
+    ];
+    const pressed = holdPreFolds(separated, pairs, pressure);
+    syncPressGaps(pressed.terms, pack.termCount, pairs);
+    const changed = ironClearance(shader, separated.termCount, pairs.length);
+    expect(pressed.termCount).toBe(4);
+    expect(pressed.terms.slice(80, 160)).toEqual(separated.terms.slice(80));
+    expect(new Float32Array(pressed.terms)[8]).toBeCloseTo(Math.abs(pairs[0]!.height), 8);
+    expect(changed).toContain('(v==7u) && all(f.xyz==vec3u(4u,5u,6u)) {s = -1.0;}');
+    expect(changed).toContain('pairIndex = 2u; pairIndex < 3u');
   });
   it('releases attraction but keeps the non-crossing side without changing existing terms', () => {
     const pack = {

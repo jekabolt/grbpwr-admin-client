@@ -13,6 +13,7 @@ import { translatedPath } from './sheet-patch';
 import { effectiveSkippedSeams, readSkippedSeamIds } from './fitting-operations';
 
 type Panel = ShirtFixture['pieces'][number];
+type SplitOpening = { panels: string[]; shift: ShirtPoint };
 type Pose = { x: number; y: number; angle: number; back: boolean; mirrored?: boolean };
 type Link = { id: string; peer: string; weight: number; offset: ShirtPoint; other: ShirtPoint };
 
@@ -156,7 +157,8 @@ function mountedPanels(
 function orderPocketWalls(
   sorted: Panel[],
   fixture: ShirtFixture,
-  poses: ReadonlyMap<string, Pose>,
+  poses: Map<string, Pose>,
+  registered: ReadonlyMap<string, SplitOpening>,
 ) {
   const mounts = fixture.sheetLayers?.pocketMounts;
   if (!mounts?.length) return;
@@ -178,20 +180,50 @@ function orderPocketWalls(
     const side = poses.get(host)?.back;
     if (
       side === undefined ||
-      [inner, wall].some(
-        (id) =>
-          poses.get(id)?.back !== side ||
-          fixture.layerByPiece?.has(id) ||
-          fixture.sheetLayers?.guides?.some((g) => g.a.pieceId === id || g.b.pieceId === id),
-      )
+      [inner, wall].some((id) => poses.get(id)?.back !== side || fixture.layerByPiece?.has(id))
     )
+      continue;
+    // At a split opening the far wall is held by a continuous row on
+    // both upper panels. The lower edge must reach the near wall first.
+    const split = registered.get(inner);
+    const touches = (id: string) => id === inner || id === wall;
+    const original = fixture.sheetLayers?.guides ?? [];
+    const current = (fixture.layerGuides ?? original).filter(
+      (g) => touches(g.a.pieceId) || touches(g.b.pieceId),
+    );
+    if (split) {
+      if (current.length !== 2 || current.some((g) => g.b.pieceId !== inner)) continue;
+    } else if (current.length || original.some((g) => touches(g.a.pieceId) || touches(g.b.pieceId)))
       continue;
     const opening = partners(wall),
       inside = partners(inner);
     if (
       opening.length !== 2 ||
       !opening.some((p) => only(p, host)) ||
-      !opening.some((p) => only(p, inner)) ||
+      !opening.some((p) => only(p, inner))
+    )
+      continue;
+    if (split) {
+      // A composite side seam may also catch this wall along with
+      // its host. No other separate join may determine its order.
+      if (inside.filter((p) => p.length).length !== 1 || !inside.some((p) => only(p, wall)))
+        continue;
+      if (
+        joins.some((pair) =>
+          pair.some(
+            (chain) =>
+              chain.length > 1 &&
+              chain.some((s) => s.pieceId === inner) &&
+              !chain.some((s) => s.pieceId === host),
+          ),
+        )
+      )
+        continue;
+      for (const id of [inner, ...split.panels]) {
+        const p = poses.get(id)!;
+        poses.set(id, { ...p, x: p.x + split.shift.x, y: p.y + split.shift.y });
+      }
+    } else if (
       inside.length !== 2 ||
       !inside.some((p) => p.some(shell) && p.every((id) => poses.get(id)?.back === !side))
     )
@@ -266,12 +298,23 @@ function aboveJoin(
   };
 }
 
+function openingClearance(lo: ShirtPoint, hi: ShirtPoint, panel: Pose, first: Pose, second: Pose) {
+  const x = lo.y - hi.y,
+    y = hi.x - lo.x;
+  const side = (p: Pose) => Math.sign(x * (p.x * 1000 - lo.x) + y * (p.y * 1000 - lo.y));
+  const sign = side(panel);
+  if (!sign || side(first) !== -sign || side(second) !== -sign) return;
+  const gap = (-sign * SELF_GAP) / Math.hypot(x, y);
+  return { x: x * gap, y: y * gap };
+}
+
 // The corner of two sections of the same pocket opening is also the
 // end of a seam in the shell. Use it as the pivot on both panels.
 // registeredSurfaceStitches checks the earlier seam and its direction.
 function registerJunctions(f: ShirtFixture, poses: Map<string, Pose>, direct: ReadonlySet<string>) {
   const { guides, pocketMounts, card } = f.sheetLayers!;
-  if (!guides?.length || !pocketMounts?.length || !card) return;
+  const registered = new Map<string, SplitOpening>();
+  if (!guides?.length || !pocketMounts?.length || !card) return registered;
   const exact = registeredSurfaceStitches({ ...f, layerGuides: f.layerGuides ?? guides });
   const centers = new Map(f.pieces.map((p) => [p.pieceId, p.sourceCenterMm]));
   const shell = (id: string) => f.patternSlots?.get(id) === PURPOSE.main;
@@ -295,7 +338,9 @@ function registerJunctions(f: ShirtFixture, poses: Map<string, Pose>, direct: Re
     if (!bag(part) || !bag(host) || !joined(part, host)) continue;
     const base = pocketMounts.find((m) => m.part === host)?.host;
     const target = poses.get(part);
-    if (!target || !base || !shell(base) || !joined(host, base)) continue;
+    if (!target || !base || !shell(base)) continue;
+    const opening = joined(host, base);
+    if (!opening) continue;
     const rows = guides.filter((g) => g.b.pieceId === part);
     if (rows.length !== 2) continue;
     const seam = card.seams.find(
@@ -369,7 +414,38 @@ function registerJunctions(f: ShirtFixture, poses: Map<string, Pose>, direct: Re
       continue;
     poses.set(first.id, first.pose);
     poses.set(second.id, second.pose);
+
+    // Both ends must face the same opening on the base, with the
+    // joined panels opposite it. Use the existing cloth clearance
+    // along the normal, keeping the two guides registered together.
+    const edge = opening.sideA.pieceId === base ? opening.sideA : opening.sideB;
+    const panel = poses.get(base);
+    if (
+      !panel ||
+      direct.has(host) ||
+      direct.has(part) ||
+      f.layerByPiece?.has(base) ||
+      guides.some((g) => g.a.pieceId === part)
+    )
+      continue;
+    const point = (p: ShirtPoint, id: string, pose: Pose) => {
+      const center = centers.get(id)!;
+      const v = rotated({ x: p.x - center.x, y: p.y - center.y }, pose);
+      return { x: pose.x * 1000 + v.x, y: pose.y * 1000 + v.y };
+    };
+    const samples = edge.fitSewingSamples ?? edge.samples;
+    const lo = point(samples[0]!, base, panel),
+      hi = point(samples.at(-1)!, base, panel);
+    const ends = rows.map((g) =>
+      point(exact.get(g.id)!.b.at(g.id === seam.seam_key + '-0' ? 0 : -1)!, part, target),
+    );
+    const near = (x: ShirtPoint, y: ShirtPoint) => sameRunLen(Math.hypot(x.x - y.x, x.y - y.y), 0);
+    if (!((near(lo, ends[0]!) && near(hi, ends[1]!)) || (near(lo, ends[1]!) && near(hi, ends[0]!))))
+      continue;
+    const shift = openingClearance(lo, hi, panel, first.pose, second.pose);
+    if (shift) registered.set(part, { panels: [first.id, second.id], shift });
   }
+  return registered;
 }
 
 export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
@@ -397,7 +473,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
       mirrored: mirrored !== mount.flip,
     });
   }
-  registerJunctions(joining, poses, arrangement.direct);
+  const registered = registerJunctions(joining, poses, arrangement.direct);
   const hints = fixture.sheetLayers?.card?.mounts ?? [];
   const depth = (back: boolean) =>
     Math.max(0, ...hints.filter((h) => h.back === back).map((h) => h.depth));
@@ -410,7 +486,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     return index < 0 ? insideOut.length : index;
   };
   const sorted = [...fixture.pieces].sort((a, b) => initialDepth(a) - initialDepth(b));
-  orderPocketWalls(sorted, joining, poses);
+  orderPocketWalls(sorted, joining, poses, registered);
   const stacks = (fixture.sheetLayers.stackedEdges ?? []).filter((s) => !skipped.has(s.seamId));
   const doubled = new Map<string, string>();
   for (const { upper, lower } of stacks) {

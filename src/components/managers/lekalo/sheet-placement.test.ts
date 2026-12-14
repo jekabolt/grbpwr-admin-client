@@ -259,3 +259,59 @@ it('registers both sections at the shared stitch only while the pocket and earli
     placeSheetPanels({ ...f, layerByPiece: manual.layerByPiece }).pieces,
   );
 });
+
+it('keeps the lower opening next to the correct wall only for a registered split opening', () => {
+  vi.stubGlobal('localStorage', { getItem: () => null });
+  const raw = junction();
+  const edge = (pieceId: string, y: number) => ({
+    contourId: pieceId,
+    range: [0, 1] as const,
+    vertexIds: ['start', 'end'],
+    pieceId,
+    lengthMm: 100,
+    samples: [
+      { x: 0, y },
+      { x: 100, y },
+    ],
+  });
+  const [opening, ...rest] = raw.seams;
+  const f = {
+    ...raw,
+    seams: [{ ...opening!, sideA: edge('base', 90), sideB: edge('wall', 10) }, ...rest],
+    sheetLayers: {
+      ...raw.sheetLayers!,
+      pocketMounts: raw.sheetLayers!.pocketMounts!.map((m) =>
+        m.part === 'wall' ? { ...m, offset: { x: 0, y: 80 } } : m,
+      ),
+    },
+  };
+  const planes = (fixture: ShirtFixture) =>
+    placeSheetPanels(fixture)
+      .pieces.slice(0, 3)
+      .map((p) => p.positionM[2]);
+  const [base, wall, bag] = planes(f);
+  expect(wall!).toBeLessThan(base!);
+  expect(wall!).toBeGreaterThan(bag!);
+  const reversed = {
+    ...f,
+    pieces: [f.pieces[0]!, f.pieces[2]!, f.pieces[1]!, ...f.pieces.slice(3)],
+  };
+  expect(planes(reversed)).toEqual([base, bag, wall]);
+  const edited = { ...f, layerByPiece: new Map([['wall', 1]]) };
+  const original = planes(edited);
+  expect(original[1]!).toBeLessThan(original[2]!);
+  const lift = (x: ShirtFixture) => placeSheetPanels(x).pieces.map((p) => p.positionM[1]);
+  const before = lift(edited);
+  for (const [i, y] of lift(f).entries())
+    expect(y - before[i]!).toBeCloseTo(i < 2 ? 0 : SELF_GAP, 6);
+  expect(planes({ ...f, layerGuides: [] })).toEqual(original);
+  expect(
+    planes({
+      ...f,
+      seams: [{ ...opening!, sideA: edge('base', 70), sideB: edge('wall', 10) }, ...rest],
+    }),
+  ).toEqual(original);
+  expect(planes({ ...f, seams: [...f.seams, f.seams[1]!] })).toEqual(original);
+  vi.stubGlobal('localStorage', { getItem: () => '["s"]' });
+  expect(planes(f)).toEqual(original);
+});

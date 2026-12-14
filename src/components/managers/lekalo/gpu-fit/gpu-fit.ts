@@ -16,6 +16,7 @@ import { piercedChords } from './pierced-chords';
 import { foldStart, type FoldHistory } from './fold-resume';
 import { temporaryPlacement, type PieceHold } from '../piece-hold';
 import type { LayerPress } from '../iron';
+import { panelThicknessMm } from '../cloth-cards';
 import { ironContacts, ironClearance, syncPressGaps } from './iron-contacts';
 import { solverModuleOf } from './solver-module';
 import { bakeBodyField, type BodyField } from './body-field';
@@ -376,7 +377,8 @@ async function run(
     vertices: unknown[];
     body?: { vertices?: number[][]; triangles?: number[][] };
     seams?: { operation?: number; pairs: [number, number][] }[];
-    panels: { id: string; vertexStart: number; vertexCount: number }[];
+    panels: { id: string; sourcePieceId?: string; vertexStart: number; vertexCount: number }[];
+    options?: { panelFabrics?: Record<string, { preset?: string }> };
     layerLevels?: Record<string, number>;
     closures?: readonly SewingTack[];
     facingTacks?: readonly SewingTack[];
@@ -1017,11 +1019,8 @@ async function run(
     const local = localPositions();
     const held = (presses ?? []).flatMap((press, index) => {
       try {
-        const pairs = ironContacts(
-          { ...pack, positions: local },
-          parsed.panels,
-          press,
-          () => thicknessMm,
+        const pairs = ironContacts({ ...pack, positions: local }, parsed.panels, press, (panel) =>
+          panelThicknessMm(panel, parsed.options, thicknessMm),
         );
         console.info(
           `[gpufit] iron ${index + 1}: ${pairs.length} contacts, ${pairs[0]!.height * 1000} mm`,
@@ -1035,9 +1034,12 @@ async function run(
       }
     });
     if (held.length) {
-      pressed = holdPreFolds(pack, held, layerPressure);
+      // Keep every edge guard already in the drape. Only the original
+      // vertex-face contacts use the material clearance of the press.
+      const firstPress = pressed.termCount;
+      pressed = holdPreFolds(pressed, held, layerPressure);
       syncPressGaps(pressed.terms, pack.termCount, held);
-      nextShader = ironClearance(shaders.selfcontact, pack.termCount, held.length);
+      nextShader = ironClearance(nextShader, firstPress, held.length);
     } else if (presses) {
       return false;
     } else {
@@ -1090,7 +1092,7 @@ async function run(
       device.queue.writeBuffer(next.terms, 0, pressed.terms);
     }
     device.queue.writeBuffer(next.positionBuffer, 0, local);
-    if (reach) next.inheritContactSides(solver);
+    if (reach || presses) next.inheritContactSides(solver);
     solver.dispose();
     solver = next;
     tips?.bind(solver);
@@ -1232,11 +1234,6 @@ async function run(
       }
       if (delayed?.pending !== undefined)
         throw Error('Open supporting seam at operation ' + delayed.pending);
-      if (pending?.length) {
-        const changed = await settleLayers(pending);
-        pending = undefined;
-        if (changed) continue;
-      }
       if (!solver.settings.edgeContact && frame < limit) {
         const { count, deepest } = piercedChords(pack.terms, world, field);
         if (count) {
@@ -1264,6 +1261,13 @@ async function run(
         relax = true;
         console.info('[gpufit] drape mass on at frame ' + frame);
         continue;
+      }
+      // Press the settled garment, after separating fastened layers
+      // and restoring the cloth weight. Recheck crossings after pressing.
+      if (pending?.length) {
+        const changed = await settleLayers(pending);
+        pending = undefined;
+        if (changed) continue;
       }
       break;
     }

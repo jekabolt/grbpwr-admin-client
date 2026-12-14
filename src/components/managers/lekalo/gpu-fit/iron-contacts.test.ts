@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { corners, ironSchema, mapIron, regionTest, regionsOverlap, type LayerPress } from '../iron';
+import { panelThicknessMm } from '../cloth-cards';
 import { ironContacts, syncPressGaps } from './iron-contacts';
 
 const mesh = {
@@ -17,11 +18,25 @@ const press: LayerPress = {
   upper: { kind: 'area', pieceId: 'b', points: corners({ x: 190, y: 10 }, { x: 210, y: 30 }) },
   lower: { kind: 'area', pieceId: 'a', points: corners({ x: 10, y: 10 }, { x: 30, y: 30 }) },
 };
-const thickness = (id: string) => (id === 'a' ? 0.4 : 0.6);
+const thickness = ({ id }: { id: string }) => (id === 'a' ? 0.4 : 0.6);
 it('uses the material projection even when the lower corners are all outside the region', () => {
   const [pair] = ironContacts(mesh, panels, press, thickness);
   expect(pair).toEqual({ outerVertex: 3, lowerTriangle: [0, 1, 2], height: 0.0005 });
   expect(ironContacts(mesh, panels, { ...press, side: -1 }, thickness)[0]?.height).toBe(-0.0005);
+});
+it('uses both cards for pressure, including inherited materials on a split panel', () => {
+  const lower = { ...panels[0]!, sourcePieceId: 'original', arealDensityKgPerM2: 0.18 };
+  const measure = (panelFabrics: Record<string, { preset: string }>) =>
+    ironContacts(mesh, [lower, panels[1]!], press, (panel) =>
+      panelThicknessMm(panel, { panelFabrics }, 0.6),
+    )[0]!.height;
+  const original = { preset: 'linen' };
+  const b = { preset: 'viscose' };
+  expect(measure({})).toBeCloseTo(0.0006, 12);
+  expect(measure({ original })).toBeCloseTo(0.00075, 12);
+  expect(measure({ original, b })).toBeCloseTo(0.000615, 12);
+  expect(measure({ original, a: b, b })).toBeCloseTo(0.00033, 12);
+  expect(() => measure({ original, b: { preset: 'unknown' } })).toThrow('missing fabric thickness');
 });
 it('presses disjoint portions of one folded layer and rejects overlapping paint', () => {
   const single = [{ id: 'a', vertexStart: 0, vertexCount: 4 }];
