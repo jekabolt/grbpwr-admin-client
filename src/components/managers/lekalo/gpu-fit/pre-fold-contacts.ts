@@ -177,10 +177,20 @@ fn remember_rest(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_in
 export function gripSweep(source: string) {
   const ordinary = 'energies[0]<=initial_energy+1e-9';
   const adaptive = 'energies[0]<=initial_energy+slack';
-  return replaceOnce(
+  const sweep = replaceOnce(
     restSweep(source),
     source.includes(adaptive) ? adaptive : ordinary,
     'energies[0]<=initial_energy',
+  );
+  // The projected direction minimises the local quadratic plus
+  // max(0, -r·dx), the work against the resting load segment [0,r].
+  // Test that same work on the actual (clipped and rounded) step.
+  // Subtract energies first so small work cannot round away.
+  const test = 'energies[0]<1e25';
+  return replaceOnce(
+    sweep,
+    test,
+    test + ' && initial_energy-energies[0]>=dot(probes[config.moving+v].xyz,old-candidate)',
   );
 }
 

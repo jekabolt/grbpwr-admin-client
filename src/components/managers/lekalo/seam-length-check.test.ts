@@ -4,6 +4,7 @@ import { readShirtDraftProject } from './draft-project';
 import { prepareLekaloShirtFixture, type ShirtFixture } from './fixture';
 import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
 import {
+  firstMeasuredPiece,
   hasNotchWarning,
   notchLandings,
   repeatedSeamSpans,
@@ -283,6 +284,8 @@ describe('sewing length check', () => {
       [100, 102],
       [100, 102.00001],
     ]);
+    expect(firstMeasuredPiece(row, 'a')).toBe('north');
+    expect(firstMeasuredPiece(row, 'b')).toBe('top');
     expect(row.combined?.a).toBe(200);
     expect(row.combined?.b).toBeCloseTo(204.00001, 6);
     expect(seamLengthOutsideTolerance([row], 'mm', 3)).toEqual([row]);
@@ -509,6 +512,9 @@ describe('sewing length check', () => {
         { side: 'b', from: 'two', to: 'one', a: 50, b: 60 },
       ],
     });
+    expect(firstMeasuredPiece(row, 'a')).toBe(seam.sideA.pieceId);
+    expect(firstMeasuredPiece(row, 'b')).toBe('three');
+    expect(firstMeasuredPiece({ ...row, positions: undefined }, 'b')).toBe('one');
     expect(row.notches?.message).toBeTruthy();
     expect(pairShirtPatternSeam(marked, seam, 1)).toEqual(before);
   });

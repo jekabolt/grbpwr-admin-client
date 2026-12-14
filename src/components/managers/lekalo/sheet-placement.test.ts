@@ -125,7 +125,12 @@ it('moves the registered back assemblies together before allocating overlapping 
   for (const delta of [0, Number.EPSILON * 160]) {
     const { fixture, poses, direct, units } = fourCorners(delta);
     const before = structuredClone(poses);
-    expect(separateBackUnits(fixture, poses, direct, units)).toBe(true);
+    const fronts: NonNullable<Parameters<typeof separateBackUnits>[4]> = [];
+    expect(separateBackUnits(fixture, poses, direct, units, fronts)).toBe(true);
+    expect(fronts).toEqual([
+      { pieceId: 'c', tip: { x: -120, y: 0 }, top: { x: 0, y: 10 }, foot: { x: 0, y: -10 } },
+      { pieceId: 'd', tip: { x: 120, y: 0 }, top: { x: 0, y: 10 }, foot: { x: 0, y: -20 } },
+    ]);
     for (const [id, pose] of poses) {
       const expected = before.get(id)!;
       if (expected.back) expected.x *= 1.2;

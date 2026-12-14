@@ -10,7 +10,12 @@ import type { ShirtFixture, ShirtSeam } from './fixture';
 import { surfaceStitchPlan } from './sheet-surfaces';
 import { foldedStitchEdges } from './sheet-fold-plies';
 import { checkFoldedEdges } from './sheet-stitch-preview';
-import { sheetConnections, sheetPieceSteps } from './sheet-connections';
+import {
+  reviewPieceNames,
+  reviewStep,
+  sheetConnections,
+  sheetPieceSteps,
+} from './sheet-connections';
 import type { DraftMarkRepair, SleeveCapRepair, StitchLineChoice } from './seam-length-repairs';
 
 export type SeamRepairPreview =
@@ -32,6 +37,7 @@ export type SeamLengthRepairs = {
   onApply: () => void;
 };
 import {
+  firstMeasuredPiece,
   hasNotchWarning,
   notchLandings,
   repeatedSeamSpans,
@@ -422,7 +428,12 @@ export function SeamLengthCheckPanel({
         : affected.size
           ? affected.size + ' of ' + count + ' seams to review'
           : count + (count === 1 ? ' seam' : ' seams') + ' within tolerance';
-  const seamLabel = (id: string) => pieceLabels.get(id) ?? id;
+  const labels = useMemo(
+    () => reviewPieceNames(fitAssembly, pieceLabels),
+    [fitAssembly, pieceLabels],
+  );
+  const seamLabel = (id: string) => labels.get(id) ?? id;
+  const step = active && reviewStep(fitAssembly, active.seam, inFit.has(active.seam.id));
   const rowTitle = (seam: ShirtSeam) =>
     (seam.proportional || shared.has(seam.id) ? '#' + seam.operationNumber + ' ' : '') +
     seam.name +
@@ -607,8 +618,9 @@ export function SeamLengthCheckPanel({
                             <span className='font-semibold'>{rowTitle(seam)}</span>
                             {seam.proportional && (
                               <span className='text-labelColor [overflow-wrap:anywhere]'>
-                                {partName(seam.sideA.pieceId, seam.sideATail?.length)} ↔{' '}
-                                {partName(seam.sideB.pieceId, seam.sideBTail?.length)}
+                                {partName(firstMeasuredPiece(entry, 'a'), seam.sideATail?.length)}{' '}
+                                ↔{' '}
+                                {partName(firstMeasuredPiece(entry, 'b'), seam.sideBTail?.length)}
                               </span>
                             )}
                             {shared.has(seam.id) && <span>{sharedLabel(seam)}</span>}
@@ -668,6 +680,11 @@ export function SeamLengthCheckPanel({
               >
                 <span aria-hidden>{'\u2190'}</span> Back to seams
               </Button>
+              {step && (
+                <span className='text-labelColor tabular-nums' data-seam-step>
+                  {step}
+                </span>
+              )}
               {sizeRange && (
                 <Button
                   type='button'
@@ -748,6 +765,7 @@ export function SeamLengthCheckPanel({
               <>
                 <NotchSectionDetails
                   entry={active.combined}
+                  start={active}
                   label={seamLabel}
                   limit={limit}
                   unit={unit}
@@ -789,9 +807,9 @@ export function SeamLengthCheckPanel({
                       ? 'Run ' +
                         (index + 1) +
                         ' · ' +
-                        seamLabel(pass.seam.sideA.pieceId) +
+                        seamLabel(firstMeasuredPiece(pass, 'a')) +
                         ' ↔ ' +
-                        seamLabel(pass.seam.sideB.pieceId)
+                        seamLabel(firstMeasuredPiece(pass, 'b'))
                       : 'Layer ' + (index + 1) + ' of ' + active.passes!.length}
                   </h4>
                   <NotchSectionDetails
@@ -951,6 +969,7 @@ function NotchLandings({ readings }: { readings: NonNullable<ReturnType<typeof n
 
 function NotchSectionDetails({
   entry,
+  start = entry,
   label,
   limit,
   unit,
@@ -958,6 +977,7 @@ function NotchSectionDetails({
   onWalk,
   fit,
 }: {
+  start?: SeamLengthDiagnostic;
   fit?: ShirtFixture;
   entry: SeamLengthDiagnostic;
   label: (id: string) => string;
@@ -977,12 +997,13 @@ function NotchSectionDetails({
   const accept =
     !needsReview && Boolean(notches?.sections?.length) && !seam.notchSections && !seam.proportional;
   const { positions } = entry;
+  const compact = Boolean(landings || positions);
   const sideName = (id: string, extra = 0) => {
     if (!extra) return label(id);
     return positions ? extra + 1 + ' spans' : label(id) + ' +' + extra;
   };
-  const sideA = sideName(seam.sideA.pieceId, seam.sideATail?.length);
-  const sideB = sideName(seam.sideB.pieceId, seam.sideBTail?.length);
+  const sideA = sideName(firstMeasuredPiece(start, 'a'), seam.sideATail?.length);
+  const sideB = sideName(firstMeasuredPiece(start, 'b'), seam.sideBTail?.length);
   const details = [
     ...(notches?.sections?.map((part, i, sections) => ({
       ...part,
@@ -997,7 +1018,7 @@ function NotchSectionDetails({
   return (
     <section
       aria-label='Stitch line measurements'
-      className={landings || (positions && !positions.joins.length) ? 'grid gap-1.5' : 'grid gap-3'}
+      className={compact ? 'grid gap-1.5' : 'grid gap-3'}
     >
       {(!positions || Boolean(notches?.sections?.length) || entry.ratio !== 1) && (
         <p className='text-labelColor'>
@@ -1064,7 +1085,7 @@ function NotchSectionDetails({
               <tr key={part.label} className='border-b border-hairline last:bg-pageBg'>
                 <th
                   scope='row'
-                  className={landings ? 'py-1 pr-2 font-normal' : 'py-2 pr-2 font-normal'}
+                  className={compact ? 'py-1 pr-2 font-normal' : 'py-2 pr-2 font-normal'}
                 >
                   {part.label}
                 </th>

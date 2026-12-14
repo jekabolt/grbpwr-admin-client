@@ -346,6 +346,16 @@ export type SeamLengthDiagnostic = Measurement & {
   ends?: EndMark[];
 };
 
+// The stored first span may be the last one walked on the other side.
+// Use the measured order when present, preserving separate-run summaries.
+export function firstMeasuredPiece(entry: SeamLengthDiagnostic, side: 'a' | 'b') {
+  const first = entry.passes?.[0] ?? entry;
+  return (
+    first.positions?.joins.find((j) => j.side === side)?.from ??
+    (side === 'a' ? first.seam.sideA : first.seam.sideB).pieceId
+  );
+}
+
 // The section comparison walks from notch to notch. A proportional
 // join may instead pass between two stitches at a different station.
 // Read the active plan, in sewing order, before mesh welding or draping.

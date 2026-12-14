@@ -57,6 +57,9 @@ describe('sewing a laid fold', () => {
       const grip = gripSweep(shader);
       expect(grip).toContain('energies[0]<=initial_energy && energies[0]<1e25');
       expect(grip).toContain('let load=g-share*r');
+      const work = 'initial_energy-energies[0]>=dot(probes[config.moving+v].xyz,old-candidate)';
+      expect(grip).toContain(work);
+      expect(restSweep(shader)).not.toContain(work);
       expect(restSweep(shader)).toContain('energies[0]<=initial_energy+');
     }
   });

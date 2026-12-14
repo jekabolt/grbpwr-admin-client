@@ -8,6 +8,7 @@ import { layerGuidePath } from './layer-guides';
 import { assemblyMounts } from './sheet-units';
 import { sheetIronMarks } from './sheet-press';
 import { sheetStitches } from './sheet-plies';
+import type { FrontCorner } from './sheet-layers';
 import { shirtStitchingContour } from './sewing';
 import { checkFoldedEdges } from './sheet-fold-plies';
 import { registeredSurfaceStitches } from './sheet-surfaces';
@@ -515,6 +516,7 @@ export function separateBackUnits(
   poses: Map<string, Pose>,
   direct: ReadonlySet<string>,
   units: ReadonlyMap<string, readonly string[]>,
+  frontsOut?: FrontCorner[],
 ): boolean {
   if (units.size !== 2 || f.panelLayout || f.layerByPiece?.size) return false;
   const back = [...poses.values()].filter((p) => p.back);
@@ -553,7 +555,12 @@ export function separateBackUnits(
       const frame = poses.get(id)!,
         c = centers.get(id)!;
       const local = rotated({ x: point.x - c.x, y: point.y - c.y }, frame);
-      return { id, point, x: frame.x + local.x / 1000 };
+      return {
+        id,
+        point,
+        other: s.fitSewingSamples!.at(last !== !!s.walkBackward ? 0 : -1)!,
+        x: frame.x + local.x / 1000,
+      };
     }
     return [false, true].flatMap((last) => {
       const a = end(sideA, last),
@@ -580,7 +587,8 @@ export function separateBackUnits(
     if (left.length !== 1 || right.length !== 1) return [];
     const x = left[0]!.b,
       y = right[0]!.b;
-    if (x.id === y.id || ends.filter((e) => same(e.a, x) && same(e.b, y)).length !== 1) return [];
+    const across = ends.filter((e) => same(e.a, x) && same(e.b, y));
+    if (x.id === y.id || across.length !== 1) return [];
     const crossed = (rear: Corner, front: Corner) => {
       const side = Math.sign(poses.get(rear.id)!.x);
       return (
@@ -593,17 +601,24 @@ export function separateBackUnits(
     // Move halfway towards the front separation, keeping the midpoint fixed.
     const shift = (x.x - a.x - (y.x - b.x)) / 4;
     return [
-      new Map([
-        [a.id, shift],
-        [b.id, -shift],
-      ]),
+      {
+        moves: new Map([
+          [a.id, shift],
+          [b.id, -shift],
+        ]),
+        fronts: [
+          { pieceId: x.id, tip: x.point, top: across[0]!.a.other, foot: x.other },
+          { pieceId: y.id, tip: y.point, top: across[0]!.b.other, foot: y.other },
+        ],
+      },
     ];
   });
   if (candidates.length !== 1) return false;
   for (const [id, base] of owners) {
     const pose = poses.get(id)!;
-    poses.set(id, { ...pose, x: pose.x + candidates[0]!.get(base)! });
+    poses.set(id, { ...pose, x: pose.x + candidates[0]!.moves.get(base)! });
   }
+  frontsOut?.push(...candidates[0]!.fronts);
   return true;
 }
 
@@ -759,7 +774,8 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   // Only intersecting footprints need distinct starting planes. Count the
   // two sides of the mannequin separately so extra sheets do not displace
   // a sleeve by the thickness of every panel of the garment.
-  const separated = separateBackUnits(joining, poses, arrangement.direct, units);
+  const fronts: FrontCorner[] = [];
+  const separated = separateBackUnits(joining, poses, arrangement.direct, units, fronts);
   const planes = new Map<string, Plane>();
   const gap = 2 * SELF_GAP;
   for (const p of sorted) {
@@ -823,7 +839,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     ),
   );
   const rearJunction = separated
-    ? { units, seams: sheetStitches(joining, joining.seams).filter((s) => !s.foldPly) }
+    ? { units, fronts, seams: sheetStitches(joining, joining.seams).filter((s) => !s.foldPly) }
     : undefined;
   return {
     ...fixture,

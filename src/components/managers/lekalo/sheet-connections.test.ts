@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ShirtFixture } from './fixture';
-import { sheetConnections, sheetPieceSteps } from './sheet-connections';
+import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
+import {
+  reviewPieceNames,
+  reviewStep,
+  sheetConnections,
+  sheetPieceSteps,
+} from './sheet-connections';
 
 function side(pieceId: string, lengthMm = 40) {
   const samples = [
@@ -33,6 +39,60 @@ function project(tailLength: number, reverse = false) {
 }
 
 describe('piece connections in the fitting assembly', () => {
+  it('distinguishes same-name pieces only for review, also after a rename', () => {
+    const source = (identity: string, sheet = 1) => ({
+      slot: PURPOSE.lining,
+      source: { identity, sheet },
+    });
+    const f = {
+      sheetLayers: {
+        originByPiece: new Map([
+          ['a', source('one')],
+          ['b', source('two')],
+          ['c', source('one', 2)],
+          ['d', source('four')],
+        ]),
+      },
+    } as unknown as ShirtFixture;
+    const names = new Map([
+      ['a', 'label'],
+      ['b', 'label'],
+      ['c', 'other'],
+      ['d', 'custom'],
+    ]);
+    expect([...reviewPieceNames(f, names).values()]).toEqual([
+      'label (one)',
+      'label (two)',
+      'other',
+      'custom',
+    ]);
+    expect(names.get('a')).toBe('label');
+    names.set('b', 'manual');
+    names.set('c', 'label');
+    expect([...reviewPieceNames(f, names).values()]).toEqual([
+      'label (sheet 1)',
+      'manual',
+      'label (sheet 2)',
+      'custom',
+    ]);
+    expect(reviewPieceNames(project(40), names)).toBe(names);
+  });
+
+  it('distinguishes a card step from a table row and checks skipped composite tails', () => {
+    const operations = [{ operationNumber: 70, seamKeys: ['join'] }];
+    const f = {
+      ...project(40),
+      sheetLayers: { card: { operations } },
+      patternSlots: new Map([['d', PURPOSE.interfacing]]),
+    } as unknown as ShirtFixture;
+    const row = f.seams[0]!;
+    expect(reviewStep(f, row, false)).toBe('step 70 · interfacing');
+    expect(reviewStep(f, row, true)).toBe('step 70');
+    expect(reviewStep(f, { ...row, id: 'manual', sideBTail: [] }, false)).toBe('');
+    operations.push({ operationNumber: 80, seamKeys: ['join'] });
+    expect(reviewStep(f, row, true)).toBe('');
+  });
+
   it('joins only actual partners in a two-sided chain, in either direction', () => {
     expect(sheetConnections(project(40)).closed).toEqual([
       ['a', 'c'],

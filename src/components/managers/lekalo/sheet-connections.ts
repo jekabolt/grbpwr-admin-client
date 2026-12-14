@@ -1,4 +1,5 @@
-import type { ShirtFixture } from './fixture';
+import type { ShirtFixture, ShirtSeam } from './fixture';
+import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { pairShirtPatternSeam, useFittingNotches } from './fashioncraft-pattern-seams';
 import { seamChains } from './seam-chain';
 
@@ -63,6 +64,49 @@ export function sheetConnections(fixture: ShirtFixture) {
   }
   const closed = fixture.authoredFasteners?.length ? groups() : stitched;
   return { edges, stitched, closed, unchecked };
+}
+
+// Display names in a DXF can repeat even within the same sheet.
+// Qualify just those labels on the table. Don't rename the editable pieces.
+export function reviewPieceNames(fixture: ShirtFixture, labels: ReadonlyMap<string, string>) {
+  const origins = fixture.sheetLayers?.originByPiece;
+  if (!origins) return labels;
+  const groups = new Map<string, string[]>();
+  for (const [id, label] of labels) {
+    const key = label.trim();
+    const ids = groups.get(key) ?? [];
+    ids.push(id);
+    groups.set(key, ids);
+  }
+  const result = new Map(labels);
+  for (const [name, ids] of groups) {
+    if (ids.length < 2) continue;
+    for (const id of ids) {
+      const source = origins.get(id)?.source;
+      if (!source) continue;
+      const repeated = ids.some(
+        (k) => k !== id && origins.get(k)?.source?.identity === source.identity,
+      );
+      const tag = repeated ? 'sheet ' + source.sheet : source.identity;
+      result.set(id, name + ' (' + tag + ')');
+    }
+  }
+  return result;
+}
+
+export function reviewStep(fixture: ShirtFixture, seam: ShirtSeam, inFit: boolean) {
+  const steps =
+    fixture.sheetLayers?.card?.operations.filter((op) => op.seamKeys?.includes(seam.id)) ?? [];
+  const parts: string[] = [];
+  if (steps.length === 1) parts.push('step ' + steps[0]!.operationNumber);
+  if (
+    !inFit &&
+    seamChains(seam)
+      .flat()
+      .some((p) => fixture.patternSlots?.get(p.pieceId) === PURPOSE.interfacing)
+  )
+    parts.push('interfacing');
+  return parts.join(' · ');
 }
 
 export function sheetPieceSteps(fixture: ShirtFixture, pieceId: string) {

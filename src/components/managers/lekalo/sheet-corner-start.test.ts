@@ -18,8 +18,9 @@ it('keeps the original run on the arc and its tangent, with no change past the t
   expect(cornerSection(first + r, r, SELF_GAP)).toEqual({ x: first + r, advance: 0 });
 });
 
-function setup(mode = '') {
+function setup(mode = '', turn = false) {
   const ids = ['a', 'b', 'c', 'd', 'e'];
+  if (turn) ids.push('f');
   const ranges = ids.map((pieceId, i) => ({ pieceId, vertexOffset: i * 5, vertexCount: 5 }));
   const placements = ids.map((pieceId) => ({
     pieceId,
@@ -70,8 +71,45 @@ function setup(mode = '') {
       ];
     }),
   );
+  const faces: [number, number, number][] = [
+    [0, 1, 2],
+    [1, 3, 2],
+    [1, 4, 3],
+    [5, 6, 7],
+    [6, 8, 7],
+    [6, 9, 8],
+  ];
+  const flat = new Float64Array(world.length / 2);
+  if (turn) {
+    const fronts = ['e', 'f'].map((pieceId, j) => {
+      const start = ranges[4 + j]!.vertexOffset;
+      const pts = [
+        [18, 30],
+        [-5, 0],
+        [42, -60],
+        [22, -5],
+        [12, 3],
+      ] as const;
+      const point = (i: number) => ({ x: pts[i]![0], y: pts[i]![1] });
+      pts.forEach(([x, y], i) => {
+        flat.set([x, y], (start + i) * 2);
+        world.set([(j ? -x : x) / 1000, y / 1000, 0.18 + j * 0.04, 1], (start + i) * 4);
+      });
+      for (const [a, b, c] of [
+        [0, 1, 4],
+        [4, 1, 2],
+        [4, 2, 3],
+        [0, 4, 3],
+      ] as const)
+        faces.push([start + a, start + b, start + c]);
+      return { pieceId, tip: point(1), top: point(0), foot: point(2) };
+    });
+    Object.assign(fixture.sheetLayers!.rearJunction!, { fronts });
+    if (mode === 'absent') flat[52] = 0;
+    if (mode === 'manual') Object.assign(fixture, { authoredPins: [{ pieceId: 'e', points: [] }] });
+  }
   const copy = world.slice();
-  const obstacle = mode === 'obstacle' ? -0.1 : 0;
+  const obstacle = mode === 'obstacle' ? -0.1 : mode === 'front' ? 0.178 : 0;
   startRearCorners(
     fixture,
     placed,
@@ -79,19 +117,29 @@ function setup(mode = '') {
     ranges,
     Float32Array.of(0, 0, obstacle, 0.01, 0.02, obstacle, 0.025, 0.01, obstacle),
     Uint32Array.of(0, 1, 2),
-    [],
+    flat,
     world,
-    [
-      [0, 1, 2],
-      [1, 3, 2],
-      [1, 4, 3],
-      [5, 6, 7],
-      [6, 8, 7],
-      [6, 9, 8],
-    ],
+    faces,
   );
   return { world, copy };
 }
+
+it('clears both front tips together, keeping the upper station and far end fixed', () => {
+  const { world, copy } = setup('', true);
+  for (const i of [20, 22, 25, 27])
+    expect(world.slice(4 * i, 4 * i + 4)).toEqual(copy.slice(4 * i, 4 * i + 4));
+  for (const i of [21, 26]) {
+    expect(world[4 * i]! * (i === 21 ? 1 : -1)).toBeGreaterThanOrEqual(SELF_GAP);
+    expect(world[4 * i + 2]!).toBeLessThan(copy[4 * i + 2]!);
+  }
+});
+
+it('leaves both fronts flat at an obstacle, a missing sewing station or a manual pin', () => {
+  for (const mode of ['front', 'absent', 'manual']) {
+    const { world, copy } = setup(mode, true);
+    expect(world.slice(80), mode).toEqual(copy.slice(80));
+  }
+});
 
 it('keeps both projecting edges on their own side and leaves the other panels untouched', () => {
   const { world, copy } = setup();

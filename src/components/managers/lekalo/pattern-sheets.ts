@@ -17,6 +17,7 @@ import {
   type LayerCard,
   type SheetFabric,
   type SheetLayers,
+  type SheetOrigin,
 } from './sheet-layers';
 import { attachSheetSeams } from './sheet-seams';
 import type { GradePanel } from './sheet-pockets';
@@ -180,7 +181,7 @@ function combineSheets(
   const lineByPiece = new Map<string, string>();
   const fabrics = new Map<PatternSlotKey, SheetFabric>();
   const ambiguous = new Set<PatternSlotKey>();
-  const originByPiece = new Map<string, { slot: PatternSlotKey; fabric?: SheetFabric }>();
+  const originByPiece = new Map<string, SheetOrigin>();
   const fusing: SheetLayers['fusing'][number][] = [];
   const blocks = new Set<string>();
   const names = new Map<string, string>();
@@ -219,7 +220,11 @@ function combineSheets(
       if (slots.has(id) || blocks.has(block)) throw Error('duplicate sheet piece');
       blocks.add(block);
       slots.set(id, slot);
-      originByPiece.set(id, { slot, fabric: row?.fabric });
+      originByPiece.set(id, {
+        slot,
+        fabric: row?.fabric,
+        source: { identity: p.identity, sheet: sheetIndex + 1 },
+      });
       keys.set(p.identity, id);
       if (line) {
         lineByPiece.set(id, line);

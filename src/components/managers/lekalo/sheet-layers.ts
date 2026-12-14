@@ -195,6 +195,12 @@ export type SheetFabric = z.infer<typeof fabric> & { preset?: string };
 // must not carry the old offsets into a manual edit.
 export type SheetEdgeSection = { run: string; length: number; from: number; to: number };
 
+export type SheetOrigin = {
+  slot: PatternSlotKey;
+  fabric?: SheetFabric;
+  source?: { identity: string; sheet: number };
+};
+export type FrontCorner = { pieceId: string; tip: ShirtPoint; top: ShirtPoint; foot: ShirtPoint };
 export type SheetLayers = Readonly<{
   card?: LayerCard;
   verified?: ReadonlySet<string>;
@@ -202,7 +208,7 @@ export type SheetLayers = Readonly<{
   edgeSections?: ReadonlyMap<readonly ShirtPoint[], SheetEdgeSection>;
   lineByPiece: ReadonlyMap<string, string>;
   fabrics: ReadonlyMap<PatternSlotKey, SheetFabric>;
-  originByPiece?: ReadonlyMap<string, { slot: PatternSlotKey; fabric?: SheetFabric }>;
+  originByPiece?: ReadonlyMap<string, SheetOrigin>;
   fusing: readonly { lineKey?: string; outline: readonly ShirtPoint[] }[];
   interfacing?: ReadonlyMap<string, ShirtInterfacing>;
   guides?: ShirtLayerGuide[];
@@ -211,6 +217,7 @@ export type SheetLayers = Readonly<{
   pocketMounts?: readonly PocketMount[];
   rearJunction?: {
     units: ReadonlyMap<string, readonly string[]>;
+    fronts: readonly FrontCorner[];
     seams: ShirtFixture['seams'];
   };
   sleeves?: ReadonlyMap<string, { side: 'left' | 'right'; back: boolean; inner: boolean }>;
