@@ -1831,6 +1831,7 @@ export function prepareFashionCraftInput(
     if (zipperPose.size)
       applyZipperFoldPose(world, ranges[index]!.vertexOffset, flat, triangles, zipperPose);
   }
+  separateOverlappingFlatPanels(world, ranges);
   const offsetById = new Map(ranges.map(({ pieceId, vertexOffset }) => [pieceId, vertexOffset]));
   const vertexAt = (piece: string, station: Readonly<{ node: number }>) => {
     if (station.node < 0) throw new Error(`Missing mesh vertex for a seam on ${piece}.`);
@@ -2177,4 +2178,41 @@ export function prepareFashionCraftInput(
         }
       : {}),
   };
+}
+
+// A layout row on one plane can overlap wide pieces, and the cloth solver refuses
+// touching start positions. Step a flat piece forward until it clears the flat
+// pieces before it. Wrapped and staged pieces have depth and keep their place.
+export function separateOverlappingFlatPanels(
+  world: Float32Array,
+  ranges: readonly Readonly<{ vertexOffset: number; vertexCount: number }>[],
+  stepM = 0.015,
+) {
+  const flatM = 0.001;
+  const marginM = 0.002;
+  const boxes = ranges.map(({ vertexOffset, vertexCount }) => {
+    const min = [Infinity, Infinity, Infinity];
+    const max = [-Infinity, -Infinity, -Infinity];
+    for (let v = vertexOffset; v < vertexOffset + vertexCount; v++)
+      for (let k = 0; k < 3; k++) {
+        const value = world[v * 4 + k]!;
+        if (value < min[k]!) min[k] = value;
+        if (value > max[k]!) max[k] = value;
+      }
+    return { min, max, flat: max[2]! - min[2]! <= flatM };
+  });
+  const overlaps = (a: (typeof boxes)[number], b: (typeof boxes)[number]) =>
+    [0, 1, 2].every((k) => a.min[k]! - marginM <= b.max[k]! && b.min[k]! - marginM <= a.max[k]!);
+  for (const [index, box] of boxes.entries()) {
+    if (!box.flat) continue;
+    let shift = 0;
+    while (boxes.slice(0, index).some((other) => other.flat && overlaps(box, other))) {
+      box.min[2]! += stepM;
+      box.max[2]! += stepM;
+      shift += stepM;
+    }
+    if (!shift) continue;
+    const { vertexOffset, vertexCount } = ranges[index]!;
+    for (let v = vertexOffset; v < vertexOffset + vertexCount; v++) world[v * 4 + 2]! += shift;
+  }
 }
