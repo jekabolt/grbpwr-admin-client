@@ -2,7 +2,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
 import type { ShirtFixture } from './fixture';
-import { placeSheetPanels, separateBackUnits, staggerPocketPlanes } from './sheet-placement';
+import {
+  placeSheetPanels,
+  pocketApproaches,
+  separateBackUnits,
+  staggerPocketPlanes,
+} from './sheet-placement';
 
 function sample() {
   const pieces = ['a', 'b'].map((pieceId) => ({
@@ -37,6 +42,53 @@ function sample() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('projects a side approach through only its own stack in either orientation', () => {
+  for (const sign of [-1, 1]) {
+    const units = new Map([['h', ['h', 'w', 'i', 'p', 'q']]]);
+    const sides = [['f', 'n', 's']] as const;
+    const planes = new Map(
+      ['i', 'w', 'h', 'p', 'q', 's'].map((id, i) => [
+        id,
+        {
+          pose: { x: 0.21 * sign, y: 1, angle: 0, back: id !== 's' },
+          index: id === 's' ? 0 : i,
+        },
+      ]),
+    );
+    const links = ['h', 'q'].map((id) => ({
+      id,
+      peer: 's',
+      weight: 1,
+      offset: { x: -0.1 * sign, y: 0 },
+      other: { x: 0.04 * sign, y: -0.02 },
+    }));
+    const apply = (rows = links) =>
+      pocketApproaches(units, sides, rows, planes, 0.4 - 4 * SELF_GAP);
+    const before = structuredClone(planes);
+    const r = apply(),
+      shift = r.get('i')!;
+    expect(r.size).toBe(2);
+    expect(shift.x * sign).toBeLessThan(0);
+    expect(shift.y).toBeLessThan(0);
+    expect(Math.hypot(shift.x, shift.y)).toBeCloseTo(
+      SELF_GAP + (Math.hypot(0.06, 0.02) * 8 * SELF_GAP) / 0.4,
+      12,
+    );
+    expect(r.get('w')).toEqual({ x: shift.x / 2, y: shift.y / 2 });
+    expect(planes).toEqual(before);
+    expect(apply([...links].reverse())).toEqual(r);
+    expect(apply(links.slice(0, 1)).size).toBe(0);
+    expect(apply([...links, links[0]!]).size).toBe(0);
+    // At a shallow angle the approach still intersects the nearer wall.
+    expect(pocketApproaches(units, sides, links, planes, 0.2).size).toBe(0);
+    planes.get('s')!.pose.x = 0.4 * sign;
+    expect(apply().size).toBe(0);
+    planes.get('s')!.pose.x = 0.21 * sign;
+    planes.get('i')!.index++;
+    expect(apply().size).toBe(0);
+  }
+});
 
 it('keeps both pocket walls at the same depths relative to each host in either order', () => {
   for (const reversed of [true, false]) {

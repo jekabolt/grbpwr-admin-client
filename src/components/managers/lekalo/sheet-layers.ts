@@ -218,6 +218,7 @@ export type SheetLayers = Readonly<{
   rearJunction?: {
     units: ReadonlyMap<string, readonly string[]>;
     fronts: readonly FrontCorner[];
+    pocketOffsets?: ReadonlyMap<string, ShirtPoint>;
     seams: ShirtFixture['seams'];
   };
   sleeves?: ReadonlyMap<string, { side: 'left' | 'right'; back: boolean; inner: boolean }>;

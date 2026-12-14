@@ -1616,6 +1616,7 @@ async function run(
     const command = session.commands.shift();
     if (!command) continue;
     const requestId = command.requestId;
+    let unloading: ReturnType<typeof surface.hold> | null = null;
     let following:
       | ((world: Float64Array, quiet: number, quietSteps: number) => boolean)
       | undefined;
@@ -1670,8 +1671,11 @@ async function run(
       } else if (command.type === 'end') {
         pendingGrip = null;
         if (grab) {
-          grab.release();
-          if (!relax) solver.configure(AFTER_RELEASE);
+          if (relax) unloading = grab;
+          else {
+            grab.release();
+            solver.configure(AFTER_RELEASE);
+          }
           grab = null;
           released = true;
         }
@@ -1683,7 +1687,8 @@ async function run(
       // A dynamic release can also enter the slow settling phase.
       if (released && solver.quietRun > 0) settling = true;
       if (!pendingGrip && solver.state !== 'resting') {
-        advance(true, settling);
+        if (unloading) unloading.unload(world, () => advance(true, settling));
+        else advance(true, settling);
         world = await solver.readWorld();
       }
       // `active` is whether the cloth is held, as the module answers; `resting` is the core's own rest.

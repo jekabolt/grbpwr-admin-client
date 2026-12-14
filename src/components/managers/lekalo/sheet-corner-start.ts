@@ -132,13 +132,25 @@ export function startRearCorners(
   if (!touched.size) return;
   if (!clearTurn(faces, touched, world, next, body, indices, gap)) return;
   world.set(next);
-  if (
-    rear.fronts?.length &&
-    !f.authoredPins?.length &&
-    !f.authoredLayers?.length &&
-    !f.authoredHems?.size
-  )
-    placeFronts(rear.fronts, flat, ranges, world, faces, body, indices, gap);
+  if (f.authoredPins?.length || f.authoredLayers?.length || f.authoredHems?.size) return;
+  if (rear.fronts?.length) placeFronts(rear.fronts, flat, ranges, world, faces, body, indices, gap);
+  if (!rear.pocketOffsets?.size) return;
+  // Slide each wall as a whole in its original plane, only on the
+  // original arrangement and with the body clear of the swept area.
+  next.set(world);
+  touched.clear();
+  for (const { pieceId, vertexOffset: a, vertexCount } of ranges) {
+    const shift = rear.pocketOffsets.get(pieceId);
+    if (!shift) continue;
+    for (let i = a; i < a + vertexCount; i++) {
+      const x = world[4 * i]!;
+      if (!(x * (x + shift.x) > 0 && Math.abs(x + shift.x) > gap)) return;
+      next[4 * i] = x + shift.x;
+      next[4 * i + 1] = world[4 * i + 1]! + shift.y;
+      touched.add(i);
+    }
+  }
+  if (clearTurn(faces, touched, world, next, body, indices, gap)) world.set(next);
 }
 
 // Fit each original triangle by a rigid rotation about its centroid.

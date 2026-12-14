@@ -701,6 +701,65 @@ function balanceOpeningWall(
   wall.index = target;
 }
 
+// During closure the opposite pocket wall approaches the side at an
+// angle. Project that approach through the stack to the innermost wall,
+// leaving one cloth clearance. Keep the nearer wall between its mates.
+export function pocketApproaches(
+  units: ReadonlyMap<string, readonly string[]>,
+  sides: readonly (readonly [string, string, string])[],
+  links: readonly Link[],
+  planes: ReadonlyMap<string, Pick<Plane, 'pose' | 'index'>>,
+  distance: number,
+) {
+  const offsets = new Map<string, ShirtPoint>();
+  const peers = new Set(sides.map((s) => s[2]));
+  const gap = 2 * SELF_GAP;
+  for (const [base, ids] of units) {
+    const [host, wall, inner, ...panels] = ids;
+    if (host !== base || !wall || !inner || !panels.length) continue;
+    const incoming = links.filter((l) => ids.includes(l.id) && peers.has(l.peer));
+    if (incoming.length !== 2) continue;
+    const join = incoming.find((l) => l.id === host);
+    const other = incoming.find((l) => l.id === inner || panels.includes(l.id));
+    if (!join || !other || join.peer !== other.peer) continue;
+    const a = planes.get(host),
+      b = planes.get(join.peer),
+      next = planes.get(wall);
+    const end = planes.get(inner),
+      upper = planes.get(other.id);
+    if (
+      !a ||
+      !b ||
+      !next ||
+      !end ||
+      !upper ||
+      !a.pose.back ||
+      b.pose.back ||
+      next.index !== end.index + 1 ||
+      a.index !== next.index + 1
+    )
+      continue;
+    const p = rotated(join.offset, a.pose),
+      q = rotated(join.other, b.pose);
+    const x = a.pose.x + p.x;
+    const dx = b.pose.x + q.x - x;
+    const dy = b.pose.y + q.y - (a.pose.y + p.y);
+    // Only the outside edge, approached from inside on the same half.
+    if (!(x * a.pose.x > 0 && x * p.x > 0 && x * dx < 0 && x * (x + dx) > 0)) continue;
+    const run = Math.hypot(dx, dy),
+      depth = distance + (a.index + b.index) * gap;
+    const span = (Math.max(upper.index, a.index) - end.index) * gap;
+    const move = SELF_GAP + (span * run) / depth;
+    if (!(depth > span && move > SELF_GAP && move < (a.index - end.index) * gap)) continue;
+    // A very oblique approach can still catch the nearer wall.
+    if (!(move / 2 > ((span - gap) * run) / depth)) continue;
+    const shift = { x: (dx * move) / run, y: (dy * move) / run };
+    offsets.set(wall, { x: shift.x / 2, y: shift.y / 2 });
+    offsets.set(inner, shift);
+  }
+  return offsets;
+}
+
 export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   if (!fixture.sheetLayers) return fixture;
   // Use the same joins as the initial fitting. A deferred row stays on
@@ -839,7 +898,12 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     ),
   );
   const rearJunction = separated
-    ? { units, fronts, seams: sheetStitches(joining, joining.seams).filter((s) => !s.foldPly) }
+    ? {
+        units,
+        fronts,
+        pocketOffsets: pocketApproaches(units, sides, links, planes, depth(true) + depth(false)),
+        seams: sheetStitches(joining, joining.seams).filter((s) => !s.foldPly),
+      }
     : undefined;
   return {
     ...fixture,

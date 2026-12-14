@@ -169,6 +169,24 @@ describe('cloth held around a material point', () => {
     hand.release();
     expect(solver.release).toHaveBeenCalledTimes(4);
   });
+  it('drops all pull at the actual position and frees every slot after the release frame', () => {
+    const solver = {
+      grab: ({ vertices }: { vertices: number[] }) => vertices[0]!,
+      moveGrab: vi.fn(),
+      release: vi.fn(),
+    };
+    const hand = fabric.hold(solver, world, [0, 1, 2], [0.5, 0.25, 0.25], [0.25, 0.25, 0]);
+    const bent = world.map((v, i) => v + i * i);
+    expect(() =>
+      hand.unload(bent, () => {
+        expect(solver.release).not.toHaveBeenCalled();
+        for (let i = 0; i < 4; i++)
+          expect(solver.moveGrab).toHaveBeenCalledWith(i, Array.from(bent.slice(3 * i, 3 * i + 3)));
+        throw Error('Stopped during release');
+      }),
+    ).toThrow('Stopped during release');
+    expect(solver.release).toHaveBeenCalledTimes(4);
+  });
   it('bounds the total translation energy even if several moves were skipped', () => {
     const solver = {
       grab: ({ vertices }: { vertices: number[] }) => vertices[0]!,

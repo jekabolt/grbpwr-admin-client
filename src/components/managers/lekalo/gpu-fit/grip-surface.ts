@@ -259,6 +259,18 @@ export function gripSurface(
     let slow = 0;
     return {
       release,
+      // Remove all hand force immediately. Keep its positive tangent
+      // for the release frame alone, so the first free displacement
+      // must also pay for deformation of the patch during that frame.
+      unload(positions: Float64Array, step: () => void) {
+        try {
+          for (const { id, vertex } of anchors)
+            solver.moveGrab(id, Array.from(positions.subarray(3 * vertex, 3 * vertex + 3)));
+          step();
+        } finally {
+          release();
+        }
+      },
       move(next: number[], positions: Float64Array, travel: number) {
         if (next.some((x, k) => previous?.[k] !== x)) slow = 0;
         previous = next.slice();
