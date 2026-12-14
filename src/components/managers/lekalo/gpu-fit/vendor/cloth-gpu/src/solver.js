@@ -802,7 +802,9 @@ export class ClothSolver {
       );
   }
 
-  release(id) {
+  // Removing passive damping must keep the motion recorded since the
+  // hand let go. A normal release always starts a fresh quiet window.
+  release(id, { endDamping = false } = {}) {
     const grab = this.grabs.get(id);
     if (!grab) return;
     for (const v of grab.vertices) {
@@ -813,7 +815,7 @@ export class ClothSolver {
       );
     }
     this.grabs.delete(id);
-    this.wake();
+    if (!endDamping) this.wake();
   }
 
   /**

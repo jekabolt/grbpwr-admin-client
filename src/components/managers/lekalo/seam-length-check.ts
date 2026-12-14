@@ -11,6 +11,7 @@ import {
 import { pairShirtPatternSeam, savedShirtPatternSeam } from './fashioncraft-pattern-seams';
 import { distanceToPolyline } from 'lib/grade-map/geom';
 import { seamChains } from './seam-chain';
+import { checkMarkReferences } from './sheet-mark-references';
 import { effectiveSkippedSeams, fittingAssembly, readSkippedSeamIds } from './fitting-operations';
 import {
   pairSewingPaths,
@@ -133,7 +134,7 @@ function stitchPositions(
   const composite = Boolean(seam.sideATail?.length || seam.sideBTail?.length);
   const oneSided = Boolean(paths.a.notches?.length) !== Boolean(paths.b.notches?.length);
   if (!composite && !oneSided) return;
-  const plan = pairShirtPatternSeam(fixture, seam, Math.max(...lengths));
+  const plan = seam.notchPlan?.pattern ?? pairShirtPatternSeam(fixture, seam, Math.max(...lengths));
   if (
     plan.status !== 'matched' ||
     plan.chainMetrics.lengthsM.some((length, i) => Math.abs(length * 1000 - lengths[i]!) > 0.1)
@@ -277,7 +278,11 @@ export function repeatedSeamSpans(seams: readonly ShirtSeam[]) {
   return repeated;
 }
 
-function measureSeams(fixture: ShirtFixture, seams: readonly ShirtSeam[]) {
+function measureSeams(
+  fixture: ShirtFixture,
+  seams: readonly ShirtSeam[],
+  live: readonly ShirtSeam[],
+) {
   const unavailable: ShirtSeam[] = [];
   const unverifiedPieceIds = new Set<string>();
   const measured = seams.flatMap((seam) => {
@@ -305,7 +310,10 @@ function measureSeams(fixture: ShirtFixture, seams: readonly ShirtSeam[]) {
       seam.stitchOn === 'cut' || review.proportional
         ? undefined
         : savedShirtPatternSeam(fixture, review, 'sewing');
-    const notches =
+    const registered = live.find((s) => s.id === seam.id && s.notchPlan);
+    const positions =
+      paths && stitchPositions(fixture, registered ?? seam, paths, geometry.lengths);
+    const checked =
       (paths && checkNotches(fixture, seam, review, paths, geometry.lengths, ratio)) ??
       (seam.sectionEase?.length
         ? {
@@ -317,6 +325,15 @@ function measureSeams(fixture: ShirtFixture, seams: readonly ShirtSeam[]) {
             message: 'Review ease targets with changed notch pairs or invalid lengths.',
           }
         : undefined);
+    const references =
+      paths && positions && checked?.message && checked.countA !== checked.countB
+        ? checkMarkReferences(fixture, live, seam, paths, positions, geometry.lengths)
+        : undefined;
+    const split = references?.find((r) => r.split)?.split;
+    const referenceSections = split
+      ? [difference(split.a, split.b, ratio), difference(a - split.a, b - split.b, ratio)]
+      : undefined;
+    const notches = references && checked ? { ...checked, message: undefined } : checked;
     const expectedEase = notches?.sections?.some(({ easeMm }) => easeMm !== undefined)
       ? notches.sections.reduce((total, section) => total + section.expectedB, 0) - a
       : undefined;
@@ -324,7 +341,9 @@ function measureSeams(fixture: ShirtFixture, seams: readonly ShirtSeam[]) {
       {
         seam,
         sides: geometry.sides,
-        positions: paths && stitchPositions(fixture, seam, paths, geometry.lengths),
+        positions,
+        references,
+        referenceSections,
         ratio,
         ...difference(a, b, ratio, expectedEase),
         notches,
@@ -360,11 +379,18 @@ export function firstMeasuredPiece(entry: SeamLengthDiagnostic, side: 'a' | 'b')
 // join may instead pass between two stitches at a different station.
 // Read the active plan, in sewing order, before mesh welding or draping.
 export function notchLandings(fit: ShirtFixture, row: SeamLengthDiagnostic) {
-  const sections = row.notches?.sections;
-  if (!row.seam.proportional || row.passes || !sections || sections.length < 2) return;
+  const sections =
+    row.notches?.sections ??
+    (fit.seams.some((s) => s.id === row.seam.id && s.notchPlan)
+      ? row.referenceSections
+      : undefined);
+  const registered = row.seam.notchSections && fit.sheetLayers?.finishing?.has(row.seam.id);
+  if ((!row.seam.proportional && !registered) || row.passes || !sections || sections.length < 2)
+    return;
   const seam = fit.seams.find((s) => s.id === row.seam.id);
   if (
-    !seam?.proportional ||
+    !seam ||
+    (!seam.proportional && !(registered && seam.notchSections)) ||
     seam.stitchOn !== 'sewing' ||
     seam.zipper ||
     seam.foldPly ||
@@ -462,12 +488,12 @@ function intervalEnds(fixture: ShirtFixture, row: Measurement, passes: Measureme
 // Keep the editable row and both original highlights, but compare the host
 // separately with each ply only when the fitting plan actually does so.
 export function seamLengthDiagnostics(fixture: ShirtFixture, fit?: Pick<ShirtFixture, 'seams'>) {
-  const report = measureSeams(fixture, fixture.seams);
   const assembled =
     fit ??
     (fixture.sheetLayers?.card && !fixture.seams.some((s) => s.joinedPlyOf || s.intervalOf)
       ? fittingAssembly(fixture, effectiveSkippedSeams(fixture.seams, readSkippedSeamIds(fixture)))
       : fixture);
+  const report = measureSeams(fixture, fixture.seams, assembled.seams);
   const groups = new Map<string, ShirtSeam[]>();
   for (const seam of assembled.seams) {
     const source = seam.joinedPlyOf ?? seam.intervalOf;
@@ -482,7 +508,7 @@ export function seamLengthDiagnostics(fixture: ShirtFixture, fit?: Pick<ShirtFix
     const intervals = pair.length > 1 && pair.every((s) => s.intervalOf === row.seam.id);
     if (!intervals && (pair.length !== 2 || !pair.every((s) => s.joinedPlyOf === row.seam.id)))
       return row;
-    const passes = measureSeams(fixture, pair).measured;
+    const passes = measureSeams(fixture, pair, assembled.seams).measured;
     if (passes.length !== pair.length) return row;
     // Independent runs add up to the whole. Their notches stop at the
     // ends of each run, so there is no section bridging those two ends.
@@ -536,6 +562,8 @@ export function hasNotchWarning(
   limit: number,
 ): boolean {
   if (entry.passes) return entry.passes.some((pass) => hasNotchWarning(pass, unit, limit));
+  if (entry.referenceSections?.some((part) => sewingDifferenceOutsideTolerance(part, unit, limit)))
+    return true;
   const notches = entry.notches;
   return Boolean(
     notches &&

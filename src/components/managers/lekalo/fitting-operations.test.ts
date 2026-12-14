@@ -11,6 +11,7 @@ import {
   fittingOperationGroup,
 } from './fitting-operations';
 import type { ShirtFixture } from './fixture';
+import { applyShirtDrawnMarks, type PatternMark } from './pattern-marks';
 import { applyShirtCustomSeams } from './sewing';
 import { applyWorkspacePattern } from './workspace-pieces';
 import { defaultZipper, type Zipper } from './zipper';
@@ -176,6 +177,65 @@ describe('temporarily skipped fitting operations', () => {
       new Set(),
     );
     expect(last.pieces.map((p) => p.pieceId)).toEqual(['back']);
+  });
+  it('omits linked operations with either missing piece and restores both on inclusion', () => {
+    const area = (pieceId: string, a: number, b: number) => ({
+      pieceId,
+      kind: 'area' as const,
+      points: box(a, b),
+    });
+    const base = { pieceId: 'front', mode: 'line' as const, guideline: true, points: [] };
+    const operations: PatternMark[] = [
+      {
+        ...base,
+        id: 'pair',
+        iron: { upper: area('front', 0, 1), lower: area('back', 0, 1), side: 1 },
+      },
+      {
+        ...base,
+        id: 'single',
+        iron: { upper: area('front', 0, 0.4), lower: area('front', 0.6, 1), side: -1 },
+      },
+      {
+        ...base,
+        id: 'turn',
+        points: box(0, 1).slice(0, 2),
+        clothFold: {
+          beforeSewing: true,
+          preFold: true,
+          angle: 180,
+          side: 1,
+          toward: 'outside',
+          innerLayer: { pieceId: 'back', points: box(0, 1).slice(0, 2) },
+        },
+      },
+      { ...base, id: 'mesh', pieceId: 'back', meshMm: 5 },
+      { ...base, id: 'hold', pieceId: 'back', hold: { frozen: true } },
+    ];
+    const expected = fittingAssembly(applyShirtDrawnMarks(fixture, operations), new Set());
+    for (const pieceId of ['front', 'back']) {
+      const project = applyShirtDrawnMarks(fixture, [
+        ...operations,
+        { ...base, id: 'skip', pieceId, skipFitting: true },
+      ]);
+      const omitted = fittingAssembly(project, new Set());
+      expect(omitted.authoredPatternMarks?.map((m) => m.id)).toEqual(
+        pieceId === 'front' ? ['mesh', 'hold'] : ['single'],
+      );
+      expect(omitted.layerPresses?.map((p) => p.id)).toEqual(pieceId === 'front' ? [] : ['single']);
+      expect(omitted.pieceHolds?.back?.frozen).toBe(pieceId === 'front' ? true : undefined);
+      expect(omitted.meshByPiece?.get('back')).toBe(pieceId === 'front' ? 5 : undefined);
+      const restored = applyShirtDrawnMarks(
+        project,
+        project.authoredPatternMarks!.filter((m) => !m.skipFitting),
+      );
+      const fit = fittingAssembly(restored, new Set());
+      expect(fit.authoredPatternMarks).toEqual(operations);
+      expect(fit.layerPresses).toEqual(expected.layerPresses);
+      expect(fit.seams).toEqual(expected.seams);
+      expect(fit.pieceHolds).toEqual(expected.pieceHolds);
+      expect(fit.meshByPiece).toEqual(expected.meshByPiece);
+    }
   });
   it('does not send an interfacing panel or contacts to the solver after a layer change', () => {
     const area = (pieceId: string) => ({ pieceId, kind: 'area' as const, points: box(0, 1) });

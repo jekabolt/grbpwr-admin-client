@@ -6,7 +6,8 @@ import { sheetStitchIntervals } from './sheet-walk';
 import { foldedPly } from './sheet-fold-plies';
 import { savedShirtPatternSeam } from './fashioncraft-pattern-seams';
 import { seamForNotchReview, shirtConstructionFeatures } from './sewing';
-import { pairSewingPaths } from './pair-sewing-paths';
+import { pairSewingPaths, sewingNotchDistances } from './pair-sewing-paths';
+import { PATIMPORT } from 'lib/pattern-import/types';
 import { seamSpacingMm } from './folded-seam';
 
 // Keep optional registration off the editable seam. Edits replace the
@@ -19,6 +20,7 @@ export function sheetNotchPlans(fixture: ShirtFixture) {
       seam: ShirtSeam;
       a: Marks;
       b: Marks;
+      tail?: { side: ShirtSide; marks: Marks };
       plan: NonNullable<ShirtSeam['notchPlan']>;
     }
   >();
@@ -38,8 +40,6 @@ export function sheetNotchPlans(fixture: ShirtFixture) {
       seam.plannedRatio !== undefined ||
       seam.sectionEase ||
       seam.equalLength ||
-      seam.sideATail?.length ||
-      seam.sideBTail?.length ||
       seam.sideA.pieceId === seam.sideB.pieceId ||
       !seam.sideA.fitSewingSamples?.length ||
       !seam.sideB.fitSewingSamples?.length
@@ -47,7 +47,82 @@ export function sheetNotchPlans(fixture: ShirtFixture) {
       continue;
     const a = shirtConstructionFeatures(fixture, seam.sideA.pieceId)?.notches;
     const b = shirtConstructionFeatures(fixture, seam.sideB.pieceId)?.notches;
-    if (!a || !b || a.length < 2 || b.length < 2) continue;
+    if (!a || !b) continue;
+    if (seam.sideATail?.length || seam.sideBTail?.length) {
+      if (!row.registerJoin) continue;
+      // Only a single split opposite one continuous path. If there is
+      // no second notch, require an explicit join reference in the card.
+      const [x, y] = seamChains(seam);
+      if (x.length + y.length !== 3 || new Set([...x, ...y].map((v) => v.pieceId)).size !== 3)
+        continue;
+      const side = (x[1] ?? y[1])!,
+        marks = shirtConstructionFeatures(fixture, side.pieceId)?.notches;
+      if (!side.fitSewingSamples?.length || !marks) continue;
+      const paths = savedShirtPatternSeam(fixture, seamForNotchReview(seam), 'sewing');
+      const split = x.length === 2 ? 'a' : 'b',
+        single = split === 'a' ? 'b' : 'a';
+      const other = paths[single].notches;
+      if (other?.length !== 1 || other[0]!.matchKey || (paths[split].notches?.length ?? 0) > 1)
+        continue;
+      const mark = sewingNotchDistances(
+        single,
+        paths[single],
+        single === 'b' && seam.direction === 'reversed',
+      )?.[0];
+      if (mark === undefined) continue;
+      const plain = pairSewingPaths({
+        ...paths,
+        a: { spans: paths.a.spans },
+        b: { spans: paths.b.spans },
+        spacingMm: seamSpacingMm,
+      });
+      if (plain.status !== 'matched') continue;
+      const join = plain.pairs.find(
+        (p, i) => i && plain.pairs[i - 1]![split].spanIndex !== p[split].spanIndex,
+      );
+      if (!join) continue;
+      const registerJoin = !paths[split].notches?.length;
+      if (registerJoin) {
+        if (
+          !row.markReferences?.includes('join') ||
+          Math.abs(join[single].arcMm - mark) > PATIMPORT.snapMm
+        )
+          continue;
+      } else {
+        const at = sewingNotchDistances(
+          split,
+          paths[split],
+          split === 'b' && seam.direction === 'reversed',
+        )?.[0];
+        const remaining = (k: 'a' | 'b', at: number) =>
+          plain.chainMetrics.lengthsM[k === 'a' ? 0 : 1] * 1000 - at;
+        if (
+          at === undefined ||
+          Math.abs(at - join[split].arcMm) > 1e-6 ||
+          !sameRunLen(mark, at) ||
+          !sameRunLen(remaining(single, mark), remaining(split, at))
+        )
+          continue;
+      }
+      const pattern = pairSewingPaths({ ...paths, spacingMm: seamSpacingMm, registerJoin });
+      if (
+        pattern.status === 'matched' &&
+        pattern.pairs.filter(
+          (p) =>
+            Math.abs(p[single].arcMm - mark) < 1e-6 &&
+            Math.abs(p[split].arcMm - join[split].arcMm) < 1e-6,
+        ).length === 2
+      )
+        plans.set(seam.id, {
+          seam,
+          a,
+          b,
+          tail: { side, marks },
+          plan: { spacingMm: seamSpacingMm, pattern },
+        });
+      continue;
+    }
+    if (a.length < 2 || b.length < 2) continue;
     const saved = savedShirtPatternSeam(fixture, seamForNotchReview(seam), 'sewing');
     if ((saved.a.notches?.length ?? 0) < 2 || saved.a.notches?.length !== saved.b.notches?.length)
       continue;
@@ -175,8 +250,13 @@ export function sheetStitches(fixture: ShirtFixture, active: readonly ShirtSeam[
       registered.seam.sideA === join.sideA &&
       registered.seam.sideB === join.sideB &&
       registered.seam.direction === join.direction &&
-      !join.sideATail?.length &&
-      !join.sideBTail?.length &&
+      (registered.tail
+        ? registered.seam.sideATail?.[0] === join.sideATail?.[0] &&
+          registered.seam.sideBTail?.[0] === join.sideBTail?.[0] &&
+          (join.sideATail?.length ?? 0) + (join.sideBTail?.length ?? 0) === 1 &&
+          registered.tail.marks ===
+            shirtConstructionFeatures(fixture, registered.tail.side.pieceId)?.notches
+        : !join.sideATail?.length && !join.sideBTail?.length) &&
       join.stitchOn === 'sewing' &&
       join.proportional &&
       !join.notchSections &&

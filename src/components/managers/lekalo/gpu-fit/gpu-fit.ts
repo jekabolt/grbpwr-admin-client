@@ -1605,6 +1605,14 @@ async function run(
   let stepNumber = sent;
   let pendingGrip: { vertices: number[]; weights: number[]; target: number[] } | null = null;
   let grab: ReturnType<typeof surface.hold> | null = null;
+  let resistance: ReturnType<typeof surface.hold> | null = null;
+  let remaining = 0;
+  function clearResistance(endDamping = false) {
+    if (endDamping) resistance?.endDamping();
+    else resistance?.release();
+    resistance = null;
+    remaining = 0;
+  }
   let released = false;
   let settling = false;
   let protectEdges = checkCrossings && relax;
@@ -1616,7 +1624,6 @@ async function run(
     const command = session.commands.shift();
     if (!command) continue;
     const requestId = command.requestId;
-    let unloading: ReturnType<typeof surface.hold> | null = null;
     let following:
       | ((world: Float64Array, quiet: number, quietSteps: number) => boolean)
       | undefined;
@@ -1629,6 +1636,7 @@ async function run(
         // Picking a point takes no simulation time. A click without
         // motion must not wake the solver or invalidate the saved fit.
         if (pendingGrip || grab) throw new Error('Already holding the cloth.');
+        clearResistance();
         pendingGrip = { vertices, weights, target };
       } else if (command.type === 'move') {
         const target = point3(command.target);
@@ -1671,10 +1679,15 @@ async function run(
       } else if (command.type === 'end') {
         pendingGrip = null;
         if (grab) {
-          if (relax) unloading = grab;
-          else {
+          if (relax && ordered) {
+            // Local damping for one quiet window. Advance uses one
+            // reference frame per command regardless of substep count.
+            solver.wake();
+            resistance = grab;
+            remaining = Number(solver.settings.quietSteps);
+          } else {
             grab.release();
-            solver.configure(AFTER_RELEASE);
+            if (!relax) solver.configure(AFTER_RELEASE);
           }
           grab = null;
           released = true;
@@ -1687,8 +1700,11 @@ async function run(
       // A dynamic release can also enter the slow settling phase.
       if (released && solver.quietRun > 0) settling = true;
       if (!pendingGrip && solver.state !== 'resting') {
-        if (unloading) unloading.unload(world, () => advance(true, settling));
-        else advance(true, settling);
+        // Always measure a freely moving frame before checkRest can
+        // finish. A renewed motion then resets the GPU quiet counter.
+        if (resistance && remaining-- <= 0) clearResistance(true);
+        resistance?.damp(world);
+        advance(true, settling);
         world = await solver.readWorld();
       }
       // `active` is whether the cloth is held, as the module answers; `resting` is the core's own rest.
@@ -1722,6 +1738,7 @@ async function run(
         maxSeamGapM: seamGap(world),
       });
     } catch (error) {
+      clearResistance();
       emit({
         type: 'dragError',
         requestId,

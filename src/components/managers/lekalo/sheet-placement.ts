@@ -653,6 +653,58 @@ export function staggerPocketPlanes(
   });
 }
 
+// A graded side can turn away from the straight pocket wall below
+// the opening. Centre the two already registered walls on the new
+// continuation corner before assigning depth. Only move a loose stack
+// with a unique matching pair of corners, by less than one layer step.
+export function registerPocketCorners(
+  f: ShirtFixture,
+  poses: Map<string, Pose>,
+  sides: readonly (readonly [string, string, string])[],
+  direct: ReadonlySet<string>,
+) {
+  if (f.panelLayout || f.layerByPiece?.size) return;
+  const corners = (side: ShirtSide) => {
+    const pose = poses.get(side.pieceId),
+      path = side.fitSewingSamples;
+    const c = f.pieces.find((p) => p.pieceId === side.pieceId)?.sourceCenterMm;
+    if (!pose || pose.back || !path?.length || !c) return [];
+    return [path[0]!, path.at(-1)!].map((p) => {
+      const v = rotated({ x: p.x - c.x, y: p.y - c.y }, pose);
+      return { x: pose.x + v.x / 1000, y: pose.y + v.y / 1000 };
+    });
+  };
+  for (const [base, near, far] of sides) {
+    if (direct.has(near) || direct.has(far)) continue;
+    const options = [];
+    for (const row of f.sheetLayers?.card?.seams ?? []) {
+      if (!row.afterPocket || row.stale || row.review) continue;
+      const bag = f.seams.find((s) => s.id === row.afterPocket);
+      const side = f.seams.find((s) => s.id === row.seam_key);
+      if (!bag || !side || bag.sideATail || bag.sideBTail || side.sideATail || side.sideBTail)
+        continue;
+      const host = [side.sideA, side.sideB].find((s) => s.pieceId === base);
+      const walls = [bag.sideA, bag.sideB];
+      if (!host || !walls.some((s) => s.pieceId === near) || !walls.some((s) => s.pieceId === far))
+        continue;
+      for (const p of corners(host))
+        for (const a of corners(bag.sideA))
+          for (const b of corners(bag.sideB)) {
+            if (Math.hypot(a.x - b.x, a.y - b.y) > 1e-6) continue;
+            const x = p.x - (a.x + b.x) / 2,
+              y = p.y - (a.y + b.y) / 2;
+            if (Math.hypot(x, y) < 2 * SELF_GAP) options.push({ x, y });
+          }
+    }
+    if (options.length !== 1) continue;
+    const { x, y } = options[0]!;
+    for (const id of [near, far]) {
+      const pose = poses.get(id)!;
+      poses.set(id, { ...pose, x: pose.x + x, y: pose.y + y });
+    }
+  }
+}
+
 // The opening wall is held both by the host and by the second wall.
 // Put it halfway between them if the longer approach is on the inside.
 // Never cross another layer, even when rotated cut boxes overestimate
@@ -765,9 +817,20 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   // Use the same joins as the initial fitting. A deferred row stays on
   // the table, but cannot pull panels around or register a second ply.
   const skipped = effectiveSkippedSeams(fixture.seams, readSkippedSeamIds(fixture));
-  const joining = skipped.size
+  // The short continuations share the original mounts. They must not
+  // count as extra mounting choices for either wall.
+  const returns = new Set(
+    fixture.sheetLayers.card?.seams.flatMap((row) =>
+      row.closeBelow ? [row.closeBelow.walls, row.closeBelow.shell] : [],
+    ),
+  );
+  for (const id of fixture.sheetLayers.finishing ?? []) returns.add(id);
+  const active = skipped.size
     ? { ...fixture, seams: fixture.seams.filter((s) => !skipped.has(s.id)) }
     : fixture;
+  const joining = returns.size
+    ? { ...active, seams: active.seams.filter((s) => !returns.has(s.id)) }
+    : active;
   const links = connections(joining);
   const arrangement = assemblyMounts(joining, links);
   const poses = mountedPanels(fixture, links, arrangement);
@@ -799,6 +862,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   };
   const sorted = [...fixture.pieces].sort((a, b) => initialDepth(a) - initialDepth(b));
   const { units, sides } = orderPocketWalls(sorted, joining, poses, registered);
+  registerPocketCorners(joining, poses, sides, arrangement.direct);
   const stacks = (fixture.sheetLayers.stackedEdges ?? []).filter((s) => !skipped.has(s.seamId));
   const doubled = new Map<string, string>();
   for (const { upper, lower } of stacks) {
@@ -902,7 +966,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
         units,
         fronts,
         pocketOffsets: pocketApproaches(units, sides, links, planes, depth(true) + depth(false)),
-        seams: sheetStitches(joining, joining.seams).filter((s) => !s.foldPly),
+        seams: sheetStitches(active, active.seams).filter((s) => !s.foldPly),
       }
     : undefined;
   return {

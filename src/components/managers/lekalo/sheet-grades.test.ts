@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { anchorOf } from 'lib/seams/anchor';
 import { runsOfPiece } from 'lib/seams/frame';
 import { cardSchema, type LayerCard } from './sheet-layers';
-import { resolveSheetRuns } from './sheet-runs';
+import { registeredRanges, resolveSheetRuns } from './sheet-runs';
 
 const blank: LayerCard = { sheets: [], pieces: [], operations: [], seams: [] };
 const panel = (key: string, width: number) => ({
@@ -53,6 +53,89 @@ function sample() {
     ],
   });
 }
+
+it('walks each side from its own bag corner to the next corner, only for a complete operation', () => {
+  const panels = [panel('a', 150), panel('b', 150), panel('c', 72), panel('d', 72)];
+  for (const p of panels.slice(2)) p.contour[2]!.x = 112;
+  const base = resolveSheetRuns(blank, panels, 'base');
+  const anchor = (key: string, length: number, from = 0, to = 1) => {
+    const piece = base.byKey.get(key)!;
+    const run = runsOfPiece(piece).find((r) => Math.abs(r.lenMm - length) < 1e-5)!;
+    const a = anchorOf(piece, run, base.grainDeg.get(key));
+    return {
+      piece_line_key: key,
+      samples: a.samples.map(([u, v]) => ({ u, v })),
+      len_mm: a.lenMm,
+      range_from: from,
+      range_to: to,
+      edge_hint: a.edgeHint,
+      contour_sig: a.contourSig,
+      notches: a.notches,
+      turn_deg: a.turnDeg,
+      perim_share: a.perimShare,
+    };
+  };
+  const join = (seam_key: string, a: ReturnType<typeof anchor>, b: ReturnType<typeof anchor>) => ({
+    seam_key,
+    side_a: [a],
+    side_b: [b],
+    kind: 'partial',
+    status: 'confirmed',
+    direction: 'same',
+  });
+  const step = (operationNumber: number, ...seamKeys: string[]) => ({
+    operationNumber,
+    operationType: 'sew',
+    seamKeys,
+  });
+  const example = () =>
+    cardSchema.parse({
+      ...blank,
+      operations: [step(1, 'l', 'r'), step(2, 'base', 'side')],
+      seams: [
+        join('l', anchor('a', 150, 0.6), anchor('c', 72, 0.2)),
+        join('r', anchor('b', 150, 0.6), anchor('d', 72, 0.201)),
+        { ...join('base', anchor('c', 100), anchor('d', 100)), kind: 'edge' },
+        {
+          ...join('side', anchor('a', 150, 0.005, 0.51), anchor('b', 150, 0, 0.5)),
+          afterPocket: 'base',
+        },
+      ],
+    });
+  function walk(card: LayerCard) {
+    const runs = resolveSheetRuns(card, panels, 'base');
+    const row = runs.applied.find((s) => s.seam.seamKey === 'side')!;
+    const adjust = registeredRanges(runs, card, ['base'], 'base', (key) =>
+      panels.find((p) => p.key === key),
+    );
+    return [adjust(row.a[0]!).anchor.range, adjust(row.b[0]!).anchor.range];
+  }
+  const [a, b] = walk(example());
+  expect(a![0]).toBe(0);
+  expect(a![1] * 150).toBeCloseTo(90 - 72 * 0.2, 6);
+  expect(b![1] * 150).toBeCloseTo(90 - 72 * 0.201, 6);
+  for (const change of [
+    (c: LayerCard) => {
+      c.seams[0]!.review = true;
+    },
+    (c: LayerCard) => {
+      c.seams[3]!.afterPocket = undefined;
+    },
+    (c: LayerCard) => {
+      c.operations[1]!.seamKeys = ['side'];
+    },
+    (c: LayerCard) => {
+      c.seams[1]!.side_b[0]!.range_from = 0.25;
+    },
+  ]) {
+    const card = example();
+    change(card);
+    expect(walk(card)).toEqual([
+      [0.005, 0.51],
+      [0, 0.5],
+    ]);
+  }
+});
 
 it('recovers both changed edges from one source grade and walks the target', () => {
   const card = sample();

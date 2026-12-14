@@ -1,11 +1,31 @@
 import { describe, expect, it, vi } from 'vitest';
 import { gripSurface } from './grip-surface';
-import { GRAB_STIFFNESS } from './vendor/cloth-gpu/src/solver.js';
+import { ClothSolver, GRAB_STIFFNESS } from './vendor/cloth-gpu/src/solver.js';
 
 describe('cloth held around a material point', () => {
   const indices = [0, 1, 2, 1, 3, 2, 4, 5, 6];
   const fabric = gripSurface(indices, [1, 1, 1, 2, 1, 1, 1]);
   const world = new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  it('drops all damping terms without starting a second quiet window', () => {
+    const wake = vi.fn();
+    const writeBuffer = vi.fn();
+    const solver = (id: number) => ({
+      device: { queue: { writeBuffer } },
+      pack: { ranges: new Uint32Array(4) },
+      grabs: new Map([[id, { vertices: [0] }]]),
+      wake,
+    });
+    const first = solver(0);
+    ClothSolver.prototype.release.call(first, 0, { endDamping: true });
+    expect(first.grabs.size).toBe(0);
+    expect(writeBuffer).toHaveBeenCalledTimes(1);
+    expect(wake).not.toHaveBeenCalled();
+    const second = solver(1);
+    ClothSolver.prototype.release.call(second, 1);
+    expect(second.grabs.size).toBe(0);
+    expect(writeBuffer).toHaveBeenCalledTimes(2);
+    expect(wake).toHaveBeenCalledOnce();
+  });
   it('keeps the load at a cut edge and skips a coincident layer', () => {
     const edge = fabric.shares([0, 1, 2], [1, 0, 0]);
     expect([...edge.keys()]).toEqual([0, 1, 2]);
@@ -169,22 +189,28 @@ describe('cloth held around a material point', () => {
     hand.release();
     expect(solver.release).toHaveBeenCalledTimes(4);
   });
-  it('drops all pull at the actual position and frees every slot after the release frame', () => {
+  it('resets resistance to each live point without carrying a pull across frames', () => {
     const solver = {
       grab: ({ vertices }: { vertices: number[] }) => vertices[0]!,
       moveGrab: vi.fn(),
       release: vi.fn(),
     };
     const hand = fabric.hold(solver, world, [0, 1, 2], [0.5, 0.25, 0.25], [0.25, 0.25, 0]);
-    const bent = world.map((v, i) => v + i * i);
-    expect(() =>
-      hand.unload(bent, () => {
-        expect(solver.release).not.toHaveBeenCalled();
-        for (let i = 0; i < 4; i++)
-          expect(solver.moveGrab).toHaveBeenCalledWith(i, Array.from(bent.slice(3 * i, 3 * i + 3)));
-        throw Error('Stopped during release');
-      }),
-    ).toThrow('Stopped during release');
+    hand.move([1, 1, 1], world, 1);
+    for (const t of [1, 2]) {
+      const pose = world.map((x, i) => x + t * (i + 1));
+      solver.moveGrab.mockClear();
+      hand.damp(pose);
+      expect(solver.moveGrab).toHaveBeenCalledTimes(4);
+      for (let i = 0; i < 4; i++)
+        expect(solver.moveGrab).toHaveBeenCalledWith(
+          i,
+          Array.from(pose.subarray(3 * i, 3 * i + 3)),
+        );
+    }
+    hand.endDamping();
+    for (let i = 0; i < 4; i++)
+      expect(solver.release).toHaveBeenCalledWith(i, { endDamping: true });
     expect(solver.release).toHaveBeenCalledTimes(4);
   });
   it('bounds the total translation energy even if several moves were skipped', () => {

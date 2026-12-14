@@ -1,4 +1,5 @@
-import { pathOf, project } from 'lib/grade-map/geom';
+import { dist, pathOf, project } from 'lib/grade-map/geom';
+import { SKELETON } from 'lib/assembly-skeleton/types';
 import { PATIMPORT } from 'lib/pattern-import/types';
 import { translatedPath } from './sheet-patch';
 import { segmentPiece } from 'lib/assembly-skeleton/geometry/segment';
@@ -640,6 +641,129 @@ function unchangedJoin(
   return { hit, from: hit.anchor.range[section.start ? 1 : 0], to };
 }
 
+type ReturnEdge = { hit: AnchorHit; openingAtStart: boolean };
+export type PocketReturn = {
+  source: string[];
+  shell: [ReturnEdge, ReturnEdge];
+  walls: [ReturnEdge, ReturnEdge];
+};
+
+// Follow each opening to the end of its own pocket wall. The two
+// remainders can be different. The corner must be a physical endpoint
+// of the seam closing the walls, in the same operation as this join.
+// Never use a shorter side as the length target for the longer one.
+function pocketContinuations(
+  runs: Runs,
+  card: LayerCard,
+  rows: Map<string, Row>,
+  adjust: (hit: AnchorHit) => AnchorHit,
+  returns: PocketReturn[],
+) {
+  const changes = new Map<AnchorHit, AnchorHit>();
+  const active = runs.applied.filter((s) => rows.has(s.seam.seamKey));
+  const steps = new Map<string, number>();
+  for (const op of card.operations)
+    for (const key of op.seamKeys ?? []) steps.set(key, steps.has(key) ? NaN : op.operationNumber);
+  const full = (hit: AnchorHit) => sewingRun(runs.byKey.get(hit.anchor.piece)!, hit, true);
+  function beyond(side: AnchorHit, walls: AnchorHit[], step: number) {
+    if (side.frame !== 'asis' || adjust(side) !== side) return;
+    const choices = active.flatMap((s) => {
+      if (!((steps.get(s.seam.seamKey) ?? Infinity) < step)) return [];
+      const hosts = [...s.a, ...s.b].filter((h) => h.run === side.run);
+      if (hosts.length !== 1 || hosts[0]!.frame !== 'asis') return [];
+      const host = hosts[0]!;
+      const other = s.a.includes(host) ? s.b : s.a;
+      if (other.length !== 1 || other[0]!.frame !== 'asis') return [];
+      const wall = adjust(other[0]!);
+      const edge = walls.find((w) => w.anchor.piece === wall.anchor.piece && w.run !== wall.run);
+      if (!edge || edge.frame !== 'asis') return [];
+      const [x, y] = adjust(host).anchor.range,
+        [a, b] = wall.anchor.range;
+      if ((x === 0) === (y === 1) || (a === 0) === (b === 1)) return [];
+      const close = full(edge),
+        opening = full(wall);
+      if (!close || !opening) return [];
+      const corner = a ? opening[0]! : opening.at(-1)!;
+      const ends = [close[0]!, close.at(-1)!].map((p) => dist(p, corner) < 1e-4);
+      if (ends[0] === ends[1]) return [];
+      const free = (a || 1 - b) * wall.lenMm;
+      const t = free / side.lenMm;
+      const range: [number, number] = x ? [0, x - t] : [y + t, 1];
+      if (
+        range[0] < 0 ||
+        range[0] >= range[1] ||
+        range[1] > 1 ||
+        !range.every((v, i) => Math.abs(v - side.anchor.range[i]!) <= SKELETON.lenRel)
+      )
+        return [];
+      // Keep both ends on their own sewing lines. The free ends of
+      // the walls share a corner with the existing curved seam.
+      const interval = (hit: AnchorHit, from: number, to: number): ReturnEdge => ({
+        hit: { ...hit, anchor: { ...hit.anchor, range: [Math.min(from, to), Math.max(from, to)] } },
+        openingAtStart: from < to,
+      });
+      return [
+        {
+          edge,
+          free,
+          start: ends[0],
+          hit: { ...side, anchor: { ...side.anchor, range } },
+          source: s.seam.seamKey,
+          shell: interval(side, x || y, x ? range[1] : range[0]),
+          wall: interval(wall, a || b, a ? 0 : 1),
+        },
+      ];
+    });
+    if (choices.length === 1) return choices[0];
+  }
+  for (const { seam, a, b } of active) {
+    const key = rows.get(seam.seamKey)?.afterPocket;
+    if (!key || seam.kind !== 'partial' || a.length !== 1 || b.length !== 1) continue;
+    const step = steps.get(key);
+    if (step === undefined || step !== steps.get(seam.seamKey)) continue;
+    const bag = active.find((s) => s.seam.seamKey === key);
+    if (bag?.seam.kind !== 'edge' || bag.a.length !== 1 || bag.b.length !== 1) continue;
+    const walls = [...bag.a, ...bag.b];
+    if (new Set([...a, ...b, ...walls].map((h) => h.anchor.piece)).size !== 4) continue;
+    const left = beyond(a[0]!, walls, step),
+      right = beyond(b[0]!, walls, step);
+    if (
+      !left ||
+      !right ||
+      left.edge === right.edge ||
+      left.start !== right.start ||
+      Math.abs(left.free - right.free) > PATIMPORT.snapMm
+    )
+      continue;
+    changes.set(a[0]!, left.hit);
+    changes.set(b[0]!, right.hit);
+    const close = rows.get(seam.seamKey)?.closeBelow;
+    if (
+      !close ||
+      close.shell === close.walls ||
+      steps.get(close.shell) !== step ||
+      steps.get(close.walls) !== step ||
+      left.source === right.source
+    )
+      continue;
+    const source = [seam.seamKey, key, left.source, right.source];
+    const occupied = ({ hit }: ReturnEdge) =>
+      active.some(
+        (s) =>
+          s.seam.seamKey !== seam.seamKey &&
+          [...s.a, ...s.b].some((h) => {
+            if (h.run !== hit.run || h.anchor.piece !== hit.anchor.piece) return false;
+            const [u, v] = adjust(h).anchor.range,
+              [from, to] = hit.anchor.range;
+            return h.frame !== hit.frame || Math.min(v, to) - Math.max(u, from) > 1e-9;
+          }),
+      );
+    if (![left.shell, right.shell, left.wall, right.wall].some(occupied))
+      returns.push({ source, shell: [left.shell, right.shell], walls: [left.wall, right.wall] });
+  }
+  return changes;
+}
+
 // A partial join may begin and end at two explicitly drawn notches.
 // The card stores fractions rounded to four places. Identify the source
 // by both saved run lengths first. Fractions alone do not scale a notch.
@@ -649,6 +773,7 @@ export function registeredRanges(
   sizes: readonly string[],
   size: string,
   read?: (key: string, size: string) => SewingPanel | undefined,
+  returns: PocketReturn[] = [],
 ) {
   const identity = (hit: AnchorHit) => hit;
   if (!read) return identity;
@@ -745,7 +870,8 @@ export function registeredRanges(
     return span ? [span] : [];
   });
   for (const { hit, from, to } of fixed) register(hit, from, to);
-  return adjust;
+  const continuations = pocketContinuations(runs, card, rows, adjust, returns);
+  return (hit: AnchorHit) => continuations.get(hit) ?? adjust(hit);
 }
 
 export function sewingRun(geom: PieceGeom, hit: AnchorHit, whole: boolean) {

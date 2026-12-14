@@ -127,3 +127,53 @@ it('leaves isolated, symmetric, conflicting, densely spaced and unconfirmed mark
     expect(fittingAssembly(f, new Set())).toBe(f);
   }
 });
+
+function splitEdge(join: boolean, marked: boolean, at: number) {
+  const part = (pieceId: string) => ({ pieceId, pieceLineKey: 'line' });
+  const marks = (mm: number[]) => ({ notches: mm.map((x) => ({ at: { x, y: 0 }, ranges: [] })) });
+  const seam = {
+    ...row,
+    direction: 'same' as const,
+    sideA: edge('a', 200),
+    sideB: edge('b', 60),
+    sideBTail: [edge('c', 140)],
+  };
+  const f = {
+    pieces: ['a', 'b', 'c'].map(part),
+    pieceFeatures: new Map([
+      [featureKey('a', 'line'), marks([at])],
+      [featureKey('b', 'line'), marks(marked ? [60] : [])],
+      [featureKey('c', 'line'), marks([])],
+    ]),
+    seams: [seam],
+    sheetLayers: {
+      card: {
+        seams: [
+          { seam_key: seam.id, status: 'confirmed', registerJoin: join, markReferences: ['join'] },
+        ],
+        operations: [],
+      },
+    },
+  } as unknown as ShirtFixture;
+  return { ...f, sheetLayers: { ...f.sheetLayers!, notchPlans: sheetNotchPlans(f) } };
+}
+
+it('registers a single mark at both ends of a confirmed panel junction', () => {
+  for (const marked of [false, true]) {
+    const f = splitEdge(true, marked, 60.15);
+    const seam = f.seams[0]!;
+    const adjusted = sheetStitches(f, [{ ...seam, sideBTail: [...seam.sideBTail!] }])[0]!;
+    const pattern = adjusted.notchPlan?.pattern;
+    if (pattern?.status !== 'matched') throw Error('missing registered junction');
+    const joint = pattern.pairs.filter((p) => Math.abs(p.b.arcMm - 60) < 1e-6);
+    expect(joint.map((p) => p.b.pieceId)).toEqual(['b', 'c']);
+    for (const p of joint) expect(p.a.arcMm).toBeCloseTo(60.15);
+    const edited = { ...seam, sideBTail: [edge('c', 140)] };
+    expect(sheetStitches(f, [edited])[0]!.notchPlan).toBeUndefined();
+  }
+});
+
+it('does not register an unsupported or distant split', () => {
+  expect(splitEdge(false, true, 60.15).sheetLayers.notchPlans.size).toBe(0);
+  expect(splitEdge(true, false, 70).sheetLayers.notchPlans.size).toBe(0);
+});

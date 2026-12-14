@@ -180,6 +180,23 @@ export const cardSchema = z.object({
       weltEdge: z.enum(['lower', 'upper']).optional(),
       throughFold: z.string().min(1).optional(),
       preserveSectionOn: z.string().min(1).optional(),
+      // The other seam in this operation supplies the corners at which
+      // the two side panels can continue together to their next corners.
+      afterPocket: z.string().min(1).optional(),
+      registerJoin: z.literal(true).optional(),
+      // Two separate seams between the opening and the wall corner.
+      closeBelow: z.object({ shell: z.string().min(1), walls: z.string().min(1) }).optional(),
+      // The owner confirmed turning the paired strip to the inside at this join.
+      turnUnderAt: z.string().min(1).optional(),
+      catchAt: z
+        .object({
+          waist: z.string().min(1),
+          walls: z.string().min(1),
+          alignMark: z.literal(true).optional(),
+        })
+        .optional(),
+      finishAt: z.string().min(1).optional(),
+      markReferences: z.array(z.enum(['line', 'join', 'corner', 'opening'])).optional(),
       gradeNotchEnds: z.literal(true).optional(),
     }),
   ),
@@ -224,6 +241,7 @@ export type SheetLayers = Readonly<{
   sleeves?: ReadonlyMap<string, { side: 'left' | 'right'; back: boolean; inner: boolean }>;
   fasteners?: readonly ShirtFastener[];
   foldedEdges?: readonly { seamId: string; secondId: string; pieceId: string }[];
+  finishing?: ReadonlySet<string>;
   stackedEdges?: readonly { seamId: string; upper: string; lower: string; pressed: boolean }[];
   unresolved?: {
     skipped: string[];

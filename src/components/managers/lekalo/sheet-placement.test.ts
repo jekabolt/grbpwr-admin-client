@@ -5,6 +5,7 @@ import type { ShirtFixture } from './fixture';
 import {
   placeSheetPanels,
   pocketApproaches,
+  registerPocketCorners,
   separateBackUnits,
   staggerPocketPlanes,
 } from './sheet-placement';
@@ -42,6 +43,52 @@ function sample() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('registers both walls on the new corner together without moving a manual arrangement', () => {
+  const pieceIds = ['a', 'b', 'c', 'd'];
+  const side = (pieceId: string, dy: number) => ({
+    pieceId,
+    fitSewingSamples: [
+      { x: 0, y: 0 },
+      { x: 10, y: dy },
+    ],
+  });
+  const f = {
+    pieces: pieceIds.map((pieceId) => ({ pieceId, sourceCenterMm: { x: 0, y: 0 } })),
+    seams: [
+      { id: 'host', sideA: side('a', 100), sideB: side('b', 100) },
+      { id: 'pair', sideA: side('c', -80), sideB: side('d', -80) },
+    ],
+    sheetLayers: { card: { seams: [{ seam_key: 'host', afterPocket: 'pair' }] } },
+  } as unknown as ShirtFixture;
+  const setup = (x: number, inner = x, direct = new Set<string>(), fixture = f) => {
+    const poses = new Map(
+      pieceIds.map((id) => [
+        id,
+        {
+          x: id === 'c' ? x : id === 'd' ? inner : 0,
+          y: 0,
+          angle: Math.PI / 2,
+          back: false,
+        },
+      ]),
+    );
+    registerPocketCorners(fixture, poses, [['a', 'c', 'd']], direct);
+    return [...poses.values()].map((q) => q.x);
+  };
+  const dx = SELF_GAP;
+  expect(setup(dx)).toEqual([0, 0, 0, 0]);
+  expect(setup(dx, dx * 1.5)).toEqual([0, 0, dx, dx * 1.5]);
+  expect(setup(dx * 3)).toEqual([0, 0, dx * 3, dx * 3]);
+  expect(setup(dx, dx, new Set(['d']))).toEqual([0, 0, dx, dx]);
+  expect(setup(dx, dx, undefined, { ...f, seams: f.seams.slice(1) })).toEqual([0, 0, dx, dx]);
+  expect(setup(dx, dx, undefined, { ...f, layerByPiece: new Map([['b', 1]]) })).toEqual([
+    0,
+    0,
+    dx,
+    dx,
+  ]);
+});
 
 it('projects a side approach through only its own stack in either orientation', () => {
   for (const sign of [-1, 1]) {

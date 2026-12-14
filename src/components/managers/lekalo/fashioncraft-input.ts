@@ -67,6 +67,7 @@ import { simplify } from 'lib/pattern-import/write/geom';
 import { distanceToPolyline, pathOf, resampled } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint, ShirtSeam, ShirtSide } from './fixture';
 import { placeSheetGarment } from './sheet-sleeves';
+import { turnSheetBands } from './sheet-band-start';
 import { layPanels, moveWrappedPanel, samePlacement } from './torso-placement';
 import { inside } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 
@@ -1738,6 +1739,17 @@ export function prepareFashionCraftInput(
     world,
     triangles,
   );
+  const ironPresses = turnSheetBands(
+    fixture,
+    placements,
+    defaults,
+    ranges,
+    bodyPositionsM,
+    bodyTriangles,
+    sourceMm,
+    world,
+    triangles,
+  );
   if (stagePair && stage) {
     const initial = ranges.find(({ pieceId }) => pieceId === stage.first);
     if (!initial) throw Error('missing staged piece');
@@ -2131,7 +2143,7 @@ export function prepareFashionCraftInput(
     ...(zipperRails.length ? { zipperRails } : {}),
     ...(foldLines.length ? { foldLines } : {}),
     ...(fixture.pieceHolds ? { pieceHolds: fixture.pieceHolds } : {}),
-    ...(fixture.layerPresses?.length ? { ironPresses: fixture.layerPresses } : {}),
+    ...(ironPresses?.length ? { ironPresses } : {}),
     ...(fixture.layerByPiece?.size
       ? { layerLevels: Object.fromEntries(fixture.layerByPiece) }
       : {}),

@@ -389,6 +389,7 @@ import { finishingCutOutlines, seamFinishPresets, type SeamFinish } from './seam
 import { zipperFoldConstruction } from './zipper-fold';
 import { CanvasPleat, canvasPleats } from './canvas-back-pleat';
 import { previewMesh, previewTurns } from './pre-fold-preview';
+import { previewSheetBands } from './sheet-band-preview';
 import { FreezeIcon, MeshIcon, SkipPieceIcon, StiffenIcon, usePieceTools } from './mesh-tool';
 import { IronIcon, useIron } from './iron-tool';
 import { PreFoldIcon, usePreFold } from './pre-fold-tool';
@@ -822,7 +823,7 @@ import {
   type ShirtPlacement,
 } from './simulation';
 import { tableStitches } from './sheet-stitch-preview';
-import { checkedSeamBounds } from './seam-check-focus';
+import { checkedSeamBounds, useCheckLengthTable } from './seam-check-focus';
 import '../../../global.css';
 import './canvas-seam-style.css';
 
@@ -3016,6 +3017,11 @@ function ShirtWorkbench({
           ),
   });
   const tablePieces = table?.session.layout.pieces;
+  const canvasTable = useCheckLengthTable(
+    table,
+    canvasSurface,
+    Boolean(table && seamLengthCheckOpen && fixture.sheetLayers && viewMode !== 'mannequin-only'),
+  );
   const walkPattern = useWalkPatternTool({
     fixture,
     cuttingOutlines,
@@ -6185,6 +6191,7 @@ function ShirtWorkbench({
     if (acceptedCloth) return meshes;
     const poses = draft.placements ?? placement;
     const turns = previewTurns(fixture, patternMarks, poses);
+    previewSheetBands(fitAssembly, poses, body, meshes);
     if (!turns.size) return meshes;
     // Play changes the overlay's editing tools. Use the same physical contours
     // and metre-to-mm conversion as the overlay without retriangulating on Play.
@@ -6203,6 +6210,8 @@ function ShirtWorkbench({
     return meshes;
   }, [
     fixture,
+    fitAssembly,
+    body,
     patternMarks,
     draft.placements,
     placement,
@@ -18835,7 +18844,7 @@ function ShirtWorkbench({
                   }
                   data-lekalo-grade-inspection={gradeLengthsOpen ? '' : undefined}
                   tabIndex={-1}
-                  className='relative min-h-0 min-w-0 flex-1 focus:outline-none [&>section]:h-full [&>section]:min-h-0 [&[data-shape-tool]_svg[data-sheet-viewport]]:cursor-(--lekalo-shape-cursor)! [&[data-shape-tool]_svg[data-sheet-viewport]_*]:cursor-(--lekalo-shape-cursor)!'
+                  className={`relative min-h-0 min-w-0 flex-1 focus:outline-none [&>section]:h-full [&>section]:min-h-0 [&[data-shape-tool]_svg[data-sheet-viewport]]:cursor-(--lekalo-shape-cursor)! [&[data-shape-tool]_svg[data-sheet-viewport]_*]:cursor-(--lekalo-shape-cursor)! ${seamLengthCheckOpen && fixture.sheetLayers ? '[&_g:not([aria-pressed=true])>[data-cad-zero-connect-notch]]:stroke-textColor' : ''}`}
                   style={
                     facingTool.picking ||
                     bindingTool.pickOnCanvas ||
@@ -20017,7 +20026,7 @@ function ShirtWorkbench({
                   <PatternImportDxfPhaseECadTableZeroConnectCanvasV1
                     catalog={catalog}
                     projection={fixture.tableProjection}
-                    tableSessionOwner={table ?? undefined}
+                    tableSessionOwner={canvasTable ?? undefined}
                     compactReview
                     showRulers={false}
                     directManipulation
@@ -20421,6 +20430,7 @@ function ShirtWorkbench({
                       !chestActive &&
                       !finishing &&
                       !checkedSeam &&
+                      !(seamLengthCheckOpen && fixture.sheetLayers) &&
                       !walkSeam &&
                       !facingTool.active &&
                       markTool.mode !== 'notch'
@@ -20438,6 +20448,7 @@ function ShirtWorkbench({
                       new Set([
                         ...(display.text &&
                         !checkedSeam &&
+                        !(seamLengthCheckOpen && fixture.sheetLayers) &&
                         !facingTool.active &&
                         !shoulderBalance.active
                           ? []

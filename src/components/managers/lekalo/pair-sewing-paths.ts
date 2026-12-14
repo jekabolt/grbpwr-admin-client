@@ -493,6 +493,8 @@ export function pairSewingPaths(
     notchToleranceMm?: number;
     /** Try a regular grid with matching fractions between stitches on simple edges. */
     interpolateNotches?: boolean;
+    /** One verified join can take the place of a missing mark on that side. */
+    registerJoin?: boolean;
   }>,
 ): PairedSewingPaths {
   const spacingMm = request.spacingMm ?? 14;
@@ -517,7 +519,14 @@ export function pairSewingPaths(
   const orderedB = request.b.notches ?? [];
   const bMarks = projectNotches('b', b, reversed ? [...orderedB].reverse() : orderedB, toleranceMm);
   if ('status' in bMarks) return bMarks;
-  if (aMarks.length !== bMarks.length)
+  const aJoints = joints(a);
+  const bJoints = joints(b);
+  const singleJoin =
+    request.registerJoin &&
+    aJoints.length + bJoints.length === 1 &&
+    aMarks.length === 1 - aJoints.length &&
+    bMarks.length === 1 - bJoints.length;
+  if (!singleJoin && aMarks.length !== bMarks.length)
     return fail('notch-count', 'The sewn sides have different numbers of corresponding notches.');
 
   type Knot = { a: number; b: number; notch?: MatchedNotch };
@@ -526,7 +535,17 @@ export function pairSewingPaths(
     { a: a.length, b: b.length },
   ];
   const knots: Knot[] = [endpoints[0]];
-  for (let i = 0; i < aMarks.length; i++) {
+  if (singleJoin) {
+    const x = aJoints[0] ?? aMarks[0]!.arcMm,
+      y = bJoints[0] ?? bMarks[0]!.arcMm;
+    if (
+      Math.min(x, y, a.length - x, b.length - y) < minimumNotchSectionMm ||
+      Math.max(Math.abs(x - y), Math.abs(a.length - x - (b.length - y))) > SKELETON.lenAbsMm
+    )
+      return fail('notch-location', 'The mark and panel join do not match.');
+    knots.push({ a: x, b: y });
+  }
+  for (let i = 0; !singleJoin && i < aMarks.length; i++) {
     const u = aMarks[i]!;
     const v = bMarks[i]!;
     if (u.mark.matchKey !== v.mark.matchKey)
@@ -544,8 +563,6 @@ export function pairSewingPaths(
     else knots.push({ a: u.arcMm, b: v.arcMm, notch });
   }
   knots.push(endpoints[1]);
-  const aJoints = joints(a);
-  const bJoints = joints(b);
   const aligned =
     request.interpolateNotches && !aJoints.length && !bJoints.length
       ? alignBetween(knots, spacingMm)

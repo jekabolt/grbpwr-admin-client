@@ -53,7 +53,7 @@ export class ClothSolver {
     stiffness?: number;
   }): number | null;
   moveGrab(id: number, target: number[]): void;
-  release(id: number): void;
+  release(id: number, options?: { endDamping?: boolean }): void;
   wake(): void;
   checkRest(): Promise<string>;
   encodeSteps(encoder: GPUCommandEncoder, count?: number, timed?: boolean): boolean;

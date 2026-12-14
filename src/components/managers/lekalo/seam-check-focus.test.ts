@@ -1,5 +1,22 @@
 import { expect, it } from 'vitest';
-import { checkedSeamBounds } from './seam-check-focus';
+import { belowTools, checkedSeamBounds } from './seam-check-focus';
+
+it('keeps the complete unselected layout below the toolbar as the available height changes', () => {
+  const original = Object.freeze({ minX: -26, minY: -67, maxX: 45, maxY: 105 });
+  for (const [height, covered] of [
+    [540, 80],
+    [320, 96],
+    [205, 56],
+  ] as const) {
+    const fitted = belowTools(original, height, covered);
+    const scale = height / (fitted.maxY - fitted.minY);
+    expect((fitted.maxY - original.maxY) * scale).toBeCloseTo(covered);
+    expect(fitted).toEqual({ ...original, maxY: fitted.maxY });
+  }
+  expect(belowTools(original, 0, 0)).toBe(original);
+  expect(belowTools(original, 80, 90)).toBe(original);
+  expect(belowTools(original, 220, 0)).toBe(original);
+});
 
 function piece(pieceId: string, x: number, y: number, rotationDegrees = 0) {
   return {

@@ -519,6 +519,78 @@ describe('sewing length check', () => {
     expect(pairShirtPatternSeam(marked, seam, 1)).toEqual(before);
   });
 
+  it('only accepts a declared control mark with a live DXF reference and still checks both intervals', () => {
+    const side = fixture.seams[0]!;
+    const edge = (pieceId: string, length: number) => ({
+      ...side.sideB,
+      pieceId,
+      fitSewingSamples: [
+        { x: 100, y: 0 },
+        { x: 100, y: length },
+      ],
+    });
+    const seam = {
+      ...side,
+      stitchOn: 'sewing' as const,
+      proportional: true as const,
+      sideA: { ...side.sideA, fitSewingSamples: side.sideA.samples },
+      sideB: edge('one', 96),
+      sideBTail: [edge('two', 24)],
+    };
+    const marked = applyShirtDrawnMarks({ ...fixture, seams: [seam] }, [
+      {
+        id: 'm',
+        pieceId: 'front',
+        mode: 'notch',
+        points: [],
+        edges: ['front:cut:1', 'front:cut:2'],
+        edgeFraction: 0.2,
+      },
+    ]);
+    const features = shirtConstructionFeatures(marked, 'front')!;
+    const read = (active: boolean, enabled: boolean) => {
+      const sheetLayers = {
+        lineByPiece: new Map(),
+        fabrics: new Map(),
+        fusing: [],
+        edgeSections: new Map([
+          [seam.sideA.fitSewingSamples, { run: 'a', length: 100, from: 0, to: 100 }],
+        ]),
+        card: {
+          sheets: [],
+          pieces: [],
+          operations: [],
+          seams: [
+            {
+              seam_key: seam.id,
+              kind: 'composite',
+              direction: seam.direction,
+              status: 'confirmed',
+              side_a: [],
+              side_b: [],
+              markReferences: enabled ? ['join' as const] : undefined,
+            },
+          ],
+        },
+      };
+      return seamLengthDiagnostics({ ...marked, sheetLayers }, { seams: active ? [seam] : [] })
+        .measured[0]!;
+    };
+    expect(read(true, true).references).toBeUndefined();
+    Object.assign(features.notches[0]!, {
+      origin: 'detected',
+      markId: undefined,
+      authoredGroup: undefined,
+    });
+    const verified = read(true, true);
+    expect(verified.references?.[0]?.kind).toBe('join');
+    expect(verified.referenceSections?.map((p) => p.differenceMm)).toEqual([4, 16]);
+    expect(hasNotchWarning(verified, 'mm', 3)).toBe(true);
+    expect(hasNotchWarning(verified, 'mm', 16)).toBe(false);
+    expect(read(false, true).notches?.message).toBeTruthy();
+    expect(read(true, false).notches?.message).toBeTruthy();
+  });
+
   it('uses the existing sewing lengths and excludes the exact tolerance', () => {
     const { measured: result } = seamLengthDiagnostics(fixture);
     expect(result).toHaveLength(1);

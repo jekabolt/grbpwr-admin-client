@@ -389,15 +389,21 @@ export function SeamLengthCheckPanel({
     : [];
   const lengths = new Set(warnings.map(({ seam }) => seam.id));
   const shared = repeatedSeamSpans(measured.map(({ seam }) => seam));
-  const inFit = new Set(fitAssembly.seams.map((s) => s.id));
+  const inFit = new Set(fitAssembly.seams.map((s) => s.intervalOf ?? s.joinedPlyOf ?? s.id));
   const omitted = new Set(
     measured.filter(({ seam }) => !inFit.has(seam.id)).map(({ seam }) => seam.operationNumber),
   );
+  // Keep archived repeats in the row details. A duplicate stitch requires
+  // two active operations on the same pair of edges.
+  const repeated = omitted.size
+    ? repeatedSeamSpans(measured.map((r) => r.seam).filter((s) => inFit.has(s.id)))
+    : shared;
   const affected = new Set([
     ...lengths,
     ...notchWarnings.map(({ seam }) => seam.id),
-    ...shared.keys(),
+    ...repeated.keys(),
   ]);
+  const controls = notchChecks.some((row) => row.references);
   const sharedLabel = (seam: ShirtSeam) => {
     const others = shared.get(seam.id);
     return (
@@ -427,7 +433,9 @@ export function SeamLengthCheckPanel({
         ? 'Stitch lines need review'
         : affected.size
           ? affected.size + ' of ' + count + ' seams to review'
-          : count + (count === 1 ? ' seam' : ' seams') + ' within tolerance';
+          : omitted.size
+            ? count - omitted.size + ' within tolerance · ' + omitted.size + ' skipped'
+            : count + (count === 1 ? ' seam' : ' seams') + ' within tolerance';
   const labels = useMemo(
     () => reviewPieceNames(fitAssembly, pieceLabels),
     [fitAssembly, pieceLabels],
@@ -563,7 +571,9 @@ export function SeamLengthCheckPanel({
                     ? 'All seams'
                     : affected.size
                       ? 'Needs review'
-                      : 'Seams with notch pairs'}
+                      : controls
+                        ? 'Notch checks'
+                        : 'Seams with notch pairs'}
                 </h3>
                 {rows.length !== count && !allSeams && (
                   <Button
@@ -584,7 +594,11 @@ export function SeamLengthCheckPanel({
                     className='normal-case!'
                     onClick={() => setAllSeams(false)}
                   >
-                    {affected.size ? 'Show issues' : 'Show notch pairs'}
+                    {affected.size
+                      ? 'Show issues'
+                      : controls
+                        ? 'Show notch checks'
+                        : 'Show notch pairs'}
                   </Button>
                 )}
               </div>
@@ -624,6 +638,14 @@ export function SeamLengthCheckPanel({
                               </span>
                             )}
                             {shared.has(seam.id) && <span>{sharedLabel(seam)}</span>}
+                            {entry.references && (
+                              <span className='text-labelColor'>
+                                {entry.references.length === 1
+                                  ? '1 control mark'
+                                  : entry.references.length + ' control marks'}
+                                {entry.referenceSections && ' · 2 sections'}
+                              </span>
+                            )}
                             {entry.passes && (
                               <span className='text-labelColor'>
                                 {entry.combined
@@ -645,9 +667,11 @@ export function SeamLengthCheckPanel({
                             )}
                             {notchWarning && notches && (
                               <span>
-                                {entry.passes || notches.countA === notches.countB
-                                  ? notchWarningLabel
-                                  : 'notches ' + notches.countA + ' ↔ ' + notches.countB}
+                                {entry.referenceSections
+                                  ? 'Check join lengths'
+                                  : entry.passes || notches.countA === notches.countB
+                                    ? notchWarningLabel
+                                    : 'notches ' + notches.countA + ' ↔ ' + notches.countB}
                               </span>
                             )}
                           </span>
@@ -913,7 +937,13 @@ function UnpairedNotches({ entry }: { entry: SeamLengthDiagnostic }) {
   );
 }
 
-function NotchLandings({ readings }: { readings: NonNullable<ReturnType<typeof notchLandings>> }) {
+function NotchLandings({
+  readings,
+  mark,
+}: {
+  readings: NonNullable<ReturnType<typeof notchLandings>>;
+  mark?: 'a' | 'b';
+}) {
   const maximum = Math.max(...readings.map((r) => Math.abs(r.offset)));
   const mm = (value: number) => (value < 0.005 ? '< 0.01' : number(value));
   return (
@@ -922,7 +952,8 @@ function NotchLandings({ readings }: { readings: NonNullable<ReturnType<typeof n
         Notch alignment · {mm(maximum)} mm max offset
       </summary>
       <p className='my-1 text-labelColor'>
-        Distances from the start in mm. Follow each A notch across the planned stitches to B.
+        Distances from the start in mm. Follow {mark === 'b' ? 'the A join' : 'each A notch'} across
+        the planned stitches to B.
       </p>
       <table aria-label='Notch alignment' className='w-full border-collapse text-right'>
         <thead className='border-y border-hairline text-labelColor'>
@@ -931,10 +962,10 @@ function NotchLandings({ readings }: { readings: NonNullable<ReturnType<typeof n
               No.
             </th>
             <th scope='col' className='font-medium'>
-              A notch
+              A {mark === 'b' ? 'join' : 'notch'}
             </th>
             <th scope='col' className='font-medium'>
-              B notch
+              B {mark === 'a' ? 'join' : 'notch'}
             </th>
             <th scope='col' className='font-medium'>
               A on B
@@ -1005,6 +1036,10 @@ function NotchSectionDetails({
   const sideA = sideName(firstMeasuredPiece(start, 'a'), seam.sideATail?.length);
   const sideB = sideName(firstMeasuredPiece(start, 'b'), seam.sideBTail?.length);
   const details = [
+    ...(entry.referenceSections?.map((part, i) => ({
+      ...part,
+      label: i ? 'Join → end' : 'Start → join',
+    })) ?? []),
     ...(notches?.sections?.map((part, i, sections) => ({
       ...part,
       label:
@@ -1023,13 +1058,17 @@ function NotchSectionDetails({
       {(!positions || Boolean(notches?.sections?.length) || entry.ratio !== 1) && (
         <p className='text-labelColor'>
           {notches?.sections?.length
-            ? aligned
-              ? 'notches aligned'
-              : landings
-                ? 'marks in order'
-                : positions
-                  ? 'notches only'
-                  : 'between notches'
+            ? aligned && positions?.joins.length
+              ? 'notch on join'
+              : aligned
+                ? 'notches aligned'
+                : landings && seam.notchSections
+                  ? 'notches share stitch'
+                  : landings
+                    ? 'marks in order'
+                    : positions
+                      ? 'notches only'
+                      : 'between notches'
             : 'Measured along the stitch lines.'}
           {entry.ratio !== 1 && ' Compared with the planned length (' + number(entry.ratio) + '×).'}
         </p>
@@ -1057,6 +1096,9 @@ function NotchSectionDetails({
             {landings && <NotchLandings readings={landings} />}
           </div>
         )}
+      {landings && entry.referenceSections && (
+        <NotchLandings readings={landings} mark={entry.references?.find((r) => r.split)?.side} />
+      )}
       <table
         aria-label={'Stitch lengths for ' + seam.name}
         className='w-full border-collapse text-left tabular-nums'
@@ -1104,7 +1146,51 @@ function NotchSectionDetails({
           })}
         </tbody>
       </table>
-      {positions && !positions.joins.length && <UnpairedNotches entry={entry} />}
+      {entry.references && (
+        <table aria-label='Control marks' className='w-full border-collapse text-left tabular-nums'>
+          <thead className='border-y border-hairline text-labelColor'>
+            <tr>
+              <th scope='col' className='py-1 font-medium'>
+                Mark
+              </th>
+              <th scope='col' className='font-medium'>
+                Reference
+              </th>
+              <th scope='col' className='text-right font-medium'>
+                From start
+              </th>
+              <th scope='col' className='text-right font-medium'>
+                Offset
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {entry.references.map(({ at, side, kind, offset }, i) => (
+              <tr key={i} className='border-b border-hairline'>
+                <th scope='row' className='py-1 font-normal'>
+                  {side.toUpperCase()}
+                  {entry.references!.slice(0, i + 1).filter((r) => r.side === side).length}
+                </th>
+                <td>
+                  {
+                    {
+                      line: 'DXF line',
+                      corner: 'Edge end',
+                      opening: 'Opening join',
+                      join: 'Opposite join',
+                    }[kind]
+                  }
+                </td>
+                <td className='text-right'>{number(at)} mm</td>
+                <td className='text-right'>{number(offset)} mm</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {positions && !positions.joins.length && !entry.references && (
+        <UnpairedNotches entry={entry} />
+      )}
       {positions && positions.joins.length > 0 && (
         <table
           aria-label='Stitch positions'

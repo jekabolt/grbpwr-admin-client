@@ -1,3 +1,4 @@
+import { finishSheetEdges } from './sheet-band-joins';
 import { reverses } from 'lib/seams/frame';
 import { sameRunLen } from 'lib/seams/resolve';
 import type { AnchorHit } from 'lib/seams/types';
@@ -9,6 +10,7 @@ import {
   resolveSheetRuns,
   sewingRun,
   signedArea,
+  type PocketReturn,
   type SewingPanel,
 } from './sheet-runs';
 import {
@@ -112,30 +114,33 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
   const held = new Set(card.seams.filter((r) => r.review).map((r) => r.seam_key));
   const partial = new Map<ShirtSide, RunEnds>();
   const edgeSections = new Map<readonly ShirtPoint[], import('./sheet-layers').SheetEdgeSection>();
+  function edgePortion(id: string, points: ShirtPoint[], reverse: boolean) {
+    const piece = fixture.pieces.find((p) => p.pieceId === id);
+    if (!piece) return;
+    const cut = piece.contours[0].vertices.map((v) => v.pointMm);
+    const backward = signedArea(cut) < 0 !== reverse;
+    const from = cutStation(cut, points[0]!);
+    let to = cutStation(cut, points.at(-1)!);
+    if (backward && to > from) to -= cut.length;
+    if (!backward && to < from) to += cut.length;
+    const span = seamSpanBetweenPositions(piece, from, to);
+    if (!span) return;
+    try {
+      return {
+        ...resolveSide(fixture, span),
+        fitSewingSamples: backward ? points.reverse() : points,
+      };
+    } catch {
+      return;
+    }
+  }
   function side(hit: AnchorHit, whole: boolean): ShirtSide[] | undefined {
-    const piece = byLine.get(hit.anchor.piece)!;
     const path = sewingRun(runs.byKey.get(hit.anchor.piece)!, hit, whole);
     if (!path) return;
     // The editor selects spans on the cut. Only the matching card stitch
     // path is used to pair the cloth particles, even on a variable allowance.
-    const cut = piece.contours[0].vertices.map((v) => v.pointMm);
-    const backward = signedArea(cut) < 0 !== reverses(hit.frame);
-    function portion(points: ShirtPoint[]) {
-      const from = cutStation(cut, points[0]!);
-      let to = cutStation(cut, points.at(-1)!);
-      if (backward && to > from) to -= cut.length;
-      if (!backward && to < from) to += cut.length;
-      const span = seamSpanBetweenPositions(piece, from, to);
-      if (!span) return;
-      try {
-        return {
-          ...resolveSide(fixture, span),
-          fitSewingSamples: backward ? points.reverse() : points,
-        };
-      } catch {
-        return;
-      }
-    }
+    const portion = (points: ShirtPoint[]) =>
+      edgePortion(byLine.get(hit.anchor.piece)!.pieceId, points, reverses(hit.frame));
     const one = portion(path);
     if (one) {
       const [start, end] = hit.anchor.range;
@@ -146,8 +151,8 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       edgeSections.set(one.fitSewingSamples, {
         run: hit.run,
         length,
-        from: backward ? to : from,
-        to: backward ? from : to,
+        from: one.walkBackward ? to : from,
+        to: one.walkBackward ? from : to,
       });
       if (!whole && (start > 0 || end < 1)) {
         const full = sewingRun(runs.byKey.get(hit.anchor.piece)!, hit, true);
@@ -179,18 +184,21 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
   const surface = sheetSurfaceGuides(fixture, sheets.card, byLine, runs, grade);
   const checkOverlap = occupiedJoins(surface.zones);
   const skipped: string[] = [];
+  const reviewed = new Set<string>();
   const folds = sheetFolds(
     sheets.card,
     byLine,
     runs,
     (id) => shirtConstructionFeatures(fixture, id)?.internal ?? [],
   );
+  const returns: PocketReturn[] = [];
   const adjust = registeredRanges(
     runs,
     card,
     fixture.sizeOptions,
     fixture.projection.sizeToken,
     grade,
+    returns,
   );
   const steps = new Map<string, number>();
   for (const op of card.operations)
@@ -260,6 +268,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     const review =
       held.has(seam.seamKey) ||
       checkOverlap(a, b, seam.kind === 'composite' && !stackedA && !stackedB);
+    if (review) reviewed.add(seam.seamKey);
     // At a fold both plies travel the length of the mate. The second
     // ply walks the opposite way around the same outline. Keep the
     // original first pair, including the direction of a reversed chain.
@@ -311,9 +320,59 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
   // before using any seam correspondence to move the panels.
   const { joins, mounts } = assemblyMounts({ ...fixture, seams: walked }, []);
   const oriented = orientUnitJoins(walked, joins, mounts, partial);
+  // Number supplemental stitches after the original rows. They keep
+  // their manufacturing step, but cannot renumber the operator's edits.
+  const closed = [...oriented];
+  const order = (row: (typeof card.seams)[number]) => steps.get(row.seam_key) ?? Infinity;
+  for (const row of card.seams.filter((r) => r.closeBelow).sort((a, b) => order(a) - order(b))) {
+    const ids = row.closeBelow;
+    if (!ids || row.stale || row.review) continue;
+    const plan = returns.find((p) => p.source[0] === row.seam_key);
+    const ends = ({ hit, openingAtStart }: PocketReturn['shell'][number]) => {
+      const span = side(hit, false);
+      if (span?.length !== 1) return;
+      const edge = span[0]!,
+        samples = edge.fitSewingSamples;
+      const line = samples && edgeSections.get(samples);
+      if (!line || line.from === line.to) return;
+      return { edge, first: line.from < line.to === openingAtStart };
+    };
+    const additions: ShirtSeam[] = [];
+    if (
+      plan &&
+      plan.source.every((key) => oriented.some((s) => s.id === key && !reviewed.has(key)))
+    ) {
+      for (const part of ['walls', 'shell'] as const) {
+        const [a, b] = plan[part].map(ends),
+          id = ids[part];
+        if (!a || !b || closed.some((s) => s.id === id)) break;
+        additions.push({
+          id,
+          name: part === 'walls' ? 'pocket bag seam' : 'side seam below pocket',
+          operationNumber: closed.length + additions.length + 1,
+          sideA: a.edge,
+          sideB: b.edge,
+          direction: a.first === b.first ? 'same' : 'reversed',
+          stitchOn: 'sewing',
+          proportional: true,
+        });
+      }
+    }
+    if (additions.length === 2) closed.push(...additions);
+    else skipped.push(ids.walls, ids.shell);
+  }
+  const finishing = finishSheetEdges(
+    fixture,
+    card,
+    stackedEdges,
+    closed,
+    reviewed,
+    skipped,
+    edgePortion,
+  );
   const assembled = {
     ...fixture,
-    seams: [...oriented],
+    seams: closed,
     sheetLayers: { ...sheets, guides: surface.guides },
   };
   const sized = sizeSurfaceGuides(assembled, surface.guides);
@@ -333,6 +392,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       edgeSections,
       foldedEdges,
       stackedEdges,
+      finishing,
       pocketMounts,
       unresolved: {
         surfaces: surface.unresolved,
