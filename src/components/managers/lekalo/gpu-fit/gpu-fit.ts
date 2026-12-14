@@ -12,6 +12,7 @@ import {
 } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/fit-package';
 import type { SolverScene } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/library-input';
 import { openSeams } from './open-seams';
+import { coveredCaps, capSupportShader, type SewingLayer } from './covered-caps';
 import { piercedChords } from './pierced-chords';
 import { matchesAssembly, shoulderStart, collarRim } from './shoulder-assembly';
 import { foldStart, type FoldHistory } from './fold-resume';
@@ -391,10 +392,10 @@ async function run(
     panels: { id: string; sourcePieceId?: string; vertexStart: number; vertexCount: number }[];
     options?: { panelFabrics?: Record<string, { preset?: string }> };
     layerLevels?: Record<string, number>;
-    closures?: readonly SewingTack[];
+    closures?: readonly (SewingTack & { id?: string })[];
     facingTacks?: readonly SewingTack[];
     layerTacks?: readonly SewingTack[];
-    sewingLayers?: readonly { a: readonly string[]; b: readonly string[] }[];
+    sewingLayers?: readonly SewingLayer[];
     ironPresses?: LayerPress[];
     pieceHolds?: Record<string, PieceHold>;
     foldLines?: SceneFoldLine[];
@@ -679,6 +680,22 @@ async function run(
       }
     }
   }
+  // A folded fastening is carried by the turned ply, which only
+  // exists once all the authored turns have been laid out.
+  const beforeCaps = pack.termCount;
+  if (parsed.sewingLayers?.some((layer) => layer.caps?.length)) {
+    pack = coveredCaps(
+      pack,
+      parsed.panels,
+      parsed.sewingLayers,
+      parsed.closures ?? [],
+      (panel) => panelThicknessMm(panel, parsed.options, thicknessMm),
+      layerPressure,
+      SELF_GAP,
+    );
+  }
+  const capCount = pack.termCount - beforeCaps;
+  if (capCount) console.info(`[gpufit] covered fastening contacts: ${capCount}`);
   const measured = files['drape-masses.bin'];
   const eligible =
     speed.enabled &&
@@ -813,6 +830,7 @@ async function run(
         ),
       }
     : SHADERS;
+  if (capCount) shaders.vbd = capSupportShader(shaders.vbd);
   for (const group of restGroups) {
     if (group.every((edge) => 'side' in edge))
       shaders.selfcontact = crossingSides(shaders.selfcontact, group, seams);

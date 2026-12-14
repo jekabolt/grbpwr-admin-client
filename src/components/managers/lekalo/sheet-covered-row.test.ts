@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LayerCard } from './sheet-layers';
-import { stepOrder } from './sheet-covered-row';
+import { stepOrder, registeredCover } from './sheet-covered-row';
+import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
 
 function rank(last: string[] | undefined, extra: string[] = []) {
   const ops = [
@@ -43,4 +44,23 @@ describe('local order of assembly blocks', () => {
     expect(below('a', 'd')).toBe(false);
     expect(below('d', 'a')).toBe(false);
   });
+});
+
+it('starts only a fully registered cover on the outside of its facing', () => {
+  const mesh = {
+    vertices: [0, 1, 2].flatMap((x) =>
+      [0, 2 * SELF_GAP].map((z) => ({
+        world: [x, 0, z] as const,
+        flat: [x, 0] as const,
+      })),
+    ),
+  };
+  const a = { vertices: [0, 2, 4], weights: [0.25, 0.5, 0.25] } as const;
+  const b = { vertices: [1, 3, 5], weights: [0.5, 0, 0.5] } as const;
+  const pair = { a, b };
+  expect(registeredCover(mesh, [pair])).toBe(true);
+  expect(registeredCover(mesh, [])).toBe(false);
+  expect(registeredCover(mesh, [pair, { a: b, b: a }])).toBe(false);
+  expect(registeredCover(mesh, [pair, { a, b: a }])).toBe(false);
+  expect(registeredCover(mesh, [pair, { a, b: { ...b, weights: [1, 0, 0] } }])).toBe(false);
 });

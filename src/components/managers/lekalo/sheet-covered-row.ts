@@ -1,3 +1,7 @@
+import type { FashionCraftAttachment } from './fashioncraft-attachment';
+import type { FashionCraftInput } from './fashioncraft-input';
+import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
+import { PATIMPORT } from 'lib/pattern-import/types';
 import type { ShirtFixture } from './fixture';
 import type { LayerCard } from './sheet-layers';
 import { checkFoldedEdges } from './sheet-fold-plies';
@@ -94,5 +98,26 @@ export function coveredRow(
       b = sheets.lineByPiece.get(stack[i]!);
     if (!a || !b || !below(a, b)) return;
   }
-  return { base, head, eye, facing, cover, stack };
+  return { base, head, eye, facing, cover, stack, guideId: guide.id };
+}
+
+// The front stack starts in parallel XY planes. A displaced or reversed
+// attachment anywhere on the run must keep the entire scheduled step.
+export function registeredCover(
+  mesh: Pick<FashionCraftInput, 'vertices'>,
+  stitches: readonly { a: FashionCraftAttachment; b: FashionCraftAttachment }[],
+) {
+  function coordinate(p: FashionCraftAttachment, axis: 0 | 1 | 2) {
+    return p.vertices.reduce((s, v, i) => s + p.weights[i]! * mesh.vertices[v]!.world[axis], 0);
+  }
+  return (
+    stitches.length > 0 &&
+    stitches.every(({ a, b }) => {
+      const delta = (axis: 0 | 1 | 2) => coordinate(b, axis) - coordinate(a, axis);
+      return (
+        Math.hypot(delta(0), delta(1)) < SELF_GAP &&
+        Math.abs(delta(2) - 2 * SELF_GAP) * 1000 <= PATIMPORT.snapMm
+      );
+    })
+  );
 }

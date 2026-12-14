@@ -1,3 +1,4 @@
+import { coveredRow, registeredCover } from './sheet-covered-row';
 import { fashionCraftAttachment } from './fashioncraft-attachment';
 import type { FashionCraftInput } from './fashioncraft-input';
 import type { ShirtFixture, ShirtPoint } from './fixture';
@@ -50,6 +51,8 @@ export function prepareFashionCraftLayerTacks(fixture: ShirtFixture, input: Fash
     (a, b) => a - b,
   );
   const stitches = registeredSurfaceStitches(fixture);
+  const cover = coveredRow(fixture, fixture.authoredFasteners ?? []);
+  const original = cover && fixture.sheetLayers?.guides?.find((g) => g.id === cover.guideId);
   for (const guide of fixture.layerGuides ?? []) {
     const requested = fixture.seams.find(({ id }) => id === guide.afterSeamId)?.operationNumber;
     // Fully open zipper sections can remain in the design without a scheduled weld.
@@ -76,7 +79,21 @@ export function prepareFashionCraftLayerTacks(fixture: ShirtFixture, input: Fash
       // A trimmed mesh may end before a guide. Fall back as a pair,
       // never leave half a row of stitches or prevent Play.
       try {
-        tacks.push(...attach(exact.a, exact.b, guide.fullSpan));
+        const row = attach(exact.a, exact.b, guide.fullSpan);
+        // A registered facing must travel with the cover from the first
+        // frame. The closed buttons already pull on the opposite side.
+        // Respect a different attachment step or hold chosen in the editor.
+        if (
+          original?.id === guide.id &&
+          original.afterSeamId === guide.afterSeamId &&
+          !guide.holdBacking &&
+          !guide.stageA &&
+          exact.hasCorner &&
+          registeredCover(input, row)
+        ) {
+          for (const stitch of row) stitch.afterOperation = undefined;
+        }
+        tacks.push(...row);
         continue;
       } catch {
         /* use the original interior tacks below */

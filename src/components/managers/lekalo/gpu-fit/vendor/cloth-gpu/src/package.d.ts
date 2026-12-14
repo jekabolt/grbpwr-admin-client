@@ -16,7 +16,7 @@ export function withoutCandidates<
     ranges: Uint32Array;
     incident: Uint32Array;
   },
->(pack: T): T;
+>(pack: T, appendFrom?: number): T;
 export function freeVertices(pack: any, list?: number[]): any;
 export function withLayerPairs(pack: any, pairs: any[], options?: Record<string, number>): any;
 export function placketPairsFromPattern(
