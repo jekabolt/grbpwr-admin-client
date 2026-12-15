@@ -39,8 +39,11 @@ export type FlatMarks = {
 const NO_MARKS: FlatMarks = { grain: null, notches: [], drills: [], internal: [] };
 
 /**
- * A piece's name on the sheet: the name bound to it by the import (meaning stage, else the names
- * step), else the letter or number read off the sheet, else «Piece N» by its number on the sheet.
+ * A piece's name on the sheet, the same one the side panel shows: the name the operator bound on
+ * the names step, else the label read off the sheet (the panel's title), else the meaning stage's
+ * guess, else «Piece N» by its number on the sheet. The meaning stage's name comes after the read
+ * label because it is a guess from nearby text (Opal: «BACK ARMHOLE» over the printed «C - BACK
+ * BODICE»), and the canvas must not name a piece differently from the panel beside it.
  */
 export function flatName(
   seed: number,
@@ -51,12 +54,12 @@ export function flatName(
     seeds: readonly Seed[];
   },
 ): string {
-  const bound =
-    ctx.semantics?.pieces.find((p) => p.seed === seed)?.displayName ||
-    ctx.names.find((n) => n.seed === seed)?.suggestion?.displayName;
+  const bound = ctx.names.find((n) => n.seed === seed)?.suggestion?.displayName;
   if (bound) return bound;
   const read = ctx.seeds.find((s) => s.id === seed)?.text?.text.trim();
   if (read && read.length <= NAME_MAX) return read;
+  const guess = ctx.semantics?.pieces.find((p) => p.seed === seed)?.displayName;
+  if (guess) return guess;
   return `Piece ${mark ?? seed}`;
 }
 
