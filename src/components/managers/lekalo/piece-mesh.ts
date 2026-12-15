@@ -21,3 +21,30 @@ export function meshGroups(
   if (missing.size) throw Error('missing mesh piece');
   return groups;
 }
+
+type End = { vertices: readonly number[] };
+type Panel = { id: string; sourcePieceId?: string; vertexStart: number; vertexCount: number };
+
+// Only panels bearing a fastening have extra protected faces to release.
+// Resolve source sizes before filtering so an unloaded copy stays untouched.
+export function fasteningMeshSizes(
+  scene: { panels: readonly Panel[]; closures?: readonly { a: End; b: End }[] },
+  sizes: ReadonlyMap<string, number>,
+) {
+  const result = new Map<string, number>();
+  if (!scene.closures?.length) return result;
+  const attached = new Set<string>();
+  for (const { a, b } of scene.closures) {
+    for (const end of [a, b]) {
+      const i = end.vertices[0]!;
+      const panel = scene.panels.find(
+        (p) => i >= p.vertexStart && i < p.vertexStart + p.vertexCount,
+      );
+      if (!panel) throw Error('missing fastening panel');
+      attached.add(panel.id);
+    }
+  }
+  for (const [mm, panels] of meshGroups(scene.panels, sizes))
+    for (const id of panels) if (attached.has(id)) result.set(id, mm);
+  return result;
+}

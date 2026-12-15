@@ -1,8 +1,8 @@
 import type { ShirtLayerGuide } from './layer-guides';
 import { dist, pathOf, pointAt } from 'lib/grade-map/geom';
 import { sameRunLen } from 'lib/seams/resolve';
-import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
-import { corners } from './iron';
+import type { ShirtFixture, ShirtPoint, ShirtSeam, ShirtSide } from './fixture';
+import { corners, regionTest, type LayerPress } from './iron';
 import type { PatternMark } from './pattern-marks';
 import type { LayerCard, SheetLayers } from './sheet-layers';
 
@@ -216,4 +216,59 @@ export function facingIron(card: LayerCard, guide: ShirtLayerGuide): PatternMark
     points: upper.points,
     iron: { upper, lower, side: 1, beforePlay: true },
   };
+}
+
+// The iron samples vertices on the upper ply. If a free edge enters
+// a painted area between vertices, sample inside the overlap, leaving
+// the overhanging tip free. The mesher merges nearby fold and seam
+// stations. The iron still checks the other ply after placement.
+export function pressEdgeCuts(
+  piece: Pick<Panel, 'pieceId'>,
+  p: ShirtPoint,
+  q: ShirtPoint,
+  presses: readonly LayerPress[],
+): number[] {
+  const x = q.x - p.x,
+    y = q.y - p.y;
+  if (!x && !y) return [];
+  const along = (v: ShirtPoint) => (Math.abs(x) > Math.abs(y) ? (v.x - p.x) / x : (v.y - p.y) / y);
+  const side = (v: ShirtPoint) => x * (v.y - p.y) - y * (v.x - p.x);
+  const cuts = new Set<number>();
+  for (const { upper, beforePlay } of presses) {
+    if (!beforePlay || upper.kind !== 'area' || upper.pieceId !== piece.pieceId) continue;
+    const stops = [0, 1];
+    const boundary: [number, number][] = [];
+    const add = (t: number) => {
+      if (t > Number.EPSILON && t < 1 - Number.EPSILON) stops.push(t);
+    };
+    for (const [i, a] of upper.points.entries()) {
+      const b = upper.points[(i + 1) % upper.points.length]!;
+      const u = side(a),
+        v = side(b);
+      // Include ends of collinear segments and count a shared vertex once.
+      if (u === 0) {
+        add(along(a));
+        if (v === 0) boundary.push([along(a), along(b)]);
+      } else if (u * v < 0) add(along(a) + ((along(b) - along(a)) * u) / (u - v));
+    }
+    if (stops.length === 2) continue;
+    stops.sort((a, b) => a - b);
+    const inside = regionTest(upper);
+    // A tangent or a subdivided polygon edge need not change membership.
+    let start: number | undefined;
+    for (let i = 1; i < stops.length; i++) {
+      const a = stops[i - 1]!,
+        b = stops[i]!;
+      if (a === b) continue;
+      const t = (a + b) / 2;
+      const onEdge = boundary.some(([lo, hi]) => (t - lo) * (t - hi) <= 0);
+      if (onEdge || inside({ x: p.x + t * x, y: p.y + t * y })) start ??= a;
+      else if (start !== undefined) {
+        cuts.add((start + a) / 2);
+        start = undefined;
+      }
+    }
+    if (start !== undefined && start > 0) cuts.add((start + 1) / 2);
+  }
+  return [...cuts].sort((a, b) => a - b);
 }

@@ -5,6 +5,7 @@ import { panelCloth, type PanelCloth } from './panel-cloth';
 import { reinforcementCenterline, reinforcementGain, reinforcementShape } from './reinforcement';
 import { waistbandElastic, waistbandMaterial } from './waistband';
 import { startClosedWaistband } from './fashioncraft-waistband-start';
+import { pressEdgeCuts } from './sheet-press';
 import { fromPieceFraction, markPath } from './pattern-marks';
 import { guideTranslation, pairedFoldSpan } from './pre-fold-guides';
 import { normalizedTurn } from './gpu-fit/pre-fold-start';
@@ -446,6 +447,7 @@ function meshPanel(
   allowanceLines: readonly SewingLine[] = [],
   clothFolds: readonly ClothFoldLine[] = [],
   denseBands: readonly FoldMeshBand[] = [],
+  edgePresses: ShirtFixture['layerPresses'] = [],
 ) {
   const points = piece.contours[0].vertices.map(({ pointMm, normalizedArc }) => ({
     point: pointMm,
@@ -521,7 +523,7 @@ function meshPanel(
       for (let step = 0; step < steps; step++) {
         const p = mix(a, b, step / steps);
         boundary.push(p);
-        if (!segments.length) continue;
+        if (!segments.length && !edgePresses.length) continue;
         // Cut the boundary before assigning the next stitch index. Retain
         // existing seam vertices when a tangent falls within weld distance.
         const q = mix(a, b, (step + 1) / steps),
@@ -534,6 +536,15 @@ function meshPanel(
           for (const d of stops) {
             const u = (d - h) / (k - h);
             if (u > 0 && u < 1) cuts.push(u);
+          }
+        }
+        // Keep the fold tangents at their exact stations even when an
+        // iron sample lands within welding distance on the same edge.
+        if (edgePresses.length) {
+          const samples = pressEdgeCuts(piece, p, q, edgePresses);
+          for (const u of samples) {
+            if (!(u > 0 && u < 1)) throw Error('Invalid iron station on ' + piece.pieceId);
+            if (!cuts.some((v) => Math.abs(u - v) * length < stationWeldMm)) cuts.push(u);
           }
         }
         let last = 0;
@@ -1052,6 +1063,7 @@ export function prepareFashionCraftInput(
     simulation,
     placementSeams,
     onSewingLine = false,
+    refinePressEdges = false,
   }: {
     useDefaultTorso?: boolean;
     stageDefaultCollar?: boolean;
@@ -1063,6 +1075,7 @@ export function prepareFashionCraftInput(
     simulation?: FashionCraftOptions;
     /** Each piece ends on its sewing line: no seam allowance or hem is meshed, turned or pressed. */
     onSewingLine?: boolean;
+    refinePressEdges?: boolean;
   } = {},
 ): FashionCraftInput {
   signal?.throwIfAborted();
@@ -1717,6 +1730,9 @@ export function prepareFashionCraftInput(
       [...(allowanceLines.get(piece.pieceId) ?? []), ...zipperFoldLines(piece.pieceId)],
       clothFolds.filter(({ pieceId }) => pieceId === piece.pieceId),
       foldMeshBands(piece.pieceId),
+      refinePressEdges
+        ? fixture.layerPresses?.filter((p) => p.beforePlay && p.upper.pieceId === piece.pieceId)
+        : undefined,
     ),
   }));
   const count = meshes.reduce((sum, { flat }) => sum + flat.length, 0);

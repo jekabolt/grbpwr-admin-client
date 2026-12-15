@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { coveredCaps, capSupportShader, type SewingLayer } from './covered-caps';
+import { selfTopology } from './vendor/cloth-gpu/src/solver.js';
 import { withLayerPairs } from './vendor/cloth-gpu/src/package.js';
 import vbd from './vendor/cloth-gpu/shaders/vbd.wgsl?raw';
 import { contactPositions, settledContacts } from './pre-fold-contacts';
@@ -151,6 +152,119 @@ describe('contact over a covered fastening', () => {
       expect(row[7]).toBe(Math.fround(-0.002 * sign));
       expect([...row.slice(8, 11)]).toEqual([3, 5, 4]);
       expect(coveredCaps(sample, panels, [pair], [], () => 0.6, pressure, 0.0015)).toBe(sample);
+    }
+  });
+  it('threads the return at its material mark before the hole on either side', () => {
+    for (const sign of [-1, 1]) {
+      const seed = mesh(sign);
+      const terms = new ArrayBuffer(80);
+      new Uint32Array(terms).set([2, 9, 0, 0, 2, 2]);
+      new Float32Array(terms).set([-1, 1, 0, 0, 420], 8);
+      const sample = {
+        ...seed,
+        n: 15,
+        terms,
+        termCount: 1,
+        positions: Float32Array.of(
+          ...seed.positions,
+          ...[-0.004, -0.002].flatMap((z) => [
+            -1,
+            -1,
+            z * sign,
+            0,
+            1,
+            -1,
+            z * sign,
+            0,
+            0,
+            1,
+            z * sign,
+            0,
+          ]),
+        ),
+        indices: Uint32Array.of(...seed.indices, 9, 10, 11, 12, 14, 13),
+        masses: new Float32Array(15).fill(1),
+        ranges: new Uint32Array(60),
+        uv: Float32Array.of(...new Array(18).fill(0), 2, 2, 4, 2, 3, 4, -1, -1, 1, -1, 0, 1),
+      };
+      const parts = [...panels, { id: 'base', vertexStart: 9, vertexCount: 6 }];
+      const closure = {
+        id: 'one',
+        a: { vertices: [9, 10, 11], weights: [1, 0, 0] },
+        b: { vertices: [2, 0, 1], weights: [1, 0, 0] },
+      };
+      const warnings: string[] = [];
+      const build = (sewnReturn: [number, number], closed = true) =>
+        coveredCaps(
+          sample,
+          parts,
+          [{ ...pair, caps: [{ ...cap, sewnReturn }] }],
+          closed ? [closure] : [],
+          () => 0.6,
+          pressure,
+          0.0015,
+          0.0015,
+          (why) => warnings.push(why),
+        );
+      const next = build([0, 0]);
+      const values = new Float32Array(next.terms);
+      expect(next.termCount).toBe(5 + 3 * 3);
+      const packed = new Uint32Array(next.terms);
+      const seen = new Set<string>();
+      for (let i = 5; i < next.termCount; i++) {
+        const ids = [...packed.slice(20 * i, 20 * i + 4)];
+        expect(ids.slice(0, 2).every((v) => v < 3)).toBe(true);
+        expect(ids.slice(2).every((v) => v >= 12)).toBe(true);
+        expect([...packed.slice(20 * i + 4, 20 * i + 8)]).toEqual([14, 4, 0, 2]);
+        expect(values[20 * i + 8]).toBe(Math.fround(0.0015));
+        for (const v of ids) {
+          expect([...next.incident.slice(next.ranges[4 * v], next.ranges[4 * v + 1])]).toContain(i);
+        }
+        seen.add(ids.join('/'));
+      }
+      expect(seen.size).toBe(9);
+      expect(values[12]).toBe(0);
+      expect(new Float32Array(terms)[12]).toBe(420);
+      expect([...values.slice(48, 51)]).toEqual([0.25, 0.5, 0.25]);
+      expect(values[55]).toBeCloseTo(-sign * 0.002, 8);
+      expect(values[75]).toBeCloseTo(sign * 0.0015, 8);
+      expect(values[95]).toBeCloseTo(-sign * 0.002, 8);
+      const neighbours = (s: typeof sample, i: number) => {
+        const { near } = selfTopology(s);
+        return [...near.slice(near[i], near[i + 1])];
+      };
+      // Within a folded ply the stitches still suppress self-contact.
+      // Across the button thread neither face may be discarded.
+      for (const i of [0, 1, 2]) {
+        expect(neighbours(next, i)).toEqual(expect.arrayContaining([3, 4, 5]));
+        expect(neighbours(next, i).every((j) => j < 6)).toBe(true);
+      }
+      for (const i of [12, 13, 14]) {
+        expect(neighbours(next, i)).toEqual(expect.arrayContaining([9, 10, 11]));
+        expect(neighbours(next, i).every((j) => j >= 9)).toBe(true);
+      }
+      expect(build([0, 0], false)).toBe(sample);
+      expect(warnings).toEqual([]);
+      const direct = coveredCaps(sample, parts, [pair], [closure], () => 0.6, pressure, 0.0015);
+      const unchanged = (mark: [number, number]) => {
+        const fallback = build(mark);
+        expect(new Uint8Array(fallback.terms)).toEqual(new Uint8Array(direct.terms));
+        expect(neighbours(fallback, 2)).toContain(9);
+        expect(fallback.incident).toEqual(direct.incident);
+        expect(fallback.ranges).toEqual(direct.ranges);
+      };
+      unchanged([9, 9]);
+      unchanged([3, 3]);
+      unchanged([NaN, 0]);
+      // A reopened project can put the folded ply beyond the eye.
+      for (let i = 12; i < 15; i++) sample.positions[4 * i + 2] = 0.002 * sign;
+      unchanged([0, 0]);
+      expect(warnings).toEqual([
+        'Missing matching folded button point for one',
+        'Check folded button layer order for one',
+        'Missing button attachment coordinates for one',
+        'Check folded button layer order for one',
+      ]);
     }
   });
   it('uses the same clearance during line search and settling', () => {

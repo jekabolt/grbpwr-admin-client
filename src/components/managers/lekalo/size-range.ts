@@ -21,6 +21,7 @@ import { applyShirtFasteners, readShirtFasteners } from './fasteners';
 import { shirtWorkspaceIdentity, type ShirtFixture } from './fixture';
 import { sampleWidthStations } from './local-back-width';
 import { applyShirtDrawnMarks, readPatternMarks } from './pattern-marks';
+import { readConstructionMarks } from './shirt-construction-edits';
 import {
   applyShirtPieceEdits,
   mapShirtPieceFeatures,
@@ -56,13 +57,17 @@ export function readShirtSizeState(raw: ShirtFixture) {
   const before = applyWorkspacePattern(raw, geometry);
   const edits = readShirtPieceEdits(before);
   const seams = readShirtCustomSeams(before);
-  const marks = readPatternMarks(before);
+  // Only edits belonging to this size block a batch resize. Inherited
+  // turns are evaluated again on the newly projected drawing.
+  const independentMarks = readPatternMarks(before);
   const fasteners = readShirtFasteners(before);
   const workspace = shirtWorkspaceIdentity(raw);
   const darts = readShirtDarts(workspace);
   const elastic = readElastic(workspace, before);
   const rebuild = (base: ShirtFixture, nextEdits: typeof edits) => {
-    const withSeams = applyShirtCustomSeams(applyShirtPieceEdits(base, nextEdits), seams);
+    const edited = applyShirtPieceEdits(base, nextEdits);
+    const marks = readConstructionMarks(edited, { original: raw });
+    const withSeams = applyShirtCustomSeams(edited, seams);
     const withMarks = applyShirtDrawnMarks(withSeams, marks);
     const withDarts = applyShirtDarts(applyShirtFasteners(withMarks, fasteners), darts);
     const result = applyShirtElastic(withDarts, marks, elastic);
@@ -72,7 +77,19 @@ export function readShirtSizeState(raw: ShirtFixture) {
   };
   const fixture = rebuild(before, edits);
   const poms = readShirtPoms(fixture);
-  return { raw, geometry, edits, seams, marks, fasteners, darts, elastic, fixture, poms, rebuild };
+  return {
+    raw,
+    geometry,
+    edits,
+    seams,
+    marks: independentMarks,
+    fasteners,
+    darts,
+    elastic,
+    fixture,
+    poms,
+    rebuild,
+  };
 }
 
 export function projectShirtSizeChest(

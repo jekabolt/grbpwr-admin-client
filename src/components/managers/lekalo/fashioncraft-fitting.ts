@@ -62,6 +62,7 @@ import { runWasmFitCheck, wasmFitCheckEnabled } from './wasm-fit/wasm-fit-check'
 import { fittingFetch } from './wasm-fit/browser-fit';
 import { detailedTarget } from './gpu-fit/dense-target';
 import { denseSceneOf, refinePieces } from './gpu-fit/dense-scene';
+import { fasteningMeshSizes } from './piece-mesh';
 import { fasteningFans } from './gpu-fit/fastening-fans';
 import { foldChainsForBuild } from './gpu-fit/dense-fold-chain';
 import { denseFittingMesh } from './fitting-mesh';
@@ -1097,6 +1098,10 @@ export async function playLocalShirtFitting(
     const samplePlacement = sample ? initialFashionCraftPlacements(sample) : undefined;
     const sceneOptions: PatternSceneOptions = {
       onSewingLine: true,
+      ...(import.meta.env?.DEV &&
+      new URLSearchParams(globalThis.location?.search).get('fitPressEdges') === '1'
+        ? { refinePressEdges: true }
+        : {}),
       placementSeams: options.placementSeams,
       gradedSleeveClearanceM: options.gradedSleeveClearanceM,
       useDefaultTorso: options.useDefaultTorso && !!layout,
@@ -1300,6 +1305,7 @@ export async function playLocalShirtFitting(
     request = scene;
     const detailed = denseFittingMesh();
     const pieceSizes = fixture.meshByPiece;
+    let subdivisionParent: FashionCraftFinishedScene | undefined;
     if (detailed || pieceSizes?.size) {
       // Build from this project's seam lines, placement and attachments,
       // including on the very first Play. denseSceneOf caches matching inputs.
@@ -1327,16 +1333,46 @@ export async function playLocalShirtFitting(
       if (request.foldLines?.length) dense = { ...dense, foldLines: request.foldLines };
       if (pieceSizes?.size) {
         try {
-          const refined = await refinePieces(foldChainsForBuild(dense), pieceSizes, requestSignal);
-          dense = { ...refined, foldLines: dense.foldLines };
+          const base = dense as FashionCraftFinishedScene;
+          const loaded = fasteningMeshSizes(base, pieceSizes);
+          // A staged seam or rail needs its own contact history throughout
+          // assembly. Keep its bearing faces intact as in the original solve.
+          const transfer =
+            loaded.size &&
+            options.engine === 'gpu' &&
+            base.foldLines?.some((l) => l.preFold && l.angle) &&
+            !base.layerTacks?.some((t) => t.afterOperation !== undefined) &&
+            !base.zipperRails?.length &&
+            !sheetSewingLayers(fixture, base, placements)?.length;
+          // Fast sews on the pattern mesh. Detailed keeps the selected
+          // resolution during sewing except directly under fastenings.
+          const initial =
+            transfer && !detailed
+              ? base
+              : await refinePieces(foldChainsForBuild(base), pieceSizes, requestSignal);
+          const parent = fasteningFans({ ...initial, foldLines: base.foldLines });
+          dense = parent;
+          if (transfer) {
+            const refined = await refinePieces(
+              foldChainsForBuild(parent),
+              detailed ? loaded : pieceSizes,
+              requestSignal,
+              true,
+            );
+            if (refined.vertices.length > parent.vertices.length) {
+              const active = parent.closures.filter(({ id }) => closedButtons.has(id));
+              subdivisionParent = { ...parent, closures: active };
+              dense = { ...refined, foldLines: base.foldLines };
+            }
+          }
           console.info(`[dense] piece mesh: ${dense.vertices.length} vertices`);
         } catch (reason) {
           if (requestSignal?.aborted) throw reason;
+          dense = fasteningFans(dense as FashionCraftFinishedScene);
           const detail = reason instanceof Error ? reason.message : 'check mesh settings';
           window.dispatchEvent(new CustomEvent('cloth-iron-warning', { detail }));
         }
-      }
-      dense = fasteningFans(dense as FashionCraftFinishedScene);
+      } else dense = fasteningFans(dense as FashionCraftFinishedScene);
       if (hasOpen) {
         const refined = dense as FashionCraftFinishedScene;
         const active = refined.closures.filter(({ id }) => closedButtons.has(id));
@@ -1512,6 +1548,14 @@ export async function playLocalShirtFitting(
 
     const fitPayload = {
       ...scene,
+      subdivisionParent: subdivisionParent && {
+        ...subdivisionParent,
+        body: undefined,
+        options: request.options,
+        panels: options.materialId
+          ? subdivisionParent.panels.map((panel) => ({ ...panel, material: options.materialId }))
+          : subdivisionParent.panels,
+      },
       sewingLayers:
         options.engine === 'gpu' ? sheetSewingLayers(fixture, scene, placements) : undefined,
       zipperRails: nativeRails.map(({ group, id, operation, pairs }) => ({

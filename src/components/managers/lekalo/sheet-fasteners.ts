@@ -10,7 +10,7 @@ import type { LayerCard } from './sheet-layers';
 type Mark = { pts: readonly ShirtPoint[]; closed?: boolean };
 type Panel = ShirtFixture['pieces'][number];
 type Fold = { a: Pt2; b: Pt2; side: 1 | -1 };
-type Station = { centre: ShirtPoint; angle: number };
+type Station = { centre: ShirtPoint; mate: ShirtPoint; angle: number };
 
 const xy = (p: ShirtPoint): Pt2 => [p.x, p.y];
 const near = (a: ShirtPoint, b: ShirtPoint) => dist(a, b) <= SKELETON.resampleMm;
@@ -67,7 +67,11 @@ export function markedRow(
       return near({ x, y }, centre);
     });
     if (mates.length === 1)
-      results.push({ centre, angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI });
+      results.push({
+        centre,
+        mate: mates[0]!.centre,
+        angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
+      });
   }
   return results.sort((a, b) => b.centre.y - a.centre.y);
 }
@@ -182,4 +186,64 @@ export function sheetFasteners(fixture: ShirtFixture): ShirtFastener[] {
     }
   }
   return pairs;
+}
+
+// A sewn button may have a separate registration mark on its return.
+// Keep the original sewing point on the fixed ply. The other point must
+// come from the drawing, not from reflecting an arbitrary user button.
+export function sewnButtonReturns(fixture: ShirtFixture, pieceId: string) {
+  const found = new Map<string, ShirtPoint>();
+  const sheets = fixture.sheetLayers;
+  const panel = fixture.pieces.find((p) => p.pieceId === pieceId);
+  const folds = fixture.authoredPatternMarks?.filter(
+    (m) => m.pieceId === pieceId && m.clothFold && !m.skipFitting,
+  );
+  const fold = folds?.[0],
+    spec = fold?.clothFold;
+  if (
+    !sheets?.fasteners?.length ||
+    !panel ||
+    folds?.length !== 1 ||
+    !fold ||
+    !spec?.preFold ||
+    !spec.beforeSewing ||
+    spec.angle !== 180 ||
+    spec.innerLayer ||
+    spec.taper ||
+    fold.points.length !== 2
+  )
+    return found;
+  const seed = sheets.folds?.find((m) => m.id === fold.id && m.pieceId === pieceId);
+  if (
+    !seed?.clothFold ||
+    seed.clothFold.side !== spec.side ||
+    seed.clothFold.toward !== spec.toward ||
+    seed.points.length !== 2 ||
+    seed.points.some((p, i) => dist(p, fold.points[i]!) !== 0)
+  )
+    return found;
+  const [a, b] = fold.points.map((p) => xy(fromPieceFraction(panel, p)));
+  if (dist(fold.points[0]!, fold.points[1]!) === 0) return found;
+  const marks = shirtConstructionFeatures(fixture, pieceId)?.internal;
+  if (!marks) return found;
+  const rows = new Map<number, Station[]>();
+  for (const pair of fixture.authoredFasteners ?? []) {
+    if (pair.a.pieceId !== pieceId) continue;
+    const original = sheets.fasteners.find((p) => p.id === pair.id);
+    if (
+      !original ||
+      original.a.pieceId !== pieceId ||
+      original.diameterMm !== pair.diameterMm ||
+      dist(original.a.point, pair.a.point) !== 0
+    )
+      continue;
+    let row = rows.get(pair.diameterMm);
+    if (!row) {
+      row = markedRow(marks, { a: a!, b: b!, side: spec.side }, 'button', pair.diameterMm);
+      rows.set(pair.diameterMm, row);
+    }
+    const match = row.filter((p) => dist(toPieceFraction(panel, p.centre), pair.a.point) === 0);
+    if (match.length === 1) found.set(pair.id, match[0]!.mate);
+  }
+  return found;
 }

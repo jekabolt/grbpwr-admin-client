@@ -12,6 +12,7 @@ import {
 } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/fit-package';
 import type { SolverScene } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/library-input';
 import { openSeams } from './open-seams';
+import { subdivisionPose } from './subdivision-pose';
 import { coveredCaps, capSupportShader, type SewingLayer } from './covered-caps';
 import { piercedChords } from './pierced-chords';
 import { matchesAssembly, shoulderStart, collarRim } from './shoulder-assembly';
@@ -385,15 +386,18 @@ async function run(
   session: Session,
   scene: string,
   emit: (record: object | string) => void,
-) {
+  parentPass?: (step: number, world: Float64Array, gap: number) => void,
+): Promise<{ world: Float64Array; edgeContact: boolean } | undefined> {
   if (!navigator.gpu) throw new Error('WebGPU is not available in this browser.');
   const {
     originalGripAreaM2,
     originalGripPeak: _legacyPeak,
+    subdivisionParent,
     ...parsed
   } = JSON.parse(scene) as {
     originalGripAreaM2?: readonly number[];
     originalGripPeak?: readonly number[];
+    subdivisionParent?: Parameters<typeof subdivisionPose>[0];
     vertices: unknown[];
     body?: { vertices?: number[][]; triangles?: number[][] };
     seams?: { operation?: number; pairs: [number, number][] }[];
@@ -475,7 +479,8 @@ async function run(
   };
   const prepareCloth = async () => {
     const filesAndStart = await preparedOf(
-      foldLines.length ||
+      subdivisionParent ||
+        foldLines.length ||
         parsed.fabric ||
         parsed.layerLevels ||
         parsed.ironPresses ||
@@ -508,6 +513,38 @@ async function run(
   if (session.ended || !cloth) return;
   if (parallel) console.info('[gpufit] parallel preparation joined');
   const { start, files } = cloth;
+  const sceneNow = parsed as unknown as SolverScene;
+  let previousSteps = 0;
+  let subdivision: { world: Float32Array; edgeContact: boolean } | undefined;
+  if (subdivisionParent && !parentPass) {
+    if (!files['drape-masses.bin']) throw Error('Missing drape masses for mesh refinement.');
+    // Sew on the original mesh. Stream its interpolated positions to
+    // the final topology so playback never switches vertex indices.
+    const project = subdivisionPose(subdivisionParent, sceneNow);
+    emit(start);
+    const parent = await run(
+      id,
+      session,
+      JSON.stringify({ ...subdivisionParent, body }),
+      () => undefined,
+      (step, world, maxSeamGapM) => {
+        previousSteps = step;
+        const pos = project(world);
+        const positions = Array.from({ length: pos.length / 3 }, (_, i) => [
+          pos[3 * i],
+          pos[3 * i + 1],
+          pos[3 * i + 2],
+        ]);
+        emit({ type: 'frame', step, phase: 'drape', positions, maxSeamGapM });
+      },
+    );
+    if (session.ended) return;
+    if (!parent) throw Error('Cloth still moving before mesh refinement. Check open seams.');
+    subdivision = {
+      world: Float32Array.from(project(parent.world)),
+      edgeContact: parent.edgeContact,
+    };
+  }
   // The package's own loader, with its size checks, reads the files the module wrote.
   const base = 'https://package.invalid/';
   let pack = await loadPackage(base, async (url) => {
@@ -572,11 +609,10 @@ async function run(
     );
   // Н8: on the mannequin of the last fit, start from that cloth carried onto this mesh.
   const onBody = bodyKey(body as { vertices: number[][]; triangles: number[][] });
-  const sceneNow = parsed as unknown as SolverScene;
   let warm: string | undefined;
   // the page's first Play after a reload starts from the rest kept with the fitting
   let restored = false;
-  if (savedSeed) {
+  if (savedSeed && !parentPass) {
     const seed = savedSeed;
     savedSeed = undefined;
     const fit = lastFit ? 'a fit in this page' : savedFit(seed, sceneNow, onBody);
@@ -591,6 +627,8 @@ async function run(
   // the same pattern again (e.g. after Initial layout) is a cold start: the drape is asked for anew;
   // a kept rest of this very pattern is not: it is the drape asked for
   if (
+    !parentPass &&
+    !subdivisionParent &&
     !parsed.pieceHolds &&
     !parsed.ironPresses?.length &&
     !foldLines.some((line) => line.preFold) &&
@@ -706,6 +744,8 @@ async function run(
   if (capCount) console.info(`[gpufit] covered fastening contacts: ${capCount}`);
   const measured = files['drape-masses.bin'];
   const eligible =
+    !subdivisionParent &&
+    !parentPass &&
     speed.enabled &&
     !!measured &&
     dense &&
@@ -848,7 +888,16 @@ async function run(
     !query.has('gpuframes') &&
     query.get('fitSpeed') === 'staged' &&
     query.get('fitCells') === 'parallel';
-  const resumed = trial ? candidate : undefined;
+  const resumed: typeof candidate =
+    subdivision && ordered && measured
+      ? {
+          fit: { scene: sceneNow, world: subdivision.world, body: onBody },
+          edgeContact: subdivision.edgeContact,
+          groups: [],
+        }
+      : trial
+        ? candidate
+        : undefined;
   foldHistory = undefined;
   const restGroups = resumed?.groups.slice() ?? [];
   const earlySweeps = trial && speed.earlySweeps && !resumed;
@@ -865,7 +914,7 @@ async function run(
       releasePreFolds(pack.terms, preFoldStart, selfGap);
       for (const group of restGroups) pack = supportCrossings(pack, group, layerPressure, SELF_GAP);
       pack.masses.set(new Float32Array(measured!));
-      warm = 'small contour edit with settled folds';
+      warm = subdivision ? 'sewn parent mesh' : 'small contour edit with settled folds';
     }
     pack.order = contactOrder(pack.order, pack.n);
     pack.colorRanges = [snapshotRange(pack.n), ...pack.colorRanges];
@@ -1046,10 +1095,12 @@ async function run(
       ? new Promise<void>((resolve) => (session.resume = resolve))
       : undefined;
 
-  console.info(`[gpufit] ${n} cloth vertices on the GPU, ${pack.termCount} terms`);
-  if (warm) console.info(`[gpufit] warm start from the last fit: ${warm}`);
-  emit(start);
+  if (parentPass) console.info(`[gpufit] sewing on ${n} parent vertices`);
+  else console.info(`[gpufit] ${n} cloth vertices on the GPU, ${pack.termCount} terms`);
+  if (warm) console.info(`[gpufit] warm start: ${warm}`);
+  if (!subdivisionParent) emit(start);
   const t0 = performance.now();
+  const fitStart = subdivisionParent ? preparedAt : t0;
   let sent = -1;
   if (resumed) {
     const live = (pack.positions as Float32Array).slice();
@@ -1071,7 +1122,7 @@ async function run(
   // Minimum movement ball of the contact integrator (step.wgsl).
   // The sewn state uses the original terms, including after a mouse grab.
   let held: ReturnType<typeof temporaryPlacement> | undefined;
-  let waiting = parsed.pieceHolds;
+  let waiting = resumed ? undefined : parsed.pieceHolds;
   const localPositions = () => {
     const local = (pack.positions as Float32Array).slice();
     for (let i = 0; i < n; i++)
@@ -1391,10 +1442,11 @@ async function run(
     console.info(`[gpufit] continued after layer stitches at frame ${firstFrame}`);
   }
   const showFrame = (frame: number) => {
+    if (parentPass) return parentPass(frame, world, seamGap(world));
     const start = performance.now();
     emit({
       type: 'frame',
-      step: frame,
+      step: previousSteps + frame,
       phase: 'drape',
       positions: positions(world),
       maxSeamGapM: seamGap(world),
@@ -1655,6 +1707,18 @@ async function run(
     const { quietSteps, dt } = solver.settings;
     return solver.quietRun >= Number(quietSteps) / (60 * Number(dt)) ? ' by quiet' : ' by limit';
   };
+  if (parentPass) {
+    const complete = restedBy() === ' by quiet' && (!ordered || selfOnAt) && !waiting && !held;
+    const edgeContact = !!solver.settings.edgeContact;
+    console.info(
+      `[gpufit] parent mesh at frame ${sent}, gap ${(seamGap(world) * 1000).toFixed(2)} mm, transfer ${!!complete}`,
+    );
+    solver.dispose();
+    device.destroy();
+    session.device = undefined;
+    if (!complete) return;
+    return { world, edgeContact };
+  }
   // A quiet panel can be caught on the body while one seam is still open.
   // Report the same stations after a tug as at the end of assembly.
   const reportGaps = (force = false) => {
@@ -1671,7 +1735,7 @@ async function run(
     window.dispatchEvent(new CustomEvent('cloth-iron-warning', { detail }));
   }
   console.info(
-    `[gpufit] done at frame ${sent}, ${(performance.now() - t0).toFixed(0)} ms, seam gap ${(seamGap(world) * 1000).toFixed(2)} mm, ${solver.state}${restedBy()}, ${spentLine(sent)}`,
+    `[gpufit] done at frame ${previousSteps + sent}, ${(performance.now() - fitStart).toFixed(0)} ms, seam gap ${(seamGap(world) * 1000).toFixed(2)} mm, ${solver.state}${restedBy()}, ${spentLine(sent)}`,
   );
   logFoldRise('fitted', world);
   for (const pleat of scenePleats(parsed.foldLines ?? [])) {
@@ -1730,7 +1794,7 @@ async function run(
           reason: byQuiet ? 'rest' : 'step-limit',
           thresholdMm: quiet * 1000,
           windowSteps: quietSteps / (60 * dt),
-          steps: sent,
+          steps: previousSteps + sent,
           // the core's last move is per step of dt; the threshold is per 1/60 s
           residualMm: (core.lastMove / (60 * dt)) * 1000,
         },
@@ -1751,13 +1815,13 @@ async function run(
   }
   emit({
     type: 'done',
-    step: sent,
-    elapsedMs: performance.now() - t0,
+    step: previousSteps + sent,
+    elapsedMs: performance.now() - fitStart,
     maxSeamGapM: seamGap(world),
   });
 
   // Live cloth: one answer per command, as the module's interactive loop does.
-  let stepNumber = sent;
+  let stepNumber = previousSteps + sent;
   let pendingGrip: { vertices: number[]; weights: number[]; target: number[] } | null = null;
   let grab: ReturnType<typeof surface.hold> | null = null;
   let resistance: ReturnType<typeof surface.hold> | null = null;

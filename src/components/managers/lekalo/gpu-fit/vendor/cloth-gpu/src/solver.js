@@ -1302,7 +1302,9 @@ export function selfTopology(pack, reach = 0.03) {
     }
   }
   for (let o = 0; o < words.length; o += 20) {
-    if (words[o + 4] === 2 || words[o + 4] === 15) link(termVertices(words, o, words[o + 5]), true);
+    if (words[o + 4] !== 2 && words[o + 4] !== 15) continue;
+    if (pack.separatedJoins?.has(o / 20)) continue;
+    link(termVertices(words, o, words[o + 5]), true);
   }
   const lists = links.map((_, v) => {
     // Dijkstra cut at `reach`; the neighbourhoods are small, a sorted array is enough

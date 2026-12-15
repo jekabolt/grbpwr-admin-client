@@ -81,7 +81,10 @@ function readPresetTurns(source: ShirtFixture, target: ShirtFixture) {
     });
 }
 
-export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample = false) {
+export function readConstructionMarks(
+  fixture: ShirtFixture,
+  { initialSample, original }: { initialSample?: boolean; original?: ShirtFixture } = {},
+) {
   // The authored seams need their pre-sewing turns, including paired plies.
   // A project (even one with all turns removed) supplies its own operations.
   const sample = fixture.canonicalShirt && (initialSample || fixture.archiveId === sampleProject);
@@ -95,8 +98,10 @@ export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample 
   const source =
     fixture.gradedShirt && (!fixture.archiveId || fixture.archiveId === sampleProject)
       ? fixture.gradeSource
-      : undefined;
-  let marks = readPatternMarks(
+      : fixture.canonicalShirt && !fixture.archiveId && original?.sha256 === fixture.sha256
+        ? original
+        : undefined;
+  return readPatternMarks(
     fixture,
     source && !fixture.sheetLayers
       ? () => readPresetTurns(source, fixture)
@@ -104,6 +109,10 @@ export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample 
         ? assembly.patternMarks
         : initial,
   );
+}
+
+export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample = false) {
+  let marks = readConstructionMarks(fixture, { initialSample });
   // Before seam turns were editable the card provided them implicitly.
   // Migrate once. A later removal, including an empty list, is intentional.
   const turns = fixture.sheetLayers?.folds?.filter((m) => m.foldAtSeam);

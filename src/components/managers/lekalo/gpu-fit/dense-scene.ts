@@ -77,12 +77,15 @@ type RemeshAnswer =
 async function remesh(
   candidate: RemeshCandidate,
   signal?: AbortSignal,
+  refineFasteningFaces = false,
 ): Promise<{ scene: unknown } | { reason: string }> {
   const edge = String(candidate.edgeMm);
   let reply: { scene: ArrayBuffer; ms: number };
   try {
     reply = await runModule(
-      JSON.stringify(candidate.scene),
+      JSON.stringify(
+        refineFasteningFaces ? { ...candidate.scene, refineFasteningFaces } : candidate.scene,
+      ),
       ['remesh-panels', '/work/scene.json', edge, '/work/out.json', ...candidate.changed],
       signal,
     );
@@ -161,12 +164,14 @@ export async function refinePieces<T extends ElasticMesh>(
   base: T,
   sizes: ReadonlyMap<string, number>,
   signal?: AbortSignal,
+  refineFasteningFaces = false,
 ): Promise<T> {
   let scene = meshInput(base);
   for (const [edgeMm, changed] of meshGroups(base.panels, sizes)) {
     const result = await remesh(
       { scene: scene as unknown as DenseMeshScene, changed, edgeMm },
       signal,
+      refineFasteningFaces,
     );
     if ('reason' in result) {
       console.warn('[dense]', result.reason);

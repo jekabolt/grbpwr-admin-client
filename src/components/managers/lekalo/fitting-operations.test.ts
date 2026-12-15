@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
 import * as plies from './sheet-plies';
+import * as press from './sheet-press';
 import { PURPOSE } from 'lib/pattern-import/fabrics/scope';
 import { readShirtDraftProject } from './draft-project';
 import { initialFashionCraftPlacements, prepareFashionCraftInput } from './fashioncraft-input';
@@ -63,6 +64,52 @@ beforeAll(async () => {
       b: side('back', 1, 2),
     },
   ]);
+});
+
+it('adds an early iron sample to the upper edge without moving the stitching stations', () => {
+  const region = (pieceId: string) => ({ pieceId, kind: 'area' as const, points: box(10, 90) });
+  const mark = { id: 'early', upper: region('front'), lower: region('back'), side: 1 as const };
+  const make = (refinePressEdges: boolean, early = true) => {
+    const source = {
+      ...fixture,
+      layerPresses: [early ? { ...mark, beforePlay: true as const } : mark],
+    };
+    const body = { bodyPositionsM: new Float32Array(48), bodyTriangles: new Uint32Array(12) };
+    return prepareFashionCraftInput(source, initialFashionCraftPlacements(source), body, {
+      onSewingLine: true,
+      refinePressEdges,
+    });
+  };
+  const cuts = vi.spyOn(press, 'pressEdgeCuts');
+  try {
+    const before = make(false);
+    expect(make(true, false)).toEqual(make(false, false));
+    expect(cuts).not.toHaveBeenCalled();
+    // Isolate mesh insertion from selection of the painted interval.
+    cuts.mockReturnValue([]).mockReturnValueOnce([0.5, 0.5]);
+    const after = make(true);
+    expect(cuts.mock.calls.length).toBeGreaterThan(0);
+    expect(cuts.mock.calls.every(([p]) => p.pieceId === mark.upper.pieceId)).toBe(true);
+    const [, p, q] = cuts.mock.calls[0]!;
+    const mid = [(p.x + q.x) / 2000, (p.y + q.y) / 2000];
+    const chart = (m: typeof before, id: string) => {
+      const row = m.panels.find((panel) => panel.id === id)!;
+      return m.vertices
+        .slice(row.vertexStart, row.vertexStart + row.vertexCount)
+        .map((v) => v.flat);
+    };
+    expect(chart(after, 'back')).toEqual(chart(before, 'back'));
+    const matches = chart(after, 'front').filter(
+      ([x, y]) => Math.abs(x - mid[0]!) < Number.EPSILON && Math.abs(y - mid[1]!) < Number.EPSILON,
+    );
+    expect(matches).toHaveLength(1);
+    const stitches = (m: typeof before) =>
+      m.seams.map((s) => s.pairs.map((pair) => pair.map((i) => m.vertices[i]!.flat)));
+    expect(stitches(after)).toEqual(stitches(before));
+    expect(after.ironPresses).toEqual(before.ironPresses);
+  } finally {
+    cuts.mockRestore();
+  }
 });
 
 describe('derived notch stations for fitting', () => {

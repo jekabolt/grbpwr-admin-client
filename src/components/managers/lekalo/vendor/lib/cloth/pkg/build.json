@@ -2,7 +2,7 @@
   "package": "lekalo-fashioncraft",
   "target": "wasm32-wasip1",
   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
-  "source": "cloth-engine@snap-stitchmesh",
-  "bytes": 6444026,
-  "sha256": "516f80c7255b9549dd75b8a30d5340e10c42c9db3b44b9640cee9515e315e473"
+  "source": "cloth-engine@snap-loadedmesh",
+  "bytes": 6446075,
+  "sha256": "57f43f7551ebdd175f9fef09e0449ac86ed0f7e83d7af5f91980306fe3a873ff"
 }
