@@ -4,8 +4,10 @@
 //
 // The marks are drawn the way the check step draws them (nesting/piece-sheet.tsx): the grainline
 // with the same arrow (GrainArrow over grainDisplaySegment), notches, drills and internal lines thin
-// and grey. They come from the meaning stage when it has run (PieceSpec.sizes), else from the
-// features a DXF source carries on the candidate; a sheet read from a PDF has none before then.
+// and grey. They come from the meaning stage (PieceSpec.sizes): the real run, or the quiet run the
+// session makes over the pieces on screen (useImportSession flatSemantics); until that lands, from
+// the features a DXF source carries on the candidate. A piece the meaning stage blocks (a size
+// still open) has no marks there: its outline and its gap are what the step shows.
 import type {
   DrillFeature,
   Feature,

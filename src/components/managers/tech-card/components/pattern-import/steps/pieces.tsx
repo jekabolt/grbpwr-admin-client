@@ -878,7 +878,7 @@ export function PiecesStep({
   const pointOf = (id: number) => movedTo.get(id) ?? seedAt(id)?.at;
   /** A part's word: its number on the sheet, else plainly that it has none. */
   const nameOf = (seed: number) => String(markOf.get(seed) ?? 'unnamed part');
-  const flatCtx = { semantics: session.semantics, names: session.names, seeds: out?.seeds ?? [] };
+  const flatCtx = { semantics: api.flatSemantics, names: session.names, seeds: out?.seeds ?? [] };
   const sizeLabel = (r: number) => runSizes.find((z) => z.rank === r)?.label || `#${r + 1}`;
   // every number's own outline per size while it closes alone (the touch picture's two parts)
   for (const f of families)
@@ -4371,7 +4371,7 @@ export function PiecesStep({
                     return (
                       <g key={`fm${f.seed}`}>
                         <FlatMarksLayer
-                          marks={flatMarks(f.seed, c, session.semantics)}
+                          marks={flatMarks(f.seed, c, api.flatSemantics)}
                           outer={c.outer}
                           unit={unit}
                         />
