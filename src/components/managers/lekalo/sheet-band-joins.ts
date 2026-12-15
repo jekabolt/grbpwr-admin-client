@@ -5,7 +5,7 @@ import { dist, mod, pathOf, pointAt, project } from 'lib/grade-map/geom';
 import { PATIMPORT } from 'lib/pattern-import/types';
 import type { ShirtFixture, ShirtPoint, ShirtSeam, ShirtSide } from './fixture';
 import { seamChains } from './seam-chain';
-import { shirtStitchingContour } from './sewing';
+import { shirtConstructionFeatures, shirtStitchingContour } from './sewing';
 import type { LayerCard, SheetLayers } from './sheet-layers';
 
 type Stack = NonNullable<SheetLayers['stackedEdges']>[number];
@@ -281,4 +281,87 @@ export function finishSheetEdges(
     }
   }
   return ids;
+}
+
+// The last section of a compound join is on the facing. Continue
+// around the corner only for an explicitly selected short end, up
+// to the actual mark on the shell. Never span the rest of the opening.
+export function markedTurnEnd(
+  contour: readonly ShirtPoint[],
+  corner: ShirtPoint,
+  back: ShirtPoint,
+  marks: readonly ShirtPoint[],
+  hem: readonly ShirtPoint[],
+) {
+  const ring = pathOf(contour, true);
+  if (!ring || hem.length < 3 || near(hem[0]!, hem[1]!)) return;
+  const tip = hem[0]!;
+  // Stop at the first bend even if there are extra collinear samples.
+  let stop = 1;
+  while (stop + 1 < hem.length) {
+    const chord = pathOf([tip, hem[stop + 1]!], false);
+    if (!chord || hem.slice(1, stop + 1).some((q) => project(chord, q).d > PATIMPORT.snapMm)) break;
+    stop++;
+  }
+  if (stop + 1 === hem.length) return;
+  const used = shortArc(contour, corner, back);
+  if (!used) return;
+  const width = pathOf(hem.slice(0, stop + 1), false)!.total;
+  const candidates = marks.flatMap((mark) => {
+    const end = pointAt(ring, project(ring, mark).s);
+    const arc = shortArc(contour, corner, end);
+    if (
+      !arc ||
+      arc.backward === used.backward ||
+      Math.abs(arc.length - width) > PATIMPORT.snapMm ||
+      !contour.some((p) => near(p, end)) ||
+      Math.abs(dist(corner, end) - arc.length) > PATIMPORT.snapMm
+    )
+      return [];
+    return [arc];
+  });
+  return candidates.length === 1 ? { shell: candidates[0]!, end: hem[stop]! } : undefined;
+}
+
+export function catchTurnEnd(
+  f: ShirtFixture,
+  waist: ShirtSeam,
+  cover: ShirtSeam,
+  edge: ShirtSeam,
+  strip: string,
+  portion: Portion,
+) {
+  const [a, b] = seamChains(waist);
+  const [turn, hosts] = a.length === 1 ? [a, b] : [b, a];
+  const first = hosts[0] === cover.sideB;
+  if (
+    turn.length !== 1 ||
+    turn[0]!.pieceId !== strip ||
+    hosts.length < 2 ||
+    first === (hosts.at(-1) === cover.sideB)
+  )
+    return;
+  const band = walk(turn[0]!),
+    front = walk(cover.sideA);
+  const side = seamChains(edge)
+    .flat()
+    .find((s) => s.pieceId === strip);
+  if (!side || !band.length || !front.length) return;
+  const start = band.at(first !== (waist.direction === 'reversed') ? 0 : -1)!;
+  const last = first !== (cover.direction === 'reversed');
+  const corner = front.at(last ? 0 : -1)!;
+  const back = front.at(last ? -1 : 0)!;
+  const hem = walk(side);
+  if (hem.length < 3 || near(hem[0]!, start) === near(hem.at(-1)!, start)) return;
+  if (!near(hem[0]!, start)) hem.reverse();
+  const id = cover.sideA.pieceId;
+  const contour = shirtStitchingContour(f, id);
+  const marks = shirtConstructionFeatures(f, id)?.notches.map((n) => n.seamSourceAt ?? n.at);
+  if (!contour || !marks?.length) return;
+  const pair = markedTurnEnd(contour, corner, back, marks, hem);
+  const cut = pair && between(f, strip, start, pair.end);
+  if (!cut || !pair || Math.abs(pair.shell.length - cut.length) > PATIMPORT.snapMm) return;
+  const sideA = portion(id, pair.shell.points, pair.shell.backward);
+  const sideB = portion(strip, cut.points, cut.backward);
+  if (sideA && sideB) return { sideA, sideB };
 }

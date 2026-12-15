@@ -81,7 +81,27 @@ export function checkMarkReferences(
   lengths: readonly [number, number],
 ) {
   const sheets = f.sheetLayers;
-  const key = sheets?.foldedEdges?.find((e) => e.secondId === seam.id)?.seamId ?? seam.id;
+  const record = sheets?.notchPlans?.get(seam.id);
+  const end = record?.turn;
+  if (
+    end &&
+    (seam.sideA !== record.seam.sideA ||
+      seam.sideB !== record.seam.sideB ||
+      seam.direction !== record.seam.direction ||
+      !live.some((s) => s.id === seam.id && s.notchPlan === record.plan) ||
+      ![end.waist, end.cover].every((s) =>
+        live.some(
+          (m) =>
+            m.id === s.id &&
+            s.sideA === m.sideA &&
+            s.sideB === m.sideB &&
+            s.direction === m.direction,
+        ),
+      ))
+  )
+    return;
+  const key =
+    end?.waist.id ?? sheets?.foldedEdges?.find((e) => e.secondId === seam.id)?.seamId ?? seam.id;
   const row = sheets?.card?.seams.find((s) => s.seam_key === key);
   const allow = row?.markReferences;
   if (
@@ -114,7 +134,7 @@ export function checkMarkReferences(
       if (
         !part ||
         !samples ||
-        !sheets?.edgeSections?.has(samples) ||
+        (!sheets?.edgeSections?.has(samples) && !end) ||
         at === undefined ||
         !Number.isFinite(at)
       )
@@ -141,6 +161,7 @@ export function checkMarkReferences(
         result.push({ kind: 'corner', side, at, offset: corner });
         continue;
       }
+      if (end) return;
       const joins = positions.joins.filter(
         (j) => j.side !== side && Math.abs(j[side] - at) <= PATIMPORT.snapMm,
       );
@@ -164,7 +185,8 @@ export function checkMarkReferences(
         continue;
       }
       if (!allow.includes('opening')) return;
-      const edge = sheets.edgeSections.get(samples)!;
+      const edge = sheets?.edgeSections?.get(samples);
+      if (!edge) return;
       const offset = openingReference(
         f,
         live,

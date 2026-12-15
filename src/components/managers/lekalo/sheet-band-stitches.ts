@@ -331,6 +331,7 @@ export function sharedFacingGrid(
   path: readonly ShirtPoint[],
   covering: NonNullable<ShirtSeam['notchPlan']>['pattern'],
   joining: NonNullable<ShirtSeam['notchPlan']>['pattern'],
+  shortEnd = false,
 ) {
   const { pairs, chainMetrics } = covering;
   const [a, b] = chainMetrics.lengthsM.map((m) => m * 1000) as [number, number];
@@ -357,6 +358,39 @@ export function sharedFacingGrid(
   const shared = joining.pairs
     .flatMap((p) => [p.a, p.b])
     .filter((p) => p.pieceId === start.b.pieceId);
+  // A return can end at the corner of a longer, already sewn edge.
+  // Its endpoint is the actual corner. Only reuse the holes that lie
+  // on the straight part before the turn.
+  if (shortEnd) {
+    if (
+      shared.length < pairs.length ||
+      shared.some((q) => q.source !== 'sewing' || q.spanIndex !== shared[0]!.spanIndex)
+    )
+      return;
+    if (!near(shared[0]!.pointMm, start.b.pointMm)) shared.reverse();
+    const direct = pathOf([start.b.pointMm, end.b.pointMm], false);
+    if (
+      !direct ||
+      Math.abs(direct.total - b) > PATIMPORT.snapMm ||
+      !near(shared[0]!.pointMm, start.b.pointMm)
+    )
+      return;
+    const hole = shared[pairs.length - 1]!;
+    if (
+      Math.abs(hole.arcMm - shared[0]!.arcMm) < b - stationWeldMm ||
+      shared.slice(1, pairs.length - 1).some((q) => {
+        const aim = project(direct, q.pointMm);
+        return aim.d > 1e-5 || Math.abs(aim.s - Math.abs(q.arcMm - shared[0]!.arcMm)) > 1e-5;
+      })
+    )
+      return;
+    const dir = Math.sign(hole.arcMm - shared[0]!.arcMm);
+    shared.splice(pairs.length - 1, shared.length, {
+      ...end.b,
+      arcMm: shared[0]!.arcMm + dir * b,
+      spanIndex: shared[0]!.spanIndex,
+    });
+  }
   if (
     shared.length !== pairs.length ||
     shared.some((q) => q.source !== 'sewing' || q.spanIndex !== shared[0]!.spanIndex)

@@ -1,7 +1,9 @@
+import { registeredSurfaceStitches } from './sheet-surfaces';
+import { coveredRow } from './sheet-covered-row';
 import { bridgeInPlace } from './sheet-band-bridge';
 import { pathOf, pointAt, project, type Path } from 'lib/grade-map/geom';
 import { PATIMPORT } from 'lib/pattern-import/types';
-import type { ShirtFixture, ShirtPoint } from './fixture';
+import type { ShirtFixture, ShirtPoint, ShirtSide } from './fixture';
 import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
 import { seamChains } from './seam-chain';
 import type { ShirtPlacement } from './simulation';
@@ -45,7 +47,15 @@ function develop(
   const bands = new Set<string>(),
     hosts = new Set<string>(),
     presses = new Set<string>();
-  const halves: { hand: number; points: Station[]; enabled: boolean; press: string }[] = [];
+  const halves: {
+    hand: number;
+    points: Station[];
+    enabled: boolean;
+    press: string;
+    hosts: string[];
+    length: number;
+    terminal: ShirtSide;
+  }[] = [];
   for (const row of turns) {
     if (row.stale || row.review || row.status !== 'confirmed') return;
     const stack = sheets.stackedEdges?.find((r) => r.seamId === row.seam_key);
@@ -156,7 +166,15 @@ function develop(
             m.foldAtSeam.toward === 'inside',
         ),
       );
-    halves.push({ hand, points, enabled, press: 'press-' + stack.seamId });
+    halves.push({
+      hand,
+      points,
+      enabled,
+      hosts: shell.map((s) => s.pieceId),
+      length: axis.total,
+      terminal: shell[faces[0] === 1 ? 0 : shell.length - 1]!,
+      press: 'press-' + stack.seamId,
+    });
   }
   if (halves[0]!.hand * halves[1]!.hand !== -1 || [...hosts].some((id) => bands.has(id))) return;
   return { bands, hosts, halves, presses };
@@ -175,16 +193,16 @@ export function bandSection(distance: number, radius: number, straight: number, 
 
 // A station on either layer must clear the mannequin over the whole
 // height of the turn, including the inward sag of each mesh chord.
-function fitsBody(
+function bodyRadius(
   body: Float32Array,
   indices: Uint32Array,
   bottom: number,
   top: number,
   center: number,
   straight: number,
-  radius: number,
   limit: number,
 ) {
+  let maximum = 0;
   for (let i = 0; i < indices.length; i += 3) {
     const tri = [3 * indices[i]!, 3 * indices[i + 1]!, 3 * indices[i + 2]!];
     if (
@@ -194,15 +212,88 @@ function fitsBody(
       tri.every((j) => body[j]! < -limit)
     )
       continue;
-    if (
-      tri.some(
-        (j) =>
-          !(Math.hypot(Math.max(0, Math.abs(body[j]!) - straight), body[j + 2]! - center) < radius),
-      )
-    )
-      return false;
+    for (const j of tri)
+      maximum = Math.max(
+        maximum,
+        Math.hypot(Math.max(0, Math.abs(body[j]!) - straight), body[j + 2]! - center),
+      );
   }
-  return true;
+  return maximum;
+}
+
+// Allow for both layers on each side of the opening. Use the same
+// clearance around the body as for an unwrapped two-ply strip.
+const plyGap = 2 * SELF_GAP;
+const lift = 2 * plyGap;
+const lead = 2 * lift;
+
+// Preserve the length of the shorter half and let the measured extension
+// continue past centre front. Each body point limits the interval of
+// permissible centre depths for a stadium of that circumference.
+export function bandRoute(
+  points: readonly (readonly [number, number])[],
+  half: number,
+  extension: number,
+  rear: number,
+  front: number,
+  bridge: number,
+) {
+  if (!points.length || !(extension > plyGap && extension < half)) return;
+  let best: { straight: number; center: number; radius: number; margin: number } | undefined;
+  for (let straight = 0; straight < half / 2; straight += SELF_GAP) {
+    const radius = (half - 2 * straight) / Math.PI;
+    if (radius <= 3 * plyGap) break;
+    const angle = Math.max(0, extension - straight) / radius;
+    const cos = Math.cos(angle);
+    if (angle >= Math.PI / 2 || cos * lift * frontShare(-cos) <= plyGap + SELF_GAP) continue;
+    let low = rear + radius + SELF_GAP,
+      high = front - radius - lift - SELF_GAP;
+    for (const [x, z] of points) {
+      const room = radius - (bridge && x <= bridge ? 3 : 2) * plyGap;
+      const side = Math.max(0, x - straight);
+      if (side >= room) {
+        low = high;
+        break;
+      }
+      const dz = Math.sqrt(room * room - side * side);
+      low = Math.max(low, z - dz);
+      high = Math.min(high, z + dz);
+      if (low >= high) break;
+    }
+    const margin = high - low;
+    if (margin > (best?.margin ?? 0)) best = { straight, radius, center: (low + high) / 2, margin };
+  }
+  return best;
+}
+
+function frontShare(cosine: number) {
+  return Math.max(0, 1 - (1 + cosine) ** 2);
+}
+
+// The underlap continues past centre front. Give the opposite strip a
+// deeper bend using the same arc length, taking up the straight runs
+// first. Keep both layers coincident in projection at the rear split.
+export function wrappedEnd(
+  run: number,
+  radius: number,
+  straight: number,
+  inside: boolean,
+  rise: number,
+  width: number,
+) {
+  const half = Math.PI * radius + 2 * straight;
+  const inset = inside ? plyGap : 0;
+  const p = bandSection(half - Math.abs(half - run), radius, straight, inset);
+  if (run > half) p.x = -p.x;
+  if (rise > 0 && half > 2 * width) {
+    const d = Math.min((2 * straight) / Math.PI, rise / 2);
+    const outer = bandSection(run, radius + d, straight - (d * Math.PI) / 2, inset);
+    const q = Math.min(1, Math.max(0, (run - 2 * width) / (half - 2 * width)));
+    const amount = q * q * (3 - 2 * q);
+    p.x += amount * (outer.x - p.x);
+    p.z += amount * (outer.z + rise - d - p.z);
+  }
+  return p;
 }
 
 // Initial coordinates only. The cloth is free after placement. The
@@ -362,52 +453,228 @@ export function turnSheetBands(
     });
     if (room) center += gap;
   }
-  const next = world.slice();
-  for (const { hand, points } of halves)
-    for (const { i, u, h, inside } of points) {
-      const p = bandSection(u - low + gap, radius, straight, inside ? inset : 0);
-      next[4 * i] = hand * p.x;
-      next[4 * i + 1] = top - h;
-      next[4 * i + 2] = center + p.z;
+  const normal = {
+    radius,
+    straight,
+    center,
+    lapHand: 0,
+    stations: new Map<number, [number, number]>(),
+    rise: 0,
+  };
+  const overlap = () => {
+    const row = coveredRow(f, f.authoredFasteners ?? []);
+    const stitches = f.sheetLayers?.turnStitches;
+    if (!row || !stitches?.length || f.authoredFasteners?.some((b) => b.initiallyOpen)) return;
+    const matched = registeredSurfaceStitches(f);
+    if (
+      ![row.base, row.cover].every((id) => stitches.some((m) => m.b.pieceId === id)) ||
+      !stitches.every(
+        (m) =>
+          matched.has(m.id) &&
+          f.layerGuides?.some(
+            (g) => g.id === m.id && !g.holdBacking && !g.stageA && g.stations === m.stations,
+          ),
+      )
+    )
+      return;
+    const under = halves.find((s) => s.hosts.includes(row.head) && s.hosts.includes(row.base));
+    const over = halves.find((s) => s.hosts.includes(row.facing) && s.hosts.includes(row.cover));
+    if (!under?.enabled || !over?.enabled || under === over) return;
+    const reach = (points: Station[]) => Math.max(...points.map((p) => p.u)) - low + gap;
+    if (
+      under.terminal.pieceId !== row.head ||
+      over.terminal.pieceId !== row.facing ||
+      !under.terminal.fitSewingSamples
+    )
+      return;
+    const edge = pathOf(under.terminal.fitSewingSamples, false);
+    if (!edge || Math.abs((under.length - over.length) * 1000 - edge.total) > PATIMPORT.snapMm)
+      return;
+    let bridge = 0;
+    if (panel && insert)
+      for (let i = panel.vertexOffset; i < panel.vertexOffset + panel.vertexCount; i++)
+        bridge = Math.max(bridge, Math.abs(insert.cx - flat[2 * i]!) / 1000 + gap);
+    const points = new Set<number>();
+    const bound = radius + straight + gap;
+    for (let i = 0; i < indices.length; i += 3) {
+      const t = [3 * indices[i]!, 3 * indices[i + 1]!, 3 * indices[i + 2]!];
+      if (
+        t.every((j) => body[j + 1]! > top + gap) ||
+        t.every((j) => body[j + 1]! < bottom - lead - gap) ||
+        t.every((j) => body[j]! > bound) ||
+        t.every((j) => body[j]! < -bound)
+      )
+        continue;
+      for (const j of t) points.add(j);
     }
-  // The added strip sits one ply nearer the body behind the split.
-  // Leave the short ends to the same surface stitches shown on the table.
-  const innermost = panel ? 2 * inset : inset;
-  if (panel && insert)
-    for (let i = panel.vertexOffset; i < panel.vertexOffset + panel.vertexCount; i++) {
-      const across = (insert.cx - flat[2 * i]!) / 1000;
-      const h = (flat[2 * i + 1]! - insert.cy + insert.depth / 2) / 1000;
-      if (h < 0 || h > depth + gap) return keep;
-      const p = bandSection(Math.abs(across), radius, straight, innermost);
-      next[4 * i] = Math.sign(across) * p.x;
-      next[4 * i + 1] = top - h;
-      next[4 * i + 2] = center + p.z;
+    const half = reach(over.points);
+    const route = bandRoute(
+      [...points].map((j) => [Math.abs(body[j]!), body[j + 2]!]),
+      half,
+      reach(under.points) - half,
+      back,
+      front,
+      bridge,
+    );
+    if (!route) return;
+    const { center: c, radius: r } = route;
+    // Check an extra folded stack of clearance below the original band.
+    for (const face of faces) {
+      if (
+        touched.has(face[0]) ||
+        face.every((i) => world[4 * i + 1]! < bottom - lead - gap) ||
+        face.every((i) => world[4 * i + 1]! > top + gap)
+      )
+        continue;
+      if (
+        face.some((i) => world[4 * i + 2]! > c - r - gap && world[4 * i + 2]! < c + r + lift + gap)
+      )
+        return;
     }
-  let chord = 0;
-  for (const face of faces)
-    if (touched.has(face[0])) {
-      for (let k = 0; k < 3; k++) {
-        const i = face[k]! * 4,
-          j = face[(k + 1) % 3]! * 4;
-        chord = Math.max(chord, Math.hypot(next[i]! - next[j]!, next[i + 2]! - next[j + 2]!));
+    // On a turned overlap the two layers of the outer end travel
+    // between the eye strip and the facing. A single clearance plane
+    // behind the entire front leaves the opposite end in their way.
+    const head = ranges.find((r) => r.pieceId === row.head);
+    const base = ranges.find((r) => r.pieceId === row.base);
+    if (!head || !base) return;
+    const seam = under.hosts[0] === row.head;
+    const attach = seam === !!under.terminal.walkBackward ? edge.pts[0]! : edge.pts.at(-1)!;
+    let v = -1;
+    for (let i = head.vertexOffset; i < head.vertexOffset + head.vertexCount; i++)
+      if (Math.hypot(flat[2 * i]! - attach.x, flat[2 * i + 1]! - attach.y) <= PATIMPORT.snapMm)
+        v = i;
+    if (v < 0) return;
+    const out = new Set([
+      row.cover,
+      row.facing,
+      ...(rear.sides?.find(([host]) => host === row.cover) ?? []),
+    ]);
+    const inner = new Set([row.base, ...(rear.sides?.find(([host]) => host === row.base) ?? [])]);
+    const eye = ranges.find((r) => r.pieceId === row.eye);
+    const face = ranges.find((r) => r.pieceId === row.facing);
+    if (!eye || !face) return;
+    const align = -world[v * 4]!;
+    const fall = top - world[v * 4 + 1]! - inset;
+    const last = Math.max(
+      ...Array.from({ length: base.vertexCount }, (_, j) => base.vertexOffset + j)
+        .filter((i) => world[i * 4 + 1]! > top - fall - depth)
+        .map((i) => over.hand * world[i * 4]!),
+    );
+    if (!Number.isFinite(last)) return;
+    const fronts = ranges.filter(
+      (t) => out.has(t.pieceId) || inner.has(t.pieceId) || t === head || t === eye,
+    );
+    const upper = (t: Range) =>
+      Array.from({ length: t.vertexCount }, (_, j) => t.vertexOffset + j).filter(
+        (i) => world[i * 4 + 1]! > top - fall - depth * 2,
+      );
+    const near = (set: Set<string>) =>
+      Math.min(
+        ...fronts
+          .filter((t) => set.has(t.pieceId))
+          .flatMap((t) => upper(t).map((i) => world[i * 4 + 2]!)),
+      );
+    const shift = c + r + inset - near(inner);
+    const outer = world[eye.vertexOffset * 4 + 2]! + shift + 2 * inset;
+    const room = outer + inset;
+    const extra = room + inset - near(out);
+    const start = Math.min(
+      ...Array.from(
+        { length: head.vertexCount },
+        (_, j) => world[4 * (head.vertexOffset + j) + 1]!,
+      ),
+    );
+    // Keep the hem on the safe side of the toes.
+    const stations = new Map<number, [number, number]>();
+    for (const t of fronts) {
+      const first = Math.min(
+        ...Array.from({ length: t.vertexCount }, (_, j) => world[4 * (t.vertexOffset + j) + 1]!),
+      );
+      for (let i = t.vertexOffset; i < t.vertexOffset + t.vertexCount; i++) {
+        const y = world[i * 4 + 1]!;
+        const factor =
+          first < start - depth &&
+          t !== eye &&
+          t !== head &&
+          (t === base || t.pieceId === row.cover)
+            ? Math.min(1, Math.max(0, (y - first) / (start - first)))
+            : 1;
+        stations.set(i, [
+          inner.has(t.pieceId) ? -over.hand * last : align,
+          (out.has(t.pieceId) ? extra : shift) * factor,
+        ]);
       }
     }
-  const clear = Math.sqrt((radius - innermost) ** 2 - chord ** 2 / 4) - gap;
-  if (!(radius - innermost - clear < inset)) return keep;
-  if (
-    !(clear > 0) ||
-    !fitsBody(
-      body,
-      indices,
-      bottom - gap,
-      top + gap,
-      center,
-      straight,
-      clear,
-      radius + straight + gap,
+    const arc = reach(under.points) - half;
+    const dz = r * (1 - Math.cos(Math.max(0, arc - route.straight) / r));
+    const rise = room - (c + r) + dz;
+    if (![shift, extra, align, rise].every(Number.isFinite) || rise <= inset || half <= 2 * width)
+      return;
+    return { ...route, lapHand: over.hand, stations, rise };
+  };
+  const stage = ({ radius, straight, center, lapHand, stations, rise }: typeof normal) => {
+    const next = world.slice();
+    for (const { hand, points } of halves)
+      for (const { i, u, h, inside } of points) {
+        const run = u - low + gap;
+        const p = lapHand
+          ? wrappedEnd(run, radius, straight, inside, hand === lapHand ? rise : 0, width)
+          : bandSection(run, radius, straight, inside ? inset : 0);
+        next[4 * i] = hand * p.x;
+        next[4 * i + 1] = top - h;
+        next[4 * i + 2] = center + p.z;
+      }
+    for (const [i, [dx, dz]] of stations) {
+      next[4 * i] = world[4 * i]! + dx;
+      next[4 * i + 2] = world[4 * i + 2]! + dz;
+    }
+    // The added strip sits one ply nearer the body behind the split.
+    // Leave the short ends to the same surface stitches shown on the table.
+    const innermost = panel ? 2 * inset : inset;
+    let bridgeLimit = 0;
+    if (panel && insert)
+      for (let i = panel.vertexOffset; i < panel.vertexOffset + panel.vertexCount; i++) {
+        const across = (insert.cx - flat[2 * i]!) / 1000;
+        const h = (flat[2 * i + 1]! - insert.cy + insert.depth / 2) / 1000;
+        if (h < 0 || h > depth + gap) return;
+        const p = bandSection(Math.abs(across), radius, straight, innermost);
+        bridgeLimit = Math.max(bridgeLimit, Math.abs(p.x));
+        next[4 * i] = Math.sign(across) * p.x;
+        next[4 * i + 1] = top - h;
+        next[4 * i + 2] = center + p.z;
+      }
+    let chord = 0;
+    for (const face of faces)
+      if (touched.has(face[0])) {
+        for (let k = 0; k < 3; k++) {
+          const i = face[k]! * 4,
+            j = face[(k + 1) % 3]! * 4;
+          chord = Math.max(chord, Math.hypot(next[i]! - next[j]!, next[i + 2]! - next[j + 2]!));
+        }
+      }
+    const guard = lapHand ? inset : innermost;
+    const clearance = (offset: number) => Math.sqrt((radius - offset) ** 2 - chord ** 2 / 4) - gap;
+    const clear = clearance(guard);
+    if (!(radius - guard - clear < inset)) return;
+    const lo = bottom - (lapHand ? lead : 0) - gap;
+    if (
+      !(bodyRadius(body, indices, lo, top + gap, center, straight, radius + straight + gap) < clear)
     )
-  )
-    return keep;
+      return;
+    if (
+      lapHand &&
+      panel &&
+      !(
+        bodyRadius(body, indices, bottom - gap, top + gap, center, straight, bridgeLimit + gap) <
+        clearance(innermost)
+      )
+    )
+      return;
+    return next;
+  };
+  const lap = overlap();
+  const next = (lap && stage(lap)) ?? stage(normal);
+  if (!next) return keep;
   for (const half of halves)
     if (!half.enabled) {
       for (const { i } of half.points) next.set(world.subarray(i * 4, i * 4 + 4), i * 4);

@@ -1,6 +1,6 @@
 import { coverAcrossFacing, stitchTurnedBands } from './sheet-band-stitches';
 import { sheetSplitBridge } from './sheet-band-bridge';
-import { finishSheetEdges } from './sheet-band-joins';
+import { catchTurnEnd, finishSheetEdges } from './sheet-band-joins';
 import { reverses } from 'lib/seams/frame';
 import { sameRunLen } from 'lib/seams/resolve';
 import type { AnchorHit } from 'lib/seams/types';
@@ -373,6 +373,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     skipped,
     edgePortion,
   );
+  const turns = new Map<ShirtSeam, { edge: ShirtSeam; waist: ShirtSeam; cover: ShirtSeam }>();
   const covers = new Map<ShirtSeam, ShirtSeam>();
   // A facing can replace the last part of the shell in a compound
   // seam. Catch that free part only at the specified earlier guide.
@@ -408,7 +409,40 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       proportional: true,
       ...match,
     });
-    covers.set(closed.at(-1)!, waist);
+    const cover = closed.at(-1)!;
+    covers.set(cover, waist);
+    if (!row.catchCoverEndAt) continue;
+    const shortId = id + '-end';
+    const source = card.seams.find((s) => s.seam_key === row.catchCoverEndAt);
+    const stack = stackedEdges.find((s) => s.seamId === row.catchCoverEndAt);
+    const edge = closed.find((s) => s.id === row.catchCoverEndAt);
+    const finish =
+      source?.turnUnderAt === waist.id &&
+      source.status === 'confirmed' &&
+      !source.stale &&
+      !source.review &&
+      edge &&
+      stack &&
+      !reviewed.has(edge.id) &&
+      !held.has(edge.id) &&
+      edge.operationNumber < waist.operationNumber &&
+      !closed.some((s) => s.id === shortId) &&
+      catchTurnEnd(fixture, waist, cover, edge, stack.upper, edgePortion);
+    if (!finish || !edge) {
+      skipped.push(shortId);
+      continue;
+    }
+    finishing.add(shortId);
+    closed.push({
+      id: shortId,
+      name: 'Catch turned end to notch',
+      operationNumber: closed.length + 1,
+      stitchOn: 'sewing',
+      proportional: true,
+      direction: 'same',
+      ...finish,
+    });
+    turns.set(closed.at(-1)!, { edge, waist, cover });
   }
   const assembled = {
     ...fixture,
@@ -440,7 +474,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     seams: assembled.seams,
     sheetLayers: {
       ...sheets,
-      notchPlans: sheetNotchPlans(assembled, covers),
+      notchPlans: sheetNotchPlans(assembled, covers, turns),
       guides,
       turnStitches,
       splitBridge,

@@ -3,7 +3,7 @@ import { pathOf } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
 import { patternImportDxfPhaseECadTablePieceKeyV1 as featureKey } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
-import { matchPocketMark, shortArc } from './sheet-band-joins';
+import { markedTurnEnd, matchPocketMark, shortArc } from './sheet-band-joins';
 import { stripStation } from './sheet-band-start';
 
 it('takes the actual sloping edge, even across the end of the stitch contour', () => {
@@ -114,4 +114,32 @@ it('balances the two sections at a shared stitch without changing either full le
       b,
     ),
   ).toBeUndefined();
+});
+
+it('follows a marked return from the same corner on either winding', () => {
+  const corner = { x: 12, y: 1 },
+    prev = { x: 12, y: 16 };
+  const border = [corner, { x: 3, y: 1 }, { x: -7, y: 1 }, { x: -7, y: 16 }, prev];
+  const mark = { x: 3, y: -2 };
+  const hem = [
+    { x: 21, y: 9 },
+    { x: 21, y: 6 },
+    { x: 21, y: 0 },
+    { x: 0, y: 0 },
+  ];
+  for (const ring of [border, [...border].reverse()]) {
+    const found = markedTurnEnd(ring, corner, prev, [mark], hem);
+    expect(found?.shell.length).toBeCloseTo(9);
+    expect(found?.end).toEqual(hem[2]);
+    for (const marks of [
+      [],
+      [mark, mark],
+      [{ x: 12, y: 10 }],
+      [{ x: -7, y: 1 }],
+      [{ x: 4, y: -2 }],
+    ]) {
+      expect(markedTurnEnd(ring, corner, prev, marks, hem)).toBeUndefined();
+    }
+    expect(markedTurnEnd(ring, corner, prev, [mark], hem.slice(0, -1))).toBeUndefined();
+  }
 });

@@ -197,6 +197,7 @@ export const cardSchema = z.object({
         })
         .optional(),
       catchCoverAt: z.string().min(1).optional(),
+      catchCoverEndAt: z.string().min(1).optional(),
       stitchAcross: z
         .array(
           z.union([

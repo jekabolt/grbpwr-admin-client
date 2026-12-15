@@ -16,6 +16,10 @@ import { seamSpacingMm } from './folded-seam';
 export function sheetNotchPlans(
   fixture: ShirtFixture,
   returns: ReadonlyMap<ShirtSeam, ShirtSeam> = new Map(),
+  turns: ReadonlyMap<
+    ShirtSeam,
+    { edge: ShirtSeam; waist: ShirtSeam; cover: ShirtSeam }
+  > = new Map(),
 ) {
   type Marks = NonNullable<ReturnType<typeof shirtConstructionFeatures>>['notches'];
   const plans = new Map<
@@ -23,6 +27,7 @@ export function sheetNotchPlans(
     {
       seam: ShirtSeam;
       waist?: ShirtSeam;
+      turn?: { waist: ShirtSeam; cover: ShirtSeam };
       a: Marks;
       b: Marks;
       tail?: { side: ShirtSide; marks: Marks };
@@ -139,20 +144,23 @@ export function sheetNotchPlans(
     if (pattern.status === 'matched' && pattern.interpolated)
       plans.set(seam.id, { seam, a, b, plan: { spacingMm: seamSpacingMm, pattern } });
   }
-  for (const [cover, waist] of returns) {
+  for (const [cover, waist] of [...returns, ...[...turns].map(([s, t]) => [s, t.edge] as const)]) {
+    const turn = turns.get(cover);
     const path = cover.sideA.fitSewingSamples;
-    if (!path || !seamChains(waist).flat().includes(cover.sideB) || plans.has(waist.id)) continue;
+    if (!path || (!turn && !seamChains(waist).flat().includes(cover.sideB)) || plans.has(waist.id))
+      continue;
     const a = shirtConstructionFeatures(fixture, cover.sideA.pieceId)?.notches;
     const b = shirtConstructionFeatures(fixture, cover.sideB.pieceId)?.notches;
     if (!a || !b) continue;
     const facing = pairShirtPatternSeam(fixture, cover, seamSpacingMm);
     const belt = pairShirtPatternSeam(fixture, waist, seamSpacingMm);
     if (facing.status !== 'matched' || belt.status !== 'matched') continue;
-    const pattern = sharedFacingGrid(path, facing, belt);
+    const pattern = sharedFacingGrid(path, facing, belt, !!turn);
     if (pattern)
       plans.set(cover.id, {
         seam: cover,
         waist,
+        turn,
         a,
         b,
         plan: { spacingMm: seamSpacingMm, pattern },
@@ -294,6 +302,15 @@ export function sheetStitches(fixture: ShirtFixture, active: readonly ShirtSeam[
     const registered = fixture.sheetLayers?.notchPlans?.get(join.id);
     if (
       registered &&
+      (!registered.turn ||
+        (sameWaist(registered.turn.waist) &&
+          active.some(
+            (s) =>
+              s.id === registered.turn!.cover.id &&
+              s.sideA === registered.turn!.cover.sideA &&
+              s.sideB === registered.turn!.cover.sideB &&
+              s.direction === registered.turn!.cover.direction,
+          ))) &&
       (registered.waist ? sameWaist(registered.waist) : live.has(join.id)) &&
       registered.seam.sideA === join.sideA &&
       registered.seam.sideB === join.sideB &&

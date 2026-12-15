@@ -134,6 +134,36 @@ it('walks only the free portion to a facing and keeps the corner on either chain
   }
 });
 
+it('shares the interior holes of a turned end but stops exactly at its corner', () => {
+  const panel = (pieceId: string, sewingPath: ShirtPoint[]) => ({
+    pieceId,
+    cutStations: sewingPath,
+    sewingPath,
+  });
+  const piece = (id: string, length: number) => panel(id, [pt(0, 0), pt(length, 0)]);
+  const short = piece('base', 25),
+    band = piece('binding', 25);
+  const close = pairSewingPaths({ a: { spans: [short] }, b: { spans: [band] } });
+  if (close.status !== 'matched') throw Error('short end');
+  const join = pairSewingPaths({
+    a: { spans: [piece('lining', 53)] },
+    b: { spans: [panel('binding', [pt(0, 0), pt(25, 0), pt(25, 28)])] },
+  });
+  if (join.status !== 'matched') throw Error('turned strip');
+  const plan = sharedFacingGrid(short.sewingPath, close, join, true);
+  expect(plan?.pairs.map((p) => p.b.pointMm)).toEqual([pt(0, 0), pt(13.25, 0), pt(25, 0)]);
+  expect(plan?.pairs.map((p) => p.a.arcMm)).toEqual([0, 13.25, 25]);
+  expect(plan?.chainMetrics.weightsM.reduce((a, b) => a + b)).toBeCloseTo(0.025, 9);
+  expect(sharedFacingGrid(short.sewingPath, close, join)).toBeUndefined();
+  const reversed = { ...join, pairs: [...join.pairs].reverse() };
+  expect(sharedFacingGrid(short.sewingPath, close, reversed, true)).toEqual(plan);
+  const shifted = {
+    ...join,
+    pairs: join.pairs.map((p, i) => (i !== 1 ? p : { ...p, b: { ...p.b, pointMm: pt(13.25, 2) } })),
+  };
+  expect(sharedFacingGrid(short.sewingPath, close, shifted, true)).toBeUndefined();
+});
+
 it('stays on the requested base even if the facing is first in sewing order', () => {
   const other = { strip, host: pt(16, 11), pieceId: 'second' };
   const reverse = { ...seam, sideA: seam.sideB, sideB: seam.sideA };
