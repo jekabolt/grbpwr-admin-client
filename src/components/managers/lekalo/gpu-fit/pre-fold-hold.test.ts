@@ -5,6 +5,7 @@ import { ClothSolver, DEFAULT_SETTINGS } from './vendor/cloth-gpu/src/solver.js'
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import vbd from './vendor/cloth-gpu/shaders/vbd.wgsl?raw';
 import {
+  compressionResistance,
   gripSweep,
   restSweep,
   settledContacts,
@@ -38,6 +39,15 @@ const fold: SceneFoldLine = {
   pressed: false,
 };
 describe('sewing a laid fold', () => {
+  it('keeps the compression law in both energy paths through sewing, settling and gripping', () => {
+    const source = compressionResistance(contactPositions(vbd));
+    for (const shader of [source, settledContacts(source), gripSweep(settledContacts(source))]) {
+      expect(shader.match(/axial\(ew,t\.b\.w,cz,t\.c\.w,dot\(w,w\)\)/g)).toHaveLength(2);
+      expect(shader.match(/axial\(ef,t\.c\.x,cz,t\.c\.w,dot\(f,f\)\)/g)).toHaveLength(2);
+      expect(shader).toContain('if s < -1.0/3.0 && c>0.0');
+    }
+    expect(() => compressionResistance('')).toThrow('Missing axial cloth energy');
+  });
   it('uses a separate slot for the rest gradient and keeps the full energy test', () => {
     const initial = contactPositions(vbd);
     for (const source of [initial, settledContacts(initial)]) {

@@ -42,6 +42,8 @@ import { withPatternCloth } from './panel-cloth';
 import { applyShirtReferencePose, referenceSleeves, type ShirtReference } from './shirt-reference';
 import { initialFashionCraftPlacements } from './fashioncraft-input';
 import { sheetSewingLayers } from './sheet-sewing-layers';
+import { closedHeadSizes } from './sheet-button-support';
+import { initialButtonSettings } from './button-finishing';
 import { prepareFashionCraftCollarFacing } from './fashioncraft-collar-facing';
 import { prepareFashionCraftInput, zipperRailRuns, zipperRailSeams } from './fashioncraft-input';
 import type { FashionCraftArtworkFold, FashionCraftLateCloth } from './fashioncraft-finished-back';
@@ -1552,6 +1554,23 @@ export async function playLocalShirtFitting(
           ? subdivisionParent.panels.map((panel) => ({ ...panel, material: options.materialId }))
           : subdivisionParent.panels,
       },
+      buttonHeads:
+        import.meta.env.DEV &&
+        options.engine === 'gpu' &&
+        new URLSearchParams(globalThis.location?.search).get('fitHeads') === 'open'
+          ? closedHeadSizes(
+              buttons.map(({ id, radiusM, finish }) => ({
+                // Plain pattern marks use the same head and stitch as the screen.
+                id,
+                diameterMm: radiusM * 2000,
+                finish: finish ?? initialButtonSettings.finish,
+              })),
+              new Set(buttons.map((b) => b.id)),
+            ).map((head) => {
+              const { a, b } = buttons.find((button) => button.id === head.id)!;
+              return { ...head, a, b };
+            })
+          : undefined,
       sewingLayers:
         options.engine === 'gpu' ? sheetSewingLayers(fixture, scene, placements) : undefined,
       zipperRails: nativeRails.map(({ group, id, operation, pairs }) => ({

@@ -1,5 +1,41 @@
 import type { SceneFoldLine } from './fold-terms';
 
+// The energy-only path and the local solve use the same material law.
+export function compressionResistance(shader: string) {
+  const marker = '    return vec3f(0.5*k*(c*s*s+';
+  const axial = 'fn axial(s:f32,k:f32,c:f32,delta:f32)';
+  const warp = 'axial(ew,t.b.w,cz,t.c.w)';
+  const weft = 'axial(ef,t.c.x,cz,t.c.w)';
+  if (
+    shader.split(marker).length !== 2 ||
+    shader.split(axial).length !== 2 ||
+    shader.split(warp).length !== 3 ||
+    shader.split(weft).length !== 3
+  )
+    throw Error('Missing axial cloth energy');
+  return shader
+    .replace(axial, 'fn axial(s:f32,k:f32,c:f32,delta:f32,stretch2:f32)')
+    .replace(
+      marker,
+      `    // For Green strain s=(stretch^2-1)/2 the compressive part
+    // k*c*s^2/2 loses its restoring force as stretch approaches zero.
+    // Continue at the force maximum (stretch^2=1/3). Below it the
+    // force magnitude follows (r + 1/r)/2 of the maximum, where r is
+    // stretch relative to that turning point. Value, slope and curvature
+    // match there. Keep the smoothed tensile part unchanged.
+    if s < -1.0/3.0 && c>0.0 {
+        let x=3.0*stretch2;
+        if x<=0.0 {return vec3f(1e30,-1e25,1e30);}
+        let base=vec3f((3.0-x-log(x))/36.0,-(1.0+1.0/x)/6.0,1.0/(x*x));
+        let tensile=vec3f(0.5*positive*positive,positive*first,first*first+positive*second);
+        return k*(c*base+(1.0-c)*tensile);
+    }
+` + marker,
+    )
+    .replaceAll(warp, 'axial(ew,t.b.w,cz,t.c.w,dot(w,w))')
+    .replaceAll(weft, 'axial(ef,t.c.x,cz,t.c.w,dot(f,f))');
+}
+
 type LayerPair = { a: readonly string[]; b: readonly string[] };
 
 type Panel = { id: string; vertexStart: number; vertexCount: number };

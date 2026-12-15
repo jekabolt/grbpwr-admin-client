@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 import type { ShirtFixture, ShirtPoint, ShirtSeam, ShirtSide } from './fixture';
-import { coverAcrossFacing, crossingAt, startsOnSeam } from './sheet-band-stitches';
+import {
+  alignedTurn,
+  coverAcrossFacing,
+  crossingAt,
+  followTopstitch,
+  startsOnSeam,
+} from './sheet-band-stitches';
 
 const pt = (x: number, y: number) => ({ x, y });
 const strip = pt(5, 6),
@@ -124,4 +130,53 @@ it('walks only the free portion to a facing and keeps the corner on either chain
       ),
     ).toBeUndefined();
   }
+});
+
+it('stays on the requested base even if the facing is first in sewing order', () => {
+  const other = { strip, host: pt(16, 11), pieceId: 'second' };
+  const reverse = { ...seam, sideA: seam.sideB, sideB: seam.sideA };
+  for (const join of [seam, reverse]) {
+    const path = crossingAt([station, other], join, hem, stitches, other.pieceId)!;
+    expect(path.pieceId).toBe(other.pieceId);
+    expect(path.b).toEqual([other.host, pt(16, 43)]);
+    expect(crossingAt([station], join, hem, stitches, other.pieceId)).toBeUndefined();
+    expect(crossingAt([station, other], join, hem, stitches, 'unknown')).toBeUndefined();
+    expect(crossingAt([other, other], join, hem, stitches, other.pieceId)).toBeUndefined();
+  }
+});
+
+it('follows existing topstitch holes only when both the end and all intermediate stitches fit', () => {
+  const match = crossingAt([station], seam, hem, stitches)!;
+  const holes = [pt(4, 41.1), pt(4, 30.4), pt(4, 19.7), host];
+  expect(followTopstitch(match, holes)?.b).toEqual([host, holes[0]]);
+  expect(match.b.at(-1)).toEqual(pt(4, 41));
+  expect(followTopstitch(match, holes.slice(1))).toBeUndefined();
+  expect(followTopstitch(match, [holes[0]!, ...holes.slice(2)])).toBeUndefined();
+  expect(followTopstitch(match, [...holes, pt(4, 41.2)])).toBeUndefined();
+  expect(followTopstitch(match, [pt(4, 42), ...holes.slice(1)])).toBeUndefined();
+});
+
+it('starts a turn with its support only when every pair of segments runs in the same direction', () => {
+  const mesh = {
+    vertices: [
+      [0, 0, 1],
+      [0, -2, 1],
+      [1, -4, 1],
+      [2, 0, 4],
+      [2, -3, 5],
+      [2, -4, 4],
+    ].map((world) => ({ world })),
+  } as unknown as Parameters<typeof alignedTurn>[0];
+  const end = (i: number, mix = 0) =>
+    ({
+      vertices: [i, i + 1, i + 2],
+      weights: [1 - mix, mix, 0],
+    }) as Parameters<typeof alignedTurn>[1][number]['a'];
+  const start = { a: end(0), b: end(3) };
+  const middle = { a: end(1), b: end(3, 0.6) };
+  const last = { a: end(2), b: end(3, 1) };
+  expect(alignedTurn(mesh, [start, middle, last])).toBe(true);
+  expect(alignedTurn(mesh, [start])).toBe(false);
+  expect(alignedTurn(mesh, [start, middle, { ...last, b: start.b }])).toBe(false);
+  expect(alignedTurn(mesh, [start, middle, { ...last, a: middle.a }])).toBe(false);
 });

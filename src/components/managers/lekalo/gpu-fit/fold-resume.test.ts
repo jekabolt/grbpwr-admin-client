@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fitPackageMeshCheck } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/fit-package';
-import { canResumeFolds, foldStart } from './fold-resume';
+import { canResumeFolds, foldStart, openedFastening } from './fold-resume';
 
 function state() {
   const scene = {
@@ -50,6 +50,62 @@ function state() {
   const permitted = () => canResumeFolds(previous, latest, next, fitPackageMeshCheck(scene, next));
   return { scene, latest, previous, next, permitted };
 }
+
+describe('releasing a fastening on settled cloth', () => {
+  function joined() {
+    const { scene, previous } = state();
+    const a = { id: 'a', a: 2, b: 4 },
+      b = { id: 'b', a: 3, b: 5 };
+    const fit = { ...previous.fit, scene: { ...scene, closures: [a, b] } };
+    const accepted = { ...previous, fit };
+    const next = structuredClone({ ...scene, closures: [a] });
+    return { fit, accepted, next, tryOpen: () => openedFastening(accepted, fit, next, fit.body) };
+  }
+  it('carries only the live pose with unchanged supports and one removed spring', () => {
+    const { accepted, fit, next, tryOpen } = joined();
+    expect(tryOpen()).toBe(accepted);
+    expect(openedFastening(accepted, { ...fit }, next, fit.body)).toBeUndefined();
+    expect(openedFastening(accepted, fit, next, 'different')).toBeUndefined();
+    expect(openedFastening(accepted, fit, fit.scene, fit.body)).toBeUndefined();
+    expect(openedFastening(accepted, fit, { ...next, closures: [] }, fit.body)).toBeUndefined();
+    expect(
+      openedFastening(
+        accepted,
+        fit,
+        { ...next, closures: [...fit.scene.closures, ...next.closures] },
+        fit.body,
+      ),
+    ).toBeUndefined();
+    fit.world[0] = NaN;
+    expect(tryOpen()).toBeUndefined();
+  });
+  it('rejects a changed seam, placement, fabric, remaining fastening or ambiguous id', () => {
+    for (const edit of [
+      ({ next }: ReturnType<typeof joined>) => {
+        next.seams[0]!.pairs[0]![0] = 2;
+      },
+      ({ next }: ReturnType<typeof joined>) => {
+        next.vertices[0]!.world[0] = 1;
+      },
+      ({ next }: ReturnType<typeof joined>) => {
+        next.fabric.bodyFriction = 0.1;
+      },
+      ({ next }: ReturnType<typeof joined>) => {
+        next.closures[0]!.a = 1;
+      },
+      ({ fit }: ReturnType<typeof joined>) => {
+        fit.scene.closures[1]!.id = 'a';
+      },
+      ({ fit }: ReturnType<typeof joined>) => {
+        fit.scene.closures[1]!.id = '';
+      },
+    ]) {
+      const pair = joined();
+      edit(pair);
+      expect(pair.tryOpen()).toBeUndefined();
+    }
+  });
+});
 
 describe('folded fit after a local contour edit', () => {
   function edited() {

@@ -27,6 +27,42 @@ type Pack = {
   ranges: Uint32Array;
 };
 type Face = { ids: number[]; tri: Triangle };
+export type ButtonHead = Pick<Cap, 'id' | 'radiusM' | 'heightM'> & { a: Anchor; b: Anchor };
+
+// An unfastened button stays sewn to its own panel. Test the opposite
+// cloth over the head in the current pose, with no spring to the eye.
+// Keep the original material positions for the solver and all later edits.
+export function openedHeads<T extends Pack>(
+  pack: T,
+  pose: Float32Array,
+  panels: readonly Panel[],
+  heads: readonly ButtonHead[],
+  closed: readonly { id?: string }[],
+  thicknessMm: (p: Panel) => number | undefined,
+  pressure: { stiffness: number; massRef: number },
+  gap: number,
+): T {
+  const panelOf = (end: Anchor) =>
+    panels.find((p) =>
+      end.vertices.every((i) => i >= p.vertexStart && i < p.vertexStart + p.vertexCount),
+    );
+  const active = new Set(closed.map((c) => c.id));
+  const layers: SewingLayer[] = [];
+  const seats: { id: string; b: Anchor }[] = [];
+  for (const { id, radiusM, heightM, a, b } of heads) {
+    if (active.has(id)) continue;
+    const sewn = panelOf(a),
+      eye = panelOf(b);
+    if (!sewn || !eye) throw Error('Missing button or eye panel for ' + id);
+    if (sewn === eye) continue;
+    layers.push({ a: [sewn.id], b: [eye.id], caps: [{ id, radiusM, heightM }] });
+    seats.push({ id, b: a });
+  }
+  if (!layers.length) return pack;
+  const live = { ...pack, positions: pose };
+  const supported = coveredCaps(live, panels, layers, seats, thicknessMm, pressure, gap);
+  return supported === live ? pack : { ...supported, positions: pack.positions };
+}
 
 // The cap sits on the exposed ply at the buttonhole. Find that material
 // point before sewing. Only the closed fastenings in this solve can
@@ -41,8 +77,9 @@ export function coveredCaps<T extends Pack>(
   gap: number,
   layerGap = gap,
   skip: (why: string) => void = (why) => console.warn('[gpufit] skipped button support: ' + why),
+  spans: readonly [number, number, number, number][] = [],
 ): T {
-  if (!layers.some((layer) => layer.caps?.length)) return pack;
+  if (!spans.length && !layers.some((layer) => layer.caps?.length)) return pack;
   const point = (i: number) => new Vector3().fromArray(pack.positions, i * 4);
   const has = (p: Panel, v: number) => v >= p.vertexStart && v < p.vertexStart + p.vertexCount;
   function faces(p: Panel) {
@@ -299,7 +336,11 @@ export function coveredCaps<T extends Pack>(
         previous = touched;
       }
     }
-  if (!rows.length) return pack;
+  for (const ids of spans) {
+    const [a, b, c, d] = ids;
+    if (!edges.has([c, d, a, b].join('/'))) edges.set(ids.join('/'), ids);
+  }
+  if (!rows.length && !edges.size) return pack;
   const edgeStart = pack.termCount + rows.length + holes.length;
   const termCount = edgeStart + edges.size;
   const terms = new ArrayBuffer(80 * termCount);

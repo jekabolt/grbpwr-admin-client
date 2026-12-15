@@ -2,7 +2,7 @@ import { openSeams } from './open-seams';
 
 type End = { vertices: readonly number[]; weights: readonly number[] };
 type Closure = { a: End; b: End };
-export type SewingTack = { a: End; b: End; afterOperation?: number };
+export type SewingTack = { a: End; b: End; afterOperation?: number; withSeam?: boolean };
 
 const attachmentKey = (entries: [number, number][]) =>
   entries
@@ -292,9 +292,18 @@ export function sewingPath(
   tacks: readonly SewingTack[] = [],
   schedule?: (far: number, speed: number) => { frames: number; at: (frame: number) => number },
 ) {
-  const stitched = new Set(
-    tacks.map((t) => (t.afterOperation === undefined ? tackKey(t) : compiledTackKey(t))),
-  );
+  const stitched = new Set<string>();
+  const together = new Map<string, number>();
+  for (const t of tacks) {
+    const key = t.withSeam || t.afterOperation !== undefined ? compiledTackKey(t) : tackKey(t);
+    if (t.withSeam) {
+      if (t.afterOperation !== undefined)
+        throw Error('A stitch cannot both travel with a seam and wait for it.');
+      if (together.has(key)) throw Error('Duplicate stitch travelling with a seam.');
+      together.set(key, 0);
+    }
+    stitched.add(key);
+  }
   const edge = (a: number, b: number) => Math.min(a, b) * pack.n + Math.max(a, b);
   const joining = seams && new Set(seams.map(([a, b]) => edge(a, b)));
   const words = new Uint32Array(pack.terms),
@@ -319,9 +328,12 @@ export function sewingPath(
     if (ids.some((v) => v >= pack.n)) continue;
     // Only named stitches travel. A button can use the same triangle
     // but different barycentric coordinates.
-    if (exact || (joining && (count !== 2 || !joining.has(edge(ids[0]!, ids[1]!))))) {
-      if (!stitched.size || !stitched.has(attachmentKey(Array.from(ids, (v, j) => [v, weight(j)]))))
-        continue;
+    const namedOnly = exact || (joining && (count !== 2 || !joining.has(edge(ids[0]!, ids[1]!))));
+    if (namedOnly || together.size) {
+      if (!stitched.size) continue;
+      const key = attachmentKey(Array.from(ids, (v, j) => [v, weight(j)]));
+      if (namedOnly && !stitched.has(key)) continue;
+      if (together.has(key)) together.set(key, together.get(key)! + 1);
     }
     const delta = [0, 1, 2].map((axis) => {
       let sum = 0;
@@ -341,6 +353,9 @@ export function sewingPath(
     far = Math.max(far, Math.hypot(...delta) / Math.max(1, free));
     goals.push({ o: o + 16, delta });
   }
+  for (const count of together.values())
+    if (count !== 1)
+      throw Error('Expected one matching stitch travelling with a seam, found ' + count);
   if (!goals.length || !far || !(motionPerFrame > 0)) return;
   const start = goals[0]!.o,
     end = goals.at(-1)!.o + 3;
@@ -349,6 +364,7 @@ export function sewingPath(
   const frames = Math.ceil(((3 / 2) * far) / motionPerFrame);
   const paced = schedule?.(far, motionPerFrame);
   return {
+    together: together.size,
     frames: paced?.frames ?? frames,
     offset: start * 4,
     at(frame: number) {

@@ -422,7 +422,16 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
   const absent = card.operations
     .filter((op) => op.bridgeTurns && !splitBridge)
     .map((op) => 'bridge-' + op.operationNumber);
-  const turnStitches = stitchTurnedBands(assembled, stackedEdges, reviewed, absent);
+  const turnStitches = stitchTurnedBands(
+    {
+      ...assembled,
+      layerGuides: ordered,
+      sheetLayers: { ...assembled.sheetLayers, guides: ordered },
+    },
+    stackedEdges,
+    reviewed,
+    absent,
+  );
   const guides = [...ordered, ...(splitBridge?.guides ?? []), ...turnStitches];
   return {
     ...fixture,

@@ -28,6 +28,48 @@ const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.s
 const ROUND_OFF_M = 1e-12;
 const MAX_EDIT_M = 0.0011;
 
+// A button click removes a constraint on cloth already at rest. Reuse
+// that pose only when exactly one identifiable closure disappeared. Every
+// other input, including the layout, mesh, seam pairs and material, must
+// be identical. A repeated Play or a re-fastening starts a fresh solve.
+export function openedFastening<T extends Crossing>(
+  accepted: FoldResume<T> | undefined,
+  latest: Fit | undefined,
+  next: SolverScene,
+  body: string,
+): FoldResume<T> | undefined {
+  if (
+    !accepted ||
+    accepted.fit !== latest ||
+    latest.body !== body ||
+    latest.world.length !== 3 * next.vertices.length ||
+    !latest.world.every(Number.isFinite)
+  )
+    return;
+  const from = latest.scene;
+  const id = (entry: unknown) =>
+    entry && typeof entry === 'object' && 'id' in entry && typeof entry.id === 'string'
+      ? entry.id
+      : '';
+  const before = from.closures,
+    after = next.closures;
+  if (!Array.isArray(before) || !Array.isArray(after) || after.length + 1 !== before.length) return;
+  const ids = before.map(id);
+  if (ids.includes('') || new Set(ids).size !== ids.length) return;
+  const remaining = new Set(after.map(id));
+  if (
+    remaining.size !== after.length ||
+    !same(
+      before.filter((c) => remaining.has(id(c))),
+      after,
+    )
+  )
+    return;
+  for (const key of new Set([...Object.keys(from), ...Object.keys(next)]))
+    if (key !== 'closures' && !same(from[key], next[key])) return;
+  return accepted;
+}
+
 function smallMetricsChange(a: unknown, b: unknown) {
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {

@@ -197,7 +197,18 @@ export const cardSchema = z.object({
         })
         .optional(),
       catchCoverAt: z.string().min(1).optional(),
-      stitchAcross: z.array(z.string().min(1)).min(1).optional(),
+      stitchAcross: z
+        .array(
+          z.union([
+            z.string().min(1),
+            z.object({
+              seamKey: z.string().min(1),
+              pieceLineKey: z.string().min(1),
+            }),
+          ]),
+        )
+        .min(1)
+        .optional(),
       finishAt: z.string().min(1).optional(),
       markReferences: z.array(z.enum(['line', 'join', 'corner', 'opening'])).optional(),
       gradeNotchEnds: z.literal(true).optional(),

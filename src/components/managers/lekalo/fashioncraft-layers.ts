@@ -1,4 +1,4 @@
-import { startsOnSeam } from './sheet-band-stitches';
+import { alignedTurn, startsOnSeam } from './sheet-band-stitches';
 import { startRegisteredBridge } from './sheet-band-bridge';
 import { coveredRow, registeredCover } from './sheet-covered-row';
 import { fashionCraftAttachment } from './fashioncraft-attachment';
@@ -45,6 +45,7 @@ export function prepareFashionCraftLayerTacks(fixture: ShirtFixture, input: Fash
   const tacks: {
     id: string;
     afterOperation?: number;
+    withSeam?: boolean;
     a: ReturnType<typeof fashionCraftAttachment>;
     b: ReturnType<typeof fashionCraftAttachment>;
   }[] = [];
@@ -82,7 +83,7 @@ export function prepareFashionCraftLayerTacks(fixture: ShirtFixture, input: Fash
       // A trimmed mesh may end before a guide. Fall back as a pair,
       // never leave half a row of stitches or prevent Play.
       try {
-        const row = attach(exact.a, exact.b, guide.fullSpan);
+        const row: typeof tacks = attach(exact.a, exact.b, guide.fullSpan);
         // A registered facing must travel with the cover from the first
         // frame. The closed buttons already pull on the opposite side.
         // Respect a different attachment step or hold chosen in the editor.
@@ -107,8 +108,26 @@ export function prepareFashionCraftLayerTacks(fixture: ShirtFixture, input: Fash
             guide.a.pieceId,
             guide.b.pieceId,
           )
-        )
+        ) {
+          if (
+            !guide.stageA &&
+            !guide.holdBacking &&
+            afterOperation === requested &&
+            !fixture.panelLayout &&
+            !fixture.layerByPiece?.size &&
+            !fixture.pieceHolds &&
+            !fixture.authoredPins?.length &&
+            !fixture.authoredLayers?.length &&
+            !fixture.authoredHems?.size &&
+            alignedTurn(input, row)
+          ) {
+            for (const stitch of row) {
+              stitch.withSeam = true;
+              delete stitch.afterOperation;
+            }
+          }
           row.shift();
+        }
         if (guide.stageA) ends.set(guide.id, row);
         tacks.push(...row);
         continue;

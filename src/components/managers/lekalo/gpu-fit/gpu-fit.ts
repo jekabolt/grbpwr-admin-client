@@ -13,10 +13,16 @@ import {
 import type { SolverScene } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/library-input';
 import { openSeams } from './open-seams';
 import { subdivisionPose } from './subdivision-pose';
-import { coveredCaps, capSupportShader, type SewingLayer } from './covered-caps';
+import {
+  coveredCaps,
+  openedHeads,
+  capSupportShader,
+  type ButtonHead,
+  type SewingLayer,
+} from './covered-caps';
 import { piercedChords } from './pierced-chords';
 import { matchesAssembly, shoulderStart, collarRim } from './shoulder-assembly';
-import { foldStart, type FoldHistory } from './fold-resume';
+import { foldStart, openedFastening, type FoldHistory, type FoldResume } from './fold-resume';
 import { temporaryPlacement, type PieceHold } from '../piece-hold';
 import type { LayerPress } from '../iron';
 import { panelThicknessMm } from '../cloth-cards';
@@ -33,6 +39,7 @@ import {
   travelingContactShader,
 } from './pre-fold-support';
 import {
+  compressionResistance,
   gripSweep,
   restSweep,
   settledContacts,
@@ -44,7 +51,7 @@ import {
   snapshotRange,
 } from './pre-fold-contacts';
 import { closureClearance, sewingPath, stagedStitches, type SewingTack } from './pre-fold-sewing';
-import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
+import { returnSpans, preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import {
   crossedEdges,
   crossedMargins,
@@ -220,6 +227,9 @@ const point3 = (value: unknown): number[] | undefined =>
 let lastFit: { scene: SolverScene; world: Float32Array; body: string } | undefined;
 type FoldCrossing = ReturnType<typeof crossedEdges>[number];
 let foldHistory: FoldHistory<FoldCrossing> | undefined;
+let buttonRest:
+  | (FoldResume<FoldCrossing> & { assemblyGroups: number; world: Float64Array })
+  | undefined;
 /** The last fit's rest as a cloth form (by quiet or by the frame limit), for the page to keep with its fitting. */
 let restForm: SavedClothForm | undefined;
 /** A form kept by an earlier page: the next Play with no fit in this page starts from it, once. */
@@ -407,6 +417,7 @@ async function run(
     closures?: readonly (SewingTack & { id?: string })[];
     facingTacks?: readonly SewingTack[];
     layerTacks?: readonly SewingTack[];
+    buttonHeads?: readonly ButtonHead[];
     sewingLayers?: readonly SewingLayer[];
     ironPresses?: LayerPress[];
     pieceHolds?: Record<string, PieceHold>;
@@ -485,6 +496,7 @@ async function run(
         parsed.layerLevels ||
         parsed.ironPresses ||
         parsed.pieceHolds ||
+        parsed.buttonHeads ||
         parsed.sewingLayers
         ? JSON.stringify({
             ...parsed,
@@ -493,6 +505,7 @@ async function run(
             layerLevels: undefined,
             ironPresses: undefined,
             pieceHolds: undefined,
+            buttonHeads: undefined,
             sewingLayers: undefined,
           })
         : scene,
@@ -729,7 +742,19 @@ async function run(
   // A folded fastening is carried by the turned ply, which only
   // exists once all the authored turns have been laid out.
   const beforeCaps = pack.termCount;
-  if (parsed.sewingLayers?.some((layer) => layer.caps?.length)) {
+  const spans =
+    import.meta.env.DEV &&
+    !warm &&
+    parsed.sewingLayers?.length &&
+    thicknessMm &&
+    query.get('fitFoldContact') === 'spans'
+      ? returnSpans(pack, parsed.panels, foldLines, SELF_GAP + thicknessMm / 1000)
+      : [];
+  if (spans.length) console.info('[gpufit] return edge pairs: ' + spans.length);
+  if (
+    parsed.sewingLayers &&
+    (spans.length || parsed.sewingLayers.some((layer) => layer.caps?.length))
+  ) {
     pack = coveredCaps(
       pack,
       parsed.panels,
@@ -738,9 +763,12 @@ async function run(
       (panel) => panelThicknessMm(panel, parsed.options, thicknessMm),
       layerPressure,
       SELF_GAP,
+      SELF_GAP,
+      undefined,
+      spans,
     );
   }
-  const capCount = pack.termCount - beforeCaps;
+  let capCount = pack.termCount - beforeCaps;
   if (capCount) console.info(`[gpufit] covered fastening contacts: ${capCount}`);
   const measured = files['drape-masses.bin'];
   const eligible =
@@ -876,7 +904,10 @@ async function run(
   // A pair of layer ranges only joins distinct panels. A return fold
   // on one panel can also cross itself before the sewing targets meet.
   const returns =
-    import.meta.env.DEV && guarded && !warm && query.get('fitFoldContact') === 'single'
+    import.meta.env.DEV &&
+    guarded &&
+    !warm &&
+    ['single', 'spans'].includes(query.get('fitFoldContact') ?? '')
       ? foldLines.filter((l) => l.preFold && l.panels.length === 1 && l.angle)
       : [];
   const sewingFolds = staged ? [...stacked, ...returns] : returns;
@@ -897,6 +928,27 @@ async function run(
     !query.has('gpuframes') &&
     query.get('fitSpeed') === 'staged' &&
     query.get('fitCells') === 'parallel';
+  const openingMode = import.meta.env.DEV ? query.get('fitRelease') : null;
+  const trackOpening =
+    (openingMode === 'live' || openingMode === 'load') &&
+    ordered &&
+    measured &&
+    !parentPass &&
+    !subdivisionParent &&
+    !guarded &&
+    !warm &&
+    !restored &&
+    !parsed.pieceHolds &&
+    !allPresses.length &&
+    !speed.enabled &&
+    !parsed.layerTacks?.some((t) => t.afterOperation !== undefined) &&
+    pack.n === parsed.vertices.length;
+  const releasedFit = trackOpening
+    ? openedFastening(buttonRest, lastFit, sceneNow, onBody)
+    : undefined;
+  const releasedState = releasedFit ? buttonRest : undefined;
+  let assemblyGroups = releasedState?.assemblyGroups ?? 0;
+  buttonRest = undefined;
   const resumed: typeof candidate =
     subdivision && ordered && measured
       ? {
@@ -904,9 +956,7 @@ async function run(
           edgeContact: subdivision.edgeContact,
           groups: [],
         }
-      : trial
-        ? candidate
-        : undefined;
+      : releasedFit ?? (trial ? candidate : undefined);
   foldHistory = undefined;
   const restGroups = resumed?.groups.slice() ?? [];
   const earlySweeps = trial && speed.earlySweeps && !resumed;
@@ -921,9 +971,37 @@ async function run(
       // Rebuild every rest term from the edited pattern, in the same order
       // as the cold solve. Only the live positions go on the device later.
       releasePreFolds(pack.terms, preFoldStart, selfGap);
-      for (const group of restGroups) pack = supportCrossings(pack, group, layerPressure, SELF_GAP);
-      pack.masses.set(new Float32Array(measured!));
-      warm = subdivision ? 'sewn parent mesh' : 'small contour edit with settled folds';
+      const clothMass = new Float32Array(measured!);
+      for (const [index, group] of restGroups.entries()) {
+        // Contacts acquired after sewing used the real drape mass.
+        if (releasedFit && index === assemblyGroups) pack.masses.set(clothMass);
+        pack = supportCrossings(pack, group, layerPressure, SELF_GAP);
+      }
+      pack.masses.set(clothMass);
+      if (releasedState && parsed.buttonHeads?.length) {
+        const pose = (pack.positions as Float32Array).slice();
+        for (let i = 0; i < pack.n; i++)
+          for (let k = 0; k < 3; k++)
+            pose[4 * i + k] = releasedState.world[3 * i + k]! - pack.origin[k];
+        const start = pack.termCount;
+        pack = openedHeads(
+          pack,
+          pose,
+          parsed.panels,
+          parsed.buttonHeads,
+          parsed.closures ?? [],
+          (panel) => panelThicknessMm(panel, parsed.options, thicknessMm),
+          layerPressure,
+          SELF_GAP,
+        );
+        capCount += pack.termCount - start;
+        console.info('[gpufit] open button contacts: ' + (pack.termCount - start));
+      }
+      warm = releasedFit
+        ? 'opened fastening on settled cloth'
+        : subdivision
+          ? 'sewn parent mesh'
+          : 'small contour edit with settled folds';
     }
     pack.order = contactOrder(pack.order, pack.n);
     pack.colorRanges = [snapshotRange(pack.n), ...pack.colorRanges];
@@ -945,6 +1023,10 @@ async function run(
         ),
       }
     : SHADERS;
+  if (import.meta.env.DEV && ordered && query.get('fitCompression') === 'axial') {
+    shaders.vbd = compressionResistance(shaders.vbd);
+    console.info('[gpufit] axial compression resistance');
+  }
   if (capCount) shaders.vbd = capSupportShader(shaders.vbd);
   for (const group of restGroups) {
     if (group.every((edge) => 'side' in edge))
@@ -1113,17 +1195,24 @@ async function run(
   let sent = -1;
   if (resumed) {
     const live = (pack.positions as Float32Array).slice();
+    // Keep the solver's exact positions when the local origin is the same.
+    const pose = releasedState?.world ?? resumed.fit.world;
     for (let i = 0; i < n; i++)
-      for (let k = 0; k < 3; k++) live[4 * i + k] = resumed.fit.world[3 * i + k]! - pack.origin[k];
+      for (let k = 0; k < 3; k++) live[4 * i + k] = pose[3 * i + k]! - pack.origin[k];
     device.queue.writeBuffer(solver.positionBuffer, 0, live);
   }
   // Remove only a component already present before this contour edit.
   // Measuring the load on the edited cut would also cancel the edit itself.
-  let referenceGradient = profile ? resumed?.restGradient : undefined;
+  const resumeSweep = releasedFit ? gripSweep : restSweep;
+  let referenceGradient = profile || releasedFit ? resumed?.restGradient : undefined;
   if (referenceGradient) {
-    await solver.rememberRest(restSweep, referenceGradient);
+    await solver.rememberRest(resumeSweep, referenceGradient);
     if (session.ended) return;
-    console.info('[gpufit] resumed with the cold rest gradient');
+    console.info(
+      releasedFit
+        ? '[gpufit] opened with the previous rest gradient'
+        : '[gpufit] resumed with the cold rest gradient',
+    );
   }
   let world = await solver.readWorld();
   // `gpuframes` caps the fit for checks on a slow (software) adapter.
@@ -1185,7 +1274,7 @@ async function run(
           // A pre-folded assembly is already supported. On a flat layout
           // close the through-stitches together with their perimeter.
           preBent
-            ? []
+            ? tacks.filter((t) => t.withSeam)
             : delayed
               ? [
                   ...(parsed.facingTacks ?? []),
@@ -1195,6 +1284,7 @@ async function run(
           shoulder?.travel,
         )
       : undefined;
+  if (sewing?.together) console.info(`[gpufit] stitches travelling with seams: ${sewing.together}`);
   const carry =
     staged &&
     sewing &&
@@ -1361,7 +1451,8 @@ async function run(
       } else {
         pressed = supportCrossings(pressed, edges, layerPressure, SELF_GAP);
       }
-      if (trial) restGroups.push(edges);
+      if (trackOpening && drapeMasses) assemblyGroups++;
+      if (trial || trackOpening) restGroups.push(edges);
       console.info(`[gpufit] edge pairs: ${edges.length}`);
     }
     if (ordered) {
@@ -1390,7 +1481,7 @@ async function run(
     device.queue.writeBuffer(next.positionBuffer, 0, local);
     if (keepContactSides) next.inheritContactSides(solver);
     if (referenceGradient && !reach) {
-      await next.rememberRest(restSweep, referenceGradient);
+      await next.rememberRest(resumeSweep, referenceGradient);
       if (session.ended) return false;
     }
     solver.dispose();
@@ -1753,7 +1844,44 @@ async function run(
       `[gpufit] pleat on ${pleat.panel} at rest: seam ${m.seam} gap ${m.seamMm} mm; ${m.through} of ${m.edges} edges near the creases through the cloth, ${m.squeezed} squeezed under 90%; ${m.turn}`,
     );
   }
+  // Measure before a fastening is removed. Measuring after the click
+  // would also cancel the change in tension that should open the cloth.
+  let openingLoad: Float32Array | undefined;
+  if (
+    trackOpening &&
+    fastenings.length &&
+    openingMode === 'load' &&
+    restedBy() === ' by quiet' &&
+    selfOnAt &&
+    !drapeMasses
+  ) {
+    try {
+      openingLoad = await solver.readRestGradient();
+    } catch (reason) {
+      console.warn('[gpufit] cannot retain resting load for opening', reason);
+    }
+    if (session.ended) return;
+  }
+  const rememberButtonRest = (quiet: boolean) => {
+    if (!trackOpening || !fastenings.length) return;
+    buttonRest =
+      quiet &&
+      selfOnAt &&
+      !drapeMasses &&
+      lastFit &&
+      seamGap(world) < Number(solver.settings.selfSeamGap)
+        ? {
+            fit: lastFit,
+            world,
+            assemblyGroups,
+            groups: restGroups.slice(),
+            edgeContact: !!solver.settings.edgeContact,
+            ...(openingLoad ? { restGradient: openingLoad } : {}),
+          }
+        : undefined;
+  };
   keep(world);
+  rememberButtonRest(restedBy() === ' by quiet');
   if (
     trial &&
     selfOnAt &&
@@ -1956,6 +2084,7 @@ async function run(
         logFoldRise('at rest after a tug', world);
       }
       keep(world);
+      rememberButtonRest(!active && resting && restedBy() === ' by quiet');
       emit({
         type: 'dragFrame',
         requestId,

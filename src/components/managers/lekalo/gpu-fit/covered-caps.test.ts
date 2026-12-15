@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { coveredCaps, capSupportShader, type SewingLayer } from './covered-caps';
+import { returnSpans } from './pre-fold-hold';
+import { coveredCaps, openedHeads, capSupportShader, type SewingLayer } from './covered-caps';
 import { selfTopology } from './vendor/cloth-gpu/src/solver.js';
 import { withLayerPairs } from './vendor/cloth-gpu/src/package.js';
 import vbd from './vendor/cloth-gpu/shaders/vbd.wgsl?raw';
@@ -44,6 +45,77 @@ function mesh(sign = 1) {
 }
 
 describe('contact over a covered fastening', () => {
+  it('rests on the sewn side of an opened button, without joining the eye', () => {
+    const input = mesh(),
+      rest = input.positions.slice(),
+      live = mesh(-1).positions;
+    const head = {
+      id: anchor.id,
+      radiusM: cap.radiusM,
+      heightM: cap.heightM,
+      a: anchor.b,
+      b: { vertices: [6, 7, 8], weights: [0.25, 0.25, 0.5] },
+    };
+    const close = (closed: { id: string }[]) =>
+      openedHeads(input, live, panels, [head], closed, () => 0.6, pressure, 0.0015);
+    expect(close([anchor])).toBe(input);
+    const opened = close([]);
+    expect(opened.termCount).toBe(1);
+    expect(opened.positions).toBe(input.positions);
+    expect(input.positions).toEqual(rest);
+    expect(new Uint32Array(opened.terms).slice(0, 8)).toEqual(
+      Uint32Array.of(0, 1, 2, 6, 16, 6, 7, 8),
+    );
+    expect(new Float32Array(opened.terms)[11]).toBe(-1);
+    expect(new Float32Array(opened.terms)[13]).toBe(Math.fround(head.heightM + 0.0003));
+    for (const i of [6, 7, 8]) live[4 * i] = 1;
+    expect(close([])).toBe(input);
+  });
+  it('holds crossed edge interiors on two returns, with no fastener required', () => {
+    const line = {
+      panels: ['first'],
+      preFold: true,
+      angle: 180,
+      path: [
+        [-1, 0],
+        [1, 0],
+      ],
+      pressed: false,
+      toward: 'inside',
+      side: 1,
+      id: 'turn',
+    } as const;
+    const pack = {
+      ...mesh(),
+      uv: Float32Array.from([-1, -1, 1, -1, 0, -2, -1, 1, 1, 1, 0, 2]),
+      indices: new Uint32Array([0, 1, 2, 3, 5, 4, 1, 0, 2]),
+    };
+    pack.positions.set([-0.02, 0.02, 0.002, 0, 0.02, 0.02, 0.002, 0, 0, -0.02, 0.002, 0], 12);
+    const spans = returnSpans(pack, panels, [line, line], 0.002);
+    expect(spans).toHaveLength(2);
+    expect(spans).toContainEqual([0, 2, 3, 5]);
+    expect(spans).toContainEqual([1, 2, 4, 5]);
+    expect(returnSpans(pack, panels, [line], 0.001)).toEqual([]);
+    expect(returnSpans(pack, panels, [{ ...line, angle: 90 }], 0.002)).toEqual([]);
+    expect(returnSpans(pack, panels, [{ ...line, preFold: false }], 0.002)).toEqual([]);
+    const supported = coveredCaps(
+      pack,
+      panels,
+      [],
+      [],
+      () => undefined,
+      pressure,
+      0.0015,
+      0.0015,
+      undefined,
+      spans,
+    );
+    expect(supported.termCount).toBe(2);
+    expect(supported.incident.length).toBe(8);
+    expect([...new Uint32Array(supported.terms).slice(4, 8)]).toEqual([14, 4, 0, 2]);
+    expect(new Float32Array(supported.terms)[8]).toBe(Math.fround(0.0015));
+    expect(pack.termCount).toBe(0);
+  });
   it('leaves exposed and unfastened cloth untouched', () => {
     const pack = mesh();
     expect(coveredCaps(pack, panels, [pair], [], () => undefined, pressure, 0.0015)).toBe(pack);

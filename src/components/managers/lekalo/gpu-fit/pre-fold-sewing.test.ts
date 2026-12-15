@@ -158,6 +158,37 @@ describe('sewing a laid garment', () => {
     expect([first[1], first[21], first[41]]).toEqual([-0.125, 0, -0.125]);
     expect(plan.at(plan.frames).buffer).toEqual(values.slice(16, 59));
   });
+  it('matches a travelling stitch after packing an edge and checks both its ends', () => {
+    const terms = new ArrayBuffer(160);
+    const words = new Uint32Array(terms),
+      values = new Float32Array(terms);
+    for (const o of [0, 20]) {
+      words.set([0, 1, 3, 4, 2, 4], o);
+      values.set([0.5, 0.5, -0.5, -0.5], o + 8);
+    }
+    values.set([0.25, 0.75], 28);
+    const positions = new Float32Array(24);
+    for (const v of [3, 4]) positions[4 * v] = 0.125;
+    const pack = { terms, positions, n: 6, termCount: 2 };
+    const tack = {
+      a: { vertices: [0, 1, 2], weights: [0.5, 0.5, -Number.EPSILON] },
+      b: { vertices: [3, 4, 5], weights: [0.5, 0.5, Number.EPSILON] },
+    };
+    const travel = { ...tack, withSeam: true };
+    expect(sewingPath(pack, 0.01, [], false, [tack])).toBeUndefined();
+    const path = sewingPath(pack, 0.01, [], false, [travel])!;
+    expect(path.together).toBe(1);
+    expect(path.at(0).buffer).toEqual(Float32Array.of(-0.125, 0, 0));
+    expect(path.at(path.frames).buffer[0]).toBe(0);
+    expect(() => sewingPath(pack, 0.01, [], false, [{ ...travel, afterOperation: 1 }])).toThrow(
+      /wait/,
+    );
+    values.set([0.5, 0.5], 28);
+    expect(() => sewingPath(pack, 0.01, [], false, [travel])).toThrow(/found 2/);
+    expect(() => sewingPath({ ...pack, termCount: 0 }, 0.01, [], false, [travel])).toThrow(
+      /found 0/,
+    );
+  });
   it('only counts movable ends toward the motion budget for a seam', () => {
     const terms = new ArrayBuffer(80);
     new Uint32Array(terms).set([0, 1, 0, 0, 2, 2]);

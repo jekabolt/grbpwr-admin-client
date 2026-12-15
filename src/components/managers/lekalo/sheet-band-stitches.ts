@@ -1,3 +1,4 @@
+import type { FashionCraftAttachment } from './fashioncraft-attachment';
 import type { FashionCraftInput } from './fashioncraft-input';
 import { stationWeldMm } from './mesh-station';
 import { dist, pathOf, pointAt, project } from 'lib/grade-map/geom';
@@ -15,6 +16,7 @@ import {
 import { toPieceFraction } from './pattern-marks';
 import { seamChains } from './seam-chain';
 import type { SheetLayers } from './sheet-layers';
+import { registeredSurfaceStitches } from './sheet-surfaces';
 import { shortArc } from './sheet-band-joins';
 import { shirtStitchingContour } from './sewing';
 import type { RunEnds } from './sheet-walk';
@@ -30,24 +32,36 @@ export function crossingAt(
   seam: ShirtSeam,
   hem: readonly ShirtPoint[],
   stitches: readonly ShirtPoint[],
+  hostId?: string,
+) {
+  if (seam.zipper || seam.stitchOn !== 'sewing') return;
+  return crossingOn(junction, seamChains(seam).flat(), hem, stitches, hostId);
+}
+
+function crossingOn(
+  junction: readonly Station[],
+  sides: readonly Pick<ShirtSide, 'pieceId' | 'fitSewingSamples'>[],
+  hem: readonly ShirtPoint[],
+  stitches: readonly ShirtPoint[],
+  hostId?: string,
 ) {
   const opposite = pathOf(hem, false);
-  if (!opposite || seam.zipper || seam.stitchOn !== 'sewing') return;
-  const starts = seamChains(seam).flatMap((chain) =>
-    chain.flatMap((side) => {
-      const points = side.fitSewingSamples;
-      if (!points || points.length < 2) return [];
-      return junction.flatMap(({ strip, host, pieceId }) => {
-        if (pieceId !== side.pieceId) return [];
-        const start = near(points[0]!, host),
-          end = near(points.at(-1)!, host);
-        if (start === end) return [];
-        const path = pathOf(start ? points : [...points].reverse(), false);
-        return path ? [{ strip, path, pieceId }] : [];
-      });
-    }),
-  );
-  const first = starts[0];
+  if (!opposite) return;
+  const starts = sides.flatMap((side) => {
+    const points = side.fitSewingSamples;
+    if (!points || points.length < 2) return [];
+    return junction.flatMap(({ strip, host, pieceId }) => {
+      if (pieceId !== side.pieceId) return [];
+      const start = near(points[0]!, host),
+        end = near(points.at(-1)!, host);
+      if (start === end) return [];
+      const path = pathOf(start ? points : [...points].reverse(), false);
+      return path ? [{ strip, path, pieceId }] : [];
+    });
+  });
+  const selected = hostId === undefined ? starts : starts.filter((s) => s.pieceId === hostId);
+  if (hostId !== undefined && selected.length !== 1) return;
+  const first = selected[0];
   if (!first || starts.some((s) => !near(s.strip, first.strip))) return;
   const { strip, path, pieceId } = first;
   const { s, d } = project(opposite, strip);
@@ -76,6 +90,18 @@ export function crossingAt(
   if (surfaceStitchPoints(a, b, stations)) return { a, b, pieceId, stations };
 }
 
+// Reuse existing holes in a topstitch. A new interior vertex a
+// fraction of a stitch away from a hole can leave a sliver.
+export function followTopstitch(path: ReturnType<typeof crossingAt>, holes: readonly ShirtPoint[]) {
+  if (!path) return;
+  const onLine = holes.filter((p) => near(p, path.b.at(-1)!));
+  if (onLine.length !== 1) return;
+  const b = [...path.b.slice(0, -1), onLine[0]!];
+  const aligned = surfaceStitchPoints(path.a, b, path.stations);
+  if (!aligned || !aligned.b.every((q) => holes.some((p) => dist(p, q) <= stationWeldMm))) return;
+  return { ...path, b };
+}
+
 // Locate each requested crossing in the sewing plan. A cut-edge offset
 // or a fraction of the waistband would move it away from its notch
 // when a panel is graded, mirrored or replaced by a facing.
@@ -88,6 +114,11 @@ export function stitchTurnedBands(
   const card = f.sheetLayers?.card;
   const guides: ShirtLayerGuide[] = [];
   if (!card?.seams.some((r) => r.stitchAcross)) return guides;
+  const surfaces = registeredSurfaceStitches(f);
+  const step = (key: string) =>
+    card.operations.find((o) => o.seamKeys?.includes(key))?.operationNumber;
+  const keyOf = (value: string | { seamKey: string }) =>
+    typeof value === 'string' ? value : value.seamKey;
   function read(key?: string) {
     const row = card?.seams.find((r) => r.seam_key === key);
     if (!key || !row || row.stale || row.review || row.status !== 'confirmed' || reviewed.has(key))
@@ -113,7 +144,7 @@ export function stitchTurnedBands(
       hem &&
       edge &&
       edge.operationNumber < waist.operationNumber &&
-      new Set(row.stitchAcross).size === row.stitchAcross.length
+      new Set(row.stitchAcross.map(keyOf)).size === row.stitchAcross.length
     ) {
       const plan = pairShirtPatternSeam(f, waist, seamSpacingMm);
       const far = pairShirtPatternSeam(f, edge, seamSpacingMm);
@@ -127,15 +158,58 @@ export function stitchTurnedBands(
             ? [{ strip: strip.pointMm, host: host.pointMm, pieceId: host.pieceId }]
             : [];
         });
-        for (const key of row.stitchAcross) {
+        for (const entry of row.stitchAcross) {
+          const key = keyOf(entry);
           const seam = read(key);
-          if (!seam || seam.operationNumber >= waist.operationNumber) break;
-          const path = crossingAt(points, seam, hem, stitches);
+          let path: ReturnType<typeof crossingAt>, label: string;
+          const hosts =
+            typeof entry === 'string'
+              ? []
+              : f.pieces.filter(
+                  (p) => f.sheetLayers?.lineByPiece.get(p.pieceId) === entry.pieceLineKey,
+                );
+          if (typeof entry !== 'string' && hosts.length !== 1) break;
+          const target = hosts[0]?.pieceId;
+          if (seam) {
+            if (seam.operationNumber >= waist.operationNumber) break;
+            path = crossingAt(points, seam, hem, stitches, target);
+            label = '#' + seam.operationNumber;
+          } else {
+            // A topstitch inside the shell is a valid continuation only
+            // when it is registered, earlier and explicitly selected.
+            const source = card.seams.find((r) => r.seam_key === key);
+            const guide = f.layerGuides?.find((g) => g.id === key + '-0');
+            const prior = step(key),
+              attach = step(waist.id);
+            if (
+              !target ||
+              !source ||
+              source.kind !== 'surface' ||
+              source.stale ||
+              source.review ||
+              source.side_b.length !== 1 ||
+              reviewed.has(key) ||
+              !guide ||
+              !surfaces.has(guide.id) ||
+              prior === undefined ||
+              attach === undefined ||
+              prior >= attach
+            )
+              break;
+            const sides = [guide.a, guide.b].map((g) => ({
+              pieceId: g.pieceId,
+              fitSewingSamples: layerGuidePath(f, g),
+            }));
+            const match = surfaces.get(guide.id)!;
+            const holes = target === guide.a.pieceId ? match.a : match.b;
+            path = followTopstitch(crossingOn(points, sides, hem, stitches, target), holes);
+            label = 'step ' + prior;
+          }
           const base = path && f.pieces.find((p) => p.pieceId === path.pieceId);
           if (!path || !base) break;
           added.push({
             id: group + '-' + added.length,
-            name: 'Stitch in seam · #' + seam.operationNumber,
+            name: 'Stitch in seam · ' + label,
             afterSeamId: waist.id,
             fullSpan: true,
             stations: path.stations,
@@ -219,5 +293,32 @@ export function startsOnSeam(
         ([i, j]) =>
           (match(i, strip, a) && match(j, host, b)) || (match(j, strip, a) && match(i, host, b)),
       ),
+  );
+}
+
+// For a turn already laid along its base, both lines must run away
+// from the shared stitch in the same direction. If either side folds
+// back, keep the staged approach until its supporting seam is closed.
+export function alignedTurn(
+  mesh: Pick<FashionCraftInput, 'vertices'>,
+  row: readonly { a: FashionCraftAttachment; b: FashionCraftAttachment }[],
+) {
+  const component = (end: FashionCraftAttachment, axis: 0 | 1 | 2) =>
+    end.vertices.reduce((sum, i, j) => sum + mesh.vertices[i]!.world[axis] * end.weights[j]!, 0);
+  const axes = [0, 1, 2] as const;
+  return (
+    row.length > 1 &&
+    row.slice(1).every((next, i) => {
+      const prev = row[i]!;
+      return (
+        axes.reduce<number>(
+          (dot, axis) =>
+            dot +
+            (component(next.a, axis) - component(prev.a, axis)) *
+              (component(next.b, axis) - component(prev.b, axis)),
+          0,
+        ) > 0
+      );
+    })
   );
 }

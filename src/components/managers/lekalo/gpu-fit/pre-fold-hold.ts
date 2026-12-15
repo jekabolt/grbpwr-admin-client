@@ -1,4 +1,4 @@
-import { Vector3, Triangle } from 'three';
+import { Box3, Vector3, Triangle } from 'three';
 import { turnPoint } from './pre-fold-start';
 import { panelBands, type Band } from './stack-bands';
 import type { SceneFoldLine } from './fold-terms';
@@ -13,6 +13,85 @@ type Grip = {
   height: number;
   anchor?: Vector3;
 };
+
+// Only interiors of edges across a laid fold need a separate contact.
+// A closest point at either end belongs to the vertex-face search.
+export function returnSpans(
+  mesh: Mesh,
+  panels: readonly Panel[],
+  lines: readonly SceneFoldLine[],
+  pitch: number,
+) {
+  type Edge = { i: number; j: number; side: number; p: Vector3; d: Vector3; box: Box3 };
+  const pairs = new Map<string, [number, number, number, number]>();
+  const { indices, uv } = mesh;
+  for (const line of lines) {
+    if (!line.preFold || line.panels.length !== 1 || line.angle !== 180) continue;
+    const panel = panels.find((p) => p.id === line.panels[0]);
+    if (!panel) throw Error('missing fold layer');
+    const start = panel.vertexStart,
+      end = start + panel.vertexCount;
+    const half = (Math.PI * pitch) / 4;
+    const side = new Int8Array(panel.vertexCount);
+    const points: Vector3[] = [];
+    const bounds = new Box3(),
+      roundoff = new Vector3();
+    for (let i = start; i < end; i++) {
+      const d = sideDistance([uv[2 * i]!, uv[2 * i + 1]!], line.path, line.side);
+      side[i - start] = Math.abs(d) > half ? Math.sign(d) : 0;
+      const p = new Vector3().fromArray(mesh.positions, 4 * i);
+      bounds.expandByPoint(p);
+      roundoff.max(p).max(p.clone().negate());
+      points.push(p);
+    }
+    const reach = pitch + roundoff.length() * 2 ** -23;
+    const edges = new Map<string, Edge>();
+    for (let k = 0; k < indices.length; k += 3) {
+      if (indices[k]! < start || indices[k]! >= end) continue;
+      for (let l = 0; l < 3; l++) {
+        const a = indices[k + l]!,
+          b = indices[k + ((l + 1) % 3)]!;
+        const i = Math.min(a, b),
+          j = Math.max(a, b),
+          key = i + '/' + j;
+        const sign = side[i - start];
+        if (!sign || sign !== side[j - start] || edges.has(key)) continue;
+        const p = points[i - start]!,
+          q = points[j - start]!;
+        const box = new Box3().expandByPoint(p).expandByPoint(q);
+        edges.set(key, { i, j, side: sign, p, d: q.clone().sub(p), box });
+      }
+    }
+    const size = bounds.getSize(new Vector3()).toArray();
+    const axis = size.indexOf(Math.max(...size));
+    const at = (e: Edge) => e.box.min.getComponent(axis);
+    const list = [...edges.values()].sort((a, b) => at(a) - at(b));
+    const axisNormal = new Vector3(),
+      offset = new Vector3(),
+      cross = new Vector3();
+    const near = new Box3();
+    for (const [k, a] of list.entries()) {
+      near.copy(a.box).expandByScalar(reach);
+      for (let l = k + 1; l < list.length; l++) {
+        const b = list[l]!;
+        if (at(b) > near.max.getComponent(axis)) break;
+        if (a.side === b.side || !near.intersectsBox(b.box)) continue;
+        axisNormal.crossVectors(a.d, b.d);
+        const den = axisNormal.lengthSq();
+        if (!den) continue;
+        offset.subVectors(b.p, a.p);
+        const x = axisNormal.dot(cross.crossVectors(offset, b.d)) / den;
+        const y = axisNormal.dot(cross.crossVectors(offset, a.d)) / den;
+        if (x <= 0 || x >= 1 || y <= 0 || y >= 1) continue;
+        if (Math.abs(offset.dot(axisNormal)) > reach * Math.sqrt(den)) continue;
+        const ids: [number, number, number, number] =
+          a.i < b.i ? [a.i, a.j, b.i, b.j] : [b.i, b.j, a.i, a.j];
+        pairs.set(ids.join('/'), ids);
+      }
+    }
+  }
+  return [...pairs.values()];
+}
 
 // During sewing the free wing can pass through its support before self contact
 // starts. Limit opening across each crease until contact takes over.
