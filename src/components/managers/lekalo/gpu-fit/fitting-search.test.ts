@@ -55,6 +55,8 @@ describe('fitting contact search', () => {
   it('retains the pressed gap when rebuilding the parallel search after draping', () => {
     const parallel = parallelFittingGrid(guardedFittingGrid(orderedContacts(selfcontact)));
     const pressed = ironClearance(parallel, 321, 17);
+    const early = ironClearance(orderedContacts(selfcontact), 321, 17);
+    expect(parallelFittingGrid(guardedFittingGrid(early))).toBe(pressed);
     expect(pressed).toContain('fn grid_reserve(');
     expect(pressed).toContain('var pairIndex = 321u; pairIndex < 338u');
     expect(pressed).toContain('term.a=vec4f(clearance,find.stiffness');

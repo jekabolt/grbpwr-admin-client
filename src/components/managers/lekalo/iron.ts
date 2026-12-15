@@ -14,6 +14,7 @@ export const ironSchema = z.object({
   upper: region,
   lower: region,
   side: z.union([z.literal(1), z.literal(-1)]),
+  beforePlay: z.literal(true).optional(),
 });
 export type Iron = z.infer<typeof ironSchema>;
 export type IronRegion = Iron['upper'];
@@ -25,7 +26,12 @@ export function corners(a: ShirtPoint, b: ShirtPoint) {
 
 export function mapIron(press: Iron, map: (pieceId: string, p: ShirtPoint) => ShirtPoint): Iron {
   const transform = (r: IronRegion) => ({ ...r, points: r.points.map((p) => map(r.pieceId, p)) });
-  return { upper: transform(press.upper), lower: transform(press.lower), side: press.side };
+  return {
+    upper: transform(press.upper),
+    lower: transform(press.lower),
+    side: press.side,
+    ...(press.beforePlay && { beforePlay: press.beforePlay }),
+  };
 }
 
 function edges(r: IronRegion) {

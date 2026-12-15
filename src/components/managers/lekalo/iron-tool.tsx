@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent, type PointerEvent } from 'react';
-import { Button, Input } from 'ui';
+import { Button, CheckboxCommon, Input } from 'ui';
 import { ptsAttr } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import { fromPieceFraction, toPieceFraction, type PatternMark } from './pattern-marks';
@@ -314,6 +314,14 @@ export function useIron(
           swap
         </Button>
       </div>
+      <label className='flex items-center gap-1'>
+        <CheckboxCommon
+          name='iron-before-play'
+          checked={!!values.beforePlay}
+          onChange={(checked) => change({ ...values, beforePlay: checked || undefined })}
+        />
+        before play
+      </label>
       {error || !ready ? (
         <span role='status'>
           {error ||

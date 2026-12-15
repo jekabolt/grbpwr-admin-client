@@ -1,3 +1,4 @@
+import type { ShirtLayerGuide } from './layer-guides';
 import { dist, pathOf, pointAt } from 'lib/grade-map/geom';
 import { sameRunLen } from 'lib/seams/resolve';
 import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
@@ -119,4 +120,62 @@ export function sheetIronMarks(stacks: readonly Stack[], pieces: ReadonlyMap<str
     });
   }
   return marks;
+}
+
+// Apply only the next treatment of this exact output. A press on a
+// larger assembly cannot identify which faces were under the iron.
+function flatAfterSurface(card: Pick<LayerCard, 'seams' | 'operations'>, guideId: string) {
+  const match = card.seams.filter(
+    (r) =>
+      r.kind === 'surface' &&
+      r.status === 'confirmed' &&
+      !r.review &&
+      !r.stale &&
+      r.side_b.length === 1 &&
+      r.seam_key + '-0' === guideId,
+  );
+  if (match.length !== 1) return false;
+  const joins = card.operations.filter((op) => op.seamKeys?.includes(match[0]!.seam_key));
+  if (joins.length !== 1) return false;
+  const join = joins[0]!,
+    unit = join.outputUnitKey;
+  if (!unit || card.operations.some((s) => s !== join && s.outputUnitKey === unit)) return false;
+  const uses = card.operations
+    .filter((op) => op.operationNumber > join.operationNumber && op.inputKeys?.includes(unit))
+    .sort((a, b) => a.operationNumber - b.operationNumber);
+  const next = uses[0];
+  return (
+    !!next &&
+    next.operationNumber !== uses[1]?.operationNumber &&
+    next.inputKeys?.length === 1 &&
+    next.operationType === 'TECH_CARD_OPERATION_TYPE_PRESS' &&
+    next.pressAction === 'TECH_CARD_PRESS_ACTION_PRESS_FLAT'
+  );
+}
+
+// A registered return runs around a corner of the facing. Limit the
+// existing two-layer iron to that footprint on both pattern pieces.
+export function facingIron(card: LayerCard, guide: ShirtLayerGuide): PatternMark | undefined {
+  if (!flatAfterSurface(card, guide.id)) return;
+  const area = ({ pieceId, points }: typeof guide.a) => {
+    if (points.some((p) => p.x < 0 || p.y < 0 || p.x > 1 || p.y > 1)) return;
+    const x = points.map((p) => p.x),
+      y = points.map((p) => p.y);
+    const start = { x: Math.min(...x), y: Math.min(...y) };
+    const stop = { x: Math.max(...x), y: Math.max(...y) };
+    if (start.x >= stop.x || start.y >= stop.y) return;
+    return { pieceId, kind: 'area' as const, points: corners(start, stop) };
+  };
+  const lower = area(guide.a),
+    upper = area(guide.b);
+  if (!lower || !upper || lower.pieceId === upper.pieceId) return;
+  return {
+    id: 'press-' + guide.id,
+    pieceId: upper.pieceId,
+    mode: 'line',
+    text: 'iron',
+    guideline: true,
+    points: upper.points,
+    iron: { upper, lower, side: 1, beforePlay: true },
+  };
 }

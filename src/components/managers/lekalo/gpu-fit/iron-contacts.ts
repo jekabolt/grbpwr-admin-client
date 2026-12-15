@@ -100,6 +100,8 @@ export function ironContacts(
   panels: readonly Panel[],
   press: LayerPress,
   thicknessMm: (panel: Panel) => number | undefined,
+  // At placement, bind only plies within the contact search distance.
+  reach?: number,
 ) {
   const upper = panels.find((p) => p.id === press.upper.pieceId),
     lower = panels.find((p) => p.id === press.lower.pieceId);
@@ -188,6 +190,16 @@ export function ironContacts(
   const pairs = Array.from(contacts.values()).flatMap(({ pair, distance }) =>
     pair && distance <= (outside.get(pair.outerVertex) ?? Infinity) ? [pair] : [],
   );
+  if (press.beforePlay) {
+    if (!(reach && reach > 0 && Number.isFinite(reach))) throw Error('missing contact distance');
+    for (const { outerVertex, lowerTriangle } of pairs) {
+      const row = contacts.get(outerVertex)!;
+      if (row.distance > reach * reach) throw Error('align iron areas');
+      const [a, b, c] = lowerTriangle;
+      const normal = new Triangle(at(a), at(b), at(c)).getNormal(new Vector3());
+      if (at(outerVertex).sub(at(a)).dot(normal) * press.side < 0) throw Error('check iron side');
+    }
+  }
   if (!pairs.length) throw Error('align iron areas');
   return pairs;
 }
@@ -216,21 +228,26 @@ export function syncPressGaps(terms: ArrayBuffer, before: number, contacts: read
     const row = edges.get(words[o]!);
     if (!row) continue;
     const gap = row.get(words[o + 1]!) ?? row.get(words[o + 2]!) ?? row.get(words[o + 3]!);
-    if (gap !== undefined) values[o + 8] = gap;
+    // Closing terms use a negative gap and the reversed face normal.
+    // Preserve the sign if both halves of a fold support are present.
+    if (gap !== undefined) values[o + 8] = values[o + 8]! < 0 ? -gap : gap;
   }
 }
 
 export function ironClearance(shader: string, start: number, count: number) {
   const marker = 'let f=tris[which[k]];';
-  const i = shader.indexOf(marker);
+  // A later press can be added after a press at placement. Reuse
+  // the existing clearance variable and keep both material ranges.
+  const declaration = 'var clearance = find.gap;';
+  const existing = shader.includes(declaration);
+  const i = shader.indexOf(existing ? declaration : marker);
   if (i < 0 || !count) return shader;
   const j = shader.indexOf('terms[slot+k]=term;', i);
   if (j < 0) throw Error('missing contact slot');
   return (
     shader.slice(0, i) +
-    marker +
+    (existing ? declaration : marker + '\n            ' + declaration) +
     `
-            var clearance = find.gap;
             for (var pairIndex = ${start}u; pairIndex < ${start + count}u; pairIndex++) {
                 let pair = terms[pairIndex].ids;
                 if (pair.x == v && (any(pair.yzw == vec3u(f.x)) ||
@@ -240,7 +257,9 @@ export function ironClearance(shader: string, start: number, count: number) {
                     break;
                 }
             }` +
-    shader.slice(i + marker.length, j).replaceAll('find.gap', 'clearance') +
+    (existing
+      ? shader.slice(i + declaration.length, j)
+      : shader.slice(i + marker.length, j).replaceAll('find.gap', 'clearance')) +
     shader.slice(j)
   );
 }

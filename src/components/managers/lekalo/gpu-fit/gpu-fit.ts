@@ -31,7 +31,6 @@ import {
   travelingContactShader,
 } from './pre-fold-support';
 import {
-  excludeWaitingPanels,
   gripSweep,
   restSweep,
   settledContacts,
@@ -42,14 +41,7 @@ import {
   orderedContacts,
   snapshotRange,
 } from './pre-fold-contacts';
-import {
-  closureClearance,
-  sewingPath,
-  stagedStitches,
-  waitingPanels,
-  type SewingHolds,
-  type SewingTack,
-} from './pre-fold-sewing';
+import { closureClearance, sewingPath, stagedStitches, type SewingTack } from './pre-fold-sewing';
 import { preFoldGrips, holdPreFolds, releasePreFolds } from './pre-fold-hold';
 import {
   crossedEdges,
@@ -78,7 +70,7 @@ import {
 } from './fitting-search';
 import { denseFittingMesh } from '../fitting-mesh';
 import { fastSettling, freeFoldTips } from './fast-settling';
-import { AFTER_RELEASE, ClothSolver } from './vendor/cloth-gpu/src/solver.js';
+import { AFTER_RELEASE, DEFAULT_SETTINGS, ClothSolver } from './vendor/cloth-gpu/src/solver.js';
 import probeSystem from './vendor/cloth-gpu/shaders/probe_system.wgsl?raw';
 import reducePortable from './vendor/cloth-gpu/shaders/reduce_portable.wgsl?raw';
 import reduceSubgroup from './vendor/cloth-gpu/shaders/reduce_subgroup.wgsl?raw';
@@ -397,7 +389,7 @@ async function run(
     body?: { vertices?: number[][]; triangles?: number[][] };
     seams?: { operation?: number; pairs: [number, number][] }[];
     panels: { id: string; sourcePieceId?: string; vertexStart: number; vertexCount: number }[];
-    options?: SewingHolds & { panelFabrics?: Record<string, { preset?: string }> };
+    options?: { panelFabrics?: Record<string, { preset?: string }> };
     layerLevels?: Record<string, number>;
     closures?: readonly SewingTack[];
     facingTacks?: readonly SewingTack[];
@@ -716,6 +708,37 @@ async function run(
       : undefined;
   if (session.ended) return;
   if (shoulder) console.info('[gpufit] shoulder assembly with local armhole sweeps');
+  const allPresses = parsed.ironPresses ?? [];
+  const bindPresses = (presses: readonly LayerPress[], local: Float32Array) =>
+    presses.flatMap((press) => {
+      const index = allPresses.indexOf(press);
+      try {
+        const pairs = ironContacts(
+          { ...pack, positions: local },
+          parsed.panels,
+          press,
+          (panel) => panelThicknessMm(panel, parsed.options, thicknessMm),
+          Number(pack.settings?.selfQuery ?? DEFAULT_SETTINGS.selfQuery),
+        );
+        console.info(
+          `[gpufit] iron ${index + 1}: ${pairs.length} contacts, ${pairs[0]!.height * 1000} mm`,
+        );
+        return pairs;
+      } catch (reason) {
+        const detail = reason instanceof Error ? reason.message : 'check iron areas';
+        console.warn(`[gpufit] iron ${index + 1}: ${detail}`);
+        window.dispatchEvent(new CustomEvent('cloth-iron-warning', { detail }));
+        return [];
+      }
+    });
+  // Permanent presses come after the authored turns, before the
+  // temporary seam and fold contacts that are released at closure.
+  const earlyPressStart = pack.termCount;
+  const earlyPresses = bindPresses(
+    allPresses.filter((p) => p.beforePlay),
+    pack.positions,
+  );
+  if (earlyPresses.length) pack = holdPreFolds(pack, earlyPresses, layerPressure);
   const supportStart = pack.termCount;
   const overlaps = folds
     ? seamSupports(
@@ -738,16 +761,22 @@ async function run(
     pack = holdPreFolds(pack, grips, layerPressure);
     console.info(`[gpufit] pre-fold: holding ${grips.length} pairs until seam closure`);
   }
+  // A temporary support over the same patch must not hold it open.
+  if (earlyPresses.length) syncPressGaps(pack.terms, pack.termCount, earlyPresses);
   const preBent = foldLines.some((line) => line.preFold && line.angle > 0);
   // Only the assembly knows which separate surfaces start on the
   // intended side of one another. Keep these contacts while sewing,
   // even without a multi-panel fold or any temporary fold supports.
   const sewingLayers = parsed.sewingLayers ?? [];
   const guarded = sewingLayers.length > 0;
-  const selfGap = pack.layerPairs?.length || preBent || guarded ? SELF_GAP : 0;
+  const selfGap =
+    pack.layerPairs?.length || preBent || guarded || earlyPresses.length ? SELF_GAP : 0;
   const tacks = [...(parsed.facingTacks ?? []), ...(parsed.layerTacks ?? [])];
   const ordered =
-    guarded || preBent || ((fastenings.length > 0 || tacks.length > 0) && selfGap > 0);
+    guarded ||
+    preBent ||
+    earlyPresses.length > 0 ||
+    ((fastenings.length > 0 || tacks.length > 0) && selfGap > 0);
   if (ordered && fastenings.length) {
     const n = closureClearance(
       pack.terms,
@@ -782,11 +811,23 @@ async function run(
   if (guarded && !warm)
     console.info(`[gpufit] early layer contacts: ${sewingLayers.length} groups`);
   const trial = eligible && staged && ordered && !guarded;
+  // Independent layers already use ordered contacts from the first step.
+  // Share the broad phase and scheduling only. Keep the assembly's own
+  // travel, delayed stitches, masses and quiet test on both mesh sizes.
+  const parallelLayers =
+    import.meta.env.DEV &&
+    guarded &&
+    !warm &&
+    !restored &&
+    !parsed.pieceHolds &&
+    !query.has('gpuframes') &&
+    query.get('fitSpeed') === 'staged' &&
+    query.get('fitCells') === 'parallel';
   const resumed = trial ? candidate : undefined;
   foldHistory = undefined;
   const restGroups = resumed?.groups.slice() ?? [];
   const earlySweeps = trial && speed.earlySweeps && !resumed;
-  const localSearch = trial && speed.local;
+  const localSearch = parallelLayers || (trial && speed.local);
   const seams = (parsed.seams ?? []).flatMap(({ pairs }) => pairs);
   // step.wgsl caps the adaptive search radius at four times contact.
   // Limit it to the layer gap while already folded plies are sliding.
@@ -804,20 +845,6 @@ async function run(
     pack.order = contactOrder(pack.order, pack.n);
     pack.colorRanges = [snapshotRange(pack.n), ...pack.colorRanges];
   }
-  const delayed =
-    !resumed && parsed.layerTacks?.some((t) => t.afterOperation !== undefined)
-      ? stagedStitches(pack, parsed.seams ?? [], parsed.layerTacks)
-      : undefined;
-  const staging = delayed
-    ? waitingPanels(
-        pack,
-        parsed.panels,
-        seams,
-        [...tacks, ...(parsed.closures ?? [])],
-        parsed.options,
-        supportStart,
-      )
-    : undefined;
   const shaders = ordered
     ? {
         ...SHADERS,
@@ -834,21 +861,22 @@ async function run(
             : selfcontact,
         ),
       }
-    : staging?.exclude
-      ? { ...SHADERS }
-      : SHADERS;
+    : SHADERS;
   for (const group of restGroups) {
     if (group.every((edge) => 'side' in edge))
       shaders.selfcontact = crossingSides(shaders.selfcontact, group, seams);
   }
-  if (staging?.exclude) shaders.selfcontact = excludeWaitingPanels(shaders.selfcontact);
+  if (earlyPresses.length)
+    shaders.selfcontact = ironClearance(shaders.selfcontact, earlyPressStart, earlyPresses.length);
   if (localSearch) shaders.selfcontact = guardedFittingGrid(shaders.selfcontact);
-  const parallelGrid = !!(
-    profile &&
-    localSearch &&
-    (shoulder || resumed?.restGradient) &&
-    query.get('fitCells') === 'parallel'
-  );
+  const parallelGrid =
+    parallelLayers ||
+    !!(
+      profile &&
+      localSearch &&
+      (shoulder || resumed?.restGradient) &&
+      query.get('fitCells') === 'parallel'
+    );
   if (parallelGrid) {
     shaders.selfcontact = parallelFittingGrid(shaders.selfcontact);
     console.info('[gpufit] parallel cell ranges');
@@ -870,6 +898,10 @@ async function run(
   if (tips) shaders.vbd = tips.shader;
   const initialShaders =
     resumed && restGroups.length ? { ...shaders, vbd: settledContacts(shaders.vbd) } : shaders;
+  const delayed =
+    !resumed && parsed.layerTacks?.some((t) => t.afterOperation !== undefined)
+      ? stagedStitches(pack, parsed.seams ?? [], parsed.layerTacks)
+      : undefined;
   const surface = gripSurface(pack.indices, pack.masses, parsed.closures, {
     panels: parsed.panels,
     source: parsed.fabric?.sourcePanelVertices,
@@ -911,8 +943,6 @@ async function run(
     },
   });
 
-  for (const { offset, fixed } of staging?.blocks ?? [])
-    device.queue.writeBuffer(solver.positionBuffer, offset, fixed);
   const search = localSearch ? fittingSearch(solver.settings) : undefined;
   if (search) {
     if (resumed) solver.configure(search.settled);
@@ -1137,8 +1167,8 @@ async function run(
       `[gpufit] ${stalled ? 'supports released' : 'seams closed'}, cloth-on-cloth and the stretch limit on at frame ${frame}, ${(performance.now() - t0).toFixed(0)} ms`,
     );
   };
-  // Only bind material points after sewing and free settling. The two
-  // regions can be far apart (or facing another layer) in the initial layout.
+  // Unless requested at placement, wait for both painted regions to
+  // reach one another after sewing and free settling.
   let pressed = pack,
     nextShader = shaders.selfcontact;
   const supported = new Set<string>();
@@ -1148,22 +1178,7 @@ async function run(
   const settleLayers = async (presses?: readonly LayerPress[], reach = 0) => {
     const local = localPositions();
     let keepContactSides = !!(reach || presses);
-    const held = (presses ?? []).flatMap((press, index) => {
-      try {
-        const pairs = ironContacts({ ...pack, positions: local }, parsed.panels, press, (panel) =>
-          panelThicknessMm(panel, parsed.options, thicknessMm),
-        );
-        console.info(
-          `[gpufit] iron ${index + 1}: ${pairs.length} contacts, ${pairs[0]!.height * 1000} mm`,
-        );
-        return pairs;
-      } catch (reason) {
-        const detail = reason instanceof Error ? reason.message : 'check iron areas';
-        console.warn(`[gpufit] iron ${index + 1}: ${detail}`);
-        window.dispatchEvent(new CustomEvent('cloth-iron-warning', { detail }));
-        return [];
-      }
-    });
+    const held = bindPresses(presses ?? [], local);
     if (held.length) {
       // Keep every edge guard already in the drape. Only the original
       // vertex-face contacts use the material clearance of the press.
@@ -1299,7 +1314,7 @@ async function run(
     return true;
   };
   let drapeMasses = measured && !resumed ? new Float32Array(measured) : undefined;
-  let pending = parsed.ironPresses;
+  let pending = parsed.ironPresses?.filter((p) => !p.beforePlay);
   const checkCrossings =
     ordered && (fastenings.length > 0 || sewnLayers.some((r) => r.source === 'set' && !r.turned));
   const spent = { gpu: 0, read: 0, emit: 0, encode: 0, pause: 0, rest: 0 };
@@ -1323,7 +1338,7 @@ async function run(
   for (let frame = 1; frame <= limit && !session.ended; frame++) {
     let tick = performance.now();
     // A real pause or a pending seam watch must still yield.
-    if ((!shoulder && !queueResume) || session.paused || !solver.selfActive)
+    if ((!shoulder && !queueResume && !parallelLayers) || session.paused || !solver.selfActive)
       await waitWhilePaused();
     spent.pause += performance.now() - tick;
     if (session.ended) return;
@@ -1372,9 +1387,6 @@ async function run(
     spent.gpu += performance.now() - mark;
     mark = performance.now();
     world = await solver.readWorld();
-    staging?.follow(world, pack.origin, (offset, row) =>
-      device.queue.writeBuffer(solver.positionBuffer, offset, row),
-    );
     spent.read += performance.now() - mark;
     mark = performance.now();
     sent = frame;
@@ -1383,9 +1395,14 @@ async function run(
       if (frame <= fullAt && frame + SEND_EVERY > fullAt) beforeRim = localPositions();
       if (beforeRim && !closedRim && frame >= sewing.frames) closedRim = localPositions();
     }
-    if (!queueResume) showFrame(frame);
+    // A stage change can continue before checkRest. Publish those frames
+    // immediately. Otherwise the renderer can work during the next batch
+    // instead of blocking the read of this frame's motion counter.
+    const moving = (sewing && frame < sewing.frames) || delayed?.moving;
+    const queueFrame = queueResume || (parallelLayers && !moving && delayed?.pending === undefined);
+    if (!queueFrame) showFrame(frame);
     mark = performance.now();
-    if ((sewing && frame < sewing.frames) || delayed?.moving) continue;
+    if (moving) continue;
     if (delayed?.pending !== undefined) {
       const stage = delayed.begin(
         world,
@@ -1395,9 +1412,6 @@ async function run(
         2 * sewingContact * Number(solver.settings.relaxation) * stepsPerFrame,
       );
       if (stage) {
-        for (const { id, operation } of staging?.resume(stage.operation, device.queue, solver) ??
-          [])
-          console.info(`[gpufit] released ${id} at operation ${operation}, frame ${frame}`);
         console.info(
           `[gpufit] ${stage.count} layer stitches after operation ${stage.operation} at frame ${frame}, travel ${stage.frames}`,
         );
@@ -1406,7 +1420,7 @@ async function run(
       }
     }
     const rest = await solver.checkRest();
-    if (queueResume) {
+    if (queueFrame) {
       if (session.ended) return;
       const readTime = performance.now() - mark;
       spent.rest += readTime;

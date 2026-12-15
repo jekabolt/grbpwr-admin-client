@@ -19,6 +19,25 @@ const press: LayerPress = {
   lower: { kind: 'area', pieceId: 'a', points: corners({ x: 10, y: 10 }, { x: 30, y: 30 }) },
 };
 const thickness = ({ id }: { id: string }) => (id === 'a' ? 0.4 : 0.6);
+it('preserves the optional timing when mapping paint to and from pattern coordinates', () => {
+  const identity = (_id: string, p: { x: number; y: number }) => p;
+  const early = ironSchema.parse({ ...press, beforePlay: true });
+  expect(mapIron(early, identity).beforePlay).toBe(true);
+  expect(mapIron(press, identity)).not.toHaveProperty('beforePlay');
+  expect(ironSchema.safeParse({ ...press, beforePlay: 'true' }).success).toBe(false);
+});
+
+it('only starts pressing nearby aligned plies on the declared side', () => {
+  const early = { ...press, beforePlay: true as const };
+  expect(ironContacts(mesh, panels, early, thickness, 0.005)).toHaveLength(1);
+  expect(() => ironContacts(mesh, panels, early, thickness, 0.003)).toThrow('align iron areas');
+  expect(() => ironContacts(mesh, panels, early, thickness)).toThrow('missing contact distance');
+  expect(() => ironContacts(mesh, panels, { ...early, side: -1 }, thickness, 0.005)).toThrow(
+    'check iron side',
+  );
+  expect(ironContacts(mesh, panels, press, thickness, 0.003)).toHaveLength(1);
+});
+
 it('uses the material projection even when the lower corners are all outside the region', () => {
   const [pair] = ironContacts(mesh, panels, press, thickness);
   expect(pair).toEqual({ outerVertex: 3, lowerTriangle: [0, 1, 2], height: 0.0005 });
@@ -277,4 +296,7 @@ it('only replaces existing contact clearances within the selected pair, on both 
   expect(values[28]).toBeCloseTo(0.0005, 7);
   expect(values[48]).toBe(1);
   expect(values[68]).toBe(1);
+  values[68] = -1;
+  syncPressGaps(terms, 4, ironContacts(mesh, panels, press, thickness));
+  expect(values[68]).toBeCloseTo(-0.0005, 7);
 });
