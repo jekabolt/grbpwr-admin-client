@@ -12,7 +12,7 @@ import type { ShirtFixture, ShirtPoint, ShirtSide } from './fixture';
 import { pairSeamChain, seamChains, type ChainStation } from './seam-chain';
 import { layerGuidePath } from './layer-guides';
 import { assemblyMounts } from './sheet-units';
-import { sheetIronMarks } from './sheet-press';
+import { facingIron, sheetIronMarks } from './sheet-press';
 import { sheetStitches } from './sheet-plies';
 import type { FrontCorner } from './sheet-layers';
 import { shirtStitchingContour } from './sewing';
@@ -615,6 +615,7 @@ function placeCoveredRow(
     planes.get(id)!.index = depth;
     depth += id === c.eye || id === c.head ? 2 : 1;
   }
+  return path && path.id === c.guideId ? facingIron(sheets.card, path) : undefined;
 }
 
 // A pair of split openings can meet above a four-panel junction.
@@ -1056,7 +1057,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     planes.set(p.pieceId, { pose, w, h, index });
   }
   placeSharedFacings(joining, planes, arrangement.direct);
-  placeCoveredRow(joining, planes, arrangement.direct, links, sides);
+  const facing = placeCoveredRow(joining, planes, arrangement.direct, links, sides);
   if (separated) staggerPocketPlanes(planes, units);
   for (const ids of sides) balanceOpeningWall(joining, planes, ids);
   const pieces = fixture.pieces.map((p) => {
@@ -1080,6 +1081,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   });
   const staged = new Map(pieces.map((p) => [p.pieceId, p]));
   const irons = sheetIronMarks(stacks, staged);
+  if (facing) irons.push(facing);
   const sleeves = new Map(
     [...arrangement.mounts].flatMap(([id, m]) =>
       m.arm ? [[id, { side: m.arm, back: m.back, inner: arrangement.inner.has(id) }] as const] : [],

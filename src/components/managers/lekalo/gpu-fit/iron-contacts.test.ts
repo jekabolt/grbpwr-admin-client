@@ -38,6 +38,30 @@ it('only starts pressing nearby aligned plies on the declared side', () => {
   expect(ironContacts(mesh, panels, press, thickness, 0.003)).toHaveLength(1);
 });
 
+it('presses two covering triangles without reducing hardware height or unrelated gaps', () => {
+  const words = new Uint32Array(20 * 5);
+  const values = new Float32Array(words.buffer);
+  for (const [i, ids] of [
+    [0, 1, 2, 6, 7, 3],
+    [3, 5, 6, 8, 1, 2],
+    [6, 7, 8, 1, 2, 4],
+    [0, 1, 2, 6, 7, 3],
+    [3, 4, 5, 0, 1, 2],
+  ].entries()) {
+    words.set([...ids.slice(0, 4), 16, 6, ...ids.slice(4)], 20 * i);
+    values[20 * i + 13] = 1;
+    values[20 * i + 15] = i === 3 ? 0 : 1;
+  }
+  syncPressGaps(words.buffer, 4, ironContacts(mesh, panels, press, thickness));
+  expect([13, 33, 53, 73, 93].map((i) => values[i])).toEqual([
+    Math.fround(0.0005),
+    Math.fround(0.0005),
+    1,
+    1,
+    1,
+  ]);
+});
+
 it('uses the material projection even when the lower corners are all outside the region', () => {
   const [pair] = ironContacts(mesh, panels, press, thickness);
   expect(pair).toEqual({ outerVertex: 3, lowerTriangle: [0, 1, 2], height: 0.0005 });

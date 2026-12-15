@@ -12,6 +12,7 @@ import {
 } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/fit-package';
 import type { SolverScene } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/library-input';
 import { openSeams } from './open-seams';
+import { coveredCaps, capSupportShader, type SewingLayer } from './covered-caps';
 import { piercedChords } from './pierced-chords';
 import { matchesAssembly, shoulderStart, collarRim } from './shoulder-assembly';
 import { foldStart, type FoldHistory } from './fold-resume';
@@ -69,6 +70,13 @@ import {
   parallelFittingGrid,
 } from './fitting-search';
 import { denseFittingMesh } from '../fitting-mesh';
+import {
+  acceptsStitches,
+  captureStitches,
+  restoreStitches,
+  stitchKey,
+  type StitchState,
+} from './layer-checkpoint';
 import { fastSettling, freeFoldTips } from './fast-settling';
 import { AFTER_RELEASE, DEFAULT_SETTINGS, ClothSolver } from './vendor/cloth-gpu/src/solver.js';
 import probeSystem from './vendor/cloth-gpu/shaders/probe_system.wgsl?raw';
@@ -170,6 +178,7 @@ type Prepared = { start: string; files: Record<string, ArrayBuffer> };
  * pattern skips the module's check and pack (the page's counterpart of the engine's prep-cache).
  */
 const PACKS_KEPT = 2;
+let lastStitches: StitchState | undefined;
 const packed = new Map<string, Promise<Prepared>>();
 
 async function preparedOf(scene: string): Promise<Prepared> {
@@ -391,10 +400,10 @@ async function run(
     panels: { id: string; sourcePieceId?: string; vertexStart: number; vertexCount: number }[];
     options?: { panelFabrics?: Record<string, { preset?: string }> };
     layerLevels?: Record<string, number>;
-    closures?: readonly SewingTack[];
+    closures?: readonly (SewingTack & { id?: string })[];
     facingTacks?: readonly SewingTack[];
     layerTacks?: readonly SewingTack[];
-    sewingLayers?: readonly { a: readonly string[]; b: readonly string[] }[];
+    sewingLayers?: readonly SewingLayer[];
     ironPresses?: LayerPress[];
     pieceHolds?: Record<string, PieceHold>;
     foldLines?: SceneFoldLine[];
@@ -679,6 +688,22 @@ async function run(
       }
     }
   }
+  // A folded fastening is carried by the turned ply, which only
+  // exists once all the authored turns have been laid out.
+  const beforeCaps = pack.termCount;
+  if (parsed.sewingLayers?.some((layer) => layer.caps?.length)) {
+    pack = coveredCaps(
+      pack,
+      parsed.panels,
+      parsed.sewingLayers,
+      parsed.closures ?? [],
+      (panel) => panelThicknessMm(panel, parsed.options, thicknessMm),
+      layerPressure,
+      SELF_GAP,
+    );
+  }
+  const capCount = pack.termCount - beforeCaps;
+  if (capCount) console.info(`[gpufit] covered fastening contacts: ${capCount}`);
   const measured = files['drape-masses.bin'];
   const eligible =
     speed.enabled &&
@@ -862,6 +887,7 @@ async function run(
         ),
       }
     : SHADERS;
+  if (capCount) shaders.vbd = capSupportShader(shaders.vbd);
   for (const group of restGroups) {
     if (group.every((edge) => 'side' in edge))
       shaders.selfcontact = crossingSides(shaders.selfcontact, group, seams);
@@ -1318,12 +1344,52 @@ async function run(
   const checkCrossings =
     ordered && (fastenings.length > 0 || sewnLayers.some((r) => r.source === 'set' && !r.turned));
   const spent = { gpu: 0, read: 0, emit: 0, encode: 0, pause: 0, rest: 0 };
-  const spentLine = (frames: number) =>
-    `per frame: wall ${((performance.now() - t0) / frames).toFixed(1)} ms, gpu wait ${(spent.gpu / frames).toFixed(1)}, read back ${(spent.read / frames).toFixed(1)}, to screen ${(spent.emit / frames).toFixed(1)}, encode ${(spent.encode / frames).toFixed(1)}, pause check ${(spent.pause / frames).toFixed(1)}, rest check ${(spent.rest / frames).toFixed(1)}`;
+  const spentLine = (lastFrame: number) => {
+    const frames = lastFrame - firstFrame;
+    return `per frame: wall ${((performance.now() - t0) / frames).toFixed(1)} ms, gpu wait ${(spent.gpu / frames).toFixed(1)}, read back ${(spent.read / frames).toFixed(1)}, to screen ${(spent.emit / frames).toFixed(1)}, encode ${(spent.encode / frames).toFixed(1)}, pause check ${(spent.pause / frames).toFixed(1)}, rest check ${(spent.rest / frames).toFixed(1)}`;
+  };
   // A resumed fit has no moving stitches. Wait for the motion counter
   // before giving the frame to the renderer. The next batch can then
   // start while the page draws the last sample, also after a local edit.
   const queueResume = !!(profile && resumed && !sewing && !delayed);
+  const checkpointKey =
+    parallelLayers &&
+    query.get('fitStart') === 'checkpoint' &&
+    delayed &&
+    sewing &&
+    search &&
+    !staged &&
+    !shoulder &&
+    !resumed &&
+    !carry
+      ? await stitchKey(scene, denseFittingMesh(), device)
+      : undefined;
+  if (session.ended) return;
+  let firstFrame = 0;
+  let capturePending = !!checkpointKey;
+  if (
+    checkpointKey &&
+    delayed &&
+    sewing &&
+    acceptsStitches(
+      lastStitches,
+      checkpointKey,
+      solver,
+      sewing.frames,
+      SEND_EVERY,
+      limit,
+      stepsPerFrame,
+    )
+  ) {
+    const saved = lastStitches;
+    delayed.restoreClosed();
+    finishSewing(saved.firstContact, false);
+    device.queue.writeBuffer(solver.terms, 0, pack.terms);
+    restoreStitches(device, solver, saved, stepsPerFrame);
+    firstFrame = saved.frame;
+    capturePending = false;
+    console.info(`[gpufit] continued after layer stitches at frame ${firstFrame}`);
+  }
   const showFrame = (frame: number) => {
     const start = performance.now();
     emit({
@@ -1335,7 +1401,7 @@ async function run(
     });
     spent.emit += performance.now() - start;
   };
-  for (let frame = 1; frame <= limit && !session.ended; frame++) {
+  for (let frame = firstFrame + 1; frame <= limit && !session.ended; frame++) {
     let tick = performance.now();
     // A real pause or a pending seam watch must still yield.
     if ((!shoulder && !queueResume && !parallelLayers) || session.paused || !solver.selfActive)
@@ -1420,6 +1486,24 @@ async function run(
       }
     }
     const rest = await solver.checkRest();
+    if (capturePending && checkpointKey && selfOnAt && delayed?.pending === undefined) {
+      capturePending = false;
+      if (!relax && frame < limit) {
+        try {
+          const saved = await captureStitches(device, solver, checkpointKey, frame, selfOnAt);
+          if (session.ended) return;
+          if (saved) {
+            lastStitches = saved;
+            console.info(
+              `[gpufit] saved layer stitches at frame ${frame} (${saved.data.byteLength} bytes)`,
+            );
+          }
+        } catch (reason) {
+          if (session.ended) return;
+          console.warn('[gpufit] cannot save layer stitches', reason);
+        }
+      }
+    }
     if (queueFrame) {
       if (session.ended) return;
       const readTime = performance.now() - mark;

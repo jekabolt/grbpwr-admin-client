@@ -35,6 +35,8 @@ export class ClothSolver {
   dispose(): void;
   origin: number[];
   steps: number;
+  awake: number;
+  readonly selfBase: number;
   readonly state: 'dragging' | 'resting' | 'settling';
   readonly positionBuffer: GPUBuffer;
   readonly start: GPUBuffer;

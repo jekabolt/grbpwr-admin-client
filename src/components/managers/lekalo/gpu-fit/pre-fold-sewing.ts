@@ -34,15 +34,10 @@ function compiledTackKey({ a, b }: SewingTack) {
   return attachmentKey(terms);
 }
 
-// Preserve packed vertex order and match material points by all their
-// signed weights. A neighbouring button can share the same triangles.
-export function layerTackStages(
+export function materialAttachments(
   pack: { terms: ArrayBuffer; termCount: number },
-  seams: readonly { operation?: number; pairs: readonly (readonly [number, number])[] }[],
-  tacks: readonly SewingTack[],
+  requested: readonly SewingTack[],
 ) {
-  const requested = tacks.filter((t) => t.afterOperation !== undefined);
-  if (!requested.length) return [];
   const matches = new Map(requested.map((t) => [compiledTackKey(t), [] as number[]]));
   const words = new Uint32Array(pack.terms);
   const values = new Float32Array(pack.terms);
@@ -61,10 +56,24 @@ export function layerTackStages(
     );
     matches.get(key)?.push(t);
   }
+  return (tack: SewingTack) => matches.get(compiledTackKey(tack)) ?? [];
+}
+
+// Preserve packed vertex order and match material points by all their
+// signed weights. A neighbouring button can share the same triangles.
+export function layerTackStages(
+  pack: { terms: ArrayBuffer; termCount: number },
+  seams: readonly { operation?: number; pairs: readonly (readonly [number, number])[] }[],
+  tacks: readonly SewingTack[],
+) {
+  const requested = tacks.filter((t) => t.afterOperation !== undefined);
+  if (!requested.length) return [];
+  const slotsFor = materialAttachments(pack, requested);
+  const values = new Float32Array(pack.terms);
   const stages = new Map<number, { tack: SewingTack; term: number; stiffness: number }[]>();
   for (const tack of requested) {
     const operation = tack.afterOperation!;
-    const slots = matches.get(compiledTackKey(tack))!;
+    const slots = slotsFor(tack);
     if (slots.length !== 1)
       throw Error('Expected one matching layer stitch after operation ' + operation);
     const term = slots.pop()!;
@@ -102,6 +111,18 @@ export function stagedStitches(
     },
     get moving() {
       return !!active;
+    },
+    // At a checkpoint every staged goal has reached zero. Rebuild the
+    // final coefficients on the host as well as on the new GPU device.
+    restoreClosed() {
+      if (active || next) throw Error('Expected fresh layer stitches');
+      for (const { stitches } of groups) {
+        for (const { term, stiffness } of stitches) {
+          terms[20 * term + 12] = stiffness;
+          terms.fill(0, 20 * term + 16, 20 * term + 19);
+        }
+      }
+      next = groups.length;
     },
     begin(
       world: Float64Array,

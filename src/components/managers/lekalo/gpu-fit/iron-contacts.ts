@@ -224,6 +224,21 @@ export function syncPressGaps(terms: ArrayBuffer, before: number, contacts: read
   const values = new Float32Array(terms);
   for (let t = 0; t < before; t++) {
     const o = 20 * t;
+    // The overlap constraint over a fastening joins two triangles.
+    // Only the two pressed plies change clearance. A solid disk has
+    // no order flag and must retain its full support height.
+    if (words[o + 4] === 16 && words[o + 5] === 6 && values[o + 15] === 1) {
+      for (let i = 0; i < 3; i++) {
+        const row = edges.get(words[o + i]!);
+        if (!row) continue;
+        const gap = row.get(words[o + 3]!) ?? row.get(words[o + 6]!) ?? row.get(words[o + 7]!);
+        if (gap !== undefined) {
+          values[o + 13] = gap;
+          break;
+        }
+      }
+      continue;
+    }
     if (words[o + 4] !== 14 || !words[o + 5]) continue;
     const row = edges.get(words[o]!);
     if (!row) continue;

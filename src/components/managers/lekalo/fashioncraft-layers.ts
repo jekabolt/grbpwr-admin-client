@@ -1,3 +1,4 @@
+import { startRegisteredBridge } from './sheet-band-bridge';
 import { coveredRow, registeredCover } from './sheet-covered-row';
 import { fashionCraftAttachment } from './fashioncraft-attachment';
 import type { FashionCraftInput } from './fashioncraft-input';
@@ -52,6 +53,7 @@ export function prepareFashionCraftLayerTacks(fixture: ShirtFixture, input: Fash
   );
   const stitches = registeredSurfaceStitches(fixture);
   const cover = coveredRow(fixture, fixture.authoredFasteners ?? []);
+  const ends = new Map<string, typeof tacks>();
   const original = cover && fixture.sheetLayers?.guides?.find((g) => g.id === cover.guideId);
   for (const guide of fixture.layerGuides ?? []) {
     const requested = fixture.seams.find(({ id }) => id === guide.afterSeamId)?.operationNumber;
@@ -93,6 +95,7 @@ export function prepareFashionCraftLayerTacks(fixture: ShirtFixture, input: Fash
         ) {
           for (const stitch of row) stitch.afterOperation = undefined;
         }
+        if (guide.stageA) ends.set(guide.id, row);
         tacks.push(...row);
         continue;
       } catch {
@@ -106,6 +109,7 @@ export function prepareFashionCraftLayerTacks(fixture: ShirtFixture, input: Fash
       ),
     );
   }
+  if (ends.size) startRegisteredBridge(fixture, input, ends);
   for (const { pieceId, sourceId } of fixture.authoredLayers ?? []) {
     const source = fixture.pieces.find(({ pieceId }) => pieceId === sourceId)!;
     const layer = fixture.pieces.find((piece) => piece.pieceId === pieceId)!;

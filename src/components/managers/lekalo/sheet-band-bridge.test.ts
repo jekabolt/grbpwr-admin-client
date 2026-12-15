@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ShirtFixture } from './fixture';
-import { bridgeInPlace, bridgeRectangle } from './sheet-band-bridge';
+import type { FashionCraftInput } from './fashioncraft-input';
+import { bridgeInPlace, bridgeRectangle, startRegisteredBridge } from './sheet-band-bridge';
 
 describe('short ends of an inside insert', () => {
   const box = [
@@ -66,5 +67,98 @@ describe('short ends of an inside insert', () => {
     expect(
       bridgeInPlace(fixture(guides.map((g) => ({ ...g, afterSeamId: 'late' })))),
     ).toBeUndefined();
+  });
+});
+
+describe('starting a turned insert', () => {
+  function run(
+    edit?: (guides: ShirtFixture['layerGuides'], points: number[][]) => void,
+    omit = false,
+  ) {
+    const guides = ['one', 'two'].map((id, i) => ({
+      id,
+      name: id,
+      stations: 2,
+      fullSpan: true as const,
+      afterSeamId: 'earlier',
+      stageA: true as const,
+      a: {
+        pieceId: 'middle',
+        points: [
+          { x: i, y: 0 },
+          { x: i, y: 1 },
+        ],
+      },
+      b: {
+        pieceId: id,
+        points: [
+          { x: 0.1, y: 0 },
+          { x: 0.1, y: 1 },
+        ],
+      },
+    }));
+    const current = structuredClone(guides);
+    const f = {
+      sheetLayers: { splitBridge: { pieceId: 'middle', guides } },
+      layerGuides: current,
+      seams: [{ id: 'earlier' }],
+    } as unknown as ShirtFixture;
+    const points = [0, 0.01, 0.02, 0.03].flatMap((y) => [
+      [0, y, -0.1],
+      [0.001, y, -0.102],
+    ]);
+    edit?.(current, points);
+    const mesh = { vertices: points.map((world) => ({ world })) } as unknown as FashionCraftInput;
+    const at = (i: number) => ({ vertices: [i, i, i] as const, weights: [1, 0, 0] as const });
+    const rows = new Map(
+      guides.map(
+        ({ id }, j) =>
+          [
+            id,
+            [4 * j, 4 * j + 2].map((i) => ({ a: at(i), b: at(i + 1), afterOperation: 7 })),
+          ] as const,
+      ),
+    );
+    const stitches = [...rows.values()].flat();
+    if (omit) rows.delete('two');
+    startRegisteredBridge(f, mesh, rows);
+    return stitches.map((t) => t.afterOperation);
+  }
+  it('starts both ends together without adding stitches', () => {
+    expect(run()).toEqual([undefined, undefined, undefined, undefined]);
+  });
+  it('keeps both ends scheduled when one end was changed, omitted or displaced', () => {
+    const later = [7, 7, 7, 7];
+    expect(run(undefined, true)).toEqual(later);
+    expect(
+      run((_, p) => {
+        p[7]![2] = -0.099;
+      }),
+    ).toEqual(later);
+    expect(
+      run((_, p) => {
+        p[7]![1] = 0.02;
+      }),
+    ).toEqual(later);
+    expect(
+      run((_, p) => {
+        p[7]![0] = 0.01;
+      }),
+    ).toEqual(later);
+    expect(
+      run((g) => {
+        Object.assign(g![1]!, { holdBacking: true });
+      }),
+    ).toEqual(later);
+    expect(
+      run((g) => {
+        Object.assign(g![1]!, { stageA: undefined });
+      }),
+    ).toEqual(later);
+    expect(
+      run((g) => {
+        Object.assign(g![1]!, { afterSeamId: 'changed' });
+      }),
+    ).toEqual(later);
   });
 });

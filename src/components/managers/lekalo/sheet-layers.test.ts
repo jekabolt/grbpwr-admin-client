@@ -10,7 +10,7 @@ import { occupiedJoins } from './sheet-seams';
 import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
 import { sheetStitchIntervals, walkSheetSeams } from './sheet-walk';
 import { orientUnitJoins, registeredIntervals } from './sheet-joins';
-import { sheetIronMarks, sheetStacks } from './sheet-press';
+import { facingIron, sheetIronMarks, sheetStacks } from './sheet-press';
 import {
   cardSchema,
   hasMixedSheetFabrics,
@@ -1800,5 +1800,88 @@ describe('pattern sheet import', () => {
       expect(result.areaMm2).toBeCloseTo(60 * 31);
       expect(Math.min(...result.regions[0]!.outer.map((p) => p.x))).toBeCloseTo(30);
     }
+  });
+});
+
+describe('the iron on a registered facing', () => {
+  const join = {
+    operationNumber: 1,
+    operationType: 'sew',
+    seamKeys: ['join'],
+    outputUnitKey: 'both',
+  };
+  const press = {
+    operationNumber: 2,
+    operationType: 'TECH_CARD_OPERATION_TYPE_PRESS',
+    inputKeys: ['both'],
+    pressAction: 'TECH_CARD_PRESS_ACTION_PRESS_FLAT',
+  };
+  const row = {
+    seam_key: 'join',
+    status: 'confirmed',
+    kind: 'surface',
+    direction: 'same',
+    side_a: [],
+    side_b: [
+      {
+        piece_line_key: 'b',
+        len_mm: 100,
+        samples: [],
+        edge_hint: '',
+        notches: 0,
+        contour_sig: '',
+        range_from: 0,
+        range_to: 1,
+        perim_share: 0,
+        turn_deg: 0,
+      },
+    ],
+  };
+  const card = { ...empty, seams: [row], operations: [press, join] };
+  const guide = {
+    id: 'join-0',
+    name: 'join',
+    stations: 4,
+    a: {
+      pieceId: 'inside',
+      points: [
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+        { x: 1, y: 1 },
+      ],
+    },
+    b: {
+      pieceId: 'outside',
+      points: [
+        { x: 0.1, y: 0.2 },
+        { x: 0.4, y: 0.2 },
+        { x: 0.4, y: 0.8 },
+      ],
+    },
+  };
+  it('uses the flat press of this unit within the two sewing paths', () => {
+    const mark = facingIron(card, guide);
+    expect(mark?.iron?.upper).toEqual({
+      pieceId: 'outside',
+      kind: 'area',
+      points: [...guide.b.points, { x: 0.1, y: 0.8 }],
+    });
+    expect(mark?.iron?.lower.pieceId).toBe('inside');
+    expect(mark?.points).toEqual(mark?.iron?.upper.points);
+    expect(mark?.iron?.beforePlay).toBe(true);
+  });
+  it('leaves other treatments, ambiguous steps and stale sewing alone', () => {
+    for (const operations of [
+      [join],
+      [join, { ...press, inputKeys: ['different'] }],
+      [join, { ...press, inputKeys: ['both', 'more'] }],
+      [join, { ...press, pressAction: 'other' }],
+      [join, press, { ...press, pressAction: 'other' }],
+      [join, { ...press, pressAction: 'other' }, { ...press, operationNumber: 3 }],
+    ])
+      expect(facingIron({ ...card, operations }, guide)).toBeUndefined();
+    expect(facingIron({ ...card, seams: [{ ...row, stale: true }] }, guide)).toBeUndefined();
+    expect(facingIron(card, { ...guide, id: 'another' })).toBeUndefined();
+    expect(facingIron(card, { ...guide, b: guide.a })).toBeUndefined();
   });
 });

@@ -66,6 +66,14 @@ describe('sewing a laid garment', () => {
     }
     expect(path.pending).toBeUndefined();
     expect(words).toEqual(original);
+    const restored = stagedStitches(pack, seams, [
+      { ...exact, afterOperation: 2 },
+      { ...edge, afterOperation: 1 },
+    ])!;
+    restored.restoreClosed();
+    expect(restored.pending).toBeUndefined();
+    expect(restored.moving).toBe(false);
+    expect(words).toEqual(original);
   });
   it('allows clearance only at a fastening with two supported mesh vertices', () => {
     const terms = new ArrayBuffer(4 * 80);

@@ -1,3 +1,6 @@
+import type { FashionCraftAttachment } from './fashioncraft-attachment';
+import type { FashionCraftInput } from './fashioncraft-input';
+import { SELF_GAP } from './gpu-fit/gpu-fit-shared';
 import { dist, pathOf, project, pointInRing as inside } from 'lib/grade-map/geom';
 import { PATIMPORT } from 'lib/pattern-import/types';
 import type { ShirtFixture, ShirtPoint, ShirtSide } from './fixture';
@@ -153,4 +156,60 @@ export function bridgeInPlace(f: ShirtFixture) {
     guides.push(active);
   }
   return { ...insert, guides };
+}
+
+type EndStitch = { a: FashionCraftAttachment; b: FashionCraftAttachment; afterOperation?: number };
+
+// An insert with no other joins falls away while waiting for the
+// panels to close. When both short ends already follow the turn,
+// assemble this subunit from the start using its own stitches.
+export function startRegisteredBridge(
+  f: ShirtFixture,
+  mesh: Pick<FashionCraftInput, 'vertices'>,
+  exact: ReadonlyMap<string, readonly EndStitch[]>,
+) {
+  const insert = bridgeInPlace(f);
+  if (
+    !insert ||
+    insert.guides.length !== 2 ||
+    f.panelLayout ||
+    f.layerByPiece?.size ||
+    f.pieceHolds ||
+    f.authoredPins?.length ||
+    f.authoredLayers?.length ||
+    f.authoredHems?.size
+  )
+    return;
+  if (
+    f.layerGuides?.some(
+      (g) =>
+        !insert.guides.includes(g) &&
+        (g.a.pieceId === insert.pieceId || g.b.pieceId === insert.pieceId),
+    )
+  )
+    return;
+  const coordinate = (p: FashionCraftAttachment, axis: 0 | 1 | 2) =>
+    p.vertices.reduce((sum, i, j) => sum + p.weights[j]! * mesh.vertices[i]!.world[axis], 0);
+  const registered: EndStitch[] = [];
+  for (const guide of insert.guides) {
+    const row = exact.get(guide.id);
+    if (!guide.stageA || guide.holdBacking || !row || row.length !== guide.stations) return;
+    for (const stitch of row) {
+      const delta = (axis: 0 | 1 | 2) => coordinate(stitch.a, axis) - coordinate(stitch.b, axis);
+      // The insert is on the body side of the rear facing, one
+      // placement pitch away. The turn also shortens the inner arc.
+      const pitch = 2 * SELF_GAP;
+      if (
+        !(
+          delta(2) > 0 &&
+          delta(2) <= pitch &&
+          Math.abs(delta(0)) <= pitch &&
+          Math.abs(delta(1)) * 1000 <= PATIMPORT.snapMm
+        )
+      )
+        return;
+      registered.push(stitch);
+    }
+  }
+  for (const stitch of registered) stitch.afterOperation = undefined;
 }

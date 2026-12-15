@@ -132,7 +132,8 @@ export function buildSheet(options = {}) {
 // Packed constraints store four vertex indices first. A six-point
 // attachment places its last two indices in info.zw, past kind/count.
 export function termVertices(words, offset, reads) {
-  if (words[offset + 4] !== 15) return [...words.subarray(offset, offset + reads)];
+  if (words[offset + 4] !== 15 && words[offset + 4] !== 16)
+    return [...words.subarray(offset, offset + reads)];
   return [
     ...words.subarray(offset, offset + 4),
     ...words.subarray(offset + 6, offset + 6 + words[offset + 5] - 4),
