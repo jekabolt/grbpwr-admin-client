@@ -4364,18 +4364,27 @@ export function PiecesStep({
                         />
                       );
                     })}
-                  {/* B3: each piece's marks in the size on screen, and where an open one is open */}
+                  {/* B3: each piece's marks in the size on screen, and the places where it waits
+                      for the operator. «Waits» and «where» come from what the panel's list and its
+                      place window use (waitsForOperator, rowPlace), not an own test: a leak has no
+                      outline (outer is empty) but has its mouth; a held outline has its corners. */}
                   {families.map((f) => {
                     const c = f.candidates.find((x) => x.rank === rank);
-                    if (!c || c.outer.length < 3) return null;
+                    if (!c) return null;
+                    const places = waitsForOperator(c, f) ? rowPlace(c).places : [];
+                    if (c.outer.length < 3 && !places.length) return null;
                     return (
                       <g key={`fm${f.seed}`}>
-                        <FlatMarksLayer
-                          marks={flatMarks(f.seed, c, api.flatSemantics)}
-                          outer={c.outer}
-                          unit={unit}
-                        />
-                        {c.outcome === 'leak' && c.leakAt && <FlatGap at={c.leakAt} unit={unit} />}
+                        {c.outer.length >= 3 && (
+                          <FlatMarksLayer
+                            marks={flatMarks(f.seed, c, api.flatSemantics)}
+                            outer={c.outer}
+                            unit={unit}
+                          />
+                        )}
+                        {places.map((at, i) => (
+                          <FlatGap key={i} at={at} unit={unit} />
+                        ))}
                       </g>
                     );
                   })}

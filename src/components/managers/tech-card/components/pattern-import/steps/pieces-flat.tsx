@@ -149,7 +149,7 @@ export function FlatGap({ at, unit }: { at: PtMm; unit: number }) {
       pointerEvents='none'
       data-testid='flat-gap'
     >
-      <title>the outline is open here</title>
+      <title>this size waits for you here</title>
     </circle>
   );
 }
