@@ -28,16 +28,42 @@ const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.s
 const ROUND_OFF_M = 1e-12;
 const MAX_EDIT_M = 0.0011;
 
+// Only an explicit release of a normally closed fastening has a closed
+// stage. An initially open design or a global unbutton command does not.
+export function beforeRelease<T extends { id: string }>(
+  buttons: readonly { id: string; initiallyOpen?: boolean }[],
+  joints: readonly T[],
+  active: readonly T[],
+  exceptions: readonly string[] | undefined,
+): readonly T[] | undefined {
+  if (!exceptions || exceptions.length !== 1 || !active.length) return;
+  const id = exceptions[0];
+  const button = buttons.find((item) => item.id === id);
+  if (!button || button.initiallyOpen || active.some((joint) => joint.id === id)) return;
+  const ids = new Set(active.map((joint) => joint.id));
+  const before = joints.filter((joint) => joint.id === id || ids.has(joint.id));
+  if (
+    before.length !== active.length + 1 ||
+    new Set(before.map((j) => j.id)).size !== before.length ||
+    !same(
+      before.filter((j) => j.id !== id),
+      active,
+    )
+  )
+    return;
+  return before;
+}
+
 // A button click removes a constraint on cloth already at rest. Reuse
 // that pose only when exactly one identifiable closure disappeared. Every
 // other input, including the layout, mesh, seam pairs and material, must
 // be identical. A repeated Play or a re-fastening starts a fresh solve.
-export function openedFastening<T extends Crossing>(
-  accepted: FoldResume<T> | undefined,
+export function openedFastening<T extends FoldResume<Crossing>>(
+  accepted: T | undefined,
   latest: Fit | undefined,
   next: SolverScene,
   body: string,
-): FoldResume<T> | undefined {
+): T | undefined {
   if (
     !accepted ||
     accepted.fit !== latest ||

@@ -4,7 +4,8 @@ import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
 import { seamChains } from './seam-chain';
 import { sheetStitchIntervals } from './sheet-walk';
 import { foldedPly } from './sheet-fold-plies';
-import { savedShirtPatternSeam } from './fashioncraft-pattern-seams';
+import { sharedFacingGrid } from './sheet-band-stitches';
+import { pairShirtPatternSeam, savedShirtPatternSeam } from './fashioncraft-pattern-seams';
 import { seamForNotchReview, shirtConstructionFeatures } from './sewing';
 import { pairSewingPaths, sewingNotchDistances } from './pair-sewing-paths';
 import { PATIMPORT } from 'lib/pattern-import/types';
@@ -12,12 +13,16 @@ import { seamSpacingMm } from './folded-seam';
 
 // Keep optional registration off the editable seam. Edits replace the
 // seam or its marks, and must never inherit an old plan for that id.
-export function sheetNotchPlans(fixture: ShirtFixture) {
+export function sheetNotchPlans(
+  fixture: ShirtFixture,
+  returns: ReadonlyMap<ShirtSeam, ShirtSeam> = new Map(),
+) {
   type Marks = NonNullable<ReturnType<typeof shirtConstructionFeatures>>['notches'];
   const plans = new Map<
     string,
     {
       seam: ShirtSeam;
+      waist?: ShirtSeam;
       a: Marks;
       b: Marks;
       tail?: { side: ShirtSide; marks: Marks };
@@ -134,6 +139,25 @@ export function sheetNotchPlans(fixture: ShirtFixture) {
     if (pattern.status === 'matched' && pattern.interpolated)
       plans.set(seam.id, { seam, a, b, plan: { spacingMm: seamSpacingMm, pattern } });
   }
+  for (const [cover, waist] of returns) {
+    const path = cover.sideA.fitSewingSamples;
+    if (!path || !seamChains(waist).flat().includes(cover.sideB) || plans.has(waist.id)) continue;
+    const a = shirtConstructionFeatures(fixture, cover.sideA.pieceId)?.notches;
+    const b = shirtConstructionFeatures(fixture, cover.sideB.pieceId)?.notches;
+    if (!a || !b) continue;
+    const facing = pairShirtPatternSeam(fixture, cover, seamSpacingMm);
+    const belt = pairShirtPatternSeam(fixture, waist, seamSpacingMm);
+    if (facing.status !== 'matched' || belt.status !== 'matched') continue;
+    const pattern = sharedFacingGrid(path, facing, belt);
+    if (pattern)
+      plans.set(cover.id, {
+        seam: cover,
+        waist,
+        a,
+        b,
+        plan: { spacingMm: seamSpacingMm, pattern },
+      });
+  }
   return plans;
 }
 
@@ -224,6 +248,30 @@ export function sheetStitches(fixture: ShirtFixture, active: readonly ShirtSeam[
       }),
     );
   }
+  function sameWaist(source: ShirtSeam) {
+    const choices = active.filter((s) => s.id === source.id);
+    const seam = choices[0];
+    if (
+      choices.length !== 1 ||
+      !seam ||
+      !live.has(source.id) ||
+      seam.direction !== source.direction ||
+      seam.stitchOn !== 'sewing' ||
+      !seam.proportional ||
+      seam.notchSections ||
+      seam.zipper ||
+      seam.notchPlan ||
+      seam.sectionEase ||
+      seam.plannedRatio !== undefined ||
+      seam.equalLength
+    )
+      return false;
+    const original = seamChains(source);
+    return seamChains(seam).every(
+      (chain, i) =>
+        chain.length === original[i]!.length && chain.every((side, j) => side === original[i]![j]),
+    );
+  }
   return active.flatMap((join) => {
     if (
       live.has(join.id) &&
@@ -246,7 +294,7 @@ export function sheetStitches(fixture: ShirtFixture, active: readonly ShirtSeam[
     const registered = fixture.sheetLayers?.notchPlans?.get(join.id);
     if (
       registered &&
-      live.has(join.id) &&
+      (registered.waist ? sameWaist(registered.waist) : live.has(join.id)) &&
       registered.seam.sideA === join.sideA &&
       registered.seam.sideB === join.sideB &&
       registered.seam.direction === join.direction &&

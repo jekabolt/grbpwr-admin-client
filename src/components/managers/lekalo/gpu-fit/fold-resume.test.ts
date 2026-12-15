@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fitPackageMeshCheck } from 'components/managers/lekalo/vendor/lib/cloth/garment-edit/fit-package';
-import { canResumeFolds, foldStart, openedFastening } from './fold-resume';
+import { beforeRelease, canResumeFolds, foldStart, openedFastening } from './fold-resume';
 
 function state() {
   const scene = {
@@ -50,6 +50,29 @@ function state() {
   const permitted = () => canResumeFolds(previous, latest, next, fitPackageMeshCheck(scene, next));
   return { scene, latest, previous, next, permitted };
 }
+
+describe('replaying a saved release', () => {
+  const joints = ['one', 'two', 'three', 'other'].map((id, a) => ({ id, a }));
+  const buttons = joints.map(({ id }) => ({ id, initiallyOpen: id === 'other' }));
+  const active = [joints[0]!, joints[2]!];
+  it('uses the exact mesh anchors in assembly order and leaves unrelated openings alone', () => {
+    const before = beforeRelease(buttons, joints, active, ['two']);
+    expect(before).toEqual(joints.slice(0, 3));
+    expect(before?.[1]).toBe(joints[1]);
+    expect(active).toHaveLength(2);
+  });
+  it('never invents a closed stage from an initial state, a global switch or an ambiguous edit', () => {
+    for (const ids of [undefined, [], ['other'], ['missing'], ['one'], ['two', 'other']])
+      expect(beforeRelease(buttons, joints, active, ids)).toBeUndefined();
+    expect(beforeRelease(buttons, joints, [], ['two'])).toBeUndefined();
+    expect(beforeRelease(buttons, active, active, ['two'])).toBeUndefined();
+    expect(beforeRelease(buttons, [...joints, joints[1]!], active, ['two'])).toBeUndefined();
+    expect(beforeRelease(buttons, joints, active.slice().reverse(), ['two'])).toBeUndefined();
+    expect(
+      beforeRelease(buttons, joints, [{ id: 'one', a: 12 }, active[1]!], ['two']),
+    ).toBeUndefined();
+  });
+});
 
 describe('releasing a fastening on settled cloth', () => {
   function joined() {

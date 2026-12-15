@@ -227,9 +227,8 @@ const point3 = (value: unknown): number[] | undefined =>
 let lastFit: { scene: SolverScene; world: Float32Array; body: string } | undefined;
 type FoldCrossing = ReturnType<typeof crossedEdges>[number];
 let foldHistory: FoldHistory<FoldCrossing> | undefined;
-let buttonRest:
-  | (FoldResume<FoldCrossing> & { assemblyGroups: number; world: Float64Array })
-  | undefined;
+type ButtonRest = FoldResume<FoldCrossing> & { assemblyGroups: number; world: Float64Array };
+let buttonRest: ButtonRest | undefined;
 /** The last fit's rest as a cloth form (by quiet or by the frame limit), for the page to keep with its fitting. */
 let restForm: SavedClothForm | undefined;
 /** A form kept by an earlier page: the next Play with no fit in this page starts from it, once. */
@@ -397,12 +396,16 @@ async function run(
   scene: string,
   emit: (record: object | string) => void,
   parentPass?: (step: number, world: Float64Array, gap: number) => void,
-): Promise<{ world: Float64Array; edgeContact: boolean } | undefined> {
+  beforeOpening = false,
+): Promise<
+  { world: Float64Array; edgeContact: boolean; rest?: ButtonRest; frames?: number } | undefined
+> {
   if (!navigator.gpu) throw new Error('WebGPU is not available in this browser.');
   const {
     originalGripAreaM2,
     originalGripPeak: _legacyPeak,
     subdivisionParent,
+    priorClosures,
     ...parsed
   } = JSON.parse(scene) as {
     originalGripAreaM2?: readonly number[];
@@ -417,6 +420,7 @@ async function run(
     closures?: readonly (SewingTack & { id?: string })[];
     facingTacks?: readonly SewingTack[];
     layerTacks?: readonly SewingTack[];
+    priorClosures?: readonly (SewingTack & { id: string })[];
     buttonHeads?: readonly ButtonHead[];
     sewingLayers?: readonly SewingLayer[];
     ironPresses?: LayerPress[];
@@ -886,6 +890,61 @@ async function run(
   for (let t = 0; t < words.length / 20; t++)
     if (words[20 * t + 4]! >= 10 && words[20 * t + 4]! <= 13) words[20 * t + 5] = 0;
 
+  const openingMode = import.meta.env.DEV ? query.get('fitRelease') : null;
+  const trackOpening =
+    (openingMode === 'live' || openingMode === 'load' || openingMode === 'replay') &&
+    ordered &&
+    measured &&
+    !parentPass &&
+    !subdivisionParent &&
+    !guarded &&
+    !warm &&
+    !restored &&
+    !parsed.pieceHolds &&
+    !allPresses.length &&
+    !speed.enabled &&
+    !parsed.layerTacks?.some((t) => t.afterOperation !== undefined) &&
+    pack.n === parsed.vertices.length;
+  let releasedFit =
+    trackOpening && !beforeOpening
+      ? openedFastening(buttonRest, lastFit, sceneNow, onBody)
+      : undefined;
+  // A saved unfastening has no live pose. First sew the unchanged cut
+  // with its original joint, then replay the same release as a click.
+  // This pass never publishes a draggable rest or installs a temporary fit.
+  let started = false;
+  if (
+    trackOpening &&
+    priorClosures &&
+    !releasedFit &&
+    !beforeOpening &&
+    parsed.buttonHeads?.length &&
+    preBent &&
+    !query.has('gpuframes')
+  ) {
+    emit(start);
+    started = true;
+    const prior = await run(
+      id,
+      session,
+      JSON.stringify({
+        ...parsed,
+        originalGripAreaM2,
+        closures: priorClosures,
+      }),
+      emit,
+      undefined,
+      true,
+    );
+    if (session.ended) return;
+    previousSteps = prior?.frames ?? 0;
+    if (prior?.rest) {
+      releasedFit = openedFastening(prior.rest, prior.rest.fit, sceneNow, onBody);
+    }
+    if (releasedFit) console.info('[gpufit] replaying saved release after sewing');
+    else console.warn('[gpufit] no quiet fastening pose, sewing the open pattern');
+  }
+
   const baked = earlyField ?? (await prepareField());
   if (session.ended || !baked) return;
   const { device, field } = baked;
@@ -928,26 +987,7 @@ async function run(
     !query.has('gpuframes') &&
     query.get('fitSpeed') === 'staged' &&
     query.get('fitCells') === 'parallel';
-  const openingMode = import.meta.env.DEV ? query.get('fitRelease') : null;
-  const trackOpening =
-    (openingMode === 'live' || openingMode === 'load') &&
-    ordered &&
-    measured &&
-    !parentPass &&
-    !subdivisionParent &&
-    !guarded &&
-    !warm &&
-    !restored &&
-    !parsed.pieceHolds &&
-    !allPresses.length &&
-    !speed.enabled &&
-    !parsed.layerTacks?.some((t) => t.afterOperation !== undefined) &&
-    pack.n === parsed.vertices.length;
-  const releasedFit = trackOpening
-    ? openedFastening(buttonRest, lastFit, sceneNow, onBody)
-    : undefined;
-  const releasedState = releasedFit ? buttonRest : undefined;
-  let assemblyGroups = releasedState?.assemblyGroups ?? 0;
+  let assemblyGroups = releasedFit?.assemblyGroups ?? 0;
   buttonRest = undefined;
   const resumed: typeof candidate =
     subdivision && ordered && measured
@@ -966,6 +1006,7 @@ async function run(
   // Limit it to the layer gap while already folded plies are sliding.
   // With relaxation below half, opposite moves cannot span that gap.
   const sewingContact = ordered ? Math.min(CONTACT, selfGap / 4) : CONTACT;
+  let resumePose: Float32Array<ArrayBuffer> | undefined;
   if (ordered) {
     if (resumed) {
       // Rebuild every rest term from the edited pattern, in the same order
@@ -978,15 +1019,17 @@ async function run(
         pack = supportCrossings(pack, group, layerPressure, SELF_GAP);
       }
       pack.masses.set(clothMass);
-      if (releasedState && parsed.buttonHeads?.length) {
-        const pose = (pack.positions as Float32Array).slice();
-        for (let i = 0; i < pack.n; i++)
-          for (let k = 0; k < 3; k++)
-            pose[4 * i + k] = releasedState.world[3 * i + k]! - pack.origin[k];
+      // Material coordinates stay in the pack. The head and the first
+      // solver step must see the same local pose, including any last grip.
+      resumePose = (pack.positions as Float32Array).slice();
+      const pose = releasedFit?.world ?? resumed.fit.world;
+      for (let i = 0; i < pack.n; i++)
+        for (let k = 0; k < 3; k++) resumePose[4 * i + k] = pose[3 * i + k]! - pack.origin[k];
+      if (releasedFit && parsed.buttonHeads?.length) {
         const start = pack.termCount;
         pack = openedHeads(
           pack,
-          pose,
+          resumePose,
           parsed.panels,
           parsed.buttonHeads,
           parsed.closures ?? [],
@@ -1189,18 +1232,11 @@ async function run(
   if (parentPass) console.info(`[gpufit] sewing on ${n} parent vertices`);
   else console.info(`[gpufit] ${n} cloth vertices on the GPU, ${pack.termCount} terms`);
   if (warm) console.info(`[gpufit] warm start: ${warm}`);
-  if (!subdivisionParent) emit(start);
+  if (!subdivisionParent && !beforeOpening && !started) emit(start);
   const t0 = performance.now();
-  const fitStart = subdivisionParent ? preparedAt : t0;
+  const fitStart = subdivisionParent || started ? preparedAt : t0;
   let sent = -1;
-  if (resumed) {
-    const live = (pack.positions as Float32Array).slice();
-    // Keep the solver's exact positions when the local origin is the same.
-    const pose = releasedState?.world ?? resumed.fit.world;
-    for (let i = 0; i < n; i++)
-      for (let k = 0; k < 3; k++) live[4 * i + k] = pose[3 * i + k]! - pack.origin[k];
-    device.queue.writeBuffer(solver.positionBuffer, 0, live);
-  }
+  if (resumePose) device.queue.writeBuffer(solver.positionBuffer, 0, resumePose);
   // Remove only a component already present before this contour edit.
   // Measuring the load on the edited cut would also cancel the edit itself.
   const resumeSweep = releasedFit ? gripSweep : restSweep;
@@ -1850,7 +1886,7 @@ async function run(
   if (
     trackOpening &&
     fastenings.length &&
-    openingMode === 'load' &&
+    (openingMode === 'load' || openingMode === 'replay') &&
     restedBy() === ' by quiet' &&
     selfOnAt &&
     !drapeMasses
@@ -1862,23 +1898,34 @@ async function run(
     }
     if (session.ended) return;
   }
+  const openingRest = (fit: typeof lastFit, quiet: boolean): ButtonRest | undefined =>
+    trackOpening &&
+    fastenings.length &&
+    quiet &&
+    selfOnAt &&
+    !drapeMasses &&
+    fit &&
+    seamGap(world) < Number(solver.settings.selfSeamGap)
+      ? {
+          fit,
+          world,
+          assemblyGroups,
+          groups: restGroups.slice(),
+          edgeContact: !!solver.settings.edgeContact,
+          ...(openingLoad ? { restGradient: openingLoad } : {}),
+        }
+      : undefined;
+  if (beforeOpening) {
+    const fit = { scene: sceneNow, body: onBody, world: Float32Array.from(world) };
+    const rest = openingRest(fit, restedBy() === ' by quiet');
+    const edgeContact = !!solver.settings.edgeContact;
+    solver.dispose();
+    device.destroy();
+    session.device = undefined;
+    return { world, edgeContact, frames: sent + 1, rest };
+  }
   const rememberButtonRest = (quiet: boolean) => {
-    if (!trackOpening || !fastenings.length) return;
-    buttonRest =
-      quiet &&
-      selfOnAt &&
-      !drapeMasses &&
-      lastFit &&
-      seamGap(world) < Number(solver.settings.selfSeamGap)
-        ? {
-            fit: lastFit,
-            world,
-            assemblyGroups,
-            groups: restGroups.slice(),
-            edgeContact: !!solver.settings.edgeContact,
-            ...(openingLoad ? { restGradient: openingLoad } : {}),
-          }
-        : undefined;
+    buttonRest = openingRest(lastFit, quiet);
   };
   keep(world);
   rememberButtonRest(restedBy() === ' by quiet');

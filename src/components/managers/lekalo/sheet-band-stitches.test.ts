@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import type { ShirtFixture, ShirtPoint, ShirtSeam, ShirtSide } from './fixture';
+import { pairSewingPaths } from './pair-sewing-paths';
 import {
+  sharedFacingGrid,
   alignedTurn,
   coverAcrossFacing,
   crossingAt,
@@ -179,4 +181,42 @@ it('starts a turn with its support only when every pair of segments runs in the 
   expect(alignedTurn(mesh, [start])).toBe(false);
   expect(alignedTurn(mesh, [start, middle, { ...last, b: start.b }])).toBe(false);
   expect(alignedTurn(mesh, [start, middle, { ...last, a: middle.a }])).toBe(false);
+});
+
+it('reuses facing holes on the same line in either traversal, keeping the curved cover length', () => {
+  const panel = (pieceId: string, sewingPath: ShirtPoint[]) => ({
+    pieceId,
+    cutStations: sewingPath,
+    sewingPath,
+  });
+  const piece = (id: string, length: number) => panel(id, [pt(0, 0), pt(length, 0)]);
+  const curve = [pt(2, 0), pt(2, 9), pt(18, 9)];
+  const facing = piece('facing', 25);
+  const cover = pairSewingPaths({ a: { spans: [panel('cover', curve)] }, b: { spans: [facing] } });
+  if (cover.status !== 'matched') throw Error('cover');
+  for (const reverse of [false, true]) {
+    const join = pairSewingPaths({
+      a: { spans: [piece('band', 53)] },
+      b: { spans: [facing, piece('side', 28)] },
+      direction: reverse ? 'reversed' : 'same',
+    });
+    if (join.status !== 'matched') throw Error('join');
+    const before = JSON.stringify(join);
+    const plan = sharedFacingGrid(reverse ? [...curve].reverse() : curve, cover, join)!;
+    const holes = join.pairs.filter((p) => p.b.pieceId === 'facing').map((p) => p.b.pointMm);
+    if (reverse) holes.reverse();
+    expect(plan.pairs.map((p) => p.b.pointMm)).toEqual(holes);
+    expect(plan.pairs[1]!.a.pointMm.x).toBeCloseTo(2 + holes[1]!.x - 9);
+    expect(plan.pairs[1]!.a.arcMm).toBeCloseTo(holes[1]!.x);
+    expect(plan.pairs[1]!.b.spanArcMm).toBeCloseTo(holes[1]!.x);
+    expect(plan.chainMetrics.lengthsM).toEqual(cover.chainMetrics.lengthsM);
+    expect(plan.chainMetrics.weightsM.reduce((a, b) => a + b)).toBeCloseTo(0.025, 9);
+    expect(cover.pairs[1]!.b.arcMm).toEqual(12.5);
+    expect(JSON.stringify(join)).toEqual(before);
+    expect(sharedFacingGrid(curve.slice(1), cover, join)).toBeUndefined();
+    const repeated = join.pairs.find((p) => p.b.pieceId === 'facing')!;
+    expect(
+      sharedFacingGrid(curve, cover, { ...join, pairs: [...join.pairs, repeated] }),
+    ).toBeUndefined();
+  }
 });

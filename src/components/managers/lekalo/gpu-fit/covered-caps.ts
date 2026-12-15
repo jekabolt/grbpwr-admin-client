@@ -8,6 +8,8 @@ type Cap = {
   id: string;
   radiusM: number;
   heightM: number;
+  /** A loose head sits on its sewn panel, not at the centre of an eye. */
+  seatThicknessMm?: number;
   above?: readonly string[];
   folded?: boolean;
   /** Matching material point on the turned button ply, in pattern metres. */
@@ -55,7 +57,10 @@ export function openedHeads<T extends Pack>(
       eye = panelOf(b);
     if (!sewn || !eye) throw Error('Missing button or eye panel for ' + id);
     if (sewn === eye) continue;
-    layers.push({ a: [sewn.id], b: [eye.id], caps: [{ id, radiusM, heightM }] });
+    const seatThicknessMm = thicknessMm(sewn);
+    if (!(seatThicknessMm && seatThicknessMm > 0 && Number.isFinite(seatThicknessMm)))
+      throw Error('Missing thickness for ' + sewn.id);
+    layers.push({ a: [sewn.id], b: [eye.id], caps: [{ id, radiusM, heightM, seatThicknessMm }] });
     seats.push({ id, b: a });
   }
   if (!layers.length) return pack;
@@ -145,6 +150,9 @@ export function coveredCaps<T extends Pack>(
         throw Error('Missing thickness for ' + cover.id);
       if (!(cap.radiusM > 0 && cap.heightM > 0 && Number.isFinite(cap.heightM + cap.radiusM)))
         throw Error('Missing head radius or height for ' + cap.id);
+      // Distances are measured between the two mid-surfaces. The fabric
+      // between them can compress on both sides of the rigid head.
+      const clothGap = (cloth + (cap.seatThicknessMm ?? 0)) / 2000;
       const seat = faces(eye),
         outside = faces(cover);
       const base = seat.find((f) => vertices.every((i) => f.ids.includes(i)));
@@ -313,8 +321,8 @@ export function coveredCaps<T extends Pack>(
             side,
             face,
             radius: cap.radiusM,
-            gap: cap.heightM + cloth / 2000 + level * gap,
-            margin: cloth / 2000 + level * gap,
+            gap: cap.heightM + clothGap + level * gap,
+            margin: clothGap + level * gap,
           });
         for (const under of previous)
           for (const face of touched) {

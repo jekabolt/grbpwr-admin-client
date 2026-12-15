@@ -57,7 +57,16 @@ describe('contact over a covered fastening', () => {
       b: { vertices: [6, 7, 8], weights: [0.25, 0.25, 0.5] },
     };
     const close = (closed: { id: string }[]) =>
-      openedHeads(input, live, panels, [head], closed, () => 0.6, pressure, 0.0015);
+      openedHeads(
+        input,
+        live,
+        panels,
+        [head],
+        closed,
+        (p) => (p === panels[0] ? 0.4 : 0.6),
+        pressure,
+        0.0015,
+      );
     expect(close([anchor])).toBe(input);
     const opened = close([]);
     expect(opened.termCount).toBe(1);
@@ -67,7 +76,21 @@ describe('contact over a covered fastening', () => {
       Uint32Array.of(0, 1, 2, 6, 16, 6, 7, 8),
     );
     expect(new Float32Array(opened.terms)[11]).toBe(-1);
-    expect(new Float32Array(opened.terms)[13]).toBe(Math.fround(head.heightM + 0.0003));
+    const terms = new Float32Array(opened.terms);
+    expect(terms[13]).toBe(Math.fround(head.heightM + 0.0005));
+    expect(terms[16]).toBe(Math.fround(0.0005));
+    expect(() =>
+      openedHeads(
+        input,
+        live,
+        panels,
+        [head],
+        [],
+        (p) => (p === panels[0] ? undefined : 0.6),
+        pressure,
+        0.0015,
+      ),
+    ).toThrow('Missing thickness for first');
     for (const i of [6, 7, 8]) live[4 * i] = 1;
     expect(close([])).toBe(input);
   });

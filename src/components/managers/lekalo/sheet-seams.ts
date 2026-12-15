@@ -373,6 +373,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     skipped,
     edgePortion,
   );
+  const covers = new Map<ShirtSeam, ShirtSeam>();
   // A facing can replace the last part of the shell in a compound
   // seam. Catch that free part only at the specified earlier guide.
   // Keep the actual, possibly curved, edge and its original length.
@@ -394,7 +395,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       !held.has(waist.id) &&
       !closed.some((s) => s.id === id) &&
       coverAcrossFacing(fixture, waist, guide, partial, edgePortion);
-    if (!match) {
+    if (!match || !waist) {
       skipped.push(id);
       continue;
     }
@@ -407,6 +408,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       proportional: true,
       ...match,
     });
+    covers.set(closed.at(-1)!, waist);
   }
   const assembled = {
     ...fixture,
@@ -438,7 +440,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     seams: assembled.seams,
     sheetLayers: {
       ...sheets,
-      notchPlans: sheetNotchPlans(assembled),
+      notchPlans: sheetNotchPlans(assembled, covers),
       guides,
       turnStitches,
       splitBridge,

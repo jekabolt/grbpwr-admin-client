@@ -322,3 +322,71 @@ export function alignedTurn(
     })
   );
 }
+
+// The new cover and the waistband meet on the same facing. Splitting
+// that short run independently makes adjacent holes on one layer and
+// propagates the tiny interval to every other layer on subdivision.
+// Reuse the holes in material order, preserving both original curves.
+export function sharedFacingGrid(
+  path: readonly ShirtPoint[],
+  covering: NonNullable<ShirtSeam['notchPlan']>['pattern'],
+  joining: NonNullable<ShirtSeam['notchPlan']>['pattern'],
+) {
+  const { pairs, chainMetrics } = covering;
+  const [a, b] = chainMetrics.lengthsM.map((m) => m * 1000) as [number, number];
+  if (
+    path.length < 2 ||
+    pairs.length < 3 ||
+    !(a > 0 && b > 0) ||
+    pairs.some((p) => p.notch) ||
+    covering.geometry.a.length !== 1 ||
+    covering.geometry.b.length !== 1
+  )
+    return;
+  const start = pairs[0]!,
+    end = pairs.at(-1)!;
+  const forward = near(path[0]!, start.a.pointMm);
+  const base = pathOf(forward ? path : [...path].reverse(), false);
+  if (
+    !base ||
+    Math.abs(base.total - a) > 1e-6 ||
+    !near(base.pts[0]!, start.a.pointMm) ||
+    !near(base.pts.at(-1)!, end.a.pointMm)
+  )
+    return;
+  const shared = joining.pairs
+    .flatMap((p) => [p.a, p.b])
+    .filter((p) => p.pieceId === start.b.pieceId);
+  if (
+    shared.length !== pairs.length ||
+    shared.some((q) => q.source !== 'sewing' || q.spanIndex !== shared[0]!.spanIndex)
+  )
+    return;
+  if (!near(shared[0]!.pointMm, start.b.pointMm)) shared.reverse();
+  if (!near(shared[0]!.pointMm, start.b.pointMm) || !near(shared.at(-1)!.pointMm, end.b.pointMm))
+    return;
+  const arcs = shared.map((q) => Math.abs(q.arcMm - shared[0]!.arcMm));
+  if (Math.abs(arcs.at(-1)! - b) > 1e-6) return;
+  const weightsM = pairs.map(() => 0);
+  for (let i = 1; i < arcs.length; i++) {
+    const gap = arcs[i]! - arcs[i - 1]!;
+    if (
+      gap * Math.min(1, a / b) <= stationWeldMm ||
+      gap * Math.max(1, a / b) > seamSpacingMm + 1e-6
+    )
+      return;
+    const half = (gap * (1 + a / b)) / 4000;
+    weightsM[i - 1]! += half;
+    weightsM[i]! += half;
+  }
+  const aligned = pairs.map((p, i) => {
+    if (!i || i === pairs.length - 1) return p;
+    const v = arcs[i]!,
+      u = (v * a) / b;
+    return {
+      a: { ...p.a, pointMm: pointAt(base, u), arcMm: u, spanArcMm: u },
+      b: { ...p.b, pointMm: shared[i]!.pointMm, arcMm: v, spanArcMm: v },
+    };
+  });
+  return { ...covering, pairs: aligned, chainMetrics: { ...chainMetrics, weightsM } };
+}

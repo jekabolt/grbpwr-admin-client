@@ -15,6 +15,7 @@ import { BufferAttribute, BufferGeometry, Plane, Ray, Triangle, Vector3 } from '
 
 import type { ShirtArtworkCutUv } from './artwork';
 import { isFastenerClosed } from './fasteners';
+import { beforeRelease } from './gpu-fit/fold-resume';
 import { fashionCraftButtonMarkers, prepareFashionCraftButtons } from './fashioncraft-buttons';
 import { labelCorners } from './garment-label';
 import { reinforcementShape } from './reinforcement';
@@ -1304,6 +1305,11 @@ export async function playLocalShirtFitting(
     const detailed = denseFittingMesh();
     const pieceSizes = fixture.meshByPiece;
     let subdivisionParent: FashionCraftFinishedScene | undefined;
+    let joints: FashionCraftFinishedScene['closures'] = buttons.map(({ id, a, b }) => ({
+      id,
+      a,
+      b,
+    }));
     if (detailed || pieceSizes?.size) {
       // Build from this project's seam lines, placement and attachments,
       // including on the very first Play. denseSceneOf caches matching inputs.
@@ -1312,9 +1318,7 @@ export async function playLocalShirtFitting(
       // Opening a button releases a constraint. Its material points
       // still exist on the cloth and must stay in the remeshing input.
       const hasOpen = closures.length !== buttons.length;
-      const pattern = hasOpen
-        ? { ...scene, closures: buttons.map(({ id, a, b }) => ({ id, a, b })) }
-        : scene;
+      const pattern = hasOpen ? { ...scene, closures: joints } : scene;
       let dense: FashionCraftInput = detailed
         ? await denseSceneOf(foldChainsForBuild(pattern), detailedTarget(pattern), requestSignal)
         : pattern;
@@ -1373,6 +1377,7 @@ export async function playLocalShirtFitting(
       } else dense = fasteningFans(dense as FashionCraftFinishedScene);
       if (hasOpen) {
         const refined = dense as FashionCraftFinishedScene;
+        joints = refined.closures;
         const active = refined.closures.filter(({ id }) => closedButtons.has(id));
         if (active.length !== closures.length)
           throw Error('Missing fastening on the refined mesh.');
@@ -1554,6 +1559,12 @@ export async function playLocalShirtFitting(
           ? subdivisionParent.panels.map((panel) => ({ ...panel, material: options.materialId }))
           : subdivisionParent.panels,
       },
+      priorClosures:
+        import.meta.env.DEV &&
+        options.engine === 'gpu' &&
+        new URLSearchParams(globalThis.location?.search).get('fitRelease') === 'replay'
+          ? beforeRelease(buttons, joints, scene.closures, options.unfastened)
+          : undefined,
       buttonHeads:
         import.meta.env.DEV &&
         options.engine === 'gpu' &&
