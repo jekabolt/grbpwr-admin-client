@@ -303,6 +303,22 @@ export function pointsToReturn(n: DetectedEnd, end: ShirtPoint) {
   return d > 0 && x * dx + y * dy > 0 && Math.abs(x * dy - y * dx) <= d * PATIMPORT.snapMm;
 }
 
+// A shallow bend can have the same measured length as a straight end.
+// Check every intermediate point on both pieces before sharing holes.
+function followsStraightEnd(
+  points: readonly ShirtPoint[],
+  start: ShirtPoint,
+  end: ShirtPoint,
+  length: number,
+) {
+  const line = pathOf([start, end], false);
+  return (
+    !!line &&
+    Math.abs(line.total - length) <= PATIMPORT.snapMm &&
+    points.every((p) => project(line, p).d <= PATIMPORT.snapMm)
+  );
+}
+
 // The last section of a compound join is on the facing. Continue
 // around the corner only for an explicitly selected short end, up
 // to the actual mark on the shell. Never span the rest of the opening.
@@ -335,7 +351,7 @@ export function markedTurnEnd(
       arc.backward === used.backward ||
       Math.abs(arc.length - width) > PATIMPORT.snapMm ||
       !contour.some((p) => near(p, end)) ||
-      Math.abs(dist(corner, end) - arc.length) > PATIMPORT.snapMm
+      !followsStraightEnd(arc.points, corner, end, arc.length)
     )
       return [];
     return [arc];
@@ -388,11 +404,8 @@ export function facingReturn(
   const span = shortArc(contour, start, bottom);
   if (!span || span.backward === used.backward || Math.abs(span.length - length) > PATIMPORT.snapMm)
     return;
-  const line = pathOf([start, bottom], false);
   if (
-    !line ||
-    Math.abs(line.total - length) > PATIMPORT.snapMm ||
-    span.points.some((p) => project(line, p).d > PATIMPORT.snapMm) ||
+    !followsStraightEnd(span.points, start, bottom, length) ||
     occupied.some((other) => takesReturn(span.points, other))
   )
     return;

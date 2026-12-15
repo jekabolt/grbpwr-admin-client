@@ -284,3 +284,18 @@ it('catches the facing between a marked shell and a turned band, leaving the oth
     );
   }
 });
+
+it('does not pull a bent shell edge straight just because its length matches the turned end', () => {
+  const corner = { x: 0, y: 0 },
+    top = { x: 19, y: 0 },
+    mark = { x: 0, y: 22 };
+  const band = [corner, mark, { x: 14, y: 22 }];
+  const run = (x: number) => [corner, { x, y: 11 }, mark, { x: 0, y: 54 }, { x: 19, y: 54 }, top];
+  for (const reverse of [false, true]) {
+    const span = (x: number) =>
+      markedTurnEnd(reverse ? run(x).reverse() : run(x), corner, top, [mark], band);
+    expect(span(0)?.shell.length).toBeCloseTo(22);
+    expect(span(1)).toBeUndefined();
+    expect(span(-1)).toBeUndefined();
+  }
+});
