@@ -103,7 +103,11 @@ export async function readShirtPatternSource(files: PatternSourceFiles, size?: s
 
   const { catalog, sampleCatalog, expanded, sourceSha256, sample, sizes } = prepared;
   const targetSize = size ?? (sizes.includes('M') ? 'M' : sample);
-  const graded = shirtFixtureFromCatalog(catalog, file.name, targetSize, sourceSha256);
+  const gradeSource =
+    sampleCatalog && targetSize !== sample
+      ? shirtFixtureFromCatalog(sampleCatalog, file.name, sample)
+      : undefined;
+  const graded = shirtFixtureFromCatalog(catalog, file.name, targetSize, sourceSha256, gradeSource);
   if (sampleCatalog && targetSize === sample) {
     const base = shirtFixtureFromCatalog(sampleCatalog, file.name, size);
     return {
@@ -122,10 +126,7 @@ export async function readShirtPatternSource(files: PatternSourceFiles, size?: s
   return {
     fixture: scoped({
       ...withSheetPurpose(graded, bytes, file.name, catalog),
-      ...(sampleCatalog &&
-        graded.gradedShirt && {
-          gradeSource: shirtFixtureFromCatalog(sampleCatalog, file.name, sample),
-        }),
+      ...(graded.gradedShirt && { gradeSource }),
     }),
     source: { bytes: expanded, fileName: file.name, uploadedBytes: bytes },
   };

@@ -1098,10 +1098,6 @@ export async function playLocalShirtFitting(
     const samplePlacement = sample ? initialFashionCraftPlacements(sample) : undefined;
     const sceneOptions: PatternSceneOptions = {
       onSewingLine: true,
-      ...(import.meta.env?.DEV &&
-      new URLSearchParams(globalThis.location?.search).get('fitPressEdges') === '1'
-        ? { refinePressEdges: true }
-        : {}),
       placementSeams: options.placementSeams,
       gradedSleeveClearanceM: options.gradedSleeveClearanceM,
       useDefaultTorso: options.useDefaultTorso && !!layout,

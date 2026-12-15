@@ -9,6 +9,8 @@ import type { SeamFinish } from './seam-finish';
 import type { SeamEndTrim } from './seam-span';
 import type { CadTablePieceFeatures } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-features-v1';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
+import { RUL_SAME_PLACE_MM } from 'lib/pattern-import/adapters/rul';
+import { minimumNotchSectionMm } from './seam-span';
 import { ringStrictlyInside } from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
 import { distanceToPolyline } from 'lib/grade-map/geom';
 import { dxfFastPath, readDxf } from 'lib/pattern-import/adapters/dxf';
@@ -265,6 +267,7 @@ export function shirtFixtureFromCatalog(
   fileName?: string,
   selectedSize?: string,
   rulSourceSha256?: string,
+  gradeSource?: ShirtFixture,
 ) {
   const {
     fileId,
@@ -384,14 +387,45 @@ export function shirtFixtureFromCatalog(
     };
   });
   const pieceByBlock = new Map(pieces.map((piece) => [piece.block, piece]));
+  // A cut vertex can move away from its notch as the outline is graded.
+  // Only follow the notch if it was exactly the authored seam endpoint.
+  // RUL preserves the order of the notch entities inside each block.
+  function station(piece: (typeof pieces)[number], index: number) {
+    if (!gradedShirt || !gradeSource || !index) return index;
+    const source = gradeSource.pieces.find((p) => p.pieceId === piece.pieceId);
+    if (!source) throw Error(`Missing original outline for ${piece.block}.`);
+    const vertex = source.contours[0]!.vertices[source.nativeIndices.indexOf(index)];
+    if (!vertex) return index; // End of ring
+    const key = patternImportDxfPhaseECadTablePieceKeyV1(source.pieceId, source.pieceLineKey);
+    const notches = gradeSource.pieceFeatures.get(key)?.notches ?? [];
+    const slot = notches.findIndex(({ at }) => distance(at, vertex.pointMm) === 0);
+    if (slot < 0) return index;
+    const target = authoredPieces.get(piece.block)?.features.filter((f) => f.kind === 'notch');
+    if (!target || target.length !== notches.length)
+      throw Error(`Missing matching notches for ${piece.block}.`);
+    const { at } = target[slot]!;
+    const matches = piece.contours[0]!.vertices.filter(
+      (v) =>
+        Number.isInteger(piece.nativeIndices[v.ordinal]) &&
+        distance(v.pointMm, at) <= RUL_SAME_PLACE_MM,
+    );
+    if (matches.length !== 1)
+      throw Error(`Expected one cut vertex at the graded seam notch for ${piece.block}.`);
+    const current = piece.contours[0]!.vertices[piece.nativeIndices.indexOf(index)];
+    if (!current) throw Error(`Missing graded seam endpoint for ${piece.block}.`);
+    // The sewing path already treats a mark within the end section as
+    // the endpoint. Keep its saved vertex and the existing triangulation.
+    const delta = Math.abs(matches[0]!.normalizedArc - current.normalizedArc) * piece.total;
+    return delta < minimumNotchSectionMm ? index : piece.nativeIndices[matches[0]!.ordinal]!;
+  }
   const resolveSide = ([block, from, to]: (string | number)[]): ShirtSide => {
     const piece = pieceByBlock.get(blockForSize(String(block)));
     if (!piece || typeof from !== 'number' || typeof to !== 'number')
       throw new Error('Shirt seam references an unknown piece.');
     const { vertices, contourId } = piece.contours[0]!;
-    const first = piece.nativeIndices.indexOf(from);
+    const first = piece.nativeIndices.indexOf(station(piece, from));
     const endOfRing = to === detected.find(({ block }) => block === piece.block)?.cut?.pts.length;
-    const last = endOfRing ? vertices.length : piece.nativeIndices.indexOf(to);
+    const last = endOfRing ? vertices.length : piece.nativeIndices.indexOf(station(piece, to));
     if (first < 0 || last <= first)
       throw new Error(`Missing ordered native seam endpoints for ${piece.block}.`);
     const startArc = vertices[first]!.normalizedArc;

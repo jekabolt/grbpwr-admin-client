@@ -1,4 +1,7 @@
 import { readFile } from 'node:fs/promises';
+import { RUL_SAME_PLACE_MM } from 'lib/pattern-import/adapters/rul';
+import { minimumNotchSectionMm } from './seam-span';
+import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
 import { expect, it, vi } from 'vitest';
 import {
   prepareLekaloShirtFixture,
@@ -64,14 +67,60 @@ it.skipIf(!gradedSource)(
           const inner = turn.clothFold?.innerLayer;
           if (inner) expect(guideTranslation(main, path(inner))).toBeDefined();
         }
-        const flat = seamLengthDiagnostics(fixture).measured;
-        const seam = flat.reduce((a, b) => (a.differenceMm > b.differenceMm ? a : b));
-        const folded = seamLengthDiagnostics(applyShirtDrawnMarks(fixture, turns)).measured;
-        expect(folded).toHaveLength(flat.length);
-        const measured = folded.find((r) => r.seam.id === seam.seam.id)!;
-        expect(Math.abs(measured.differencePercent)).toBeLessThanOrEqual(
-          Number(defaultSeamLengthLimits['%']),
-        );
+        const matched = new Set<string>();
+        for (const [i, seam] of base.seams.entries()) {
+          for (const key of ['sideA', 'sideB'] as const) {
+            const side = seam[key];
+            const next = fixture.seams[i]![key];
+            const piece = fixture.pieces.find((p) => p.pieceId === side.pieceId)!;
+            const before = shirtConstructionFeatures(base, side.pieceId)!.notches;
+            const after = shirtConstructionFeatures(fixture, next.pieceId)!.notches;
+            for (const end of [0, -1]) {
+              const p = side.samples.at(end)!;
+              const slot = before.findIndex(({ at }) => at.x === p.x && at.y === p.y);
+              if (slot < 0) {
+                expect(next.vertexIds.at(end)).toEqual(side.vertexIds.at(end));
+                continue;
+              }
+              const q = next.samples.at(end)!;
+              const { at } = after[slot]!;
+              const old = piece.contours[0].vertices.find(
+                (v) => v.vertexId === side.vertexIds.at(end),
+              )!;
+              const station = piece.contours[0].vertices.find(
+                (v) => Math.hypot(at.x - v.pointMm.x, at.y - v.pointMm.y) <= RUL_SAME_PLACE_MM,
+              )!;
+              if (
+                Math.abs(station.normalizedArc - old.normalizedArc) * piece.total <
+                minimumNotchSectionMm
+              ) {
+                expect(next.vertexIds.at(end)).toBe(old.vertexId);
+              } else {
+                expect(Math.hypot(at.x - q.x, at.y - q.y)).toBeLessThanOrEqual(RUL_SAME_PLACE_MM);
+              }
+              matched.add(side.vertexIds.at(end)!);
+            }
+          }
+        }
+        expect(matched.size).toBeGreaterThan(0);
+        for (const seam of fixture.seams.filter((s) => s.notchSections)) {
+          const path = pairShirtPatternSeam(fixture, seam, 10);
+          expect(path.status, seam.name).toBe('matched');
+        }
+        const ready = applyShirtDrawnMarks(fixture, turns);
+        const folded = seamLengthDiagnostics(ready).measured;
+        expect(folded).toHaveLength(fixture.seams.length);
+        for (const row of folded)
+          expect(Math.abs(row.differencePercent)).toBeLessThanOrEqual(
+            Number(defaultSeamLengthLimits['%']),
+          );
+        const flat = { ...ready, panelLayout: { ...ready.panelLayout!, arms: [] } };
+        const body = { bodyPositionsM: new Float32Array(48), bodyTriangles: new Uint32Array(12) };
+        const scene = prepareFashionCraftInput(flat, initialFashionCraftPlacements(ready), body, {
+          onSewingLine: true,
+        });
+        expect(scene.seams).toHaveLength(ready.seams.length);
+        expect(scene.seams.every((s) => s.pairs.length > 0)).toBe(true);
         expect(readShirtConstructionEdits({ ...fixture, archiveId: sampleProject }).marks).toEqual(
           turns,
         );
