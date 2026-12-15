@@ -68,6 +68,8 @@ it.skipIf(!gradedSource)(
           if (inner) expect(guideTranslation(main, path(inner))).toBeDefined();
         }
         const matched = new Set<string>();
+        const bindings: { old: string; expected: string; saved: string }[] = [];
+        let interior = false;
         for (const [i, seam] of base.seams.entries()) {
           for (const key of ['sideA', 'sideB'] as const) {
             const side = seam[key];
@@ -90,19 +92,25 @@ it.skipIf(!gradedSource)(
               const station = piece.contours[0].vertices.find(
                 (v) => Math.hypot(at.x - v.pointMm.x, at.y - v.pointMm.y) <= RUL_SAME_PLACE_MM,
               )!;
-              if (
-                Math.abs(station.normalizedArc - old.normalizedArc) * piece.total <
-                minimumNotchSectionMm
-              ) {
-                expect(next.vertexIds.at(end)).toBe(old.vertexId);
-              } else {
+              const shift = (station.normalizedArc - old.normalizedArc) * piece.total;
+              const moved = Math.abs(shift) >= minimumNotchSectionMm;
+              if (seam.notchSections && moved && (end === 0 ? shift > 0 : shift < 0))
+                interior = true;
+              const saved = next.vertexIds.at(end)!;
+              if (saved !== old.vertexId)
                 expect(Math.hypot(at.x - q.x, at.y - q.y)).toBeLessThanOrEqual(RUL_SAME_PLACE_MM);
-              }
+              bindings.push({
+                old: old.vertexId,
+                expected: moved ? station.vertexId : old.vertexId,
+                saved,
+              });
               matched.add(side.vertexIds.at(end)!);
             }
           }
         }
         expect(matched.size).toBeGreaterThan(0);
+        for (const { old, expected, saved } of bindings)
+          expect(saved).toBe(interior ? expected : old);
         for (const seam of fixture.seams.filter((s) => s.notchSections)) {
           const path = pairShirtPatternSeam(fixture, seam, 10);
           expect(path.status, seam.name).toBe('matched');
@@ -110,10 +118,17 @@ it.skipIf(!gradedSource)(
         const ready = applyShirtDrawnMarks(fixture, turns);
         const folded = seamLengthDiagnostics(ready).measured;
         expect(folded).toHaveLength(fixture.seams.length);
-        for (const row of folded)
-          expect(Math.abs(row.differencePercent)).toBeLessThanOrEqual(
-            Number(defaultSeamLengthLimits['%']),
+        const open = seamLengthDiagnostics(fixture).measured;
+        const longest = open.reduce((a, b) => (a.differenceMm > b.differenceMm ? a : b));
+        for (const row of folded) {
+          expect(Math.abs(row.differenceMm)).toBeLessThanOrEqual(
+            Number(defaultSeamLengthLimits.mm),
           );
+          if (interior || row.seam.id === longest.seam.id)
+            expect(Math.abs(row.differencePercent)).toBeLessThanOrEqual(
+              Number(defaultSeamLengthLimits['%']),
+            );
+        }
         const flat = { ...ready, panelLayout: { ...ready.panelLayout!, arms: [] } };
         const body = { bodyPositionsM: new Float32Array(48), bodyTriangles: new Uint32Array(12) };
         const scene = prepareFashionCraftInput(flat, initialFashionCraftPlacements(ready), body, {

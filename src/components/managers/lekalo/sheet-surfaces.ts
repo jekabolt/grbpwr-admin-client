@@ -408,6 +408,24 @@ export function registeredSurfaceStitches(fixture: ShirtFixture) {
     if (points) found.set(g.id, points);
   }
   const current = new Map(fixture.layerGuides.map((g) => [g.id, g]));
+  for (const base of fixture.sheetLayers?.turnStitches ?? []) {
+    const g = current.get(base.id);
+    if (
+      !g ||
+      !g.fullSpan ||
+      (g.stations !== base.stations && !g.keepEnds) ||
+      g.afterSeamId !== base.afterSeamId ||
+      !unchanged(base.a, g.a) ||
+      !unchanged(base.b, g.b)
+    )
+      continue;
+    const points = surfaceStitchPoints(
+      layerGuidePath(fixture, g.a),
+      layerGuidePath(fixture, g.b),
+      g.stations,
+    );
+    if (points) found.set(g.id, points);
+  }
   for (const [key, row] of rows) {
     const step = steps.get(key);
     if (row.kind !== 'surface' || step === undefined || !row.side_b.length) continue;
@@ -566,6 +584,15 @@ export function surfaceStitchPlan(fixture: ShirtFixture) {
         key: 'bridge-' + op.operationNumber,
         count: 2,
         steps: [op.operationNumber],
+      });
+  for (const row of card.seams)
+    if (row.stitchAcross)
+      groups.push({
+        key: row.seam_key + '-across',
+        count: row.stitchAcross.length,
+        steps: card.operations
+          .filter((op) => row.turnUnderAt && op.seamKeys?.includes(row.turnUnderAt))
+          .map((op) => op.operationNumber),
       });
   return groups
     .map(({ key, steps, count }) => {

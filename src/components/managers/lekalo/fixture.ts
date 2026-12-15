@@ -390,7 +390,7 @@ export function shirtFixtureFromCatalog(
   // A cut vertex can move away from its notch as the outline is graded.
   // Only follow the notch if it was exactly the authored seam endpoint.
   // RUL preserves the order of the notch entities inside each block.
-  function station(piece: (typeof pieces)[number], index: number) {
+  function gradedNotch(piece: (typeof pieces)[number], index: number) {
     if (!gradedShirt || !gradeSource || !index) return index;
     const source = gradeSource.pieces.find((p) => p.pieceId === piece.pieceId);
     if (!source) throw Error(`Missing original outline for ${piece.block}.`);
@@ -418,6 +418,25 @@ export function shirtFixtureFromCatalog(
     const delta = Math.abs(matches[0]!.normalizedArc - current.normalizedArc) * piece.total;
     return delta < minimumNotchSectionMm ? index : piece.nativeIndices[matches[0]!.ordinal]!;
   }
+  // Keep the saved endpoints unless grading has moved an original
+  // end mark inside a registered span. It would then be counted twice,
+  // once as a join and once as an interior correspondence. Restore the
+  // original notch binding consistently on both sides of each shared join.
+  const inside = ([block, from, to]: (string | number)[]) => {
+    const piece = pieceByBlock.get(blockForSize(String(block)));
+    if (!piece || typeof from !== 'number' || typeof to !== 'number') return false;
+    return [from, to].some((index) => {
+      const match = gradedNotch(piece, index);
+      return match !== index && from < match && match < to;
+    });
+  };
+  const restoreNotches =
+    gradedShirt &&
+    assemblySeams.some(
+      ({ sideA, sideB, notchSections }) => notchSections && (inside(sideA) || inside(sideB)),
+    );
+  const station = (piece: (typeof pieces)[number], index: number) =>
+    restoreNotches ? gradedNotch(piece, index) : index;
   const resolveSide = ([block, from, to]: (string | number)[]): ShirtSide => {
     const piece = pieceByBlock.get(blockForSize(String(block)));
     if (!piece || typeof from !== 'number' || typeof to !== 'number')

@@ -1,3 +1,4 @@
+import { startsOnSeam } from './sheet-band-stitches';
 import { startRegisteredBridge } from './sheet-band-bridge';
 import { coveredRow, registeredCover } from './sheet-covered-row';
 import { fashionCraftAttachment } from './fashioncraft-attachment';
@@ -95,6 +96,19 @@ export function prepareFashionCraftLayerTacks(fixture: ShirtFixture, input: Fash
         ) {
           for (const stitch of row) stitch.afterOperation = undefined;
         }
+        if (
+          guide.afterSeamId &&
+          fixture.sheetLayers?.turnStitches?.some((t) => t.id === guide.id) &&
+          startsOnSeam(
+            input,
+            guide.afterSeamId,
+            exact.a[0]!,
+            exact.b[0]!,
+            guide.a.pieceId,
+            guide.b.pieceId,
+          )
+        )
+          row.shift();
         if (guide.stageA) ends.set(guide.id, row);
         tacks.push(...row);
         continue;

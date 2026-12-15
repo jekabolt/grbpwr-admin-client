@@ -873,6 +873,15 @@ async function run(
   const stacked = foldLines.filter((l) => l.preFold && l.panels.length > 1 && l.angle);
   const staged = stacked.length > 0 && grips.length > 0 && !warm;
   const earlyContacts = staged || (guarded && !warm);
+  // A pair of layer ranges only joins distinct panels. A return fold
+  // on one panel can also cross itself before the sewing targets meet.
+  const returns =
+    import.meta.env.DEV && guarded && !warm && query.get('fitFoldContact') === 'single'
+      ? foldLines.filter((l) => l.preFold && l.panels.length === 1 && l.angle)
+      : [];
+  const sewingFolds = staged ? [...stacked, ...returns] : returns;
+  if (returns.length)
+    console.info('[gpufit] single-panel folds in early contact: ' + returns.length);
   if (guarded && !warm)
     console.info(`[gpufit] early layer contacts: ${sewingLayers.length} groups`);
   const trial = eligible && staged && ordered && !guarded;
@@ -928,7 +937,7 @@ async function run(
             ? sewingContacts(
                 selfcontact,
                 parsed.panels,
-                staged ? stacked : [],
+                sewingFolds,
                 preFoldStart + grips.length,
                 sewingLayers,
               )

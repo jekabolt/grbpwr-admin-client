@@ -196,6 +196,8 @@ export const cardSchema = z.object({
           alignMark: z.literal(true).optional(),
         })
         .optional(),
+      catchCoverAt: z.string().min(1).optional(),
+      stitchAcross: z.array(z.string().min(1)).min(1).optional(),
       finishAt: z.string().min(1).optional(),
       markReferences: z.array(z.enum(['line', 'join', 'corner', 'opening'])).optional(),
       gradeNotchEnds: z.literal(true).optional(),
@@ -230,6 +232,7 @@ export type SheetLayers = Readonly<{
   fusing: readonly { lineKey?: string; outline: readonly ShirtPoint[] }[];
   interfacing?: ReadonlyMap<string, ShirtInterfacing>;
   guides?: ShirtLayerGuide[];
+  turnStitches?: readonly ShirtLayerGuide[];
   folds?: readonly PatternMark[];
   irons?: readonly PatternMark[];
   pocketMounts?: readonly PocketMount[];

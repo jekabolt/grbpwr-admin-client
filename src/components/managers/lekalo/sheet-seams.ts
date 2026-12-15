@@ -1,3 +1,4 @@
+import { coverAcrossFacing, stitchTurnedBands } from './sheet-band-stitches';
 import { sheetSplitBridge } from './sheet-band-bridge';
 import { finishSheetEdges } from './sheet-band-joins';
 import { reverses } from 'lib/seams/frame';
@@ -372,6 +373,41 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     skipped,
     edgePortion,
   );
+  // A facing can replace the last part of the shell in a compound
+  // seam. Catch that free part only at the specified earlier guide.
+  // Keep the actual, possibly curved, edge and its original length.
+  for (const row of card.seams) {
+    if (!row.catchCoverAt) continue;
+    const id = row.seam_key + '-cover';
+    const waist = closed.find((s) => s.id === row.seam_key);
+    const line = stitchedLines.filter(
+      ({ guide, step }) => guide.id === row.catchCoverAt + '-0' && step < order(row),
+    );
+    const guide = line[0]?.guide;
+    const match =
+      waist &&
+      guide &&
+      line.length === 1 &&
+      row.status === 'confirmed' &&
+      !row.stale &&
+      !reviewed.has(waist.id) &&
+      !held.has(waist.id) &&
+      !closed.some((s) => s.id === id) &&
+      coverAcrossFacing(fixture, waist, guide, partial, edgePortion);
+    if (!match) {
+      skipped.push(id);
+      continue;
+    }
+    finishing.add(id);
+    closed.push({
+      id,
+      name: 'Catch cover at facing',
+      operationNumber: closed.length + 1,
+      stitchOn: 'sewing',
+      proportional: true,
+      ...match,
+    });
+  }
   const assembled = {
     ...fixture,
     seams: closed,
@@ -383,10 +419,11 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     { ...assembled, sheetLayers: { ...sheets, guides: sized } },
     sized,
   );
-  const guides = splitBridge ? [...ordered, ...splitBridge.guides] : ordered;
   const absent = card.operations
     .filter((op) => op.bridgeTurns && !splitBridge)
     .map((op) => 'bridge-' + op.operationNumber);
+  const turnStitches = stitchTurnedBands(assembled, stackedEdges, reviewed, absent);
+  const guides = [...ordered, ...(splitBridge?.guides ?? []), ...turnStitches];
   return {
     ...fixture,
     seams: assembled.seams,
@@ -394,6 +431,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       ...sheets,
       notchPlans: sheetNotchPlans(assembled),
       guides,
+      turnStitches,
       splitBridge,
       folds: [
         ...folds.marks,

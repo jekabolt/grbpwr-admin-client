@@ -946,15 +946,21 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
   // A split insert follows both facings after they turn. Its two local
   // tacks cannot determine the mounting of the whole rear assembly.
   const insert = fixture.sheetLayers.splitBridge;
-  const joining = insert
-    ? {
-        ...edges,
-        sheetLayers: {
-          ...fixture.sheetLayers,
-          guides: fixture.sheetLayers.guides?.filter((g) => !insert.guides.includes(g)),
-        },
-      }
-    : edges;
+  // Finish the turned edges after mounting the panels. The inside
+  // stitches are not instructions to place the shell on the strip.
+  const across = fixture.sheetLayers.turnStitches;
+  const joining =
+    insert || across?.length
+      ? {
+          ...edges,
+          sheetLayers: {
+            ...fixture.sheetLayers,
+            guides: fixture.sheetLayers.guides?.filter(
+              (g) => !insert?.guides.includes(g) && !across?.includes(g),
+            ),
+          },
+        }
+      : edges;
   const links = connections(joining);
   const arrangement = assemblyMounts(joining, links);
   const poses = mountedPanels(fixture, links, arrangement);

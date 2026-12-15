@@ -129,6 +129,30 @@ describe('sewing a laid fold', () => {
     expect(shader).toContain('v>=12u && v<16u {return 2u;}');
     expect(shader).not.toContain('v>=16u && v<20u');
   });
+  it('checks each folded panel against itself while distinct layers are sewn', () => {
+    const pieces = ['a', 'b', 'c'].map((id, i) => ({
+      ...panel,
+      id,
+      vertexStart: i * panel.vertexCount,
+    }));
+    const shader = sewingContacts(
+      search,
+      pieces,
+      [
+        { ...fold, panels: ['a'] },
+        { ...fold, panels: ['b'] },
+        { ...fold, panels: ['c'], preFold: false },
+      ],
+      0,
+      [{ a: ['a'], b: ['c'] }],
+    );
+    expect(shader).toContain('if find.sewing!=0u');
+    expect(shader).toContain('v>=0u && v<4u {return 1u;}');
+    expect(shader).toContain('v>=4u && v<8u {return 2u;}');
+    expect(shader).toContain('v>=0u && v<4u {return (w>=8u && w<12u);}');
+    expect(shader).not.toContain('v>=8u && v<12u {return 3u;}');
+    expect(shader).toContain('if !sewing_pair(v,w) && (group_id==0u || group_id!=sewing_group(w))');
+  });
   it('keeps the sewing mask through gravity updates and releases it at closure', () => {
     const find = {};
     const writes: number[][] = [];
