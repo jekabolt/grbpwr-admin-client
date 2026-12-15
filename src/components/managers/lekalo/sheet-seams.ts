@@ -373,14 +373,21 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     skipped,
     edgePortion,
   );
-  const turns = new Map<ShirtSeam, { edge: ShirtSeam; waist: ShirtSeam; cover: ShirtSeam }>();
+  const turns = new Map<
+    ShirtSeam,
+    { edge: ShirtSeam; waist: ShirtSeam; cover: ShirtSeam; via?: ShirtSeam }
+  >();
   const covers = new Map<ShirtSeam, ShirtSeam>();
   // A facing can replace the last part of the shell in a compound
   // seam. Catch that free part only at the specified earlier guide.
   // Keep the actual, possibly curved, edge and its original length.
   for (const row of card.seams) {
-    if (!row.catchCoverAt) continue;
-    const id = row.seam_key + '-cover';
+    const id = row.seam_key + '-cover',
+      shortId = id + '-end';
+    if (!row.catchCoverAt) {
+      if (row.catchCoverEndAt) skipped.push(shortId);
+      continue;
+    }
     const waist = closed.find((s) => s.id === row.seam_key);
     const line = stitchedLines.filter(
       ({ guide, step }) => guide.id === row.catchCoverAt + '-0' && step < order(row),
@@ -398,6 +405,7 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       coverAcrossFacing(fixture, waist, guide, partial, edgePortion);
     if (!match || !waist) {
       skipped.push(id);
+      if (row.catchCoverEndAt) skipped.push(shortId);
       continue;
     }
     finishing.add(id);
@@ -412,7 +420,6 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
     const cover = closed.at(-1)!;
     covers.set(cover, waist);
     if (!row.catchCoverEndAt) continue;
-    const shortId = id + '-end';
     const source = card.seams.find((s) => s.seam_key === row.catchCoverEndAt);
     const stack = stackedEdges.find((s) => s.seamId === row.catchCoverEndAt);
     const edge = closed.find((s) => s.id === row.catchCoverEndAt);
@@ -427,10 +434,43 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       !held.has(edge.id) &&
       edge.operationNumber < waist.operationNumber &&
       !closed.some((s) => s.id === shortId) &&
-      catchTurnEnd(fixture, waist, cover, edge, stack.upper, edgePortion);
+      catchTurnEnd(
+        fixture,
+        waist,
+        cover,
+        edge,
+        stack.upper,
+        edgePortion,
+        closed,
+        row.catchEndFacing,
+      );
     if (!finish || !edge) {
       skipped.push(shortId);
       continue;
+    }
+    // Thread each neighbouring pair at the same stations. The buttonhole
+    // strip is not part of this join. Do not span across the facing.
+    const facing = finish.facing;
+    let via: ShirtSeam | undefined;
+    if (facing) {
+      const inner = shortId + '-facing';
+      if (closed.some((s) => s.id === inner)) {
+        skipped.push(shortId);
+        continue;
+      }
+      via = {
+        id: inner,
+        name: 'Catch facing at turned end',
+        operationNumber: closed.length + 1,
+        stitchOn: 'sewing',
+        proportional: true,
+        direction: 'same',
+        sideA: facing,
+        sideB: finish.sideB,
+      };
+      finishing.add(inner);
+      closed.push(via);
+      turns.set(via, { edge, waist, cover });
     }
     finishing.add(shortId);
     closed.push({
@@ -440,9 +480,10 @@ export function attachSheetSeams(fixture: ShirtFixture, gradePanel?: GradePanel)
       stitchOn: 'sewing',
       proportional: true,
       direction: 'same',
-      ...finish,
+      sideA: finish.sideA,
+      sideB: facing ?? finish.sideB,
     });
-    turns.set(closed.at(-1)!, { edge, waist, cover });
+    turns.set(closed.at(-1)!, { edge, waist, cover, via });
   }
   const assembled = {
     ...fixture,

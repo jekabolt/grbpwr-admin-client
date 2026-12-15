@@ -155,6 +155,13 @@ it('shares the interior holes of a turned end but stops exactly at its corner', 
   expect(plan?.pairs.map((p) => p.a.arcMm)).toEqual([0, 13.25, 25]);
   expect(plan?.chainMetrics.weightsM.reduce((a, b) => a + b)).toBeCloseTo(0.025, 9);
   expect(sharedFacingGrid(short.sewingPath, close, join)).toBeUndefined();
+  const outer = piece('outer', 25.02);
+  const surface = pairSewingPaths({ a: { spans: [outer] }, b: { spans: [short] } });
+  if (!plan || surface.status !== 'matched') throw Error('missing facing');
+  const top = sharedFacingGrid(outer.sewingPath, surface, plan);
+  expect(top?.pairs.map((p) => p.b.pointMm)).toEqual(plan.pairs.map((p) => p.a.pointMm));
+  expect(top?.pairs.at(-1)?.a.arcMm).toBeCloseTo(25.02);
+  expect(sharedFacingGrid(outer.sewingPath, surface, join)).toBeUndefined();
   const reversed = { ...join, pairs: [...join.pairs].reverse() };
   expect(sharedFacingGrid(short.sewingPath, close, reversed, true)).toEqual(plan);
   const shifted = {

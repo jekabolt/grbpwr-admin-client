@@ -3,7 +3,15 @@ import { pathOf } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtSeam, ShirtSide } from './fixture';
 import { patternImportDxfPhaseECadTablePieceKeyV1 as featureKey } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import { pairShirtPatternSeam } from './fashioncraft-pattern-seams';
-import { markedTurnEnd, matchPocketMark, shortArc } from './sheet-band-joins';
+import {
+  catchTurnEnd,
+  facingReturn,
+  markedTurnEnd,
+  matchPocketMark,
+  pointsToReturn,
+  shortArc,
+  takesReturn,
+} from './sheet-band-joins';
 import { stripStation } from './sheet-band-start';
 
 it('takes the actual sloping edge, even across the end of the stitch contour', () => {
@@ -141,5 +149,138 @@ it('follows a marked return from the same corner on either winding', () => {
       expect(markedTurnEnd(ring, corner, prev, marks, hem)).toBeUndefined();
     }
     expect(markedTurnEnd(ring, corner, prev, [mark], hem.slice(0, -1))).toBeUndefined();
+  }
+});
+
+it('takes a directed cut notch or its registered sewing mark, never a mark pointing away', () => {
+  const start = { x: 7, y: 1 },
+    tip = { x: 7, y: 4 },
+    end = { x: 7, y: 9 };
+  const n: Parameters<typeof pointsToReturn>[0] = {
+    at: start,
+    seg: [start, tip],
+    origin: 'detected',
+  };
+  expect(pointsToReturn(n, end)).toBe(true);
+  expect(pointsToReturn({ ...n, seamSourceAt: end }, end)).toBe(true);
+  expect(pointsToReturn(n, { x: 3, y: 9 })).toBe(false);
+  expect(pointsToReturn(n, { x: 7, y: -3 })).toBe(false);
+  expect(pointsToReturn({ ...n, seg: [start, start] }, end)).toBe(false);
+  expect(pointsToReturn({ ...n, origin: 'operator' }, end)).toBe(false);
+  expect(pointsToReturn({ ...n, markId: 'amended' }, end)).toBe(false);
+});
+
+it('preserves seams already occupying any portion of a straight return', () => {
+  const at = (x: number, y = 0) => ({ x, y });
+  const edge = [at(0), at(8), at(15)];
+  expect(takesReturn(edge, [at(-8), at(0), at(0, 5)])).toBe(false);
+  expect(takesReturn(edge, [at(5, -1), at(5, 6)])).toBe(false);
+  expect(takesReturn(edge, [at(20), at(-4)])).toBe(true);
+  expect(takesReturn(edge, [at(12), at(16)])).toBe(true);
+  expect(takesReturn(edge, [at(4), at(2)])).toBe(true);
+});
+
+it('follows the free facing edge from the top corner and stops partway down it', () => {
+  const corner = { x: 4, y: 1 },
+    top = { x: 21, y: 1 },
+    bottom = { x: 4, y: 86 };
+  const border = [corner, { x: 4, y: 22 }, bottom, { x: 21, y: 86 }, top];
+  for (const ring of [border, [...border].reverse()]) {
+    const at = (start: typeof top, joined: typeof top) =>
+      facingReturn(ring, start, joined, 32, [[corner, top]]);
+    expect(at(corner, top)?.points.at(-1)).toEqual({ x: 4, y: 33 });
+    expect(at(top, corner)?.points.at(-1)).toEqual({ x: 21, y: 33 });
+    expect(at({ x: 6, y: 1 }, top)).toBeUndefined();
+    expect(facingReturn(ring, corner, top, 32, [[bottom, { x: 4, y: 30 }]])).toBeUndefined();
+    expect(facingReturn(ring, corner, top, 32, [[bottom, { x: 4, y: 33 }]])?.length).toBeCloseTo(
+      32,
+    );
+    expect(facingReturn(ring, top, corner, 90, [])).toBeUndefined();
+  }
+  expect(
+    facingReturn([corner, { x: 4.7, y: 18 }, bottom, top], corner, top, 32, []),
+  ).toBeUndefined();
+});
+
+it('catches the facing between a marked shell and a turned band, leaving the other strip free', () => {
+  const pt = (x: number, y: number) => ({ x, y });
+  const a = pt(0, 0),
+    b = pt(26, 0),
+    notch = pt(0, 18);
+  const piece = (id: string, depth: number) =>
+    [id, [a, b, pt(26, depth), pt(0, depth), ...(id === 'outside' ? [notch] : [])]] as const;
+  const pieces = [piece('outside', 89), piece('inside', 92), piece('band', 18), piece('loop', 92)];
+  const fixture = (reverse: boolean) =>
+    ({
+      pieces: pieces.map(([pieceId]) => ({ pieceId, pieceLineKey: 'key' })),
+      pieceFeatures: new Map(
+        pieces.map(([id, path]) => [
+          featureKey(id, 'key'),
+          {
+            seamAllowance: { sewing: reverse ? [...path].reverse() : path },
+            notches:
+              id === 'outside'
+                ? [{ origin: 'detected', at: pt(-4, 18), seg: [pt(-4, 18), pt(-2, 18)] }]
+                : [],
+          },
+        ]),
+      ),
+    }) as unknown as ShirtFixture;
+  const side = (pieceId: string, points: (typeof a)[], backward = false): ShirtSide => {
+    const samples = backward ? [...points].reverse() : points;
+    return {
+      pieceId,
+      samples,
+      fitSewingSamples: samples,
+      vertexIds: ['p', 'q'],
+      contourId: pieceId,
+      lengthMm: pathOf(points, false)!.total,
+      range: [0, 1],
+      ...(backward ? { walkBackward: true } : {}),
+    };
+  };
+  const pair = (sideA: ShirtSide, sideB: ShirtSide): ShirtSeam => ({
+    id: 'test',
+    name: 'test',
+    direction: 'same',
+    operationNumber: 1,
+    sideA,
+    sideB,
+    stitchOn: 'sewing',
+  });
+  const band = side('band', [a, b]),
+    facing = side('inside', [a, b], true);
+  const outside = side('outside', [a, b]),
+    loop = side('loop', [b, pt(26, 92)]);
+  const waist = { ...pair(band, facing), sideBTail: [side('outside', [b, pt(26, 89)])] };
+  const joined = pair(outside, facing);
+  const end = pair(side('band', [pt(26, 18), notch, a]), side('other', [a, b]));
+  const earlier = [waist, joined, pair(side('inside', [b, pt(26, 92)]), loop)];
+  for (const reverse of [false, true]) {
+    const make = (extra: ShirtSeam[] = [], through = true) =>
+      catchTurnEnd(
+        fixture(reverse),
+        waist,
+        joined,
+        end,
+        'band',
+        side,
+        [...earlier, ...extra],
+        through,
+      );
+    const seam = make();
+    const parts = [seam?.sideA, seam?.facing, seam?.sideB];
+    expect(parts.map((p) => p?.pieceId)).toEqual(['outside', 'inside', 'band']);
+    for (const part of parts) {
+      expect(part?.lengthMm).toBeCloseTo(18);
+      const points = [...part!.fitSewingSamples!];
+      expect(part!.walkBackward ? points.reverse() : points).toEqual([a, notch]);
+    }
+    expect(make([], false)?.facing).toBeUndefined();
+    expect(make([pair(side('inside', [pt(0, 9), pt(0, 58)]), loop)])).toBeUndefined();
+    expect(make([pair(side('outside', [a, notch]), loop)])).toBeUndefined();
+    expect(make([pair(side('inside', [notch, pt(0, 58)]), loop)])?.facing?.lengthMm).toBeCloseTo(
+      18,
+    );
   }
 });

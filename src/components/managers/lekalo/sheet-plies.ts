@@ -18,7 +18,7 @@ export function sheetNotchPlans(
   returns: ReadonlyMap<ShirtSeam, ShirtSeam> = new Map(),
   turns: ReadonlyMap<
     ShirtSeam,
-    { edge: ShirtSeam; waist: ShirtSeam; cover: ShirtSeam }
+    { edge: ShirtSeam; waist: ShirtSeam; cover: ShirtSeam; via?: ShirtSeam }
   > = new Map(),
 ) {
   type Marks = NonNullable<ReturnType<typeof shirtConstructionFeatures>>['notches'];
@@ -27,7 +27,7 @@ export function sheetNotchPlans(
     {
       seam: ShirtSeam;
       waist?: ShirtSeam;
-      turn?: { waist: ShirtSeam; cover: ShirtSeam };
+      turn?: { waist: ShirtSeam; cover: ShirtSeam; via?: ShirtSeam };
       a: Marks;
       b: Marks;
       tail?: { side: ShirtSide; marks: Marks };
@@ -153,9 +153,11 @@ export function sheetNotchPlans(
     const b = shirtConstructionFeatures(fixture, cover.sideB.pieceId)?.notches;
     if (!a || !b) continue;
     const facing = pairShirtPatternSeam(fixture, cover, seamSpacingMm);
-    const belt = pairShirtPatternSeam(fixture, waist, seamSpacingMm);
-    if (facing.status !== 'matched' || belt.status !== 'matched') continue;
-    const pattern = sharedFacingGrid(path, facing, belt, !!turn);
+    const belt = turn?.via
+      ? plans.get(turn.via.id)?.plan.pattern
+      : pairShirtPatternSeam(fixture, waist, seamSpacingMm);
+    if (facing.status !== 'matched' || belt?.status !== 'matched') continue;
+    const pattern = sharedFacingGrid(path, facing, belt, !!turn && !turn.via);
     if (pattern)
       plans.set(cover.id, {
         seam: cover,
@@ -256,13 +258,13 @@ export function sheetStitches(fixture: ShirtFixture, active: readonly ShirtSeam[
       }),
     );
   }
-  function sameWaist(source: ShirtSeam) {
+  function sameWaist(source: ShirtSeam, generated = false) {
     const choices = active.filter((s) => s.id === source.id);
     const seam = choices[0];
     if (
       choices.length !== 1 ||
       !seam ||
-      !live.has(source.id) ||
+      (!generated && !live.has(source.id)) ||
       seam.direction !== source.direction ||
       seam.stitchOn !== 'sewing' ||
       !seam.proportional ||
@@ -300,17 +302,13 @@ export function sheetStitches(fixture: ShirtFixture, active: readonly ShirtSeam[
       }
     }
     const registered = fixture.sheetLayers?.notchPlans?.get(join.id);
+    const end = registered?.turn;
     if (
       registered &&
-      (!registered.turn ||
-        (sameWaist(registered.turn.waist) &&
-          active.some(
-            (s) =>
-              s.id === registered.turn!.cover.id &&
-              s.sideA === registered.turn!.cover.sideA &&
-              s.sideB === registered.turn!.cover.sideB &&
-              s.direction === registered.turn!.cover.direction,
-          ))) &&
+      (!end ||
+        (sameWaist(end.waist) &&
+          sameWaist(end.cover, true) &&
+          (!end.via || sameWaist(end.via, true)))) &&
       (registered.waist ? sameWaist(registered.waist) : live.has(join.id)) &&
       registered.seam.sideA === join.sideA &&
       registered.seam.sideB === join.sideB &&
