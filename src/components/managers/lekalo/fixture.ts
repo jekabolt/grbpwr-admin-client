@@ -40,6 +40,8 @@ export type ShirtFixture = Awaited<ReturnType<typeof prepareLekaloShirtFixture>>
   Readonly<{
     archiveId?: string;
     panelLayout?: PanelLayout;
+    /** Unedited pattern whose guides were expanded with the same grading rules. */
+    gradeSource?: ShirtFixture;
     chestGradeSource?: ShirtFixture;
     chestGradeFixtures?: ReadonlyMap<string, ShirtFixture>;
     patternSlots?: ReadonlyMap<string, PatternSlotKey>;

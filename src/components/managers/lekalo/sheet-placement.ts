@@ -1080,7 +1080,7 @@ export function placeSheetPanels(fixture: ShirtFixture): ShirtFixture {
     return { ...p, positionM, rotationRad };
   });
   const staged = new Map(pieces.map((p) => [p.pieceId, p]));
-  const irons = sheetIronMarks(stacks, staged);
+  const irons = sheetIronMarks(stacks, staged, fixture.sheetLayers.card);
   if (facing) irons.push(facing);
   const sleeves = new Map(
     [...arrangement.mounts].flatMap(([id, m]) =>

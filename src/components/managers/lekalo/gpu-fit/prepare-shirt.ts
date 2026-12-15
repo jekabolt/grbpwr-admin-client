@@ -615,11 +615,19 @@ function placketAndButtons(pack: any, fronts: Fastening, gap: number, massRef: n
     const [x, y] = [uvAt(high, 0), uvAt(high, 1)];
     const dx = x - uvAt(low, 0),
       dy = y - uvAt(low, 1);
-    // Trim only beyond the highest closed point, along this panel's own
-    // fastening line. A rotated pattern need not run along the Y axis.
-    return (pair: { outerVertex: number }) => {
-      const k = pair.outerVertex * 2;
-      return (out.uv[k] - x) * dx + (out.uv[k + 1] - y) * dy <= 0;
+    // A closure inside a triangle transmits load to every corner with
+    // positive weight, even across the end of the fastening line. Keep
+    // contact there, while the unfastened margin beyond it stays free.
+    const loaded = (point: { vertices: readonly number[]; weights: readonly number[] }) =>
+      new Set(point.vertices.filter((_v, i) => point.weights[i]! > 0));
+    const support = loaded(high);
+    const opposite = loaded(byHeight[0][end === 'a' ? 'b' : 'a']);
+    return ({ outerVertex, lowerTriangle }: Pick<LayerPair, 'outerVertex' | 'lowerTriangle'>) => {
+      const k = outerVertex * 2;
+      if ((out.uv[k] - x) * dx + (out.uv[k + 1] - y) * dy <= 0) return true;
+      // Beyond the closure, its mate must share a loaded edge with
+      // the contact face. A lone vertex can fan out to unrelated folds.
+      return support.has(outerVertex) && lowerTriangle.filter((v) => opposite.has(v)).length >= 2;
     };
   };
   const [belowA, belowB] = [topOf('a'), topOf('b')];

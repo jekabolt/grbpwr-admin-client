@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { layPreFold, normalizedTurn, previewSection, turnPoint, type Turn } from './pre-fold-start';
 import {
+  gradedGuide,
   guideTranslation,
   pairedFoldSpan,
   preFoldGuides,
@@ -164,6 +165,19 @@ describe('material pre-fold', () => {
     expect(mesh.positions[9]).toBeCloseTo(1.998, 6);
     expect(mesh.positions[10]).toBeCloseTo(-1, 6);
     expect(mesh.positions[11]).toBe(9);
+  });
+  it('tracks the source segments when joined guide indices change on a grade', () => {
+    const line = (x: number, x2: number, y: number) => [
+      { x, y },
+      { x: x2, y },
+    ];
+    const source = [line(0, 1, 0), line(1, 2, 0), line(1, 4, 3), line(6, 4, 3)];
+    const target = [line(0, 1, 0), line(2, 3, 0), line(1, 5, 6), line(9, 5, 6)];
+    const guide = preFoldGuides(source)[1]!;
+    expect(gradedGuide(source, target, guide)).toEqual(preFoldGuides(target)[2]);
+    expect(gradedGuide(source, target, preFoldGuides(source)[0]!)).toBeUndefined();
+    expect(gradedGuide(source, target.slice(1), guide)).toBeUndefined();
+    expect(gradedGuide(source, target, line(1, 6, 1))).toBeUndefined();
   });
   it('joins split curves but keeps converging lines separate', () => {
     const center = { x: 0, y: 0 };

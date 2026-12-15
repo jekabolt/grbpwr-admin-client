@@ -152,6 +152,33 @@ it('uses the self-contact clearance for closed layers unless the caller supplies
   }
 });
 
+it('holds the loaded corners across the end of a closure and releases the unloaded edge', () => {
+  const support = (weight: number, pointOnly = false) => {
+    const input = pack();
+    const at = (start: number) => ({
+      vertices: [start, start + 1, start + 2],
+      weights: [1 - weight, 0, weight],
+    });
+    input.manifest.closures[0] = { a: at(0), b: at(3) };
+    for (const start of [0, 3]) {
+      input.uv.set([0, 0.5, 0, 0, 1, 1], start * 2);
+      input.positions.set([0, 0.5, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1], start * 4);
+    }
+    if (pointOnly) {
+      // The opposite panel has a vertex at the same material station.
+      // Its incident triangles touch the load at one point only.
+      input.manifest.closures[0]!.b = { vertices: [3], weights: [1] };
+      input.uv.set([0.5, 0.75, 0, 0, 1, 1], 6);
+      input.positions.set([0.5, 0.75, 0, 1], 12);
+    }
+    const out = prepareShirt(input, { fastenings: fastenings.slice(0, 1) });
+    return out.layerPairs.map(({ outerVertex }: { outerVertex: number }) => outerVertex);
+  };
+  expect(support(0.5)).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(support(0)).toEqual([0, 1, 3, 4]);
+  expect(support(0.5, true)).toEqual([1, 3, 4]);
+});
+
 it('keeps every packed stiffness and the contacts of each separate fastening', () => {
   const input = pack();
   const out = prepareShirt(input, { fastenings });

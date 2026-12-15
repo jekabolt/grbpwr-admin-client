@@ -1769,7 +1769,9 @@ async function run(
     remaining = 0;
   }
   let released = false;
-  let settling = false;
+  // A step limit can hand an active solve to the screen. Continue
+  // with the same prediction until the first grip or a quiet frame.
+  let settling = relax;
   let protectEdges = checkCrossings && relax;
   let remember = ordered && relax && restedBy() === ' by quiet';
   for (;;) {

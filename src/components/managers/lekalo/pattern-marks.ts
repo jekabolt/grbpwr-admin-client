@@ -492,10 +492,18 @@ export function markLabel(
 
 export function readPatternMarks(
   fixture: ShirtFixture,
-  initial: readonly unknown[] = [],
+  initial: readonly unknown[] | (() => readonly unknown[]) = [],
 ): readonly PatternMark[] {
+  let stored: string | null;
   try {
-    const stored = localStorage.getItem(patternMarksKey(fixture));
+    stored = localStorage.getItem(patternMarksKey(fixture));
+  } catch {
+    return [];
+  }
+  // Missing source geometry must be reported to the person importing
+  // the pattern. An existing list, even empty, bypasses grading entirely.
+  if (stored === null && typeof initial === 'function') initial = initial();
+  try {
     // An empty saved list is meaningful: the user removed all operations.
     const data: unknown = stored === null ? initial : JSON.parse(stored);
     if (!Array.isArray(data)) return [];

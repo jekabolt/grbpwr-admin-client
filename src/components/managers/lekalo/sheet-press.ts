@@ -87,9 +87,37 @@ export function sheetStacks(
   return stacks;
 }
 
+// A press of the assembled pair that precedes the turn belongs
+// to the flat unit. Wait for a unique assembly step for each end
+// of that interval, leaving an edited or unconfirmed turn alone.
+function beforeTurn(card: LayerCard | undefined, id: string) {
+  if (!card) return false;
+  const source = card.seams.find((row) => row.seam_key === id);
+  const target = source?.turnUnderAt;
+  if (!target || source.review || source.stale || source.status !== 'confirmed') return false;
+  if (
+    !card.seams.some(
+      (row) => row.seam_key === target && row.status === 'confirmed' && !row.stale && !row.review,
+    )
+  )
+    return false;
+  const pressed = flatAfterJoin(card, id);
+  const turned = card.operations.filter((op) => op.seamKeys?.includes(target));
+  return (
+    !!pressed &&
+    turned.length === 1 &&
+    !!turned[0]!.inputKeys?.includes(pressed.unit) &&
+    pressed.operation < turned[0]!.operationNumber
+  );
+}
+
 // Only an explicit flat press of this two-piece unit seeds the toolbox
 // iron. A seam by itself leaves both panels free away from their edge.
-export function sheetIronMarks(stacks: readonly Stack[], pieces: ReadonlyMap<string, Panel>) {
+export function sheetIronMarks(
+  stacks: readonly Stack[],
+  pieces: ReadonlyMap<string, Panel>,
+  card?: LayerCard,
+) {
   const area = (pieceId: string) => ({
     pieceId,
     kind: 'area' as const,
@@ -108,7 +136,12 @@ export function sheetIronMarks(stacks: readonly Stack[], pieces: ReadonlyMap<str
       a.positionM[1] !== b.positionM[1]
     )
       continue;
-    const iron = { upper: area(upper), lower: area(lower), side: 1 as const };
+    const iron = {
+      upper: area(upper),
+      lower: area(lower),
+      side: 1 as const,
+      ...(beforeTurn(card, seamId) && { beforePlay: true as const }),
+    };
     marks.push({
       id: 'press-' + seamId,
       pieceId: upper,
@@ -135,22 +168,27 @@ function flatAfterSurface(card: Pick<LayerCard, 'seams' | 'operations'>, guideId
       r.seam_key + '-0' === guideId,
   );
   if (match.length !== 1) return false;
-  const joins = card.operations.filter((op) => op.seamKeys?.includes(match[0]!.seam_key));
-  if (joins.length !== 1) return false;
+  return !!flatAfterJoin(card, match[0]!.seam_key);
+}
+
+function flatAfterJoin(card: Pick<LayerCard, 'operations'>, seamId: string) {
+  const joins = card.operations.filter((op) => op.seamKeys?.includes(seamId));
+  if (joins.length !== 1) return;
   const join = joins[0]!,
     unit = join.outputUnitKey;
-  if (!unit || card.operations.some((s) => s !== join && s.outputUnitKey === unit)) return false;
+  if (!unit || card.operations.some((s) => s !== join && s.outputUnitKey === unit)) return;
   const uses = card.operations
     .filter((op) => op.operationNumber > join.operationNumber && op.inputKeys?.includes(unit))
     .sort((a, b) => a.operationNumber - b.operationNumber);
   const next = uses[0];
-  return (
-    !!next &&
+  if (
+    next &&
     next.operationNumber !== uses[1]?.operationNumber &&
     next.inputKeys?.length === 1 &&
     next.operationType === 'TECH_CARD_OPERATION_TYPE_PRESS' &&
     next.pressAction === 'TECH_CARD_PRESS_ACTION_PRESS_FLAT'
-  );
+  )
+    return { unit, operation: next.operationNumber };
 }
 
 // A registered return runs around a corner of the facing. Limit the

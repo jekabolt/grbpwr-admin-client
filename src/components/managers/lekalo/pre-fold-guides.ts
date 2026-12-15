@@ -6,12 +6,24 @@ const gap = (a: ShirtPoint, b: ShirtPoint) => Math.hypot(a.x - b.x, a.y - b.y);
 // Use the same endpoint precision as the Fold tool. Match the closest continuation
 // first so that parallel paths passing through a common construction point stay separate.
 export function preFoldGuides(raw: readonly Path[]) {
-  const paths = raw
+  return tracedGuides(raw).map((g) => g.path);
+}
+
+// RUL expansion preserves source entities in each block. Joining them
+// can change the order of the visible guides. Keep the signed sequence
+// of source entities so a turn cannot move to an unrelated line.
+function tracedGuides(raw: readonly Path[]) {
+  const clean = raw
     .map((path) => path.filter((p, i) => !i || gap(p, path[i - 1]!) > 0))
-    .filter((p) => p.length > 1);
+    .map((path, i) => ({ path, parts: [i + 1] }))
+    .filter(({ path }) => path.length > 1);
+  const paths = clean.map((g) => g.path);
+  const parts = clean.map((g) => g.parts);
+  const oriented = (i: number, reverse: boolean) =>
+    reverse ? [...parts[i]!].reverse().map((n) => -n) : parts[i]!;
   while (true) {
     let best:
-      | { i: number; j: number; path: ShirtPoint[]; distance: number; cos: number }
+      | { i: number; j: number; path: ShirtPoint[]; parts: number[]; distance: number; cos: number }
       | undefined;
     for (const [i, p] of paths.entries())
       for (let j = i + 1; j < paths.length; j++) {
@@ -38,6 +50,7 @@ export function preFoldGuides(raw: readonly Path[]) {
               j,
               distance,
               cos,
+              parts: [...oriented(i, a !== p), ...oriented(j, b !== q)],
               path: [
                 ...a.slice(0, -1),
                 { x: (end.x + start.x) / 2, y: (end.y + start.y) / 2 },
@@ -47,18 +60,27 @@ export function preFoldGuides(raw: readonly Path[]) {
           }
       }
     if (!best) break;
+    parts[best.i] = best.parts;
+    parts.splice(best.j, 1);
     paths[best.i] = best.path;
     paths.splice(best.j, 1);
   }
   return paths
-    .map((p) => {
+    .map((p, i) => {
       const a = p[0]!,
         b = p.at(-1)!;
-      return (Math.abs(b.x - a.x) > Math.abs(b.y - a.y) ? b.x < a.x : b.y < a.y)
-        ? [...p].reverse()
-        : p;
+      const reverse = Math.abs(b.x - a.x) > Math.abs(b.y - a.y) ? b.x < a.x : b.y < a.y;
+      return { path: reverse ? [...p].reverse() : p, parts: oriented(i, reverse) };
     })
-    .filter((p, i, all) => !all.slice(0, i).some((q) => sameGuide(p, q)));
+    .filter((p, i, all) => !all.slice(0, i).some((q) => sameGuide(p.path, q.path)));
+}
+
+export function gradedGuide(source: readonly Path[], target: readonly Path[], path: Path) {
+  if (source.length !== target.length) return;
+  const guide = tracedGuides(source).find((g) => sameGuide(g.path, path));
+  if (!guide) return;
+  const key = guide.parts.join('/');
+  return tracedGuides(target).find((g) => g.parts.join('/') === key)?.path;
 }
 export function sameGuide(p: Path, q: Path) {
   if (p.length < 2 || q.length < 2 || gap(p[0]!, q[0]!) >= 0.1 || gap(p.at(-1)!, q.at(-1)!) >= 0.1)

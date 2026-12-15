@@ -1,4 +1,4 @@
-import { stationWeldMm } from './mesh-station';
+import { outlineToleranceMm, stationWeldMm } from './mesh-station';
 import { AssemblyError } from './assembly-error';
 import type { MeshDetail } from './torso-placement';
 import { panelCloth, type PanelCloth } from './panel-cloth';
@@ -289,7 +289,6 @@ export function zipperRailSeams(rail: FashionCraftZipRail, zip: Zipper) {
 // Sampling of the native cut tolerates sub-millimetre DXF subdivisions, while seam stations
 // selected from the exact authored spans remain explicitly represented in the triangle mesh.
 const outlineSpacingMm = 25;
-const outlineToleranceMm = 0.2;
 const sameStationMm = 1e-6;
 export { stationWeldMm };
 const generatedBoundaryToleranceMm = 1 / OFFSET_SCALE;

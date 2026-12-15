@@ -684,6 +684,30 @@ describe('pattern sheet import', () => {
     const stacks = sheetStacks(card, pieces, [seam]);
     expect(stacks).toEqual([{ seamId: 'pair', upper: 'right', lower: 'left', pressed: true }]);
     expect(sheetIronMarks(stacks, pieces)[0]?.iron?.lower.pieceId).toBe('left');
+    const ironing = { ...press, operationType: 'TECH_CARD_OPERATION_TYPE_PRESS' };
+    const turn = {
+      operationNumber: 3,
+      operationType: 'sew',
+      inputKeys: ['unit', 'body'],
+      seamKeys: ['turn'],
+    };
+    const turned = {
+      ...card,
+      seams: [{ ...edge, turnUnderAt: 'turn' }, pose, { ...edge, seam_key: 'turn' }],
+      operations: [turn, ironing, join],
+    };
+    expect(sheetIronMarks(stacks, pieces, turned)[0]?.iron?.beforePlay).toBe(true);
+    expect(sheetIronMarks(stacks, pieces, card)[0]?.iron?.beforePlay).toBeUndefined();
+    for (const operations of [
+      [join, turn],
+      [join, turn, { ...ironing, operationNumber: 4 }],
+      [join, ironing, { ...turn, inputKeys: ['other'] }],
+      [join, ironing, turn, turn],
+      [join, ironing, { ...ironing, operationType: 'sew' }, turn],
+    ])
+      expect(
+        sheetIronMarks(stacks, pieces, { ...turned, operations })[0]?.iron?.beforePlay,
+      ).toBeUndefined();
     const free = sheetStacks({ ...card, operations: [join] }, pieces, [seam]);
     expect(sheetIronMarks(free, pieces)).toEqual([]);
     // A flat press on a sewn pair says nothing about which ply faces out.

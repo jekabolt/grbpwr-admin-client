@@ -120,7 +120,13 @@ export async function readShirtPatternSource(files: PatternSourceFiles, size?: s
     };
   }
   return {
-    fixture: scoped(withSheetPurpose(graded, bytes, file.name, catalog)),
+    fixture: scoped({
+      ...withSheetPurpose(graded, bytes, file.name, catalog),
+      ...(sampleCatalog &&
+        graded.gradedShirt && {
+          gradeSource: shirtFixtureFromCatalog(sampleCatalog, file.name, sample),
+        }),
+    }),
     source: { bytes: expanded, fileName: file.name, uploadedBytes: bytes },
   };
 }

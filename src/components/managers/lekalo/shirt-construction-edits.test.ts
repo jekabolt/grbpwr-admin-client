@@ -8,7 +8,7 @@ import {
 import { shirtConstructionFeatures } from './sewing';
 import { canonicalPlacketFasteners, canonicalPlacketMarks, isPlacketFastener } from './fasteners';
 import { applyShirtDrawnMarks, patternMarksKey } from './pattern-marks';
-import { seamLengthDiagnostics } from './seam-length-check';
+import { defaultSeamLengthLimits, seamLengthDiagnostics } from './seam-length-check';
 import { readShirtConstructionEdits, sampleProject } from './shirt-construction-edits';
 import assembly from './assembly.json';
 import {
@@ -25,6 +25,68 @@ import {
   restoredPieceOrders,
   shirtPieceStorageKey,
 } from './piece-edits';
+
+const gradedSource = process.env.LEKALO_SHIRT_TEST_RUL_DXF;
+it.skipIf(!gradedSource)(
+  'transfers source turns to actual graded lines and preserves a saved removal',
+  async () => {
+    const { readShirtPatternSource } = await import('./pattern-source');
+    const { preFoldGuides, sameGuide, guideTranslation } = await import('./pre-fold-guides');
+    const { fromPieceFraction } = await import('./pattern-marks');
+    const files = {
+      file: new File([Uint8Array.from(await readFile(gradedSource!))], 'pattern.dxf'),
+      rul: new File(
+        [Uint8Array.from(await readFile(gradedSource!.replace(/\.dxf$/i, '.rul')))],
+        'pattern.rul',
+      ),
+    };
+    const saved = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null });
+    try {
+      const { fixture: base } = await readShirtPatternSource(files);
+      expect(base.canonicalShirt).toBe(true);
+      const original = readShirtConstructionEdits(base).marks;
+      saved.set(patternMarksKey(base), '[]');
+      for (const size of base.sizeOptions.filter((s) => s !== base.projection.sizeToken)) {
+        const { fixture } = await readShirtPatternSource(files, size);
+        const turns = readShirtConstructionEdits(fixture).marks;
+        expect(turns.map((m) => m.id)).toEqual(original.map((m) => m.id));
+        for (const turn of turns) {
+          const path = (line: Pick<typeof turn, 'pieceId' | 'points'>) => {
+            const piece = fixture.pieces.find((p) => p.pieceId === line.pieceId)!;
+            const guide = line.points.map((p) => fromPieceFraction(piece, p));
+            const lines = shirtConstructionFeatures(fixture, line.pieceId)!.internal;
+            const candidates = preFoldGuides(lines.filter((l) => !l.closed).map((l) => l.pts));
+            expect(candidates.filter((p) => sameGuide(p, guide))).toHaveLength(1);
+            return guide;
+          };
+          const main = path(turn);
+          const inner = turn.clothFold?.innerLayer;
+          if (inner) expect(guideTranslation(main, path(inner))).toBeDefined();
+        }
+        const flat = seamLengthDiagnostics(fixture).measured;
+        const seam = flat.reduce((a, b) => (a.differenceMm > b.differenceMm ? a : b));
+        const folded = seamLengthDiagnostics(applyShirtDrawnMarks(fixture, turns)).measured;
+        expect(folded).toHaveLength(flat.length);
+        const measured = folded.find((r) => r.seam.id === seam.seam.id)!;
+        expect(Math.abs(measured.differencePercent)).toBeLessThanOrEqual(
+          Number(defaultSeamLengthLimits['%']),
+        );
+        expect(readShirtConstructionEdits({ ...fixture, archiveId: sampleProject }).marks).toEqual(
+          turns,
+        );
+        expect(readShirtConstructionEdits({ ...fixture, archiveId: 'zip' }).marks).toEqual([]);
+        saved.set(patternMarksKey(fixture), '[]');
+        expect(readShirtConstructionEdits(fixture).marks).toEqual([]);
+        saved.set(patternMarksKey(fixture), JSON.stringify(turns.slice(1)));
+        expect(readShirtConstructionEdits(fixture).marks).toEqual(turns.slice(1));
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+  90000,
+);
 
 const source = process.env.LEKALO_SHIRT_TEST_DXF ?? process.env.LEKALO_SHIRT_DXF;
 it.skipIf(!source)('drops only closed copies of the sewing outline on every piece', async () => {

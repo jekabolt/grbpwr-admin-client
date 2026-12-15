@@ -1,10 +1,20 @@
 import assembly from './assembly.json';
+import { clothFoldSchema } from './cloth-fold';
 import { savedShirtPatternSeam } from './fashioncraft-pattern-seams';
 import type { ShirtFixture, ShirtSide } from './fixture';
-import { applyShirtDrawnMarks, patternMarksKey, readPatternMarks } from './pattern-marks';
+import {
+  applyShirtDrawnMarks,
+  fromPieceFraction,
+  patternMarksKey,
+  readPatternMarks,
+  toPieceFraction,
+  type PatternMark,
+} from './pattern-marks';
+import { gradedGuide, guideTranslation } from './pre-fold-guides';
 import {
   applyShirtCustomSeams,
   readShirtCustomSeams,
+  shirtConstructionFeatures,
   shirtSeamStorageKey,
   type ShirtCustomSeam,
   type ShirtSeamSpan,
@@ -24,6 +34,53 @@ function span(side: ShirtSide): ShirtSeamSpan {
 
 export const sampleProject = 'sample';
 
+// Use only the original pattern and its verified RUL expansion. Personal
+// edits to another size are never defaults for the newly opened size.
+function transferTurn(source: ShirtFixture, target: ShirtFixture, mark: PatternMark): PatternMark {
+  const lines = (fixture: ShirtFixture, pieceId: string) =>
+    (shirtConstructionFeatures(fixture, pieceId)?.internal ?? [])
+      .filter((line) => !line.closed)
+      .map((line) => line.pts);
+  const transfer = ({ pieceId, points }: Pick<PatternMark, 'pieceId' | 'points'>) => {
+    const before = source.pieces.find((piece) => piece.pieceId === pieceId);
+    const after = target.pieces.find((piece) => piece.pieceId === pieceId);
+    if (!before || !after) throw Error('The selected size is missing a piece for the fold.');
+    const path = gradedGuide(
+      lines(source, pieceId),
+      lines(target, pieceId),
+      points.map((p) => fromPieceFraction(before, p)),
+    );
+    if (!path) throw Error('The selected size is missing the original fold line.');
+    return { path, points: path.map((p) => toPieceFraction(after, p)) };
+  };
+  const main = transfer(mark);
+  const fold = mark.clothFold;
+  const mate = fold?.innerLayer;
+  if (!fold || !mate) return { ...mark, points: main.points };
+  const inner = transfer(mate);
+  if (!guideTranslation(main.path, inner.path))
+    throw Error('The two fold lines no longer match in the selected size.');
+  return {
+    ...mark,
+    points: main.points,
+    clothFold: { ...fold, innerLayer: { pieceId: mate.pieceId, points: inner.points } },
+  };
+}
+
+function readPresetTurns(source: ShirtFixture, target: ShirtFixture) {
+  return assembly.patternMarks
+    .filter((mark) => mark.clothFold?.beforeSewing && mark.clothFold.preFold)
+    .map((mark) => {
+      const { mode } = mark;
+      if (mode !== 'line' && mode !== 'curve') throw Error('A fold needs a line or curve.');
+      return transferTurn(source, target, {
+        ...mark,
+        mode,
+        clothFold: clothFoldSchema.parse(mark.clothFold),
+      });
+    });
+}
+
 export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample = false) {
   // The authored seams need their pre-sewing turns, including paired plies.
   // A project (even one with all turns removed) supplies its own operations.
@@ -35,7 +92,18 @@ export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample 
           ({ clothFold }) => clothFold?.beforeSewing && clothFold.preFold,
         )
       : [];
-  let marks = readPatternMarks(fixture, sample ? assembly.patternMarks : initial);
+  const source =
+    fixture.gradedShirt && (!fixture.archiveId || fixture.archiveId === sampleProject)
+      ? fixture.gradeSource
+      : undefined;
+  let marks = readPatternMarks(
+    fixture,
+    source && !fixture.sheetLayers
+      ? () => readPresetTurns(source, fixture)
+      : sample
+        ? assembly.patternMarks
+        : initial,
+  );
   // Before seam turns were editable the card provided them implicitly.
   // Migrate once. A later removal, including an empty list, is intentional.
   const turns = fixture.sheetLayers?.folds?.filter((m) => m.foldAtSeam);
