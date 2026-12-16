@@ -148,12 +148,13 @@ const TokenWithView = MdToken.extend({
 
 /** Вид текста — тот же, что у показа (`shared/markdown/doc.tsx`): правишь то, что увидишь. */
 const PROSE = cn(
-  '[&_.ProseMirror]:min-h-[inherit] [&_.ProseMirror]:break-words [&_.ProseMirror]:leading-relaxed [&_.ProseMirror]:outline-none',
+  '[&_.ProseMirror]:min-h-[inherit] [&_.ProseMirror]:break-words [&_.ProseMirror]:[overflow-wrap:anywhere] [&_.ProseMirror]:leading-relaxed [&_.ProseMirror]:outline-none',
   '[&_h1]:mt-2 [&_h1]:mb-1.5 [&_h1]:border-b-2 [&_h1]:border-textColor [&_h1]:pb-0.5 [&_h1]:font-bold [&_h1]:uppercase [&_h1]:tracking-section',
   '[&_h2]:mt-2.5 [&_h2]:mb-1 [&_h2]:border-b [&_h2]:border-hairline [&_h2]:pb-0.5 [&_h2]:font-bold [&_h2]:uppercase [&_h2]:tracking-group',
   '[&_h3]:mt-2 [&_h3]:font-bold',
   '[&_blockquote]:my-1.5 [&_blockquote]:border-l-2 [&_blockquote]:border-textColor [&_blockquote]:pl-2.5 [&_blockquote]:text-labelColor',
-  '[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5',
+  // Отступ списка в знаках — как у показа (`listPad`): номер не выходит за рамку.
+  '[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-[2ch] [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-[3ch] [&_ol:has(>li:nth-child(10))]:pl-[4ch]',
   '[&_pre]:my-1.5 [&_pre]:overflow-x-auto [&_pre]:bg-pageBg [&_pre]:px-2 [&_pre]:py-1.5 [&_code]:bg-pageBg [&_code]:px-0.5 [&_pre_code]:px-0',
   '[&_hr]:my-2 [&_hr]:border-hairline',
   '[&_a]:text-highlightColor [&_a]:underline',

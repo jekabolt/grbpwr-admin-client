@@ -53,6 +53,8 @@ export interface Block {
   line: number;
   /** Отступ пункта списка (`ul`/`ol`), по 2 пробела на ступень, 0…3. У прочих блоков нет. */
   indents?: number[];
+  /** Номер первого пункта `ol` (`6. …` — список с шестого), если не 1. */
+  start?: number;
 }
 
 export function parse(src: string): Block[] {
@@ -150,6 +152,8 @@ export function parse(src: string): Block[] {
         i += 1;
       }
       push('ol', body, at, indents);
+      const first = Number(/^\s*(\d+)/.exec(line)?.[1] ?? 1);
+      if (first !== 1) out[out.length - 1].start = first;
       continue;
     }
 
@@ -481,6 +485,15 @@ function InlineLink({ image, label, href }: { image: boolean; label: string; hre
   return <span>{label || href}</span>;
 }
 
+/**
+ * ОТСТУП СПИСКА — В ЗНАКАХ, ПО ШИРИНЕ САМОГО ДЛИННОГО НОМЕРА (`12. ` — четыре знака). Маркер
+ * стоит снаружи текста, в этом отступе, и при отступе в пикселях широкий номер (или чужой шрифт)
+ * вылезал за рамку блока (владелец 16.12: «1 вылезает за бокс»).
+ */
+export function listPad(kind: 'ul' | 'ol', last = 1): { paddingLeft: string } {
+  return { paddingLeft: kind === 'ul' ? '2ch' : `${String(last).length + 2}ch` };
+}
+
 /** Ступень отступа пункта — сдвигом, а не вложенным списком: грамматика списков плоская. */
 function listIndent(level: number | undefined) {
   return level ? { marginLeft: `${level * 1.25}rem` } : undefined;
@@ -532,7 +545,7 @@ function lineNodes(lines: string[], keyPrefix: string): ReactNode[] {
  */
 export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?: string }) {
   return (
-    <div className={cn('leading-relaxed break-words', className)}>
+    <div className={cn('leading-relaxed break-words [overflow-wrap:anywhere]', className)}>
       {blocks.map((b, i) => {
         const key = `b${i}`;
         switch (b.kind) {
@@ -600,7 +613,7 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
             );
           case 'ul':
             return (
-              <ul key={key} data-md-line={b.line} className='my-1 list-disc pl-5'>
+              <ul key={key} data-md-line={b.line} className='my-1 list-disc' style={listPad('ul')}>
                 {b.lines.map((l, j) => (
                   <li key={`${key}-${j}`} style={listIndent(b.indents?.[j])}>
                     {inline(l, `${key}-${j}`)}
@@ -610,7 +623,13 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
             );
           case 'ol':
             return (
-              <ol key={key} data-md-line={b.line} className='my-1 list-decimal pl-5'>
+              <ol
+                key={key}
+                data-md-line={b.line}
+                start={b.start}
+                className='my-1 list-decimal'
+                style={listPad('ol', (b.start ?? 1) + b.lines.length - 1)}
+              >
                 {b.lines.map((l, j) => (
                   <li key={`${key}-${j}`} style={listIndent(b.indents?.[j])}>
                     {inline(l, `${key}-${j}`)}
