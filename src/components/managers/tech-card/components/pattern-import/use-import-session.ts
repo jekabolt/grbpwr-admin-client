@@ -2089,7 +2089,7 @@ export function useImportSession(deps: {
       try {
         names = await namer(out, { card: rc(), threshold: AI_AUTO_ACCEPT_T });
       } catch (e) {
-        namerError = `AI names unavailable (${e instanceof Error ? e.message : String(e)}) — type the codes by hand`;
+        namerError = `AI names unavailable (${e instanceof Error ? e.message : String(e)})`;
       }
     } else setSom(null);
     names = mergeNames(withAiNames(plan, names));
@@ -2099,8 +2099,15 @@ export function useImportSession(deps: {
     iRef.current = { ...iRef.current, overrides };
     const sem = await run('semantics', semanticsInput({ ...iRef.current, overrides }));
     patch({ semantics: sem });
-    namerNote.current = namerError;
-    setNotice(namerError);
+    // Keep the diagnostic visible when the local reader can name the whole draft itself.
+    const namedLocally = draftMode.current && sem.pieces.length > 0 && !sem.blocked.length;
+    const note = namerError
+      ? namerError +
+        (namedLocally ? ' — using the names read locally' : ' — type the codes by hand')
+      : null;
+    namerNote.current = note;
+    if (draftMode.current && note) ackedNote.current = namedLocally ? note : null;
+    setNotice(note);
   }
 
   /** STOPFIX: the details of the pieces as named — what `toDetails` ends with, run on its own. */
