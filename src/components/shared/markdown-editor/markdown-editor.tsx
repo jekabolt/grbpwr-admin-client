@@ -536,7 +536,12 @@ export function MarkdownEditor({
                     />
                   </>
                 )}
-                <TableSizePicker cellClassName={MORE_CELL} onPick={insertTable} />
+                {/* Те же классы, что Button даёт соседним плиткам (text-textBaseSize поверх
+                    text-micro), — иначе «table» мельче heading/quote/code. */}
+                <TableSizePicker
+                  cellClassName={cn(MORE_CELL, 'text-textBaseSize')}
+                  onPick={insertTable}
+                />
               </div>
             )}
           </>
