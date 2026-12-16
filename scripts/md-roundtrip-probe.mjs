@@ -45,6 +45,7 @@ const SAMPLES = [
   '---\n***\n___',
   'see https://allegro.pl/oferta/123 and [shop](https://shop.com) or **2 x 144,90 zł !!!! в карточке**',
   '![pic](/files/12) ![pic2](/files/13)',
+  'ткани закупленные\n[Закупка ткани Прато.html](/files/44)\n- [plan.pdf](/files/7) **[b](/files/8)**',
   'text ![media 3](https://cdn.x.com/a.jpg) more [file](/files/4) `code` *it* ***both***',
   'before\n[[media:12#3]]\n[[sheet:5]] tail\nafter',
   '**[bold link](https://a.b)** and [](https://empty)',

@@ -1,3 +1,4 @@
+import { renderFileTile } from './file-refs';
 import { useCallback, useImperativeHandle, useRef, useState, type RefObject } from 'react';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import {
@@ -342,6 +343,7 @@ export function NoteEditor({
           onChange={onChange}
           library
           toolbar='always'
+          renderFileTile={renderFileTile}
           more={phoneMore}
           className='min-h-[60vh] px-3 py-2.5 text-reading md:text-textBaseSize'
         />

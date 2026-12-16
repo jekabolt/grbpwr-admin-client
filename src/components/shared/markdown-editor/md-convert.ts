@@ -75,6 +75,9 @@ export function parseInline(src: string, marks: JSONMark[] = []): JSONNode[] {
       const href = tok.slice(mid + 2, -1);
       if (image) out.push({ type: 'mdImage', attrs: { src: href, alt: label } });
       else if (label === '') out.push({ type: 'mdEmptyLink', attrs: { href } });
+      // Файл библиотеки сам по себе (без жирного/курсива вокруг) — плитка-превью, как в показе.
+      else if (!marks.length && /^\/files\/\d+$/.test(href))
+        out.push({ type: 'mdFileLink', attrs: { href, label } });
       else push(text(label, [...marks, { type: 'link', attrs: { href } }]));
     }
     last = m.index + tok.length;
@@ -130,6 +133,7 @@ export function serializeInline(nodes: JSONNode[] | undefined, breakAs = '\n'): 
       if (n.type === 'hardBreak') s += breakAs;
       else if (n.type === 'mdImage') s += `![${n.attrs?.alt ?? ''}](${n.attrs?.src ?? ''})`;
       else if (n.type === 'mdEmptyLink') s += `[](${n.attrs?.href ?? ''})`;
+      else if (n.type === 'mdFileLink') s += `[${n.attrs?.label ?? ''}](${n.attrs?.href ?? ''})`;
       else if (n.type === 'text') s += has(n, 'code') && !r.href ? `\`${n.text}\`` : n.text ?? '';
     }
     if (r.href !== null) {
@@ -352,6 +356,7 @@ const KEEP: Record<string, string[]> = {
   tableCell: ['align'],
   mdImage: ['src', 'alt'],
   mdEmptyLink: ['href'],
+  mdFileLink: ['href', 'label'],
   mdToken: ['line'],
   link: ['href'],
 };

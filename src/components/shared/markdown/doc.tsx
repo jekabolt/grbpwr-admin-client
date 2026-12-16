@@ -201,9 +201,8 @@ function tokenHref(token: string): string {
  * значит спрашивать про строку, которую никто не показывает), а свой экземпляр регулярки не
  * делит `lastIndex` с разметчиком, который может выполняться прямо сейчас.
  *
- * Текстовые ссылки СЮДА НЕ ПОПАДАЮТ намеренно: им резолв не нужен (у ссылки есть свой текст, а
- * ведёт она в spa), а заметка со списком из сорока ссылок иначе спрашивала бы сорок файлов ради
- * подписи, которую и так видно.
+ * Текстовые ссылки на файл тоже здесь: с 16.12 они рисуются плиткой-превью (`fileTile`), а
+ * превью без резолва взять неоткуда.
  */
 export function collectFileRefIds(blocks: Block[]): number[] {
   const re = new RegExp(INLINE.source, 'g');
@@ -215,7 +214,7 @@ export function collectFileRefIds(blocks: Block[]): number[] {
       re.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = re.exec(line)) !== null) {
-        if (!m[0].startsWith('!')) continue;
+        if (!m[0].startsWith('!') && !m[0].startsWith('[')) continue;
         const id = fileRefId(tokenHref(m[0]));
         if (id !== null && !seen.has(id)) {
           seen.add(id);
@@ -448,6 +447,8 @@ function InlineLink({ image, label, href }: { image: boolean; label: string; hre
   // соврал бы, что файла нет.
   const refId = fileRefId(href);
   if (image && refId !== null) return refs.fileImage(refId, label, pictureKeyOf(href));
+  // Ссылка на файл библиотеки — плитка-превью, а не синяя строчка.
+  if (refId !== null) return refs.fileTile(refId, label);
 
   // Картинкой показывается и то, что автор объявил восклицательным знаком, и то, что объявляет
   // о себе сам адрес (`isPictureHref`). Второе и есть починка синих ссылок в принесённых
@@ -488,6 +489,22 @@ function listIndent(level: number | undefined) {
 /** Выравнивание столбца — классом на самой ячейке: спорить с чужими правилами не приходится. */
 function alignClass(a: TableAlign | undefined): string {
   return a === 'right' ? 'text-right' : a === 'center' ? 'text-center' : 'text-left';
+}
+
+/**
+ * Есть ли в строках ссылка на файл библиотеки (не картинка). Такой абзац рисуется `div`, а не `p`:
+ * плитка файла несёт блочную разметку (кадр, подпись), и внутри `p` браузер её не терпит.
+ */
+function hasFileTile(lines: string[]): boolean {
+  const re = new RegExp(INLINE.source, 'g');
+  return lines.some((l) => {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(l)) !== null) {
+      if (m[0].startsWith('[') && fileRefId(tokenHref(m[0])) !== null) return true;
+    }
+    return false;
+  });
 }
 
 function lineNodes(lines: string[], keyPrefix: string): ReactNode[] {
@@ -673,12 +690,14 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
                 {b.lines.join('\n')}
               </pre>
             );
-          default:
+          default: {
+            const Para = hasFileTile(b.lines) ? 'div' : 'p';
             return (
-              <p key={key} data-md-line={b.line}>
+              <Para key={key} data-md-line={b.line}>
                 {lineNodes(b.lines, key)}
-              </p>
+              </Para>
             );
+          }
         }
       })}
     </div>

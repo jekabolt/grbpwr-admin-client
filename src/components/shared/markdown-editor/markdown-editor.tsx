@@ -51,7 +51,7 @@ import {
   type RefObject,
 } from 'react';
 import { Button, Input, Text } from 'ui';
-import { markdownExtensions, MdImage, MdToken } from './extensions';
+import { markdownExtensions, MdFileLink, MdImage, MdToken } from './extensions';
 import { docToMd, fromEditor, mdToDoc, type JSONNode } from './md-convert';
 
 /**
@@ -110,6 +110,35 @@ function ImageView({ node, selected }: NodeViewProps) {
   );
 }
 
+/** Файл `[имя](/files/N)` — плиткой хоста (`renderFileTile`); без хоста — плашкой с именем. */
+const FileTileRenderContext = createContext<((id: number, label: string) => ReactNode) | null>(
+  null,
+);
+
+function FileLinkView({ node, selected }: NodeViewProps) {
+  const render = useContext(FileTileRenderContext);
+  const href = String(node.attrs.href ?? '');
+  const label = String(node.attrs.label ?? '');
+  const id = Number(/^\/files\/(\d+)$/.exec(href)?.[1] ?? NaN);
+  return (
+    <NodeViewWrapper
+      as='span'
+      data-drag-handle
+      className={cn('inline-block align-top', selected && 'outline outline-1 outline-textColor')}
+    >
+      {render && Number.isFinite(id) ? (
+        render(id, label)
+      ) : (
+        <InlinePlate>{label || href}</InlinePlate>
+      )}
+    </NodeViewWrapper>
+  );
+}
+
+const FileLinkWithView = MdFileLink.extend({
+  addNodeView: () => ReactNodeViewRenderer(FileLinkView, { as: 'span' }),
+});
+
 const ImageWithView = MdImage.extend({
   addNodeView: () => ReactNodeViewRenderer(ImageView, { as: 'span' }),
 });
@@ -167,6 +196,7 @@ export function MarkdownEditor({
   onKeyDown,
   more,
   renderToken,
+  renderFileTile,
   handleRef,
   pictures = true,
   library = false,
@@ -185,6 +215,8 @@ export function MarkdownEditor({
   /** Пункты хоста под «⋯» (заметка: file, media). */
   more?: MarkdownEditorMoreItem[];
   renderToken?: (line: string) => ReactNode;
+  /** Файл библиотеки в тексте — плиткой хоста (у редактора нет данных файла). */
+  renderFileTile?: (id: number, label: string) => ReactNode;
   handleRef?: RefObject<MarkdownEditorHandle | null>;
   /** ⌘V снимком — в текст через приёмку медиа. */
   pictures?: boolean;
@@ -215,7 +247,13 @@ export function MarkdownEditor({
           return true;
         },
       }).map((e) =>
-        e.name === 'mdImage' ? ImageWithView : e.name === 'mdToken' ? TokenWithView : e,
+        e.name === 'mdImage'
+          ? ImageWithView
+          : e.name === 'mdToken'
+            ? TokenWithView
+            : e.name === 'mdFileLink'
+              ? FileLinkWithView
+              : e,
       ),
     [],
   );
@@ -442,123 +480,125 @@ export function MarkdownEditor({
 
   return (
     <TokenRenderContext.Provider value={renderToken ?? null}>
-      <div className='flex flex-col border border-borderColor bg-bgColor'>
-        <div className='relative'>
-          <EditorContent
-            editor={editor}
-            className={cn('min-h-24 px-3 py-2 text-textColor', PROSE, className)}
-          />
-          {st?.empty && placeholder && (
-            <Text
-              size='small'
-              variant='label'
-              component='span'
-              className='pointer-events-none absolute left-3 top-2'
-            >
-              {placeholder}
-            </Text>
-          )}
-        </div>
-        {(linkOpen || (st?.link && focused)) && (
-          <LinkBar editor={editor} key={String(linkOpen)} onClose={() => setLinkOpen(false)} />
-        )}
-        {st?.table && <TableBar editor={editor} />}
-        {showTools && (
-          <>
-            <div className='flex border-t border-hairline'>
-              {PRIMARY.map((t) => (
-                <Button
-                  key={t.label}
-                  type='button'
-                  variant='default'
-                  aria-label={t.label}
-                  aria-pressed={!!t.on}
-                  {...KEEP_FOCUS}
-                  onClick={t.run}
-                  className={cn(TOOL_CELL, t.on && 'bg-pageBg')}
-                >
-                  <span className={t.cls}>{t.glyph}</span>
-                </Button>
-              ))}
-              <Button
-                type='button'
-                variant='default'
-                aria-label='more formatting'
-                aria-expanded={moreTools}
-                {...KEEP_FOCUS}
-                onClick={() => setMoreTools((v) => !v)}
-                className={cn(TOOL_CELL, moreTools && 'bg-textColor text-bgColor')}
+      <FileTileRenderContext.Provider value={renderFileTile ?? null}>
+        <div className='flex flex-col border border-borderColor bg-bgColor'>
+          <div className='relative'>
+            <EditorContent
+              editor={editor}
+              className={cn('min-h-24 px-3 py-2 text-textColor', PROSE, className)}
+            />
+            {st?.empty && placeholder && (
+              <Text
+                size='small'
+                variant='label'
+                component='span'
+                className='pointer-events-none absolute left-3 top-2'
               >
-                ⋯
-              </Button>
-            </div>
-            {moreTools && (
-              <div className='grid grid-cols-4 border-t border-hairline'>
-                {MORE.map((m) => (
+                {placeholder}
+              </Text>
+            )}
+          </div>
+          {(linkOpen || (st?.link && focused)) && (
+            <LinkBar editor={editor} key={String(linkOpen)} onClose={() => setLinkOpen(false)} />
+          )}
+          {st?.table && <TableBar editor={editor} />}
+          {showTools && (
+            <>
+              <div className='flex border-t border-hairline'>
+                {PRIMARY.map((t) => (
                   <Button
-                    key={m.label}
+                    key={t.label}
                     type='button'
                     variant='default'
+                    aria-label={t.label}
+                    aria-pressed={!!t.on}
                     {...KEEP_FOCUS}
-                    onClick={m.run}
-                    className={MORE_CELL}
+                    onClick={t.run}
+                    className={cn(TOOL_CELL, t.on && 'bg-pageBg')}
                   >
-                    {m.label}
+                    <span className={t.cls}>{t.glyph}</span>
                   </Button>
                 ))}
-                {library && (
-                  <>
+                <Button
+                  type='button'
+                  variant='default'
+                  aria-label='more formatting'
+                  aria-expanded={moreTools}
+                  {...KEEP_FOCUS}
+                  onClick={() => setMoreTools((v) => !v)}
+                  className={cn(TOOL_CELL, moreTools && 'bg-textColor text-bgColor')}
+                >
+                  ⋯
+                </Button>
+              </div>
+              {moreTools && (
+                <div className='grid grid-cols-4 border-t border-hairline'>
+                  {MORE.map((m) => (
                     <Button
+                      key={m.label}
                       type='button'
                       variant='default'
                       {...KEEP_FOCUS}
-                      onClick={() => setPicker('link')}
+                      onClick={m.run}
                       className={MORE_CELL}
                     >
-                      file
+                      {m.label}
                     </Button>
-                    <MediaSelector
-                      label='media'
-                      purpose='a picture in the text'
-                      allowMultiple
-                      showVideos={false}
-                      saveSelectedMedia={insertMedia}
-                      trigger={
-                        <Button
-                          type='button'
-                          variant='default'
-                          {...KEEP_FOCUS}
-                          className={MORE_CELL}
-                        >
-                          media
-                        </Button>
-                      }
-                    />
-                  </>
-                )}
-                {/* Те же классы, что Button даёт соседним плиткам (text-textBaseSize поверх
+                  ))}
+                  {library && (
+                    <>
+                      <Button
+                        type='button'
+                        variant='default'
+                        {...KEEP_FOCUS}
+                        onClick={() => setPicker('link')}
+                        className={MORE_CELL}
+                      >
+                        file
+                      </Button>
+                      <MediaSelector
+                        label='media'
+                        purpose='a picture in the text'
+                        allowMultiple
+                        showVideos={false}
+                        saveSelectedMedia={insertMedia}
+                        trigger={
+                          <Button
+                            type='button'
+                            variant='default'
+                            {...KEEP_FOCUS}
+                            className={MORE_CELL}
+                          >
+                            media
+                          </Button>
+                        }
+                      />
+                    </>
+                  )}
+                  {/* Те же классы, что Button даёт соседним плиткам (text-textBaseSize поверх
                     text-micro), — иначе «table» мельче heading/quote/code. */}
-                <TableSizePicker
-                  cellClassName={cn(MORE_CELL, 'text-textBaseSize')}
-                  onPick={insertTable}
-                />
-              </div>
-            )}
-          </>
-        )}
-        {intake.dialog}
-        {picker && (
-          <FilePicker
-            insert={picker}
-            onPick={(f) => {
-              const { from, to } = editor.state.selection;
-              const sel = editor.state.doc.textBetween(from, to, ' ');
-              insertMarkdown(fileEdit(sel, 0, sel.length, f, picker).text);
-            }}
-            onClose={() => setPicker(null)}
-          />
-        )}
-      </div>
+                  <TableSizePicker
+                    cellClassName={cn(MORE_CELL, 'text-textBaseSize')}
+                    onPick={insertTable}
+                  />
+                </div>
+              )}
+            </>
+          )}
+          {intake.dialog}
+          {picker && (
+            <FilePicker
+              insert={picker}
+              onPick={(f) => {
+                const { from, to } = editor.state.selection;
+                const sel = editor.state.doc.textBetween(from, to, ' ');
+                insertMarkdown(fileEdit(sel, 0, sel.length, f, picker).text);
+              }}
+              onClose={() => setPicker(null)}
+            />
+          )}
+        </div>
+      </FileTileRenderContext.Provider>
     </TokenRenderContext.Provider>
   );
 }

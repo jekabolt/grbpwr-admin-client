@@ -162,6 +162,31 @@ export const MdEmptyLink = Node.create({
   ],
 });
 
+/** `[имя](/files/N)` — файл библиотеки; хост рисует его плиткой-превью (`node-views`). */
+export const MdFileLink = Node.create({
+  name: 'mdFileLink',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  draggable: true,
+  selectable: true,
+  addAttributes: () => ({ href: { default: '' }, label: { default: '' } }),
+  parseHTML: () => [
+    {
+      tag: 'a[data-md-file]',
+      getAttrs: (el) => ({
+        href: (el as HTMLElement).getAttribute('href') ?? '',
+        label: (el as HTMLElement).textContent ?? '',
+      }),
+    },
+  ],
+  renderHTML: ({ node }) => [
+    'a',
+    { 'data-md-file': '', 'data-file': '', href: node.attrs.href },
+    node.attrs.label || node.attrs.href,
+  ],
+});
+
 /** Строка задачи `[[media:N]]` / `[[sheet:N]]` — неделимая плашка на всю строку. */
 export const MdToken = Node.create({
   name: 'mdToken',
@@ -314,6 +339,7 @@ export function markdownExtensions(opts: { onLink: () => boolean }) {
     MdLink,
     MdImage,
     MdEmptyLink,
+    MdFileLink,
     MdToken,
     TableRoles,
     MdTable,

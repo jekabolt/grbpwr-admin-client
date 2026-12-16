@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
-import { useQueries } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router-dom';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import type { LibraryFile } from 'api/proto-http/admin';
 import {
   fileCardPath,
@@ -9,9 +9,11 @@ import {
   NOTE_PICTURE_FRAME,
   NOTE_PICTURE_IMAGE,
 } from 'components/shared/markdown/refs';
+import { Media, Placeholder, Tile } from 'ui';
 import { filesService } from '../api/filesService';
 import { errorStatus } from '../api/rpc-error';
 import { filesKeys } from '../hooks/useFiles';
+import { extensionOf } from '../utils/format';
 
 /**
  * ССЫЛКИ НА ФАЙЛ БИБЛИОТЕКИ ВНУТРИ ТЕКСТА ЗАМЕТКИ.
@@ -255,5 +257,88 @@ export function FileRefImage({
     >
       {picture}
     </Link>
+  );
+}
+
+/**
+ * Файл плитки: из карты документа, а вне её (комментарий, редактор) — своим запросом с тем же
+ * ключом кэша, так что повтор того же файла второго запроса не заводит.
+ */
+function useTileFile(id: number): FileRefState {
+  const fromDoc = useContext(FileRefsContext).get(id);
+  const q = useQuery({
+    queryKey: filesKeys.file(id),
+    queryFn: () => filesService.getFile(id),
+    enabled: !fromDoc,
+    staleTime: 0,
+    retry: (count: number, e: unknown) => errorStatus(e) !== 404 && count < 1,
+  });
+  if (fromDoc) return fromDoc;
+  if (q.isPending) return { kind: 'loading' };
+  if (q.isError) return errorStatus(q.error) === 404 ? { kind: 'gone' } : { kind: 'error' };
+  return q.data?.file ? { kind: 'ok', file: q.data.file } : { kind: 'gone' };
+}
+
+/** Плитка файла для визуального редактора (`renderFileTile`): открывает новой вкладкой — черновик цел. */
+export const renderFileTile = (id: number, label: string) => (
+  <FileRefTile id={id} label={label} newTab />
+);
+
+/** Кадр плитки — тот же 4:5, что у сетки библиотеки (`library/components/item-thumb.tsx`). */
+const TILE_RATIO = '4/5';
+
+/**
+ * Файл `[имя](/files/{id})` в тексте — плитка библиотеки одного размера (128 px, макет
+ * P16oCCixaj4hg7FmgWYAoU): картинка — миниатюрой, pdf — первой страницей, у остального — превью
+ * библиотеки, а нет его — расширение на штриховке. Имя под кадром. Нажатие — карточка файла.
+ */
+export function FileRefTile({
+  id,
+  label,
+  newTab,
+}: {
+  id: number;
+  label: string;
+  newTab?: boolean;
+}) {
+  const state = useTileFile(id);
+  const navigate = useNavigate();
+  const file = state.kind === 'ok' ? state.file : undefined;
+  const name = label || file?.fileName || 'file';
+  const isImage = (file?.contentType ?? '').startsWith('image/');
+  const src = httpUrl(file?.previewUrl) || (isImage ? httpUrl(file?.url) : '');
+  const [broken, setBroken] = useState('');
+  const open = () => {
+    const to = fileCardPath(id);
+    if (newTab) window.open(to, '_blank', 'noopener');
+    else navigate(to);
+  };
+  const plate = (word: string, tone?: 'error') => (
+    <Placeholder label={word} tone={tone} className='w-full' style={{ aspectRatio: TILE_RATIO }} />
+  );
+  const media =
+    state.kind === 'loading' ? (
+      plate('')
+    ) : state.kind === 'gone' ? (
+      plate('gone', 'error')
+    ) : src && broken !== src ? (
+      <span onErrorCapture={() => setBroken(src)} className='block'>
+        <Media src={src} type='image' alt={name} aspectRatio={TILE_RATIO} fit='contain' />
+      </span>
+    ) : (
+      plate(extensionOf(file?.fileName || name) || 'file')
+    );
+  return (
+    <span className='my-1 inline-block w-32 align-top'>
+      <Tile
+        media={<span className='relative block w-full bg-pageBg'>{media}</span>}
+        name={name}
+        title={name}
+        tone={state.kind === 'gone' ? 'error' : undefined}
+        onClick={open}
+        captionAs='span'
+        lowercase
+      />
+    </span>
   );
 }

@@ -1,3 +1,4 @@
+import { renderFileTile } from 'components/managers/files/note/file-refs';
 import { MarkdownEditor } from 'components/shared/markdown-editor/markdown-editor';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { formatDistanceToNow } from 'date-fns';
@@ -168,6 +169,7 @@ export function TaskComments({
             value={body}
             onChange={setBody}
             renderToken={(line) => <TaskText text={line} media={media} onOpen={onOpenMedia} />}
+            renderFileTile={renderFileTile}
             onKeyDown={(e: KeyboardEvent) => {
               // Enter отправляет, Shift+Enter — новая строка. Набор через IME Enter'ом
               // подтверждает слово, а не отправляет реплику.

@@ -1,3 +1,4 @@
+import { renderFileTile } from 'components/managers/files/note/file-refs';
 import { MarkdownEditor } from 'components/shared/markdown-editor/markdown-editor';
 import type { TaskMedia } from '../api/types';
 import { TaskDescriptionView } from './task-description';
@@ -44,6 +45,7 @@ export function DescriptionEditor({
       placeholder={placeholder}
       autoFocus={autoFocus}
       onKeyDown={onKeyDown}
+      renderFileTile={renderFileTile}
       className={className ?? 'max-h-[60vh] overflow-y-auto'}
       renderToken={(line) => <TaskDescriptionView text={line} media={media ?? []} />}
     />
