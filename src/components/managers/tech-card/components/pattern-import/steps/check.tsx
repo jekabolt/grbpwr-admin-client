@@ -137,17 +137,65 @@ const isG9Fallback = (c: GateCheck) => c.id === 'G9-sizes' && c.severity === 'wa
 const ANSWER = 'h-11 w-full justify-center';
 const SUGGESTED = 'border-2 !border-textColor';
 
-export function CheckStep({
-  api,
-  onFixInPieces,
-  onFixInDetails,
-}: {
+type CheckStepProps = {
+  automaticDraft?: boolean;
   api: ImportSessionApi;
   /** "fix in pieces": the pieces step with the named blocks selected and the reason (M1). */
   onFixInPieces?: (f: PieceTarget) => void;
   /** "fix in details": the details step with the piece selected and its answer open. */
   onFixInDetails?: (a: CheckFixAction) => void;
-}) {
+};
+
+export function CheckStep(props: CheckStepProps) {
+  if (!props.automaticDraft) return <ReviewCheckStep {...props} />;
+  const { api } = props;
+  return (
+    <div className='h-full overflow-auto' data-testid='automatic-check-summary'>
+      <Panel title='automatic draft'>
+        {!api.session.draft?.scopes.length && <Text size='micro'>No file written</Text>}
+        {api.session.draft?.scopes.map((scope) => {
+          const report = api.session.gate[scope.target.scopeKey];
+          const unresolved = report?.checks.filter((c) => !c.ok) ?? [];
+          const drafts =
+            scope.manifest.autopilot?.assumptions.filter((a) => a.kind === 'automatic-draft') ?? [];
+          return (
+            <div key={scope.target.scopeKey} className='flex flex-col gap-1'>
+              <Text size='micro'>{scope.filename}</Text>
+              <Text size='micro'>
+                {report ? (report.passed ? 'Ready to download' : 'File blocked') : 'Checking file'}
+              </Text>
+              {!!drafts.length && (
+                <details>
+                  <summary>{drafts.length} automatic outlines</summary>
+                  {drafts.map((a) => (
+                    <p key={a.subject}>
+                      {a.subject} · {a.answer}
+                    </p>
+                  ))}
+                </details>
+              )}
+              {!!unresolved.length && (
+                <details open={report?.passed === false}>
+                  <summary>{unresolved.length} findings</summary>
+                  {unresolved.map((c, i) => (
+                    <p key={c.id + i}>
+                      {c.severity} · {c.id} · {c.note}
+                    </p>
+                  ))}
+                </details>
+              )}
+            </div>
+          );
+        })}
+        <Button variant='underline' size='xs' onClick={api.downloadReport}>
+          download report
+        </Button>
+      </Panel>
+    </div>
+  );
+}
+
+function ReviewCheckStep({ api, onFixInPieces, onFixInDetails }: CheckStepProps) {
   const { session, inputs } = api;
   const scopes = session.draft?.scopes ?? [];
   const selection = useQuizSlot('check-file-selection', () => ({
@@ -301,14 +349,14 @@ export function CheckStep({
         hand: 'by hand',
         size: "in another size's shape",
       };
-      const part = (by: 'operator' | 'program') => {
+      const part = (by: 'operator' | 'program' | 'system') => {
         const st = b.stretches.filter((x) => x.by === by);
         if (!st.length) return null;
         const mm = Math.round(st.reduce((a, x) => a + x.mm, 0));
         const kinds = [...new Set(st.map((x) => words[x.source]))].join(', ');
-        return `${st.length} ${by === 'operator' ? 'drawn by you' : 'proposed by the program, accepted by the operator'} (${kinds}, ${mm} mm)`;
+        return `${st.length} ${by === 'operator' ? 'drawn by you' : by === 'system' ? 'closed automatically on verified print' : 'proposed by the program, accepted by the operator'} (${kinds}, ${mm} mm)`;
       };
-      const parts = [part('program'), part('operator')].filter(Boolean).join('; ');
+      const parts = [part('system'), part('program'), part('operator')].filter(Boolean).join('; ');
       return [
         {
           key: what,
@@ -808,6 +856,16 @@ export function CheckStep({
       </ChipRow>
     </span>
   );
+  const systemCuts =
+    scope?.manifest.blocks.flatMap((b) => {
+      const target = writtenTarget(scope, specs, b.block, '');
+      const evidence = session.pieces?.families
+        .find((f) => f.seed === target?.seed)
+        ?.candidates.find((c) => c.rank === target?.rank)?.systemAccepted;
+      return evidence
+        ? [{ block: b.block, piece: pieceName(b.identity, allPieces), size: b.sizeToken, evidence }]
+        : [];
+    }) ?? [];
   const sidePanel = (
     <Panel
       title='check'
@@ -822,6 +880,18 @@ export function CheckStep({
       )}
       {scope && report && (
         <>
+          {systemCuts.length > 0 && (
+            <details>
+              <summary>{plural(systemCuts.length, 'outline')} verified by the autopilot</summary>
+              {systemCuts.map(({ block, piece, size, evidence }) => (
+                <Text key={block} size='micro' component='p'>
+                  {piece} · {size} · maximum deviation {evidence.deviation.toFixed(2)} mm.
+                  {' PDF paths (page / operation / part): '}
+                  {evidence.sources.map((s) => `${s.page + 1}/${s.op}/${s.sub}`).join(', ')}
+                </Text>
+              ))}
+            </details>
+          )}
           {/* STAGE 2: what the operator lets out of the file — a size marked «not in this
                   piece», a size left out on the sizes step — is said where pieces are confirmed,
                   in the Download screen's words, not only in the folded warnings */}

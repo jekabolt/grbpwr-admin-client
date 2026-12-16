@@ -22,12 +22,21 @@ export const UNCONFIRMED = {
   aroundMm: 5,
 };
 
+/** The explicit ring chosen at Pieces. Semantics and its print check must use the same choice. */
+export function decidedRing(c: PieceCandidate): PtMm[] | undefined {
+  return (
+    c.operatorCorner ??
+    c.adjacentGrade?.points ??
+    (c.systemAccepted || c.systemDraft ? c.outer : undefined)
+  );
+}
+
 /**
  * The candidate as the cut sees it: an operator ring or a derived ring becomes its closed outline.
  * Undefined when the size is no cut yet — a section accepted while the rest still needs review.
  */
 export function cutOf(c: PieceCandidate, sheet?: RingScene): PieceCandidate | undefined {
-  const ring = c.operatorCorner ?? c.adjacentGrade?.points;
+  const ring = decidedRing(c);
   if (!ring) return c.operatorSection ? undefined : c;
   if (ring.length < 3) return undefined;
   // What lies in the cut is read off the ring that is written. A ring that replaced the fill (a
@@ -74,7 +83,7 @@ export function hasCut(c: PieceCandidate): boolean {
  * the field (a hand-made test case, an old snapshot) falls back to that comparison.
  */
 export function replacedFill(c: PieceCandidate): boolean {
-  const ring = c.operatorCorner ?? c.adjacentGrade?.points;
+  const ring = decidedRing(c);
   if (!ring) return false;
   if (c.ringOrigin) return c.ringOrigin === 'ring';
   // only for candidates saved before ringOrigin existed: every place that sets a ring writes it
@@ -112,7 +121,7 @@ export function unconfirmedBy(
 export function unconfirmedStretches(c: PieceCandidate): PtMm[][] {
   const by = unconfirmedBy(c);
   if (!by) return [];
-  const ring = c.operatorCorner ?? c.adjacentGrade?.points;
+  const ring = decidedRing(c);
   if (!ring || ring.length < 3) return [];
   const out: PtMm[][] = by.by === 'operator' ? (c.operatorPatches ?? []).map((p) => [...p]) : [];
   const guard = by.by === 'operator' ? c.operatorAccepted?.guard : c.adjacentGrade?.guard;

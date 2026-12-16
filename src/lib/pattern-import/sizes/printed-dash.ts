@@ -1,3 +1,4 @@
+import { readRowSwatches } from './row-swatches';
 // PDF page coordinates are y-up. Read the label and its sample in the label's own frame.
 import type { IRPage, IRText, PtMm, Style } from '../types';
 import { readTiles, curvePoints, type Tile } from './printed-glyph';
@@ -171,7 +172,10 @@ function inlineSamples(
 
 export function readPrintedLegend(pages: IRPage[]) {
   try {
-    return readLegend(pages, new WorkBudget());
+    const legend = readLegend(pages, new WorkBudget());
+    if (legend.dashes.length || legend.tiles.length) return legend;
+    const tables = pages.map(readRowSwatches).filter((rows) => rows.length);
+    return tables.length === 1 ? { ...legend, swatches: tables[0] } : legend;
   } catch (error) {
     if (!(error instanceof Error) || error.name !== 'InputTooLarge') throw error;
     return { dashes: [], tiles: [] };

@@ -188,3 +188,38 @@ describe('places of the selected written size', () => {
     expect(spots[0]).toMatchObject({ view: null, text: 'a sideways step of 2.0 mm' });
   });
 });
+
+it('shows written contour and notch findings without a corrections panel in unattended mode', async () => {
+  const { CheckStep } = await import('./check');
+  const draftScope = {
+    ...scope,
+    filename: 'front.dxf',
+    manifest: {
+      ...scope.manifest,
+      autopilot: {
+        v: 1,
+        assumptions: [{ kind: 'automatic-draft', subject: 'front / M', answer: 'shown' }],
+      },
+    },
+  };
+  const api = {
+    session: {
+      draft: { scopes: [draftScope] },
+      gate: {
+        fabric: {
+          passed: true,
+          checks: [
+            { ok: false, severity: 'warn', id: 'G5-features', note: 'notch off the cut line' },
+            { ok: false, severity: 'warn', id: 'G4-hausdorff', note: 'printed line' },
+          ],
+        },
+      },
+    },
+  } as unknown as ImportSessionApi;
+  const html = renderToStaticMarkup(createElement(CheckStep, { api, automaticDraft: true }));
+  expect(html).toContain('Ready to download');
+  expect(html).toContain('notch off the cut line');
+  expect(html).toContain('front / M');
+  expect(html).not.toContain('check-board');
+  expect(html).not.toContain('check-confirm');
+});

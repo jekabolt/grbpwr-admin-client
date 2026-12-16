@@ -215,12 +215,16 @@ function lineOf(g: GroupId, xs: readonly AutopilotAssumption[]): string {
       );
       const twice = countOf(xs, (a) => a.kind === 'sheet-copy' || a.kind === 'sheet-alternative');
       const outline = xs.find((a) => a.kind === 'outline');
+      const bridges = countOf(xs, (a) => a.kind === 'system-stretch');
+      const rings = countOf(xs, (a) => a.kind === 'system-outline');
+      if (bridges) parts.push(`${n(bridges, 'gap', 'gaps')} closed on the print`);
+      if (rings) parts.push(`${n(rings, 'outline', 'outlines')} accepted on the print`);
       if (names) parts.push(`${n(names, 'name', 'names')} taken from the file`);
       if (counts) parts.push(`${n(counts, 'count', 'counts')} set`);
       if (aside) parts.push(`${n(aside, 'outline', 'outlines')} set aside`);
       if (twice) parts.push(`${n(twice, 'piece', 'pieces')} drawn twice, kept once`);
       if (outline) parts.push(`outline read as ${outline.answer}`);
-      rest(names + counts + aside + twice + (outline ? 1 : 0));
+      rest(names + counts + aside + twice + bridges + rings + (outline ? 1 : 0));
       return `pieces: ${parts.join(', ')}`;
     }
   }

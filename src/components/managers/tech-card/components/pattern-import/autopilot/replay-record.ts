@@ -1,3 +1,5 @@
+import { REPLAY_MAX } from 'lib/pattern-import/types';
+import { scopeParts } from 'lib/pattern-import/chains/row-scope-record';
 // AP-replay · THE RECORD — every answer a run ended with, the operator's and the autopilot's alike,
 // in a form a re-import of the same source files can reuse (`ReplayRecord`, manifest `replay`).
 //
@@ -179,6 +181,8 @@ export function editSeeds(e: PieceEdit): SeedId[] {
     case 'reseed':
     case 'wall-override':
     case 'shared-line':
+    case 'system-stretch':
+    case 'system-outline':
       return [e.seed];
     case 'bridge':
       return e.seed != null ? [e.seed] : [];
@@ -454,12 +458,17 @@ export function answerRecordOf(
     );
 
   // ── sizes ──
-  if (i.legend.length)
+  const pdf = s.files.length > 0 && s.files.every((f) => f.kind === 'pdf');
+  const held = (e: Inputs['legend'][number]) =>
+    e.legacyReview || (pdf && e.role === 'ignore' && !e.scope && !e.split);
+  const legend = i.legend.filter((e) => !held(e));
+  if (legend.length)
     push(
       'sizes',
       'legend',
-      `${i.legend.length} legend rows`,
-      i.legend.map((e) => ({
+      `${legend.length} legend rows`,
+      legend.map((e) => ({
+        ...(e.scope ? { ranges: scopeParts(e.scope, e.sig ?? `#${e.classId}`).length } : {}),
         c: e.classId,
         ...(e.sig ? { s: e.sig } : {}),
         r: e.role,
@@ -471,6 +480,7 @@ export function answerRecordOf(
     const rebuilt: string[] = [];
     const asked: string[] = [];
     for (const key of i.legendConfirmed) {
+      if (i.legend.some((e) => held(e) && (e.sig ?? `#${e.classId}`) === key)) continue;
       const row = classes.find((c) => legendKeyOf(c) === key);
       if (!row) continue;
       // confirmRows sets an answered row to 1: the chains were rebuilt with it (else: only asked)
@@ -480,6 +490,13 @@ export function answerRecordOf(
       push('sizes', 'legend-confirmed', `${rebuilt.length + asked.length} legend rows confirmed`, {
         rebuilt,
         asked,
+        ...(i.manualLegendConfirmed
+          ? {
+              manual: i.manualLegendConfirmed.filter(
+                (k) => rebuilt.includes(k) || asked.includes(k),
+              ),
+            }
+          : {}),
       });
   }
   // LINEFIX: "these lines are size N" — one answer per entry (≤ LINE_PART keys each), with what
@@ -700,6 +717,15 @@ export function answerRecordOf(
         at: e.at,
       },
     );
+  }
+  // A large row must never displace another recorded answer. Its header still says
+  // how many parts are required if the manifest has insufficient space for this row.
+  for (const e of legend) {
+    if (!e.scope) continue;
+    const parts = scopeParts(e.scope, e.sig ?? `#${e.classId}`);
+    if (out.length + parts.length > REPLAY_MAX) continue;
+    for (const part of parts)
+      push('sizes', 'legend-ranges', 'PDF ranges selected in the legend', part);
   }
   return out.some((a) => a.kind !== 'scope') ? { v: 1, answers: out } : undefined;
 }

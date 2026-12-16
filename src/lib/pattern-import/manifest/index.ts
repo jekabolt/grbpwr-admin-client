@@ -1083,6 +1083,7 @@ export function validateManifest(x: unknown): ConversionManifest {
   const sizePens = readSizePens(x.sizePens);
   return {
     v: MANIFEST_VERSION,
+    ...(x.automaticDraft === true ? { automaticDraft: true as const } : {}),
     generator: x.generator,
     createdAt: x.createdAt,
     techCardId: x.techCardId,

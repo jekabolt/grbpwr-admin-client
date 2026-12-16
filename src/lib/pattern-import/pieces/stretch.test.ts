@@ -8,6 +8,7 @@ import {
   lineRing,
   ownBlankMm,
   strokeKey,
+  strokeOutEdit,
 } from './stretch';
 import type { GuardVerdict } from './guard';
 
@@ -371,4 +372,56 @@ describe('«участок» on palto 22/72 (b9, 7 Dec): a closed line that is n
     expect(back.proposal).toBeUndefined();
     expect(back.refused).toBe('print');
   });
+});
+
+it('keeps a recoverable transverse stroke out of the proposed exterior between two ready sizes', () => {
+  const shape = (radius: number) => [
+    { x: -radius, y: -radius },
+    { x: radius, y: -radius },
+    { x: radius, y: radius },
+    { x: -radius, y: radius },
+  ];
+  const segment = (x: number, y: number, dx: number, dy: number) => [
+    { x, y },
+    { x: x + dx, y: y + dy },
+  ];
+  const interior = segment(50, 0, -12, 0),
+    edge = segment(50, 1, 0, 9),
+    corner = segment(49, 45, -4, 0);
+  const fragments = [edge, corner, interior];
+  const make = (from: number, sz: number): PieceCandidate =>
+    ({
+      seed: 22,
+      rank: from,
+      outcome: 'closed',
+      outer: shape(sz),
+      guard: { status: 'ready', issues: [] },
+    }) as unknown as PieceCandidate;
+  const base = family(fragments).candidates[0];
+  const open: PieceCandidate = {
+    ...base,
+    rank: 1,
+    gradeHint: { pred: shape(50), from: [0, 2], refusals: [] },
+    printedFragmentSources: fragments.map((line, op) => ({
+      line,
+      src: { file: 'a', page: 0, op, sub: 0 },
+      from: 0,
+      to: 1,
+    })),
+  };
+  const f = { ...family(fragments), candidates: [make(0, 49), open, make(2, 51)] };
+  const prior = foundLine(f, { ...open, gradeHint: undefined }, set, run, [])!;
+  const line = foundLine(f, open, set, run, [])!;
+  expect(line.out.map((o) => o.pts)).toEqual([interior]);
+  expect(line.strokes.map((s) => s.pts)).toContainEqual(corner);
+  expect(line.strokes.map((s) => s.pts)).toContainEqual(edge);
+  expect(line.accepted).toBe(false);
+  expect(open.printedFragments).toEqual(fragments);
+  const restored = foundLine(f, open, set, run, [strokeOutEdit(line, line.out[0].key, true)])!;
+  expect(restored.out).toEqual([]);
+  const old = foundLine(f, open, set, run, [
+    { kind: 'found-line', seed: 22, rank: 1, key: prior.key },
+  ])!;
+  expect(old.accepted).toBe(true);
+  expect(old.runs).toEqual(prior.runs);
 });

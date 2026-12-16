@@ -222,6 +222,8 @@ function WizardBody({
         : undefined,
     [client],
   );
+  const [autopilot, setAutopilot] = useState(readAutopilotPref);
+  const automaticDraft = autopilot && import.meta.env.VITE_PATTERN_AUTOMATIC_DRAFT === '1';
   const api = useReplayable(
     useImportSession({
       client,
@@ -231,6 +233,7 @@ function WizardBody({
       applyDraft,
       pageRoles,
       pinScopeKey: initialScopeKey,
+      automaticDraft,
     }),
   );
   latest.current = api.session;
@@ -246,7 +249,7 @@ function WizardBody({
 
   // ── A10 autopilot: read files → the drive with the autopilot's resolver → on a green gate the
   // explicit gated apply. A stop says why on the footer's ask line; the primary resumes it.
-  const [autopilot, setAutopilot] = useState(readAutopilotPref);
+
   const apiRef = useRef(api);
   apiRef.current = api;
   const resolve = useMemo(() => resolverFor(card, () => apiRef.current), [card]);
@@ -296,13 +299,23 @@ function WizardBody({
     const d = api.driveStop;
     if (!autopilot || !d || d.why !== 'auto-stop' || session.step !== 'check' || session.busy)
       return;
+    // Draft geometry may be exported locally. Applying it to a card is an explicit action.
+    if (automaticDraft && !card.downloadOnly) return;
     if (applying.current === session.sessionId) return;
     applying.current = session.sessionId;
     void autopilotApply(() => apiRef.current, card, nextFrames).then((o) => {
       if (!o.ok) setApStop(o.reason);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autopilot, api.driveStop, session.step, session.busy, session.sessionId]);
+  }, [
+    autopilot,
+    automaticDraft,
+    card.downloadOnly,
+    api.driveStop,
+    session.step,
+    session.busy,
+    session.sessionId,
+  ]);
   const autopilotStop =
     autopilot && started.current === session.sessionId
       ? apStop ??
@@ -337,6 +350,20 @@ function WizardBody({
     await apiRef.current.dispatch(ev);
     if (driving && autopilotRef.current && started.current === sid) resumeRef.current();
   }, []);
+  // If the operator switches policies while reviewing an existing result, recalculate
+  // it under that policy before resuming the drive. The inputs and manual edits stay intact.
+  const appliedDraftMode = useRef(automaticDraft);
+  useEffect(() => {
+    if (appliedDraftMode.current === automaticDraft || session.busy) return;
+    appliedDraftMode.current = automaticDraft;
+    const current = apiRef.current;
+    if (session.step === 'pieces' && session.pieces) {
+      void autoAnswer({ type: 'piece-edits', edits: current.inputs.edits });
+    } else if (session.step === 'check' && session.draft) {
+      void current.retryWrite();
+    }
+  }, [automaticDraft, session.step, session.pieces, session.draft, session.busy, autoAnswer]);
+
   // ── SKIP — DECIDE FOR ME (ui-bits LIKELY ANSWERS): the steps register the answer they already
   // pre-select for each open question; skip turns the autopilot on and, on every stop of the drive
   // on a step that asks, applies ONE such guess (the question asked now first), then resumes. A
@@ -795,7 +822,14 @@ function WizardBody({
       case 'sizes':
         return <SizesStep api={api} card={card} />;
       case 'pieces':
-        return <PiecesStep api={api} card={api.runCard} initialTarget={pieceTarget} />;
+        return (
+          <PiecesStep
+            api={api}
+            card={api.runCard}
+            initialTarget={pieceTarget}
+            automaticDraft={automaticDraft}
+          />
+        );
       case 'meaning':
         return (
           <DetailsStep
@@ -809,7 +843,14 @@ function WizardBody({
       case 'fabrics':
         return <FabricsStep api={api} card={card} />;
       case 'check':
-        return <CheckStep api={api} onFixInPieces={fixInPieces} onFixInDetails={fixInDetails} />;
+        return (
+          <CheckStep
+            api={api}
+            automaticDraft={automaticDraft}
+            onFixInPieces={fixInPieces}
+            onFixInDetails={fixInDetails}
+          />
+        );
       case 'apply':
         return (
           <ApplyStep

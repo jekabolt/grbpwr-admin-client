@@ -2,7 +2,7 @@
 import type { Chain, ChainOpts, PtMm, Sheet, Style } from 'lib/pattern-import/types';
 
 import { polyLen, simplify } from './geom';
-import { linkItems, linkPts, rangesOf, reversed, type WChain } from './link';
+import { linkItems, linkPts, rangesOf, reversed, type Link, type WChain } from './link';
 import { signatureOf, type Signature } from './motif';
 
 export type ChainBuild = {
@@ -36,10 +36,24 @@ export function isZigzag(ch: WChain): boolean {
   return beads >= 4 && glued >= beads / 2;
 }
 
-function zigzagPts(strokes: WChain['items']): { x: number; y: number }[] {
+function zigzagPts(items: WChain['items']): { x: number; y: number }[] {
+  const strokes = items.filter((link) => link.it.kind !== 'bead');
+  // Parts of a composite chain may be plain dashes before the saw-tooth starts.
+  // Their endpoints carry real corners and must survive the midpoint approximation.
+  const plain = new Set<Link>();
+  for (let i = 1; i < items.length; i++) {
+    if (items[i - 1].it.kind !== 'bead' && items[i].it.kind !== 'bead') {
+      plain.add(items[i - 1]);
+      plain.add(items[i]);
+    }
+  }
   const out: { x: number; y: number }[] = [];
   strokes.forEach((l, k) => {
     const p = linkPts(l);
+    if (plain.has(l)) {
+      out.push(...p);
+      return;
+    }
     if (k === 0) out.push(p[0]);
     const a = p[0];
     const b = p[p.length - 1];
@@ -72,7 +86,7 @@ export function makeChains(sheet: Sheet, opts: ChainOpts): ChainBuild {
     const raw = !strokes.length
       ? ch.items.flatMap(linkPts)
       : isZigzag(ch)
-        ? zigzagPts(strokes)
+        ? zigzagPts(ch.items)
         : strokes.flatMap(linkPts);
     const dedup = raw.filter(
       (p, i) => i === 0 || Math.abs(p.x - raw[i - 1].x) + Math.abs(p.y - raw[i - 1].y) > 1e-6,

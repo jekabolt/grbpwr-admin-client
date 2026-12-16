@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { PATIMPORT, type CheckConfirmation, type PtMm, type WriteJob } from '../types';
+import { readManifest } from '../manifest';
 import { cardRules } from '../worker/card-rules';
 import {
   applyConfirmations,
@@ -331,4 +332,39 @@ describe('a piece row shows its worst place first', () => {
     worstFirst(row.items);
     expect(confirmationOf(row, new Date(0)).places.map((p) => p.mm)).toEqual([5, 1.4, 36.1, 1.9]);
   });
+});
+
+it('records automatic contour review in the DXF as a warning without an operator confirmation', async () => {
+  const source = job();
+  const a = { x: 25, y: 3 },
+    b = { x: 25, y: 7 };
+  source.pieces[0].sizes[0].notches.push({
+    kind: 'notch',
+    at: a,
+    seg: [a, b],
+    depthMm: 4,
+    origin: 'operator',
+    ranges: [],
+    confidence: 1,
+  });
+  const ordinary = await gate(source);
+  const draft = await writeAndGate(source, {
+    rules: cardRules,
+    sizeTokens: new Set(['M']),
+    wallsOf: () => lowTop,
+    automaticDraft: true,
+    now: () => new Date(0),
+  });
+  const strict = ordinary.report.checks.find((c) => c.id === 'G4-hausdorff')!;
+  const automatic = draft.report.checks.find((c) => c.id === 'G4-hausdorff')!;
+  // The writer projects the misplaced notch onto the written cut before the gate reads it.
+  expect(draft.report.checks.find((c) => c.id === 'G5-features')?.ok).toBe(true);
+  expect(draft.detail.manifest.blocks.some((b) => b.notches === 1)).toBe(true);
+  expect(strict.severity).toBe('block');
+  expect(automatic).toMatchObject({ ok: false, severity: 'warn' });
+  expect(automatic.toConfirm).toBeUndefined();
+  expect(draft.detail.manifest.confirmations?.length ?? 0).toBe(0);
+  expect(draft.report.checks.find((c) => c.id === 'G13-manifest')?.ok).toBe(true);
+  expect(draft.report.passed).toBe(true);
+  expect(readManifest(draft.dxfText)?.automaticDraft).toBe(true);
 });

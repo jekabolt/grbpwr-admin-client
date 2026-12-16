@@ -1,3 +1,6 @@
+import { fragmentRowReview } from '../pieces/ink-contour/fragment-review';
+import { printedContinuations } from '../chains/printed-continuations';
+import { captureRow, rowSources, membersOf, scopedRow, holdForReview } from '../chains/row-scope';
 import { targetPrint } from '../pieces/ink-contour/target-print';
 import { renderOutlinePage } from '../adapters/pdf/render';
 import { applyPlaceEdits, previewCorner, replayCornerChoices } from '../pieces/ink-contour/corner';
@@ -170,6 +173,8 @@ import { locatePrintedFragments } from '../pieces/ink-contour/located-fragments'
 import { selectPrintedContours } from '../pieces/ink-contour/select';
 import { applySharedOutlineChoices, reviewSharedOutlines } from '../pieces/shared-outline';
 import { verifySelectedCorners } from '../pieces/guard/ordered-corner';
+import { automaticDrafts } from '../pieces/automatic-draft';
+import { offerSystemOutlines, applySystemOutlines } from '../pieces/ink-contour/system-outline';
 import { applyOutlineAcceptances } from '../pieces/accept-outline';
 import { applyShapeFrom, hasOperatorDecision } from '../pieces/shape-from';
 import { applyLadder } from '../pieces/size-ladder';
@@ -427,6 +432,8 @@ export class Session {
   /** The legend's chain set (operator legend applied, same-label size rows merged). */
   private chains: ChainSet | null = null;
   /** The last one-sheet read of the lines step, for the rows that are only shown (chainsStage). */
+  private displayedRevision = 0;
+  private displayedExtra: ShownRow[] = [];
   private shownRead: { one: Sheet; used: ChainOpts; extras: BuildExtras } | null = null;
   /** The set the fill ran on (the operator's wall edits live in `pieceSession.walls`, not here). */
   private wallSet: ChainSet | null = null;
@@ -663,6 +670,17 @@ export class Session {
           return this.chainsStage(input as StageIO['chains']['in'], ctx);
         case 'sizes':
           return this.sizesStage(input as StageIO['sizes']['in']);
+        case 'row-scope': {
+          const { row, revision } = input as StageIO['row-scope']['in'];
+          if (!this.sheet || !this.chains || this.displayedRevision !== revision) return null;
+          const sel = this.chains.classes.find((c) => c.id === row);
+          if (!sel) return null;
+          const ranges = [
+            ...sel.chains.map((i) => this.chains!.chains[i].ranges),
+            ...this.displayedExtra.filter((c) => c.classId === row).map((c) => c.ranges),
+          ];
+          return captureRow(await rowSources(this.sheet, this.files, ranges.flat()), ranges);
+        }
         case 'target-print': {
           const { rank, at, reach } = input as StageIO['target-print']['in'];
           return this.sheet && this.chains && this.run
@@ -1338,11 +1356,17 @@ export class Session {
     return Math.max(sheet.bbox.maxX - sheet.bbox.minX, sheet.bbox.maxY - sheet.bbox.minY);
   }
 
-  private chainsStage(input: StageIO['chains']['in'], ctx: StageCtx): StageIO['chains']['out'] {
+  private async chainsStage(
+    input: StageIO['chains']['in'],
+    ctx: StageCtx,
+  ): Promise<StageIO['chains']['out']> {
     const sheet = this.sheet;
     if (!sheet) throw new ImportError('out-of-order', 'assemble the sheet first', 'chains');
     let set: ChainSet;
     let proposed: ChainSet | undefined;
+    const excludedRows = new Set<number>();
+    let review: ChainSet['fragmentReview'];
+    const reviewedRows = input.manualConfirmed ?? input.confirmed ?? [];
     if (this.fast) {
       set = this.fast.chains;
     } else {
@@ -1355,6 +1379,7 @@ export class Session {
           .map((p) => p.id),
       );
       let lastRead: { one: Sheet; used: ChainOpts; extras: BuildExtras } | null = null;
+      let previousPenRead = false;
       const build = (one: Sheet, sub: Progress) => {
         // gb2: the face pass's size count reads only what feeds this sheet (A6 sheetFeed)
         const feed = sheetFeed(one, this.files, this.docTextSrc, this.pages);
@@ -1372,6 +1397,7 @@ export class Session {
           offeredPaths,
           countFeed,
           aamaLayers: this.aamaLayers,
+          previousPenRead,
         };
         const built = buildChainsDetailed(one, { ...input.opts }, extras, (d, t, n) => {
           ctx.checkCancel();
@@ -1383,7 +1409,7 @@ export class Session {
       // D6: every tile sheet's lines are read on that sheet alone (its pens, its legend, its size
       // labels — what it was alone), then joined: the same size label is one size row
       const parts = sheet.parts;
-      set =
+      const read = () =>
         parts && parts.length > 1
           ? joinSheetChains(
               parts.map((part, i) => ({
@@ -1395,6 +1421,18 @@ export class Session {
               sheet.styles,
             )
           : build(sheet, (d, t, n) => ctx.progress(d, t, n));
+      const pdf = this.files.every((f) => f.kind === 'pdf');
+      const edits = input.legend ?? [];
+      const historic = pdf
+        ? edits.filter((e) => (e.legacyReview || e.role === 'ignore') && !e.scope && !e.split)
+        : [];
+      let earlier: ChainSet | undefined;
+      if (historic.length) {
+        previousPenRead = true;
+        earlier = withClassSigs(read(), sheet.styles);
+        previousPenRead = false;
+      }
+      set = read();
       // rows of marks the read drops as decoration, kept only to be SHOWN on the sizes step (one
       // sheet: on a set of tile sheets the rows would need joining first)
       this.shownRead = !(parts && parts.length > 1) && lastRead ? lastRead : null;
@@ -1404,22 +1442,123 @@ export class Session {
       if (this.guardPages?.some((p) => p.printedDashes?.length || p.glyphs?.length)) proposed = set;
       // MOOD-F1: a row the operator split goes into two rows first (the new row's answers are
       // bound to its own sig)
-      if (input.legend?.length)
-        set = mergeSameSize(applyLegend(splitRows(set, input.legend), input.legend));
+      if (edits.length) {
+        const ordinary = edits.filter((e) => !e.scope && !historic.includes(e));
+        const split = splitRows(set, ordinary);
+        const initial = set,
+          edited = applyLegend(split, ordinary);
+        const scopedKeys = new Set(
+          edits.filter((e) => e.scope || historic.includes(e)).map((e) => e.sig ?? '#' + e.classId),
+        );
+        const activeKeys = reviewedRows.filter((key) => !scopedKeys.has(key));
+        review = fragmentRowReview(initial.classes, split.classes, edited.classes, activeKeys, {
+          chains: set.chains,
+          paths: sheet.paths,
+        });
+        for (const row of edited.classes) {
+          if (
+            row.role === 'ignore' &&
+            split.classes.find((c) => c.id === row.id)?.role !== 'ignore'
+          )
+            excludedRows.add(row.id);
+        }
+        set = edited;
+        for (const e of edits) {
+          const matches = (c: ChainSet['classes'][number]) =>
+            e.sig ? e.sig === c.sig : e.classId === c.id;
+          const row = set.classes.find(matches);
+          if (e.scope) {
+            const ids = membersOf(e.scope, await rowSources(sheet, this.files, e.scope), set);
+            const same =
+              row &&
+              ids.whole.size === row.chains.length &&
+              row.chains.every((i) => ids.whole.has(i));
+            set = same ? applyLegend(set, [e]) : scopedRow(set, row, ids.whole, e, false);
+            if (e.role === 'ignore')
+              for (const row of set.classes) {
+                if (row.role === 'ignore' && row.chains.some((i) => ids.whole.has(i)))
+                  excludedRows.add(row.id);
+              }
+            review.rows.push({
+              chains: [...ids.whole],
+              label: e.role === 'size' ? e.sizeLabel : null,
+              ...(e.role === 'common' ? { shared: true } : {}),
+            });
+            if (same && row.role === 'size' && e.role === 'size' && row.sizeLabel !== e.sizeLabel) {
+              const changed = fragmentRowReview(split.classes, split.classes, set.classes, [], {
+                chains: set.chains,
+                paths: sheet.paths,
+              });
+              review.bindings = changed.bindings;
+            }
+            if (ids.partial.size || ids.lost)
+              set = holdForReview(
+                set,
+                ids.partial,
+                'A recorded row contains missing or only partly matched PDF ranges. Review those lines.',
+              );
+          } else if (historic.includes(e)) {
+            const was = earlier?.classes.find(matches);
+            const current = new Set(row?.chains ?? []);
+            const disputed = new Set<number>();
+            if (was && earlier) {
+              const ranges = was.chains.map((id) => earlier!.chains[id].ranges);
+              const scope = captureRow(await rowSources(sheet, this.files, ranges.flat()), ranges);
+              if (scope) {
+                const previous = membersOf(scope, await rowSources(sheet, this.files, scope), set);
+                for (const id of previous.whole) if (!current.has(id)) disputed.add(id);
+                for (const id of current) if (!previous.whole.has(id)) disputed.add(id);
+                for (const id of previous.partial) disputed.add(id);
+              } else for (const id of current) disputed.add(id);
+            } else for (const id of current) disputed.add(id);
+            // Common members keep the reader's proposed role. Nothing in this old answer
+            // proves that any member received a physical override. Hold only divergent routes.
+            set = holdForReview(
+              set,
+              disputed,
+              'The old legend answer has no list of PDF ranges. Review the selected row.',
+              row ? [row.id] : [],
+            );
+          }
+        }
+        set = mergeSameSize(set);
+      }
       // rows confirmed as proposed are answered (confidence 1): the size checks read the answer
-      if (input.confirmed?.length) set = confirmRows(set, input.confirmed);
+      if (input.confirmed?.length) {
+        const keys = input.confirmed.filter((key) => {
+          const edit = edits.find((e) => (e.sig ?? `#${e.classId}`) === key);
+          if (!edit) return true;
+          if (historic.includes(edit)) return false;
+          // A scoped group that split off was already answered by scopedRow.
+          const row = set.classes.find((c) => (c.sig ?? `#${c.id}`) === key);
+          return (
+            !edit.scope || !set.classes.some((c) => c.sig === (row?.sig ?? '#row') + '/physical')
+          );
+        });
+        review ??= fragmentRowReview(set.classes, set.classes, set.classes, reviewedRows, {
+          chains: set.chains,
+          paths: sheet.paths,
+        });
+        set = confirmRows(set, keys);
+        for (const row of set.classes)
+          if (row.role === 'ignore' && keys.includes(row.sig ?? '#' + row.id))
+            excludedRows.add(row.id);
+      }
     }
     // LINEFIX: the operator's per-line answers, after the legend — everything downstream (faces,
     // fill, gates) reads the lines where he put them
     let lineAssign: StageIO['chains']['out']['lineAssign'];
     const legendSet = set;
-    if (input.chainAssign?.length) {
+    if (!this.fast)
+      set = printedContinuations(legendSet, sheet, this.guardPages ?? [], excludedRows);
+    const entries = input.chainAssign;
+    if (entries?.length) {
       if (this.fast)
         lineAssign = {
           applied: [],
           flags: [],
           notes: [],
-          stale: input.chainAssign.flatMap((e, entry) =>
+          stale: entries.flatMap((e, entry) =>
             e.keys.map((key) => ({
               entry,
               key,
@@ -1429,7 +1568,24 @@ export class Session {
           ),
         };
       else {
-        const r = assignChains(set, sheet.styles, sheet.parts, sheet.id, input.chainAssign);
+        const apply = (candidate: ChainSet) =>
+          assignChains(candidate, sheet.styles, sheet.parts, sheet.id, entries);
+        let r = apply(set);
+        // Line keys may name a recovered chain. Resolve them on the displayed set first.
+        // An answer on its original ink or anchor takes precedence over automatic recovery.
+        const originalAnswers = r.set.assigned?.filter(
+          ({ chain }) => chain < legendSet.chains.length,
+        );
+        if (set !== legendSet && originalAnswers?.length) {
+          const revised = printedContinuations(
+            legendSet,
+            sheet,
+            this.guardPages ?? [],
+            excludedRows,
+            originalAnswers,
+          );
+          r = apply(revised);
+        }
         set = r.set;
         lineAssign = r.report;
       }
@@ -1441,6 +1597,7 @@ export class Session {
       // A renamed row keeps its ink; a split or manual move drops it; a per-line answer keeps it
       set.printedInk = keptPrintedInk(run, layers, proposed, legendSet, set);
     }
+    if (review) set.fragmentReview = review;
     this.chains = set;
     // SHOWN ONLY: `this.chains` is what every later stage reads and it is not touched. The rows go
     // out to the screen as extra lines of their size row, with chain ids past the end of the set.
@@ -1448,6 +1605,8 @@ export class Session {
       this.fast || !this.shownRead
         ? []
         : shownOnlyRows(this.shownRead.one, this.shownRead.used, this.shownRead.extras, set);
+    this.displayedExtra = shown;
+    this.displayedRevision = (this.displayedRevision || 0) + 1;
     const extraOf = new Map<number, number[]>();
     shown.forEach((r, k) => {
       const ids = extraOf.get(r.classId) ?? [];
@@ -1455,6 +1614,9 @@ export class Session {
       extraOf.set(r.classId, ids);
     });
     return {
+      ...(this.files.every((f) => f.kind === 'pdf') && !this.fast
+        ? { rowRevision: this.displayedRevision }
+        : {}),
       classes: shown.length
         ? set.classes.map((c) =>
             extraOf.has(c.id) ? { ...c, chains: [...c.chains, ...extraOf.get(c.id)!] } : c,
@@ -1774,6 +1936,7 @@ export class Session {
         !(e.kind === 'corner' && (e.baseKind === 'place' || e.onReviewedBase)) &&
         e.kind !== 'shared-outline' &&
         e.kind !== 'accept-outline' &&
+        e.kind !== 'system-outline' &&
         e.kind !== 'shape-from' &&
         e.kind !== 'ladder' &&
         e.kind !== 'absent-size' &&
@@ -1784,7 +1947,7 @@ export class Session {
         e.kind !== 'shared-line',
     );
     const geometryKey = () => JSON.stringify({ ...input, edits: geometryEdits });
-    const decide = (families: PieceFamily[]) =>
+    const manual = (families: PieceFamily[]) =>
       applyAsDrawn(
         applyAbsentSizes(
           this.placeEdits(
@@ -1802,6 +1965,12 @@ export class Session {
               this.wallSet ?? undefined,
               this.run ?? undefined,
               input.edits,
+              !sheet.holes?.length &&
+                sheet.poses.every((p) =>
+                  this.guardPages?.some((pg) => pg.pose.file === p.file && pg.pose.page === p.page),
+                )
+                ? this.guardPages ?? []
+                : [],
             ),
             input.edits,
           ),
@@ -1809,6 +1978,15 @@ export class Session {
         ),
         input.edits,
       );
+    const decide = (families: PieceFamily[]) => {
+      const current = manual(families);
+      const verified = this.wallSet
+        ? applySystemOutlines(current, input.edits, sheet, this.wallSet)
+        : current;
+      return input.automaticDraft && this.wallSet
+        ? automaticDrafts(verified, sheet, this.wallSet, input.edits, this.run ?? undefined)
+        : verified;
+    };
     const cached = this.sharedReviewBase;
     if (cached && cached.input === geometryKey()) {
       ctx.checkCancel();
@@ -1997,6 +2175,15 @@ export class Session {
         opts.variant,
       );
       families = verifySelectedCorners(families, base, run, this.guardPages ?? []);
+      families = offerSystemOutlines(
+        families,
+        fillSeeds,
+        sheet,
+        base,
+        run,
+        this.guardPages ?? [],
+        geometryEdits,
+      );
     }
     // VARIANTS: the pieces a model's own label block claims (D3: inside exactly one piece AND
     // beside its texts), read afresh on this run's fill — a claimed piece is left out of another
@@ -2093,6 +2280,7 @@ export class Session {
       asideEvidence,
     };
     if (
+      input.automaticDraft ||
       // 5a: a place edit is a decision on the filled families too
       input.edits.some((e) => e.kind === 'corner' && e.baseKind === 'place') ||
       // stage 3: so are a shape taken and a size left out
@@ -2103,7 +2291,9 @@ export class Session {
       families.some(
         (f) =>
           f.sharedOutline ||
-          f.candidates.some((c) => c.cornerBase?.guard.status === 'held' || c.operatorSection),
+          f.candidates.some(
+            (c) => c.cornerBase?.guard.status === 'held' || c.operatorSection || c.systemOutline,
+          ),
       )
     ) {
       this.sharedReviewBase = { input: geometryKey(), output };
@@ -2634,6 +2824,33 @@ export class Session {
         this.wallSet ?? this.chains!,
         (rank) => input.sizes.find((s) => s.rank === rank)?.token,
       );
+      const drafts = sp.specs.flatMap((spec) =>
+        (this.families?.find((f) => f.seed === spec.seed)?.candidates ?? []).flatMap((c) => {
+          const size = input.sizes.find((s) => s.rank === c.rank),
+            d = c.systemDraft;
+          if (!d || !size || !spec.sizes.some((s) => s.rank === c.rank)) return [];
+          return [
+            {
+              step: 'pieces',
+              kind: 'automatic-draft',
+              subject: spec.identity + ' / ' + size.token,
+              answer: d.extrapolated ? d.method + ' (outside anchor sizes)' : d.method,
+              evidence: (d.guard?.issues ?? []).map((i) => i.kind),
+              rule: 'Automatic draft from the displayed outline or size grading',
+              confidence: 0,
+              strong: false,
+              value: {
+                rank: c.rank,
+                from: d.from,
+                ...(d.extrapolated !== undefined ? { extrapolated: d.extrapolated } : {}),
+              },
+            },
+          ];
+        }),
+      );
+      const record = drafts.length
+        ? { v: 1 as const, assumptions: [...(input.autopilot?.assumptions ?? []), ...drafts] }
+        : input.autopilot;
       const res = await writeAndGate(
         {
           techCardId: input.techCardId,
@@ -2643,7 +2860,7 @@ export class Session {
           source: sourceFor(sp.seeds.map((seed) => ({ seed }))),
           generator: input.generator,
           dialect: input.dialect,
-          ...(input.autopilot ? { autopilot: input.autopilot } : {}),
+          ...(record ? { autopilot: record } : {}),
           ...(this.passportBound ? { passport: passportDigest(this.passportBound) } : {}),
           ...(input.replay ? { replay: input.replay } : {}),
           ...(input.confirmations?.[scope.scopeKey]?.length
@@ -2655,6 +2872,7 @@ export class Session {
         },
         {
           rules: cardRules,
+          automaticDraft: input.automaticDraft,
           sizeTokens,
           wallsOf: scopeWalls ? (id, rank) => scopeWalls(sourceId(id), rank) : undefined,
           sharedWallsOf: scopeShared ? (id, rank) => scopeShared(sourceId(id), rank) : undefined,

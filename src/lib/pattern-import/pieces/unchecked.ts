@@ -14,7 +14,7 @@ export function isUnchecked(c: PieceCandidate): boolean {
 
 /** An unchecked size the operator has not confirmed as drawn: it stops the pieces step. */
 export function waitsUnchecked(c: PieceCandidate): boolean {
-  return isUnchecked(c) && !c.operatorAsDrawn;
+  return isUnchecked(c) && !c.operatorAsDrawn && !c.systemDraft;
 }
 
 /** The ranks confirmed as drawn: the last 'as-drawn' edit of each rank holds. */

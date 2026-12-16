@@ -189,9 +189,29 @@ export function squareProbe(): Promise<GateCheck> {
 
 // ── runGate ────────────────────────────────────────────────────────────────────────────────
 
+export function draftReviewChecks(checks: GateCheck[]): GateCheck[] {
+  return checks.map((c) => {
+    if (c.ok || c.severity !== 'block') return c;
+    const review =
+      [
+        'G3-coverage',
+        'G4-hausdorff',
+        'G4-shared',
+        'G8-monotone',
+        'G21-continuity',
+        'G22-identity',
+        'G28-internals-carried',
+      ].includes(c.id) ||
+      (c.id === 'G5-features' && (!!c.shapeIssues?.length || c.draftNotchPlacementOnly));
+    if (!review) return c;
+    const { toConfirm: _toConfirm, door: _door, ...finding } = c;
+    return { ...finding, severity: 'warn', note: c.note + ' · retained in the automatic draft' };
+  });
+}
+
 export function createRunGate(
   rules: CardBlockRules,
-  opts: { read?: ReadManifestFn } = {},
+  opts: { read?: ReadManifestFn; automaticDraft?: boolean } = {},
 ): RunGateFn {
   const read = opts.read ?? readManifestLocal;
   return async (dxfText: string, expect: GateExpectation): Promise<GateReport> => {
@@ -243,7 +263,7 @@ export function createRunGate(
     const laid = applyConfirmations(checks, ctx.m.confirmations, (b, id) =>
       id === 'G6-offset' ? writtenPairPrint(ctx, b) : writtenCutPrint(ctx, b),
     );
-    checks.splice(0, checks.length, ...laid);
+    checks.splice(0, checks.length, ...(opts.automaticDraft ? draftReviewChecks(laid) : laid));
     return {
       passed: passedOf(checks),
       checks,
@@ -431,6 +451,7 @@ export function chromeByBlockFor(
 }
 
 export type WriteAndGateCtx = {
+  automaticDraft?: boolean;
   rules: CardBlockRules;
   sizeTokens: ReadonlySet<string>;
   /** Source walls (whole chains are fine): G4 measures the written line against them. */
@@ -507,6 +528,7 @@ function embeddable(r: GateReport): GateReport {
   // the wizard's fields stay out of the file: the manifest reader keeps only its own keys, and the
   // places are said in the note (G13 compares what it reads back with what it wrote)
   const working = (c: GateCheck) =>
+    c.draftNotchPlacementOnly ||
     c.notchReadbacks ||
     c.shapeIssues ||
     c.door ||
@@ -521,6 +543,7 @@ function embeddable(r: GateReport): GateReport {
     checks: r.checks.map((c) => {
       if (!working(c)) return c;
       const {
+        draftNotchPlacementOnly: _draftNotch,
         notchReadbacks: _rb,
         shapeIssues: _i,
         door: _d,
@@ -565,7 +588,9 @@ export async function writeAndGate(
         },
       }
     : detail0;
-  const m0 = detail.manifest;
+  const m0 = ctx.automaticDraft
+    ? { ...detail.manifest, automaticDraft: true as const }
+    : detail.manifest;
   const text0 = embed(detail.bareText, m0);
   const expect: GateExpectation = {
     pieces: detail.plan.specs,
@@ -600,7 +625,10 @@ export async function writeAndGate(
     ...(ctx.openFolds?.length ? { openFolds: ctx.openFolds } : {}),
     ...(ctx.sheets ? { sheets: ctx.sheets } : {}),
   };
-  const report = await createRunGate(ctx.rules, { read })(text0, expect);
+  const report = await createRunGate(ctx.rules, { read, automaticDraft: ctx.automaticDraft })(
+    text0,
+    expect,
+  );
   let m1 = { ...m0, gate: embeddable(report) };
   let text1 = embed(detail.bareText, m1);
   // Preflight (M1): the manifest rides in front of `0 / SECTION`; a sniffer with a bounded head

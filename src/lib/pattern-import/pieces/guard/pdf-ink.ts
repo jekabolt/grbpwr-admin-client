@@ -1,3 +1,4 @@
+import { tableRanges, type RangeEvidence } from './table-ranges';
 import { nativeSpans } from '../ink-contour/printed-spans';
 import { matches, period, polygonPen, type Match } from './legend-pen';
 export { polygonPen } from './legend-pen';
@@ -24,6 +25,7 @@ import { dist, pointInPoly, segNearest } from '../geom';
 type Stroke = Pick<IRPath, 'pts' | 'closed' | 'src' | 'style' | 'background'> &
   Pick<GuardSource, 'clip' | 'curves'> & { masks?: PtMm[][] };
 export type GuardPage = {
+  tableRanges?: RangeEvidence[];
   symbolic?: { page: IRPage; tiles: import('../../sizes/printed-glyph').Tile[] };
   pose: PagePose;
   styles: Style[];
@@ -77,7 +79,7 @@ export function collectGuardPages(
       }
       polygonPaint = { paths: page.paths, clips: page.glyphClips, straight };
     }
-    pages.push({
+    const guard: GuardPage = {
       pose,
       styles: page.styles,
       strokes,
@@ -86,7 +88,14 @@ export function collectGuardPages(
       polygonPaint,
       glyphClips: page.glyphClips,
       glyphs: legend?.tiles.length ? readGlyphInk(page, legend.tiles) : undefined,
-    });
+    };
+    if (legend && 'swatches' in legend && legend.swatches) {
+      // Recognize against the full table first. Removing one sample cannot disambiguate its twin.
+      guard.tableRanges = tableRanges(guard, legend.swatches).filter(
+        (range) => !operatorPens.some((pen) => pen.size === range.size),
+      );
+    }
+    pages.push(guard);
   }
   return pages;
 }

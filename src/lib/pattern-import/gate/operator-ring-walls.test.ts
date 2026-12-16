@@ -100,9 +100,9 @@ const operatorCand: PieceCandidate = {
   p95Mm: 0,
   guard: { status: 'held', issues: [] },
 };
-const build = (s: ChainSet) =>
+const build = (s: ChainSet, candidate = operatorCand) =>
   buildPieceSpecsDetailed({
-    families: [{ seed: 0, monotone: true, candidates: [operatorCand] }],
+    families: [{ seed: 0, monotone: true, candidates: [candidate] }],
     sheet,
     set: s,
     run,
@@ -182,6 +182,29 @@ describe('a ring the operator set is measured against the print of its own size'
     expect(bare.wallsOf(identity, 0)).toBeUndefined();
     // the guard: notches, features, allowance, content and the cut are the same either way
     expect(measured.output).toEqual(bare.output);
+  });
+
+  it('measures a system-accepted assembly against its own size even when fill walls belong to the neighbour', () => {
+    const candidate: PieceCandidate = {
+      ...operatorCand,
+      operatorCorner: undefined,
+      outer: spurred,
+      walls: [1],
+      guard: { status: 'ready', issues: [] },
+      systemAccepted: {
+        key: 'proof',
+        shownKey: 'shown',
+        sources: [],
+        deviation: 0,
+        guard: operatorCand.guard!,
+      },
+    };
+    const manual = build(set('S'));
+    const system = build(set('S'), candidate);
+    const bare = build(set('none'), candidate);
+    const identity = manual.output.pieces[0].identity;
+    expect(system.wallsOf(identity, 0)).toEqual(manual.wallsOf(identity, 0));
+    expect(bare.wallsOf(identity, 0)).toBeUndefined();
   });
 
   it('G4 names a 3 mm spur on a straight edge over the print, with its place', async () => {

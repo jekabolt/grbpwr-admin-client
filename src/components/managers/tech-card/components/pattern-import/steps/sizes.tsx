@@ -225,7 +225,7 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
   // Only the rows the operator changed travel (Codex round 4 T3): the legend is re-applied to a
   // fresh build, and a row sent back as built would be taken as answered — an untouched
   // low-confidence row (a grey "ignore") must stay a question.
-  const edit = (classId: number, p: Partial<LegendEdit>) => {
+  const edit = async (classId: number, p: Partial<LegendEdit>) => {
     const row = chains.classes.find((c) => c.id === classId);
     if (!row) return;
     const mine = (e: LegendEdit) => (e.sig ? e.sig === row.sig : e.classId === classId);
@@ -235,9 +235,17 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
       sizeLabel: row.sizeLabel,
       ...(row.sig ? { sig: row.sig } : {}),
     };
+    const edit = { ...prev, ...p, classId };
+    delete edit.scope;
+    delete edit.legacyReview;
+    if (!edit.split && chains.rowRevision != null) {
+      const scope = await api.captureRow(classId, chains.rowRevision);
+      if (!scope) return;
+      edit.scope = scope;
+    }
     return api.dispatch({
       type: 'legend',
-      edits: [...inputs.legend.filter((e) => !mine(e)), { ...prev, ...p, classId }],
+      edits: [...inputs.legend.filter((e) => !mine(e)), edit],
     });
   };
   /** Rename a size; the operator's mapping follows the names (the renamed row its new name). */
@@ -274,7 +282,23 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
     void api.setSize(e.source.rank, card.sizes.find((c) => String(c.sizeId) === sizeId) ?? null);
   const setRole = (c: LineClass, v: string) =>
     edit(c.id, { role: v as ChainRole, sizeLabel: v === 'size' ? c.sizeLabel ?? '' : null });
-  const confirmRow = (c: LineClass) => api.dispatch({ type: 'legend-confirm', key: legendKey(c) });
+  const confirmRow = async (c: LineClass) => {
+    const key = legendKey(c);
+    if (chains.rowRevision == null) return api.dispatch({ type: 'legend-confirm', key });
+    const scope = await api.captureRow(c.id, chains.rowRevision);
+    if (scope)
+      return api.dispatch({
+        type: 'legend-confirm',
+        key,
+        witnessed: {
+          classId: c.id,
+          sig: c.sig,
+          role: c.role,
+          sizeLabel: c.sizeLabel,
+          scope,
+        },
+      });
+  };
 
   const flagged = flag != null ? flags[flag] : null;
   const pickedRow = picked != null ? chains.classes.find((c) => c.id === picked) ?? null : null;
@@ -695,7 +719,8 @@ export function SizesStep({ api, card }: { api: ImportSessionApi; card: CardCont
           what: `line ${confirmAsk.sizeLabel || (ROLE_WORD[confirmAsk.role] ?? confirmAsk.role)}`,
           answer: `kept as ${confirmAsk.role === 'size' ? 'a size' : ROLE_WORD[confirmAsk.role] ?? confirmAsk.role}`,
           sig: legendKey(confirmAsk),
-          likely: () => autoAnswer({ type: 'legend-confirm', key: legendKey(confirmAsk) }),
+          likely: () =>
+            autoAnswer({ type: 'legend-confirm', key: legendKey(confirmAsk), automatic: true }),
         }
       : null;
   // the quiz's lines on the canvas, blue, the view on them: the hoisted line question (zoomed to
