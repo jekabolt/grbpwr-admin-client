@@ -233,7 +233,6 @@ export function InlineDescription({
   taskId,
   value,
   initialDraft,
-  media,
   onSave,
   isBusy,
   onClose,
@@ -242,7 +241,6 @@ export function InlineDescription({
   value: string;
   /** Черновик, поднятый из `localStorage` после перезагрузки. */
   initialDraft?: string;
-  media: TaskMedia[];
   /** `seen` — описание, от которого шла правка. `true` — записано. */
   onSave: (taskId: number, next: string, seen: string) => Promise<boolean>;
   /** Летит ли сейчас любая инлайн-запись карточки (засов один на всю карточку). */
@@ -338,7 +336,6 @@ export function InlineDescription({
       <DescriptionEditor
         ariaLabel='task description'
         autoFocus
-        media={media}
         value={draft}
         onChange={change}
         onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {

@@ -831,7 +831,6 @@ export function TaskDetail() {
               taskId={task.id}
               value={t.description}
               initialDraft={restoredDraft}
-              media={media}
               onSave={saveDescription}
               isBusy={inlinePatch.isBusy}
               onClose={() => {
