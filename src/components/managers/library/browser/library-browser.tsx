@@ -1185,6 +1185,22 @@ export function LibraryBrowser({
     return () => surface.removeEventListener('touchmove', block);
   }, []);
 
+  // While the marquee is drawn the browser must not paint its own text selection over labels and
+  // previews; outside a marquee ordinary text selection stays as it was.
+  const suspendTextSelection = (on: boolean) => {
+    const root = document.documentElement.style;
+    root.userSelect = on ? 'none' : '';
+    root.webkitUserSelect = on ? 'none' : '';
+    if (on) window.getSelection()?.removeAllRanges();
+  };
+  useEffect(
+    () => () => {
+      document.documentElement.style.userSelect = '';
+      document.documentElement.style.webkitUserSelect = '';
+    },
+    [],
+  );
+
   const onSelectionPointerDownCapture = (event: PointerEvent<HTMLDivElement>) => {
     if (!page || event.pointerType !== 'touch' || bulk || event.button !== 0) return;
     const target = event.target as HTMLElement;
@@ -1280,8 +1296,10 @@ export function LibraryBrowser({
       const local = { x: event.clientX - box.left, y: event.clientY - box.top };
       if (Math.hypot(local.x - drag.origin.x, local.y - drag.origin.y) <= MARQUEE_START_PX) return;
       drag.active = true;
+      suspendTextSelection(true);
     }
     event.preventDefault();
+    window.getSelection()?.removeAllRanges();
     updateMarquee();
   };
 
@@ -1302,6 +1320,7 @@ export function LibraryBrowser({
     const drag = marqueeDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     if (drag.active) suppressNextClick();
+    suspendTextSelection(false);
     marqueeDrag.current = null;
     marqueePointerY.current = -1;
     setMarqueeRect(null);
