@@ -152,7 +152,7 @@ export function DescriptionHistory({
             </Button>
           )}
         </div>
-        <Text component='div' className='whitespace-pre-wrap break-words'>
+        <Text component='p' className='whitespace-pre-wrap break-words'>
           {parts.map((p, k) =>
             p.kind === 'ins' ? (
               <ins key={k} className='text-success underline underline-offset-2'>
