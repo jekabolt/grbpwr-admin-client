@@ -45,7 +45,13 @@ import { AttachmentTiles } from './attachment-tiles';
 import { SheetEmbedsProvider } from './file-view/sheet-embeds';
 import { FilePicker } from '../components/file-attachments';
 import { mergePickedMedia } from '../components/media-attachments';
-import { DueField, InlineDescription, InlineTitle } from './inline-fields';
+import {
+  clearDescriptionBackup,
+  DueField,
+  InlineDescription,
+  InlineTitle,
+  readDescriptionBackup,
+} from './inline-fields';
 import { AssigneesPicker } from '../components/assignees-picker';
 import { TaskDescriptionView } from '../components/task-description';
 import { ParentPicker, TaskRelations } from '../components/task-relations';
@@ -167,6 +173,7 @@ export function TaskDetail() {
 
   const [deleting, setDeleting] = useState(false);
   const [editingDescription, setEditingDescription] = useState(false);
+  const [restoredDraft, setRestoredDraft] = useState<string | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [pickingParent, setPickingParent] = useState(false);
@@ -182,6 +189,34 @@ export function TaskDetail() {
   useEffect(() => {
     taskRef.current = task;
   }, [task]);
+
+  // Другая задача — редактор описания прошлой закрывается (свой черновик он уже дописал).
+  useEffect(() => {
+    setEditingDescription(false);
+    setRestoredDraft(undefined);
+  }, [numId]);
+
+  // Черновик описания, не доехавший до сервера до перезагрузки, возвращается в редактор — но
+  // только если описание на сервере всё то же, от которого он начинался.
+  const restoreCheckedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!task || !canWrite || restoreCheckedFor.current === task.id) return;
+    restoreCheckedFor.current = task.id;
+    const backup = readDescriptionBackup(task.id);
+    if (!backup) return;
+    if (backup.base === (task.task.description ?? '') && backup.draft !== backup.base) {
+      setRestoredDraft(backup.draft);
+      setEditingDescription(true);
+    } else {
+      clearDescriptionBackup(task.id);
+    }
+  }, [task, canWrite]);
+
+  /** Запись описания из автосохранения — строго в ту задачу, где его набирали. */
+  async function saveDescription(taskId: number, description: string, seen: string) {
+    if (taskRef.current?.id !== taskId) return false;
+    return patchInline({ description }, { description: seen });
+  }
 
   function editDescriptionOnClick(e: React.MouseEvent<HTMLDivElement>) {
     // ТОЛЬКО ИЗ СВОЕГО DOM. Просмотрщик вложений, открытый из описания, рисуется порталом, а
@@ -790,14 +825,17 @@ export function TaskDetail() {
                  каждом фоновом перечитывании описания — то есть молча заменял набранное чужим
                  текстом. Черновик редактор засеивает сам, один раз при открытии. */
             <InlineDescription
+              key={task.id}
+              taskId={task.id}
               value={t.description}
+              initialDraft={restoredDraft}
               media={media}
-              saving={inlinePatch.isPending}
-              onSave={async (description, seenDescription) => {
-                if (await patchInline({ description }, { description: seenDescription }))
-                  setEditingDescription(false);
+              onSave={saveDescription}
+              isBusy={inlinePatch.isBusy}
+              onClose={() => {
+                setRestoredDraft(undefined);
+                setEditingDescription(false);
               }}
-              onCancel={() => setEditingDescription(false)}
             />
           ) : (
             /* ЩЕЛЧОК ОТКРЫВАЕТ ПРАВКУ, наведение подчёркивает — по слову владельца. Щелчок

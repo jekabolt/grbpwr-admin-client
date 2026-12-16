@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { cn } from 'lib/utility';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, DatePicker, Input, Text } from 'ui';
 import { DescriptionEditor } from '../components/description-editor';
 import type { TaskMedia } from '../api/types';
@@ -159,61 +159,170 @@ export function InlineTitle({
 }
 
 /**
+ * ЧЕРНОВИК ОПИСАНИЯ ПЕРЕЖИВАЕТ ПЕРЕЗАГРУЗКУ. Запрос, начатый при закрытии вкладки, браузер
+ * вправе оборвать, поэтому каждый набранный символ сначала ложится в `localStorage`, а уходит
+ * оттуда только после записи на сервер. При следующем открытии задачи черновик возвращается в
+ * редактор, если описание на сервере всё ещё то, от которого он начинался.
+ */
+const DRAFT_KEY = (taskId: number) => `task-description-draft:${taskId}`;
+
+export type DescriptionBackup = { draft: string; base: string };
+
+export function readDescriptionBackup(taskId: number): DescriptionBackup | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY(taskId));
+    if (!raw) return null;
+    const v = JSON.parse(raw) as Partial<DescriptionBackup>;
+    return typeof v.draft === 'string' && typeof v.base === 'string'
+      ? { draft: v.draft, base: v.base }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearDescriptionBackup(taskId: number) {
+  try {
+    localStorage.removeItem(DRAFT_KEY(taskId));
+  } catch {
+    /* storage off — nothing to clear */
+  }
+}
+
+function writeDescriptionBackup(taskId: number, backup: DescriptionBackup) {
+  try {
+    localStorage.setItem(DRAFT_KEY(taskId), JSON.stringify(backup));
+  } catch {
+    /* storage full or off — the debounce save still runs */
+  }
+}
+
+/** Пауза в наборе, после которой описание пишется само. */
+const AUTOSAVE_MS = 1000;
+
+type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
+const SAVE_WORD: Record<SaveState, string> = {
+  idle: '',
+  saving: 'saving',
+  saved: 'saved',
+  failed: 'not saved',
+};
+
+/**
  * ОПИСАНИЕ: тот же `DescriptionEditor`, что в модалке правки, — иначе «правка описания» значила
- * бы разное в двух местах одного экрана. Он же приносит панель форматирования заметок и
- * переключатель «пишу ↔ смотрю» (п.6 волны).
+ * бы разное в двух местах одного экрана.
+ *
+ * СОХРАНЯЕТСЯ САМО (задача доски «автосейв дескрипшна»): через секунду тишины, при закрытии
+ * редактора, при уходе со страницы и при скрытии вкладки. Кнопки «save» больше нет — есть
+ * «done», которое дописывает хвост и закрывает. Esc делает то же: отменять уже нечего, набранное
+ * к этому моменту на сервере.
+ *
+ * Конфликт-проверка прежняя: каждая запись несёт «увиденное» (`baseRef`), и после удачной записи
+ * увиденным становится записанное. Поле во время записи НЕ замораживается — иначе каждая пауза
+ * в наборе выбивала бы фокус.
  */
 export function InlineDescription({
+  taskId,
   value,
+  initialDraft,
   media,
-  saving,
   onSave,
-  onCancel,
+  isBusy,
+  onClose,
 }: {
+  taskId: number;
   value: string;
+  /** Черновик, поднятый из `localStorage` после перезагрузки. */
+  initialDraft?: string;
   media: TaskMedia[];
-  saving: boolean;
-  /** `seen` — описание, каким человек его видел, ОТКРЫВАЯ редактор (довод — у `baseRef`). */
-  onSave: (next: string, seen: string) => Promise<void> | void;
-  onCancel: () => void;
+  /** `seen` — описание, от которого шла правка. `true` — записано. */
+  onSave: (taskId: number, next: string, seen: string) => Promise<boolean>;
+  /** Летит ли сейчас любая инлайн-запись карточки (засов один на всю карточку). */
+  isBusy: () => boolean;
+  onClose: () => void;
 }) {
   /**
-   * ЧЕРНОВИК ЗАСЕИВАЕТСЯ ОДИН РАЗ — ПРИ МОНТИРОВАНИИ, то есть при открытии редактора, и
-   * НИКОГДА не пересаживается на новое серверное значение.
-   *
-   * Здесь стоял `key={t.description}` на месте вызова, и комментарий при нём утверждал, что
-   * ключ меняется «только при повторном открытии». По семантике React это неправда: ключ
-   * меняется тогда, когда меняется описание, — в том числе пока редактор ОТКРЫТ. Замерено:
-   * человек печатает, коллега правит описание, возврат в окно приносит чужой текст по
-   * `refetchOnWindowFocus`, ключ становится новым, редактор размонтируется — и набранное
-   * молча замещается чужим, без снекбара и без конфликта. Ключа больше нет; расхождение с
-   * сервером разрешает конфликт-проверка при сохранении, а не выдёргивание поля из-под рук.
+   * ЧЕРНОВИК ЗАСЕИВАЕТСЯ ОДИН РАЗ — при открытии редактора — и НЕ пересаживается на новое
+   * серверное значение: фоновое перечитывание не должно выдёргивать текст из-под рук.
    */
-  const [draft, setDraft] = useState(value);
-  /** То же, что у заголовка: «увиденное» фиксируется в начале правки, а не в момент записи. */
+  const [draft, setDraft] = useState(initialDraft ?? value);
+  const draftRef = useRef(initialDraft ?? value);
   const baseRef = useRef(value);
+  const [state, setState] = useState<SaveState>('idle');
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const inflightRef = useRef<Promise<boolean> | null>(null);
+  const onSaveRef = useRef(onSave);
+  const isBusyRef = useRef(isBusy);
+  useEffect(() => {
+    onSaveRef.current = onSave;
+    isBusyRef.current = isBusy;
+  });
 
-  /**
-   * ОДИН ПУТЬ СОХРАНЕНИЯ НА ОБА ЖЕСТА — кнопку и ⌘Enter. Раньше их было два, и оба правила ниже
-   * стояли бы только на одном из них: кнопка гаснет на время записи сама (`loading` у примитива),
-   * а сочетание клавиш не гаснет ничем.
-   */
-  const commit = () => {
-    // ПОКА ЛЕТИТ ЗАПИСЬ — НИЧЕГО. Второе сохранение поверх первого унесло бы соседнее поле
-    // устаревшим: `UpdateTask` заменяет содержимое целиком. Дверь (`useInlineTaskPatch`) такую
-    // запись всё равно отвергнет, но отвергнет СНЕКБАРОМ — а нажатие по кнопке, которая и так
-    // показывает крутилку, ошибкой называть не за что.
-    if (saving) return;
-    // ПУСТОЕ СОХРАНЕНИЕ — НЕ ЗАПИСЬ. Открыл редактор, ничего не набрал, нажал «save»: писать
-    // нечего, а полная замена содержимого не бывает бесплатной — она и чужую правку соседнего
-    // поля способна откатить, и снекбар конфликта способна вызвать на ровном месте. Сверяется с
-    // `baseRef`, а не с живым `value`: чужой текст, доехавший в кэш, пока редактор открыт, — это
-    // как раз НЕ то, что человек видел, и молчаливо принимать его за свой черновик нельзя.
-    if (draft === baseRef.current) {
-      onCancel();
-      return;
+  const flush = useCallback(async (): Promise<boolean> => {
+    clearTimeout(timerRef.current);
+    // Одна запись за раз: следующая ждёт свою предыдущую и пишет то, что набрано к её концу.
+    for (let i = 0; inflightRef.current || isBusyRef.current(); i++) {
+      if (inflightRef.current) await inflightRef.current;
+      else if (i < 50) await new Promise((r) => setTimeout(r, 200));
+      else break;
     }
-    onSave(draft, baseRef.current);
+    const next = draftRef.current;
+    const seen = baseRef.current;
+    if (next === seen) {
+      clearDescriptionBackup(taskId);
+      return true;
+    }
+    setState('saving');
+    const run = onSaveRef.current(taskId, next, seen).then((ok) => {
+      if (ok) {
+        baseRef.current = next;
+        if (draftRef.current === next) clearDescriptionBackup(taskId);
+      }
+      setState(ok ? (draftRef.current === next ? 'saved' : 'saving') : 'failed');
+      return ok;
+    });
+    inflightRef.current = run;
+    const ok = await run;
+    inflightRef.current = null;
+    // Набрали, пока летела запись, — дописать.
+    if (ok && draftRef.current !== baseRef.current) return flush();
+    return ok;
+  }, [taskId]);
+
+  const change = (next: string) => {
+    setDraft(next);
+    draftRef.current = next;
+    writeDescriptionBackup(taskId, { draft: next, base: baseRef.current });
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => void flush(), AUTOSAVE_MS);
+  };
+
+  // Восстановленный черновик пишется сразу, не дожидаясь первой клавиши.
+  useEffect(() => {
+    if (initialDraft !== undefined && initialDraft !== value) {
+      timerRef.current = setTimeout(() => void flush(), AUTOSAVE_MS);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Уход со страницы, скрытие вкладки, закрытие редактора — дописать хвост.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void flush();
+    };
+    const onPageHide = () => void flush();
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
+      if (draftRef.current !== baseRef.current) void flush();
+      else clearTimeout(timerRef.current);
+    };
+  }, [flush]);
+
+  const close = async () => {
+    if (await flush()) onClose();
   };
 
   return (
@@ -223,46 +332,37 @@ export function InlineDescription({
         autoFocus
         media={media}
         value={draft}
-        disabled={saving}
-        onChange={setDraft}
+        onChange={change}
         onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-          // Голый Enter здесь — НОВАЯ СТРОКА, и отправителем быть не может: поле многострочное
-          // по назначению. Сохраняет то же сочетание, что и в модалке.
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+          // Голый Enter — новая строка: поле многострочное. ⌘Enter и Esc — «готово».
+          if ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') {
             e.preventDefault();
-            commit();
-          }
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            onCancel();
+            void close();
           }
         }}
       />
       <div className='flex items-center gap-2'>
-        {/* `data-inline-save` — ЯКОРЬ ДЛЯ СТЕНДА, и он нужен именно здесь: когда открыты и
-            заголовок, и описание, кнопок с надписью «save» на странице две, и поиск по имени
-            брал бы первую попавшуюся — то есть проверял бы не тот контрол, о котором говорит
-            случай. */}
+        {/* `data-inline-save` — якорь для стенда: «done» и есть сохранение описания. */}
         <Button
           type='button'
           variant='secondary'
           size='sm'
           className='min-h-11 sm:min-h-0'
           data-inline-save='description'
-          loading={saving}
-          onClick={commit}
+          onClick={() => void close()}
         >
-          save
+          done
         </Button>
-        <Button
-          type='button'
-          variant='underline'
-          size='xs'
-          className='min-h-11 sm:min-h-0'
-          onClick={onCancel}
-        >
-          cancel
-        </Button>
+        {state !== 'idle' && (
+          <Text
+            size='micro'
+            variant={state === 'failed' ? 'error' : 'label'}
+            component='span'
+            aria-live='polite'
+          >
+            {SAVE_WORD[state]}
+          </Text>
+        )}
       </div>
     </div>
   );

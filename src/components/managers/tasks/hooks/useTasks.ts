@@ -415,7 +415,13 @@ export function useInlineTaskPatch(taskId: number) {
   // НАРУЖУ — ТОЛЬКО ДВЕ ВЕЩИ. Не `{...mutation}`: у наблюдателя есть свой `isPending` и свой
   // `status`, и они законно расходятся с кэшем после перемонтирования. Отдать их рядом значило бы
   // положить в одну дверь два разных ответа на вопрос «летит ли запись».
-  return { isPending, mutateAsync: guarded };
+  /** Синхронный вопрос «летит ли запись» для автосохранения: оно ждёт, а не ловит снекбар засова. */
+  const isBusy = useCallback(
+    () => qc.isMutating({ mutationKey: inlinePatchKey(taskId) }) > 0,
+    [qc, taskId],
+  );
+
+  return { isPending, isBusy, mutateAsync: guarded };
 }
 
 export function useDeleteTask() {
