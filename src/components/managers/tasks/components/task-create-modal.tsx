@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmationModal, Input } from 'ui';
 import { TaskFormValues } from '../api/types';
-import { FINE_POINTER_QUERY, PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { useCreateTask } from '../hooks/useTasks';
 import { taskLinks } from '../utils/links';
 import { LinkChip } from './link-chip';
@@ -26,7 +26,6 @@ interface Props {
 
 export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
   const phone = useMediaQuery(PHONE_QUERY);
-  const finePointer = useMediaQuery(FINE_POINTER_QUERY);
   const navigate = useNavigate();
   const createTask = useCreateTask();
   const [title, setTitle] = useState('');
@@ -76,7 +75,6 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
       headerActions={<BoardPick phone={phone} value={boardId} onChange={setBoardId} />}
       confirmLabel='create'
       confirmDisabled={!canSubmit}
-      footerHint={finePointer ? 'enter · create & open' : undefined}
       closeOnConfirm={false}
       onOpenAutoFocus={(e) => {
         e.preventDefault();
