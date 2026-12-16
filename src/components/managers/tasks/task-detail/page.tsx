@@ -204,7 +204,9 @@ export function TaskDetail() {
     restoreCheckedFor.current = task.id;
     const backup = readDescriptionBackup(task.id);
     if (!backup) return;
-    if (backup.base === (task.task.description ?? '') && backup.draft !== backup.base) {
+    // Сравнение по обрезанной форме: сервер хранит описание без пробелов по краям.
+    const server = (task.task.description ?? '').trim();
+    if (backup.base.trim() === server && backup.draft.trim() !== server) {
       setRestoredDraft(backup.draft);
       setEditingDescription(true);
     } else {

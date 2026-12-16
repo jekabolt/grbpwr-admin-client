@@ -197,6 +197,14 @@ function writeDescriptionBackup(taskId: number, backup: DescriptionBackup) {
   }
 }
 
+/**
+ * СЕРВЕР ХРАНИТ ОПИСАНИЕ ОБРЕЗАННЫМ (`strings.TrimSpace` в бэкенде). Поэтому «то же ли это»
+ * спрашивается по обрезанной форме, и «увиденным» после записи становится обрезанный текст:
+ * иначе после первой записи с пробелом или переносом на краю каждая следующая проваливала бы
+ * конфликт-проверку — увиденное «текст » против серверного «текст».
+ */
+const same = (a: string, b: string) => a.trim() === b.trim();
+
 /** Пауза в наборе, после которой описание пишется само. */
 const AUTOSAVE_MS = 1000;
 
@@ -268,24 +276,24 @@ export function InlineDescription({
     }
     const next = draftRef.current;
     const seen = baseRef.current;
-    if (next === seen) {
+    if (same(next, seen)) {
       clearDescriptionBackup(taskId);
       return true;
     }
     setState('saving');
     const run = onSaveRef.current(taskId, next, seen).then((ok) => {
       if (ok) {
-        baseRef.current = next;
-        if (draftRef.current === next) clearDescriptionBackup(taskId);
+        baseRef.current = next.trim();
+        if (same(draftRef.current, next)) clearDescriptionBackup(taskId);
       }
-      setState(ok ? (draftRef.current === next ? 'saved' : 'saving') : 'failed');
+      setState(ok ? (same(draftRef.current, next) ? 'saved' : 'saving') : 'failed');
       return ok;
     });
     inflightRef.current = run;
     const ok = await run;
     inflightRef.current = null;
     // Набрали, пока летела запись, — дописать.
-    if (ok && draftRef.current !== baseRef.current) return flush();
+    if (ok && !same(draftRef.current, baseRef.current)) return flush();
     return ok;
   }, [taskId]);
 
@@ -299,7 +307,7 @@ export function InlineDescription({
 
   // Восстановленный черновик пишется сразу, не дожидаясь первой клавиши.
   useEffect(() => {
-    if (initialDraft !== undefined && initialDraft !== value) {
+    if (initialDraft !== undefined && !same(initialDraft, value)) {
       timerRef.current = setTimeout(() => void flush(), AUTOSAVE_MS);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -316,7 +324,7 @@ export function InlineDescription({
     return () => {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', onPageHide);
-      if (draftRef.current !== baseRef.current) void flush();
+      if (!same(draftRef.current, baseRef.current)) void flush();
       else clearTimeout(timerRef.current);
     };
   }, [flush]);
