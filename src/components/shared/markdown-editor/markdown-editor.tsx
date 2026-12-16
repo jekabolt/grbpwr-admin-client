@@ -223,7 +223,8 @@ export function MarkdownEditor({
   /** Заметка: в «⋯» ещё file (ссылка на файл библиотеки) и media (снимок из медиатеки). */
   library?: boolean;
   /** `focus` — полоса появляется с фокусом или текстом; `always` — всегда. */
-  toolbar?: 'focus' | 'always';
+  /** `none` — без полосы: только шорткаты и markdown-ввод (комментарий, владелец 16.12). */
+  toolbar?: 'focus' | 'always' | 'none';
 }) {
   const { showMessage } = useSnackBarStore();
   const lastEmitted = useRef(value);
@@ -476,7 +477,8 @@ export function MarkdownEditor({
     ...(more ?? []),
   ];
 
-  const showTools = toolbar === 'always' || focused || moreTools || !st?.empty || linkOpen;
+  const showTools =
+    toolbar !== 'none' && (toolbar === 'always' || focused || moreTools || !st?.empty || linkOpen);
 
   return (
     <TokenRenderContext.Provider value={renderToken ?? null}>

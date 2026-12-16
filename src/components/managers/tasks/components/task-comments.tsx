@@ -170,6 +170,7 @@ export function TaskComments({
             onChange={setBody}
             renderToken={(line) => <TaskText text={line} media={media} onOpen={onOpenMedia} />}
             renderFileTile={renderFileTile}
+            toolbar='none'
             onKeyDown={(e: KeyboardEvent) => {
               // Enter отправляет, Shift+Enter — новая строка. Набор через IME Enter'ом
               // подтверждает слово, а не отправляет реплику.
