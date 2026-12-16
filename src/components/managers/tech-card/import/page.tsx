@@ -15,6 +15,7 @@ import { noteAuthStatus } from 'api/session';
 import { TechCardImportReport } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
+import { useScreenFileDrop } from 'lib/file-drop';
 import { wakeSeamHints } from 'lib/seam-hints/wake';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -126,7 +127,6 @@ export function TechCardImport() {
   const [refusal, setRefusal] = useState<string | null>(null);
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [dragging, setDragging] = useState(false);
   const [fileName, setFileName] = useState('');
 
   /**
@@ -195,7 +195,10 @@ export function TechCardImport() {
     },
   });
 
-  function accept(files: FileList | null) {
+  // A drop anywhere in the window reads the archive (lib/file-drop): the dashed box is the button.
+  useScreenFileDrop({ enabled: !result, label: 'archive', onFiles: (files) => accept(files) });
+
+  function accept(files: FileList | File[] | null) {
     // ВТОРОЙ АРХИВ ВО ВРЕМЯ ЗАЛИВКИ НЕ ПРИНИМАЕТСЯ. Дропзона — не кнопка, её нельзя погасить
     // `disabled`, а `upload.mutate` на летящей мутации не встаёт в очередь, а начинает вторую
     // заливку. От брошенной первой остаются строка `tech_card_import` и объект в бакете, на
@@ -259,21 +262,7 @@ export function TechCardImport() {
             {/* Дропзона — <div>, а не <button>: внутрь кладётся текст в две строки, а кнопка в
                 этой системе меряется по содержимому и ложится поверх соседей. Клавиатурный путь
                 закрыт отдельной кнопкой ниже, а не ролью на контейнере. */}
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragging(false);
-                accept(e.dataTransfer.files);
-              }}
-              className={`flex flex-col items-center justify-center gap-2.5 border border-dashed p-10 ${
-                dragging ? 'border-textColor bg-pageBg' : 'border-borderColor'
-              }`}
-            >
+            <div className='flex flex-col items-center justify-center gap-2.5 border border-dashed border-borderColor p-10'>
               <Text variant='uppercase'>
                 {upload.isPending ? 'reading the archive…' : 'drop a .zip here'}
               </Text>

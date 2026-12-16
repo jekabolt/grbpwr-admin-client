@@ -19,6 +19,7 @@ import { createRoot } from 'react-dom/client';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { TooltipProvider } from 'ui';
+import { FileDropLayer } from 'components/managers/files/components/drop-overlay';
 import { Layout } from 'components/shell/layout';
 import { currentHost, titleForHost } from 'lib/host';
 import { EntryGuard, FeatureGuard, WorkspaceProvider } from 'lib/workspace/provider';
@@ -478,6 +479,8 @@ const app = (
       <ContextProvider>
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>
+            {/* One drag placeholder for the whole app: screens register targets (lib/file-drop). */}
+            <FileDropLayer />
             <HostRoutes>
               <Routes>
                 <Route

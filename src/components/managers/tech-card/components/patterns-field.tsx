@@ -50,6 +50,7 @@ import {
 import { saveLekaloDoneInOrder } from 'components/managers/lekalo/tech-card-done-save';
 import { NEST_DEFAULTS, type PieceDTO } from 'lib/nesting/types';
 import { fetchMediaBlob } from 'lib/features/media-blob';
+import { useFileDropSlot } from 'lib/file-drop';
 import { openMediaInNewTab, useMediaObjectUrl } from 'lib/features/media-open';
 import { notifyFailure } from 'components/shared/notify-failure';
 import {
@@ -4710,9 +4711,20 @@ export function PatternsField({
   }
 
   // Плитка слота живёт дроп-зоной: файлы на неё идут в роутер, перетащенный лист — в moveSheetTo.
+  // The window-wide drag placeholder sees the tiles (lib/file-drop). One material → a drop beside
+  // the tile lands in it too; several → only a drop on a tile.
+  const onlyScope = scopeGroups.length === 1 ? scopeGroups[0].scope.key : '';
+  const { 'data-file-drop': patternSlot } = useFileDropSlot({
+    enabled: canUpload,
+    label: 'patterns',
+    onFiles: (files) => {
+      if (onlyScope) routeFiles(onlyScope, files);
+    },
+  });
   const dropProps = (key: string) =>
     canUpload && (uploading[key] ?? 0) === 0
       ? {
+          'data-file-drop': patternSlot,
           onDragOver: (e: React.DragEvent) => {
             e.preventDefault();
             setDragKey(key);

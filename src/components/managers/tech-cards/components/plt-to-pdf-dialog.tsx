@@ -12,6 +12,7 @@ import { PDF_FORMATS, pdfLayoutOf, type PdfFormatId } from 'lib/pattern-export/f
 import { penRole, type PltSheet } from 'lib/pattern-export/plt-pdf';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Chip, ChipRow, ConfirmationModal, Input, Text } from 'ui';
+import { useScreenFileDrop } from 'lib/file-drop';
 
 type Mode = PdfFormatId;
 
@@ -103,6 +104,12 @@ export function PltToPdfDialog({
     setRead(null);
     setFile({ name: f.name, bytes: await f.arrayBuffer() });
   };
+  // While the dialog is open, a drop anywhere in the window picks the file (lib/file-drop).
+  useScreenFileDrop({
+    enabled: open && !busy,
+    label: 'plt',
+    onFiles: (files) => void pick(files[0]),
+  });
 
   const download = async () => {
     if (!drawing) return;

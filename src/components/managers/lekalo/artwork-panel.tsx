@@ -3,6 +3,7 @@ import { AddDoor, Button, CalloutBox, Select, Text } from 'ui';
 
 import type { ShirtArtworkPiece } from './artwork';
 import type { ShirtArtworkState } from './artwork-storage';
+import { useScreenFileDrop } from 'lib/file-drop';
 
 export type ShirtArtworkPanelProps = Readonly<{
   artwork: ShirtArtworkState;
@@ -60,6 +61,15 @@ export function ShirtArtworkPanel({
     value: pieceId,
     label: artwork.images.has(pieceId) ? `${label} · PNG` : label,
   }));
+  // A png dropped anywhere on the workbench prints on the selected piece (lib/file-drop).
+  useScreenFileDrop({
+    enabled: !disabled,
+    label: piece ? `print · ${piece.label}` : 'print',
+    accepts: (f) => /\.png$/i.test(f.name) || f.type === 'image/png',
+    onFiles: (files) => {
+      if (piece) void artwork.changePrint(piece.pieceId, files[0]);
+    },
+  });
 
   return (
     <section

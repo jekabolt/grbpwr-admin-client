@@ -589,26 +589,7 @@ export function TaskDetail() {
   );
 
   const page = (
-    <div
-      {...attachmentIntake.dropProps}
-      className='relative isolate mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-5 overflow-x-clip pb-10'
-    >
-      {attachmentIntake.dragging && (
-        <div
-          aria-hidden
-          className='pointer-events-none absolute inset-0 z-10 flex items-start justify-center border-2 border-dashed border-textColor bg-bgColor/95'
-        >
-          <Text
-            size='micro'
-            variant='uppercase'
-            tracking='section'
-            component='span'
-            className='sticky top-[50vh]'
-          >
-            drop files
-          </Text>
-        </div>
-      )}
+    <div className='relative isolate mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-5 overflow-x-clip pb-10'>
       {/* ── 1. Верхняя полоса: дорога назад и меню действий ─────────────────────────────── */}
       <div className='flex items-center justify-between gap-3 border-b border-borderColor'>
         <span className='flex min-w-0 items-center gap-3'>

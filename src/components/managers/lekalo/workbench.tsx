@@ -392,6 +392,7 @@ import { CanvasPleat, canvasPleats } from './canvas-back-pleat';
 import { previewMesh, previewTurns } from './pre-fold-preview';
 import { previewSheetBands } from './sheet-band-preview';
 import { FreezeIcon, MeshIcon, SkipPieceIcon, StiffenIcon, usePieceTools } from './mesh-tool';
+import { useScreenFileDrop } from 'lib/file-drop';
 import { IronIcon, useIron } from './iron-tool';
 import { PreFoldIcon, usePreFold } from './pre-fold-tool';
 import { ClothFoldIcon, useClothFoldTool } from './cloth-fold-tool';
@@ -2904,6 +2905,24 @@ function ShirtWorkbench({
   );
   const inputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+  // A drop anywhere in the window opens the pattern, like the open buttons: dxf (+ rul), or a zip.
+  // Other files fall through to the targets under it (pom csv, artwork png) — lib/file-drop.
+  useScreenFileDrop({
+    enabled: !importing,
+    label: 'dxf · rul · zip',
+    accepts: (f) => /\.(dxf|rul|zip)$/i.test(f.name),
+    onFiles: (files) => {
+      const zip = files.find(({ name }) => /\.zip$/i.test(name));
+      if (zip) {
+        void openArchive(zip);
+        return;
+      }
+      const [file, ...sheets] = files.filter(({ name }) => /\.dxf$/i.test(name));
+      const rul = files.find(({ name }) => /\.rul$/i.test(name));
+      if (file) void openDocument({ file, sheets: sheets.length ? sheets : undefined, rul });
+      else if (rul && sourceFiles) void openDocument({ ...sourceFiles, rul, size: undefined });
+    },
+  });
   const [modelId, setModelId] = useState(model.id!);
   const [authVersion, setAuthVersion] = useState(0);
   const modelCatalog = useWorkspaceModels(authVersion);

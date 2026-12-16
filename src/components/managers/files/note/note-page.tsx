@@ -23,7 +23,6 @@ import {
 import { filesService } from '../api/filesService';
 import { byteLength, NOTE_MAX_BYTES, notesService } from '../api/notesService';
 import { failureText, isForbidden, isUnknownRoute } from '../api/rpc-error';
-import { FilesDropOverlay } from '../components/drop-overlay';
 import { FailureText } from '../components/failure-text';
 import { NoAccessState } from '../components/gallery-states';
 import { filesKeys, invalidateFileViews, useLibraryFile } from '../hooks/useFiles';
@@ -1164,17 +1163,7 @@ export function NotePage() {
  * пропускает ровно этот случай, и в заметке он нужен чаще, чем где-либо ещё в разделе.
  */
 function PageShell({ children }: { children: React.ReactNode }) {
-  return (
-    <div className='flex flex-col gap-gutter pb-gutter'>
-      {children}
-      <FilesDropOverlay
-        enabled={false}
-        disabledNote='the note does not take files — put the file into the library and insert it into the text with the “file” button'
-        topicLabels={[]}
-        onFiles={() => {}}
-      />
-    </div>
-  );
+  return <div className='flex flex-col gap-gutter pb-gutter'>{children}</div>;
 }
 
 export default NotePage;

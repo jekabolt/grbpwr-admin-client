@@ -99,6 +99,7 @@ import { useLibraryItems } from '../hooks/useLibraryItems';
 import { invalidateLibrary, useLibraryMutations } from '../hooks/useLibraryMutations';
 import { acceptsFile } from '../upload/route';
 import { foldersFromInput, splitDrop, type DiskFolder } from '../upload/folder-upload';
+import { useScreenFileDrop } from 'lib/file-drop';
 import { useLibraryUpload } from '../upload/use-library-upload';
 import { DeleteDialog, DeleteFolderDialog, MoveDialog } from './dialogs';
 import { libraryKindWord, relativeFolderPath } from './all-inside';
@@ -540,8 +541,6 @@ export function LibraryBrowser({
     { claims: page || pasteSelects, accept: accept === 'visual' ? 'media+svg' : 'any' },
     (files) => intake(files),
   );
-  /** Files from the computer held over the library: how many (0 = none). */
-  const [dropCount, setDropCount] = useState(0);
   // The grid shows every upload as a tile: the queue's job toast stays quiet meanwhile.
   useEffect(
     () => (page && !onFilesPicked ? noteUploadTilesMounted() : undefined),
@@ -571,35 +570,24 @@ export function LibraryBrowser({
       document.removeEventListener('mousemove', moved);
     };
   }, [dragging, endDrag]);
-  const dropProps = canUpload
-    ? {
-        onDragOver: (e: DragEvent) => {
-          if (draggingRef.current || !e.dataTransfer.types.includes('Files')) return;
-          e.preventDefault();
-          // Names are hidden until the drop; the count is known (WebKit may say 0: one then).
-          const n = Math.max(1, e.dataTransfer.items?.length ?? 0);
-          if (n !== dropCount) setDropCount(n);
-        },
-        onDragLeave: (e: DragEvent) => {
-          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-          setDropCount(0);
-        },
-        onDrop: (e: DragEvent) => {
-          e.preventDefault();
-          setDropCount(0);
-          if (draggingRef.current) return;
-          if (onDiskFolders) {
-            const split = splitDrop(e.dataTransfer);
-            intake(split.files);
-            if (split.folderCount)
-              void split.folders.then(onDiskFolders, () => showMessage('folder not read', 'error'));
-            return;
-          }
-          const { files, folders: dirs } = droppedFiles(e.dataTransfer);
-          intake(files, dirs);
-        },
+  // A drop anywhere in the window uploads here (or picks, in a picker): lib/file-drop draws the
+  // one window-wide placeholder. Tiles dragged inside the library carry no files and pass by.
+  useScreenFileDrop({
+    enabled: canUpload,
+    label: onFilesPicked ? 'pick' : 'upload',
+    onFiles: (files) => intake(files),
+    onDataTransfer: (dt) => {
+      if (onDiskFolders) {
+        const split = splitDrop(dt);
+        intake(split.files);
+        if (split.folderCount)
+          void split.folders.then(onDiskFolders, () => showMessage('folder not read', 'error'));
+        return;
       }
-    : {};
+      const { files, folders: dirs } = droppedFiles(dt);
+      intake(files, dirs);
+    },
+  });
   const openPicker = () => pickerRef.current?.click();
   const folderPickerRef = useRef<HTMLInputElement>(null);
 
@@ -1450,17 +1438,13 @@ export function LibraryBrowser({
       }
     />
   );
-  // Upload state next to the «+»: «3 files» while held over, «2 of 4» while they go, a red
+  // Upload state next to the «+»: «2 of 4» while they go, a red
   // «1 failed» (press: clear) once the refused are all that is left. Nothing when idle.
   const { counts } = uploader;
   const uploadStatus = (fit: string) =>
     !canUpload ? null : uploader.busy ? (
       <Button variant='secondary' size='sm' className={`tabular-nums ${fit}`} onClick={openPicker}>
         {counts.done} of {counts.total}
-      </Button>
-    ) : dropCount ? (
-      <Button variant='main' size='sm' className={fit} onClick={openPicker}>
-        {dropCount} {dropCount === 1 ? 'file' : 'files'}
       </Button>
     ) : counts.failed ? (
       <Button
@@ -1942,7 +1926,7 @@ export function LibraryBrowser({
   );
 
   return (
-    <div {...dropProps}>
+    <div>
       <Input
         ref={pickerRef}
         type='file'

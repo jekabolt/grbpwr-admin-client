@@ -19,6 +19,7 @@ import { chestPomId } from './chest-adjustment';
 import { TechPackDeleteButton } from './tech-pack-delete-button';
 import { exportPomCsv, importPomCsv } from './pom-csv';
 import { suggestPomBodyLinks, type ShirtBodyRow } from './pom-body-chart';
+import { useScreenFileDrop } from 'lib/file-drop';
 
 export type PomRow = { pom: ShirtPom; values: readonly (number | undefined)[] };
 type TableProps = {
@@ -234,6 +235,14 @@ export function ShirtPomTable({
       'lekalo-points-of-measure.csv',
     );
   }
+
+  // A csv dropped anywhere on the workbench lands here (lib/file-drop).
+  useScreenFileDrop({
+    enabled: true,
+    label: 'measurements csv',
+    accepts: (f) => /\.(csv|tsv)$/i.test(f.name) || /csv|tab-separated/.test(f.type),
+    onFiles: (files) => void importRows(files[0]),
+  });
 
   async function importRows(file: File) {
     setImportError('');

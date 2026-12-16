@@ -1,6 +1,7 @@
 import { readLogo } from 'components/auth/logo';
 import { cn } from 'lib/utility';
 import { Button, Text } from 'ui';
+import { useScreenFileDrop } from 'lib/file-drop';
 
 // The logo square of the brand block (fix mockup `fLogo`): for an editor the square is the door,
 // hatched with `logo` while empty, the picture once picked, `remove` under it; anyone else sees a
@@ -32,19 +33,22 @@ export function BrandLogo({
 }) {
   const pic = src ? <img src={src} alt='logo' className='block size-full object-contain' /> : null;
 
-  if (!live)
-    return (
-      <div className='flex flex-col items-start gap-2'>
-        <span className={cn(SQUARE, 'border-borderColor', !src && HATCH)}>{pic}</span>
-      </div>
-    );
-
   const pick = async (file: File | undefined) => {
     if (!file) return;
     const read = await readLogo(file);
     if (!read) return onBad();
     onPick({ kind: 'set', base64: read.base64, preview: read.preview });
   };
+
+  // A drop anywhere in the window sets the logo (lib/file-drop).
+  useScreenFileDrop({ enabled: live, label: 'logo', onFiles: (files) => void pick(files[0]) });
+
+  if (!live)
+    return (
+      <div className='flex flex-col items-start gap-2'>
+        <span className={cn(SQUARE, 'border-borderColor', !src && HATCH)}>{pic}</span>
+      </div>
+    );
 
   return (
     <div className='flex flex-col items-start gap-2'>

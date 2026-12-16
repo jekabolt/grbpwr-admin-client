@@ -5,26 +5,14 @@ import { isMediaFile, usePasteFiles } from 'components/managers/media/utils/useP
 import { uploadMediaInput } from 'components/managers/media/utils/useUploadMedia';
 import { barFraction, type QueueRow } from 'components/managers/files/upload/queue';
 import { SECTION } from 'constants/routes';
+import { pickDroppedFiles, useScreenFileDrop } from 'lib/file-drop';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useUploadQueueStore } from 'lib/stores/upload-queue';
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent as ReactDragEvent,
-  type HTMLAttributes,
-} from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { rememberMedia } from '../api/tasksService';
 import { splitDrop, type DiskFolder } from 'components/managers/library/upload/folder-upload';
 
 type AttachId = (id: number) => Promise<void> | void;
-
-export type TaskAttachmentDropProps = Pick<
-  HTMLAttributes<HTMLElement>,
-  'onDragEnterCapture' | 'onDragOverCapture' | 'onDragLeaveCapture' | 'onDropCapture'
->;
 
 type IntakeOptions = {
   enabled: boolean;
@@ -38,43 +26,6 @@ type UploadOutcome =
   | { ok: true; fileId: number }
   | { ok: false; reason: string }
   | { ok: false; aborted: true };
-
-const hasFiles = (dataTransfer: DataTransfer | null): boolean =>
-  !!dataTransfer && Array.from(dataTransfer.types ?? []).includes('Files');
-
-/** React events cross portals: a window opened from the zone keeps its own drops. */
-const inZone = (event: ReactDragEvent<HTMLElement>): boolean =>
-  event.currentTarget.contains(event.target as Node);
-
-/**
- * A directory is reported as a zero-byte File by `dataTransfer.files`. The entry API is the only
- * signal that distinguishes it from a real empty file, which the library upload path accepts.
- */
-function filesFromDrop(dataTransfer: DataTransfer | null): {
-  files: File[];
-  folders: string[];
-} {
-  const files: File[] = [];
-  const folders: string[] = [];
-  const items = Array.from(dataTransfer?.items ?? []).filter((item) => item.kind === 'file');
-  const entries = items.map((item) => (item.webkitGetAsEntry ? item.webkitGetAsEntry() : null));
-
-  if (!items.length || entries.every((entry) => entry === null)) {
-    return { files: Array.from(dataTransfer?.files ?? []), folders };
-  }
-
-  items.forEach((item, index) => {
-    const entry = entries[index];
-    if (entry?.isDirectory) {
-      folders.push(entry.name);
-      return;
-    }
-    const file = item.getAsFile();
-    if (file) files.push(file);
-  });
-
-  return { files, folders };
-}
 
 function rowFailure(row: QueueRow): string {
   if (row.status === 'big') return 'too big';
@@ -146,12 +97,10 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }:
   const mayUploadFiles = canWrite(SECTION.files);
   const enqueue = useUploadQueueStore((state) => state.enqueue);
   const { showMessage } = useSnackBarStore();
-  const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
 
   const mounted = useRef(true);
-  const depth = useRef(0);
   const pending = useRef<File[]>([]);
   const processing = useRef(false);
   const total = useRef(0);
@@ -173,28 +122,10 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }:
 
   useEffect(() => {
     if (enabled) return;
-    depth.current = 0;
-    setDragging(false);
     session.current += 1;
     pending.current = [];
     waits.current.forEach((controller) => controller.abort());
     waits.current.clear();
-  }, [enabled]);
-
-  // A file missing every drop zone would otherwise replace the whole page with that file.
-  useEffect(() => {
-    if (!enabled) return;
-    const refuse = (event: DragEvent) => {
-      if (event.defaultPrevented || !hasFiles(event.dataTransfer)) return;
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
-    };
-    window.addEventListener('dragover', refuse);
-    window.addEventListener('drop', refuse);
-    return () => {
-      window.removeEventListener('dragover', refuse);
-      window.removeEventListener('drop', refuse);
-    };
   }, [enabled]);
 
   const publishProgress = useCallback((current = 0) => {
@@ -304,58 +235,31 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }:
     [publishProgress, run],
   );
 
-  const resetDrag = useCallback(() => {
-    depth.current = 0;
-    if (mounted.current) setDragging(false);
-  }, []);
-
-  const dropProps = useMemo<TaskAttachmentDropProps>(
-    () => ({
-      onDragEnterCapture: (event) => {
-        if (!live.current.enabled || !inZone(event) || !hasFiles(event.dataTransfer)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        depth.current += 1;
-        setDragging(true);
-      },
-      onDragOverCapture: (event) => {
-        if (!live.current.enabled || !inZone(event) || !hasFiles(event.dataTransfer)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        event.dataTransfer.dropEffect = 'copy';
-      },
-      onDragLeaveCapture: (event) => {
-        if (!live.current.enabled || depth.current === 0 || !inZone(event)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        depth.current = Math.max(0, depth.current - 1);
-        if (!depth.current) resetDrag();
-      },
-      onDropCapture: (event) => {
-        if (!live.current.enabled || !inZone(event) || !hasFiles(event.dataTransfer)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        resetDrag();
-        const takeFolders = live.current.onFolders;
-        if (takeFolders) {
-          const split = splitDrop(event.dataTransfer);
-          if (split.files.length) openFiles(split.files);
-          if (split.folderCount) {
-            void split.folders.then(takeFolders, () => showMessage('folder not read', 'error'));
-          }
-          return;
-        }
-        const dropped = filesFromDrop(event.dataTransfer);
+  // A drop ANYWHERE in the window attaches, like the attach button (lib/file-drop draws the one
+  // window-wide placeholder). A window opened over the task registers its own target on top.
+  useScreenFileDrop({
+    enabled,
+    label: 'attach to task',
+    onFiles: openFiles,
+    onDataTransfer: (dataTransfer) => {
+      const takeFolders = live.current.onFolders;
+      if (!takeFolders) {
+        const dropped = pickDroppedFiles(dataTransfer);
         dropped.folders.forEach((name) => showMessage(`${name}: folder skipped`, 'error'));
         openFiles(dropped.files);
-      },
-    }),
-    [openFiles, resetDrag, showMessage],
-  );
+        return;
+      }
+      const split = splitDrop(dataTransfer);
+      if (split.files.length) openFiles(split.files);
+      if (split.folderCount) {
+        void split.folders.then(takeFolders, () => showMessage('folder not read', 'error'));
+      }
+    },
+  });
 
   // ⌘V / Ctrl+V with a file in the clipboard attaches it like a drop. Text fields keep their
   // paste: the hook leaves inputs, textareas and editable text alone.
   usePasteFiles({ claims: enabled, accept: 'any' }, openFiles);
 
-  return { busy, dragging, dropProps, openFiles, progress };
+  return { busy, openFiles, progress };
 }

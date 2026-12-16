@@ -8,6 +8,7 @@ import {
 import { stageLekaloImport } from 'components/managers/lekalo/entry-handoff';
 import { formatTechCardDate } from 'components/managers/tech-cards/components/utils';
 import { ROUTES } from 'constants/routes';
+import { useScreenFileDrop } from 'lib/file-drop';
 import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Section, SkeletonBlocks, Tile, Tiles } from 'ui';
@@ -25,6 +26,11 @@ export function PatternsHome() {
     const entry = stageLekaloImport(file);
     navigate(`${ROUTES.lekalo}?entry=${encodeURIComponent(entry)}`);
   };
+  useScreenFileDrop({
+    enabled: true,
+    label: 'import dxf',
+    onFiles: (files) => importFile(files.find((f) => f.name.toLowerCase().endsWith('.dxf'))),
+  });
 
   return (
     <Section
@@ -46,15 +52,7 @@ export function PatternsHome() {
         }}
       />
       <Tiles min={148}>
-        <div
-          onDragOver={(event) => {
-            if (event.dataTransfer.types.includes('Files')) event.preventDefault();
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            importFile(event.dataTransfer.files[0]);
-          }}
-        >
+        <div>
           <Tile
             dashed
             lowercase
