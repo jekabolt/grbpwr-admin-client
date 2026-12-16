@@ -44,14 +44,13 @@ import {
 } from './components/filters-bar';
 import { TAP } from './components/filters-bar';
 import { DeleteBoardModal } from './components/delete-board-modal';
-import { TaskFormModal } from './components/task-form-modal';
+import { TaskCreateModal } from './components/task-create-modal';
 import { OptionRow, PickerSheet } from './components/task-form-shell';
 import { TaskSearchField, TaskSearchResults, TaskSearchScope } from './components/task-search';
 import { useSearchQuery } from './hooks/useSearchQuery';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import {
   useAddTaskBoard,
-  useCreateTask,
   useDeleteTaskBoard,
   useRenameTaskBoard,
   useReorderTaskBoards,
@@ -388,7 +387,6 @@ export function Tasks() {
 
   // The create modal; `null` = closed. Column seeds the new card's status.
   const [creating, setCreating] = useState<TaskStatus | null>(null);
-  const createTask = useCreateTask();
 
   // Заводя карточку на суженной проектом доске, человек заводит её ПО ЭТОМУ ПРОЕКТУ:
   // преселект ссылки — то же самое, что преселект колонки, из которой нажали «+».
@@ -399,16 +397,6 @@ export function Tasks() {
     }),
     [activeBoard, creating, projectId],
   );
-
-  async function handleCreate(values: TaskFormValues) {
-    const { boardId, status, ...content } = values;
-    try {
-      await createTask.mutateAsync({ content, boardId: boardId || activeBoard, status });
-      setCreating(null);
-    } catch {
-      /* snackbar shown by the mutation; keep the modal open */
-    }
-  }
 
   function clearFilters() {
     setFilters(emptyFilters);
@@ -863,14 +851,10 @@ export function Tasks() {
         onConfirm={confirmDeleteBoard}
       />
 
-      <TaskFormModal
+      <TaskCreateModal
         open={creating !== null}
         onOpenChange={(o) => !o && setCreating(null)}
-        mode='create'
         initial={initial}
-        saving={createTask.isPending}
-        onSubmit={handleCreate}
-        draftKey={projectId ? `board-${activeBoard}.project-${projectId}` : `board-${activeBoard}`}
       />
     </div>
   );

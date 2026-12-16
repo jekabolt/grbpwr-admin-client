@@ -20,8 +20,8 @@ import { runQty } from 'components/managers/production-runs/components/run-rows'
 import { stageLabel } from 'components/managers/tech-cards/components/utils';
 import { tasksService } from 'components/managers/tasks/api/tasksService';
 import { emptyFormValues, type TaskFormValues } from 'components/managers/tasks/api/types';
-import { TaskFormModal } from 'components/managers/tasks/components/task-form-modal';
-import { tasksKeys, useCreateTask, useTaskBoards } from 'components/managers/tasks/hooks/useTasks';
+import { TaskCreateModal } from 'components/managers/tasks/components/task-create-modal';
+import { tasksKeys, useTaskBoards } from 'components/managers/tasks/hooks/useTasks';
 import { ROUTES, SECTION } from 'constants/routes';
 import { findInDictionary } from 'lib/features/findInDictionary';
 import { useDictionary } from 'lib/providers/dictionary-provider';
@@ -148,7 +148,6 @@ function MyTasks({ me, canAdd, className }: { me: string; canAdd: boolean; class
   const cards = useTechCardsByIds(shown.map((t) => t.task.techCardId));
 
   const boards = useTaskBoards(canAdd);
-  const createTask = useCreateTask();
   const [adding, setAdding] = useState(false);
   const initial: TaskFormValues = useMemo(
     () => ({
@@ -157,15 +156,6 @@ function MyTasks({ me, canAdd, className }: { me: string; canAdd: boolean; class
     }),
     [boards.data, me],
   );
-  const create = async (values: TaskFormValues) => {
-    const { boardId, status, ...content } = values;
-    try {
-      await createTask.mutateAsync({ content, boardId, status });
-      setAdding(false);
-    } catch {
-      /* the mutation's snackbar says it; the form stays open */
-    }
-  };
 
   return (
     <HomeList
@@ -223,14 +213,10 @@ function MyTasks({ me, canAdd, className }: { me: string; canAdd: boolean; class
         </div>
       )}
       {canAdd && (
-        <TaskFormModal
+        <TaskCreateModal
           open={adding}
           onOpenChange={(o) => !o && setAdding(false)}
-          mode='create'
           initial={initial}
-          saving={createTask.isPending}
-          onSubmit={create}
-          draftKey='home'
         />
       )}
     </HomeList>
