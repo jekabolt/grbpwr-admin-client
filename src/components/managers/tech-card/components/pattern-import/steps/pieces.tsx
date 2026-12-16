@@ -46,6 +46,7 @@ import { Button, Chip, ChipRow, FoldCaret, GroupLabel, HeaderWarnings, Text } fr
 import { sheetAnswerEdits, sheetQuestion } from 'lib/pattern-import/pieces/sheets';
 import { cn } from 'lib/utility';
 import { SHEET_INK, SheetViewport, f32Attr, inside, ptsAttr, vy } from '../sheet-viewport';
+import { frameLines } from '../frame-lines';
 import type { ImportSessionApi } from '../use-import-session';
 import { exportedRanks, variantsOf } from '../use-import-session';
 import {
@@ -1541,6 +1542,18 @@ export function PiecesStep({
     sheet: number;
     straight: boolean;
   } | null>(null);
+  // tile frames left on the sheet are not drawn (frame-lines.ts): display only
+  const frames = useMemo(
+    () =>
+      frameLines(
+        session.chains?.chainPreview ?? [],
+        session.sheet?.sheet.poses,
+        (session.pieces?.families ?? []).flatMap((f) =>
+          f.candidates.filter((c) => c.outer.length > 2).map((c) => c.outer),
+        ),
+      ),
+    [session.chains?.chainPreview, session.sheet, session.pieces?.families],
+  );
   if (!out || !session.sheet || !session.chains) return null;
   const previews = session.chains.chainPreview;
   const sheetBox = session.sheet.sheet.bbox;
@@ -4121,7 +4134,7 @@ export function PiecesStep({
                     pointerEvents='none'
                   >
                     {previews.map((a, i) =>
-                      a.length < 4 || ignored.has(i) ? null : (
+                      a.length < 4 || ignored.has(i) || frames.has(i) ? null : (
                         <polyline key={i} points={f32Attr(a)} />
                       ),
                     )}
