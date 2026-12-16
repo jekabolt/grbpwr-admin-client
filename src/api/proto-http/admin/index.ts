@@ -6903,6 +6903,18 @@ export type FormatLibraryNoteMarkdownResponse = {
   content: string | undefined;
 };
 
+export type TranscribeVoiceRequest = {
+  // audio is the whole recording: a RIFF/WAVE file (16-bit PCM), ≤ 5 minutes.
+  audio: string | undefined;
+};
+
+export type TranscribeVoiceResponse = {
+  // raw is what was said, word for word, with punctuation.
+  raw: string | undefined;
+  // markdown is the same words tidied: paragraphs, lists where a list was dictated.
+  markdown: string | undefined;
+};
+
 export type EnhanceTextRequest = {
   // The text to rewrite: 1..4000 runes, not blank.
   text: string | undefined;
@@ -22500,6 +22512,13 @@ export interface AdminService {
   // EnhanceText and AnalyzeTechCardConstruction follow too: AI-assisted
   // authoring is authoring.
   FormatLibraryNoteMarkdown(request: FormatLibraryNoteMarkdownRequest): Promise<FormatLibraryNoteMarkdownResponse>;
+  // TranscribeVoice turns one dictated recording (the mic in a task description or
+  // a note) into text: the raw transcript plus the same words as tidy markdown.
+  // Like FormatLibraryNoteMarkdown it is a SUGGESTION and persists NOTHING — the
+  // audio lives in this request's memory only (never stored, never logged), the
+  // client inserts the markdown at the cursor and the write is the editor's own.
+  // Capped: WAV only, ≤ 5 minutes, ≤ 10 MB. No key → FailedPrecondition.
+  TranscribeVoice(request: TranscribeVoiceRequest): Promise<TranscribeVoiceResponse>;
   // EnhanceText rewrites ONE free-text field of a tech card — improve (fix errors,
   // clearer), expand (more detail), shorten, or prompt (the text as an
   // image-generation prompt, O-50) — for the small `ai ✦` button in the corner
@@ -28283,6 +28302,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "FormatLibraryNoteMarkdown",
       }) as Promise<FormatLibraryNoteMarkdownResponse>;
+    },
+    TranscribeVoice(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/ai/voice`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "TranscribeVoice",
+      }) as Promise<TranscribeVoiceResponse>;
     },
     EnhanceText(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/ai/enhance-text`; // eslint-disable-line quotes

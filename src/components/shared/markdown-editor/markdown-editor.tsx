@@ -55,6 +55,7 @@ import { markdownExtensions, MdFileLink, MdImage, MdToken } from './extensions';
 import { useMentionSource } from './use-mention';
 import { MentionPopup, mentionKeyDown, refreshMentions } from './mention';
 import { docToMd, fromEditor, mdToDoc, type JSONNode } from './md-convert';
+import { useVoiceInput, voiceSupported, VoiceBar, VoiceTool } from './voice';
 
 /**
  * ОДИН ВИЗУАЛЬНЫЙ РЕДАКТОР MARKDOWN — описание задачи, комментарий, заметка в файлах.
@@ -364,6 +365,18 @@ export function MarkdownEditor({
       .run();
   };
 
+  // Диктовка — своим шагом истории: `undo` снимает ровно вставку, не набранное до неё.
+  const voice = useVoiceInput(
+    (md) => {
+      if (!editor || editor.isDestroyed) return;
+      editor.view.dispatch(closeHistory(editor.state.tr));
+      insertMarkdown(md);
+      editor.view.dispatch(closeHistory(editor.state.tr));
+    },
+    () => editor?.commands.undo(),
+  );
+  const canDictate = voiceSupported() && !disabled;
+
   useImperativeHandle(handleRef, () => ({
     focus: (at) => editor?.commands.focus(at ?? null),
     insertMarkdown,
@@ -491,7 +504,13 @@ export function MarkdownEditor({
   ];
 
   const showTools =
-    toolbar !== 'none' && (toolbar === 'always' || focused || moreTools || !st?.empty || linkOpen);
+    toolbar !== 'none' &&
+    (toolbar === 'always' ||
+      focused ||
+      moreTools ||
+      !st?.empty ||
+      linkOpen ||
+      voice.phase !== 'idle');
 
   return (
     <TokenRenderContext.Provider value={renderToken ?? null}>
@@ -535,6 +554,9 @@ export function MarkdownEditor({
                     <span className={t.cls}>{t.glyph}</span>
                   </Button>
                 ))}
+                {canDictate && (
+                  <VoiceTool voice={voice} className={TOOL_CELL} keepFocus={KEEP_FOCUS} />
+                )}
                 <Button
                   type='button'
                   variant='default'
@@ -547,6 +569,7 @@ export function MarkdownEditor({
                   ⋯
                 </Button>
               </div>
+              <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />
               {moreTools && (
                 <div className='grid grid-cols-4 border-t border-hairline'>
                   {MORE.map((m) => (
