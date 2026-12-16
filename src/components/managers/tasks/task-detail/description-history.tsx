@@ -114,11 +114,11 @@ export function DescriptionHistory({
               onClick={() => setSelectedId(v.id)}
               aria-current={i === index || undefined}
               className={cn(
-                'flex w-full min-w-0 items-baseline justify-between gap-2 py-1.5 text-left',
+                'flex w-full min-w-0 flex-col items-start gap-0.5 py-1.5 text-left',
                 i === index ? 'text-textColor' : 'text-labelColor hover:text-textColor',
               )}
             >
-              <Text size='micro' component='span' className='min-w-0 truncate'>
+              <Text size='micro' component='span' className='min-w-0 max-w-full truncate'>
                 <PersonLabel handle={v.author || undefined} short />
                 {i === 0 && <span className='ml-2 text-labelColor'>now</span>}
               </Text>
