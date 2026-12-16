@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { DraftScope, GatePlace, GateReport, PieceFamily } from 'lib/pattern-import/types';
 import type { ImportSessionApi } from '../use-import-session';
 import { targetFromBlocked } from '../piece-focus';
+import { QuizHistoryContext, type QuizHistory } from '../ui-bits';
 import { CheckBoard, sizePlaces } from './check-board';
 import { targetPlace } from './pieces-left';
 import { checkTarget } from './place-view';
@@ -137,20 +138,26 @@ describe('places of the selected written size', () => {
       checkConfirmations: {},
       writeStorage: { rewriting: false },
     } as unknown as ImportSessionApi;
-    const html = renderToStaticMarkup(
-      createElement(CheckBoard, {
-        api,
-        scope,
-        report: {
-          ...report,
-          checks: [...report.checks, { ...report.checks[0], id: 'G5-features', places: [] }],
-        },
-        rows: [],
-        name: (id) => id,
-        noPrint: [],
-        side: null,
-      }),
-    );
+    const history: QuizHistory = new Map();
+    const board = createElement(CheckBoard, {
+      api,
+      scope,
+      report: {
+        ...report,
+        checks: [...report.checks, { ...report.checks[0], id: 'G5-features', places: [] }],
+      },
+      rows: [],
+      name: (id) => id,
+      noPrint: [],
+      side: null,
+    });
+    const view = createElement(QuizHistoryContext.Provider, { value: history }, board);
+    expect(renderToStaticMarkup(view)).toContain('data-testid="flat-board"');
+    // Inspect the selected piece in the legacy review board to exercise its place markers.
+    const slot = history.get('check-board/' + scope.target.scopeKey);
+    if (!slot || typeof slot !== 'object' || !('flat' in slot)) throw Error('missing board state');
+    slot.flat = false;
+    const html = renderToStaticMarkup(view);
     expect(html).toContain('2 places on the drawing · 1 note');
     expect(html.match(/data-testid="check-board-spot"/g)).toHaveLength(1);
     expect(html.match(/data-testid="check-place-marker"/g)).toHaveLength(2);
@@ -234,7 +241,7 @@ it.each([true, false])(
       'SECTION',
       '2',
       'BLOCKS',
-      ...blocks.flatMap((b) => [
+      ...blocks.flatMap((b, i) => [
         '0',
         'BLOCK',
         '2',
@@ -246,11 +253,11 @@ it.each([true, false])(
         '70',
         '1',
         '10',
-        '0',
+        String(i * 2),
         '20',
         '0',
         '10',
-        '10',
+        String(10 + i * 2),
         '20',
         '0',
         '10',
@@ -291,7 +298,11 @@ it.each([true, false])(
       },
     } as unknown as ImportSessionApi;
     const html = renderToStaticMarkup(createElement(CheckStep, { api, automaticDraft }));
+    expect(html.match(/<svg\b/g)).toHaveLength(1);
     expect(html.match(/<polygon\b/g)).toHaveLength(2);
+    expect(html).toContain('All sizes');
+    expect(html).toContain('points="0,0 10,0 0,-12"');
+    expect(html).toContain('points="2,0 12,0 0,-12"');
     for (const b of blocks) expect(html).toContain('aria-label="' + b.block + '"');
     expect(html).toContain('File blocked');
     expect(html).not.toMatch(
