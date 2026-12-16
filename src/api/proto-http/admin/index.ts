@@ -7218,6 +7218,43 @@ export type GetTaskDescriptionVersionResponse = {
   version: TaskDescriptionVersion | undefined;
 };
 
+// TaskMention is one "@you" in a task: who wrote it, where (the task, and the comment or the
+// description), when, and whether the mentioned person has read it.
+export type TaskMention = {
+  id: number | undefined;
+  taskId: number | undefined;
+  taskTitle: string | undefined;
+  // comment_id is the comment that mentions; 0 = the task's description.
+  commentId: number | undefined;
+  // author is the username of the person who wrote the mention.
+  author: string | undefined;
+  // excerpt is the text around the mention as it was saved, trimmed to about 160 characters.
+  excerpt: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  read: boolean | undefined;
+};
+
+export type ListMyMentionsRequest = {
+  // limit caps the list; 0 = 50, at most 200.
+  limit: number | undefined;
+};
+
+export type ListMyMentionsResponse = {
+  mentions: TaskMention[] | undefined;
+  // unread counts every unread mention of the caller, not only those in this page.
+  unread: number | undefined;
+};
+
+export type ReadMyMentionsRequest = {
+  ids: number[] | undefined;
+  // all marks every unread mention of the caller read; ids are then ignored.
+  all: boolean | undefined;
+};
+
+export type ReadMyMentionsResponse = {
+  unread: number | undefined;
+};
+
 export type ArchiveTaskRequest = {
   id: number | undefined;
 };
@@ -22209,6 +22246,15 @@ export interface AdminService {
   // does not belong to the task. Restore has no rpc: the client saves the old text with UpdateTask,
   // which records a new version. rd(tasks).
   GetTaskDescriptionVersion(request: GetTaskDescriptionVersionRequest): Promise<GetTaskDescriptionVersionResponse>;
+  // ListMyMentions returns the caller's @mentions in task comments and descriptions, newest first,
+  // plus how many are unread. A mention is written when a comment or a description is saved with
+  // "@username" of a workspace person (not the author); a description records only the people
+  // newly added to it, so an autosave does not mention anybody twice. rd(tasks).
+  ListMyMentions(request: ListMyMentionsRequest): Promise<ListMyMentionsResponse>;
+  // ReadMyMentions marks the caller's mentions read: the listed ids, or all of them. Only the
+  // caller's own rows change; ids of somebody else's mentions are ignored. rd(tasks): it changes
+  // nothing but the reader's own unread state.
+  ReadMyMentions(request: ReadMyMentionsRequest): Promise<ReadMyMentionsResponse>;
   // ListTasks lists tasks with optional board/status/assignee filters. Declared
   // last (see route-ordering note above) so GET /task/list is not shadowed by
   // GET /task/{id}.
@@ -27135,6 +27181,43 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "GetTaskDescriptionVersion",
       }) as Promise<GetTaskDescriptionVersionResponse>;
+    },
+    ListMyMentions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task/mention/list`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListMyMentions",
+      }) as Promise<ListMyMentionsResponse>;
+    },
+    ReadMyMentions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task/mention/read`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ReadMyMentions",
+      }) as Promise<ReadMyMentionsResponse>;
     },
     ListTasks(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/task/list`; // eslint-disable-line quotes

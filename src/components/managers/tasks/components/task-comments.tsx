@@ -2,7 +2,9 @@ import { renderFileTile } from 'components/managers/files/note/file-refs';
 import { MarkdownEditor } from 'components/shared/markdown-editor/markdown-editor';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { formatDistanceToNow } from 'date-fns';
-import { useState } from 'react';
+import { cn } from 'lib/utility';
+import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { PersonAvatar, PersonLabel } from 'components/people/person';
 import { Button, ConfirmationModal, Section, Text } from 'ui';
 import type { TaskComment, TaskMedia } from '../api/types';
@@ -69,6 +71,26 @@ export function canDeleteComment(
   return isSuper || isOwnComment(c, currentUser);
 }
 
+/**
+ * Пришли из «mentions» (`#comment-N`): прокрутить к реплике и подсветить её на пару секунд.
+ * Ждёт, пока лента загрузится — до этого узла с таким id ещё нет.
+ */
+function useMentionFlash(loaded: number): number | null {
+  const { hash } = useLocation();
+  const [flash, setFlash] = useState<number | null>(null);
+  useEffect(() => {
+    const id = Number(/^#comment-(\d+)$/.exec(hash)?.[1] ?? 0);
+    if (!id || !loaded) return;
+    const el = document.getElementById(`comment-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setFlash(id);
+    const t = window.setTimeout(() => setFlash(null), 2500);
+    return () => window.clearTimeout(t);
+  }, [hash, loaded]);
+  return flash;
+}
+
 export function TaskComments({
   taskId,
   media = [],
@@ -86,6 +108,7 @@ export function TaskComments({
   const add = useAddComment(taskId);
   const del = useDeleteComment(taskId);
   const [body, setBody] = useState('');
+  const flash = useMentionFlash(comments.length);
   /** Какую реплику собираются стереть; `null` — никакую. Слова стирают с подтверждением. */
   const [pendingDelete, setPendingDelete] = useState<TaskComment | null>(null);
   /**
@@ -123,7 +146,14 @@ export function TaskComments({
           </Text>
         ) : (
           comments.map((c) => (
-            <div key={c.id} className='flex gap-2 border-b border-borderColor pb-2 last:border-b-0'>
+            <div
+              key={c.id}
+              id={`comment-${c.id}`}
+              className={cn(
+                'flex gap-2 border-b border-borderColor pb-2 transition-colors duration-700 last:border-b-0',
+                flash === c.id && 'bg-changed',
+              )}
+            >
               <PersonAvatar handle={c.author} />
               <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
                 <div className='flex items-baseline justify-between gap-2'>

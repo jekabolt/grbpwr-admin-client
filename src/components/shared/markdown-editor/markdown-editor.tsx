@@ -52,6 +52,8 @@ import {
 } from 'react';
 import { Button, Input, Text } from 'ui';
 import { markdownExtensions, MdFileLink, MdImage, MdToken } from './extensions';
+import { useMentionSource } from './use-mention';
+import { MentionPopup, mentionKeyDown, refreshMentions } from './mention';
 import { docToMd, fromEditor, mdToDoc, type JSONNode } from './md-convert';
 
 /**
@@ -240,6 +242,7 @@ export function MarkdownEditor({
   const [moreTools, setMoreTools] = useState(false);
   const [picker, setPicker] = useState<NoteFileInsert | null>(null);
   const openIntakeRef = useRef<(files: File[]) => void>(() => {});
+  const mention = useMentionSource();
 
   const extensions = useMemo(
     () =>
@@ -248,15 +251,18 @@ export function MarkdownEditor({
           setLinkOpen(true);
           return true;
         },
-      }).map((e) =>
-        e.name === 'mdImage'
-          ? ImageWithView
-          : e.name === 'mdToken'
-            ? TokenWithView
-            : e.name === 'mdFileLink'
-              ? FileLinkWithView
-              : e,
-      ),
+      })
+        .map((e) =>
+          e.name === 'mdImage'
+            ? ImageWithView
+            : e.name === 'mdToken'
+              ? TokenWithView
+              : e.name === 'mdFileLink'
+                ? FileLinkWithView
+                : e,
+        )
+        .concat(mention.extension),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the extension reads people by ref
     [],
   );
 
@@ -268,7 +274,8 @@ export function MarkdownEditor({
     shouldRerenderOnTransaction: false,
     editorProps: {
       attributes: { 'aria-label': ariaLabel, 'aria-multiline': 'true', role: 'textbox' },
-      handleKeyDown: (_view, event) => {
+      handleKeyDown: (view, event) => {
+        if (mentionKeyDown(view, event)) return true;
         if (event.key === 'Escape' && linkOpenRef.current) {
           setLinkOpen(false);
           return true;
@@ -321,6 +328,11 @@ export function MarkdownEditor({
     onFocus: () => setFocused(true),
     onBlur: () => setFocused(false),
   });
+
+  // Люди пришли после текста — перекрасить «@handle».
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) refreshMentions(editor.view);
+  }, [editor, mention.peopleKey]);
 
   // Текст сменили снаружи (сохранение, откат, принятый ответ AI) — перечитать.
   useEffect(() => {
@@ -490,6 +502,7 @@ export function MarkdownEditor({
               editor={editor}
               className={cn('min-h-24 px-3 py-2 text-textColor', PROSE, className)}
             />
+            <MentionPopup ui={mention.ui} />
             {st?.empty && placeholder && (
               <Text
                 size='small'
