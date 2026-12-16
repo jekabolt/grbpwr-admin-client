@@ -51,6 +51,8 @@ export interface Block {
    * проходом по тем же правилам — то есть второй грамматикой, которая однажды разойдётся с этой.
    */
   line: number;
+  /** Отступ пункта списка (`ul`/`ol`), по 2 пробела на ступень, 0…3. У прочих блоков нет. */
+  indents?: number[];
 }
 
 export function parse(src: string): Block[] {
@@ -58,8 +60,10 @@ export function parse(src: string): Block[] {
   const lines = src.replace(/\r\n?/g, '\n').split('\n');
   let i = 0;
 
-  const push = (kind: Block['kind'], text: string[], at: number) =>
-    out.push({ kind, lines: text, line: at });
+  const push = (kind: Block['kind'], text: string[], at: number, indents?: number[]) =>
+    out.push(indents ? { kind, lines: text, line: at, indents } : { kind, lines: text, line: at });
+  const indentOf = (l: string) =>
+    Math.min(3, Math.floor((/^\s*/.exec(l)?.[0] ?? '').replace(/\t/g, '  ').length / 2));
 
   while (i < lines.length) {
     const line = lines[i];
@@ -127,21 +131,25 @@ export function parse(src: string): Block[] {
 
     if (/^\s*[-*+]\s+/.test(line)) {
       const body: string[] = [];
+      const indents: number[] = [];
       while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
         body.push(lines[i].replace(/^\s*[-*+]\s+/, ''));
+        indents.push(indentOf(lines[i]));
         i += 1;
       }
-      push('ul', body, at);
+      push('ul', body, at, indents);
       continue;
     }
 
     if (/^\s*\d+[.)]\s+/.test(line)) {
       const body: string[] = [];
+      const indents: number[] = [];
       while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
         body.push(lines[i].replace(/^\s*\d+[.)]\s+/, ''));
+        indents.push(indentOf(lines[i]));
         i += 1;
       }
-      push('ol', body, at);
+      push('ol', body, at, indents);
       continue;
     }
 
@@ -177,7 +185,8 @@ export function parse(src: string): Block[] {
  * адреса в нём становятся ссылками (`autolinkNodes`) — уже ПОСЛЕ того, как токены разметки нашли
  * свои места.
  */
-const INLINE = /(`[^`]+`)|(\*\*[^*]+?\*\*)|(\*[^*\s][^*]*?\*)|(!?\[[^\]]*\]\([^)\s]*\))/g;
+const INLINE =
+  /(`[^`]+`)|(\*\*\*[^*]+?\*\*\*)|(\*\*[^*]+?\*\*)|(\*[^*\s][^*]*?\*)|(!?\[[^\]]*\]\([^)\s]*\))/g;
 
 /** Адрес из токена `[..](адрес)`; для `![..](адрес)` — он же. */
 function tokenHref(token: string): string {
@@ -350,14 +359,21 @@ export function collectPictures(blocks: Block[]): MarkdownPicture[] {
   return out;
 }
 
+/** Одна строка разметки без блоков — для плашек визуального редактора (картинка, файл). */
+export function InlineMarkdown({ text }: { text: string }) {
+  return <>{inline(text, 'im')}</>;
+}
+
 function inline(text: string, keyPrefix: string): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
-  INLINE.lastIndex = 0;
+  // Своя регулярка на вызов: жирный и курсив разбираются тем же `inline` внутри (ссылка или код
+  // в жирном), и общий `lastIndex` сбил бы внешний проход.
+  const re = new RegExp(INLINE.source, 'g');
   let n = 0;
 
-  while ((m = INLINE.exec(text)) !== null) {
+  while ((m = re.exec(text)) !== null) {
     const key = `${keyPrefix}-${(n += 1)}`;
     if (m.index > last) out.push(...autolinkNodes(text.slice(last, m.index), `${key}t`));
     const token = m[0];
@@ -369,10 +385,16 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
           {token.slice(1, -1)}
         </code>,
       );
+    } else if (token.startsWith('***')) {
+      out.push(
+        <b key={key}>
+          <i>{inline(token.slice(3, -3), key)}</i>
+        </b>,
+      );
     } else if (token.startsWith('**')) {
-      out.push(<b key={key}>{autolinkNodes(token.slice(2, -2), key)}</b>);
+      out.push(<b key={key}>{inline(token.slice(2, -2), key)}</b>);
     } else if (token.startsWith('*')) {
-      out.push(<i key={key}>{autolinkNodes(token.slice(1, -1), key)}</i>);
+      out.push(<i key={key}>{inline(token.slice(1, -1), key)}</i>);
     } else {
       const image = token.startsWith('!');
       const label = token.slice(image ? 2 : 1, token.indexOf(']('));
@@ -458,6 +480,11 @@ function InlineLink({ image, label, href }: { image: boolean; label: string; hre
   return <span>{label || href}</span>;
 }
 
+/** Ступень отступа пункта — сдвигом, а не вложенным списком: грамматика списков плоская. */
+function listIndent(level: number | undefined) {
+  return level ? { marginLeft: `${level * 1.25}rem` } : undefined;
+}
+
 /** Выравнивание столбца — классом на самой ячейке: спорить с чужими правилами не приходится. */
 function alignClass(a: TableAlign | undefined): string {
   return a === 'right' ? 'text-right' : a === 'center' ? 'text-center' : 'text-left';
@@ -531,7 +558,11 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
             // Ряд с переносом, а не сетка равных клеток: у кадров одна высота и своя ширина,
             // и клетка равной ширины либо резала бы снимок, либо оставляла бы поля вокруг него.
             return (
-              <div key={key} data-md-line={b.line} className='my-1 flex flex-wrap items-start gap-2'>
+              <div
+                key={key}
+                data-md-line={b.line}
+                className='my-1 flex flex-wrap items-start gap-2'
+              >
                 {b.lines.map((l, j) => (
                   <Fragment key={`${key}-g${j}`}>{inline(l, `${key}-${j}`)}</Fragment>
                 ))}
@@ -554,7 +585,9 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
             return (
               <ul key={key} data-md-line={b.line} className='my-1 list-disc pl-5'>
                 {b.lines.map((l, j) => (
-                  <li key={`${key}-${j}`}>{inline(l, `${key}-${j}`)}</li>
+                  <li key={`${key}-${j}`} style={listIndent(b.indents?.[j])}>
+                    {inline(l, `${key}-${j}`)}
+                  </li>
                 ))}
               </ul>
             );
@@ -562,7 +595,9 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
             return (
               <ol key={key} data-md-line={b.line} className='my-1 list-decimal pl-5'>
                 {b.lines.map((l, j) => (
-                  <li key={`${key}-${j}`}>{inline(l, `${key}-${j}`)}</li>
+                  <li key={`${key}-${j}`} style={listIndent(b.indents?.[j])}>
+                    {inline(l, `${key}-${j}`)}
+                  </li>
                 ))}
               </ol>
             );

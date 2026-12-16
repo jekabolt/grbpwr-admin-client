@@ -338,7 +338,7 @@ export function InlineDescription({
         autoFocus
         value={draft}
         onChange={change}
-        onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        onKeyDown={(e: KeyboardEvent) => {
           // Голый Enter — новая строка: поле многострочное. ⌘Enter и Esc — «готово».
           if ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') {
             e.preventDefault();

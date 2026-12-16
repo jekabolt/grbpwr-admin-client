@@ -944,7 +944,7 @@ const PICK_MAX = 6;
  * набирать цифры там, где рука уже на мыши. Потолок 6×6 — не ограничение таблицы, а граница
  * УДОБНОГО жеста: дальше строки и столбцы добираются полосой режима, которая для того и есть.
  */
-function TableSizePicker({
+export function TableSizePicker({
   onPick,
   cellClassName,
 }: {
