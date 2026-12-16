@@ -465,10 +465,12 @@ function guardSummary(c: PieceCandidate) {
 }
 
 export function PiecesStep({
+  automaticDraft = false,
   api,
   card,
   initialTarget = null,
 }: {
+  automaticDraft?: boolean;
   api: ImportSessionApi;
   /** A10: the card, whose name / style number may name the model (a one-click suggestion). */
   card?: CardContext;
@@ -606,7 +608,7 @@ export function PiecesStep({
   const [looking, setLooking] = useState<string | null>(null);
   // the rows whose place window was opened from the list (a second click folds those only)
   useEffect(() => {
-    if (leftOpen !== undefined) return;
+    if (automaticDraft || leftOpen !== undefined) return;
     const first = piecesLeft(session)[0];
     if (!first) return;
     setLeftOpen(first.key);
@@ -618,7 +620,7 @@ export function PiecesStep({
       rank: first.candidate.rank,
       at: rowPlace(first.candidate).places[0],
     });
-  }, [leftOpen, session]);
+  }, [automaticDraft, leftOpen, session]);
   // place-panel mockup (state after a save): the open row that the operator's action closed
   const leftNow = useMemo(
     () => piecesLeft(session),
@@ -4702,983 +4704,989 @@ export function PiecesStep({
         </Panel>
       }
       side={
-        <Panel
-          className='pieces-panel'
-          bodyClassName='pieces-panel-body'
-          title={finished ? 'Pieces ✓' : 'Pieces'}
-          aside={
-            <>
-              <span className='pieces-panel-count'>
-                {finished
-                  ? 'all sizes closed'
-                  : `${plural(left.length, 'size')} left${reviewSizes.length ? ` · ${reviewSizes.length} to check` : ''}`}
-              </span>
-              <HeaderWarnings
-                items={[
-                  // owner, 7 Dec: a garment picked because nothing tells them apart is not a warning —
-                  // the quiet «garment: … · change» line in the panel says it
-                  ...(out.grade?.ambiguities ?? []).map((a) => a.message),
-                ]}
-              />
-            </>
-          }
-        >
-          {growth && target && sel === target.seed && (
-            <div className='pieces-selected-card' data-testid='pieces-growth-review'>
-              <Text component='p' size='micro'>
-                {titleOf(target.seed)} · Details found a smaller cut area at size{' '}
-                {growth.drop.sizeToken}.
-              </Text>
-              <Text component='p' size='micro'>
-                Select a size to see its outline on the sheet.
-              </Text>
-              <div className='pieces-growth-sizes'>
-                {[growth.peak, growth.drop].map((size) => (
-                  <Chip
-                    key={size.rank}
-                    selected={rank === size.rank}
-                    pressed={rank === size.rank}
-                    aria-label={`Size ${size.sizeToken} · ${(size.areaMm2 / 100).toFixed(1)} cm²`}
-                    onClick={() => {
-                      pickTool('pan');
-                      jump({ seed: target.seed, rank: size.rank });
-                    }}
-                  >
-                    <span>
-                      <span className='pieces-size-prefix'>Size </span>
-                      {`${size.sizeToken} · ${(size.areaMm2 / 100).toFixed(1)} cm²`}
-                    </span>
-                  </Chip>
-                ))}
-              </div>
-              {[growth.peak.rank, growth.drop.rank].includes(rank) && (
-                <Button
-                  variant='secondary'
-                  size='sm'
-                  disabled={!!session.busy}
-                  onClick={() => {
-                    setAllSizes(false);
-                    pickTool('wall');
-                  }}
-                >
-                  Follow the printed line for size {labelOf(rank)}
-                </Button>
-              )}
-              {finished && (
-                <Button variant='main' size='sm' onClick={() => void api.next()}>
-                  {inputs.edits === growthEdits ? 'Return to Details' : 'Recheck in Details'}
-                </Button>
-              )}
-            </div>
-          )}
-          {finished && !showPicked && !(growth && sel === target?.seed) && (
-            <div className='pieces-panel-done'>
-              <Text component='p' size='micro'>
-                Nothing is left on this step.
-              </Text>
-              <Text component='p' size='micro'>
-                {plural(families.length, 'piece')} closed. Continue in the bar below.
-              </Text>
-            </div>
-          )}
-          {asideAt && (
-            <div className='flex items-center justify-between gap-2'>
-              <Text size='micro' component='span'>
-                Excluded outline · {(asideAt.areaMm2 / 100).toFixed(0)} cm²
-              </Text>
-              <Button
-                variant='secondary'
-                size='sm'
-                disabled={!!session.busy}
-                onClick={() => void restoreOutline(asideAt)}
-              >
-                Restore selected outline
-              </Button>
-            </div>
-          )}
-          {penDone && (
-            <span className='flex flex-col gap-1' data-testid='pen-done'>
-              <Text size='micro' component='p'>
-                {`The lines you showed are size ${penDone.size} now${penDone.scope === 'piece' ? ' on this piece' : ''}. The file records: pen of size ${penDone.size} shown by the operator.`}
-              </Text>
-              <Button
-                variant='underline'
-                size='sm'
-                disabled={!!session.busy}
-                data-testid='pen-undo'
-                onClick={() => void api.dispatch({ type: 'size-pen-undo' })}
-              >
-                {`Undo: the line of size ${penDone.size}`}
-              </Button>
-            </span>
-          )}
-          {review && (
-            <div className='pieces-selected-card'>
-              <span>
-                {leftName(review.family.seed)} · size {labelOf(review.candidate.rank)}
-              </span>
-              <strong>Is this the outline you would cut?</strong>
-              <Button
-                variant='main'
-                disabled={!!session.busy}
-                onClick={() => {
-                  jump({ seed: review.family.seed, rank: review.candidate.rank });
-                  setLooking(review.key);
-                }}
-              >
-                Review cut line
-              </Button>
-              <Button
-                variant='secondary'
-                disabled={!!session.busy}
-                onClick={() => {
-                  const edits = keepOnPieces(inputs.edits, review.candidate);
-                  if (edits) void setEdits(edits);
-                }}
-              >
-                Keep it as it is
-              </Button>
-            </div>
-          )}
-          {selected && showPicked && (
-            <div className='pieces-selected-card'>
-              <Text size='micro' component='span'>
-                {leftName(selected.seed)} · {sizesOf(selected)}
-              </Text>
-              <strong>Selected for inspection.</strong>
-              <Button
-                variant='secondary'
-                size='sm'
-                disabled={!!session.busy}
-                onClick={() => notAPiece(selected)}
-              >
-                not a piece
-              </Button>
-              <Button
-                variant='secondary'
-                size='sm'
-                aria-pressed={tool === 'reseed'}
-                disabled={!!session.busy}
-                onClick={() => setTool('reseed')}
-                className={cn(tool === 'reseed' && 'bg-pageBg')}
-              >
-                try another spot
-              </Button>
-            </div>
-          )}
-          {selected &&
-            sharedEdits
-              .filter((e) => e.seed === selected.seed)
-              .map((e) => {
-                const why = sharedBroken(e);
-                return (
-                  <div
-                    key={e.keys.join('|')}
-                    data-shared-line={e.keys.join('|')}
-                    className='mt-2 flex flex-wrap items-center gap-1'
-                  >
-                    <Text size='micro' variant='label' component='span'>
-                      shared line{why ? ` · ${why}` : ''} · sizes
-                    </Text>
-                    {selected.candidates
-                      .map((c) => c.rank)
-                      .sort((a, b) => a - b)
-                      .map((r) => (
-                        <Chip
-                          quiet
-                          key={r}
-                          selected={e.ranks.includes(r)}
-                          pressed={e.ranks.includes(r)}
-                          disabled={!!session.busy}
-                          onClick={() => void toggleSharedRank(e, r)}
-                        >
-                          {labelOf(r)}
-                        </Chip>
-                      ))}
-                    <Button
-                      variant='underline'
-                      size='xs'
-                      disabled={!!session.busy}
-                      onClick={() => void setEdits(inputs.edits.filter((x) => x !== e))}
-                    >
-                      take back
-                    </Button>
-                  </div>
-                );
-              })}
-          {active && !hideActive && !askInLeft && (
-            <div
-              data-ask-zone
-              {...ask(ASK_KEY.region, activeCand?.outcome === 'leak' && !activeTouch)}
-              tabIndex={activeCand?.outcome === 'leak' && !activeTouch ? -1 : undefined}
-              data-ask-label={
-                active.kind === 'aside'
-                  ? `${asideQ}${cardNow ? ` · ${quizCards.length - cardsLeft.length + 1} of ${quizCards.length}` : ''}`
-                  : `${active.kind === 'region' && !activeTouch && activeCand?.outcome !== 'leak' && markOf.get(active.seed) ? `${markOf.get(active.seed)} · ` : ''}${question}`
-              }
-              className='flex flex-col gap-3'
-            >
-              {counter && active.kind !== 'aside' && (
-                <Text size='micro' variant='label' component='span' className='-mb-2 self-end'>
-                  {counter}
-                </Text>
-              )}
-              <Text
-                size='micro'
-                component='p'
-                title={
-                  active.kind === 'region'
-                    ? activeWhy?.full
-                    : active.kind === 'sheet' && sheetQ
-                      ? (
-                          out.sheets?.alternatives.find((x) => x.key === sheetQ.key)?.evidence ??
-                          out.sheets?.copies.find((x) => x.key === sheetQ.key)?.evidence ??
-                          out.sheets?.splits.find((x) => x.key === sheetQ.key)?.evidence ??
-                          []
-                        ).join(' · ')
-                      : undefined
-                }
-              >
-                {active.kind === 'region' &&
-                !activeTouch &&
-                activeCand?.outcome !== 'leak' &&
-                markOf.get(active.seed)
-                  ? `${markOf.get(active.seed)} · `
-                  : ''}
-                {question}
-              </Text>
-              {activeTouch && activeCand && renderTouch(activeTouch)}
-              {active.kind === 'touch' && renderTouchAll(active.groups)}
-              {active.kind === 'region' && !activeTouch && activeCand?.outcome === 'leak' && (
-                <Text size='micro' variant='label' component='p'>
-                  {activeWhy?.full}
-                </Text>
-              )}
-              {active.kind === 'region' && !activeTouch && activeCand && cropBox && (
-                <RegionCrop
-                  box={cropBox}
-                  outer={activeCand.outer.length > 4 ? activeCand.outer : []}
-                  previews={previews}
-                  stroke={SHEET_INK.blue}
-                  marks={
-                    asked && asked.size > 1
-                      ? [...asked].flatMap((id) => {
-                          const at = movedTo.get(id) ?? seedAt(id)?.at;
-                          return at ? [{ at, n: markWord(id) }] : [];
-                        })
-                      : undefined
-                  }
-                  className='w-full border border-hairline bg-bgColor'
-                  style={{ height: 160 }}
+        automaticDraft ? null : (
+          <Panel
+            className='pieces-panel'
+            bodyClassName='pieces-panel-body'
+            title={finished ? 'Pieces ✓' : 'Pieces'}
+            aside={
+              <>
+                <span className='pieces-panel-count'>
+                  {finished
+                    ? 'all sizes closed'
+                    : `${plural(left.length, 'size')} left${reviewSizes.length ? ` · ${reviewSizes.length} to check` : ''}`}
+                </span>
+                <HeaderWarnings
+                  items={[
+                    // owner, 7 Dec: a garment picked because nothing tells them apart is not a warning —
+                    // the quiet «garment: … · change» line in the panel says it
+                    ...(out.grade?.ambiguities ?? []).map((a) => a.message),
+                  ]}
                 />
-              )}
-              {/* a garment: its picture IS the answer (hover lights its pieces on the sheet) */}
-              {active.kind === 'model' && (
-                <div className='flex flex-col gap-3'>
-                  {answers.map((x, i) => {
-                    const g = garments.find((y) => y.v === x.label);
-                    const on = hot?.kind === 'garment' && hot.v === x.label;
-                    // how this garment differs, when the engine says (sure marks only): its own
-                    // outlines, its cutting lines in blue, the pieces it changes tinted
-                    const pic = garmentPicture(x.label, g?.fams ?? [], marks, {
-                      rank,
-                      rankOfSize,
-                      own: true,
-                    });
-                    // the card's own suggestion (first in the list) is shown picked in advance
-                    const suggested = x.label === named?.pick;
-                    return (
-                      <button
-                        key={x.label}
-                        type='button'
-                        {...ask(ASK_KEY.model, i === 0)}
-                        // the garment the card itself names (strong evidence) is the one-click
-                        // fix; a suggestion or no name stays a choice, coached
-                        {...(i === 0 && named?.strong && x.label === named.pick
-                          ? { 'data-ask-fix': ASK_KEY.model }
-                          : {})}
-                        data-ask-hint={i === 0 ? x.how : undefined}
-                        aria-label={`garment ${x.label}`}
-                        title={x.title}
-                        disabled={!!session.busy}
-                        aria-busy={doing === x.label && !!session.busy}
-                        onClick={() => {
-                          setDoing(x.label);
-                          x.onClick();
-                        }}
-                        onPointerEnter={() => setHot({ kind: 'garment', v: x.label })}
-                        onPointerLeave={() => setHot(null)}
-                        onFocus={() => setHot({ kind: 'garment', v: x.label })}
-                        onBlur={() => setHot(null)}
-                        className={`flex flex-col gap-2 bg-bgColor p-2 text-left hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor disabled:cursor-default ${suggested ? 'border-2 border-textColor' : 'border border-borderColor'}`}
-                        data-suggested={suggested || undefined}
-                        style={on ? { borderColor: SHEET_INK.blue } : undefined}
-                      >
-                        <ModelThumb
-                          sheet={sheetBox}
-                          outlines={pic.outlines}
-                          tinted={pic.tinted}
-                          cutLines={pic.cutLines}
-                          cutOff={pic.cutOff}
-                          hot={on}
-                          className='w-full'
-                          style={{ height: 240 }}
-                        />
-                        <Text size='micro' component='span'>
-                          {doing === x.label && session.busy ? 'opening… · ' : ''}
-                          {x.label} · {plural(g?.fams.length ?? 0, 'piece')} · size{' '}
-                          {labelOf(pic.rank)}
-                          {pic.cutLines.length ? ' · its cutting line in blue' : ''}
-                          {suggested && named
-                            ? named.strong
-                              ? ' · the card names it'
-                              : ' · suggested by the card'
-                            : ''}
-                        </Text>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {/* the outlines left out on a guess: one card at a time — one outline, or one kind
-                  of likely non-piece with its pictures — the likely answer chosen */}
-              {active.kind === 'aside' && (
-                <div
-                  className='flex flex-col gap-3'
-                  data-aside-quiz
-                  data-aside-now={quizNow?.a.id ?? (groupNow ? groupNow.key : undefined)}
-                  data-aside-cards={quizCards.length}
-                  data-aside-asked={quiz.length}
-                  data-aside-auto={autoOut.length}
-                  data-aside-failed={seen.applyFailed || undefined}
-                  data-aside-plan={asideItems
-                    .map((it) => {
-                      const c = classOf(it);
-                      const j = joinsOf(it)
-                        .map(
-                          (x) =>
-                            `${nameOf(x.seed)}(${Math.round(x.sharedMm)}+${Math.round(x.insideMm)}/${Math.round(x.perimMm)}${x.full ? 'F' : ''}${x.graded ? 'G' : ''}${x.same ? 'S' : ''})`,
-                        )
-                        .join(',');
-                      return `${it.a.id}:${c.kind}${c.kind === 'auto' || c.kind === 'group' ? `/${c.kind === 'group' ? `${c.group}:` : ''}${c.word}` : ''}${j ? `[${j}]` : ''}`;
-                    })
-                    .join(' ')}
-                >
-                  {groupNow ? (
-                    <>
-                      <div
-                        className='grid grid-cols-3 gap-2'
-                        data-aside-group={groupNow.group}
-                        data-aside-group-n={groupNow.items.length}
-                      >
-                        {groupNow.items.map((it, i) => {
-                          const flipped = seen.flip.has(it.a.id);
-                          const js = joinsOf(it);
-                          const host = hostOf(it);
-                          const hj =
-                            groupNow.group === 'join'
-                              ? js.slice(0, 1)
-                              : host != null
-                                ? js.filter((x) => x.seed === host).slice(0, 1)
-                                : [];
-                          return (
-                            <button
-                              key={it.a.id}
-                              type='button'
-                              aria-pressed={flipped}
-                              data-aside-tile={it.a.id}
-                              title='click to give this one the other answer'
-                              disabled={!!session.busy || seen.committing > 0}
-                              onPointerEnter={() => setHot({ kind: 'aside', id: it.a.id })}
-                              onPointerLeave={() => setHot(null)}
-                              onClick={() => {
-                                if (flipped) seen.flip.delete(it.a.id);
-                                else seen.flip.add(it.a.id);
-                                bump((n) => n + 1);
-                              }}
-                              className={cn(
-                                'flex flex-col gap-1 bg-bgColor p-1 text-left hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
-                                flipped ? 'border-2 border-textColor' : 'border border-borderColor',
-                              )}
-                            >
-                              <AsideSilhouette
-                                box={it.a.box}
-                                previews={previews}
-                                outline={faceOutline(it.a.box, previews) ?? undefined}
-                                hosts={hj}
-                                className='w-full'
-                                style={{ height: 96 }}
-                              />
-                              <Text size='micro' variant='label' component='span'>
-                                {letterOf(i)} · {groupWord(groupNow.group, it, flipped)}
-                              </Text>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className='flex flex-wrap items-center gap-2'>
-                        <Button
-                          {...ask(ASK_KEY.aside, true)}
-                          data-ask-hint='answer them all at once'
-                          variant='secondary'
-                          size='sm'
-                          data-suggested
-                          disabled={!!session.busy || seen.committing > 0}
-                          onClick={() => answerGroup(groupNow)}
-                          className='border-textColor'
-                        >
-                          {seen.flip.size
-                            ? `yes, with ${plural(seen.flip.size, 'change')}`
-                            : groupNow.group === 'join'
-                              ? 'yes, join them'
-                              : groupNow.group === 'inner'
-                                ? 'yes, part of them'
-                                : 'yes, none are pieces'}
-                        </Button>
-                        <Text size='micro' variant='label' component='span'>
-                          click a picture to change its answer
-                        </Text>
-                        <Text size='micro' variant='label' component='span' className='ml-auto'>
-                          {quizCards.length - cardsLeft.length + 1} of {quizCards.length}
-                        </Text>
-                      </div>
-                    </>
-                  ) : quizNow ? (
-                    <>
-                      <AsideSilhouette
-                        box={quizNow.a.box}
-                        previews={previews}
-                        outline={faceOutline(quizNow.a.box, previews) ?? undefined}
-                        hosts={quizJoins}
-                        title={`${wordOf(quizNow.a)} · ${asideWords(quizNow.a)}`}
-                        className='w-full border border-borderColor bg-bgColor p-2'
-                        style={{ height: 220 }}
-                      />
-                      <div className='flex flex-wrap items-center gap-2'>
-                        {(
-                          [
-                            ...(quizLikely
-                              ? [
-                                  ...quizJoins.slice(0, 1).map((j) => ({
-                                    label: `part of piece ${nameOf(j.seed)}`,
-                                    host: j.seed as number | null,
-                                    yes: false,
-                                  })),
-                                  { label: 'its own piece', host: null, yes: true },
-                                ]
-                              : [
-                                  { label: 'yes, a piece', host: null, yes: true },
-                                  ...quizJoins.map((j) => ({
-                                    label: `part of piece ${nameOf(j.seed)}`,
-                                    host: j.seed as number | null,
-                                    yes: false,
-                                  })),
-                                ]),
-                            { label: 'no', host: null, yes: false },
-                          ] as const
-                        ).map((x, i) => (
-                          <Button
-                            {...ask(ASK_KEY.aside, i === 0)}
-                            data-ask-hint={i === 0 ? 'say if it is a piece' : undefined}
-                            key={x.label}
-                            variant='secondary'
-                            size='sm'
-                            data-join={x.host ?? undefined}
-                            disabled={!!session.busy || seen.committing > 0}
-                            onPointerEnter={() =>
-                              x.host != null && setHot({ kind: 'piece', seed: x.host })
-                            }
-                            onPointerLeave={() => x.host != null && setHot(null)}
-                            onClick={() =>
-                              x.host != null
-                                ? answerJoin([{ it: quizNow, host: x.host }])
-                                : quizAnswer(x.yes)
-                            }
-                          >
-                            {x.label}
-                          </Button>
-                        ))}
-                        <Text size='micro' variant='label' component='span' className='ml-auto'>
-                          {quizCards.length - cardsLeft.length + 1} of {quizCards.length}
-                        </Text>
-                      </div>
-                    </>
-                  ) : (
-                    <div className='flex flex-wrap items-center gap-2'>
-                      <Button
-                        {...ask(ASK_KEY.aside, true)}
-                        data-ask-hint={
-                          seen.answers.size ? 'send the answers' : 'confirm what was left out'
-                        }
-                        variant='secondary'
-                        size='sm'
-                        data-aside-apply
-                        disabled={!!session.busy || seen.committing > 0}
-                        onClick={() => quizEnd()}
-                        className='border-textColor'
-                      >
-                        {seen.applyFailed ? 'try again' : 'yes'}
-                      </Button>
-                    </div>
-                  )}
-                  <div className='flex flex-wrap items-center gap-3'>
-                    {cardNow && (
-                      <Button
-                        variant='underline'
-                        size='xs'
-                        className='text-labelColor hover:text-textColor'
-                        title='every outline still to ask stays as it is now'
-                        // an explicit operator choice (it keeps the guesses for unseen outlines):
-                        // never the ask line's one-click fix
-                        disabled={!!session.busy || seen.committing > 0}
-                        onClick={() => quizEnd()}
-                      >
-                        none of the rest are pieces
-                      </Button>
-                    )}
-                    {seen.asideSteps.length > 0 && seen.answers.size > 0 && (
-                      <Button
-                        variant='underline'
-                        size='xs'
-                        className='text-labelColor hover:text-textColor'
-                        title='ask the last card again'
-                        disabled={!!session.busy || seen.committing > 0}
-                        onClick={quizBack}
-                      >
-                        back
-                      </Button>
-                    )}
-                    {seen.committing > 0 && (
-                      <Text size='micro' variant='label' component='span' data-aside-applying>
-                        applying {plural(seen.committing, 'answer')}…
-                      </Text>
-                    )}
-                    {seen.applyFailed && !seen.committing && (
-                      <Text size='micro' variant='label' component='span' data-aside-error>
-                        couldn&apos;t apply · try again
-                      </Text>
-                    )}
-                  </div>
-                  {autoLine &&
-                    quietList({
-                      key: 'auto',
-                      line: `left out: ${autoLine}`,
-                      items: autoOut.map((it) => ({ it, word: wordAuto(it), host: hostOf(it) })),
-                    })}
-                </div>
-              )}
-              {active.kind === 'region' &&
-                (activeCand?.outcome === 'leak' ? badRanks.length > 1 : partly) && (
-                  <div className='flex flex-wrap items-center gap-1'>
-                    <Text size='micro' variant='label' component='span'>
-                      in size
-                    </Text>
-                    {badRanks.map((x) => (
-                      <button
-                        key={x.rank}
-                        type='button'
-                        title={`size ${labelOf(x.rank)}: ${OUTCOME[x.outcome].word}`}
-                        onClick={() => jump({ seed: active.seed, rank: x.rank })}
-                        className={cn(
-                          'text-micro tabular-nums text-labelColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
-                          x.rank === rank && 'text-textColor underline',
-                        )}
-                      >
-                        {labelOf(x.rank)}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              {active.kind !== 'model' &&
-                active.kind !== 'aside' &&
-                active.kind !== 'touch' &&
-                !activeTouch && (
-                  <div className='flex flex-wrap items-center gap-2'>
-                    {answers.map((x, i) => (
-                      <Button
-                        {...ask(ASK_KEY[active.kind], i === 0 && activeCand?.outcome !== 'leak')}
-                        data-ask-hint={i === 0 ? x.how : undefined}
-                        key={x.label}
-                        variant='secondary'
-                        size='sm'
-                        disabled={!!session.busy || x.disabled}
-                        aria-pressed={x.pressed}
-                        title={x.title}
-                        aria-busy={doing === x.label && !!session.busy}
-                        onClick={() => {
-                          setDoing(x.label);
-                          x.onClick();
-                        }}
-                        className={cn(
-                          i === 0 && activeCand?.outcome !== 'leak' && 'border-textColor',
-                          x.pressed && 'bg-pageBg',
-                        )}
-                      >
-                        {doing === x.label && session.busy ? `${x.label}…` : x.label}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-            </div>
-          )}
-
-          <SizesApart
-            rows={apartRows(unchecked, asDrawn, asDrawnKept).filter((r) => r.waiting > 0)}
-            labelOf={labelOf}
-            busy={!!session.busy}
-            penOn={leftPanel?.kind === 'pen' && leftPanel.key === SHEET_PEN ? leftPanel.rank : null}
-            onPen={startSheetPen}
-            onAsDrawn={(r, on) => void api.editPieces({ kind: 'as-drawn', rank: r, on })}
-            pen={
-              leftPanel?.kind === 'pen' &&
-              leftPanel.key === SHEET_PEN &&
-              penPanel(leftPanel.rank, null)
+              </>
             }
-          />
-          {shapesAll ? (
-            <ShapesAll
-              items={left}
-              version={session.pieces}
-              measure={(it, pred) =>
-                measureShape(pred, inkLines(), otherOutlines(it.family, it.candidate.rank))
-              }
-              edits={inputs.edits}
-              busy={!!session.busy}
-              nameOf={leftName}
-              labelOf={labelOf}
-              current={leftPanel?.kind === 'shape' ? leftPanel.key : null}
-              leftCount={left.length}
-              onShow={(r) => {
-                jump({ seed: r.it.family.seed, rank: r.it.candidate.rank });
-                setSel(r.it.family.seed);
-                setRank(r.it.candidate.rank);
-                setLeftPanel({ kind: 'shape', key: r.it.key, pred: r.pred, m: r.m });
-              }}
-              onTake={(es) => {
-                setLeftPanel(null);
-                void api.editPieces(es);
-              }}
-              onUndo={(taken) => {
-                const tail = inputs.edits.slice(-taken.length);
-                if (tail.length === taken.length && tail.every((e, i) => e === taken[i]))
-                  void api.editPieces({ undo: taken.length });
-                else
-                  void api.dispatch({
-                    type: 'piece-edits',
-                    edits: inputs.edits.filter((e) => !taken.includes(e)),
-                  });
-              }}
-              onClose={() => {
-                setLeftPanel(null);
-                setShapesAll(false);
-              }}
-            />
-          ) : null}
-          {!shapesAll && (
-            <PiecesLeft
-              api={api}
-              items={left}
-              status={statusLine}
-              nameOf={leftName}
-              labelOf={labelOf}
-              selected={
-                activeKey && questions.some((p) => p.key === activeKey) ? null : leftOpen ?? null
-              }
-              actionsOf={leftActions}
-              panelOf={panelOf}
-              placeOf={placeOf}
-              onSelect={(it) => {
-                setActiveKey(null);
-                setLeftOpen(it.key);
-                setSel(it.family.seed);
-                setRank(it.candidate.rank);
-                goPlace(it, 0);
-                if (lookFirst(it.candidate)) setLooking(it.key);
-              }}
-              onLook={(it) => setLooking(it.key)}
-            />
-          )}
-          {reviewSizes.length > 0 &&
-            leftGroups(reviewSizes).map((group) => (
-              <div key={group[0].key} className='pieces-panel-row pieces-held-row'>
-                <Text size='micro' component='span'>
-                  {leftName(group[0].family.seed)}
+          >
+            {growth && target && sel === target.seed && (
+              <div className='pieces-selected-card' data-testid='pieces-growth-review'>
+                <Text component='p' size='micro'>
+                  {titleOf(target.seed)} · Details found a smaller cut area at size{' '}
+                  {growth.drop.sizeToken}.
                 </Text>
-                <ChipRow>
-                  {group.map((it) => (
+                <Text component='p' size='micro'>
+                  Select a size to see its outline on the sheet.
+                </Text>
+                <div className='pieces-growth-sizes'>
+                  {[growth.peak, growth.drop].map((size) => (
                     <Chip
-                      key={it.key}
-                      tone='attention'
-                      dashed
-                      title='Review this size'
+                      key={size.rank}
+                      selected={rank === size.rank}
+                      pressed={rank === size.rank}
+                      aria-label={`Size ${size.sizeToken} · ${(size.areaMm2 / 100).toFixed(1)} cm²`}
                       onClick={() => {
-                        jump({ seed: it.family.seed, rank: it.candidate.rank });
-                        setLooking(it.key);
+                        pickTool('pan');
+                        jump({ seed: target.seed, rank: size.rank });
                       }}
                     >
-                      {labelOf(it.candidate.rank)}
+                      <span>
+                        <span className='pieces-size-prefix'>Size </span>
+                        {`${size.sizeToken} · ${(size.areaMm2 / 100).toFixed(1)} cm²`}
+                      </span>
                     </Chip>
                   ))}
-                </ChipRow>
+                </div>
+                {[growth.peak.rank, growth.drop.rank].includes(rank) && (
+                  <Button
+                    variant='secondary'
+                    size='sm'
+                    disabled={!!session.busy}
+                    onClick={() => {
+                      setAllSizes(false);
+                      pickTool('wall');
+                    }}
+                  >
+                    Follow the printed line for size {labelOf(rank)}
+                  </Button>
+                )}
+                {finished && (
+                  <Button variant='main' size='sm' onClick={() => void api.next()}>
+                    {inputs.edits === growthEdits ? 'Return to Details' : 'Recheck in Details'}
+                  </Button>
+                )}
               </div>
-            ))}
-          {questions.map((p) => (
-            <Button
-              key={p.key}
-              variant='simpleReverse'
-              size='xs'
-              className='pieces-panel-row pieces-question-link'
-              onClick={() => {
-                setLeftOpen(null);
-                setActiveKey(p.key);
-                if (p.kind === 'region') jump({ seed: p.seed, rank: p.rank });
-              }}
-            >
-              {p.kind === 'aside'
-                ? 'Review outline relationships'
-                : p.kind === 'model'
-                  ? 'Choose the garment'
-                  : p.kind === 'sheet'
-                    ? 'Review the sheet'
-                    : p.kind === 'touch' || p.group
-                      ? 'Do these pieces belong together?'
-                      : leftName(p.seed)}{' '}
-              <span>question</span>
-            </Button>
-          ))}
-          {!shapesAll && shapeCount > 1 && (
-            <Button
-              variant='underline'
-              size='xs'
-              className='justify-start !text-left normal-case'
-              data-testid='shapes-all-open'
-              onClick={() => {
-                // an open tool (the pen of «tell the sizes apart») is put away with its panel
-                setPenLooks([]);
-                setLeftPanel(null);
-                pickTool('pan');
-                setShapesAll(true);
-              }}
-            >
-              {`${shapeCount} sizes can take their shape from a neighbour size — see them all`}
-            </Button>
-          )}
-          {families.length > 0 && (
-            <Button
-              variant='underline'
-              size='xs'
-              className='justify-start !text-left normal-case text-labelColor hover:text-textColor'
-              aria-pressed={tool === 'seed'}
-              disabled={!!session.busy}
-              data-testid='pieces-missing'
-              onClick={() => pickTool(tool === 'seed' ? 'pan' : 'seed')}
-            >
-              {tool === 'seed'
-                ? 'Click inside the missing piece on the sheet (Esc to stop)'
-                : 'Add a missing piece'}
-            </Button>
-          )}
-          {selected?.sharedOutline && (
-            <SharedOutlineDetails
-              key={selected.seed}
-              api={api}
-              family={selected}
-              review={selected.sharedOutline}
-              name={
-                out.seeds.find((s) => s.id === selected.seed)?.text?.text ||
-                `Piece ${selected.seed}`
-              }
-            />
-          )}
-          {/* no piece found at all: the one answer is to click one on the sheet */}
-          {!active && !families.length && (
-            <div data-ask-zone data-ask-label='no pieces found' className='flex flex-col gap-3'>
-              <Text size='micro' component='p'>
-                no pieces found
-              </Text>
-              <div className='flex flex-wrap items-center gap-2'>
+            )}
+            {finished && !showPicked && !(growth && sel === target?.seed) && (
+              <div className='pieces-panel-done'>
+                <Text component='p' size='micro'>
+                  Nothing is left on this step.
+                </Text>
+                <Text component='p' size='micro'>
+                  {plural(families.length, 'piece')} closed. Continue in the bar below.
+                </Text>
+              </div>
+            )}
+            {asideAt && (
+              <div className='flex items-center justify-between gap-2'>
+                <Text size='micro' component='span'>
+                  Excluded outline · {(asideAt.areaMm2 / 100).toFixed(0)} cm²
+                </Text>
                 <Button
-                  {...ask('pieces-seed', true, 'click inside a piece')}
                   variant='secondary'
                   size='sm'
-                  className='border-textColor'
-                  aria-pressed={tool === 'seed'}
                   disabled={!!session.busy}
-                  onClick={() => pickTool('seed')}
+                  onClick={() => void restoreOutline(asideAt)}
                 >
-                  add a piece
+                  Restore selected outline
                 </Button>
               </div>
-            </div>
-          )}
-
-          <PanelSections
-            className='pieces-panel-more'
-            open={drawer}
-            onChange={(key) => {
-              setDrawer(key);
-              setAsideOpen(null);
-            }}
-            items={[
-              {
-                key: 'decisions',
-                label: 'decisions',
-                value: decisions.length,
-                disabled: !decisions.length,
-              },
-              { key: 'pieces', label: 'pieces', value: families.length },
-              {
-                key: 'excluded',
-                label: 'excluded',
-                value: asides.length,
-                disabled: !asides.length,
-              },
-            ]}
-          />
-          {drawer === 'decisions' && <WrittenStack rows={decisions} busy={!!session.busy} />}
-          {drawer === 'pieces' && (
-            <>
-              {' '}
-              {/* the garment picked for the operator: always said, with «change» */}
-              {autoShown && (
-                <div
-                  className='flex items-center gap-2 px-1 py-1'
-                  data-auto-variant={session.variant}
+            )}
+            {penDone && (
+              <span className='flex flex-col gap-1' data-testid='pen-done'>
+                <Text size='micro' component='p'>
+                  {`The lines you showed are size ${penDone.size} now${penDone.scope === 'piece' ? ' on this piece' : ''}. The file records: pen of size ${penDone.size} shown by the operator.`}
+                </Text>
+                <Button
+                  variant='underline'
+                  size='sm'
+                  disabled={!!session.busy}
+                  data-testid='pen-undo'
+                  onClick={() => void api.dispatch({ type: 'size-pen-undo' })}
                 >
-                  <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
-                    garment: {session.variant} · the styles look the same here
-                  </Text>
-                  <Button
-                    variant='underline'
-                    size='xs'
-                    className='shrink-0 text-labelColor hover:text-textColor'
-                    disabled={!!session.busy}
-                    onClick={reopenVariant}
-                  >
-                    change
-                  </Button>
-                </div>
-              )}
-              {/* the garment, once picked: one quiet line */}
-              {variants.length > 1 && session.variant && !autoShown && !active && (
-                <div className='flex items-center gap-2 px-1 py-1'>
-                  <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
-                    garment: {session.variant} ✓
-                  </Text>
-                  <Button
-                    variant='underline'
-                    size='xs'
-                    className='shrink-0 text-labelColor hover:text-textColor'
-                    disabled={!!session.busy}
-                    onClick={() => void api.dispatch({ type: 'variant', variant: null })}
-                  >
-                    change
-                  </Button>
-                </div>
-              )}
-              {/* the active question: its title, its picture, and only its own answers */}
-              <div className='grid grid-cols-4 gap-3 pt-1'>
-                {families.map((f) => {
-                  const c = cand(f);
-                  const m = markOf.get(f.seed);
+                  {`Undo: the line of size ${penDone.size}`}
+                </Button>
+              </span>
+            )}
+            {review && (
+              <div className='pieces-selected-card'>
+                <span>
+                  {leftName(review.family.seed)} · size {labelOf(review.candidate.rank)}
+                </span>
+                <strong>Is this the outline you would cut?</strong>
+                <Button
+                  variant='main'
+                  disabled={!!session.busy}
+                  onClick={() => {
+                    jump({ seed: review.family.seed, rank: review.candidate.rank });
+                    setLooking(review.key);
+                  }}
+                >
+                  Review cut line
+                </Button>
+                <Button
+                  variant='secondary'
+                  disabled={!!session.busy}
+                  onClick={() => {
+                    const edits = keepOnPieces(inputs.edits, review.candidate);
+                    if (edits) void setEdits(edits);
+                  }}
+                >
+                  Keep it as it is
+                </Button>
+              </div>
+            )}
+            {selected && showPicked && (
+              <div className='pieces-selected-card'>
+                <Text size='micro' component='span'>
+                  {leftName(selected.seed)} · {sizesOf(selected)}
+                </Text>
+                <strong>Selected for inspection.</strong>
+                <Button
+                  variant='secondary'
+                  size='sm'
+                  disabled={!!session.busy}
+                  onClick={() => notAPiece(selected)}
+                >
+                  not a piece
+                </Button>
+                <Button
+                  variant='secondary'
+                  size='sm'
+                  aria-pressed={tool === 'reseed'}
+                  disabled={!!session.busy}
+                  onClick={() => setTool('reseed')}
+                  className={cn(tool === 'reseed' && 'bg-pageBg')}
+                >
+                  try another spot
+                </Button>
+              </div>
+            )}
+            {selected &&
+              sharedEdits
+                .filter((e) => e.seed === selected.seed)
+                .map((e) => {
+                  const why = sharedBroken(e);
                   return (
-                    <div key={f.seed} className='min-w-0'>
-                      <OutlineTile
-                        box={c.bbox}
-                        outline={c.outer}
-                        previews={previews}
-                        mark={m}
-                        picked={f.seed === sel}
-                        hot={hotSeeds?.has(f.seed) ?? false}
-                        label={titleOf(f.seed)}
-                        title={`${titleOf(f.seed)} · ${sizesOf(f)}`}
-                        onHover={(o) => setHot(o ? { kind: 'piece', seed: f.seed } : null)}
-                        onClick={() => {
-                          setPickedPiece(f.seed);
-                          setSel(f.seed);
-                          const waiting = left.find((item) => item.family.seed === f.seed);
-                          setLeftOpen(waiting?.key ?? null);
-                          setActiveKey(null);
-                          jump({ seed: f.seed, rank: waiting?.candidate.rank ?? rank });
-                          setDrawer(null);
-                        }}
-                      />
-                      <Text size='micro' component='p' className='break-words'>
-                        {titleOf(f.seed)}
+                    <div
+                      key={e.keys.join('|')}
+                      data-shared-line={e.keys.join('|')}
+                      className='mt-2 flex flex-wrap items-center gap-1'
+                    >
+                      <Text size='micro' variant='label' component='span'>
+                        shared line{why ? ` · ${why}` : ''} · sizes
                       </Text>
+                      {selected.candidates
+                        .map((c) => c.rank)
+                        .sort((a, b) => a - b)
+                        .map((r) => (
+                          <Chip
+                            quiet
+                            key={r}
+                            selected={e.ranks.includes(r)}
+                            pressed={e.ranks.includes(r)}
+                            disabled={!!session.busy}
+                            onClick={() => void toggleSharedRank(e, r)}
+                          >
+                            {labelOf(r)}
+                          </Chip>
+                        ))}
+                      <Button
+                        variant='underline'
+                        size='xs'
+                        disabled={!!session.busy}
+                        onClick={() => void setEdits(inputs.edits.filter((x) => x !== e))}
+                      >
+                        take back
+                      </Button>
                     </div>
                   );
                 })}
-              </div>
-            </>
-          )}
-          {drawer === 'excluded' && (
-            <ul className='divide-y divide-hairline'>
-              {asideGroups.map(({ key: k, list }) => {
-                return (
-                  <li key={k} className='pb-1'>
-                    <button
-                      type='button'
-                      aria-expanded={asideOpen === k}
-                      onClick={() => {
-                        setAsideOpen(asideOpen === k ? null : k);
-                        setAsideAt(null);
-                      }}
-                      className={cn(
-                        'flex w-full items-center gap-2 px-1 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
-                        asideOpen === k ? 'bg-pageBg' : 'hover:bg-pageBg',
-                      )}
-                    >
-                      <Text
-                        size='micro'
-                        component='span'
-                        className='min-w-0 flex-1 truncate'
-                        title={asideWords(list[0])}
-                      >
-                        {list.length} · {asideWords(list[0])}
-                      </Text>
-                      <FoldCaret open={asideOpen === k} />
-                    </button>
-                    {asideOpen === k && (
-                      <ul className='flex flex-col pl-3'>
-                        {list.map((a) => (
-                          <li key={a.id} className='flex items-center gap-2 py-0.5'>
-                            <button
-                              type='button'
-                              title={a.why || 'Show on sheet'}
-                              onClick={() => {
-                                setZoomToAside(true);
-                                setAsideAt(a === asideAt ? null : a);
-                              }}
-                              className={cn(
-                                'min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
-                                a === asideAt ? 'bg-pageBg' : 'hover:bg-pageBg',
-                              )}
-                            >
-                              <Text size='micro' component='span' className='tabular-nums'>
-                                {a.seed?.text?.text || `Outline ${a.id}`}
-                                {a.areaMm2 > 0 ? ' · ' : ''}
-                                {a.areaMm2 > 0 ? `${(a.areaMm2 / 100).toFixed(0)} cm²` : ''}
-                              </Text>
-                            </button>
+            {active && !hideActive && !askInLeft && (
+              <div
+                data-ask-zone
+                {...ask(ASK_KEY.region, activeCand?.outcome === 'leak' && !activeTouch)}
+                tabIndex={activeCand?.outcome === 'leak' && !activeTouch ? -1 : undefined}
+                data-ask-label={
+                  active.kind === 'aside'
+                    ? `${asideQ}${cardNow ? ` · ${quizCards.length - cardsLeft.length + 1} of ${quizCards.length}` : ''}`
+                    : `${active.kind === 'region' && !activeTouch && activeCand?.outcome !== 'leak' && markOf.get(active.seed) ? `${markOf.get(active.seed)} · ` : ''}${question}`
+                }
+                className='flex flex-col gap-3'
+              >
+                {counter && active.kind !== 'aside' && (
+                  <Text size='micro' variant='label' component='span' className='-mb-2 self-end'>
+                    {counter}
+                  </Text>
+                )}
+                <Text
+                  size='micro'
+                  component='p'
+                  title={
+                    active.kind === 'region'
+                      ? activeWhy?.full
+                      : active.kind === 'sheet' && sheetQ
+                        ? (
+                            out.sheets?.alternatives.find((x) => x.key === sheetQ.key)?.evidence ??
+                            out.sheets?.copies.find((x) => x.key === sheetQ.key)?.evidence ??
+                            out.sheets?.splits.find((x) => x.key === sheetQ.key)?.evidence ??
+                            []
+                          ).join(' · ')
+                        : undefined
+                  }
+                >
+                  {active.kind === 'region' &&
+                  !activeTouch &&
+                  activeCand?.outcome !== 'leak' &&
+                  markOf.get(active.seed)
+                    ? `${markOf.get(active.seed)} · `
+                    : ''}
+                  {question}
+                </Text>
+                {activeTouch && activeCand && renderTouch(activeTouch)}
+                {active.kind === 'touch' && renderTouchAll(active.groups)}
+                {active.kind === 'region' && !activeTouch && activeCand?.outcome === 'leak' && (
+                  <Text size='micro' variant='label' component='p'>
+                    {activeWhy?.full}
+                  </Text>
+                )}
+                {active.kind === 'region' && !activeTouch && activeCand && cropBox && (
+                  <RegionCrop
+                    box={cropBox}
+                    outer={activeCand.outer.length > 4 ? activeCand.outer : []}
+                    previews={previews}
+                    stroke={SHEET_INK.blue}
+                    marks={
+                      asked && asked.size > 1
+                        ? [...asked].flatMap((id) => {
+                            const at = movedTo.get(id) ?? seedAt(id)?.at;
+                            return at ? [{ at, n: markWord(id) }] : [];
+                          })
+                        : undefined
+                    }
+                    className='w-full border border-hairline bg-bgColor'
+                    style={{ height: 160 }}
+                  />
+                )}
+                {/* a garment: its picture IS the answer (hover lights its pieces on the sheet) */}
+                {active.kind === 'model' && (
+                  <div className='flex flex-col gap-3'>
+                    {answers.map((x, i) => {
+                      const g = garments.find((y) => y.v === x.label);
+                      const on = hot?.kind === 'garment' && hot.v === x.label;
+                      // how this garment differs, when the engine says (sure marks only): its own
+                      // outlines, its cutting lines in blue, the pieces it changes tinted
+                      const pic = garmentPicture(x.label, g?.fams ?? [], marks, {
+                        rank,
+                        rankOfSize,
+                        own: true,
+                      });
+                      // the card's own suggestion (first in the list) is shown picked in advance
+                      const suggested = x.label === named?.pick;
+                      return (
+                        <button
+                          key={x.label}
+                          type='button'
+                          {...ask(ASK_KEY.model, i === 0)}
+                          // the garment the card itself names (strong evidence) is the one-click
+                          // fix; a suggestion or no name stays a choice, coached
+                          {...(i === 0 && named?.strong && x.label === named.pick
+                            ? { 'data-ask-fix': ASK_KEY.model }
+                            : {})}
+                          data-ask-hint={i === 0 ? x.how : undefined}
+                          aria-label={`garment ${x.label}`}
+                          title={x.title}
+                          disabled={!!session.busy}
+                          aria-busy={doing === x.label && !!session.busy}
+                          onClick={() => {
+                            setDoing(x.label);
+                            x.onClick();
+                          }}
+                          onPointerEnter={() => setHot({ kind: 'garment', v: x.label })}
+                          onPointerLeave={() => setHot(null)}
+                          onFocus={() => setHot({ kind: 'garment', v: x.label })}
+                          onBlur={() => setHot(null)}
+                          className={`flex flex-col gap-2 bg-bgColor p-2 text-left hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor disabled:cursor-default ${suggested ? 'border-2 border-textColor' : 'border border-borderColor'}`}
+                          data-suggested={suggested || undefined}
+                          style={on ? { borderColor: SHEET_INK.blue } : undefined}
+                        >
+                          <ModelThumb
+                            sheet={sheetBox}
+                            outlines={pic.outlines}
+                            tinted={pic.tinted}
+                            cutLines={pic.cutLines}
+                            cutOff={pic.cutOff}
+                            hot={on}
+                            className='w-full'
+                            style={{ height: 240 }}
+                          />
+                          <Text size='micro' component='span'>
+                            {doing === x.label && session.busy ? 'opening… · ' : ''}
+                            {x.label} · {plural(g?.fams.length ?? 0, 'piece')} · size{' '}
+                            {labelOf(pic.rank)}
+                            {pic.cutLines.length ? ' · its cutting line in blue' : ''}
+                            {suggested && named
+                              ? named.strong
+                                ? ' · the card names it'
+                                : ' · suggested by the card'
+                              : ''}
+                          </Text>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {/* the outlines left out on a guess: one card at a time — one outline, or one kind
+                  of likely non-piece with its pictures — the likely answer chosen */}
+                {active.kind === 'aside' && (
+                  <div
+                    className='flex flex-col gap-3'
+                    data-aside-quiz
+                    data-aside-now={quizNow?.a.id ?? (groupNow ? groupNow.key : undefined)}
+                    data-aside-cards={quizCards.length}
+                    data-aside-asked={quiz.length}
+                    data-aside-auto={autoOut.length}
+                    data-aside-failed={seen.applyFailed || undefined}
+                    data-aside-plan={asideItems
+                      .map((it) => {
+                        const c = classOf(it);
+                        const j = joinsOf(it)
+                          .map(
+                            (x) =>
+                              `${nameOf(x.seed)}(${Math.round(x.sharedMm)}+${Math.round(x.insideMm)}/${Math.round(x.perimMm)}${x.full ? 'F' : ''}${x.graded ? 'G' : ''}${x.same ? 'S' : ''})`,
+                          )
+                          .join(',');
+                        return `${it.a.id}:${c.kind}${c.kind === 'auto' || c.kind === 'group' ? `/${c.kind === 'group' ? `${c.group}:` : ''}${c.word}` : ''}${j ? `[${j}]` : ''}`;
+                      })
+                      .join(' ')}
+                  >
+                    {groupNow ? (
+                      <>
+                        <div
+                          className='grid grid-cols-3 gap-2'
+                          data-aside-group={groupNow.group}
+                          data-aside-group-n={groupNow.items.length}
+                        >
+                          {groupNow.items.map((it, i) => {
+                            const flipped = seen.flip.has(it.a.id);
+                            const js = joinsOf(it);
+                            const host = hostOf(it);
+                            const hj =
+                              groupNow.group === 'join'
+                                ? js.slice(0, 1)
+                                : host != null
+                                  ? js.filter((x) => x.seed === host).slice(0, 1)
+                                  : [];
+                            return (
+                              <button
+                                key={it.a.id}
+                                type='button'
+                                aria-pressed={flipped}
+                                data-aside-tile={it.a.id}
+                                title='click to give this one the other answer'
+                                disabled={!!session.busy || seen.committing > 0}
+                                onPointerEnter={() => setHot({ kind: 'aside', id: it.a.id })}
+                                onPointerLeave={() => setHot(null)}
+                                onClick={() => {
+                                  if (flipped) seen.flip.delete(it.a.id);
+                                  else seen.flip.add(it.a.id);
+                                  bump((n) => n + 1);
+                                }}
+                                className={cn(
+                                  'flex flex-col gap-1 bg-bgColor p-1 text-left hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+                                  flipped
+                                    ? 'border-2 border-textColor'
+                                    : 'border border-borderColor',
+                                )}
+                              >
+                                <AsideSilhouette
+                                  box={it.a.box}
+                                  previews={previews}
+                                  outline={faceOutline(it.a.box, previews) ?? undefined}
+                                  hosts={hj}
+                                  className='w-full'
+                                  style={{ height: 96 }}
+                                />
+                                <Text size='micro' variant='label' component='span'>
+                                  {letterOf(i)} · {groupWord(groupNow.group, it, flipped)}
+                                </Text>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className='flex flex-wrap items-center gap-2'>
+                          <Button
+                            {...ask(ASK_KEY.aside, true)}
+                            data-ask-hint='answer them all at once'
+                            variant='secondary'
+                            size='sm'
+                            data-suggested
+                            disabled={!!session.busy || seen.committing > 0}
+                            onClick={() => answerGroup(groupNow)}
+                            className='border-textColor'
+                          >
+                            {seen.flip.size
+                              ? `yes, with ${plural(seen.flip.size, 'change')}`
+                              : groupNow.group === 'join'
+                                ? 'yes, join them'
+                                : groupNow.group === 'inner'
+                                  ? 'yes, part of them'
+                                  : 'yes, none are pieces'}
+                          </Button>
+                          <Text size='micro' variant='label' component='span'>
+                            click a picture to change its answer
+                          </Text>
+                          <Text size='micro' variant='label' component='span' className='ml-auto'>
+                            {quizCards.length - cardsLeft.length + 1} of {quizCards.length}
+                          </Text>
+                        </div>
+                      </>
+                    ) : quizNow ? (
+                      <>
+                        <AsideSilhouette
+                          box={quizNow.a.box}
+                          previews={previews}
+                          outline={faceOutline(quizNow.a.box, previews) ?? undefined}
+                          hosts={quizJoins}
+                          title={`${wordOf(quizNow.a)} · ${asideWords(quizNow.a)}`}
+                          className='w-full border border-borderColor bg-bgColor p-2'
+                          style={{ height: 220 }}
+                        />
+                        <div className='flex flex-wrap items-center gap-2'>
+                          {(
+                            [
+                              ...(quizLikely
+                                ? [
+                                    ...quizJoins.slice(0, 1).map((j) => ({
+                                      label: `part of piece ${nameOf(j.seed)}`,
+                                      host: j.seed as number | null,
+                                      yes: false,
+                                    })),
+                                    { label: 'its own piece', host: null, yes: true },
+                                  ]
+                                : [
+                                    { label: 'yes, a piece', host: null, yes: true },
+                                    ...quizJoins.map((j) => ({
+                                      label: `part of piece ${nameOf(j.seed)}`,
+                                      host: j.seed as number | null,
+                                      yes: false,
+                                    })),
+                                  ]),
+                              { label: 'no', host: null, yes: false },
+                            ] as const
+                          ).map((x, i) => (
                             <Button
-                              variant='underline'
-                              size='xs'
-                              disabled={!!session.busy}
-                              onClick={() => void restoreOutline(a)}
+                              {...ask(ASK_KEY.aside, i === 0)}
+                              data-ask-hint={i === 0 ? 'say if it is a piece' : undefined}
+                              key={x.label}
+                              variant='secondary'
+                              size='sm'
+                              data-join={x.host ?? undefined}
+                              disabled={!!session.busy || seen.committing > 0}
+                              onPointerEnter={() =>
+                                x.host != null && setHot({ kind: 'piece', seed: x.host })
+                              }
+                              onPointerLeave={() => x.host != null && setHot(null)}
+                              onClick={() =>
+                                x.host != null
+                                  ? answerJoin([{ it: quizNow, host: x.host }])
+                                  : quizAnswer(x.yes)
+                              }
                             >
-                              Restore piece
+                              {x.label}
                             </Button>
-                          </li>
-                        ))}
-                      </ul>
+                          ))}
+                          <Text size='micro' variant='label' component='span' className='ml-auto'>
+                            {quizCards.length - cardsLeft.length + 1} of {quizCards.length}
+                          </Text>
+                        </div>
+                      </>
+                    ) : (
+                      <div className='flex flex-wrap items-center gap-2'>
+                        <Button
+                          {...ask(ASK_KEY.aside, true)}
+                          data-ask-hint={
+                            seen.answers.size ? 'send the answers' : 'confirm what was left out'
+                          }
+                          variant='secondary'
+                          size='sm'
+                          data-aside-apply
+                          disabled={!!session.busy || seen.committing > 0}
+                          onClick={() => quizEnd()}
+                          className='border-textColor'
+                        >
+                          {seen.applyFailed ? 'try again' : 'yes'}
+                        </Button>
+                      </div>
                     )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Panel>
+                    <div className='flex flex-wrap items-center gap-3'>
+                      {cardNow && (
+                        <Button
+                          variant='underline'
+                          size='xs'
+                          className='text-labelColor hover:text-textColor'
+                          title='every outline still to ask stays as it is now'
+                          // an explicit operator choice (it keeps the guesses for unseen outlines):
+                          // never the ask line's one-click fix
+                          disabled={!!session.busy || seen.committing > 0}
+                          onClick={() => quizEnd()}
+                        >
+                          none of the rest are pieces
+                        </Button>
+                      )}
+                      {seen.asideSteps.length > 0 && seen.answers.size > 0 && (
+                        <Button
+                          variant='underline'
+                          size='xs'
+                          className='text-labelColor hover:text-textColor'
+                          title='ask the last card again'
+                          disabled={!!session.busy || seen.committing > 0}
+                          onClick={quizBack}
+                        >
+                          back
+                        </Button>
+                      )}
+                      {seen.committing > 0 && (
+                        <Text size='micro' variant='label' component='span' data-aside-applying>
+                          applying {plural(seen.committing, 'answer')}…
+                        </Text>
+                      )}
+                      {seen.applyFailed && !seen.committing && (
+                        <Text size='micro' variant='label' component='span' data-aside-error>
+                          couldn&apos;t apply · try again
+                        </Text>
+                      )}
+                    </div>
+                    {autoLine &&
+                      quietList({
+                        key: 'auto',
+                        line: `left out: ${autoLine}`,
+                        items: autoOut.map((it) => ({ it, word: wordAuto(it), host: hostOf(it) })),
+                      })}
+                  </div>
+                )}
+                {active.kind === 'region' &&
+                  (activeCand?.outcome === 'leak' ? badRanks.length > 1 : partly) && (
+                    <div className='flex flex-wrap items-center gap-1'>
+                      <Text size='micro' variant='label' component='span'>
+                        in size
+                      </Text>
+                      {badRanks.map((x) => (
+                        <button
+                          key={x.rank}
+                          type='button'
+                          title={`size ${labelOf(x.rank)}: ${OUTCOME[x.outcome].word}`}
+                          onClick={() => jump({ seed: active.seed, rank: x.rank })}
+                          className={cn(
+                            'text-micro tabular-nums text-labelColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+                            x.rank === rank && 'text-textColor underline',
+                          )}
+                        >
+                          {labelOf(x.rank)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                {active.kind !== 'model' &&
+                  active.kind !== 'aside' &&
+                  active.kind !== 'touch' &&
+                  !activeTouch && (
+                    <div className='flex flex-wrap items-center gap-2'>
+                      {answers.map((x, i) => (
+                        <Button
+                          {...ask(ASK_KEY[active.kind], i === 0 && activeCand?.outcome !== 'leak')}
+                          data-ask-hint={i === 0 ? x.how : undefined}
+                          key={x.label}
+                          variant='secondary'
+                          size='sm'
+                          disabled={!!session.busy || x.disabled}
+                          aria-pressed={x.pressed}
+                          title={x.title}
+                          aria-busy={doing === x.label && !!session.busy}
+                          onClick={() => {
+                            setDoing(x.label);
+                            x.onClick();
+                          }}
+                          className={cn(
+                            i === 0 && activeCand?.outcome !== 'leak' && 'border-textColor',
+                            x.pressed && 'bg-pageBg',
+                          )}
+                        >
+                          {doing === x.label && session.busy ? `${x.label}…` : x.label}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+              </div>
+            )}
+
+            <SizesApart
+              rows={apartRows(unchecked, asDrawn, asDrawnKept).filter((r) => r.waiting > 0)}
+              labelOf={labelOf}
+              busy={!!session.busy}
+              penOn={
+                leftPanel?.kind === 'pen' && leftPanel.key === SHEET_PEN ? leftPanel.rank : null
+              }
+              onPen={startSheetPen}
+              onAsDrawn={(r, on) => void api.editPieces({ kind: 'as-drawn', rank: r, on })}
+              pen={
+                leftPanel?.kind === 'pen' &&
+                leftPanel.key === SHEET_PEN &&
+                penPanel(leftPanel.rank, null)
+              }
+            />
+            {shapesAll ? (
+              <ShapesAll
+                items={left}
+                version={session.pieces}
+                measure={(it, pred) =>
+                  measureShape(pred, inkLines(), otherOutlines(it.family, it.candidate.rank))
+                }
+                edits={inputs.edits}
+                busy={!!session.busy}
+                nameOf={leftName}
+                labelOf={labelOf}
+                current={leftPanel?.kind === 'shape' ? leftPanel.key : null}
+                leftCount={left.length}
+                onShow={(r) => {
+                  jump({ seed: r.it.family.seed, rank: r.it.candidate.rank });
+                  setSel(r.it.family.seed);
+                  setRank(r.it.candidate.rank);
+                  setLeftPanel({ kind: 'shape', key: r.it.key, pred: r.pred, m: r.m });
+                }}
+                onTake={(es) => {
+                  setLeftPanel(null);
+                  void api.editPieces(es);
+                }}
+                onUndo={(taken) => {
+                  const tail = inputs.edits.slice(-taken.length);
+                  if (tail.length === taken.length && tail.every((e, i) => e === taken[i]))
+                    void api.editPieces({ undo: taken.length });
+                  else
+                    void api.dispatch({
+                      type: 'piece-edits',
+                      edits: inputs.edits.filter((e) => !taken.includes(e)),
+                    });
+                }}
+                onClose={() => {
+                  setLeftPanel(null);
+                  setShapesAll(false);
+                }}
+              />
+            ) : null}
+            {!shapesAll && (
+              <PiecesLeft
+                api={api}
+                items={left}
+                status={statusLine}
+                nameOf={leftName}
+                labelOf={labelOf}
+                selected={
+                  activeKey && questions.some((p) => p.key === activeKey) ? null : leftOpen ?? null
+                }
+                actionsOf={leftActions}
+                panelOf={panelOf}
+                placeOf={placeOf}
+                onSelect={(it) => {
+                  setActiveKey(null);
+                  setLeftOpen(it.key);
+                  setSel(it.family.seed);
+                  setRank(it.candidate.rank);
+                  goPlace(it, 0);
+                  if (lookFirst(it.candidate)) setLooking(it.key);
+                }}
+                onLook={(it) => setLooking(it.key)}
+              />
+            )}
+            {reviewSizes.length > 0 &&
+              leftGroups(reviewSizes).map((group) => (
+                <div key={group[0].key} className='pieces-panel-row pieces-held-row'>
+                  <Text size='micro' component='span'>
+                    {leftName(group[0].family.seed)}
+                  </Text>
+                  <ChipRow>
+                    {group.map((it) => (
+                      <Chip
+                        key={it.key}
+                        tone='attention'
+                        dashed
+                        title='Review this size'
+                        onClick={() => {
+                          jump({ seed: it.family.seed, rank: it.candidate.rank });
+                          setLooking(it.key);
+                        }}
+                      >
+                        {labelOf(it.candidate.rank)}
+                      </Chip>
+                    ))}
+                  </ChipRow>
+                </div>
+              ))}
+            {questions.map((p) => (
+              <Button
+                key={p.key}
+                variant='simpleReverse'
+                size='xs'
+                className='pieces-panel-row pieces-question-link'
+                onClick={() => {
+                  setLeftOpen(null);
+                  setActiveKey(p.key);
+                  if (p.kind === 'region') jump({ seed: p.seed, rank: p.rank });
+                }}
+              >
+                {p.kind === 'aside'
+                  ? 'Review outline relationships'
+                  : p.kind === 'model'
+                    ? 'Choose the garment'
+                    : p.kind === 'sheet'
+                      ? 'Review the sheet'
+                      : p.kind === 'touch' || p.group
+                        ? 'Do these pieces belong together?'
+                        : leftName(p.seed)}{' '}
+                <span>question</span>
+              </Button>
+            ))}
+            {!shapesAll && shapeCount > 1 && (
+              <Button
+                variant='underline'
+                size='xs'
+                className='justify-start !text-left normal-case'
+                data-testid='shapes-all-open'
+                onClick={() => {
+                  // an open tool (the pen of «tell the sizes apart») is put away with its panel
+                  setPenLooks([]);
+                  setLeftPanel(null);
+                  pickTool('pan');
+                  setShapesAll(true);
+                }}
+              >
+                {`${shapeCount} sizes can take their shape from a neighbour size — see them all`}
+              </Button>
+            )}
+            {families.length > 0 && (
+              <Button
+                variant='underline'
+                size='xs'
+                className='justify-start !text-left normal-case text-labelColor hover:text-textColor'
+                aria-pressed={tool === 'seed'}
+                disabled={!!session.busy}
+                data-testid='pieces-missing'
+                onClick={() => pickTool(tool === 'seed' ? 'pan' : 'seed')}
+              >
+                {tool === 'seed'
+                  ? 'Click inside the missing piece on the sheet (Esc to stop)'
+                  : 'Add a missing piece'}
+              </Button>
+            )}
+            {selected?.sharedOutline && (
+              <SharedOutlineDetails
+                key={selected.seed}
+                api={api}
+                family={selected}
+                review={selected.sharedOutline}
+                name={
+                  out.seeds.find((s) => s.id === selected.seed)?.text?.text ||
+                  `Piece ${selected.seed}`
+                }
+              />
+            )}
+            {/* no piece found at all: the one answer is to click one on the sheet */}
+            {!active && !families.length && (
+              <div data-ask-zone data-ask-label='no pieces found' className='flex flex-col gap-3'>
+                <Text size='micro' component='p'>
+                  no pieces found
+                </Text>
+                <div className='flex flex-wrap items-center gap-2'>
+                  <Button
+                    {...ask('pieces-seed', true, 'click inside a piece')}
+                    variant='secondary'
+                    size='sm'
+                    className='border-textColor'
+                    aria-pressed={tool === 'seed'}
+                    disabled={!!session.busy}
+                    onClick={() => pickTool('seed')}
+                  >
+                    add a piece
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <PanelSections
+              className='pieces-panel-more'
+              open={drawer}
+              onChange={(key) => {
+                setDrawer(key);
+                setAsideOpen(null);
+              }}
+              items={[
+                {
+                  key: 'decisions',
+                  label: 'decisions',
+                  value: decisions.length,
+                  disabled: !decisions.length,
+                },
+                { key: 'pieces', label: 'pieces', value: families.length },
+                {
+                  key: 'excluded',
+                  label: 'excluded',
+                  value: asides.length,
+                  disabled: !asides.length,
+                },
+              ]}
+            />
+            {drawer === 'decisions' && <WrittenStack rows={decisions} busy={!!session.busy} />}
+            {drawer === 'pieces' && (
+              <>
+                {' '}
+                {/* the garment picked for the operator: always said, with «change» */}
+                {autoShown && (
+                  <div
+                    className='flex items-center gap-2 px-1 py-1'
+                    data-auto-variant={session.variant}
+                  >
+                    <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
+                      garment: {session.variant} · the styles look the same here
+                    </Text>
+                    <Button
+                      variant='underline'
+                      size='xs'
+                      className='shrink-0 text-labelColor hover:text-textColor'
+                      disabled={!!session.busy}
+                      onClick={reopenVariant}
+                    >
+                      change
+                    </Button>
+                  </div>
+                )}
+                {/* the garment, once picked: one quiet line */}
+                {variants.length > 1 && session.variant && !autoShown && !active && (
+                  <div className='flex items-center gap-2 px-1 py-1'>
+                    <Text size='micro' variant='label' component='span' className='min-w-0 flex-1'>
+                      garment: {session.variant} ✓
+                    </Text>
+                    <Button
+                      variant='underline'
+                      size='xs'
+                      className='shrink-0 text-labelColor hover:text-textColor'
+                      disabled={!!session.busy}
+                      onClick={() => void api.dispatch({ type: 'variant', variant: null })}
+                    >
+                      change
+                    </Button>
+                  </div>
+                )}
+                {/* the active question: its title, its picture, and only its own answers */}
+                <div className='grid grid-cols-4 gap-3 pt-1'>
+                  {families.map((f) => {
+                    const c = cand(f);
+                    const m = markOf.get(f.seed);
+                    return (
+                      <div key={f.seed} className='min-w-0'>
+                        <OutlineTile
+                          box={c.bbox}
+                          outline={c.outer}
+                          previews={previews}
+                          mark={m}
+                          picked={f.seed === sel}
+                          hot={hotSeeds?.has(f.seed) ?? false}
+                          label={titleOf(f.seed)}
+                          title={`${titleOf(f.seed)} · ${sizesOf(f)}`}
+                          onHover={(o) => setHot(o ? { kind: 'piece', seed: f.seed } : null)}
+                          onClick={() => {
+                            setPickedPiece(f.seed);
+                            setSel(f.seed);
+                            const waiting = left.find((item) => item.family.seed === f.seed);
+                            setLeftOpen(waiting?.key ?? null);
+                            setActiveKey(null);
+                            jump({ seed: f.seed, rank: waiting?.candidate.rank ?? rank });
+                            setDrawer(null);
+                          }}
+                        />
+                        <Text size='micro' component='p' className='break-words'>
+                          {titleOf(f.seed)}
+                        </Text>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+            {drawer === 'excluded' && (
+              <ul className='divide-y divide-hairline'>
+                {asideGroups.map(({ key: k, list }) => {
+                  return (
+                    <li key={k} className='pb-1'>
+                      <button
+                        type='button'
+                        aria-expanded={asideOpen === k}
+                        onClick={() => {
+                          setAsideOpen(asideOpen === k ? null : k);
+                          setAsideAt(null);
+                        }}
+                        className={cn(
+                          'flex w-full items-center gap-2 px-1 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+                          asideOpen === k ? 'bg-pageBg' : 'hover:bg-pageBg',
+                        )}
+                      >
+                        <Text
+                          size='micro'
+                          component='span'
+                          className='min-w-0 flex-1 truncate'
+                          title={asideWords(list[0])}
+                        >
+                          {list.length} · {asideWords(list[0])}
+                        </Text>
+                        <FoldCaret open={asideOpen === k} />
+                      </button>
+                      {asideOpen === k && (
+                        <ul className='flex flex-col pl-3'>
+                          {list.map((a) => (
+                            <li key={a.id} className='flex items-center gap-2 py-0.5'>
+                              <button
+                                type='button'
+                                title={a.why || 'Show on sheet'}
+                                onClick={() => {
+                                  setZoomToAside(true);
+                                  setAsideAt(a === asideAt ? null : a);
+                                }}
+                                className={cn(
+                                  'min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
+                                  a === asideAt ? 'bg-pageBg' : 'hover:bg-pageBg',
+                                )}
+                              >
+                                <Text size='micro' component='span' className='tabular-nums'>
+                                  {a.seed?.text?.text || `Outline ${a.id}`}
+                                  {a.areaMm2 > 0 ? ' · ' : ''}
+                                  {a.areaMm2 > 0 ? `${(a.areaMm2 / 100).toFixed(0)} cm²` : ''}
+                                </Text>
+                              </button>
+                              <Button
+                                variant='underline'
+                                size='xs'
+                                disabled={!!session.busy}
+                                onClick={() => void restoreOutline(a)}
+                              >
+                                Restore piece
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Panel>
+        )
       }
     />
   );

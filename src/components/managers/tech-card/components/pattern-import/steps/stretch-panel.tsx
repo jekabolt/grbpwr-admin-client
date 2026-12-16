@@ -261,7 +261,10 @@ export function StretchChoice({
             </Text>
             {line.out.map((o, k) => (
               <span key={o.key} className='flex flex-wrap items-center gap-2'>
-                <Text size='micro' component='span'>{`${k + 1} · ${m(len(o.pts))}`}</Text>
+                <Text
+                  size='micro'
+                  component='span'
+                >{`${k + 1} · ${m(len(o.pts))}${o.fromGrade ? ' · crosses inside both neighbouring sizes' : ''}`}</Text>
                 <Button variant='underline' size='xs' onClick={() => onShowAt(o.pts[0])}>
                   show
                 </Button>
@@ -303,7 +306,7 @@ export function StretchChoice({
                 data-testid={`stretch-gap-${g.i + 1}`}
                 onClick={() => toGap(g)}
               >
-                {`closed · ${m(g.mm)} · ${sourceWords(g.closed!)}${g.closed!.by === 'program' ? ' (proposed)' : ''} ✓`}
+                {`closed · ${m(g.mm)} · ${sourceWords(g.closed!)}${g.closed!.by === 'system' ? ' (automatic)' : g.closed!.by === 'program' ? ' (proposed)' : ''} ✓`}
               </Button>
             ))}
         </span>
@@ -314,6 +317,8 @@ export function StretchChoice({
     );
 
   // the next gap left to the operator after this one, round the line
+  const gradeSizes = gap.grade?.from.map(labelOf);
+  const shapeSource = gradeSizes ? `sizes ${gradeSizes.join(' and ')}` : `size ${tmpl}`;
   const nextGap = yours.find((g) => g.i > gap.i) ?? yours.find((g) => g !== gap);
   const preview = (pts: PtMm[] | undefined) =>
     pts ? `length ${m(len(pts))}, ends ${m(gap.mm)} apart` : '';
@@ -328,9 +333,11 @@ export function StretchChoice({
         <>
           <Text size='micro' component='p' data-testid='stretch-gap-done'>
             {`Closed ${sourceWords(gap.closed)}${
-              gap.closed.by === 'program'
-                ? ', proposed by the program, accepted by you'
-                : ', drawn by you'
+              gap.closed.by === 'system'
+                ? ', verified against its printed marks'
+                : gap.closed.by === 'program'
+                  ? ', proposed by the program, accepted by you'
+                  : ', drawn by you'
             } — ${m(len(gap.closed.pts))}.`}
           </Text>
           <Button
@@ -340,7 +347,7 @@ export function StretchChoice({
             data-testid='stretch-gap-undo'
             onClick={() => {
               const c = gap.closed!;
-              onEdit({ ...c, undo: true });
+              onEdit({ ...c, by: c.by === 'system' ? 'operator' : c.by, undo: true });
             }}
           >
             Undo this stretch
@@ -408,7 +415,7 @@ export function StretchChoice({
       ) : panel.mode === 'shape' ? (
         <>
           <Text size='micro' component='p'>
-            {`Size ${tmpl}'s shape between the ends.`}
+            {`Shape from ${shapeSource} between the printed ends.`}
           </Text>
           <Button
             variant='main'
@@ -418,12 +425,14 @@ export function StretchChoice({
             onClick={() =>
               onEdit(
                 stretchEdit(line, gap, shapePts(line, gap), 'size', 'operator', {
-                  ofRank: line.template.rank ?? undefined,
+                  ...(gradeSizes
+                    ? { of: gradeSizes }
+                    : { ofRank: line.template.rank ?? undefined }),
                 }),
               )
             }
           >
-            {`Use the shape of size ${tmpl}`}
+            {`Use the shape from ${shapeSource}`}
           </Button>
         </>
       ) : (
@@ -512,7 +521,7 @@ export function StretchChoice({
               data-testid='stretch-mode-shape'
               onClick={() => set({ mode: 'shape' })}
             >
-              {`Recreate in the shape of size ${tmpl}`}
+              {`Recreate in the shape from ${shapeSource}`}
             </Button>
           )}
           <Button variant='underline' size='sm' disabled={busy} onClick={onFollow}>
@@ -583,7 +592,7 @@ export function gapWhy(g: StretchGap): string {
 }
 
 const handPts = (g: StretchGap, via: PtMm[]) => handStretch(g.from, via, g.to);
-const shapePts = (line: FoundLine, g: StretchGap) => sizeShapeStretch(line, g);
+const shapePts = (line: FoundLine, g: StretchGap) => g.grade?.points ?? sizeShapeStretch(line, g);
 
 /** What the panel shows in blue on the sheet for the open gap (the overlay in pieces.tsx). */
 export function stretchPreview(line: FoundLine, panel: StretchPanel): PtMm[] | undefined {

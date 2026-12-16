@@ -37,6 +37,7 @@ export const DEFAULT_CHAIN_OPTS: ChainOpts = {
 };
 
 export type BuildExtras = {
+  previousPenRead?: boolean;
   /** Instruction-page texts (size runs, legends) — the worker passes every page's text. */
   extraTexts?: string[];
   fileNames?: Map<string, string>;
@@ -86,6 +87,7 @@ function buildOnce(
     sigs: mk.sigs,
     furniture: furn,
     opLinked,
+    previousPenRead: extras.previousPenRead,
     sizeCount: opts.sizeCount,
     extraTexts: extras.extraTexts,
     fileNames: extras.fileNames,
@@ -152,7 +154,7 @@ export function buildChainsDetailed(
 }
 
 /** A row of marks the plain read drops, to be SHOWN in a size's row of the legend. */
-export type ShownRow = { classId: number; pts: PtMm[] };
+export type ShownRow = { classId: number; pts: PtMm[]; ranges: Chain['ranges'] };
 
 const SHOWN = {
   /** A shown row is a line: at least this many marks… */
@@ -183,6 +185,7 @@ export function shownOnlyRows(
   const inBase = new Set<PathId>();
   for (const c of base.chains) for (const r of c.ranges) inBase.add(r.path);
   const centre = new Map<PathId, PtMm>();
+  const source = new Map<PtMm, Chain['ranges'][number]>();
   for (const p of sheet.paths) {
     if (inBase.has(p.id) || !p.pts.length) continue;
     let x = 0;
@@ -191,7 +194,9 @@ export function shownOnlyRows(
       x += q.x;
       y += q.y;
     }
-    centre.set(p.id, { x: x / p.pts.length, y: y / p.pts.length });
+    const point = { x: x / p.pts.length, y: y / p.pts.length };
+    centre.set(p.id, point);
+    source.set(point, { path: p.id, from: 0, to: p.pts.length - (p.closed ? 0 : 1) });
   }
   const out: ShownRow[] = [];
   for (const cls of again.classes) {
@@ -214,7 +219,7 @@ export function shownOnlyRows(
               .slice(1)
               .reduce((a, p, i) => a + Math.hypot(p.x - part[i].x, p.y - part[i].y), 0);
             if (part.length >= SHOWN.minMarks && len >= SHOWN.minLenMm)
-              out.push({ classId: to.id, pts: part });
+              out.push({ classId: to.id, pts: part, ranges: part.map((p) => source.get(p)!) });
           };
           for (let k = 1; k < run.length; k++) {
             if (steps[k - 1] > cut) {

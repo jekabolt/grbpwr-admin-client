@@ -15,8 +15,11 @@ export type PrintedSpan = {
   points: PtMm[];
   ops: number[];
   page: number;
+  sources?: IRPath['src'][];
   anchors?: [IRPath['src'], IRPath['src']];
   axis?: () => PtMm[];
+  /** Fully visible pen paths, each directed from this turn to the opposite end. */
+  sides?: () => [PtMm[], PtMm[]] | undefined;
 };
 const penTurns = new WeakMap<GuardPage, Map<string, PrintedSpan[]>>();
 
@@ -139,7 +142,14 @@ export function nativeSpans(page: GuardPage) {
     if (!cache.has(row)) cache.set(row, sampled(row, exact ? axisEpsilon / 16 : 0.001));
     return cache.get(row);
   }
-  type Route = { points: PtMm[]; ops: number[]; anchor: End; turn: boolean; axis: () => PtMm[] };
+  type Route = {
+    sources: IRPath['src'][];
+    points: PtMm[];
+    ops: number[];
+    anchor: End;
+    turn: boolean;
+    axis: () => PtMm[];
+  };
   const penGaps = (row: Row) => row.s.dash!.flatMap((g, i) => (i % 2 ? [g, g / 2] : []));
   const possibleGaps = new Map<string, Set<number>>();
   for (const row of rows)
@@ -285,7 +295,14 @@ export function nativeSpans(page: GuardPage) {
               return;
             }
           }
-          solution ??= { points: arc, ops: pathOps, anchor: entry, turn, axis };
+          solution ??= {
+            points: arc,
+            ops: pathOps,
+            anchor: entry,
+            turn,
+            axis,
+            sources: [source.p.src, ...pathSteps.map((e) => rows[e.path]!.p.src), row.p.src],
+          };
           continue;
         }
         choices++;
@@ -353,7 +370,27 @@ export function nativeSpans(page: GuardPage) {
         points,
         axis,
         ops: forward.ops,
+        sources: forward.sources,
         anchors: [row.p.src, rows[forward.anchor.path]!.p.src],
+        sides: () => {
+          const sides: PtMm[][] = [];
+          for (const end of [start, forward.anchor]) {
+            const side = rows[end.path]!;
+            const source = sources.get(srcKey(side.p.src));
+            if (
+              !source?.clip ||
+              source.masks?.length ||
+              !side.pts.every(side.visible) ||
+              source.curves?.some((c) => !side.visible(c.c1) || !side.visible(c.c2))
+            )
+              return;
+            const sourcePoints = geometry(side);
+            if (!sourcePoints || visibleEdges(sourcePoints, source.clip, false) !== true) return;
+            const line = sourcePoints.map((p) => apply(page.pose.toSheet, p.x, p.y));
+            sides.push(end === side.start ? line : line.reverse());
+          }
+          return [sides[0], sides[1]];
+        },
         page: page.pose.page,
       });
       result.set(row.owner, spans);

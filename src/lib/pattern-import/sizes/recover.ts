@@ -39,12 +39,14 @@ import { sharedCutOutlines } from './shared-cut';
 import { adoptDashTrains, rankRhythms } from './dash-train';
 import { bridgeSameRank, landEnds, type Landing } from './land';
 import { legendIdentity, type LegendIdentity } from './legend-id';
+import { bracketedPenRanks } from './bracketed-pen';
 import { LABEL_FRAME_WHY, labelFrames } from './label-frame';
 import { textLabelLookOrder } from './look-order';
 import { ladderMarkMoves, ocgLookMoves, type OcgLookMove } from './ocg-ladder';
 import { parseSizeToken, runsInText, runsInTokens, type TextRun } from './tokens';
 
 export type RecoverInput = {
+  previousPenRead?: boolean;
   sheet: Sheet;
   chains: Chain[];
   sigs: Signature[];
@@ -97,11 +99,16 @@ export type RecoverOut = {
 export function keyedFragmentLoop(chain: number, peers: readonly Chain[], gap: number): boolean {
   const start = peers.find((c) => c.id === chain);
   if (!start || start.closed || !(gap > 0)) return false;
-  const ends = peers.filter((c) => !c.closed).flatMap((c) => [
-    { id: c.id, side: 0, p: c.pts[0] }, { id: c.id, side: 1, p: c.pts[c.pts.length - 1] },
-  ]);
+  const ends = peers
+    .filter((c) => !c.closed)
+    .flatMap((c) => [
+      { id: c.id, side: 0, p: c.pts[0] },
+      { id: c.id, side: 1, p: c.pts[c.pts.length - 1] },
+    ]);
   const mate = (a: (typeof ends)[number]) => {
-    const hits = ends.filter((b) => b.id !== a.id && Math.hypot(a.p.x-b.p.x, a.p.y-b.p.y) <= gap);
+    const hits = ends.filter(
+      (b) => b.id !== a.id && Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y) <= gap,
+    );
     return hits.length === 1 ? hits[0] : undefined;
   };
   const first = ends.find((e) => e.id === chain)!;
@@ -1714,8 +1721,13 @@ export function recoverSizes(inp: RecoverInput): RecoverOut {
       // local evidence when the sections propose no consistent alternative.
       if (to < 0 && sigs[c]?.period === 'o' && legendId?.label[c] === unit[c]) {
         const peers = chains.filter((ch, id) => {
-          if (rankOf.get(id) !== from || legendId?.label[id] !== unit[c] ||
-              sigs[id]?.period !== 'o' || ch.lengthMm < 15) return false;
+          if (
+            rankOf.get(id) !== from ||
+            legendId?.label[id] !== unit[c] ||
+            sigs[id]?.period !== 'o' ||
+            ch.lengthMm < 15
+          )
+            return false;
           const vote = per.get(id);
           return id === c || !vote || vote.against < 3 || vote.against < 2 * vote.agree;
         });
@@ -1872,6 +1884,16 @@ export function recoverSizes(inp: RecoverInput): RecoverOut {
       diag.dashTrainList = [...adopted].map(([f, h]) => ({ f, h, rank: rankOf.get(h) }));
     }
   }
+  const samples = new Set([...rawLegend, ...legendHits].map((hit) => hit.chain));
+  const bracketed = bracketedPenRanks(
+    xsA.sections,
+    rankOf,
+    labels,
+    sigs,
+    legendHits,
+    (id) => cand[id] && !furniture[id] && !notSize.has(id) && !samples.has(id),
+  );
+  const originalPoints = new Map([...bracketed.keys()].map((id) => [id, chains[id].pts]));
   const joined = bridgeSameRank(chains, rankOf);
   for (const [f, h] of adopted) joined.set(f, h);
   let cornerWalls: CornerWall[] = [];
@@ -1922,6 +1944,19 @@ export function recoverSizes(inp: RecoverInput): RecoverOut {
     });
   }
   splitShared(chains, rankOf, sharedFrom, landings, sectioned, sepMm);
+  // The added evidence names the existing print. Keep its original geometry and operator line key.
+  for (const [id, rank] of bracketed) {
+    if (inp.previousPenRead) continue;
+    if (
+      !rankOf.has(id) &&
+      !joined.has(id) &&
+      !sharedFrom.has(id) &&
+      chains[id].pts === originalPoints.get(id)
+    ) {
+      rankOf.set(id, rank);
+      chains[id] = { ...chains[id], bracketedPen: labels[rank]! };
+    }
+  }
   diag.bridges = joined.size;
   if (debugFlag('SIZESOCG_DIAG'))
     console.error(
@@ -2071,7 +2106,11 @@ export function recoverSizes(inp: RecoverInput): RecoverOut {
     // The patterned centre identifies the legend size. A separate, fully drawn
     // ungraded cut can use the solid pen of the caps without being an internal mark.
     const shared = sharedCutOutlines(
-      sheet, chains, internal, new Set([...rankOf.keys(), ...orphans]), legendKey,
+      sheet,
+      chains,
+      internal,
+      new Set([...rankOf.keys(), ...orphans]),
+      legendKey,
     );
     if (shared.size) {
       common.push(...shared);

@@ -10,6 +10,11 @@
 // every stretch not on print is written as drawn (`operatorPatches`) and comes to the check step.
 // The only refusal is geometry that is not an outline (it crosses itself). No threshold of its own:
 // `PATIMPORT.snapMm` and `DASH_TRAIN` gap tolerances only.
+import { fitStretch, localGrade, type LocalGrade } from './local-grade';
+import type { GuardPage } from './guard/pdf-ink';
+import { clippedGapInk } from './ink-contour/clipped-gap-ink';
+import { gradedBridge } from './graded-bridge';
+import { gradedCrossings } from './graded-crossings';
 import { fingerprint } from '../fabrics/draft';
 import { PATIMPORT } from '../types';
 import type {
@@ -18,6 +23,7 @@ import type {
   PieceCandidate,
   PieceEdit,
   PieceFamily,
+  Sheet,
   PtMm,
   SizeRun,
 } from '../types';
@@ -61,8 +67,11 @@ export type StretchGap = {
   printed: number;
   /** The neighbour's shape is not straight across the gap: likely a corner, the operator's call. */
   bends: boolean;
+  /** Corresponding local arcs of two ready sizes fitted to these printed ends. */
+  grade?: LocalGrade;
   /** The operator's stretch laid on this gap, if any. */
-  closed?: StretchEdit;
+  proof?: NonNullable<ReturnType<typeof gradedBridge>>;
+  closed?: StretchEdit | (Omit<StretchEdit, 'by'> & { by: 'system' });
 };
 
 export type FoundLine = {
@@ -90,7 +99,7 @@ export type FoundLine = {
   /** The strokes the line is built from (sheet mm, as read), each with its `strokeKey`. */
   strokes: { key: string; pts: PtMm[] }[];
   /** The strokes the operator took out ('stroke-out'), in the order taken. */
-  out: { key: string; pts: PtMm[] }[];
+  out: { key: string; pts: PtMm[]; fromGrade?: true }[];
 };
 
 const len = (l: readonly PtMm[]) =>
@@ -292,6 +301,7 @@ export function foundLine(
   set: Pick<ChainSet, 'classes' | 'chains'>,
   run: SizeRun,
   edits: readonly PieceEdit[],
+  pages: GuardPage[] = [],
 ): FoundLine | undefined {
   if (!canAssemble(c, edits)) return undefined;
   const template = templateOf(f, c);
@@ -306,18 +316,35 @@ export function foundLine(
   const pieces: PtMm[][] = [...(c.printedFragments ?? []).map((l) => l.slice())];
   for (const ch of set.chains)
     if (named.has(ch.id) && ch.pts.some(inBox)) pieces.push(ch.pts.slice());
-  // the operator's «remove this stroke»: the last word per stroke holds
-  const outKeys = new Set<string>();
-  for (const e of edits)
-    if (e.kind === 'stroke-out' && e.seed === c.seed && e.rank === c.rank)
-      if (e.undo) outKeys.delete(e.stroke);
-      else outKeys.add(e.stroke);
   const keyed = pieces.map((pts) => ({ key: strokeKey(pts), pts }));
-  const taken = keyed.filter((k) => outKeys.has(k.key));
-  const kept = keyed.filter((k) => !outKeys.has(k.key));
   const joinMm = ownBlankMm(set, run, c.rank);
   const all = runsOf(frame, pieces, joinMm);
   if (!all) return undefined;
+  const legacyKey = fingerprint(
+    JSON.stringify([c.seed, c.rank, template.rank, all.lines.map((l) => l.map((p) => [p.x, p.y]))]),
+  );
+  // A line already reviewed on an older import retains its stroke selection and gap edits.
+  const legacy = edits.some(
+    (e) =>
+      (e.kind === 'found-line' || e.kind === 'stretch') &&
+      e.seed === c.seed &&
+      e.rank === c.rank &&
+      e.key === legacyKey,
+  );
+  const grade = legacy ? [] : gradedCrossings(f, c, joinMm);
+  const fromGrade = new Set(grade.map((r) => strokeKey(r.line)));
+  for (const ch of set.chains) if (named.has(ch.id)) fromGrade.delete(strokeKey(ch.pts));
+  const outKeys = new Set(fromGrade);
+  for (const e of edits)
+    if (e.kind === 'stroke-out' && e.seed === c.seed && e.rank === c.rank) {
+      fromGrade.delete(e.stroke);
+      if (e.undo) outKeys.delete(e.stroke);
+      else outKeys.add(e.stroke);
+    }
+  const taken = keyed
+    .filter((k) => outKeys.has(k.key))
+    .map((k) => (fromGrade.has(k.key) ? { ...k, fromGrade: true as const } : k));
+  const kept = keyed.filter((k) => !outKeys.has(k.key));
   const built = taken.length
     ? runsOf(
         frame,
@@ -331,9 +358,9 @@ export function foundLine(
   const lineMm = Math.round(lines.reduce((a, l) => a + len(l), 0));
   // the key names the strokes as found: taking one out keeps the acceptance and every stretch on a
   // gap it does not touch (a stretch is matched by its two ends)
-  const key = fingerprint(
-    JSON.stringify([c.seed, c.rank, template.rank, all.lines.map((l) => l.map((p) => [p.x, p.y]))]),
-  );
+  const key = grade.length
+    ? fingerprint(JSON.stringify([legacyKey, grade.map((r) => [r.src, r.from, r.to])]))
+    : legacyKey;
   const accepted = edits.some(
     (e) => e.kind === 'found-line' && e.seed === c.seed && e.rank === c.rank && e.key === key,
   );
@@ -425,6 +452,44 @@ export function foundLine(
     );
     return sizes.length ? { ...g, proposal: { ...p, foreign: sizes } } : g;
   });
+  const transfer = localGrade(f, c);
+  if (transfer)
+    for (const g of out.gaps) {
+      if (g.closed) continue;
+      const grade = transfer(g.from, g.to);
+      if (!grade || !takes(g, grade.points)) continue;
+      g.grade = grade;
+      if (
+        !pages.length ||
+        c.outcome === 'closed' ||
+        c.hole ||
+        stretches.some((e) => same(e.from, g.from) && same(e.to, g.to))
+      )
+        continue;
+      const proof = gradedBridge(c, out, g, pages);
+      if (!proof) continue;
+      g.proof = proof;
+      if (
+        edits.some(
+          (e) =>
+            e.kind === 'system-stretch' &&
+            e.seed === c.seed &&
+            e.rank === c.rank &&
+            e.key === proof.key,
+        )
+      )
+        g.closed = {
+          kind: 'stretch',
+          seed: c.seed,
+          rank: c.rank,
+          key,
+          from: g.from,
+          to: g.to,
+          pts: grade.points,
+          source: 'size',
+          by: 'system',
+        };
+    }
   return out;
 }
 
@@ -433,15 +498,7 @@ function neighbourShape(frame: ReturnType<typeof arcFrame>, from: PtMm, to: PtMm
   const a = frame.project(from);
   const b = frame.project(to);
   const arc = frame.between(a.s, b.s);
-  const total = len(arc) || 1;
-  const da = { x: from.x - a.q.x, y: from.y - a.q.y };
-  const db = { x: to.x - b.q.x, y: to.y - b.q.y };
-  let run = 0;
-  return arc.map((p, i) => {
-    if (i) run += d2(arc[i - 1], p);
-    const t = run / total;
-    return { x: p.x + da.x * (1 - t) + db.x * t, y: p.y + da.y * (1 - t) + db.y * t };
-  });
+  return fitStretch(arc, from, to);
 }
 
 /** The shape of the size the found line is ordered along, between two ends (the last source). */
@@ -662,8 +719,14 @@ function lineRingParts(line: FoundLine): { pts: PtMm[]; parts: LinePart[] } | un
   const ring: PtMm[] = [];
   const of: LinePart[] = [];
   line.runs.forEach((r, i) => {
-    for (const p of r) ring.push(p), of.push({ run: i });
-    for (const p of line.gaps[i].closed!.pts.slice(1, -1)) ring.push(p), of.push({ gap: i });
+    for (const p of r) {
+      ring.push(p);
+      of.push({ run: i });
+    }
+    for (const p of line.gaps[i].closed!.pts.slice(1, -1)) {
+      ring.push(p);
+      of.push({ gap: i });
+    }
   });
   const keep = ring.map((p, i) => d2(p, ring[(i + ring.length - 1) % ring.length]) > 1e-6);
   return dropSpikes(
@@ -689,7 +752,10 @@ function dropSpikes(pts: PtMm[], parts: LinePart[]) {
     }
     // drop the spike and the second copy of its foot
     const drop = [i, (i + 1) % n].sort((x, y) => y - x);
-    for (const k of drop) p.splice(k, 1), o.splice(k, 1);
+    for (const k of drop) {
+      p.splice(k, 1);
+      o.splice(k, 1);
+    }
     i = Math.max(0, Math.min(i, p.length) - 2);
   }
   return p.length >= 3 ? { pts: p, parts: o } : undefined;
@@ -778,6 +844,8 @@ export function applyStretches(
   set: Pick<ChainSet, 'classes' | 'chains'> | undefined,
   run: SizeRun | undefined,
   edits: readonly PieceEdit[],
+  pages: GuardPage[] = [],
+  draft?: { sheet: Sheet; set: ChainSet },
 ): PieceFamily[] {
   if (!families.some((f) => f.candidates.some((c) => canAssemble(c, edits)))) return families;
   return families.map((f) => {
@@ -801,8 +869,55 @@ export function applyStretches(
         }
       }
       if (!set || !run) return c;
-      const line = foundLine(f, c, set, run, edits);
+      let line = foundLine(f, c, set, run, edits, pages);
       if (!line) return c;
+      // Recover ink before issuing the proof for this found line: its key includes the
+      // full stroke selection. Existing accepted and operator-edited lines keep their keys.
+      if (
+        draft &&
+        c.outcome === 'leak' &&
+        line.gaps.some((g) => g.proof) &&
+        !line.gaps.some((g) => g.closed) &&
+        !c.operatorCorner &&
+        !edits.some(
+          (e) =>
+            'seed' in e &&
+            e.seed === c.seed &&
+            'rank' in e &&
+            e.rank === c.rank &&
+            e.kind !== 'system-stretch',
+        )
+      ) {
+        const size = run.sizes.find((s) => s.rank === c.rank);
+        const extra =
+          size &&
+          clippedGapInk({ ...c, stretchLine: line }, size.label, pages, draft.sheet, draft.set);
+        if (extra?.length) {
+          const candidate = {
+            ...c,
+            printedFragments: [...(c.printedFragments ?? []), ...extra.map((r) => r.line)],
+            printedFragmentSources: [...(c.printedFragmentSources ?? []), ...extra],
+            draftCornerSources: extra.map((r) => r.src),
+          };
+          const rebuilt = foundLine(f, candidate, set, run, edits, pages);
+          // Keep the bridge geometry and primary PDF sources identical across the rebuild.
+          const previous = line.gaps.filter((g) => g.proof);
+          if (
+            rebuilt &&
+            previous.every((g) =>
+              rebuilt.gaps.some(
+                (q) =>
+                  q.proof &&
+                  JSON.stringify(q.grade) === JSON.stringify(g.grade) &&
+                  JSON.stringify(q.proof.sources) === JSON.stringify(g.proof!.sources),
+              ),
+            )
+          ) {
+            c = candidate;
+            line = rebuilt;
+          }
+        }
+      }
       changed = true;
       const ring = line.accepted ? lineRing(line) : undefined;
       if (!ring || !simpleOuterRing(ring)) return { ...c, stretchLine: line };
@@ -815,7 +930,9 @@ export function applyStretches(
         ringOrigin: 'ring' as const,
         operatorLine: {
           foundMm: line.foundMm,
-          ...(line.out.length ? { strokesOut: line.out.length } : {}),
+          ...(line.out.some((s) => !s.fromGrade)
+            ? { strokesOut: line.out.filter((s) => !s.fromGrade).length }
+            : {}),
           stretches: line.gaps.map((g) => ({
             source: g.closed!.source,
             by: g.closed!.by,
@@ -832,6 +949,7 @@ export function applyStretches(
 /** The edits that change the outline of a size here (the fill never reads them). */
 export const isStretchEdit = (e: PieceEdit) =>
   e.kind === 'found-line' ||
+  e.kind === 'system-stretch' ||
   e.kind === 'stretch' ||
   e.kind === 'outline-of' ||
   e.kind === 'stretch-open' ||

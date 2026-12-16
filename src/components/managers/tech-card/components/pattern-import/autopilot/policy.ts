@@ -536,6 +536,34 @@ function valueOf(a: Assumption, act: AutopilotAction | undefined, snap: Snap): A
       const f = act?.kind === 'semantics' && sd != null ? act.patch.operatorFold?.[sd] : undefined;
       return f ? { seed: sd!, a: pt(f.a), b: pt(f.b), ...(f.half ? { half: true } : {}) } : null;
     }
+    case 'system-outline':
+    case 'system-stretch': {
+      const edit =
+        act?.kind === 'piece-edits' &&
+        act.edits.findLast(
+          (e) =>
+            (e.kind === 'system-stretch' || e.kind === 'system-outline') &&
+            e.kind === a.kind &&
+            e.seed === sd &&
+            e.key === a.ref,
+        );
+      if (!edit || (edit.kind !== 'system-stretch' && edit.kind !== 'system-outline')) return null;
+      const candidate = snap.session.pieces?.families
+        .find((f) => f.seed === edit.seed)
+        ?.candidates.find((c) => c.rank === edit.rank);
+      const gap =
+        edit.kind === 'system-stretch'
+          ? candidate?.stretchLine?.gaps.find((g) => g.proof?.key === edit.key)
+          : undefined;
+      const refs = gap?.proof?.sources ?? candidate?.systemOutline?.sources;
+      return {
+        seed: edit.seed,
+        rank: edit.rank,
+        key: edit.key,
+        sources: (refs ?? []).map((r) => ({ file: r.file, page: r.page, op: r.op, sub: r.sub })),
+        ...(gap && gap.grade ? { from: pt(gap.from), to: pt(gap.to), basis: gap.grade.from } : {}),
+      };
+    }
     case 'outline': {
       const f = act?.kind === 'semantics' ? act.patch.fileAllowance : undefined;
       return f ? { meaning: f.meaning, allowanceMm: f.allowanceMm } : null;
@@ -1386,6 +1414,107 @@ function piecesStep(snap: Snap): AutopilotDecision {
   }
   if (!blocker) return NONE;
   const mapped = exportedRanks(s.sizes?.map);
+  const bridges = fams.flatMap((f) =>
+    f.candidates.flatMap((c) =>
+      (!mapped || mapped.has(c.rank)) &&
+      !c.operatorCorner &&
+      !c.operatorAbsent &&
+      c.outcome !== 'closed'
+        ? (c.stretchLine?.gaps ?? []).flatMap((g) =>
+            g.proof &&
+            !g.closed &&
+            !i.edits.some(
+              (e) =>
+                e.kind === 'system-stretch' &&
+                e.seed === c.seed &&
+                e.rank === c.rank &&
+                e.key === g.proof!.key,
+            )
+              ? [{ seed: c.seed, rank: c.rank, proof: g.proof, mm: g.mm }]
+              : [],
+          )
+        : [],
+    ),
+  );
+  if (bridges.length)
+    return {
+      actions: [
+        {
+          kind: 'piece-edits',
+          edits: [
+            ...i.edits,
+            ...bridges.map((b) => ({
+              kind: 'system-stretch' as const,
+              seed: b.seed,
+              rank: b.rank,
+              key: b.proof.key,
+            })),
+          ],
+        },
+      ],
+      assumptions: bridges.map((b) =>
+        A(
+          'pieces',
+          'system-stretch',
+          labelOf(seeds, b.seed) ?? `Piece ${b.seed}`,
+          'Join the printed ends of this size',
+          'Both neighbouring sizes support this stretch through its own printed marks.',
+          [`${b.mm.toFixed(2)} mm, ${b.proof.sources.length} source PDF paths`],
+          1,
+          true,
+          b.seed,
+          b.proof.key,
+        ),
+      ),
+    };
+  const verified = fams.flatMap((f) =>
+    f.candidates.filter(
+      (c) =>
+        (!mapped || mapped.has(c.rank)) &&
+        waitsForOperator(c, f) &&
+        c.systemOutline &&
+        !i.edits.some(
+          (e) =>
+            e.kind === 'system-outline' &&
+            e.seed === c.seed &&
+            e.rank === c.rank &&
+            e.key === c.systemOutline!.key,
+        ),
+    ),
+  );
+  if (verified.length)
+    return {
+      actions: [
+        {
+          kind: 'piece-edits',
+          edits: [
+            ...i.edits,
+            ...verified.map((c) => ({
+              kind: 'system-outline' as const,
+              seed: c.seed,
+              rank: c.rank,
+              key: c.systemOutline!.key,
+            })),
+          ],
+        },
+      ],
+      assumptions: verified.map((c) =>
+        A(
+          'pieces',
+          'system-outline',
+          labelOf(seeds, c.seed) ?? `Piece ${c.seed}`,
+          'Save displayed size outline',
+          'The numbered PDF strokes form its complete outer route.',
+          [
+            `Size rank ${c.rank}, ${c.systemOutline!.sources.length} PDF paths, maximum deviation ${c.systemOutline!.deviation.toFixed(3)} mm`,
+          ],
+          1,
+          true,
+          c.seed,
+          c.systemOutline!.key,
+        ),
+      ),
+    };
   // PIECES_OPEN_PASS=1: the scouting switch of the step's blocker (use-import-session.ts), node only
   const openPass = typeof process !== 'undefined' && !!process.env?.PIECES_OPEN_PASS;
   const open = openPass

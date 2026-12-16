@@ -34,6 +34,7 @@ export function needsOutlineReview(c: PieceCandidate): boolean {
   return (
     c.outcome === 'closed' &&
     c.guard?.status === 'held' &&
+    !c.systemDraft &&
     !c.operatorCorner &&
     !c.adjacentGrade &&
     !c.hole

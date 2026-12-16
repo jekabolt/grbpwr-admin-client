@@ -95,7 +95,12 @@ import {
   writtenTokens,
 } from './write-storage';
 import { driveTick, newDriveState, type DriveState, type DriveStopWhy } from './auto-drive';
-import { autopilotRecordOf, mergeAssumptions, type Assumption } from './autopilot/types';
+import {
+  autopilotRecordOf,
+  currentSystemAssumptions,
+  mergeAssumptions,
+  type Assumption,
+} from './autopilot/types';
 import { aiAsideAssumptions } from './autopilot/ai-pages';
 import { answerRecordOf } from './autopilot/replay-record';
 import {
@@ -151,6 +156,8 @@ export const STEPS: { id: WizardStep; label: string }[] = [
 export const stepIndex = (s: WizardStep) => STEPS.findIndex((x) => x.id === s);
 
 export type LegendEdit = {
+  scope?: import('lib/pattern-import/types').RowScope;
+  legacyReview?: boolean;
   classId: ClassId;
   role: ChainRole;
   sizeLabel: string | null;
@@ -213,6 +220,7 @@ export type Inputs = {
   asideReviewed: Record<number, string>;
   /** Low-confidence legend rows the operator has looked at and accepted (`legendKey`). */
   legendConfirmed: string[];
+  manualLegendConfirmed?: string[];
   /** LINEFIX: the operator's per-line answers ("these lines are size N"), chains/assign.ts. */
   chainAssign: ChainAssign[];
   /** Stage 3: «show me the line of size N», in the order given (the last is taken back first). */
@@ -312,6 +320,7 @@ const EMPTY_INPUTS: Inputs = {
   legend: [],
   asideReviewed: {},
   legendConfirmed: [],
+  manualLegendConfirmed: [],
   chainAssign: [],
   sizePens: [],
   sizeMap: null,
@@ -485,6 +494,7 @@ const linesOf = (i: Pick<Inputs, 'chainAssign' | 'sizePens'>): ChainAssign[] => 
 const pensOf = (i: Pick<Inputs, 'sizePens'>) => (i.sizePens ?? []).flatMap((p) => p.pens ?? []);
 
 export function useImportSession(deps: {
+  automaticDraft?: boolean;
   client: ImportClient;
   card: CardContext;
   namer: NameSuggester;
@@ -502,6 +512,8 @@ export function useImportSession(deps: {
   pinScopeKey?: string;
 }) {
   const { client, namer, buildDraft, applyDraft } = deps;
+  const draftMode = useRef(false);
+  draftMode.current = !!deps.automaticDraft;
   /** The LIVE card as the latest render sees it (only the freshness check reads it). */
   const cardRef = useRef(deps.card);
   cardRef.current = deps.card;
@@ -614,6 +626,17 @@ export function useImportSession(deps: {
   // React re-renders (a stale ref put a finished stage's `busy` back with `dropAfter`).
   const patch = useCallback((p: Partial<ImportSession>) => {
     sRef.current = { ...sRef.current, ...p };
+    const pieces = p.pieces;
+    if (pieces) {
+      const current = currentSystemAssumptions(iRef.current.autopilot, pieces.families);
+      if (current !== iRef.current.autopilot) {
+        iRef.current = { ...iRef.current, autopilot: current };
+        setInputs((i) => ({
+          ...i,
+          autopilot: currentSystemAssumptions(i.autopilot, pieces.families),
+        }));
+      }
+    }
     setSession((s) => ({ ...s, ...p }));
   }, []);
   const patchInputs = useCallback(
@@ -1053,6 +1076,7 @@ export function useImportSession(deps: {
   };
 
   const piecesInput = (i: Inputs = iRef.current): StageIO['pieces']['in'] => ({
+    ...(draftMode.current ? { automaticDraft: true } : {}),
     seeds:
       i.clickSeeds.length && baseSeeds.current
         ? [...baseSeeds.current, ...i.clickSeeds]
@@ -1317,6 +1341,7 @@ export function useImportSession(deps: {
             opts: chainOpts(),
             legend: ev.edits,
             confirmed: iRef.current.legendConfirmed,
+            manualConfirmed: iRef.current.manualLegendConfirmed,
             chainAssign: linesOf(iRef.current),
           });
           const sizes = await run('sizes', {
@@ -1331,12 +1356,21 @@ export function useImportSession(deps: {
           // an answer the worker needs too (the size checks): the chains are rebuilt with it; the
           // roles do not change, so the operator's size map stays
           const legendConfirmed = [...iRef.current.legendConfirmed, ev.key];
-          iRef.current = { ...iRef.current, legendConfirmed };
-          patchInputs({ legendConfirmed });
+          const manual = iRef.current.manualLegendConfirmed ?? iRef.current.legendConfirmed;
+          const manualLegendConfirmed = ev.automatic ? manual : [...new Set([...manual, ev.key])];
+          const legend = ev.witnessed
+            ? [
+                ...iRef.current.legend.filter((e) => (e.sig ?? `#${e.classId}`) !== ev.key),
+                ev.witnessed,
+              ]
+            : iRef.current.legend;
+          iRef.current = { ...iRef.current, legendConfirmed, manualLegendConfirmed, legend };
+          patchInputs({ legendConfirmed, manualLegendConfirmed, legend });
           const chains = await run('chains', {
             opts: chainOpts(),
             legend: iRef.current.legend,
             confirmed: legendConfirmed,
+            manualConfirmed: manualLegendConfirmed,
             chainAssign: linesOf(iRef.current),
           });
           const sizes = await run('sizes', {
@@ -1355,6 +1389,7 @@ export function useImportSession(deps: {
             opts: chainOpts(),
             legend: iRef.current.legend,
             confirmed: iRef.current.legendConfirmed,
+            manualConfirmed: iRef.current.manualLegendConfirmed,
             chainAssign: linesOf(iRef.current),
           });
           const sizes = await run('sizes', {
@@ -1389,6 +1424,7 @@ export function useImportSession(deps: {
             opts: chainOpts(),
             legend: iRef.current.legend,
             confirmed: iRef.current.legendConfirmed,
+            manualConfirmed: iRef.current.manualLegendConfirmed,
             chainAssign: linesOf(iRef.current),
           });
           const sizes = await run('sizes', {
@@ -1479,6 +1515,8 @@ export function useImportSession(deps: {
               (e) =>
                 e.kind === 'corner' ||
                 e.kind === 'accept-outline' ||
+                e.kind === 'system-outline' ||
+                e.kind === 'system-stretch' ||
                 e.kind === 'absent-size' ||
                 e.kind === 'shape-from' ||
                 e.kind === 'as-drawn' ||
@@ -1664,6 +1702,7 @@ export function useImportSession(deps: {
           const open = unansweredAtWrite(sem, sRef.current.names, iRef.current, answersNow());
           if (open.length) throw new UnansweredQuestionsError(open);
           const out = await run('write', {
+            ...(draftMode.current ? { automaticDraft: true } : {}),
             scopes: rc().scopes,
             assignment: a,
             sizes: sizes.map.entries.flatMap((e) =>
@@ -2050,7 +2089,7 @@ export function useImportSession(deps: {
       try {
         names = await namer(out, { card: rc(), threshold: AI_AUTO_ACCEPT_T });
       } catch (e) {
-        namerError = `AI names unavailable (${e instanceof Error ? e.message : String(e)}) — type the codes by hand`;
+        namerError = `AI names unavailable (${e instanceof Error ? e.message : String(e)})`;
       }
     } else setSom(null);
     names = mergeNames(withAiNames(plan, names));
@@ -2060,8 +2099,15 @@ export function useImportSession(deps: {
     iRef.current = { ...iRef.current, overrides };
     const sem = await run('semantics', semanticsInput({ ...iRef.current, overrides }));
     patch({ semantics: sem });
-    namerNote.current = namerError;
-    setNotice(namerError);
+    // Keep the diagnostic visible when the local reader can name the whole draft itself.
+    const namedLocally = draftMode.current && sem.pieces.length > 0 && !sem.blocked.length;
+    const note = namerError
+      ? namerError +
+        (namedLocally ? ' — using the names read locally' : ' — type the codes by hand')
+      : null;
+    namerNote.current = note;
+    if (draftMode.current && note) ackedNote.current = namedLocally ? note : null;
+    setNotice(note);
   }
 
   /** STOPFIX: the details of the pieces as named — what `toDetails` ends with, run on its own. */
@@ -2108,6 +2154,7 @@ export function useImportSession(deps: {
       opts: chainOpts(),
       legend: iRef.current.legend,
       confirmed: iRef.current.legendConfirmed,
+      manualConfirmed: iRef.current.manualLegendConfirmed,
       chainAssign: linesOf(iRef.current),
     });
     const sizes = await run('sizes', {
@@ -2520,6 +2567,7 @@ export function useImportSession(deps: {
         // STOPFIX: one tick is one move — a stop puts back what the tick's answer changed
         const t = await asMove(() =>
           driveTick(d.state, {
+            unattendedPieces: draftMode.current,
             session: sRef.current,
             inputs: iRef.current,
             blocker,
@@ -3134,6 +3182,16 @@ export function useImportSession(deps: {
       return id == null ? null : client.run(id, 'shared-outline-page', { seed, key }, () => {});
     },
     outlinePage,
+    captureRow: async (row: number, revision: number) => {
+      const id = workerId();
+      const scope =
+        id == null ? null : await client.run(id, 'row-scope', { row, revision }, () => {});
+      if (!scope)
+        setNotice(
+          'The displayed row could not be matched to its PDF ranges. Review the current lines.',
+        );
+      return scope;
+    },
     lookupTargetPrint,
     /** (iii) The lines a click on `chain` would declare shared by the piece `seed` (worker side). */
     previewSharedLine: async (input: StageIO['shared-line-preview']['in']) => {

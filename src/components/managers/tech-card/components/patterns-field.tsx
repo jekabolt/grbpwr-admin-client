@@ -3760,6 +3760,7 @@ export function PatternsField({
                 {!dxf && <Pill tone='mut'>pdf</Pill>}
                 {/* «converted» carried no decision: what the importer wrote rides in the name's
                     tooltip; only the autopilot's «auto · N to check» stays beside the name */}
+                {converted?.automaticDraft && <Pill tone='warn'>automatic draft</Pill>}
                 {converted?.autopilot && (
                   <AutopilotPill
                     assumptions={converted.autopilot.assumptions}

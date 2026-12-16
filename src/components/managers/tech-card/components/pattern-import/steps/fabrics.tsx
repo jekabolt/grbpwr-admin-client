@@ -24,6 +24,7 @@ import {
 import type { CardContext } from '../client';
 import { SHEET_INK, SheetViewport, ptsAttr } from '../sheet-viewport';
 import type { ImportSessionApi } from '../use-import-session';
+import { writtenTokens } from '../write-storage';
 import { defaultedFabrics } from '../auto-advance';
 import { plural } from '../stages';
 import {
@@ -544,6 +545,47 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
               {matrix(seeds)}
             </Fold>
           )}
+          <details>
+            <summary>DXF format</summary>
+            <ChipRow>
+              <Chip
+                quiet
+                selected={api.writeStorage.storage !== 'rul'}
+                onClick={() => void api.dispatch({ type: 'write-storage', storage: 'blocks' })}
+              >
+                Per-size DXF
+              </Chip>
+              <Chip
+                quiet
+                selected={api.writeStorage.storage === 'rul'}
+                onClick={() => void api.dispatch({ type: 'write-storage', storage: 'rul' })}
+              >
+                Base DXF + RUL
+              </Chip>
+            </ChipRow>
+            {api.writeStorage.storage === 'rul' && (
+              <div>
+                <Text size='micro'>Base size</Text>
+                <ChipRow>
+                  {writtenTokens(session.sizes).map((token, i, all) => (
+                    <Chip
+                      quiet
+                      key={token}
+                      selected={
+                        token ===
+                        (api.writeStorage.rulBase ?? all[Math.floor((all.length - 1) / 2)])
+                      }
+                      onClick={() =>
+                        void api.dispatch({ type: 'write-storage', storage: 'rul', rulBase: token })
+                      }
+                    >
+                      {token}
+                    </Chip>
+                  ))}
+                </ChipRow>
+              </div>
+            )}
+          </details>
           <DebugFold label='what the sheet says'>
             <DataTable>
               <thead>

@@ -554,6 +554,8 @@ export type PathRange = { path: PathId; from: number; to: number };
 
 /** A chain is an ordered polyline stitched from path ranges (dashes, beads, zigzag joined). */
 export type Chain = {
+  /** Original label from a compatible motif between both adjacent size lines. */
+  bracketedPen?: string;
   /** Straight side of a complete, legend-keyed panel proved by paired ring masks. */
   ringBoundary?: { side: [PtMm, PtMm]; pts: PtMm[]; ranges: PathRange[] };
   id: ChainId;
@@ -702,6 +704,11 @@ export type CornerWall = {
 /** Visible centre lines and compact marks, in sheet millimetres, read from the printed PDF key. */
 export type PrintedInkLayer = { classId: ClassId; sourceLabel?: string; lines: PtMm[][] };
 export type ChainSet = {
+  /** Manual row scopes and changed printed-label bindings on this rebuilt sheet. */
+  fragmentReview?: {
+    rows: { chains: ChainId[]; label: string | null; shared?: true }[];
+    bindings: { source: string; file?: FileId; labels: (string | null)[] }[];
+  };
   printedInk?: PrintedInkLayer[];
   chains: Chain[];
   /** MOOD Ф2: derived corner walls (sizes/corners.ts); absent on sets joined from several sheets. */
@@ -792,10 +799,13 @@ export type ChainOpts = {
 
 export type BuildChainsFn = (sheet: Sheet, opts: ChainOpts, progress?: Progress) => ChainSet;
 /** Operator edits to the legend: class → role/size. Returns a new ChainSet with roles applied. */
+export type RowScope = { v: 1; paths: [string, number, number][] };
 export type ApplyLegendFn = (
   set: ChainSet,
   edits: {
     classId: ClassId;
+    scope?: RowScope;
+    legacyReview?: boolean;
     role: ChainRole;
     sizeLabel: string | null;
     sig?: string;
@@ -1216,9 +1226,43 @@ export type CountEvidence = {
 };
 
 /** One closed contour for one seed at one size rank, snapped to vector chains. */
+export type SystemOutlineProof = {
+  key: string;
+  shownKey: string;
+  sources: PathSource[];
+  deviation: number;
+};
 export type PieceCandidate = {
+  systemDraft?: {
+    method: 'shown' | 'assembly' | 'corrected-corner' | 'local-stretches' | 'prediction' | 'ladder';
+    /** Inclusive indices in the stored ring. The final stretch ends at vertex zero. */
+    stretches?: {
+      start: number;
+      end: number;
+      method: 'verified-bridge' | 'local-grade' | 'template';
+      from: number[];
+      proofKey?: string;
+    }[];
+    from: number[];
+    extrapolated?: boolean;
+    guard?: import('./pieces/guard').GuardVerdict;
+  };
+  systemOutline?: SystemOutlineProof;
+  systemAccepted?: SystemOutlineProof & { guard: import('./pieces/guard').GuardVerdict };
   /** Possible size strokes in this piece region. A review overlay, never a cut. */
   printedFragments?: PtMm[][];
+  /** Points inside the visible fill of a named PDF glyph, in sheet coordinates. */
+  printedMarkSources?: { src: PathSource; points: PtMm[] }[];
+  /** Visible clipped fills added only to this unattended draft and its ink check. */
+  draftCornerSources?: PathSource[];
+  /** A physical page range supporting a displayed review stroke. */
+  printedFragmentSources?: {
+    src: PathSource;
+    from: number;
+    to: number;
+    line: PtMm[];
+    sampleSize?: string;
+  }[];
   cornerBase?: import('./pieces/ink-contour/corner').CornerBase;
   operatorCorner?: PtMm[];
   /**
@@ -1258,7 +1302,7 @@ export type PieceCandidate = {
     strokesOut?: number;
     stretches: {
       source: 'print' | 'straight' | 'hand' | 'size';
-      by: 'operator' | 'program';
+      by: 'operator' | 'program' | 'system';
       mm: number;
       /** A printed path of several chains: whose print, in order (StretchEdit.of). */
       of?: string[];
@@ -1728,6 +1772,8 @@ export type PieceEdit =
    * Applies only while `key` (pieces/accept-outline `outlineAcceptKey`) matches the current
    * geometry and warnings; `baseKind: 'fill'` = the fill outline the review switched to.
    */
+  | { kind: 'system-stretch'; seed: SeedId; rank: number; key: string }
+  | { kind: 'system-outline'; seed: SeedId; rank: number; key: string }
   | { kind: 'accept-outline'; seed: SeedId; rank: number; key: string; baseKind?: 'fill' }
   /**
    * Stage 2: the operator says this piece has no such size (`not-in-piece`). The size leaves the
@@ -3346,6 +3392,7 @@ export type IdentityGeometry = {
 export type NotchReadback = { identity: string; size: string; expected: number; actual: number };
 
 export type GateCheck = {
+  draftNotchPlacementOnly?: boolean;
   notchReadbacks?: Record<string, NotchReadback>;
   id: GateCheckId;
   ok: boolean;
@@ -3470,6 +3517,8 @@ export type GateReport = {
  * scope; cut layer is final; pairs are two blocks of one piece; symmetry is IDENTICAL.
  */
 export type ConversionManifest = {
+  /** Present in the embedded DXF manifest on every unattended draft export. */
+  automaticDraft?: true;
   v: typeof MANIFEST_VERSION;
   generator: string;
   createdAt: string;
@@ -3880,6 +3929,7 @@ export type StageName =
   | 'semantics'
   | 'fabrics'
   | 'render-som'
+  | 'row-scope'
   | 'target-print'
   | 'outline-page'
   | 'shared-outline-page'
@@ -3894,6 +3944,7 @@ export type StageName =
 
 /** Input/output of each stage as the worker sees them (session-held artifacts by id). */
 export type StageIO = {
+  'row-scope': { in: { row: number; revision: number }; out: RowScope | null };
   'target-print': {
     in: { rank: number; at: PtMm; reach: number };
     out: import('./pieces/ink-contour/target-print').TargetPrint;
@@ -4001,10 +4052,13 @@ export type StageIO = {
        * built set (chains/legend confirmRows). Absent = no row confirmed.
        */
       confirmed?: string[];
+      /** Explicit operator confirmations among the acknowledged rows. Older callers supply confirmed alone. */
+      manualConfirmed?: string[];
       /** LINEFIX: the operator's per-line answers (chains/assign.ts), applied after the legend. */
       chainAssign?: ChainAssign[];
     };
     out: {
+      rowRevision?: number;
       classes: LineClass[];
       bundles: Bundle[];
       orphans: ChainId[];
@@ -4068,6 +4122,7 @@ export type StageIO = {
   };
   pieces: {
     in: {
+      automaticDraft?: boolean;
       seeds?: Seed[];
       edits: PieceEdit[];
       opts: FillOpts;
@@ -4161,6 +4216,7 @@ export type StageIO = {
   };
   write: {
     in: {
+      automaticDraft?: boolean;
       /** The card the manifest is written for: the card trusts a manifest only with its own id. */
       techCardId: number;
       scopes: DraftScopeTarget[];
@@ -4296,7 +4352,12 @@ export type WizardEvent =
     }
   | { type: 'legend'; edits: Parameters<ApplyLegendFn>[1] }
   /** A low-confidence legend row confirmed as proposed (its key: sig, or `#id`). */
-  | { type: 'legend-confirm'; key: string }
+  | {
+      type: 'legend-confirm';
+      key: string;
+      automatic?: boolean;
+      witnessed?: Parameters<ApplyLegendFn>[1][number];
+    }
   /** LINEFIX: the operator's per-line answers — the WHOLE list (replaces the previous one). */
   | { type: 'line-assign'; assign: ChainAssign[] }
   /** Stage 3: «show me the line of size N» saved / the last one taken back (operator only). */

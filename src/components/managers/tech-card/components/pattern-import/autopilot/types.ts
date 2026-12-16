@@ -1,7 +1,12 @@
 // A10 · AUTOPILOT — the assumption record (rule D5). The manifest carries `AutopilotAssumption`
 // (lib/pattern-import/types.ts); the wizard keeps the seed it was about, to drop the answers of a
 // piece that was set aside later and to show it on the piece.
-import type { AutopilotAssumption, AutopilotRecord, SeedId } from 'lib/pattern-import/types';
+import type {
+  AutopilotAssumption,
+  AutopilotRecord,
+  PieceFamily,
+  SeedId,
+} from 'lib/pattern-import/types';
 
 export type AssumptionKind =
   | 'clean-accept'
@@ -28,6 +33,8 @@ export type AssumptionKind =
   | 'size-dropped'
   | 'model'
   | 'seed-click'
+  | 'system-stretch'
+  | 'system-outline'
   | 'set-aside'
   | 'size-flag'
   | 'not-a-piece'
@@ -61,9 +68,14 @@ export type Assumption = AutopilotAssumption & {
   ref?: string;
 };
 
+const systemAnswerKey = (kind: 'system-outline' | 'system-stretch', seed?: SeedId, ref?: string) =>
+  `${kind}|#${seed}|${ref}`;
+
 /** One record per question: a later answer to the same question replaces the earlier one. */
 export const assumptionKey = (a: Pick<Assumption, 'kind' | 'subject' | 'seed' | 'ref'>) =>
-  `${a.kind}|${a.seed != null ? `#${a.seed}` : a.ref ?? a.subject}`;
+  a.kind === 'system-outline' || a.kind === 'system-stretch'
+    ? systemAnswerKey(a.kind, a.seed, a.ref)
+    : `${a.kind}|${a.seed != null ? `#${a.seed}` : a.ref ?? a.subject}`;
 
 /**
  * The record a manifest carries: piece answers of pieces no longer written are left out (a piece
@@ -80,6 +92,26 @@ export function autopilotRecordOf(
     a.kind === 'not-a-piece' ||
     a.kind === 'dropped-piece';
   return { v: 1, assumptions: list.filter(keep).map(({ seed: _s, ref: _r, ...a }) => a) };
+}
+
+/** System answers describe the geometry still in effect after the worker rebuilt this sheet. */
+export function currentSystemAssumptions(list: Assumption[], families: readonly PieceFamily[]) {
+  const isSystem = (a: Assumption) => a.kind === 'system-outline' || a.kind === 'system-stretch';
+  if (!list.some(isSystem)) return list;
+  const accepted = new Set<string>();
+  for (const f of families)
+    for (const c of f.candidates) {
+      // A replacement draft has its own provenance. A previously offered join is
+      // still in the undo history but is no longer evidence for the written ring.
+      if (c.systemDraft) continue;
+      if (c.systemAccepted)
+        accepted.add(systemAnswerKey('system-outline', f.seed, c.systemAccepted.key));
+      for (const g of c.stretchLine?.gaps ?? [])
+        if (g.closed?.by === 'system' && g.proof)
+          accepted.add(systemAnswerKey('system-stretch', f.seed, g.proof.key));
+    }
+  const current = list.filter((a) => !isSystem(a) || accepted.has(assumptionKey(a)));
+  return current.length === list.length ? list : current;
 }
 
 /** The list with these answers merged in: one per question, a later answer replaces the earlier. */

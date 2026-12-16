@@ -48,9 +48,9 @@ import { SizesStep } from './steps/sizes';
 import { ImportWorkerClient } from 'lib/pattern-import/worker/client';
 import { STEPS, stepIndex, useImportSession, type ImportSessionApi } from './use-import-session';
 import type { PieceTarget } from './piece-focus';
-import { piecesToUse, type CheckFixAction } from './steps/stop-actions';
+import { piecesToUse } from './steps/stop-actions';
 import { DroppedLabels } from './steps/not-in-file';
-import { autopilotApply, resolverFor } from './autopilot/run';
+import { resolverFor } from './autopilot/run';
 import {
   GuessesPill,
   readAutopilotPref,
@@ -222,6 +222,8 @@ function WizardBody({
         : undefined,
     [client],
   );
+  const [autopilot, setAutopilot] = useState(readAutopilotPref);
+  const automaticDraft = autopilot;
   const api = useReplayable(
     useImportSession({
       client,
@@ -231,6 +233,7 @@ function WizardBody({
       applyDraft,
       pageRoles,
       pinScopeKey: initialScopeKey,
+      automaticDraft,
     }),
   );
   latest.current = api.session;
@@ -246,7 +249,7 @@ function WizardBody({
 
   // ── A10 autopilot: read files → the drive with the autopilot's resolver → on a green gate the
   // explicit gated apply. A stop says why on the footer's ask line; the primary resumes it.
-  const [autopilot, setAutopilot] = useState(readAutopilotPref);
+
   const apiRef = useRef(api);
   apiRef.current = api;
   const resolve = useMemo(() => resolverFor(card, () => apiRef.current), [card]);
@@ -280,45 +283,25 @@ function WizardBody({
   api.setStanding(replay.manual);
   const replayed = api.inputs.autopilot.filter(isReplayed).length;
   const started = useRef<number | null>(null);
-  const applying = useRef<number | null>(null);
-  const [apStop, setApStop] = useState<string | null>(null);
   useEffect(() => {
     // a new run (files read) starts the autopilot once
     if (!autopilot || session.busy || session.error || session.sessionId == null) return;
     if (!session.scale.candidates.length || started.current === session.sessionId) return;
     started.current = session.sessionId;
-    setApStop(null);
     api.advance(replay.auto);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autopilot, session.busy, session.error, session.sessionId, session.scale.candidates.length]);
-  useEffect(() => {
-    // the drive stops on check: a green gate goes to the card by the explicit gated path
-    const d = api.driveStop;
-    if (!autopilot || !d || d.why !== 'auto-stop' || session.step !== 'check' || session.busy)
-      return;
-    if (applying.current === session.sessionId) return;
-    applying.current = session.sessionId;
-    void autopilotApply(() => apiRef.current, card, nextFrames).then((o) => {
-      if (!o.ok) setApStop(o.reason);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autopilot, api.driveStop, session.step, session.busy, session.sessionId]);
+
   const autopilotStop =
-    autopilot && started.current === session.sessionId
-      ? apStop ??
-        // the drive's stop speaks only while its question is still open on this step: an operator
-        // answer (the garment picked, the row confirmed) leaves no blocker / offer behind, and the
-        // old reason must not linger in the footer next to a step that is already fine
-        (api.driveStop &&
-        api.driveStop.why !== 'auto-stop' &&
-        api.driveStop.step === session.step &&
-        (blocker || api.offer)
-          ? api.driveStop.reason
-          : null)
+    autopilot &&
+    started.current === session.sessionId &&
+    api.driveStop &&
+    api.driveStop.why !== 'auto-stop' &&
+    api.driveStop.step === session.step &&
+    (blocker || api.offer)
+      ? api.driveStop.reason
       : null;
   const resumeAutopilot = () => {
-    setApStop(null);
-    applying.current = null;
     api.advance(replay.auto);
   };
   // ── AUTOMATIC ANSWERS (ui-bits): a step's own answer (the garment the file cannot tell apart,
@@ -327,16 +310,26 @@ function WizardBody({
   // resumed once the answer has landed: it never sits stopped with no reason on screen ──
   const autopilotRef = useRef(autopilot);
   autopilotRef.current = autopilot;
-  const apStopRef = useRef(apStop);
-  apStopRef.current = apStop;
   const resumeRef = useRef(resumeAutopilot);
   resumeRef.current = resumeAutopilot;
   const autoAnswer = useCallback<AutoAnswer>(async (ev) => {
     const sid = apiRef.current.session.sessionId;
-    const driving = autopilotRef.current && started.current === sid && apStopRef.current == null;
+    const driving = autopilotRef.current && started.current === sid;
     await apiRef.current.dispatch(ev);
     if (driving && autopilotRef.current && started.current === sid) resumeRef.current();
   }, []);
+  // If the operator switches policies while reviewing an existing result, recalculate
+  // it under that policy before resuming the drive. The inputs and manual edits stay intact.
+  const appliedDraftMode = useRef(automaticDraft);
+  useEffect(() => {
+    if (appliedDraftMode.current === automaticDraft || session.busy) return;
+    appliedDraftMode.current = automaticDraft;
+    const current = apiRef.current;
+    if (session.step === 'pieces' && session.pieces) {
+      void autoAnswer({ type: 'piece-edits', edits: current.inputs.edits });
+    }
+  }, [automaticDraft, session.step, session.pieces, session.busy, autoAnswer]);
+
   // ── SKIP — DECIDE FOR ME (ui-bits LIKELY ANSWERS): the steps register the answer they already
   // pre-select for each open question; skip turns the autopilot on and, on every stop of the drive
   // on a step that asks, applies ONE such guess (the question asked now first), then resumes. A
@@ -496,7 +489,7 @@ function WizardBody({
     priorRef.current = null;
     if (!replayed) return;
     started.current = null;
-    applying.current = null;
+
     void api.dispatch({ type: 'files', files: api.inputs.fileList });
   };
   const [askClose, setAskClose] = useState(false);
@@ -535,17 +528,6 @@ function WizardBody({
     setPieceTarget(f);
     void api.dispatch({ type: 'back', to: 'pieces' });
   };
-  // a check answered on details: that piece selected, its grainline tool on when G5 asks for it
-  const fixInDetails = (a: CheckFixAction) => {
-    setDetailsJump((j) => ({
-      seed: a.seed,
-      n: (j?.n ?? 0) + 1,
-      drawGrain: a.kind === 'draw-grain',
-      readback: a.kind === 'open-piece' ? a.readback : undefined,
-    }));
-    void api.dispatch({ type: 'back', to: 'meaning' });
-  };
-
   const at = stepIndex(session.step);
   const nextStep = STEPS[at + 1];
   const applied = api.apply.phase === 'done' && api.apply.result.ok;
@@ -710,11 +692,9 @@ function WizardBody({
         label: card.downloadOnly
           ? `review, then download .dxf (${draft?.downloads.length ?? 0})`
           : `apply ${plural(created, 'piece')} to the card…`,
-        onClick: blocked ? onAsk : () => void api.next(),
-        disabled: !nextStep,
-        title: blocked
-          ? `${blocker} — click to see where`
-          : 'review what goes to the card, then apply',
+        onClick: () => void api.next(),
+        disabled: blocked || !nextStep,
+        title: blocked ? blocker ?? undefined : 'review what goes to the card, then apply',
       };
     // 5a (b9): the pieces step says how many sizes are left; the click shows the next one
     const leftN = session.step === 'pieces' ? piecesLeft(session).length : 0;
@@ -797,7 +777,7 @@ function WizardBody({
             ? GATE_STOP_WORDS
             : `autopilot stopped · ${askText}`
           : askText,
-      action: fix,
+      ...(session.step === 'check' ? {} : { action: fix }),
     });
   if (autopilotStop && autopilotStop !== askText)
     warnings.push({
@@ -825,7 +805,14 @@ function WizardBody({
       case 'sizes':
         return <SizesStep api={api} card={card} />;
       case 'pieces':
-        return <PiecesStep api={api} card={api.runCard} initialTarget={pieceTarget} />;
+        return (
+          <PiecesStep
+            api={api}
+            card={api.runCard}
+            initialTarget={pieceTarget}
+            automaticDraft={automaticDraft}
+          />
+        );
       case 'meaning':
         return (
           <DetailsStep
@@ -839,7 +826,7 @@ function WizardBody({
       case 'fabrics':
         return <FabricsStep api={api} card={card} />;
       case 'check':
-        return <CheckStep api={api} onFixInPieces={fixInPieces} onFixInDetails={fixInDetails} />;
+        return <CheckStep api={api} automaticDraft={automaticDraft} />;
       case 'apply':
         return (
           <ApplyStep

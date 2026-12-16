@@ -1194,11 +1194,13 @@ export function g5(ctx: GateCtx): GateCheck {
   const failed: string[] = [];
   const places: GatePlace[] = [];
   const notes: string[] = [];
+  let onlyNotchPlacement = true;
   const r12 = ctx.raw?.acadver === 'AC1009';
   if (!ctx.raw) return check('G5-features', ['*'], 'block', `own reader failed: ${ctx.rawError}`);
   for (const b of ctx.blocks) {
     const ents = rawOf(ctx, b.block);
-    const bad = (why: string) => {
+    const bad = (why: string, notchPlacement = false) => {
+      if (!notchPlacement) onlyNotchPlacement = false;
       failed.push(b.block);
       notes.push(`${b.block}: ${why}`);
     };
@@ -1222,11 +1224,12 @@ export function g5(ctx: GateCtx): GateCheck {
         if (d > PATIMPORT.snapMm) {
           const pl = placeOf(b.block, cut, n.pts[0], d, 'notch off the cut line');
           places.push(pl);
-          bad(`notch ${d.toFixed(2)} mm off the cut line (${placeWords(pl)})`);
+          bad(`notch ${d.toFixed(2)} mm off the cut line (${placeWords(pl)})`, true);
         }
       }
       const depth = n.pts.length === 2 ? dist(n.pts[0], n.pts[1]) : 0;
-      if (!(depth > 0 && depth < 10)) bad(`notch depth ${depth.toFixed(2)} mm (must be < 1 cm)`);
+      if (!(depth > 0 && depth < 10))
+        bad(`notch depth ${depth.toFixed(2)} mm (must be < 1 cm)`, true);
     }
     // grain: exactly one L7 entity; R2000 = CLO 3-vertex arrow, R12 = 2-point LINE, 180 mm shaft
     const grains = onLayer(ents, LAYERS.grain);
@@ -1390,6 +1393,7 @@ export function g5(ctx: GateCtx): GateCheck {
     null,
     'exact',
   );
+  if (failed.length && onlyNotchPlacement) c.draftNotchPlacementOnly = true;
   if (Object.keys(notchReadbacks).length) c.notchReadbacks = notchReadbacks;
   return places.length ? { ...c, places } : c;
 }

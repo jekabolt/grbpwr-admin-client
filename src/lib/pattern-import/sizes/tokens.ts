@@ -64,6 +64,11 @@ export function parseSizeToken(raw: string, strict = false): SizeToken | null {
 /** Order two tokens of one run. */
 export const tokenOrder = (a: SizeToken, b: SizeToken) => a.value - b.value;
 
+export function legendSize(t: string) {
+  const m = t.trim().match(/^(?:size|größe|gr\.|taille|talla|maat|rozmiar|размер)\s*:?\s*(\S+)$/i);
+  return m ? parseSizeToken(m[1], true) : null;
+}
+
 export type TextRun = {
   labels: string[];
   source: string;
@@ -131,10 +136,7 @@ export function runsInText(texts: string[]): TextRun[] {
   // legend entries: "размер 72", "SIZE 5XL", "Size 38" as separate items
   const legend: SizeToken[] = [];
   for (const t of texts) {
-    const m = t
-      .trim()
-      .match(/^(?:size|größe|gr\.|taille|talla|maat|rozmiar|размер)\s*:?\s*(\S+)$/i);
-    const tok = m ? parseSizeToken(m[1], true) : null;
+    const tok = legendSize(t);
     if (tok && !legend.some((x) => x.label === tok.label && x.kind === tok.kind)) legend.push(tok);
   }
   if (legend.length >= 3) {

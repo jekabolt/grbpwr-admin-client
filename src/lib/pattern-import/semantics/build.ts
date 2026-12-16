@@ -109,7 +109,13 @@ import {
 import { facingFolds, type FoldChord } from './facing';
 import { oneSizeRead } from './one-size';
 import { drawnProposal, proposeGrain } from './grain-propose';
-import { cutOf, replacedFill, unconfirmedBy, unconfirmedStretches } from '../pieces/operator-cut';
+import {
+  cutOf,
+  decidedRing,
+  replacedFill,
+  unconfirmedBy,
+  unconfirmedStretches,
+} from '../pieces/operator-cut';
 import { ringContent } from '../pieces/ring-content';
 import { ownPrint } from '../pieces/ink-contour/auto-mend';
 import { ringWalls } from '../pieces/ink-contour/select';
@@ -2920,7 +2926,7 @@ function buildForMaterial(
     // features, allowance and content read, stays as it was. None = no print of its size under
     // the ring: unmeasured, the operator's to confirm.
     const replaced = replacedFill(src.cand);
-    const ring = replaced ? src.cand.operatorCorner ?? src.cand.adjacentGrade?.points : undefined;
+    const ring = replaced ? decidedRing(src.cand) : undefined;
     const wallIds = ring
       ? ringWalls(
           ring,

@@ -23,12 +23,12 @@ export class LineIndex {
     return this.lines.size;
   }
   /** The nearest line within `tol` of p (chain −1 and d Infinity when none). */
-  nearest(p: PtMm, tol: number): { d: number; chain: ChainId } {
+  nearest(p: PtMm, tol: number, ignore?: (id: ChainId) => boolean): { d: number; chain: ChainId } {
     let best = { d: Infinity, chain: -1 };
     this.grid.near(p, tol, (id, i) => {
       const l = this.lines.get(id)!;
       const d = segNearest(p, l.pts[i], l.pts[(i + 1) % l.pts.length]).d;
-      if (d <= tol && d < best.d) best = { d, chain: id };
+      if (d <= tol && d < best.d && !ignore?.(id)) best = { d, chain: id };
     });
     return best;
   }

@@ -33,6 +33,7 @@ export type AnchorWhy =
 
 /** The size's own cut, when it can be an anchor; else why not. */
 export function anchorOf(c: PieceCandidate): { ok: boolean; why: AnchorWhy; ring?: PtMm[] } {
+  if (c.systemDraft) return { ok: false, why: 'prediction' };
   if (c.operatorLadder) return { ok: false, why: 'ladder' };
   if (c.operatorAsDrawn) return { ok: false, why: 'as-drawn' };
   if (c.operatorShape || c.operatorLine?.outlineOf != null) return { ok: false, why: 'copy' };

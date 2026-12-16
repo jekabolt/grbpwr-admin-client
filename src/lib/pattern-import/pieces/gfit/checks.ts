@@ -274,6 +274,9 @@ function chordedOf(o: GfitOutline): PtMm[] {
 }
 
 export type GfitPairPrediction = {
+  /** Same side and arc position in the two original sheet frames, when a local transfer is requested. */
+  bases?: [PtMm[], PtMm[]];
+  matchedTurns?: number[];
   pts: PtMm[];
   /** Per sample: the step per rank between the two basis outlines, mm. */
   step: number[];
@@ -296,6 +299,7 @@ export function predictPair(
   w: number,
   dr: number,
   frame: 'stacked' | 'registered' = 'stacked',
+  withBases = false,
 ): GfitPairPrediction | null {
   const z = { x: 0, y: 0 };
   const off1 = frame === 'stacked' ? z : centroid(o1.pts);
@@ -317,7 +321,10 @@ export function predictPair(
   const pts: PtMm[] = [];
   const step: number[] = [];
   const stepN: number[] = [];
+  const matchedTurns: number[] = [];
+  const bases: GfitPairPrediction['bases'] = withBases ? [[], []] : undefined;
   for (let e = 0; e < P.length; e++) {
+    if (withBases) matchedTurns.push(pts.length);
     const [a0, b0] = P[e];
     const [a1, b1] = P[(e + 1) % P.length];
     const s1 = ringSlice(c1, a0, a1).map((p) => ({ x: p.x - off1.x, y: p.y - off1.y }));
@@ -331,6 +338,10 @@ export function predictPair(
         x: e1[k].x + (e2[k].x - e1[k].x) * w + off.x,
         y: e1[k].y + (e2[k].y - e1[k].y) * w + off.y,
       });
+      if (bases) {
+        bases[0].push({ x: e1[k].x + off1.x, y: e1[k].y + off1.y });
+        bases[1].push({ x: e2[k].x + off2.x, y: e2[k].y + off2.y });
+      }
       const adr = Math.max(1e-9, Math.abs(dr));
       step.push(hyp(e1[k], e2[k]) / adr);
       // the NORMAL part of the step: along an edge the arc mapping slides points tangentially
@@ -348,7 +359,7 @@ export function predictPair(
       );
     }
   }
-  return { pts, step, stepN, points: P.length };
+  return { pts, step, stepN, points: P.length, ...(bases ? { bases, matchedTurns } : {}) };
 }
 
 /** Strong corners of `a` that the match a → b leaves unmatched (stacked/registered as given). */

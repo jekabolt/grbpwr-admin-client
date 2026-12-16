@@ -188,3 +188,114 @@ describe('places of the selected written size', () => {
     expect(spots[0]).toMatchObject({ view: null, text: 'a sideways step of 2.0 mm' });
   });
 });
+
+it('shows written contour and notch findings without a corrections panel in unattended mode', async () => {
+  const { CheckStep } = await import('./check');
+  const draftScope = {
+    ...scope,
+    filename: 'front.dxf',
+    manifest: {
+      ...scope.manifest,
+      autopilot: {
+        v: 1,
+        assumptions: [{ kind: 'automatic-draft', subject: 'front / M', answer: 'shown' }],
+      },
+    },
+  };
+  const api = {
+    session: {
+      draft: { scopes: [draftScope] },
+      gate: {
+        fabric: {
+          passed: true,
+          checks: [
+            { ok: false, severity: 'warn', id: 'G5-features', note: 'notch off the cut line' },
+            { ok: false, severity: 'warn', id: 'G4-hausdorff', note: 'printed line' },
+          ],
+        },
+      },
+    },
+  } as unknown as ImportSessionApi;
+  const html = renderToStaticMarkup(createElement(CheckStep, { api, automaticDraft: true }));
+  expect(html).toContain('Ready to download');
+  expect(html).toContain('notch off the cut line');
+  expect(html).toContain('front / M');
+  expect(html).not.toContain('check-board');
+  expect(html).not.toContain('check-confirm');
+});
+
+it.each([true, false])(
+  'previews all written sizes without editing controls (draft %s)',
+  async (automaticDraft) => {
+    const { CheckStep } = await import('./check');
+    const blocks = [block, other];
+    const dxfText = [
+      '0',
+      'SECTION',
+      '2',
+      'BLOCKS',
+      ...blocks.flatMap((b) => [
+        '0',
+        'BLOCK',
+        '2',
+        b.block,
+        '0',
+        'LWPOLYLINE',
+        '8',
+        '1',
+        '70',
+        '1',
+        '10',
+        '0',
+        '20',
+        '0',
+        '10',
+        '10',
+        '20',
+        '0',
+        '10',
+        '0',
+        '20',
+        '12',
+        '0',
+        'ENDBLK',
+      ]),
+      '0',
+      'ENDSEC',
+      '0',
+      'EOF',
+    ].join('\n');
+    const file = {
+      ...scope,
+      filename: 'front.dxf',
+      dxfText,
+      manifest: { ...scope.manifest, blocks, layers: { cut: '1' } },
+    };
+    const api = {
+      session: {
+        draft: { scopes: [file] },
+        gate: {
+          fabric: {
+            passed: false,
+            checks: [
+              {
+                id: 'G5-features',
+                ok: false,
+                severity: 'block',
+                note: 'notch displaced',
+                toConfirm: [{ block: block.block }],
+              },
+            ],
+          },
+        },
+      },
+    } as unknown as ImportSessionApi;
+    const html = renderToStaticMarkup(createElement(CheckStep, { api, automaticDraft }));
+    expect(html.match(/<polygon\b/g)).toHaveLength(2);
+    for (const b of blocks) expect(html).toContain('aria-label="' + b.block + '"');
+    expect(html).toContain('File blocked');
+    expect(html).not.toMatch(
+      /check-board|check-confirm|fix in pieces|fix in sizes|fix in details/i,
+    );
+  },
+);
