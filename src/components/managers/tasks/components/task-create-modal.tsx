@@ -27,7 +27,7 @@ interface Props {
 export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
   const phone = useMediaQuery(PHONE_QUERY);
   const navigate = useNavigate();
-  const createTask = useCreateTask();
+  const createTask = useCreateTask({ awaitRefresh: false });
   const [title, setTitle] = useState('');
   const [boardId, setBoardId] = useState(initial.boardId);
   const inputRef = useRef<HTMLInputElement>(null);

@@ -212,7 +212,12 @@ export function useTaskComments(taskId: number | null) {
 
 // ---- Mutations ----
 
-export function useCreateTask() {
+/**
+ * `awaitRefresh: false` — промис мутации разрешается сразу с ответом сервера, списки обновляются
+ * в фоне. Нужен окну заведения: оно уводит на страницу новой задачи, и ждать перечитывания всех
+ * списков страницы под ним (секунды на техкарте) незачем.
+ */
+export function useCreateTask({ awaitRefresh = true }: { awaitRefresh?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (vars: {
@@ -227,7 +232,10 @@ export function useCreateTask() {
       parentTaskId?: number;
     }) => tasksService.addTask(vars.content, vars.boardId, vars.status, vars.parentTaskId),
     // The new card on the board (or under its parent) is the receipt.
-    onSuccess: () => qc.invalidateQueries({ queryKey: tasksKeys.all }),
+    onSuccess: () => {
+      const refresh = qc.invalidateQueries({ queryKey: tasksKeys.all });
+      return awaitRefresh ? refresh : undefined;
+    },
     onError: (e) => notifyFailure('TASK', 'not created', e),
   });
 }
