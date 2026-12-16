@@ -583,6 +583,16 @@ export function useSetTaskParent() {
   });
 }
 
+export function useSetTaskFolders() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; folderIds: number[] }) =>
+      tasksService.setTaskFolders(vars.id, vars.folderIds),
+    onSuccess: (_, vars) => qc.invalidateQueries({ queryKey: tasksKeys.detail(vars.id) }),
+    onError: (e, vars) => notifyFailure(taskSubject(vars.id), 'folders not saved', e),
+  });
+}
+
 export function useAddTaskRelation() {
   const qc = useQueryClient();
   return useMutation({

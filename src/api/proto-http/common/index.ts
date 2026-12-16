@@ -10098,6 +10098,11 @@ export type Task = {
   // next number. Empty / 0 only for a task an older server inserted and has not numbered yet.
   ticker: string | undefined;
   boardNumber: number | undefined;
+  // Library folders attached to the card, in display order. Only the ids: the resolved folders
+  // ride on admin.GetTaskResponse.folders. READ HERE, WRITTEN ONLY BY SetTaskFolders and never
+  // inside TaskInsert: the content is saved by full replace, and a client that does not know the
+  // field would wipe the folders with every save (the same reason as parent_task_id).
+  folderIds: number[] | undefined;
 };
 
 // TaskBoardEntry is one kanban board (department lane) as the board rail draws it.

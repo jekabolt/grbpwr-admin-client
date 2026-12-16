@@ -1,7 +1,14 @@
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { differenceInCalendarDays, format } from 'date-fns';
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { invalidateLibrary } from 'components/managers/library/hooks/useLibraryMutations';
+import {
+  uploadDiskFolder,
+  type DiskFolder,
+} from 'components/managers/library/upload/folder-upload';
+import { useSnackBarStore } from 'lib/stores/store';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { cn } from 'lib/utility';
 import {
@@ -40,8 +47,9 @@ import {
   useTaskBoards,
   useUnarchiveTask,
   type InlinePatch,
+  useSetTaskFolders,
 } from '../hooks/useTasks';
-import { AttachmentTiles } from './attachment-tiles';
+import { AttachmentTiles, type FolderUpload } from './attachment-tiles';
 import { SheetEmbedsProvider } from './file-view/sheet-embeds';
 import { FilePicker } from '../components/file-attachments';
 import { mergePickedMedia } from '../components/media-attachments';
@@ -182,7 +190,6 @@ export function TaskDetail() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   // The window hands files and media back in two calls; both go out as one write.
   const pickedFileIds = useRef<number[] | null>(null);
-  const fileTrigger = useRef<HTMLInputElement>(null);
   const taskRef = useRef(task);
   const navigate = useNavigate();
 
@@ -278,6 +285,51 @@ export function TaskDetail() {
   };
   const attachFile = useCallback((id: number) => attachFileRef.current(id), []);
 
+  // Folders ride their own call (SetTaskFolders), never the content write: a save of the card
+  // cannot wipe them. The ref is the list as last written, so two uploads ending together append.
+  const qc = useQueryClient();
+  const { showMessage } = useSnackBarStore();
+  const setTaskFolders = useSetTaskFolders();
+  const folderIdsRef = useRef<number[]>([]);
+  const taskFolders = task?.folders;
+  useEffect(() => {
+    folderIdsRef.current = (taskFolders ?? []).map((f) => f.id ?? 0).filter((id) => id > 0);
+  }, [taskFolders]);
+  const writeFolders = (next: number[]) => {
+    if (!task) return Promise.resolve();
+    const before = folderIdsRef.current;
+    folderIdsRef.current = next;
+    // A refusal is shown by the mutation; the list goes back to what the server still holds.
+    return setTaskFolders.mutateAsync({ id: task.id, folderIds: next }).then(
+      () => undefined,
+      () => {
+        folderIdsRef.current = before;
+      },
+    );
+  };
+  const [folderUploads, setFolderUploads] = useState<FolderUpload[]>([]);
+  const folderSeq = useRef(0);
+  const uploadFolders = (list: DiskFolder[]) => {
+    if (!canWrite) return;
+    for (const folder of list) {
+      folderSeq.current += 1;
+      const key = `folder-up-${folderSeq.current}`;
+      const setProgress = (p: number) =>
+        setFolderUploads((all) =>
+          all.map((u) => (u.key === key ? { ...u, progress: Math.round(p * 100) } : u)),
+        );
+      setFolderUploads((all) => [...all, { key, name: folder.name, progress: 0 }]);
+      void uploadDiskFolder(folder, 0, setProgress)
+        .then(async ({ id, failed }) => {
+          if (failed) showMessage(`${folder.name}: ${failed} not uploaded`, 'error');
+          await invalidateLibrary(qc);
+          await writeFolders([...folderIdsRef.current.filter((f) => f !== id), id]);
+        })
+        .catch(() => showMessage(`${folder.name}: not uploaded`, 'error'))
+        .finally(() => setFolderUploads((all) => all.filter((u) => u.key !== key)));
+    }
+  };
+
   const attachmentIntake = useTaskAttachmentIntake({
     enabled: canWrite,
     onMedia: async (id) => {
@@ -294,6 +346,7 @@ export function TaskDetail() {
       if (!taskRef.current) return;
       if (!(await attachFileRef.current(id))) throw new Error('not attached');
     },
+    onFolders: uploadFolders,
   });
 
   /**
@@ -379,7 +432,7 @@ export function TaskDetail() {
   // не отменяет «сначала то, потом это» (довод — в `utils/relations.ts`).
   const blockers = openBlockers(task.relations);
   const archiveBusy = archiveTask.isPending || unarchiveTask.isPending;
-  const attachmentCount = media.length + task.files.length;
+  const attachmentCount = media.length + task.files.length + task.folders.length;
 
   /** Пока летит инлайн-запись, «+ file» ждёт: `isPending` из кэша записей. */
   const editLocked = inlinePatch.isPending;
@@ -392,10 +445,6 @@ export function TaskDetail() {
 
   const openLibrary = () => {
     if (!editLocked) setLibraryOpen(true);
-  };
-
-  const openFilePicker = () => {
-    if (!editLocked) fileTrigger.current?.click();
   };
 
   const overdue = due.state === 'overdue';
@@ -904,9 +953,10 @@ export function TaskDetail() {
               taskId={task.id}
               media={media}
               files={task.files}
+              folders={task.folders}
+              uploadingFolders={folderUploads}
               annotations={annotations}
               onOpenMedia={attachments.openIndex}
-              onAdd={canWrite ? openFilePicker : undefined}
               onAddMedia={canWrite ? openLibrary : undefined}
               addDisabled={editLocked}
               onRemoveMedia={
@@ -927,6 +977,11 @@ export function TaskDetail() {
                         { fileIds: t.fileIds.filter((f) => f !== id) },
                         { fileIds: t.fileIds },
                       )
+                  : undefined
+              }
+              onRemoveFolder={
+                canWrite
+                  ? (id) => void writeFolders(folderIdsRef.current.filter((f) => f !== id))
                   : undefined
               }
             />
@@ -961,6 +1016,9 @@ export function TaskDetail() {
         <FilePicker
           selected={t.fileIds}
           mediaIds={t.mediaIds ?? []}
+          folderIds={folderIdsRef.current}
+          onDoneFolders={(ids) => void writeFolders(ids)}
+          onDiskFolders={uploadFolders}
           onClose={() => setLibraryOpen(false)}
           onDone={(ids) => {
             pickedFileIds.current = ids;
@@ -985,20 +1043,6 @@ export function TaskDetail() {
               seen.mediaIds = seenMedia;
             }
             if (Object.keys(patch).length) patchInline(patch, seen);
-          }}
-        />
-      )}
-
-      {canWrite && (
-        <input
-          ref={fileTrigger}
-          type='file'
-          multiple
-          hidden
-          onChange={(event: ChangeEvent<HTMLInputElement>) => {
-            const files = Array.from(event.target.files ?? []);
-            event.target.value = '';
-            attachmentIntake.openFiles(files);
           }}
         />
       )}

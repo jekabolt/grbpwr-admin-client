@@ -1,11 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import type { LibraryFile } from 'api/proto-http/admin';
+import type { LibraryFile, LibraryFolder } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { FileTile } from 'components/managers/files/components/file-tile';
+import { makeFilter } from 'components/managers/library/api/types';
+import { FolderTile } from 'components/managers/library/browser/folders';
+import { useLibraryFolders } from 'components/managers/library/hooks/useLibraryFolders';
 import { ROUTES, SECTION } from 'constants/routes';
 import { notify } from 'lib/stores/store';
 import { useCallback, useRef, useState } from 'react';
-import { AddDoor, Button, Close, Media, Text, Tiles } from 'ui';
+import { AddDoor, Button, Close, Media, Progress, Text, Tile, Tiles } from 'ui';
 import type { TaskMedia, TaskMediaAnnotations } from '../api/types';
 import { annotationsOf, NotesMark } from '../components/task-media-viewer';
 import { tasksKeys } from '../hooks/useTasks';
@@ -38,21 +41,31 @@ import { TaskFileViewer } from './file-view/task-file-viewer';
 /** The tile's × sits in its top-right corner, the same mark the task form puts on an attachment. */
 const REMOVE = 'absolute right-1 top-1 z-20 bg-textColor text-bgColor hover:no-underline';
 
+/** A folder from the computer on its way into the library: its tile shows the rail. */
+export type FolderUpload = { key: string; name: string; progress: number };
+
+const WHOLE_LIBRARY = makeFilter();
+
 export function AttachmentTiles({
   taskId,
   media,
   files,
+  folders = [],
+  uploadingFolders = [],
   annotations,
   onOpenMedia,
-  onAdd,
   onAddMedia,
   addDisabled,
   onRemoveMedia,
   onRemoveFile,
+  onRemoveFolder,
 }: {
   taskId: number;
   media: TaskMedia[];
   files: LibraryFile[];
+  /** Library folders attached as live links: the tile opens the folder in the library. */
+  folders?: LibraryFolder[];
+  uploadingFolders?: FolderUpload[];
   /**
    * Указания на снимках. Плитка их только СЧИТАЕТ — рисуют в модалке правки, где есть явная
    * кнопка сохранения.
@@ -66,19 +79,31 @@ export function AttachmentTiles({
    * которой считает `useTaskMediaViewer`.
    */
   onOpenMedia: (index: number) => void;
-  /** «+ add file» — последняя плитка ряда; без пропа двери нет (нет права записи). */
-  onAdd?: () => void;
-  /** «+ library» открывает окно библиотеки; «+ add file» берёт файл с устройства. */
+  /**
+   * «library» — the one door of the row (no prop, no door: no write right). The window picks
+   * files, pictures and folders, and uploads from the computer; drops and paste work without it.
+   */
   onAddMedia?: () => void;
   addDisabled?: boolean;
   /** × on a media tile: takes it off the task by its position. No prop — no cross (no write right). */
   onRemoveMedia?: (index: number) => void;
   /** × on a file tile: takes the file off the task; the file stays in the library. */
   onRemoveFile?: (id: number) => void;
+  /** × on a folder tile: takes the link off; the folder stays in the library. */
+  onRemoveFolder?: (id: number) => void;
 }) {
   const qc = useQueryClient();
   const { canRead } = usePermissions();
   const mayOpenLibrary = canRead(SECTION.files);
+  // Counts and the collage come from the library's own folder list (GetTask resolves names only).
+  // Without files:read the list is refused, and the tile falls back to the bare name.
+  const libraryFolders = useLibraryFolders(WHOLE_LIBRARY, {
+    enabled: mayOpenLibrary && folders.length > 0,
+  });
+  const openFolder = (id: number) => {
+    if (mayOpenLibrary)
+      window.open(`${ROUTES.files}?folder=${id}`, '_blank', 'noopener,noreferrer');
+  };
 
   // ПРОТУХШАЯ ПОДПИСЬ — НЕ ПОЛОМКА. Превью файла библиотеки приезжает подписанной ссылкой на
   // 6–12 часов, а вкладку с задачей держат открытой дольше. Первый же сорвавшийся `<img>`
@@ -253,6 +278,47 @@ export function AttachmentTiles({
           </div>
         ))}
 
+        {folders.map((f) => {
+          const id = f.id ?? 0;
+          const node = libraryFolders.byId.get(id);
+          return (
+            <div key={`d-${id}`} className='relative h-full min-w-0'>
+              {node ? (
+                <FolderTile node={node} filter={WHOLE_LIBRARY} onOpen={() => openFolder(id)} />
+              ) : (
+                <Tile
+                  media={<span className='block aspect-square w-full bg-pageBg' />}
+                  name={f.name ?? 'folder'}
+                  onClick={mayOpenLibrary ? () => openFolder(id) : undefined}
+                  lowercase
+                />
+              )}
+              {onRemoveFolder && id > 0 && (
+                <Close
+                  size='sm'
+                  aria-label={`remove ${f.name ?? 'folder'}`}
+                  disabled={addDisabled}
+                  onClick={() => onRemoveFolder(id)}
+                  className={REMOVE}
+                />
+              )}
+            </div>
+          );
+        })}
+
+        {uploadingFolders.map((u) => (
+          <Tile
+            key={u.key}
+            media={
+              <span className='flex aspect-square w-full items-end bg-pageBg p-2'>
+                <Progress value={u.progress} />
+              </span>
+            }
+            name={u.name}
+            lowercase
+          />
+        ))}
+
         {onAddMedia && (
           <AddDoor
             shape='tile'
@@ -261,16 +327,6 @@ export function AttachmentTiles({
             onClick={onAddMedia}
           >
             library
-          </AddDoor>
-        )}
-        {onAdd && (
-          <AddDoor
-            shape='tile'
-            className='aspect-square w-full'
-            disabled={addDisabled}
-            onClick={onAdd}
-          >
-            add file
           </AddDoor>
         )}
       </Tiles>

@@ -5749,6 +5749,9 @@ export type GetTaskResponse = {
   // Detail-only status audit trail, ordered by changed_at DESC, id DESC. Kept off common.Task
   // because that message is reused in heavy lists and durable snapshots.
   statusHistory: common_TaskStatusChange[] | undefined;
+  // Attached library folders, in common.Task.folder_ids order. A folder deleted meanwhile is gone
+  // from both (the link cascades).
+  folders: LibraryFolder[] | undefined;
 };
 
 // Task is a stored kanban card: its content (TaskInsert), its placement on the
@@ -5806,6 +5809,11 @@ export type common_Task = {
   // next number. Empty / 0 only for a task an older server inserted and has not numbered yet.
   ticker: string | undefined;
   boardNumber: number | undefined;
+  // Library folders attached to the card, in display order. Only the ids: the resolved folders
+  // ride on admin.GetTaskResponse.folders. READ HERE, WRITTEN ONLY BY SetTaskFolders and never
+  // inside TaskInsert: the content is saved by full replace, and a client that does not know the
+  // field would wipe the folders with every save (the same reason as parent_task_id).
+  folderIds: number[] | undefined;
 };
 
 // TaskChecklistItem is one row of a task's checklist — a lightweight subtask with
@@ -6002,6 +6010,33 @@ export type common_TaskStatusChange = {
   changedBy: string | undefined;
   changedAt: wellKnownTimestamp | undefined;
   approximate: boolean | undefined;
+};
+
+export type LibraryFolder = {
+  id: number | undefined;
+  parentId: number | undefined;
+  name: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  itemCount: number | undefined;
+  childCount: number | undefined;
+  // color is the folder's mark: "" (none) | red | orange | yellow | green | blue | purple | grey.
+  color: string | undefined;
+  topicIds: number[] | undefined;
+  // matches: the folder itself passes the request filter's topic_ids / project_topic_id / search
+  // (its own topics or name), whatever its item_count; false when the filter has none of these.
+  matches: boolean | undefined;
+  // system_role marks a folder the server keeps for tech card files; "" = an ordinary user folder.
+  // One of: collection | item | dxf | moodboard | prototyping | fittings | fitting | other.
+  // While its tech card exists (a collection folder: while any card of that collection exists) a
+  // system folder cannot be renamed or deleted (FailedPrecondition `folder_system`); moving it,
+  // colour, topics and putting files into it all work. The server finds its folders by role and
+  // card, never by name, so a moved one is not created twice. When the card is deleted its folders
+  // become ordinary folders (system_role "", tech_card_id 0).
+  systemRole: string | undefined;
+  // tech_card_id is the card a system folder belongs to; 0 = none (user folders, collection folders).
+  techCardId: number | undefined;
+  // access_level is team | link (see SetLibraryFolderAccess).
+  accessLevel: string | undefined;
 };
 
 // FileRole is one entry of the closed role vocabulary OF ONE PROJECT.
@@ -6789,33 +6824,6 @@ export type SharedLibraryFolder = {
   fileCount: number | undefined;
 };
 
-export type LibraryFolder = {
-  id: number | undefined;
-  parentId: number | undefined;
-  name: string | undefined;
-  createdAt: wellKnownTimestamp | undefined;
-  itemCount: number | undefined;
-  childCount: number | undefined;
-  // color is the folder's mark: "" (none) | red | orange | yellow | green | blue | purple | grey.
-  color: string | undefined;
-  topicIds: number[] | undefined;
-  // matches: the folder itself passes the request filter's topic_ids / project_topic_id / search
-  // (its own topics or name), whatever its item_count; false when the filter has none of these.
-  matches: boolean | undefined;
-  // system_role marks a folder the server keeps for tech card files; "" = an ordinary user folder.
-  // One of: collection | item | dxf | moodboard | prototyping | fittings | fitting | other.
-  // While its tech card exists (a collection folder: while any card of that collection exists) a
-  // system folder cannot be renamed or deleted (FailedPrecondition `folder_system`); moving it,
-  // colour, topics and putting files into it all work. The server finds its folders by role and
-  // card, never by name, so a moved one is not created twice. When the card is deleted its folders
-  // become ordinary folders (system_role "", tech_card_id 0).
-  systemRole: string | undefined;
-  // tech_card_id is the card a system folder belongs to; 0 = none (user folders, collection folders).
-  techCardId: number | undefined;
-  // access_level is team | link (see SetLibraryFolderAccess).
-  accessLevel: string | undefined;
-};
-
 export type CreateLibraryNoteRequest = {
   // file_name without the extension is fine — the server appends `.md`, and
   // appending it twice is not a thing that happens.
@@ -7221,6 +7229,14 @@ export type SetTaskParentRequest = {
 };
 
 export type SetTaskParentResponse = {
+};
+
+export type SetTaskFoldersRequest = {
+  id: number | undefined;
+  folderIds: number[] | undefined;
+};
+
+export type SetTaskFoldersResponse = {
 };
 
 export type AddTaskLinkRequest = {
@@ -22190,6 +22206,10 @@ export interface AdminService {
   // placement меняется отдельным MoveTask.
   // Циклы запрещены: подъём по цепочке родителей идёт внутри пишущей SERIALIZABLE-транзакции.
   SetTaskParent(request: SetTaskParentRequest): Promise<SetTaskParentResponse>;
+  // SetTaskFolders replaces the library folders attached to a task (a folder is a live link: the
+  // card shows what the folder holds now). A separate RPC, not a TaskInsert field, for the same
+  // reason as SetTaskParent: UpdateTask replaces the content wholesale and must not wipe folders.
+  SetTaskFolders(request: SetTaskFoldersRequest): Promise<SetTaskFoldersResponse>;
   // AddTaskLink связывает две задачи. ИДЕМПОТЕНТНО: существующая связь — no-op, а не 1062.
   // kind задаётся С ТОЧКИ ЗРЕНИЯ task_id; BLOCKED_BY хранится перевёрнутым blocks, поэтому пара
   // никогда не может полусуществовать. Прямая пара A⇄B по blocks отвергается (она ошибка всегда);
@@ -27305,6 +27325,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "SetTaskParent",
       }) as Promise<SetTaskParentResponse>;
+    },
+    SetTaskFolders(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task/folders`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetTaskFolders",
+      }) as Promise<SetTaskFoldersResponse>;
     },
     AddTaskLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/task/link/add`; // eslint-disable-line quotes

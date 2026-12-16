@@ -29,7 +29,7 @@ export type PendingUpload = {
 /** How long a just-uploaded tile keeps its tick. */
 const FRESH_MS = 4000;
 
-type Outcome = { ok: true; ref: LibraryRef } | { ok: false; reason: string };
+export type Outcome = { ok: true; ref: LibraryRef } | { ok: false; reason: string };
 
 function rowFailure(row: QueueRow): string {
   if (row.status === 'big') return 'too big';
@@ -80,6 +80,15 @@ async function uploadMedia(file: File): Promise<Outcome> {
     const status = (e as { status?: number } | null)?.status;
     return { ok: false, reason: status === 413 ? 'too big' : 'upload failed' };
   }
+}
+
+/** One file through the door `as` picks for it (media or the files queue), for callers outside the hook. */
+export function uploadOne(
+  file: File,
+  as: UploadAs,
+  onProgress: (p: number) => void = () => {},
+): Promise<Outcome> {
+  return engineOf(file, as) === 'media' ? uploadMedia(file) : queueFile(file, onProgress);
 }
 
 /**

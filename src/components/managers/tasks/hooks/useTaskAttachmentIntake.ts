@@ -17,6 +17,7 @@ import {
   type HTMLAttributes,
 } from 'react';
 import { rememberMedia } from '../api/tasksService';
+import { splitDrop, type DiskFolder } from 'components/managers/library/upload/folder-upload';
 
 type AttachId = (id: number) => Promise<void> | void;
 
@@ -29,6 +30,8 @@ type IntakeOptions = {
   enabled: boolean;
   onMedia: AttachId;
   onFile: AttachId;
+  /** Dropped folders with their whole tree; without it a dropped folder is skipped. */
+  onFolders?: (folders: DiskFolder[]) => void;
 };
 
 type UploadOutcome =
@@ -137,7 +140,7 @@ export async function uploadLibraryFile(file: File): Promise<number> {
  * the same source is queued in the private file library with no topics. Every item is processed
  * independently, so one refusal never stops the rest of a drop.
  */
-export function useTaskAttachmentIntake({ enabled, onMedia, onFile }: IntakeOptions) {
+export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }: IntakeOptions) {
   const queryClient = useQueryClient();
   const { canWrite } = usePermissions();
   const mayUploadFiles = canWrite(SECTION.files);
@@ -156,8 +159,8 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile }: IntakeOpti
   const waits = useRef<Set<AbortController>>(new Set());
   // Bumped when the intake is switched off: a form reopened mid-upload must not get the old file.
   const session = useRef(0);
-  const live = useRef({ enabled, mayUploadFiles, onMedia, onFile });
-  live.current = { enabled, mayUploadFiles, onMedia, onFile };
+  const live = useRef({ enabled, mayUploadFiles, onMedia, onFile, onFolders });
+  live.current = { enabled, mayUploadFiles, onMedia, onFile, onFolders };
 
   useEffect(() => {
     mounted.current = true;
@@ -333,6 +336,15 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile }: IntakeOpti
         event.preventDefault();
         event.stopPropagation();
         resetDrag();
+        const takeFolders = live.current.onFolders;
+        if (takeFolders) {
+          const split = splitDrop(event.dataTransfer);
+          if (split.files.length) openFiles(split.files);
+          if (split.folderCount) {
+            void split.folders.then(takeFolders, () => showMessage('folder not read', 'error'));
+          }
+          return;
+        }
         const dropped = filesFromDrop(event.dataTransfer);
         dropped.folders.forEach((name) => showMessage(`${name}: folder skipped`, 'error'));
         openFiles(dropped.files);

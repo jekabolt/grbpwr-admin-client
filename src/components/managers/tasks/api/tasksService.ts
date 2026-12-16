@@ -111,6 +111,8 @@ export interface TasksService {
   deleteComment(id: number): Promise<void>;
   /** Родитель карточки; 0 = вернуть на верхний уровень. Идемпотентно. */
   setTaskParent(id: number, parentTaskId: number): Promise<void>;
+  /** The card's library folders, the whole list in order; [] detaches all. */
+  setTaskFolders(id: number, folderIds: number[]): Promise<void>;
   /** Связать две карточки. ИДЕМПОТЕНТНО: существующая связь — no-op, а не 1062. */
   addRelation(taskId: number, otherTaskId: number, kind: TaskRelationKind): Promise<void>;
   /** Снять связь — с любой из двух сторон. Идемпотентно: снять несуществующую = no-op. */
@@ -314,6 +316,7 @@ export function mapTask(t: common_Task): Task {
     media,
     // Resolved only by GetTask; a list row knows the ids and nothing else.
     files: [],
+    folders: [],
     statusHistory: [],
     checklist: (t.checklist ?? []).map(mapChecklistItem).sort((a, b) => a.position - b.position),
     createdBy: t.createdBy ?? '',
@@ -479,6 +482,7 @@ export const tasksService: TasksService = {
             // в разделе «файлы», и ей нужны тема, загрузивший и тип содержимого, а не три
             // ссылки. Подписанные ссылки внутри живут ровно столько, сколько этот ответ.
             files: r.files ?? [],
+            folders: r.folders ?? [],
             statusHistory: (r.statusHistory ?? []).map((h) => ({
               fromStatus: h.fromStatus ?? 'TASK_STATUS_UNKNOWN',
               toStatus: h.toStatus ?? 'TASK_STATUS_UNKNOWN',
@@ -553,6 +557,9 @@ export const tasksService: TasksService = {
 
   setTaskParent: (id, parentTaskId) =>
     adminService.SetTaskParent({ id, parentTaskId }).then(() => undefined),
+
+  setTaskFolders: (id, folderIds) =>
+    adminService.SetTaskFolders({ id, folderIds }).then(() => undefined),
 
   addRelation: (taskId, otherTaskId, kind) =>
     adminService.AddTaskLink({ taskId, otherTaskId, kind }).then(() => undefined),

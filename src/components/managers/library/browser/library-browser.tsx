@@ -98,6 +98,7 @@ import { useLibraryFolders } from '../hooks/useLibraryFolders';
 import { useLibraryItems } from '../hooks/useLibraryItems';
 import { invalidateLibrary, useLibraryMutations } from '../hooks/useLibraryMutations';
 import { acceptsFile } from '../upload/route';
+import { foldersFromInput, splitDrop, type DiskFolder } from '../upload/folder-upload';
 import { useLibraryUpload } from '../upload/use-library-upload';
 import { DeleteDialog, DeleteFolderDialog, MoveDialog } from './dialogs';
 import { libraryKindWord, relativeFolderPath } from './all-inside';
@@ -175,6 +176,10 @@ export type LibraryBrowserProps = {
   headlineTools?: ReactNode;
   /** Page: «note» in the toolbar's + menu. */
   onNewNote?: (folderId: number) => void;
+  /** Pick: folders can be picked too (a task attaches them as live links). Controlled. */
+  pickFolders?: { selected: number[]; onChange: (ids: number[]) => void };
+  /** Pick: «+ upload folder» and dropped folders go to the host with their whole tree. */
+  onDiskFolders?: (folders: DiskFolder[]) => void;
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -269,6 +274,8 @@ export function LibraryBrowser({
   targetRatios,
   onFilesPicked,
   pasteSelects = false,
+  pickFolders,
+  onDiskFolders,
   initialFilter,
   filterInUrl = false,
   scrollEl,
@@ -581,12 +588,20 @@ export function LibraryBrowser({
           e.preventDefault();
           setDropCount(0);
           if (draggingRef.current) return;
+          if (onDiskFolders) {
+            const split = splitDrop(e.dataTransfer);
+            intake(split.files);
+            if (split.folderCount)
+              void split.folders.then(onDiskFolders, () => showMessage('folder not read', 'error'));
+            return;
+          }
           const { files, folders: dirs } = droppedFiles(e.dataTransfer);
           intake(files, dirs);
         },
       }
     : {};
   const openPicker = () => pickerRef.current?.click();
+  const folderPickerRef = useRef<HTMLInputElement>(null);
 
   // ---- infinite scroll ----
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
@@ -1390,7 +1405,11 @@ export function LibraryBrowser({
       filter,
       scrollRoot: page ? null : scrollEl,
       onOpen: () => (page ? selectOrOpen(key, () => go(n.id)) : go(n.id)),
-      selected: page ? selectedFolders.includes(n.id) : undefined,
+      selected: page
+        ? selectedFolders.includes(n.id)
+        : pickFolders
+          ? pickFolders.selected.includes(n.id)
+          : undefined,
       selectionKey: page ? key : undefined,
       drop: canDrag
         ? { accepts: () => accepts(n.id), onDrop: () => void dropInto(n.id) }
@@ -1481,6 +1500,26 @@ export function LibraryBrowser({
       <Text size='micro' variant='label' component='span' className='ml-auto tabular-nums'>
         {countLabel}
       </Text>
+      {pickFolders && typeof loc === 'number' && loc > 0 && (
+        <Button
+          variant='underline'
+          size='xs'
+          aria-pressed={pickFolders.selected.includes(loc)}
+          onClick={() => {
+            const on = pickFolders.selected.includes(loc);
+            pickFolders.onChange(
+              on ? pickFolders.selected.filter((id) => id !== loc) : [...pickFolders.selected, loc],
+            );
+          }}
+        >
+          {pickFolders.selected.includes(loc) ? '✓ attach folder' : 'attach folder'}
+        </Button>
+      )}
+      {onDiskFolders && (
+        <Button variant='underline' size='xs' onClick={() => folderPickerRef.current?.click()}>
+          + upload folder
+        </Button>
+      )}
     </div>
   );
 
@@ -1919,6 +1958,21 @@ export function LibraryBrowser({
           intake(files);
         }}
       />
+      {onDiskFolders && (
+        <input
+          ref={folderPickerRef}
+          type='file'
+          hidden
+          aria-hidden
+          tabIndex={-1}
+          {...{ webkitdirectory: '', directory: '' }}
+          onChange={(e: ChangeEvent<HTMLInputElement>) => {
+            const picked = foldersFromInput(Array.from(e.target.files ?? []));
+            e.target.value = '';
+            if (picked.length) onDiskFolders(picked);
+          }}
+        />
+      )}
       {phone ? phoneLayout : desktopLayout}
       {scroller && sort === 'new' && view !== 'list' && (
         <DateScrubber
