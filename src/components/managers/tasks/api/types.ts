@@ -260,6 +260,14 @@ export interface Task {
   subtaskDone: number;
 }
 
+/** Один заход правки описания (сервер склеивает правки одного автора в пределах 10 минут). */
+export interface TaskDescriptionVersion {
+  id: number;
+  author: string;
+  description: string;
+  at: string;
+}
+
 export interface TaskComment {
   id: number;
   taskId: number;

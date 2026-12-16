@@ -28,6 +28,7 @@ import {
   TaskBoardEntry,
   TaskChecklistItem,
   TaskComment,
+  TaskDescriptionVersion,
   TaskInsert,
   TaskMedia,
   TaskMediaAnnotations,
@@ -109,6 +110,7 @@ export interface TasksService {
   unarchiveTask(id: number): Promise<void>;
   addComment(taskId: number, body: string): Promise<{ id: number }>;
   listComments(taskId: number): Promise<TaskComment[]>;
+  listDescriptionVersions(taskId: number): Promise<TaskDescriptionVersion[]>;
   /** Удаление СВОЕЙ реплики. Право проверяет сервер; клиент лишь не рисует органа там, где заведомо нельзя. */
   deleteComment(id: number): Promise<void>;
   /** Родитель карточки; 0 = вернуть на верхний уровень. Идемпотентно. */
@@ -549,6 +551,17 @@ export const tasksService: TasksService = {
 
   listComments: (taskId) =>
     adminService.ListTaskComments({ taskId }).then((r) => (r.comments ?? []).map(mapComment)),
+
+  listDescriptionVersions: (taskId) =>
+    adminService.ListTaskDescriptionVersions({ taskId }).then((r) =>
+      (r.versions ?? []).map((v) => ({
+        id: v.id ?? 0,
+        author: v.author ?? '',
+        description: v.description ?? '',
+        // Время захода — его последнее сохранение: один автор подряд правит одну версию.
+        at: v.updatedAt ?? v.createdAt ?? '',
+      })),
+    ),
 
   addChecklistItem: (taskId, content) =>
     adminService.AddTaskChecklistItem({ taskId, content }).then((r) => ({ id: r.id ?? 0 })),

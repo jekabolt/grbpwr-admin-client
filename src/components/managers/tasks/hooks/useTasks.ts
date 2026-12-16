@@ -32,6 +32,8 @@ export const tasksKeys = {
   fileContent: (taskId: number, fileId: number) =>
     [...tasksKeys.all, 'file-content', taskId, fileId] as const,
   comments: (taskId: number) => [...tasksKeys.all, 'comments', taskId] as const,
+  descriptionVersions: (taskId: number) =>
+    [...tasksKeys.all, 'description-versions', taskId] as const,
   // Under `all`, so every task write that invalidates `all` refreshes the rail counts too.
   boards: () => [...tasksKeys.all, 'boards'] as const,
   // Not under 'list': its answer carries `closed[]`, and list writers assume the board shape.
@@ -209,6 +211,15 @@ export function useTaskComments(taskId: number | null) {
     queryFn: () => tasksService.listComments(taskId as number),
     enabled: taskId != null,
     staleTime: 15_000,
+  });
+}
+
+export function useTaskDescriptionVersions(taskId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: tasksKeys.descriptionVersions(taskId),
+    queryFn: () => tasksService.listDescriptionVersions(taskId),
+    enabled,
+    staleTime: 0,
   });
 }
 

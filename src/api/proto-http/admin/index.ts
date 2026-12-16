@@ -7188,6 +7188,36 @@ export type common_TaskComment = {
   authorId: number | undefined;
 };
 
+// TaskDescriptionVersion is one edit session of a task description: autosaves of the same author
+// within 10 minutes of the previous save update the same version. The author pair is the one
+// TaskComment carries.
+export type TaskDescriptionVersion = {
+  id: number | undefined;
+  taskId: number | undefined;
+  description: string | undefined;
+  author: string | undefined;
+  authorId: number | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  updatedAt: wellKnownTimestamp | undefined;
+};
+
+export type ListTaskDescriptionVersionsRequest = {
+  taskId: number | undefined;
+};
+
+export type ListTaskDescriptionVersionsResponse = {
+  versions: TaskDescriptionVersion[] | undefined;
+};
+
+export type GetTaskDescriptionVersionRequest = {
+  taskId: number | undefined;
+  versionId: number | undefined;
+};
+
+export type GetTaskDescriptionVersionResponse = {
+  version: TaskDescriptionVersion | undefined;
+};
+
 export type ArchiveTaskRequest = {
   id: number | undefined;
 };
@@ -22172,6 +22202,13 @@ export interface AdminService {
   AddTaskComment(request: AddTaskCommentRequest): Promise<AddTaskCommentResponse>;
   // ListTaskComments returns a task's comments, oldest first.
   ListTaskComments(request: ListTaskCommentsRequest): Promise<ListTaskCommentsResponse>;
+  // ListTaskDescriptionVersions returns a task's description history, newest first, with full texts
+  // (the client diffs locally). One version = one edit session of one author. rd(tasks).
+  ListTaskDescriptionVersions(request: ListTaskDescriptionVersionsRequest): Promise<ListTaskDescriptionVersionsResponse>;
+  // GetTaskDescriptionVersion returns one description version of a task; NotFound when the version
+  // does not belong to the task. Restore has no rpc: the client saves the old text with UpdateTask,
+  // which records a new version. rd(tasks).
+  GetTaskDescriptionVersion(request: GetTaskDescriptionVersionRequest): Promise<GetTaskDescriptionVersionResponse>;
   // ListTasks lists tasks with optional board/status/assignee filters. Declared
   // last (see route-ordering note above) so GET /task/list is not shadowed by
   // GET /task/{id}.
@@ -27055,6 +27092,49 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "ListTaskComments",
       }) as Promise<ListTaskCommentsResponse>;
+    },
+    ListTaskDescriptionVersions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.taskId) {
+        throw new Error("missing required field request.task_id");
+      }
+      const path = `api/admin/task/${request.taskId}/description/versions`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListTaskDescriptionVersions",
+      }) as Promise<ListTaskDescriptionVersionsResponse>;
+    },
+    GetTaskDescriptionVersion(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.taskId) {
+        throw new Error("missing required field request.task_id");
+      }
+      if (!request.versionId) {
+        throw new Error("missing required field request.version_id");
+      }
+      const path = `api/admin/task/${request.taskId}/description/versions/${request.versionId}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetTaskDescriptionVersion",
+      }) as Promise<GetTaskDescriptionVersionResponse>;
     },
     ListTasks(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/task/list`; // eslint-disable-line quotes

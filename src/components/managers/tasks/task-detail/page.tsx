@@ -62,6 +62,7 @@ import {
 } from './inline-fields';
 import { AssigneesPicker } from '../components/assignees-picker';
 import { TaskDescriptionView } from '../components/task-description';
+import { DescriptionHistory } from './description-history';
 import { ParentPicker, TaskRelations } from '../components/task-relations';
 import { openBlockers } from '../utils/relations';
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
@@ -181,6 +182,9 @@ export function TaskDetail() {
 
   const [deleting, setDeleting] = useState(false);
   const [editingDescription, setEditingDescription] = useState(false);
+  const [descriptionMode, setDescriptionMode] = useState<'text' | 'history'>('text');
+  // Другая задача открывается в тексте, а не в истории предыдущей.
+  useEffect(() => setDescriptionMode('text'), [numId]);
   const [restoredDraft, setRestoredDraft] = useState<string | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -849,18 +853,50 @@ export function TaskDetail() {
           title='description'
           className='min-w-0'
           action={
-            canWrite &&
             !editingDescription && (
-              <Button
-                type='button'
-                variant='underline'
-                size='xs'
-                className='min-h-11 sm:min-h-0'
-                aria-label='edit description'
-                onClick={() => setEditingDescription(true)}
-              >
-                {t.description ? 'edit' : '+ add'}
-              </Button>
+              <span className='flex items-center gap-3'>
+                {/* РЕЖИМЫ ОПИСАНИЯ (вариант 3 макета истории): text | history | edit. Текущий
+                    режим — без подчёркивания, как выбранная ссылка. */}
+                {t.description || descriptionMode === 'history' ? (
+                  <>
+                    <Button
+                      type='button'
+                      variant={descriptionMode === 'text' ? 'default' : 'underline'}
+                      size='xs'
+                      className='min-h-11 sm:min-h-0'
+                      aria-pressed={descriptionMode === 'text'}
+                      onClick={() => setDescriptionMode('text')}
+                    >
+                      text
+                    </Button>
+                    <Button
+                      type='button'
+                      variant={descriptionMode === 'history' ? 'default' : 'underline'}
+                      size='xs'
+                      className='min-h-11 sm:min-h-0'
+                      aria-pressed={descriptionMode === 'history'}
+                      onClick={() => setDescriptionMode('history')}
+                    >
+                      history
+                    </Button>
+                  </>
+                ) : null}
+                {canWrite && (
+                  <Button
+                    type='button'
+                    variant='underline'
+                    size='xs'
+                    className='min-h-11 sm:min-h-0'
+                    aria-label='edit description'
+                    onClick={() => {
+                      setDescriptionMode('text');
+                      setEditingDescription(true);
+                    }}
+                  >
+                    {t.description ? 'edit' : '+ add'}
+                  </Button>
+                )}
+              </span>
             )
           }
         >
@@ -878,6 +914,16 @@ export function TaskDetail() {
               onClose={() => {
                 setRestoredDraft(undefined);
                 setEditingDescription(false);
+              }}
+            />
+          ) : descriptionMode === 'history' ? (
+            <DescriptionHistory
+              taskId={task.id}
+              canWrite={canWrite}
+              onRestore={async (text) => {
+                const ok = await saveDescription(task.id, text, t.description ?? '');
+                if (ok) setDescriptionMode('text');
+                return !!ok;
               }}
             />
           ) : (
