@@ -2,7 +2,8 @@
 // CLO3D does»): every piece of one size laid out side by side, the way a CLO3D 2D window shows a
 // pattern — a calm fill, a readable outline, the grainline and the marks, the piece's name and the
 // size it is drawn in. The operator switches the size with the chips over it; a click on a piece
-// opens that piece in the step's own view. An open size has no outline: its printed lines are drawn
+// opens that piece in the step's own view. Every other size of the piece is drawn at once, thin and
+// grey, nested around the chosen one: the grading is read without switching. An open size has no outline: its printed lines are drawn
 // in red with the gap left visible, and it is laid out by those lines.
 //
 // The layout is the pattern's own orientation (no rotation: the grainline stays where it was
@@ -168,13 +169,8 @@ export function FlatBoard({
               onClick={onPick ? () => onPick(piece.key) : undefined}
             >
               {closed ? (
-                <polygon
-                  points={ptsAttr(s!.outer!)}
-                  fill={on ? SHEET_INK.pick : SHEET_INK.fill}
-                  stroke={SHEET_INK.ink}
-                  strokeWidth={unit * 1.4}
-                  strokeLinejoin='round'
-                />
+                // the fill alone: the other sizes nest over it, the outline goes on top of them
+                <polygon points={ptsAttr(s!.outer!)} fill={on ? SHEET_INK.pick : SHEET_INK.fill} />
               ) : (
                 // nothing to fill: the hit area is the piece's slot
                 <rect
@@ -183,6 +179,45 @@ export function FlatBoard({
                   width={box.x1 - box.x0}
                   height={box.y1 - box.y0}
                   fill={on ? SHEET_INK.fill : 'transparent'}
+                />
+              )}
+              {/* every other size of the piece at once, thin: the grading nest */}
+              <g fill='none' pointerEvents='none' data-testid='flat-board-nest'>
+                {piece.sizes
+                  .filter((t) => t !== size)
+                  .map((t) => {
+                    const o = piece.shape(t);
+                    if (o?.outer && o.outer.length >= 3)
+                      return (
+                        <polygon
+                          key={t}
+                          points={ptsAttr(o.outer)}
+                          stroke={SHEET_INK.source}
+                          strokeWidth={unit * 0.8}
+                          strokeLinejoin='round'
+                        />
+                      );
+                    const ls = (o?.lines ?? []).filter((l) => l.length > 0);
+                    return ls.length ? (
+                      <path
+                        key={t}
+                        d={ls.map((l) => 'M' + ptsAttr(l) + (l.length === 1 ? 'h0' : '')).join('')}
+                        stroke={SHEET_INK.red}
+                        strokeOpacity={0.45}
+                        strokeWidth={unit * 0.8}
+                        strokeLinecap='round'
+                      />
+                    ) : null;
+                  })}
+              </g>
+              {closed && (
+                <polygon
+                  points={ptsAttr(s!.outer!)}
+                  fill='none'
+                  stroke={SHEET_INK.ink}
+                  strokeWidth={unit * 1.4}
+                  strokeLinejoin='round'
+                  pointerEvents='none'
                 />
               )}
               {!closed && s?.lines && s.lines.length > 0 && (
