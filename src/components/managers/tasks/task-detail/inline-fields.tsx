@@ -221,14 +221,19 @@ const SAVE_WORD: Record<SaveState, string> = {
  * бы разное в двух местах одного экрана.
  *
  * СОХРАНЯЕТСЯ САМО (задача доски «автосейв дескрипшна»): через секунду тишины, при закрытии
- * редактора, при уходе со страницы и при скрытии вкладки. Кнопки «save» больше нет — есть
- * «done», которое дописывает хвост и закрывает. Esc делает то же: отменять уже нечего, набранное
- * к этому моменту на сервере.
+ * редактора, при уходе со страницы и при скрытии вкладки. Кнопок нет (владелец 16.12: «не должно
+ * быть done… когда кликаешь в другую зону оно просто выходит из эдит мода»): клик вне редактора,
+ * Esc или ⌘Enter дописывают хвост и закрывают. Клик в окне, выпадашке или меню, открытых из
+ * редактора (они в портале, вне его коробки), наружным не считается.
  *
  * Конфликт-проверка прежняя: каждая запись несёт «увиденное» (`baseRef`), и после удачной записи
  * увиденным становится записанное. Поле во время записи НЕ замораживается — иначе каждая пауза
  * в наборе выбивала бы фокус.
  */
+const PORTAL_UI =
+  '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[data-radix-popper-content-wrapper]';
+const OPEN_MODAL = '[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]';
+
 export function InlineDescription({
   taskId,
   value,
@@ -327,48 +332,53 @@ export function InlineDescription({
     };
   }, [flush]);
 
-  const close = async () => {
-    if (await flush()) onClose();
-  };
+  const closingRef = useRef(false);
+  const close = useCallback(async () => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    const ok = await flush();
+    closingRef.current = false;
+    if (ok) onClose();
+  }, [flush, onClose]);
+
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (!target || !target.isConnected || boxRef.current?.contains(target)) return;
+      // Окна, выпадашки и меню живут в портале: клик в них (и по их подложке) — ещё правка.
+      if (target.closest(PORTAL_UI) || document.querySelector(OPEN_MODAL)) return;
+      void close();
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [close]);
 
   return (
-    <div className='flex flex-col gap-2'>
+    <div ref={boxRef} className='flex flex-col gap-2'>
       <DescriptionEditor
         ariaLabel='task description'
         autoFocus
         value={draft}
         onChange={change}
         onKeyDown={(e: KeyboardEvent) => {
-          // Голый Enter — новая строка: поле многострочное. ⌘Enter и Esc — «готово».
+          // Голый Enter — новая строка: поле многострочное. ⌘Enter и Esc — выйти из правки.
           if ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') {
             e.preventDefault();
             void close();
           }
         }}
       />
-      <div className='flex items-center gap-2'>
-        {/* `data-inline-save` — якорь для стенда: «done» и есть сохранение описания. */}
-        <Button
-          type='button'
-          variant='secondary'
-          size='sm'
-          className='min-h-11 sm:min-h-0'
-          data-inline-save='description'
-          onClick={() => void close()}
+      {state !== 'idle' && (
+        <Text
+          size='micro'
+          variant={state === 'failed' ? 'error' : 'label'}
+          component='span'
+          aria-live='polite'
         >
-          done
-        </Button>
-        {state !== 'idle' && (
-          <Text
-            size='micro'
-            variant={state === 'failed' ? 'error' : 'label'}
-            component='span'
-            aria-live='polite'
-          >
-            {SAVE_WORD[state]}
-          </Text>
-        )}
-      </div>
+          {SAVE_WORD[state]}
+        </Text>
+      )}
     </div>
   );
 }
