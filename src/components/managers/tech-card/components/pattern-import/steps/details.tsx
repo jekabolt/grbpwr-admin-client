@@ -1363,13 +1363,18 @@ export function DetailsStep({
   // (the full list was information nobody acts on; the table's state cells still jump to any row)
   // skip: the grain proposals accepted, codes in sheet order, counts and names as shown
   const busyNow = !!session.busy;
+  // a proposal on a line the sheet draws (arrowheads, a word, dashes …) is the file's own answer:
+  // taken without asking; one from the outline alone stays the operator's one-click question
+  const drawnGrain = proposals.filter((g) => g.evidence.some((e) => e !== 'geometry'));
+  const grainNow = drawnGrain.length ? drawnGrain : proposals;
   likelyGrain.current =
-    proposals.length && !busyNow
+    grainNow.length && !busyNow
       ? {
           key: 'details-blocked',
-          what: plural(proposals.length, 'grainline'),
-          answer: 'as proposed',
-          sig: proposals.map((g) => g.seed).join(','),
+          what: plural(grainNow.length, 'grainline'),
+          answer: drawnGrain.length ? 'as drawn on the sheet' : 'as proposed',
+          sure: drawnGrain.length > 0,
+          sig: grainNow.map((g) => g.seed).join(','),
           likely: () => {
             setReviewing(false);
             return rerun(
@@ -1377,7 +1382,7 @@ export function DetailsStep({
                 operatorGrain: {
                   ...inputs.operatorGrain,
                   ...Object.fromEntries(
-                    proposals.map((g) => [g.seed, { a: g.a, b: g.b, accepted: g.evidence }]),
+                    grainNow.map((g) => [g.seed, { a: g.a, b: g.b, accepted: g.evidence }]),
                   ),
                 },
               },
@@ -1392,6 +1397,9 @@ export function DetailsStep({
           key: 'details-blocked',
           what: `codes of ${plural(bulk.size, 'piece')}`,
           answer: 'in sheet order',
+          // a code is only a key: where the sheet names the piece (a repeated name, a drawn pair's
+          // hands) nothing is left to ask; a piece nothing names waits for the operator's name
+          sure: unnamed.every((b) => b.reason !== 'grammar'),
           sig: [...bulk.keys()].join(','),
           likely: () => nameAll(),
         }

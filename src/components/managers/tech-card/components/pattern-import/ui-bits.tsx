@@ -108,6 +108,13 @@ export type LikelyGuess = {
   /** Changes when the question's outputs change: one try per (guess, sig). */
   sig?: string;
   pastOffer?: boolean;
+  /**
+   * Owner 16.12: «не просить оператора нажать на кнопку, если есть уже вся нужная инфа». The
+   * answer rests on what the file itself says (a drawn grainline mark, a name the sheet gives two
+   * pieces) — the wizard applies it as soon as the step is idle, autopilot on or off, and lists it
+   * under auto with its door back. A guess from shape alone is never `sure`: it stays a question.
+   */
+  sure?: boolean;
   likely: () => Promise<unknown> | null;
   /** The answer as it turned out, read after the guess ran (a guess the step took back). */
   outcome?: () => string | undefined;
