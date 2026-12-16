@@ -234,7 +234,7 @@ it.each([true, false])(
       'SECTION',
       '2',
       'BLOCKS',
-      ...blocks.flatMap((b) => [
+      ...blocks.flatMap((b, i) => [
         '0',
         'BLOCK',
         '2',
@@ -246,11 +246,11 @@ it.each([true, false])(
         '70',
         '1',
         '10',
-        '0',
+        String(i * 2),
         '20',
         '0',
         '10',
-        '10',
+        String(10 + i * 2),
         '20',
         '0',
         '10',
@@ -291,7 +291,11 @@ it.each([true, false])(
       },
     } as unknown as ImportSessionApi;
     const html = renderToStaticMarkup(createElement(CheckStep, { api, automaticDraft }));
+    expect(html.match(/<svg\b/g)).toHaveLength(1);
     expect(html.match(/<polygon\b/g)).toHaveLength(2);
+    expect(html).toContain('All sizes');
+    expect(html).toContain('points="0,0 10,0 0,-12"');
+    expect(html).toContain('points="2,0 12,0 0,-12"');
     for (const b of blocks) expect(html).toContain('aria-label="' + b.block + '"');
     expect(html).toContain('File blocked');
     expect(html).not.toMatch(
