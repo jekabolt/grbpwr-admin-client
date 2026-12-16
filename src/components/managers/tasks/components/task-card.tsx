@@ -3,7 +3,7 @@ import { cn } from 'lib/utility';
 import { useRef, useState } from 'react';
 import { Button, Chip, ClockIcon, EmptyCell, Media, Pill, Text } from 'ui';
 import { Task, TaskPriority, TaskStatus } from '../api/types';
-import { dueMeta, PRIORITY_LABEL, STATUS_LABEL, STATUSES } from '../utils/meta';
+import { dueRelative, PRIORITY_LABEL, STATUS_LABEL, STATUSES } from '../utils/meta';
 import { openBlockers } from '../utils/relations';
 import { AvatarStack } from './avatar-stack';
 import { OptionRow, PickerSheet } from './task-form-shell';
@@ -139,7 +139,7 @@ export function TaskCardBody({
 }) {
   const t = task.task;
   // Решённая карточка не краснеет: done и архив показывают срок нейтральной датой.
-  const due = dueMeta(t.dueDate, task.status === 'TASK_STATUS_DONE' || !!task.archivedAt);
+  const due = dueRelative(t.dueDate, task.status === 'TASK_STATUS_DONE' || !!task.archivedAt);
   const cover = task.media[0];
   const coverUrl = cover?.thumbnail || cover?.fullSize;
   const isArchived = !!task.archivedAt;
@@ -204,8 +204,10 @@ export function TaskCardBody({
               <Text
                 size='micro'
                 component='span'
+                title={due.date}
                 className={cn(
                   'shrink-0 uppercase tracking-label',
+                  (due.state === 'overdue' || due.state === 'today') && 'font-bold',
                   due.state === 'overdue'
                     ? 'text-error'
                     : due.state === 'today' || due.state === 'soon'
