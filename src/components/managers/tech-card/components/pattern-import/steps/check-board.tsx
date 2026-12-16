@@ -41,6 +41,8 @@ import {
   type How,
 } from './check-piece-model';
 import { KindLegend, StretchList, WholePiece } from './check-piece';
+import { FlatBoard, type FlatPiece } from './flat-board';
+import { flatMarks } from './pieces-flat';
 import { confirmSizes, unconfirmSize } from './confirm-sizes';
 import { sideOf } from './not-checked-rows';
 import type { ImportSessionApi } from '../use-import-session';
@@ -386,6 +388,9 @@ export function CheckBoard({
     section: null as 'outline' | 'mended' | 'file' | null,
     showFinished: false,
     inspecting: false,
+    /** Owner 16 Dec: the step opens on every piece flat (CLO3D view); a piece click leaves it. */
+    flat: true,
+    flatSize: null as string | null,
     piece: null as string | null,
     size: null as string | null,
     editing: null as EditingSpot | null,
@@ -620,6 +625,7 @@ export function CheckBoard({
                 memo.inspecting = true;
                 onChooseSize?.();
                 memo.lastKeep = null;
+                memo.flat = false;
                 memo.piece = g.key;
                 memo.size = null;
                 memo.place = null;
@@ -924,6 +930,7 @@ export function CheckBoard({
     memo.answer = null;
     const confirmed = group.sizes.filter((z) => z !== t && sizeState(group, z) !== 'open');
     const worst = picked ?? pictured.slice().sort((a, b) => howFar(b) - howFar(a))[0];
+    memo.flat = false;
     memo.piece = group.key;
     memo.lastKeep = null;
     memo.size = t;
@@ -1059,6 +1066,27 @@ export function CheckBoard({
     !report.checks.some((c) => !c.ok && c.severity === 'block') &&
     (given.length > 0 || !placesHere.length);
   const title = `${pieceTitle(group.identities[0]).replace(/_[LR] — /, ' — ')}${sidesOf(group)} · size ${size}`;
+  // the flat board: every piece of the card in one size, named as the list on the right names it
+  const flatTokens = [...scope.manifest.sizes]
+    .sort((a, b) => a.rank - b.rank)
+    .map((z) => z.token)
+    .filter((t) => groups.some((g) => g.sizes.includes(t)));
+  const flatToken =
+    (memo.flatSize && flatTokens.includes(memo.flatSize) ? memo.flatSize : null) ?? size;
+  const flatPieces: FlatPiece[] = groups.map((g) => ({
+    key: g.key,
+    label: `${pieceTitle(g.identities[0]).replace(/_[LR] — /, ' — ')}${sidesOf(g)}`,
+    sizes: g.sizes,
+    shape: (t) => {
+      const c = g.identities.map((id) => candOf(id, t)).find(Boolean);
+      if (!c) return null;
+      return {
+        outer: c.outer.length >= 3 ? c.outer : null,
+        lines: c.printedFragments,
+        marks: flatMarks(c.seed, c, session.semantics),
+      };
+    },
+  }));
   return (
     <div
       className='grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(15rem,45%)_minmax(16rem,1fr)] gap-2 overflow-auto md:grid-cols-[minmax(0,1fr)_22.5rem] md:gap-6 md:grid-rows-1 [&>*]:min-h-0 [&>*]:min-w-0'
@@ -1067,21 +1095,62 @@ export function CheckBoard({
       <InkDefs session={session} />
       {fileQuestion ? (
         questionCanvas
+      ) : memo.flat && !memo.editing ? (
+        <Panel title={`All pieces · size ${flatToken}`} bodyClassName='flex min-h-0 flex-col p-2'>
+          <FlatBoard
+            pieces={flatPieces}
+            sizes={flatTokens}
+            size={flatToken}
+            onSize={(t) => {
+              memo.flatSize = t;
+              redraw();
+            }}
+            onPick={(key) => {
+              memo.inspecting = true;
+              onChooseSize?.();
+              memo.lastKeep = null;
+              memo.flat = false;
+              memo.piece = key;
+              memo.size = groups.find((g) => g.key === key)?.sizes.includes(flatToken)
+                ? flatToken
+                : null;
+              memo.place = null;
+              memo.mend = -1;
+              memo.editing = null;
+              memo.pick = -1;
+              redraw();
+            }}
+          />
+        </Panel>
       ) : (
         <Panel
           title={title}
           aside={
-            <Button
-              variant='underline'
-              size='xs'
-              data-testid='check-reset-view'
-              onClick={() => {
-                pick(-1);
-                setViewReset((n) => n + 1);
-              }}
-            >
-              Whole piece
-            </Button>
+            <>
+              <Button
+                variant='underline'
+                size='xs'
+                data-testid='check-reset-view'
+                onClick={() => {
+                  pick(-1);
+                  setViewReset((n) => n + 1);
+                }}
+              >
+                Whole piece
+              </Button>
+              <Button
+                variant='underline'
+                size='xs'
+                data-testid='flat-board-back'
+                onClick={() => {
+                  memo.flat = true;
+                  memo.editing = null;
+                  redraw();
+                }}
+              >
+                All pieces
+              </Button>
+            </>
           }
           bodyClassName='flex min-h-0 flex-col gap-2 overflow-y-auto p-2'
         >
