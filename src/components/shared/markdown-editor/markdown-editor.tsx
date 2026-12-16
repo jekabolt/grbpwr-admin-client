@@ -16,7 +16,7 @@ import { TableSizePicker } from 'components/managers/files/note/format-bar';
 import { useMediaIntake } from 'components/managers/media/utils/useMediaIntake';
 import { mediaFromClipboard } from 'components/managers/media/utils/usePasteFiles';
 import { InlineMarkdown } from 'components/shared/markdown/doc';
-import { emptyTable, serializeTable, type TableAlign } from 'components/shared/markdown/table';
+import type { TableAlign } from 'components/shared/markdown/table';
 import { InlinePlate } from 'components/shared/markdown/refs';
 import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
@@ -323,6 +323,37 @@ export function MarkdownEditor({
     editor: () => editor,
   }));
 
+  /** Кнопка «table» — сразу таблица: шапка и `rows` строк пустых клеток, каретка в первой. */
+  const insertTable = (rows: number, cols: number) => {
+    if (!editor) return;
+    const row = (type: string) => ({
+      type: 'tableRow',
+      content: Array.from({ length: Math.max(1, cols) }, () => ({
+        type,
+        attrs: { align: 'left' },
+      })),
+    });
+    const at = editor.state.selection.from;
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: 'table',
+        content: [
+          row('tableHeader'),
+          ...Array.from({ length: Math.max(1, rows) }, () => row('tableCell')),
+        ],
+      })
+      .run();
+    // Каретка — в первую клетку шапки вставленной таблицы.
+    let cell = -1;
+    editor.state.doc.nodesBetween(at, editor.state.doc.content.size, (n, pos) => {
+      if (cell < 0 && n.type.name === 'tableHeader') cell = pos + 1;
+      return cell < 0;
+    });
+    if (cell > 0) editor.commands.setTextSelection(cell);
+  };
+
   const insertMedia = (media: common_MediaFull[]) => {
     const items: MediaInsert[] = [];
     for (const m of media) {
@@ -505,12 +536,7 @@ export function MarkdownEditor({
                     />
                   </>
                 )}
-                <TableSizePicker
-                  cellClassName={MORE_CELL}
-                  onPick={(rows, cols) =>
-                    insertMarkdown(serializeTable(emptyTable(rows, cols)).lines.join('\n'))
-                  }
-                />
+                <TableSizePicker cellClassName={MORE_CELL} onPick={insertTable} />
               </div>
             )}
           </>

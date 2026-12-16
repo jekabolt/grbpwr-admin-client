@@ -52,6 +52,8 @@ const SAMPLES = [
   'a * b * c and 2*3*4 and **unclosed',
   '**a****b** x **[b](https://u.io)** *[c](/files/2)* `k`**z**',
   '- a\n  - b\n    - c\n1. x\n   2. y',
+  '|  |  |\n| --- | --- |\n|  |  |',
+  'intro\n| name | qty |\n| :---: | ---: |\n| **cotton** | [2](/files/3) |\n|  | `x` |',
 ];
 
 const texts = [...SAMPLES.map((t, i) => ({ where: `образец ${i}`, t }))];
@@ -93,5 +95,14 @@ for (const { where, t } of texts) {
   const again = m.docToMd(m.throughEditor(strip(m.mdToDoc(edited))));
   if (again !== edited) show('точка', where, edited, again);
 }
+// Таблица правкой: пустая вставка → клетки → строки/столбцы → GFM → снова таблица.
+const te = m.tableEditing();
+const teOk =
+  te.rows === 3 && te.cols === 2 && te.md === te.reread &&
+  /\| name\s*\| qty\s*\|/.test(te.md) && /\| cotton\s*\| 2\s*\|/.test(te.md);
+if (!teOk) {
+  bad = true;
+  console.log('таблица правкой: ✗', JSON.stringify(te));
+} else console.log(`таблица правкой: ✓ ${te.rows}×${te.cols}`);
 console.log(`${texts.length} текстов; схема −${fails.схема}, ровно −${fails.ровно}, правка −${fails.правка}, точка −${fails.точка}`);
 process.exit(bad ? 1 : 0);
