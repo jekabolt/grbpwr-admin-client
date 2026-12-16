@@ -39,6 +39,7 @@ export interface MentionUi {
   left: number;
   top: number;
   pick: (i: number) => void;
+  dismiss: () => void;
 }
 
 interface PState {
@@ -208,6 +209,7 @@ export function createMention(src: MentionSource) {
                 left: at.left,
                 top: at.top,
                 pick: (i) => pick(view, items[i]),
+                dismiss: () => view.dispatch(view.state.tr.setMeta(mentionKey, { dismiss: true })),
               });
             },
             destroy() {
@@ -256,6 +258,9 @@ export function MentionPopup({ ui }: { ui: MentionUi | null }) {
           sideOffset: 4,
           onOpenAutoFocus: (e: Event) => e.preventDefault(),
           onCloseAutoFocus: (e: Event) => e.preventDefault(),
+          // Esc ловит слой Radix на документе раньше редактора (и гасит событие для него):
+          // закрываем список здесь, а режим правки описания остаётся открытым.
+          onEscapeKeyDown: () => ui.dismiss(),
           // клики по самому списку не уводят фокус из редактора
           onMouseDown: (e: MouseEvent) => e.preventDefault(),
         } as object)}
