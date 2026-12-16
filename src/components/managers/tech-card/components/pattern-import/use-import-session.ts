@@ -3029,10 +3029,43 @@ export function useImportSession(deps: {
       : 'the card changed since this run read it (sizes, BOM fabrics or its pieces / patterns) — nothing was uploaded: go back to sizes to run against the card as it is now';
   }
 
+  // B3 (owner, 15 Dec): the pieces step shows the marks the meaning stage will write (grain,
+  // notches, internal lines) without the operator going on and back. While no meaning run exists,
+  // one quiet run of the same stage over the pieces on screen: no busy, no history, no move — its
+  // output only feeds the pieces drawing and is dropped as soon as the pieces change. The worker
+  // runs requests one after another, so an edit made meanwhile simply waits for it.
+  const [flatSem, setFlatSem] = useState<{
+    pieces: NonNullable<ImportSession['pieces']>;
+    sem: NonNullable<ImportSession['semantics']>;
+  } | null>(null);
+  const flatTried = useRef<ImportSession['pieces']>(null);
+  useEffect(() => {
+    const s = sRef.current;
+    const pieces = s.pieces;
+    if (s.step !== 'pieces' || !pieces || s.semantics || s.busy || lost.current) return;
+    if (flatTried.current === pieces) return;
+    const id = workerId();
+    if (id == null) return;
+    flatTried.current = pieces;
+    const gen = histGen.current;
+    client
+      .run(id, 'semantics', semanticsInput())
+      .then((sem) => {
+        if (gen === histGen.current && sRef.current.pieces === pieces) setFlatSem({ pieces, sem });
+      })
+      // a quiet run: a failure leaves the marks out, the meaning step runs it again
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.step, session.pieces, session.semantics, session.busy]);
+  /** B3: the meaning output for the pieces drawing — the real one, else the quiet run's. */
+  const flatSemantics =
+    session.semantics ?? (flatSem && flatSem.pieces === session.pieces ? flatSem.sem : null);
+
   return {
     session,
     inputs,
     apply,
+    flatSemantics,
     /** Codex re-check #1 (r4): the card snapshot this run reads (the autopilot reads it too). */
     runCard: rc(),
     /** Codex re-check #1: the card changed since the run read it (the reason), else null. */

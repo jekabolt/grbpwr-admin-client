@@ -446,6 +446,36 @@ function WizardBody({
     void runSkip(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skipOn, api.driveStop, session.step, session.busy, session.error]);
+  // SURE ANSWERS (ui-bits `LikelyGuess.sure`): what the file already says is applied without a
+  // click while the autopilot is off — on, its policy answers the same questions itself. Read after
+  // every render: the steps set their slots while rendering, and their effects run before ours.
+  const sureBusy = useRef(false);
+  useEffect(() => {
+    if (autopilotRef.current || sureBusy.current || skipBusy.current) return;
+    const s = session;
+    if (s.busy || s.error || s.sessionId == null) return;
+    const sid = s.sessionId;
+    const step = s.step;
+    for (const [id, get] of likelyReg.current) {
+      const g = get();
+      if (!g?.sure) continue;
+      const token = skipToken(sid, step, id, g.sig);
+      if (skipTried.current.has(token)) continue;
+      const p = g.likely();
+      if (!p) continue;
+      skipTried.current.add(token);
+      noteGuess({ step, what: g.what, answer: g.answer });
+      sureBusy.current = true;
+      void Promise.resolve(p)
+        .catch(() => undefined)
+        .finally(() => {
+          sureBusy.current = false;
+          const turned = g.outcome?.();
+          if (turned) noteGuess({ step, what: g.what, answer: turned });
+        });
+      return;
+    }
+  });
   /** A guess's door: back to its step, skip off (the operator answers there now). */
   const guessDoor = (step: WizardStep) => {
     setSkipSid(null);

@@ -31,6 +31,7 @@ import type {
   PtMm,
   SemanticsOutput,
   SeedId,
+  GrainFeature,
 } from 'lib/pattern-import/types';
 import { PATIMPORT } from 'lib/pattern-import/types';
 import { cn } from 'lib/utility';
@@ -59,6 +60,8 @@ import {
 } from 'lib/pattern-import/manifest';
 import { isKnownCode } from 'lib/pattern-import/dictionary/codes';
 import { SHEET_INK, SheetViewport, ptsAttr, vy } from '../sheet-viewport';
+import { FlatBoard, type FlatPiece } from './flat-board';
+import { flatMarks } from './pieces-flat';
 import { questionKey } from '../answers';
 import type { ImportSessionApi, Inputs } from '../use-import-session';
 import { textNameOf } from '../use-import-session';
@@ -284,6 +287,8 @@ export function DetailsStep({
   // a blocked piece opens selected: its next action is on screen without a click
   const [sel, setSel] = useState<SeedId | null>(() => firstBlockedSeed(sem, families));
   const [readback, setReadback] = useState<NotchReadback>();
+  // the flat board's size (no piece selected): null = the step's own default size
+  const [flatSize, setFlatSize] = useState<string | null>(null);
   const [view, setView] = useState({ key: '', size: '', index: 0, zoom: false });
   const [grainA, setGrainA] = useState<PtMm | null>(null);
   // A1: the overview of every proposed grainline (accepting happens only there)
@@ -1358,13 +1363,18 @@ export function DetailsStep({
   // (the full list was information nobody acts on; the table's state cells still jump to any row)
   // skip: the grain proposals accepted, codes in sheet order, counts and names as shown
   const busyNow = !!session.busy;
+  // a proposal on a line the sheet draws (arrowheads, a word, dashes …) is the file's own answer:
+  // taken without asking; one from the outline alone stays the operator's one-click question
+  const drawnGrain = proposals.filter((g) => g.evidence.some((e) => e !== 'geometry'));
+  const grainNow = drawnGrain.length ? drawnGrain : proposals;
   likelyGrain.current =
-    proposals.length && !busyNow
+    grainNow.length && !busyNow
       ? {
           key: 'details-blocked',
-          what: plural(proposals.length, 'grainline'),
-          answer: 'as proposed',
-          sig: proposals.map((g) => g.seed).join(','),
+          what: plural(grainNow.length, 'grainline'),
+          answer: drawnGrain.length ? 'as drawn on the sheet' : 'as proposed',
+          sure: drawnGrain.length > 0,
+          sig: grainNow.map((g) => g.seed).join(','),
           likely: () => {
             setReviewing(false);
             return rerun(
@@ -1372,7 +1382,7 @@ export function DetailsStep({
                 operatorGrain: {
                   ...inputs.operatorGrain,
                   ...Object.fromEntries(
-                    proposals.map((g) => [g.seed, { a: g.a, b: g.b, accepted: g.evidence }]),
+                    grainNow.map((g) => [g.seed, { a: g.a, b: g.b, accepted: g.evidence }]),
                   ),
                 },
               },
@@ -1387,6 +1397,9 @@ export function DetailsStep({
           key: 'details-blocked',
           what: `codes of ${plural(bulk.size, 'piece')}`,
           answer: 'in sheet order',
+          // a code is only a key: where the sheet names the piece (a repeated name, a drawn pair's
+          // hands) nothing is left to ask; a piece nothing names waits for the operator's name
+          sure: unnamed.every((b) => b.reason !== 'grammar'),
           sig: [...bulk.keys()].join(','),
           likely: () => nameAll(),
         }
@@ -2505,6 +2518,44 @@ export function DetailsStep({
     setPick(null);
     setSection('pieces');
   };
+  // no piece selected: every piece flat, side by side, in one size (owner 16 Dec, CLO3D view)
+  const tokenOfRank = (r: number) =>
+    sem.pieces.flatMap((p) => p.sizes).find((z) => z.rank === r)?.sizeToken ??
+    session.sizes?.run.sizes.find((z) => z.rank === r)?.label ??
+    `#${r + 1}`;
+  const flatRanks = [...new Set(rows.flatMap((f) => f.candidates.map((c) => c.rank)))].sort(
+    (a, b) => a - b,
+  );
+  const flatTokens = flatRanks.map(tokenOfRank);
+  const flatDefault = rows[0]?.candidates[Math.min(2, rows[0].candidates.length - 1)]?.rank;
+  const flatToken =
+    (flatSize && flatTokens.includes(flatSize) ? flatSize : null) ??
+    (flatDefault != null ? tokenOfRank(flatDefault) : flatTokens[0]);
+  const flatPieces: FlatPiece[] = rows.map((f) => ({
+    key: String(f.seed),
+    label: pieceWord(f.seed),
+    sizes: f.candidates.map((c) => tokenOfRank(c.rank)),
+    shape: (t) => {
+      const c = f.candidates.find((x) => tokenOfRank(x.rank) === t);
+      if (!c) return null;
+      const marks = flatMarks(f.seed, c, sem);
+      const own = inputs.operatorGrain[f.seed];
+      return {
+        outer: c.outer.length >= 3 ? c.outer : null,
+        lines: c.printedFragments,
+        // the grainline the operator drew wins, as on the piece's own view (only a and b are drawn)
+        marks: own
+          ? { ...marks, grain: { ...marks.grain, a: own.a, b: own.b } as GrainFeature }
+          : marks,
+      };
+    },
+  }));
+  const openPiece = (seed: SeedId) => {
+    setDrawing(false);
+    setPickingFold(false);
+    setGrainA(null);
+    setSel(seed);
+  };
 
   return (
     // Autopilot may advance after an answer. Manual review continues from the wizard footer.
@@ -2596,28 +2647,39 @@ export function DetailsStep({
                     {selectedSize && ` · size ${selectedSize}`}
                   </span>
                 ) : (
-                  'piece'
+                  'all pieces'
                 )
               }
               aside={
-                // a piece without a grainline draws it from the one button under the drawing
-                sel != null &&
-                !grade &&
-                !readback &&
-                blockedOf(sel)?.reason !== 'no-grain' && (
-                  <Chip
-                    quiet
-                    selected={drawing}
-                    pressed={drawing}
-                    onClick={() => {
-                      setGrainA(null);
-                      setPickingFold(false);
-                      setDrawing((d) => !d);
-                    }}
-                  >
-                    {drawing ? 'drawing grainline…' : 'draw grainline'}
-                  </Chip>
-                )
+                <>
+                  {
+                    // a piece without a grainline draws it from the one button under the drawing
+                    sel != null && !grade && !readback && blockedOf(sel)?.reason !== 'no-grain' && (
+                      <Chip
+                        quiet
+                        selected={drawing}
+                        pressed={drawing}
+                        onClick={() => {
+                          setGrainA(null);
+                          setPickingFold(false);
+                          setDrawing((d) => !d);
+                        }}
+                      >
+                        {drawing ? 'drawing grainline…' : 'draw grainline'}
+                      </Chip>
+                    )
+                  }
+                  {sel != null && !drawing && !pickingFold && !grade && !readback && (
+                    <Button
+                      variant='underline'
+                      size='xs'
+                      data-testid='flat-board-back'
+                      onClick={() => setSel(null)}
+                    >
+                      all pieces
+                    </Button>
+                  )}
+                </>
               }
               bodyClassName='p-0 flex flex-col'
             >
@@ -2657,7 +2719,17 @@ export function DetailsStep({
                 ) : (
                   <p>Outline unavailable for size {selectedSize}.</p>
                 )
-              ) : sel == null || !selOuter ? (
+              ) : sel == null ? (
+                <div className='flex min-h-0 flex-1 flex-col p-2'>
+                  <FlatBoard
+                    pieces={flatPieces}
+                    sizes={flatTokens}
+                    size={flatToken ?? ''}
+                    onSize={setFlatSize}
+                    onPick={(key) => openPiece(Number(key) as SeedId)}
+                  />
+                </div>
+              ) : !selOuter ? (
                 <Text size='micro' variant='label' component='p' className='p-2'>
                   select a row
                 </Text>

@@ -25,6 +25,7 @@ import { WrittenStack, writtenRows } from './written-stack';
 import { bridgeResult } from './bridge-result';
 import { SizesApart, apartRows } from './sizes-apart';
 import { ShapesAll } from './shapes-all';
+import { FlatGap, FlatMarksLayer, flatMarks, flatName } from './pieces-flat';
 // Pieces step: review the filled regions and their sizes, seeds and boundary lines.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -45,6 +46,7 @@ import { Button, Chip, ChipRow, FoldCaret, GroupLabel, HeaderWarnings, Text } fr
 import { sheetAnswerEdits, sheetQuestion } from 'lib/pattern-import/pieces/sheets';
 import { cn } from 'lib/utility';
 import { SHEET_INK, SheetViewport, f32Attr, inside, ptsAttr, vy } from '../sheet-viewport';
+import { frameLines } from '../frame-lines';
 import type { ImportSessionApi } from '../use-import-session';
 import { exportedRanks, variantsOf } from '../use-import-session';
 import {
@@ -877,6 +879,7 @@ export function PiecesStep({
   const pointOf = (id: number) => movedTo.get(id) ?? seedAt(id)?.at;
   /** A part's word: its number on the sheet, else plainly that it has none. */
   const nameOf = (seed: number) => String(markOf.get(seed) ?? 'unnamed part');
+  const flatCtx = { semantics: api.flatSemantics, names: session.names, seeds: out?.seeds ?? [] };
   const sizeLabel = (r: number) => runSizes.find((z) => z.rank === r)?.label || `#${r + 1}`;
   // every number's own outline per size while it closes alone (the touch picture's two parts)
   for (const f of families)
@@ -1539,6 +1542,18 @@ export function PiecesStep({
     sheet: number;
     straight: boolean;
   } | null>(null);
+  // tile frames left on the sheet are not drawn (frame-lines.ts): display only
+  const frames = useMemo(
+    () =>
+      frameLines(
+        session.chains?.chainPreview ?? [],
+        session.sheet?.sheet.poses,
+        (session.pieces?.families ?? []).flatMap((f) =>
+          f.candidates.filter((c) => c.outer.length > 2).map((c) => c.outer),
+        ),
+      ),
+    [session.chains?.chainPreview, session.sheet, session.pieces?.families],
+  );
   if (!out || !session.sheet || !session.chains) return null;
   const previews = session.chains.chainPreview;
   const sheetBox = session.sheet.sheet.bbox;
@@ -3831,6 +3846,15 @@ export function PiecesStep({
             data-ask-zone={tool !== 'pan' ? '' : undefined}
             data-ask-label={tool !== 'pan' ? banner : undefined}
           >
+            {/* B3: which size the sheet shows, from the start (the tool banner takes the spot) */}
+            {tool === 'pan' && runSizes.length > 0 && (
+              <div
+                className='pointer-events-none absolute left-2 top-2 z-10 border border-borderColor bg-bgColor px-2 py-1 text-micro'
+                data-testid='flat-size'
+              >
+                {`size ${labelOf(rank)}`}
+              </div>
+            )}
             {/* a drawing tool is only ever started by an answer: the sheet says what to do */}
             {tool !== 'pan' && (
               <div
@@ -4110,7 +4134,7 @@ export function PiecesStep({
                     pointerEvents='none'
                   >
                     {previews.map((a, i) =>
-                      a.length < 4 || ignored.has(i) ? null : (
+                      a.length < 4 || ignored.has(i) || frames.has(i) ? null : (
                         <polyline key={i} points={f32Attr(a)} />
                       ),
                     )}
@@ -4353,6 +4377,52 @@ export function PiecesStep({
                         />
                       );
                     })}
+                  {/* B3: each piece's marks in the size on screen, and the places where it waits
+                      for the operator. «Waits» and «where» come from what the panel's list and its
+                      place window use (waitsForOperator, rowPlace), not an own test: a leak has no
+                      outline (outer is empty) but has its mouth; a held outline has its corners.
+                      At rest one ring per piece and size, the first place, the one the window opens
+                      on; the rest stay in the window and on Check (6f for the owner, 16 Dec: no
+                      noise). A size with no outline shows the strokes the run located for it
+                      (printedFragments: points of located ink), unfilled, in the leak's colour and
+                      drawn as the outline window draws them: the lines it has, the gap left open. */}
+                  {families.map((f) => {
+                    const c = f.candidates.find((x) => x.rank === rank);
+                    if (!c) return null;
+                    const places = waitsForOperator(c, f) ? rowPlace(c).places.slice(0, 1) : [];
+                    const lines =
+                      c.outer.length < 3 && !c.adjacentGrade && !c.operatorCorner
+                        ? (c.printedFragments ?? []).filter((l) => l.length > 0)
+                        : [];
+                    if (c.outer.length < 3 && !places.length && !lines.length) return null;
+                    return (
+                      <g key={`fm${f.seed}`}>
+                        {lines.length > 0 && (
+                          <path
+                            d={lines
+                              .map((l) => 'M' + ptsAttr(l) + (l.length === 1 ? 'h0' : ''))
+                              .join('')}
+                            fill='none'
+                            stroke={STYLE.leak.stroke}
+                            strokeWidth={unit * 1.6}
+                            strokeLinecap='round'
+                            pointerEvents='none'
+                            data-testid='flat-lines'
+                          />
+                        )}
+                        {c.outer.length >= 3 && (
+                          <FlatMarksLayer
+                            marks={flatMarks(f.seed, c, api.flatSemantics)}
+                            outer={c.outer}
+                            unit={unit}
+                          />
+                        )}
+                        {places.map((at, i) => (
+                          <FlatGap key={i} at={at} unit={unit} />
+                        ))}
+                      </g>
+                    );
+                  })}
                   {hotGarmentLines.length > 0 && (
                     <g
                       fill='none'
@@ -4564,15 +4634,31 @@ export function PiecesStep({
                         >
                           {m}
                         </text>
-                        {(s.origin === 'click' || s.origin === 'face' || moved) && (
+                        {/* B3 (owner, 15 Dec): the piece's name under its number, from the start */}
+                        <text
+                          x={s.at.x}
+                          y={vy(s.at.y) + r + unit * 13}
+                          fontSize={unit * 12}
+                          fill={on ? SHEET_INK.blue : SHEET_INK.ink}
+                          stroke='#ffffff'
+                          strokeWidth={unit * 3}
+                          paintOrder='stroke'
+                          textAnchor='middle'
+                          pointerEvents='none'
+                          data-testid='flat-name'
+                        >
+                          {flatName(s.id, m, flatCtx)}
+                        </text>
+                        {moved && (
                           <text
                             x={s.at.x}
-                            y={vy(s.at.y) + r * 2.2}
+                            y={vy(s.at.y) + r + unit * 25}
                             fontSize={unit * 9}
                             fill={SHEET_INK.mut}
                             textAnchor='middle'
+                            pointerEvents='none'
                           >
-                            {moved ? 'moved' : s.origin === 'face' ? 'outline' : 'click'}
+                            moved
                           </text>
                         )}
                       </g>
@@ -4583,15 +4669,26 @@ export function PiecesStep({
               )}
             </SheetViewport>
           </div>
-          {derivedSizes.length > 0 && (
-            <div className='flex flex-wrap items-center gap-2 px-2 py-1'>
+          {/* B3 (owner, 15 Dec): every size is switched here — outline, marks and gaps follow */}
+          {runSizes.length > 1 && (
+            <div className='flex flex-wrap items-center gap-2 px-2 py-1' data-testid='flat-sizes'>
               <Text size='micro' component='span'>
-                derived sizes
+                size
               </Text>
               <ChipRow>
-                {derivedSizes.map((c) => (
-                  <Chip key={c.rank} selected={rank === c.rank} onClick={() => setRank(c.rank)}>
-                    {labelOf(c.rank)}
+                {runSizes.map((z) => (
+                  <Chip
+                    key={z.rank}
+                    selected={rank === z.rank}
+                    onClick={() => setRank(z.rank)}
+                    title={
+                      derivedSizes.some((c) => c.rank === z.rank)
+                        ? 'derived from the neighbour sizes'
+                        : undefined
+                    }
+                  >
+                    {labelOf(z.rank)}
+                    {derivedSizes.some((c) => c.rank === z.rank) ? ' · derived' : ''}
                   </Chip>
                 ))}
               </ChipRow>
