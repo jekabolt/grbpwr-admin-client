@@ -2842,6 +2842,17 @@ export class Session {
               value: {
                 rank: c.rank,
                 from: d.from,
+                ...(d.stretches
+                  ? {
+                      stretches: d.stretches.map((s) => ({
+                        method: s.method,
+                        from: s.from,
+                        start: [c.outer[s.start].x, c.outer[s.start].y],
+                        end: [c.outer[s.end].x, c.outer[s.end].y],
+                        ...(s.proofKey ? { proofKey: s.proofKey } : {}),
+                      })),
+                    }
+                  : {}),
                 ...(d.extrapolated !== undefined ? { extrapolated: d.extrapolated } : {}),
               },
             },

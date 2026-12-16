@@ -119,6 +119,13 @@ export function unconfirmedBy(
 
 /** The stretches of the cut ring (sheet frame) no ink confirms; empty for a size read from ink. */
 export function unconfirmedStretches(c: PieceCandidate): PtMm[][] {
+  if (c.systemDraft?.stretches && !c.operatorCorner && !c.adjacentGrade) {
+    return c.systemDraft.stretches
+      .filter((s) => s.method !== 'verified-bridge')
+      .map((s) =>
+        s.end === 0 ? [...c.outer.slice(s.start), c.outer[0]] : c.outer.slice(s.start, s.end + 1),
+      );
+  }
   const by = unconfirmedBy(c);
   if (!by) return [];
   const ring = decidedRing(c);

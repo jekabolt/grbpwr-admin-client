@@ -6,7 +6,36 @@ import { cutOf } from './operator-cut';
 import { shapeFromPrediction } from './shape-from';
 import { simpleOuterRing } from './shared-outline';
 import { anchorOf, ladderPreview } from './size-ladder';
+import { sizeShapeStretch } from './stretch';
 import { waitsUnchecked } from './unchecked';
+
+/** Once the system has accepted a bridge, keep it and the runs it connects. Only the
+ * unresolved gaps take a shape from the neighbouring sizes in this draft. */
+function draftAroundBridges(c: PieceCandidate) {
+  const line = c.stretchLine;
+  if (c.outcome === 'closed' || !line?.gaps.some((g) => g.closed?.by === 'system' && g.proof))
+    return;
+  const points: PieceCandidate['outer'] = [];
+  const stretches: NonNullable<NonNullable<PieceCandidate['systemDraft']>['stretches']> = [];
+  for (const gap of line.gaps) {
+    for (const point of line.runs[gap.i]) points.push(point);
+    const start = points.length - 1;
+    const verified = gap.closed?.by === 'system' && gap.proof;
+    const arc = gap.closed?.pts ?? gap.grade?.points ?? sizeShapeStretch(line, gap);
+    for (let i = 1; i < arc.length - 1; i++) points.push(arc[i]);
+    stretches.push({
+      start,
+      end: gap.i + 1 === line.runs.length ? 0 : points.length,
+      method: verified ? 'verified-bridge' : gap.grade ? 'local-grade' : 'template',
+      from:
+        gap.grade?.from ??
+        (line.template.rank == null ? c.gradeHint?.from ?? [] : [line.template.rank]),
+      ...(verified ? { proofKey: verified.key } : {}),
+    });
+  }
+  if (!simpleOuterRing(points)) return;
+  return { points, stretches, from: [...new Set(stretches.flatMap((s) => s.from))] };
+}
 
 /** Fallback for an unattended draft. Existing manual choices and verified offers take priority.
  * All anchors come from the original family so guesses cannot propagate size by size. */
@@ -74,6 +103,12 @@ export function automaticDrafts(
         }
       }
       let from: number[] = [];
+      const local = draftAroundBridges(c);
+      if (local) {
+        points = local.points;
+        method = 'local-stretches';
+        from = local.from;
+      }
       if (!points || !simpleOuterRing(points)) {
         points = shapeFromPrediction(c);
         method = 'prediction';
@@ -104,16 +139,23 @@ export function automaticDrafts(
         }
       }
       if (!points) return c;
+      let localGuard;
+      if (local && size && run && layers.has(size.label)) {
+        judge ??= prepareGuard(sheet, set, run, layers);
+        localGuard = judge(local.points, size.label);
+      }
       const draft = {
         method,
         from,
+        ...(local ? { stretches: local.stretches } : {}),
         ...(from.length && (method === 'prediction' || method === 'ladder')
           ? { extrapolated: c.rank < Math.min(...from) || c.rank > Math.max(...from) }
           : {}),
-        guard:
-          (method === 'shown' || method === 'assembly' || method === 'corrected-corner'
-            ? c.cornerBase?.guard
-            : undefined) ?? c.guard,
+        guard: local
+          ? localGuard
+          : (method === 'shown' || method === 'assembly' || method === 'corrected-corner'
+              ? c.cornerBase?.guard
+              : undefined) ?? c.guard,
       };
       return (
         cutOf(

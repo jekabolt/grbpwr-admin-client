@@ -1234,7 +1234,15 @@ export type SystemOutlineProof = {
 };
 export type PieceCandidate = {
   systemDraft?: {
-    method: 'shown' | 'assembly' | 'corrected-corner' | 'prediction' | 'ladder';
+    method: 'shown' | 'assembly' | 'corrected-corner' | 'local-stretches' | 'prediction' | 'ladder';
+    /** Inclusive indices in the stored ring. The final stretch ends at vertex zero. */
+    stretches?: {
+      start: number;
+      end: number;
+      method: 'verified-bridge' | 'local-grade' | 'template';
+      from: number[];
+      proofKey?: string;
+    }[];
     from: number[];
     extrapolated?: boolean;
     guard?: import('./pieces/guard').GuardVerdict;
