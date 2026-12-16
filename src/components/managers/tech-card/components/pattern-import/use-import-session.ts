@@ -2567,6 +2567,7 @@ export function useImportSession(deps: {
         // STOPFIX: one tick is one move — a stop puts back what the tick's answer changed
         const t = await asMove(() =>
           driveTick(d.state, {
+            unattendedPieces: draftMode.current,
             session: sRef.current,
             inputs: iRef.current,
             blocker,

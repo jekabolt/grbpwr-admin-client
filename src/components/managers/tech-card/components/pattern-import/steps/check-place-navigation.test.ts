@@ -223,3 +223,79 @@ it('shows written contour and notch findings without a corrections panel in unat
   expect(html).not.toContain('check-board');
   expect(html).not.toContain('check-confirm');
 });
+
+it.each([true, false])(
+  'previews all written sizes without editing controls (draft %s)',
+  async (automaticDraft) => {
+    const { CheckStep } = await import('./check');
+    const blocks = [block, other];
+    const dxfText = [
+      '0',
+      'SECTION',
+      '2',
+      'BLOCKS',
+      ...blocks.flatMap((b) => [
+        '0',
+        'BLOCK',
+        '2',
+        b.block,
+        '0',
+        'LWPOLYLINE',
+        '8',
+        '1',
+        '70',
+        '1',
+        '10',
+        '0',
+        '20',
+        '0',
+        '10',
+        '10',
+        '20',
+        '0',
+        '10',
+        '0',
+        '20',
+        '12',
+        '0',
+        'ENDBLK',
+      ]),
+      '0',
+      'ENDSEC',
+      '0',
+      'EOF',
+    ].join('\n');
+    const file = {
+      ...scope,
+      filename: 'front.dxf',
+      dxfText,
+      manifest: { ...scope.manifest, blocks, layers: { cut: '1' } },
+    };
+    const api = {
+      session: {
+        draft: { scopes: [file] },
+        gate: {
+          fabric: {
+            passed: false,
+            checks: [
+              {
+                id: 'G5-features',
+                ok: false,
+                severity: 'block',
+                note: 'notch displaced',
+                toConfirm: [{ block: block.block }],
+              },
+            ],
+          },
+        },
+      },
+    } as unknown as ImportSessionApi;
+    const html = renderToStaticMarkup(createElement(CheckStep, { api, automaticDraft }));
+    expect(html.match(/<polygon\b/g)).toHaveLength(2);
+    for (const b of blocks) expect(html).toContain('aria-label="' + b.block + '"');
+    expect(html).toContain('File blocked');
+    expect(html).not.toMatch(
+      /check-board|check-confirm|fix in pieces|fix in sizes|fix in details/i,
+    );
+  },
+);
