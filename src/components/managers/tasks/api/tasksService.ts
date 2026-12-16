@@ -98,8 +98,10 @@ export interface TasksService {
   listBoards(): Promise<TaskBoardEntry[]>;
   /** The whole rail order: every board id exactly once. Answers the boards in the new order. */
   reorderBoards(ids: number[]): Promise<TaskBoardEntry[]>;
-  addBoard(name: string): Promise<TaskBoardEntry>;
-  renameBoard(id: number, name: string): Promise<TaskBoardEntry>;
+  /** `ticker` '' = the server derives it from the name. */
+  addBoard(name: string, ticker: string): Promise<TaskBoardEntry>;
+  /** `ticker` '' = keep the board's key. */
+  renameBoard(id: number, name: string, ticker: string): Promise<TaskBoardEntry>;
   /** `moveToId` receives the board's tasks; required by the server when it has any. */
   deleteBoard(id: number, moveToId: number): Promise<void>;
   deleteTask(id: number): Promise<void>;
@@ -309,6 +311,7 @@ export function mapTask(t: common_Task): Task {
     id: t.id ?? 0,
     task: mapInsert(t.task),
     boardId: t.boardId ?? 0,
+    ticker: t.ticker ?? '',
     status: t.status ?? 'TASK_STATUS_UNKNOWN',
     statusSince: '',
     statusSinceApprox: false,
@@ -341,6 +344,7 @@ export function mapBoard(b: common_TaskBoardEntry | undefined): TaskBoardEntry {
     position: b?.position ?? 0,
     taskCount: b?.taskCount ?? 0,
     archivedTaskCount: b?.archivedTaskCount ?? 0,
+    ticker: b?.ticker ?? '',
   };
 }
 
@@ -525,10 +529,11 @@ export const tasksService: TasksService = {
       .ReorderTaskBoards({ ids })
       .then((r) => (r.boards ?? []).map(mapBoard).filter((b) => b.id > 0)),
 
-  addBoard: (name) => adminService.AddTaskBoard({ name }).then((r) => mapBoard(r.board)),
+  addBoard: (name, ticker) =>
+    adminService.AddTaskBoard({ name, ticker }).then((r) => mapBoard(r.board)),
 
-  renameBoard: (id, name) =>
-    adminService.UpdateTaskBoard({ id, name, ticker: '' }).then((r) => mapBoard(r.board)),
+  renameBoard: (id, name, ticker) =>
+    adminService.UpdateTaskBoard({ id, name, ticker }).then((r) => mapBoard(r.board)),
 
   deleteBoard: (id, moveToId) =>
     adminService.DeleteTaskBoard({ id, moveToId }).then(() => undefined),

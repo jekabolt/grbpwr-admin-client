@@ -7043,6 +7043,9 @@ export type ReorderTaskBoardsResponse = {
 
 export type AddTaskBoardRequest = {
   name: string | undefined;
+  // Optional ticker (task key prefix); "" = derived from the name. Same rules as
+  // UpdateTaskBoardRequest.ticker; taken by another board = ALREADY_EXISTS.
+  ticker: string | undefined;
 };
 
 export type AddTaskBoardResponse = {

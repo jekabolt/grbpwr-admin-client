@@ -96,7 +96,8 @@ export function boardIdForLegacy(
 export function useAddTaskBoard() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (name: string) => tasksService.addBoard(name),
+    mutationFn: (vars: { name: string; ticker: string }) =>
+      tasksService.addBoard(vars.name, vars.ticker),
     onSuccess: () => qc.invalidateQueries({ queryKey: tasksKeys.boards() }),
     onError: (e) => notifyFailure('BOARD', 'not added', e),
   });
@@ -134,8 +135,8 @@ export function useReorderTaskBoards() {
 export function useRenameTaskBoard() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { id: number; name: string }) =>
-      tasksService.renameBoard(vars.id, vars.name),
+    mutationFn: (vars: { id: number; name: string; ticker: string }) =>
+      tasksService.renameBoard(vars.id, vars.name, vars.ticker),
     onSuccess: () => qc.invalidateQueries({ queryKey: tasksKeys.boards() }),
     onError: (e, vars) => notifyFailure(`BOARD ${vars.id}`, 'not renamed', e),
   });

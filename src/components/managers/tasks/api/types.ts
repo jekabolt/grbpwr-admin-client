@@ -29,6 +29,8 @@ export interface TaskBoardEntry {
   position: number;
   taskCount: number;
   archivedTaskCount: number;
+  /** Task key prefix: tasks show as `<ticker>-<number>` (LEK-67). */
+  ticker: string;
 }
 
 export type TaskStatus =
@@ -205,6 +207,8 @@ export interface Task {
   id: number;
   task: TaskInsert;
   boardId: number;
+  /** "<board key>-<number>" (LEK-67); empty until the server numbers the task. */
+  ticker: string;
   status: TaskStatus;
   // List-only age of the current status. Empty on detail reads or when timing is unavailable.
   statusSince: string;

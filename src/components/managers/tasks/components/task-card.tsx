@@ -200,6 +200,16 @@ export function TaskCardBody({
           )}
         >
           <span className='flex min-w-0 flex-wrap items-center gap-1.5'>
+            {task.ticker && (
+              <Text
+                size='micro'
+                variant='label'
+                component='span'
+                className='shrink-0 uppercase tabular-nums tracking-label'
+              >
+                {task.ticker}
+              </Text>
+            )}
             <PriorityTag priority={t.priority} />
             {due.state !== 'none' && (
               <Text

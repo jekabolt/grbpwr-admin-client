@@ -611,9 +611,21 @@ export function TaskDetail() {
       )}
       {/* ── 1. Верхняя полоса: дорога назад и меню действий ─────────────────────────────── */}
       <div className='flex items-center justify-between gap-3 border-b border-borderColor'>
-        <BackLink className='inline-flex min-h-11 items-center sm:min-h-8' to={ROUTES.tasks}>
-          {boardNameOf(boards, task.boardId) || 'tasks'}
-        </BackLink>
+        <span className='flex min-w-0 items-center gap-3'>
+          <BackLink className='inline-flex min-h-11 items-center sm:min-h-8' to={ROUTES.tasks}>
+            {boardNameOf(boards, task.boardId) || 'tasks'}
+          </BackLink>
+          {task.ticker && (
+            <Text
+              size='micro'
+              variant='label'
+              component='span'
+              className='shrink-0 select-all uppercase tabular-nums tracking-label'
+            >
+              {task.ticker}
+            </Text>
+          )}
+        </span>
         {(canWrite || hasHistory) && (
           <GenericPopover
             open={menuOpen}
