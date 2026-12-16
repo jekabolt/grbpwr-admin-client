@@ -186,6 +186,7 @@ export function FilePicker(props: FilePickerProps) {
       hint={notePicker ? undefined : `${count} selected`}
       footerActions={noteActions}
       busy={attaching}
+      pasteSelects={!notePicker}
     />
   );
 }

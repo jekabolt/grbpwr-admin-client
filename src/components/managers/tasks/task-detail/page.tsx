@@ -908,6 +908,26 @@ export function TaskDetail() {
               onAdd={canWrite ? openFilePicker : undefined}
               onAddMedia={canWrite ? openLibrary : undefined}
               addDisabled={editLocked}
+              onRemoveMedia={
+                canWrite
+                  ? (index) => {
+                      const seen = t.mediaIds ?? [];
+                      patchInline(
+                        { mediaIds: seen.filter((_, i) => i !== index) },
+                        { mediaIds: seen },
+                      );
+                    }
+                  : undefined
+              }
+              onRemoveFile={
+                canWrite
+                  ? (id) =>
+                      patchInline(
+                        { fileIds: t.fileIds.filter((f) => f !== id) },
+                        { fileIds: t.fileIds },
+                      )
+                  : undefined
+              }
             />
           </Section>
         )}

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { mediaKeys } from 'components/managers/media/utils/useMediaQuery';
-import { isMediaFile } from 'components/managers/media/utils/usePasteFiles';
+import { isMediaFile, usePasteFiles } from 'components/managers/media/utils/usePasteFiles';
 import { uploadMediaInput } from 'components/managers/media/utils/useUploadMedia';
 import { barFraction, type QueueRow } from 'components/managers/files/upload/queue';
 import { SECTION } from 'constants/routes';
@@ -340,6 +340,10 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile }: IntakeOpti
     }),
     [openFiles, resetDrag, showMessage],
   );
+
+  // ⌘V / Ctrl+V with a file in the clipboard attaches it like a drop. Text fields keep their
+  // paste: the hook leaves inputs, textareas and editable text alone.
+  usePasteFiles({ claims: enabled, accept: 'any' }, openFiles);
 
   return { busy, dragging, dropProps, openFiles, progress };
 }

@@ -158,6 +158,8 @@ export type LibraryBrowserProps = {
   onOpen?: (item: LibraryItem) => void;
   targetRatios?: number[]; // same meaning as MediaManager's prop today
   onFilesPicked?: (files: File[]) => void; // if set, drops/picks/paste go to the host (MediaSelector crop path), not the queue
+  /** Pick: ⌘V / Ctrl+V uploads the clipboard's files and adds them to the selection. */
+  pasteSelects?: boolean;
   initialFilter?: Partial<LibraryFilter>;
   filterInUrl?: boolean; // page: true; pick: false
   scrollEl?: HTMLElement | null; // picker dialog scroll container (virtual scroll on coarse pointers)
@@ -266,6 +268,7 @@ export function LibraryBrowser({
   onOpen,
   targetRatios,
   onFilesPicked,
+  pasteSelects = false,
   initialFilter,
   filterInUrl = false,
   scrollEl,
@@ -440,6 +443,9 @@ export function LibraryBrowser({
     }
   }, [items]);
   const selectedKeys = useMemo(() => new Set(selected.map(refKey)), [selected]);
+  // An upload settles after the selection may have moved on: it adds to the latest one.
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const emit = useCallback(
     (refs: LibraryRef[]) => {
       const picked = refs
@@ -511,12 +517,21 @@ export function LibraryBrowser({
       if (ok.length < files.length) showMessage(`${files.length - ok.length} refused`, 'error');
       if (!ok.length) return;
       if (onFilesPicked) onFilesPicked(ok);
-      else if (mayWrite) void uploader.upload(ok);
+      else if (mayWrite) {
+        void uploader.upload(ok).then((refs) => {
+          if (page || !pasteSelects || !refs.length) return;
+          const have = new Set(selectedRef.current.map(refKey));
+          const added = refs.filter((r) => !have.has(refKey(r)));
+          if (!added.length) return;
+          emit(multiple ? [...selectedRef.current, ...added] : added.slice(-1));
+        });
+      }
     },
-    [accept, onFilesPicked, mayWrite, uploader, showMessage],
+    [accept, onFilesPicked, mayWrite, uploader, showMessage, page, pasteSelects, multiple, emit],
   );
-  usePasteFiles({ claims: page, accept: accept === 'visual' ? 'media+svg' : 'any' }, (files) =>
-    intake(files),
+  usePasteFiles(
+    { claims: page || pasteSelects, accept: accept === 'visual' ? 'media+svg' : 'any' },
+    (files) => intake(files),
   );
   /** Files from the computer held over the library: how many (0 = none). */
   const [dropCount, setDropCount] = useState(0);

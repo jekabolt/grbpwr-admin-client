@@ -5,7 +5,7 @@ import { FileTile } from 'components/managers/files/components/file-tile';
 import { ROUTES, SECTION } from 'constants/routes';
 import { notify } from 'lib/stores/store';
 import { useCallback, useRef, useState } from 'react';
-import { AddDoor, Button, Media, Text, Tiles } from 'ui';
+import { AddDoor, Button, Close, Media, Text, Tiles } from 'ui';
 import type { TaskMedia, TaskMediaAnnotations } from '../api/types';
 import { annotationsOf, NotesMark } from '../components/task-media-viewer';
 import { tasksKeys } from '../hooks/useTasks';
@@ -35,6 +35,9 @@ import { TaskFileViewer } from './file-view/task-file-viewer';
  * строчными, как у соседних блоков задачи. Импортированная плитка `FileTile` остаётся русской:
  * она чужая и живёт по правилам своего раздела.
  */
+/** The tile's × sits in its top-right corner, the same mark the task form puts on an attachment. */
+const REMOVE = 'absolute right-1 top-1 z-20 bg-textColor text-bgColor hover:no-underline';
+
 export function AttachmentTiles({
   taskId,
   media,
@@ -44,6 +47,8 @@ export function AttachmentTiles({
   onAdd,
   onAddMedia,
   addDisabled,
+  onRemoveMedia,
+  onRemoveFile,
 }: {
   taskId: number;
   media: TaskMedia[];
@@ -66,6 +71,10 @@ export function AttachmentTiles({
   /** «+ library» открывает окно библиотеки; «+ add file» берёт файл с устройства. */
   onAddMedia?: () => void;
   addDisabled?: boolean;
+  /** × on a media tile: takes it off the task by its position. No prop — no cross (no write right). */
+  onRemoveMedia?: (index: number) => void;
+  /** × on a file tile: takes the file off the task; the file stays in the library. */
+  onRemoveFile?: (id: number) => void;
 }) {
   const qc = useQueryClient();
   const { canRead } = usePermissions();
@@ -158,7 +167,7 @@ export function AttachmentTiles({
             // плитки местами — а позиция здесь ещё и адрес кадра в просмотрщике.
             <div
               key={`m-${i}-${m.id}`}
-              className='flex h-full min-w-0 flex-col border border-borderColor bg-bgColor'
+              className='relative flex h-full min-w-0 flex-col border border-borderColor bg-bgColor'
             >
               <Button
                 type='button'
@@ -203,6 +212,15 @@ export function AttachmentTiles({
                   </span>
                 )}
               </Button>
+              {onRemoveMedia && (
+                <Close
+                  size='sm'
+                  aria-label={`remove media ${i + 1}`}
+                  disabled={addDisabled}
+                  onClick={() => onRemoveMedia(i)}
+                  className={REMOVE}
+                />
+              )}
             </div>
           );
         })}
@@ -221,12 +239,18 @@ export function AttachmentTiles({
           // карточке задачи бывает десяток; выгода — путь, который у этих людей уже есть на
           // холсте библиотеки. Обмен решён в пользу остановок. Если пойдут жалобы «клик по
           // картинке открывает не картинку» — они отсюда, и лечатся передачей `onView`.
-          <FileTile
-            key={`f-${f.id}`}
-            file={f}
-            onDetails={() => openFile(f)}
-            onPreviewError={onPreviewError}
-          />
+          <div key={`f-${f.id}`} className='relative h-full min-w-0'>
+            <FileTile file={f} onDetails={() => openFile(f)} onPreviewError={onPreviewError} />
+            {onRemoveFile && f.id != null && (
+              <Close
+                size='sm'
+                aria-label={`remove ${f.fileName ?? 'file'}`}
+                disabled={addDisabled}
+                onClick={() => onRemoveFile(f.id as number)}
+                className={REMOVE}
+              />
+            )}
+          </div>
         ))}
 
         {onAddMedia && (

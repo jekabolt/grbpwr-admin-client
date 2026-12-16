@@ -28,6 +28,8 @@ export type LibraryPickerProps = {
    * library queue. The browser's upload is the one door; the window adds none of its own.
    */
   onUpload?: (files: File[]) => void;
+  /** ⌘V / Ctrl+V uploads the clipboard's files and selects them. */
+  pasteSelects?: boolean;
   /** Work in flight: the window does not close and the footer controls wait. */
   busy?: boolean;
   /** Client-side narrowing of the listed rows (labels: printable only). */
@@ -58,6 +60,7 @@ export function LibraryPicker({
   hint,
   footerActions,
   onUpload,
+  pasteSelects,
   busy = false,
   itemFilter,
   errors,
@@ -94,6 +97,7 @@ export function LibraryPicker({
           selected={selected}
           onSelectionChange={busy ? () => undefined : onSelectionChange}
           onFilesPicked={onUpload}
+          pasteSelects={pasteSelects}
           itemFilter={itemFilter}
           errors={errors}
           busyKeys={busyKeys}
