@@ -966,9 +966,10 @@ export function TableSizePicker({
       title='table'
       triggerProps={{
         onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
-        // Клетка — тем же видом, что соседние `Button`: иначе подпись мельче и реже соседей.
+        // Клетка — тем же видом, что соседние `Button`, и тем же сложением, что у `Button` (без twMerge):
+        // twMerge выкинул бы его размер шрифта, и подпись осталась бы мельче соседей.
         ...(cellClassName
-          ? { className: cn(buttonVariants({ variant: 'default' }), cellClassName) }
+          ? { className: buttonVariants({ variant: 'default', className: cellClassName }) }
           : {}),
       }}
       openElement={
