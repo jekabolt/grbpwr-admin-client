@@ -19,15 +19,29 @@ import { OptionRow, PickerSheet } from './task-form-shell';
  * desktop and yield to operational metadata on a phone.
  */
 
-// tskPriority — weight over hue. Urgent is the only filled tag; nothing here spends a
-// health colour (red/green/blue) on what is really an importance rank.
+// tskPriority — urgent is the one red, filled tag (owner 16.12, mockup «strip»: priority must
+// read on the board at a glance); high is an ink outline, lower ranks a quiet grey Pill.
 export function PriorityTag({ priority }: { priority: TaskPriority }) {
   if (priority === 'TASK_PRIORITY_UNKNOWN') return null;
   const label = PRIORITY_LABEL[priority];
-  if (priority === 'TASK_PRIORITY_URGENT') return <Chip selected>{label}</Chip>;
+  if (priority === 'TASK_PRIORITY_URGENT')
+    return (
+      <Chip selected tone='error'>
+        {label}
+      </Chip>
+    );
   if (priority === 'TASK_PRIORITY_HIGH') return <Pill tone='ink'>{label}</Pill>;
   return <Pill tone='mut'>{label}</Pill>;
 }
+
+// Цвет левой полоски карточки. `!` — чтобы перебить общий цвет рамки и её hover.
+const PRIORITY_EDGE: Record<TaskPriority, string | false> = {
+  TASK_PRIORITY_UNKNOWN: false,
+  TASK_PRIORITY_LOW: '!border-l-borderColor',
+  TASK_PRIORITY_MEDIUM: '!border-l-labelColor',
+  TASK_PRIORITY_HIGH: '!border-l-textColor',
+  TASK_PRIORITY_URGENT: '!border-l-error',
+};
 
 const SLOW_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -132,8 +146,6 @@ export function TaskCardBody({
   const slowDays = slowDaysInColumn(task);
   // Заархивированный блокер считается ОТКРЫТЫМ, пока не done (довод — в `utils/relations.ts`).
   const blockers = openBlockers(task.relations);
-  const urgent = t.priority === 'TASK_PRIORITY_URGENT';
-  const high = t.priority === 'TASK_PRIORITY_HIGH';
 
   return (
     <div
@@ -145,6 +157,9 @@ export function TaskCardBody({
           (dragging
             ? 'border-textColor'
             : 'border-borderColor hover:-translate-y-0.5 hover:border-textColor motion-reduce:hover:translate-y-0'),
+        // Полоска приоритета: левый край рамки толще и окрашен; без приоритета — обычная рамка.
+        framed && t.priority !== 'TASK_PRIORITY_UNKNOWN' && 'border-l-4',
+        framed && PRIORITY_EDGE[t.priority],
         isArchived && 'opacity-60',
       )}
     >
@@ -184,15 +199,7 @@ export function TaskCardBody({
           )}
         >
           <span className='flex min-w-0 flex-wrap items-center gap-1.5'>
-            {/* Приоритет — знак, а не слово: заливка = urgent, контур = high, ниже — ничего. */}
-            {(urgent || high) && (
-              <span
-                role='img'
-                aria-label={PRIORITY_LABEL[t.priority]}
-                title={PRIORITY_LABEL[t.priority]}
-                className={cn('size-2 shrink-0 border border-textColor', urgent && 'bg-textColor')}
-              />
-            )}
+            <PriorityTag priority={t.priority} />
             {due.state !== 'none' && (
               <Text
                 size='micro'
