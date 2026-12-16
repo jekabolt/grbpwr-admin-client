@@ -129,7 +129,7 @@ export function Tasks() {
       ? projectTopic.archived
         ? `${projectTopic.name} · ${ARCHIVED_WORD}`
         : projectTopic.name
-      : `#${projectId}`
+      : 'project'
     : undefined;
 
   const writable = canWrite(SECTION.tasks);

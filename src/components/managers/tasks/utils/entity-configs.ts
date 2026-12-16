@@ -16,6 +16,11 @@ import { formatFittingDate, statusLabel } from 'components/managers/fittings/com
 import { runStatusLabel } from 'components/managers/production-runs/components/options';
 import { samplePurposeLabel } from 'components/managers/tech-card/components/sample-options';
 import { EntityConfig, EntityOption } from '../components/entity-picker';
+import { techCardName } from './tech-card-name';
+
+// НИ ОДНОГО НОМЕРА ЗАПИСИ В ПОДПИСЯХ (правило владельца): вместо id — имя, а где имени нет,
+// то, по чему вещь узнают (дата, статус, имя техкарты). Порядковый номер образца на карте —
+// смысловой, он остаётся, но без «#».
 
 // Maps the four typed task links to their real admin/frontend list + single-get
 // RPCs. Tech cards and orders search server-side; products and archives have no
@@ -25,8 +30,8 @@ import { EntityConfig, EntityOption } from '../components/entity-picker';
 function techCardOption(tc: common_TechCardListItem): EntityOption {
   return {
     value: tc.id ?? 0,
-    label: [tc.styleNumber, tc.name].filter(Boolean).join(' · ') || `tech card #${tc.id}`,
-    sublabel: `#${tc.id}${tc.brand ? ` · ${tc.brand}` : ''}`,
+    label: [tc.styleNumber, tc.name].filter(Boolean).join(' · ') || 'tech card',
+    sublabel: tc.brand || '',
   };
 }
 
@@ -65,21 +70,21 @@ export const techCardConfig: EntityConfig = {
     if (!h) return null;
     return {
       value,
-      label: [h.styleNumber, h.name].filter(Boolean).join(' · ') || `tech card #${value}`,
-      sublabel: `#${value}`,
+      label: [h.styleNumber, h.name].filter(Boolean).join(' · ') || 'tech card',
+      sublabel: h.brand || '',
     };
   },
 };
 
 // ---- product (GetColorwaysPaged has no name search → client filter) ----------
 function productName(p: common_Colorway): string {
-  return p.display?.translations?.[0]?.name || p.slug || `product #${p.id}`;
+  return p.display?.translations?.[0]?.name || p.slug || 'product';
 }
 function productOption(p: common_Colorway): EntityOption {
   return {
     value: p.id ?? 0,
     label: productName(p),
-    sublabel: p.baseSku || p.slug || `#${p.id}`,
+    sublabel: p.baseSku || p.slug || '',
     thumbnail: p.display?.thumbnail?.media?.thumbnail?.mediaUrl,
   };
 }
@@ -109,12 +114,17 @@ export const productConfig: EntityConfig = {
 };
 
 // ---- order (ListOrders searches by email / id / uuid) ----------------------
+// У заказа нет имени: его узнают по покупателю и дню. Номер и uuid заказа — только в поиске.
+export function orderName(o: common_Order): string {
+  const buyer = [o.buyerFirstName, o.buyerLastName].filter(Boolean).join(' ') || o.buyerEmail;
+  const day = o.placed ? formatFittingDate(o.placed) : '';
+  return [buyer, day !== '—' ? day : ''].filter(Boolean).join(' · ') || 'order';
+}
 function orderOption(o: common_Order): EntityOption {
-  const uuid = o.uuid ?? '';
   return {
-    value: uuid,
-    label: `order ${uuid.slice(0, 8) || o.id}`,
-    sublabel: `#${o.id}${o.currency ? ` · ${o.currency}` : ''}`,
+    value: o.uuid ?? '',
+    label: orderName(o),
+    sublabel: [o.totalPrice?.value, o.currency].filter(Boolean).join(' '),
   };
 }
 
@@ -150,9 +160,7 @@ export const orderConfig: EntityConfig = {
       orderFactor: 'ORDER_FACTOR_DESC',
     });
     const o = (r.orders ?? [])[0];
-    return o
-      ? orderOption(o)
-      : { value, label: `order ${String(value).slice(0, 8)}`, sublabel: '' };
+    return o ? orderOption(o) : { value, label: 'order', sublabel: '' };
   },
 };
 
@@ -169,8 +177,8 @@ function archiveOption(a: common_ArchiveList): EntityOption {
   const id = a.id ?? 0;
   return {
     value: id,
-    label: a.translations?.[0]?.heading || a.slug || `drop #${id}`,
-    sublabel: a.tag || a.code || `#${id}`,
+    label: a.translations?.[0]?.heading || a.slug || 'drop',
+    sublabel: a.tag || a.code || '',
     thumbnail: a.thumbnail?.media?.thumbnail?.mediaUrl,
   };
 }
@@ -182,8 +190,8 @@ function fittingOption(f: common_Fitting): EntityOption {
   const date = formatFittingDate(f.fitting?.fittingDate);
   return {
     value: f.id ?? 0,
-    label: date ? `fitting · ${date}` : `fitting #${f.id}`,
-    sublabel: `#${f.id} · ${statusLabel(f.fitting?.status)}`,
+    label: date && date !== '—' ? `fitting · ${date}` : 'fitting',
+    sublabel: statusLabel(f.fitting?.status),
   };
 }
 
@@ -211,13 +219,17 @@ export const fittingConfig: EntityConfig = {
 };
 
 // ---- sample / образец (ListSamples across all styles — B-4) -----------------
-// A sample has no name; label from its per-card number + purpose, id sublabel carrying its style.
-function sampleOption(s: common_Sample): EntityOption {
-  const tc = s.sample?.techCardId;
+// A sample has no name: label from its per-card number (meaningful, shown without «#») +
+// purpose; the sublabel names its tech card.
+function sampleTitle(s: common_Sample): string {
+  const n = s.number ? `sample ${s.number}` : 'sample';
+  return `${n} · ${samplePurposeLabel(s.sample?.purpose)}`;
+}
+async function sampleOption(s: common_Sample): Promise<EntityOption> {
   return {
     value: s.id ?? 0,
-    label: `sample #${s.number ?? '?'} · ${samplePurposeLabel(s.sample?.purpose)}`,
-    sublabel: `#${s.id}${tc ? ` · tech card #${tc}` : ''}`,
+    label: sampleTitle(s),
+    sublabel: await techCardName(s.sample?.techCardId),
   };
 }
 
@@ -236,7 +248,7 @@ export const sampleConfig: EntityConfig = {
       status: '',
       purpose: '',
     });
-    return (r.samples ?? []).map(sampleOption);
+    return Promise.all((r.samples ?? []).map(sampleOption));
   },
   resolve: async (value) => {
     const r = await adminService.GetSample({ id: value as number });
@@ -245,13 +257,13 @@ export const sampleConfig: EntityConfig = {
 };
 
 // ---- production run / партия (ListProductionRuns has no text search → client filter) ---
-// A run has no name; label from its id + status, sublabel carrying the owning style.
-function runOption(r: common_ProductionRun): EntityOption {
-  const tc = r.run?.techCardId;
+// A run has no name: label from its owning style + status.
+async function runOption(r: common_ProductionRun): Promise<EntityOption> {
+  const tc = await techCardName(r.run?.techCardId);
   return {
     value: r.id ?? 0,
-    label: `run #${r.id} · ${runStatusLabel(r.run?.status)}`,
-    sublabel: tc ? `tech card #${tc}` : `#${r.id}`,
+    label: [tc || 'run', runStatusLabel(r.run?.status)].join(' · '),
+    sublabel: '',
   };
 }
 
@@ -270,7 +282,7 @@ export const runConfig: EntityConfig = {
       staleDays: undefined,
       overdueOnly: undefined,
     });
-    return (r.runs ?? []).map(runOption);
+    return Promise.all((r.runs ?? []).map(runOption));
   },
   resolve: async (value) => {
     const r = await adminService.GetProductionRun({ id: value as number });
@@ -285,10 +297,10 @@ function projectOption(t: FileTopic): EntityOption {
   const id = t.id ?? 0;
   return {
     value: id,
-    label: t.name || `project #${id}`,
+    label: t.name || 'project',
     // Число файлов — из ТОГО ЖЕ ответа, которым нарисован список: второго счёта тем же
     // вопросом раздел не заводит.
-    sublabel: [`#${id}`, t.filesCount ? `${t.filesCount} files` : '', t.archived ? ARCHIVED_WORD : '']
+    sublabel: [t.filesCount ? `${t.filesCount} files` : '', t.archived ? ARCHIVED_WORD : '']
       .filter(Boolean)
       .join(' · '),
   };
@@ -349,8 +361,8 @@ export const archiveConfig: EntityConfig = {
     if (!a) return null;
     return {
       value,
-      label: a.translations?.[0]?.heading || a.slug || `drop #${value}`,
-      sublabel: a.tag || `#${value}`,
+      label: a.translations?.[0]?.heading || a.slug || 'drop',
+      sublabel: a.tag || '',
       thumbnail: a.thumbnail?.media?.thumbnail?.mediaUrl,
     };
   },

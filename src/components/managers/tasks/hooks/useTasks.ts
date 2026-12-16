@@ -22,7 +22,8 @@ import { applyMove } from '../utils/order';
 
 type MaybeTask = Task | undefined;
 
-const taskSubject = (id?: number) => `TASK${id ? ` ${id}` : ''}`;
+// Номер записи в уведомлении не показываем (правило владельца: никаких id в интерфейсе).
+const taskSubject = (_id?: number) => 'TASK';
 
 export const tasksKeys = {
   all: ['tasks'] as const,

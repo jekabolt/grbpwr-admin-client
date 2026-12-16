@@ -312,7 +312,7 @@ export function Board({
         onSuccess: () =>
           notify({
             sev: 'ok',
-            subject: `TASK ${task.id}`,
+            subject: 'TASK',
             text: `moved to ${STATUS_LABEL[status]}`,
             action: {
               label: 'undo',

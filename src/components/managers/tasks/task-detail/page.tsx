@@ -822,10 +822,10 @@ export function TaskDetail() {
             </Text>
             <Link
               to={`/tasks/${blockers[0].taskId}`}
-              title={blockers.map((b) => b.title || `#${b.taskId}`).join(', ')}
+              title={blockers.map((b) => b.title || 'untitled').join(', ')}
               className='min-w-0 truncate text-micro underline decoration-transparent underline-offset-2 hover:decoration-current'
             >
-              {blockers[0].title || `#${blockers[0].taskId}`}
+              {blockers[0].title || 'untitled'}
             </Link>
             {blockers.length > 1 && (
               <Text size='micro' component='span' className='tabular-nums'>

@@ -167,7 +167,7 @@ export function AttachmentTiles({
     // файлов» нельзя: сюда попадают ровно те, у кого этого раздела нет.
     notify({
       sev: 'error',
-      subject: `FILE${f.id ? ` ${f.id}` : ''}`,
+      subject: 'FILE',
       text: 'not opened',
       detail: 'no link',
     });

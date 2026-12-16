@@ -14,7 +14,7 @@ export interface TaskLink {
   kind: LinkKind;
   id: number; // entity id (0 for order, which is keyed by uuid)
   orderUuid?: string;
-  label: string; // fallback label ("#id") when the name isn't resolved
+  label: string; // fallback: the kind word alone — never the record's number
   to: string; // in-app route to the linked entity
 }
 
@@ -27,14 +27,14 @@ export function taskLinks(t: TaskInsert): TaskLink[] {
     links.push({
       kind: 'techcard',
       id: t.techCardId,
-      label: `tech card #${t.techCardId}`,
+      label: 'tech card',
       to: `/tech-cards/${t.techCardId}`,
     });
   if (t.productId > 0)
     links.push({
       kind: 'product',
       id: t.productId,
-      label: `product #${t.productId}`,
+      label: 'product',
       to: `/products/${t.productId}`,
     });
   if (t.orderUuid)
@@ -42,7 +42,7 @@ export function taskLinks(t: TaskInsert): TaskLink[] {
       kind: 'order',
       id: 0,
       orderUuid: t.orderUuid,
-      label: `order ${t.orderUuid.slice(0, 8)}`,
+      label: 'order',
       to: `/orders/${t.orderUuid}`,
     });
   // The timeline detail route needs heading+tag+id; without resolving them we
@@ -51,14 +51,14 @@ export function taskLinks(t: TaskInsert): TaskLink[] {
     links.push({
       kind: 'archive',
       id: t.archiveId,
-      label: `drop #${t.archiveId}`,
+      label: 'drop',
       to: `/archives`,
     });
   if (t.fittingId > 0)
     links.push({
       kind: 'fitting',
       id: t.fittingId,
-      label: `fitting #${t.fittingId}`,
+      label: 'fitting',
       to: `/fittings/${t.fittingId}`,
     });
   // A sample lives inside its tech card's samples tab. The task's techCardId is only a guess at
@@ -68,7 +68,7 @@ export function taskLinks(t: TaskInsert): TaskLink[] {
     links.push({
       kind: 'sample',
       id: t.sampleId,
-      label: `sample #${t.sampleId}`,
+      label: 'sample',
       to:
         t.techCardId > 0
           ? `/tech-cards/${t.techCardId}?tab=samples&sample=${t.sampleId}`
@@ -78,7 +78,7 @@ export function taskLinks(t: TaskInsert): TaskLink[] {
     links.push({
       kind: 'run',
       id: t.productionRunId,
-      label: `run #${t.productionRunId}`,
+      label: 'run',
       to: `/production-runs/${t.productionRunId}`,
     });
   // ПРОЕКТ БИБЛИОТЕКИ — не свой роут, а РЕЖИМ холста файлов: `?project=N` уже живой, и
@@ -87,7 +87,7 @@ export function taskLinks(t: TaskInsert): TaskLink[] {
     links.push({
       kind: 'project',
       id: t.projectTopicId,
-      label: `project #${t.projectTopicId}`,
+      label: 'project',
       to: `/files?project=${t.projectTopicId}`,
     });
   return links;
