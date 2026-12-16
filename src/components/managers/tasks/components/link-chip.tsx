@@ -102,8 +102,12 @@ const KIND_PREFIX: Record<TaskLink['kind'], string> = {
 };
 
 export function LinkChip({ link, onNavigate }: { link: TaskLink; onNavigate?: () => void }) {
-  const { data } = useLinkName(link);
-  const text = data?.name ? `${KIND_PREFIX[link.kind]}: ${data.name}` : link.label;
+  const { data, isPending } = useLinkName(link);
+  // Пока имя едет — серая полоска вместо него, а не «tech card #21»: номер в интерфейсе
+  // не показываем. Заказ имени не спрашивает (query выключен), у него сразу своя подпись.
+  const loading = link.kind !== 'order' && isPending;
+  const prefix = KIND_PREFIX[link.kind];
+  const text = data?.name ? `${prefix}: ${data.name}` : loading ? prefix : link.label;
   // Same box metrics as Pill/Chip, but a real navigating anchor.
   return (
     <Link
@@ -112,7 +116,14 @@ export function LinkChip({ link, onNavigate }: { link: TaskLink; onNavigate?: ()
       title={text}
       className='inline-flex min-h-11 max-w-full items-center truncate border border-borderColor px-2 py-px text-micro uppercase tracking-pill text-labelColor transition-colors hover:bg-textColor hover:text-bgColor sm:min-h-0'
     >
-      {text}
+      {loading ? (
+        <>
+          {prefix}:
+          <span aria-hidden className='ml-1 inline-block h-[0.8em] w-12 bg-hairline' />
+        </>
+      ) : (
+        text
+      )}
     </Link>
   );
 }
