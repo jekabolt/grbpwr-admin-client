@@ -1253,6 +1253,8 @@ export type PieceCandidate = {
   printedFragments?: PtMm[][];
   /** Points inside the visible fill of a named PDF glyph, in sheet coordinates. */
   printedMarkSources?: { src: PathSource; points: PtMm[] }[];
+  /** Visible clipped fills added only to this unattended draft and its ink check. */
+  draftCornerSources?: PathSource[];
   /** A physical page range supporting a displayed review stroke. */
   printedFragmentSources?: {
     src: PathSource;

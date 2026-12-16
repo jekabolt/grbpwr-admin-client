@@ -1971,6 +1971,7 @@ export class Session {
                 )
                 ? this.guardPages ?? []
                 : [],
+              input.automaticDraft && this.wallSet ? { sheet, set: this.wallSet } : undefined,
             ),
             input.edits,
           ),

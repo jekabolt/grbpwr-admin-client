@@ -1,3 +1,4 @@
+import { srcKey } from '../clean';
 import type { ChainSet, PieceCandidate, PieceEdit, PieceFamily, Sheet, SizeRun } from '../types';
 import { acceptableOutline, needsOutlineReview, waitsForOperator } from './accept-outline';
 import { correctedDraftCorner } from './automatic-draft-corners';
@@ -141,8 +142,19 @@ export function automaticDrafts(
       if (!points) return c;
       let localGuard;
       if (local && size && run && layers.has(size.label)) {
-        judge ??= prepareGuard(sheet, set, run, layers);
-        localGuard = judge(local.points, size.label);
+        if (c.draftCornerSources?.length) {
+          const sources = new Set(c.draftCornerSources.map(srcKey));
+          const lines =
+            c.printedFragmentSources
+              ?.filter((r) => sources.has(srcKey(r.src)))
+              .map((r) => r.line) ?? [];
+          const ink = new Map(layers);
+          ink.set(size.label, [...layers.get(size.label)!, ...lines]);
+          localGuard = prepareGuard(sheet, set, run, ink)(local.points, size.label);
+        } else {
+          judge ??= prepareGuard(sheet, set, run, layers);
+          localGuard = judge(local.points, size.label);
+        }
       }
       const draft = {
         method,

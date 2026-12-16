@@ -12,6 +12,7 @@
 // `PATIMPORT.snapMm` and `DASH_TRAIN` gap tolerances only.
 import { fitStretch, localGrade, type LocalGrade } from './local-grade';
 import type { GuardPage } from './guard/pdf-ink';
+import { clippedGapInk } from './ink-contour/clipped-gap-ink';
 import { gradedBridge } from './graded-bridge';
 import { gradedCrossings } from './graded-crossings';
 import { fingerprint } from '../fabrics/draft';
@@ -22,6 +23,7 @@ import type {
   PieceCandidate,
   PieceEdit,
   PieceFamily,
+  Sheet,
   PtMm,
   SizeRun,
 } from '../types';
@@ -717,8 +719,14 @@ function lineRingParts(line: FoundLine): { pts: PtMm[]; parts: LinePart[] } | un
   const ring: PtMm[] = [];
   const of: LinePart[] = [];
   line.runs.forEach((r, i) => {
-    for (const p of r) ring.push(p), of.push({ run: i });
-    for (const p of line.gaps[i].closed!.pts.slice(1, -1)) ring.push(p), of.push({ gap: i });
+    for (const p of r) {
+      ring.push(p);
+      of.push({ run: i });
+    }
+    for (const p of line.gaps[i].closed!.pts.slice(1, -1)) {
+      ring.push(p);
+      of.push({ gap: i });
+    }
   });
   const keep = ring.map((p, i) => d2(p, ring[(i + ring.length - 1) % ring.length]) > 1e-6);
   return dropSpikes(
@@ -744,7 +752,10 @@ function dropSpikes(pts: PtMm[], parts: LinePart[]) {
     }
     // drop the spike and the second copy of its foot
     const drop = [i, (i + 1) % n].sort((x, y) => y - x);
-    for (const k of drop) p.splice(k, 1), o.splice(k, 1);
+    for (const k of drop) {
+      p.splice(k, 1);
+      o.splice(k, 1);
+    }
     i = Math.max(0, Math.min(i, p.length) - 2);
   }
   return p.length >= 3 ? { pts: p, parts: o } : undefined;
@@ -834,6 +845,7 @@ export function applyStretches(
   run: SizeRun | undefined,
   edits: readonly PieceEdit[],
   pages: GuardPage[] = [],
+  draft?: { sheet: Sheet; set: ChainSet },
 ): PieceFamily[] {
   if (!families.some((f) => f.candidates.some((c) => canAssemble(c, edits)))) return families;
   return families.map((f) => {
@@ -857,8 +869,55 @@ export function applyStretches(
         }
       }
       if (!set || !run) return c;
-      const line = foundLine(f, c, set, run, edits, pages);
+      let line = foundLine(f, c, set, run, edits, pages);
       if (!line) return c;
+      // Recover ink before issuing the proof for this found line: its key includes the
+      // full stroke selection. Existing accepted and operator-edited lines keep their keys.
+      if (
+        draft &&
+        c.outcome === 'leak' &&
+        line.gaps.some((g) => g.proof) &&
+        !line.gaps.some((g) => g.closed) &&
+        !c.operatorCorner &&
+        !edits.some(
+          (e) =>
+            'seed' in e &&
+            e.seed === c.seed &&
+            'rank' in e &&
+            e.rank === c.rank &&
+            e.kind !== 'system-stretch',
+        )
+      ) {
+        const size = run.sizes.find((s) => s.rank === c.rank);
+        const extra =
+          size &&
+          clippedGapInk({ ...c, stretchLine: line }, size.label, pages, draft.sheet, draft.set);
+        if (extra?.length) {
+          const candidate = {
+            ...c,
+            printedFragments: [...(c.printedFragments ?? []), ...extra.map((r) => r.line)],
+            printedFragmentSources: [...(c.printedFragmentSources ?? []), ...extra],
+            draftCornerSources: extra.map((r) => r.src),
+          };
+          const rebuilt = foundLine(f, candidate, set, run, edits, pages);
+          // Keep the bridge geometry and primary PDF sources identical across the rebuild.
+          const previous = line.gaps.filter((g) => g.proof);
+          if (
+            rebuilt &&
+            previous.every((g) =>
+              rebuilt.gaps.some(
+                (q) =>
+                  q.proof &&
+                  JSON.stringify(q.grade) === JSON.stringify(g.grade) &&
+                  JSON.stringify(q.proof.sources) === JSON.stringify(g.proof!.sources),
+              ),
+            )
+          ) {
+            c = candidate;
+            line = rebuilt;
+          }
+        }
+      }
       changed = true;
       const ring = line.accepted ? lineRing(line) : undefined;
       if (!ring || !simpleOuterRing(ring)) return { ...c, stretchLine: line };
