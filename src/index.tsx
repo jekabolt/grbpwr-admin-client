@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onSessionReplaced } from 'api/auth-headers';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { LoginBlock } from 'components/login/login';
 import ProtectedRoute from 'components/login/protectedRoute';
@@ -357,6 +358,7 @@ const queryClient = new QueryClient({
     },
   },
 });
+onSessionReplaced(() => queryClient.clear());
 
 // Error fallback component. A stale chunk gets its own wording and its own button: retrying the
 // render asks for the same missing file, so "Try again" is the one thing that cannot work here.

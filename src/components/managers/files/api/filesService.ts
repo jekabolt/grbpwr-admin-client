@@ -1,5 +1,6 @@
 import { adminService } from 'api/api';
-import { authHeaders } from 'api/auth-headers';
+import { authHeaders, bearer } from 'api/auth-headers';
+import { noteAuthStatus } from 'api/session';
 import type {
   common_OrderFactor,
   LibraryFileSort,
@@ -36,6 +37,7 @@ export async function uploadLibraryPreview(id: number, preview: Blob): Promise<v
   form.append('preview', preview, 'preview.webp');
 
   let res: Response;
+  const sent = bearer();
   try {
     res = await fetch(apiUrl(`/api/files/${id}/preview`), {
       method: 'POST',
@@ -46,6 +48,7 @@ export async function uploadLibraryPreview(id: number, preview: Blob): Promise<v
     throw new Error("the connection dropped — the preview wasn't replaced");
   }
   if (res.ok) return;
+  noteAuthStatus(res.status, sent);
 
   const body = await res.text().catch(() => '');
   throw new Error(previewErrorMessage(res.status, body));
