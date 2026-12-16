@@ -141,7 +141,8 @@ export function TaskCardBody({
   // Решённая карточка не краснеет: done и архив показывают срок нейтральной датой.
   const due = dueRelative(t.dueDate, task.status === 'TASK_STATUS_DONE' || !!task.archivedAt);
   const cover = task.media[0];
-  const coverUrl = cover?.thumbnail || cover?.fullSize;
+  // No media: the first library picture the list resolved (`Task.coverUrl`).
+  const coverUrl = cover?.thumbnail || cover?.fullSize || task.coverUrl;
   const isArchived = !!task.archivedAt;
   const slowDays = slowDaysInColumn(task);
   // Заархивированный блокер считается ОТКРЫТЫМ, пока не done (довод — в `utils/relations.ts`).
@@ -174,8 +175,8 @@ export function TaskCardBody({
           <Media
             src={coverUrl}
             alt=''
-            pixelPreview={cover.pixelPreview}
-            blurhash={cover.blurhash}
+            pixelPreview={cover?.pixelPreview}
+            blurhash={cover?.blurhash}
             aspectRatio={compact ? 'auto' : '4/3'}
             fit='cover'
           />

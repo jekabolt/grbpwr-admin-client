@@ -395,14 +395,17 @@ export const tasksService: TasksService = {
       })
       .then((r) => {
         const timingByTaskId = new Map((r.timing ?? []).map((t) => [t.taskId ?? 0, t]));
+        const covers = r.coverFiles ?? {};
         return {
           tasks: (r.tasks ?? []).map((wireTask) => {
             const task = mapTask(wireTask);
             const timing = timingByTaskId.get(task.id);
+            const coverFile = covers[String(task.id)];
             return {
               ...task,
               statusSince: timing?.statusSince ?? '',
               statusSinceApprox: !!timing?.approximate,
+              coverUrl: coverFile?.previewUrl || coverFile?.url || undefined,
             };
           }),
           total: r.total ?? 0,
@@ -521,7 +524,7 @@ export const tasksService: TasksService = {
   addBoard: (name) => adminService.AddTaskBoard({ name }).then((r) => mapBoard(r.board)),
 
   renameBoard: (id, name) =>
-    adminService.UpdateTaskBoard({ id, name }).then((r) => mapBoard(r.board)),
+    adminService.UpdateTaskBoard({ id, name, ticker: '' }).then((r) => mapBoard(r.board)),
 
   deleteBoard: (id, moveToId) =>
     adminService.DeleteTaskBoard({ id, moveToId }).then(() => undefined),

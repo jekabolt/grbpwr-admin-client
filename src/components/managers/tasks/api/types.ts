@@ -211,6 +211,9 @@ export interface Task {
   statusSinceApprox: boolean;
   position: number;
   media: TaskMedia[];
+  // List-only: the board cover when the task has no media — its first attached library picture
+  // (a picture pasted in the attach window lands in the library, not in media). Presigned, short-lived.
+  coverUrl?: string;
   // Resolved library attachments, present only on GetTask (the list response carries
   // ids alone). They hold presigned urls with a short life, so they are never cached
   // beyond the response that minted them.

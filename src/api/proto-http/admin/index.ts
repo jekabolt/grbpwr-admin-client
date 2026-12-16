@@ -5801,6 +5801,11 @@ export type common_Task = {
   subtaskDone: number | undefined;
   // Placement: TaskBoardEntry.id of the board; set by AddTask, changed by MoveTask.
   boardId: number | undefined;
+  // TICKER: the task's key, "<board ticker>-<board_number>" (LEK-67). board_number is the task's
+  // number within its board, given at creation; a task moved to another board takes that board's
+  // next number. Empty / 0 only for a task an older server inserted and has not numbered yet.
+  ticker: string | undefined;
+  boardNumber: number | undefined;
 };
 
 // TaskChecklistItem is one row of a task's checklist — a lightweight subtask with
@@ -7015,6 +7020,9 @@ export type common_TaskBoardEntry = {
   archivedTaskCount: number | undefined;
   createdBy: string | undefined;
   createdAt: wellKnownTimestamp | undefined;
+  // Task key prefix (LEK in LEK-67): A-Z0-9, 1..8 chars, starts with a letter, unique. Derived from
+  // the name when the board is created; changed with UpdateTaskBoard.ticker.
+  ticker: string | undefined;
 };
 
 export type ReorderTaskBoardsRequest = {
@@ -7036,6 +7044,9 @@ export type AddTaskBoardResponse = {
 export type UpdateTaskBoardRequest = {
   id: number | undefined;
   name: string | undefined;
+  // Optional new ticker (task key prefix); "" = keep. Upper-cased; a letter then up to 7 letters or
+  // digits, else INVALID_ARGUMENT; taken by another board = ALREADY_EXISTS. Task numbers stay.
+  ticker: string | undefined;
 };
 
 export type UpdateTaskBoardResponse = {
@@ -7095,6 +7106,10 @@ export type ListTasksResponse = {
   closed: common_TaskClosed[] | undefined;
   timing: common_TaskTiming[] | undefined;
   matches: common_TaskMatch[] | undefined;
+  // cover_files: task id → its first attached library picture (png/jpeg/webp/gif/avif), only for a
+  // returned task with no media: the board card shows it as the cover. Presigned urls with a 6-12h
+  // life, like GetTaskResponse.files — never persist them.
+  coverFiles: { [key: string]: LibraryFile } | undefined;
 };
 
 // TaskClosed is list-only closing metadata. It deliberately does not live on Task: Task is
