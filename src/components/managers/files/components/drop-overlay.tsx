@@ -178,7 +178,7 @@ export function FileDropLayer() {
   return createPortal(
     <div
       aria-hidden
-      className='pointer-events-none fixed inset-0 z-[var(--z-toast)] flex items-center justify-center bg-overlay'
+      className='pointer-events-none fixed inset-0 z-[var(--z-toast)] flex items-center justify-center bg-dropScrim'
     >
       <div className='absolute inset-2 border-2 border-bgColor' />
       {hover && (
