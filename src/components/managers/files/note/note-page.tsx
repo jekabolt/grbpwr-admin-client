@@ -662,8 +662,18 @@ export function NotePage() {
     if (!editing) return;
     const at = clickTextRef.current;
     clickTextRef.current = null;
-    if (at !== null) editorRef.current?.focusAtText(at);
-    else editorRef.current?.focus(caretRef.current);
+    // По прямой ссылке редактор ещё не создан, когда правка уже включена: фокус повторяется по
+    // кадрам, пока каретка не встанет в текст (иначе «сразу правка» без каретки).
+    let frame = 0;
+    let tries = 0;
+    const place = () => {
+      if (at !== null) editorRef.current?.focusAtText(at);
+      else editorRef.current?.focus(caretRef.current);
+      const inText = (document.activeElement as HTMLElement | null)?.isContentEditable;
+      if (!inText && ++tries < 60) frame = requestAnimationFrame(place);
+    };
+    place();
+    return () => cancelAnimationFrame(frame);
   }, [editing]);
 
   // Из блоков в сырое поле — фокус в поле: человек пришёл туда писать.
