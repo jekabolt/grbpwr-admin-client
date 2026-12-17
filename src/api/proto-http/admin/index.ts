@@ -5699,6 +5699,15 @@ export type GetTaskRequest = {
   id: number | undefined;
 };
 
+export type GetTaskIdByTickerRequest = {
+  // "LEK-67", any case: the board's current key or a key the board had before a rename.
+  ticker: string | undefined;
+};
+
+export type GetTaskIdByTickerResponse = {
+  id: number | undefined;
+};
+
 export type GetTaskFileContentRequest = {
   taskId: number | undefined;
   fileId: number | undefined;
@@ -22227,6 +22236,8 @@ export interface AdminService {
   AddTask(request: AddTaskRequest): Promise<AddTaskResponse>;
   // GetTask returns a task by id.
   GetTask(request: GetTaskRequest): Promise<GetTaskResponse>;
+  // GetTaskIdByTicker resolves a task link (/tasks/LEK-67) to the task's id. Unknown = NOT_FOUND.
+  GetTaskIdByTicker(request: GetTaskIdByTickerRequest): Promise<GetTaskIdByTickerResponse>;
   // GetTaskFileContent returns the BYTES of a file attached to a task, so the task
   // can show it in place. They travel over the RPC because JS cannot read a
   // presigned url: the bucket has no CORS for the panel. Gated on tasks:read, like
@@ -27020,6 +27031,26 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "GetTask",
       }) as Promise<GetTaskResponse>;
+    },
+    GetTaskIdByTicker(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.ticker) {
+        throw new Error("missing required field request.ticker");
+      }
+      const path = `api/admin/task-by-ticker/${request.ticker}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetTaskIdByTicker",
+      }) as Promise<GetTaskIdByTickerResponse>;
     },
     GetTaskFileContent(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.taskId) {

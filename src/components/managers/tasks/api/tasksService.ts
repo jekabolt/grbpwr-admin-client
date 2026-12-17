@@ -73,6 +73,8 @@ export interface TasksService {
     to: Date,
   ): Promise<{ tasks: Task[]; total: number; closed: TaskClosed[] }>;
   getTask(id: number): Promise<Task | undefined>;
+  /** The task a ticker names (LEK-67); a board's key from before a rename resolves too. */
+  getTaskIdByTicker(ticker: string): Promise<number>;
   /** Bytes of an attachment, base64. `tooLarge` is a state of the file, not a failure. */
   getTaskFileContent(taskId: number, fileId: number): Promise<TaskFileContent>;
   /** A conflict is data: nothing was written, and the other bytes are read again separately. */
@@ -478,6 +480,8 @@ export const tasksService: TasksService = {
       lastEditedBy: r.lastEditedBy ?? '',
       lastEditedAt: r.lastEditedAt ?? '',
     })),
+
+  getTaskIdByTicker: (ticker) => adminService.GetTaskIdByTicker({ ticker }).then((r) => r.id ?? 0),
 
   getTask: (id) =>
     adminService.GetTask({ id }).then((r) =>

@@ -94,9 +94,12 @@ export function ItemThumb({
   busy,
   fresh,
   sub,
+  quietSelect,
 }: {
   item: LibraryItem;
   selected?: boolean;
+  /** Picker: the corner tick carries selection, so the frame stays 1px (black when chosen). */
+  quietSelect?: boolean;
   onClick?: () => void;
   targetRatios?: number[];
   /** Fetch the picture now (default). A virtual grid passes false while scrolling fast. */
@@ -145,7 +148,11 @@ export function ItemThumb({
           {/* The upload tile's rail: one request, no byte count (see `UploadTile`). */}
           {replacing && <Progress value={10} className='absolute inset-x-0 bottom-0 h-0.5' />}
           {mark && (
-            <Pill tone='warn' lowercase className='absolute left-1 top-1 bg-bgColor'>
+            <Pill
+              tone='warn'
+              lowercase
+              className={`absolute top-1 bg-bgColor ${quietSelect ? 'left-7' : 'left-1'}`}
+            >
               {mark}
             </Pill>
           )}
@@ -175,7 +182,8 @@ export function ItemThumb({
         ))
       }
       title={name}
-      selected={selected}
+      selected={quietSelect ? false : selected}
+      className={quietSelect && selected ? 'border-textColor' : undefined}
       pressed={onClick ? !!selected : undefined}
       onClick={onClick}
       lowercase

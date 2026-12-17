@@ -9,7 +9,7 @@ import {
 } from 'components/managers/library/upload/folder-upload';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { cn } from 'lib/utility';
 import {
   BackLink,
@@ -38,6 +38,8 @@ import { orderedMedia } from '../api/tasksService';
 import { useTaskMediaViewer } from '../components/task-media-viewer';
 
 import {
+  useRememberTaskTicker,
+  useTaskIdByTicker,
   useArchiveTask,
   useDeleteTask,
   useInlineTaskPatch,
@@ -67,6 +69,7 @@ import { ParentPicker, TaskRelations } from '../components/task-relations';
 import { openBlockers } from '../utils/relations';
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { taskLinks } from '../utils/links';
+import { isTaskTicker, taskPath, taskRefId } from '../utils/task-path';
 import { useTaskAttachmentIntake } from '../hooks/useTaskAttachmentIntake';
 import {
   dueMeta,
@@ -161,13 +164,21 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 export function TaskDetail() {
-  const { id } = useParams<{ id: string }>();
-  const numId = id ? parseInt(id, 10) : undefined;
+  // The address carries the ticker (/tasks/LEK-67); an old /tasks/123 link opens by record id.
+  const { id: ref } = useParams<{ id: string }>();
+  const refId = taskRefId(ref);
+  const tickerRef = refId == null && ref && isTaskTicker(ref) ? ref : null;
+  const byTicker = useTaskIdByTicker(tickerRef);
+  const numId = refId ?? byTicker.data;
 
   const { account, canWrite: canWriteSection } = usePermissions();
   const canWrite = canWriteSection(SECTION.tasks);
 
-  const { data: task, isLoading, isError } = useTask(numId ?? null);
+  const taskQuery = useTask(numId ?? null);
+  const { data: task } = taskQuery;
+  const isLoading = taskQuery.isLoading || (byTicker.isLoading && numId == null);
+  const isError =
+    taskQuery.isError || (numId == null && (byTicker.isError || (refId == null && !tickerRef)));
 
   const inlinePatch = useInlineTaskPatch(numId ?? 0);
   const deleteTask = useDeleteTask();
@@ -208,6 +219,16 @@ export function TaskDetail() {
   const pickedFileIds = useRef<number[] | null>(null);
   const taskRef = useRef(task);
   const navigate = useNavigate();
+  // Any other spelling of the address (record id, lower case, a board key from before a rename,
+  // a task moved to another board) settles on the current ticker, so a copied address carries it.
+  const location = useLocation();
+  const rememberTicker = useRememberTaskTicker();
+  useEffect(() => {
+    if (task?.ticker && ref !== task.ticker) {
+      rememberTicker(task.ticker, task.id);
+      navigate(`${taskPath(task)}${location.search}${location.hash}`, { replace: true });
+    }
+  }, [task, ref, location.search, location.hash, navigate, rememberTicker]);
 
   useEffect(() => {
     taskRef.current = task;
@@ -399,7 +420,7 @@ export function TaskDetail() {
 
   // Единственная дверь к вложению на этом экране: ею открывают и плитку в галерее, и ссылку
   // посреди описания, и ссылку из комментария.
-  const attachments = useTaskMediaViewer({ media });
+  const attachments = useTaskMediaViewer({ media, files: task?.files });
 
   function confirmDelete() {
     if (!task) return;
@@ -874,10 +895,9 @@ export function TaskDetail() {
                     type='button'
                     variant={descriptionMode === 'history' ? 'default' : 'underline'}
                     size='xs'
-                    className={cn(
-                      'min-h-11 sm:min-h-0',
-                      descriptionMode === 'history' && 'border-b-2 border-textColor',
-                    )}
+                    // Одного вида с `edit`; открытая история — то же слово без подчёркивания
+                    // (макет Ho49tU5755WwipWZRtJBwm, вариант 1).
+                    className='min-h-11 sm:min-h-0'
                     aria-pressed={descriptionMode === 'history'}
                     onClick={() =>
                       setDescriptionMode((m) => (m === 'history' ? 'text' : 'history'))
@@ -1001,6 +1021,7 @@ export function TaskDetail() {
               uploadingFolders={folderUploads}
               annotations={annotations}
               onOpenMedia={attachments.openIndex}
+              onOpenViewerFile={attachments.openFile}
               onAddMedia={canWrite ? openLibrary : undefined}
               addDisabled={editLocked}
               onRemoveMedia={

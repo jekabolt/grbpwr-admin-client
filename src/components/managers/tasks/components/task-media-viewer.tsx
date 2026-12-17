@@ -1,3 +1,4 @@
+import type { LibraryFile } from 'api/proto-http/admin';
 import { isVideo } from 'lib/features/filterContentType';
 import { useCallback, useMemo, useState } from 'react';
 import type { AnnotationValue } from 'components/managers/tech-card/annotation/canvas';
@@ -46,15 +47,45 @@ export function annotationsOf(sets: TaskMediaAnnotations[], mediaId: number): An
   return sets.find((s) => s.mediaId === mediaId)?.annotations ?? NO_ANNOTATIONS;
 }
 
-export function useTaskMediaViewer({ media }: { media: TaskMedia[] }) {
+const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif']);
+const VIDEO_EXT = new Set(['mp4', 'mov', 'webm']);
+
+/**
+ * A library file the viewer can show: a picture or a video with a view link. Everything else
+ * (pdf, md, xlsx, svg without a view link…) stays out of the carousel and opens its own way.
+ */
+export function viewerKindOf(f: LibraryFile): 'image' | 'video' | null {
+  if (!f.url) return null;
+  const name = (f.fileName ?? '').toLowerCase();
+  const dot = name.lastIndexOf('.');
+  const ext = dot >= 0 ? name.slice(dot + 1) : '';
+  const ct = (f.contentType ?? '').split(';')[0].trim().toLowerCase();
+  if (VIDEO_EXT.has(ext) || ct.startsWith('video/')) return 'video';
+  if (IMAGE_EXT.has(ext) || (ct.startsWith('image/') && ct !== 'image/svg+xml')) return 'image';
+  return null;
+}
+
+/**
+ * The task's carousel: its media first (positions = `media` indexes, see above), then the
+ * library files that are pictures or videos, in the task's order.
+ */
+export function useTaskMediaViewer({
+  media,
+  files = [],
+}: {
+  media: TaskMedia[];
+  files?: LibraryFile[];
+}) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
 
   // ПРОСТОЙ ПРОСМОТР, БЕЗ ВЫНОСОК (владелец, 21.10): у вложений задачи указаний нет — окно только
   // листает кадры, а положение в ряду — текст `1 / 2` из самого просмотрщика.
+  const viewable = useMemo(() => files.filter((f) => viewerKindOf(f)), [files]);
+
   const items = useMemo<MediaViewerItem[]>(
-    () =>
-      media.map((m, i) => {
+    () => [
+      ...media.map((m, i): MediaViewerItem => {
         const src = m.fullSize || m.thumbnail || '';
         return {
           src,
@@ -65,7 +96,16 @@ export function useTaskMediaViewer({ media }: { media: TaskMedia[] }) {
           alt: `attachment ${i + 1}`,
         };
       }),
-    [media],
+      ...viewable.map(
+        (f): MediaViewerItem => ({
+          src: f.url ?? '',
+          thumbnail: f.previewUrl || undefined,
+          type: viewerKindOf(f) ?? 'image',
+          alt: f.fileName ?? 'file',
+        }),
+      ),
+    ],
+    [media, viewable],
   );
 
   const openAt = useCallback((i: number) => {
@@ -81,6 +121,17 @@ export function useTaskMediaViewer({ media }: { media: TaskMedia[] }) {
     [media, openAt],
   );
 
+  /** Opens a library file in the carousel; false when it is not a picture or a video. */
+  const openFile = useCallback(
+    (id: number | undefined) => {
+      const j = viewable.findIndex((f) => f.id === id);
+      if (j < 0) return false;
+      openAt(media.length + j);
+      return true;
+    },
+    [viewable, media.length, openAt],
+  );
+
   const node = items.length ? (
     <MediaViewer
       items={items}
@@ -91,5 +142,5 @@ export function useTaskMediaViewer({ media }: { media: TaskMedia[] }) {
     />
   ) : null;
 
-  return { openIndex: openAt, openMedia, node };
+  return { openIndex: openAt, openMedia, openFile, node };
 }

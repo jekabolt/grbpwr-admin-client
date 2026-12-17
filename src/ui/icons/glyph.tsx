@@ -6,8 +6,21 @@ import { LINE } from './line';
  * The placeholder glyphs of empty slots, on the 24 grid in the «GRBPWR line» style (see `./line`).
  * `photo` — an image goes here; `model` — a 3D model box; `pen` — draw / sketch here;
  * `sparkle` — generate here. Default size 20; a `className` with a size class overrides it.
+ * Editor bar (owner 17.12, mockup 3qswFD3i87NV9vuQBgD3CH): `folder` — library, `table`, `mic`,
+ * `more`, `heading`, `quote`, `code`.
  */
-export type GlyphName = 'photo' | 'model' | 'pen' | 'sparkle';
+export type GlyphName =
+  | 'photo'
+  | 'model'
+  | 'pen'
+  | 'sparkle'
+  | 'folder'
+  | 'table'
+  | 'mic'
+  | 'more'
+  | 'heading'
+  | 'quote'
+  | 'code';
 
 const DRAWINGS: Record<GlyphName, JSX.Element> = {
   photo: (
@@ -32,6 +45,34 @@ const DRAWINGS: Record<GlyphName, JSX.Element> = {
     </>
   ),
   sparkle: <path {...LINE} d='M12 3c0 5 4 9 9 9-5 0-9 4-9 9 0-5-4-9-9-9 5 0 9-4 9-9Z' />,
+  folder: (
+    <>
+      <path {...LINE} d='M3 6.5h6l2 2h10v10H3z' />
+      <path {...LINE} d='M3 10.5h18' />
+    </>
+  ),
+  table: (
+    <>
+      <rect {...LINE} x='3.5' y='5' width='17' height='14' />
+      <path {...LINE} d='M3.5 10h17M3.5 14.5h17M10 5v14' />
+    </>
+  ),
+  mic: (
+    <>
+      <rect {...LINE} x='9' y='3' width='6' height='11' rx='3' />
+      <path {...LINE} d='M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6' />
+    </>
+  ),
+  more: (
+    <>
+      <circle cx='5.5' cy='12' r='1' fill='currentColor' />
+      <circle cx='12' cy='12' r='1' fill='currentColor' />
+      <circle cx='18.5' cy='12' r='1' fill='currentColor' />
+    </>
+  ),
+  heading: <path {...LINE} d='M6 5v14M18 5v14M6 12h12' />,
+  quote: <path {...LINE} d='M5 5v14M9.5 8h9.5M9.5 12h9.5M9.5 16h6' />,
+  code: <path {...LINE} d='M9 7l-5 5 5 5M15 7l5 5-5 5' />,
 };
 
 export function Glyph({

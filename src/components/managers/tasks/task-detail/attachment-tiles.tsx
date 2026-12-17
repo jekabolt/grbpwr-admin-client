@@ -54,6 +54,7 @@ export function AttachmentTiles({
   uploadingFolders = [],
   annotations,
   onOpenMedia,
+  onOpenViewerFile,
   onAddMedia,
   addDisabled,
   onRemoveMedia,
@@ -79,6 +80,8 @@ export function AttachmentTiles({
    * которой считает `useTaskMediaViewer`.
    */
   onOpenMedia: (index: number) => void;
+  /** A picture or video file opens in the same carousel; false — not one, open it as a file. */
+  onOpenViewerFile?: (id: number | undefined) => boolean;
   /**
    * «library» — the one door of the row (no prop, no door: no write right). The window picks
    * files, pictures and folders, and uploads from the computer; drops and paste work without it.
@@ -125,6 +128,7 @@ export function AttachmentTiles({
   const viewing = viewingId === null ? undefined : files.find((f) => f.id === viewingId);
 
   const openFile = (f: LibraryFile) => {
+    if (onOpenViewerFile?.(f.id)) return;
     // Таблицу и текст смотрят прямо в задаче: право здесь tasks:read, карточка файла не нужна.
     // То, что браузеру показать нечем, сразу скачивается.
     const view = taskFileViewOf(f.fileName, f.contentType);

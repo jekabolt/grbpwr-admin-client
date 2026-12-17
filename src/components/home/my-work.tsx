@@ -44,6 +44,7 @@ import {
 } from './model';
 import { usePeopleDirectory } from 'components/people/directory';
 import { PatternsHome } from 'components/managers/page/components/PatternProjectsSection';
+import { taskPath } from 'components/managers/tasks/utils/task-path';
 
 const TASK_STATUS: Record<string, string> = {
   TASK_STATUS_BACKLOG: 'backlog',
@@ -188,7 +189,7 @@ function MyTasks({ me, canAdd, className }: { me: string; canAdd: boolean; class
             return (
               <Line
                 key={t.id}
-                to={ROUTES.taskDetails.replace(':id', String(t.id))}
+                to={taskPath(t)}
                 className={cn('grid-cols-[minmax(0,1fr)_auto]', TASK_COLS)}
               >
                 <span className={NAME}>{t.task.title}</span>
