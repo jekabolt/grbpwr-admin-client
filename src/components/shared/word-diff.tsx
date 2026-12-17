@@ -40,16 +40,28 @@ export function wordDiff(before: string, after: string): DiffPart[] {
   return out;
 }
 
-export function WordDiffText({ parts }: { parts: DiffPart[] }) {
+/** `quiet` — для заметки (владелец 17.12, «вырвиглазно»): добавленное чёрным с тонкой зелёной
+ * чертой, пропавшее серым зачёркнутым. */
+export function WordDiffText({ parts, quiet }: { parts: DiffPart[]; quiet?: boolean }) {
   return (
     <Text component='p' className='whitespace-pre-wrap break-words'>
       {parts.map((p, k) =>
         p.kind === 'ins' ? (
-          <ins key={k} className='text-success underline underline-offset-2'>
+          <ins
+            key={k}
+            className={
+              quiet
+                ? 'underline decoration-success underline-offset-2'
+                : 'text-success underline underline-offset-2'
+            }
+          >
             {p.text}
           </ins>
         ) : p.kind === 'del' ? (
-          <del key={k} className='text-error line-through'>
+          <del
+            key={k}
+            className={quiet ? 'text-labelColor line-through' : 'text-error line-through'}
+          >
             {p.text}
           </del>
         ) : (

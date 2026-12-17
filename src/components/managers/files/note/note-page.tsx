@@ -832,45 +832,6 @@ export function NotePage() {
         </CalloutBox>
       )}
 
-      {draftOffer && (
-        // ВАРИАНТ 2 МАКЕТА ЧЕРНОВИКА (владелец 17.12): одна строка — когда черновик, кто сохранял
-        // после него, restore / discard; вместо текста заметки ниже стоит разница.
-        <Toolbar className='flex-wrap gap-x-3 gap-y-1'>
-          <Text size='micro' component='span'>
-            unsaved draft
-            {draftOffer.at ? ` · ${formatWhenShort(new Date(draftOffer.at).toISOString())}` : ''}
-          </Text>
-          {savesAfterDraft.length > 0 && (
-            <Text size='micro' component='span' className='text-error'>
-              saved by{' '}
-              {savesAfterDraft
-                .map((v) => `${who(v.author).label} · ${formatWhenShort(v.at)}`)
-                .join(', ')}
-            </Text>
-          )}
-          <ToolbarSpacer />
-          {writable && (
-            <Button
-              size='xs'
-              variant='underline'
-              onClick={() => (contentDirty ? setConfirmRestore(true) : restoreDraft())}
-            >
-              restore
-            </Button>
-          )}
-          <Button
-            size='xs'
-            variant='underline'
-            onClick={() => {
-              draft.clear();
-              setDraftOffer(null);
-            }}
-          >
-            discard
-          </Button>
-        </Toolbar>
-      )}
-
       {conflict && (
         <CalloutBox tone='warning'>
           <div className='space-y-stack'>
@@ -962,6 +923,40 @@ export function NotePage() {
     </>
   );
 
+  // ПОДПИСЬ ЧЕРНОВИКА (макет Nf4XE7ktzerLNPAtHBbT75, вариант 3, владелец 17.12): серая строка
+  // внизу блока заметки, под разницей; без отдельной полосы и без красного.
+  const draftCaption = draftOffer ? (
+    <div className='mt-auto flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-hairline pt-stack'>
+      <Text size='micro' variant='label' component='span'>
+        your draft
+        {draftOffer.at ? ` ${formatWhenShort(new Date(draftOffer.at).toISOString())}` : ''}
+        {savesAfterDraft.length > 0
+          ? ` vs ${savesAfterDraft.map((v) => `${who(v.author).label} ${formatWhenShort(v.at)}`).join(', ')}`
+          : ''}
+      </Text>
+      <span className='flex-1' />
+      {writable && (
+        <Button
+          size='xs'
+          variant='underline'
+          onClick={() => (contentDirty ? setConfirmRestore(true) : restoreDraft())}
+        >
+          restore
+        </Button>
+      )}
+      <Button
+        size='xs'
+        variant='underline'
+        onClick={() => {
+          draft.clear();
+          setDraftOffer(null);
+        }}
+      >
+        discard
+      </Button>
+    </div>
+  ) : null;
+
   return (
     <PageShell>
       {editing && phone && !asText ? (
@@ -1052,9 +1047,6 @@ export function NotePage() {
           </Toolbar>
 
           <Toolbar className='hidden md:flex'>
-            <Button size='sm' variant='underline' onClick={goBack}>
-              back
-            </Button>
             {/* Имя берётся из ПОЛЯ, а не из файла: переименовали, вышли по Esc — в шапке
                 обязано стоять то, что сохранится, иначе pill «not saved» относился бы к
                 чему-то невидимому. */}
@@ -1066,6 +1058,10 @@ export function NotePage() {
             </Text>
             <ToolbarSpacer />
             {dirty && <Pill tone='attention'>not saved</Pill>}
+            {/* «back» справа рядом с save (владелец 17.12). */}
+            <Button size='sm' variant='underline' onClick={goBack}>
+              back
+            </Button>
             {writable ? (
               <>
                 {dirty && (
@@ -1113,11 +1109,14 @@ export function NotePage() {
                   }
                 : undefined
             }
-            className='min-w-0 bg-bgColor p-block md:min-h-[50vh] md:border md:border-borderColor'
+            className='flex min-w-0 flex-col bg-bgColor p-block md:min-h-[50vh] md:border md:border-borderColor'
           >
             {/* Граница ⌘A — только документ, без пустой подсказки и рамки (см. обработчик). */}
             {draftOffer ? (
-              <WordDiffText parts={draftDiff} />
+              <>
+                <WordDiffText parts={draftDiff} quiet />
+                {draftCaption}
+              </>
             ) : value.trim() ? (
               <div data-note-document=''>
                 <MarkdownView source={value} />

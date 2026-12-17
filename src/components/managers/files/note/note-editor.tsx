@@ -183,11 +183,6 @@ export function NoteEditor({
         </Toolbar>
       ) : (
         <Toolbar>
-          {onBack && (
-            <Button size='sm' variant='underline' onClick={onBack}>
-              back
-            </Button>
-          )}
           <label className='flex items-center gap-2'>
             <Text size='micro' variant='label' component='span' className='uppercase'>
               name
@@ -209,6 +204,12 @@ export function NoteEditor({
           {leaveLabel && (
             <Button size='sm' variant='secondary' onClick={onLeaveEdit} aria-label='close'>
               {leaveLabel}
+            </Button>
+          )}
+          {/* «back» справа рядом с save (владелец 17.12). */}
+          {onBack && (
+            <Button size='sm' variant='underline' onClick={onBack}>
+              back
             </Button>
           )}
           <Button size='sm' variant='main' onClick={onSave} disabled={!canSave || saving}>
