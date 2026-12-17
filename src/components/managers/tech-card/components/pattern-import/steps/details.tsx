@@ -285,6 +285,7 @@ export function DetailsStep({
   const sem = session.semantics;
   const families = useMemo(() => session.pieces?.families ?? [], [session.pieces]);
   // a blocked piece opens selected: its next action is on screen without a click
+  const [highlight, setHighlight] = useState<string | null>(null);
   const [sel, setSel] = useState<SeedId | null>(() => firstBlockedSeed(sem, families));
   const [readback, setReadback] = useState<NotchReadback>();
   // the flat board's size (no piece selected): null = the step's own default size
@@ -638,13 +639,31 @@ export function DetailsStep({
     if (asking) go(p);
   };
 
+  const rows = detailsFamilies(families);
+  const tokenOfRank = (r: number) =>
+    sem.pieces.flatMap((p) => p.sizes).find((z) => z.rank === r)?.sizeToken ??
+    session.sizes?.run.sizes.find((z) => z.rank === r)?.label ??
+    `#${r + 1}`;
+  const flatRanks = [...new Set(rows.flatMap((f) => f.candidates.map((c) => c.rank)))].sort(
+    (a, b) => a - b,
+  );
+  const flatTokens = flatRanks.map(tokenOfRank);
+  const flatDefault = rows[0]?.candidates[Math.min(2, rows[0].candidates.length - 1)]?.rank;
+  const flatToken =
+    (flatSize && flatTokens.includes(flatSize) ? flatSize : null) ??
+    (flatDefault != null ? tokenOfRank(flatDefault) : flatTokens[0]);
   const selFamily = families.find((f) => f.seed === sel);
   // the marks question's box: the canvas drags it while the card is in its box state
   const selMarks = sel != null ? marksModes.of(sel) : null;
   const marksBoxing = selMarks?.mode === 'box';
   const marksBox = selMarks?.mode === 'box' ? selMarks.box : null;
   const selSpec = sel != null ? specsOf(sel)[0] : undefined;
+  const selectedRank = flatSize ? flatRanks[flatTokens.indexOf(flatSize)] : undefined;
   const selRank =
+    (selectedRank != null &&
+    selFamily?.candidates.some((c) => c.rank === selectedRank && c.outer.length >= 3)
+      ? selectedRank
+      : undefined) ??
     selSpec?.sizes[0]?.rank ??
     selFamily?.candidates[Math.min(2, selFamily.candidates.length - 1)]?.rank ??
     0;
@@ -661,11 +680,12 @@ export function DetailsStep({
   const selGrain =
     sel != null
       ? inputs.operatorGrain[sel] ??
-        (selSpec && selSpec.pairHand !== 'R' ? selSpec.sizes[0]?.grain : null)
+        (selSpec && selSpec.pairHand !== 'R'
+          ? selSpec.sizes.find((z) => z.rank === selCand?.rank)?.grain
+          : null)
       : null;
   const selProposal = sel != null && !selGrain ? proposalOf(sel) : undefined;
 
-  const rows = detailsFamilies(families);
   const startGrain = (seed: SeedId) => {
     setSel(seed);
     setPickingFold(false);
@@ -1150,6 +1170,13 @@ export function DetailsStep({
   // ── GUIDED: every problem of the step as a question, in the footer's order (its ask line
   // names the first): blocked pieces (grainlines, then fold questions, then the rest —
   // firstBlockedSeed), the cutting list, the outline, the counts and names, then the codes ──
+  const linkPiece = (seed: SeedId) => ({
+    onPointerEnter: () => setHighlight(String(seed)),
+    onPointerLeave: () => setHighlight(null),
+    onFocus: () => setHighlight(String(seed)),
+    onBlur: () => setHighlight(null),
+    'data-highlighted': highlight === String(seed) || sel === seed || undefined,
+  });
   const pieceWord = (seed: SeedId, identity?: string | null) => {
     const specs = specsOf(seed);
     const spec = specs.find((s) => s.identity === identity) ?? specs[0];
@@ -1339,8 +1366,7 @@ export function DetailsStep({
       problems.find((p) => p.kind === 'marks' && p.seed === marksModes.focus()) ||
       problems[0] ||
       null;
-  // the file-wide questions (outline, cutting list) have no piece of their own: the preview shows
-  // the largest piece — the one the outline's picture answers are drawn from
+  // The outline example uses the largest piece. A cutting list needs the full board.
   const bigSeed =
     [...rows].sort(
       (x, y) =>
@@ -1348,24 +1374,21 @@ export function DetailsStep({
         (x.candidates[x.candidates.length - 1]?.areaMm2 ?? 0),
     )[0]?.seed ?? null;
   const pieceOf = (p: Problem): SeedId | null =>
-    p.seed ?? (p.kind === 'outline' ? bigSeed : sel ?? bigSeed);
-  // the canvas (left) always shows the piece of the active question (a new question moves it
-  // there) — never "select a row" while a question is open
+    p.kind === 'group' ? null : p.seed ?? (p.kind === 'outline' ? bigSeed : null);
+  // Only a new question moves the canvas. Keep an explicit return to the overview.
   if (active && active.key !== synced) {
     setSynced(active.key);
+    setHighlight(null);
     setOmitted([]);
     setReviewSeeds(null);
     setReviewing(false);
     setOther(false);
     const want = pieceOf(active);
-    if (want != null && want !== sel && !reviewing && !pickingFold) {
-      setSel(want);
-      setDrawing(false);
-      setGrainA(null);
-      setPickingFold(false);
-    }
-  } else if (active && active.kind !== 'gate' && sel == null && bigSeed != null && !reviewing)
-    setSel(pieceOf(active) ?? bigSeed);
+    if (want !== sel && !pickingFold && !drawing) setSel(want);
+  } else if (!active && !readback && synced) {
+    setSynced(null);
+    if (!drawing && !pickingFold) setSel(null);
+  }
 
   // owner 16.10: while a question is open only "question k of n" and its one card are on screen
   // (the full list was information nobody acts on; the table's state cells still jump to any row)
@@ -1870,7 +1893,8 @@ export function DetailsStep({
               <label
                 key={a.seed}
                 htmlFor={`cutlist-fold-${a.seed}`}
-                className='flex cursor-pointer items-center gap-2 border-b border-hairline py-1.5'
+                {...linkPiece(a.seed)}
+                className='flex cursor-pointer items-center gap-2 border-b border-hairline py-1.5 data-[highlighted]:text-warning'
               >
                 <CheckboxCommon
                   name={`cutlist-fold-${a.seed}`}
@@ -2173,7 +2197,8 @@ export function DetailsStep({
                 <label
                   key={sd}
                   htmlFor={`details-group-${sd}`}
-                  className='flex items-center gap-2 py-1'
+                  {...linkPiece(sd)}
+                  className='flex items-center gap-2 py-1 data-[highlighted]:text-warning'
                 >
                   {groupCheckbox(sd)}
                   <MarkBox n={mark(sd)} />
@@ -2527,21 +2552,11 @@ export function DetailsStep({
     setSection('pieces');
   };
   // no piece selected: every piece flat, side by side, in one size (owner 16 Dec, CLO3D view)
-  const tokenOfRank = (r: number) =>
-    sem.pieces.flatMap((p) => p.sizes).find((z) => z.rank === r)?.sizeToken ??
-    session.sizes?.run.sizes.find((z) => z.rank === r)?.label ??
-    `#${r + 1}`;
-  const flatRanks = [...new Set(rows.flatMap((f) => f.candidates.map((c) => c.rank)))].sort(
-    (a, b) => a - b,
-  );
-  const flatTokens = flatRanks.map(tokenOfRank);
-  const flatDefault = rows[0]?.candidates[Math.min(2, rows[0].candidates.length - 1)]?.rank;
-  const flatToken =
-    (flatSize && flatTokens.includes(flatSize) ? flatSize : null) ??
-    (flatDefault != null ? tokenOfRank(flatDefault) : flatTokens[0]);
   const flatPieces: FlatPiece[] = rows.map((f) => ({
     key: String(f.seed),
     label: pieceWord(f.seed),
+    number: mark(f.seed),
+    onFold: !!rowData(f.seed).unfolded,
     sizes: f.candidates.map((c) => tokenOfRank(c.rank)),
     shape: (t) => {
       const c = f.candidates.find((x) => tokenOfRank(x.rank) === t);
@@ -2562,6 +2577,8 @@ export function DetailsStep({
     setDrawing(false);
     setPickingFold(false);
     setGrainA(null);
+    setHighlight(null);
+    setFlatSize(flatToken);
     setSel(seed);
   };
 
@@ -2651,8 +2668,8 @@ export function DetailsStep({
                       `fabrics proposed: ${nameOf(sel)?.suggestion?.fabrics.length ?? '—'}`,
                     ].join(' · ')}
                   >
-                    {pieceWord(sel, reviewSpec?.identity)}
-                    {selectedSize && ` · size ${selectedSize}`}
+                    {mark(sel)} · {pieceWord(sel, reviewSpec?.identity)} · size{' '}
+                    {selectedSize ?? tokenOfRank(selCand?.rank ?? selRank)}
                   </span>
                 ) : (
                   'all pieces'
@@ -2682,7 +2699,10 @@ export function DetailsStep({
                       variant='underline'
                       size='xs'
                       data-testid='flat-board-back'
-                      onClick={() => setSel(null)}
+                      onClick={() => {
+                        setHighlight(null);
+                        setSel(null);
+                      }}
                     >
                       all pieces
                     </Button>
@@ -2731,6 +2751,8 @@ export function DetailsStep({
                 <div className='flex min-h-0 flex-1 flex-col p-2'>
                   <FlatBoard
                     pieces={flatPieces}
+                    highlight={highlight}
+                    onHighlight={setHighlight}
                     sizes={flatTokens}
                     size={flatToken ?? ''}
                     onSize={setFlatSize}
@@ -2768,6 +2790,14 @@ export function DetailsStep({
                             ? 'now click the other end'
                             : 'click one end of the grain'
                           : 'click the fold edge'}
+                      </div>
+                    )}
+                    {selAsk && !drawing && !pickingFold && (
+                      <div className='pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap justify-center gap-3 bg-bgColor/90 p-2 text-micro'>
+                        {selAsk.suggested != null && selAsk.suggested >= 0 && (
+                          <span className='text-warning'>Solid · suggested fold</span>
+                        )}
+                        <span className='text-error'>Dashed · other possible folds</span>
                       </div>
                     )}
                     <SheetViewport
@@ -2810,19 +2840,6 @@ export function DetailsStep({
                     >
                       {({ unit }) => (
                         <>
-                          {families
-                            .filter((f) => f.seed !== sel)
-                            .map((f) => (
-                              <polygon
-                                key={f.seed}
-                                points={ptsAttr(
-                                  f.candidates.find((c) => c.rank === selRank)?.outer ?? [],
-                                )}
-                                fill='none'
-                                stroke='#dddddd'
-                                strokeWidth={unit}
-                              />
-                            ))}
                           <polygon
                             points={ptsAttr(selOuter)}
                             fill='#f2f2f2'
@@ -3141,7 +3158,7 @@ export function DetailsStep({
                   setPickingFold(false);
                   setDrawing(false);
                   setGrainA(null);
-                  if (q.seed != null) setSel(q.seed);
+                  setSel(pieceOf(q));
                 }}
               >
                 {scope(q)}

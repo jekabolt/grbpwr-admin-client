@@ -1,8 +1,8 @@
 // The flat board (owner's plan, 15 Dec, B3; owner 16 Dec: «details + check show the pieces the way
 // CLO3D does»): every piece of one size laid out side by side, the way a CLO3D 2D window shows a
 // pattern — a calm fill, a readable outline, the grainline and the marks, the piece's name and the
-// size it is drawn in. The operator switches the size with the chips over it; a click on a piece
-// opens that piece in the step's own view. Every other size of the piece is drawn at once, thin and
+// size it is drawn in. The operator selects a size; a click on a piece
+// opens that piece in the step's own view. Other sizes can be shown together, thin and
 // grey, nested around the chosen one: the grading is read without switching. An open size has no outline: its printed lines are drawn
 // in red with the gap left visible, and it is laid out by those lines.
 //
@@ -12,7 +12,8 @@
 // keeps every piece in its place.
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PtMm } from 'lib/pattern-import/types';
-import { Chip, ChipRow, Text } from 'ui';
+import { Chip, Text } from 'ui';
+import { NativeSelect } from '../ui-bits';
 import { SHEET_INK, ptsAttr, vy } from '../sheet-viewport';
 import { FlatMarksLayer, type FlatMarks } from './pieces-flat';
 
@@ -27,6 +28,8 @@ export type FlatPiece = {
   key: string;
   /** The name the step's own panel gives this piece. */
   label: string;
+  number?: number;
+  onFold?: boolean;
   /** Every size of the piece (the slot is their union); `shape(size)` draws one. */
   sizes: readonly string[];
   shape: (size: string) => FlatShape | null;
@@ -93,7 +96,11 @@ export function FlatBoard({
   size,
   onSize,
   onPick,
+  highlight,
+  onHighlight,
 }: {
+  highlight?: string | null;
+  onHighlight?: (key: string | null) => void;
   pieces: readonly FlatPiece[];
   /** The size chips, in the card's order. */
   sizes: readonly string[];
@@ -114,32 +121,41 @@ export function FlatBoard({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const pad = gap / 2;
+  const pad = gap;
   const vbW = w + 2 * pad;
   const vbH = h + 2 * pad;
   // sheet mm per screen pixel (the svg fits the board whole: the larger ratio wins)
   const unit = px.w && px.h ? Math.max(vbW / px.w, vbH / px.h) : vbW / 800;
   const [hover, setHover] = useState<string | null>(null);
+  const [nested, setNested] = useState(false);
+  const hovered = onHighlight ? highlight : hover;
+  const point = onHighlight ?? setHover;
+  const focused = pieces.find((piece) => piece.key === hovered);
   const missing = pieces.filter((p) => !slots.some((s) => s.piece === p));
 
   return (
     <div className='flex min-h-0 flex-1 flex-col gap-2' data-testid='flat-board'>
-      {sizes.length > 1 && (
-        <ChipRow>
-          {sizes.map((t) => (
-            <Chip
-              key={t}
-              quiet
-              selected={t === size}
-              pressed={t === size}
-              onClick={() => onSize(t)}
-              data-testid='flat-board-size'
-            >
-              {t}
+      <div className='flex shrink-0 flex-wrap items-center gap-2'>
+        {sizes.length > 1 && (
+          <>
+            <label className='flex items-center gap-1 text-micro'>
+              Size
+              <NativeSelect
+                aria-label='Displayed size'
+                value={size}
+                onChange={onSize}
+                options={sizes.map((t) => ({ value: t, label: t }))}
+              />
+            </label>
+            <Chip quiet selected={nested} pressed={nested} onClick={() => setNested(!nested)}>
+              Show other sizes
             </Chip>
-          ))}
-        </ChipRow>
-      )}
+          </>
+        )}
+        <Text size='micro' component='span' className='min-w-0 flex-1 truncate'>
+          {focused ? focused.label : onPick ? 'Select a piece to inspect it' : ''}
+        </Text>
+      </div>
       <svg
         ref={svgRef}
         className='min-h-0 w-full flex-1'
@@ -152,11 +168,18 @@ export function FlatBoard({
           // the piece's box in the slot: sheet y is up, the svg's is down
           const dx = x - box.x0;
           const dy = y + box.y1;
-          const cx = (box.x0 + box.x1) / 2;
-          // the name sits below the middle: the grainline usually crosses the middle
-          const cy = vy(box.y0 + (box.y1 - box.y0) * 0.32);
+          const visible = nested || !closed ? box : grow(EMPTY, s!.outer!);
+          const cx = (visible.x0 + visible.x1) / 2;
+          const cy = vy(visible.y0) + Math.min(gap * 0.65, unit * 19);
           const fs = unit * 13;
-          const on = hover === piece.key;
+          const on = hovered === piece.key;
+          const available = Math.floor((visible.x1 - visible.x0 + gap * 0.65) / (fs * 0.65));
+          const code = piece.label.split(' — ')[0];
+          const status = !s ? `No size ${size}` : !closed ? 'Open' : piece.onFold ? 'On fold' : '';
+          const name = [piece.label, code].find(
+            (label) =>
+              label !== 'piece ' + piece.number && label.length + 4 + status.length <= available,
+          );
           return (
             <g
               key={piece.key}
@@ -164,8 +187,19 @@ export function FlatBoard({
               data-testid='flat-board-piece'
               data-piece={piece.key}
               className={onPick ? 'cursor-pointer' : undefined}
-              onPointerEnter={() => setHover(piece.key)}
-              onPointerLeave={() => setHover((k) => (k === piece.key ? null : k))}
+              role={onPick ? 'button' : undefined}
+              tabIndex={onPick ? 0 : undefined}
+              aria-label={piece.label}
+              onPointerEnter={() => point(piece.key)}
+              onPointerLeave={() => point(null)}
+              onFocus={() => point(piece.key)}
+              onBlur={() => point(null)}
+              onKeyDown={(e) => {
+                if (onPick && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  onPick(piece.key);
+                }
+              }}
               onClick={onPick ? () => onPick(piece.key) : undefined}
             >
               {closed ? (
@@ -182,40 +216,44 @@ export function FlatBoard({
                 />
               )}
               {/* every other size of the piece at once, thin: the grading nest */}
-              <g fill='none' pointerEvents='none' data-testid='flat-board-nest'>
-                {piece.sizes
-                  .filter((t) => t !== size)
-                  .map((t) => {
-                    const o = piece.shape(t);
-                    if (o?.outer && o.outer.length >= 3)
-                      return (
-                        <polygon
+              {nested && (
+                <g fill='none' pointerEvents='none' data-testid='flat-board-nest'>
+                  {piece.sizes
+                    .filter((t) => t !== size)
+                    .map((t) => {
+                      const o = piece.shape(t);
+                      if (o?.outer && o.outer.length >= 3)
+                        return (
+                          <polygon
+                            key={t}
+                            points={ptsAttr(o.outer)}
+                            stroke={SHEET_INK.source}
+                            strokeWidth={unit * 0.8}
+                            strokeLinejoin='round'
+                          />
+                        );
+                      const ls = (o?.lines ?? []).filter((l) => l.length > 0);
+                      return ls.length ? (
+                        <path
                           key={t}
-                          points={ptsAttr(o.outer)}
-                          stroke={SHEET_INK.source}
+                          d={ls
+                            .map((l) => 'M' + ptsAttr(l) + (l.length === 1 ? 'h0' : ''))
+                            .join('')}
+                          stroke={SHEET_INK.red}
+                          strokeOpacity={0.45}
                           strokeWidth={unit * 0.8}
-                          strokeLinejoin='round'
+                          strokeLinecap='round'
                         />
-                      );
-                    const ls = (o?.lines ?? []).filter((l) => l.length > 0);
-                    return ls.length ? (
-                      <path
-                        key={t}
-                        d={ls.map((l) => 'M' + ptsAttr(l) + (l.length === 1 ? 'h0' : '')).join('')}
-                        stroke={SHEET_INK.red}
-                        strokeOpacity={0.45}
-                        strokeWidth={unit * 0.8}
-                        strokeLinecap='round'
-                      />
-                    ) : null;
-                  })}
-              </g>
+                      ) : null;
+                    })}
+                </g>
+              )}
               {closed && (
                 <polygon
                   points={ptsAttr(s!.outer!)}
                   fill='none'
-                  stroke={SHEET_INK.ink}
-                  strokeWidth={unit * 1.4}
+                  stroke={on ? SHEET_INK.blue : SHEET_INK.ink}
+                  strokeWidth={unit * (on ? 2.5 : 1.4)}
                   strokeLinejoin='round'
                   pointerEvents='none'
                 />
@@ -244,12 +282,17 @@ export function FlatBoard({
                 stroke='#ffffff'
                 strokeWidth={unit * 3}
                 paintOrder='stroke'
-                pointerEvents='none'
               >
-                <tspan x={cx}>{piece.label}</tspan>
-                <tspan x={cx} dy={fs * 1.25} fontSize={fs * 0.85} fill={SHEET_INK.mut}>
-                  {!s ? `no size ${size}` : closed ? size : `${size} · open`}
+                <tspan x={cx} fontWeight='bold' fill={on ? SHEET_INK.blue : SHEET_INK.ink}>
+                  {piece.number ?? piece.label}
                 </tspan>
+                {piece.number != null && name && <tspan fontSize={fs * 0.85}> · {name}</tspan>}
+                {status && (
+                  <tspan fontSize={fs * 0.85} fill={closed ? SHEET_INK.blue : SHEET_INK.red}>
+                    {' · '}
+                    {status}
+                  </tspan>
+                )}
               </text>
             </g>
           );
