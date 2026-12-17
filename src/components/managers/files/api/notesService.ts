@@ -2,6 +2,7 @@ import { adminService } from 'api/api';
 import type {
   CreateLibraryNoteResponse,
   GetLibraryNoteContentResponse,
+  ListNoteContentSavesResponse,
   SaveLibraryNoteContentResponse,
 } from 'api/proto-http/admin';
 
@@ -53,6 +54,10 @@ export const notesService = {
     baseSha256: string;
     force: boolean;
   }): Promise<SaveLibraryNoteContentResponse> => adminService.SaveLibraryNoteContent(args),
+
+  /** Кто сохранял заметку после `since` (мс), новые первыми. */
+  listSaves: (fileId: number, since: number): Promise<ListNoteContentSavesResponse> =>
+    adminService.ListNoteContentSaves({ fileId, since: new Date(since).toISOString() }),
 };
 
 /*

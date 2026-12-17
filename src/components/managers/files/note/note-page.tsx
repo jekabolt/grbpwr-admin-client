@@ -733,15 +733,26 @@ export function NotePage() {
     );
   }
 
-  /** Кто сохранял заметку после черновика. Пока журнала сохранений нет — последний сохранивший,
-   * если он сохранял позже черновика. */
+  /** Кто сохранял заметку после черновика — по журналу сохранений, старые первыми. Пока журнал
+   * пуст (сохраняли до него) — последний сохранивший, если он сохранял позже черновика. */
+  const savesQuery = useQuery({
+    queryKey: ['files', 'note-saves', id, draftOffer?.at ?? 0],
+    queryFn: () => notesService.listSaves(id, draftOffer?.at ?? 0),
+    enabled: !!draftOffer && Number.isFinite(id) && id > 0,
+    staleTime: 0,
+  });
   const savesAfterDraft = useMemo(() => {
     if (!draftOffer) return [];
+    const logged = (savesQuery.data?.saves ?? [])
+      .filter((v) => v.author && v.savedAt)
+      .map((v) => ({ author: v.author ?? '', at: v.savedAt ?? '' }))
+      .reverse();
+    if (logged.length) return logged;
     const at = file?.contentUpdatedAt;
     const by = file?.contentUpdatedBy;
     if (!at || !by || new Date(at).getTime() <= draftOffer.at) return [];
     return [{ author: by, at }];
-  }, [draftOffer, file?.contentUpdatedAt, file?.contentUpdatedBy]);
+  }, [draftOffer, file?.contentUpdatedAt, file?.contentUpdatedBy, savesQuery.data]);
   const draftDiff = useMemo(
     () => (draftOffer ? wordDiff(serverContent, draftOffer.content) : []),
     [draftOffer, serverContent],
