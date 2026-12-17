@@ -224,7 +224,11 @@ const STYLE: Record<FillOutcome, { fill: string; stroke: string; dash: boolean }
   closed: { fill: SHEET_INK.fill, stroke: SHEET_INK.ink, dash: false },
   leak: { fill: 'var(--color-bgColor)', stroke: SHEET_INK.red, dash: true },
   merged: { fill: 'var(--color-bgColor)', stroke: SHEET_INK.blue, dash: true },
-  tiny: { fill: 'color-mix(in srgb, var(--color-bgColor) 60%, var(--color-pageBg))', stroke: SHEET_INK.mut, dash: true },
+  tiny: {
+    fill: 'color-mix(in srgb, var(--color-bgColor) 60%, var(--color-pageBg))',
+    stroke: SHEET_INK.mut,
+    dash: true,
+  },
   refused: { fill: 'var(--color-bgColor)', stroke: SHEET_INK.blue, dash: true },
 };
 
