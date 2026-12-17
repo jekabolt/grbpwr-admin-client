@@ -355,8 +355,10 @@ export function InlineDescription({
     return () => document.removeEventListener('pointerdown', onDown, true);
   }, [close]);
 
+  // «saved» стоит по тексту поля (рамка + px-3) и посередине между полем и низом карточки:
+  // сверху тот же p-block, что снизу (владелец 17.12).
   return (
-    <div ref={boxRef} className='flex flex-col gap-2'>
+    <div ref={boxRef} className='flex flex-col gap-block'>
       <DescriptionEditor
         ariaLabel='task description'
         autoFocus
@@ -376,6 +378,7 @@ export function InlineDescription({
           variant={state === 'failed' ? 'error' : 'label'}
           component='span'
           aria-live='polite'
+          className='border-x border-transparent px-3'
         >
           {SAVE_WORD[state]}
         </Text>
