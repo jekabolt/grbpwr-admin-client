@@ -9,7 +9,7 @@ import {
 } from 'components/shared/markdown/doc';
 import { MarkdownRefsProvider, type MarkdownRefs } from 'components/shared/markdown/refs';
 import { cn } from 'lib/utility';
-import { FileRefImage, FileRefsProvider, FileRefTile } from './file-refs';
+import { FileRefImage, FileRefsProvider, FileRefTile, FolderRefTile } from './file-refs';
 import { NoteImage, NotePicturesProvider, useNotePictures } from './note-pictures';
 
 /**
@@ -75,6 +75,7 @@ const ADMIN_REFS: MarkdownRefs = {
     <AdminFileImage id={id} label={label} pictureKey={pictureKey} />
   ),
   fileTile: (id, label) => <FileRefTile id={id} label={label} />,
+  folderTile: (id, label) => <FolderRefTile id={id} label={label} />,
   externalImage: ({ src, label, pictureKey, fallback }) => (
     <NoteImage src={src} label={label} pictureKey={pictureKey} fallback={fallback} />
   ),

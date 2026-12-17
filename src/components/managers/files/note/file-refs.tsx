@@ -9,6 +9,12 @@ import {
   NOTE_PICTURE_FRAME,
   NOTE_PICTURE_IMAGE,
 } from 'components/shared/markdown/refs';
+import { usePermissions } from 'components/managers/accounts/utils/permissions';
+import { makeFilter } from 'components/managers/library/api/types';
+import { FolderTile } from 'components/managers/library/browser/folders';
+import { useLibraryFolders } from 'components/managers/library/hooks/useLibraryFolders';
+import { folderLinkPath } from 'components/shared/markdown/refs';
+import { SECTION } from 'constants/routes';
 import { Media, Placeholder, Tile } from 'ui';
 import { filesService } from '../api/filesService';
 import { errorStatus } from '../api/rpc-error';
@@ -282,6 +288,44 @@ function useTileFile(id: number): FileRefState {
 /** Плитка файла для визуального редактора (`renderFileTile`): открывает новой вкладкой — черновик цел. */
 export const renderFileTile = (id: number, label: string) => (
   <FileRefTile id={id} label={label} newTab />
+);
+
+const WHOLE_LIBRARY = makeFilter();
+
+/**
+ * Папка `[имя](/files?folder=N)` в тексте — та же плитка с коллажем, что у папок на задаче, шириной
+ * плитки файла (128 px). Нажатие открывает папку в библиотеке новой вкладкой: черновик цел.
+ * Без права на библиотеку или пока список папок едет — плитка с одним именем.
+ */
+export function FolderRefTile({ id, label }: { id: number; label: string }) {
+  const { canRead } = usePermissions();
+  const mayOpen = canRead(SECTION.files);
+  const folders = useLibraryFolders(WHOLE_LIBRARY, { enabled: mayOpen });
+  const node = folders.byId.get(id);
+  const open = () => {
+    if (mayOpen) window.open(folderLinkPath(id), '_blank', 'noopener,noreferrer');
+  };
+  return (
+    <span className='my-1 inline-block w-32 align-top'>
+      {node ? (
+        <FolderTile node={node} filter={WHOLE_LIBRARY} onOpen={open} />
+      ) : (
+        <Tile
+          media={<span className='block aspect-square w-full bg-pageBg' />}
+          name={label || 'folder'}
+          title={label || 'folder'}
+          onClick={mayOpen ? open : undefined}
+          captionAs='span'
+          lowercase
+        />
+      )}
+    </span>
+  );
+}
+
+/** Плитка папки для визуального редактора. */
+export const renderFolderTile = (id: number, label: string) => (
+  <FolderRefTile id={id} label={label} />
 );
 
 /** Кадр плитки — тот же 4:5, что у сетки библиотеки (`library/components/item-thumb.tsx`). */

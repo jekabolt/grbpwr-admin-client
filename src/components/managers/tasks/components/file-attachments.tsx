@@ -3,14 +3,18 @@ import type { common_MediaFull, LibraryFile } from 'api/proto-http/admin';
 import {
   type LibraryItem,
   type LibraryRef,
+  makeFilter,
   refKey,
   refOf,
 } from 'components/managers/library/api/types';
+import { useLibraryFolders } from 'components/managers/library/hooks/useLibraryFolders';
 import { LibraryPicker } from 'components/managers/library/picker/library-picker';
 import { fileRef, mediaRef, splitRefs } from 'components/managers/library/picker/refs';
 import type { DiskFolder } from 'components/managers/library/upload/folder-upload';
 import { Button } from 'ui';
 import { isTableFileName } from '../utils/sheet-token';
+
+const WHOLE_LIBRARY = makeFilter();
 
 /** How a file chosen from the note format bar is inserted into its markdown. */
 export type NoteFileInsert = 'link' | 'preview';
@@ -34,11 +38,14 @@ type AttachmentPickerProps = {
   insert?: never;
   onPick?: never;
   onPickTable?: never;
+  onPickFolder?: never;
 };
 
 type NotePickerProps = {
   insert?: NoteFileInsert;
   onPick: (file: LibraryFile) => void;
+  /** Есть — окно даёт «attach folder»: папка уходит в текст ссылкой, окно закрывается. */
+  onPickFolder?: (id: number, name: string) => void;
   /** Есть — щелчок только выбирает файл, а ряд внизу предлагает `as table` и `as link`. */
   onPickTable?: (file: LibraryFile) => Promise<void>;
   onClose: () => void;
@@ -84,6 +91,9 @@ export function FilePicker(props: FilePickerProps) {
   );
   const [draft, setDraft] = useState<LibraryRef[]>(initial);
   const takesFolders = !notePicker && !!props.onDoneFolders;
+  const pickFolder = notePicker ? props.onPickFolder : undefined;
+  // Имя папки для ссылки — из того же списка, что рисует дерево окна (кэш общий).
+  const folderNames = useLibraryFolders(WHOLE_LIBRARY, { enabled: !!pickFolder }).byId;
   const initialFolders = useMemo(
     () => (notePicker ? [] : props.folderIds ?? []),
     // Seeded once, like the draft.
@@ -208,7 +218,21 @@ export function FilePicker(props: FilePickerProps) {
       footerActions={noteActions}
       busy={attaching}
       pasteSelects={!notePicker}
-      pickFolders={takesFolders ? { selected: folderDraft, onChange: setFolderDraft } : undefined}
+      pickFolders={
+        takesFolders
+          ? { selected: folderDraft, onChange: setFolderDraft }
+          : pickFolder
+            ? {
+                selected: [],
+                onChange: (ids) => {
+                  const id = ids[0];
+                  if (!id) return;
+                  pickFolder(id, folderNames.get(id)?.name ?? '');
+                  onClose();
+                },
+              }
+            : undefined
+      }
       onDiskFolders={
         !notePicker && props.onDiskFolders
           ? (folders) => {

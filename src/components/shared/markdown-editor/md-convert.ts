@@ -1,3 +1,4 @@
+import { folderRefId } from 'components/shared/markdown/refs';
 import { parse, type Block } from 'components/shared/markdown/doc';
 import {
   isTableRow,
@@ -77,7 +78,7 @@ export function parseInline(src: string, marks: JSONMark[] = []): JSONNode[] {
       if (image) out.push({ type: 'mdImage', attrs: { src: href, alt: label } });
       else if (label === '') out.push({ type: 'mdEmptyLink', attrs: { href } });
       // Файл библиотеки сам по себе (без жирного/курсива вокруг) — плитка-превью, как в показе.
-      else if (!marks.length && /^\/files\/\d+$/.test(href))
+      else if (!marks.length && (/^\/files\/\d+$/.test(href) || folderRefId(href) !== null))
         out.push({ type: 'mdFileLink', attrs: { href, label } });
       else push(text(label, [...marks, { type: 'link', attrs: { href } }]));
     }

@@ -61,6 +61,25 @@ export function fileRefId(href: string): number | null {
 }
 
 /**
+ * Папка библиотеки в тексте: `[имя](/files?folder=N)` — тот же адрес, которым плитка папки на
+ * задаче открывает её в библиотеке. Строго: только этот вид и цифры, без хвоста (см. `fileRefId`).
+ */
+const FILES_PATH = `/${ROUTES.files.replace(/^\//, '')}`;
+
+export function folderLinkPath(id: number): string {
+  return `${FILES_PATH}?folder=${id}`;
+}
+
+const FOLDER_RE = new RegExp(`^${FILES_PATH}\\?folder=(\\d{1,9})$`);
+
+export function folderRefId(href: string): number | null {
+  const m = FOLDER_RE.exec(href);
+  if (!m) return null;
+  const id = Number(m[1]);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/**
  * КАДР СНИМКА В ТЕКСТЕ — ОДНОЙ ВЫСОТЫ, А НЕ ОДНОЙ ШИРИНЫ.
  *
  * Высота фиксирована, картинка вписывается в неё целиком (`max-h-full` + `object-contain`):
@@ -108,6 +127,8 @@ export interface MarkdownRefs {
    * «файл может всегда превьюшку показывать одного размера»). Публично — просто имя.
    */
   fileTile(id: number, label: string): ReactNode;
+  /** Папка библиотеки `[имя](/files?folder=N)` — плиткой папки с коллажем. Публично — имя. */
+  folderTile(id: number, label: string): ReactNode;
   /** Картинка по внешнему адресу. `fallback` — что показать вместо неё, если не открылась. */
   externalImage(p: {
     src: string;
@@ -135,6 +156,7 @@ export const PLAIN_REFS: MarkdownRefs = {
     </InlinePlate>
   ),
   fileTile: (_id, label) => <span>{label || 'file'}</span>,
+  folderTile: (_id, label) => <span>{label || 'folder'}</span>,
   externalImage: ({ src, label }) => (
     <span className={NOTE_PICTURE_FRAME}>
       <img src={src} alt={label} className={NOTE_PICTURE_IMAGE} />

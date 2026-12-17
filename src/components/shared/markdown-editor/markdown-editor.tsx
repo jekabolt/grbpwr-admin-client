@@ -17,7 +17,8 @@ import { useMediaIntake } from 'components/managers/media/utils/useMediaIntake';
 import { mediaFromClipboard } from 'components/managers/media/utils/usePasteFiles';
 import { InlineMarkdown } from 'components/shared/markdown/doc';
 import type { TableAlign } from 'components/shared/markdown/table';
-import { InlinePlate } from 'components/shared/markdown/refs';
+import { folderLinkPath, folderRefId, InlinePlate } from 'components/shared/markdown/refs';
+import { renderFolderTile } from 'components/managers/files/note/file-refs';
 import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import {
@@ -121,13 +122,17 @@ function FileLinkView({ node, selected }: NodeViewProps) {
   const href = String(node.attrs.href ?? '');
   const label = String(node.attrs.label ?? '');
   const id = Number(/^\/files\/(\d+)$/.exec(href)?.[1] ?? NaN);
+  // Папка `[имя](/files?folder=N)` — плитка папки; хост без библиотеки — плашка с именем.
+  const folderId = folderRefId(href);
   return (
     <NodeViewWrapper
       as='span'
       data-drag-handle
       className={cn('inline-block align-top', selected && 'outline outline-1 outline-textColor')}
     >
-      {render && Number.isFinite(id) ? (
+      {render && folderId !== null ? (
+        renderFolderTile(folderId, label)
+      ) : render && Number.isFinite(id) ? (
         render(id, label)
       ) : (
         <InlinePlate>{label || href}</InlinePlate>
@@ -629,6 +634,9 @@ export function MarkdownEditor({
                 const sel = editor.state.doc.textBetween(from, to, ' ');
                 insertMarkdown(fileEdit(sel, 0, sel.length, f, picker).text);
               }}
+              onPickFolder={(id, name) =>
+                insertMarkdown(`[${linkLabel(name) || 'folder'}](${folderLinkPath(id)})`)
+              }
               onClose={() => setPicker(null)}
             />
           )}

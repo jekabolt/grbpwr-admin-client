@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { cn } from 'lib/utility';
 import { autolinkNodes } from './autolink';
 import { isTableRow, isTableRule, parseTable, type TableAlign } from './table';
-import { fileRefId, InlinePlate, useMarkdownRefs } from './refs';
+import { fileRefId, folderRefId, InlinePlate, useMarkdownRefs } from './refs';
 
 /**
  * РАЗМЕТЧИК ЗАМЕТКИ — ровно те конструкции, которые в заметках действительно пишут.
@@ -455,6 +455,9 @@ function InlineLink({ image, label, href }: { image: boolean; label: string; hre
   if (image && refId !== null) return refs.fileImage(refId, label, pictureKeyOf(href));
   // Ссылка на файл библиотеки — плитка-превью, а не синяя строчка.
   if (refId !== null) return refs.fileTile(refId, label);
+  // Папка библиотеки — плитка папки с коллажем.
+  const folderId = image ? null : folderRefId(href);
+  if (folderId !== null) return refs.folderTile(folderId, label);
 
   // Картинкой показывается и то, что автор объявил восклицательным знаком, и то, что объявляет
   // о себе сам адрес (`isPictureHref`). Второе и есть починка синих ссылок в принесённых
@@ -516,7 +519,9 @@ function hasFileTile(lines: string[]): boolean {
     re.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = re.exec(l)) !== null) {
-      if (m[0].startsWith('[') && fileRefId(tokenHref(m[0])) !== null) return true;
+      if (!m[0].startsWith('[')) continue;
+      const href = tokenHref(m[0]);
+      if (fileRefId(href) !== null || folderRefId(href) !== null) return true;
     }
     return false;
   });
