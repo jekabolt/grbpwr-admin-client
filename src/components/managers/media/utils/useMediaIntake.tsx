@@ -1,4 +1,5 @@
 import { common_MediaFull } from 'api/proto-http/admin';
+import { useFileDropSlot } from 'lib/file-drop';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { isFileDrag } from '../components/gallery-order';
@@ -153,6 +154,11 @@ export function useMediaIntake({
     [enabled, openFiles],
   );
 
+  // Слот виден общей заглушке окна (`lib/file-drop`): она его обводит и называет, а когда он на
+  // экране один — бросок мимо него тоже идёт сюда.
+  const slotAttrs = useFileDropSlot({ enabled, onFiles: openFiles, label: purpose });
+  const slotLabel = slotAttrs['data-file-drop'];
+
   /** Наведение, фокус и бросок — вешаются на корень слота одним спредом. */
   const regionHandlers = useMemo(
     () => ({
@@ -160,9 +166,10 @@ export function useMediaIntake({
       onPointerLeave: () => setHovered(false),
       onFocus: () => setFocused(true),
       onBlur: () => setFocused(false),
+      'data-file-drop': slotLabel,
       ...dropHandlers,
     }),
-    [dropHandlers],
+    [dropHandlers, slotLabel],
   );
 
   // ДОСТАВКА И ОЧЕРЕДЬ — ДВА РАЗНЫХ СОБЫТИЯ, И РАЗНИМАТЬ ИХ ПРИШЛОСЬ. Пока отправка шла внутри

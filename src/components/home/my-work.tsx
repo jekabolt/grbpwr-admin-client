@@ -20,8 +20,8 @@ import { runQty } from 'components/managers/production-runs/components/run-rows'
 import { stageLabel } from 'components/managers/tech-cards/components/utils';
 import { tasksService } from 'components/managers/tasks/api/tasksService';
 import { emptyFormValues, type TaskFormValues } from 'components/managers/tasks/api/types';
-import { TaskFormModal } from 'components/managers/tasks/components/task-form-modal';
-import { tasksKeys, useCreateTask, useTaskBoards } from 'components/managers/tasks/hooks/useTasks';
+import { TaskCreateModal } from 'components/managers/tasks/components/task-create-modal';
+import { tasksKeys, useTaskBoards } from 'components/managers/tasks/hooks/useTasks';
 import { ROUTES, SECTION } from 'constants/routes';
 import { findInDictionary } from 'lib/features/findInDictionary';
 import { useDictionary } from 'lib/providers/dictionary-provider';
@@ -43,6 +43,7 @@ import {
   type Tone,
 } from './model';
 import { usePeopleDirectory } from 'components/people/directory';
+import { PatternsHome } from 'components/managers/page/components/PatternProjectsSection';
 
 const TASK_STATUS: Record<string, string> = {
   TASK_STATUS_BACKLOG: 'backlog',
@@ -147,7 +148,6 @@ function MyTasks({ me, canAdd, className }: { me: string; canAdd: boolean; class
   const cards = useTechCardsByIds(shown.map((t) => t.task.techCardId));
 
   const boards = useTaskBoards(canAdd);
-  const createTask = useCreateTask();
   const [adding, setAdding] = useState(false);
   const initial: TaskFormValues = useMemo(
     () => ({
@@ -156,15 +156,6 @@ function MyTasks({ me, canAdd, className }: { me: string; canAdd: boolean; class
     }),
     [boards.data, me],
   );
-  const create = async (values: TaskFormValues) => {
-    const { boardId, status, ...content } = values;
-    try {
-      await createTask.mutateAsync({ content, boardId, status });
-      setAdding(false);
-    } catch {
-      /* the mutation's snackbar says it; the form stays open */
-    }
-  };
 
   return (
     <HomeList
@@ -222,14 +213,10 @@ function MyTasks({ me, canAdd, className }: { me: string; canAdd: boolean; class
         </div>
       )}
       {canAdd && (
-        <TaskFormModal
+        <TaskCreateModal
           open={adding}
           onOpenChange={(o) => !o && setAdding(false)}
-          mode='create'
           initial={initial}
-          saving={createTask.isPending}
-          onSubmit={create}
-          draftKey='home'
         />
       )}
     </HomeList>
@@ -457,7 +444,10 @@ function RecentFiles({ me, className }: { me: string; className: string }) {
           >
             <span className={NAME}>{f.fileName}</span>
             <span className='whitespace-nowrap text-right text-labelColor'>
-              {[f.uploadedBy === me ? 'you' : f.uploadedBy && who(f.uploadedBy).label, agoWord(f.createdAt, now)]
+              {[
+                f.uploadedBy === me ? 'you' : f.uploadedBy && who(f.uploadedBy).label,
+                agoWord(f.createdAt, now),
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </span>
@@ -481,6 +471,11 @@ export default function MyWork() {
   const col = 'flex min-w-0 flex-col gap-gutter max-lg:contents';
   return (
     <div className='grid grid-cols-1 items-start gap-gutter lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]'>
+      {blocks.has('recent') && (
+        <div className='min-w-0 lg:col-span-2'>
+          <PatternsHome />
+        </div>
+      )}
       <div className={col}>
         {blocks.has('tasks') && (
           <MyTasks

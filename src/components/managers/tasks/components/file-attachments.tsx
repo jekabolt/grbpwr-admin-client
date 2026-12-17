@@ -8,6 +8,7 @@ import {
 } from 'components/managers/library/api/types';
 import { LibraryPicker } from 'components/managers/library/picker/library-picker';
 import { fileRef, mediaRef, splitRefs } from 'components/managers/library/picker/refs';
+import type { DiskFolder } from 'components/managers/library/upload/folder-upload';
 import { Button } from 'ui';
 import { isTableFileName } from '../utils/sheet-token';
 
@@ -24,6 +25,11 @@ type AttachmentPickerProps = {
    * media id in the order of selection plus the rows of the ones the window loaded.
    */
   onDoneMedia?: (ids: number[], picked: common_MediaFull[]) => void;
+  /** Library folders already on the task; with `onDoneFolders` the window picks folders too. */
+  folderIds?: number[];
+  onDoneFolders?: (ids: number[]) => void;
+  /** «+ upload folder» / a dropped folder: the window closes and the host uploads it. */
+  onDiskFolders?: (folders: DiskFolder[]) => void;
   onClose: () => void;
   insert?: never;
   onPick?: never;
@@ -40,6 +46,9 @@ type NotePickerProps = {
   onDone?: never;
   mediaIds?: never;
   onDoneMedia?: never;
+  folderIds?: never;
+  onDoneFolders?: never;
+  onDiskFolders?: never;
 };
 
 type FilePickerProps = AttachmentPickerProps | NotePickerProps;
@@ -74,6 +83,14 @@ export function FilePicker(props: FilePickerProps) {
     [],
   );
   const [draft, setDraft] = useState<LibraryRef[]>(initial);
+  const takesFolders = !notePicker && !!props.onDoneFolders;
+  const initialFolders = useMemo(
+    () => (notePicker ? [] : props.folderIds ?? []),
+    // Seeded once, like the draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const [folderDraft, setFolderDraft] = useState<number[]>(initialFolders);
   const [items, setItems] = useState<LibraryItem[]>([]);
   // Вставка в описание: щелчок выбирает файл, а чем он станет, решает ряд внизу окна.
   const [chosen, setChosen] = useState<LibraryFile | null>(null);
@@ -81,8 +98,9 @@ export function FilePicker(props: FilePickerProps) {
   const [attaching, setAttaching] = useState(false);
 
   const initialKeys = initial.map(refKey).join(',');
-  const unchanged = draft.map(refKey).join(',') === initialKeys;
-  const count = draft.length;
+  const unchanged =
+    draft.map(refKey).join(',') === initialKeys && folderDraft.join() === initialFolders.join();
+  const count = draft.length + folderDraft.length;
   const commitLabel =
     count === 0
       ? unchanged
@@ -129,6 +147,9 @@ export function FilePicker(props: FilePickerProps) {
     const { mediaIds, fileIds, media } = splitRefs(draft, items);
     props.onDone(fileIds);
     if (takesMedia) props.onDoneMedia?.(mediaIds, media);
+    if (takesFolders && folderDraft.join() !== initialFolders.join()) {
+      props.onDoneFolders?.(folderDraft);
+    }
     onClose();
   };
 
@@ -186,6 +207,16 @@ export function FilePicker(props: FilePickerProps) {
       hint={notePicker ? undefined : `${count} selected`}
       footerActions={noteActions}
       busy={attaching}
+      pasteSelects={!notePicker}
+      pickFolders={takesFolders ? { selected: folderDraft, onChange: setFolderDraft } : undefined}
+      onDiskFolders={
+        !notePicker && props.onDiskFolders
+          ? (folders) => {
+              props.onDiskFolders?.(folders);
+              onClose();
+            }
+          : undefined
+      }
     />
   );
 }

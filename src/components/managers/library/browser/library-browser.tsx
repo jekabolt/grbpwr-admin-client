@@ -98,6 +98,8 @@ import { useLibraryFolders } from '../hooks/useLibraryFolders';
 import { useLibraryItems } from '../hooks/useLibraryItems';
 import { invalidateLibrary, useLibraryMutations } from '../hooks/useLibraryMutations';
 import { acceptsFile } from '../upload/route';
+import { foldersFromInput, splitDrop, type DiskFolder } from '../upload/folder-upload';
+import { useScreenFileDrop } from 'lib/file-drop';
 import { useLibraryUpload } from '../upload/use-library-upload';
 import { DeleteDialog, DeleteFolderDialog, MoveDialog } from './dialogs';
 import { libraryKindWord, relativeFolderPath } from './all-inside';
@@ -158,6 +160,8 @@ export type LibraryBrowserProps = {
   onOpen?: (item: LibraryItem) => void;
   targetRatios?: number[]; // same meaning as MediaManager's prop today
   onFilesPicked?: (files: File[]) => void; // if set, drops/picks/paste go to the host (MediaSelector crop path), not the queue
+  /** Pick: ⌘V / Ctrl+V uploads the clipboard's files and adds them to the selection. */
+  pasteSelects?: boolean;
   initialFilter?: Partial<LibraryFilter>;
   filterInUrl?: boolean; // page: true; pick: false
   scrollEl?: HTMLElement | null; // picker dialog scroll container (virtual scroll on coarse pointers)
@@ -173,6 +177,10 @@ export type LibraryBrowserProps = {
   headlineTools?: ReactNode;
   /** Page: «note» in the toolbar's + menu. */
   onNewNote?: (folderId: number) => void;
+  /** Pick: folders can be picked too (a task attaches them as live links). Controlled. */
+  pickFolders?: { selected: number[]; onChange: (ids: number[]) => void };
+  /** Pick: «+ upload folder» and dropped folders go to the host with their whole tree. */
+  onDiskFolders?: (folders: DiskFolder[]) => void;
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -266,6 +274,9 @@ export function LibraryBrowser({
   onOpen,
   targetRatios,
   onFilesPicked,
+  pasteSelects = false,
+  pickFolders,
+  onDiskFolders,
   initialFilter,
   filterInUrl = false,
   scrollEl,
@@ -440,6 +451,9 @@ export function LibraryBrowser({
     }
   }, [items]);
   const selectedKeys = useMemo(() => new Set(selected.map(refKey)), [selected]);
+  // An upload settles after the selection may have moved on: it adds to the latest one.
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const emit = useCallback(
     (refs: LibraryRef[]) => {
       const picked = refs
@@ -511,15 +525,22 @@ export function LibraryBrowser({
       if (ok.length < files.length) showMessage(`${files.length - ok.length} refused`, 'error');
       if (!ok.length) return;
       if (onFilesPicked) onFilesPicked(ok);
-      else if (mayWrite) void uploader.upload(ok);
+      else if (mayWrite) {
+        void uploader.upload(ok).then((refs) => {
+          if (page || !pasteSelects || !refs.length) return;
+          const have = new Set(selectedRef.current.map(refKey));
+          const added = refs.filter((r) => !have.has(refKey(r)));
+          if (!added.length) return;
+          emit(multiple ? [...selectedRef.current, ...added] : added.slice(-1));
+        });
+      }
     },
-    [accept, onFilesPicked, mayWrite, uploader, showMessage],
+    [accept, onFilesPicked, mayWrite, uploader, showMessage, page, pasteSelects, multiple, emit],
   );
-  usePasteFiles({ claims: page, accept: accept === 'visual' ? 'media+svg' : 'any' }, (files) =>
-    intake(files),
+  usePasteFiles(
+    { claims: page || pasteSelects, accept: accept === 'visual' ? 'media+svg' : 'any' },
+    (files) => intake(files),
   );
-  /** Files from the computer held over the library: how many (0 = none). */
-  const [dropCount, setDropCount] = useState(0);
   // The grid shows every upload as a tile: the queue's job toast stays quiet meanwhile.
   useEffect(
     () => (page && !onFilesPicked ? noteUploadTilesMounted() : undefined),
@@ -549,29 +570,26 @@ export function LibraryBrowser({
       document.removeEventListener('mousemove', moved);
     };
   }, [dragging, endDrag]);
-  const dropProps = canUpload
-    ? {
-        onDragOver: (e: DragEvent) => {
-          if (draggingRef.current || !e.dataTransfer.types.includes('Files')) return;
-          e.preventDefault();
-          // Names are hidden until the drop; the count is known (WebKit may say 0: one then).
-          const n = Math.max(1, e.dataTransfer.items?.length ?? 0);
-          if (n !== dropCount) setDropCount(n);
-        },
-        onDragLeave: (e: DragEvent) => {
-          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-          setDropCount(0);
-        },
-        onDrop: (e: DragEvent) => {
-          e.preventDefault();
-          setDropCount(0);
-          if (draggingRef.current) return;
-          const { files, folders: dirs } = droppedFiles(e.dataTransfer);
-          intake(files, dirs);
-        },
+  // A drop anywhere in the window uploads here (or picks, in a picker): lib/file-drop draws the
+  // one window-wide placeholder. Tiles dragged inside the library carry no files and pass by.
+  useScreenFileDrop({
+    enabled: canUpload,
+    label: onFilesPicked ? 'pick' : 'upload',
+    onFiles: (files) => intake(files),
+    onDataTransfer: (dt) => {
+      if (onDiskFolders) {
+        const split = splitDrop(dt);
+        intake(split.files);
+        if (split.folderCount)
+          void split.folders.then(onDiskFolders, () => showMessage('folder not read', 'error'));
+        return;
       }
-    : {};
+      const { files, folders: dirs } = droppedFiles(dt);
+      intake(files, dirs);
+    },
+  });
   const openPicker = () => pickerRef.current?.click();
+  const folderPickerRef = useRef<HTMLInputElement>(null);
 
   // ---- infinite scroll ----
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
@@ -1170,6 +1188,22 @@ export function LibraryBrowser({
     return () => surface.removeEventListener('touchmove', block);
   }, []);
 
+  // While the marquee is drawn the browser must not paint its own text selection over labels and
+  // previews; outside a marquee ordinary text selection stays as it was.
+  const suspendTextSelection = (on: boolean) => {
+    const root = document.documentElement.style;
+    root.userSelect = on ? 'none' : '';
+    root.webkitUserSelect = on ? 'none' : '';
+    if (on) window.getSelection()?.removeAllRanges();
+  };
+  useEffect(
+    () => () => {
+      document.documentElement.style.userSelect = '';
+      document.documentElement.style.webkitUserSelect = '';
+    },
+    [],
+  );
+
   const onSelectionPointerDownCapture = (event: PointerEvent<HTMLDivElement>) => {
     if (!page || event.pointerType !== 'touch' || bulk || event.button !== 0) return;
     const target = event.target as HTMLElement;
@@ -1265,8 +1299,10 @@ export function LibraryBrowser({
       const local = { x: event.clientX - box.left, y: event.clientY - box.top };
       if (Math.hypot(local.x - drag.origin.x, local.y - drag.origin.y) <= MARQUEE_START_PX) return;
       drag.active = true;
+      suspendTextSelection(true);
     }
     event.preventDefault();
+    window.getSelection()?.removeAllRanges();
     updateMarquee();
   };
 
@@ -1287,6 +1323,7 @@ export function LibraryBrowser({
     const drag = marqueeDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     if (drag.active) suppressNextClick();
+    suspendTextSelection(false);
     marqueeDrag.current = null;
     marqueePointerY.current = -1;
     setMarqueeRect(null);
@@ -1356,7 +1393,11 @@ export function LibraryBrowser({
       filter,
       scrollRoot: page ? null : scrollEl,
       onOpen: () => (page ? selectOrOpen(key, () => go(n.id)) : go(n.id)),
-      selected: page ? selectedFolders.includes(n.id) : undefined,
+      selected: page
+        ? selectedFolders.includes(n.id)
+        : pickFolders
+          ? pickFolders.selected.includes(n.id)
+          : undefined,
       selectionKey: page ? key : undefined,
       drop: canDrag
         ? { accepts: () => accepts(n.id), onDrop: () => void dropInto(n.id) }
@@ -1397,17 +1438,13 @@ export function LibraryBrowser({
       }
     />
   );
-  // Upload state next to the «+»: «3 files» while held over, «2 of 4» while they go, a red
+  // Upload state next to the «+»: «2 of 4» while they go, a red
   // «1 failed» (press: clear) once the refused are all that is left. Nothing when idle.
   const { counts } = uploader;
   const uploadStatus = (fit: string) =>
     !canUpload ? null : uploader.busy ? (
       <Button variant='secondary' size='sm' className={`tabular-nums ${fit}`} onClick={openPicker}>
         {counts.done} of {counts.total}
-      </Button>
-    ) : dropCount ? (
-      <Button variant='main' size='sm' className={fit} onClick={openPicker}>
-        {dropCount} {dropCount === 1 ? 'file' : 'files'}
       </Button>
     ) : counts.failed ? (
       <Button
@@ -1447,6 +1484,26 @@ export function LibraryBrowser({
       <Text size='micro' variant='label' component='span' className='ml-auto tabular-nums'>
         {countLabel}
       </Text>
+      {pickFolders && typeof loc === 'number' && loc > 0 && (
+        <Button
+          variant='underline'
+          size='xs'
+          aria-pressed={pickFolders.selected.includes(loc)}
+          onClick={() => {
+            const on = pickFolders.selected.includes(loc);
+            pickFolders.onChange(
+              on ? pickFolders.selected.filter((id) => id !== loc) : [...pickFolders.selected, loc],
+            );
+          }}
+        >
+          {pickFolders.selected.includes(loc) ? '✓ attach folder' : 'attach folder'}
+        </Button>
+      )}
+      {onDiskFolders && (
+        <Button variant='underline' size='xs' onClick={() => folderPickerRef.current?.click()}>
+          + upload folder
+        </Button>
+      )}
     </div>
   );
 
@@ -1869,7 +1926,7 @@ export function LibraryBrowser({
   );
 
   return (
-    <div {...dropProps}>
+    <div>
       <Input
         ref={pickerRef}
         type='file'
@@ -1885,6 +1942,21 @@ export function LibraryBrowser({
           intake(files);
         }}
       />
+      {onDiskFolders && (
+        <input
+          ref={folderPickerRef}
+          type='file'
+          hidden
+          aria-hidden
+          tabIndex={-1}
+          {...{ webkitdirectory: '', directory: '' }}
+          onChange={(e: ChangeEvent<HTMLInputElement>) => {
+            const picked = foldersFromInput(Array.from(e.target.files ?? []));
+            e.target.value = '';
+            if (picked.length) onDiskFolders(picked);
+          }}
+        />
+      )}
       {phone ? phoneLayout : desktopLayout}
       {scroller && sort === 'new' && view !== 'list' && (
         <DateScrubber

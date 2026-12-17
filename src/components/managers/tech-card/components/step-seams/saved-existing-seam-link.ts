@@ -185,6 +185,8 @@ async function readFullCard(cardId: number, lock: number, signal: AbortSignal) {
   const result = await abortableAdminService(signal).GetTechCard({
     id: cardId,
     vatCountryCode: undefined,
+    clothFormSizeId: undefined,
+    clothFormModelId: undefined,
   });
   signal.throwIfAborted();
   if (result.techCard?.id !== cardId || result.techCard.lockVersion !== lock)

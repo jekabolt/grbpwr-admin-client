@@ -44,14 +44,13 @@ import {
 } from './components/filters-bar';
 import { TAP } from './components/filters-bar';
 import { DeleteBoardModal } from './components/delete-board-modal';
-import { TaskFormModal } from './components/task-form-modal';
+import { TaskCreateModal } from './components/task-create-modal';
 import { OptionRow, PickerSheet } from './components/task-form-shell';
 import { TaskSearchField, TaskSearchResults, TaskSearchScope } from './components/task-search';
 import { useSearchQuery } from './hooks/useSearchQuery';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import {
   useAddTaskBoard,
-  useCreateTask,
   useDeleteTaskBoard,
   useRenameTaskBoard,
   useReorderTaskBoards,
@@ -130,7 +129,7 @@ export function Tasks() {
       ? projectTopic.archived
         ? `${projectTopic.name} · ${ARCHIVED_WORD}`
         : projectTopic.name
-      : `#${projectId}`
+      : 'project'
     : undefined;
 
   const writable = canWrite(SECTION.tasks);
@@ -190,19 +189,30 @@ export function Tasks() {
     setAddingBoard(false);
     setRenamingBoard(false);
   };
-  async function submitNewBoard(name: string) {
+  // Keys of the boards other than the one being renamed: a key equal to one of them is «taken».
+  const takenTickers = useMemo(
+    () =>
+      new Set(
+        boards
+          .filter((b) => !(renamingBoard && b.id === activeBoard))
+          .map((b) => b.ticker.toUpperCase())
+          .filter(Boolean),
+      ),
+    [boards, renamingBoard, activeBoard],
+  );
+  async function submitNewBoard(name: string, ticker: string) {
     try {
-      const created = await addBoard.mutateAsync(name);
+      const created = await addBoard.mutateAsync({ name, ticker });
       setAddingBoard(false);
       if (created.id) setActiveBoard(created.id);
     } catch {
       /* snackbar shown by the mutation; keep the field open */
     }
   }
-  async function submitRename(name: string) {
+  async function submitRename(name: string, ticker: string) {
     if (!activeBoard) return;
     try {
-      await renameBoard.mutateAsync({ id: activeBoard, name });
+      await renameBoard.mutateAsync({ id: activeBoard, name, ticker });
       setRenamingBoard(false);
     } catch {
       /* snackbar shown by the mutation; keep the field open */
@@ -388,7 +398,6 @@ export function Tasks() {
 
   // The create modal; `null` = closed. Column seeds the new card's status.
   const [creating, setCreating] = useState<TaskStatus | null>(null);
-  const createTask = useCreateTask();
 
   // Заводя карточку на суженной проектом доске, человек заводит её ПО ЭТОМУ ПРОЕКТУ:
   // преселект ссылки — то же самое, что преселект колонки, из которой нажали «+».
@@ -399,16 +408,6 @@ export function Tasks() {
     }),
     [activeBoard, creating, projectId],
   );
-
-  async function handleCreate(values: TaskFormValues) {
-    const { boardId, status, ...content } = values;
-    try {
-      await createTask.mutateAsync({ content, boardId: boardId || activeBoard, status });
-      setCreating(null);
-    } catch {
-      /* snackbar shown by the mutation; keep the modal open */
-    }
-  }
 
   function clearFilters() {
     setFilters(emptyFilters);
@@ -456,6 +455,8 @@ export function Tasks() {
                     key={board.id}
                     name='task-board-rename'
                     initial={board.name}
+                    initialTicker={board.ticker}
+                    takenTickers={takenTickers}
                     busy={renameBoard.isPending}
                     onSubmit={submitRename}
                     onCancel={stopEditingBoard}
@@ -482,6 +483,7 @@ export function Tasks() {
               (addingBoard && railShown ? (
                 <BoardNameField
                   name='task-board-new'
+                  takenTickers={takenTickers}
                   busy={addBoard.isPending}
                   onSubmit={submitNewBoard}
                   onCancel={stopEditingBoard}
@@ -542,6 +544,8 @@ export function Tasks() {
                   key={addingBoard ? 'new' : `rename-${activeBoard}`}
                   name='task-board-name-phone'
                   initial={addingBoard ? '' : activeName}
+                  initialTicker={addingBoard ? '' : activeEntry?.ticker ?? ''}
+                  takenTickers={takenTickers}
                   busy={addBoard.isPending || renameBoard.isPending}
                   onSubmit={addingBoard ? submitNewBoard : submitRename}
                   onCancel={stopEditingBoard}
@@ -694,6 +698,8 @@ export function Tasks() {
                   key={addingBoard ? 'new' : `rename-${activeBoard}`}
                   name='task-board-name-header'
                   initial={addingBoard ? '' : activeName}
+                  initialTicker={addingBoard ? '' : activeEntry?.ticker ?? ''}
+                  takenTickers={takenTickers}
                   busy={addBoard.isPending || renameBoard.isPending}
                   onSubmit={addingBoard ? submitNewBoard : submitRename}
                   onCancel={stopEditingBoard}
@@ -863,14 +869,10 @@ export function Tasks() {
         onConfirm={confirmDeleteBoard}
       />
 
-      <TaskFormModal
+      <TaskCreateModal
         open={creating !== null}
         onOpenChange={(o) => !o && setCreating(null)}
-        mode='create'
         initial={initial}
-        saving={createTask.isPending}
-        onSubmit={handleCreate}
-        draftKey={projectId ? `board-${activeBoard}.project-${projectId}` : `board-${activeBoard}`}
       />
     </div>
   );

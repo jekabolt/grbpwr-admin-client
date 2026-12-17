@@ -11,6 +11,7 @@ import { Button, Input, Section, Text, useDoneFlash } from 'ui';
 import { SpecialtiesField } from '../components/specialties-field';
 import { type Avatar, runSave } from './model';
 import { BLOCK_BUTTON, Line, myProfileKey } from './parts';
+import { useScreenFileDrop } from 'lib/file-drop';
 
 // The `profile` block of profile `b`: avatar square · first name, last name, @username · email
 // (read only), specialties; `log out` at its foot leaves this device. Names, @username and the
@@ -41,6 +42,8 @@ function AvatarSquare({
     if (!read) return onBad();
     onPick(read.base64, read.preview);
   };
+  // A drop anywhere in the window sets the avatar (lib/file-drop).
+  useScreenFileDrop({ enabled: true, label: 'avatar', onFiles: (files) => void pick(files[0]) });
   return (
     <div className='flex flex-col items-start gap-2'>
       <label

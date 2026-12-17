@@ -132,8 +132,21 @@ function ResultRow({
         'min-h-11 sm:min-h-0',
       )}
     >
-      <Text size='micro' variant='label' component='span' className='shrink-0 tabular-nums sm:w-11'>
-        #{idQ ? <Marked text={String(task.id)} query={idQ} /> : task.id}
+      <Text
+        size='micro'
+        variant='label'
+        component='span'
+        className='shrink-0 uppercase tabular-nums sm:w-16'
+      >
+        {task.ticker && field !== 'id' ? (
+          field === 'ticker' ? (
+            <Marked text={task.ticker} query={task.ticker} />
+          ) : (
+            task.ticker
+          )
+        ) : (
+          <>#{idQ ? <Marked text={String(task.id)} query={idQ} /> : task.id}</>
+        )}
       </Text>
       <span className='order-last flex min-w-0 basis-full flex-col gap-0.5 sm:order-none sm:flex-1 sm:basis-auto'>
         <Text

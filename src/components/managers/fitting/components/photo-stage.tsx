@@ -39,6 +39,7 @@ import {
 import { nextEditNumber, type FormCallout } from './edit-rows';
 import { FittingFormData } from './schema';
 import { type PendingMark, useFittingWorkspace } from './workspace';
+import { useScreenFileDrop } from 'lib/file-drop';
 
 type DrawingTool = 'pin' | 'label' | 'dim' | 'arc' | 'polygon' | 'ink';
 type ToolSelection = DrawingTool | 'none';
@@ -513,6 +514,12 @@ export function PhotoStage() {
     onMedia: addMedia,
   });
   usePasteFiles({ claims: !readOnly, accepts: !readOnly, accept: 'image' }, pasteIntake.openFiles);
+  // A drop anywhere in the window adds photos, like ⌘V (lib/file-drop).
+  useScreenFileDrop({
+    enabled: !readOnly,
+    label: 'fitting photos',
+    onFiles: pasteIntake.openFiles,
+  });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

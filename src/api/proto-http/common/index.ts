@@ -10093,6 +10093,16 @@ export type Task = {
   subtaskDone: number | undefined;
   // Placement: TaskBoardEntry.id of the board; set by AddTask, changed by MoveTask.
   boardId: number | undefined;
+  // TICKER: the task's key, "<board ticker>-<board_number>" (LEK-67). board_number is the task's
+  // number within its board, given at creation; a task moved to another board takes that board's
+  // next number. Empty / 0 only for a task an older server inserted and has not numbered yet.
+  ticker: string | undefined;
+  boardNumber: number | undefined;
+  // Library folders attached to the card, in display order. Only the ids: the resolved folders
+  // ride on admin.GetTaskResponse.folders. READ HERE, WRITTEN ONLY BY SetTaskFolders and never
+  // inside TaskInsert: the content is saved by full replace, and a client that does not know the
+  // field would wipe the folders with every save (the same reason as parent_task_id).
+  folderIds: number[] | undefined;
 };
 
 // TaskBoardEntry is one kanban board (department lane) as the board rail draws it.
@@ -10107,6 +10117,9 @@ export type TaskBoardEntry = {
   archivedTaskCount: number | undefined;
   createdBy: string | undefined;
   createdAt: wellKnownTimestamp | undefined;
+  // Task key prefix (LEK in LEK-67): A-Z0-9, 1..8 chars, starts with a letter, unique. Derived from
+  // the name when the board is created; changed with UpdateTaskBoard.ticker.
+  ticker: string | undefined;
 };
 
 // TaskCommentInsert is the writable payload for a comment. author is set

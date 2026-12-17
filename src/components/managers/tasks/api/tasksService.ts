@@ -28,6 +28,7 @@ import {
   TaskBoardEntry,
   TaskChecklistItem,
   TaskComment,
+  TaskDescriptionVersion,
   TaskInsert,
   TaskMedia,
   TaskMediaAnnotations,
@@ -98,8 +99,10 @@ export interface TasksService {
   listBoards(): Promise<TaskBoardEntry[]>;
   /** The whole rail order: every board id exactly once. Answers the boards in the new order. */
   reorderBoards(ids: number[]): Promise<TaskBoardEntry[]>;
-  addBoard(name: string): Promise<TaskBoardEntry>;
-  renameBoard(id: number, name: string): Promise<TaskBoardEntry>;
+  /** `ticker` '' = the server derives it from the name. */
+  addBoard(name: string, ticker: string): Promise<TaskBoardEntry>;
+  /** `ticker` '' = keep the board's key. */
+  renameBoard(id: number, name: string, ticker: string): Promise<TaskBoardEntry>;
   /** `moveToId` receives the board's tasks; required by the server when it has any. */
   deleteBoard(id: number, moveToId: number): Promise<void>;
   deleteTask(id: number): Promise<void>;
@@ -107,10 +110,13 @@ export interface TasksService {
   unarchiveTask(id: number): Promise<void>;
   addComment(taskId: number, body: string): Promise<{ id: number }>;
   listComments(taskId: number): Promise<TaskComment[]>;
+  listDescriptionVersions(taskId: number): Promise<TaskDescriptionVersion[]>;
   /** Удаление СВОЕЙ реплики. Право проверяет сервер; клиент лишь не рисует органа там, где заведомо нельзя. */
   deleteComment(id: number): Promise<void>;
   /** Родитель карточки; 0 = вернуть на верхний уровень. Идемпотентно. */
   setTaskParent(id: number, parentTaskId: number): Promise<void>;
+  /** The card's library folders, the whole list in order; [] detaches all. */
+  setTaskFolders(id: number, folderIds: number[]): Promise<void>;
   /** Связать две карточки. ИДЕМПОТЕНТНО: существующая связь — no-op, а не 1062. */
   addRelation(taskId: number, otherTaskId: number, kind: TaskRelationKind): Promise<void>;
   /** Снять связь — с любой из двух сторон. Идемпотентно: снять несуществующую = no-op. */
@@ -307,6 +313,7 @@ export function mapTask(t: common_Task): Task {
     id: t.id ?? 0,
     task: mapInsert(t.task),
     boardId: t.boardId ?? 0,
+    ticker: t.ticker ?? '',
     status: t.status ?? 'TASK_STATUS_UNKNOWN',
     statusSince: '',
     statusSinceApprox: false,
@@ -314,6 +321,7 @@ export function mapTask(t: common_Task): Task {
     media,
     // Resolved only by GetTask; a list row knows the ids and nothing else.
     files: [],
+    folders: [],
     statusHistory: [],
     checklist: (t.checklist ?? []).map(mapChecklistItem).sort((a, b) => a.position - b.position),
     createdBy: t.createdBy ?? '',
@@ -338,6 +346,7 @@ export function mapBoard(b: common_TaskBoardEntry | undefined): TaskBoardEntry {
     position: b?.position ?? 0,
     taskCount: b?.taskCount ?? 0,
     archivedTaskCount: b?.archivedTaskCount ?? 0,
+    ticker: b?.ticker ?? '',
   };
 }
 
@@ -395,14 +404,17 @@ export const tasksService: TasksService = {
       })
       .then((r) => {
         const timingByTaskId = new Map((r.timing ?? []).map((t) => [t.taskId ?? 0, t]));
+        const covers = r.coverFiles ?? {};
         return {
           tasks: (r.tasks ?? []).map((wireTask) => {
             const task = mapTask(wireTask);
             const timing = timingByTaskId.get(task.id);
+            const coverFile = covers[String(task.id)];
             return {
               ...task,
               statusSince: timing?.statusSince ?? '',
               statusSinceApprox: !!timing?.approximate,
+              coverUrl: coverFile?.previewUrl || coverFile?.url || undefined,
             };
           }),
           total: r.total ?? 0,
@@ -476,6 +488,7 @@ export const tasksService: TasksService = {
             // в разделе «файлы», и ей нужны тема, загрузивший и тип содержимого, а не три
             // ссылки. Подписанные ссылки внутри живут ровно столько, сколько этот ответ.
             files: r.files ?? [],
+            folders: r.folders ?? [],
             statusHistory: (r.statusHistory ?? []).map((h) => ({
               fromStatus: h.fromStatus ?? 'TASK_STATUS_UNKNOWN',
               toStatus: h.toStatus ?? 'TASK_STATUS_UNKNOWN',
@@ -518,10 +531,11 @@ export const tasksService: TasksService = {
       .ReorderTaskBoards({ ids })
       .then((r) => (r.boards ?? []).map(mapBoard).filter((b) => b.id > 0)),
 
-  addBoard: (name) => adminService.AddTaskBoard({ name }).then((r) => mapBoard(r.board)),
+  addBoard: (name, ticker) =>
+    adminService.AddTaskBoard({ name, ticker }).then((r) => mapBoard(r.board)),
 
-  renameBoard: (id, name) =>
-    adminService.UpdateTaskBoard({ id, name }).then((r) => mapBoard(r.board)),
+  renameBoard: (id, name, ticker) =>
+    adminService.UpdateTaskBoard({ id, name, ticker }).then((r) => mapBoard(r.board)),
 
   deleteBoard: (id, moveToId) =>
     adminService.DeleteTaskBoard({ id, moveToId }).then(() => undefined),
@@ -538,6 +552,17 @@ export const tasksService: TasksService = {
   listComments: (taskId) =>
     adminService.ListTaskComments({ taskId }).then((r) => (r.comments ?? []).map(mapComment)),
 
+  listDescriptionVersions: (taskId) =>
+    adminService.ListTaskDescriptionVersions({ taskId }).then((r) =>
+      (r.versions ?? []).map((v) => ({
+        id: v.id ?? 0,
+        author: v.author ?? '',
+        description: v.description ?? '',
+        // Время захода — его последнее сохранение: один автор подряд правит одну версию.
+        at: v.updatedAt ?? v.createdAt ?? '',
+      })),
+    ),
+
   addChecklistItem: (taskId, content) =>
     adminService.AddTaskChecklistItem({ taskId, content }).then((r) => ({ id: r.id ?? 0 })),
 
@@ -550,6 +575,9 @@ export const tasksService: TasksService = {
 
   setTaskParent: (id, parentTaskId) =>
     adminService.SetTaskParent({ id, parentTaskId }).then(() => undefined),
+
+  setTaskFolders: (id, folderIds) =>
+    adminService.SetTaskFolders({ id, folderIds }).then(() => undefined),
 
   addRelation: (taskId, otherTaskId, kind) =>
     adminService.AddTaskLink({ taskId, otherTaskId, kind }).then(() => undefined),

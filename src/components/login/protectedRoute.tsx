@@ -1,10 +1,10 @@
 import { readAuthToken } from 'api/auth-headers';
 import { ConsoleLogin } from 'components/auth/console-login';
 import { TeamLogin } from 'components/auth/team-login';
-import { ROUTES } from 'constants/routes';
+import { useQueryClient } from '@tanstack/react-query';
+import { checkSession, sessionPulse, subscribeSession } from 'api/session';
 import { currentHost } from 'lib/host';
-import { ReactNode, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LoginBlock } from './login';
 
 interface ProtectedRouteProps {
@@ -24,23 +24,61 @@ export function isTokenExpired(token: string | null) {
   }
 }
 
+/** Milliseconds until `token` reaches its `exp`; null when it carries none. */
+function msUntilExpiry(token: string | null): number | null {
+  if (!token) return null;
+  try {
+    const { exp } = JSON.parse(atob(token.split('.')[1]));
+    return typeof exp === 'number' ? exp * 1000 - Date.now() : null;
+  } catch {
+    return null;
+  }
+}
+
+// setTimeout holds at most 2^31-1 ms (~24.8 days).
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * Shows the page only while the session lives, and the sign-in in its place the moment it dies:
+ * at the token's `exp`, on any 401 (api/session), when the tab returns to the front, or when
+ * another tab signs out. The address stays, so signing in again reopens the same page.
+ */
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
-  const navigate = useNavigate();
   const kind = currentHost().kind;
-  // a lekalo host signs in where it stands, so the page asked for opens right after
+  const queryClient = useQueryClient();
+  // re-render on every session check; `signedIn` re-renders after a sign-in in place
+  useSyncExternalStore(subscribeSession, sessionPulse);
   const [, signedIn] = useState(0);
 
-  useEffect(() => {
-    const token = readAuthToken();
-    if (kind === 'legacy' && isTokenExpired(token)) {
-      navigate(ROUTES.login);
-    }
-  }, [navigate, kind]);
+  const token = readAuthToken();
+  const live = !isTokenExpired(token);
 
-  if (!isTokenExpired(readAuthToken())) return <>{children}</>;
-  if (kind === 'team') return <TeamLogin onSignedIn={() => signedIn((n) => n + 1)} />;
-  if (kind === 'console') return <ConsoleLogin onSignedIn={() => signedIn((n) => n + 1)} />;
-  return <LoginBlock></LoginBlock>;
+  // the end of the session the page was opened with; a far expiry is reached in timer-sized steps
+  useEffect(() => {
+    if (!live) return;
+    let id: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      const ms = msUntilExpiry(token);
+      if (ms === null) return;
+      const wait = Math.max(ms + 500, 0);
+      id = setTimeout(wait > MAX_TIMER_MS ? arm : checkSession, Math.min(wait, MAX_TIMER_MS));
+    };
+    arm();
+    return () => clearTimeout(id);
+  }, [live, token]);
+
+  // Data read under the dead session must not show under the next one (it may be another account).
+  const wasLive = useRef(live);
+  useEffect(() => {
+    if (wasLive.current && !live) queryClient.clear();
+    wasLive.current = live;
+  }, [live, queryClient]);
+
+  if (live) return <>{children}</>;
+  const onSignedIn = () => signedIn((n) => n + 1);
+  if (kind === 'team') return <TeamLogin onSignedIn={onSignedIn} />;
+  if (kind === 'console') return <ConsoleLogin onSignedIn={onSignedIn} />;
+  return <LoginBlock onSignedIn={onSignedIn} />;
 };
 
 export default ProtectedRoute;

@@ -6,6 +6,7 @@ import { AddDoor } from 'ui';
 import { type PickedLogo, readLogo } from './logo';
 import { teamLogoUrl } from './oauth';
 import { SheetFoot, SheetForm, SheetInput, SheetLink, SheetRow, SheetSubmit } from './sheet';
+import { useScreenFileDrop } from 'lib/file-drop';
 
 // Step two of `sign up` and `new team` (fix mockup `logo · one button`): the square is the add
 // door, the chosen picture previews in it; beside it (under it on the phone) the team's brand
@@ -116,6 +117,8 @@ export function LogoStep({
     />
   );
 
+  // A drop anywhere in the window takes the picture (lib/file-drop).
+  useScreenFileDrop({ enabled: true, label: 'logo', onFiles: (files) => void pick(files[0]) });
   const drop = {
     onDragOver: (e: DragEvent) => e.preventDefault(),
     onDrop: (e: DragEvent) => {

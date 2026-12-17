@@ -12,7 +12,7 @@ import { stripTaskTokens } from './sheet-token';
 export const SERVER_FILTERS_QUERY = true;
 
 /** Where the hit is. `null` = the server says it matched, the client cannot tell where. */
-export type MatchField = 'id' | 'title' | 'description' | 'checklist' | 'comment';
+export type MatchField = 'id' | 'ticker' | 'title' | 'description' | 'checklist' | 'comment';
 
 export interface TaskHit {
   task: Task;
@@ -23,6 +23,7 @@ export interface TaskHit {
 
 const FIELD_RANK: Record<MatchField, number> = {
   id: 0,
+  ticker: 0,
   title: 1,
   description: 2,
   checklist: 3,
@@ -58,6 +59,7 @@ export function matchTask(task: Task, query: string): Omit<TaskHit, 'task'> | nu
   const needle = q.toLowerCase();
   const id = idQuery(q);
   if (id && String(task.id).startsWith(id)) return { field: 'id', snippet: '' };
+  if (task.ticker && task.ticker.toLowerCase() === needle) return { field: 'ticker', snippet: '' };
   if (task.task.title.toLowerCase().includes(needle)) return { field: 'title', snippet: '' };
   const desc = flat(task.task.description);
   if (desc.toLowerCase().includes(needle)) {
@@ -75,7 +77,7 @@ const FIELDS = new Set<string>(Object.keys(FIELD_RANK));
 function serverMatch(m: TaskMatch | undefined): Omit<TaskHit, 'task'> | null {
   if (!m || !FIELDS.has(m.field)) return null;
   const field = m.field as MatchField;
-  const snippet = field === 'title' || field === 'id' ? '' : flat(m.snippet);
+  const snippet = field === 'title' || field === 'id' || field === 'ticker' ? '' : flat(m.snippet);
   return { field, snippet };
 }
 

@@ -1390,11 +1390,6 @@ export default function FilesPage() {
           идёт, отменить её нечем, и на экране этого не видно. */}
       <FilesDropOverlay
         enabled={writable && !id && !pasted.length}
-        disabledNote={
-          id || pasted.length
-            ? 'close the window first: the queue stands under it, and the batch would not be visible'
-            : 'read only · no files:write'
-        }
         // Проект называется В ТОМ ЖЕ списке, что и темы: оверлей обещает, куда попадёт пачка,
         // и умолчать о проекте значило бы пообещать «разобрать» там, где файлы уедут в съёмку.
         //

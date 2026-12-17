@@ -196,6 +196,17 @@ export type TechCardSavedAssemblySnapshotProfile =
   | "TECH_CARD_SAVED_ASSEMBLY_SNAPSHOT_PROFILE_UNKNOWN"
   | "TECH_CARD_SAVED_ASSEMBLY_SNAPSHOT_PROFILE_COMPLETE_SOURCE_V1"
   | "TECH_CARD_SAVED_ASSEMBLY_SNAPSHOT_PROFILE_COMPLETE_SOURCE_WITH_AUTHORED_FOLDS_V1";
+// TechCardClothFormSettleReason says why the solver stopped.
+export type TechCardClothFormSettleReason =
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_UNKNOWN"
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_REST"
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_STEP_LIMIT"
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_FIXED";
+export type TechCardClothFormState =
+  | "TECH_CARD_CLOTH_FORM_STATE_UNKNOWN"
+  | "TECH_CARD_CLOTH_FORM_STATE_NONE"
+  | "TECH_CARD_CLOTH_FORM_STATE_FRESH"
+  | "TECH_CARD_CLOTH_FORM_STATE_STALE";
 // AccessLevel is the level of access an account has to a section. WRITE implies READ.
 export type AccessLevel =
   | "ACCESS_LEVEL_UNSPECIFIED"
@@ -5738,6 +5749,9 @@ export type GetTaskResponse = {
   // Detail-only status audit trail, ordered by changed_at DESC, id DESC. Kept off common.Task
   // because that message is reused in heavy lists and durable snapshots.
   statusHistory: common_TaskStatusChange[] | undefined;
+  // Attached library folders, in common.Task.folder_ids order. A folder deleted meanwhile is gone
+  // from both (the link cascades).
+  folders: LibraryFolder[] | undefined;
 };
 
 // Task is a stored kanban card: its content (TaskInsert), its placement on the
@@ -5790,6 +5804,16 @@ export type common_Task = {
   subtaskDone: number | undefined;
   // Placement: TaskBoardEntry.id of the board; set by AddTask, changed by MoveTask.
   boardId: number | undefined;
+  // TICKER: the task's key, "<board ticker>-<board_number>" (LEK-67). board_number is the task's
+  // number within its board, given at creation; a task moved to another board takes that board's
+  // next number. Empty / 0 only for a task an older server inserted and has not numbered yet.
+  ticker: string | undefined;
+  boardNumber: number | undefined;
+  // Library folders attached to the card, in display order. Only the ids: the resolved folders
+  // ride on admin.GetTaskResponse.folders. READ HERE, WRITTEN ONLY BY SetTaskFolders and never
+  // inside TaskInsert: the content is saved by full replace, and a client that does not know the
+  // field would wipe the folders with every save (the same reason as parent_task_id).
+  folderIds: number[] | undefined;
 };
 
 // TaskChecklistItem is one row of a task's checklist — a lightweight subtask with
@@ -5986,6 +6010,33 @@ export type common_TaskStatusChange = {
   changedBy: string | undefined;
   changedAt: wellKnownTimestamp | undefined;
   approximate: boolean | undefined;
+};
+
+export type LibraryFolder = {
+  id: number | undefined;
+  parentId: number | undefined;
+  name: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  itemCount: number | undefined;
+  childCount: number | undefined;
+  // color is the folder's mark: "" (none) | red | orange | yellow | green | blue | purple | grey.
+  color: string | undefined;
+  topicIds: number[] | undefined;
+  // matches: the folder itself passes the request filter's topic_ids / project_topic_id / search
+  // (its own topics or name), whatever its item_count; false when the filter has none of these.
+  matches: boolean | undefined;
+  // system_role marks a folder the server keeps for tech card files; "" = an ordinary user folder.
+  // One of: collection | item | dxf | moodboard | prototyping | fittings | fitting | other.
+  // While its tech card exists (a collection folder: while any card of that collection exists) a
+  // system folder cannot be renamed or deleted (FailedPrecondition `folder_system`); moving it,
+  // colour, topics and putting files into it all work. The server finds its folders by role and
+  // card, never by name, so a moved one is not created twice. When the card is deleted its folders
+  // become ordinary folders (system_role "", tech_card_id 0).
+  systemRole: string | undefined;
+  // tech_card_id is the card a system folder belongs to; 0 = none (user folders, collection folders).
+  techCardId: number | undefined;
+  // access_level is team | link (see SetLibraryFolderAccess).
+  accessLevel: string | undefined;
 };
 
 // FileRole is one entry of the closed role vocabulary OF ONE PROJECT.
@@ -6773,33 +6824,6 @@ export type SharedLibraryFolder = {
   fileCount: number | undefined;
 };
 
-export type LibraryFolder = {
-  id: number | undefined;
-  parentId: number | undefined;
-  name: string | undefined;
-  createdAt: wellKnownTimestamp | undefined;
-  itemCount: number | undefined;
-  childCount: number | undefined;
-  // color is the folder's mark: "" (none) | red | orange | yellow | green | blue | purple | grey.
-  color: string | undefined;
-  topicIds: number[] | undefined;
-  // matches: the folder itself passes the request filter's topic_ids / project_topic_id / search
-  // (its own topics or name), whatever its item_count; false when the filter has none of these.
-  matches: boolean | undefined;
-  // system_role marks a folder the server keeps for tech card files; "" = an ordinary user folder.
-  // One of: collection | item | dxf | moodboard | prototyping | fittings | fitting | other.
-  // While its tech card exists (a collection folder: while any card of that collection exists) a
-  // system folder cannot be renamed or deleted (FailedPrecondition `folder_system`); moving it,
-  // colour, topics and putting files into it all work. The server finds its folders by role and
-  // card, never by name, so a moved one is not created twice. When the card is deleted its folders
-  // become ordinary folders (system_role "", tech_card_id 0).
-  systemRole: string | undefined;
-  // tech_card_id is the card a system folder belongs to; 0 = none (user folders, collection folders).
-  techCardId: number | undefined;
-  // access_level is team | link (see SetLibraryFolderAccess).
-  accessLevel: string | undefined;
-};
-
 export type CreateLibraryNoteRequest = {
   // file_name without the extension is fine — the server appends `.md`, and
   // appending it twice is not a thing that happens.
@@ -7004,6 +7028,9 @@ export type common_TaskBoardEntry = {
   archivedTaskCount: number | undefined;
   createdBy: string | undefined;
   createdAt: wellKnownTimestamp | undefined;
+  // Task key prefix (LEK in LEK-67): A-Z0-9, 1..8 chars, starts with a letter, unique. Derived from
+  // the name when the board is created; changed with UpdateTaskBoard.ticker.
+  ticker: string | undefined;
 };
 
 export type ReorderTaskBoardsRequest = {
@@ -7016,6 +7043,9 @@ export type ReorderTaskBoardsResponse = {
 
 export type AddTaskBoardRequest = {
   name: string | undefined;
+  // Optional ticker (task key prefix); "" = derived from the name. Same rules as
+  // UpdateTaskBoardRequest.ticker; taken by another board = ALREADY_EXISTS.
+  ticker: string | undefined;
 };
 
 export type AddTaskBoardResponse = {
@@ -7025,6 +7055,9 @@ export type AddTaskBoardResponse = {
 export type UpdateTaskBoardRequest = {
   id: number | undefined;
   name: string | undefined;
+  // Optional new ticker (task key prefix); "" = keep. Upper-cased; a letter then up to 7 letters or
+  // digits, else INVALID_ARGUMENT; taken by another board = ALREADY_EXISTS. Task numbers stay.
+  ticker: string | undefined;
 };
 
 export type UpdateTaskBoardResponse = {
@@ -7084,6 +7117,10 @@ export type ListTasksResponse = {
   closed: common_TaskClosed[] | undefined;
   timing: common_TaskTiming[] | undefined;
   matches: common_TaskMatch[] | undefined;
+  // cover_files: task id → its first attached library picture (png/jpeg/webp/gif/avif), only for a
+  // returned task with no media: the board card shows it as the cover. Presigned urls with a 6-12h
+  // life, like GetTaskResponse.files — never persist them.
+  coverFiles: { [key: string]: LibraryFile } | undefined;
 };
 
 // TaskClosed is list-only closing metadata. It deliberately does not live on Task: Task is
@@ -7151,6 +7188,73 @@ export type common_TaskComment = {
   authorId: number | undefined;
 };
 
+// TaskDescriptionVersion is one edit session of a task description: autosaves of the same author
+// within 10 minutes of the previous save update the same version. The author pair is the one
+// TaskComment carries.
+export type TaskDescriptionVersion = {
+  id: number | undefined;
+  taskId: number | undefined;
+  description: string | undefined;
+  author: string | undefined;
+  authorId: number | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  updatedAt: wellKnownTimestamp | undefined;
+};
+
+export type ListTaskDescriptionVersionsRequest = {
+  taskId: number | undefined;
+};
+
+export type ListTaskDescriptionVersionsResponse = {
+  versions: TaskDescriptionVersion[] | undefined;
+};
+
+export type GetTaskDescriptionVersionRequest = {
+  taskId: number | undefined;
+  versionId: number | undefined;
+};
+
+export type GetTaskDescriptionVersionResponse = {
+  version: TaskDescriptionVersion | undefined;
+};
+
+// TaskMention is one "@you" in a task: who wrote it, where (the task, and the comment or the
+// description), when, and whether the mentioned person has read it.
+export type TaskMention = {
+  id: number | undefined;
+  taskId: number | undefined;
+  taskTitle: string | undefined;
+  // comment_id is the comment that mentions; 0 = the task's description.
+  commentId: number | undefined;
+  // author is the username of the person who wrote the mention.
+  author: string | undefined;
+  // excerpt is the text around the mention as it was saved, trimmed to about 160 characters.
+  excerpt: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  read: boolean | undefined;
+};
+
+export type ListMyMentionsRequest = {
+  // limit caps the list; 0 = 50, at most 200.
+  limit: number | undefined;
+};
+
+export type ListMyMentionsResponse = {
+  mentions: TaskMention[] | undefined;
+  // unread counts every unread mention of the caller, not only those in this page.
+  unread: number | undefined;
+};
+
+export type ReadMyMentionsRequest = {
+  ids: number[] | undefined;
+  // all marks every unread mention of the caller read; ids are then ignored.
+  all: boolean | undefined;
+};
+
+export type ReadMyMentionsResponse = {
+  unread: number | undefined;
+};
+
 export type ArchiveTaskRequest = {
   id: number | undefined;
 };
@@ -7195,6 +7299,14 @@ export type SetTaskParentRequest = {
 };
 
 export type SetTaskParentResponse = {
+};
+
+export type SetTaskFoldersRequest = {
+  id: number | undefined;
+  folderIds: number[] | undefined;
+};
+
+export type SetTaskFoldersResponse = {
 };
 
 export type AddTaskLinkRequest = {
@@ -8502,6 +8614,102 @@ export type RunTierBackfillResponse = {
   ordersSnapshotted: number | undefined;
   accountsProcessed: number | undefined;
   accountsUpgraded: number | undefined;
+};
+
+// PatternProject is searchable metadata for one live opaque editor project. tech_card_id = 0 means
+// detached. Payload bytes are returned only by GetPatternProject.
+export type PatternProject = {
+  id: string | undefined;
+  title: string | undefined;
+  techCardId: number | undefined;
+  format: string | undefined;
+  payloadSha256: string | undefined;
+  payloadSize: number | undefined;
+  currentRevision: number | undefined;
+  lockVersion: number | undefined;
+  createdBy: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  updatedBy: string | undefined;
+  updatedAt: wellKnownTimestamp | undefined;
+};
+
+export type PatternProjectRevision = {
+  revision: number | undefined;
+  payloadSha256: string | undefined;
+  payloadSize: number | undefined;
+  author: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+};
+
+export type ListPatternProjectsRequest = {
+  techCardId: number | undefined;
+  limit: number | undefined;
+  offset: number | undefined;
+};
+
+export type ListPatternProjectsResponse = {
+  projects: PatternProject[] | undefined;
+};
+
+export type GetPatternProjectRequest = {
+  id: string | undefined;
+  revision: number | undefined;
+};
+
+export type GetPatternProjectResponse = {
+  project: PatternProject | undefined;
+  revision: PatternProjectRevision | undefined;
+  payload: string | undefined;
+};
+
+export type SavePatternProjectRequest = {
+  projectId: string | undefined;
+  title: string | undefined;
+  techCardId: number | undefined;
+  format: string | undefined;
+  payload: string | undefined;
+  payloadSha256: string | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type SavePatternProjectResponse = {
+  project: PatternProject | undefined;
+};
+
+export type ListPatternProjectRevisionsRequest = {
+  id: string | undefined;
+};
+
+export type ListPatternProjectRevisionsResponse = {
+  revisions: PatternProjectRevision[] | undefined;
+};
+
+export type AttachPatternProjectRequest = {
+  projectId: string | undefined;
+  techCardId: number | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type AttachPatternProjectResponse = {
+  project: PatternProject | undefined;
+};
+
+export type DetachPatternProjectRequest = {
+  projectId: string | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type DetachPatternProjectResponse = {
+  project: PatternProject | undefined;
+};
+
+export type DeletePatternProjectRequest = {
+  id: string | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type DeletePatternProjectResponse = {
+  lockVersion: number | undefined;
 };
 
 export type CreateTechCardRequest = {
@@ -11405,6 +11613,11 @@ export type GetTechCardRequest = {
   // country, which is what a studio pricing a style means by "the margin" unless it says otherwise.
   // An ISO 3166-1 alpha-2 code with no rate on file nets nothing (export) rather than erroring.
   vatCountryCode: string | undefined;
+  // cloth_form_size_id > 0 asks for cloth_form_token of that size and fit model (0 = the default
+  // mannequin): the save token of a 3D shape, read in the same snapshot as the card. The size must be
+  // in the card's size range.
+  clothFormSizeId: number | undefined;
+  clothFormModelId: number | undefined;
 };
 
 export type GetTechCardResponse = {
@@ -11416,6 +11629,19 @@ export type GetTechCardResponse = {
   // blob, and a capability token must never reach a persisted snapshot. Never persisted;
   // empty when the pattern service is not wired.
   patternViewerToken: string | undefined;
+  // The input of a 3D shape of this card on the asked size and fit model, computed in the same
+  // snapshot as tech_card: send it back as SaveTechCardClothForm.computed_on_token. Empty unless
+  // cloth_form_size_id was set. Never persisted.
+  clothFormToken: string | undefined;
+  // The fit model the shape is draped on, read in the same snapshot as tech_card and
+  // cloth_form_token: drape on exactly these measurements, and check the pose by pose_sha256. Unset
+  // for the default mannequin (cloth_form_model_id 0) and when cloth_form_size_id was not set.
+  // Never persisted.
+  clothFormMannequin: TechCardClothFormMannequin | undefined;
+  // What the shape is computed on that tech_card does not carry, resolved as cloth_form_token hashes
+  // it and read in the same snapshot: take these values from here, never from another read. Unset
+  // when cloth_form_size_id was not set. Never persisted.
+  clothFormInputs: TechCardClothFormInputs | undefined;
 };
 
 // TechCard is a stored tech card with resolved sketch media.
@@ -12239,6 +12465,39 @@ export type common_TechCardCutStripNorm = {
   sizeNorms: common_TechCardBomSizeConsumption[] | undefined;
   // False when a size or factor is unknown, or the line is not bought in metres. Unknown is not zero.
   complete: boolean | undefined;
+};
+
+// A fit model as a 3D shape is computed on it: the inputs of the shape, not the model record.
+export type TechCardClothFormMannequin = {
+  modelId: number | undefined;
+  gender: string | undefined;
+  measurementsMm: { [key: string]: number } | undefined;
+  poseSchema: number | undefined;
+  poseSha256: string | undefined;
+};
+
+// The inputs of a 3D shape that the card does not carry (GetTechCardResponse.cloth_form_inputs). The
+// rest the shape is computed on is the card itself: its pieces, strips with their cut_mm and sewn_mm
+// on the size, confirmed seams, folds, BOM lines and sheets (a sheet with no sha256 cannot be checked).
+export type TechCardClothFormInputs = {
+  // The interlining strip width of every strip-fused piece: its own width, else the card's seam
+  // allowance, else the workshop default.
+  fusingWidths: TechCardClothFormFusingWidth[] | undefined;
+  // The catalogue fabric of every roll-goods line linked to a material.
+  fabric: TechCardClothFormFabric[] | undefined;
+};
+
+export type TechCardClothFormFusingWidth = {
+  pieceLineKey: string | undefined;
+  widthMm: googletype_Decimal | undefined;
+};
+
+// Unset or empty: unknown.
+export type TechCardClothFormFabric = {
+  bomLineKey: string | undefined;
+  weightGsm: googletype_Decimal | undefined;
+  fabricDirection: string | undefined;
+  shrinkagePct: googletype_Decimal | undefined;
 };
 
 export type UpdateTechCardRequest = {
@@ -15287,6 +15546,93 @@ export type DeleteTechCardSeamsRequest = {
 export type DeleteTechCardSeamsResponse = {
   seams: common_TechCardSeam[] | undefined;
   deleted: number | undefined;
+};
+
+// TechCardClothFormBuild describes how a shape was made: the inputs the server does not hold. Equal
+// builds on equal server inputs give interchangeable shapes. solver_version is required.
+export type TechCardClothFormBuild = {
+  solverVersion: string | undefined;
+  mesher: string | undefined;
+  sceneBuilder: string | undefined;
+  body: string | undefined;
+  fabricByPanel: { [key: string]: string } | undefined;
+};
+
+// TechCardClothFormPanel is one scene panel's contiguous vertex range.
+export type TechCardClothFormPanel = {
+  id: string | undefined;
+  vertexStart: number | undefined;
+  vertexCount: number | undefined;
+};
+
+// TechCardClothFormSettle is how a shape was obtained. The rest test: the largest per-step vertex
+// move stays strictly below threshold_mm for window_steps steps in a row (both 0 for FIXED).
+// residual_mm is the largest per-step vertex move of the last step. Required on save. threshold_mm is
+// 0.01..5 mm for REST and STEP_LIMIT; a REST needs residual_mm < threshold_mm. A second save of the
+// same input replaces the stored shape, except a non-rest never replaces a rest.
+export type TechCardClothFormSettle = {
+  reason: TechCardClothFormSettleReason | undefined;
+  thresholdMm: number | undefined;
+  windowSteps: number | undefined;
+  steps: number | undefined;
+  residualMm: number | undefined;
+};
+
+// TechCardClothForm is the shape and the mesh it was computed on. format_version 1:
+// positions f32 little-endian xyz per vertex (metres, scene frame, scene vertex order);
+// flat f32 LE uv per vertex; triangles u32 LE x3 per triangle; panels in order cover [0, vertex_count).
+// At most 100000 vertices and 400000 triangles. Positions only: a resting shape has no velocity.
+export type TechCardClothForm = {
+  formatVersion: number | undefined;
+  vertexCount: number | undefined;
+  triangleCount: number | undefined;
+  positions: string | undefined;
+  flat: string | undefined;
+  triangles: string | undefined;
+  panels: TechCardClothFormPanel[] | undefined;
+  settle: TechCardClothFormSettle | undefined;
+};
+
+export type GetTechCardClothFormRequest = {
+  techCardId: number | undefined;
+  sizeId: number | undefined;
+  modelId: number | undefined;
+  build: TechCardClothFormBuild | undefined;
+};
+
+export type GetTechCardClothFormResponse = {
+  state: TechCardClothFormState | undefined;
+  // Today's input as a state id: compare only (equal parts after the prefix = equal input). A save
+  // refuses it: the save token is GetTechCard's cloth_form_token.
+  currentToken: string | undefined;
+  form: TechCardClothForm | undefined;
+  formToken: string | undefined;
+  // What moved since the returned shape was computed (STALE only): structure never appears here;
+  // pattern, seams, folds, fabric, mannequin, build.
+  staleReasons: string[] | undefined;
+  formBuild: TechCardClothFormBuild | undefined;
+  savedAt: wellKnownTimestamp | undefined;
+  savedBy: string | undefined;
+};
+
+export type SaveTechCardClothFormRequest = {
+  techCardId: number | undefined;
+  sizeId: number | undefined;
+  modelId: number | undefined;
+  build: TechCardClothFormBuild | undefined;
+  computedOnToken: string | undefined;
+  form: TechCardClothForm | undefined;
+};
+
+export type SaveTechCardClothFormResponse = {
+  state: TechCardClothFormState | undefined;
+  currentToken: string | undefined;
+  formToken: string | undefined;
+  staleReasons: string[] | undefined;
+  savedAt: wellKnownTimestamp | undefined;
+  // The stored shape of the same input rested and the sent one did not: the sent one was not written.
+  keptExisting: boolean | undefined;
+  settle: TechCardClothFormSettle | undefined;
 };
 
 // SeamLink names one step → seam link by the step's operation_number on the card.
@@ -21893,6 +22239,22 @@ export interface AdminService {
   AddTaskComment(request: AddTaskCommentRequest): Promise<AddTaskCommentResponse>;
   // ListTaskComments returns a task's comments, oldest first.
   ListTaskComments(request: ListTaskCommentsRequest): Promise<ListTaskCommentsResponse>;
+  // ListTaskDescriptionVersions returns a task's description history, newest first, with full texts
+  // (the client diffs locally). One version = one edit session of one author. rd(tasks).
+  ListTaskDescriptionVersions(request: ListTaskDescriptionVersionsRequest): Promise<ListTaskDescriptionVersionsResponse>;
+  // GetTaskDescriptionVersion returns one description version of a task; NotFound when the version
+  // does not belong to the task. Restore has no rpc: the client saves the old text with UpdateTask,
+  // which records a new version. rd(tasks).
+  GetTaskDescriptionVersion(request: GetTaskDescriptionVersionRequest): Promise<GetTaskDescriptionVersionResponse>;
+  // ListMyMentions returns the caller's @mentions in task comments and descriptions, newest first,
+  // plus how many are unread. A mention is written when a comment or a description is saved with
+  // "@username" of a workspace person (not the author); a description records only the people
+  // newly added to it, so an autosave does not mention anybody twice. rd(tasks).
+  ListMyMentions(request: ListMyMentionsRequest): Promise<ListMyMentionsResponse>;
+  // ReadMyMentions marks the caller's mentions read: the listed ids, or all of them. Only the
+  // caller's own rows change; ids of somebody else's mentions are ignored. rd(tasks): it changes
+  // nothing but the reader's own unread state.
+  ReadMyMentions(request: ReadMyMentionsRequest): Promise<ReadMyMentionsResponse>;
   // ListTasks lists tasks with optional board/status/assignee filters. Declared
   // last (see route-ordering note above) so GET /task/list is not shadowed by
   // GET /task/{id}.
@@ -21930,6 +22292,10 @@ export interface AdminService {
   // placement меняется отдельным MoveTask.
   // Циклы запрещены: подъём по цепочке родителей идёт внутри пишущей SERIALIZABLE-транзакции.
   SetTaskParent(request: SetTaskParentRequest): Promise<SetTaskParentResponse>;
+  // SetTaskFolders replaces the library folders attached to a task (a folder is a live link: the
+  // card shows what the folder holds now). A separate RPC, not a TaskInsert field, for the same
+  // reason as SetTaskParent: UpdateTask replaces the content wholesale and must not wipe folders.
+  SetTaskFolders(request: SetTaskFoldersRequest): Promise<SetTaskFoldersResponse>;
   // AddTaskLink связывает две задачи. ИДЕМПОТЕНТНО: существующая связь — no-op, а не 1062.
   // kind задаётся С ТОЧКИ ЗРЕНИЯ task_id; BLOCKED_BY хранится перевёрнутым blocks, поэтому пара
   // никогда не может полусуществовать. Прямая пара A⇄B по blocks отвергается (она ошибка всегда);
@@ -22271,6 +22637,18 @@ export interface AdminService {
   // and system cards are skipped; limit defaults to 6, capped at 20. Guarded by the tech-card
   // read right; the route lives outside /tech-card/ so the {id} pattern cannot shadow it.
   ListMyRecentTechCards(request: ListMyRecentTechCardsRequest): Promise<ListMyRecentTechCardsResponse>;
+  // GetPatternProject returns one opaque prototype ZIP, latest when revision is zero.
+  GetPatternProject(request: GetPatternProjectRequest): Promise<GetPatternProjectResponse>;
+  // ListPatternProjects lists live standalone editor projects, optionally attached to one card.
+  // Declared after GetPatternProject so the literal /list route wins over /{id} in this gateway.
+  ListPatternProjects(request: ListPatternProjectsRequest): Promise<ListPatternProjectsResponse>;
+  ListPatternProjectRevisions(request: ListPatternProjectRevisionsRequest): Promise<ListPatternProjectRevisionsResponse>;
+  // SavePatternProject creates a project when project_id is empty, otherwise compares
+  // expected_lock_version and appends one immutable payload revision.
+  SavePatternProject(request: SavePatternProjectRequest): Promise<SavePatternProjectResponse>;
+  AttachPatternProject(request: AttachPatternProjectRequest): Promise<AttachPatternProjectResponse>;
+  DetachPatternProject(request: DetachPatternProjectRequest): Promise<DetachPatternProjectResponse>;
+  DeletePatternProject(request: DeletePatternProjectRequest): Promise<DeletePatternProjectResponse>;
   // GetStylePipeline returns the development board: per-stage counts + a few light cards per column
   // (gap-01), so the idea→prod pipeline loads in one call.
   // GetTechCardReadiness reports what is missing before a style can advance a stage or be released.
@@ -22747,6 +23125,22 @@ export interface AdminService {
   // or a decision the technologist takes back). Unknown keys are not an error. Same lock, same
   // released-card refusal, same echo of the full list as UpsertTechCardSeams.
   DeleteTechCardSeams(request: DeleteTechCardSeamsRequest): Promise<DeleteTechCardSeamsResponse>;
+  // GetTechCardClothForm returns the best stored 3D shape of a card on one size and one fit model
+  // (model_id 0 = the default mannequin), judged by the SERVER against today's inputs: FRESH when
+  // it was computed on today's pieces, patterns, seams, folds, fabric, mannequin and this build;
+  // STALE when only the structure and the format still match (stale_reasons names what moved, the
+  // solver re-fits from it); NONE otherwise. current_token and form_token are state ids, for
+  // comparison only; the save token is GetTechCard's cloth_form_token, read with the card data.
+  // rd(tech_cards). A POST because the build rides in the body.
+  GetTechCardClothForm(request: GetTechCardClothFormRequest): Promise<GetTechCardClothFormResponse>;
+  // SaveTechCardClothForm stores a computed shape under the input computed_on_token names (the
+  // cloth_form_token GetTechCard returned with the card data the shape was computed on). When the
+  // inputs moved meanwhile the shape is ACCEPTED AS STALE (a first drape takes minutes; it is the
+  // best start for a re-fit); when the pieces or the seam topology moved it is FailedPrecondition
+  // `structure_moved` on computed_on_token and nothing is written. At most 3 shapes per slot; the
+  // one matching today's input is never pruned. A cache, not card content: no lock_version bump, no
+  // released-card refusal. wr(tech_cards), the same right as the seams.
+  SaveTechCardClothForm(request: SaveTechCardClothFormRequest): Promise<SaveTechCardClothFormResponse>;
   // ChangeTechCardSeams applies one seam gesture atomically: upsert rows, link them to steps, detach
   // them from steps and delete rows, all in ONE transaction under the card's lock_version.
   // expected_lock_version is REQUIRED (absent = InvalidArgument); a different stored version refuses
@@ -26745,6 +27139,86 @@ export function createAdminServiceClient(
         method: "ListTaskComments",
       }) as Promise<ListTaskCommentsResponse>;
     },
+    ListTaskDescriptionVersions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.taskId) {
+        throw new Error("missing required field request.task_id");
+      }
+      const path = `api/admin/task/${request.taskId}/description/versions`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListTaskDescriptionVersions",
+      }) as Promise<ListTaskDescriptionVersionsResponse>;
+    },
+    GetTaskDescriptionVersion(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.taskId) {
+        throw new Error("missing required field request.task_id");
+      }
+      if (!request.versionId) {
+        throw new Error("missing required field request.version_id");
+      }
+      const path = `api/admin/task/${request.taskId}/description/versions/${request.versionId}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetTaskDescriptionVersion",
+      }) as Promise<GetTaskDescriptionVersionResponse>;
+    },
+    ListMyMentions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task/mention/list`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListMyMentions",
+      }) as Promise<ListMyMentionsResponse>;
+    },
+    ReadMyMentions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task/mention/read`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ReadMyMentions",
+      }) as Promise<ReadMyMentionsResponse>;
+    },
     ListTasks(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/task/list`; // eslint-disable-line quotes
       const body = null;
@@ -27017,6 +27491,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "SetTaskParent",
       }) as Promise<SetTaskParentResponse>;
+    },
+    SetTaskFolders(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task/folders`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetTaskFolders",
+      }) as Promise<SetTaskFoldersResponse>;
     },
     AddTaskLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/task/link/add`; // eslint-disable-line quotes
@@ -28243,6 +28734,12 @@ export function createAdminServiceClient(
       if (request.vatCountryCode) {
         queryParams.push(`vatCountryCode=${encodeURIComponent(request.vatCountryCode.toString())}`)
       }
+      if (request.clothFormSizeId) {
+        queryParams.push(`clothFormSizeId=${encodeURIComponent(request.clothFormSizeId.toString())}`)
+      }
+      if (request.clothFormModelId) {
+        queryParams.push(`clothFormModelId=${encodeURIComponent(request.clothFormModelId.toString())}`)
+      }
       let uri = path;
       if (queryParams.length > 0) {
         uri += `?${queryParams.join("&")}`
@@ -28445,6 +28942,155 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "ListMyRecentTechCards",
       }) as Promise<ListMyRecentTechCardsResponse>;
+    },
+    GetPatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/pattern-project/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.revision) {
+        queryParams.push(`revision=${encodeURIComponent(request.revision.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetPatternProject",
+      }) as Promise<GetPatternProjectResponse>;
+    },
+    ListPatternProjects(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/pattern-project/list`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.techCardId) {
+        queryParams.push(`techCardId=${encodeURIComponent(request.techCardId.toString())}`)
+      }
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      if (request.offset) {
+        queryParams.push(`offset=${encodeURIComponent(request.offset.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListPatternProjects",
+      }) as Promise<ListPatternProjectsResponse>;
+    },
+    ListPatternProjectRevisions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/pattern-project/${request.id}/revisions`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListPatternProjectRevisions",
+      }) as Promise<ListPatternProjectRevisionsResponse>;
+    },
+    SavePatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/pattern-project/save`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SavePatternProject",
+      }) as Promise<SavePatternProjectResponse>;
+    },
+    AttachPatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.projectId) {
+        throw new Error("missing required field request.project_id");
+      }
+      const path = `api/admin/pattern-project/${request.projectId}/attach`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "AttachPatternProject",
+      }) as Promise<AttachPatternProjectResponse>;
+    },
+    DetachPatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.projectId) {
+        throw new Error("missing required field request.project_id");
+      }
+      const path = `api/admin/pattern-project/${request.projectId}/detach`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "DetachPatternProject",
+      }) as Promise<DetachPatternProjectResponse>;
+    },
+    DeletePatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/pattern-project/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.expectedLockVersion) {
+        queryParams.push(`expectedLockVersion=${encodeURIComponent(request.expectedLockVersion.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "DELETE",
+        body,
+      }, {
+        service: "AdminService",
+        method: "DeletePatternProject",
+      }) as Promise<DeletePatternProjectResponse>;
     },
     GetTechCardReadiness(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.techCardId) {
@@ -30001,6 +30647,46 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "DeleteTechCardSeams",
       }) as Promise<DeleteTechCardSeamsResponse>;
+    },
+    GetTechCardClothForm(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.techCardId) {
+        throw new Error("missing required field request.tech_card_id");
+      }
+      const path = `api/admin/tech-card/${request.techCardId}/cloth-form:read`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetTechCardClothForm",
+      }) as Promise<GetTechCardClothFormResponse>;
+    },
+    SaveTechCardClothForm(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.techCardId) {
+        throw new Error("missing required field request.tech_card_id");
+      }
+      const path = `api/admin/tech-card/${request.techCardId}/cloth-form`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "PUT",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SaveTechCardClothForm",
+      }) as Promise<SaveTechCardClothFormResponse>;
     },
     ChangeTechCardSeams(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/tech-card/seams/change`; // eslint-disable-line quotes

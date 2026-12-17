@@ -106,7 +106,6 @@ export function FormatBar({
   value,
   onChange,
   compact,
-  onTogglePreview,
   phone,
   attachTable,
 }: {
@@ -132,8 +131,6 @@ export function FormatBar({
    * который раскрывает остальные. Логика правок та же — меняется только раскладка.
    */
   compact?: boolean;
-  /** Компактная полоса держит у себя и переключатель показа разметки (одно «preview»). */
-  onTogglePreview?: () => void;
   /** Вставка «как таблица»: сначала файл садится в задачу, токен только после успеха. */
   attachTable?: (file: LibraryFile) => Promise<boolean>;
 }) {
@@ -650,45 +647,6 @@ export function FormatBar({
                 cellClassName={MORE_CELL}
                 onPick={(rows, cols) => apply((t, s2, e) => tableInsertEdit(t, s2, e, rows, cols))}
               />
-              <Button
-                type='button'
-                variant='default'
-                title='file link'
-                onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
-                onClick={() => setPicker('link')}
-                className={MORE_CELL}
-              >
-                file
-              </Button>
-              <MediaSelector
-                label='media'
-                purpose='a picture in the text'
-                allowMultiple
-                showVideos={false}
-                saveSelectedMedia={insertMedia}
-                trigger={
-                  <Button
-                    type='button'
-                    variant='default'
-                    title='media gallery'
-                    onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
-                    className={MORE_CELL}
-                  >
-                    media
-                  </Button>
-                }
-              />
-              {onTogglePreview && (
-                <Button
-                  type='button'
-                  variant='default'
-                  aria-label='preview markdown'
-                  onClick={onTogglePreview}
-                  className={MORE_CELL}
-                >
-                  preview
-                </Button>
-              )}
             </div>
           )}
         </>
@@ -986,7 +944,7 @@ const PICK_MAX = 6;
  * набирать цифры там, где рука уже на мыши. Потолок 6×6 — не ограничение таблицы, а граница
  * УДОБНОГО жеста: дальше строки и столбцы добираются полосой режима, которая для того и есть.
  */
-function TableSizePicker({
+export function TableSizePicker({
   onPick,
   cellClassName,
 }: {
@@ -1008,7 +966,11 @@ function TableSizePicker({
       title='table'
       triggerProps={{
         onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
-        ...(cellClassName ? { className: cellClassName } : {}),
+        // Клетка — тем же видом, что соседние `Button`, и тем же сложением, что у `Button` (без twMerge):
+        // twMerge выкинул бы его размер шрифта, и подпись осталась бы мельче соседей.
+        ...(cellClassName
+          ? { className: buttonVariants({ variant: 'default', className: cellClassName }) }
+          : {}),
       }}
       openElement={
         cellClassName ? (

@@ -62,6 +62,27 @@ export type DueState = 'none' | 'today' | 'overdue' | 'soon' | 'later';
  * срок не с чем. Поэтому решённая дата ровно нейтральна — серая `MMM d`, то есть исчезает ложное
  * красное, а не появляется новое утверждение.
  */
+/**
+ * Срок на карточке доски — относительный (владелец 16.12, макет «relative»): «in 7d», «tomorrow»,
+ * «today», «2d late». Решённая карточка (done / архив) — просто дата, без подсветки.
+ * `date` — полная дата для подсказки при наведении.
+ */
+export function dueRelative(
+  dueDate: string | undefined,
+  settled: boolean,
+): { label: string; state: DueState; date: string } {
+  if (!dueDate) return { label: '', state: 'none', date: '' };
+  const d = new Date(dueDate);
+  if (Number.isNaN(d.getTime())) return { label: '', state: 'none', date: '' };
+  const date = format(d, 'MMM d');
+  if (settled) return { label: date, state: 'later', date };
+  const days = differenceInCalendarDays(d, new Date());
+  if (days === 0) return { label: 'today', state: 'today', date };
+  if (days < 0) return { label: `${-days}d late`, state: 'overdue', date };
+  if (days === 1) return { label: 'tomorrow', state: 'soon', date };
+  return { label: `in ${days}d`, state: days <= 2 ? 'soon' : 'later', date };
+}
+
 export function dueMeta(
   dueDate: string | undefined,
   /** done или архив — карточка решена: `status === 'TASK_STATUS_DONE' || !!archivedAt`. */

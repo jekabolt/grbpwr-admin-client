@@ -198,6 +198,8 @@ export function createPatternImportDxfPhaseEZeroOperationSavedCardAuthorityV1(
       const response = await adminService.GetTechCard({
         id: techCardId,
         vatCountryCode: undefined,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
       });
       if (!response.techCard) throw new Error('The current saved card is unavailable.');
       return response.techCard;

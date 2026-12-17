@@ -450,16 +450,7 @@ export default function FilesSharedPage() {
           вкладку по адресу брошенного файла — вместе с живой очередью отправки. Гашение стоит
           и в режиме чтения: отказаться принять файл можно словами, а увести человека со
           страницы — нельзя. */}
-      <FilesDropOverlay
-        enabled={writable}
-        disabledNote={
-          mayWrite
-            ? 'the read mode is on — switch it on the canvas or in the line above'
-            : 'the files:write right is needed — ask a super admin for it'
-        }
-        topicLabels={[]}
-        onFiles={intake}
-      />
+      <FilesDropOverlay enabled={writable} topicLabels={[]} onFiles={intake} />
 
       {/* Полоса загрузки стоит на ВСЕХ экранах раздела: пачку ставят на холсте и уходят сюда
           смотреть, что открыто наружу, пока она едет — без полосы отправка стала бы невидимой.

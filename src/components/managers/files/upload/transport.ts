@@ -14,7 +14,8 @@
  * отличается от отказа сервера (`fail`). Восстанавливать его разбором текста было бы
  * договором с чужим файлом, который никто не проверяет.
  */
-import { authHeaders } from 'api/auth-headers';
+import { authHeaders, bearer } from 'api/auth-headers';
+import { noteAuthStatus } from 'api/session';
 import {
   blobBase64,
   complete,
@@ -154,6 +155,7 @@ export const browserUploadTransport: UploadTransport<File, Blob> = {
       // Раньше `ontimeout` стоял, а `timeout` не выставлялся — обработчик был мёртвым кодом,
       // и зависший запрос держал единственный канал очереди столько, сколько открыта вкладка.
       xhr.timeout = HARD_TIMEOUT_MS;
+      const sent = bearer();
       Object.entries(authHeaders()).forEach(([k, v]) => xhr.setRequestHeader(k, v));
 
       // Сторож молчания. Взводится на отправке и перевзводится каждым куском; как только
@@ -180,6 +182,7 @@ export const browserUploadTransport: UploadTransport<File, Blob> = {
       xhr.upload.onloadend = disarm;
       xhr.onload = () => {
         disarm();
+        noteAuthStatus(xhr.status, sent);
         if (xhr.status < 200 || xhr.status >= 300) {
           reject(new UploadError(xhr.status, errorText(xhr.status, xhr.responseText)));
           return;

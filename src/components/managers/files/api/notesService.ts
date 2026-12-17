@@ -1,5 +1,6 @@
 import { adminService } from 'api/api';
-import { authHeaders } from 'api/auth-headers';
+import { authHeaders, bearer } from 'api/auth-headers';
+import { noteAuthStatus } from 'api/session';
 import type {
   CreateLibraryNoteResponse,
   GetLibraryNoteContentResponse,
@@ -218,6 +219,7 @@ function apiBase(): string {
  */
 export async function formatNoteMarkdown(content: string, signal: AbortSignal): Promise<string> {
   let res: Response;
+  const sent = bearer();
   try {
     res = await fetch(`${apiBase()}${NOTE_FORMAT_PATH}`, {
       method: 'POST',
@@ -281,6 +283,7 @@ export async function formatNoteMarkdown(content: string, signal: AbortSignal): 
       throw new NoteFormatError(kind, "the assistant didn't take this text");
     }
     if (res.status === 401) {
+      noteAuthStatus(res.status, sent);
       throw new NoteFormatError('error', 'the session expired — sign in again');
     }
     if (res.status === 403) {

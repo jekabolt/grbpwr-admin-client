@@ -10,6 +10,7 @@ import {
   Glyph,
 } from 'ui';
 import { getBase64File } from 'lib/features/getBase64';
+import { useFileDropSlot } from 'lib/file-drop';
 import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
@@ -307,6 +308,9 @@ export function useBringOwnModel(techCardId: number): BringOwnModel {
     }
   }, [staged, busy, fileOnCard, undoHistory]);
 
+  // The window-wide drag placeholder outlines this frame; a drop on it still lands in `take`.
+  const slotAttrs = useFileDropSlot({ enabled: !busy, label: '3d model', onFiles: take });
+
   const discard = () => {
     setStaged(NOTHING);
     setError(null);
@@ -355,6 +359,7 @@ export function useBringOwnModel(techCardId: number): BringOwnModel {
           }
           disabled={!!busy}
           data-model-upload-door=''
+          {...slotAttrs}
           onClick={() => inputRef.current?.click()}
           onDragOver={(e) => {
             e.preventDefault();

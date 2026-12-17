@@ -4,8 +4,8 @@ import { DEFAULT_MAX_UPLOAD_BYTES } from 'components/managers/files/upload/queue
 import { browserUploadTransport } from 'components/managers/files/upload/transport';
 import { formatBytes } from 'components/managers/files/utils/format';
 import { FailNote, notifyFailure } from 'components/managers/production-runs/components/feedback';
-import { cn } from 'lib/utility';
-import { DragEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useScreenFileDrop } from 'lib/file-drop';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Close, Text } from 'ui';
 
 // The supplier's invoice on a receipt: a pdf or a photo of it.
@@ -86,15 +86,14 @@ export function useInvoiceUpload() {
 type InvoiceUpload = ReturnType<typeof useInvoiceUpload>;
 
 export function InvoiceDrop({ invoice }: { invoice: InvoiceUpload }) {
-  const [over, setOver] = useState(false);
   const shown = invoice.file ?? invoice.uploadingFile;
 
-  const onDrop = (e: DragEvent<HTMLLabelElement>) => {
-    e.preventDefault();
-    setOver(false);
-    const f = e.dataTransfer.files?.[0];
-    if (f) void invoice.upload(f);
-  };
+  // A drop anywhere in the window goes here while the slot is empty (lib/file-drop).
+  useScreenFileDrop({
+    enabled: !shown,
+    label: 'invoice',
+    onFiles: (files) => void invoice.upload(files[0]),
+  });
 
   return (
     <div className='flex flex-col gap-1'>
@@ -106,18 +105,7 @@ export function InvoiceDrop({ invoice }: { invoice: InvoiceUpload }) {
           <Close size='sm' aria-label='remove invoice' onClick={invoice.clear} />
         </div>
       ) : (
-        <label
-          className={cn(
-            'cursor-pointer border border-dashed border-borderColor px-3 py-3.5 text-center text-labelColor focus-within:border-textColor hover:border-textColor',
-            over && 'border-textColor text-textColor',
-          )}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setOver(true);
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={onDrop}
-        >
+        <label className='cursor-pointer border border-dashed border-borderColor px-3 py-3.5 text-center text-labelColor focus-within:border-textColor hover:border-textColor'>
           <Text size='small' component='span'>
             drop invoice · or click
           </Text>

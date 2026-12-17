@@ -45,6 +45,7 @@ export function Tile({
   className,
   children,
   lowercase,
+  captionAs = 'p',
 }: {
   media?: React.ReactNode;
   name?: React.ReactNode;
@@ -74,6 +75,8 @@ export function Tile({
    * media. Absent — the bold uppercase micro caption as before.
    */
   lowercase?: boolean;
+  /** Caption tag: `span` where the tile stands inside a paragraph (a file in markdown text). */
+  captionAs?: 'p' | 'span';
 }) {
   const Component = onClick ? 'button' : 'div';
   return (
@@ -120,14 +123,20 @@ export function Tile({
       {media}
       {name &&
         (lowercase ? (
-          <Text className='mt-1.5 truncate'>{name}</Text>
+          <Text component={captionAs} className='mt-1.5 block truncate'>
+            {name}
+          </Text>
         ) : (
-          <Text size='micro' className='mt-1 truncate font-bold uppercase'>
+          <Text
+            size='micro'
+            component={captionAs}
+            className='mt-1 block truncate font-bold uppercase'
+          >
             {name}
           </Text>
         ))}
       {sub && (
-        <Text size='micro' variant='label' className='truncate'>
+        <Text size='micro' variant='label' component={captionAs} className='block truncate'>
           {sub}
         </Text>
       )}

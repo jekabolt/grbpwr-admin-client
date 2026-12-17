@@ -29,7 +29,7 @@ export type PendingUpload = {
 /** How long a just-uploaded tile keeps its tick. */
 const FRESH_MS = 4000;
 
-type Outcome = { ok: true; ref: LibraryRef } | { ok: false; reason: string };
+export type Outcome = { ok: true; ref: LibraryRef } | { ok: false; reason: string };
 
 function rowFailure(row: QueueRow): string {
   if (row.status === 'big') return 'too big';
@@ -82,6 +82,15 @@ async function uploadMedia(file: File): Promise<Outcome> {
   }
 }
 
+/** One file through the door `as` picks for it (media or the files queue), for callers outside the hook. */
+export function uploadOne(
+  file: File,
+  as: UploadAs,
+  onProgress: (p: number) => void = () => {},
+): Promise<Outcome> {
+  return engineOf(file, as) === 'media' ? uploadMedia(file) : queueFile(file, onProgress);
+}
+
 /**
  * The one upload entry of the library. Pictures and video go to the media doors (svg to the
  * vector door), everything else to the files queue; when a folder is open, every new row is then
@@ -111,8 +120,8 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
   }, []);
 
   const upload = useCallback(
-    async (files: File[]) => {
-      if (!files.length) return;
+    async (files: File[]): Promise<LibraryRef[]> => {
+      if (!files.length) return [];
       const { folderId: target, as: mode } = live.current;
       const batch = files.map((file) => ({ file, key: `u${++seq.current}` }));
       setPending((list) => [
@@ -163,7 +172,7 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
         }
       }
       await invalidateLibrary(qc);
-      if (!mounted.current) return;
+      if (!mounted.current) return refs;
       // The finished tiles give way to the real ones; the refused stay until removed.
       const ended = new Set(batch.map(({ key }) => key));
       setPending((list) => list.filter((p) => !(ended.has(p.key) && p.state === 'done')));
@@ -174,6 +183,7 @@ export function useLibraryUpload({ folderId, as = 'auto' }: { folderId: number; 
           if (mounted.current) setFresh(new Set());
         }, FRESH_MS);
       }
+      return refs;
     },
     [qc, patch, showMessage],
   );

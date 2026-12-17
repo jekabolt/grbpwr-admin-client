@@ -13,20 +13,39 @@ export function readAuthToken(): string | null {
   }
 }
 
+// Called when a stored session is replaced or removed: data read under it must not show under the
+// next one (it may be another account). `index.tsx` clears the query cache here.
+const replaced = new Set<() => void>();
+
+export function onSessionReplaced(fn: () => void): () => void {
+  replaced.add(fn);
+  return () => {
+    replaced.delete(fn);
+  };
+}
+
+export function sessionChanged(before: string | null, after: string | null): void {
+  if (before && before !== after) replaced.forEach((fn) => fn());
+}
+
 export function writeAuthToken(token: string): void {
+  const before = readAuthToken();
   try {
     localStorage.setItem(KEY, token);
   } catch {
     /* private window: the session lasts this tab only */
   }
+  sessionChanged(before, token);
 }
 
 export function clearAuthToken(): void {
+  const before = readAuthToken();
   try {
     localStorage.removeItem(KEY);
   } catch {
     /* nothing stored */
   }
+  sessionChanged(before, null);
 }
 
 /** `Bearer <token>`, or '' when signed out. */

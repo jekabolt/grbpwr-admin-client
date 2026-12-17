@@ -103,6 +103,11 @@ export interface MarkdownRefs {
   internalLink(href: string, label: string, opts?: { inPlate?: boolean }): ReactNode;
   /** Картинка файла библиотеки `![подпись](/files/{id})`. */
   fileImage(id: number, label: string, pictureKey: string): ReactNode;
+  /**
+   * Файл библиотеки ссылкой `[имя](/files/{id})` — плиткой-превью одного размера (владелец 16.12:
+   * «файл может всегда превьюшку показывать одного размера»). Публично — просто имя.
+   */
+  fileTile(id: number, label: string): ReactNode;
   /** Картинка по внешнему адресу. `fallback` — что показать вместо неё, если не открылась. */
   externalImage(p: {
     src: string;
@@ -129,6 +134,7 @@ export const PLAIN_REFS: MarkdownRefs = {
       {label ? <span className='normal-case tracking-normal'>{label}</span> : null}
     </InlinePlate>
   ),
+  fileTile: (_id, label) => <span>{label || 'file'}</span>,
   externalImage: ({ src, label }) => (
     <span className={NOTE_PICTURE_FRAME}>
       <img src={src} alt={label} className={NOTE_PICTURE_IMAGE} />

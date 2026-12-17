@@ -26,10 +26,31 @@ import {
   useTechCard,
 } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { useQueryClient } from '@tanstack/react-query';
-import type { common_TechCard, common_TechCardPatternRevision } from 'api/proto-http/admin';
+import type {
+  common_TechCard,
+  common_TechCardPatternRevision,
+  common_TechCardPieceFold,
+} from 'api/proto-http/admin';
 import { abortableAdminService, adminService } from 'api/api';
+import { ROUTES } from 'constants/routes';
+import {
+  attachPatternProject,
+  bindPatternProjectSource,
+  listPatternProjects,
+  patternProjectForScope,
+  patternProjectOpenTarget,
+  patternProjectKeys,
+  type PatternProjectSource,
+} from 'components/managers/lekalo/project-store';
+import {
+  lekaloEntrySearch,
+  takeLekaloDone,
+  type LekaloDone,
+} from 'components/managers/lekalo/entry-handoff';
+import { saveLekaloDoneInOrder } from 'components/managers/lekalo/tech-card-done-save';
 import { NEST_DEFAULTS, type PieceDTO } from 'lib/nesting/types';
 import { fetchMediaBlob } from 'lib/features/media-blob';
+import { useFileDropSlot } from 'lib/file-drop';
 import { openMediaInNewTab, useMediaObjectUrl } from 'lib/features/media-open';
 import { notifyFailure } from 'components/shared/notify-failure';
 import {
@@ -72,7 +93,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useFieldArray, useFormContext, useFormState, useWatch } from 'react-hook-form';
 import {
   Button,
@@ -140,6 +161,7 @@ import { useCardDxfPack } from './nesting/card-dxf-pack';
 import { posesOf, rowsOf, useSeamsStore } from './assembly-seams/seams-store';
 import { runSeamChange } from './assembly-seams/seam-change';
 import { toWire, type TechCardSeamWire } from 'lib/seams';
+import { foldToWire } from 'lib/folds';
 import { dxfByScope, patternSheetName } from './nesting/dxf-by-scope';
 import {
   applySizeMap,
@@ -713,6 +735,17 @@ export function PatternsField({
   const writeDirty = (path: string, value: unknown) =>
     setValue(path as Parameters<typeof setValue>[0], value as never, { shouldDirty: true });
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const applyLekaloDone = useRef<(done: LekaloDone) => Promise<void>>(async () => {});
+  useEffect(() => {
+    const token = params.get('lekaloDone');
+    if (!token) return;
+    const done = takeLekaloDone(token);
+    const next = new URLSearchParams(params);
+    next.delete('lekaloDone');
+    setParams(next, { replace: true });
+    if (done) void applyLekaloDone.current(done);
+  }, [params, setParams]);
   // The import wizard's apply ends in the card's own save (F7): the page has no save button.
   const autosave = useTechCardAutosave();
   const staging = useTechCardStaging();
@@ -882,6 +915,8 @@ export function PatternsField({
           await abortableAdminService(signal).GetTechCard({
             id: techCardId,
             vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
           })
         ).techCard,
       buildCardContext: (card) =>
@@ -2222,6 +2257,161 @@ export function PatternsField({
       if (!batch) settleFileBatch(null, 1, faults);
     }
   }
+
+  async function openPatternEditor(g: (typeof scopeGroups)[number]) {
+    if (!techCardId) return;
+    const current = latestDxfEntry(g.entries);
+    try {
+      const currentSource: PatternProjectSource | undefined = current
+        ? {
+            patternId: sheetRowId(current.row),
+            version: revisionOf(current.row) ?? shownRevision(current.row) ?? undefined,
+            url: current.row.url,
+          }
+        : undefined;
+      const attached = patternProjectForScope(
+        await listPatternProjects(adminService, { techCardId, limit: 100 }),
+        g.scope.key,
+        currentSource,
+      );
+      const reopen = patternProjectOpenTarget(attached, currentSource) === 'project';
+      const binding = bindingForScope(g.scope);
+      const search = lekaloEntrySearch({
+        techCardId,
+        cardName: cardName || styleNumber || 'tech card',
+        scopeKey: g.scope.key,
+        ...binding,
+        isInterlining: g.scope.lines.some(
+          (line) => line.section === 'TECH_CARD_BOM_SECTION_INTERLINING',
+        ),
+        sections: [...new Set(g.scope.lines.map(({ section }) => section).filter(Boolean))],
+        slotLabel: scopeLabel(g.scope),
+        targetRowId: current ? sheetRowId(current.row) : undefined,
+        sourceUrl: current?.row.url,
+        sourceName: current ? fileNameOf(current.row) : undefined,
+        sourceVersion: currentSource?.version,
+        sourceUploadedAt: current?.row.uploadedAt,
+        project: reopen ? attached : undefined,
+        openSource: !reopen && Boolean(current?.row.url),
+      });
+      navigate(`${ROUTES.lekalo}?${search}`);
+    } catch {
+      useSnackBarStore.getState().showMessage('open failed', 'error');
+    }
+  }
+
+  applyLekaloDone.current = async (done) => {
+    if (!techCardId || done.techCardId !== techCardId) return;
+    const uploaded = await directUpload(done.scopeKey, done.file, undefined, done.targetRowId);
+    if (!uploaded) return;
+    const current = slotOccupant(done.scopeKey, done.targetRowId);
+    // The card assigns the numeric revision during its autosave. The landed URL is already exact,
+    // so bind the project to that version without guessing the server's next revision number.
+    const projectSource: PatternProjectSource | undefined = current?.url
+      ? {
+          patternId: sheetRowId(current),
+          url: current.url,
+        }
+      : undefined;
+    const seamSync = done.seamSync;
+    const foldSync = done.foldSync;
+    const park = getValues('construction.equipmentDefaults');
+    const { syncLekaloOperations } = await import(
+      'components/managers/lekalo/tech-card-operations'
+    );
+    const operationSync = syncLekaloOperations(
+      (getValues('operations') ?? []) as NonNullable<TechCardFormData['operations']>,
+      seamSync,
+      foldSync,
+      {
+        pieces: (getValues('pieces') ?? []).flatMap((piece) =>
+          piece.lineKey?.trim()
+            ? [{ lineKey: piece.lineKey.trim(), name: piece.name?.trim() ?? '' }]
+            : [],
+        ),
+        bomLines: getValues('bomItems') ?? [],
+        aliases: getValues('pieceDxfAliases') ?? [],
+        presses: park?.presses ?? [],
+        machines: park?.machines ?? [],
+        defaultSeamClass: getValues('construction.defaultSeamClass') ?? '',
+      },
+    );
+    let cardChanged = false;
+    const saveResult = await saveLekaloDoneInOrder({
+      saveCurrentCard:
+        foldSync.upsert.length || foldSync.delete.length
+          ? async () => {
+              const result = await autosave.flush('lekalo-done-file');
+              if (result !== 'ok' && result !== 'nothing') throw new Error(result);
+            }
+          : undefined,
+      saveFolds:
+        foldSync.upsert.length || foldSync.delete.length
+          ? async () => {
+              await adminService.ReplaceTechCardPieceFolds({
+                techCardId,
+                deleteFoldKeys: [...foldSync.delete],
+                folds: foldSync.upsert.map(foldToWire) as common_TechCardPieceFold[],
+              });
+              cardChanged = true;
+            }
+          : undefined,
+      applyOperations: operationSync.changed
+        ? () => setValue('operations', operationSync.operations, { shouldDirty: true })
+        : undefined,
+      saveOperations: operationSync.changed
+        ? async () => {
+            const result = await autosave.flush('lekalo-done');
+            if (result !== 'ok' && result !== 'nothing') throw new Error(result);
+          }
+        : undefined,
+      saveSeams:
+        seamSync.upsert.length || seamSync.delete.length
+          ? async () => {
+              const changed = await runSeamChange(
+                techCardId,
+                {
+                  upsert: seamSync.upsert,
+                  delete: seamSync.delete,
+                  link: operationSync.seamLinks,
+                },
+                { verb: 'pattern seams', quiet: true },
+                { call: (request) => adminService.ChangeTechCardSeams(request) },
+              );
+              if (!changed.ok) throw new Error(changed.why);
+              cardChanged = true;
+            }
+          : undefined,
+    });
+    if (!saveResult.ok) {
+      console.error(`Lekalo ${saveResult.stage} not saved`, saveResult.reason);
+      useSnackBarStore
+        .getState()
+        .showMessage(
+          saveResult.stage === 'card' || saveResult.stage === 'operations'
+            ? 'card not saved'
+            : `${saveResult.stage} not saved`,
+          'error',
+        );
+      return;
+    }
+    if (cardChanged)
+      await queryClient.invalidateQueries({ queryKey: techCardKeys.detail(techCardId) });
+    let project = done.project;
+    if (projectSource) {
+      try {
+        project = await bindPatternProjectSource(adminService, project, projectSource);
+      } catch {
+        useSnackBarStore.getState().showMessage('project source not saved', 'error');
+      }
+    }
+    try {
+      await attachPatternProject(adminService, project, techCardId);
+      await queryClient.invalidateQueries({ queryKey: patternProjectKeys.all });
+    } catch {
+      useSnackBarStore.getState().showMessage('project not attached', 'error');
+    }
+  };
 
   const bumpUploading = (scopeKey: string, d: number) => {
     const current = uploadingRef.current;
@@ -4521,9 +4711,20 @@ export function PatternsField({
   }
 
   // Плитка слота живёт дроп-зоной: файлы на неё идут в роутер, перетащенный лист — в moveSheetTo.
+  // The window-wide drag placeholder sees the tiles (lib/file-drop). One material → a drop beside
+  // the tile lands in it too; several → only a drop on a tile.
+  const onlyScope = scopeGroups.length === 1 ? scopeGroups[0].scope.key : '';
+  const { 'data-file-drop': patternSlot } = useFileDropSlot({
+    enabled: canUpload,
+    label: 'patterns',
+    onFiles: (files) => {
+      if (onlyScope) routeFiles(onlyScope, files);
+    },
+  });
   const dropProps = (key: string) =>
     canUpload && (uploading[key] ?? 0) === 0
       ? {
+          'data-file-drop': patternSlot,
           onDragOver: (e: React.DragEvent) => {
             e.preventDefault();
             setDragKey(key);
@@ -4725,6 +4926,21 @@ export function PatternsField({
           >
             {dragging && primaryDxf ? `drop · v${nextRevision(primaryDxf.row)}` : '+ new version'}
           </button>
+        )}
+        {hasDxf && canEdit && (
+          <Button
+            type='button'
+            variant='underline'
+            size='xs'
+            className='mt-1'
+            disabled={busy || isSubmitting}
+            onClick={(event: React.MouseEvent) => {
+              event.stopPropagation();
+              void openPatternEditor(g);
+            }}
+          >
+            edit
+          </Button>
         )}
       </div>
     );

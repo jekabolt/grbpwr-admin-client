@@ -1,5 +1,7 @@
 import type { LibraryFile } from 'api/proto-http/admin';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { MarkdownView } from 'components/managers/files/note/markdown-view';
+import { isMarkdownNote } from 'components/managers/files/utils/reader-find';
 import { Button, Text } from 'ui';
 import {
   bytesFromBase64,
@@ -136,6 +138,11 @@ function renderable(file: LibraryFile, text: string): { body: ReactNode; note?: 
       ),
       note: rowsNote(shown.length, rows.length),
     };
+  }
+  // Markdown reads as markdown, the same renderer as the task description.
+  const name = (file.fileName ?? '').toLowerCase();
+  if (isMarkdownNote(name, file.contentType ?? undefined) || name.endsWith('.markdown')) {
+    return { body: <MarkdownView source={text} linksInNewTab className='p-3' /> };
   }
   return {
     body: (

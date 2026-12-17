@@ -74,7 +74,8 @@ describe('step highlight targets', () => {
             range: [0.5, 0.75],
           } as EdgeAnchor,
         ],
-        [anchor('PART', 'PART#0')],
+        // A stored anchor always carries its range; a whole run is [0, 1].
+        [{ ...anchor('PART', 'PART#0'), lenMm: 120, range: [0, 1] } as EdgeAnchor],
       ),
       kind: 'surface',
     };

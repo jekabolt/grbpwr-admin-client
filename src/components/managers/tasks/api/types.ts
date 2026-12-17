@@ -9,7 +9,7 @@ import type { AnnotationValue } from 'components/managers/tech-card/annotation/c
 // placement (board / status / position) lives on Task and is set at AddTask /
 // changed only via MoveTask.
 
-import type { LibraryFile } from 'api/proto-http/admin';
+import type { LibraryFile, LibraryFolder } from 'api/proto-http/admin';
 
 export type TaskBoard =
   | 'TASK_BOARD_UNKNOWN'
@@ -29,6 +29,8 @@ export interface TaskBoardEntry {
   position: number;
   taskCount: number;
   archivedTaskCount: number;
+  /** Task key prefix: tasks show as `<ticker>-<number>` (LEK-67). */
+  ticker: string;
 }
 
 export type TaskStatus =
@@ -205,16 +207,24 @@ export interface Task {
   id: number;
   task: TaskInsert;
   boardId: number;
+  /** "<board key>-<number>" (LEK-67); empty until the server numbers the task. */
+  ticker: string;
   status: TaskStatus;
   // List-only age of the current status. Empty on detail reads or when timing is unavailable.
   statusSince: string;
   statusSinceApprox: boolean;
   position: number;
   media: TaskMedia[];
+  // List-only: the board cover when the task has no media — its first attached library picture
+  // (a picture pasted in the attach window lands in the library, not in media). Presigned, short-lived.
+  coverUrl?: string;
   // Resolved library attachments, present only on GetTask (the list response carries
   // ids alone). They hold presigned urls with a short life, so they are never cached
   // beyond the response that minted them.
   files: LibraryFile[];
+  // Library folders attached as live links, present only on GetTask. Written by SetTaskFolders
+  // alone, never inside TaskInsert: a content save must not wipe them.
+  folders: LibraryFolder[];
   // Status moves, newest first; present only on GetTask (lists carry []).
   statusHistory: TaskStatusChange[];
   checklist: TaskChecklistItem[];
@@ -248,6 +258,14 @@ export interface Task {
   /** Свёртка сабтасок для карточки на доске: сколько АКТИВНЫХ детей и сколько из них в DONE. */
   subtaskTotal: number;
   subtaskDone: number;
+}
+
+/** Один заход правки описания (сервер склеивает правки одного автора в пределах 10 минут). */
+export interface TaskDescriptionVersion {
+  id: number;
+  author: string;
+  description: string;
+  at: string;
 }
 
 export interface TaskComment {

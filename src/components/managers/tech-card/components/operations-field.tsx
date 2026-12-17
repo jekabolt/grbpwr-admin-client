@@ -8963,6 +8963,8 @@ export function OperationsField({
                 fresh = await adminService.GetTechCard({
                   id: pending.techCardId,
                   vatCountryCode: undefined,
+                  clothFormSizeId: undefined,
+                  clothFormModelId: undefined,
                 });
               } catch (error) {
                 return refuse({
@@ -9221,6 +9223,8 @@ export function OperationsField({
                 fresh = await adminService.GetTechCard({
                   id: pending.target.techCardId,
                   vatCountryCode: undefined,
+                  clothFormSizeId: undefined,
+                  clothFormModelId: undefined,
                 });
               } catch (error) {
                 return refuse({
@@ -9482,6 +9486,8 @@ export function OperationsField({
                       beforeWrite = await adminService.GetTechCard({
                         id: cardId,
                         vatCountryCode: undefined,
+                        clothFormSizeId: undefined,
+                        clothFormModelId: undefined,
                       });
                     } catch {
                       return notAttempted('The exact saved operation could not be read.');
@@ -9568,6 +9574,8 @@ export function OperationsField({
               const fresh = await adminService.GetTechCard({
                 id: cardId,
                 vatCountryCode: undefined,
+                clothFormSizeId: undefined,
+                clothFormModelId: undefined,
               });
               if (!currentCapturedOperation())
                 return zeroConnectPostSaveRefused({

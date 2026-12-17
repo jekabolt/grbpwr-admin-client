@@ -13,6 +13,7 @@ import { authHeaders } from './auth-headers';
 import { createAdminServiceClient } from './proto-http/admin';
 import { createAuthServiceClient } from './proto-http/auth';
 import { createFrontendServiceClient } from './proto-http/frontend';
+import { noteAuthStatus } from './session';
 
 interface RequestHandlerParams {
   path: string;
@@ -33,6 +34,10 @@ const OUTLIVES_THE_PAGE = new Set([
   'DeleteTechCardSeams',
 ]);
 const KEEPALIVE_MAX_CHARS = 20_000;
+// A 401 from these ends the session. Not `api/auth/` (a wrong password is a 401 there too) and not
+// `api/frontend/` (the shop's customer session, not this one).
+const SESSION_GUARDED = /^\/?api\/(admin|platform)\//;
+
 const outlivesThePage = (meta: ProtoMetaParams | undefined, body: string | null): boolean =>
   !!meta && OUTLIVES_THE_PAGE.has(meta.method) && (body?.length ?? 0) <= KEEPALIVE_MAX_CHARS;
 
@@ -114,6 +119,10 @@ const send = async (
     });
 
     console.log('[BE] response: ', response.status, response.statusText);
+
+    if (SESSION_GUARDED.test(path)) {
+      noteAuthStatus(response.status, headers['Grpc-Metadata-Authorization'] ?? '');
+    }
 
     if (!response.ok) {
       let msg = `Error: ${response.status} - ${response.statusText}`;

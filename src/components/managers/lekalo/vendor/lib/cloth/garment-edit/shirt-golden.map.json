@@ -1,0 +1,621 @@
+{
+  "garment": "shirt-golden",
+  "size": "M",
+  "source": "reconstructed",
+  "provenance": {
+    "note": "Восстановлена после сборки сцены, сборщик карту не выгружал. Сцена собрана прототипом примерки из исходного DXF рубашки (все размеры, взят M). Ключ детали = имя детали в DXF без суффикса размера, так прототип и держит детали (у него ключ линии детали равен ключу детали). Ключей карточки админки у этой вещи нет, поэтому pieceLineKey не задан. Плоские координаты сцены = координаты DXF в метрах, поэтому placement тождественный; зеркальных копий нет, левые детали — свои детали DXF.",
+    "dxfSha256": "d062c8044483c42d1ee52a993aeb5d2f1380e085cda6a32ab717252fc1132b68",
+    "scene": "tmp/cloth-seed/scenes/shirt-golden.scene.json",
+    "stitchFingerprint": "sha256 of compact JSON of seams[].pairs, first 16 hex",
+    "solverFabric": "options.panelFabrics[scene panel id].preset, then options.drapeFabric; panels[].material is a display label the solver does not read",
+    "tuningFingerprint": "absent: the scene has no seam weight or stiffness",
+    "seamSides": "fromCutPoint/toCutPoint index the DXF cut line points of that piece (fractions are points on an edge)",
+    "checkLimitMm": 0.5,
+    "negativeControls": [
+      {
+        "panel": "SL_L",
+        "wrongPiece": "SL_R",
+        "cutOnMeshMaxMm": 1338.331,
+        "meshOnCutMaxMm": 1338.268
+      },
+      {
+        "panel": "FP_L",
+        "wrongPiece": "FP_R",
+        "cutOnMeshMaxMm": 419.807,
+        "meshOnCutMaxMm": 419.807
+      },
+      {
+        "panel": "BP_2",
+        "wrongPiece": "BP",
+        "cutOnMeshMaxMm": 572.773,
+        "meshOnCutMaxMm": 572.773
+      }
+    ],
+    "mirrorPairsInDxf": [
+      {
+        "left": "SL_L",
+        "right": "SL_R",
+        "mirroredShapeDiffMm": 0.0
+      },
+      {
+        "left": "FP_L",
+        "right": "FP_R",
+        "mirroredShapeDiffMm": 0.02
+      }
+    ],
+    "mirrorNote": "В DXF левые рукав и полочка нарисованы отдельными деталями, уже зеркальными к правым (форма совпадает до 0,02 мм после отражения). Поэтому отражение сидит в самих контурах и в карте его нет. Если редактор будет держать левую деталь как зеркальную копию правой (одна деталь), её placement станет отражением."
+  },
+  "panels": [
+    {
+      "panel": "BP",
+      "pieceId": "BP",
+      "contour": "cut-boundary",
+      "fabric": "cotton",
+      "placement": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      },
+      "check": {
+        "cutPoints": 114,
+        "meshEdgePoints": 146,
+        "cutOnMeshMaxMm": 0.188,
+        "meshOnCutMaxMm": 0.0
+      }
+    },
+    {
+      "panel": "FP_R",
+      "pieceId": "FP_R",
+      "contour": "cut-boundary",
+      "fabric": "cotton",
+      "placement": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      },
+      "check": {
+        "cutPoints": 470,
+        "meshEdgePoints": 132,
+        "cutOnMeshMaxMm": 0.185,
+        "meshOnCutMaxMm": 0.004
+      }
+    },
+    {
+      "panel": "SL_R",
+      "pieceId": "SL_R",
+      "contour": "cut-boundary",
+      "fabric": "cotton",
+      "placement": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      },
+      "check": {
+        "cutPoints": 482,
+        "meshEdgePoints": 99,
+        "cutOnMeshMaxMm": 0.19,
+        "meshOnCutMaxMm": 0.0
+      }
+    },
+    {
+      "panel": "SL_L",
+      "pieceId": "SL_L",
+      "contour": "cut-boundary",
+      "fabric": "cotton",
+      "placement": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      },
+      "check": {
+        "cutPoints": 482,
+        "meshEdgePoints": 99,
+        "cutOnMeshMaxMm": 0.19,
+        "meshOnCutMaxMm": 0.0
+      }
+    },
+    {
+      "panel": "BP_1",
+      "pieceId": "BP_1",
+      "contour": "cut-boundary",
+      "fabric": "cotton",
+      "placement": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      },
+      "check": {
+        "cutPoints": 332,
+        "meshEdgePoints": 176,
+        "cutOnMeshMaxMm": 0.198,
+        "meshOnCutMaxMm": 0.0
+      }
+    },
+    {
+      "panel": "CLR_3",
+      "pieceId": "CLR_3",
+      "contour": "cut-boundary",
+      "fabric": "cotton",
+      "placement": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      },
+      "check": {
+        "cutPoints": 326,
+        "meshEdgePoints": 91,
+        "cutOnMeshMaxMm": 0.167,
+        "meshOnCutMaxMm": 0.0
+      }
+    },
+    {
+      "panel": "FP_L",
+      "pieceId": "FP_L",
+      "contour": "cut-boundary",
+      "fabric": "cotton",
+      "placement": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      },
+      "check": {
+        "cutPoints": 470,
+        "meshEdgePoints": 132,
+        "cutOnMeshMaxMm": 0.185,
+        "meshOnCutMaxMm": 0.004
+      }
+    },
+    {
+      "panel": "BP_2",
+      "pieceId": "BP_2",
+      "contour": "cut-boundary",
+      "fabric": "cotton",
+      "placement": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      },
+      "check": {
+        "cutPoints": 114,
+        "meshEdgePoints": 98,
+        "cutOnMeshMaxMm": 0.163,
+        "meshOnCutMaxMm": 0.028
+      }
+    },
+    {
+      "panel": "CLR_4",
+      "pieceId": "CLR_4",
+      "contour": "cut-boundary",
+      "fabric": "cotton",
+      "placement": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      },
+      "check": {
+        "cutPoints": 326,
+        "meshEdgePoints": 80,
+        "cutOnMeshMaxMm": 0.199,
+        "meshOnCutMaxMm": 0.196
+      }
+    }
+  ],
+  "seams": [
+    {
+      "key": "shirt-99722d597a59af16ea14",
+      "stitch": "339c5bd4e8a7ec9b",
+      "label": "Right side",
+      "operation": 10,
+      "direction": "reversed",
+      "sides": [
+        {
+          "piece": "FP_R",
+          "fromCutPoint": 0,
+          "toCutPoint": 1
+        },
+        {
+          "piece": "BP_1",
+          "fromCutPoint": 0,
+          "toCutPoint": 1
+        }
+      ]
+    },
+    {
+      "key": "shirt-5fa972f3d3ea71f735c9",
+      "stitch": "1973be9edc7ec566",
+      "label": "Left side",
+      "operation": 20,
+      "direction": "reversed",
+      "sides": [
+        {
+          "piece": "FP_L",
+          "fromCutPoint": 182,
+          "toCutPoint": 183
+        },
+        {
+          "piece": "BP_1",
+          "fromCutPoint": 326,
+          "toCutPoint": 327
+        }
+      ]
+    },
+    {
+      "key": "shirt-ec1aa4a6e8e91c213d2e",
+      "stitch": "ff2c32c2836d3a2f",
+      "label": "Right shoulder",
+      "operation": 30,
+      "direction": "reversed",
+      "sides": [
+        {
+          "piece": "FP_R",
+          "fromCutPoint": 182,
+          "toCutPoint": 183
+        },
+        {
+          "piece": "BP",
+          "fromCutPoint": 10,
+          "toCutPoint": 11
+        }
+      ]
+    },
+    {
+      "key": "shirt-395e59d6db51f4edcdec",
+      "stitch": "642b7a59f9b5cdb5",
+      "label": "Left shoulder",
+      "operation": 40,
+      "direction": "reversed",
+      "sides": [
+        {
+          "piece": "FP_L",
+          "fromCutPoint": 0,
+          "toCutPoint": 1
+        },
+        {
+          "piece": "BP",
+          "fromCutPoint": 101,
+          "toCutPoint": 102
+        }
+      ]
+    },
+    {
+      "key": "shirt-c2e329705c2cec4e9ddc",
+      "stitch": "8fde2ec847283cdd",
+      "label": "Back yoke",
+      "operation": 50,
+      "direction": "reversed",
+      "sides": [
+        {
+          "piece": "BP",
+          "fromCutPoint": 112,
+          "toCutPoint": 114
+        },
+        {
+          "piece": "BP_1",
+          "fromCutPoint": 71,
+          "toCutPoint": 258
+        }
+      ]
+    },
+    {
+      "key": "shirt-8821e7f8eaf15d54523a",
+      "stitch": "cd9d5bc5feddee4d",
+      "label": "Yoke facing lower edge",
+      "operation": 60,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "BP",
+          "fromCutPoint": 112,
+          "toCutPoint": 114
+        },
+        {
+          "piece": "BP_2",
+          "fromCutPoint": 112,
+          "toCutPoint": 114
+        }
+      ]
+    },
+    {
+      "key": "shirt-7c419b222ad025ad655e",
+      "stitch": "de3582cbcf8a5746",
+      "label": "Yoke facing right shoulder",
+      "operation": 70,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "BP",
+          "fromCutPoint": 10,
+          "toCutPoint": 11
+        },
+        {
+          "piece": "BP_2",
+          "fromCutPoint": 10,
+          "toCutPoint": 11
+        }
+      ]
+    },
+    {
+      "key": "shirt-bc29d0b3432a57f9f881",
+      "stitch": "3179cba2dd7555cb",
+      "label": "Yoke facing left shoulder",
+      "operation": 80,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "BP",
+          "fromCutPoint": 101,
+          "toCutPoint": 102
+        },
+        {
+          "piece": "BP_2",
+          "fromCutPoint": 101,
+          "toCutPoint": 102
+        }
+      ]
+    },
+    {
+      "key": "shirt-6d4a198956938f3a43e2",
+      "stitch": "548f069298844a35",
+      "label": "R sleeve underarm",
+      "operation": 90,
+      "direction": "reversed",
+      "sides": [
+        {
+          "piece": "SL_R",
+          "fromCutPoint": 0,
+          "toCutPoint": 1
+        },
+        {
+          "piece": "SL_R",
+          "fromCutPoint": 480,
+          "toCutPoint": 481
+        }
+      ]
+    },
+    {
+      "key": "shirt-6c962bee4a28198e5096",
+      "stitch": "0aac65c7f3477f9f",
+      "label": "R armhole 1",
+      "operation": 100,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "SL_R",
+          "fromCutPoint": 236,
+          "toCutPoint": 480
+        },
+        {
+          "piece": "FP_R",
+          "fromCutPoint": 183,
+          "toCutPoint": 470
+        }
+      ]
+    },
+    {
+      "key": "shirt-8df6d5b2260e8ed28d0e",
+      "stitch": "c760632caf62c21d",
+      "label": "R armhole 2",
+      "operation": 110,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "SL_R",
+          "fromCutPoint": 143,
+          "toCutPoint": 236
+        },
+        {
+          "piece": "BP",
+          "fromCutPoint": 0,
+          "toCutPoint": 10
+        }
+      ]
+    },
+    {
+      "key": "shirt-3a98b59893a2121581af",
+      "stitch": "dcd52651645c1f74",
+      "label": "R armhole 3",
+      "operation": 120,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "SL_R",
+          "fromCutPoint": 1,
+          "toCutPoint": 143
+        },
+        {
+          "piece": "BP_1",
+          "fromCutPoint": 1,
+          "toCutPoint": 71
+        }
+      ]
+    },
+    {
+      "key": "shirt-55318397ca53189d0d0a",
+      "stitch": "c998d423844696d2",
+      "label": "L sleeve underarm",
+      "operation": 130,
+      "direction": "reversed",
+      "sides": [
+        {
+          "piece": "SL_L",
+          "fromCutPoint": 0,
+          "toCutPoint": 1
+        },
+        {
+          "piece": "SL_L",
+          "fromCutPoint": 480,
+          "toCutPoint": 481
+        }
+      ]
+    },
+    {
+      "key": "shirt-5b46e76a50c302471529",
+      "stitch": "be0d16457af9b847",
+      "label": "L armhole 1",
+      "operation": 140,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "SL_L",
+          "fromCutPoint": 338,
+          "toCutPoint": 480
+        },
+        {
+          "piece": "BP_1",
+          "fromCutPoint": 258,
+          "toCutPoint": 326
+        }
+      ]
+    },
+    {
+      "key": "shirt-533f6bb748788c4c5d5e",
+      "stitch": "08e256fc8d942741",
+      "label": "L armhole 2",
+      "operation": 150,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "SL_L",
+          "fromCutPoint": 245,
+          "toCutPoint": 338
+        },
+        {
+          "piece": "BP",
+          "fromCutPoint": 102,
+          "toCutPoint": 112
+        }
+      ]
+    },
+    {
+      "key": "shirt-0f251fac7a7ab2b954c4",
+      "stitch": "ab385171b3a94552",
+      "label": "L armhole 3",
+      "operation": 160,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "SL_L",
+          "fromCutPoint": 1,
+          "toCutPoint": 245
+        },
+        {
+          "piece": "FP_L",
+          "fromCutPoint": 183,
+          "toCutPoint": 470
+        }
+      ]
+    },
+    {
+      "key": "shirt-8a39f02aa3ddae5e0125",
+      "stitch": "51b1265bbcc4a0e2",
+      "label": "Neckline 1",
+      "operation": 170,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "CLR_3",
+          "fromCutPoint": 90,
+          "toCutPoint": 143
+        },
+        {
+          "piece": "FP_R",
+          "fromCutPoint": 8,
+          "toCutPoint": 182
+        }
+      ]
+    },
+    {
+      "key": "shirt-c614bed1d6d774dc118b",
+      "stitch": "6c7997fbdaa0fdd2",
+      "label": "Neckline 2",
+      "operation": 180,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "CLR_3",
+          "fromCutPoint": 143,
+          "toCutPoint": 273
+        },
+        {
+          "piece": "BP",
+          "fromCutPoint": 11,
+          "toCutPoint": 101
+        }
+      ]
+    },
+    {
+      "key": "shirt-34ade910db9d8a7f784d",
+      "stitch": "1ddb410ea56a320a",
+      "label": "Neckline 3",
+      "operation": 190,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "CLR_3",
+          "fromCutPoint": 273,
+          "toCutPoint": 326
+        },
+        {
+          "piece": "FP_L",
+          "fromCutPoint": 1,
+          "toCutPoint": 175
+        }
+      ]
+    },
+    {
+      "key": "shirt-700b37a1558d7bdcdc30",
+      "stitch": "043df69e5a848f77",
+      "label": "Collar outer edge + ends",
+      "operation": 200,
+      "direction": "same",
+      "sides": [
+        {
+          "piece": "CLR_3",
+          "fromCutPoint": 0,
+          "toCutPoint": 90
+        },
+        {
+          "piece": "CLR_4",
+          "fromCutPoint": 0,
+          "toCutPoint": 90
+        }
+      ]
+    }
+  ],
+  "darts": [],
+  "closures": [
+    "placket-button-1",
+    "placket-button-2",
+    "placket-button-3",
+    "placket-button-4",
+    "placket-button-5",
+    "placket-button-6"
+  ]
+}

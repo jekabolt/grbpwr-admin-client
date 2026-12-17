@@ -1,0 +1,472 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { zipSync } from 'fflate';
+import { downloadFile } from 'lib/pattern-export/download';
+import {
+  Button, buttonVariants, CheckboxCommon, DownloadIcon, Select, Text, ViewSwitch } from 'ui';
+import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
+
+import type {
+  MeasurementSurfaceAcceptedClothV1,
+  MeasurementSurfaceWorkbenchCaptureRequestV1,
+  MeasurementSurfaceWorkbenchCaptureV1,
+} from 'components/managers/lekalo/vendor/components/shared/measurement-watertight-surface-v1-stage';
+
+import { canExportShirtGlb, makeShirtGlbDownload } from './export-glb';
+import {
+  makeShirtDxfDownload,
+  makeShirtProjectDownload,
+  type ShirtDxfSource,
+  type ShirtProjectState,
+} from './export-project';
+import type { ShirtFixture } from './fixture';
+import { makeShirtPatternDxf, makeShirtPatternImage } from './export-pattern';
+import { hasShirtInterfacing, shirtInterfacingSheets } from './interfacing';
+import type { ShirtClothFrame } from './simulation';
+import { makeShirtTechPack, techPackSections, type TechPackSection } from './export-tech-pack';
+import { shirtExportChecks, shirtProjectImageChecks, type ShirtExportCheck, type ShirtExportOutput, type ShirtExportTarget } from './export-readiness';
+
+export type ShirtExportMenuProps = Readonly<{
+  fixture: ShirtFixture;
+  /** Supply the exact bytes that were accepted by prepareLekaloShirtFixture. */
+  source?: ShirtDxfSource;
+  project?: ShirtProjectState;
+  acceptedCloth?: MeasurementSurfaceAcceptedClothV1;
+  flatStitches?: boolean;
+  flatFitting?: ShirtClothFrame;
+  captureImage?: MeasurementSurfaceWorkbenchCaptureV1;
+  fittingRunning?: boolean;
+  hasSewing?: boolean;
+  onInspect?: (target: ShirtExportTarget) => void;
+}>;
+
+type Download = () => Promise<{ blob: Blob; fileName: string }>;
+type ExportFormat = 'DXF' | 'ZIP' | 'GLB' | 'PDF' | 'PNG' | 'JPG';
+type ExportItem = Readonly<{
+  id: string;
+  output: ShirtExportOutput;
+  format: ExportFormat;
+  label: string;
+  download?: Download;
+}>;
+const EXPORT_TABS = [
+  { value: 'tech-pack', label: 'Tech Pack' },
+  { value: 'images', label: 'Images' },
+  { value: 'pattern', label: 'Pattern' },
+  { value: 'artwork', label: 'Artwork' },
+  { value: 'project', label: 'Project' },
+] as const;
+type ExportTab = (typeof EXPORT_TABS)[number]['value'];
+const views = ['front', 'back', 'left', 'right'] as const;
+
+export function ShirtExportMenu({
+  fixture,
+  source,
+  project,
+  acceptedCloth,
+  flatStitches, flatFitting,
+  captureImage, fittingRunning, hasSewing = true, onInspect,
+}: ShirtExportMenuProps) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<ExportFormat>();
+  const [selectedByTab, setSelectedByTab] = useState<Partial<Record<ExportTab, string>>>({});
+  const [error, setError] = useState('');
+  const pending = useRef(false);
+  const issueDestination = useRef<ShirtExportTarget>(undefined);
+  const [tab, setTab] = useState<ExportTab>('tech-pack');
+  const [sections, setSections] = useState<readonly TechPackSection[]>(techPackSections);
+  const [patternArtwork, setPatternArtwork] = useState(false);
+  const [patternMeasurements, setPatternMeasurements] = useState(false);
+  const [imageSettings, setImageSettings] = useState<
+    Omit<MeasurementSurfaceWorkbenchCaptureRequestV1, 'view'>
+  >({ size: 1024, format: 'png', includeBody: true, includeBackground: true });
+  const [imageView, setImageView] = useState<'all' | (typeof views)[number]>('all');
+  const items: ExportItem[] = [];
+  if (tab === 'tech-pack')
+    items.push({
+      id: 'pdf', output: 'tech-pack', format: 'PDF', label: 'Tech pack',
+      download: project && sections.length
+        ? () => makeShirtTechPack(fixture, project, sections, 'mm', { stitches: flatStitches, fitting: flatFitting })
+        : undefined,
+    });
+  if (tab === 'images')
+    items.push({
+      id: 'views', output: 'images',
+      format: imageView === 'all' ? 'ZIP' : imageSettings.format === 'png' ? 'PNG' : 'JPG',
+      label: imageView === 'all' ? 'All 3D views' : imageView[0].toUpperCase() + imageView.slice(1) + ' 3D view',
+      download: captureImage ? async () => {
+        const name = (view: (typeof views)[number]) =>
+          `lekalo-${fixture.projection.sizeToken}-${view}.${imageSettings.format}`;
+        if (imageView !== 'all')
+          return {
+            blob: await captureImage({ ...imageSettings, view: imageView }),
+            fileName: name(imageView),
+          };
+        const files: Record<string, Uint8Array> = {};
+        for (const view of views) {
+          const blob = await captureImage({ ...imageSettings, view });
+          files[name(view)] = new Uint8Array(await blob.arrayBuffer());
+        }
+        return {
+          blob: new Blob([new Uint8Array(zipSync(files, { level: 0 }))], {
+            type: 'application/zip',
+          }),
+          fileName: `lekalo-${fixture.projection.sizeToken}-images.zip`,
+        };
+      } : undefined,
+    });
+  if (tab === 'pattern') {
+    const options = {
+      artwork: patternArtwork ? project?.artwork : undefined,
+      patternMarks: patternMeasurements ? project?.patternMarks : undefined,
+      color: project?.color,
+      colorways: project?.colorways,
+      includeArtwork: patternArtwork,
+    };
+    items.push(
+      {
+        id: 'pattern-dxf', output: 'pattern-dxf', format: 'DXF',
+        label: 'Current size pattern',
+        download: source && fixture.pieces.length ? async () => makeShirtPatternDxf(fixture, source) : undefined,
+      },
+      ...(hasShirtInterfacing(fixture)
+        ? [
+            {
+              id: 'interfacing', output: 'interfacing' as const, format: 'ZIP' as const,
+              label: 'Interfacing patterns',
+              download: async () => {
+                const files = Object.fromEntries(
+                  shirtInterfacingSheets(fixture).map(({ filename, dxfText }) => [
+                    filename,
+                    new TextEncoder().encode(dxfText),
+                  ]),
+                );
+                return {
+                  blob: new Blob([new Uint8Array(zipSync(files))], { type: 'application/zip' }),
+                  fileName: `lekalo-${fixture.projection.sizeToken}-interfacings.zip`,
+                };
+              },
+            },
+          ]
+        : []),
+      ...(source && !source.draft
+        ? [
+            {
+              id: 'source-dxf', output: 'source-dxf' as const, format: 'DXF' as const,
+              label: 'Original pattern',
+              download: () => makeShirtDxfDownload(fixture, source),
+            },
+          ]
+        : []),
+      {
+        id: 'pattern-png', output: 'pattern-image', format: 'PNG',
+        label: 'Pattern sheet',
+        download: source && fixture.pieces.length ? () => makeShirtPatternImage(fixture, source, 'png', options) : undefined,
+      },
+      {
+        id: 'pattern-jpg', output: 'pattern-image', format: 'JPG',
+        label: 'Pattern sheet',
+        download: source && fixture.pieces.length ? () => makeShirtPatternImage(fixture, source, 'jpg', options) : undefined,
+      },
+    );
+  }
+  if (tab === 'artwork') {
+    for (const [pieceId, image] of project?.artwork ?? []) {
+      items.push({
+        id: 'artwork:' + pieceId, output: 'artwork', format: 'PNG',
+        label: image.placement?.name ?? image.fileName,
+        download: async () => ({
+          blob: image.bytes,
+          fileName: `${pieceId}-${image.fileName.split(/[/\\]/).at(-1) ?? 'artwork.png'}`,
+        }),
+      });
+    }
+    if (!items.length) items.push({ id: 'artwork', output: 'artwork', format: 'PNG', label: 'Artwork image' });
+  }
+  if (tab === 'project') {
+    items.push({
+      id: 'project', output: 'project', format: 'ZIP', label: 'Shirt project',
+      download: source && project && (fixture.pieces.length || project.draftSheets?.length)
+        ? () => makeShirtProjectDownload(fixture, source, project) : undefined,
+    }, {
+      id: 'glb', output: 'glb', format: 'GLB', label: '3D cloth',
+      download: acceptedCloth ? () => makeShirtGlbDownload(fixture, acceptedCloth) : undefined,
+    });
+  }
+  const selected = items.find(({ id }) => id === selectedByTab[tab]) ?? items[0];
+  const output = selected?.output;
+  const { artwork: projectArtwork, previewPng: projectPreview } = project ?? {};
+  const [imageCheck, setImageCheck] = useState<{
+    artwork: ShirtProjectState['artwork'];
+    preview: ShirtProjectState['previewPng'];
+    issues: ShirtExportCheck[];
+  }>();
+  const checkImages = open && output === 'project' && Boolean(projectArtwork?.size || projectPreview);
+  const currentImageCheck = imageCheck?.artwork === projectArtwork && imageCheck?.preview === projectPreview
+    ? imageCheck : undefined;
+  const checking = checkImages && !currentImageCheck;
+  useEffect(() => {
+    if (!checking) return;
+    let active = true;
+    void shirtProjectImageChecks(projectArtwork, projectPreview).then((issues) => {
+      if (active) setImageCheck({ artwork: projectArtwork, preview: projectPreview, issues });
+    });
+    return () => { active = false; };
+  }, [checking, projectArtwork, projectPreview]);
+
+  const checks = useMemo<ShirtExportCheck[]>(() => {
+    if (!open || !output) return [];
+    try {
+      return shirtExportChecks(output, {
+        fixture, source, project, acceptedCloth, flatFitting, fittingRunning,
+        canCapture: Boolean(captureImage), hasSewing, sections, patternArtwork, patternMeasurements,
+      });
+    } catch (reason) {
+      return [{
+        id: 'preflight',
+        state: 'required' as const,
+        label: reason instanceof Error ? reason.message : 'The export could not be checked.',
+      }];
+    }
+  }, [open, output, fixture, source, project, acceptedCloth, flatFitting, fittingRunning,
+    captureImage, hasSewing, sections, patternArtwork, patternMeasurements]);
+  const required = [...checks.filter(({ state }) => state === 'required'), ...(checkImages ? currentImageCheck?.issues ?? [] : [])];
+  const review = checks.filter(({ state }) => state === 'review');
+  const passed = checks.filter(({ state }) => state === 'pass');
+  if (!source && !project && !canExportShirtGlb(acceptedCloth)) return null;
+
+  function inspect(target: ShirtExportTarget) {
+    issueDestination.current = target;
+    setOpen(false);
+  }
+
+  async function save(format: ExportFormat, download: Download) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(format);
+    setError('');
+    try {
+      const { blob, fileName } = await download();
+      downloadFile(blob, fileName);
+      setOpen(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      pending.current = false;
+      setBusy(undefined);
+    }
+  }
+
+  return (
+    <GenericPopover
+      noTail
+      open={open}
+      onOpenChange={setOpen}
+      className='w-96 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-4rem)] overflow-y-auto'
+      contentProps={{
+        align: 'end',
+        sideOffset: 4,
+        'aria-label': 'Shirt export formats',
+        onCloseAutoFocus: (event) => {
+          const target = issueDestination.current;
+          if (!target || !onInspect) return;
+          issueDestination.current = undefined;
+          event.preventDefault();
+          onInspect(target);
+        },
+      }}
+      triggerProps={{
+        type: 'button',
+        className: buttonVariants({
+          variant: 'secondary',
+          size: 'xs',
+          className: 'inline-flex min-h-6 items-center gap-1.5',
+        }),
+      }}
+      openElement={
+        <>
+          <DownloadIcon width={12} height={12} aria-hidden />
+          Export
+        </>
+      }
+    >
+      <ViewSwitch
+        label='Export kind'
+        value={tab}
+        options={EXPORT_TABS}
+        onChange={(value) => {
+          setError('');
+          setTab(value);
+        }}
+        className='flex-wrap'
+        disabled={busy !== undefined}
+      />
+      {tab === 'tech-pack' && project && (
+        <div className='grid grid-cols-2 gap-1 border-b border-hairline py-2'>
+          {techPackSections.map((section) => (
+            <label key={section} className='flex items-center gap-1 text-micro'>
+              <CheckboxCommon
+                name={section}
+                checked={sections.includes(section)}
+                onChange={(checked) =>
+                  setSections((current) =>
+                    checked ? [...current, section] : current.filter((value) => value !== section),
+                  )
+                }
+              />
+              {section}
+            </label>
+          ))}
+        </div>
+      )}
+      {tab === 'images' && (
+        <div className='space-y-2 border-b border-hairline py-2'>
+          <ViewSwitch
+            label='Image view'
+            value={imageView}
+            options={[
+              { value: 'all', label: 'All' },
+              { value: 'front', label: 'Front' },
+              { value: 'back', label: 'Back' },
+              { value: 'left', label: 'Left' },
+              { value: 'right', label: 'Right' },
+            ]}
+            onChange={setImageView}
+          />
+          <ViewSwitch
+            label='Image format'
+            value={imageSettings.format}
+            options={[
+              { value: 'png', label: 'PNG' },
+              { value: 'jpg', label: 'JPG' },
+            ]}
+            onChange={(format) => setImageSettings({ ...imageSettings, format })}
+          />
+          <Select
+            name='image-size'
+            placeholder='Image size'
+            value={String(imageSettings.size)}
+            items={[512, 1024, 2048].map((size) => ({
+              value: String(size),
+              label: `${size} × ${size}`,
+            }))}
+            onValueChange={(size) =>
+              setImageSettings({
+                ...imageSettings,
+                size: Number(size) as MeasurementSurfaceWorkbenchCaptureRequestV1['size'],
+              })
+            }
+          />
+          <label className='flex items-center gap-1 text-micro'>
+            <CheckboxCommon
+              name='include-body'
+              checked={imageSettings.includeBody}
+              onChange={(includeBody) => setImageSettings({ ...imageSettings, includeBody })}
+            />
+            Include body
+          </label>
+          <label className='flex items-center gap-1 text-micro'>
+            <CheckboxCommon
+              name='include-background'
+              checked={imageSettings.includeBackground}
+              onChange={(includeBackground) =>
+                setImageSettings({ ...imageSettings, includeBackground })
+              }
+            />
+            Include background
+          </label>
+        </div>
+      )}
+      {output === 'pattern-image' && (
+        <div className='space-y-1 border-b border-hairline py-2'>
+          <label className='flex items-center gap-1 text-micro'>
+            <CheckboxCommon
+              name='pattern-artwork'
+              checked={patternArtwork}
+              onChange={setPatternArtwork}
+            />
+            Include surface designs in images
+          </label>
+          <label className='flex items-center gap-1 text-micro'>
+            <CheckboxCommon
+              name='pattern-measurements'
+              checked={patternMeasurements}
+              onChange={setPatternMeasurements}
+            />
+            Include measurements in images
+          </label>
+        </div>
+      )}
+      {items.length > 1 && (
+        <div role='group' aria-label='Export file' className='divide-y divide-hairline py-1'>
+          {items.map(({ id, format, label }) => (
+            <Button key={id} type='button' size='xs' variant='default'
+              className='flex min-h-8 w-full items-center justify-between gap-2 px-2 text-left normal-case! aria-pressed:bg-pageBg aria-pressed:font-semibold'
+              aria-pressed={id === selected?.id}
+              disabled={busy !== undefined} onClick={() => {
+                setSelectedByTab((current) => ({ ...current, [tab]: id }));
+                setError('');
+              }}>
+              <span>{label}</span>
+              <span className='shrink-0 text-labelColor'>{format}</span>
+            </Button>
+          ))}
+        </div>
+      )}
+      {selected && (
+        <section aria-label='Export readiness' aria-busy={busy !== undefined || checking}
+          className='space-y-2 border-t border-hairline px-2 py-2 text-micro' key={selected.id}>
+          <div className='flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1'>
+            <h2 className='font-semibold'>{selected.label} · {selected.format}</h2>
+            <span role='status' className={required.length ? 'text-errorColor' : 'text-labelColor'}>
+              {checking ? 'Checking project images…' : required.length ? `${required.length} required`
+                : review.length ? `Ready · ${review.length} to review` : 'Ready to export'}
+            </span>
+          </div>
+          {required.length > 0 && <ul aria-label='Required fixes' className='grid gap-1'>
+            {required.map(({ id, label, target }) => (
+              <li key={id}>
+                {target && onInspect
+                  ? <button type='button' className='w-full rounded-none border border-borderColor px-2 py-1 text-left underline focus-visible:outline-2'
+                      onClick={() => inspect(target)} disabled={busy !== undefined}>{label}</button>
+                  : <p className='px-2 py-1'>{label}</p>}
+              </li>
+            ))}
+          </ul>}
+          {review.length > 0 && <details open={review.length <= 4}>
+            <summary className='min-h-7 cursor-pointer py-1'>Review before sending</summary>
+            <ul aria-label='Review items' className='grid max-h-40 gap-1 overflow-y-auto'>
+              {review.map(({ id, label, target }) => (
+                <li key={id}>
+                  {target && onInspect
+                    ? <button type='button' className='w-full px-2 py-1 text-left underline hover:bg-pageBg focus-visible:outline-2'
+                        onClick={() => inspect(target)} disabled={busy !== undefined}>{label}</button>
+                    : <p className='px-2 py-1'>{label}</p>}
+                </li>
+              ))}
+            </ul>
+          </details>}
+          {passed.length > 0 && <details>
+            <summary className='min-h-7 cursor-pointer py-1 text-labelColor'>{passed.length} {passed.length === 1 ? 'check' : 'checks'} passed</summary>
+            <ul className='grid gap-1 px-2 pb-1'>{passed.map(({ id, label }) => <li key={id}>{label}</li>)}</ul>
+          </details>}
+          <Button type='button' size='xs' variant='main' className='min-h-8 w-full normal-case!'
+            disabled={busy !== undefined || checking || required.length > 0 || !selected.download}
+            onClick={() => { if (selected.download && !checking && !required.length) void save(selected.format, selected.download); }}>
+            {busy ? 'Preparing download…' : `Download ${selected.format}`}
+          </Button>
+        </section>
+      )}
+      {error && (
+        <Text
+          component='p'
+          role='alert'
+          size='micro'
+          variant='errorLabel'
+          className='border-t border-hairline px-2 py-2 [overflow-wrap:anywhere]'
+        >
+          {error}
+        </Text>
+      )}
+    </GenericPopover>
+  );
+}

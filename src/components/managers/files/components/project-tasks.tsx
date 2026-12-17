@@ -2,12 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { TASKS_PAGE_LIMIT, tasksService } from 'components/managers/tasks/api/tasksService';
 import { emptyFormValues, TaskFormValues } from 'components/managers/tasks/api/types';
-import { TaskFormModal } from 'components/managers/tasks/components/task-form-modal';
-import {
-  boardIdForLegacy,
-  useCreateTask,
-  useTaskBoards,
-} from 'components/managers/tasks/hooks/useTasks';
+import { TaskCreateModal } from 'components/managers/tasks/components/task-create-modal';
+import { boardIdForLegacy, useTaskBoards } from 'components/managers/tasks/hooks/useTasks';
 import { STATUS_LABEL, STATUSES } from 'components/managers/tasks/utils/meta';
 import { ROUTES, SECTION } from 'constants/routes';
 import { useMemo, useState } from 'react';
@@ -41,7 +37,6 @@ export function ProjectTasks({ projectId }: { projectId: number }) {
   });
 
   const [creating, setCreating] = useState(false);
-  const createTask = useCreateTask();
   const { data: boards } = useTaskBoards();
   const seedBoardId = boardIdForLegacy(boards, 'TASK_BOARD_CONTENT');
 
@@ -67,16 +62,6 @@ export function ProjectTasks({ projectId }: { projectId: number }) {
     }),
     [projectId, seedBoardId],
   );
-
-  async function handleCreate(values: TaskFormValues) {
-    const { boardId, status, ...content } = values;
-    try {
-      await createTask.mutateAsync({ content, boardId: boardId || seedBoardId, status });
-      setCreating(false);
-    } catch {
-      /* тост показывает мутация; форма остаётся открытой */
-    }
-  }
 
   /**
    * СТРОКА МОЛЧИТ, ПОКА НЕ ЗНАЕТ, И МОЛЧИТ, ЕСЛИ НЕ УЗНАЛА. Три состояния сводятся в одно, и
@@ -151,13 +136,10 @@ export function ProjectTasks({ projectId }: { projectId: number }) {
       {/* ПРЕСЕЛЕКТ ПРОЕКТА — НЕ УДОБСТВО, А СМЫСЛ КНОПКИ: её нажали НА странице проекта, и
           заводится задача по нему. Форма — та же, что на доске: второй формы заведения в
           панели нет. */}
-      <TaskFormModal
+      <TaskCreateModal
         open={creating}
         onOpenChange={(o) => !o && setCreating(false)}
-        mode='create'
         initial={initial}
-        saving={createTask.isPending}
-        onSubmit={handleCreate}
       />
     </>
   );

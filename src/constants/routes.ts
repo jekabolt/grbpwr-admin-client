@@ -105,6 +105,7 @@ export enum ROUTES {
   fittings = '/fittings',
   addFitting = '/add-fitting',
   singleFitting = '/fittings/:id',
+  lekalo = '/lekalo',
   techCards = '/tech-cards',
   addTechCard = '/add-tech-card',
   singleTechCard = '/tech-cards/:id',

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ConfirmationModal } from 'ui';
 import type { LibraryItem, LibraryKind, LibraryRef, LibrarySourceKey, RefKey } from '../api/types';
 import { LibraryBrowser } from '../browser/library-browser';
+import type { DiskFolder } from '../upload/folder-upload';
 
 export type LibraryPickerProps = {
   open: boolean;
@@ -28,6 +29,8 @@ export type LibraryPickerProps = {
    * library queue. The browser's upload is the one door; the window adds none of its own.
    */
   onUpload?: (files: File[]) => void;
+  /** ⌘V / Ctrl+V uploads the clipboard's files and selects them. */
+  pasteSelects?: boolean;
   /** Work in flight: the window does not close and the footer controls wait. */
   busy?: boolean;
   /** Client-side narrowing of the listed rows (labels: printable only). */
@@ -36,6 +39,10 @@ export type LibraryPickerProps = {
   errors?: Partial<Record<RefKey, string>>;
   /** Tiles being worked on (dimmed, «copying»). */
   busyKeys?: RefKey[];
+  /** Folders can be picked too; controlled. */
+  pickFolders?: { selected: number[]; onChange: (ids: number[]) => void };
+  /** «+ upload folder» and dropped folders go to the host. */
+  onDiskFolders?: (folders: DiskFolder[]) => void;
 };
 
 /**
@@ -58,10 +65,13 @@ export function LibraryPicker({
   hint,
   footerActions,
   onUpload,
+  pasteSelects,
   busy = false,
   itemFilter,
   errors,
   busyKeys,
+  pickFolders,
+  onDiskFolders,
 }: LibraryPickerProps) {
   const phone = useMediaQuery(PHONE_QUERY);
 
@@ -94,9 +104,12 @@ export function LibraryPicker({
           selected={selected}
           onSelectionChange={busy ? () => undefined : onSelectionChange}
           onFilesPicked={onUpload}
+          pasteSelects={pasteSelects}
           itemFilter={itemFilter}
           errors={errors}
           busyKeys={busyKeys}
+          pickFolders={pickFolders}
+          onDiskFolders={onDiskFolders}
         />
       </div>
     </ConfirmationModal>

@@ -400,6 +400,8 @@ export function createPatternImportDxfPhaseEGoldenWholeCardProductionLiveReaderV
       const response = await abortableAdminService(signal).GetTechCard({
         id: techCardId,
         vatCountryCode: undefined,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
       });
       return response.techCard;
     },

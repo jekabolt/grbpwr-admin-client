@@ -32,6 +32,7 @@ import {
   refusalOf,
   runContinue,
 } from './model';
+import { useScreenFileDrop } from 'lib/file-drop';
 
 // `/welcome` — first entry `a` (P0 §4): once per team, right after joining it. The team plate on
 // the left; on the right the person's photo, name, @username and specialties. `continue` saves it
@@ -303,6 +304,8 @@ function PhotoSquare({
   const pick = async (f: File | undefined) => {
     if (f) onPick(await readLogo(f));
   };
+  // A drop anywhere in the window takes the picture (lib/file-drop).
+  useScreenFileDrop({ enabled: true, label: 'photo', onFiles: (files) => void pick(files[0]) });
   const drop = {
     onDragOver: (e: React.DragEvent) => e.preventDefault(),
     onDrop: (e: React.DragEvent) => {

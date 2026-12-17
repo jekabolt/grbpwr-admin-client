@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onSessionReplaced } from 'api/auth-headers';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { LoginBlock } from 'components/login/login';
 import ProtectedRoute from 'components/login/protectedRoute';
@@ -18,6 +19,7 @@ import { createRoot } from 'react-dom/client';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { TooltipProvider } from 'ui';
+import { FileDropLayer } from 'components/managers/files/components/drop-overlay';
 import { Layout } from 'components/shell/layout';
 import { currentHost, titleForHost } from 'lib/host';
 import { EntryGuard, FeatureGuard, WorkspaceProvider } from 'lib/workspace/provider';
@@ -180,6 +182,9 @@ const Fittings = lazyRoute(() =>
 );
 const Fitting = lazyRoute(() =>
   import('components/managers/fitting/page').then((m) => ({ default: m.Fitting })),
+);
+const LekaloWorkbench = lazyRoute(() =>
+  import('components/managers/lekalo/workbench').then((m) => ({ default: m.LekaloWorkbench })),
 );
 const TechCards = lazyRoute(() =>
   import('components/managers/tech-cards').then((m) => ({ default: m.TechCards })),
@@ -354,6 +359,7 @@ const queryClient = new QueryClient({
     },
   },
 });
+onSessionReplaced(() => queryClient.clear());
 
 // Error fallback component. A stale chunk gets its own wording and its own button: retrying the
 // render asks for the same missing file, so "Try again" is the one thing that cannot work here.
@@ -473,6 +479,8 @@ const app = (
       <ContextProvider>
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>
+            {/* One drag placeholder for the whole app: screens register targets (lib/file-drop). */}
+            <FileDropLayer />
             <HostRoutes>
               <Routes>
                 <Route
@@ -544,6 +552,7 @@ const app = (
                   <Route path={ROUTES.fittings} element={<Fittings />} />
                   <Route path={ROUTES.addFitting} element={<Fitting />} />
                   <Route path={ROUTES.singleFitting} element={<Fitting />} />
+                  <Route path={ROUTES.lekalo} element={<LekaloWorkbench />} />
                   <Route path={ROUTES.techCards} element={<TechCards />} />
                   <Route path={ROUTES.addTechCard} element={<TechCard />} />
                   {/* Перед `singleTechCard` для читаемости; побеждает он не порядком, а

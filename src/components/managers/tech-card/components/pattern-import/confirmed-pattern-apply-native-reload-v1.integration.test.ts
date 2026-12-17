@@ -174,7 +174,13 @@ it.each([
         return { url: fixture.row.url, filename, sizeBytes: bytes.length };
       });
     const service = {
-      GetTechCard: vi.fn(async () => ({ techCard: structuredClone(card), patternViewerToken: '' })),
+      GetTechCard: vi.fn(async () => ({
+        techCard: structuredClone(card),
+        patternViewerToken: '',
+        clothFormToken: undefined,
+        clothFormMannequin: undefined,
+        clothFormInputs: undefined,
+      })),
       GetTechCardPatternSemanticSidecar: vi.fn<AdminService['GetTechCardPatternSemanticSidecar']>(
         async () => ({ semanticSidecar: undefined }),
       ),
@@ -370,6 +376,9 @@ it.each([
         service.GetTechCard.mockResolvedValueOnce({
           techCard: changedCard,
           patternViewerToken: '',
+          clothFormToken: undefined,
+          clothFormMannequin: undefined,
+          clothFormInputs: undefined,
         });
         const shouldNotPrepare = vi.fn(preparePatternImportDxfPhaseECadTableZeroOperationSavedV1);
         const rejectedGeometry = await beforeWrite(shouldNotPrepare).refresh(
