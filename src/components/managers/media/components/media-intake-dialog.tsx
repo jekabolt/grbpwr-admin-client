@@ -493,8 +493,9 @@ export function MediaIntakeDialog({
   const menu = (
     <GenericPopover
       noTail
+      triggerProps={{ 'aria-label': 'options' }}
       openElement={
-        <span className='flex size-8 items-center justify-center' aria-label='options'>
+        <span className='flex size-8 items-center justify-center'>
           <DotsHorizontalIcon />
         </span>
       }
