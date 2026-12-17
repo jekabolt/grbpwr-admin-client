@@ -2,7 +2,7 @@ import { useDockBottom } from 'hooks/useDockBottom';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ARCHIVED_WORD } from 'components/managers/files/components/topic-chips';
 import { isProjectTopic, useFileTopics } from 'components/managers/files/hooks/useFiles';
-import { ROUTES, SECTION } from 'constants/routes';
+import { SECTION } from 'constants/routes';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -59,6 +59,7 @@ import {
   useTasks,
 } from './hooks/useTasks';
 import { searchTasks } from './utils/search';
+import { taskPath } from './utils/task-path';
 
 const ACTIVE_BOARD_KEY = 'grbpwr.kanban.activeBoard';
 const FILTERS_KEY = 'grbpwr.kanban.filters';
@@ -377,7 +378,7 @@ export function Tasks() {
   function openHit(task: Task) {
     search.clear();
     setActiveBoard(task.boardId);
-    navigate(`${ROUTES.tasks}/${task.id}`);
+    navigate(taskPath(task));
   }
   const phoneSearchField = (
     <TaskSearchField
@@ -769,10 +770,7 @@ export function Tasks() {
           )}
 
           {closedView ? (
-            <ClosedSummary
-              boards={boards}
-              onOpen={(task) => navigate(`${ROUTES.tasks}/${task.id}`)}
-            />
+            <ClosedSummary boards={boards} onOpen={(task) => navigate(taskPath(task))} />
           ) : searching ? (
             found.isError && !found.data ? (
               <div className='flex items-center gap-3'>
@@ -846,7 +844,7 @@ export function Tasks() {
                 filter={filter}
                 filtered={active}
                 canWrite={writable}
-                onOpen={(task) => navigate(`${ROUTES.tasks}/${task.id}`)}
+                onOpen={(task) => navigate(taskPath(task))}
                 onAdd={(status) => setCreating(status)}
               />
             </>

@@ -4,6 +4,7 @@ import { Button, Pill, GenericPopover, Text } from 'ui';
 import { ListTasksFilter, TaskStatus } from '../api/types';
 import { useTasks } from '../hooks/useTasks';
 import { STATUS_LABEL } from '../utils/meta';
+import { taskPath } from '../utils/task-path';
 
 /**
  * tskEmbed v3 — the reverse link is a BADGE + POPOVER, not a bordered panel. A quiet
@@ -103,7 +104,7 @@ export function RelatedTasks({
             {tasks.map((t) => (
               <li key={t.id}>
                 <Link
-                  to={`/tasks/${t.id}`}
+                  to={taskPath(t)}
                   className='flex min-h-11 items-center justify-between gap-2 py-1.5 hover:text-textColor sm:min-h-0'
                 >
                   <Text size='micro' component='span' className='min-w-0 truncate'>

@@ -15,6 +15,7 @@ import { cn } from 'lib/utility';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, ConfirmationModal, Input, Pill, Text } from 'ui';
+import { taskPath } from 'components/managers/tasks/utils/task-path';
 
 /**
  * ⌘K «EVERYTHING» (owner pick 21.10): one field over tasks (every board + archive, the same
@@ -289,7 +290,7 @@ export function CommandPalette({
   const close = () => onOpenChange(false);
   const onTask = (t: Task) => {
     close();
-    navigate(`${ROUTES.tasks}/${t.id}`);
+    navigate(taskPath(t));
   };
   const onPage = (route: string) => {
     close();

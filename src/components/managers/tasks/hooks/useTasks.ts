@@ -185,6 +185,30 @@ export function useTaskFileContent(taskId: number, fileId: number) {
   });
 }
 
+const tickerKey = (ticker: string) =>
+  [...tasksKeys.all, 'by-ticker', ticker.toUpperCase()] as const;
+
+/** Records a known ticker → id, so opening /tasks/<ticker> does not ask the server again. */
+export function useRememberTaskTicker() {
+  const qc = useQueryClient();
+  return useCallback((ticker: string, id: number) => qc.setQueryData(tickerKey(ticker), id), [qc]);
+}
+
+/** The record id a ticker link (/tasks/LEK-67) names. */
+export function useTaskIdByTicker(ticker: string | null) {
+  return useQuery({
+    queryKey: tickerKey(ticker ?? ''),
+    queryFn: async () => {
+      const id = await tasksService.getTaskIdByTicker(ticker as string);
+      if (!id) throw new Error('task not found');
+      return id;
+    },
+    enabled: !!ticker,
+    retry: false,
+    staleTime: 30_000,
+  });
+}
+
 export function useTask(id: number | null) {
   return useQuery({
     queryKey: tasksKeys.detail(id ?? -1),
