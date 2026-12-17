@@ -183,6 +183,9 @@ type DxfExtra = {
   dxf?: {
     identity?: string;
     outerIsSeam?: boolean;
+    sizeSource?: 'label' | 'block-name' | 'none';
+    identitySource?: 'label' | 'block-name';
+    generatedFusing?: boolean;
     features?: Feature[];
     instances?: number;
     /** The block's own QUANTITY label (AAMA/CLO), if it carries one. */
@@ -814,6 +817,9 @@ function buildForMaterial(
   progress?: Progress,
   lining = false,
 ): SemanticsDetail {
+  const cardIdentities = new Set(
+    (input.presegmentedIdentities ?? []).map((identity) => identity.trim().toUpperCase()),
+  );
   const { sheet, set, run, sizeMap, families, fileAllowance, pieceOverrides, operatorGrain } =
     input;
   const traced = !!input.traced;
@@ -1313,6 +1319,9 @@ function buildForMaterial(
     /** MOOD Ф3.3: the facing fold per size, once every size of the family shows it */
     const facingOf = new Map<PieceCandidate, FoldChord[]>();
     const largest = p.cands[p.cands.length - 1].c;
+    const generatedFusingSource = p.cands.every(({ c }) => c.dxf?.generatedFusing === true);
+    const exactRulGrade = p.cands.every(({ c }) => c.dxf?.rulGraded);
+    const exactSourceGeometry = generatedFusingSource || exactRulGrade;
     const symmetric = isMirrorSymmetric(largest.outer);
 
     // allowance decision for this piece
@@ -2123,6 +2132,9 @@ function buildForMaterial(
       } else {
         cut = outer;
         if (drawnSeam) seam = drawnSeam;
+        // The generated sheet's layer 1 is already its final zero-allowance cut. Keep the paired
+        // seam layer on that same contour instead of inventing a 10 mm inset that can split a zone.
+        else if (generatedFusingSource) seam = outer;
         else {
           const r = derive(cut, -allowMm);
           seam = r.pts;
@@ -2502,9 +2514,10 @@ function buildForMaterial(
       }
       intendedHere = gs.intended;
     }
+    // Exact generated geometry is authoritative. A fusing zone is only part of its garment piece,
+    // so its area need not grow with the garment size; its individual topology still passed above.
     // operator grain given after a size already borrowed nothing: fine. Monotone growth (G8).
-    const exactRulGrade = p.cands.every(({ c }) => c.dxf?.rulGraded);
-    if (!p.ungraded && sizes.length > 1 && !exactRulGrade) {
+    if (!p.ungraded && sizes.length > 1 && !exactSourceGeometry) {
       // a plateau grows too: one pocket for every size, or one block per size group (Asheville,
       // Estoril, Verona: 0.03–0.27 % offset noise). A drop can also be the printed
       // grade. Verify the final cuts in sheet space before asking the operator.
@@ -2562,7 +2575,7 @@ function buildForMaterial(
           );
           continue;
         }
-        warnings.push(`${name.code}: area does not grow between its two sizes`);
+        warnings.push(`${name.code}: area does not strictly grow with size`);
       }
     }
     // ── pair / quantity
@@ -2779,9 +2792,25 @@ function buildForMaterial(
         { hand: s.pairHand, of: s.pairOf },
         isSizeToken,
       );
-      // In a RUL package the size is an explicit label, so a source identity such as PLCK_L cannot
-      // be mistaken for identity PLCK in size L. The manifest keeps that split authoritative.
-      if (why && !(exactRulGrade && /reads as a size of the run/.test(why)))
+      // An explicit per-block size label separates identity from size, so PLCK_L cannot be
+      // mistaken for identity PLCK in size L. RUL carries the same exact split.
+      const presegmentedIdentity = p.cands.every(
+        ({ c }) => c.dxf?.sizeSource === 'label' || c.dxf?.identitySource === 'label',
+      );
+      const cardPresegmentedIdentity = p.cands.every(({ c }) => {
+        const sourceIdentity = c.dxf?.identity?.trim().toUpperCase();
+        return !!sourceIdentity && cardIdentities.has(sourceIdentity);
+      });
+      if (
+        why &&
+        !(
+          (exactRulGrade ||
+            presegmentedIdentity ||
+            cardPresegmentedIdentity ||
+            cardIdentities.has(s.identity.trim().toUpperCase())) &&
+          /reads as a size of the run/.test(why)
+        )
+      )
         gram = `${s.identity}: ${why}`;
     }
     if (gram) {

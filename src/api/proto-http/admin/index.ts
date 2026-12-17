@@ -8574,6 +8574,8 @@ export type common_TechCardInsert = {
   // so a client that has never heard of strips loses nothing.
   cutStrips: common_TechCardCutStrip[] | undefined;
   cutStripsAware: boolean | undefined;
+  // Declares support for operation topstitch_lines on full-replace writes.
+  topstitchLinesAware: boolean | undefined;
 };
 
 // StyleNumberSource records how a tech card's style_number was set (PLM-rework Q1): GENERATED = the
@@ -8928,6 +8930,9 @@ export type common_TechCardBomItem = {
   // Absent = keep the stored value; explicit Decimal{value:""} clears it (the est_usage protocol).
   // Unset = no norm: the line is unpriced and blocks the run plan, never zero.
   consumptionPerUnit: googletype_Decimal | undefined;
+  // Thread millimetres used per sewn millimetre. Absent keeps; an explicit empty Decimal clears.
+  // Required for a complete norm when an operation measures topstitch lines against this BOM line.
+  threadPerMm: googletype_Decimal | undefined;
 };
 
 // TechCardBomSection groups a BOM line by material family (Sheet «Спецификация»).
@@ -9636,6 +9641,8 @@ export type common_TechCardOperation = {
   // The labels this step attaches or hangs, by TechCardGarmentLabel.line_key. Not an assembly input. A key
   // that names no label of the saved card is a field violation.
   labelKeys: string[] | undefined;
+  // Measured topstitch runs owned by this step. Written only with topstitch_lines_aware.
+  topstitchLines: common_TechCardTopstitchLine[] | undefined;
 };
 
 // TechCardGarmentZone says WHERE ON THE GARMENT a step works — and it is one of the two fields a
@@ -10095,6 +10102,77 @@ export type common_TechCardOperationBomQty = {
   qtyPerGarment: googletype_Decimal | undefined;
 };
 
+// A measured topstitch run owned by one operation.
+export type common_TechCardTopstitchLine = {
+  lineKey: string | undefined;
+  bomLineKey: string | undefined;
+  parts: common_TechCardSeamAnchor[] | undefined;
+  anchoredSize: string | undefined;
+  rows: number | undefined;
+  sizes: common_TechCardTopstitchLineSize[] | undefined;
+  measured: boolean | undefined;
+  stale: boolean | undefined;
+};
+
+// TechCardSeamAnchor is one run of one piece taking part in a seam side.
+export type common_TechCardSeamAnchor = {
+  // tech_card_piece.line_key — never a block name, never an id.
+  pieceLineKey: string | undefined;
+  // Five points along the run at s = 0, 1/4, 1/2, 3/4, 1 of its length, walk order (CCW).
+  samples: common_TechCardSeamSample[] | undefined;
+  // Share of the sewing-line perimeter covered by the run, (0, 1].
+  perimShare: number | undefined;
+  // Run length at the size it was anchored on, mm (> 0).
+  lenMm: number | undefined;
+  // Notch count on the run, ends excluded.
+  notches: number | undefined;
+  // Signed turn of the run, degrees (+ convex).
+  turnDeg: number | undefined;
+  // Sewn sub-range of the run as shares of its length from its start. range_from = range_to = 0 is
+  // the WHOLE run (protojson cannot carry «absent» for doubles; 0/0 is the whole run by rule).
+  rangeFrom: number | undefined;
+  rangeTo: number | undefined;
+  // Fast path + diagnostics, never trusted alone: the engine's edge id when anchored ('FP_L#2',
+  // 'BP#3+4') and the piece contour's signature then.
+  edgeHint: string | undefined;
+  contourSig: string | undefined;
+  // Hand placement of THIS anchor's piece on the host piece («Place by hand») when the target is an
+  // inner line or a free spot rather than an edge (edge_hint "i<k>" names inner line k). Absent =
+  // the client places the piece geometrically.
+  placement: common_TechCardSeamPlacement | undefined;
+  // Which way THIS anchor's piece lies against the other side's pieces in the step that sews the
+  // row (the owner's under/over switch). UNKNOWN = unset: the client's own rule, as before.
+  layer: common_TechCardSeamLayer | undefined;
+};
+
+// TechCardSeamSample is one point of an edge's shape, in the piece's own bbox-normalised frame
+// (u, v ∈ [0, 1]).
+export type common_TechCardSeamSample = {
+  u: number | undefined;
+  v: number | undefined;
+};
+
+// TechCardSeamPlacement is where a part piece sits on its host piece: millimetres in the host
+// piece's frame with the origin at the host bbox's min corner, then a rotation and a mirror of the
+// part piece.
+export type common_TechCardSeamPlacement = {
+  xMm: number | undefined;
+  yMm: number | undefined;
+  rotDeg: number | undefined;
+  flip: boolean | undefined;
+};
+
+// TechCardSeamLayer is an explicit stacking of a seam side's piece: under or over the other side.
+export type common_TechCardSeamLayer =
+  | "TECH_CARD_SEAM_LAYER_UNKNOWN"
+  | "TECH_CARD_SEAM_LAYER_UNDER"
+  | "TECH_CARD_SEAM_LAYER_OVER";
+// One size of a measured topstitch line.
+export type common_TechCardTopstitchLineSize = {
+  sizeId: number | undefined;
+  lineMm: googletype_Decimal | undefined;
+};
+
 // TechCardLabel is one label / tag spec (Sheet «Этикетки и упаковка»).
 // TechCardLabel is the garment's label/tag SPEC — one of the three historically-unconnected "label"
 // concepts (S21): (a) THIS spec, (b) the shipment label (common/shipment.proto — a shipping document,
@@ -10519,6 +10597,11 @@ export type common_TechCardPiece = {
   fusingGrain?: string;
   // Empty/NULL = cut; otherwise cut|fuse.
   fusingDarts?: string;
+  // Staleness key of the fusing markup. Absent = do not touch (an older client keeps the stored
+  // key); present empty = clear; present with both fields = replace. Half a key is rejected. The
+  // server clears it on its own when the piece stops being fused or loses its edges / zone. Reads
+  // return it only when one is stored. Not part of the CONSTRUCTION digest.
+  fusingBase: common_TechCardPieceFusingBase | undefined;
 };
 
 // TechCardPieceColorwayMaterial maps ONE cut-piece to its fabric (and optional fusing) for ONE
@@ -10551,8 +10634,18 @@ export type common_TechCardPieceFusingEdge = {
   edge: number | undefined;
   startMm: googletype_Decimal | undefined;
   endMm: googletype_Decimal | undefined;
+  startMode: common_TechCardPieceFusingEndMode | undefined;
+  endMode: common_TechCardPieceFusingEndMode | undefined;
 };
 
+// How one end of a strip-fusing edge is carried from the base size to the other sizes. The trim
+// itself always stays in start_mm / end_mm as base-size millimetres; the mode only tells the size
+// carry-over what to hold constant.
+export type common_TechCardPieceFusingEndMode =
+  | "TECH_CARD_PIECE_FUSING_END_MODE_UNKNOWN"
+  | "TECH_CARD_PIECE_FUSING_END_MODE_MM"
+  | "TECH_CARD_PIECE_FUSING_END_MODE_NOTCH"
+  | "TECH_CARD_PIECE_FUSING_END_MODE_SHARE";
 // Geometry for ZONE fusing: a rectangle or freeform spline drawn on the garment piece, or a
 // dedicated DXF piece supplied by the pattern maker. An empty message deliberately clears it.
 export type common_TechCardPieceFusingZone = {
@@ -10579,12 +10672,37 @@ export type common_TechCardPieceFusingRect = {
 // Closed spline through piece-local points in millimetres. corner keeps that point sharp.
 export type common_TechCardPieceFusingSpline = {
   points: common_TechCardPieceFusingSplinePoint[] | undefined;
+  gradeMode: common_TechCardPieceFusingGradeMode | undefined;
+  // Required with FOLLOW_LINE and rejected with any other mode.
+  anchor: common_TechCardPieceFusingAnchor | undefined;
 };
 
 export type common_TechCardPieceFusingSplinePoint = {
   x: googletype_Decimal | undefined;
   y: googletype_Decimal | undefined;
   corner: boolean | undefined;
+};
+
+// How one fusing ring is carried from the base size to the other sizes.
+export type common_TechCardPieceFusingGradeMode =
+  | "TECH_CARD_PIECE_FUSING_GRADE_MODE_UNKNOWN"
+  | "TECH_CARD_PIECE_FUSING_GRADE_MODE_FIXED"
+  | "TECH_CARD_PIECE_FUSING_GRADE_MODE_FOLLOW_LINE"
+  | "TECH_CARD_PIECE_FUSING_GRADE_MODE_GROW";
+// Piece-local point in base-size millimetres that picks the internal line a ring follows.
+export type common_TechCardPieceFusingAnchor = {
+  x: googletype_Decimal | undefined;
+  y: googletype_Decimal | undefined;
+};
+
+// The base the piece's fusing markup (fusing_edges / fusing_zone) was drawn against: the base size
+// and a signature of that size's piece contour. A client compares it with the current pattern file
+// to tell whether the markup still fits after the pattern was replaced. The server stores it as an
+// opaque pair and never computes or compares the signature itself.
+// Both fields are set together, or both are empty (= clear).
+export type common_TechCardPieceFusingBase = {
+  baseSizeId: number | undefined;
+  contourSignature: string | undefined;
 };
 
 // TechCardPurpose is the numeric enum form of a style's purpose (R6). Replaces the free-text
@@ -10738,6 +10856,43 @@ export type common_TechCardGarmentLabel = {
   // flat | half | ends | mitre | loop; "" = not set. THE fold. `folding` (4) is a legacy free note kept for
   // display only: migration 0454 moved every unambiguous text into this field and cleared it.
   fold: string | undefined;
+  // Fold lines: CSV of positions in mm along the label's height from its top edge, ascending, no spaces,
+  // e.g. "12,88" or "50". The server normalises on write: drops what is not a number or lies outside
+  // 0 < mm < height_mm (mm > 0 when the height is unset), rounds to 0.1 mm, dedupes, sorts, keeps 8.
+  // Bad items are dropped, never a save failure. PRESENCE BIT: absent means an older client, whose save
+  // keeps the stored lines; "" = no lines (the client derives them from fold as before).
+  foldLinesMm?: string;
+  // Stitch lines: CSV of positions in mm along the label's height from its top edge, ascending, no spaces.
+  // 0 = the top edge, height_mm = the bottom edge (both allowed: that edge is sewn). The server normalises
+  // on write like fold_lines_mm, but the range is 0 <= mm <= height_mm (mm >= 0 when the height is unset).
+  // PRESENCE BIT: absent = keep the stored lines; "" = none.
+  stitchLinesMm?: string;
+  // Which way the label is sewn and folded. "" = along the height (legacy): fold_lines_mm and stitch_lines_mm
+  // are mm from the TOP edge, and the top edge is the one sewn into the seam. "width" = along the width: the
+  // same lists are mm from the LEFT edge, and the left edge is sewn; the range checks use width_mm then.
+  // Anything else is stored as "". PRESENCE BIT: absent = keep the stored value.
+  foldAxis?: string;
+  // Pages of a booklet label (a composition label folded into a little book), 1..12; 0 or less = 1.
+  // PRESENCE BIT: absent = keep the stored value.
+  pages?: number;
+  // Label on a fabric piece (attachment on_fabric_piece): the label is sewn onto a small spare piece of
+  // fabric whose top edge goes into the seam. All in mm. PRESENCE BITS: each absent field keeps the stored
+  // value. The server refuses a negative size. When piece_width_mm > 0 and piece_height_mm > 0 the label
+  // (width_mm x height_mm at label_x_mm, label_y_mm from the piece's top-left) must lie inside the piece
+  // and start at or below piece_seam_mm, else InvalidArgument.
+  pieceBomItemId?: number;
+  pieceWidthMm?: googletype_Decimal;
+  pieceHeightMm?: googletype_Decimal;
+  pieceSeamMm?: googletype_Decimal;
+  labelXMm?: googletype_Decimal;
+  labelYMm?: googletype_Decimal;
+  // How the label is sewn onto the piece: 4_sides | top_edge; anything else is stored as "".
+  // It is also the presence bit of `prints`: a client that knows this block always sends it, and its
+  // prints list replaces the stored one (empty = none). Absent = an older client, whose save keeps the
+  // stored prints.
+  labelOnPiece?: string;
+  // Printed artworks on the label, in display order. Replace-all on save when label_on_piece is sent.
+  prints: common_TechCardGarmentLabelPrint[] | undefined;
 };
 
 // TechCardGarmentLabelFile is one artwork file of a garment label, printed as a QR on the tech pack.
@@ -10749,6 +10904,21 @@ export type common_TechCardGarmentLabelFile = {
   // OUTPUT-ONLY: the public link of the library file, filled when the card is read for a response.
   // Empty when the file has no live link (revoked, expired, access changed): no QR may be printed.
   publicUrl: string | undefined;
+};
+
+// TechCardGarmentLabelPrint is one printed artwork on a garment label, placed in mm from the label's
+// top-left, unfolded. The rectangle must lie inside the label (x_mm + width_mm <= label width_mm,
+// y_mm + height_mm <= label height_mm), so the label's size must be set.
+export type common_TechCardGarmentLabelPrint = {
+  id: number | undefined;
+  name: string | undefined;
+  libraryFileId: number | undefined;
+  method: string | undefined;
+  colour: string | undefined;
+  widthMm: googletype_Decimal | undefined;
+  heightMm: googletype_Decimal | undefined;
+  xMm: googletype_Decimal | undefined;
+  yMm: googletype_Decimal | undefined;
 };
 
 // TechCardPackagingItem is one packaging item (labels rework, 0386): the label card with two words
@@ -11676,59 +11846,6 @@ export type common_TechCardSeamSide = {
   parts: common_TechCardSeamAnchor[] | undefined;
 };
 
-// TechCardSeamAnchor is one run of one piece taking part in a seam side.
-export type common_TechCardSeamAnchor = {
-  // tech_card_piece.line_key — never a block name, never an id.
-  pieceLineKey: string | undefined;
-  // Five points along the run at s = 0, 1/4, 1/2, 3/4, 1 of its length, walk order (CCW).
-  samples: common_TechCardSeamSample[] | undefined;
-  // Share of the sewing-line perimeter covered by the run, (0, 1].
-  perimShare: number | undefined;
-  // Run length at the size it was anchored on, mm (> 0).
-  lenMm: number | undefined;
-  // Notch count on the run, ends excluded.
-  notches: number | undefined;
-  // Signed turn of the run, degrees (+ convex).
-  turnDeg: number | undefined;
-  // Sewn sub-range of the run as shares of its length from its start. range_from = range_to = 0 is
-  // the WHOLE run (protojson cannot carry «absent» for doubles; 0/0 is the whole run by rule).
-  rangeFrom: number | undefined;
-  rangeTo: number | undefined;
-  // Fast path + diagnostics, never trusted alone: the engine's edge id when anchored ('FP_L#2',
-  // 'BP#3+4') and the piece contour's signature then.
-  edgeHint: string | undefined;
-  contourSig: string | undefined;
-  // Hand placement of THIS anchor's piece on the host piece («Place by hand») when the target is an
-  // inner line or a free spot rather than an edge (edge_hint "i<k>" names inner line k). Absent =
-  // the client places the piece geometrically.
-  placement: common_TechCardSeamPlacement | undefined;
-  // Which way THIS anchor's piece lies against the other side's pieces in the step that sews the
-  // row (the owner's under/over switch). UNKNOWN = unset: the client's own rule, as before.
-  layer: common_TechCardSeamLayer | undefined;
-};
-
-// TechCardSeamSample is one point of an edge's shape, in the piece's own bbox-normalised frame
-// (u, v ∈ [0, 1]).
-export type common_TechCardSeamSample = {
-  u: number | undefined;
-  v: number | undefined;
-};
-
-// TechCardSeamPlacement is where a part piece sits on its host piece: millimetres in the host
-// piece's frame with the origin at the host bbox's min corner, then a rotation and a mirror of the
-// part piece.
-export type common_TechCardSeamPlacement = {
-  xMm: number | undefined;
-  yMm: number | undefined;
-  rotDeg: number | undefined;
-  flip: boolean | undefined;
-};
-
-// TechCardSeamLayer is an explicit stacking of a seam side's piece: under or over the other side.
-export type common_TechCardSeamLayer =
-  | "TECH_CARD_SEAM_LAYER_UNKNOWN"
-  | "TECH_CARD_SEAM_LAYER_UNDER"
-  | "TECH_CARD_SEAM_LAYER_OVER";
 // TechCardPieceFold is one stored fold line, keyed by a client-minted ULID.
 export type common_TechCardPieceFold = {
   // ULID (26 chars), client-minted, the row's identity across saves.
@@ -11791,15 +11908,15 @@ export type common_TechCardPieceFoldSource =
   | "TECH_CARD_PIECE_FOLD_SOURCE_OWNER"
   // A suggestion (a fold mark parallel to an edge) the owner accepted unchanged.
   | "TECH_CARD_PIECE_FOLD_SOURCE_ACCEPTED_HINT";
-// The norm of one strip line in metres per garment: the sum over its strips of cut * qty / 1000,
-// wastage not included. consumption_source cut_length on the recipe row carries the same numbers.
+// One derived BOM-line norm in metres per garment: cut strips plus measured topstitch runs.
+// Wastage is not included. consumption_source cut_length carries the same numbers.
 export type common_TechCardCutStripNorm = {
   bomLineKey: string | undefined;
-  // Set when every strip of the line is one_length: one norm for all sizes.
+  // Set only when all contributors have one size-independent norm.
   norm: googletype_Decimal | undefined;
-  // Otherwise one row per size whose length is known on every strip of the line.
+  // Otherwise one row per size whose length is known on every contributor.
   sizeNorms: common_TechCardBomSizeConsumption[] | undefined;
-  // False when a size has no known length, or the line is not bought in metres. Unknown is not zero.
+  // False when a size or factor is unknown, or the line is not bought in metres. Unknown is not zero.
   complete: boolean | undefined;
 };
 
@@ -11816,6 +11933,9 @@ export type UpdateTechCardRequest = {
 };
 
 export type UpdateTechCardResponse = {
+  // The card's lock_version after this save: expected_lock_version + 1 (the save bumps it exactly
+  // once). The client sends it as its next expected_lock_version without re-reading the card.
+  lockVersion: number | undefined;
 };
 
 export type ListTechCardSnapshotsRequest = {
@@ -12386,7 +12506,8 @@ export type TechCardReadinessRequirement = {
 export type TechCardReadinessAdvice = {
   // key — стабильное машинное имя, по которому клиент ветвится:
   // spare_kit_missing | spare_kit_empty | assembly_component_not_in_bom | countable_slot_unused |
-  // countable_slot_sized | countable_spare_without_quantity
+  // countable_slot_sized | countable_spare_without_quantity | countable_slot_steps_mismatch |
+  // countable_colorway_steps_mismatch
   // Список обязан совпадать с константами Advice* в internal/dto/techcard_advisories.go: клиент
   // ветвится по нему, а ключ, до перечисления не доехавший, выглядит как «замечание не поднялось».
   // Совпадение проверяется тестом TestAdviceKeysAreAllListedInTheProtoContract — перечисление здесь
@@ -14621,6 +14742,47 @@ export type DeleteTechCardSeamsResponse = {
   deleted: number | undefined;
 };
 
+// SeamLink names one step → seam link by the step's operation_number on the card.
+export type SeamLink = {
+  operationNumber: number | undefined;
+  seamKey: string | undefined;
+};
+
+// OperationSeamKeys is one step's linked seam keys, in the step's order.
+export type OperationSeamKeys = {
+  operationNumber: number | undefined;
+  seamKeys: string[] | undefined;
+};
+
+// SeamKeyMap reports the key a sent upsert row was stored under (stored differs from sent when the
+// row went onto a row of the same pair and ranges: a stored row, or an earlier row of this request).
+export type SeamKeyMap = {
+  sent: string | undefined;
+  stored: string | undefined;
+};
+
+export type ChangeTechCardSeamsRequest = {
+  techCardId: number | undefined;
+  // Required: the card's lock_version the client last read.
+  expectedLockVersion?: number;
+  // Rows to insert or replace whole, by seam_key. Output-only fields (stale, *_by, *_at) are ignored.
+  upsert: common_TechCardSeam[] | undefined;
+  // Rows to delete by seam_key; also unlinked from every step. Unknown keys are not an error.
+  delete: string[] | undefined;
+  // Links to append; keys may name rows of this request's upsert by their sent key.
+  link: SeamLink[] | undefined;
+  // Links to remove; keys may name rows of this request's upsert by their sent key.
+  detach: SeamLink[] | undefined;
+};
+
+export type ChangeTechCardSeamsResponse = {
+  seams: common_TechCardSeam[] | undefined;
+  links: OperationSeamKeys[] | undefined;
+  lockVersion: number | undefined;
+  keyMap: SeamKeyMap[] | undefined;
+  deletedKeys: string[] | undefined;
+};
+
 export type UpsertTechCardPieceFoldsRequest = {
   techCardId: number | undefined;
   // Rows to insert or replace whole, by fold_key. Output-only fields (stale, *_by, *_at) are ignored.
@@ -14639,6 +14801,20 @@ export type DeleteTechCardPieceFoldsRequest = {
 
 export type DeleteTechCardPieceFoldsResponse = {
   folds: common_TechCardPieceFold[] | undefined;
+  deleted: number | undefined;
+};
+
+export type ReplaceTechCardPieceFoldsRequest = {
+  techCardId: number | undefined;
+  // Keys to delete first; unknown keys are not an error. May be empty.
+  deleteFoldKeys: string[] | undefined;
+  // Rows to insert or replace whole, by fold_key, after the deletes. May be empty.
+  folds: common_TechCardPieceFold[] | undefined;
+};
+
+export type ReplaceTechCardPieceFoldsResponse = {
+  folds: common_TechCardPieceFold[] | undefined;
+  written: number | undefined;
   deleted: number | undefined;
 };
 
@@ -21305,6 +21481,22 @@ export interface AdminService {
   // or a decision the technologist takes back). Unknown keys are not an error. Same lock, same
   // released-card refusal, same echo of the full list as UpsertTechCardSeams.
   DeleteTechCardSeams(request: DeleteTechCardSeamsRequest): Promise<DeleteTechCardSeamsResponse>;
+  // ChangeTechCardSeams applies one seam gesture atomically: upsert rows, link them to steps, detach
+  // them from steps and delete rows, all in ONE transaction under the card's lock_version.
+  // expected_lock_version is REQUIRED (absent = InvalidArgument); a different stored version refuses
+  // with FailedPrecondition `lock_version_moved` and nothing written. A request that changed anything
+  // bumps lock_version exactly once, and the response carries the new version.
+  // Order: upsert (one pair and ranges, one row: a new key whose pair and ranges match a row of the
+  // card — a stored row by what it holds after this upsert — or an earlier row of this request goes
+  // onto that row's key; rows landing on one key are written once, key_map reports every sent key and
+  // links of a sent key follow its row) → link (appended to the step) → detach (a row is deleted only
+  // when THIS call removed a link and no step links it any more; an absent link is a no-op) → delete
+  // (unconditional, also unlinks). The caps — 400 rows per card, 64 links per step — hold on the state
+  // after the whole change: a replace at the cap lands, a change that ends over a cap and grew it is
+  // refused whole (upsert / link[i] too_many). Contradictions — the same (step, key) in link and
+  // detach, a key in link or upsert and in delete, a step number unknown or not unique on the card —
+  // refuse the whole request. A released card refuses (the frozen wording). wr(tech_cards).
+  ChangeTechCardSeams(request: ChangeTechCardSeamsRequest): Promise<ChangeTechCardSeamsResponse>;
   // UpsertTechCardPieceFolds stores fold lines on the card's pieces (placket, cuff, hem turn-up) —
   // construction data the paper doll folds before the solve.
   // KEYED AND PARTIAL, as UpsertTechCardSeams: a row per fold_key is inserted or replaced whole; rows
@@ -21315,6 +21507,13 @@ export interface AdminService {
   // DeleteTechCardPieceFolds removes fold lines by fold_key. Unknown keys are not an error. Same
   // lock, same released-card refusal, same echo of the full list as UpsertTechCardPieceFolds.
   DeleteTechCardPieceFolds(request: DeleteTechCardPieceFoldsRequest): Promise<DeleteTechCardPieceFoldsResponse>;
+  // ReplaceTechCardPieceFolds deletes and upserts fold rows of one card in ONE transaction: the
+  // deletes first (their keys leave the steps, as DeleteTechCardPieceFolds), then the keyed upsert,
+  // then the checks over the result (seq unique per piece, ≤ 16 per piece, ≤ 200 per card, step
+  // order). Any refusal leaves the card as it was. A key may not be in both lists; both empty is
+  // refused. NO lock_version: it never addresses steps by number, it only takes deleted keys off
+  // them. Same lock, released-card refusal and full-list echo as UpsertTechCardPieceFolds.
+  ReplaceTechCardPieceFolds(request: ReplaceTechCardPieceFoldsRequest): Promise<ReplaceTechCardPieceFoldsResponse>;
   // AddTechCardSeamDecisions appends what the technologist did with the seam guesses — accept,
   // own pick, skip, refuse — one immutable row each, ≤ 50 per call. A log beside the seams: it never
   // touches tech_card_seam, never moves lock_version, enters no digest, and works on a released card
@@ -28245,6 +28444,23 @@ export function createAdminServiceClient(
         method: "DeleteTechCardSeams",
       }) as Promise<DeleteTechCardSeamsResponse>;
     },
+    ChangeTechCardSeams(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/tech-card/seams/change`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ChangeTechCardSeams",
+      }) as Promise<ChangeTechCardSeamsResponse>;
+    },
     UpsertTechCardPieceFolds(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.techCardId) {
         throw new Error("missing required field request.tech_card_id");
@@ -28284,6 +28500,26 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "DeleteTechCardPieceFolds",
       }) as Promise<DeleteTechCardPieceFoldsResponse>;
+    },
+    ReplaceTechCardPieceFolds(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.techCardId) {
+        throw new Error("missing required field request.tech_card_id");
+      }
+      const path = `api/admin/tech-card/${request.techCardId}/piece-folds:replace`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ReplaceTechCardPieceFolds",
+      }) as Promise<ReplaceTechCardPieceFoldsResponse>;
     },
     AddTechCardSeamDecisions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.techCardId) {

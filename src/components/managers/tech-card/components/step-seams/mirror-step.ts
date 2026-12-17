@@ -1,6 +1,7 @@
 import { edgeIdsOf } from 'lib/assembly-skeleton/geometry';
-import type { EdgeId, PieceGeom } from 'lib/assembly-skeleton/types';
+import type { EdgeId, PieceGeom, Pt2 } from 'lib/assembly-skeleton/types';
 import { FOLDS, type StoredFold } from 'lib/folds';
+import { fromUV } from 'lib/folds/geom';
 import {
   anchorOfRunId,
   edgeMapOf,
@@ -16,11 +17,27 @@ import {
   type StoredRow,
   type StoredSeam,
 } from 'lib/seams';
-import { contourSig, frameOf, inFrame, reverses, rmsFit, runsOfPiece } from 'lib/seams/frame';
+import {
+  contourSig,
+  frameOf,
+  inFrame,
+  reverses,
+  rmsFit,
+  runsOfPiece,
+  sampleAt,
+  toUV,
+} from 'lib/seams/frame';
 
 import { decodeHandPlace, encodeHandPlace, isHandSeamKind } from './step-hand';
 import { mirrorPlacement } from './step-pose';
-import { inputGroups, stepInputPieces, type FormOpLike } from './step-seams-model';
+import {
+  inputGroups,
+  isClosedInner,
+  polylineLenMm,
+  SAME_MM,
+  stepInputPieces,
+  type FormOpLike,
+} from './step-seams-model';
 
 export type MirrorStepKind = 'no-twin' | 'edge-mismatch' | 'same' | 'create' | 'replace';
 
@@ -41,6 +58,7 @@ export type MirrorStepPlanInput = {
   poses: readonly StoredPose[];
   folds?: readonly StoredFold[];
   geoms: ReadonlyMap<string, PieceGeom>;
+  innerLines?: ReadonlyMap<string, readonly (readonly Pt2[])[]>;
   grainDeg?: ReadonlyMap<string, number>;
 };
 
@@ -50,6 +68,12 @@ type TwinCandidate = {
   index: number;
   links: Map<string, TwinLink>;
   ambiguous: boolean;
+};
+
+type StepShape = {
+  work: string;
+  groups: string[][];
+  pieces: string[];
 };
 
 const EMPTY_PLAN = (kind: 'no-twin' | 'edge-mismatch', sourceOp?: FormOpLike): MirrorStepPlan => ({
@@ -128,6 +152,65 @@ const mappingsOf = (
   return out;
 };
 
+const samePieces = (left: readonly string[], right: readonly string[]) =>
+  left.length === right.length && left.every((piece) => right.includes(piece));
+
+const sameGroups = (left: readonly string[][], right: readonly string[][]) => {
+  if (left.length !== right.length) return false;
+  const used = new Set<number>();
+  return left.every((group) => {
+    const match = right.findIndex(
+      (candidate, index) => !used.has(index) && samePieces(group, candidate),
+    );
+    if (match < 0) return false;
+    used.add(match);
+    return true;
+  });
+};
+
+const stepShapeOf = (
+  cardOps: readonly FormOpLike[],
+  index: number,
+  pieceKeys: ReadonlySet<string>,
+): StepShape => ({
+  work: cardOps[index]?.work ?? '',
+  groups: inputGroups(cardOps, index, pieceKeys).map((group) => [...new Set(group.pieces)]),
+  pieces: stepInputPieces(cardOps, index, pieceKeys),
+});
+
+const mappingKeepsGroups = (
+  source: StepShape,
+  target: StepShape,
+  mapping: ReadonlyMap<string, TwinLink>,
+) => {
+  const groups = source.groups.map((group) =>
+    group.flatMap((piece) => mapping.get(piece)?.key ?? []),
+  );
+  return (
+    groups.every((group, index) => group.length === source.groups[index].length) &&
+    sameGroups(groups, target.groups)
+  );
+};
+
+/** Preserve the historical earlier-only result for a step whose own pieces mirror among themselves. */
+const symmetricTwinCandidateOf = (
+  targetIndex: number,
+  cardOps: readonly FormOpLike[],
+  geoms: ReadonlyMap<string, PieceGeom>,
+  liveKeys: ReadonlySet<string>,
+  pieceKeys: ReadonlySet<string>,
+  targetPieces: readonly string[],
+): TwinCandidate | null => {
+  for (let index = targetIndex - 1; index >= 0; index--) {
+    const op = cardOps[index];
+    if (!opFactKeys(op).some((key) => liveKeys.has(key))) continue;
+    const mappings = mappingsOf(stepInputPieces(cardOps, index, pieceKeys), targetPieces, geoms);
+    if (!mappings.length) continue;
+    return { op, index, links: mappings[0], ambiguous: mappings.length > 1 };
+  }
+  return null;
+};
+
 const twinCandidateOf = (
   targetIndex: number,
   cardOps: readonly FormOpLike[],
@@ -135,21 +218,41 @@ const twinCandidateOf = (
   liveKeys: ReadonlySet<string>,
 ): TwinCandidate | null => {
   const pieceKeys = new Set(geoms.keys());
-  const targetPieces = stepInputPieces(cardOps, targetIndex, pieceKeys);
-  for (let index = targetIndex - 1; index >= 0; index--) {
-    const op = cardOps[index];
-    if (!opFactKeys(op).some((key) => liveKeys.has(key))) continue;
-    const pieces = stepInputPieces(cardOps, index, pieceKeys);
-    const mappings = mappingsOf(pieces, targetPieces, geoms);
-    if (!mappings.length) continue;
-    return {
-      op,
-      index,
-      links: mappings[0],
-      ambiguous: mappings.length > 1,
-    };
-  }
-  return null;
+  const target = stepShapeOf(cardOps, targetIndex, pieceKeys);
+  if (mappingsOf(target.pieces, target.pieces, geoms).length)
+    return symmetricTwinCandidateOf(
+      targetIndex,
+      cardOps,
+      geoms,
+      liveKeys,
+      pieceKeys,
+      target.pieces,
+    );
+
+  const shapes = cardOps.map((_, index) => stepShapeOf(cardOps, index, pieceKeys));
+  const targets = shapes.flatMap((shape, index) =>
+    shape.work === target.work &&
+    samePieces(shape.pieces, target.pieces) &&
+    sameGroups(shape.groups, target.groups)
+      ? [{ index, shape }]
+      : [],
+  );
+  const twins = shapes.flatMap((shape, index) => {
+    if (shape.work !== target.work) return [];
+    const mappings = mappingsOf(shape.pieces, target.pieces, geoms);
+    const compatible = mappings.filter((mapping) => mappingKeepsGroups(shape, target, mapping));
+    return compatible.length ? [{ index, mappings, compatible }] : [];
+  });
+  if (targets.length !== twins.length) return null;
+  const rank = targets.findIndex((candidate) => candidate.index === targetIndex);
+  const twin = rank >= 0 ? twins[rank] : undefined;
+  if (!twin || !opFactKeys(cardOps[twin.index]).some((key) => liveKeys.has(key))) return null;
+  return {
+    op: cardOps[twin.index],
+    index: twin.index,
+    links: twin.compatible[0],
+    ambiguous: twin.mappings.length > 1,
+  };
 };
 
 const edgeMapFor = (
@@ -173,6 +276,7 @@ const edgeMapFor = (
       );
 
 const rounded = (value: number) => Math.round(value * 1000) / 1000;
+const roundedRange = (value: number) => Math.round(value * 10000) / 10000;
 
 const innerAnchorOnTwin = (
   anchor: EdgeAnchor,
@@ -186,6 +290,179 @@ const innerAnchorOnTwin = (
   contourSig: contourSig(target, frameOf(target, grainDeg?.get(target.pieceKey) ?? 0)),
 });
 
+const projectedShare = (line: readonly Pt2[], point: Pt2): number => {
+  let best = 0;
+  let bestGap = Infinity;
+  let walked = 0;
+  let total = 0;
+  const lengths = line.slice(1).map((next, index) => {
+    const length = Math.hypot(next[0] - line[index][0], next[1] - line[index][1]);
+    total += length;
+    return length;
+  });
+  lengths.forEach((length, index) => {
+    const a = line[index];
+    const b = line[index + 1];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const share = length
+      ? Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / length ** 2))
+      : 0;
+    const gap = Math.hypot(point[0] - a[0] - dx * share, point[1] - a[1] - dy * share);
+    if (gap < bestGap) {
+      best = walked + share * length;
+      bestGap = gap;
+    }
+    walked += length;
+  });
+  return total > 0 ? best / total : 0;
+};
+
+const TWIN_INNER_MM = 3;
+const TWIN_INNER_SAMPLES = 16;
+
+const gapToLine = (line: readonly Pt2[], point: Pt2): number => {
+  let best = Infinity;
+  for (let index = 0; index < line.length - 1; index++) {
+    const a = line[index];
+    const b = line[index + 1];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const length2 = dx * dx + dy * dy;
+    const share = length2
+      ? Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / length2))
+      : 0;
+    best = Math.min(best, Math.hypot(point[0] - a[0] - dx * share, point[1] - a[1] - dy * share));
+  }
+  return best;
+};
+
+/** The twin's inner line the mirrored source line `index` lies on: the same index when it fits,
+ *  else the one other line that does; -1 when none or several fit. */
+const twinInnerIndex = (
+  index: number,
+  source: PieceGeom,
+  target: PieceGeom,
+  edgeMap: EdgeMap,
+  grainDeg: ReadonlyMap<string, number> | undefined,
+  innerLines: ReadonlyMap<string, readonly (readonly Pt2[])[]>,
+): number => {
+  const sourceLine = index >= 0 ? innerLines.get(source.pieceKey)?.[index] : undefined;
+  const targetLines = innerLines.get(target.pieceKey) ?? [];
+  if (!sourceLine || sourceLine.length < 2) return -1;
+  const sourceFrame = frameOf(source, grainDeg?.get(source.pieceKey) ?? 0);
+  const targetFrame = frameOf(target, grainDeg?.get(target.pieceKey) ?? 0);
+  const shares = Array.from({ length: TWIN_INNER_SAMPLES + 1 }, (_, i) => i / TWIN_INNER_SAMPLES);
+  const mapped = sampleAt(sourceLine, shares).map((point) =>
+    fromUV(targetFrame, inFrame([toUV(sourceFrame, point)], edgeMap.frame)[0]),
+  );
+  const sourceLength = polylineLenMm(sourceLine);
+  const fits = (line: readonly Pt2[] | undefined) =>
+    !!line &&
+    line.length >= 2 &&
+    Math.abs(polylineLenMm(line) - sourceLength) <= TWIN_INNER_MM &&
+    mapped.every((point) => gapToLine(line, point) <= TWIN_INNER_MM);
+  if (fits(targetLines[index])) return index;
+  const others = targetLines.flatMap((line, at) => (at !== index && fits(line) ? [at] : []));
+  return others.length === 1 ? others[0] : -1;
+};
+
+const innerAnchorsOnTwin = (
+  anchors: readonly EdgeAnchor[],
+  source: PieceGeom,
+  target: PieceGeom,
+  edgeMap: EdgeMap,
+  grainDeg: ReadonlyMap<string, number> | undefined,
+  innerLines: ReadonlyMap<string, readonly (readonly Pt2[])[]> | undefined,
+): EdgeAnchor[] | null => {
+  const whole = anchors.find((anchor) => anchor.range[0] <= 0 && anchor.range[1] >= 1);
+  const anchor = whole ?? anchors[0];
+  if (!anchor) return null;
+  const match = /^i(\d+)$/.exec(anchor.edgeHint);
+  const index = match ? Number(match[1]) : -1;
+  // The twin's inner lines need not come in the source's order: the contour to land on is the one
+  // the mirrored source line lies on, never just the same index on the twin.
+  const twinIndex = innerLines
+    ? twinInnerIndex(index, source, target, edgeMap, grainDeg, innerLines)
+    : index;
+  if (twinIndex < 0) return null;
+  const base = {
+    ...innerAnchorOnTwin(anchor, target, edgeMap, grainDeg),
+    edgeHint: `i${twinIndex}`,
+  };
+  if (whole) return [base];
+  const sourceLine = innerLines?.get(source.pieceKey)?.[index];
+  const targetLine = innerLines?.get(target.pieceKey)?.[twinIndex];
+  if (!sourceLine || !targetLine) return null;
+  const open = !isClosedInner(sourceLine) && !isClosedInner(targetLine);
+  if (!open && (!isClosedInner(sourceLine) || !isClosedInner(targetLine))) return null;
+  const sourceLength = polylineLenMm(sourceLine);
+  const targetLength = polylineLenMm(targetLine);
+  if (!(sourceLength > 0) || !(targetLength > 0)) return null;
+  const tolerance = SAME_MM / sourceLength;
+  const merged: [number, number][] = [];
+  for (const range of anchors
+    .map((item) => [Math.max(0, item.range[0]), Math.min(1, item.range[1])] as [number, number])
+    .filter(([from, to]) => to > from)
+    .sort((left, right) => left[0] - right[0])) {
+    const last = merged.at(-1);
+    if (last && range[0] <= last[1] + tolerance) last[1] = Math.max(last[1], range[1]);
+    else merged.push([...range]);
+  }
+  if (!merged.length) return [];
+  if (open) {
+    // An open line has no wrap: each stretch lands where its two ends land on the twin's line.
+    const fromFrame = frameOf(source, grainDeg?.get(source.pieceKey) ?? 0);
+    const toFrame = frameOf(target, grainDeg?.get(target.pieceKey) ?? 0);
+    const onTwin = (share: number) => {
+      const mapped = inFrame([toUV(fromFrame, sampleAt(sourceLine, [share])[0])], edgeMap.frame)[0];
+      return projectedShare(targetLine, fromUV(toFrame, mapped));
+    };
+    return merged.flatMap(([from, to]) => {
+      const [a, b] = [onTwin(from), onTwin(to)];
+      const range: [number, number] = [roundedRange(Math.min(a, b)), roundedRange(Math.max(a, b))];
+      return (range[1] - range[0]) * targetLength > SAME_MM ? [{ ...base, range }] : [];
+    });
+  }
+  let gapAfter = merged.length - 1;
+  let largestGap = merged[0][0] + 1 - merged[merged.length - 1][1];
+  for (let index = 0; index < merged.length - 1; index++) {
+    const gap = merged[index + 1][0] - merged[index][1];
+    if (gap > largestGap) {
+      largestGap = gap;
+      gapAfter = index;
+    }
+  }
+  const startsAfter = (gapAfter + 1) % merged.length;
+  const sourceFrom = merged[startsAfter][0];
+  const sourceTo = merged[gapAfter][1] + (startsAfter ? 1 : 0);
+  if ((sourceTo - sourceFrom) * sourceLength <= SAME_MM) return [];
+  const sourceFrame = frameOf(source, grainDeg?.get(source.pieceKey) ?? 0);
+  const targetFrame = frameOf(target, grainDeg?.get(target.pieceKey) ?? 0);
+  const wrapShare = (share: number) => ((share % 1) + 1) % 1;
+  const shares = [sourceFrom, (sourceFrom + sourceTo) / 2, sourceTo].map(wrapShare);
+  const projected = shares.map((share) => {
+    const point = sampleAt(sourceLine, [share])[0];
+    const mapped = inFrame([toUV(sourceFrame, point)], edgeMap.frame)[0];
+    return projectedShare(targetLine, fromUV(targetFrame, mapped));
+  });
+  const from = Math.min(projected[0], projected[2]);
+  const to = Math.max(projected[0], projected[2]);
+  const ranges: [number, number][] =
+    projected[1] >= from && projected[1] <= to
+      ? [[from, to]]
+      : [
+          [to, 1],
+          [0, from],
+        ];
+  return ranges
+    .filter(([start, end]) => (end - start) * targetLength > SAME_MM)
+    .flatMap(([start, end]) => {
+      const range: [number, number] = [roundedRange(start), roundedRange(end)];
+      return range[1] > range[0] ? [{ ...base, range }] : [];
+    });
+};
+
 const runOnTwin = (anchor: EdgeAnchor, target: PieceGeom, edgeMap: EdgeMap): EdgeId | null => {
   const mapped = edgeIdsOf(anchor.edgeHint).map((edge) => edgeMap.map.get(edge));
   if (mapped.some((edge) => !edge)) return null;
@@ -196,24 +473,27 @@ const runOnTwin = (anchor: EdgeAnchor, target: PieceGeom, edgeMap: EdgeMap): Edg
   return matches.length === 1 ? matches[0].id : null;
 };
 
-type MappedAnchor = { anchor: EdgeAnchor; link: TwinLink };
+type MappedAnchor = { anchor: EdgeAnchor; link: TwinLink; placed: boolean };
 
 const mapAnchor = (
-  sourceAnchor: EdgeAnchor,
+  sourceAnchors: readonly EdgeAnchor[],
   kind: StoredSeam['kind'],
   links: ReadonlyMap<string, TwinLink>,
   geoms: ReadonlyMap<string, PieceGeom>,
   grainDeg: ReadonlyMap<string, number> | undefined,
-): MappedAnchor | null => {
+  innerLines: ReadonlyMap<string, readonly (readonly Pt2[])[]> | undefined,
+): MappedAnchor[] | null => {
+  const sourceAnchor = sourceAnchors[0];
+  if (!sourceAnchor) return null;
   const link = links.get(sourceAnchor.piece);
   const source = geoms.get(sourceAnchor.piece);
   const target = link ? geoms.get(link.key) : undefined;
   if (!link || !source || !target) return null;
   const edgeMap = edgeMapFor(source, target, link, grainDeg);
   if (!edgeMap) return null;
-  let anchor: EdgeAnchor | null;
+  let anchors: EdgeAnchor[] | null;
   if (/^i\d+$/.test(sourceAnchor.edgeHint)) {
-    anchor = innerAnchorOnTwin(sourceAnchor, target, edgeMap, grainDeg);
+    anchors = innerAnchorsOnTwin(sourceAnchors, source, target, edgeMap, grainDeg, innerLines);
   } else {
     const run = runOnTwin(sourceAnchor, target, edgeMap);
     const ranged = kind === 'partial' || kind === 'composite';
@@ -221,20 +501,27 @@ const mapAnchor = (
     const range: [number, number] = reverses(edgeMap.frame)
       ? [1 - sourceRange[1], 1 - sourceRange[0]]
       : [...sourceRange];
-    anchor = run ? anchorOfRunId([...geoms.values()], run, grainDeg, range) : null;
+    const anchor = run ? anchorOfRunId([...geoms.values()], run, grainDeg, range) : null;
+    anchors = anchor ? [anchor] : null;
   }
-  if (!anchor) return null;
+  if (!anchors) return null;
   const hand = isHandSeamKind(kind) ? decodeHandPlace(sourceAnchor.placement) : undefined;
-  const placed = hand
-    ? {
-        ...anchor,
-        placement: encodeHandPlace({
-          ...hand,
-          slideMm: link.kind === 'mirror' ? -hand.slideMm : hand.slideMm,
-        }),
-      }
-    : anchor;
-  return { anchor: withSeamLayer(placed, sourceAnchor.layer), link };
+  return anchors.map((anchor) => {
+    const placed = hand
+      ? {
+          ...anchor,
+          placement: encodeHandPlace({
+            ...hand,
+            slideMm: link.kind === 'mirror' ? -hand.slideMm : hand.slideMm,
+          }),
+        }
+      : anchor;
+    return {
+      anchor: withSeamLayer(placed, sourceAnchor.layer),
+      link,
+      placed: !!sourceAnchor.placement,
+    };
+  });
 };
 
 const placeSurface = (
@@ -276,11 +563,9 @@ const placeSurface = (
     hostLink.kind,
     partLink.kind,
   );
-  const place = (mapped: readonly MappedAnchor[], originals: readonly EdgeAnchor[]) =>
-    mapped.map((item, index) =>
-      originals[index]?.placement ? { ...item.anchor, placement } : item.anchor,
-    );
-  return { sideA: place(mappedA, source.sideA), sideB: place(mappedB, source.sideB) };
+  const place = (mapped: readonly MappedAnchor[]) =>
+    mapped.map((item) => (item.placed ? { ...item.anchor, placement } : item.anchor));
+  return { sideA: place(mappedA), sideB: place(mappedB) };
 };
 
 const mapSeam = (
@@ -288,20 +573,35 @@ const mapSeam = (
   links: ReadonlyMap<string, TwinLink>,
   geoms: ReadonlyMap<string, PieceGeom>,
   grainDeg: ReadonlyMap<string, number> | undefined,
+  innerLines: ReadonlyMap<string, readonly (readonly Pt2[])[]> | undefined,
 ): StoredSeam | null => {
-  const sideA = source.sideA.map((anchor) =>
-    mapAnchor(anchor, source.kind, links, geoms, grainDeg),
+  const groups = (side: readonly EdgeAnchor[]) => {
+    const seen = new Set<string>();
+    return side.flatMap((anchor): EdgeAnchor[][] => {
+      if (!/^i\d+$/.test(anchor.edgeHint)) return [[anchor]];
+      const key = `${anchor.piece}\u0000${anchor.edgeHint}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [side.filter((item) => `${item.piece}\u0000${item.edgeHint}` === key)];
+    });
+  };
+  const sideA = groups(source.sideA).map((anchors) =>
+    mapAnchor(anchors, source.kind, links, geoms, grainDeg, innerLines),
   );
-  const sideB = source.sideB.map((anchor) =>
-    mapAnchor(anchor, source.kind, links, geoms, grainDeg),
+  const sideB = groups(source.sideB).map((anchors) =>
+    mapAnchor(anchors, source.kind, links, geoms, grainDeg, innerLines),
   );
   if (sideA.some((anchor) => !anchor) || sideB.some((anchor) => !anchor)) return null;
+  const mappedA = sideA.flat() as MappedAnchor[];
+  const mappedB = sideB.flat() as MappedAnchor[];
+  if ((source.sideA.length && !mappedA.length) || (source.sideB.length && !mappedB.length))
+    return null;
   const placed =
     source.kind === 'surface'
-      ? placeSurface(source, sideA as MappedAnchor[], sideB as MappedAnchor[], geoms)
+      ? placeSurface(source, mappedA, mappedB, geoms)
       : {
-          sideA: (sideA as MappedAnchor[]).map((item) => item.anchor),
-          sideB: (sideB as MappedAnchor[]).map((item) => item.anchor),
+          sideA: mappedA.map((item) => item.anchor),
+          sideB: mappedB.map((item) => item.anchor),
         };
   if (!placed) return null;
   return {
@@ -524,6 +824,7 @@ export function mirrorStepPlan({
   poses,
   folds = [],
   geoms,
+  innerLines,
   grainDeg,
 }: MirrorStepPlanInput): MirrorStepPlan {
   const targetIndex = stepIndexOf(step, cardOps);
@@ -539,7 +840,12 @@ export function mirrorStepPlan({
   const sourceKeys = opKeys(candidate.op);
   const sourceSeams = sourceKeys.flatMap((key) => rowByKey.get(key) ?? []);
   const sourcePoses = sourceKeys.flatMap((key) => poseByKey.get(key) ?? []);
-  const mappedSeams = sourceSeams.map((row) => mapSeam(row, candidate.links, geoms, grainDeg));
+  // A source the server marked stale is not a decision to copy; it is fixed on the left first.
+  if ([...sourceSeams, ...sourcePoses].some((row) => row.stale))
+    return EMPTY_PLAN('edge-mismatch', candidate.op);
+  const mappedSeams = sourceSeams.map((row) =>
+    mapSeam(row, candidate.links, geoms, grainDeg, innerLines),
+  );
   const mappedPoseRows = sourcePoses.map((row) => mapPose(row, candidate.links, geoms, grainDeg));
   if (mappedSeams.some((row) => !row) || mappedPoseRows.some((row) => !row))
     return EMPTY_PLAN('edge-mismatch', candidate.op);
@@ -610,6 +916,18 @@ export function mirrorStepPlan({
     foldKeys: mappedFoldKeys,
     layerOrder,
   };
+}
+
+/** Which confirm a «mirror left» click opens: no plan writes on the click itself. */
+export function mirrorClickDialog(kind: MirrorStepKind): 'create' | 'replace' {
+  return kind === 'replace' ? 'replace' : 'create';
+}
+
+/** The create confirm's title: how many seams the plan writes (poses are not seams). */
+export function mirrorConfirmTitle(plan: Pick<MirrorStepPlan, 'upsert'>): string {
+  const seams = plan.upsert.filter((row) => row.kind !== 'pose').length;
+  if (!seams) return 'MIRROR LEFT?';
+  return `MIRROR ${seams} ${seams === 1 ? 'SEAM' : 'SEAMS'}?`;
 }
 
 /** Only right pieces: nothing to mirror from is worth saying. A step with a left piece stays quiet. */

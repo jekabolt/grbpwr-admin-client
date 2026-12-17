@@ -41,8 +41,9 @@ import { useFormContext, useWatch } from 'react-hook-form';
 import { plainEdges } from '../assembly-seams/words';
 import { posesOf, rowsOf, useSeamsStore } from '../assembly-seams/seams-store';
 import { useCardSeamGraph } from '../card-unit-pictures';
-import { stripKeysOfCard } from '../cut-strips/strip-pieces';
+import { stripKeysOf, stripKeysOfCard, type CutStripLike } from '../cut-strips/strip-pieces';
 import { GarmentLabelOverlay } from '../garment-label-picture';
+import { isTopstitchStep } from '../operation-kinds';
 import {
   ownStripKeys,
   StripOverlay,
@@ -50,9 +51,10 @@ import {
   type StripWords,
 } from '../cut-strips/strip-picture';
 import type { TechCardFormData } from '../schema';
+import { topstitchLineParts, type TopstitchLine } from '../topstitch-lines';
 import { nameSpot } from './name-spot';
-import { mmOnPoints, repeatClickTarget } from './span-pick';
-import { fmtMm, seamlessLabelStep, unsewnLabel } from './step-seams-model';
+import { mmOnPoints, repeatClickTarget, targetLenMm } from './span-pick';
+import { fmtMm, innerStretches, seamlessLabelStep, unsewnLabel } from './step-seams-model';
 import { placementPictureGlyphsForStep, type ButtonholeOperation } from './buttonhole-glyph';
 import { PAIR_INK, pairNo } from './palette';
 import { layerStyle } from './layer-style';
@@ -93,6 +95,7 @@ import {
   labelSpot,
   pathOf,
   seamOfSides,
+  seamsOfSides,
   splitSeams,
   spotInside,
   surfaceSeam,
@@ -121,6 +124,7 @@ export type SceneOp = FormOpLike & {
   pressAction?: string;
   pressToward?: string;
   topstitchWidthMm?: string;
+  topstitchLines?: TopstitchLine[];
 };
 
 function sceneOpsSignature(ops: readonly SceneOp[], index: number): string {
@@ -148,6 +152,7 @@ function sceneOpsSignature(ops: readonly SceneOp[], index: number): string {
       pressAction: op?.pressAction,
       pressToward: op?.pressToward,
       topstitchWidthMm: op?.topstitchWidthMm,
+      topstitchLines: op?.topstitchLines,
       outputUnitName: op?.outputUnitName,
     })),
   );
@@ -311,14 +316,16 @@ export function earlierSurface(
 /** Every piece the card knows: by geometry, and by line key on the card's piece rows. */
 export function useCardPieceKeys(): ReadonlySet<string> {
   const { ctx, geo } = useCardGeoms();
+  const liveStrips = useWatch({ name: 'cutStrips' }) as readonly CutStripLike[] | undefined;
   return useMemo(() => {
     const s = new Set<string>(geo?.pieces.keys() ?? []);
     for (const p of ctx?.techCard?.techCard?.pieces ?? []) if (p.lineKey) s.add(p.lineKey);
     for (const key of stripKeysOfCard(ctx?.techCard)) s.add(key);
+    for (const key of stripKeysOf(liveStrips ?? [])) s.add(key);
     for (const label of ctx?.techCard?.techCard?.garmentLabels ?? [])
       if (label.lineKey) s.add(label.lineKey);
     return s;
-  }, [geo?.pieces, ctx?.techCard]);
+  }, [geo?.pieces, ctx?.techCard, liveStrips]);
 }
 
 /** The card's stored seam rows by key, server and pending alike. */
@@ -440,7 +447,7 @@ export function stepSeamsOfOp(
     const row = byKey.get(key);
     const candidates = chosenByKey.get(key) ?? [];
     const resolved = candidates.map(candidateSides);
-    const fallback = row ? storedSeamSides(row, geoms) : null;
+    const fallback = row ? storedSeamSides(row, geoms, innerLines) : null;
     return {
       key,
       row,
@@ -505,11 +512,15 @@ export function stepSeamsOfOp(
   const split = splitLaid(graph?.chosen ?? [], leaves, geoms, innerLines, byKey);
   const innerSeams = innerSeamsOf(split, ops, index, pieceKeys, leaves, geoms, innerLines, byKey);
   const storedSeams = stored
-    .flatMap((seam) =>
-      seam.candidates.length
-        ? seam.candidates
-        : [seamOfSides(seam.sides, geoms, innerLines, seam.placement)],
-    )
+    .flatMap((seam) => {
+      if (seam.candidates.length) return seam.candidates;
+      const surfaceInner =
+        seam.row?.kind === 'surface' &&
+        [...seam.parts.a, ...seam.parts.b].some((part) => !!parseInner(part.target));
+      return surfaceInner
+        ? seamsOfSides(seam.parts, geoms, innerLines, seam.placement)
+        : [seamOfSides(seam.sides, geoms, innerLines, seam.placement)];
+    })
     .filter((candidate): candidate is SeamCandidate => !!candidate);
   const crossSeams = stored.length
     ? []
@@ -625,7 +636,7 @@ export function stepPictureOfOp(
     innerSeams,
     hands.pose,
   );
-  const highlight = stepHighlightOf(options.operations, options.index, byKey);
+  const highlight = stepHighlightOf(options.operations, options.index, byKey, innerLines);
   return {
     op: active,
     seamless,
@@ -912,42 +923,72 @@ export function stepActionMarks(
   geoms: ReadonlyMap<string, PieceGeom>,
   innerLines: ReadonlyMap<string, Pt2[][]>,
 ): { lines: PictureActionLine[]; glyphs: PictureActionGlyph[] } {
-  if (!op || !stepParts.length) return { lines: [], glyphs: [] };
+  if (!op) return { lines: [], glyphs: [] };
   const pressRaw = {
     operationType: op.operationType,
     work: op.work,
     press: { action: op.pressAction, toward: op.pressToward },
   } as Parameters<typeof pressMode>[0];
   const press = pressMode(pressRaw);
-  const topstitch = /topstitch/i.test(`${op.work ?? ''} ${op.operationType ?? ''}`);
+  const topstitch =
+    isTopstitchStep(op) || /topstitch/i.test(`${op.work ?? ''} ${op.operationType ?? ''}`);
   if (!press && !topstitch) return { lines: [], glyphs: [] };
+
+  const storedTopstitch = op.topstitchLines ?? [];
+  if (!stepParts.length && !storedTopstitch.length) return { lines: [], glyphs: [] };
+
+  if (topstitch) {
+    const parsed = Number.parseFloat(String(op.topstitchWidthMm ?? '').replace(',', '.'));
+    const distance = Number.isFinite(parsed) && parsed > 0 ? parsed : 1.5;
+    const sources = storedTopstitch.length
+      ? storedTopstitch.flatMap((line) =>
+          topstitchLineParts(line, geoms).map((part) => ({
+            part,
+            lineKey: line.lineKey,
+            rows: Math.max(1, Math.min(4, line.rows || 1)),
+          })),
+        )
+      : stepParts.map((part) => ({ part, lineKey: String(op.operationNumber ?? 'step'), rows: 1 }));
+    const parts = sources.flatMap(({ part, lineKey, rows }) => {
+      const points = rangedPicturePoints(
+        targetPoints(part.target, geoms, innerLines),
+        part.range,
+        targetLenMm(part.target, geoms, innerLines),
+      );
+      const piece = pieceOfTarget(part.target);
+      return points.length > 1 && geoms.has(piece)
+        ? [{ target: part.target, piece, points, lineKey, rows }]
+        : [];
+    });
+    return {
+      lines: parts.flatMap((part, partIndex) =>
+        Array.from({ length: part.rows }, (_, rowIndex) => ({
+          id: `${part.lineKey}:${partIndex}:${rowIndex}:topstitch`,
+          piece: part.piece,
+          target: part.target,
+          points: offsetTowardPiece(
+            part.points,
+            geoms.get(part.piece)?.rs ?? [],
+            distance * (rowIndex + 1),
+          ),
+          weight: 'ink' as const,
+          dashed: true,
+          kind: 'topstitch' as const,
+        })),
+      ),
+      glyphs: [],
+    };
+  }
 
   const parts = stepParts.flatMap(({ target, range }) => {
     const points = rangedPicturePoints(
       targetPoints(target, geoms, innerLines),
       range,
-      resolveEdge(target, geoms)?.len ?? 0,
+      targetLenMm(target, geoms, innerLines),
     );
     const piece = pieceOfTarget(target);
     return points.length > 1 && geoms.has(piece) ? [{ target, piece, points }] : [];
   });
-  if (topstitch) {
-    const parsed = Number.parseFloat(String(op.topstitchWidthMm ?? '').replace(',', '.'));
-    const distance = Number.isFinite(parsed) && parsed > 0 ? parsed : 1.5;
-    return {
-      lines: parts.map((part, index) => ({
-        id: `${op.operationNumber ?? 'step'}:${index}:topstitch`,
-        piece: part.piece,
-        target: part.target,
-        points: offsetTowardPiece(part.points, geoms.get(part.piece)?.rs ?? [], distance),
-        weight: 'ink',
-        dashed: true,
-        kind: 'topstitch',
-      })),
-      glyphs: [],
-    };
-  }
-
   const toward = op.pressToward;
   const label = pressWord(press, toward);
   const aim = press === 'side' ? pressScreenAim(toward) : undefined;
@@ -1315,6 +1356,13 @@ export const spanMm = (line: readonly Pt2[]) => {
   const ys = line.map((p) => p[1]);
   return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
 };
+
+/**
+ * One React key per drawn stretch. Two stretches of one edge share its id; with a shared key React
+ * loses track of the first and leaves its path in the picture after the step changes.
+ */
+export const stepLineKey = (part: SidePart, index: number) =>
+  `step-edge:${part.target}:${part.range?.join('-') ?? ''}:${index}`;
 
 export function rangedPicturePoints(
   points: readonly Pt2[],
@@ -1827,8 +1875,11 @@ export function StepPictureSvg({
   const operations = (form?.getValues('operations') ?? []) as SceneOp[];
   const operation = contextResult ? operations[contextResult.opIndex] : undefined;
   const automaticHighlight = useMemo(
-    () => (contextResult ? stepHighlightOf(operations, contextResult.opIndex, byKey) : undefined),
-    [contextResult, operations, byKey],
+    () =>
+      contextResult
+        ? stepHighlightOf(operations, contextResult.opIndex, byKey, innerLines)
+        : undefined,
+    [contextResult, operations, byKey, innerLines],
   );
   const stepEdges = suppliedStepEdges ?? automaticHighlight?.targets;
   const stepParts: readonly SidePart[] | undefined =
@@ -2342,10 +2393,14 @@ export function StepPictureSvg({
   const mmOfDoor = useCallback(
     (id: TargetId, at: Pt2 | null): number | null => {
       const door = doors.find((candidate) => candidate.id === id);
-      const length = resolveEdge(id, geoms)?.len ?? 0;
-      return door && at && !door.inner && length > 0 ? mmOnPoints(door.points, at, length) : null;
+      const inner = parseInner(id);
+      const line = inner ? innerLines?.get(inner.piece)?.[inner.k] ?? [] : [];
+      const length = targetLenMm(id, geoms, innerLines);
+      return door && at && (!door.inner || !!innerStretches(line)) && length > 0
+        ? mmOnPoints(door.points, at, length)
+        : null;
     },
-    [doors, geoms],
+    [doors, geoms, innerLines],
   );
   // The click that ends a drag is not a pick. A drag holds no capture: the click keeps its target.
   const dragEnded = useRef(false);
@@ -2412,8 +2467,8 @@ export function StepPictureSvg({
   const pieceOfId = (id: TargetId) => parseInner(id)?.piece ?? id.slice(0, id.lastIndexOf('#'));
   const markLines = marks.flatMap((m) => {
     const points = ptsOf(m.id);
-    const edge = resolveEdge(m.id, geoms);
-    const ranged = points && rangedPicturePoints(points, m.range, edge?.len ?? 0);
+    const ranged =
+      points && rangedPicturePoints(points, m.range, targetLenMm(m.id, geoms, innerLines));
     const shown = ranged && pointsOnDrawnPiece(pieceOfId(m.id), ranged);
     return shown ? [{ m, pts: shown }] : [];
   });
@@ -2421,16 +2476,18 @@ export function StepPictureSvg({
     marks.flatMap((m) => (m.tone === 'pickFirst' ? [pieceOfId(m.id)] : [])),
   );
   const pickFirstPieces = pieces.filter((piece) => pickFirstKeys.has(piece.key));
-  const stepLines = (stepParts ?? []).flatMap((part) => {
+  const stepLines = (stepParts ?? []).flatMap((part, index) => {
     if (marks.some((m) => m.id === part.target && isPick(m.tone))) return [];
     const points = ptsOf(part.target);
-    const edge = resolveEdge(part.target, geoms);
-    const ranged = points && rangedPicturePoints(points, part.range, edge?.len ?? 0);
+    const ranged =
+      points &&
+      rangedPicturePoints(points, part.range, targetLenMm(part.target, geoms, innerLines));
     const shown = ranged && pointsOnDrawnPiece(pieceOfId(part.target), ranged);
-    return shown ? [{ id: part.target, points: shown }] : [];
+    return shown ? [{ id: part.target, key: stepLineKey(part, index), points: shown }] : [];
   });
   const actionLinePaths = drawnActionLines.flatMap((line) => {
-    if (stepEdges && line.target && !stepEdgeSet.has(line.target)) return [];
+    if (stepEdges && line.target && line.kind !== 'topstitch' && !stepEdgeSet.has(line.target))
+      return [];
     // Bind/hem action geometry is the exact worked edge already drawn by stepLines. Keeping a
     // second path here would make the print stroke heavier than the specified 1.26× outline.
     if (line.target && stepEdgeSet.has(line.target) && /^(?:bind|hem|tape)$/.test(line.kind))
@@ -2588,7 +2645,7 @@ export function StepPictureSvg({
     }));
   const noSpots = nos.flatMap(({ id, i, range }) => {
     const whole = ptsOf(id);
-    const pts = whole && rangedPicturePoints(whole, range, resolveEdge(id, geoms)?.len ?? 0);
+    const pts = whole && rangedPicturePoints(whole, range, targetLenMm(id, geoms, innerLines));
     return pts
       ? [{ i, id, s: labelSpot(pts, centreOf.get(pieceOfId(id)) ?? pts[0], offsetOf(id, 2)) }]
       : [];
@@ -3020,7 +3077,7 @@ export function StepPictureSvg({
             rangedPicturePoints(
               ptsOf(hover)!,
               hoverRange ?? undefined,
-              resolveEdge(hover, geoms)?.len ?? 0,
+              targetLenMm(hover, geoms, innerLines),
             ),
           )}
           fill='none'
@@ -3072,9 +3129,9 @@ export function StepPictureSvg({
           data-seam-mark={m.tone}
         />
       ))}
-      {stepLines.map(({ id, points }) => (
+      {stepLines.map(({ id, key, points }) => (
         <path
-          key={`step-edge:${id}`}
+          key={key}
           d={pathOf(points)}
           fill='none'
           stroke={stepColor}
@@ -3272,7 +3329,7 @@ export function StepPictureSvg({
           const at = labelAt(i);
           return at ? (
             <text
-              key={`l:${m.id}`}
+              key={`l:${m.id}:${i}`}
               x={at[0]}
               y={at[1]}
               textAnchor={s.anchor}
@@ -3415,7 +3472,7 @@ export function StepPictureSvg({
         })}
       {ticks.map(({ id, atMm, notch }) => {
         const whole = ptsOf(id);
-        const length = resolveEdge(id, geoms)?.len ?? 0;
+        const length = targetLenMm(id, geoms, innerLines);
         const at = whole && rangedPicturePoints(whole, [0, atMm], length).at(-1);
         if (!at) return null;
         return notch ? (
@@ -3447,7 +3504,7 @@ export function StepPictureSvg({
         hoverRange &&
         (() => {
           const whole = ptsOf(hover);
-          const length = resolveEdge(hover, geoms)?.len ?? 0;
+          const length = targetLenMm(hover, geoms, innerLines);
           const at =
             whole &&
             rangedPicturePoints(whole, [0, (hoverRange[0] + hoverRange[1]) / 2], length).at(-1);

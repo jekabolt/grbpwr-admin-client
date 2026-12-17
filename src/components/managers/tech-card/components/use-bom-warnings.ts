@@ -6,7 +6,8 @@ import { useFormContext, useFormState, useWatch, type FieldErrors } from 'react-
 import type { HeaderWarning, HeaderWarningAction } from 'ui';
 import { flattenFieldErrors } from 'utils/field-errors';
 import { slotNormRows } from './bom-norm';
-import { catalogPrice, resolveBomPrice } from './bom-price';
+import { catalogPrice, resolveBomPrice, threadConeLengthMissing } from './bom-price';
+import { normalizeMaterialUnit } from './material-unit';
 import { UNSET_PURPOSE, isRollGoodsSection } from './bom-purpose';
 import { looksLikeArticleName, normalizeRole } from './bom-roles';
 import { markersForLine } from './nesting/marker-io';
@@ -131,16 +132,24 @@ export function useBomWarnings({
     // и без права любая строка выглядела бы «без цены»).
     if (linked && canReadCosting) {
       const price = resolveBomPrice(line, material);
-      if (price.source === 'none') {
+      if (threadConeLengthMissing(line, material)) {
+        warn('no cone length', {
+          label: 'open article',
+          href: `${ROUTES.materials}?tab=catalog&material=${materialId}`,
+        });
+      } else if (price.source === 'none') {
         warn('no price', {
           label: 'open article',
           href: `${ROUTES.materials}?tab=catalog&material=${materialId}`,
         });
       } else if (price.source === 'catalog' || price.drift) {
-        const catalog = catalogPrice(material);
+        const catalog = catalogPrice(material, line);
         const lineUnit = line.unit?.trim() ?? '';
         // Единица — часть цены: «95 / kg» в строку «за метр» не переносится молча.
-        const unitClash = !!lineUnit && !!catalog.unit && lineUnit !== catalog.unit;
+        const unitClash =
+          !!lineUnit &&
+          !!catalog.unit &&
+          normalizeMaterialUnit(lineUnit) !== normalizeMaterialUnit(catalog.unit);
         const take =
           canWriteCosting && canEdit && !frozen
             ? unitClash

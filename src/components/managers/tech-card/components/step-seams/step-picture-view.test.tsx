@@ -4,15 +4,18 @@ import { describe, expect, it } from 'vitest';
 import type { PieceGeom, Pt2 } from 'lib/assembly-skeleton/types';
 import { levelFill, unionPictureOfLayout, type UnionPicture } from 'lib/assembly-skeleton/union';
 import { IDENTITY, translate } from 'lib/assembly-skeleton/union/affine';
+import type { EdgeAnchor, StoredSeam } from 'lib/seams';
 
 import { UnitGlyph } from '../unit-silhouette';
-import { boxOf, fitBox, toPx, type StepLayout } from './step-picture';
+import { boxOf, fitBox, seamOfSides, seamSig, toPx, type StepLayout } from './step-picture';
 import {
   buttonGlyphGeometry,
   buttonHostChord,
   buttonRadiusPx,
   drawnRing,
   stepActionMarks,
+  stepLineKey,
+  stepSeamsOfOp,
   StepPictureSvg,
   withoutCoveredDoors,
   type EdgeMark,
@@ -48,6 +51,71 @@ const geoms = new Map([
   ['bag', bag],
   ['front', rectangle('front', 'front', 100, 100)],
 ]);
+
+describe('step preview stored-row fallback', () => {
+  const outlinePiece = (pieceKey: string, width: number) =>
+    ({
+      ...rectangle(pieceKey, pieceKey, width, 40),
+      edges: [
+        {
+          id: `${pieceKey}#0`,
+          pieceKey,
+          k: 0,
+          s: 0,
+          e: 1,
+          pts: [
+            [0, 0],
+            [width, 0],
+          ],
+          len: width,
+          lenMm: width,
+          chordMm: width,
+          turnDeg: 0,
+          notchesMm: [],
+          kind: 'edge',
+        },
+      ],
+    }) as unknown as PieceGeom;
+  const left = outlinePiece('left', 100);
+  const right = outlinePiece('right', 80);
+  const outlineGeoms = new Map([
+    [left.pieceKey, left],
+    [right.pieceKey, right],
+  ]);
+  const anchor = (piece: string, length: number, range: readonly [number, number]): EdgeAnchor =>
+    ({ piece, edgeHint: `${piece}#0`, lenMm: length, range }) as EdgeAnchor;
+
+  it('draws a stored outline partial row byte-equal to the pre-C11 whole-side fallback', () => {
+    const row: StoredSeam = {
+      seamKey: 'outline-partial',
+      status: 'confirmed',
+      kind: 'partial',
+      direction: 'reversed',
+      source: 'manual',
+      sideA: [anchor('left', 100, [0.2, 0.8])],
+      sideB: [anchor('right', 80, [0.25, 0.75])],
+      anchoredSize: 'M',
+      note: '',
+    };
+    const operation = {
+      operationNumber: 1,
+      inputKeys: ['left', 'right'],
+      seamKeys: [row.seamKey],
+    };
+    const actual = stepSeamsOfOp(operation, { chosen: [] }, outlineGeoms, {
+      operations: [operation],
+      index: 0,
+      pieceKeys: new Set(['left', 'right']),
+      byKey: new Map([[row.seamKey, row]]),
+      ready: false,
+      skipLayout: true,
+    }).storedSeams;
+    const beforeC11 = seamOfSides({ a: ['left#0'], b: ['right#0'] }, outlineGeoms, new Map());
+
+    expect(seamSig(actual)).toBe(seamSig(beforeC11 ? [beforeC11] : []));
+  });
+});
+
 const transforms = new Map([
   ['bag', translate(15, 15)],
   ['front', IDENTITY],
@@ -91,6 +159,7 @@ const renderPicture = ({
   stacked,
   marks,
   stepEdges,
+  stepParts,
   actionGlyphs,
   noSeamText,
   picture = layout,
@@ -100,6 +169,7 @@ const renderPicture = ({
   stacked?: readonly (readonly [string, string])[];
   marks?: readonly EdgeMark[];
   stepEdges?: readonly string[];
+  stepParts?: readonly { target: string; range?: readonly [number, number] }[];
   actionGlyphs?: readonly PictureActionGlyph[];
   noSeamText?: string;
   picture?: StepLayout;
@@ -117,6 +187,7 @@ const renderPicture = ({
       geoms={geoms}
       marks={marks}
       stepEdges={stepEdges}
+      stepParts={stepParts}
       actionGlyphs={actionGlyphs}
       noSeamText={noSeamText}
     />,
@@ -1020,6 +1091,21 @@ describe('StepPictureSvg step highlight', () => {
     expect(screen).toContain('stroke="var(--color-borderColor)" stroke-width="3.2"');
   });
 
+  // A seam that leaves an edge for a pocket and returns to it: two stretches, one edge id.
+  it('draws both stretches of one edge and keys each drawn line apart', () => {
+    const stepParts = [
+      { target: 'bag#0', range: [0, 20] as const },
+      { target: 'bag#0', range: [50, 70] as const },
+    ];
+    const markup = renderPicture({ look: 'tile', stepEdges: ['bag#0'], stepParts });
+
+    expect(markup.match(/data-step-seam-edge="bag#0"/g)).toHaveLength(2);
+    const keys = stepParts.map(stepLineKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    // Even the same stretch listed twice must not collide.
+    expect(stepLineKey(stepParts[0], 0)).not.toBe(stepLineKey(stepParts[0], 1));
+  });
+
   it('marks a known rowless picture without highlighting an edge or printing a length', () => {
     const markup = renderPicture({ look: 'canvas', stepEdges: [] });
     const print = renderPicture({ look: 'print', stepEdges: [], noSeamText: 'no seam' });
@@ -1054,6 +1140,108 @@ describe('stepActionMarks stored span', () => {
 
     expect(reach(ranged.lines[0].points)).toBeLessThan(55);
     expect(reach(whole.lines[0].points)).toBeGreaterThan(190);
+  });
+
+  it('uses explicit line parts and draws every row before seam-derived marks', () => {
+    const explicit = stepActionMarks(
+      {
+        operationNumber: 10,
+        operationType: 'TECH_CARD_OPERATION_TYPE_MACHINE',
+        machineType: 'TECH_CARD_MACHINE_TYPE_LOCKSTITCH',
+        topstitchMode: 'TECH_CARD_TOPSTITCH_MODE_EDGE',
+        topstitchWidthMm: '2',
+        topstitchLines: [
+          {
+            lineKey: 'line-a',
+            bomLineKey: 'thread-a',
+            anchoredSize: 'M',
+            rows: 2,
+            sizes: [],
+            parts: [
+              {
+                piece: 'tall',
+                samples: [],
+                perimShare: 1,
+                lenMm: 200,
+                notches: 0,
+                turnDeg: 0,
+                range: [0, 0.5],
+                edgeHint: 'tall#0',
+                contourSig: 'shape',
+              },
+            ],
+          },
+        ],
+      } as never,
+      [{ target: 'tall#0', range: [150, 200] }],
+      geoms,
+      new Map(),
+    );
+
+    expect(explicit.lines).toHaveLength(2);
+    expect(explicit.lines.every((line) => line.dashed && line.kind === 'topstitch')).toBe(true);
+    expect(explicit.lines.every((line) => reach(line.points) < 105)).toBe(true);
+    expect(explicit.lines[0].points).not.toEqual(explicit.lines[1].points);
+  });
+});
+
+describe('StepPictureSvg topstitch lines', () => {
+  const line = {
+    id: 'line-a:0:0:topstitch',
+    piece: 'bag',
+    target: 'bag#0',
+    points: [
+      [2, 2],
+      [68, 2],
+    ] as Pt2[],
+    weight: 'ink' as const,
+    dashed: true,
+    kind: 'topstitch',
+  };
+  const render = (look: 'canvas' | 'result' | 'tile' | 'print', activeNo?: number) =>
+    renderToStaticMarkup(
+      <StepPictureSvg
+        w={120}
+        h={100}
+        pad={4}
+        look={look}
+        layout={layout}
+        geoms={geoms}
+        stepEdges={[]}
+        stepParts={[]}
+        seamless
+        actionLines={[line]}
+        nos={[{ id: 'bag#0', i: 0 }]}
+        activeNo={activeNo}
+      />,
+    );
+  const tagOf = (markup: string) =>
+    markup.match(/<path[^>]*data-asm-mark="topstitch"[^>]*>/)?.[0] ?? '';
+  const strokeOf = (markup: string) => tagOf(markup).match(/ stroke="([^"]+)"/)?.[1];
+
+  it.each(['canvas', 'result', 'tile'] as const)(
+    'draws a stored line dashed in the highlight ink on the %s',
+    (look) => {
+      const markup = render(look);
+      expect(strokeOf(markup)).toBe('var(--color-highlightColor)');
+      expect(tagOf(markup)).toContain('stroke-dasharray="5 3"');
+    },
+  );
+
+  it('keeps print in ink', () => {
+    expect(strokeOf(render('print'))).toBe('var(--color-textColor)');
+  });
+
+  it('numbers a line on the canvas, filled while active, never on a tile', () => {
+    const idle = render('canvas');
+    const active = render('canvas', 0);
+    const box = (markup: string) =>
+      markup.match(/<g data-pair-no="1"><rect[^>]*>/)?.[0].match(/ fill="([^"]+)"/)?.[1];
+
+    expect(idle).toContain('data-pair-no="1"');
+    expect(box(idle)).not.toBe('var(--color-textColor)');
+    expect(box(active)).toBe('var(--color-textColor)');
+    expect(render('tile')).not.toContain('data-pair-no=');
   });
 });
 

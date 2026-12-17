@@ -117,6 +117,15 @@ export function seamLengthsOf(
 ): ReadonlyMap<string, number> {
   const side = seamSideOf(row, stripKeys);
   if (!side) return NO_LENGTHS;
+  return sideAnchorLengthsOf(row, side, find);
+}
+
+/** One persisted side across the pattern sizes; used by one-sided topstitch lines. */
+export function sideAnchorLengthsOf(
+  row: Pick<StoredSeam, 'anchoredSize'> & { kind?: StoredSeam['kind'] },
+  side: readonly EdgeAnchor[],
+  find: FindPiece,
+): ReadonlyMap<string, number> {
   const keys = [...new Set(side.map((anchor) => anchor.piece))];
   const medians = new Map(keys.map((key) => [key, find(key)]));
   if ([...medians.values()].some((hit) => !hit)) return NO_LENGTHS;
@@ -134,7 +143,21 @@ export function seamLengthsOf(
     }
     return { size, pieces, grainDeg };
   });
-  return sideLengthsAcrossSizes(row, side, sizes);
+  return sideLengthsAcrossSizes(
+    {
+      seamKey: 'one-sided-length',
+      status: 'confirmed',
+      kind: row.kind ?? 'partial',
+      direction: 'unknown',
+      source: 'manual',
+      sideA: [...side],
+      sideB: [],
+      anchoredSize: row.anchoredSize,
+      note: '',
+    },
+    side,
+    sizes,
+  );
 }
 
 /** The seam on the geometry already read for one size: the print's question, "is what is stored still so". */
@@ -178,7 +201,7 @@ export function lengthsBySizeId(
   return out;
 }
 
-/** A stable reader: the same seam gives the same Map, so an effect on it runs once. */
+/** A stable reader: the same seam gives the same Map, so an effect on it runs once. Live rows only. */
 export function seamLengthsReader(input: {
   rows: readonly StoredSeam[];
   stripKeys: ReadonlySet<string>;
@@ -189,7 +212,10 @@ export function seamLengthsReader(input: {
   const cache = new Map<string, ReadonlyMap<number, number> | undefined>();
   return (seamKey) => {
     if (cache.has(seamKey)) return cache.get(seamKey);
-    const row = input.rows.find((candidate) => candidate.seamKey === seamKey);
+    const found = input.rows.find((candidate) => candidate.seamKey === seamKey);
+    // A stale or rejected seam is not a decision on today's pattern: its length is not known, and
+    // the strip keeps the length it was last given until the seam is confirmed again.
+    const row = found && found.status === 'confirmed' && !found.stale ? found : undefined;
     const lengths = row
       ? lengthsBySizeId(
           seamLengthsOf(row, input.stripKeys, input.find),

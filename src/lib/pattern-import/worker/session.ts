@@ -79,6 +79,8 @@ import {
 } from '../adapters/pdf';
 import {
   dxfFastPath,
+  dxfPresegmentedIdentities,
+  dxfWrittenPresegmentedIdentities,
   dxfScaleCandidates,
   readDxf,
   settleSeamPair,
@@ -115,6 +117,7 @@ import { marksOn, pageStats } from '../clean/page-roles';
 import { writeAndGate } from '../gate';
 import { writeR12 } from '../write/r12';
 import type { PlannedBlock } from '../write/plan';
+import { withGradeMap, type RulGrades } from '../write/grade-map';
 import { expandRul, looksLikeRul, packRul, parseRul, zipRulPair } from '../adapters/rul';
 import { equalizeForRul } from '../adapters/rul/correspond';
 import { rulSizesMismatch } from '../adapters/rul/settle';
@@ -147,6 +150,8 @@ import {
   createProposeSizeMap,
   defaultTokensOf,
   markNotDrawn,
+  sizeRunForCard,
+  storedSizeMap,
 } from '../sizes/map';
 import { fileSizeLabel } from '../sizes/recover';
 import {
@@ -415,6 +420,12 @@ export class Session {
    * DXF into every size of the table (`expandRul`) and reads THAT drawing; the run is a DXF run.
    */
   private rul: { name: string; bytes: number; sha256: string } | null = null;
+  /** The DXF of the pair holds its sizes itself: the table was dropped but not applied. */
+  private rulSkipped = false;
+  /** The .rul grade of the last expansion: the write stage upgrades the grade map with it. */
+  private rulGrades: RulGrades | null = null;
+  /** The operator's "base size only": the table is kept as a file but never applied. */
+  private baseOnly = false;
   // scale
   private decision: ScaleDecision | null = null;
   private fast: DxfFastPath | null = null;
@@ -477,6 +488,8 @@ export class Session {
   /** DARTS: the outlines the pieces stage set aside (the proven darts are read off them). */
   private setAside: SetAside[] = [];
   private semantics: SemanticsOutput | null = null;
+  /** Exact card identities supplied with the last semantics run; copied into the manifest gate. */
+  private presegmentedIdentities: string[] = [];
   /** PASSPORT Ф1: what the document says (extract), and the same bound to the pieces (semantics). */
   private passport: GarmentPassport | null = null;
   private passportBound: GarmentPassport | null = null;
@@ -500,7 +513,10 @@ export class Session {
   /** sha256 per file id, computed once when the bytes are first read (provenance, error report). */
   private sha = new Map<string, string>();
 
-  constructor(id: number, input: { name: string; bytes: ArrayBuffer }[]) {
+  constructor(
+    id: number,
+    input: { name: string; bytes: ArrayBuffer; generatedFusing?: boolean }[],
+  ) {
     let files = input;
     this.id = id;
     if (!files.length) throw new ImportError('out-of-order', 'no files given');
@@ -568,6 +584,7 @@ export class Session {
       sha256: '',
       kind: routes[i].kind,
       pages: 0,
+      ...(files[i].generatedFusing ? { generatedFusing: true } : {}),
     }));
     // The ArrayBuffers are copied into Blobs (the browser may page those out) and released.
     files.forEach((f, i) => this.blobs.set(`file:${i}`, new Blob([f.bytes])));
@@ -853,10 +870,28 @@ export class Session {
           return doc;
         },
         dxf: async (f, o, p) => {
-          const graded = this.rul ? await this.gradeByRul(f) : null;
-          const read = await readDxf(graded ? { ...f, bytes: graded.bytes } : f, o, p);
+          const graded = !this.rul
+            ? null
+            : this.baseOnly
+              ? {
+                  bytes: f.bytes,
+                  sizes: [],
+                  blocks: [],
+                  warnings: [],
+                  skipped: `${this.rul.name} not applied: base size only`,
+                }
+              : await this.gradeByRul(f);
+          const read = await readDxf(
+            graded && !graded.skipped
+              ? { ...f, bytes: graded.bytes, generatedFusing: info.generatedFusing }
+              : { ...f, generatedFusing: info.generatedFusing },
+            o,
+            p,
+          );
           const seg = segmentDxf(read);
-          if (graded) {
+          this.rulSkipped = !!graded?.skipped;
+          if (graded?.skipped) read.doc.warnings.unshift(graded.skipped);
+          else if (graded) {
             const off = rulSizesMismatch(graded.sizes, seg, graded.blocks);
             if (off)
               throw new ImportError(
@@ -906,10 +941,14 @@ export class Session {
    * CAD export draws it (`expandRul`). A malformed table, a rule the table lacks, a rule text at no
    * point… refuse the whole run (`rul-invalid`): never a partial grade.
    */
-  private async gradeByRul(f: {
-    name: string;
+  private async gradeByRul(f: { name: string; bytes: ArrayBuffer }): Promise<{
     bytes: ArrayBuffer;
-  }): Promise<{ bytes: ArrayBuffer; sizes: string[]; blocks: string[]; warnings: string[] }> {
+    sizes: string[];
+    blocks: string[];
+    warnings: string[];
+    /** Set when the DXF holds its sizes itself: the table is not applied, and this says so. */
+    skipped?: string;
+  }> {
     const meta = this.rul!;
     const blob = this.blobs.get('rul');
     if (!blob) throw new ImportError('no-session', 'the session lost its files — read them again');
@@ -918,6 +957,7 @@ export class Session {
     try {
       const table = parseRul(bytes, meta.name);
       const ex = expandRul({ dxf: f.bytes, dxfName: f.name, rul: table, rulName: meta.name });
+      this.rulGrades = { grades: ex.grades, sizes: ex.sizes };
       return {
         bytes: new TextEncoder().encode(ex.text).buffer as ArrayBuffer,
         sizes: ex.sizes,
@@ -928,6 +968,15 @@ export class Session {
         ],
       };
     } catch (e) {
+      // the DXF already draws every size: read it as it is, the table adds nothing
+      if (isUnsupportedFormat(e) && e.code === 'rul-dxf-sized')
+        return {
+          bytes: f.bytes,
+          sizes: [],
+          blocks: [],
+          warnings: [],
+          skipped: `${meta.name} not applied: ${e.detail ?? 'the DXF already holds its sizes'}`,
+        };
       if (isUnsupportedFormat(e))
         throw new ImportError('unsupported-format', `${meta.name} + ${f.name}: ${e.message}`);
       throw e;
@@ -981,6 +1030,7 @@ export class Session {
     ctx: StageCtx,
   ): Promise<StageIO['extract']['out']> {
     const opts = { ...DEFAULT_OPTS, ...input.opts };
+    this.baseOnly = !!input.opts.baseOnly;
     const docs = await this.readAll(ctx, opts);
     this.docs = docs;
     this.docsFactor = 1;
@@ -1131,7 +1181,7 @@ export class Session {
               const r2: DxfRead = { doc: applyScale(read.doc, d), meta: read.meta };
               return { read: r2, seg: segmentDxf(r2) };
             })();
-      this.fast = dxfFastPath(scaled.read, scaled.seg, !!this.rul);
+      this.fast = dxfFastPath(scaled.read, scaled.seg, !!this.rul && !this.rulSkipped);
       if (this.dxfSet) this.fast = attributeSizes(this.fast, this.setSizes);
       ctx.progress(1, 1);
     } else {
@@ -1667,9 +1717,14 @@ export class Session {
     const label = this.countEv?.set === this.chains ? this.countEv.v.label : null;
     const named =
       expected?.n === 1 && expected.from !== 'source' ? labelSingleRun(read, label) : read;
-    const run = runForExpected(named, expected);
+    const run = sizeRunForCard(
+      runForExpected(named, expected),
+      input.card,
+      this.files.length === 1 ? this.files[0].id : null,
+    );
     let map = proposeCardSizeMap(run, input.card);
     if (this.dxfSet) map = reviewPlaceholderSizes(map, this.setSizes, input.card);
+    map = storedSizeMap(run, input.card, input.storedMaps ?? []) ?? map;
     if (input.operatorMap?.length) map = applyOperatorMap(map, input.operatorMap, input.card);
     // a size the sheet lists but draws no line of its own for is not drawn here: never written,
     // never filled from its neighbour (cause E, viola's 34)
@@ -2382,6 +2437,11 @@ export class Session {
       throw new ImportError('out-of-order', 'find the pieces first', 'semantics');
     if (!this.sizeMap)
       throw new ImportError('out-of-order', 'map the sizes to the card first', 'semantics');
+    this.presegmentedIdentities = [
+      ...new Set(
+        (input.presegmentedIdentities ?? []).map((identity) => identity.trim()).filter(Boolean),
+      ),
+    ];
     // Nobody decided the file's allowance yet: what the sheet says (text in 9 languages, or the gap
     // between two nested loops) beats the owner default. The decision rides on every spec.
     // D6: a drawing of several tile sheets — each sheet states (or measures) its own allowance; where
@@ -2621,6 +2681,17 @@ export class Session {
     const sem = this.semantics;
     if (!sem) throw new ImportError('out-of-order', 'piece details have not been built', 'write');
     const raster = this.files.some((f) => f.kind === 'raster');
+    const presegmentedIdentities = [
+      ...new Set([
+        ...dxfPresegmentedIdentities(this.fast?.families ?? []),
+        ...this.presegmentedIdentities,
+        ...dxfWrittenPresegmentedIdentities(
+          this.fast?.families ?? [],
+          sem.pieces,
+          this.presegmentedIdentities,
+        ),
+      ]),
+    ];
     const source: ManifestSource = {
       files: [
         ...this.files.map((f) => ({
@@ -2631,7 +2702,7 @@ export class Session {
           pages: f.pages,
         })),
         // RUL: the grade rule table the DXF was graded by is a source file of the run too
-        ...(this.rul
+        ...(this.rul && !this.rulSkipped
           ? [
               {
                 name: this.rul.name,
@@ -2689,6 +2760,8 @@ export class Session {
         : {}),
       sizeEncoding: this.run?.encoding ?? 'single',
       variant: this.pieceVariant ?? sem.pieces.find((p) => p.variant)?.variant ?? null,
+      ...(this.dxf?.read.meta.generatedFusing ? { generatedFusing: true } : {}),
+      ...(presegmentedIdentities.length ? { presegmentedIdentities } : {}),
     };
     // VARIANTS (D5): the pieces the drawing ties to one model — in THIS file or left out — and why
     const chosen = this.pieceVariant;
@@ -2912,11 +2985,18 @@ export class Session {
       );
       const base = (this.files[0]?.name ?? 'pattern').replace(/\.[^.]+$/, '');
       const filename = `${base}-${purposeWord(scope)}.dxf`;
+      // GRADEMAP-DESIGN §2: the grade map rides in the written file, built from that file itself.
+      const mapped = await withGradeMap(
+        res.dxfText,
+        input.sizes,
+        this.rul && !this.rulSkipped ? this.rulGrades : null,
+      );
       scopes.push({
         target: scope,
         filename,
         name: '',
-        dxfText: res.dxfText,
+        dxfText: mapped.text,
+        ...(mapped.notes.length ? { gradeMapNotes: mapped.notes } : {}),
         manifest: res.detail.manifest,
         ...(input.storage === 'rul'
           ? {

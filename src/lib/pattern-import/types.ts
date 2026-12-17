@@ -262,6 +262,8 @@ export type SourceFileInfo = {
    * blocks carry a boundary on layer 1 (AAMA / ASTM: 1 = cut line, 14 = sew line).
    */
   dxf?: { dialect: string; cutBlocks: number };
+  /** System-owned card-row provenance for a legacy generated fusing sheet. */
+  generatedFusing?: boolean;
 };
 
 /** Everything an adapter returns for one file. */
@@ -302,6 +304,8 @@ export type ExtractOpts = {
    * files of a run; a caller without one gets a budget per file.
    */
   budget?: WorkBudgetLike;
+  /** A .rul dropped with the DXF is not applied: the DXF is read as drawn (its base size). */
+  baseOnly?: boolean;
 };
 
 /** Units of adapter work (points emitted, PDF operators, SVG elements); throws past the limit. */
@@ -2326,6 +2330,12 @@ export type SemanticsInput = {
   run: SizeRun;
   sizeMap: SizeMap;
   families: PieceFamily[];
+  /**
+   * Exact identities already held by this card (parsed shapes, a trusted manifest, or an existing
+   * block link). They prove that a trailing card-size token belongs to the identity on a re-import;
+   * a new block-name-only identity is deliberately absent.
+   */
+  presegmentedIdentities?: string[];
   /** File-level allowance decision; per-piece overrides live in `pieceOverrides`. */
   fileAllowance: AllowanceDecision;
   /**
@@ -2879,6 +2889,8 @@ export type DraftScope = {
   rul?: DraftRul;
   /** Identities written into THIS file. */
   identities: PieceKey[];
+  /** Why the grade map block of this file left a piece out, kept it derived, or is missing. */
+  gradeMapNotes?: string[];
   /**
    * 5a, interface only (never written into a file): each block's map from the sheet to the
    * written frame (`WriteDetail.transforms`) — a gate place (written frame) is found on the sheet
@@ -2934,6 +2946,10 @@ export type DraftShapeRef = {
   url?: string;
   /** Bare size token (`bareToken`, '' for a sizeless block) → outline facts, mm. */
   sizes: Record<string, { areaMm2: number; wMm: number; hMm: number }>;
+  /** Blocking gate findings already present on this card piece's current sheet. */
+  acceptedGate?: GateCheckId[];
+  /** T4: the contour of one size (the middle one), mm, bbox at the origin — the piece tile's picture. */
+  outline?: [number, number][];
 };
 
 /**
@@ -3004,6 +3020,15 @@ export type DraftPieceUpdate = {
   fusingMode?: string;
 };
 
+/** A reused card piece whose saved setting disagrees with the imported drawing. */
+export type DraftPieceDifference = {
+  pieceLineKey: string;
+  pieceName: string;
+  field: 'piecesPerGarment' | 'cutSymmetry' | 'fused';
+  cardValue: number | string | boolean;
+  drawingValue: number | string | boolean;
+};
+
 /** Everything the wizard hands the card — applied in ONE commit or not at all. */
 export type CardDraft = {
   techCardId: number;
@@ -3011,10 +3036,42 @@ export type CardDraft = {
   pieces: DraftPiece[];
   aliases: DraftAlias[];
   pieceUpdates: DraftPieceUpdate[];
+  /** Re-import review only: card settings win; a later UI may warn about these differences. */
+  pieceDifferences?: DraftPieceDifference[];
   /** Re-import: blocks bound to no piece because nothing proves which card piece they are. */
   unresolved?: DraftUnresolved[];
+  /** T4: the operator's answers at the apply step (`fabrics/assembly-impact.ts`). */
+  answers?: ImpactAnswers;
   /** Also offered as a download: the same texts. */
   downloads: { filename: string; dxfText: string }[];
+};
+
+/**
+ * T4: what the operator answered about the assembly at the apply step. Read by `withAnswers`
+ * (planFormWrites) — nothing here is written until apply.
+ */
+export type ImpactAnswers = {
+  /** Unresolved block (`aliasKey(scopeKey, blockName)`) → card piece lineKey, or `'new'`. */
+  blocks?: Record<string, string>;
+  /** Lost card piece lineKey → `'keep'`, or the new draft piece (its lineKey) it becomes. */
+  lost?: Record<string, string>;
+  /** A setting the card and the drawing disagree on: whose value the card keeps. Absent = card. */
+  take?: Partial<Record<DraftPieceDifference['field'], 'card' | 'drawing'>>;
+};
+
+/** T4: the card's assembly as the apply step weighs it (ops, seams) — lineKeys only. */
+export type AssemblyContext = {
+  ops: {
+    number: number;
+    /** The op's work token (`operation-work.ts`); the screen says it in the catalog's words. */
+    work: string;
+    /** Piece lineKeys and earlier ops' output unit keys, as the form keeps them. */
+    inputKeys: string[];
+    outputUnitKey: string;
+    outputUnitName: string;
+  }[];
+  /** Seam rows: the pieces on either side, and whether the seam is confirmed. */
+  seams: { pieces: string[]; confirmed: boolean }[];
 };
 
 export type ApplyUploaded = {
@@ -3254,6 +3311,10 @@ export type ManifestSource = {
   }[];
   sizeEncoding: SizeEncoding;
   variant: string | null;
+  /** The source is a fusing sheet produced by this app, proven by its marker or card row. */
+  generatedFusing?: true;
+  /** DXF identities proven separately from a block-name size-tail guess. */
+  presegmentedIdentities?: string[];
   /**
    * VARIANTS (D5): the pieces the drawing ties to ONE model (a bare "Style A" in the piece's label
    * block), with what it rests on — `kept` = written in this file (it is the chosen model's, or no
@@ -3263,6 +3324,9 @@ export type ManifestSource = {
 };
 /** VARIANTS: at most this many `source.models` entries (the writer and the reader alike). */
 export const MODELS_MAX = 64;
+
+/** Exact comment written before SECTION in every generated fusing DXF. */
+export const GENERATED_FUSING_DXF_MARKER = 'GRBPWR-GENERATED-FUSING v1' as const;
 
 export type GateCheckId =
   | 'G1-roundtrip'
@@ -4101,6 +4165,11 @@ export type StageIO = {
       card: CardSize[];
       operatorMap?: SizeMapEntry[];
       /**
+       * Size decisions embedded in existing sheets of the same card scope. A complete compatible
+       * map is reused before the wizard considers an automatic guess.
+       */
+      storedMaps?: ManifestSize[][];
+      /**
        * pieces/grade (H1): the operator's answer to "how many sizes are drawn on this sheet".
        * 0 = he took the count the sheet's evidences agree on (A6 AUTO) back: asked as without it.
        */
@@ -4272,7 +4341,11 @@ export type ImportErrorCode =
   | 'internal';
 
 export type ImportWorkerRequest =
-  | { type: 'open'; id: number; files: { name: string; bytes: ArrayBuffer }[] }
+  | {
+      type: 'open';
+      id: number;
+      files: { name: string; bytes: ArrayBuffer; generatedFusing?: boolean }[];
+    }
   | {
       [S in StageName]: {
         type: 'run';
@@ -4333,7 +4406,7 @@ export type ImportSession = {
 
 /** Transitions the wizard may take; the state machine is in 08-CONTRACT §6. */
 export type WizardEvent =
-  | { type: 'files'; files: File[] }
+  | { type: 'files'; files: File[]; baseOnly?: boolean }
   /** A8: the operator's mask edits (undo a kind, accept a suggestion, re-include a page). */
   | { type: 'clean'; edits: PageMaskEdit[] }
   /** A9: ask the AI the page roles again (fresh answers for the pages as they are now). */
@@ -4404,6 +4477,8 @@ export type WizardEvent =
   | { type: 'place-edits'; edits: PieceEdit[] }
   /** `token`: the apply lock the caller took (`lockApply`) — the autopilot's gated path. */
   | { type: 'apply'; token?: number }
+  /** T4: the operator's answers about the assembly at the apply step (`CardDraft.answers`). */
+  | { type: 'impact-answer'; answers: ImpactAnswers }
   | { type: 'download' }
   | { type: 'back'; to: WizardStep }
   | { type: 'reset' };
@@ -4717,6 +4792,8 @@ export const PATIMPORT = {
   hausdorffMaxMm: 1.0,
   overviewBboxTolMm: 1,
   overviewBboxTolRatio: 0.01,
+  /** G8: sub-1% reversals occur on narrow graded interfacing runs; larger area loss still blocks. */
+  areaGrowthTolerance: 0.01,
   pairAreaTol: 0.001,
   pairBboxTolMm: 0.1,
   /** G12 (F14b): symmetric Hausdorff of the mirrored `_L` vs `_R`, mm — the gate's "on the line". */

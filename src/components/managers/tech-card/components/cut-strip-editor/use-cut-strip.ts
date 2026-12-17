@@ -2,7 +2,7 @@ import type { common_Material, common_TechCardSeam } from 'api/proto-http/admin'
 import { useCallback } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { decimalToInput } from 'utils/decimal';
-import { isMainFabricLine } from '../bom-purpose';
+import { isMainFabricLine, isRollGoodsSection } from '../bom-purpose';
 import { bornCutStrip } from '../form-writers';
 import { wireInt, type TechCardFormData } from '../schema';
 
@@ -12,6 +12,7 @@ export type CutStripLine = {
   name?: string;
   unit?: string;
   purpose?: string;
+  section?: string;
   fabricWidth?: string;
   spec?: string;
 };
@@ -75,9 +76,21 @@ export function materialWidthMm(
   return dimension ? numberText(dimension) : '';
 }
 
+/** The seam rows the page is deleting right now (U1 #2): not offered to a strip. */
+export function leavingSeamKeys(
+  pending: Readonly<Record<string, { kind: string }>>,
+): ReadonlySet<string> {
+  return new Set(
+    Object.entries(pending)
+      .filter(([, op]) => op.kind === 'delete')
+      .map(([key]) => key),
+  );
+}
+
 export function cutStripSeamOptions(
   seams: readonly common_TechCardSeam[],
   pieces: readonly CutStripPiece[],
+  leaving?: ReadonlySet<string>,
 ): CutStripSeamOption[] {
   const pieceName = new Map(
     pieces.map((piece) => [piece.lineKey?.trim() ?? '', piece.name?.trim() ?? '']),
@@ -96,7 +109,7 @@ export function cutStripSeamOptions(
         matchText: [...names, note].filter(Boolean).join(' · ') || label,
       };
     })
-    .filter((option) => !!option.value);
+    .filter((option) => !!option.value && !leaving?.has(option.value));
 }
 
 export function matchingSeamKey(
@@ -133,7 +146,8 @@ export function freshCutStrip({
     ...strip,
     lengthMode: seamKey ? 'from_seam' : 'per_size',
     seamKey,
-    widthMm: materialWidthMm(material, line),
+    // A roll line's width is the roll, not the strip: the strip width is typed by hand.
+    widthMm: isRollGoodsSection(line.section) ? '' : materialWidthMm(material, line),
     sizes: [...new Set(sizeIds.map(wireInt).filter((sizeId) => sizeId > 0))].map((sizeId) => ({
       sizeId,
       seamMm: '',
@@ -146,32 +160,38 @@ export function toggleCutStrips(
   current: readonly CutStrip[],
   checked: boolean,
   context: Parameters<typeof freshCutStrip>[0],
-  stash: Map<string, CutStrip>,
-): { strips: CutStrip[]; strip?: CutStrip } {
+  stash: Map<string, CutStrip[]>,
+): { strips: CutStrip[]; strip?: CutStrip; lineStrips: CutStrip[] } {
   const bomLineKey = context.line.lineKey?.trim() ?? '';
-  if (!bomLineKey || !cutStripEligible(context.line)) return { strips: [...current] };
-  const existing = current.find((strip) => strip.bomLineKey?.trim() === bomLineKey);
+  if (!bomLineKey || !cutStripEligible(context.line))
+    return { strips: [...current], lineStrips: [] };
+  const existing = current.filter((strip) => strip.bomLineKey?.trim() === bomLineKey);
 
   if (!checked) {
-    if (existing) stash.set(bomLineKey, existing);
+    if (existing.length) stash.set(bomLineKey, existing);
     return {
       strips: current.filter((strip) => strip.bomLineKey?.trim() !== bomLineKey),
+      lineStrips: [],
     };
   }
 
-  if (existing) return { strips: [...current], strip: existing };
-  const restored = stash.get(bomLineKey);
-  const strip = restored ?? freshCutStrip(context);
+  if (existing.length) return { strips: [...current], strip: existing[0], lineStrips: existing };
+  const restored = stash.get(bomLineKey) ?? [];
+  const lineStrips = restored.length ? restored : [freshCutStrip(context)];
   stash.delete(bomLineKey);
-  return { strips: [...current, strip], strip };
+  return {
+    strips: [...current, ...lineStrips],
+    strip: lineStrips[0],
+    lineStrips,
+  };
 }
 
-const formStashes = new WeakMap<object, Map<string, CutStrip>>();
+const formStashes = new WeakMap<object, Map<string, CutStrip[]>>();
 
-const stashFor = (control: object): Map<string, CutStrip> => {
+const stashFor = (control: object): Map<string, CutStrip[]> => {
   const current = formStashes.get(control);
   if (current) return current;
-  const created = new Map<string, CutStrip>();
+  const created = new Map<string, CutStrip[]>();
   formStashes.set(control, created);
   return created;
 };
@@ -193,7 +213,10 @@ export function useCutStrip({
   const strips = (useWatch({ control, name: 'cutStrips' }) ?? []) as CutStrip[];
   const pieces = (useWatch({ control, name: 'pieces' }) ?? []) as CutStripPiece[];
   const bomLineKey = line.lineKey?.trim() ?? '';
-  const stripIndex = strips.findIndex((strip) => strip.bomLineKey?.trim() === bomLineKey);
+  const stripIndices = strips.flatMap((strip, index) =>
+    strip.bomLineKey?.trim() === bomLineKey ? [index] : [],
+  );
+  const stripIndex = stripIndices[0] ?? -1;
 
   const toggle = useCallback(
     (checked: boolean) => {
@@ -219,6 +242,8 @@ export function useCutStrip({
     eligible: cutStripEligible(line),
     checked: stripIndex >= 0,
     stripIndex,
+    stripIndices,
+    strips: stripIndices.map((stripAt) => strips[stripAt]),
     strip: stripIndex >= 0 ? strips[stripIndex] : undefined,
     toggle,
   };

@@ -1,24 +1,32 @@
 import { describe, expect, it } from 'vitest';
 
-import type { PieceGeom } from 'lib/assembly-skeleton/types';
+import type { PieceGeom, Pt2 } from 'lib/assembly-skeleton/types';
 import { resolveEdge } from 'lib/assembly-skeleton/union';
 import { normalizeParts, SEAMS, type StoredSeam } from 'lib/seams';
 
 import { rowPairSig, rowsSig } from '../assembly-seams/seams-store';
 
 import realFixture from './fixtures/span-real-geoms.json';
+import { foldCrossingsMm } from './step-folds';
+import { closedInner } from './step-seams-model';
 import {
   clickSegment,
   edgeBreaks,
+  innerBreaks,
   mmOnPoints,
   NO_SPANS,
   pickFreeSpan,
   pickSegment,
+  pickSegments,
   repeatsStoredSeam,
   segmentAt,
+  segmentsAt,
   sideParts,
+  surfacePartSide,
+  surfacePick,
   snapToBreak,
   storedSeamAt,
+  storedSeamOverlapping,
   type SidePick,
 } from './span-pick';
 
@@ -30,6 +38,14 @@ const id = `${piece.key}#4`;
 const length = resolveEdge(id, geoms)!.len;
 const rules = { isInner: () => false, pieceOf: (t: string) => t.slice(0, t.lastIndexOf('#')) };
 const empty: SidePick = { a: [], b: [], spans: NO_SPANS };
+const targetLen = (points: readonly Pt2[]) =>
+  points
+    .slice(1)
+    .reduce(
+      (sum, point, index) =>
+        sum + Math.hypot(point[0] - points[index][0], point[1] - points[index][1]),
+      0,
+    );
 
 describe('span hand', () => {
   it('a click takes the segment between neighbouring break points', () => {
@@ -245,12 +261,133 @@ describe('span hand', () => {
   });
 });
 
+describe('closed inner contour span hand', () => {
+  const innerRules = {
+    isInner: (target: string) => /:i\d+$/.test(target),
+    pieceOf: (target: string) => target.replace(/:i\d+$/, ''),
+  };
+  const target = 'HOST:i0';
+  const rectangle: Pt2[] = [
+    [0, 0],
+    [140, 0],
+    [140, 10],
+    [0, 10],
+    [0, 0],
+  ];
+
+  it('a circle with no corners is picked whole', () => {
+    const circle: Pt2[] = Array.from({ length: 72 }, (_, index) => {
+      const angle = (index / 72) * Math.PI * 2;
+      return [100 + 20 * Math.cos(angle), 100 + 20 * Math.sin(angle)];
+    });
+    circle.push(circle[0]);
+    const length = targetLen(circle);
+    const breaks = innerBreaks(circle);
+    const segments = segmentsAt(breaks, length, length / 3, !!closedInner(circle));
+    const pick = pickSegments(empty, 'a', target, segments, length, innerRules, breaks);
+
+    expect(closedInner(circle)).toBeNull();
+    expect(segments).toEqual([[0, length]]);
+    expect(pick.a).toEqual([target]);
+    expect(pick.spans.a).toEqual({});
+  });
+
+  it('a click takes one side between the contour corners', () => {
+    const breaks = innerBreaks(rectangle);
+    const pick = pickSegments(
+      empty,
+      'a',
+      target,
+      segmentsAt(breaks, 300, 70, true),
+      300,
+      innerRules,
+    );
+    expect(pick.a).toEqual([target]);
+    expect(pick.spans.a[target]).toEqual([[0, 140]]);
+  });
+
+  it('the next click extends to the adjacent side', () => {
+    const breaks = innerBreaks(rectangle);
+    const first = pickSegments(
+      empty,
+      'a',
+      target,
+      segmentsAt(breaks, 300, 70, true),
+      300,
+      innerRules,
+    );
+    const pick = pickSegments(
+      first,
+      'a',
+      target,
+      segmentsAt(breaks, 300, 145, true),
+      300,
+      innerRules,
+    );
+    expect(pick.spans.a[target]).toEqual([[0, 150]]);
+  });
+
+  it('a disjoint side replaces the previous host stretch', () => {
+    const breaks = innerBreaks(rectangle);
+    const first = pickSegments(
+      empty,
+      'a',
+      target,
+      segmentsAt(breaks, 300, 70, true),
+      300,
+      innerRules,
+    );
+    const pick = pickSegments(
+      first,
+      'a',
+      target,
+      segmentsAt(breaks, 300, 220, true),
+      300,
+      innerRules,
+    );
+
+    expect(pick.spans.a[target]).toEqual([[150, 290]]);
+  });
+
+  it('a side across vertex 0 writes two spans', () => {
+    const startsOnSide: Pt2[] = [
+      [70, 0],
+      [140, 0],
+      [140, 10],
+      [0, 10],
+      [0, 0],
+      [70, 0],
+    ];
+    const breaks = innerBreaks(startsOnSide);
+    const spans = segmentsAt(breaks, 300, 20, true);
+    expect(spans).toEqual([
+      [0, 70],
+      [230, 300],
+    ]);
+    const pick = pickSegments(empty, 'a', target, spans, 300, innerRules);
+    expect(pick.spans.a[target]).toEqual(spans);
+  });
+});
+
 describe('stored seams in the hand', () => {
   const stored = [{ parts: { a: [{ target: id, range: [100, 300] as const }], b: [] } }];
 
   it('a click on a stored part finds its seam, a free part of the edge stays free', () => {
     expect(storedSeamAt(stored, id, 200, geoms)).toBe(0);
     expect(storedSeamAt(stored, id, 500, geoms)).toBe(-1);
+  });
+
+  it('a dragged span that crosses a stored part finds its seam', () => {
+    expect(storedSeamOverlapping(stored, id, [250, 400], geoms)).toBe(0);
+    expect(storedSeamOverlapping(stored, id, [400, 500], geoms)).toBe(-1);
+  });
+
+  it('keeps whole and ranged inner targets addressable for overlap', () => {
+    const target = `${piece.key}:i0`;
+    const ranged = [{ parts: { a: [{ target, range: [100, 200] as const }], b: [] } }];
+    const whole = [{ parts: { a: [{ target }], b: [] } }];
+    expect(storedSeamOverlapping(ranged, target, undefined, geoms)).toBe(0);
+    expect(storedSeamOverlapping(whole, target, [250, 300], geoms)).toBe(0);
   });
 
   it('a pick that repeats a stored seam is refused, another span of the edge is not', () => {
@@ -324,5 +461,137 @@ describe('rows of one edge', () => {
       direction: 'reversed' as const,
     });
     expect(rowsSig([gap(0.25)])).not.toBe(rowsSig([gap(0.5)]));
+  });
+});
+
+describe('a folded edge is picked by the stretches its folds cut', () => {
+  const edge = resolveEdge(id, geoms)!;
+  const across = (t: number) => {
+    // A fold line through the point t of the edge, square to it.
+    const i = Math.max(1, Math.floor(t * (edge.pts.length - 1)));
+    const [p, q] = [edge.pts[i - 1], edge.pts[i]];
+    const at = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as const;
+    const n = [-(q[1] - p[1]), q[0] - p[0]] as const;
+    return {
+      a: [at[0] - n[0] * 50, at[1] - n[1] * 50] as [number, number],
+      b: [at[0] + n[0] * 50, at[1] + n[1] * 50] as [number, number],
+      flipAt: at as unknown as [number, number],
+      kind: 'inward' as const,
+    };
+  };
+
+  it('a fold line across the edge is a break point, a click takes one stretch', () => {
+    const lines = new Map([[piece.geom.pieceKey, [across(0.5)]]]);
+    const cuts = foldCrossingsMm(id, geoms, lines);
+    expect(cuts).toHaveLength(1);
+    const breaks = edgeBreaks(id, geoms, cuts);
+    expect(breaks.some((b) => b.kind === 'fold')).toBe(true);
+    const [from, to] = segmentAt(breaks, length, cuts[0] + 0.5);
+    expect(from).toBeCloseTo(cuts[0], 3);
+    expect(to).toBeLessThanOrEqual(length);
+  });
+
+  it('no folds, the same breaks as before', () => {
+    expect(edgeBreaks(id, geoms, [])).toEqual(edgeBreaks(id, geoms));
+    expect(foldCrossingsMm(id, geoms, new Map())).toEqual([]);
+  });
+});
+
+describe('a gap a fold cut fills on its own', () => {
+  const edge = resolveEdge(id, geoms)!;
+  const across = (t: number) => {
+    const i = Math.max(1, Math.floor(t * (edge.pts.length - 1)));
+    const [p, q] = [edge.pts[i - 1], edge.pts[i]];
+    const at = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as const;
+    const n = [-(q[1] - p[1]), q[0] - p[0]] as const;
+    return {
+      a: [at[0] - n[0] * 50, at[1] - n[1] * 50] as [number, number],
+      b: [at[0] + n[0] * 50, at[1] + n[1] * 50] as [number, number],
+      flipAt: at as unknown as [number, number],
+      kind: 'inward' as const,
+    };
+  };
+  const lines = new Map([[piece.geom.pieceKey, [across(0.45), across(0.55)]]]);
+  const cuts = foldCrossingsMm(id, geoms, lines);
+  const breaks = edgeBreaks(id, geoms, cuts);
+  const [f1, f2] = cuts;
+  const before = segmentAt(breaks, length, f1 - 0.5);
+  const between = segmentAt(breaks, length, (f1 + f2) / 2);
+  const after = segmentAt(breaks, length, f2 + 0.5);
+  const click = (pick: SidePick, segment: readonly [number, number]) =>
+    pickSegment(pick, 'a', id, [segment[0], segment[1]], length, rules, breaks);
+
+  it('102: the stretch between two fold points skipped, the edge stays one piece', () => {
+    expect(cuts).toHaveLength(2);
+    expect(between).toEqual([f1, f2].map((mm) => expect.closeTo(mm, 3)));
+    for (const order of [
+      [before, after],
+      [after, before],
+    ]) {
+      const pick = order.reduce(click, empty);
+      expect(pick.spans.a[id]).toHaveLength(1);
+      expect(pick.spans.a[id][0][0]).toBeCloseTo(before[0], 3);
+      expect(pick.spans.a[id][0][1]).toBeCloseTo(after[1], 3);
+    }
+  });
+
+  it('the owner: a click on the middle of a taken edge still cuts a hole there', () => {
+    let pick = [before, between, after].reduce(click, empty);
+    expect(pick.spans.a[id]).toHaveLength(1);
+    pick = click(pick, between);
+    expect(pick.spans.a[id]).toHaveLength(2);
+    expect(pick.spans.a[id][0][1]).toBeCloseTo(f1, 3);
+    expect(pick.spans.a[id][1][0]).toBeCloseTo(f2, 3);
+  });
+
+  it('a gap with no fold at its ends (a pocket) stays', () => {
+    const plain = edgeBreaks(id, geoms);
+    const inner = plain.filter((b) => b.atMm > 1 && b.atMm < length - 1);
+    expect(inner.length).toBeGreaterThanOrEqual(2);
+    const first = segmentAt(plain, length, inner[0].atMm - 0.5);
+    const third = segmentAt(plain, length, inner[1].atMm + 0.5);
+    let pick = pickSegment(empty, 'a', id, first, length, rules, plain);
+    pick = pickSegment(pick, 'a', id, third, length, rules, plain);
+    expect(pick.spans.a[id]).toHaveLength(2);
+  });
+});
+
+describe('a surface takes one piece by whole edges (C2, Р5)', () => {
+  const isInner = (id: string) => id.includes(':i');
+  const pieceOf = (id: string) => id.split(/[#:]/)[0];
+
+  it('the part side is opposite the one inner line', () => {
+    expect(surfacePartSide({ a: ['FR:i0'], b: ['PCK#0'] }, isInner)).toBe('b');
+    expect(surfacePartSide({ a: ['PCK#0'], b: ['FR:i0'] }, isInner)).toBe('a');
+    expect(surfacePartSide({ a: ['FR#1'], b: ['BK#1'] }, isInner)).toBeNull();
+    expect(surfacePartSide({ a: ['FR:i0'], b: ['BK:i0'] }, isInner)).toBeNull();
+  });
+
+  it('drops the stretch on the part side and keeps the line whole', () => {
+    const sel = {
+      a: ['FR:i0'],
+      b: ['PCK#0'],
+      spans: { a: {}, b: { 'PCK#0': [[10, 40]] as const } },
+    };
+    expect(surfacePick(sel, isInner, pieceOf)).toEqual({
+      a: ['FR:i0'],
+      b: ['PCK#0'],
+      spans: { a: {}, b: {} },
+    });
+  });
+
+  it('a click on a second piece takes that piece instead', () => {
+    const sel = { a: ['FR:i0'], b: ['PCK#0', 'PCK#1', 'FLP#2'], spans: NO_SPANS };
+    expect(surfacePick(sel, isInner, pieceOf, 'FLP#2').b).toEqual(['FLP#2']);
+    expect(surfacePick(sel, isInner, pieceOf).b).toEqual(['PCK#0', 'PCK#1']);
+  });
+
+  it('an edge pair is left as it is', () => {
+    const sel = {
+      a: ['FR#1'],
+      b: ['BK#1', 'SLV#0'],
+      spans: { a: { 'FR#1': [[0, 5]] as const }, b: {} },
+    };
+    expect(surfacePick(sel, isInner, pieceOf)).toBe(sel);
   });
 });

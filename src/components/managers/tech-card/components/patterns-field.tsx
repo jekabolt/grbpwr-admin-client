@@ -110,7 +110,6 @@ import {
   fabricScopes,
   moveSheet,
   purposeEditorOptions,
-  scopeImpact,
   scopeKeyOfBinding,
   scopeOfLine,
   type ArtifactKind,
@@ -118,19 +117,13 @@ import {
   strictestDirection,
   UNSET_PURPOSE,
 } from './bom-purpose';
-import {
-  applyLineChange,
-  bornBomLine,
-  holdNames,
-  releaseBomLineRefs,
-  withoutGenerated,
-  writeBindings,
-} from './form-writers';
+import { applyLineChange, bornBomLine, writeBindings } from './form-writers';
 import { bareToken, normBlock, sizeTokensOf, splitBlockSize, uniOf } from './nesting/block-code';
 import { geometryFailureLabel, isFetchFailure } from './nesting/dxf-warnings';
 import { defaultContourLayer, layerOptions } from './nesting/contour-layer';
 import { useCardDxfPack } from './nesting/card-dxf-pack';
-import { hydrateSeams, posesOf, rowsOf, useSeamsStore } from './assembly-seams/seams-store';
+import { posesOf, rowsOf, useSeamsStore } from './assembly-seams/seams-store';
+import { runSeamChange } from './assembly-seams/seam-change';
 import { toWire, type TechCardSeamWire } from 'lib/seams';
 import { dxfByScope, patternSheetName } from './nesting/dxf-by-scope';
 import {
@@ -219,6 +212,7 @@ import {
   consumeSeamDeleteRetry,
   noteSheetRestore,
   peekSeamDeleteRetry,
+  seamDeleteRetryKeys,
   provideSheetRestorer,
   restoreSheetVersion,
   swapSheetFile,
@@ -226,6 +220,7 @@ import {
   type SheetRevisionRef,
 } from './nesting/reupload-session';
 import { PatternDropZone } from './pattern-drop-zone';
+import { slotTilePlan } from './pattern-slot-tiles';
 import {
   getFusingSheetGenerationState,
   subscribeFusingSheetGeneration,
@@ -241,6 +236,8 @@ import {
   type InterliningShapePair,
 } from './nesting/interlining-shape-match';
 import { blankFuse, writeFuseFields } from './nesting/fuse-spec';
+import { fusingBaseRows } from 'lib/grade-map/fusing-base-source';
+import { currentFusingBases, publishFusingBases } from 'lib/grade-map/fusing-base-store';
 
 // The whole nesting feature (modal + worker + dxf/clipper deps) lives in a lazy chunk —
 // nothing loads until someone actually opens a раскладка.
@@ -274,6 +271,10 @@ const ImportWizard = lazy(() =>
 // Замер площадей + индекс размеров сразу после импорта (MF-C): тот же ленивый чанк разбора.
 const ImportFollowUpRunner = lazy(() =>
   import('./pattern-import/follow-up').then((m) => ({ default: m.ImportFollowUpRunner })),
+);
+// T6: seams a re-upload staled on unchanged edges come back confirmed once the apply saved.
+const SeamsReconfirmRunner = lazy(() =>
+  import('./assembly-seams/auto-reconfirm').then((m) => ({ default: m.SeamsReconfirmRunner })),
 );
 
 /** «converted» badge tooltip: what the importer wrote into the sheet (MF-C, M10). */
@@ -860,11 +861,19 @@ export function PatternsField({
   const lastSeamRetrySave = useRef({ cardId: techCardId, at: autosave.lastSavedAt });
   retrySeamDeletesRef.current = async () => {
     if (!techCardId || retryingSeamDeletes.current) return;
-    const seamKeys = peekSeamDeleteRetry(techCardId);
-    if (!seamKeys.length) return;
+    const holders = () => ({
+      operations: (getValues('operations') ?? []) as FormOp[],
+      cutStrips: getValues('cutStrips') ?? [],
+    });
+    // A step or a strip may have taken a key since the delete failed (U1 #3): it stays.
+    const { send, held } = seamDeleteRetryKeys(peekSeamDeleteRetry(techCardId), holders());
+    if (held.length) consumeSeamDeleteRetry(techCardId, held);
+    if (!send.length) return;
     retryingSeamDeletes.current = true;
     try {
-      await deleteSeamsOnServer(techCardId, seamKeys);
+      // The card's undo may still hold the rows on a step or a strip; it cannot bring them back.
+      undoHistory.cut('dxf-delete-retry');
+      await deleteSeamsOnServer(techCardId, send, () => seamDeleteRetryKeys(send, holders()).send);
     } finally {
       retryingSeamDeletes.current = false;
     }
@@ -982,6 +991,11 @@ export function PatternsField({
   const [pickedKey, setPickedKey] = useState<string | null>(null);
   // Подтверждение удаления живёт в самой плитке; ключ скоупа не зависит от позиции плитки.
   const [confirmScopeKey, setConfirmScopeKey] = useState<string | null>(null);
+  // Empty tiles the operator added from «+ slot», by BOM line (a purpose change re-keys the scope,
+  // never the line). Client-only: not saved, gone after a reload (owner 11.11).
+  const [addedSlotLines, setAddedSlotLines] = useState<ReadonlySet<string>>(() => new Set());
+  const [slotMenuOpen, setSlotMenuOpen] = useState(false);
+  const slotMenuRef = useRef<HTMLDivElement | null>(null);
   // Разовое намерение фокуса переживает рендер, на котором новая строка входит в useWatch.
   const pendingSlotFocus = useRef<string | null>(null);
   // Отказ публикации индекса размеров, по подписи набора листов. Только отказ: публикация идёт
@@ -1151,6 +1165,12 @@ export function PatternsField({
     return once([purpose, names.join(', ')]).join(' · ');
   };
 
+  // «+ slot» menu row: the line name(s), then the purpose word (unsorted: the section's role).
+  const slotMenuName = (s: FabricScope<FabricLine>): string =>
+    once(s.lines.map((l) => l.name)).join(', ') || scopeLabel(s);
+  const slotMenuWord = (s: FabricScope<FabricLine>): string =>
+    s.byPurpose ? bomPurposeLabel(s.key) : s.lines[0]?.role ?? '';
+
   // Structure (order, ids) from the array snapshot; values from the live form state so
   // setValue-written fields (rename, rebind) show through.
   const entries: Entry[] = useMemo(
@@ -1255,6 +1275,25 @@ export function PatternsField({
   const orphanDxf = useMemo(() => dxfByScopeMap.get('') ?? [], [dxfByScopeMap]);
   const orphanHome = scopes[0]?.key ?? '';
 
+  // Sheets of a slot, every format (a legacy PDF occupies a slot like a DXF).
+  const slotFileCount = (scopeKey: string) => allByScopeMap.get(scopeKey)?.length ?? 0;
+  // Which slots get a tile (owner 11.11): those holding a sheet, plus the empty ones added from
+  // «+ slot». Legacy unbound DXFs sit under the first material, so they keep its tile drawn.
+  const tilePlan = useMemo(
+    () =>
+      slotTilePlan(
+        scopes,
+        (key) =>
+          (allByScopeMap.get(key)?.length ?? 0) + (key === orphanHome ? orphanDxf.length : 0),
+        addedSlotLines,
+      ),
+    [scopes, allByScopeMap, orphanHome, orphanDxf.length, addedSlotLines],
+  );
+  const tileGroups = useMemo(() => {
+    const shown = new Set(tilePlan.tiles.map((s) => s.key));
+    return scopeGroups.filter((g) => shown.has(g.scope.key));
+  }, [tilePlan, scopeGroups]);
+
   const filesOf = (list: Entry[]): NestingFile[] =>
     list.map(({ row }) => ({ name: patternSheetName(row), url: row.url! }));
 
@@ -1342,7 +1381,9 @@ export function PatternsField({
     return shapeRefsOf(
       scopeGroups.flatMap((group) => {
         const bySheet = new Map<string, PieceDTO[]>();
-        for (const piece of contourPiecesByScope.get(group.scope.key) ?? []) {
+        for (const piece of bundle.pieces) {
+          const file = piece.fileIndex ?? -1;
+          if (bundle.scopeByFile.get(file) !== group.scope.key) continue;
           const url = bundle.urlByFile?.get(piece.fileIndex ?? -1) ?? '';
           bySheet.set(url, [...(bySheet.get(url) ?? []), piece]);
         }
@@ -1366,16 +1407,7 @@ export function PatternsField({
         }));
       }),
     );
-  }, [
-    bundle,
-    importing,
-    cardPieces,
-    scopeGroups,
-    contourPiecesByScope,
-    pieceDxfAliases,
-    linkSet,
-    dictTokens,
-  ]);
+  }, [bundle, importing, cardPieces, scopeGroups, pieceDxfAliases, linkSet, dictTokens]);
   // the card has sheets and their parse is not read yet: the import's write waits for it (T1 (a))
   const importShapesPending = allDxfFiles.length > 0 && !bundle && !geometry.isError;
 
@@ -1447,6 +1479,33 @@ export function PatternsField({
         : [],
     [mainPatternScope, pieceDxfAliases, linkSet],
   );
+
+  // grademap P3: each main-pattern piece's base contour → the fusing markup key the save sends and
+  // the stale flag other screens read (lib/grade-map/fusing-base-store). Data only, no UI.
+  const cardSizeOfToken = useMemo(() => {
+    const m = new Map<string, { sizeId: number; rank: number }>();
+    orderSizes(sizeIds).forEach((id, rank) => {
+      for (const t of sizeTokensOf(sizeById.get(id))) {
+        const k = bareToken(t);
+        if (k && !m.has(k)) m.set(k, { sizeId: id, rank });
+      }
+    });
+    return m;
+  }, [sizeIds, sizeById, orderSizes]);
+  const currentBases = useMemo(
+    () =>
+      currentFusingBases(
+        fusingBaseRows(
+          mainPatternScope ? pieceShapesByScope.get(mainPatternScope.scope.key) ?? [] : [],
+          (token) => cardSizeOfToken.get(bareToken(token)),
+          baseSampleSizeId,
+        ),
+      ),
+    [mainPatternScope, pieceShapesByScope, cardSizeOfToken, baseSampleSizeId],
+  );
+  useEffect(() => {
+    if (bundle) publishFusingBases(techCardId, currentBases);
+  }, [bundle, techCardId, currentBases]);
 
   const interliningReviews = useMemo(() => {
     const out = new Map<
@@ -1574,8 +1633,8 @@ export function PatternsField({
   // материал могли удалить из BOM, пока панель открыта, и залипший ключ показал бы пустоту вместо
   // ближайшего осмысленного материала.
   const shelfKeys = useMemo(
-    () => [...scopeGroups.map((g) => g.scope.key), ...(pdfEntries.length > 0 ? [PDF_KEY] : [])],
-    [scopeGroups, pdfEntries.length],
+    () => [...tileGroups.map((g) => g.scope.key), ...(pdfEntries.length > 0 ? [PDF_KEY] : [])],
+    [tileGroups, pdfEntries.length],
   );
   // Фолбэк идёт ЗА ФАЙЛАМИ, а не за материалами: на карточке, где все DXF залиты до 0260 (значит
   // все непривязанные) или остались только PDF, «первый материал» — это пустая плитка «раскроить
@@ -1583,12 +1642,14 @@ export function PatternsField({
   const selectedKey =
     pickedKey && shelfKeys.includes(pickedKey)
       ? pickedKey
-      : scopeGroups.find((g) => g.entries.length > 0)?.scope.key ??
+      : tileGroups.find((g) => g.entries.length > 0)?.scope.key ??
         (orphanDxf.length > 0 && orphanHome ? orphanHome : null) ??
         (pdfEntries.length > 0 ? PDF_KEY : null) ??
         shelfKeys[0] ??
         null;
   const setSelectedKey = setPickedKey;
+  // The remove overlay belongs to the tile it was opened on; another pick closes it.
+  useEffect(() => setConfirmScopeKey(null), [selectedKey]);
 
   useEffect(() => {
     const key = pendingSlotFocus.current;
@@ -1599,39 +1660,9 @@ export function PatternsField({
     setFocus(`bomItems.${index}.name` as never);
   }, [bomItems, isSubmitting, setFocus]);
 
-  const colourwayBlockers = (scope: FabricScope<FabricLine>): string[] => {
-    const keys = new Set(scope.lines.map((line) => line.lineKey));
-    const ids = new Set(scope.lines.map((line) => Number(line.id ?? 0)).filter((id) => id > 0));
-    return (cardRead?.colorways ?? [])
-      .filter((colorway) =>
-        (colorway.usages ?? []).some(
-          (usage) =>
-            ids.has(Number(usage.bomItemId ?? 0)) || keys.has(usage.bomLineKey?.trim() ?? ''),
-        ),
-      )
-      .map(
-        (colorway) =>
-          colorway.baseSku?.trim() || colorway.colorCode?.trim() || `#${colorway.colorwayId ?? 0}`,
-      );
-  };
-
   // The cloth lines as the form holds them NOW. Handlers and uploads read these, not the render's
   // `scopes`: an upload awaits files, dialogs and the server while the BOM may be re-sorted.
   const liveCloth = () => clothLines((getValues('bomItems') ?? []) as BomLine[]);
-
-  // What keeps a slot on the card besides colourways: its sheets, piece links and markers. Removing
-  // the slot would leave them without a material, so it is refused, naming them.
-  const scopeHold = (scope: FabricScope<FabricLine>): string[] =>
-    holdNames(
-      withoutGenerated(
-        scopeImpact(scope, {
-          patterns: liveRows,
-          aliases: pieceDxfAliases,
-          markers: cardRead?.markers ?? [],
-          scopes,
-        }),
-      ),
-    );
 
   // PURPOSE OF A WHOLE SLOT. Its sheets and piece links go with it through the one writer
   // (form-writers applyLineChange → bom-purpose planLineChange); a merge into a slot that links one
@@ -1701,8 +1732,11 @@ export function PatternsField({
       name: defaultRoleForPurpose(purpose) || bomPurposeLabel(purpose),
       purpose,
     }) as BomLine;
-    pendingSlotFocus.current = line.lineKey?.trim() ?? null;
+    const lineKey = line.lineKey?.trim() ?? '';
+    pendingSlotFocus.current = lineKey || null;
+    if (lineKey) setAddedSlotLines((all) => new Set(all).add(lineKey));
     setConfirmScopeKey(null);
+    setSlotMenuOpen(false);
     setSelectedKey(purpose);
     setValue('bomItems', [...current, line] as never, {
       shouldDirty: true,
@@ -1710,20 +1744,63 @@ export function PatternsField({
     });
   };
 
-  const removeMaterialScope = (scope: FabricScope<FabricLine>) => {
-    if (colourwayBlockers(scope).length > 0 || scopeHold(scope).length > 0) return;
-    const lineKeys = new Set(scope.lines.map((line) => line.lineKey));
-    const current = (getValues('bomItems') ?? []) as BomLine[];
-    const removed = current.filter((line) => lineKeys.has(line.lineKey?.trim() ?? ''));
-    if (removed.length === 0) return;
-    removed.forEach((line) => releaseBomLineRefs(getValues, setValue, line));
-    const rest = current.filter((line) => !lineKeys.has(line.lineKey?.trim() ?? ''));
-    // The slot's bindings settle in one change; the fusing rebuild's generated sheets leave with it.
-    applyLineChange(getValues, setValue, rest as never, lineKeys, cardRead?.markers ?? []);
-    setValue('bomItems', rest as never, { shouldDirty: true, shouldValidate: true });
+  // «+ slot» → a BOM line without a tile: an EMPTY tile for it, selected. BOM untouched.
+  const addSlotFromBom = (scope: FabricScope<FabricLine>) => {
+    setAddedSlotLines((all) => {
+      const next = new Set(all);
+      for (const line of scope.lines) next.add(line.lineKey);
+      return next;
+    });
     setConfirmScopeKey(null);
-    setSelectedKey(scopes.find((candidate) => candidate.key !== scope.key)?.key ?? null);
+    setSlotMenuOpen(false);
+    setSelectedKey(scope.key);
   };
+
+  // × on a slot takes the TILE away, never the BOM line, its recipe rows or markers (owner 11.11).
+  const dropAddedSlot = (scope: FabricScope<FabricLine>) => {
+    setAddedSlotLines((all) => {
+      const next = new Set(all);
+      for (const line of scope.lines) next.delete(line.lineKey);
+      return next;
+    });
+    setConfirmScopeKey(null);
+    setSelectedKey(null);
+  };
+
+  // A slot with files: every sheet of it leaves the form, each through the ordinary sheet delete
+  // (its cascade, snapshots and seams). DXFs by identity first, then legacy rows by index, last first.
+  const removeSlotSheets = async (scope: FabricScope<FabricLine>) => {
+    const inSlot = (row: PatternRow) => liveScopeOf(row, 'sheet') === scope.key;
+    const live = () => (getValues('patterns') ?? []) as PatternRow[];
+    const dxfIds = live()
+      .filter((row) => isDxfUrl(row.url) && inSlot(row))
+      .map((row) => sheetRowId(row));
+    for (const rowId of dxfIds) await confirmDelete(rowId);
+    const legacy = live()
+      .map((row, index) => ({ row, index }))
+      .filter(({ row }) => !isDxfUrl(row.url) && inSlot(row))
+      .map(({ index }) => index)
+      .sort((a, b) => b - a);
+    for (const index of legacy) await confirmDelete(`#${index}`);
+    dropAddedSlot(scope);
+  };
+
+  useEffect(() => {
+    if (!slotMenuOpen) return;
+    const away = (event: PointerEvent) => {
+      if (slotMenuRef.current && !slotMenuRef.current.contains(event.target as Node))
+        setSlotMenuOpen(false);
+    };
+    const esc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSlotMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [slotMenuOpen]);
 
   // Размерный токен из имён блоков → id размера карточки. Нужен раскладке: один DXF несёт весь
   // ряд, и маркер обязан лечь на ВЫБРАННЫЙ внутри размер, а не на тот, в чей слот файл положили.
@@ -1796,7 +1873,15 @@ export function PatternsField({
     g.scope.byPurpose
       ? g.scope.key === 'TECH_CARD_BOM_PURPOSE_MAIN'
       : g.scope.lines[0]?.section === 'TECH_CARD_BOM_SECTION_FABRIC';
-  const materialsWithoutDxf = scopeGroups.filter((g) => g.entries.length === 0 && isMainScope(g));
+  // A slot without a file has no tile now, so «no pattern» stays only where a main pattern is
+  // required: the MAIN purpose slot, or — on a card with no main pattern at all — the unsorted
+  // fabric-section lines that stand in for it. Once any main candidate has a file, an unsorted
+  // fabric line without one (a «lining» left in FABRIC) is just a BOM line (owner 11.11).
+  const mainCandidates = scopeGroups.filter(isMainScope);
+  const mainHasDxf = mainCandidates.some((g) => g.entries.length > 0);
+  const materialsWithoutDxf = mainCandidates.filter(
+    (g) => g.entries.length === 0 && (g.scope.key === 'TECH_CARD_BOM_PURPOSE_MAIN' || !mainHasDxf),
+  );
   // Строки, чей size_id вне ряда карточки. Размер — артефакт хранения, но сервер всё равно
   // сверяет НЕПУСТОЙ размер с размерным рядом и отвергает такую строку, роняя ВЕСЬ сейв карточки.
   // Лист БЕЗ размера (0281) сюда не попадает: он не называет размера вовсе, и ряду его проверять
@@ -3158,11 +3243,24 @@ export function PatternsField({
   // 'ok' и только если применение что-то записало: повторное применение того же импорта остаётся
   // нулевым (F7).
   const importScopeRef = useRef('');
+  /** The fusing rebuild run counter when the import's save started (T5). */
+  const importSaveRun = useRef(0);
   importScopeRef.current = importing?.scopeKey ?? '';
+  const [seamsReconfirm, setSeamsReconfirm] = useState<{ at: number; owedAfter?: number } | null>(
+    null,
+  );
   function followUpApply(apply: ApplyDraftFn): ApplyDraftFn {
     return async (draft, onProgress) => {
       const result = await apply(draft, onProgress);
       const targets = followUpTargets(draft, result);
+      // T6: the stale stamps the server holds now (this re-upload's, or an earlier one's when the
+      // same file made zero writes) get the unchanged-edge re-confirm, once the card saved — after
+      // the fusing rebuild the save still owes (T5), when it closed before that.
+      if (result.ok && (!result.writes || result.save === 'ok'))
+        setSeamsReconfirm({
+          at: Date.now(),
+          ...(result.owed === 'fusing' ? { owedAfter: importSaveRun.current } : {}),
+        });
       if (result.ok) {
         // After an apply the pieces viewer of the slot opens by itself: the dropped-on slot when
         // the import wrote into it, else the first slot it wrote.
@@ -3273,20 +3371,31 @@ export function PatternsField({
     });
   }
 
-  async function deleteSeamsOnServer(cardId: number, seamKeys: string[]): Promise<boolean> {
-    let res: Awaited<ReturnType<typeof adminService.DeleteTechCardSeams>>;
-    try {
-      res = await adminService.DeleteTechCardSeams({ techCardId: cardId, seamKeys });
-    } catch (e) {
-      console.error('seams of a deleted sheet not removed', e);
+  // One ChangeTechCardSeams under the version the form stands on (C7): the delete also unlinks the
+  // rows from every step, and the form adopts those links with the new version.
+  async function deleteSeamsOnServer(
+    cardId: number,
+    seamKeys: string[],
+    stillOwed?: () => string[],
+  ): Promise<boolean> {
+    const res = await runSeamChange(
+      cardId,
+      stillOwed ? () => ({ delete: stillOwed() }) : { delete: seamKeys },
+      { verb: 'removal', quiet: true },
+      { call: (req) => adminService.ChangeTechCardSeams(req) },
+    );
+    if (!res.ok) {
+      console.error('seams of a deleted sheet not removed', res.why);
+      // The snackbar says it and the retry owns it: the rows carry no refusal of their own.
+      const errors = { ...useSeamsStore.getState().errors };
+      for (const key of seamKeys) delete errors[key];
+      useSeamsStore.setState({ errors });
       armSeamDeleteRetry(cardId, seamKeys);
       lastSeamRetrySave.current = { cardId, at: autosaveRef.current.lastSavedAt };
       useSnackBarStore.getState().showMessage('seams not deleted', 'error');
       return false;
     }
     consumeSeamDeleteRetry(cardId, seamKeys);
-    if (useSeamsStore.getState().cardId === cardId)
-      hydrateSeams(cardId, (res.seams ?? []) as TechCardSeamWire[]);
     await queryClient.invalidateQueries({ queryKey: techCardKeys.detail(cardId) });
     return true;
   }
@@ -3382,8 +3491,8 @@ export function PatternsField({
       autosave.request('dxf-reupload');
       return true;
     }
-    const saved = await autosave.flush('dxf-reupload');
-    if (saved !== 'ok' && saved !== 'nothing') return false;
+    // The seam change saves the form first, in its turn behind any seam write in flight; a refusal
+    // there arms the retry instead of dropping the rows (a flush here returned early while held).
     await deleteSeamsOnServer(techCardId, plan.removedSeamIds);
     return true;
   }
@@ -3409,9 +3518,8 @@ export function PatternsField({
       autosave.request('dxf-delete');
       return;
     }
-    // Seams live outside the card body: they go once the card without their pieces is saved.
-    const saved = await autosave.flush('dxf-delete');
-    if (saved !== 'ok' && saved !== 'nothing') return;
+    // Seams live outside the card body: they go once the card without their pieces is saved — the
+    // seam change flushes the form itself, in its turn, and a refusal arms the retry.
     await deleteSeamsOnServer(techCardId, plan.removedSeamIds);
   }
 
@@ -4294,7 +4402,7 @@ export function PatternsField({
           <>
             <span className='text-micro'>+ drop pattern files</span>
             <span className='text-nano text-labelColor'>
-              {importOk && sizeIds.length > 0 ? 'DXF or PDF' : 'DXF'} · one file or one per size
+              {importOk && sizeIds.length > 0 ? 'DXF or PDF' : 'DXF'}
             </span>
           </>
         )}
@@ -4448,64 +4556,72 @@ export function PatternsField({
         index: bomItems.findIndex((candidate) => candidate.lineKey === line.lineKey),
       }))
       .filter(({ index }) => index >= 0);
-    const blockers = [...colourwayBlockers(g.scope), ...scopeHold(g.scope)];
+    // × takes the tile away: an empty one at once, one with files after the overlay below.
+    const fileCount = slotFileCount(key);
     const activeMedia = (
       <div className='relative'>
         {media}
         {canEdit && (
           <div
             className={cn(
-              'absolute right-px bg-bgColor md:opacity-0 md:group-hover/slot:opacity-100 md:group-focus-within/slot:opacity-100',
+              'absolute right-px z-10 border border-textColor bg-bgColor',
               slotState ? 'top-8' : 'top-px',
             )}
             onClick={(event) => event.stopPropagation()}
           >
-            {confirmScopeKey === key ? (
-              <span className='flex items-center gap-1 px-1 py-0.5 text-micro uppercase'>
-                <span>remove?</span>
-                <Button
-                  type='button'
-                  variant='underline'
-                  size='xs'
-                  className='p-0 text-textColor'
-                  onClick={() => removeMaterialScope(g.scope)}
-                >
-                  yes
-                </Button>
-                <span className='text-labelColor'>/</span>
-                <Button
-                  type='button'
-                  variant='underline'
-                  size='xs'
-                  className='p-0 text-labelColor hover:text-textColor'
-                  onClick={() => setConfirmScopeKey(null)}
-                >
-                  no
-                </Button>
-              </span>
-            ) : (
-              <Close
-                size='sm'
-                aria-label='remove slot'
-                disabled={busy || blockers.length > 0}
-                title={blockers.length > 0 ? `used by ${blockers.join(', ')}` : 'remove slot'}
-                className='bg-bgColor text-labelColor hover:text-textColor hover:no-underline'
-                onClick={() => setConfirmScopeKey(key)}
-              />
-            )}
+            <Close
+              size='sm'
+              aria-label='remove slot'
+              title='remove slot'
+              disabled={busy || isSubmitting}
+              className='size-5 text-textColor hover:bg-textColor hover:text-bgColor hover:no-underline'
+              onClick={() => (fileCount > 0 ? setConfirmScopeKey(key) : dropAddedSlot(g.scope))}
+            />
           </div>
         )}
       </div>
     );
+    const removeOverlay =
+      canEdit && confirmScopeKey === key && fileCount > 0 ? (
+        <div
+          className='absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-bgColor text-micro uppercase tracking-label'
+          onClick={(event) => event.stopPropagation()}
+        >
+          <span>
+            remove slot · {fileCount} {plural(fileCount, 'file')}
+          </span>
+          <span className='flex gap-1.5'>
+            <Button
+              type='button'
+              variant='secondary'
+              size='sm'
+              disabled={busy || isSubmitting}
+              className='border-error text-error hover:bg-error hover:text-bgColor'
+              onClick={() => void removeSlotSheets(g.scope)}
+            >
+              remove
+            </Button>
+            <Button
+              type='button'
+              variant='secondary'
+              size='sm'
+              onClick={() => setConfirmScopeKey(null)}
+            >
+              cancel
+            </Button>
+          </span>
+        </div>
+      ) : null;
 
     return (
       <div
         key={key}
-        className={cn('group/slot', dragging && 'outline outline-2 outline-textColor')}
+        className={cn('group/slot relative', dragging && 'outline outline-2 outline-textColor')}
         data-field={`patterns.slot.${g.scope.lines[0]?.lineKey ?? key}`}
         onClickCapture={() => setSelectedKey(key)}
         {...dropProps(key)}
       >
+        {removeOverlay}
         <Tile
           selected
           dashed={!has}
@@ -4542,6 +4658,65 @@ export function PatternsField({
           </div>
           {has && <span className='mt-1 block'>{renderCoverage(g.entries)}</span>}
         </Tile>
+      </div>
+    );
+  }
+
+  // «+ slot»: a menu inside the tile — BOM lines without a tile, then a new material.
+  function renderAddSlot() {
+    const menuRow = 'flex w-full justify-between gap-2 border-t border-hairline p-2 text-left';
+    return (
+      <div ref={slotMenuRef} className='relative'>
+        <Tile dashed title='Add slot' className='min-h-36 p-0'>
+          <Button
+            type='button'
+            variant='default'
+            aria-expanded={slotMenuOpen}
+            className='flex h-full min-h-36 w-full items-center justify-center text-labelColor hover:text-textColor'
+            onClick={() => setSlotMenuOpen((open) => !open)}
+          >
+            <Text size='control' variant='label' className='uppercase tracking-label'>
+              + slot
+            </Text>
+          </Button>
+        </Tile>
+        {slotMenuOpen && (
+          <div className='absolute inset-x-2 top-2 z-20 flex flex-col border border-textColor bg-bgColor'>
+            {tilePlan.free.length > 0 && (
+              <Text
+                size='micro'
+                variant='label'
+                className='px-2 pb-1 pt-1.5 uppercase tracking-label'
+              >
+                from BOM
+              </Text>
+            )}
+            {tilePlan.free.map((scope) => (
+              <Button
+                key={scope.key}
+                type='button'
+                variant='default'
+                size='sm'
+                className={cn(menuRow, 'group/row hover:bg-textColor hover:text-bgColor')}
+                onClick={() => addSlotFromBom(scope)}
+              >
+                <span className='truncate'>{slotMenuName(scope)}</span>
+                <span className='shrink-0 text-labelColor group-hover/row:text-bgColor'>
+                  {slotMenuWord(scope)}
+                </span>
+              </Button>
+            ))}
+            <Button
+              type='button'
+              variant='default'
+              size='sm'
+              className={cn(menuRow, 'hover:bg-textColor hover:text-bgColor')}
+              onClick={addMaterialSlot}
+            >
+              + new material
+            </Button>
+          </div>
+        )}
       </div>
     );
   }
@@ -4710,12 +4885,27 @@ export function PatternsField({
               lineKey: p.lineKey,
               name: p.name,
               manifest: (p.url && bundle?.manifestByUrl?.get(p.url)) || null,
+              generatedFusing: isGeneratedFusingRow(p),
             })),
             shapes: importShapes,
             shapesPending: importShapesPending,
             styleLabel: [season, styleNumber].filter(Boolean).join(' · '),
             cardName,
             styleNumber,
+            // T4: what the re-import does to the assembly, weighed at the apply step
+            assembly: {
+              ops: (getValues('operations') ?? []).map((o, i) => ({
+                number: o.operationNumber || (i + 1) * 10,
+                work: o.work ?? '',
+                inputKeys: (o.inputKeys ?? []).map((k) => k.trim()).filter(Boolean),
+                outputUnitKey: (o.outputUnitKey ?? '').trim(),
+                outputUnitName: (o.outputUnitName ?? '').trim(),
+              })),
+              seams: rowsOf(useSeamsStore.getState()).map((r) => ({
+                pieces: [...new Set([...r.sideA, ...r.sideB].map((a) => a.piece))],
+                confirmed: r.status === 'confirmed',
+              })),
+            },
           })}
           // F7: upload every file, then ONE batch into this form, then the card's own save.
           applyDraft={followUpApply(
@@ -4732,7 +4922,16 @@ export function PatternsField({
               storageSizeId,
               // read at commit time: the BOM may have been sorted while the wizard was open
               scopeOf: liveScopeOf,
-              save: (reason) => undoHistory.flushThenCut(reason),
+              save: (reason) => {
+                importSaveRun.current = getFusingSheetGenerationState(techCardId).run;
+                return undoHistory.flushThenCut(reason);
+              },
+              // T5: a rebuild this save started — the body before it has landed. The wizard closes
+              // then; the rebuild finishes under the card's own chip.
+              rebuilding: () => {
+                const g = getFusingSheetGenerationState(techCardId);
+                return g.phase === 'generating' && g.run > importSaveRun.current;
+              },
               // A sheet replaced in place: its save archives the old file with a card snapshot.
               onReplaced: (list) =>
                 list.forEach((r) => armReuploadSnapshot(techCardId, r.newUrl, r.oldUrl)),
@@ -4962,7 +5161,15 @@ export function PatternsField({
   }));
   const noPatternWarnings: HeaderWarning[] = materialsWithoutDxf.map((g) => ({
     text: `${scopeLabel(g.scope)}: no pattern`,
-    action: canUpload ? { label: 'add files', onClick: () => openPicker(g.scope.key) } : undefined,
+    action: canUpload
+      ? {
+          label: 'add files',
+          onClick: () => {
+            addSlotFromBom(g.scope);
+            openPicker(g.scope.key);
+          },
+        }
+      : undefined,
   }));
   const indexWarnings: HeaderWarning[] = Object.entries(indexFailures).flatMap(([sig, reason]) => {
     const g = scopeGroups.find((x) => x.entries.length > 0 && sigOf(x.entries) === sig);
@@ -5010,13 +5217,13 @@ export function PatternsField({
     ...indexWarnings,
     ...areaWarnings,
   ].filter((w): w is HeaderWarning => !!w);
-  const withoutPattern = scopeGroups.filter((g) => g.entries.length === 0).length;
   const header = (
     <>
       {geometry.isFetching && <HeaderNote>parsing…</HeaderNote>}
-      {scopeGroups.length > 0 && (
+      {(tileGroups.length > 0 || canEdit) && (
         <HeaderNote>
-          materials: {scopeGroups.length} · without pattern: {withoutPattern}
+          slots: {tileGroups.length}
+          {tilePlan.emptyAdded > 0 && ` · empty: ${tilePlan.emptyAdded}`}
         </HeaderNote>
       )}
       <HeaderWarnings items={warnings} />
@@ -5057,6 +5264,16 @@ export function PatternsField({
         }}
       />
 
+      {seamsReconfirm && techCardId && (
+        <Suspense fallback={null}>
+          <SeamsReconfirmRunner
+            key={seamsReconfirm.at}
+            cardId={techCardId}
+            owedAfter={seamsReconfirm.owedAfter}
+            onDone={() => setSeamsReconfirm((job) => (job === seamsReconfirm ? null : job))}
+          />
+        </Suspense>
+      )}
       {followUp && techCardId && followUpPending(followUp.rows) && (
         <Suspense fallback={null}>
           <ImportFollowUpRunner
@@ -5080,20 +5297,9 @@ export function PatternsField({
         <>
           <div data-field='patterns.shelf'>
             <Tiles min={200}>
-              {scopeGroups.map(renderTile)}
+              {tileGroups.map(renderTile)}
               {pdfEntries.length > 0 && renderExtraTile(PDF_KEY, 'PDF', pdfEntries)}
-              {canEdit && (
-                <Tile
-                  dashed
-                  title='Add slot'
-                  className='min-h-36 items-center justify-center text-labelColor hover:text-textColor'
-                  onClick={addMaterialSlot}
-                >
-                  <Text size='control' variant='label' className='uppercase tracking-label'>
-                    + slot
-                  </Text>
-                </Tile>
-              )}
+              {canEdit && renderAddSlot()}
             </Tiles>
           </div>
           {renderSelected()}

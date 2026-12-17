@@ -27,6 +27,8 @@ import {
   toBomUnit,
 } from './nesting/marker-io';
 import type { Proposal } from './colourway-material-match';
+import { MEASURED_SECTIONS } from './button-qty';
+import { metresPerArticleUnit, normalizeMaterialUnit, pricePerMetre } from './material-unit';
 import type { PieceRef } from './piece-picker';
 import { wireInt } from './schema';
 
@@ -38,16 +40,7 @@ import { wireInt } from './schema';
 // списку строк (`applyPlanToUsages`); применяет их кнопка `auto · N` или рождение колорвея копией.
 // Просмотр не пишет ничего.
 
-// Measured sections cost by a rate (consumption, per metre/gram) and support per-size grading; the
-// rest are counted (quantity, per piece).
-export const MEASURED_SECTIONS = new Set([
-  'TECH_CARD_BOM_SECTION_FABRIC',
-  'TECH_CARD_BOM_SECTION_LINING',
-  'TECH_CARD_BOM_SECTION_INTERLINING',
-  'TECH_CARD_BOM_SECTION_INSULATION',
-  'TECH_CARD_BOM_SECTION_THREAD',
-  'TECH_CARD_BOM_SECTION_TRIM',
-]);
+export { MEASURED_SECTIONS } from './button-qty';
 
 // РУЛОННЫЕ секции: набор дословно совпадает с ROLL_GOODS_SECTIONS сервера (копии в bom-purpose.ts и
 // piece-layer-role.ts). Только у них бывают детали, раскладки и оценка по площади.
@@ -164,12 +157,18 @@ export function articleForUsage(
     };
   }
   const isDefault = wireInt(material.id) === slot.materialId;
+  const threadInMetres =
+    slot.section === 'TECH_CARD_BOM_SECTION_THREAD' && normalizeMaterialUnit(slot.unit) === 'm';
+  const latestPrice = decimalToInput(material.latestPrice?.price);
+  const effectivePrice = threadInMetres
+    ? pricePerMetre(latestPrice, metresPerArticleUnit(material))
+    : latestPrice;
   return {
     ...slot,
     material,
     materialId: wireInt(material.id),
-    unit: material.unit?.trim() || slot.unit,
-    unitPrice: decimalToInput(material.latestPrice?.price) || (isDefault ? slot.unitPrice : ''),
+    unit: threadInMetres ? 'm' : material.unit?.trim() || slot.unit,
+    unitPrice: effectivePrice || (isDefault ? slot.unitPrice : ''),
     currency: material.latestPrice?.currency || (isDefault ? slot.currency : ''),
     composition: materialCompositionCode(material) || (isDefault ? slot.composition : ''),
   };

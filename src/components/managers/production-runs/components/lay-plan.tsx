@@ -10,7 +10,16 @@ import { findInDictionary } from 'lib/features/findInDictionary';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { notify } from 'lib/stores/store';
 import { useMemo, useState } from 'react';
-import { AddDoor, Button, CalloutBox, ConfirmationModal, Section, Text } from 'ui';
+import {
+  AddDoor,
+  Button,
+  CalloutBox,
+  ConfirmationModal,
+  Section,
+  Text,
+  ViewSwitch,
+  type ViewSwitchOption,
+} from 'ui';
 import { wireInt } from 'components/managers/tech-card/components/schema';
 import {
   ClothReport,
@@ -27,6 +36,15 @@ import { LayEditor, LaySlotOption } from './lay-editor';
 import { useCutReceipts } from './useCutReceipts';
 import { layErrorMessage, useDeleteLay, useRunLays, useSaveLay } from './useLays';
 import { useRunNormCard } from './useRunNormCard';
+import { parseTablePick, TABLE_METERS } from './run-markers';
+import { RunMarkersTable } from './run-markers-table';
+import { useRunMarkers } from './use-run-markers';
+
+// Стол раскроя: 4 | 6 | 8 м.
+const TABLE_OPTIONS: ViewSwitchOption<string>[] = TABLE_METERS.map((m) => ({
+  value: String(m),
+  label: `${m} m`,
+}));
 
 // Слоты, которые вообще можно настелить: рулонные секции BOM. Фурнитура, нитки и упаковка настила
 // не имеют, и предлагать их в выборе слота значило бы приглашать в отказ сервера (§4.3 шаг 5).
@@ -43,6 +61,7 @@ const ROLL_SECTIONS = new Set([
 // то же «какой настил сейчас предмет открытой поверхности»). Ни одного поля формы здесь нет: они
 // живут в `LayEditor`, который монтируется с `key` по цели правки. Аддитивен — связи прогон↔
 // раскладка до Ф4 не существовало ни в каком виде, поэтому ничего не вытесняет.
+
 export function LayPlan({
   run,
   canEdit,
@@ -292,6 +311,17 @@ export function LayPlan({
     return (colorwayId: number) => [...(byColorway.get(colorwayId) ?? [])].join(' + ');
   }, [neededPairs, slotByItemId]);
 
+  // «build markers» / «build lays» — маркеры партии по материалам; длиннее стола — частями A, B.
+  const batch = useRunMarkers({
+    run,
+    techCard,
+    editable: canEdit && !locked,
+    runMarkers,
+    lays,
+    laysReady: !!data && !isLoading,
+    colorwayLabel,
+  });
+
   // aux-карточка: сервер отдаёт applicable = false с причиной, и блок не рисуется ВОВСЕ. Пустой
   // список настилов читался бы как «настилов пока нет», то есть как приглашение их построить, — а
   // у aux-прогона нет ни колорвеев, ни деталей, ни раскладок, и строить нечего.
@@ -369,16 +399,69 @@ export function LayPlan({
       title='step 3 · how to cut'
       question='lays: how many plies we spread with which marker, and whether they cover the run plan.'
       action={
-        neededPairs.length > 0 ? (
-          <Text
-            size='micro'
-            variant='label'
-            tracking='label'
-            component='span'
-            className='uppercase'
-          >
-            spread: {layedPairs} of {neededPairs.length} pairs
-          </Text>
+        neededPairs.length > 0 || batch.canBuild || batch.canBuildLays ? (
+          <span className='inline-flex flex-wrap items-center gap-3.5'>
+            {neededPairs.length > 0 ? (
+              <Text
+                size='micro'
+                variant='label'
+                tracking='label'
+                component='span'
+                className='uppercase'
+              >
+                spread: {layedPairs} of {neededPairs.length} pairs
+              </Text>
+            ) : null}
+            {batch.canBuild ? (
+              <span className='inline-flex items-center gap-1.5'>
+                <Text
+                  size='micro'
+                  variant='label'
+                  tracking='label'
+                  component='span'
+                  className='uppercase'
+                >
+                  table
+                </Text>
+                <ViewSwitch
+                  label='table'
+                  quiet
+                  disabled={!!batch.progress}
+                  value={String(batch.tableM)}
+                  options={TABLE_OPTIONS}
+                  onChange={(v) => batch.pickTable(parseTablePick(v))}
+                />
+              </span>
+            ) : null}
+            {batch.canBuild ? (
+              <Button
+                type='button'
+                variant='underline'
+                size='xs'
+                disabled={!!batch.progress}
+                onClick={() => void batch.buildMarkers()}
+              >
+                {batch.progress
+                  ? batch.progress.total > 0
+                    ? `building ${batch.progress.done}/${batch.progress.total}`
+                    : 'building…'
+                  : batch.rows.some((r) => r.kind === 'marker' || r.kind === 'split')
+                    ? 'rebuild markers'
+                    : 'build markers'}
+              </Button>
+            ) : null}
+            {batch.canBuildLays && !batch.progress ? (
+              <Button
+                type='button'
+                variant='underline'
+                size='xs'
+                disabled={batch.layingLays}
+                onClick={() => void batch.buildLays()}
+              >
+                build lays
+              </Button>
+            ) : null}
+          </span>
         ) : null
       }
     >
@@ -388,6 +471,8 @@ export function LayPlan({
         <Text size='small'>the lay plan is unavailable.</Text>
       ) : (
         <>
+          <RunMarkersTable rows={batch.rows} />
+
           <LayCoverageTable
             cells={coverage}
             pieceYields={pieceYields}

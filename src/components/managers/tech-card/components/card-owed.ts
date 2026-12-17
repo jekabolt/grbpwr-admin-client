@@ -3,7 +3,7 @@
 //
 // - the fusing rebuild runs after the body it reads. The body's baseline already holds the new markup,
 //   so nothing on a reloaded page would ever see the sheets as stale;
-// - a step's link to a seam or pose row travels in the whole-card body, which is too big for a
+// - a step's link to a seam, pose or fold row travels in the whole-card body, which is too big for a
 //   keepalive request, while the row itself is already on the server.
 //
 // One record per card in this browser, until a read shows the write landed. Per-browser by nature:
@@ -11,7 +11,10 @@
 
 const key = (cardId: number) => `tech-card-owed:${cardId}`;
 
-export type OwedField = 'seamKeys' | 'poseKeys';
+export type OwedField = 'seamKeys' | 'poseKeys' | 'foldKeys';
+
+/** The fields the seam replay finishes; the fold replay reads `foldKeys` on its own rows. */
+const SEAM_FIELDS: readonly OwedField[] = ['seamKeys', 'poseKeys'];
 
 export type OwedLink = {
   /** The step: the number it had, the only identity it has on a reloaded page. */
@@ -23,23 +26,103 @@ export type OwedLink = {
   at: number;
 };
 
-type Owed = { fuse?: boolean; links?: OwedLink[] };
+export type OwedStepRemoval = {
+  /** Page-local identity while the page that removed the step is still alive. */
+  historyKey: string;
+  /** Stored identity after a reload, before a successful removal save renumbers later steps. */
+  operationNumber: number;
+  /** Rows that may become unlinked when the body saves the removal. */
+  candidateKeys: string[];
+  /** Only a body save at or after this gesture may start its cleanup. */
+  at: number;
+};
 
-function read(cardId: number): Owed {
+type Owed = { fuse?: boolean; links?: OwedLink[]; stepRemovals?: OwedStepRemoval[] };
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+const validLink = (value: unknown): value is OwedLink => {
+  if (!isObject(value)) return false;
+  return (
+    typeof value.op === 'number' &&
+    (value.field === 'seamKeys' || value.field === 'poseKeys' || value.field === 'foldKeys') &&
+    typeof value.key === 'string' &&
+    (value.sig === undefined || typeof value.sig === 'string') &&
+    typeof value.at === 'number'
+  );
+};
+
+const validStepRemoval = (value: unknown): value is OwedStepRemoval => {
+  if (!isObject(value)) return false;
+  return (
+    typeof value.historyKey === 'string' &&
+    !!value.historyKey &&
+    typeof value.operationNumber === 'number' &&
+    value.operationNumber > 0 &&
+    Array.isArray(value.candidateKeys) &&
+    value.candidateKeys.every((candidate) => typeof candidate === 'string' && !!candidate) &&
+    typeof value.at === 'number'
+  );
+};
+
+function parsedOwed(value: unknown): Owed {
+  if (!isObject(value)) return {};
+  return {
+    ...(typeof value.fuse === 'boolean' ? { fuse: value.fuse } : {}),
+    ...(Array.isArray(value.links) ? { links: value.links.filter(validLink) } : {}),
+    ...(Array.isArray(value.stepRemovals)
+      ? { stepRemovals: value.stepRemovals.filter(validStepRemoval) }
+      : {}),
+  };
+}
+
+/**
+ * The page's own copy of a debt storage refused to keep (private mode, quota, a blocked origin).
+ * A card listed here reads from memory until a storage write succeeds again; the page's guard
+ * counts the debt as unsaved meanwhile. Lives as long as the page.
+ */
+const memory = new Map<number, Owed>();
+
+/** The step removals this page marked or cleared, by card: storage's copy of them is stale. */
+const ownRemovals = new Set<string>();
+const removalId = (cardId: number, historyKey: string, operationNumber: number) =>
+  `${cardId}|${historyKey}|${operationNumber}`;
+
+function stored(cardId: number): Owed {
   try {
     const raw = localStorage.getItem(key(cardId));
-    return raw ? (JSON.parse(raw) as Owed) : {};
+    return raw ? parsedOwed(JSON.parse(raw) as unknown) : {};
   } catch {
     return {};
   }
 }
 
+function read(cardId: number): Owed {
+  const kept = memory.get(cardId);
+  if (!kept) return stored(cardId);
+  // Another tab may have written its own cleanup debt meanwhile (U1 #6): it joins this page's copy,
+  // so the next storage write does not wipe it.
+  const theirs = (stored(cardId).stepRemovals ?? []).filter(
+    (entry) => !ownRemovals.has(removalId(cardId, entry.historyKey, entry.operationNumber)),
+  );
+  if (!theirs.length) return kept;
+  const mine = kept.stepRemovals ?? [];
+  const known = new Set(mine.map((e) => removalId(cardId, e.historyKey, e.operationNumber)));
+  const added = theirs.filter(
+    (e) => !known.has(removalId(cardId, e.historyKey, e.operationNumber)),
+  );
+  return added.length ? { ...kept, stepRemovals: [...mine, ...added] } : kept;
+}
+
 function write(cardId: number, owed: Owed): void {
   try {
-    if (owed.fuse || owed.links?.length) localStorage.setItem(key(cardId), JSON.stringify(owed));
+    if (owed.fuse || owed.links?.length || owed.stepRemovals?.length)
+      localStorage.setItem(key(cardId), JSON.stringify(owed));
     else localStorage.removeItem(key(cardId));
+    memory.delete(cardId);
   } catch {
-    /* storage unavailable: the debt stays in memory, and the page's guard counts it as unsaved */
+    memory.set(cardId, owed);
   }
 }
 
@@ -47,7 +130,8 @@ export const fuseOwed = (cardId: number): boolean => !!read(cardId).fuse;
 export const markFuseOwed = (cardId: number) => write(cardId, { ...read(cardId), fuse: true });
 export const clearFuseOwed = (cardId: number) => write(cardId, { ...read(cardId), fuse: false });
 
-export const owedLinks = (cardId: number): OwedLink[] => read(cardId).links ?? [];
+export const owedLinks = (cardId: number, fields: readonly OwedField[] = SEAM_FIELDS): OwedLink[] =>
+  (read(cardId).links ?? []).filter((link) => fields.includes(link.field));
 
 export function markLinkOwed(cardId: number, link: OwedLink): void {
   const owed = read(cardId);
@@ -55,9 +139,64 @@ export function markLinkOwed(cardId: number, link: OwedLink): void {
   write(cardId, { ...owed, links: [...others, link] });
 }
 
-export function clearLinkOwed(cardId: number, linkKey: string): void {
+export function clearLinkOwed(cardId: number, linkKey: string, field?: OwedField): void {
   const owed = read(cardId);
-  write(cardId, { ...owed, links: (owed.links ?? []).filter((l) => l.key !== linkKey) });
+  const keep = (l: OwedLink) => l.key !== linkKey || (field !== undefined && l.field !== field);
+  write(cardId, { ...owed, links: (owed.links ?? []).filter(keep) });
+}
+
+/** A removed step cannot receive its delayed seam/pose links on a later step with the same number. */
+export function clearStepLinksOwed(cardId: number, operationNumber: number): void {
+  const owed = read(cardId);
+  const keep = (link: OwedLink) => link.op !== operationNumber || !SEAM_FIELDS.includes(link.field);
+  write(cardId, { ...owed, links: (owed.links ?? []).filter(keep) });
+}
+
+export const owedStepRemovals = (cardId: number): OwedStepRemoval[] =>
+  structuredClone(read(cardId).stepRemovals ?? []);
+
+export function markStepRemovalOwed(cardId: number, entry: OwedStepRemoval): void {
+  ownRemovals.add(removalId(cardId, entry.historyKey, entry.operationNumber));
+  const owed = read(cardId);
+  const others = (owed.stepRemovals ?? []).filter(
+    (current) =>
+      current.historyKey !== entry.historyKey || current.operationNumber !== entry.operationNumber,
+  );
+  write(cardId, {
+    ...owed,
+    stepRemovals: [
+      ...others,
+      {
+        ...entry,
+        candidateKeys: [...new Set(entry.candidateKeys.filter(Boolean))],
+      },
+    ],
+  });
+}
+
+export function clearStepRemovalOwed(
+  cardId: number,
+  historyKey: string,
+  operationNumber: number,
+): void {
+  ownRemovals.add(removalId(cardId, historyKey, operationNumber));
+  const owed = read(cardId);
+  write(cardId, {
+    ...owed,
+    stepRemovals: (owed.stepRemovals ?? []).filter(
+      (entry) => entry.historyKey !== historyKey || entry.operationNumber !== operationNumber,
+    ),
+  });
+}
+
+export function hasStepRemovalOwed(
+  cardId: number,
+  historyKey: string,
+  operationNumber: number,
+): boolean {
+  return (read(cardId).stepRemovals ?? []).some(
+    (entry) => entry.historyKey === historyKey && entry.operationNumber === operationNumber,
+  );
 }
 
 type OpLinks = { operationNumber?: number } & { [F in OwedField]?: string[] };

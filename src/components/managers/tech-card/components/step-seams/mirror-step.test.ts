@@ -14,14 +14,28 @@ import {
   type StoredRow,
   type StoredSeam,
 } from 'lib/seams';
-import { inFrame } from 'lib/seams/frame';
+import { inFrame, runsOfPiece } from 'lib/seams/frame';
 
-import { CARD85_OPS, CARD85_SEAMS, card85Geoms, card85Step } from './card85.fixture';
+import {
+  CARD85_OPS,
+  CARD85_PIECE_NAME_BY_KEY,
+  CARD85_SEAMS,
+  card85Geoms,
+  card85Step,
+} from './card85.fixture';
 import { card63Geoms, card63InnerLines } from './card63.fixture';
 import { isRightMirrorStep, mirrorRowSig, mirrorStepPlan } from './mirror-step';
 import { placementT } from './step-pose';
-import { inputGroups, surfaceRow, type FormOpLike } from './step-seams-model';
-import { executeMirrorStep } from './use-mirror-step';
+import {
+  closedInner,
+  innerSlice,
+  inputGroups,
+  surfaceRow,
+  type FormOpLike,
+} from './step-seams-model';
+import type { SeamChange } from '../assembly-seams/seam-change-plan';
+import type { SeamChangeResult } from '../assembly-seams/seam-change';
+import { canonicalMirrorRows, executeMirrorStep } from './use-mirror-step';
 
 const withKeys = (
   ops: readonly FormOpLike[],
@@ -48,7 +62,137 @@ const twinT = (from: PieceGeom, to: PieceGeom, kind: 'mirror' | 'identical'): Af
 
 const distance = (a: Pt2, b: Pt2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
+const card85PieceKey = (name: string) =>
+  [...CARD85_PIECE_NAME_BY_KEY].find(([, pieceName]) => pieceName === name)?.[0] ?? name;
+
+const card85SleeveRow = (
+  geoms: ReadonlyMap<string, PieceGeom>,
+  operationNumber: number,
+): StoredSeam => {
+  const flap = card85PieceKey('FLP_L_MAIN');
+  const sleeve = card85PieceKey('SLV_L');
+  const flapRun = runsOfPiece(geoms.get(flap)!)[0];
+  const sleeveRun = runsOfPiece(geoms.get(sleeve)!)[0];
+  return {
+    seamKey: `left-${operationNumber}`,
+    status: 'confirmed',
+    kind: 'edge',
+    direction: 'reversed',
+    source: 'manual',
+    sideA: [anchorOfRunId([...geoms.values()], flapRun.id)!],
+    sideB: [anchorOfRunId([...geoms.values()], sleeveRun.id)!],
+    anchoredSize: 'M',
+    note: `source ${operationNumber}`,
+  };
+};
+
 describe('mirrorStepPlan on production fixtures', () => {
+  it('#85 pairs right-first sleeve steps by work and input-group position', () => {
+    const geoms = card85Geoms();
+    const sourceRows = new Map(
+      [380, 430].map((operationNumber) => [
+        operationNumber,
+        card85SleeveRow(geoms, operationNumber),
+      ]),
+    );
+    const cardOps = CARD85_OPS.map((op) => {
+      const operationNumber = op.operationNumber;
+      return {
+        ...op,
+        seamKeys:
+          operationNumber != null && sourceRows.has(operationNumber)
+            ? [sourceRows.get(operationNumber)!.seamKey]
+            : [],
+      };
+    });
+    const plan = (operationNumber: number) =>
+      mirrorStepPlan({
+        step: cardOps[card85Step(operationNumber)],
+        cardOps,
+        rows: [...sourceRows.values()],
+        poses: [],
+        geoms,
+      });
+
+    expect(plan(260).sourceOp?.operationNumber).toBe(380);
+    expect(plan(310).sourceOp?.operationNumber).toBe(430);
+    expect(plan(270).kind).toBe('no-twin');
+    expect(plan(320).kind).toBe('no-twin');
+
+    const source = sourceRows.get(380)!;
+    const mirrored = plan(260).upsert[0] as StoredSeam;
+    expect(mirrored.note).toBe(source.note);
+    for (const [sourceAnchor, targetAnchor] of [
+      [source.sideA[0], mirrored.sideA[0]],
+      [source.sideB[0], mirrored.sideB[0]],
+    ] as const) {
+      expect(
+        geoms
+          .get(sourceAnchor.piece)!
+          .twinOf.some((link) => link.kind === 'mirror' && link.key === targetAnchor.piece),
+      ).toBe(true);
+    }
+  });
+
+  it('#85 gives every right-hand sleeve and pocket step its positional left twin', () => {
+    const geoms = card85Geoms();
+    const pocket = [...CARD85_SEAMS.values()][0];
+    const pairs = [
+      [260, 380],
+      [270, 390],
+      [300, 420],
+      [310, 430],
+      [320, 440],
+      [330, 450],
+      [600, 560],
+      [610, 570],
+    ] as const;
+    const sourceRows = new Map<number, StoredSeam>(
+      pairs.map(([, source]) => [
+        source,
+        source < 500
+          ? card85SleeveRow(geoms, source)
+          : { ...pocket, seamKey: `left-${source}`, note: `source ${source}` },
+      ]),
+    );
+    const cardOps = CARD85_OPS.map((op) => {
+      const operationNumber = op.operationNumber;
+      return {
+        ...op,
+        seamKeys:
+          operationNumber != null && sourceRows.has(operationNumber)
+            ? [sourceRows.get(operationNumber)!.seamKey]
+            : [],
+      };
+    });
+    const rows = [...sourceRows.values()];
+
+    for (const [target, source] of pairs) {
+      const plan = mirrorStepPlan({
+        step: cardOps[card85Step(target)],
+        cardOps,
+        rows,
+        poses: [],
+        geoms,
+      });
+      expect(plan.kind).toBe('create');
+      expect(plan.sourceOp?.operationNumber).toBe(source);
+      expect((plan.upsert[0] as StoredSeam).note).toBe(`source ${source}`);
+    }
+  });
+
+  it('#85 does not copy op 560 into op 610 when the true op 570 twin is empty', () => {
+    const plan = mirrorStepPlan({
+      step: CARD85_OPS[card85Step(610)],
+      cardOps: CARD85_OPS,
+      rows: [...CARD85_SEAMS.values()],
+      poses: [],
+      geoms: card85Geoms(),
+    });
+
+    expect(plan.kind).toBe('no-twin');
+  });
+
   it('#85 op 560 creates the full mirrored set on op 600', () => {
     const geoms = card85Geoms();
     const rows = [...CARD85_SEAMS.values()];
@@ -213,6 +357,31 @@ describe('mirrorStepPlan on production fixtures', () => {
         }
       }
     }
+
+    // A stale source pose is not a decision to copy: the whole mirror is refused.
+    const stalePose = mirrorStepPlan({
+      step: ops[3],
+      cardOps: ops,
+      rows: [sourceSurface, rightSurface],
+      poses: [{ ...sourcePoses[0], stale: true }, sourcePoses[1], rightPose],
+      geoms,
+    });
+    expect(stalePose).toMatchObject({ kind: 'edge-mismatch', upsert: [], deleteKeys: [] });
+  });
+
+  it('#85 refuses to mirror a stale source seam, and mirrors it again once re-confirmed', () => {
+    const geoms = card85Geoms();
+    const plan = (stale: boolean) =>
+      mirrorStepPlan({
+        step: CARD85_OPS[card85Step(600)],
+        cardOps: CARD85_OPS,
+        rows: [...CARD85_SEAMS.values()].map((row) => ({ ...row, stale })),
+        poses: [],
+        geoms,
+      });
+    expect(plan(true)).toMatchObject({ kind: 'edge-mismatch', upsert: [], linkKeys: [] });
+    expect(plan(true).sourceOp?.operationNumber).toBe(560);
+    expect(plan(false).kind).toBe('create');
   });
 
   it('#96 op 570 creates its surface, placement, layers, and pose on op 610', () => {
@@ -363,6 +532,180 @@ describe('range and refusal rules', () => {
     note: '',
   });
 
+  const positionalOps = (order: readonly ('R1' | 'R2' | 'L1' | 'L2')[]) => {
+    const rows = [
+      { ...rangedRow('partial'), seamKey: 'left-rank-1', note: 'L1' },
+      { ...rangedRow('partial'), seamKey: 'left-rank-2', note: 'L2' },
+    ];
+    const byName: Record<(typeof order)[number], FormOpLike> = {
+      R1: { ...ops[1], operationNumber: 101, work: 'join_lockstitch', seamKeys: [] },
+      R2: { ...ops[1], operationNumber: 102, work: 'join_lockstitch', seamKeys: [] },
+      L1: {
+        ...ops[0],
+        operationNumber: 201,
+        work: 'join_lockstitch',
+        seamKeys: [rows[0].seamKey],
+      },
+      L2: {
+        ...ops[0],
+        operationNumber: 202,
+        work: 'join_lockstitch',
+        seamKeys: [rows[1].seamKey],
+      },
+    };
+    return { cardOps: order.map((name) => byName[name]), rows };
+  };
+
+  it('pairs two same-shape steps by hand rank in grouped and interleaved card orders', () => {
+    const orders = [
+      ['R1', 'R2', 'L1', 'L2'],
+      ['L1', 'L2', 'R1', 'R2'],
+      ['R1', 'L1', 'R2', 'L2'],
+      ['L1', 'R1', 'L2', 'R2'],
+    ] as const;
+
+    for (const order of orders) {
+      const { cardOps, rows } = positionalOps(order);
+      for (const [target, source] of [
+        [101, 201],
+        [102, 202],
+      ] as const) {
+        const step = cardOps.find((op) => op.operationNumber === target)!;
+        const plan = mirrorStepPlan({ step, cardOps, rows, poses: [], geoms });
+        expect(plan.kind).toBe('create');
+        expect(plan.sourceOp?.operationNumber).toBe(source);
+        expect((plan.upsert[0] as StoredSeam).note).toBe(source === 201 ? 'L1' : 'L2');
+      }
+    }
+  });
+
+  it('does not skip an empty same-rank twin for a filled farther step', () => {
+    const { cardOps, rows } = positionalOps(['L1', 'L2', 'R1', 'R2']);
+    const emptyTwin = cardOps.map((op) =>
+      op.operationNumber === 201 ? { ...op, seamKeys: [] } : op,
+    );
+    const plan = mirrorStepPlan({
+      step: emptyTwin.find((op) => op.operationNumber === 101)!,
+      cardOps: emptyTwin,
+      rows: [rows[1]],
+      poses: [],
+      geoms,
+    });
+
+    expect(plan.kind).toBe('no-twin');
+  });
+
+  it('returns no-twin when the two hands have unequal comparable-step counts', () => {
+    const { cardOps, rows } = positionalOps(['L1', 'L2', 'R1']);
+    const plan = mirrorStepPlan({
+      step: cardOps.find((op) => op.operationNumber === 101)!,
+      cardOps,
+      rows,
+      poses: [],
+      geoms,
+    });
+
+    expect(plan.kind).toBe('no-twin');
+  });
+
+  it('keeps the earlier-only behavior for a step containing both mirrored hands', () => {
+    const row = rangedRow('partial');
+    const bothHands = [...(ops[0].inputKeys ?? []), ...(ops[1].inputKeys ?? [])];
+    const first: FormOpLike = {
+      operationNumber: 1,
+      work: 'join_lockstitch',
+      inputKeys: bothHands,
+      seamKeys: [row.seamKey],
+    };
+    const second: FormOpLike = {
+      operationNumber: 2,
+      work: 'join_lockstitch',
+      inputKeys: bothHands,
+      seamKeys: [],
+    };
+    const later = mirrorStepPlan({
+      step: second,
+      cardOps: [first, second],
+      rows: [row],
+      poses: [],
+      geoms,
+    });
+    const earlier = mirrorStepPlan({
+      step: first,
+      cardOps: [
+        { ...first, seamKeys: [] },
+        { ...second, seamKeys: [row.seamKey] },
+      ],
+      rows: [row],
+      poses: [],
+      geoms,
+    });
+
+    expect(later.sourceOp?.operationNumber).toBe(1);
+    expect(earlier.kind).toBe('no-twin');
+  });
+
+  it('maps folds from a later positional twin using the target piece order', () => {
+    const source: StoredFold = {
+      foldKey: 'left-fold-below',
+      pieceKey: 'PCK_BACK_L',
+      seq: 1,
+      kind: 'inward',
+      source: 'dxf',
+      line: [
+        [0.2, 0.25],
+        [0.2, 0.75],
+      ],
+      flipAt: [0.3, 0.5],
+      edge: null,
+      contourSig: 'left',
+      anchoredSize: 'M',
+      note: '',
+      stale: false,
+    };
+    const edgeMap = mirrorEdgeMapOf(geoms.get(source.pieceKey)!, geoms.get('PCK_BACK_R')!);
+    const target: StoredFold = {
+      ...source,
+      foldKey: 'right-fold-target',
+      pieceKey: 'PCK_BACK_R',
+      line: inFrame(source.line, edgeMap!.frame) as StoredFold['line'],
+      flipAt: inFrame([source.flipAt], edgeMap!.frame)[0],
+      contourSig: 'right',
+    };
+    const after: StoredFold = { ...target, foldKey: 'right-fold-after', seq: 2 };
+    const cardOps: FormOpLike[] = [
+      { ...ops[1], operationNumber: 1, work: 'join_lockstitch', seamKeys: [], foldKeys: [] },
+      { ...ops[1], operationNumber: 2, work: 'fold', seamKeys: [], foldKeys: [after.foldKey] },
+      {
+        ...ops[0],
+        operationNumber: 3,
+        work: 'join_lockstitch',
+        seamKeys: ['range-row'],
+        foldKeys: [source.foldKey],
+      },
+    ];
+    const plan = (ordered: StoredFold) =>
+      mirrorStepPlan({
+        step: cardOps[0],
+        cardOps,
+        rows: [rangedRow('partial')],
+        poses: [],
+        folds: [source, target, ordered],
+        geoms,
+      });
+
+    expect(plan(after)).toMatchObject({
+      kind: 'create',
+      sourceOp: { operationNumber: 3 },
+      foldKeys: [target.foldKey],
+    });
+    expect(plan({ ...after, seq: 0 })).toMatchObject({
+      kind: 'edge-mismatch',
+      upsert: [],
+      foldKeys: [],
+    });
+  });
+
   it('reverses 1:1 and per-part composite ranges and round-trips on the wire', () => {
     for (const kind of ['partial', 'composite'] as const) {
       const row = rangedRow(kind);
@@ -382,6 +725,161 @@ describe('range and refusal rules', () => {
       expect(read).not.toBeNull();
       expect(mirrorRowSig(read!)).toBe(mirrorRowSig(mirrored));
     }
+  });
+
+  it('re-projects an inner stretch onto the twin contour start and direction', () => {
+    const sourceHost = geoms.get('PCK_BACK_L')!;
+    const targetHost = geoms.get('PCK_BACK_R')!;
+    const sourceLine: Pt2[] = [
+      [50, 50],
+      [110, 50],
+      [110, 70],
+      [50, 70],
+      [50, 50],
+    ];
+    const mirror = twinT(sourceHost, targetHost, 'mirror');
+    const mapped = sourceLine.slice(0, -1).map((point) => apply(mirror, point));
+    const targetLine = [mapped[2], mapped[1], mapped[0], mapped[3], mapped[2]];
+    const source = surfaceRow(
+      {
+        geom: sourceHost,
+        k: 0,
+        line: sourceLine.map(([x, y]) => [x, -y]),
+        grainDeg: 0,
+      },
+      [anchor('Back_Top_L_R', 0, [0, 1])],
+      undefined,
+      'range-row',
+    )!;
+    source.sideA[0] = { ...source.sideA[0], range: [0.45, 0.55] };
+    const plan = mirrorStepPlan({
+      step: ops[1],
+      cardOps: ops,
+      rows: [source],
+      poses: [],
+      geoms,
+      innerLines: new Map([
+        ['PCK_BACK_L', [sourceLine]],
+        ['PCK_BACK_R', [targetLine]],
+      ]),
+    });
+
+    expect(plan.kind).toBe('create');
+    const mirrored = plan.upsert[0] as StoredSeam;
+    const targetLength = closedInner(targetLine)!.lenMm;
+    const projected = mirrored.sideA.flatMap((item) =>
+      innerSlice(targetLine, [item.range[0] * targetLength, item.range[1] * targetLength]),
+    );
+    const sourceLength = closedInner(sourceLine)!.lenMm;
+    const sourceEnds = innerSlice(sourceLine, [0.45 * sourceLength, 0.55 * sourceLength]);
+    const expected = [sourceEnds[0], sourceEnds.at(-1)!].map((point) => apply(mirror, point));
+
+    expect(mirrored.sideA.every((item) => item.edgeHint === 'i0')).toBe(true);
+    expect(mirrored.sideA).toHaveLength(2);
+    expect(mirrored.sideA.map((item) => item.range)).toEqual([
+      [0.95, 1],
+      [0, 0.05],
+    ]);
+    for (const point of expected)
+      expect(Math.min(...projected.map((candidate) => distance(point, candidate)))).toBeLessThan(
+        0.5,
+      );
+  });
+
+  it('merges a source wrap before projecting across the twin vertex 0', () => {
+    const sourceHost = geoms.get('PCK_BACK_L')!;
+    const targetHost = geoms.get('PCK_BACK_R')!;
+    const sourceLine: Pt2[] = [
+      [50, 50],
+      [110, 50],
+      [110, 70],
+      [50, 70],
+      [50, 50],
+    ];
+    const mirror = twinT(sourceHost, targetHost, 'mirror');
+    const mapped = sourceLine.slice(0, -1).map((point) => apply(mirror, point));
+    const vertex: Pt2 = [
+      mapped[0][0] + (mapped[1][0] - mapped[0][0]) * (16 / 60),
+      mapped[0][1] + (mapped[1][1] - mapped[0][1]) * (16 / 60),
+    ];
+    const targetLine = [vertex, mapped[1], mapped[2], mapped[3], mapped[0], vertex];
+    const source = surfaceRow(
+      {
+        geom: sourceHost,
+        k: 0,
+        line: sourceLine.map(([x, y]) => [x, -y]),
+        grainDeg: 0,
+      },
+      [anchor('Back_Top_L_R', 0, [0, 1])],
+      undefined,
+      'range-row',
+    )!;
+    const hostAnchor = source.sideA[0];
+    source.sideA = [
+      { ...hostAnchor, range: [0.9, 1] },
+      { ...hostAnchor, range: [0, 0.1] },
+      { ...hostAnchor, range: [0.1, 0.2] },
+    ];
+
+    const plan = mirrorStepPlan({
+      step: ops[1],
+      cardOps: ops,
+      rows: [source],
+      poses: [],
+      geoms,
+      innerLines: new Map([
+        ['PCK_BACK_L', [sourceLine]],
+        ['PCK_BACK_R', [targetLine]],
+      ]),
+    });
+
+    expect(plan.kind).toBe('create');
+    const mirrored = plan.upsert[0] as StoredSeam;
+    expect(mirrored.sideA.map((item) => item.range)).toEqual([
+      [0.8, 1],
+      [0, 0.1],
+    ]);
+  });
+
+  it('drops a mirrored inner range shorter than the millimetre threshold', () => {
+    const sourceHost = geoms.get('PCK_BACK_L')!;
+    const targetHost = geoms.get('PCK_BACK_R')!;
+    const sourceLine: Pt2[] = [
+      [50, 50],
+      [110, 50],
+      [110, 70],
+      [50, 70],
+      [50, 50],
+    ];
+    const mirror = twinT(sourceHost, targetHost, 'mirror');
+    const mapped = sourceLine.slice(0, -1).map((point) => apply(mirror, point));
+    const targetLine = [mapped[2], mapped[1], mapped[0], mapped[3], mapped[2]];
+    const source = surfaceRow(
+      {
+        geom: sourceHost,
+        k: 0,
+        line: sourceLine.map(([x, y]) => [x, -y]),
+        grainDeg: 0,
+      },
+      [anchor('Back_Top_L_R', 0, [0, 1])],
+      undefined,
+      'range-row',
+    )!;
+    source.sideA[0] = { ...source.sideA[0], range: [0.5, 0.5002] };
+
+    expect(
+      mirrorStepPlan({
+        step: ops[1],
+        cardOps: ops,
+        rows: [source],
+        poses: [],
+        geoms,
+        innerLines: new Map([
+          ['PCK_BACK_L', [sourceLine]],
+          ['PCK_BACK_R', [targetLine]],
+        ]),
+      }).kind,
+    ).toBe('edge-mismatch');
   });
 
   it('links the existing geometrically mirrored fold in the same plan', () => {
@@ -431,7 +929,7 @@ describe('range and refusal rules', () => {
     expect(plan.foldKeys).toEqual([target.foldKey]);
     expect(plan.upsert).toHaveLength(1);
 
-    const third = { ...ops[1], foldKeys: [target.foldKey] };
+    const third = { ...ops[1], work: 'fold', foldKeys: [target.foldKey] };
     expect(
       mirrorStepPlan({
         step: foldOps[1],
@@ -592,11 +1090,33 @@ describe('mirrorStepPlan carries the layer order', () => {
 });
 
 describe('mirror write boundary', () => {
-  it('upserts, links, requests autosave, then deletes', async () => {
+  const step = { historyKey: 'h600' };
+  const okRes = (keyMap: [string, string][] = []): SeamChangeResult => ({
+    ok: true,
+    keyMap: new Map(keyMap),
+    deletedKeys: [],
+    lockVersion: 8,
+  });
+
+  it('does not canonicalize a new mirror row onto a key linked by another step', () => {
+    const stored = [...CARD85_SEAMS.values()][0];
+    const expected = { ...stored, seamKey: 'fresh' };
+
+    expect(canonicalMirrorRows([expected], [stored], new Set([stored.seamKey]))[0].seamKey).toBe(
+      'fresh',
+    );
+    expect(canonicalMirrorRows([expected], [stored])[0].seamKey).toBe(stored.seamKey);
+    expect(canonicalMirrorRows([stored], [stored], new Set([stored.seamKey]))[0].seamKey).not.toBe(
+      stored.seamKey,
+    );
+  });
+
+  it('writes rows, links and detaches in ONE change, then the folds and the autosave', async () => {
     const row = [...CARD85_SEAMS.values()][0];
     const put = { ...row, seamKey: 'put' };
-    const drop = { ...row, seamKey: 'drop' };
     const calls: string[] = [];
+    const sent: { change: SeamChange; gone: readonly string[] }[] = [];
+    let linked: readonly StoredRow[] = [];
     const result = await executeMirrorStep(
       {
         kind: 'replace',
@@ -607,31 +1127,109 @@ describe('mirror write boundary', () => {
         layerOrder: [],
       },
       {
-        upsert: async () => {
-          calls.push('upsert');
-          return true;
-        },
+        step,
+        stepKeys: () => ['drop', 'shared'],
         canonicalize: (rows) => [...rows],
-        link: (_rows, foldKeys) => calls.push(`link:${foldKeys.join()}`),
-        requestAutosave: () => calls.push('autosave'),
-        rowsByKey: () => new Map([['drop', drop]]),
-        remove: async () => {
-          calls.push('delete');
-          return true;
+        change: async (change, gone) => {
+          calls.push('change');
+          sent.push({ change: change(), gone });
+          return okRes([['put', 'stored']]);
         },
-        errorOf: () => '',
+        link: (rows, foldKeys) => {
+          linked = rows;
+          calls.push(`link:${foldKeys.join()}`);
+        },
+        requestAutosave: () => calls.push('autosave'),
       },
     );
 
     expect(result).toEqual({ ok: true });
-    expect(calls).toEqual(['upsert', 'link:right-fold', 'autosave', 'delete']);
+    expect(calls).toEqual(['change', 'link:right-fold', 'autosave']);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].change.upsert?.map((r) => r.seamKey)).toEqual(['put']);
+    expect(sent[0].change.link).toEqual([{ step, seamKey: 'put' }]);
+    // A shared key is only detached: the server keeps a row another step still links.
+    expect(sent[0].change.detach).toEqual([
+      { step, seamKey: 'drop' },
+      { step, seamKey: 'shared' },
+    ]);
+    expect(sent[0].gone).toEqual(['drop']);
+    // The form takes the key the server stored the row under.
+    expect(linked.map((r) => r.seamKey)).toEqual(['stored']);
+  });
+
+  it('never detaches the key a new row lands on (no contradicts_link / contradicts_upsert)', async () => {
+    const row = [...CARD85_SEAMS.values()][0];
+    const put = { ...row, seamKey: 'fresh' };
+    let change: SeamChange | undefined;
+    const result = await executeMirrorStep(
+      {
+        kind: 'replace',
+        upsert: [put],
+        deleteKeys: ['old'],
+        linkKeys: ['fresh'],
+        foldKeys: [],
+        layerOrder: [],
+      },
+      {
+        step,
+        stepKeys: () => ['old'],
+        // The pair is stored under 'old' already: the row is written there.
+        canonicalize: (rows) => rows.map((r) => ({ ...r, seamKey: 'old' })),
+        change: async (c, gone) => {
+          change = c();
+          expect(gone).toEqual([]);
+          return okRes();
+        },
+        link: () => undefined,
+        requestAutosave: () => undefined,
+      },
+    );
+    expect(result).toEqual({ ok: true });
+    expect(change?.upsert?.map((r) => r.seamKey)).toEqual(['old']);
+    expect(change?.link).toEqual([{ step, seamKey: 'old' }]);
+    expect(change?.detach).toEqual([]);
+  });
+
+  it('builds the detaches from the links as they are when the change goes out', async () => {
+    const row = [...CARD85_SEAMS.values()][0];
+    const put = { ...row, seamKey: 'put' };
+    let links = ['old'];
+    let built: SeamChange | undefined;
+    const result = await executeMirrorStep(
+      {
+        kind: 'replace',
+        upsert: [put],
+        deleteKeys: ['old'],
+        linkKeys: ['put'],
+        foldKeys: [],
+        layerOrder: [],
+      },
+      {
+        step,
+        stepKeys: () => links,
+        canonicalize: (rows) => [...rows],
+        change: async (build) => {
+          // A gesture before this one (or a re-read) linked B while MIRROR waited its turn.
+          links = ['old', 'B'];
+          built = build();
+          return okRes();
+        },
+        link: () => undefined,
+        requestAutosave: () => undefined,
+      },
+    );
+    expect(result).toEqual({ ok: true });
+    expect(built?.detach).toEqual([
+      { step, seamKey: 'old' },
+      { step, seamKey: 'B' },
+    ]);
   });
 
   it('changes no visible state when the transaction fails', async () => {
     const row = [...CARD85_SEAMS.values()][0];
     const link = vi.fn();
     const autosave = vi.fn();
-    const remove = vi.fn();
     const result = await executeMirrorStep(
       {
         kind: 'create',
@@ -642,60 +1240,48 @@ describe('mirror write boundary', () => {
         layerOrder: [],
       },
       {
-        upsert: async () => false,
+        step,
+        stepKeys: () => [],
         canonicalize: (rows) => [...rows],
+        change: async () => ({ ok: false, why: 'refused' }),
         link,
         requestAutosave: autosave,
-        rowsByKey: () => new Map(),
-        remove,
-        errorOf: () => 'refused',
       },
     );
     expect(result).toEqual({ ok: false, error: 'refused' });
     expect(link).not.toHaveBeenCalled();
     expect(autosave).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
   });
 
-  it('reuses unlinked rows after a failure between upsert and link', async () => {
+  it('a failed change stores nothing, and the retry plans the same rows', async () => {
     const geoms = card85Geoms();
     const sourceRows = [...CARD85_SEAMS.values()];
-    const step = CARD85_OPS[card85Step(600)];
+    const at = card85Step(600);
     const first = mirrorStepPlan({
-      step,
+      step: CARD85_OPS[at],
       cardOps: CARD85_OPS,
       rows: sourceRows,
       poses: [],
       geoms,
     });
-    let stored: StoredRow[] = [...sourceRows];
     const firstResult = await executeMirrorStep(first, {
-      upsert: async (rows) => {
-        stored = [...stored, ...rows];
-        return true;
-      },
+      step,
+      stepKeys: () => [],
       canonicalize: (rows) => [...rows],
-      link: () => {
-        throw new Error('link failed');
-      },
+      change: async () => ({ ok: false, why: 'lock_version_moved' }),
+      link: vi.fn(),
       requestAutosave: vi.fn(),
-      rowsByKey: () => new Map(stored.map((row) => [row.seamKey, row])),
-      remove: async () => true,
-      errorOf: () => '',
     });
-    expect(firstResult).toEqual({ ok: false, error: 'link failed' });
+    expect(firstResult).toEqual({ ok: false, error: 'lock_version_moved' });
 
     const retry = mirrorStepPlan({
-      step,
+      step: CARD85_OPS[at],
       cardOps: CARD85_OPS,
-      rows: stored.filter((row): row is StoredSeam => row.kind !== 'pose'),
+      rows: sourceRows,
       poses: [],
       geoms,
     });
-    expect(retry.kind).toBe('create');
-    expect(retry.upsert[0].seamKey).toBe(first.upsert[0].seamKey);
-    expect(
-      stored.filter((row) => mirrorRowSig(row) === mirrorRowSig(first.upsert[0])),
-    ).toHaveLength(1);
+    expect(retry.kind).toBe(first.kind);
+    expect(retry.upsert.map(mirrorRowSig)).toEqual(first.upsert.map(mirrorRowSig));
   });
 });

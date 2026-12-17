@@ -16,6 +16,11 @@
 // Pure TS: no React. The hook in use-assembly-geometry.ts reads the DXF and hands the pieces in.
 import type { common_TechCard, common_TechCardOperation } from 'api/proto-http/admin';
 import { formatCompositionCell } from 'components/managers/materials/components/material-code';
+import {
+  isAttachStep,
+  isCountedLine,
+  qtyStepFromOperation,
+} from 'components/managers/tech-card/components/button-qty';
 import { Clipper, FillRule, Path64, Point64 } from 'clipper2-js';
 import {
   isPressStepType,
@@ -38,6 +43,8 @@ import {
 } from 'components/managers/tech-card/components/operation-options';
 import { seamLengthCheck } from 'components/managers/tech-card/components/cut-strips/length-check';
 import {
+  bomLinesOfStep,
+  cutStripsOfCard,
   stripKeysOfCard,
   withStripPieces,
 } from 'components/managers/tech-card/components/cut-strips/strip-pieces';
@@ -49,12 +56,15 @@ import {
   opIconInputOf,
   type OpIcon,
 } from 'components/managers/tech-card/op-icons';
-import {
-  rowTargetsOfAnchor,
-  storedSeamSides,
-} from 'components/managers/tech-card/components/step-seams/step-rows';
+import { storedSeamSides } from 'components/managers/tech-card/components/step-seams/step-rows';
 import { stepHighlightOf } from 'components/managers/tech-card/components/step-seams/step-highlight';
+import { surfacePlacementLine } from 'components/managers/tech-card/components/step-seams/step-picture';
 import { sideLengthMm } from 'components/managers/tech-card/components/step-seams/seam-length';
+import {
+  innerSlice,
+  innerSlices,
+  isClosedInner,
+} from 'components/managers/tech-card/components/step-seams/step-seams-model';
 import {
   buttonholeDirection,
   buttonholeLengthMm,
@@ -88,11 +98,12 @@ import { FRAMES, inFrame, reverses, rmsFit, runById, runSamples } from 'lib/seam
 import { hitOf } from 'lib/seams/resolve';
 
 import { GapSink, type Gap } from './gaps';
+import { ownerLayoutsByNumber, ownerStepResultsOfCard } from './owner-step-results';
 import { assemblyPieceCode } from './assembly-piece-code';
 import { pressMode, type PressPiece } from './press-arrows';
 import { asmProtoFlags } from './asm-proto-flags';
 import { hemFinishWords, isHemClass, isHemStep } from './hem-step';
-import { foldLinesOf } from './fold-lines';
+import { foldLinesOf, unresolvedFoldsOf } from './fold-lines';
 import { englishT, own, type PdfT } from './i18n';
 import { partNoun, type PartNounId } from './i18n/part-nouns';
 import { machineText, operationVerb, pressEquipmentText } from './i18n/vocabulary';
@@ -398,7 +409,14 @@ type SeamPart = {
 };
 
 type Placement = { xMm: number; yMm: number; rotDeg: number; flip: boolean };
-type InnerTarget = { piece: string; index: number; pts: Pt[]; placement?: Placement };
+type InnerTarget = {
+  piece: string;
+  index: number;
+  pts: Pt[];
+  placement?: Placement;
+  /** The stored owner row selected a proper stretch, rather than the whole inner line. */
+  ranged?: boolean;
+};
 type AsmSeam = {
   key: string;
   kind: StoredSeam['kind'];
@@ -912,11 +930,10 @@ function locateSeams(input: AssemblyInput): { seams: AsmSeam[]; unresolved: numb
     if (!hits.length || hits.some((h) => !h) || !add(s, hits as AnchorHit[], [])) unresolved++;
   }
   for (const seam of stored.filter((row) => row.kind === 'surface')) {
-    const wireSeam = wire.find((row) => row.seamKey === seam.seamKey);
-    const anchors = [...(wireSeam?.sideA?.parts ?? []), ...(wireSeam?.sideB?.parts ?? [])];
-    const anchor = anchors.find((part) => /^i\d+$/.test(part.edgeHint ?? ''));
+    const allInner = [...seam.sideA, ...seam.sideB].filter((part) => /^i\d+$/.test(part.edgeHint));
+    const anchor = allInner[0];
     const match = /^i(\d+)$/.exec(anchor?.edgeHint ?? '');
-    const piece = anchor?.pieceLineKey ?? '';
+    const piece = anchor?.piece ?? '';
     const index = match ? Number(match[1]) : -1;
     const line = index >= 0 ? input.pieces.get(piece)?.inner[index] : undefined;
     if (!anchor || !line?.length) {
@@ -933,23 +950,46 @@ function locateSeams(input: AssemblyInput): { seams: AsmSeam[]; unresolved: numb
       unresolved++;
       continue;
     }
-    const lenMm = polyLen(line);
-    const part: SeamPart = {
-      piece,
-      pts: line,
-      lenMm,
-      share: 1,
-      turn: turnOf(line),
-    };
+    const anchors = allInner.filter(
+      (part) => part.piece === piece && part.edgeHint === anchor.edgeHint,
+    );
+    const wholeLen = polyLen(line);
+    const whole = anchors.some((part) => part.range[0] <= 0 && part.range[1] >= 1);
+    const ranges = whole
+      ? []
+      : anchors.map(
+          (part) =>
+            [part.range[0] * wholeLen, part.range[1] * wholeLen] as readonly [number, number],
+        );
+    const lines = innerSlices(line, ranges);
+    const parts: SeamPart[] = lines.map((points) => {
+      const lenMm = polyLen(points);
+      return {
+        piece,
+        pts: points,
+        lenMm,
+        share: lenMm / Math.max(wholeLen, 1e-6),
+        turn: turnOf(points),
+      };
+    });
+    const targetPoints = [...lines].sort((left, right) => polyLen(right) - polyLen(left))[0] ?? [];
     out.push({
       key: seam.seamKey,
       kind: seam.kind,
       note: seam.note,
       opHint: opHint(seam),
-      a: [part],
+      a: parts,
       b: [],
       pieces: [piece],
-      inner: { piece, index, pts: line, placement: placementOf(anchor) },
+      inner: {
+        piece,
+        index,
+        pts: targetPoints,
+        placement: placementOf(anchor),
+        ranged: !whole,
+      },
+      // A closed contour is not a slit, even when the picker keeps it whole.
+      ...(isClosedInner(line) ? { surfaceRole: 'inner' as const } : {}),
     });
   }
   // operation order of the card is the drawing order; the stored order is only a tiebreak
@@ -1242,10 +1282,11 @@ function alignEdges(
   pieces: ReadonlyMap<string, AsmPiece>,
   B: Item[],
   itemA: Item,
-  ptsA: Pt[],
+  ptsA: readonly Pt[],
   itemB: Item,
-  ptsB: Pt[],
+  ptsB: readonly Pt[],
   mode: 'stack' | 'flat',
+  pin?: 'start' | 'end',
 ): void {
   const a = ptsA.map((p) => apply(itemA.T, p));
   const ends = () => {
@@ -1263,9 +1304,15 @@ function alignEdges(
   }
   moveAll(B, rotate(theta, [0, 0]));
   [b0, b1] = ends();
-  const mb: Pt = [(b0[0] + b1[0]) / 2, (b0[1] + b1[1]) / 2];
-  const ma: Pt = [(a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2];
-  moveAll(B, translate(ma[0] - mb[0], ma[1] - mb[1]));
+  if (pin) {
+    const fixed = pin === 'start' ? a0 : a1;
+    const moving = target[0] === fixed ? b0 : b1;
+    moveAll(B, translate(fixed[0] - moving[0], fixed[1] - moving[1]));
+  } else {
+    const mb: Pt = [(b0[0] + b1[0]) / 2, (b0[1] + b1[1]) / 2];
+    const ma: Pt = [(a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2];
+    moveAll(B, translate(ma[0] - mb[0], ma[1] - mb[1]));
+  }
   const dir = sub(a1, a0);
   const sideA = Math.sign(cross(dir, sub(centerOf(pieces, [itemA]), a0)));
   const sideB = Math.sign(cross(dir, sub(centerOf(pieces, [itemB]), a0)));
@@ -2242,7 +2289,17 @@ function placeAtInnerTarget(
     }
   }
   if (!best) return;
-  alignEdges(pieces, moving, host, target.pts, best.item, best.pts, 'stack');
+  const placementLine = target.ranged ? surfacePlacementLine(target.pts) : { points: target.pts };
+  alignEdges(
+    pieces,
+    moving,
+    host,
+    placementLine.points,
+    best.item,
+    best.pts,
+    'stack',
+    placementLine.pin,
+  );
 }
 
 function buildCards(
@@ -2255,6 +2312,7 @@ function buildCards(
   t: PdfT = englishT,
   inferMissing = true,
   stripKeys: ReadonlySet<string> = new Set(),
+  ownerLayouts: ReadonlyMap<number, ReadonlyMap<string, Matrix>> = new Map(),
 ): Built {
   const cards = new Map<number, JoinCard>();
   const units = new Map<string, Item[]>();
@@ -2265,24 +2323,10 @@ function buildCards(
   const seamLessCard = [...bound.values()].every((seams) => seams.length === 0);
   const roles = pieceRoleMap(pieces, ops);
   const metricGeoms = new Map([...pieces].map(([key, piece]) => [key, piece.geom]));
-  const plainMetricLength = (parts: readonly SeamPart[]) => {
-    if (parts.every((part) => !!part.edgeId))
-      return sideLengthMm(
-        parts.map(
-          (part): SidePart => ({
-            target: part.edgeId!,
-            ...(part.range ? { range: part.range } : {}),
-          }),
-        ),
-        metricGeoms,
-        () => 0,
-      );
-    return parts.reduce((total, part) => total + part.lenMm, 0);
-  };
   const metricLength = (
     parts: readonly SeamPart[],
-    otherSideMm: number | null,
     activeFolds: readonly StoredFold[],
+    placed?: ReadonlyMap<string, Matrix>,
   ) => {
     if (parts.every((part) => !!part.edgeId))
       return sideLengthMm(
@@ -2294,7 +2338,7 @@ function buildCards(
         ),
         metricGeoms,
         () => 0,
-        { activeFolds, otherSideMm, grainDeg },
+        { activeFolds, grainDeg, placed },
       );
     return parts.reduce((total, part) => total + part.lenMm, 0);
   };
@@ -2502,12 +2546,13 @@ function buildCards(
       world.push(...g);
     }
 
+    // A stretch laid on another piece counts once, read on the editor's own step picture (picker,
+    // tile, map): the drawing's layout above is for ink, not for lengths.
+    const placed = ownerLayouts.get(op.n);
     const metrics: SeamMetric[] = seams.map((s, i) => {
-      const leftPlain = plainMetricLength(s.a);
-      const rightPlain = plainMetricLength(s.b);
-      const left = metricLength(s.a, s.b.length ? rightPlain : null, activeFolds);
+      const left = metricLength(s.a, activeFolds, placed);
       if (!s.b.length) return { letter: String(i + 1), left, bad: false };
-      const right = metricLength(s.b, leftPlain, activeFolds);
+      const right = metricLength(s.b, activeFolds, placed);
       // A strip's side reads through its fit, and a strip typed by hand states no seam length at all.
       const lengths = seamLengthCheck(
         left,
@@ -2703,7 +2748,7 @@ function actionOwnerRows(
   return [...new Map(found.map((row) => [row.seamKey, row])).values()];
 }
 
-function actionPartOfTarget(
+export function actionPartOfTarget(
   target: string,
   pieces: ReadonlyMap<string, AsmPiece>,
   range?: readonly [number, number],
@@ -2713,12 +2758,15 @@ function actionPartOfTarget(
     const piece = pieces.get(inner[1]);
     const pts = piece?.inner[Number(inner[2])] ?? [];
     if (!piece || pts.length < 2) return null;
+    const wholeLen = polyLen(pts);
+    const points = innerSlice(pts, range);
+    const lenMm = polyLen(points);
     return {
       piece: piece.key,
-      pts: [...pts],
-      lenMm: polyLen(pts),
-      share: 1,
-      turn: turnOf(pts),
+      pts: points,
+      lenMm,
+      share: lenMm / Math.max(wholeLen, 1e-6),
+      turn: turnOf(points),
     };
   }
   const geoms = new Map([...pieces].map(([key, piece]) => [key, piece.geom]));
@@ -2746,17 +2794,14 @@ function actionPartsOfRows(
   pieces: ReadonlyMap<string, AsmPiece>,
 ): SeamPart[] {
   const geoms = new Map([...pieces].map(([key, piece]) => [key, piece.geom]));
+  const innerLines = new Map([...pieces].map(([key, piece]) => [key, piece.inner]));
   const targets = rows.flatMap((row) => {
-    const sides = storedSeamSides(row, geoms);
+    const sides = storedSeamSides(row, geoms, innerLines);
     if (row.kind !== 'surface') return [...sides.parts.a, ...sides.parts.b];
-    const laidEdges = row.sideB
-      .flatMap(rowTargetsOfAnchor)
-      .filter((target) => !/:i\d+$/.test(target));
-    return (
-      laidEdges.length
-        ? laidEdges
-        : row.sideA.flatMap(rowTargetsOfAnchor).filter((target) => /:i\d+$/.test(target))
-    ).map((target) => ({ target }));
+    const laidEdges = sides.parts.b.filter((part) => !/:i\d+$/.test(part.target));
+    return laidEdges.length
+      ? laidEdges
+      : sides.parts.a.filter((part) => /:i\d+$/.test(part.target));
   });
   return actionPartsOfTargets(targets, pieces);
 }
@@ -2792,10 +2837,17 @@ function buildActions(
 ): Map<number, AsmAction> {
   const actions = new Map<number, AsmAction>();
   const hemPieces = [...pieces.values()].flatMap((piece) => (piece.geom ? [piece.geom] : []));
+  const innerLines = new Map([...pieces].map(([key, piece]) => [key, piece.inner]));
+  // The step's label pieces are hosts too, as in the editor's picture: a drawn label takes no mark.
   const placementSelections = walkPlacementMarks(
     ops.map((op) => ({
       operation: op.raw,
-      hosts: [...new Set((targets.get(op.n) ?? []).map((item) => item.p))].flatMap((key) => {
+      hosts: [
+        ...new Set([
+          ...(targets.get(op.n) ?? []).map((item) => item.p),
+          ...(op.raw.labelKeys ?? []).filter((key) => pieces.get(key)?.geom.garmentLabel),
+        ]),
+      ].flatMap((key) => {
         const piece = pieces.get(key);
         return piece ? [{ key, name: piece.name, code: piece.code, geom: piece.geom }] : [];
       }),
@@ -2806,7 +2858,8 @@ function buildActions(
     const items = targets.get(op.n) ?? [];
     const placementSelection = placementSelections[opIndex];
     let placements = placementGlyphs(op, placementSelection);
-    if (!placements.length && !placementSelection?.issue)
+    const drawnLabel = !!placementSelection?.drawnLabel;
+    if (!placements.length && !placementSelection?.issue && !drawnLabel)
       placements = fallbackPlacements(op, pieces, items);
     if (placementSelection?.issue === 'count-exceeds-marks')
       assemblyGap(
@@ -2837,6 +2890,7 @@ function buildActions(
           ops.map((candidate) => candidate.raw),
           opIndex,
           rows,
+          innerLines,
         ).parts
       : [];
     // A hem's edge is never inherited from the step that sewed its unit: its own row, else geometry.
@@ -2889,7 +2943,7 @@ function buildActions(
           }
         : {}),
       missing:
-        placementOp && !placements.length
+        placementOp && !placements.length && !drawnLabel
           ? 'position'
           : edgeOp && !edgeParts.length
             ? 'seam'
@@ -3159,7 +3213,25 @@ function wordsOf(
     icon.derived || (hemStep && isHemClass(o.seamClass)) ? '' : seamClassLabel(o.seamClass),
     ...seamFacts,
     ...toolParams,
-    stepPlacementText(facts).replace(/^×\s+/, '×'),
+    (() => {
+      const cutStrips = cutStripsOfCard(ctx.input.techCard);
+      const linkedBom = bomLinesOfStep(o, cutStrips)
+        .map((lineKey) => ins?.bomItems?.find((item) => item.lineKey === lineKey))
+        .filter((item): item is NonNullable<typeof item> => !!item);
+      const cutBomLines = new Set(
+        cutStrips.map((strip) => strip.bomLineKey?.trim() ?? '').filter(Boolean),
+      );
+      const attachCounted =
+        !isAttachStep(qtyStepFromOperation(o)) ||
+        !linkedBom.length ||
+        linkedBom.some((item) =>
+          isCountedLine({
+            section: item.section,
+            cutToLength: cutBomLines.has(item.lineKey?.trim() ?? ''),
+          }),
+        );
+      return attachCounted ? stepPlacementText(facts).replace(/^×\s+/, '×') : '';
+    })(),
   ]
     .filter(Boolean)
     .map((value) => own(value));
@@ -3303,6 +3375,21 @@ export function compactInputNames(inputs: readonly InputName[]): string[] {
   return words.filter((word, i) => !ranges.has(named[i]) || words.indexOf(word) === i);
 }
 
+/** The editor's step layouts by operation number; none when the pattern cannot be laid. */
+function ownerLayoutsOfCard(
+  input: AssemblyInput,
+  resolved: common_TechCard,
+): ReadonlyMap<number, ReadonlyMap<string, Matrix>> {
+  if (!input.pieces.size) return new Map();
+  try {
+    return ownerLayoutsByNumber(
+      ownerStepResultsOfCard(input.techCard, resolved, input.pieces, input.grainDeg),
+    );
+  } catch {
+    return new Map();
+  }
+}
+
 export function deriveAssembly(
   input: AssemblyInput,
   sink?: GapSink,
@@ -3368,6 +3455,12 @@ export function deriveAssembly(
       }),
   );
   const foldRows = foldsFromWire(resolvedInput.techCard.pieceFolds).folds;
+  const storedPieceCode = (key: string) => {
+    const stored = techCard.techCard?.pieces?.find(
+      (piece) => piece.lineKey?.toUpperCase() === key.toUpperCase(),
+    );
+    return assemblyPieceCode(stored?.name);
+  };
   const { cards, units, targets } = buildCards(
     ops,
     bound,
@@ -3378,6 +3471,7 @@ export function deriveAssembly(
     t,
     !garment,
     stripKeysOfCard(techCard),
+    ownerLayoutsOfCard(input, techCard),
   );
   const actions = buildActions(
     ops,
@@ -3427,6 +3521,25 @@ export function deriveAssembly(
     });
     const foldLines = foldLinesOf(op.raw.foldKeys, foldRows, input.pieces, input.grainDeg, t);
     words.set(op.n, foldLines.length ? { ...opWords, folds: foldLines } : opWords);
+    // A fold the step names that this size cannot lay stays flat and prints no line: it is a gap.
+    for (const fold of unresolvedFoldsOf(
+      op.raw.foldKeys,
+      foldRows,
+      input.pieces,
+      input.grainDeg,
+      storedPieceCode,
+    )) {
+      const label = [t('gaps.fold'), fold.piece, String(fold.seq), input.drawnSize ?? '']
+        .filter(Boolean)
+        .join(' ');
+      gapSink.add({
+        code: 'pdf_fold_unresolved',
+        refs: [`op:${op.n}`, `fold:${fold.foldKey}`],
+        label,
+        section: '06',
+        target: { tab: 'construction', op: op.n },
+      });
+    }
   }
 
   const rows: AsmRow[] = ops.map((op) => {

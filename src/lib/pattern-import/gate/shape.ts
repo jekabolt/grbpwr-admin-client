@@ -238,19 +238,20 @@ const centre = (pts: readonly PtMm[]): PtMm => {
 export function g5Shape(ctx: GateCtx): GateCheck[] {
   const f = shapeFamilies(ctx);
   const out: GateCheck[] = [];
-  if (f.failed.length)
+  if (f.failed.length) {
+    const exactFusing = ctx.m.source.generatedFusing === true;
     out.push({
       id: 'G5-features',
       ok: false,
-      severity: 'block',
+      severity: exactFusing ? 'warn' : 'block',
       value: null,
       threshold: 'one cut-line shape in every size (fix the shape or leave the size out)',
       blocks: [...new Set(f.failed)].sort(),
       note: f.notes.join('; '),
-      shapeIssues: f.issues,
-      door: 'check',
-      ...(f.places.length ? { places: f.places } : {}),
+      ...(!exactFusing ? { shapeIssues: f.issues, door: 'check' as const } : {}),
+      ...(!exactFusing && f.places.length ? { places: f.places } : {}),
     });
+  }
   return [...out, ...countsCheck(f)];
 }
 

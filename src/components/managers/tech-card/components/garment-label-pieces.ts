@@ -5,6 +5,7 @@ import type { common_TechCard } from 'api/proto-http/admin';
 import type { GarmentLabelMark } from 'lib/assembly-skeleton/types';
 import type { PieceDTO } from 'lib/nesting/types';
 
+import { labelAssembly, labelAxisLen, labelFoldLines, parseStitchLines } from './label-fold-lines';
 import type { FoundPiece } from './nesting/dxf-geometry';
 import { garmentLabelKindNames, kindLabel } from './tech-card-options';
 
@@ -15,6 +16,10 @@ export type GarmentLabelLike = {
   widthMm?: string | number | { value?: string | null } | null;
   heightMm?: string | number | { value?: string | null } | null;
   fold?: string | null;
+  foldLinesMm?: string | null;
+  stitchLinesMm?: string | null;
+  foldAxis?: string | null;
+  pages?: number | null;
   attachment?: string | null;
   qtyPerGarment?: number | null;
 };
@@ -44,17 +49,37 @@ export function garmentLabelName(label: GarmentLabelLike): string {
   return kindLabel(garmentLabelKindNames, kind) || key || 'label';
 }
 
+// A label saved without its size still has to be placeable: it is drawn at its kind's usual size
+// until the size is entered (composition = the vertical care tape, the card default).
+const UNSIZED_MM: Record<string, { widthMm: number; heightMm: number }> = {
+  composition: { widthMm: 30, heightMm: 100 },
+  size: { widthMm: 20, heightMm: 20 },
+  flag: { widthMm: 20, heightMm: 20 },
+  hanger_loop: { widthMm: 10, heightMm: 60 },
+  neck_tape: { widthMm: 10, heightMm: 150 },
+  hangtag: { widthMm: 50, heightMm: 90 },
+};
+
+export function unsizedLabelMm(label: GarmentLabelLike): { widthMm: number; heightMm: number } {
+  const kind = ((label.kind ?? '').trim() || (label.key ?? '').trim()).toLowerCase();
+  return UNSIZED_MM[kind] ?? { widthMm: 50, heightMm: 20 };
+}
+
 export function garmentLabelMark(label: GarmentLabelLike): GarmentLabelMark | null {
-  const widthMm = decimal(label.widthMm);
-  const heightMm = decimal(label.heightMm);
-  if (widthMm <= 0 || heightMm <= 0) return null;
+  const sized = decimal(label.widthMm) > 0 && decimal(label.heightMm) > 0;
+  const fallback = sized ? null : unsizedLabelMm(label);
+  const widthMm = fallback ? fallback.widthMm : decimal(label.widthMm);
+  const heightMm = fallback ? fallback.heightMm : decimal(label.heightMm);
+  const foldAxis = label.foldAxis === 'width' ? 'width' : '';
+  const axisMm = labelAxisLen({ ...label, widthMm, heightMm, foldAxis });
   const rawFold = (label.fold ?? '').trim();
   const fold: GarmentLabelMark['fold'] =
     rawFold === 'flat' ||
     rawFold === 'half' ||
     rawFold === 'ends' ||
     rawFold === 'mitre' ||
-    rawFold === 'loop'
+    rawFold === 'loop' ||
+    rawFold === 'tee'
       ? rawFold
       : '';
   return {
@@ -62,6 +87,9 @@ export function garmentLabelMark(label: GarmentLabelLike): GarmentLabelMark | nu
     widthMm,
     heightMm,
     fold,
+    foldAxis,
+    foldLines: labelFoldLines({ fold, foldLinesMm: label.foldLinesMm }, axisMm),
+    stitchLines: parseStitchLines(label.stitchLinesMm, axisMm),
     attachment: (label.attachment ?? '').trim(),
   };
 }
@@ -102,8 +130,9 @@ export function garmentLabelFoundPiece(
   mark: GarmentLabelMark,
   sizeToken = '',
 ): FoundPiece {
-  const widthCm = mark.widthMm / 10;
-  const heightCm = mark.heightMm / 10;
+  const shown = labelShownSizeMm(mark);
+  const widthCm = shown.widthMm / 10;
+  const heightCm = shown.heightMm / 10;
   const piece: PieceDTO = {
     id: labelPieceId(key),
     name: mark.label,
@@ -138,4 +167,28 @@ export function garmentLabelDrawingsOf(
     const mark = key ? garmentLabelMark(label) : null;
     return key && mark ? [{ key, mark, found: garmentLabelFoundPiece(key, mark, sizeToken) }] : [];
   });
+}
+
+/** The label as it lies on the garment: folded, cut at its stitch to the part that shows. */
+export function labelShownSizeMm(mark: GarmentLabelMark): { widthMm: number; heightMm: number } {
+  const axisMm = labelAxisLen(mark);
+  const shown = labelAssembly(
+    mark.foldLines ?? [],
+    mark.stitchLines ?? [],
+    axisMm,
+    mark.fold,
+  ).heightMm;
+  return mark.foldAxis === 'width'
+    ? { widthMm: shown, heightMm: mark.heightMm }
+    : { widthMm: mark.widthMm, heightMm: shown };
+}
+
+/** Width × the height that shows on the garment (folded, cut at its stitch); '' while unsized. */
+export function labelShownSizeText(label: GarmentLabelLike): string {
+  if (!(decimal(label.widthMm) > 0 && decimal(label.heightMm) > 0)) return '';
+  const mark = garmentLabelMark(label);
+  if (!mark) return '';
+  const shown = labelShownSizeMm(mark);
+  const mm = (value: number) => String(Math.round(value * 10) / 10);
+  return `${mm(shown.widthMm)} × ${mm(shown.heightMm)}`;
 }

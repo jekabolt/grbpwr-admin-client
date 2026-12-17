@@ -1,8 +1,8 @@
 // THE SPAN HAND, PURE (asm-fixes T6, T7). Segments are virtual: neighbouring break points over the
 // unchanged edges. A click takes a segment, a click on the next one extends it, a click further along
-// adds a span, a drag takes a free span. A side holds any number of spans per edge, ascending and
-// disjoint: a long edge broken by a pocket is sewn above it and below it in one row. A click on a
-// stored part selects that row and starts no pick.
+// adds a span, a drag takes a free span. An outline side holds ascending, disjoint spans; a closed
+// inner host holds one circular stretch, represented by two spans only when it crosses vertex 0. A
+// click on a stored part selects that row and starts no pick.
 
 import { breakPoints, type EdgeBreakPoint } from 'lib/assembly-skeleton/geometry';
 import type { PieceGeom, Pt2 } from 'lib/assembly-skeleton/types';
@@ -10,6 +10,7 @@ import { resolveEdge } from 'lib/assembly-skeleton/union';
 import { expandSidePart, mergedSpans, SEAMS, sidePartEdges, type SidePart } from 'lib/seams';
 
 import { pickTarget } from './seam-focus';
+import { innerStretches, parseInner, SAME_MM } from './step-seams-model';
 
 export type SpanRange = readonly [number, number];
 export type SpanSide = 'a' | 'b';
@@ -23,7 +24,57 @@ export type SideSpans = Readonly<Record<string, readonly SpanRange[]>>;
 
 export const NO_SPANS: SidePick['spans'] = { a: {}, b: {} };
 
-const SAME_MM = 0.1;
+const spansSig = (spans: SideSpans) =>
+  Object.entries(spans)
+    .filter(([, ranges]) => ranges.length)
+    .map(([id, ranges]) => `${id}:${ranges.map((r) => r.join('-')).join(',')}`)
+    .sort()
+    .join('|');
+
+/** The same edges on the same sides, with the same stretches of them. */
+export function samePick(x: SidePick, y: SidePick): boolean {
+  const sameIds = (p: readonly string[], q: readonly string[]) =>
+    p.length === q.length && p.every((id) => q.includes(id));
+  return (
+    sameIds(x.a, y.a) &&
+    sameIds(x.b, y.b) &&
+    spansSig(x.spans.a) === spansSig(y.spans.a) &&
+    spansSig(x.spans.b) === spansSig(y.spans.b)
+  );
+}
+/**
+ * The side a surface seam's part sits on: the side opposite the one inner line in hand, or null
+ * when the pick is not a surface (no inner line, or one on each side).
+ */
+export function surfacePartSide(
+  sel: Pick<SidePick, 'a' | 'b'>,
+  isInner: (id: string) => boolean,
+): SpanSide | null {
+  const a = sel.a.some(isInner);
+  const b = sel.b.some(isInner);
+  return a === b ? null : a ? 'b' : 'a';
+}
+
+/**
+ * A surface seam lays one piece on a line, by whole edges (owner, Р5, 11.11): the part side drops its
+ * stretches and keeps the edges of one piece — the one just clicked, else the first one in hand.
+ */
+export function surfacePick<T extends SidePick>(
+  sel: T,
+  isInner: (id: string) => boolean,
+  pieceOf: (id: string) => string,
+  clicked?: string,
+): T {
+  const side = surfacePartSide(sel, isInner);
+  if (!side) return sel;
+  const edges = sel[side].filter((id) => !isInner(id));
+  const lead = clicked && edges.includes(clicked) ? clicked : edges[0];
+  const piece = lead ? pieceOf(lead) : null;
+  const kept = sel[side].filter((id) => isInner(id) || pieceOf(id) === piece);
+  if (kept.length === sel[side].length && !Object.keys(sel.spans[side]).length) return sel;
+  return { ...sel, [side]: kept, spans: { ...sel.spans, [side]: {} } };
+}
+
 const TOUCH_MM = 0.5;
 const SNAP_MM = 4;
 const MIN_SPAN_MM = 1;
@@ -35,17 +86,62 @@ const edgeLen = (id: string, geoms: ReadonlyMap<string, PieceGeom>) =>
 const isWhole = (range: SpanRange, length: number) =>
   range[0] <= TOUCH_MM && range[1] >= length - TOUCH_MM;
 
-/** The edge's ends, notches and real turns, in mm from its start. */
-export function edgeBreaks(id: string, geoms: ReadonlyMap<string, PieceGeom>): EdgeBreakPoint[] {
+export type PickBreak = { atMm: number; kind: EdgeBreakPoint['kind'] | 'fold' };
+
+const FOLD_NEAR_MM = 0.5;
+
+/**
+ * The edge's ends, notches and real turns, in mm from its start, and where a fold line of its piece
+ * crosses it (`folds`): a folded placket's edge is picked by the stretches its folds cut.
+ */
+export function edgeBreaks(
+  id: string,
+  geoms: ReadonlyMap<string, PieceGeom>,
+  folds: readonly number[] = [],
+): PickBreak[] {
   const at = id.lastIndexOf('#');
   const geom = at < 0 ? undefined : geoms.get(id.slice(0, at));
   const edge = geom?.edges.find((candidate) => candidate.id === id);
-  return geom && edge ? breakPoints(geom, edge) : [];
+  if (!geom || !edge) return [];
+  const own: PickBreak[] = breakPoints(geom, edge);
+  const end = own[own.length - 1]?.atMm ?? 0;
+  const cuts = folds.filter(
+    (mm) =>
+      mm > FOLD_NEAR_MM &&
+      mm < end - FOLD_NEAR_MM &&
+      own.every((point) => Math.abs(point.atMm - mm) > FOLD_NEAR_MM),
+  );
+  return cuts.length
+    ? [...own, ...cuts.map((atMm) => ({ atMm, kind: 'fold' as const }))].sort(
+        (x, y) => x.atMm - y.atMm,
+      )
+    : own;
+}
+
+/** Corners of an inner line that takes stretches, in millimetres from its stored vertex 0. */
+export function innerBreaks(line: readonly Pt2[]): PickBreak[] {
+  return (innerStretches(line)?.cornersMm ?? []).map((atMm) => ({ atMm, kind: 'turn' }));
+}
+
+/** Physical target length: an outline run or an inner polyline. */
+export function targetLenMm(
+  id: string,
+  geoms: ReadonlyMap<string, PieceGeom>,
+  innerLines?: ReadonlyMap<string, readonly (readonly Pt2[])[]>,
+): number {
+  const inner = parseInner(id);
+  if (!inner) return resolveEdge(id, geoms)?.len ?? 0;
+  const line = innerLines?.get(inner.piece)?.[inner.k] ?? [];
+  return line.reduce(
+    (sum, point, index) =>
+      index ? sum + Math.hypot(point[0] - line[index - 1][0], point[1] - line[index - 1][1]) : sum,
+    0,
+  );
 }
 
 /** The segment under a point of the edge. */
 export function segmentAt(
-  breaks: readonly EdgeBreakPoint[],
+  breaks: readonly { atMm: number }[],
   length: number,
   atMm: number,
 ): SpanRange {
@@ -58,8 +154,31 @@ export function segmentAt(
   return [from, to];
 }
 
+/** A closed side may be the two stretches on either side of stored vertex 0. */
+export function segmentsAt(
+  breaks: readonly { atMm: number }[],
+  length: number,
+  atMm: number,
+  closed = false,
+): SpanRange[] {
+  const segment = segmentAt(breaks, length, atMm);
+  if (!breaks.length) return [segment];
+  if (!closed || breaks.some((point) => point.atMm <= SAME_MM || point.atMm >= length - SAME_MM))
+    return [segment];
+  const twin =
+    segment[0] <= SAME_MM
+      ? segmentAt(breaks, length, Math.max(0, length - SAME_MM))
+      : segment[1] >= length - SAME_MM
+        ? segmentAt(breaks, length, Math.min(length, SAME_MM))
+        : null;
+  return twin &&
+    (Math.abs(twin[0] - segment[0]) >= SAME_MM || Math.abs(twin[1] - segment[1]) >= SAME_MM)
+    ? [segment, twin].sort((a, b) => a[0] - b[0])
+    : [segment];
+}
+
 /** A free drag's end lands on a break point near it, and anywhere else as it is. */
-export function snapToBreak(breaks: readonly EdgeBreakPoint[], atMm: number): number {
+export function snapToBreak(breaks: readonly { atMm: number }[], atMm: number): number {
   let best = atMm;
   let bestGap = SNAP_MM;
   for (const { atMm: point } of breaks) {
@@ -125,9 +244,46 @@ const sideIsFull = (pick: SidePick, side: SpanSide) =>
 type PickRules = {
   isInner: (id: string) => boolean;
   pieceOf: (id: string) => string;
+  /** Whether an inner target is a closed contour, whose stretch may cross vertex 0 (default). */
+  wraps?: (id: string) => boolean;
 };
 
-/** A click on an edge, by the segment under the pointer. */
+/**
+ * A gap a fold made: exactly one stretch between neighbouring break points (no break inside it)
+ * with a fold point at one of its ends at least. A gap between notches or corners — a pocket — is
+ * not one.
+ */
+function isFoldGap(from: number, to: number, breaks: readonly PickBreak[]): boolean {
+  if (to - from <= SAME_MM) return false;
+  const at = (mm: number) => breaks.find((point) => Math.abs(point.atMm - mm) < SAME_MM);
+  const [start, end] = [at(from), at(to)];
+  if (!start || !end || (start.kind !== 'fold' && end.kind !== 'fold')) return false;
+  return breaks.every((point) => point.atMm <= from + SAME_MM || point.atMm >= to - SAME_MM);
+}
+
+/** One more segment added beside a span with only a fold's stretch between them: the gap fills. */
+function withFoldGapsFilled(
+  spans: readonly SpanRange[],
+  segment: SpanRange,
+  breaks: readonly PickBreak[],
+): SpanRange[] {
+  const out = [...spans].sort((x, y) => x[0] - y[0]);
+  const i = out.findIndex(
+    ([from, to]) => segment[0] >= from - SAME_MM && segment[1] <= to + SAME_MM,
+  );
+  if (i < 0) return out;
+  if (i + 1 < out.length && isFoldGap(out[i][1], out[i + 1][0], breaks))
+    out.splice(i, 2, [out[i][0], out[i + 1][1]]);
+  if (i > 0 && isFoldGap(out[i - 1][1], out[i][0], breaks))
+    out.splice(i - 1, 2, [out[i - 1][0], out[i][1]]);
+  return out;
+}
+
+/**
+ * A click on an edge, by the segment under the pointer. With the edge's `breaks`, a segment added
+ * one fold stretch away from a span closes that gap, so a stretch a fold cut off and the hand
+ * skipped does not split the edge; a click inside a span still cuts it out.
+ */
 export function pickSegment(
   pick: SidePick,
   side: SpanSide,
@@ -135,15 +291,20 @@ export function pickSegment(
   segment: SpanRange,
   length: number,
   rules: PickRules,
+  breaks: readonly PickBreak[] = [],
 ): SidePick {
   if (pick[side].includes(id)) {
     const own = pick.spans[side][id];
     const current = own ?? [[0, length]];
     // An edge offered whole (a guess) narrows to the segment; spans picked by hand split around it.
     const inside = !own && segment[0] > SAME_MM && segment[1] < length - SAME_MM;
-    const next = inside
+    const adds = !current.some(
+      ([from, to]) => segment[0] >= from - SAME_MM && segment[1] <= to + SAME_MM,
+    );
+    const clicked = inside
       ? [segment]
       : clickSegment(current, segment).filter(([from, to]) => to - from > SAME_MM);
+    const next = adds && breaks.length ? withFoldGapsFilled(clicked, segment, breaks) : clicked;
     if (next.length > current.length && sideIsFull(pick, side)) return pick;
     if (next.length)
       return own
@@ -154,6 +315,57 @@ export function pickSegment(
   }
   const added = pickTarget(pick, side, id, rules.isInner, rules.pieceOf);
   return withSpans({ ...added, spans: withoutDropped(added) }, side, id, [segment], length);
+}
+
+/** One contour-side click, including both stored spans when that side crosses vertex 0. */
+export function pickSegments(
+  pick: SidePick,
+  side: SpanSide,
+  id: string,
+  segments: readonly SpanRange[],
+  length: number,
+  rules: PickRules,
+  breaks: readonly PickBreak[] = [],
+): SidePick {
+  const next = segments.reduce(
+    (current, segment) => pickSegment(current, side, id, segment, length, rules, breaks),
+    pick,
+  );
+  if (!rules.isInner(id)) return next;
+  const ranges = next.spans[side][id];
+  if (!ranges || innerRangesAreContiguous(ranges, length, rules.wraps?.(id) ?? true)) return next;
+  const current = pick.spans[side][id] ?? (pick[side].includes(id) ? [[0, length]] : []);
+  const adds = segments.some(
+    (segment) =>
+      !current.some(([from, to]) => segment[0] >= from - SAME_MM && segment[1] <= to + SAME_MM),
+  );
+  if (!adds) {
+    const longest = [...ranges].sort((a, b) => b[1] - b[0] - (a[1] - a[0]))[0];
+    return withSpans(next, side, id, [longest], length);
+  }
+  const own = Object.fromEntries(Object.entries(pick.spans[side]).filter(([key]) => key !== id));
+  const without: SidePick = {
+    ...pick,
+    [side]: pick[side].filter((target) => target !== id),
+    spans: { ...pick.spans, [side]: own },
+  };
+  return segments.reduce(
+    (currentPick, segment) => pickSegment(currentPick, side, id, segment, length, rules, breaks),
+    without,
+  );
+}
+
+/** One linear range, or on a closed contour the two range parts of one stretch crossing vertex 0. */
+export function innerRangesAreContiguous(
+  ranges: readonly SpanRange[],
+  length: number,
+  wraps = true,
+): boolean {
+  const merged = mergedSpans(ranges);
+  return (
+    merged.length <= 1 ||
+    (wraps && merged.length === 2 && merged[0][0] <= SAME_MM && merged[1][1] >= length - SAME_MM)
+  );
 }
 
 /**
@@ -173,6 +385,12 @@ export function pickFreeSpan(
   if (pick[side].includes(id)) {
     const current = pick.spans[side][id] ?? [];
     const next = mergedSpans([...current, ordered]);
+    if (
+      rules.isInner(id) &&
+      current.length &&
+      !innerRangesAreContiguous(next, length, rules.wraps?.(id) ?? true)
+    )
+      return withSpans(pick, side, id, [ordered], length);
     if (next.length > current.length && current.length && sideIsFull(pick, side)) return pick;
     return withSpans(pick, side, id, next, length);
   }
@@ -238,13 +456,21 @@ const pieces = (
 ): { edge: string; from: number; to: number }[] =>
   parts
     .flatMap((part) => expandSidePart(part, geoms))
-    .flatMap((part) =>
-      sidePartEdges(part).map((edge) => ({
+    .flatMap((part) => {
+      if (!part.target.includes('#'))
+        return [
+          {
+            edge: part.target,
+            from: part.range ? part.range[0] : 0,
+            to: part.range ? part.range[1] : Infinity,
+          },
+        ];
+      return sidePartEdges(part).map((edge) => ({
         edge,
         from: part.range ? part.range[0] : 0,
         to: part.range ? part.range[1] : edgeLen(edge, geoms),
-      })),
-    );
+      }));
+    });
 
 /** The stored seam whose part is under a click, or -1; a free part of an edge is no seam. */
 export function storedSeamAt(
@@ -262,7 +488,35 @@ export function storedSeamAt(
   );
 }
 
-const overlaps = (
+/** The stored seam whose span overlaps this edge range, or -1. */
+export function storedSeamOverlapping(
+  stored: readonly StoredParts[],
+  id: string,
+  range: SpanRange | undefined,
+  geoms: ReadonlyMap<string, PieceGeom>,
+): number {
+  const length = id.includes('#') ? edgeLen(id, geoms) : Infinity;
+  const from = range ? Math.min(range[0], range[1]) : 0;
+  const to = range ? Math.max(range[0], range[1]) : length;
+  return stored.findIndex(({ parts }) =>
+    pieces([...parts.a, ...parts.b], geoms).some(
+      (part) => part.edge === id && Math.min(to, part.to) - Math.max(from, part.from) > OVERLAP_MM,
+    ),
+  );
+}
+
+/** Whether two lists of parts name one edge at all, any stretch of it (a chain counts by its members). */
+export const sidePartsShareEdge = (
+  x: readonly SidePart[],
+  y: readonly SidePart[],
+  geoms: ReadonlyMap<string, PieceGeom>,
+) => {
+  const xs = new Set(pieces(x, geoms).map((part) => part.edge));
+  return pieces(y, geoms).some((part) => xs.has(part.edge));
+};
+
+/** Whether two lists of parts share a stretch of any edge (a chain counts by its members). */
+export const sidePartsOverlap = (
   x: readonly SidePart[],
   y: readonly SidePart[],
   geoms: ReadonlyMap<string, PieceGeom>,
@@ -286,8 +540,8 @@ export function repeatsStoredSeam(
 ): boolean {
   return stored.some(
     ({ parts }) =>
-      (overlaps(a, parts.a, geoms) && overlaps(b, parts.b, geoms)) ||
-      (overlaps(a, parts.b, geoms) && overlaps(b, parts.a, geoms)),
+      (sidePartsOverlap(a, parts.a, geoms) && sidePartsOverlap(b, parts.b, geoms)) ||
+      (sidePartsOverlap(a, parts.b, geoms) && sidePartsOverlap(b, parts.a, geoms)),
   );
 }
 

@@ -1,4 +1,6 @@
 import { clampPatternName } from 'utils/pattern';
+import { stepLabelStitch } from './label-attach-stitch';
+import { OPERATION_FIELDS_AWARE } from 'lib/tech-card-operation-aware';
 import {
   common_GenderEnum,
   common_AuxMadeBy,
@@ -41,6 +43,7 @@ import {
   common_TechCardPressProfile,
   common_TechCardSeamClass,
   common_TechCardThreadTension,
+  common_TechCardTopstitchLine,
   common_TechCardTopstitchMode,
   common_TechCardCosting,
   common_TechCardFabricDirection,
@@ -73,7 +76,7 @@ import {
 } from 'utils/decimal';
 import { validateSeamAllowanceStandard } from 'utils/seam-allowance';
 import { ulid } from 'utils/ulid';
-import { poseKeysOfWire } from 'lib/seams/wire';
+import { anchorFromWire, anchorToWire, poseKeysOfWire } from 'lib/seams/wire';
 import { KIND_HOME_SECTION, UNSET_KIND, isKindEligibleSection } from './bom-kind';
 import {
   UNSET_PURPOSE,
@@ -103,6 +106,7 @@ import {
   topstitchModeRefusesWidth,
 } from './operation-options';
 import { isMachineStepType, isWeldMachineType } from './equipment-options';
+import { isTopstitchStep } from './operation-kinds';
 import { wireInt } from './wire-int';
 import { CUT_STRIP_MODES } from './cut-strips/lengths';
 import { isOwnAux, AUX_MADE_BY_UNKNOWN } from './aux-card';
@@ -140,6 +144,11 @@ import {
   fuseFieldsToWire,
   writeFuseFields,
 } from 'lib/fusing-dxf/types';
+import {
+  fusingBaseAttacher,
+  fusingBaseFromWire,
+  type FusingBaseKey,
+} from 'lib/grade-map/fusing-base';
 import {
   ANNOTATION_CAPS_KEYS,
   ANNOTATION_COLOR_KEYS,
@@ -425,6 +434,13 @@ const pieceSchema = z
     fusingInsetNet: z.boolean().optional().default(false),
     fusingGrain: z.string().optional().default(''),
     fusingDarts: z.string().optional().default(''),
+    // grademap P3: the STORED fusing markup key (base size + contour signature), read only. The save
+    // never echoes it; it sends a fresh key only with a markup change (lib/grade-map/fusing-base).
+    fusingBase: z
+      .object({ baseSizeId: z.number(), contourSignature: z.string() })
+      .nullable()
+      .optional()
+      .default(null),
     calloutNumber: z.number().optional().default(0),
     note: z.string().optional().default(''),
     materials: z.array(pieceMaterialSchema).default([]),
@@ -542,6 +558,8 @@ const bomItemSchema = z
     // Own auxiliary cards use this as the production norm. Presence is three-state, like
     // estUsage: undefined preserves, '' clears, and a decimal writes.
     consumptionPerUnit: z.string().optional(),
+    // Same three-state decimal contract as estUsage: absent preserves, empty clears.
+    threadPerMm: z.string().optional(),
     // Counted slot norm (0333): pieces sewn on per garment and spare bought on top. One presence
     // pair on the wire (see `countedPairOut`): undefined on both = this form does not know them.
     qtyPerGarment: z.string().optional(),
@@ -668,6 +686,8 @@ const bomItemSchema = z
 const cutStripSchema = z.object({
   lineKey: z.string().optional().default(''),
   bomLineKey: z.string().optional().default(''),
+  // Client-only ownership marker for strips created by the B1 binding tile.
+  placement: z.string().optional().default(''),
   lengthMode: z.enum(CUT_STRIP_MODES).default('per_size'),
   seamKey: z.string().optional().default(''),
   fitPct: z.string().optional().default('100'),
@@ -1378,6 +1398,43 @@ export function operationFieldNames(): string[] {
   return shape ? Object.keys(shape) : [];
 }
 
+const topstitchAnchorSchema = z.object({
+  piece: z.string(),
+  samples: z.array(z.tuple([z.number(), z.number()])),
+  perimShare: z.number(),
+  lenMm: z.number(),
+  notches: z.number(),
+  turnDeg: z.number(),
+  range: z.tuple([z.number(), z.number()]),
+  edgeHint: z.string(),
+  contourSig: z.string(),
+  placement: z
+    .object({
+      xMm: z.number(),
+      yMm: z.number(),
+      rotDeg: z.number(),
+      flip: z.boolean(),
+    })
+    .optional(),
+  layer: z.enum(['under', 'over']).optional(),
+});
+
+const topstitchLineSchema = z.object({
+  lineKey: z.string().min(1),
+  bomLineKey: z.string().min(1),
+  parts: z.array(topstitchAnchorSchema).min(1),
+  anchoredSize: z.string().default(''),
+  rows: z.number().int().min(1).max(4).default(1),
+  sizes: z.array(
+    z.object({
+      sizeId: z.number(),
+      lineMm: z.string(),
+    }),
+  ),
+  measured: z.boolean().optional(),
+  stale: z.boolean().optional(),
+});
+
 const operationSchema = z
   .object({
     // Client-only row identity for in-session undo. It is preserved through reconciliation and
@@ -1446,6 +1503,7 @@ const operationSchema = z
       )
       .optional()
       .default(0),
+    topstitchLines: z.array(topstitchLineSchema).optional().default([]),
     attachmentKind: z.string().optional().default('TECH_CARD_ATTACHMENT_KIND_UNKNOWN'),
     attachmentSizeMm: z.string().optional().default(''),
 
@@ -2467,6 +2525,25 @@ export const techCardSchema = techCardObject.superRefine((data, ctx) => {
       path: ['requiredSeamAllowanceMm'],
     });
   }
+  const fabricBomIds = new Set(
+    (data.bomItems ?? [])
+      .filter((line) => isRollGoodsSection(line.section))
+      .map((line) => wireInt(line.id))
+      .filter((id) => id > 0),
+  );
+  (data.garmentLabels ?? []).forEach((label, index) => {
+    const pieceBomItemId = wireInt(label.pieceBomItemId);
+    if (
+      label.attachment === 'on_fabric_piece' &&
+      pieceBomItemId > 0 &&
+      !fabricBomIds.has(pieceBomItemId)
+    )
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'pick piece fabric',
+        path: ['garmentLabels', index, 'pieceBomItemId'],
+      });
+  });
   // #64: every BOM article should link a catalog material — enforced as a RELEASE blocker
   // (releaseBlockers in index.tsx), not here. A hard zod error on every past-IDEA save wrongly
   // blocked the whole main insert (notes/season/labels/sign-offs/…) for any card carrying a
@@ -2673,6 +2750,7 @@ function mapBomItemToForm(b: NonNullable<common_TechCardInsert['bomItems']>[numb
     // сохранение чужой карточки отправило бы команду «очисти» вместо молчания.
     estUsage: decimalToInput(b.estUsage) || undefined,
     consumptionPerUnit: decimalToInput(b.consumptionPerUnit) || undefined,
+    threadPerMm: decimalToInput(b.threadPerMm) || undefined,
     qtyPerGarment: decimalToInput(b.qtyPerGarment) || undefined,
     spareQty: decimalToInput(b.spareQty) || undefined,
     unitPrice: decimalToInput(b.unitPrice),
@@ -2885,6 +2963,7 @@ export function mapTechCardToForm(techCard: common_TechCard): TechCardFormData {
         fusingMode: danglingFusing ? UNSET_FUSING_MODE : p.fusingMode || UNSET_FUSING_MODE,
         fusingWidthMm: danglingFusing ? '' : p.fusingWidthMm?.value ?? '',
         ...safeFuseFields,
+        fusingBase: danglingFusing ? null : fusingBaseFromWire(p.fusingBase),
         calloutNumber: p.calloutNumber ?? 0,
         note: p.note || '',
         materials: (p.materials ?? []).map((m) => ({
@@ -2904,6 +2983,7 @@ export function mapTechCardToForm(techCard: common_TechCard): TechCardFormData {
     cutStrips: (techCard.cutStrips ?? []).map((strip) => ({
       lineKey: strip.lineKey?.trim() || ulid(),
       bomLineKey: strip.bomLineKey?.trim() || '',
+      placement: '',
       lengthMode: CUT_STRIP_MODES.includes(strip.lengthMode as (typeof CUT_STRIP_MODES)[number])
         ? (strip.lengthMode as (typeof CUT_STRIP_MODES)[number])
         : 'per_size',
@@ -3021,6 +3101,18 @@ export function mapTechCardToForm(techCard: common_TechCard): TechCardFormData {
       topstitchMode: o.topstitch?.mode || 'TECH_CARD_TOPSTITCH_MODE_UNKNOWN',
       topstitchWidthMm: decimalToInput(o.topstitch?.widthMm),
       topstitchRows: o.topstitch?.rows || 0,
+      topstitchLines: (o.topstitchLines ?? []).map((line) => ({
+        lineKey: line.lineKey ?? '',
+        bomLineKey: line.bomLineKey ?? '',
+        parts: (line.parts ?? []).map(anchorFromWire),
+        anchoredSize: line.anchoredSize ?? '',
+        rows: line.rows || 1,
+        sizes: (line.sizes ?? []).map((size) => ({
+          sizeId: wireInt(size.sizeId),
+          lineMm: decimalToInput(size.lineMm),
+        })),
+        stale: !!line.stale,
+      })),
       attachmentKind: o.attachmentKind || 'TECH_CARD_ATTACHMENT_KIND_UNKNOWN',
       attachmentSizeMm: decimalToInput(o.attachmentSizeMm),
       // The machine block (0306). Enum tokens arrive as the `_UNKNOWN` string and bare int32s as 0
@@ -3440,6 +3532,9 @@ export function mapFormToTechCardInsert(
   // that empty form would send `costing: undefined` and — under full-replace — WIPE the stored
   // costing. Preserve the original block instead so a non-costing editor can never destroy it.
   canWriteCosting: boolean = true,
+  // grademap P3: piece line key → the fusing markup key of its CURRENT base contour (null = not
+  // known). Absent = never send the key (the dirty-check paths compare bodies without it).
+  currentFusingBase?: (pieceLineKey: string) => FusingBaseKey | null,
 ): common_TechCardInsert {
   // B-2: an IDEA card may carry an empty style_number — the backend now accepts it while
   // stage == IDEA and only enforces a real number when the card moves out (to PROTO+). So we
@@ -3776,7 +3871,8 @@ export function mapFormToTechCardInsert(
               note: m.note?.trim() || '',
             };
           }),
-      })),
+      }))
+      .map(fusingBaseAttacher(original?.pieces, currentFusingBase)),
     // DXF block → piece aliases (0262). ALWAYS sent as a wrapper — the wrapper IS the presence
     // signal, and a client that owns the mapping must be able to empty it. A dead material scope is
     // deliberately NOT filtered: the store grandfathers an existing (scope, block) pair, while this
@@ -3845,6 +3941,7 @@ export function mapFormToTechCardInsert(
       unit: b.unit?.trim() || '',
       // Присутствие решается формой, а не пустотой значения, — довод целиком у `estUsageOut`.
       estUsage: estUsageOut(b.estUsage),
+      threadPerMm: estUsageOut(b.threadPerMm),
       // Norms belong only to own, measured, non-strip lines. Hidden supplier/sellable values are
       // omitted so changing kind does not erase them; a line that becomes countable/a strip clears
       // a norm the form actually read.
@@ -3939,11 +4036,13 @@ export function mapFormToTechCardInsert(
     // WITHOUT it against a card that carries machine facts is refused with FailedPrecondition
     // instead of erasing them. It is TRANSPORT, not content — it is not hashed into any section
     // digest, so declaring it cannot stale a signature.
-    machineFieldsAware: true,
+    // Declared from one list with every other operation-field flag (the fusing DXF rebuild spreads
+    // the same object): machineFieldsAware, assemblyAware, mediaAware, operation*Aware, topstitchLinesAware.
+    ...OPERATION_FIELDS_AWARE,
     // Осведомлённость о полях сборки. Ставится на КАЖДОМ сохранении: сервер по нему отличает
     // «этот бандл знает про узлы» от «этот бандл сейчас их сотрёт». Снятие разметки — отдельный
     // флаг assemblyCleared, и его ставит только явный жест снятия.
-    assemblyAware: true,
+    // assemblyAware: in OPERATION_FIELDS_AWARE above.
     // Намерение живёт ровно одно сохранение: форма сбрасывает флаг сразу после отправки.
     //
     // ФЛАГ РЕШАЕТСЯ ПО СОХРАНЁННОЙ КАРТОЧКЕ, А НЕ ПО ФОРМЕ. Намерение «снять разметку» имеет
@@ -3958,7 +4057,7 @@ export function mapFormToTechCardInsert(
       (original?.operations ?? []).some((o) => (o?.outputUnitKey ?? '').trim() !== ''),
     // Осведомлённость о фотографиях шагов — на КАЖДОМ сохранении, как и две выше: сервер по ней
     // отличает «этот бандл знает про снимки» от «этот бандл сейчас их сотрёт».
-    mediaAware: true,
+    // mediaAware: in OPERATION_FIELDS_AWARE above.
     // Решается по СОХРАНЁННОЙ карточке, а не по форме — тот же довод, что у assemblyCleared:
     // приложить снимок локально и тут же убрать это законный жест, но на сохранённой карточке
     // при этом ничего не менялось, и объявлять снятие незачем.
@@ -3978,7 +4077,7 @@ export function mapFormToTechCardInsert(
     //
     // ТРАНСПОРТ, а не содержание: в дайджест секции не входит — объявить его не значит просрочить
     // подпись.
-    operationKindsAware: true,
+    // operationKindsAware: in OPERATION_FIELDS_AWARE above.
     // ПЯТЫЙ ЩИТ ТОЙ ЖЕ ПОРОДЫ — про ось «работа» (0330). Ставится ВСЕГДА, как четыре выше.
     //
     // Почему ЯВНЫЙ ФЛАГ, а не «в payload есть непустой work»: пустая строка `work` на записи
@@ -3992,29 +4091,30 @@ export function mapFormToTechCardInsert(
     //
     // ТРАНСПОРТ, а не содержание: в дайджест секции не входит — объявить его не значит просрочить
     // подпись.
-    operationWorkAware: true,
+    // operationWorkAware: in OPERATION_FIELDS_AWARE above.
     // Same shield for seamKind / workVariant / fastening.buttonHoles (0436): this bundle carries all three.
-    operationSeamKindAware: true,
+    // operationSeamKindAware: in OPERATION_FIELDS_AWARE above.
     // ШЕСТОЙ — черновик каркаса (0410). Ставится ВСЕГДА: этот бандл везёт `draft` каждого шага, и
     // `false` здесь — «проверено», а не «не знаю про поле». Без флага сервер отказывает записи
     // поверх карточки с draft-шагами (старая вкладка стёрла бы метки полной заменой).
-    operationDraftAware: true,
+    // operationDraftAware: in OPERATION_FIELDS_AWARE above.
     // СЕДЬМОЙ — метка «проверить» после перезалива DXF (0422). Ставится ВСЕГДА, как draft: этот
     // бандл везёт `review` каждого шага, и '' здесь — «проверено», а не «не знаю про поле».
-    operationReviewAware: true,
+    // operationReviewAware: in OPERATION_FIELDS_AWARE above.
     // Full-replace operations must always declare that this bundle carries the stored block
     // membership override; otherwise an older payload could silently clear detached rows.
-    operationBlockMembershipAware: true,
+    // operationBlockMembershipAware: in OPERATION_FIELDS_AWARE above.
     // Step seams (op.seamKeys) travel on every save; without the flag the server refuses a write
     // over a card whose steps hold seams.
-    operationSeamsAware: true,
+    // operationSeamsAware: in OPERATION_FIELDS_AWARE above.
     // Step folds (op.foldKeys) likewise: without the flag the server refuses a write over a card
     // whose steps close folds.
-    operationFoldsAware: true,
+    // operationFoldsAware: in OPERATION_FIELDS_AWARE above.
     // Step seam tolerance likewise.
-    operationSeamToleranceAware: true,
+    // operationSeamToleranceAware: in OPERATION_FIELDS_AWARE above.
     // Step layer order likewise.
-    operationLayerOrderAware: true,
+    // operationLayerOrderAware: in OPERATION_FIELDS_AWARE above.
+    // topstitchLinesAware: in OPERATION_FIELDS_AWARE above.
     // `!!` and not `!== undefined`: a card with no construction row comes back with an explicit
     // `null` (the gateway marshals an unset message that way), and treating that as «had one» would
     // make every such card start writing an all-NULL construction row — see mapConstructionOut.
@@ -4023,6 +4123,7 @@ export function mapFormToTechCardInsert(
       const o = sourceOperations[sourceIndex];
       // Only lines this payload carries: a dangling key fails the whole save (B-01, liveBomKey).
       const opBomKeys = (o.bomLineKeys ?? []).map((k) => liveBomKey(k)).filter(Boolean);
+      const cardSizeIds = new Set((data.sizeIds ?? []).map(Number));
       // An override goes out ONLY when it is set. An empty control means «inherit the card
       // standard», and sending 0 for it would state the opposite — 0 is the real setting «cut on
       // the line as drawn». That distinction is the entire point of the cascade, so it is preserved
@@ -4083,8 +4184,11 @@ export function mapFormToTechCardInsert(
         // молча при первом же сохранении шага, у которого класс шва поменяли.
         bindingStyle: (o.bindingStyle ||
           'TECH_CARD_BINDING_STYLE_UNKNOWN') as common_TechCardBindingStyle,
-        labelAttachStitch: (o.labelAttachStitch ||
-          'TECH_CARD_LABEL_ATTACH_STITCH_UNKNOWN') as common_TechCardLabelAttachStitch,
+        // J1: an «attach label» step takes its stitch from the label it links (label-attach-stitch).
+        labelAttachStitch: stepLabelStitch(
+          { work: o.work, labelAttachStitch: o.labelAttachStitch, labelKeys: o.labelKeys },
+          data.garmentLabels,
+        ) as common_TechCardLabelAttachStitch,
       }));
       const placementLayout = blockOut(() => ({
         count: o.placementCount || 0,
@@ -4264,6 +4368,30 @@ export function mapFormToTechCardInsert(
                 rows: o.topstitchRows || 0,
               }
             : undefined,
+        // Lines live only on a topstitch step: a kind changed by a path with no teardown must not
+        // keep pricing thread from lines nobody can see. Sizes outside the card range are refused.
+        topstitchLines: (o.topstitchLines ?? [])
+          .filter((line) => isTopstitchStep(o) && opBomKeys.includes(line.bomLineKey?.trim() || ''))
+          .map(
+            (line): common_TechCardTopstitchLine => ({
+              lineKey: line.lineKey?.trim() || '',
+              bomLineKey: line.bomLineKey?.trim() || '',
+              parts: (line.parts ?? []).map((part) => {
+                const wire = anchorToWire(part);
+                return { ...wire, placement: wire.placement, layer: wire.layer };
+              }),
+              anchoredSize: line.anchoredSize?.trim() || '',
+              rows: line.rows || 1,
+              sizes: (line.sizes ?? [])
+                .filter((size) => cardSizeIds.has(Number(size.sizeId)))
+                .map((size) => ({
+                  sizeId: wireInt(size.sizeId),
+                  lineMm: inputToDecimal(size.lineMm),
+                })),
+              measured: !!line.measured,
+              stale: undefined,
+            }),
+          ),
         attachmentKind: (o.attachmentKind ||
           'TECH_CARD_ATTACHMENT_KIND_UNKNOWN') as common_TechCardAttachmentKind,
         attachmentSizeMm: optionalDecimal(o.attachmentSizeMm),

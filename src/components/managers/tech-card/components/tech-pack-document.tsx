@@ -139,7 +139,8 @@ import { viewerOrigin } from 'utils/viewer-origin';
 import { PatternQR } from 'components/managers/tech-card/patterns/pattern-qr';
 import { GrbpwrMark } from 'ui';
 import { SizeChartPictureGraphic } from './size-chart-picture';
-import { cutStripsOfCard, stripRefsOf } from './cut-strips/strip-pieces';
+import { bomLinesOfStep, cutStripsOfCard, stripRefsOf } from './cut-strips/strip-pieces';
+import { isAttachStep, isCountedLine, qtyStepFromOperation } from './button-qty';
 import { detailKeyLabel } from './tech-card-options';
 import { techCardMarkerViewerPath } from 'constants/routes';
 import { artworkScope, labelArtworkTiles } from 'components/managers/print/sheets/label-facts';
@@ -1002,13 +1003,6 @@ export function TechPackDocument({
       ),
     [dictionary?.measurements],
   );
-  const measurementIdByName = useMemo(
-    () =>
-      new Map(
-        [...measurementNameById].map(([id, name]) => [name.trim().toLowerCase(), id] as const),
-      ),
-    [measurementNameById],
-  );
   const chartMeasurements = useMemo(() => {
     const points = [...(sizeChartData?.chart?.points ?? [])]
       .filter((point) => !!point.measurementNameId)
@@ -1162,11 +1156,6 @@ export function TechPackDocument({
   const b = (id: BookletId) => bookletOn(printScope, id);
 
   const sizeIds = scopedSizeIds(printScope);
-  const pictureSizeId = sizeIds.includes(tc.baseSampleSizeId ?? 0)
-    ? tc.baseSampleSizeId ?? 0
-    : sizeIds[0] ?? 0;
-  const pictureValueFor = (measurementNameId: number) =>
-    chartCellByKey.get(`${pictureSizeId}:${measurementNameId}`) ?? '';
   // Скоуп только по размерам — тоже скоуп, и он тоже обязан быть назван на бумаге: лист с
   // урезанной градацией иначе читается как «у стиля такая градация».
   const sizesNarrowed = sizeIds.length !== (tc.sizeIds ?? []).length;
@@ -2321,6 +2310,7 @@ export function TechPackDocument({
             <table className='w-full border-collapse text-micro'>
               <thead>
                 <tr>
+                  <th className={TH}>#</th>
                   <th className={TH}>point of measure</th>
                   {sizeIds.map((sizeId) => (
                     <th key={sizeId} className={`${TH} text-center`}>
@@ -2330,8 +2320,9 @@ export function TechPackDocument({
                 </tr>
               </thead>
               <tbody>
-                {chartMeasurements.map((m) => (
+                {chartMeasurements.map((m, index) => (
                   <tr key={m.id} className='break-inside-avoid'>
+                    <td className={TD}>{index + 1}</td>
                     <td className={`${TD} font-semibold`}>{m.name}</td>
                     {sizeIds.map((sizeId) => (
                       <td key={sizeId} className={`${TD} text-center`}>
@@ -2347,10 +2338,10 @@ export function TechPackDocument({
                 <SizeChartPictureGraphic
                   picture={chartPicture}
                   measurementNameById={measurementNameById}
-                  measurementNameIdOf={(name) =>
-                    measurementIdByName.get(name.trim().toLowerCase()) ?? 0
-                  }
-                  valueFor={pictureValueFor}
+                  rows={chartMeasurements.map((m, index) => ({
+                    measurementNameId: m.id,
+                    position: index + 1,
+                  }))}
                   className='max-h-[420px]'
                 />
               </div>
@@ -2613,7 +2604,12 @@ export function TechPackDocument({
                 // версий, от которой релизная печать и существует. Непроценённая в релизе строка
                 // честно печатает прочерк.
                 const price = resolveBomPrice(
-                  { unitPrice: dec(b.unitPrice), currency: b.currency ?? '', unit: b.unit ?? '' },
+                  {
+                    section: b.section ?? '',
+                    unitPrice: dec(b.unitPrice),
+                    currency: b.currency ?? '',
+                    unit: b.unit ?? '',
+                  },
                   printScope.revision.source === 'release'
                     ? undefined
                     : materialById.get(wireInt(b.materialId)),
@@ -3106,7 +3102,23 @@ export function TechPackDocument({
                       // и «× 6 · pitch 90 mm» — один ответ на вопрос «где на изделии», а не два.
                       // Колонок на листе девять и они уже плотные; десятая, пустая у всех швейных
                       // шагов, отняла бы ширину у состава и материалов ради одного факта.
-                      const placement = stepPlacementText(facts);
+                      const cutStrips = cutStripsOfCard(techCard);
+                      const linkedBom = bomLinesOfStep(o, cutStrips)
+                        .map((lineKey) => tc.bomItems?.find((item) => item.lineKey === lineKey))
+                        .filter((item): item is NonNullable<typeof item> => !!item);
+                      const cutBomLines = new Set(
+                        cutStrips.map((strip) => strip.bomLineKey?.trim() ?? '').filter(Boolean),
+                      );
+                      const attachCounted =
+                        !isAttachStep(qtyStepFromOperation(o)) ||
+                        !linkedBom.length ||
+                        linkedBom.some((item) =>
+                          isCountedLine({
+                            section: item.section,
+                            cutToLength: cutBomLines.has(item.lineKey?.trim() ?? ''),
+                          }),
+                        );
+                      const placement = attachCounted ? stepPlacementText(facts) : '';
                       // ПРИПУСК ПЕЧАТАЕТСЯ ВЕЗДЕ, ГДЕ ОН ЕСТЬ ХОТЬ НА ОДНОЙ СТУПЕНИ. Раньше пустая
                       // клетка означала «наследует стандарт карты», но выглядела ровно как «не
                       // задано», и число приходилось помнить из строки над таблицей — стоя у

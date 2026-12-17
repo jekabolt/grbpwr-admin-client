@@ -27,43 +27,87 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { useFormContext } from 'react-hook-form';
+import { useFormContext, useWatch } from 'react-hook-form';
 import { Button, Chip, ChipRow, Close, ConfirmationModal, Placeholder, Text } from 'ui';
 import { runsOfSide } from '../assembly-seams/seam-actions';
 import { useSeamsStore } from '../assembly-seams/seams-store';
 import { useFoldRows } from '../assembly-folds/folds-store';
 import { useTechCardAutosave } from '../design/autosave-contract';
+import {
+  bindingRowFromCloth,
+  bindingStripsOfStep,
+  bindingStripTarget,
+  isBindingOperation,
+  type BindingOperation,
+} from '../binding-step';
+import type { CutStrip } from '../cut-strip-editor/use-cut-strip';
 import { fittedSideMm } from '../cut-strips/length-check';
+import { stripKeysOf, stripName, type BomLineLike } from '../cut-strips/strip-pieces';
 import type { TechCardFormData } from '../schema';
+import { isTopstitchStep } from '../operation-kinds';
+import {
+  createTopstitchLineFromPick,
+  topstitchPickOverlaps,
+  topstitchThreadKey,
+  type TopstitchBomLine,
+  type TopstitchLine,
+} from '../topstitch-lines';
 import { useOperationWorkCatalog } from '../useOperationWorkCatalog';
 import { moveRow, orderOfRows, windowRows, type LayerMove } from './layers-window';
 import { LayersMenu, LayersWindow } from './layers-window-view';
 import { PairNo } from './pair-no';
 import { recordSeamDecision } from './seam-decisions';
-import { isGuess, pickTarget, seamSideName, sideForClick } from './seam-focus';
+import { NO_STEP_EDGES, NO_STEP_PARTS } from './step-highlight';
+import {
+  edgesTouch,
+  isGuess,
+  pickTarget,
+  seamSideName,
+  sideForClick,
+  sideForTarget,
+} from './seam-focus';
 import { usePictureZoom } from './picture-zoom';
 import {
   edgeBreaks,
+  innerBreaks,
+  innerRangesAreContiguous,
   NO_SPANS,
   pickFreeSpan,
-  pickSegment,
+  pickSegments,
   repeatsStoredSeam,
+  samePick,
   labelSideLength,
+  sidePartsShareEdge,
   segmentAt,
+  segmentsAt,
+  surfacePartSide,
+  surfacePick,
   spanOfLength,
   sideParts,
   snapToBreak,
   storedSeamAt,
+  storedSeamOverlapping,
+  targetLenMm,
   type SidePick,
   type SpanRange,
 } from './span-pick';
+import { bindingRowsOf, seamsToClear } from './step-seam-actions';
 import { piecesUnder, snapAtDuringDrag } from './pose-picking';
 import { poseFit, PoseOverlay, poseRings } from './pose-overlay';
 import { useStepResults } from './step-result-context';
 import { useAttachStepPose, useAttachStepSeam, useStepSeamActions } from './step-seams-context';
 import { stepWords } from './step-words';
 import {
+  TopstitchLineList,
+  topstitchLineNos,
+  topstitchLineText,
+  withoutTopstitchLine,
+  writeTopstitchLines,
+} from './topstitch-picker';
+import {
   deltaMm,
+  innerStretches,
+  isClosedInner,
   fmtMm,
   innerId,
   longestEdge,
@@ -77,17 +121,26 @@ import {
 import type { SeamSides } from './step-picture';
 import {
   isUnitStep,
+  stepActionMarks,
   StepPictureSvg,
   useBoxSize,
   useStepScene,
   type EdgeMark,
   type EdgeTick,
   type NoMark,
+  useSeamRows,
 } from './step-picture-view';
-import { foldedDrawing, foldedFitSides, withFoldPartners } from './step-folds';
-import { edgeRowFromPick, initialPickerPick, orderedPickSides } from './step-rows';
+import {
+  cardFoldLines,
+  foldCrossingsMm,
+  foldedDrawing,
+  foldedFitSides,
+  withFoldPartners,
+} from './step-folds';
+import { edgeRowOfPick, initialPickerPick, orderedPickSides, storedSeamSides } from './step-rows';
 import { fitSourceOf } from './step-pose';
 import { stepPictureOf } from './surface-picture';
+import { mirrorClickDialog, mirrorConfirmTitle } from './mirror-step';
 import { useMirrorStep } from './use-mirror-step';
 import { usePoseEdit } from './use-pose-edit';
 
@@ -100,14 +153,6 @@ const wholeSel = (sides: { a: readonly TargetId[]; b: readonly TargetId[] }): Se
   spans: NO_SPANS,
 });
 type SpanHover = { id: TargetId; range: SpanRange };
-
-const sameSel = (x: Sel, y: Sel) =>
-  !Object.keys(x.spans.a).length &&
-  !Object.keys(x.spans.b).length &&
-  x.a.length === y.a.length &&
-  x.b.length === y.b.length &&
-  x.a.every((id) => y.a.includes(id)) &&
-  x.b.every((id) => y.b.includes(id));
 
 const polyLen = (pts: readonly Pt[]) =>
   pts.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : s), 0);
@@ -122,6 +167,7 @@ export default function SeamPicker({
   onClose,
   proposal: initialProposal = 0,
   preselectProposal = false,
+  bindingLineKey,
 }: {
   index: number;
   open: boolean;
@@ -130,6 +176,8 @@ export default function SeamPicker({
   proposal?: number;
   /** A suggestion tile opens with that proposal already selected. */
   preselectProposal?: boolean;
+  /** E3: the binding line a new edge goes to, when the step binds with two or more. */
+  bindingLineKey?: string;
 }) {
   return (
     <Dialog.Root
@@ -144,6 +192,7 @@ export default function SeamPicker({
           index={index}
           proposal={initialProposal}
           preselectProposal={preselectProposal}
+          bindingLineKey={bindingLineKey}
           mode='dialog'
           onClose={onClose}
         />
@@ -162,6 +211,7 @@ export function SeamPickerBody({
   footerActions,
   readOnly = false,
   walk = false,
+  bindingLineKey,
 }: {
   index: number;
   /** Which of the step's proposals is selected first. */
@@ -175,6 +225,8 @@ export function SeamPickerBody({
   readOnly?: boolean;
   /** Inside the seam walk: the window names the op, the canvas fills it, ACCEPT reads back SAVED. */
   walk?: boolean;
+  /** E3: the binding line a new edge goes to; without it, the step's pending strip first. */
+  bindingLineKey?: string;
 }) {
   const scene = useStepScene(index);
   const stepResults = useStepResults();
@@ -193,7 +245,7 @@ export function SeamPickerBody({
     stored,
     suggestions,
     surfaceSuggestion,
-    pieceName: nameOf,
+    pieceName: sceneName,
   } = scene;
   const frozen = (scene.ctx?.frozen ?? true) || readOnly;
   const cardId = scene.ctx?.cardId;
@@ -204,19 +256,93 @@ export function SeamPickerBody({
   const seamActions = useStepSeamActions(index);
   const errors = useSeamsStore((s) => s.errors);
   const foldRows = useFoldRows();
+  const foldLines = useMemo(
+    () => cardFoldLines(foldRows, geoms, geo?.grainDeg, innerLines),
+    [foldRows, geoms, geo?.grainDeg, innerLines],
+  );
+  const breaksOf = useCallback(
+    (id: TargetId) => {
+      const inner = parseInner(id);
+      return inner
+        ? innerBreaks(innerLines.get(inner.piece)?.[inner.k] ?? [])
+        : edgeBreaks(id, geoms, foldCrossingsMm(id, geoms, foldLines));
+    },
+    [geoms, foldLines, innerLines],
+  );
   const { catalog: workCatalog } = useOperationWorkCatalog();
+  const cutStrips = (useWatch({ control: form.control, name: 'cutStrips' }) ?? []) as CutStrip[];
+  const sizeIds = (useWatch({ control: form.control, name: 'sizeIds' }) ?? []) as number[];
+  const baseSizeId = useWatch({ control: form.control, name: 'baseSampleSizeId' }) as
+    | number
+    | undefined;
+  const bindingTarget = useMemo(
+    () => bindingStripTarget(op, cutStrips, sizeIds, bindingLineKey),
+    [op, cutStrips, sizeIds, bindingLineKey],
+  );
+  const bindingStripKeys = useMemo(() => stripKeysOf(cutStrips), [cutStrips]);
+  const cardOps = (useWatch({ control: form.control, name: 'operations' }) ??
+    []) as BindingOperation[];
+  // Only strips some binding step sews: a seam on another strip binds nothing.
+  const boundStripKeys = useMemo(
+    () =>
+      stripKeysOf(
+        cardOps.filter(isBindingOperation).flatMap((o) => bindingStripsOfStep(o, cutStrips)),
+      ),
+    [cardOps, cutStrips],
+  );
+  const seamRows = useSeamRows();
+  const cardBindings = useMemo(
+    () =>
+      bindingTarget
+        ? bindingRowsOf(seamRows.values(), boundStripKeys).map((row) => ({
+            parts: storedSeamSides(row, geoms, innerLines).parts,
+          }))
+        : [],
+    [bindingTarget, seamRows, boundStripKeys, geoms, innerLines],
+  );
+  // An edge is bound once on the card: any step's binding row holding that stretch refuses it.
+  const boundOnCard = useCallback(
+    (id: TargetId, range: SpanRange | undefined) =>
+      storedSeamOverlapping(stored, id, range, geoms) >= 0 ||
+      storedSeamOverlapping(cardBindings, id, range, geoms) >= 0,
+    [stored, cardBindings, geoms],
+  );
+  const bomItems = (useWatch({ control: form.control, name: 'bomItems' }) ?? []) as Array<
+    BomLineLike & TopstitchBomLine
+  >;
+  // A strip the card has not stored yet has no name on the card: its BOM line names it.
+  const nameOf = useCallback(
+    (key: string) => {
+      const strip = cutStrips.find((row) => row.lineKey?.trim() === key);
+      return strip ? stripName(strip, bomItems) : sceneName(key);
+    },
+    [cutStrips, bomItems, sceneName],
+  );
+  const topstitchMode = isTopstitchStep(op ?? {});
+  const topstitchLines = useMemo(
+    () => (op?.topstitchLines ?? []) as TopstitchLine[],
+    [op?.topstitchLines],
+  );
+  const topstitchBomLineKey = topstitchThreadKey(op, bomItems);
+  const bindingMode = !topstitchMode && !!bindingTarget;
 
   const suggestion = suggestions[initialProposal] ?? suggestions[0] ?? null;
   const unitStep = isUnitStep(groups);
-  const initialPick = initialPickerPick(suggestion, preselectProposal, unitStep);
+  const initialPick =
+    bindingMode || topstitchMode
+      ? null
+      : initialPickerPick(suggestion, preselectProposal, unitStep);
   const [sel, setSel] = useState<Sel>(() => (initialPick ? wholeSel(initialPick) : EMPTY));
   const [hover, setHover] = useState<SpanHover | null>(null);
   const [spanDrag, setSpanDrag] = useState<SpanHover | null>(null);
+  // The selected stored seam's key; in topstitch mode, the selected line's `lineKey`.
   const [activeSeam, setActiveSeam] = useState<string | null>(null);
   const [clearingSeams, setClearingSeams] = useState(false);
+  const [clearingLines, setClearingLines] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState('');
   const [replaceMirrorOpen, setReplaceMirrorOpen] = useState(false);
+  const [createMirrorOpen, setCreateMirrorOpen] = useState(false);
   // A tile preloads its proposal; GUESS does the same from the manual + seam entry.
   const [filled, setFilled] = useState<Sel | null>(() =>
     initialPick ? wholeSel(initialPick) : null,
@@ -283,24 +409,31 @@ export function SeamPickerBody({
     poses,
     folds: foldRows,
     geoms,
+    innerLines,
     grainDeg: geo?.grainDeg,
   });
 
   const pieces = geo?.pieces;
   const activeFolds = activeFoldRows(ops, index, foldRows);
-  // A stack of identical plies runs one layer long (the model's own count).
-  const plainSideLen = (ids: readonly TargetId[] | readonly SidePart[]) =>
-    targetsLen(ids, geoms, (piece, k) => polyLen(pieces?.get(piece)?.inner[k] ?? []));
-  const sideLen = (
-    ids: readonly TargetId[] | readonly SidePart[],
-    otherIds: readonly TargetId[] | readonly SidePart[],
-  ) =>
+  // What was picked, as it lies at this step: a folded stretch counts once, never the other side's.
+  const sideLen = (ids: readonly TargetId[] | readonly SidePart[]) =>
     targetsLen(ids, geoms, (piece, k) => polyLen(pieces?.get(piece)?.inner[k] ?? []), {
       activeFolds,
-      otherSideMm: otherIds.length ? plainSideLen(otherIds) : null,
       grainDeg: geo?.grainDeg,
+      placed: stepPicture?.layout.T,
     });
   const pickParts = (side: Side) => sideParts(sel[side], sel.spans[side]);
+  // Where a click lands: an edge in hand keeps its side; a piece closed on itself opens side 2.
+  // An inner line is a host: it keeps the input rule.
+  const clickSide = useCallback(
+    (id: TargetId): Side =>
+      parseInner(id)
+        ? sideForClick(pieceOfTarget(id), groups, sel, pieceOfTarget)
+        : sideForTarget(id, groups, sel, pieceOfTarget, (x, y) =>
+            edgesTouch(x, y, geoms, pieceOfTarget),
+          ),
+    [groups, sel, geoms],
+  );
 
   // ── what «accept» would write: only what the owner picked ──
   const pick: Sel = sel;
@@ -322,49 +455,100 @@ export function SeamPickerBody({
   }, [suggestion, surfaceSuggestion, geoms, groups]);
 
   /** The pair on the table: both sides picked by hand, edge to edge. */
+  const topstitchReady =
+    topstitchMode &&
+    !!topstitchBomLineKey &&
+    !inners.length &&
+    sel.a.length > 0 &&
+    sel.b.length === 0;
+  const bindingReady = bindingMode && !inners.length && sel.a.length > 0 && sel.b.length === 0;
   const pair: SeamSides | null =
-    !inners.length && sel.a.length && sel.b.length ? { a: sel.a, b: sel.b } : null;
+    !bindingMode && !inners.length && sel.a.length && sel.b.length ? { a: sel.a, b: sel.b } : null;
   const repeatsSeam = !!pair && repeatsStoredSeam(pickParts('a'), pickParts('b'), stored, geoms);
-  const pickReady = !repeatsSeam && (surface ? !!partKey && pick[hostSide!].length === 1 : !!pair);
-  const canAccept = !frozen && !busy && !!cardId && (pickReady || posePending);
+  // One edge on both sides sews nothing: the row would be stale from its first read.
+  const sidesShare = !!pair && sidePartsShareEdge(pickParts('a'), pickParts('b'), geoms);
+  // An edge is bound once on the card: a second step binding it would double the strip and its norm.
+  const repeatsBinding =
+    bindingReady && pickParts('a').some((part) => boundOnCard(part.target, part.range));
+  const repeatsTopstitch =
+    topstitchMode &&
+    pickParts('a').some((part) =>
+      topstitchPickOverlaps(topstitchLines, part.target, part.range, geoms),
+    );
+  const pickReady =
+    !repeatsSeam &&
+    !sidesShare &&
+    !repeatsBinding &&
+    !repeatsTopstitch &&
+    (topstitchReady ||
+      bindingReady ||
+      (surface ? !!partKey && pick[hostSide!].length === 1 : !!pair));
+  const canAccept =
+    !frozen &&
+    !busy &&
+    (topstitchMode || !!cardId) &&
+    (pickReady || (!topstitchMode && posePending));
 
   const anchorCtx = useMemo(
     () => ({ pieces: [...geoms.values()], grainDeg: geo?.grainDeg ?? new Map(), nameOf }),
     [geoms, geo?.grainDeg, nameOf],
   );
 
+  // An edge-only pick as ACCEPT stores it, with the words it shows when it cannot.
+  const edgePick = useCallback(
+    (clicked: Sel) => {
+      const s = orderedPickSides(clicked, geoms);
+      const ranged = Object.keys(clicked.spans.a).length || Object.keys(clicked.spans.b).length;
+      return edgeRowOfPick(
+        s,
+        geoms,
+        anchorCtx,
+        ranged
+          ? { a: sideParts(s.a, clicked.spans.a), b: sideParts(s.b, clicked.spans.b) }
+          : undefined,
+      );
+    },
+    [geoms, anchorCtx],
+  );
+
   const buildRow = useCallback(
     (clicked: Sel): StoredSeam | null => {
       const s = orderedPickSides(clicked, geoms);
       const ins = [...s.a, ...s.b].filter((t) => parseInner(t));
-      if (ins.length === 0) {
-        const ranged = Object.keys(clicked.spans.a).length || Object.keys(clicked.spans.b).length;
-        return edgeRowFromPick(
-          s,
-          geoms,
-          anchorCtx,
-          ranged
-            ? { a: sideParts(s.a, clicked.spans.a), b: sideParts(s.b, clicked.spans.b) }
-            : undefined,
-        );
-      }
+      if (ins.length === 0) return edgePick(clicked).row;
       const h = parseInner(ins[0]);
       const g = h ? geoms.get(h.piece) : undefined;
       const line = h ? pieces?.get(h.piece)?.inner[h.k] : undefined;
       if (!h || !g || !line || !partKey || !geo) return null;
       const hs: Side = s.a.includes(ins[0]) ? 'a' : 'b';
+      const hostRanges = clicked.spans[hs][ins[0]];
+      if (
+        hostRanges &&
+        !innerRangesAreContiguous(
+          hostRanges,
+          targetLenMm(ins[0], geoms, innerLines),
+          isClosedInner(line),
+        )
+      )
+        return null;
       const picked = s[hs === 'a' ? 'b' : 'a'];
       if (!picked.length) return null;
       const parts = runsOfSide(picked, geoms)
         .map((id) => (id ? anchorOfRunId(anchorCtx.pieces, id, geo.grainDeg) : null))
         .filter((a): a is EdgeAnchor => !!a);
       return surfaceRow(
-        { geom: g, k: h.k, line, grainDeg: geo.grainDeg.get(h.piece) ?? 0 },
+        {
+          geom: g,
+          k: h.k,
+          line,
+          grainDeg: geo.grainDeg.get(h.piece) ?? 0,
+          ranges: clicked.spans[hs][ins[0]],
+        },
         parts,
         undefined,
       );
     },
-    [geoms, anchorCtx, pieces, geo, partKey],
+    [geoms, anchorCtx, pieces, geo, partKey, edgePick, innerLines],
   );
 
   const reset = () => {
@@ -375,8 +559,18 @@ export function SeamPickerBody({
   };
 
   const draftRow = useMemo(
-    () => (pair || surface ? buildRow(pick) : null),
-    [buildRow, pick, surface],
+    () =>
+      bindingReady && bindingTarget
+        ? bindingRowFromCloth(
+            sideParts(pick.a, pick.spans.a),
+            bindingTarget.strip,
+            geoms,
+            anchorCtx,
+          )
+        : pair || surface
+          ? buildRow(pick)
+          : null,
+    [anchorCtx, bindingReady, bindingTarget, buildRow, geoms, pair, pick, surface],
   );
 
   const mirrorLeft = async () => {
@@ -390,9 +584,39 @@ export function SeamPickerBody({
 
   const commit = async () => {
     if (!canAccept) return;
+    if (topstitchMode) {
+      const line = createTopstitchLineFromPick({
+        parts: pickParts('a'),
+        geoms,
+        anchors: { pieces: anchorCtx.pieces, grainDeg: geo?.grainDeg },
+        bomLineKey: topstitchBomLineKey,
+        anchoredSize: geo?.size ?? '',
+      });
+      if (!line) {
+        setRefused('cannot add line');
+        return;
+      }
+      const currentOperation = form.getValues(`operations.${index}`);
+      const currentLines = (currentOperation?.topstitchLines ?? []) as TopstitchLine[];
+      form.setValue(`operations.${index}.topstitchLines`, [...currentLines, line], {
+        shouldDirty: true,
+      });
+      const bomLineKeys = currentOperation?.bomLineKeys ?? [];
+      if (!bomLineKeys.includes(topstitchBomLineKey)) {
+        form.setValue(`operations.${index}.bomLineKeys`, [...bomLineKeys, topstitchBomLineKey], {
+          shouldDirty: true,
+        });
+      }
+      reset();
+      setSaved(true);
+      onAccepted?.();
+      onClose?.();
+      return;
+    }
     const row = pickReady ? draftRow : null;
     if (pickReady && !row) {
-      setRefused('cannot pair');
+      const edgeOnly = !bindingReady && pair && ![...pick.a, ...pick.b].some((t) => parseInner(t));
+      setRefused((edgeOnly && edgePick(pick).refusal) || 'cannot pair');
       return;
     }
     if (posePending && !(await savePose())) return;
@@ -402,21 +626,52 @@ export function SeamPickerBody({
       onAccepted?.();
       return;
     }
+    let addedBindingKey = '';
+    if (bindingReady && bindingTarget?.fresh) {
+      const lineKey = bindingTarget.strip.lineKey?.trim() ?? '';
+      const currentStrips = (form.getValues('cutStrips') ?? []) as CutStrip[];
+      if (lineKey && !currentStrips.some((strip) => strip.lineKey?.trim() === lineKey)) {
+        form.setValue('cutStrips', [...currentStrips, bindingTarget.strip] as never, {
+          shouldDirty: true,
+        });
+        const currentInputs = (form.getValues(`operations.${index}.inputKeys`) ?? []) as string[];
+        form.setValue(
+          `operations.${index}.inputKeys`,
+          [...currentInputs.filter((key) => key !== lineKey), lineKey],
+          { shouldDirty: true },
+        );
+        addedBindingKey = lineKey;
+      }
+    }
     setBusy(true);
     setRefused('');
-    const ok = await attach(row);
+    const res = await attach(row);
     setBusy(false);
-    if (!ok) {
-      setRefused(useSeamsStore.getState().errors[row.seamKey] ?? 'not saved');
+    if ('refused' in res) {
+      if (addedBindingKey) {
+        const currentStrips = (form.getValues('cutStrips') ?? []) as CutStrip[];
+        form.setValue(
+          'cutStrips',
+          currentStrips.filter((strip) => strip.lineKey?.trim() !== addedBindingKey) as never,
+          { shouldDirty: true },
+        );
+        const currentInputs = (form.getValues(`operations.${index}.inputKeys`) ?? []) as string[];
+        form.setValue(
+          `operations.${index}.inputKeys`,
+          currentInputs.filter((key) => key !== addedBindingKey),
+          { shouldDirty: true },
+        );
+      }
+      setRefused(res.refused);
       return;
     }
     // Accepted as «guess» filled it: the proposal's acceptance; any change made it the owner's own.
-    const guessed = !!filled && sameSel(filled, pick);
+    const guessed = !!filled && samePick(filled, pick);
     recordSeamDecision({
       cardId: cardId ?? 0,
       operationNumber: op?.operationNumber ?? 0,
       action: guessed ? 'accept' : 'own',
-      seamKey: ok,
+      seamKey: res.key,
       tier: guessed ? (isGuess(suggestion ?? surfaceSuggestion) ? 'guess' : 'confident') : 'none',
       shown: filled ? { a: [...filled.a], b: [...filled.b] } : null,
     });
@@ -430,8 +685,15 @@ export function SeamPickerBody({
   // Stable while the selection stands: the canvas keeps its hit layer across hovers (a fresh
   // closure per render re-created every hit path of the picture on each pointer event).
   const pickRules = useMemo(
-    () => ({ isInner: (t: string) => !!parseInner(t), pieceOf: pieceOfTarget }),
-    [],
+    () => ({
+      isInner: (t: string) => !!parseInner(t),
+      pieceOf: pieceOfTarget,
+      wraps: (t: string) => {
+        const inner = parseInner(t);
+        return !inner || isClosedInner(innerLines.get(inner.piece)?.[inner.k] ?? []);
+      },
+    }),
+    [innerLines],
   );
   // Two flat edges folded onto each other are one line on the canvas: what the hand does to one it
   // does to both, and the side reads as the composite row the card stores.
@@ -459,10 +721,15 @@ export function SeamPickerBody({
   const toggle = useCallback(
     (id: TargetId, atMm?: number) => {
       if (frozen) return;
-      const side = sideForClick(pieceOfTarget(id), groups, sel, pieceOfTarget);
+      if (topstitchMode && parseInner(id)) return;
+      if (bindingMode && bindingStripKeys.has(pieceOfTarget(id))) return;
+      const side = bindingMode || topstitchMode ? 'a' : clickSide(id);
       setSaved(false);
       setPoseSel(null);
-      const length = resolveEdge(id, geoms)?.len ?? 0;
+      const length = targetLenMm(id, geoms, innerLines);
+      const inner = parseInner(id);
+      const stretches = inner ? innerStretches(innerLines.get(inner.piece)?.[inner.k] ?? []) : null;
+      const closed = !!stretches?.closed;
       const picked = (side: Side) =>
         sel[side].includes(id) &&
         (atMm == null ||
@@ -470,9 +737,13 @@ export function SeamPickerBody({
           sel.spans[side][id].some(([from, to]) => atMm >= from && atMm <= to));
       setRefused('');
       // A stored seam's part is that seam, not a new pick; what is in hand comes off first.
-      if (!picked('a') && !picked('b')) {
+      if (!topstitchMode && !picked('a') && !picked('b')) {
         const at = storedSeamAt(stored, id, atMm, geoms);
         if (at >= 0) {
+          if (bindingMode) {
+            setRefused('already bound');
+            return;
+          }
           setSel(EMPTY);
           setFilled(null);
           setActiveSeam((current) => (current === stored[at].key ? null : stored[at].key));
@@ -480,27 +751,89 @@ export function SeamPickerBody({
         }
       }
       setActiveSeam(null);
-      if (atMm == null || parseInner(id) || !(length > 0)) {
-        setSel(onFolded(pickTarget(sel, side, id, pickRules.isInner, pickRules.pieceOf), side, id));
+      const base = (bindingMode || topstitchMode) && !sel.a.includes(id) ? EMPTY : sel;
+      // A surface's part is taken by whole edges of one piece (Р5).
+      const surfaced = (next: Sel) =>
+        bindingMode || topstitchMode
+          ? next
+          : surfacePick(next, pickRules.isInner, pickRules.pieceOf, id);
+      const wholeOnly =
+        !bindingMode && !topstitchMode && surfacePartSide(base, pickRules.isInner) === side;
+      if (atMm == null || (inner && !stretches) || !(length > 0) || wholeOnly) {
+        if (topstitchMode && topstitchPickOverlaps(topstitchLines, id, undefined, geoms)) {
+          setRefused('already picked');
+          return;
+        }
+        if (bindingMode && boundOnCard(id, undefined)) {
+          setRefused('already bound');
+          return;
+        }
+        setSel(
+          surfaced(
+            onFolded(pickTarget(base, side, id, pickRules.isInner, pickRules.pieceOf), side, id),
+          ),
+        );
         return;
       }
-      const segment =
-        labelSpanAt(id, side, length, atMm) ?? segmentAt(edgeBreaks(id, geoms), length, atMm);
-      setSel(onFolded(pickSegment(sel, side, id, segment, length, pickRules), side, id));
+      const breaks = breaksOf(id);
+      const labelSegment = labelSpanAt(id, side, length, atMm);
+      const segments = labelSegment ? [labelSegment] : segmentsAt(breaks, length, atMm, closed);
+      if (
+        topstitchMode &&
+        segments.some((segment) => topstitchPickOverlaps(topstitchLines, id, segment, geoms))
+      ) {
+        setRefused('already picked');
+        return;
+      }
+      if (bindingMode && segments.some((segment) => boundOnCard(id, segment))) {
+        setRefused('already bound');
+        return;
+      }
+      setSel(
+        surfaced(
+          onFolded(pickSegments(base, side, id, segments, length, pickRules, breaks), side, id),
+        ),
+      );
     },
-    [frozen, groups, sel, geoms, stored, pickRules, setPoseSel, onFolded, labelSpanAt],
+    [
+      frozen,
+      topstitchMode,
+      topstitchLines,
+      bindingMode,
+      bindingStripKeys,
+      groups,
+      sel,
+      geoms,
+      innerLines,
+      stored,
+      pickRules,
+      setPoseSel,
+      onFolded,
+      labelSpanAt,
+      breaksOf,
+      clickSide,
+      boundOnCard,
+    ],
   );
   const onHoverAt = useCallback(
     (id: TargetId | null, atMm: number | null) => {
-      const length = id ? resolveEdge(id, geoms)?.len ?? 0 : 0;
+      const length = id ? targetLenMm(id, geoms, innerLines) : 0;
+      const inner = id ? parseInner(id) : null;
+      const stretches = inner ? innerStretches(innerLines.get(inner.piece)?.[inner.k] ?? []) : null;
+      const wholeOnly =
+        !!id &&
+        !bindingMode &&
+        !topstitchMode &&
+        surfacePartSide(sel, pickRules.isInner) === clickSide(id);
       const free =
-        id && atMm != null && length > 0 && storedSeamAt(stored, id, atMm, geoms) < 0
-          ? labelSpanAt(
-              id,
-              sideForClick(pieceOfTarget(id), groups, sel, pieceOfTarget),
-              length,
-              atMm,
-            ) ?? segmentAt(edgeBreaks(id, geoms), length, atMm)
+        id &&
+        atMm != null &&
+        length > 0 &&
+        (!inner || !!stretches) &&
+        !wholeOnly &&
+        (topstitchMode || storedSeamAt(stored, id, atMm, geoms) < 0)
+          ? labelSpanAt(id, bindingMode || topstitchMode ? 'a' : clickSide(id), length, atMm) ??
+            segmentAt(breaksOf(id), length, atMm)
           : null;
       setHover((current) =>
         current?.id === id && current?.range[0] === free?.[0] && current?.range[1] === free?.[1]
@@ -510,12 +843,25 @@ export function SeamPickerBody({
             : null,
       );
     },
-    [geoms, stored, labelSpanAt, groups, sel],
+    [
+      geoms,
+      innerLines,
+      stored,
+      labelSpanAt,
+      bindingMode,
+      topstitchMode,
+      breaksOf,
+      clickSide,
+      sel,
+      pickRules,
+    ],
   );
   const onSpanDrag = useCallback(
     (id: TargetId, fromMm: number, toMm: number, done: boolean) => {
       if (frozen) return;
-      const breaks = edgeBreaks(id, geoms);
+      const inner = parseInner(id);
+      if (inner && !innerStretches(innerLines.get(inner.piece)?.[inner.k] ?? [])) return;
+      const breaks = breaksOf(id);
       const range: SpanRange = [snapToBreak(breaks, fromMm), snapToBreak(breaks, toMm)];
       if (!done) {
         setSpanDrag({ id, range });
@@ -526,16 +872,62 @@ export function SeamPickerBody({
       setSaved(false);
       setPoseSel(null);
       setActiveSeam(null);
-      const side = sideForClick(pieceOfTarget(id), groups, sel, pieceOfTarget);
+      if (topstitchMode && parseInner(id)) return;
+      if (bindingMode && bindingStripKeys.has(pieceOfTarget(id))) return;
+      if (topstitchMode && topstitchPickOverlaps(topstitchLines, id, range, geoms)) {
+        setRefused('already picked');
+        return;
+      }
+      if (bindingMode && boundOnCard(id, range)) {
+        setRefused('already bound');
+        return;
+      }
+      const side = bindingMode || topstitchMode ? 'a' : clickSide(id);
+      const base = (bindingMode || topstitchMode) && !sel.a.includes(id) ? EMPTY : sel;
+      // A surface's part has no stretches (Р5): a drag on it takes the whole edge.
+      if (!bindingMode && !topstitchMode && surfacePartSide(base, pickRules.isInner) === side) {
+        if (base[side].includes(id)) return;
+        setSel(
+          surfacePick(
+            onFolded(pickTarget(base, side, id, pickRules.isInner, pickRules.pieceOf), side, id),
+            pickRules.isInner,
+            pickRules.pieceOf,
+            id,
+          ),
+        );
+        return;
+      }
       setSel(
-        onFolded(
-          pickFreeSpan(sel, side, id, range, resolveEdge(id, geoms)?.len ?? 0, pickRules),
-          side,
+        surfacePick(
+          onFolded(
+            pickFreeSpan(base, side, id, range, targetLenMm(id, geoms, innerLines), pickRules),
+            side,
+            id,
+          ),
+          pickRules.isInner,
+          pickRules.pieceOf,
           id,
         ),
       );
     },
-    [frozen, groups, sel, geoms, pickRules, setPoseSel, onFolded],
+    [
+      frozen,
+      topstitchMode,
+      topstitchLines,
+      bindingMode,
+      bindingStripKeys,
+      groups,
+      sel,
+      geoms,
+      innerLines,
+      stored,
+      pickRules,
+      setPoseSel,
+      onFolded,
+      breaksOf,
+      clickSide,
+      boundOnCard,
+    ],
   );
 
   // Edges only: no length is drawn on the canvas (the owner, №58); the footer keeps the lengths.
@@ -543,16 +935,20 @@ export function SeamPickerBody({
   const { marks, nos } = useMemo(() => {
     const marks: EdgeMark[] = [];
     const nos: NoMark[] = [];
+    // A stored topstitch line: its number at the middle of its longest part, as in LINES.
+    if (topstitchMode) nos.push(...topstitchLineNos(topstitchLines, geoms));
     // A stored seam reads as a proposal does: its edges, its number on the first.
-    stored.forEach((s, i) => {
-      const parts = [...s.parts.a, ...s.parts.b];
-      const active = s.key === activeSeam;
-      parts.forEach(({ target, range }) =>
-        marks.push({ id: target, tone: 'stored', ...(range ? { range } : {}), active }),
-      );
-      const first = s.parts.a[0] ?? s.parts.b[0];
-      if (first) nos.push({ id: first.target, i, ...(first.range ? { range: first.range } : {}) });
-    });
+    if (!topstitchMode)
+      stored.forEach((s, i) => {
+        const parts = [...s.parts.a, ...s.parts.b];
+        const active = s.key === activeSeam;
+        parts.forEach(({ target, range }) =>
+          marks.push({ id: target, tone: 'stored', ...(range ? { range } : {}), active }),
+        );
+        const first = s.parts.a[0] ?? s.parts.b[0];
+        if (first)
+          nos.push({ id: first.target, i, ...(first.range ? { range: first.range } : {}) });
+      });
     const sideMarks = (side: Side, tone: EdgeMark['tone']) =>
       sideParts(sel[side], sel.spans[side]).forEach(({ target, range }) =>
         marks.push({ id: target, tone, ...(range ? { range } : {}) }),
@@ -563,7 +959,7 @@ export function SeamPickerBody({
       marks.push({
         id: spanDrag.id,
         tone:
-          sideForClick(pieceOfTarget(spanDrag.id), groups, sel, pieceOfTarget) === 'a'
+          (bindingMode || topstitchMode ? 'a' : clickSide(spanDrag.id)) === 'a'
             ? 'pickFirst'
             : 'pick',
         range: [
@@ -572,24 +968,36 @@ export function SeamPickerBody({
         ],
       });
     return { marks, nos };
-  }, [stored, sel, activeSeam, spanDrag, groups]);
+  }, [
+    stored,
+    sel,
+    activeSeam,
+    spanDrag,
+    clickSide,
+    bindingMode,
+    topstitchMode,
+    topstitchLines,
+    geoms,
+  ]);
   // The break points of every edge in hand: what a segment or a drag can land on.
   const ticks = useMemo<EdgeTick[]>(() => {
-    const ids = new Set([...sel.a, ...sel.b].filter((id) => !parseInner(id)));
+    const ids = new Set(
+      [...sel.a, ...sel.b].filter((id) => !parseInner(id) || breaksOf(id).length > 0),
+    );
     if (hover) ids.add(hover.id);
     if (spanDrag) ids.add(spanDrag.id);
     return [...ids].flatMap((id) =>
-      edgeBreaks(id, geoms).map((point) => ({
+      breaksOf(id).map((point) => ({
         id,
         atMm: point.atMm,
         notch: point.kind === 'notch',
       })),
     );
-  }, [sel, hover, spanDrag, geoms]);
+  }, [sel, hover, spanDrag, breaksOf]);
   const groupNames = useMemo(() => groups.map((g) => g.name), [groups]);
   const canvasPickTargets = useMemo(
     () =>
-      unitStep
+      unitStep && !topstitchMode
         ? [
             ...new Set([
               ...suggestions.flatMap((candidate) => [...candidate.a, ...candidate.b]),
@@ -599,29 +1007,30 @@ export function SeamPickerBody({
             ]),
           ]
         : undefined,
-    [unitStep, suggestions, stored, sel],
+    [unitStep, topstitchMode, suggestions, stored, sel],
   );
 
   // Edge to edge on both sides (a part on its host's line has no Δ).
   const edgeToEdge = (s: { a: readonly TargetId[]; b: readonly TargetId[] }) =>
     s.a.length > 0 && s.b.length > 0 && [...s.a, ...s.b].every((id) => !parseInner(id));
   // A strip's side reads through its fit: elastic is short of its seam on purpose.
-  const fitted = (parts: readonly SidePart[], other: readonly SidePart[]) =>
+  const fitted = (parts: readonly SidePart[]) =>
     fittedSideMm(
-      sideLen(parts, other),
+      sideLen(parts),
       [...new Set(parts.map((part) => pieceOfTarget(part.target)))],
       geoms,
     );
   const delta = pair
-    ? deltaMm(fitted(pickParts('a'), pickParts('b')), fitted(pickParts('b'), pickParts('a')), ease)
+    ? deltaMm(fitted(pickParts('a')), fitted(pickParts('b')), ease)
     : shownSeam && edgeToEdge(shownSeam.sides)
-      ? deltaMm(
-          fitted(shownSeam.parts.a, shownSeam.parts.b),
-          fitted(shownSeam.parts.b, shownSeam.parts.a),
-          ease,
-        )
+      ? deltaMm(fitted(shownSeam.parts.a), fitted(shownSeam.parts.b), ease)
       : null;
-  const empty = !pair && !surface && stored.length === 0 && !sel.a.length && !sel.b.length;
+  const empty =
+    !pair &&
+    !surface &&
+    (topstitchMode ? topstitchLines.length === 0 : stored.length === 0) &&
+    !sel.a.length &&
+    !sel.b.length;
 
   const [canvasEl, canvas] = useBoxSize();
   const phone = canvas.w > 0 && canvas.w < 600;
@@ -670,7 +1079,8 @@ export function SeamPickerBody({
     return false;
   };
 
-  const sideName = (ids: readonly TargetId[]) => seamSideName(ids, geoms, nameOf, pieceOfTarget);
+  const sideName = (ids: readonly TargetId[]) =>
+    seamSideName(ids, geoms, nameOf, pieceOfTarget, innerLines);
   const seamName = (sides: { a: readonly TargetId[]; b: readonly TargetId[] }) =>
     [sideName(sides.a), sideName(sides.b)].filter(Boolean).join(' · ');
   // The footer lists a pair once: a row stored twice, or the pick of a stored pair, is not repeated.
@@ -698,8 +1108,31 @@ export function SeamPickerBody({
   };
   const clearSeams = async () => {
     setClearingSeams(false);
-    for (const seam of listed) if (!(await removeSeam(seam))) return;
+    for (const seam of seamsToClear(stored)) if (!(await removeSeam(seam))) return;
   };
+  const writeLines = (next: TopstitchLine[]) => {
+    writeTopstitchLines(form.setValue, index, next);
+    setActiveSeam(null);
+    setSaved(false);
+  };
+  const removeLine = (lineKey: string) =>
+    writeLines(
+      withoutTopstitchLine(
+        (form.getValues(`operations.${index}.topstitchLines`) ?? []) as TopstitchLine[],
+        lineKey,
+      ),
+    );
+  const clearLines = () => {
+    setClearingLines(false);
+    writeLines([]);
+  };
+  const lineText = (line: TopstitchLine) =>
+    topstitchLineText(line, {
+      geoms,
+      sideName,
+      widthMm: op?.topstitchWidthMm,
+      sizeId: baseSizeId || sizeIds[0],
+    });
   const clearSide = (side: Side) => {
     setSel((current) => ({
       ...current,
@@ -717,9 +1150,33 @@ export function SeamPickerBody({
   const error =
     refused ||
     stored.map((s) => (errors[s.key] ? 'refused' : '')).find(Boolean) ||
-    (repeatsSeam ? 'already sewn' : '');
+    (repeatsSeam ? 'already sewn' : '') ||
+    (sidesShare ? 'cannot pair' : '') ||
+    (repeatsBinding ? 'already bound' : '') ||
+    (repeatsTopstitch ? 'already picked' : '') ||
+    (topstitchMode && !topstitchBomLineKey ? 'thread missing' : '');
   const shownActive = stored.find((s) => s.key === activeSeam);
-  const activeIndex = shownActive ? stored.indexOf(shownActive) : -1;
+  const activeLine = topstitchMode
+    ? topstitchLines.find((line) => line.lineKey === activeSeam)
+    : undefined;
+  const activeIndex = topstitchMode
+    ? activeLine
+      ? topstitchLines.indexOf(activeLine)
+      : -1
+    : shownActive
+      ? stored.indexOf(shownActive)
+      : -1;
+  const clearActive = topstitchMode
+    ? activeLine && (() => removeLine(activeLine.lineKey))
+    : shownActive && (() => void removeSeam(shownActive));
+  // Stored lines in the highlight ink, read from the op itself rather than the shared results.
+  const topstitchActions = useMemo(
+    () =>
+      topstitchMode && topstitchLines.length
+        ? stepActionMarks(op, NO_STEP_PARTS, geoms, innerLines).lines
+        : undefined,
+    [topstitchMode, topstitchLines, op, geoms, innerLines],
+  );
 
   const movable = !frozen && !!cardId;
   const pad = phone ? 28 : 64;
@@ -807,6 +1264,14 @@ export function SeamPickerBody({
       geoms={geoms}
       innerLines={innerLines}
       marks={marks}
+      {...(topstitchMode
+        ? {
+            stepEdges: NO_STEP_EDGES,
+            stepParts: NO_STEP_PARTS,
+            seamless: true,
+            actionLines: topstitchActions,
+          }
+        : {})}
       nos={nos}
       names={groupNames}
       namesBelow={phone}
@@ -816,7 +1281,7 @@ export function SeamPickerBody({
       hoverRange={spanDrag?.range ?? hover?.range ?? null}
       ticks={ticks}
       activeNo={activeIndex >= 0 ? activeIndex : null}
-      onClearNo={frozen || !shownActive ? undefined : () => void removeSeam(shownActive)}
+      onClearNo={frozen || !clearActive ? undefined : clearActive}
       onHoverAt={frozen ? undefined : onHoverAt}
       onSpanDrag={frozen ? undefined : onSpanDrag}
       onPick={frozen ? undefined : toggle}
@@ -1028,43 +1493,60 @@ export function SeamPickerBody({
               {error}
             </Text>
           )}
-          {listed.map((s) => {
-            const on = s.key === activeSeam;
-            return (
-              <span
-                key={s.key}
-                className='flex min-w-0 items-center gap-2'
-                data-seam-stored={s.key}
-              >
-                <Button
-                  type='button'
-                  variant='underline'
-                  size='xs'
-                  aria-pressed={on}
-                  onClick={() => {
-                    setSel(EMPTY);
-                    setFilled(null);
-                    setActiveSeam(on ? null : s.key);
-                  }}
+          {!topstitchMode &&
+            listed.map((s) => {
+              const on = s.key === activeSeam;
+              return (
+                <span
+                  key={s.key}
+                  className='flex min-w-0 items-center gap-2'
+                  data-seam-stored={s.key}
                 >
-                  <PairNo i={stored.indexOf(s)} />
-                </Button>
-                {(on || listed.length === 1) && (
-                  <Text size='micro' tracking='label' className='min-w-0 truncate uppercase'>
-                    {seamName(s.sides)}
-                  </Text>
-                )}
-                {on && !frozen && (
-                  <Close
-                    onClick={() => void removeSeam(s)}
-                    disabled={busy}
-                    aria-label='remove seam'
-                    data-seam-remove=''
-                  />
-                )}
-              </span>
-            );
-          })}
+                  <Button
+                    type='button'
+                    variant='underline'
+                    size='xs'
+                    aria-pressed={on}
+                    onClick={() => {
+                      setSel(EMPTY);
+                      setFilled(null);
+                      setActiveSeam(on ? null : s.key);
+                    }}
+                  >
+                    <PairNo i={stored.indexOf(s)} />
+                  </Button>
+                  {(on || listed.length === 1) && (
+                    <Text size='micro' tracking='label' className='min-w-0 truncate uppercase'>
+                      {seamName(s.sides)}
+                    </Text>
+                  )}
+                  {on && !frozen && (
+                    <Close
+                      onClick={() => void removeSeam(s)}
+                      disabled={busy}
+                      aria-label='remove seam'
+                      data-seam-remove=''
+                    />
+                  )}
+                </span>
+              );
+            })}
+          {topstitchMode && (
+            <TopstitchLineList
+              lines={topstitchLines}
+              active={activeSeam}
+              frozen={frozen}
+              busy={busy}
+              textOf={lineText}
+              onToggle={(lineKey) => {
+                setSel(EMPTY);
+                setFilled(null);
+                setRefused('');
+                setActiveSeam(lineKey);
+              }}
+              onRemove={removeLine}
+            />
+          )}
           {(sel.a.length > 0 || sel.b.length > 0) && (
             <ChipRow>
               <Chip
@@ -1074,20 +1556,22 @@ export function SeamPickerBody({
                 data-seam-side='1'
               >
                 {sel.a.length
-                  ? `1 ${sideName(sel.a)} ${mmText(sideLen(pickParts('a'), pickParts('b')))}`
-                  : '1'}
+                  ? `${topstitchMode ? 'line' : '1'} ${sideName(sel.a)} ${mmText(sideLen(pickParts('a')))}`
+                  : topstitchMode
+                    ? 'line'
+                    : '1'}
               </Chip>
-              <Chip
-                selected={sel.b.length > 0}
-                tone={sel.b.length ? 'attention' : 'default'}
-                onClick={() => clearSide('b')}
-                disabled={!sel.b.length}
-                data-seam-side='2'
-              >
-                {sel.b.length
-                  ? `2 ${sideName(sel.b)} ${mmText(sideLen(pickParts('b'), pickParts('a')))}`
-                  : '2'}
-              </Chip>
+              {!topstitchMode && (
+                <Chip
+                  selected={sel.b.length > 0}
+                  tone={sel.b.length ? 'attention' : 'default'}
+                  onClick={() => clearSide('b')}
+                  disabled={!sel.b.length}
+                  data-seam-side='2'
+                >
+                  {sel.b.length ? `2 ${sideName(sel.b)} ${mmText(sideLen(pickParts('b')))}` : '2'}
+                </Chip>
+              )}
             </ChipRow>
           )}
           {delta != null ? (
@@ -1118,7 +1602,7 @@ export function SeamPickerBody({
               FIT
             </Button>
           )}
-          {!frozen && (suggestion || surfaceSuggestion) && (
+          {!frozen && !topstitchMode && (suggestion || surfaceSuggestion) && (
             <Button
               type='button'
               variant='underline'
@@ -1131,20 +1615,20 @@ export function SeamPickerBody({
               guess
             </Button>
           )}
-          {!frozen && mirror.visible && mirror.plan.kind === 'no-twin' && (
+          {!frozen && !topstitchMode && mirror.visible && mirror.plan.kind === 'no-twin' && (
             <Chip tone='error'>NO TWIN</Chip>
           )}
-          {!frozen && mirror.visible && mirror.plan.kind === 'edge-mismatch' && (
+          {!frozen && !topstitchMode && mirror.visible && mirror.plan.kind === 'edge-mismatch' && (
             <Chip tone='error'>EDGE MISMATCH</Chip>
           )}
-          {!frozen && mirror.visible && (
+          {!frozen && !topstitchMode && mirror.visible && (
             <Button
               type='button'
               variant='underline'
               size='xs'
               onClick={() => {
-                if (mirror.plan.kind === 'replace') setReplaceMirrorOpen(true);
-                else void mirrorLeft();
+                if (mirrorClickDialog(mirror.plan.kind) === 'replace') setReplaceMirrorOpen(true);
+                else setCreateMirrorOpen(true);
               }}
               disabled={
                 busy ||
@@ -1168,7 +1652,7 @@ export function SeamPickerBody({
               clear
             </Button>
           )}
-          {!frozen && listed.length > 0 && (
+          {!frozen && !topstitchMode && listed.length > 0 && (
             <Button
               type='button'
               variant='underline'
@@ -1178,6 +1662,18 @@ export function SeamPickerBody({
               data-seam-clear-all=''
             >
               clear seams
+            </Button>
+          )}
+          {!frozen && topstitchMode && topstitchLines.length > 0 && (
+            <Button
+              type='button'
+              variant='underline'
+              size='xs'
+              onClick={() => setClearingLines(true)}
+              disabled={busy}
+              data-topstitch-clear-all=''
+            >
+              clear lines
             </Button>
           )}
           {!frozen && (posePending || ownPoseRows.size > 0) && (
@@ -1229,6 +1725,15 @@ export function SeamPickerBody({
         />
       )}
       <ConfirmationModal
+        open={createMirrorOpen}
+        onOpenChange={setCreateMirrorOpen}
+        onConfirm={() => void mirrorLeft()}
+        title={mirrorConfirmTitle(mirror.plan)}
+        confirmLabel='MIRROR'
+      >
+        {null}
+      </ConfirmationModal>
+      <ConfirmationModal
         open={replaceMirrorOpen}
         onOpenChange={setReplaceMirrorOpen}
         onConfirm={() => void mirrorLeft()}
@@ -1236,6 +1741,19 @@ export function SeamPickerBody({
         confirmLabel='REPLACE'
       >
         {null}
+      </ConfirmationModal>
+      <ConfirmationModal
+        open={clearingLines}
+        onOpenChange={setClearingLines}
+        onConfirm={clearLines}
+        title='clear lines'
+        confirmLabel='clear'
+      >
+        <ChipRow>
+          {topstitchLines.map((line, i) => (
+            <PairNo key={line.lineKey} i={i} />
+          ))}
+        </ChipRow>
       </ConfirmationModal>
       <ConfirmationModal
         open={clearingSeams}

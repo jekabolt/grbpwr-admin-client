@@ -5,13 +5,18 @@
 
 import type { EdgeId, PieceGeom, SeamCandidate } from 'lib/assembly-skeleton/types';
 import {
+  anchorOfRunId,
   candidateSideOf,
   newSeamKey,
   resolveSeamDecisions,
+  sameRunLen,
   seamFromCandidate,
   SEAMS,
+  expandSidePart,
   normalizeParts,
   sidePartEdges,
+  type AnchorHit,
+  type EdgeAnchor,
   type SidePart,
   type StoredSeam,
   type StoredSeamDirection,
@@ -82,6 +87,9 @@ export function runsOfSide(edges: readonly EdgeId[], geoms: ReadonlyMap<string, 
   );
 }
 
+/** Why a hand pick stores no row, in the picker's words; '' when it does. */
+export type HandRowRefusal = '' | 'cannot pair' | 'too many parts';
+
 /** A hand connection (click A, click B; shift-click for more runs on a side) → a confirmed row. */
 export function rowFromHand(
   a: readonly EdgeId[] | readonly SidePart[],
@@ -90,6 +98,18 @@ export function rowFromHand(
   ctx: AnchorCtx,
   o: { direction: StoredSeamDirection; seamKey?: string; note?: string },
 ): StoredSeam | null {
+  return handRow(a, b, geoms, ctx, o).row;
+}
+
+/** `rowFromHand` with the reason it refused. */
+export function handRow(
+  a: readonly EdgeId[] | readonly SidePart[],
+  b: readonly EdgeId[] | readonly SidePart[],
+  geoms: ReadonlyMap<string, PieceGeom>,
+  ctx: AnchorCtx,
+  o: { direction: StoredSeamDirection; seamKey?: string; note?: string },
+): { row: StoredSeam | null; refusal: HandRowRefusal } {
+  const refused = { row: null, refusal: 'cannot pair' as const };
   const partsOf = (side: readonly EdgeId[] | readonly SidePart[]) =>
     normalizeParts(
       side.map((part) => (typeof part === 'string' ? { target: part } : part)),
@@ -108,18 +128,35 @@ export function rowFromHand(
       }
     return false;
   };
-  if (repeatsEdge(pa) || repeatsEdge(pb)) return null;
+  if (repeatsEdge(pa) || repeatsEdge(pb)) return refused;
+  // A piece closed on itself sews one edge onto ANOTHER: an edge on both sides is no seam, whatever
+  // stretches of it — the resolver reads edges, and such a row is stale from its first read.
+  const edgesOf = (parts: readonly SidePart[]) =>
+    new Set(parts.flatMap((part) => expandSidePart(part, geoms)).flatMap(sidePartEdges));
+  const ea = edgesOf(pa);
+  if ([...edgesOf(pb)].some((edge) => ea.has(edge))) return refused;
   const anyRange = [...pa, ...pb].some((part) => !!part.range);
-  const runs = (parts: readonly SidePart[]): SidePart[] =>
-    anyRange
-      ? [...parts]
-      : runsOfSide(
-          parts.map((part) => part.target as EdgeId),
-          geoms,
-        ).map((target): SidePart => ({ target }));
+  // Whole edges in a row of one piece sew as one run, whatever else the side holds: a stretch
+  // picked elsewhere must not turn every edge into a part of its own.
+  const runs = (parts: readonly SidePart[]): SidePart[] => {
+    const out: SidePart[] = [];
+    let whole: EdgeId[] = [];
+    const flush = () => {
+      out.push(...runsOfSide(whole, geoms).map((target): SidePart => ({ target })));
+      whole = [];
+    };
+    for (const part of parts) {
+      if (part.range) {
+        flush();
+        out.push(part);
+      } else whole.push(part.target as EdgeId);
+    }
+    flush();
+    return out;
+  };
   const ra = runs(pa);
   const rb = runs(pb);
-  if (ra.length === 0 || rb.length === 0) return null;
+  if (ra.length === 0 || rb.length === 0) return refused;
   const composite = ra.length > 1 || rb.length > 1;
   const partial = !composite && anyRange;
   const aLen = sideLengthMm(pa, geoms, () => 0);
@@ -167,7 +204,10 @@ export function rowFromHand(
     note: (o.note ?? '').trim().slice(0, 255),
     ...opts(ctx),
   });
-  return row && Math.max(row.sideA.length, row.sideB.length) > SEAMS.maxAnchorsPerSide ? null : row;
+  if (!row) return refused;
+  if (Math.max(row.sideA.length, row.sideB.length) > SEAMS.maxAnchorsPerSide)
+    return { row: null, refusal: 'too many parts' };
+  return { row, refusal: '' };
 }
 
 /**
@@ -222,4 +262,55 @@ export function reconfirmRow(item: ReviewItem, ctx: AnchorCtx): StoredSeam | nul
     note: row.note,
     ...opts(ctx),
   });
+}
+
+/**
+ * After a re-upload (T6, owner 09.11): the stale rows whose edges did not change, re-anchored for
+ * one write. Each row is resolved as if the server had not flagged it and kept only when EVERY
+ * anchor lands on a run the resolver's own fast path would call the same edge: the piece sits as
+ * is (no turn, no mirror), the five samples fit within its `fitMax`, the notches match and the
+ * length is within `sameRunLen` (2.5 mm or 1.5 %). The run's number is not part of it: an edge the
+ * segmentation renumbered (a corner moved elsewhere on the piece) is still the same line in the same
+ * place. A row that still fits on an edge that grew, moved or turned stays stale for the review;
+ * one that no longer fits too. Each anchor is redrawn on today's run keeping its range, placement
+ * and layer: same key, same decision (a rejection included), same direction, same note. A surface
+ * row has no edge to compare and stays as it is.
+ */
+export function autoReconfirmable(rows: readonly StoredSeam[], ctx: AnchorCtx): StoredSeam[] {
+  const stale = rows.filter((row) => row.stale && row.kind !== 'surface');
+  if (stale.length === 0) return [];
+  const grainDeg = ctx.grainDeg ?? undefined;
+  const r = resolveSeamDecisions(
+    stale.map((row) => ({ ...row, stale: false })),
+    ctx.pieces,
+    { nameOf: ctx.nameOf, ...(grainDeg ? { grainDeg } : {}) },
+  );
+  const redraw = (hit: AnchorHit): EdgeAnchor | null => {
+    const was = hit.anchor;
+    if (hit.frame !== 'asis' || hit.fit > SEAMS.fitMax) return null;
+    const now = anchorOfRunId(ctx.pieces, hit.run, grainDeg, was.range);
+    if (!now || now.notches !== was.notches || !sameRunLen(now.lenMm, was.lenMm)) return null;
+    return {
+      ...now,
+      ...(was.placement ? { placement: was.placement } : {}),
+      ...(was.layer ? { layer: was.layer } : {}),
+    };
+  };
+  const out: StoredSeam[] = [];
+  for (const x of r.applied) {
+    const seam = x.seam;
+    if (x.a.length !== seam.sideA.length || x.b.length !== seam.sideB.length) continue;
+    const sideA = x.a.map(redraw);
+    const sideB = x.b.map(redraw);
+    if (sideA.length === 0 || sideB.length === 0 || [...sideA, ...sideB].some((a) => !a)) continue;
+    const row: StoredSeam = {
+      ...seam,
+      sideA: sideA as EdgeAnchor[],
+      sideB: sideB as EdgeAnchor[],
+      ...(ctx.size ? { anchoredSize: ctx.size } : {}),
+    };
+    delete row.stale;
+    out.push(row);
+  }
+  return out;
 }

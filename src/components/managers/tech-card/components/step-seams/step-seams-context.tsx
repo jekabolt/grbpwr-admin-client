@@ -19,15 +19,33 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
-import { useFormContext } from 'react-hook-form';
+import { useFormContext, useWatch } from 'react-hook-form';
 import type { AssemblyGeometry } from '../../techpack/use-assembly-geometry';
 import { useAssemblyGeometry } from '../../techpack/use-assembly-geometry';
-import { clearLinkOwed, markLinkOwed, owedLinks, planOwedLinks } from '../card-owed';
-import { useTechCardAutosave } from '../design/autosave-contract';
+import { clearLinkOwed, owedLinks, planOwedLinks } from '../card-owed';
+import {
+  flushAllowsRun,
+  flushRefusalSentence,
+  useTechCardAutosave,
+} from '../design/autosave-contract';
 import { hydrateSeams, rowPairSig, rowsOf, useSeamsStore } from '../assembly-seams/seams-store';
 import { useSeamWrites, type SeamWrites } from '../assembly-seams/use-seam-decisions';
+import {
+  isCardBindingStrip,
+  linkBindingStripToSeam,
+  removeBindingStripsForSeam,
+  type BindingOperation,
+} from '../binding-step';
+import type { CutStrip } from '../cut-strip-editor/use-cut-strip';
+import { useStoredSeamLengthsMm, useTopstitchLengthsMm } from '../cut-strips/seam-lengths';
+import { syncCutStripSeamMm } from '../cut-strips/seam-mm-sync';
+import { cutStripsOfCard, rowTouchesStrip, stripKeysOf } from '../cut-strips/strip-pieces';
 import type { TechCardFormData } from '../schema';
-import { planStepSeamRemoval } from './step-seam-actions';
+import { syncTopstitchLineMm } from '../topstitch-line-mm-sync';
+import type { TopstitchOperation } from '../topstitch-lines';
+import { TopstitchThreadDefaults } from '../topstitch-thread-fields';
+import { useUndoHistory } from '../undo-history';
+import { finishStepSeamDetach } from './seam-detach-finish';
 import { dropKeys } from './step-seams-model';
 
 export type StepSeamsCtx = {
@@ -49,95 +67,168 @@ const Ctx = createContext<StepSeamsCtx | null>(null);
 /** Null outside a provider: the row then draws nothing (print, stands, other tabs). */
 export const useStepSeams = () => useContext(Ctx);
 
-/**
- * ACCEPT WRITES AT ONCE (L16). The row has its own request; the step's link to it travels in the
- * whole-card body, which waited out the autosave's debounce. A link stays owed from before the row's
- * request until a read shows it stored (card-owed.ts): a page that dies on the way leaves the row with
- * no step, and the next page finishes the link.
- */
-function useFlushLink() {
-  const autosave = useTechCardAutosave();
-  const latest = useRef(autosave);
-  latest.current = autosave;
-  return useCallback(() => {
-    // The form tells the machine of a change a microtask after the event.
-    window.setTimeout(() => void latest.current.flush('seam'), 0);
-  }, []);
-}
+type StepRow = { historyKey?: string; seamKeys?: string[]; poseKeys?: string[] };
 
-/** Store one seam row, then attach the server's canonical key to this form step; that key, or null. */
+/** The form step a gesture started on, by its row identity; -1 when it is gone meanwhile. */
+const indexOfStep = (ops: readonly StepRow[], historyKey: string) =>
+  ops.findIndex((op) => op.historyKey === historyKey);
+
+/**
+ * ACCEPT WRITES AT ONCE (L16, C7). The row and the step's link to it go in ONE seam change: the form
+ * is saved first (the step is addressed by its stored number), the server writes both, and the form
+ * adopts the link as it is stored — nothing is owed to a later body write.
+ */
 export function useAttachStepSeam(index: number) {
   const ctx = useStepSeams();
   const { getValues, setValue } = useFormContext<TechCardFormData>();
-  const flushLink = useFlushLink();
+  const autosave = useTechCardAutosave();
   return useCallback(
-    async (row: StoredSeam): Promise<string | null> => {
-      if (!ctx) return null;
-      const sig = rowPairSig(row);
-      const op = getValues(`operations.${index}.operationNumber`) ?? 0;
-      const owes = !!ctx.cardId && op > 0;
-      if (owes)
-        markLinkOwed(ctx.cardId!, {
-          op,
-          field: 'seamKeys',
-          key: row.seamKey,
-          sig,
-          at: Date.now(),
-        });
-      const ok = await ctx.writes.upsert([row]);
-      if (!ok) {
-        if (owes) clearLinkOwed(ctx.cardId!, row.seamKey);
-        return null;
-      }
-      const stored = rowsOf(useSeamsStore.getState()).find(
-        (candidate) => rowPairSig(candidate) === sig,
+    async (row: StoredSeam): Promise<{ key: string } | { refused: string }> => {
+      if (!ctx) return { refused: 'not saved' };
+      const historyKey = getValues(`operations.${index}.historyKey`);
+      if (!historyKey) return { refused: 'not saved' };
+      const liveStrips = (getValues('cutStrips') ?? []) as CutStrip[];
+      const savedKeys = stripKeysOf(cutStripsOfCard(ctx.techCard));
+      const unsavedKeys = new Set(
+        [...stripKeysOf(liveStrips)].filter((lineKey) => !savedKeys.has(lineKey)),
       );
-      const key = stored?.seamKey ?? row.seamKey;
-      const current = (getValues(`operations.${index}.seamKeys`) ?? []) as string[];
-      setValue(`operations.${index}.seamKeys`, [...current.filter((item) => item !== key), key], {
-        shouldDirty: true,
-      });
-      flushLink();
-      return key;
+      // A seam RPC cannot name a strip the card body has not stored yet.
+      if (rowTouchesStrip(row, unsavedKeys)) {
+        const result = await autosave.flush('binding-strip');
+        if (!flushAllowsRun(result))
+          return {
+            refused: flushRefusalSentence(result, autosave.errorsCount, autosave.refusal),
+          };
+      }
+      const res = await ctx.writes.acceptSeam(row, { historyKey });
+      if (!res.ok) return { refused: res.why };
+      const { key } = res;
+      const at = indexOfStep((getValues('operations') ?? []) as StepRow[], historyKey);
+      if (at < 0) return { key };
+      const stored = rowsOf(useSeamsStore.getState()).find((r) => r.seamKey === key);
+      const linked = linkBindingStripToSeam(
+        getValues(`operations.${at}`),
+        (getValues('cutStrips') ?? []) as CutStrip[],
+        stored ?? row,
+        key,
+      );
+      if (linked) setValue('cutStrips', linked.strips as never, { shouldDirty: true });
+      // The form adopted the stored link already; a step it could not tell by number gets it here,
+      // and the next body write repeats what the server holds.
+      const current = (getValues(`operations.${at}.seamKeys`) ?? []) as string[];
+      if (!current.includes(key))
+        setValue(`operations.${at}.seamKeys`, [...current, key], { shouldDirty: true });
+      return { key };
     },
-    [ctx, flushLink, getValues, index, setValue],
+    [autosave, ctx, getValues, index, setValue],
+  );
+}
+
+/**
+ * Take one stored seam off a step through the shared seam writer, the step chosen per call so a list
+ * of steps (the ratify panel) can use one remover. The server deletes the row with its last link
+ * (C7, detach); a shared row stays with its other step.
+ */
+export function useStepSeamRemover() {
+  const ctx = useStepSeams();
+  const { getValues, setValue } = useFormContext<TechCardFormData>();
+  const undoHistory = useUndoHistory();
+
+  return useCallback(
+    async (index: number, seamKey: string, _row: StoredSeam | undefined): Promise<boolean> => {
+      if (!ctx || ctx.frozen) return false;
+      const historyKey = getValues(`operations.${index}.historyKey`);
+      if (!historyKey) return false;
+      const ops = (getValues('operations') ?? []) as StepRow[];
+      // What the page expects of the server: the row goes when no other step links it.
+      const gone = !ops.some((op, i) => i !== index && (op.seamKeys ?? []).includes(seamKey));
+      const res = await ctx.writes.detachSeam({ historyKey }, seamKey, gone);
+      if (!res.ok) return false;
+      const at = indexOfStep((getValues('operations') ?? []) as StepRow[], historyKey);
+      if (at < 0) return true;
+      finishStepSeamDetach(
+        {
+          operation: (i) => getValues(`operations.${i}`),
+          strips: () => (getValues('cutStrips') ?? []) as CutStrip[],
+          setSeamKeys: (i, keys) =>
+            setValue(`operations.${i}.seamKeys`, keys, { shouldDirty: true }),
+          setStrips: (strips) => setValue('cutStrips', strips as never, { shouldDirty: true }),
+          setInputs: (i, inputKeys, bomLineKeys) => {
+            setValue(`operations.${i}.inputKeys`, inputKeys, { shouldDirty: true });
+            setValue(`operations.${i}.bomLineKeys`, bomLineKeys, { shouldDirty: true });
+          },
+          cutHistory: () => undoHistory.cut('seam-delete'),
+        },
+        at,
+        seamKey,
+        res.deletedKeys,
+      );
+      return true;
+    },
+    [ctx, getValues, setValue, undoHistory],
   );
 }
 
 /** Remove one of this step's stored seams through the shared seam writer. */
 export function useStepSeamActions(index: number) {
-  const ctx = useStepSeams();
-  const { getValues, setValue } = useFormContext<TechCardFormData>();
-
+  const removeAt = useStepSeamRemover();
   const remove = useCallback(
-    async (seamKey: string, row: StoredSeam | undefined): Promise<boolean> => {
-      if (!ctx || ctx.frozen) return false;
-      const operations = getValues('operations') ?? [];
-      const removal = planStepSeamRemoval(operations, index, seamKey);
-      if (ctx.cardId) clearLinkOwed(ctx.cardId, seamKey);
-      if (removal.deleteRow && row && !(await ctx.writes.remove([row]))) return false;
-      const field = `operations.${index}.seamKeys` as const;
-      const seamKeys = removal.deleteRow
-        ? ((getValues(field) ?? []) as string[]).filter((key) => key !== seamKey)
-        : removal.seamKeys;
-      setValue(field, seamKeys, { shouldDirty: true });
-      return true;
-    },
-    [ctx, getValues, index, setValue],
+    (seamKey: string, row: StoredSeam | undefined) => removeAt(index, seamKey, row),
+    [index, removeAt],
   );
-
   return { remove };
 }
 
+/** Keep every strip's measured cloth-side length current, whether or not its editor is open. */
+function CutStripSeamMmSync({ disabled }: { disabled: boolean }) {
+  const { control, setValue } = useFormContext<TechCardFormData>();
+  const strips = (useWatch({ control, name: 'cutStrips' }) ?? []) as CutStrip[];
+  const sizeIds = (useWatch({ control, name: 'sizeIds' }) ?? []) as number[];
+  const operations = (useWatch({ control, name: 'operations' }) ?? []) as BindingOperation[];
+  const server = useSeamsStore((state) => state.server);
+  const pending = useSeamsStore((state) => state.pending);
+  const rows = useMemo(() => rowsOf({ server, pending }), [server, pending]);
+  const seamLengthsMm = useStoredSeamLengthsMm(rows);
+
+  useEffect(() => {
+    if (disabled) return;
+    const synced = syncCutStripSeamMm(strips, sizeIds, seamLengthsMm, (strip) =>
+      isCardBindingStrip(strip, operations),
+    );
+    if (!synced.changed) return;
+    setValue('cutStrips', synced.strips as never, { shouldDirty: synced.seamChanged });
+  }, [disabled, operations, seamLengthsMm, setValue, sizeIds, strips]);
+
+  return null;
+}
+
+/** Keep every A2 line's one-sided length current, whether or not its step is open. */
+function TopstitchLineMmSync({ disabled }: { disabled: boolean }) {
+  const { control, setValue } = useFormContext<TechCardFormData>();
+  const operations = (useWatch({ control, name: 'operations' }) ?? []) as TopstitchOperation[];
+  const sizeIds = (useWatch({ control, name: 'sizeIds' }) ?? []) as number[];
+  const lengths = useTopstitchLengthsMm();
+
+  useEffect(() => {
+    if (disabled || !lengths.ready) return;
+    const synced = syncTopstitchLineMm(operations, sizeIds, lengths.read);
+    for (const index of synced.changed) {
+      setValue(`operations.${index}.topstitchLines`, synced.operations[index].topstitchLines, {
+        shouldDirty: true,
+      });
+    }
+  }, [disabled, lengths, operations, setValue, sizeIds]);
+
+  return null;
+}
+
 /**
- * Store a step's pose rows (P8) and keep this form step's `poseKeys` with them: `drop` is deleted
- * before `put` is upserted (so a replacement cannot briefly make a host cycle). True when the
- * server took every write.
+ * Store a step's pose rows (P8) and this form step's links to them in ONE seam change (C7): `drop` is
+ * deleted, `reflag` rewritten in place, `put` written and linked. True when the server took it.
  */
 export function useAttachStepPose(index: number) {
   const ctx = useStepSeams();
   const { getValues, setValue } = useFormContext<TechCardFormData>();
-  const flushLink = useFlushLink();
   return useCallback(
     async (
       put: readonly StoredPose[],
@@ -146,33 +237,22 @@ export function useAttachStepPose(index: number) {
       reflag: readonly StoredPose[] = [],
     ): Promise<boolean> => {
       if (!ctx) return false;
-      const field = `operations.${index}.poseKeys` as const;
-      const keys = () => ((getValues(field) ?? []) as string[]).slice();
-      if (drop.length) {
-        if (ctx.cardId) for (const r of drop) clearLinkOwed(ctx.cardId, r.seamKey);
-        if (!(await ctx.writes.removePoses([...drop]))) return false;
-        const gone = new Set(drop.map((r) => r.seamKey));
-        const left = keys().filter((k) => !gone.has(k));
-        if (left.length !== keys().length) setValue(field, left, { shouldDirty: true });
-      }
-      if (reflag.length && !(await ctx.writes.upsertPoses([...reflag]))) return false;
-      if (put.length) {
-        const op = getValues(`operations.${index}.operationNumber`) ?? 0;
-        const owes = !!ctx.cardId && op > 0;
-        if (owes)
-          for (const r of put)
-            markLinkOwed(ctx.cardId!, { op, field: 'poseKeys', key: r.seamKey, at: Date.now() });
-        if (!(await ctx.writes.upsertPoses([...put]))) {
-          if (owes) for (const r of put) clearLinkOwed(ctx.cardId!, r.seamKey);
-          return false;
-        }
-        const add = new Set(put.map((r) => r.seamKey));
-        setValue(field, [...keys().filter((k) => !add.has(k)), ...add], { shouldDirty: true });
-        flushLink();
-      }
+      const historyKey = getValues(`operations.${index}.historyKey`);
+      if (!historyKey) return false;
+      if (!(await ctx.writes.placePoses({ historyKey }, put, drop, reflag))) return false;
+      const at = indexOfStep((getValues('operations') ?? []) as StepRow[], historyKey);
+      if (at < 0) return true;
+      // The form adopted the stored links already; a step it could not tell by number gets them here.
+      const field = `operations.${at}.poseKeys` as const;
+      const current = (getValues(field) ?? []) as string[];
+      const add = new Set(put.map((r) => r.seamKey));
+      const gone = new Set(drop.map((r) => r.seamKey).filter((k) => !add.has(k)));
+      const next = [...current.filter((k) => !gone.has(k) && !add.has(k)), ...add];
+      const missing = put.some((r) => !current.includes(r.seamKey));
+      if (missing || current.some((k) => gone.has(k))) setValue(field, next, { shouldDirty: true });
       return true;
     },
-    [ctx, flushLink, getValues, index, setValue],
+    [ctx, getValues, index, setValue],
   );
 }
 
@@ -202,13 +282,17 @@ export function StepSeamsProvider({
   const wire = techCard?.seams as TechCardSeamWire[] | undefined;
   const wireRef = useRef(wire);
   wireRef.current = wire;
+  const wireVersion = techCard?.lockVersion;
+  const wireVersionRef = useRef(wireVersion);
+  wireVersionRef.current = wireVersion;
   useEffect(() => {
     if (!cardId) return;
-    if (useSeamsStore.getState().cardId !== cardId) hydrateSeams(cardId, wire);
+    // At its version (C7): an echo older than the list it reads is then never taken over it.
+    if (useSeamsStore.getState().cardId !== cardId) hydrateSeams(cardId, wire, wireVersion);
     return useSeamsStore.subscribe((s) => {
-      if (s.cardId === null) hydrateSeams(cardId, wireRef.current);
+      if (s.cardId === null) hydrateSeams(cardId, wireRef.current, wireVersionRef.current);
     });
-  }, [cardId, wire]);
+  }, [cardId, wire, wireVersion]);
 
   // A key that leaves the server's list of THIS card leaves the steps. A card switch or a reset is
   // not a removal; neither is a row only in flight.
@@ -223,15 +307,35 @@ export function StepSeamsProvider({
       );
       if (!gone.size) return;
       const ops = getValues('operations') ?? [];
-      const next = dropKeys(ops, gone);
-      if (!next) return;
+      const next = dropKeys(ops, gone) ?? ops;
+      let strips = (getValues('cutStrips') ?? []) as CutStrip[];
+      let stripsChanged = false;
       next.forEach((o, i) => {
+        let operation = o;
+        for (const seamKey of gone) {
+          const stripped = removeBindingStripsForSeam(operation, strips, seamKey);
+          if (!stripped) continue;
+          strips = stripped.strips;
+          stripsChanged = true;
+          operation = {
+            ...operation,
+            inputKeys: stripped.inputKeys,
+            bomLineKeys: stripped.bomLineKeys,
+          };
+        }
+        if (operation !== o) {
+          setValue(`operations.${i}.inputKeys`, operation.inputKeys ?? [], { shouldDirty: true });
+          setValue(`operations.${i}.bomLineKeys`, operation.bomLineKeys ?? [], {
+            shouldDirty: true,
+          });
+        }
         if (o === ops[i]) return;
         if (o.seamKeys !== ops[i].seamKeys)
           setValue(`operations.${i}.seamKeys`, o.seamKeys ?? [], { shouldDirty: true });
         if (o.poseKeys !== ops[i].poseKeys)
           setValue(`operations.${i}.poseKeys`, o.poseKeys ?? [], { shouldDirty: true });
       });
+      if (stripsChanged) setValue('cutStrips', strips as never, { shouldDirty: true });
     });
   }, [cardId, getValues, setValue]);
 
@@ -299,5 +403,12 @@ export function StepSeamsProvider({
     }),
     [techCard, cardId, frozen, writes, geometry, names, seamHints, guessHints],
   );
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <CutStripSeamMmSync disabled={frozen} />
+      <TopstitchLineMmSync disabled={frozen} />
+      {!frozen && <TopstitchThreadDefaults />}
+      {children}
+    </Ctx.Provider>
+  );
 }

@@ -8,6 +8,7 @@
                   в студию узлом — печатный порядок concept → aspects → notes сохранён. */
 }
 
+import { fusingBaseResolver } from 'lib/grade-map/fusing-base-store';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { adminService } from 'api/api';
@@ -107,6 +108,7 @@ import { SamplesTab } from './samples-tab';
 import { BaseModelFields } from './header-meta-fields';
 import { SizeIdsField } from './size-ids-field';
 import { SizeChartField } from './size-chart-field';
+import { BuiltRibbonsProvider } from './composition-label/built-ribbons-context';
 import { CompositionLabelBlock } from './composition-label/composition-label-block';
 import { StyleFactsField } from './style-facts-field';
 import { STYLE_FACT_KEYS } from './tech-card-options';
@@ -127,6 +129,19 @@ import { PresenceLossBanner, VersionSkewBanner, type VersionSkew } from './save-
 import { useTechCardStagingRequired, type CommitOutcome } from './useTechCardStaging';
 import { fuseOwed } from './card-owed';
 import { useSeamsStore } from './assembly-seams/seams-store';
+import { linksByOperation } from './assembly-seams/seam-change-plan';
+import { NOT_SAVED } from './assembly-seams/seam-change';
+import {
+  adoptStepLinks,
+  baseAfterSeamChange,
+  registerSeamFormBridge,
+  seamFlushAnswer,
+  stepNumberOf,
+  seamStepsAgreeOf,
+  type SeamDoorOpts,
+  type SeamFormBridge,
+} from './assembly-seams/seam-form-bridge';
+import { dropTopstitchMeasured } from './topstitch-lines';
 import {
   FUSING_SHEETS_KEY,
   fusingSheetsChange,
@@ -135,6 +150,7 @@ import {
 } from './nesting/fusing-sheets-stage';
 import {
   AutosaveContext,
+  flushAllowsRun,
   flushRefusalSentence,
   type AutosaveApi,
 } from './design/autosave-contract';
@@ -1035,7 +1051,7 @@ export function TechCardForm({
   // or reloaded. Asked at the moment of leaving (mn-3: dirt nobody can write is no reason to hold the
   // page); a new card's create writes the style facts too, so all of its dirt counts.
   // L16: a fusing rebuild alone holds nothing — it is owed in this browser (card-owed.ts) and a
-  // reloaded page takes it back. A seam row on the wire holds: its step link is written only after it.
+  // reloaded page takes it back. A seam write on the wire holds: the page that sent it adopts its links.
   const canWriteCard = canWrite(SECTION.techCards) && !frozen;
   useEffect(() => {
     if (!canWriteCard) return;
@@ -1605,11 +1621,11 @@ export function TechCardForm({
       audit: PresenceAudit | null = null,
       server: TechCardFormData | null = null,
     ) => ({
-      values: {
+      values: dropTopstitchMeasured({
         ...v,
         assemblyCleared: false,
         mediaCleared: false,
-      },
+      }),
       audit,
       server,
     });
@@ -1853,7 +1869,12 @@ export function TechCardForm({
     // version, so nothing would refuse it.
     const original = (base.current.card ?? storedCard())?.techCard;
     const { payload: techCardInsert } = gateTechCardPayload(
-      mapFormToTechCardInsert(data, original, canWriteCosting),
+      mapFormToTechCardInsert(
+        data,
+        original,
+        canWriteCosting,
+        fusingBaseResolver(numId || createdIdRef.current),
+      ),
       { serverSpeaksDesign: designBandSpeaks },
     );
     let bodySaved = false;
@@ -2128,7 +2149,12 @@ export function TechCardForm({
         // straight to the panels and drop them on the way to the list.
         const current = await adminService.GetTechCard({ id: newId, vatCountryCode: undefined });
         const { payload } = gateTechCardPayload(
-          mapFormToTechCardInsert(data, current.techCard?.techCard, canWriteCosting),
+          mapFormToTechCardInsert(
+            data,
+            current.techCard?.techCard,
+            canWriteCosting,
+            fusingBaseResolver(newId),
+          ),
           { serverSpeaksDesign: designBandSpeaks },
         );
         const snapshot = peekReuploadSnapshot(
@@ -2816,7 +2842,7 @@ export function TechCardForm({
     let before = cloneFormValues(form.getValues());
     for (;;) {
       const { payload } = gateTechCardPayload(
-        mapFormToTechCardInsert(data, undefined, canWriteCosting),
+        mapFormToTechCardInsert(data, undefined, canWriteCosting, fusingBaseResolver(undefined)),
         { serverSpeaksDesign: designBandSpeaks },
       );
       try {
@@ -2947,7 +2973,7 @@ export function TechCardForm({
     settleAfterBodySave(
       before,
       {
-        values: {
+        values: dropTopstitchMeasured({
           ...data,
           signoffs,
           patterns,
@@ -2955,7 +2981,7 @@ export function TechCardForm({
           construction: server.construction,
           assemblyCleared: false,
           mediaCleared: false,
-        },
+        }),
         server,
       },
       undefined,
@@ -3309,6 +3335,114 @@ export function TechCardForm({
       setRestoringSnapshotId(null);
     }
   };
+
+  // ═══ THE SEAM WRITE'S DOOR (C7) ═══════════════════════════════════════════════════════════════════
+  // A seam gesture writes rows AND step links in one ChangeTechCardSeams under this card's
+  // lock_version — the version the body write claims too — so the two take turns here
+  // (assembly-seams/seam-form-bridge.ts, seam-change.ts):
+  //   flush — the form is saved first: a step is addressed by the number its last save gave it;
+  //   hold  — no body write starts while the request flies (one already on the wire is waited out),
+  //           and `writing` keeps a background read from judging the request's own bump as another
+  //           editor's; refused while the conflict decision is open, or when the steps' numbers are
+  //           not the card's (the read after the last save never came back);
+  //   adopt — the committed change: the new version into `base` with the card patched by its links
+  //           (a read at that version is «the same»), each step's links into the form's baseline AND
+  //           values — clean. An edit typed meanwhile stays dirty against that baseline; the held
+  //           autosave skipped its cycle and runs it on release, on the new version: nothing is lost,
+  //           nothing 409s.
+  const seamReadFailed = 'the card could not be re-read — nothing was saved';
+  const seamConflict = () => {
+    leaveFullscreen();
+    openConflict();
+    autosave.settleExternal(
+      { outcome: 'conflict', message: 'another editor saved this card meanwhile' },
+      'read',
+    );
+    return flushRefusalSentence('conflict');
+  };
+  // The form's steps against the card this page stands on (a keep-mine override was rebased onto the
+  // card it read: its numbers are that card's).
+  const seamStepsAgree = (o?: SeamDoorOpts) =>
+    lockOverride.current != null ||
+    !base.current.card ||
+    seamStepsAgreeOf(form, base.current.card, o);
+  const seamDoorNow: SeamFormBridge = {
+    flush: async (reason) => {
+      // A body write already on the wire is waited out first: if it fails, flush's queued pass would
+      // answer «invalid» over that failure — and a gesture may go on past «invalid» (C9), never past
+      // a failed save. So that failure is the answer.
+      await autosave.whenSettled();
+      const failed = autosave.statusNow() === 'error';
+      const r = await autosave.flush(reason);
+      return seamFlushAnswer(r, autosave.errorsCount, autosave.refusalNow(), failed);
+    },
+    hold: async (o) => {
+      const releaseWrites = autosave.holdWrites();
+      writing.current += 1;
+      let held = true;
+      const release = () => {
+        if (!held) return;
+        held = false;
+        writing.current -= 1;
+        releaseWrites();
+        // A read that came in meanwhile waited for this (M-3): judged against the adopted card.
+        if (writing.current === 0) queueMicrotask(reconcileLatest);
+      };
+      await autosave.whenSettled();
+      if (conflictOpen.current) return { release, refused: flushRefusalSentence('conflict') };
+      if (lockOverride.current == null && (needsRead.current || !base.current.card)) {
+        const r = await readInChain();
+        if (r === 'error' || (r !== 'conflict' && !base.current.card))
+          return { release, refused: seamReadFailed };
+        if (r === 'conflict') return { release, refused: seamConflict() };
+      }
+      if (!seamStepsAgree(o)) return { release, refused: NOT_SAVED };
+      return { release };
+    },
+    version: () => claimVersion(),
+    operationNumber: (step) => stepNumberOf(form, step),
+    adopt: (a) => {
+      if (lockOverride.current != null) {
+        if (lockOverride.current === a.expected) lockOverride.current = a.lockVersion;
+        else needsRead.current = true;
+      } else {
+        const next = baseAfterSeamChange(base.current, a);
+        // Not the version the request claimed: the next body write reads the card first (m1).
+        if (next) base.current = next;
+        else needsRead.current = true;
+      }
+      // The body on the server moved (its links): the backstop's payload is not on the server now.
+      lastBody.current = null;
+      const finishHistoryReconciliation = undoHistory.api.beginServerReconciliation();
+      try {
+        adoptStepLinks(form, linksByOperation(a.links, a.seams));
+      } finally {
+        finishHistoryReconciliation();
+      }
+    },
+    reread: async (o) => {
+      const r = await readInChain();
+      if (r === 'error') return { ok: false, why: seamReadFailed };
+      if (r === 'conflict') return { ok: false, why: seamConflict() };
+      const card = storedCard();
+      if (!card) return { ok: false, why: seamReadFailed };
+      if (!seamStepsAgree(o)) return { ok: false, why: NOT_SAVED };
+      return { ok: true, card };
+    },
+  };
+  const seamDoor = useRef(seamDoorNow);
+  seamDoor.current = seamDoorNow;
+  useEffect(() => {
+    if (!isEditMode || !numId) return;
+    return registerSeamFormBridge(numId, {
+      flush: (reason) => seamDoor.current.flush(reason),
+      hold: (o) => seamDoor.current.hold(o),
+      version: () => seamDoor.current.version(),
+      operationNumber: (step) => seamDoor.current.operationNumber(step),
+      adopt: (a) => seamDoor.current.adopt(a),
+      reread: (o) => seamDoor.current.reread(o),
+    });
+  }, [isEditMode, numId]);
 
   const saving = form.formState.isSubmitting || autosave.status === 'saving';
   // A card at rest has nothing to answer for: the quiet check's list goes with the work it was about
@@ -4312,20 +4446,25 @@ export function TechCardForm({
                 composition label → labels → packaging. The assembly bill and the packaging recipe
                 stay below, unchanged (D-07). */}
             <SectionStack hidden={activeTab !== 'labels'}>
-              <div className='flex flex-col gap-12' data-labels-tab=''>
-                <CompositionLabelBlock
-                  techCard={techCard}
-                  techCardId={isEditMode && numId ? numId : undefined}
-                  canEdit={canWrite(SECTION.techCards) && !frozen}
-                />
-                <LabelsBlock techCard={techCard} canEdit={canWrite(SECTION.techCards) && !frozen} />
-                <PackagingBlock
-                  techCardId={isEditMode && numId ? numId : undefined}
-                  colorwayRefs={techCard?.colorways}
-                  resolvedMedia={techCard?.resolvedLabelMedia}
-                  canEdit={canWrite(SECTION.techCards) && !frozen}
-                />
-              </div>
+              <BuiltRibbonsProvider>
+                <div className='flex flex-col gap-12' data-labels-tab=''>
+                  <CompositionLabelBlock
+                    techCard={techCard}
+                    techCardId={isEditMode && numId ? numId : undefined}
+                    canEdit={canWrite(SECTION.techCards) && !frozen}
+                  />
+                  <LabelsBlock
+                    techCard={techCard}
+                    canEdit={canWrite(SECTION.techCards) && !frozen}
+                  />
+                  <PackagingBlock
+                    techCardId={isEditMode && numId ? numId : undefined}
+                    colorwayRefs={techCard?.colorways}
+                    resolvedMedia={techCard?.resolvedLabelMedia}
+                    canEdit={canWrite(SECTION.techCards) && !frozen}
+                  />
+                </div>
+              </BuiltRibbonsProvider>
               {/* Assembly bill is per-style, managed via its own RPC — it
                 needs a saved card id. For a brand-new card, prompt to Save (which lands back here)
                 instead of silently hiding it, so the user is never left wondering. */}

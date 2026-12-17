@@ -14,7 +14,6 @@ import { compositionToValue } from 'components/managers/product/components/compo
 import { useTechCard } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
-import { decimalToInput } from 'utils/decimal';
 import {
   addDoorClass,
   Button,
@@ -63,9 +62,15 @@ import {
 import { unitOptions } from '../tech-card-options';
 import { wireInt, type TechCardFormData } from '../schema';
 import { useSeamLengthsMm } from '../cut-strips/seam-lengths';
+import { cutStripNorm } from '../cut-strips/norm';
 import { CutStripModal } from '../cut-strip-editor/cut-strip-fields';
 import { useCutStrip } from '../cut-strip-editor/use-cut-strip';
+import { useBindingStripTeardown } from '../use-binding-strip-teardown';
+import { useTopstitchLineTeardown } from '../use-topstitch-line-teardown';
+import { TopstitchThreadModal } from '../topstitch-thread-fields';
+import type { TopstitchOperation } from '../topstitch-lines';
 import { measured } from '../use-colourway-auto';
+import { bomLineHold, type BomLineHold } from '../bom-line-hold';
 import { formQtySteps, slotNorm, type FormQtyOperation, type SlotNorm } from './slot-norm';
 
 /**
@@ -196,6 +201,8 @@ export function MaterialSlots({
   onGoTab?: (tab: string, extra?: Record<string, string>) => void;
 }) {
   const { control, getValues, setValue, setFocus } = useFormContext<TechCardFormData>();
+  const teardownBinding = useBindingStripTeardown();
+  const teardownTopstitch = useTopstitchLineTeardown();
   const lines = (useWatch({ control, name: 'bomItems' }) ?? []) as Line[];
   const sizeIds = (useWatch({ control, name: 'sizeIds' }) ?? []).map(wireInt);
   // REPEATS-правки шагов видны в NORM сразу: шаги читаются из живой формы, не из прочитанной карты.
@@ -221,22 +228,19 @@ export function MaterialSlots({
     [cutStrips],
   );
   const [openStripKey, setOpenStripKey] = useState('');
+  const [openTopstitchKey, setOpenTopstitchKey] = useState('');
+  const topstitchKeys = useMemo(
+    () =>
+      new Set(
+        ((operations ?? []) as TopstitchOperation[]).flatMap((operation) =>
+          (operation.topstitchLines ?? []).map((line) => line.bomLineKey).filter(Boolean),
+        ),
+      ),
+    [operations],
+  );
 
-  const stripNorm = (line: Line): string => {
-    const norm = (card?.cutStripNorms ?? []).find(
-      (candidate) => candidate.bomLineKey?.trim() === line.lineKey?.trim(),
-    );
-    if (!norm) return '';
-    const scalar = decimalToInput(norm.norm);
-    if (scalar) return scalar;
-    // A card with no base size reads the first one, the same size the PDF's step table prints.
-    const sizes = norm.sizeNorms ?? [];
-    const base =
-      sizes.find(
-        (candidate) => wireInt(candidate.sizeId) === wireInt(card?.techCard?.baseSampleSizeId),
-      ) ?? sizes[0];
-    return decimalToInput(base?.consumption);
-  };
+  const stripNorm = (line: Line): string =>
+    cutStripNorm(card?.cutStripNorms, line.lineKey, card?.techCard?.baseSampleSizeId);
 
   // Сверка по `bom_item_id`, а `line_key` только запасным путём — ровно так же, как это делает
   // вкладка BOM: чтение не отдаёт `bom_line_key` на usage вовсе, и это тот же FK, на котором
@@ -313,13 +317,17 @@ export function MaterialSlots({
     : false;
   const askRemove = (index: number) =>
     setConfirm({ index, key: lines[index]?.lineKey?.trim() ?? '' });
-  const removeSlot = (c: { index: number; key: string }) => {
+  const removeSlot = async (c: { index: number; key: string }): Promise<boolean> => {
     const cur = (getValues('bomItems') ?? []) as Line[];
     const at = slotIndex(c, cur);
     const line = cur[at];
-    if (!line || blockersOf(line).length > 0) return;
+    if (!line || blockersOf(line).length > 0) return false;
+    const lineKey = line.lineKey?.trim() ?? '';
+    if (lineKey && !(await teardownBinding({ bomLineKeys: [lineKey] }))) return false;
+    if (lineKey) teardownTopstitch({ bomLineKeys: [lineKey] });
     releaseBomLineRefs(getValues, setValue, line);
     setValue('bomItems', cur.filter((_, j) => j !== at) as never, { shouldDirty: true });
+    return true;
   };
 
   const goToLine = (line: Line) =>
@@ -489,6 +497,12 @@ export function MaterialSlots({
                     onRemove={askRemove}
                     blockersOf={blockersOf}
                     norm={stripNorm(lines[index])}
+                    topstitch={topstitchKeys.has(lines[index].lineKey?.trim() ?? '')}
+                    hold={bomLineHold(
+                      lines[index].lineKey,
+                      cutStrips,
+                      operations as TopstitchOperation[] | undefined,
+                    )}
                     counted={slotNorm(lines[index], qtySteps, cutKeys)}
                     auxMode={auxMode}
                     sizeIds={sizeIds}
@@ -497,6 +511,7 @@ export function MaterialSlots({
                       (material) => wireInt(material.id) === wireInt(lines[index].materialId),
                     )}
                     onOpenStrip={setOpenStripKey}
+                    onOpenTopstitch={setOpenTopstitchKey}
                   />
                 )),
               )}
@@ -523,8 +538,10 @@ export function MaterialSlots({
           if (!o) setConfirm(null);
         }}
         onConfirm={() => {
-          if (confirm) removeSlot(confirm);
-          setConfirm(null);
+          if (!confirm) return;
+          void removeSlot(confirm).then((removed) => {
+            if (removed) setConfirm(null);
+          });
         }}
         title='delete slot?'
         confirmLabel='delete slot'
@@ -542,6 +559,13 @@ export function MaterialSlots({
         readOnly={!!readOnly}
         seamLengthsMm={seamLengthsMm}
       />
+      <TopstitchThreadModal
+        openKey={openTopstitchKey}
+        onClose={() => setOpenTopstitchKey('')}
+        norms={card?.cutStripNorms}
+        baseSizeId={card?.techCard?.baseSampleSizeId}
+        readOnly={!!readOnly}
+      />
     </Section>
   );
 }
@@ -557,12 +581,15 @@ function SlotRow({
   onRemove,
   blockersOf,
   norm,
+  topstitch,
+  hold,
   counted,
   auxMode,
   sizeIds,
   seams,
   material,
   onOpenStrip,
+  onOpenTopstitch,
 }: {
   index: number;
   family: Family;
@@ -576,6 +603,9 @@ function SlotRow({
   onRemove: (index: number) => void;
   blockersOf: (line: Line) => Blocker[];
   norm: string;
+  topstitch: boolean;
+  /** Строку режут полосы или шьют линии отстрочки: единица и назначение заперты (Р2). */
+  hold: BomLineHold;
   /** Счётная норма слота: Σ шагов, ручное число или ничего (мерная / режется в длину). */
   counted: SlotNorm;
   auxMode: 'own' | 'bought' | null;
@@ -583,8 +613,10 @@ function SlotRow({
   seams: common_TechCardSeam[];
   material?: common_Material;
   onOpenStrip: (lineKey: string) => void;
+  onOpenTopstitch: (lineKey: string) => void;
 }) {
   const { getValues, setValue } = useFormContext<TechCardFormData>();
+  const teardownBinding = useBindingStripTeardown();
   const line = lines[index];
   const cutStrip = useCutStrip({
     line,
@@ -650,6 +682,9 @@ function SlotRow({
    * читаем, и сказано почему; не привязана — поля ЕЁ, и пишет их тот же орган, что там же.
    */
   const linked = wireInt(line.materialId) > 0;
+  // Полосы и линии отстрочки держат единицу и назначение строки: смена превращала карту в
+  // несохраняемую. Сняли полосы и линии — ячейки снова живые (всё из живой формы).
+  const unitLocked = linked || hold.held;
   /**
    * ЧИТАЕМАЯ ПРОЕКЦИЯ СНИМКА. Сырой JSON человеку нечитаем, а показать его сырым — ровно тот
    * дефект, ради которого `formatCompositionCell` и написана (она же стоит на бумаге). Пусто в
@@ -677,7 +712,7 @@ function SlotRow({
 
   const blockers = blockersOf(line);
   const blocked = blockers.length > 0;
-  const ownNormEligible = auxMode === 'own' && measured(section) && !cutStrip.checked;
+  const ownNormEligible = auxMode === 'own' && measured(section) && !cutStrip.checked && !topstitch;
   const ownNorm = (line.consumptionPerUnit ?? '').trim();
 
   /* ПРАВКА ЯЧЕЙКИ = ПРОСМОТР (D-07). Строка спецификации — вещь, а не текст: её живость меряется
@@ -778,7 +813,7 @@ function SlotRow({
         title={axisTitle}
       >
         {rollGoods &&
-          (readOnly ? (
+          (readOnly || hold.held ? (
             <Text
               size='micro'
               variant='label'
@@ -799,6 +834,14 @@ function SlotRow({
                 label='purpose'
                 // One writer with the BOM tab: the scope's only line takes its sheets along.
                 onValueChange={(value: string | undefined) => {
+                  if (
+                    bomLineHold(
+                      getValues(`bomItems.${index}.lineKey`) as string | undefined,
+                      getValues('cutStrips'),
+                      getValues('operations') as TopstitchOperation[] | undefined,
+                    ).held
+                  )
+                    return;
                   const out = changeLinePurpose(getValues, setValue, index, value ?? UNSET_PURPOSE);
                   if (out.kind !== 'done') {
                     useSnackBarStore
@@ -931,9 +974,9 @@ function SlotRow({
               />
             </div>
             <div className='w-[52px] shrink-0 border-l border-hairline' data-b16-unit={index}>
-              {linked ? (
-                /* ЕДИНИЦА ПРИВЯЗАННОЙ СТРОКИ — СНИМОК КАТАЛОГА, ровно как её состав слева:
-                   `materialLineFields` кладёт сюда `material.unit` при привязке, и вкладка BOM
+              {unitLocked ? (
+                /* ЕДИНИЦА ПРИВЯЗАННОЙ СТРОКИ — СНИМОК СЛОТА, ровно как её состав слева:
+                   `materialLineFields` кладёт сюда единицу строки (для THREAD — `m`) при привязке, и вкладка BOM
                    своего писателя на этой ветке тоже не рисует. Причина названа один раз на
                    строку — в ячейке состава; вторая копия той же фразы была бы прозой, которую
                    B-17 снял. */
@@ -960,7 +1003,13 @@ function SlotRow({
       </td>
       {auxMode !== 'bought' && (
         <td className='align-top text-right' data-b16-norm={index}>
-          {counted.kind === 'ops' ? (
+          {topstitch ? (
+            norm || (
+              <Text size='micro' variant='label'>
+                no pattern
+              </Text>
+            )
+          ) : counted.kind === 'ops' ? (
             /* ЧИСЛО СТАВЯТ ШАГИ — только чтение; в слот оно не пишется, сервер выводит его сам. */
             <span className='flex items-baseline justify-end gap-1.5 whitespace-nowrap'>
               <Text component='span' className='font-bold tabular-nums'>
@@ -990,7 +1039,11 @@ function SlotRow({
             )
           ) : auxMode === 'own' ? (
             cutStrip.checked ? (
-              norm || <EmptyCell />
+              norm || (
+                <Text size='micro' variant='label'>
+                  no pattern
+                </Text>
+              )
             ) : ownNormEligible ? (
               readOnly ? (
                 ownNorm ? (
@@ -1018,13 +1071,20 @@ function SlotRow({
               <EmptyCell />
             )
           ) : (
-            norm || <EmptyCell />
+            norm ||
+            (topstitch || cutStrip.checked ? (
+              <Text size='micro' variant='label'>
+                no pattern
+              </Text>
+            ) : (
+              <EmptyCell />
+            ))
           )}
         </td>
       )}
       {auxMode !== 'bought' && (
         <td className='hidden align-top text-right sm:table-cell' data-b16-spare={index}>
-          {counted.kind === 'none' ? (
+          {topstitch || counted.kind === 'none' ? (
             <EmptyCell />
           ) : readOnly ? (
             countText(line.spareQty) || <EmptyCell />
@@ -1041,20 +1101,35 @@ function SlotRow({
         </td>
       )}
       <td data-align='left' className='hidden align-top sm:table-cell'>
-        {cutStrip.eligible ? (
+        {topstitch ? (
+          <div className='flex items-center gap-2'>
+            <Pill tone='ink'>from lines</Pill>
+            <Button
+              variant='underline'
+              size='xs'
+              onClick={() => onOpenTopstitch(line.lineKey?.trim() ?? '')}
+            >
+              lines
+            </Button>
+          </div>
+        ) : cutStrip.eligible ? (
           <div className='flex items-center gap-2'>
             <CheckboxField
               name='cutStrips'
               label='cut to length'
               checked={cutStrip.checked}
               onCheckedChange={(checked: boolean) => {
-                if (checked && auxMode === 'own') {
-                  setValue(`bomItems.${index}.consumptionPerUnit`, '' as never, {
-                    shouldDirty: true,
-                  });
-                }
-                const strip = cutStrip.toggle(checked);
-                if (checked && strip?.lineKey) onOpenStrip(strip.lineKey);
+                void (async () => {
+                  const key = line.lineKey?.trim() ?? '';
+                  if (!checked && key && !(await teardownBinding({ bomLineKeys: [key] }))) return;
+                  if (checked && auxMode === 'own') {
+                    setValue(`bomItems.${index}.consumptionPerUnit`, '' as never, {
+                      shouldDirty: true,
+                    });
+                  }
+                  const strip = cutStrip.toggle(checked);
+                  if (checked && strip?.lineKey) onOpenStrip(strip.lineKey);
+                })();
               }}
               readOnly={readOnly}
             />

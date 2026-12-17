@@ -20,7 +20,13 @@ import {
   UndoRow,
 } from 'ui';
 
-import { pickLabelMaterial, removeLabelWithLine, takeLabelMaterialOff } from './label-bom';
+import {
+  type LabelRemoval,
+  pickLabelMaterial,
+  removeLabelUndoable,
+  takeLabelMaterialOff,
+  undoLabelRemoval,
+} from './label-bom';
 import { labelKindOfMaterial } from './label-material-kind';
 import { upsertGarmentLabel } from './form-writers';
 import { type FormGarmentLabel, type FormPackagingItem } from './labels-schema';
@@ -237,9 +243,7 @@ const displayLabelName = (row: FormGarmentLabel): string => {
 
 type RemovedLabel = {
   name: string;
-  labels: FormGarmentLabel[];
-  bomItems: NonNullable<TechCardFormData['bomItems']>;
-  operations: NonNullable<TechCardFormData['operations']>;
+  removal: LabelRemoval;
 };
 
 /** LABELS: stock-aware rows, expanded in place. */
@@ -255,6 +259,9 @@ export function LabelsBlock({
   const bomItems = (useWatch({ control, name: 'bomItems' }) ?? []) as NonNullable<
     TechCardFormData['bomItems']
   >;
+  const operations = (useWatch({ control, name: 'operations' }) ?? []) as NonNullable<
+    TechCardFormData['operations']
+  >;
   const rows = useMemo(() => all.filter((row) => !isCompositionLabel(row.key)), [all]);
   const composition = all.find((row) => isCompositionLabel(row.key));
   const compositionLine = composition ? labelBomLine(composition, bomItems) : undefined;
@@ -269,9 +276,9 @@ export function LabelsBlock({
   const keys = rows.map((row) => row.key ?? '');
   const targetRow = all.find((row) => row.key === materialTarget);
   const selectedLine = targetRow ? labelBomLine(targetRow, bomItems) : undefined;
-  const warnings = rows
+  const warnings = all
     .map((row, index) => {
-      const issue = labelIssue(row, bomItems);
+      const issue = labelIssue(row, bomItems, false, operations);
       if (!issue) return null;
       const key = row.key?.trim() || `label ${index + 1}`;
       return {
@@ -319,7 +326,7 @@ export function LabelsBlock({
                         ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                     }
                   >
-                    open
+                    artwork
                   </Button>
                 ),
               }}
@@ -345,15 +352,8 @@ export function LabelsBlock({
                 onRemove={() => {
                   setRemoved({
                     name: displayLabelName(row),
-                    labels: ((getValues('garmentLabels') ?? []) as FormGarmentLabel[]).slice(),
-                    bomItems: (
-                      (getValues('bomItems') ?? []) as NonNullable<TechCardFormData['bomItems']>
-                    ).slice(),
-                    operations: (
-                      (getValues('operations') ?? []) as NonNullable<TechCardFormData['operations']>
-                    ).slice(),
+                    removal: removeLabelUndoable(getValues, setValue, key),
                   });
-                  removeLabelWithLine(getValues, setValue, key);
                   setExpanded(null);
                 }}
                 last={index === rows.length - 1}
@@ -374,9 +374,7 @@ export function LabelsBlock({
           <UndoRow
             name={removed.name}
             onUndo={() => {
-              setValue('garmentLabels', removed.labels as never, { shouldDirty: true });
-              setValue('bomItems', removed.bomItems as never, { shouldDirty: true });
-              setValue('operations', removed.operations as never, { shouldDirty: true });
+              undoLabelRemoval(getValues, setValue, removed.removal);
               setRemoved(null);
             }}
             onCommit={() => setRemoved(null)}

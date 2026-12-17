@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Edge, PieceGeom, Pt2 } from 'lib/assembly-skeleton/types';
+import { SKELETON, type Edge, type PieceGeom, type Pt2 } from 'lib/assembly-skeleton/types';
+import { findCorners, resample } from 'lib/assembly-skeleton/geometry/segment';
 import type { EdgeAnchor, StoredSeam } from 'lib/seams';
 
 import { CARD77_OPS, CARD77_PIECE_KEYS, card77Geoms, card77Step } from './card77.fixture';
@@ -24,6 +25,7 @@ import {
 } from './card6.fixture';
 import {
   deltaMm,
+  closedInner,
   dropKeys,
   easeOf,
   fullyUsedEdges,
@@ -31,6 +33,8 @@ import {
   inputGroups,
   inputUnitsWithOuterEdges,
   innerAnchor,
+  innerSlice,
+  innerSlices,
   isJoinStep,
   longestEdge,
   proposalLabel,
@@ -211,6 +215,15 @@ describe('step seam eligibility', () => {
   it('keeps a single real piece hidden', () => {
     expect(isJoinStep([{ inputKeys: ['FP'] }], 0, pieces)).toBe(false);
     expect(hasMultipleStepPieces([{ inputKeys: ['FP'] }], 0, pieces)).toBe(false);
+  });
+
+  it('opens the picker on a dart step of one piece only', () => {
+    expect(isJoinStep([{ inputKeys: ['FP'], work: 'dart' }], 0, pieces)).toBe(true);
+    expect(isJoinStep([{ inputKeys: ['FP'], work: 'join_lockstitch' }], 0, pieces)).toBe(false);
+    expect(isJoinStep([{ inputKeys: ['FP'], work: 'press_flat' }], 0, pieces)).toBe(false);
+    expect(
+      isJoinStep([{ inputKeys: ['FP'], work: 'dart', operationType: 'press' }], 0, pieces),
+    ).toBe(false);
   });
 
   it('does not count materials, photos, duplicates, or unresolved keys as pieces', () => {
@@ -1218,6 +1231,136 @@ describe('join steps by type and work', () => {
 
 describe('surface seam rows', () => {
   const host = rect('SLV', 200, 400);
+  const closed: Pt2[] = [
+    [20, -50],
+    [160, -50],
+    [160, -60],
+    [20, -60],
+    [20, -50],
+  ];
+
+  it('finds closed-contour corners and slices a wrap from vertex 0', () => {
+    const contour = closedInner(closed)!;
+    expect(contour.lenMm).toBe(300);
+    expect(contour.cornersMm).toHaveLength(4);
+    expect(innerSlice(closed, [290, 10])).toEqual([
+      [20, -60],
+      [20, -50],
+      [30, -50],
+    ]);
+    expect(
+      innerSlices(closed, [
+        [0, 10],
+        [290, 300],
+      ]),
+    ).toEqual([
+      [
+        [20, -60],
+        [20, -50],
+        [30, -50],
+      ],
+    ]);
+  });
+
+  it('keeps a 140 × 10 mm interlining rectangle split into four sides', () => {
+    const contour = closedInner(closed);
+
+    expect(contour).not.toBeNull();
+    expect(contour?.cornersMm).toHaveLength(4);
+    expect(contour?.cornersMm).toEqual(expect.arrayContaining([0, 140, 150, 290]));
+  });
+
+  it('keeps coarse circles and ovals whole because their source polygon supplies the turns', () => {
+    const oval = (vertices: number, rx: number, ry: number): Pt2[] => {
+      const points = Array.from({ length: vertices }, (_, index): Pt2 => {
+        const angle = (index / vertices) * Math.PI * 2;
+        return [100 + rx * Math.cos(angle), 100 + ry * Math.sin(angle)];
+      });
+      return [...points, points[0]];
+    };
+    const coarse = oval(6, 80, 80);
+
+    expect(findCorners(resample(coarse, SKELETON.resampleMm)).length).toBeGreaterThan(0);
+    for (const contour of [coarse, oval(8, 200, 80), oval(12, 16, 8), oval(16, 70, 30)])
+      expect(closedInner(contour)).toBeNull();
+  });
+
+  it('keeps the sides of a rectangle with chamfered corners: convex and sparse, but not an oval', () => {
+    const chamfered: Pt2[] = [
+      [3, 0],
+      [137, 0],
+      [140, 3],
+      [140, 7],
+      [137, 10],
+      [3, 10],
+      [0, 7],
+      [0, 3],
+      [3, 0],
+    ];
+
+    expect(closedInner(chamfered)).not.toBeNull();
+  });
+
+  it('keeps a tiny polygon whole when its longest side is below the existing side minimum', () => {
+    const tiny: Pt2[] = [
+      [0, 0],
+      [12, 0],
+      [12, 4],
+      [0, 4],
+      [0, 0],
+    ];
+
+    expect(closedInner(tiny)).toBeNull();
+    expect(
+      innerSlices(tiny, [
+        [0, 4],
+        [28, 32],
+      ]),
+    ).toEqual([
+      [
+        [0, 4],
+        [0, 0],
+        [4, 0],
+      ],
+    ]);
+  });
+
+  it('merges every touching wrap part and keeps disjoint stretches separate', () => {
+    expect(
+      innerSlices(closed, [
+        [250, 300],
+        [0, 20],
+        [20, 60],
+        [140, 150],
+      ]),
+    ).toEqual([
+      [
+        [60, -60],
+        [20, -60],
+        [20, -50],
+        [80, -50],
+      ],
+      [
+        [160, -50],
+        [160, -60],
+      ],
+    ]);
+  });
+
+  it('does not segment a closed contour without corners', () => {
+    const circle: Pt2[] = Array.from({ length: 72 }, (_, index) => {
+      const angle = (index / 72) * Math.PI * 2;
+      return [100 + 20 * Math.cos(angle), 100 + 20 * Math.sin(angle)];
+    });
+    circle.push(circle[0]);
+
+    expect(closedInner(circle)).toBeNull();
+  });
+
+  it('does not segment an open inner line', () => {
+    expect(closedInner(closed.slice(0, -1))).toBeNull();
+  });
+
   it('anchors the inner line by edge hint i<k>, inside the host frame', () => {
     const a = innerAnchor(
       host,
@@ -1238,6 +1381,36 @@ describe('surface seam rows', () => {
       expect(v).toBeLessThanOrEqual(1);
     }
     expect(innerAnchor(host, 0, [[1, 1]], 0)).toBeNull();
+  });
+  it('writes range shares while a whole contour stays byte-for-byte legacy', () => {
+    const legacy = innerAnchor(host, 0, closed, 0)!;
+    const explicitWhole = innerAnchor(host, 0, closed, 0, undefined, [0, 300])!;
+    const side = innerAnchor(host, 0, closed, 0, undefined, [140, 150])!;
+
+    expect(JSON.stringify(explicitWhole)).toBe(JSON.stringify(legacy));
+    expect(legacy.range).toEqual([0, 1]);
+    expect(side.range).toEqual([0.4667, 0.5]);
+    expect(side.samples).toEqual(legacy.samples);
+    expect(side.lenMm).toBe(legacy.lenMm);
+    expect(side.contourSig).toBe(legacy.contourSig);
+  });
+
+  it('drops sub-millimetre inner ranges before rounding their shares', () => {
+    expect(innerAnchor(host, 0, closed, 0, undefined, [150, 150.001])).toBeNull();
+    expect(innerAnchor(host, 0, closed, 0, undefined, [299.99, 300])).toBeNull();
+  });
+
+  it('drops a range whose rounded shares meet on a contour longer than a metre', () => {
+    const long: Pt2[] = [
+      [0, 0],
+      [1400, 0],
+      [1400, 100],
+      [0, 100],
+      [0, 0],
+    ];
+    expect(innerAnchor(host, 0, long, 0, undefined, [0, 0.15])).toBeNull();
+    expect(innerAnchor(host, 0, long, 0, undefined, [1499.91, 1500.02])).toBeNull();
+    expect(innerAnchor(host, 0, long, 0, undefined, [0, 3])?.range).toEqual([0, 0.001]);
   });
   it('writes one confirmed manual surface row with the placement on both sides', () => {
     const part = rect('FLP', 120, 60);

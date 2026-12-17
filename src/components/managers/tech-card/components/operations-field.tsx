@@ -1,5 +1,8 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ATTACH_LABEL_WORK, labelAttachmentFact, linkedLabels } from './label-attach-stitch';
 import { adminService } from 'api/api';
+import type { ChangeTechCardSeamsRequest } from 'api/proto-http/admin';
+import { runSeamChange } from './assembly-seams/seam-change';
 import { MaterialThumb } from 'components/managers/materials/components/material-thumb';
 import {
   common_TechCardButtonholeOrientation,
@@ -7,6 +10,7 @@ import {
   common_TechCardMachineType,
   common_TechCardOperationType,
   type common_Material,
+  type common_TechCardOperation,
 } from 'api/proto-http/admin';
 import { withSeamHints } from 'lib/seam-hints';
 import { notify } from 'lib/stores/store';
@@ -59,11 +63,13 @@ import {
   InputField,
   SelectField,
   Tile,
+  Tiles,
   TILE_PRESS,
   TILE_QUIET,
 } from 'ui';
 import { AiTextareaField } from 'components/managers/tech-card/ai-enhance/ai-textarea-field';
-import { LabelIcon } from './design/hardware-icons';
+import { withOwedLabelRefs } from './label-bom';
+import { LabelShapeIcon } from './label-shape-icon';
 import { decimalToInput, parseDecimalNumber, sanitizeDecimal } from 'utils/decimal';
 import { revealField } from 'utils/field-errors';
 import { isDxfUrl } from 'utils/pattern';
@@ -128,6 +134,7 @@ import {
   OPERATION_KIND_BY_ID,
   kindLabelOf,
   kindOf,
+  isTopstitchStep,
   operationHowKind,
   type OperationKind,
 } from './operation-kinds';
@@ -151,7 +158,7 @@ import {
 } from './operation-work';
 import { useOperationWorkCatalog } from './useOperationWorkCatalog';
 import { autoFuseRefusal, operationStepNumber, serverKeepsFusingStep } from './fusing-override';
-import { operationMoveMembership } from './operation-move';
+import { operationMoveMembership, planMove, sweepOperationOrder } from './operation-move';
 import { AdoptMachineIntoProfile, AdoptPressIntoProfile } from './equipment-park';
 import {
   isMachineStepType,
@@ -178,7 +185,8 @@ import {
 } from './equipment-options';
 import { kindLabel, preferredBomKinds } from './bom-kind';
 import type { FormGarmentLabel } from './labels-schema';
-import { ensureLabelLineKey, labelPictogram, labelSizeText } from './sewn-label-row';
+import { labelShownSizeText } from './garment-label-pieces';
+import { ensureLabelLineKey, labelSizeText } from './sewn-label-row';
 import { COMPOSITION_LABEL_KEY, isCompositionLabel, labelBomLine } from './sewn-label-model';
 import { useLabelStock } from './use-label-stock';
 import { wireInt as wireIntOf } from './wire-int';
@@ -230,8 +238,7 @@ import {
 } from './assembly-create-dialog';
 import { suggestUnitCode } from './assembly-suggest';
 import { type UnitRenameNotice } from './assembly-rename';
-import { qtyStepFromFormOperation, stepQtyOfLine } from './button-qty';
-import { MEASURED_SECTIONS } from './use-colourway-auto';
+import { isCountedLine, qtyStepFromFormOperation, stepQtyOfLine } from './button-qty';
 import { OperationButtonAttachChecks, OperationMaterialStepQty } from './operation-quantity-marks';
 import { targetAddPrefill } from './assembly-node-views';
 import {
@@ -244,6 +251,8 @@ import {
   dropRedoTop,
   dropUndoTop,
   emptyHistory,
+  finishUndo,
+  issueStepWrite,
   insertLabel,
   issuesToRelink,
   moveLabel,
@@ -269,12 +278,35 @@ import {
   removeLabel,
   removeRestoreIndex,
   removeUndoRefusal,
+  runStepMutation,
+  runStepWrite,
+  STILL_SAVING,
+  waitForIdle,
 } from './last-mutation';
 import { followOpenStep, useActiveStepStore } from './assembly-map/active-step';
 import { AssemblyFullscreen, FROZEN_REFUSAL, restoreScreenFocus } from './assembly-fullscreen';
 import { SeamWalk } from './seam-walk';
 import { StepTimeField } from './step-time-field';
 import { DEFAULT_SEAM_TOLERANCE_MM } from './step-seams/seam-length';
+import {
+  heldSeamKeys,
+  restorableSeamKeys,
+  seamWritesInFlight,
+} from './step-seams/step-removal-seams';
+import {
+  linkKeys,
+  linkedStepRows,
+  mergeStepRemovalRows,
+  runStepRemovalChange,
+  quietCleanupChange,
+  readCardForStepUndo,
+  runStepRemovalCleanup,
+  cleanupCall,
+  runStepRemovalRedoChange,
+  runStepRemovalUndoChange,
+  savedRemovalStillPresent,
+  type StepRemovalSnapshot,
+} from './step-removal-change';
 import { AssemblySchematic } from './assembly-schematic';
 import { SequenceRail } from './sequence-rail';
 import {
@@ -292,10 +324,29 @@ import { OperationMediaStrip } from './operation-media-strip';
 import { type SchematicMode, useSchematicPrefs } from './use-schematic-prefs';
 import { stripKeysOf, stripKeysOfCard } from './cut-strips/strip-pieces';
 import { StripTileFace } from './cut-strips/strip-tile';
+import { cutStripNorm } from './cut-strips/norm';
+import { stepBindingNorm } from './cut-strips/step-norm';
+import type { CutStrip } from './cut-strip-editor/use-cut-strip';
+import {
+  bindingBomLines,
+  bindingLineSub,
+  bindingStripsOfStep,
+  freshBindingStrip,
+  isBindingLine,
+  isBindingOperation,
+  teardownBindingStrips,
+} from './binding-step';
+import { useBindingStripTeardown } from './use-binding-strip-teardown';
+import { useTopstitchLineTeardown } from './use-topstitch-line-teardown';
+import { stepKindFlip } from './step-kind-flip';
+import { useStepSeamUnlink } from './use-step-seam-unlink';
+import { isTopstitchThreadLine, type TopstitchLine } from './topstitch-lines';
 import { PieceAddChip, PieceRef, useFormAssemblyPieces, useFormPieces } from './piece-picker';
 import { PieceSilhouette, PieceTile, SILHOUETTE_INK } from './piece-silhouette';
 import { TechCardFormData } from './schema';
 import { posesOf, rowsOf, useSeamsStore } from './assembly-seams/seams-store';
+import type { SeamWrites } from './assembly-seams/use-seam-decisions';
+import { foldRowsOf, useFoldsStore } from './assembly-folds/folds-store';
 import { useStepSeams } from './step-seams/step-seams-context';
 import { UnitPictureTile } from './step-seams/unit-picture-tile';
 import {
@@ -332,10 +383,37 @@ import {
 import { opPieceRefs } from 'lib/dxf-reconcile/defaults';
 import { useTechCardAutosave } from './design/autosave-contract';
 import { useWorkshopSettings } from 'components/managers/workshop/useWorkshopSettings';
-import { useTechCard } from 'components/managers/tech-cards/components/useTechCardQuery';
+import {
+  techCardKeys,
+  useTechCard,
+} from 'components/managers/tech-cards/components/useTechCardQuery';
+import {
+  clearStepLinksOwed,
+  clearStepRemovalOwed,
+  hasStepRemovalOwed,
+  markStepRemovalOwed,
+  owedStepRemovals,
+  type OwedStepRemoval,
+} from './card-owed';
 
 /** Стабильная пустая карта: `new Map()` в пропе рождал бы новую ссылку на каждый рендер. */
 const EMPTY_MEDIA_URLS: Map<number, string> = new Map();
+
+const SEAM_WRITE_SETTLE_TIMEOUT_MS = 20_000;
+/** Pauses before a failed step-removal cleanup runs again on its own (U1 #5). */
+const REMOVAL_RETRY_MS = [5_000, 15_000, 45_000, 120_000];
+
+/** A destructive removal waits for earlier seam writes, then continues even if one never returns. */
+function waitForSeamWritesToSettle(): Promise<boolean> {
+  return waitForIdle({
+    busy: () => seamWritesInFlight(useSeamsStore.getState()),
+    subscribe: (notify) => useSeamsStore.subscribe(notify),
+    timeoutMs: SEAM_WRITE_SETTLE_TIMEOUT_MS,
+  });
+}
+
+const STEP_WRITE_SOURCE = Symbol('step-write-source');
+type TransactionGatedSeamWrites = SeamWrites & { [STEP_WRITE_SOURCE]: SeamWrites };
 // The WITH row: every tile shares one 72 px footprint, the silhouette fills it.
 const WITH_BOX = { w: 72, h: 72 };
 const WITH_CLOSE = cn(
@@ -914,6 +992,14 @@ export const emptyOperation = {
 };
 
 type OperationFormValue = NonNullable<TechCardFormData['operations']>[number];
+type PendingMoveChoice = {
+  from: number;
+  to: number;
+  standalone: boolean;
+  stepKey: string;
+  options: string[];
+  selected: string;
+};
 // One row of the card's equipment park, as the form holds it (decimals as strings). The step editor
 // reads the park to resolve what a blank field would inherit; CARD DEFAULTS owns editing it.
 type EquipmentDefaultsForm = NonNullable<TechCardFormData['construction']['equipmentDefaults']>;
@@ -923,7 +1009,7 @@ type PressProfileRow = NonNullable<EquipmentDefaultsForm['presses']>[number];
 /** A step row exactly as the field array holds it. */
 export type OperationRow = typeof emptyOperation;
 
-function newOperationRow(overrides: Partial<OperationRow> = {}): OperationRow {
+export function newOperationRow(overrides: Partial<OperationRow> = {}): OperationRow {
   return { ...emptyOperation, historyKey: ulid(), ...overrides };
 }
 
@@ -969,7 +1055,12 @@ export function rowFromCreate(r: CreateResult): OperationRow {
  * to ADD; a person's links are never touched.
  */
 export function autoStepMaterialKeys(
-  row: { operationType?: string; labelAttachStitch?: string; bomLineKeys?: readonly string[] },
+  row: {
+    operationType?: string;
+    work?: string;
+    labelAttachStitch?: string;
+    bomLineKeys?: readonly string[];
+  },
   bomLines: ReadonlyArray<{ lineKey?: string; section?: string }>,
 ): string[] {
   const linked = new Set((row.bomLineKeys ?? []).map((k) => k.trim()).filter(Boolean));
@@ -982,9 +1073,8 @@ export function autoStepMaterialKeys(
   };
   if (row.operationType === 'TECH_CARD_OPERATION_TYPE_FUSING')
     take('TECH_CARD_BOM_SECTION_INTERLINING');
-  if (row.labelAttachStitch && row.labelAttachStitch !== NONE_LABEL_ATTACH) {
-    take('TECH_CARD_BOM_SECTION_LABEL');
-  }
+  // J1: the label step is known by its work; its stitch now follows the label it links.
+  if ((row.work ?? '').trim() === ATTACH_LABEL_WORK) take('TECH_CARD_BOM_SECTION_LABEL');
   return out;
 }
 
@@ -1101,6 +1191,29 @@ export function rowFromStep(step: SkeletonStep, ctx: SkeletonRowContext): Operat
 }
 
 /**
+ * The Press step a fold picked on a piece tile closes on, when the piece has no own step for it:
+ * that piece alone, an iron, pressed flat, draft until someone reviews it. Pure; the caller places it.
+ */
+export function rowForFold(
+  pieceKey: string,
+  foldKeys: readonly string[],
+): OperationRow & { foldKeys: string[] } {
+  return {
+    ...rowFromCreate({
+      inputKeys: [pieceKey.trim()],
+      outputUnitKey: '',
+      outputUnitName: '',
+      operationType: 'TECH_CARD_OPERATION_TYPE_PRESS',
+      zone: 'TECH_CARD_GARMENT_ZONE_OTHER',
+      pressEquipment: 'TECH_CARD_PRESS_EQUIPMENT_IRON',
+      kindWrites: { pressAction: 'TECH_CARD_PRESS_ACTION_PRESS_FLAT' },
+    }),
+    foldKeys: [...foldKeys],
+    draft: true,
+  };
+}
+
+/**
  * The print a draft row is judged by: the WHOLE persisted step (`operationRowPrint`), less `draft`
  * itself and the server-stamped `operationNumber` — a save re-stamps it, and a save is not a touch.
  * Any edit of any field (allowance, topstitch, a kind block, BOM links, photos) takes the mark off.
@@ -1163,6 +1276,10 @@ type BomLine = {
   section?: string;
   materialId?: number;
   kind?: string;
+  unit?: string;
+  purpose?: string;
+  fabricWidth?: string;
+  spec?: string;
 };
 
 // What each colourway actually takes for a slot. The operation links the SLOT («основная молния»);
@@ -1179,6 +1296,8 @@ export type ColorwayArticles = {
   }[];
   materialNameById: Map<number, string>;
   materialById: Map<number, common_Material>;
+  /** Purpose-binding roll goods already owned by cut pieces or a marker norm. */
+  bindingBlockedLineKeys: ReadonlySet<string>;
 };
 
 // Из чего кроится каждая деталь — по колорвеям, в порядке карточки.
@@ -1397,6 +1516,16 @@ function OperationsHeaderWarnings({
       text: `${operationStepNumber(index)} · ${status}`,
       error: true,
       action: { label: 'open step', onClick: () => onStepProblem(index) },
+    });
+  });
+  operations.forEach((operation, index) => {
+    (operation.topstitchLines ?? []).forEach((line) => {
+      if (!line.stale) return;
+      items.push({
+        text: `${operationStepNumber(index)} · stale line`,
+        error: true,
+        action: { label: 'open step', onClick: () => onStepProblem(index) },
+      });
     });
   });
   missingSeamSteps.forEach((index) => {
@@ -2484,7 +2613,16 @@ function useStepInference(
 }
 
 // ── the step editor ──────────────────────────────────────────────────────────────────────────
-function OperationLabelPicker({ index, frozen }: { index: number; frozen: boolean }) {
+function OperationLabelPicker({
+  index,
+  frozen,
+  attachment,
+}: {
+  index: number;
+  frozen: boolean;
+  /** An «attach label» step: each linked label's attachment is shown as the step's fact (J1). */
+  attachment?: boolean;
+}) {
   const { control, getValues, setValue } = useFormContext<TechCardFormData>();
   const labels = (useWatch({ control, name: 'garmentLabels' }) ?? []) as FormGarmentLabel[];
   const operations = useWatch({ control, name: 'operations' }) ?? [];
@@ -2528,7 +2666,7 @@ function OperationLabelPicker({ index, frozen }: { index: number; frozen: boolea
             const kind = label.kind?.trim() || label.key?.trim() || '';
             const name =
               label.key?.trim() || garmentLabelName(garmentLabelKindNames, kind) || 'label';
-            const size = labelSizeText(label);
+            const size = labelShownSizeText(label) || labelSizeText(label);
             const material = materialById.get(wireIntOf(labelBomLine(label, bomItems)?.materialId));
             return (
               <Tile
@@ -2546,7 +2684,7 @@ function OperationLabelPicker({ index, frozen }: { index: number; frozen: boolea
                     />
                   ) : (
                     <span className='flex h-16 items-center justify-center border-b border-hairline bg-pageBg'>
-                      <LabelIcon kind={labelPictogram(kind)} size={40} />
+                      <LabelShapeIcon label={label} size={48} />
                     </span>
                   )
                 }
@@ -2575,6 +2713,271 @@ function OperationLabelPicker({ index, frozen }: { index: number; frozen: boolea
           add labels
         </Button>
       )}
+      {attachment && (
+        <LabelAttachmentFacts
+          labels={linkedLabels(selected, labels)}
+          stored={operations[index]?.labelAttachStitch}
+        />
+      )}
+    </>
+  );
+}
+
+/** «brand · sewn 2 sides · left + right» per linked label; with none, the step's own stored stitch. */
+function LabelAttachmentFacts({ labels, stored }: { labels: FormGarmentLabel[]; stored?: string }) {
+  if (!labels.length) {
+    const text = labelAttachStitchLabel(stored);
+    return text ? (
+      <Text size='small' variant='label' component='p'>
+        {text}
+      </Text>
+    ) : null;
+  }
+  return (
+    <div className='flex flex-col gap-1'>
+      {labels.map((label) => {
+        const name =
+          label.key?.trim() ||
+          garmentLabelName(garmentLabelKindNames, label.kind?.trim() || '') ||
+          'label';
+        const fact = labelAttachmentFact(label);
+        const word = fact.words;
+        const notSewn = fact.notSewn;
+        return (
+          <Text
+            key={label.lineKey || label.key}
+            size='small'
+            variant={!word ? 'error' : notSewn ? 'label' : 'default'}
+            component='p'
+          >
+            {name} · {word || 'no attachment'}
+          </Text>
+        );
+      })}
+    </div>
+  );
+}
+
+function OperationBindingPicker({
+  index,
+  lines,
+  frozen,
+  isEditorFrozen,
+  articles,
+}: {
+  index: number;
+  lines: BomLine[];
+  frozen: boolean;
+  isEditorFrozen: () => boolean;
+  articles?: ColorwayArticles;
+}) {
+  const { control, getValues, setValue } = useFormContext<TechCardFormData>();
+  const operation = useWatch({ control, name: `operations.${index}` });
+  const strips = (useWatch({ control, name: 'cutStrips' }) ?? []) as CutStrip[];
+  const pieces = useWatch({ control, name: 'pieces' }) ?? [];
+  const sizeIds = (useWatch({ control, name: 'sizeIds' }) ?? []) as number[];
+  const baseSizeId = Number(useWatch({ control, name: 'baseSampleSizeId' }) ?? 0);
+  const teardownBinding = useBindingStripTeardown();
+  const blockedPurposeLineKeys = useMemo(() => {
+    const keys = new Set(articles?.bindingBlockedLineKeys ?? []);
+    for (const piece of pieces) {
+      for (const material of piece.materials ?? []) {
+        const key = material.bomLineKey?.trim();
+        if (key) keys.add(key);
+      }
+    }
+    return keys;
+  }, [articles?.bindingBlockedLineKeys, pieces]);
+  const options = useMemo(
+    () => bindingBomLines(lines, blockedPurposeLineKeys),
+    [blockedPurposeLineKeys, lines],
+  );
+
+  const toggle = async (line: BomLine) => {
+    if (isEditorFrozen()) return;
+    const bomLineKey = line.lineKey?.trim() ?? '';
+    if (!bomLineKey) return;
+    const currentOperation = getValues(`operations.${index}`);
+    const currentStrips = (getValues('cutStrips') ?? []) as CutStrip[];
+    const own = bindingStripsOfStep(currentOperation, currentStrips, bomLineKey);
+
+    if (own.length) {
+      // The tile is this step's link to the line: unpicking it unlinks the line too.
+      if (!(await teardownBinding({ stepIndexes: [index], bomLineKeys: [bomLineKey] }))) return;
+      if (isEditorFrozen()) return;
+      setValue(
+        `operations.${index}.bomLineKeys`,
+        (currentOperation?.bomLineKeys ?? []).filter((key) => key !== bomLineKey),
+        { shouldDirty: true },
+      );
+      return;
+    }
+
+    const bomLineKeys = (currentOperation?.bomLineKeys ?? []) as string[];
+    const material = articles?.materialById.get(wireIntOf(line.materialId));
+    const strip = freshBindingStrip({ line, sizeIds, material });
+    const lineKey = strip.lineKey?.trim() ?? '';
+    if (!lineKey) return;
+    setValue('cutStrips', [...currentStrips, strip] as never, { shouldDirty: true });
+    setValue(
+      `operations.${index}.inputKeys`,
+      [...(currentOperation?.inputKeys ?? []).filter((key) => key !== lineKey), lineKey],
+      { shouldDirty: true },
+    );
+    setValue(
+      `operations.${index}.bomLineKeys`,
+      [...bomLineKeys.filter((key) => key !== bomLineKey), bomLineKey],
+      { shouldDirty: true },
+    );
+  };
+
+  if (!options.length) return null;
+  return (
+    <>
+      <GroupLabel>binding</GroupLabel>
+      <div className='flex flex-wrap gap-2'>
+        {options.map((line) => {
+          const key = line.lineKey?.trim() ?? '';
+          const own = bindingStripsOfStep(operation, strips, key);
+          const selected = own.length > 0;
+          const edges = own.filter((strip) => !!strip.seamKey?.trim()).length;
+          const material = articles?.materialById.get(wireIntOf(line.materialId));
+          const norm = stepBindingNorm({ operation, strips, line, baseSizeId, material });
+          const normText =
+            norm.kind === 'metres'
+              ? `${norm.m.toFixed(2)} m`
+              : norm.kind === 'no_width'
+                ? 'no width'
+                : 'no pattern';
+          const subText = selected
+            ? `${edges} ${edges === 1 ? 'edge' : 'edges'} · ${edges ? normText : '—'}`
+            : bindingLineSub(line);
+          const sub =
+            selected && edges > 0 && norm.kind === 'no_width' ? (
+              <span className='text-error'>{subText}</span>
+            ) : (
+              subText
+            );
+          return (
+            <Tile
+              key={key}
+              name={line.name?.trim() || 'binding'}
+              sub={sub}
+              selected={selected}
+              pressed={selected}
+              media={
+                material ? (
+                  <MaterialThumb
+                    material={material}
+                    size='lg'
+                    className='h-16 w-full border-b border-hairline'
+                  />
+                ) : (
+                  <span className='flex h-16 items-center justify-center overflow-hidden border-b border-hairline bg-pageBg'>
+                    <StripTileFace name='tape' qty={1} found={null} className='h-16 w-full' />
+                  </span>
+                )
+              }
+              className='w-32 p-0 [&>p]:mx-2'
+              onClick={frozen ? undefined : () => void toggle(line)}
+            />
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function OperationTopstitchThreadPicker({
+  index,
+  lines,
+  frozen,
+  articles,
+}: {
+  index: number;
+  lines: BomLine[];
+  frozen: boolean;
+  articles?: ColorwayArticles;
+}) {
+  const { control, getValues, setValue } = useFormContext<TechCardFormData>();
+  const operation = useWatch({ control, name: `operations.${index}` });
+  const ctx = useStepSeams();
+  const teardownTopstitch = useTopstitchLineTeardown();
+  const options = lines.filter(isTopstitchThreadLine);
+  if (!options.length) return null;
+
+  const toggle = (line: BomLine) => {
+    const key = line.lineKey?.trim() ?? '';
+    if (!key) return;
+    const current = getValues(`operations.${index}`);
+    const currentKeys = current?.bomLineKeys ?? [];
+    const eligibleKeys = new Set(
+      options.map((candidate) => candidate.lineKey?.trim()).filter(Boolean),
+    );
+    if (currentKeys.includes(key)) {
+      teardownTopstitch({ stepIndexes: [index], bomLineKeys: [key] });
+      setValue(
+        `operations.${index}.bomLineKeys`,
+        currentKeys.filter((candidate) => candidate !== key),
+        { shouldDirty: true },
+      );
+      return;
+    }
+    const replaced = currentKeys.filter(
+      (candidate) => candidate !== key && eligibleKeys.has(candidate),
+    );
+    if (replaced.length) {
+      teardownTopstitch({ stepIndexes: [index], bomLineKeys: replaced });
+    }
+    setValue(
+      `operations.${index}.bomLineKeys`,
+      [...currentKeys.filter((candidate) => !eligibleKeys.has(candidate)), key],
+      { shouldDirty: true },
+    );
+  };
+
+  return (
+    <>
+      <GroupLabel>thread</GroupLabel>
+      <div className='flex flex-wrap gap-2'>
+        {options.map((line) => {
+          const key = line.lineKey?.trim() ?? '';
+          const selected = (operation?.bomLineKeys ?? []).includes(key);
+          const count = ((operation?.topstitchLines ?? []) as TopstitchLine[]).filter(
+            (topstitchLine) => topstitchLine.bomLineKey === key,
+          ).length;
+          const norm = cutStripNorm(
+            ctx?.techCard?.cutStripNorms,
+            key,
+            ctx?.techCard?.techCard?.baseSampleSizeId,
+          );
+          const amount = parseDecimalNumber(norm);
+          const sub = selected
+            ? `${count} ${count === 1 ? 'line' : 'lines'} · ${!count ? '—' : Number.isFinite(amount) ? `${amount.toFixed(2)} m` : 'no pattern'}`
+            : 'thread · topstitch';
+          const material = articles?.materialById.get(wireIntOf(line.materialId));
+          return (
+            <Tile
+              key={key}
+              name={line.name?.trim() || 'topstitch'}
+              sub={sub}
+              selected={selected}
+              pressed={selected}
+              media={
+                material ? (
+                  <MaterialThumb
+                    material={material}
+                    size='lg'
+                    className='h-16 w-full border-b border-hairline'
+                  />
+                ) : undefined
+              }
+              className='w-32 p-0 [&>p]:mx-2'
+              onClick={frozen ? undefined : () => toggle(line)}
+            />
+          );
+        })}
+      </div>
     </>
   );
 }
@@ -2602,7 +3005,9 @@ function OperationEditor({
   onReplaceGhost,
   onRemoveGhost,
   mediaUrls,
+  serverOperations,
   onEdit,
+  isEditorFrozen,
   frozen = false,
   noteSuggested,
   revokeSuggestions,
@@ -2648,6 +3053,8 @@ function OperationEditor({
   /** Растворение — тот же мутатор, что зовут полотно и схема. */
   /** Адреса операционных снимков; форма возит только media_id. */
   mediaUrls?: Map<number, string>;
+  /** Saved read-only quantities; the form deliberately does not own or save them. */
+  serverOperations?: readonly common_TechCardOperation[];
   /**
    * Шаг ИЗМЕНЁН редактором. Сегодня зовут только писатели полосы снимков: их приёмная модалка и
    * холст выносок живут в порталах, и сброс записи отмены по `focusin` секции дока их не видит.
@@ -2655,11 +3062,20 @@ function OperationEditor({
    * разметкой не контракт: новый писатель, ушедший в портал, обязан позвать это же.
    */
   onEdit?: () => void;
+  /** Synchronous half of the effective frozen state, used after destructive awaits. */
+  isEditorFrozen: () => boolean;
   /** Карточка выпущена: снимки и выноски читаются, но не правятся. */
   frozen?: boolean;
 }) {
   const form = useFormContext<TechCardFormData>();
   const { control, getValues, setValue } = form;
+  const teardownBinding = useBindingStripTeardown();
+  const teardownTopstitch = useTopstitchLineTeardown();
+  const unlinkSeams = useStepSeamUnlink();
+  const cutStrips = (useWatch({ control, name: 'cutStrips' }) ?? []) as CutStrip[];
+  const cutLineKeys = new Set(
+    cutStrips.map((strip) => strip.bomLineKey?.trim() ?? '').filter(Boolean),
+  );
   const opNumber = (index + 1) * 10;
   const storedOperationNumber = (useWatch({
     control,
@@ -2673,6 +3089,11 @@ function OperationEditor({
   const [addingMaterial, setAddingMaterial] = useState(false);
   const [over, setOver] = useState(false);
   const [seamPicker, setSeamPicker] = useState<SeamPickerRequest | null>(null);
+  useEffect(() => {
+    if (!frozen) return;
+    setSeamPicker(null);
+    setAddingMaterial(false);
+  }, [frozen]);
 
   // The overrides fold. Open when the step already differs — a folded panel hiding a value the
   // operator set is worse than an open one showing nothing.
@@ -3345,10 +3766,15 @@ function OperationEditor({
     const row = stepFields.find((f) => f.field === field);
     if (!row) return;
     const p = `operations.${index}` as const;
+    const before = getValues(`${p}.${row.field}`);
     if (row.discipline === 'enum') setValue(`${p}.${row.field}`, row.none, { shouldDirty: true });
     else if (row.discipline === 'text') setValue(`${p}.${row.field}`, '', { shouldDirty: true });
     else if (row.discipline === 'int') setValue(`${p}.${row.field}`, 0, { shouldDirty: true });
     else setValue(`${p}.${row.field}`, undefined, { shouldDirty: true });
+    // A cleared kind field is a kind change like any select: owned strips and lines go with it.
+    if (isKindField(row.field)) {
+      void afterKindField(row.field, String(before ?? ''))(getValues(`${p}.${row.field}`));
+    }
   };
 
   // ЗДЕСЬ СТОЯЛИ ЧЕТЫРЕ ЭФФЕКТА ОЧИСТКИ, И ИХ БОЛЬШЕ НЕТ.
@@ -3484,6 +3910,8 @@ function OperationEditor({
   // thread an operation consumes IS the material chip, and the combo was a second answer that the
   // printed sheet then had to subtract from the first.
   const toggleBom = (key: string) => {
+    if (selectedBomKeys.includes(key))
+      teardownTopstitch({ stepIndexes: [index], bomLineKeys: [key] });
     const next = selectedBomKeys.includes(key)
       ? selectedBomKeys.filter((k) => k !== key)
       : [...selectedBomKeys, key];
@@ -3665,12 +4093,52 @@ function OperationEditor({
    * резолв, и пять пунктов не брались ВОВСЕ — то есть выбор человека стирался целиком ради поля,
    * которое человек не заполнял.
    */
-  const applyWork = (token: string) => {
+  /**
+   * E1: the plain selects that decide the step kind (operation, machine, topstitch mode, seam class)
+   * take the step's owned rows with them exactly like `applyWork`. The field is already written when
+   * this runs, so the value before the change comes from this render's watch. A refused seam delete
+   * puts the field back: a B1 step never leaves B1 with its strips still priced.
+   */
+  const afterKindField =
+    (field: KindField, before: string) => async (value: string | number | undefined) => {
+      if (isEditorFrozen()) return;
+      const next = getValues(`operations.${index}`);
+      const flip = stepKindFlip({ ...next, [field]: before }, { ...next, [field]: value ?? '' });
+      if (flip.binding) {
+        const tornDown = await teardownBinding({ stepIndexes: [index] });
+        if (isEditorFrozen()) return;
+        if (!tornDown) {
+          setValue(`operations.${index}.${field}`, before, { shouldDirty: true });
+          return;
+        }
+      }
+      if (flip.topstitch) teardownTopstitch({ stepIndexes: [index] });
+      if (flip.seams) {
+        const unlinked = await unlinkSeams(index);
+        if (isEditorFrozen()) return;
+        if (!unlinked) setValue(`operations.${index}.${field}`, before, { shouldDirty: true });
+      }
+    };
+
+  const applyWork = async (token: string) => {
+    if (isEditorFrozen()) return;
     const p = `operations.${index}` as const;
+    const currentOperation = getValues(p);
     // «СНЯТЬ ВИД» — ОДНА ЗАПИСЬ И БОЛЬШЕ НИЧЕГО. Ни глагол, ни машинка, ни одно свойство не
     // трогаются: человек сказал «эта работа названа неправильно», а не «этот шаг стал другим».
     // Строка немедленно возвращается на прежнюю деривацию — то самое двоекодье.
     if (!token) {
+      if (
+        isBindingOperation(currentOperation) &&
+        !isBindingOperation({ ...currentOperation, work: '' })
+      ) {
+        if (!(await teardownBinding({ stepIndexes: [index] }))) return;
+        if (isEditorFrozen()) return;
+      }
+      const nextOperation = { ...currentOperation, work: '' };
+      if (isTopstitchStep(currentOperation) && !isTopstitchStep(nextOperation)) {
+        teardownTopstitch({ stepIndexes: [index] });
+      }
       setPickedKindId('');
       setValue(`${p}.work`, '', { shouldDirty: true });
       setValue(`${p}.workVariant`, variantAfterWork('', workVariant), { shouldDirty: true });
@@ -3679,12 +4147,6 @@ function OperationEditor({
     const item = workCatalog.byToken.get(token);
     if (!item) return;
     const k = KIND_BY_WORK_TOKEN.get(token);
-    setPickedKindId(k?.id ?? '');
-
-    // РАБОТА ПИШЕТСЯ ПЕРВОЙ И ВСЕГДА — даже когда пункта у неё нет вовсе (0331). Это идентичность
-    // шага, ради которой фаза и заведена: без неё сто lockstitch-строк снова становятся
-    // неотличимыми, а сервер снова не может повесить на работу ни одного правила.
-    setValue(`${p}.work`, token, { shouldDirty: true });
 
     // ЧТО ИМЕННО ЗАПИСАТЬ, РЕШАЕТ ЕДИНСТВЕННЫЙ ПИСАТЕЛЬ (`workApplication`), И ЭТА СТРОКА — ЛИШЬ
     // ОДИН ИЗ ДВУХ ЕГО ВЫЗЫВАТЕЛЕЙ. Раньше правила жили ОРКЕСТРОВКОЙ ПРЯМО ЗДЕСЬ — замкнутой на
@@ -3719,6 +4181,23 @@ function OperationEditor({
       },
       park: { machines: parkMachines, presses: parkPresses },
     });
+    const nextOperation = { ...currentOperation, work: token, ...written, ...clears };
+    const flip = stepKindFlip(currentOperation, nextOperation);
+    if (flip.binding) {
+      if (!(await teardownBinding({ stepIndexes: [index] }))) return;
+      if (isEditorFrozen()) return;
+    }
+    if (flip.topstitch) teardownTopstitch({ stepIndexes: [index] });
+    if (flip.seams) {
+      if (!(await unlinkSeams(index))) return;
+      if (isEditorFrozen()) return;
+    }
+    setPickedKindId(k?.id ?? '');
+
+    // РАБОТА ПИШЕТСЯ ПЕРВОЙ И ВСЕГДА — даже когда пункта у неё нет вовсе (0331). Это идентичность
+    // шага, ради которой фаза и заведена: без неё сто lockstitch-строк снова становятся
+    // неотличимыми, а сервер снова не может повесить на работу ни одного правила.
+    setValue(`${p}.work`, token, { shouldDirty: true });
     const writes = Object.entries(written) as Array<[OperationFormStringField, string]>;
     for (const [field, value] of writes) {
       // ИМЯ, КОТОРОГО В СТРОКЕ ФОРМЫ НЕТ, ПРОПУСКАЕТСЯ МОЛЧА. Так `press_action` и дождался
@@ -3752,7 +4231,7 @@ function OperationEditor({
     const implied = autoStepMaterialKeys(
       {
         operationType: named.operationType,
-        labelAttachStitch: named.labelAttachStitch,
+        work: named.work,
         bomLineKeys: named.bomLineKeys,
       },
       bomLines,
@@ -4345,16 +4824,24 @@ function OperationEditor({
 
   // The chip row IS the material link. The legacy single `bomLineKey` went with the break — it
   // asked the same question with room for one answer, and an operation genuinely takes several.
-  const linkedMaterials = selectedBomKeys
+  const linkedMaterialLines = selectedBomKeys
     .map((k) => bomLines.find((b) => b.lineKey === k))
     .filter(Boolean) as BomLine[];
-  const quantityStep = qtyStepFromFormOperation({
-    operationNumber: storedOperationNumber,
-    operationType: opType,
-    machineType,
-    placementCount,
-    bomLineKeys: selectedBomKeys,
-  });
+  const linkedMaterials = linkedMaterialLines.filter(
+    (line) =>
+      (activeKind?.id !== 'B1' || !isBindingLine(line)) &&
+      (activeKind?.id !== 'A2' || !isTopstitchThreadLine(line)),
+  );
+  const quantityStep = qtyStepFromFormOperation(
+    {
+      operationNumber: storedOperationNumber,
+      operationType: opType,
+      machineType,
+      placementCount,
+      bomLineKeys: selectedBomKeys,
+    },
+    serverOperations?.find((operation) => operation.operationNumber === storedOperationNumber),
+  );
   const buttonArticleIds = linkedMaterials
     .filter((line) => line.kind === 'TECH_CARD_BOM_KIND_BUTTON')
     .flatMap((line) => {
@@ -4380,8 +4867,12 @@ function OperationEditor({
     distinctArticleHoles.length === 1
       ? distinctArticleHoles[0]
       : null;
-  const bomOutOfRange = selectedBomKeys.length > linkedMaterials.length;
-  const unlinkedBoms = linkableBoms.filter((b) => !selectedBomKeys.includes(b.lineKey ?? ''));
+  const bomOutOfRange = selectedBomKeys.length > linkedMaterialLines.length;
+  const unlinkedBoms = linkableBoms.filter(
+    (line) =>
+      !selectedBomKeys.includes(line.lineKey ?? '') &&
+      (activeKind?.id !== 'B1' || !isBindingLine(line)),
+  );
   // Grouped for the reveal: six sections in one flat pile would read as undifferentiated, and
   // «нитки основных швов» sitting next to «основная молния» invites the wrong pick. linkableBoms is
   // already sorted into section order, so a Map keeps the groups in that order too. Not memoised on
@@ -4770,6 +5261,7 @@ function OperationEditor({
             name={`operations.${index}.operationType`}
             label='operation *'
             items={operationTypeOptionsFor(opType)}
+            onAfterChange={afterKindField('operationType', opType)}
             className={selectNoGrow}
           />
         )}
@@ -4777,6 +5269,7 @@ function OperationEditor({
           <SelectField
             name={`operations.${index}.machineType`}
             label='machine *'
+            onAfterChange={afterKindField('machineType', machineType)}
             items={
               askedMachines
                 ? machineTypeOptionsFor(machineType).filter(
@@ -4825,24 +5318,31 @@ function OperationEditor({
         )}
       </div>
 
-      {isLabelStep && <OperationLabelPicker index={index} frozen={frozen} />}
+      {isLabelStep && (
+        <OperationLabelPicker
+          index={index}
+          frozen={frozen}
+          attachment={workValue === ATTACH_LABEL_WORK}
+        />
+      )}
 
-      {howKind === 'label' && (
-        <>
-          <GroupLabel>stitch</GroupLabel>
-          <div className='grid grid-cols-2 gap-2'>
-            <SelectField
-              name={`operations.${index}.labelAttachStitch`}
-              label=''
-              items={stepEnumOptions(
-                LABEL_ATTACH_STITCH_LABELS,
-                '— not stated —',
-                labelAttachStitch,
-              )}
-              className={selectNoGrow}
-            />
-          </div>
-        </>
+      {activeKind?.id === 'A2' && (
+        <OperationTopstitchThreadPicker
+          index={index}
+          lines={bomLines}
+          frozen={frozen}
+          articles={colorwayArticles}
+        />
+      )}
+
+      {activeKind?.id === 'B1' && (
+        <OperationBindingPicker
+          index={index}
+          lines={bomLines}
+          frozen={frozen}
+          isEditorFrozen={isEditorFrozen}
+          articles={colorwayArticles}
+        />
       )}
 
       {((howKind !== 'none' && howKind !== 'label') || showPressToward) && (
@@ -4872,6 +5372,7 @@ function OperationEditor({
                 <SelectField
                   name={`operations.${index}.topstitchMode`}
                   label='at'
+                  onAfterChange={afterKindField('topstitchMode', topstitchMode)}
                   items={topstitchModeOptionsFor(topstitchMode)}
                   className={selectNoGrow}
                 />
@@ -5067,7 +5568,10 @@ function OperationEditor({
         </div>
         {linkedMaterials.map((material) => {
           const lineKey = material.lineKey?.trim() ?? '';
-          const counted = !MEASURED_SECTIONS.has(material.section ?? '');
+          const counted = isCountedLine({
+            section: material.section,
+            cutToLength: cutLineKeys.has(lineKey),
+          });
           const stepQty = lineKey && counted ? stepQtyOfLine(quantityStep, lineKey) : null;
           return (
             <span
@@ -5234,6 +5738,7 @@ function OperationEditor({
               <SelectField
                 name={`operations.${index}.operationType`}
                 label='operation'
+                onAfterChange={afterKindField('operationType', opType)}
                 items={operationTypeOptionsFor(opType)}
                 className={selectNoGrow}
               />
@@ -5242,6 +5747,7 @@ function OperationEditor({
               <SelectField
                 name={`operations.${index}.machineType`}
                 label='machine'
+                onAfterChange={afterKindField('machineType', machineType)}
                 items={machineTypeOptionsFor(machineType)}
                 className={selectNoGrow}
               />
@@ -5296,6 +5802,7 @@ function OperationEditor({
                 <SelectField
                   name={`operations.${index}.topstitchMode`}
                   label='topstitch'
+                  onAfterChange={afterKindField('topstitchMode', topstitchMode)}
                   items={topstitchModeOptionsFor(topstitchMode)}
                   className={selectNoGrow}
                 />
@@ -5661,6 +6168,7 @@ function OperationEditor({
                 <SelectField
                   name={`operations.${index}.seamClass`}
                   label='seam class'
+                  onAfterChange={afterKindField('seamClass', seamClass)}
                   items={seamClassOptions}
                   className={selectNoGrow}
                 />
@@ -5776,6 +6284,12 @@ function OperationEditor({
 // Layout is a rail + editor, the same grammar the hero and archive block editors use: the whole
 // sequence stays on one screen as 26px lines (which is what makes it read as an ORDER), and the
 // step you are on opens beside it as a full sewing spec.
+/** Step fields whose change can move a step in or out of B1 / A2 (see `stepKindFlip`). */
+const KIND_FIELDS = ['operationType', 'machineType', 'topstitchMode', 'seamClass'] as const;
+type KindField = (typeof KIND_FIELDS)[number];
+const isKindField = (field: string): field is KindField =>
+  (KIND_FIELDS as readonly string[]).includes(field);
+
 export function OperationsField({
   activePin = null,
   onActivePinChange,
@@ -5880,8 +6394,10 @@ export function OperationsField({
   /** The tab's own controls for the block header (pattern parsing state, the skeleton door). */
   headerAction?: ReactNode;
 } = {}) {
-  const { clearErrors, control, getValues, setValue, watch } = useFormContext<TechCardFormData>();
-  const { fields, append, remove, insert, move, replace } = useFieldArray({
+  const { control, getValues, setValue, watch } = useFormContext<TechCardFormData>();
+  const stepSeams = useStepSeams();
+  const seamStoreCardId = useSeamsStore((state) => state.cardId);
+  const { fields, append, remove, insert, replace } = useFieldArray({
     control,
     name: 'operations',
   });
@@ -5893,6 +6409,7 @@ export function OperationsField({
   const { id: routeId } = useParams<{ id: string }>();
   const techCardId = routeId ? parseInt(routeId, 10) : undefined;
   const { data: savedCard } = useTechCard(techCardId);
+  const autosave = useTechCardAutosave();
   const [params, setParams] = useSearchParams();
   // КАТАЛОГ РАБОТ НА ВЕСЬ РЕЛЬС — ОДНОЙ ПОДПИСКОЙ (R8). Имя шага теперь спрашивает работу, а
   // спрашивают его здесь три места сразу: строка рельса, схема сборки и панель ратификации.
@@ -5909,6 +6426,7 @@ export function OperationsField({
   // жившая внутри него, закрывалась бы САМА в момент, когда человек назвал последний шаг, унося
   // с собой контекст «а как названы соседи», ради которого она и рисует всю карточку.
   const [ratifyOpen, setRatifyOpen] = useState(false);
+  const [pendingMoveChoice, setPendingMoveChoice] = useState<PendingMoveChoice | null>(null);
 
   // Which step the editor is showing. Clamped rather than reset, so deleting the last step keeps
   // the editor on a real row instead of blanking.
@@ -6004,6 +6522,10 @@ export function OperationsField({
   // разойтись им было негде.
   type Hist = History<OperationFormValue>;
   type RemoveEntry = Extract<HistoryEntry<OperationFormValue>, { kind: 'remove' }>;
+  type RemovalChangeSnapshot = StepRemovalSnapshot<OperationFormValue> & {
+    record: RemoveEntry;
+    owed: OwedStepRemoval;
+  };
   const history = useRef<Hist>(emptyHistory<OperationFormValue>());
   const [histView, setHistView] = useState<Hist>(history.current);
   const pendingAppend = useRef<PendingAppend<OperationFormValue> | null>(null);
@@ -6014,6 +6536,234 @@ export function OperationsField({
   // историю (массив поехал), и отмена создания, зовущая его, стёрла бы всю остальную историю
   // первым же ⌘Z. Флаг поднят ровно на синхронное время применения записи.
   const applying = useRef(false);
+  const stepTransactionRef = useRef(false);
+  const stepWriteOwner = useRef(false);
+  const [stepTransaction, setStepTransaction] = useState(false);
+  const frozenRef = useRef(frozen);
+  frozenRef.current = frozen;
+  const editorFrozen = frozen || stepTransaction;
+  const isEditorFrozen = useCallback(() => frozenRef.current || stepTransactionRef.current, []);
+  const sourceStepWrites = stepSeams
+    ? (stepSeams.writes as Partial<TransactionGatedSeamWrites>)[STEP_WRITE_SOURCE] ??
+      stepSeams.writes
+    : null;
+  const guardedStepWrites = useMemo<TransactionGatedSeamWrites | null>(() => {
+    if (!sourceStepWrites) return null;
+    const write = <T,>(start: () => Promise<T>, refused: T) =>
+      runStepWrite({
+        transaction: stepTransactionRef,
+        owner: stepWriteOwner,
+        write: start,
+        refused,
+        onRefused: () => refuseGesture('SEAMS', 'not saved', 'still saving'),
+      });
+    const notWritten = { ok: false as const, why: STILL_SAVING };
+    return {
+      change: (c, opts) => write(() => sourceStepWrites.change(c, opts), notWritten),
+      fresh: () => sourceStepWrites.fresh(),
+      acceptSeam: (row, step) => write(() => sourceStepWrites.acceptSeam(row, step), notWritten),
+      detachSeam: (step, seamKey, gone) =>
+        write(() => sourceStepWrites.detachSeam(step, seamKey, gone), notWritten),
+      placePoses: (step, put, drop, reflag) =>
+        write(() => sourceStepWrites.placePoses(step, put, drop, reflag), false),
+      upsert: (rows, errorAt) => write(() => sourceStepWrites.upsert(rows, errorAt), false),
+      remove: (rows) => write(() => sourceStepWrites.remove(rows), false),
+      upsertPoses: (rows) => write(() => sourceStepWrites.upsertPoses(rows), false),
+      removePoses: (rows) => write(() => sourceStepWrites.removePoses(rows), false),
+      frozen: sourceStepWrites.frozen || stepTransaction,
+      [STEP_WRITE_SOURCE]: sourceStepWrites,
+    };
+  }, [sourceStepWrites, stepTransaction]);
+  if (stepSeams && guardedStepWrites) {
+    // The provider's context object is shared by every writer mounted under this editor. Replacing
+    // its write layer here gives old async callbacks the same synchronous transaction gate.
+    stepSeams.frozen = editorFrozen;
+    stepSeams.writes = guardedStepWrites;
+  }
+  const teardownBinding = useBindingStripTeardown();
+  const issueTransactionWrite = useCallback(
+    <T,>(write: () => T): T => issueStepWrite(stepWriteOwner, write),
+    [],
+  );
+  const removalCleanupFlight = useRef<Promise<void> | null>(null);
+  const cleanupQueryClient = useQueryClient();
+  // Set beside `undoHistoryApi` below: a cleanup that deletes rows cuts the card history.
+  const cutHistoryForCleanup = useRef<() => void>(() => undefined);
+
+  const clearRemovalDebt = useCallback((cardId: number, entry: OwedStepRemoval) => {
+    clearStepRemovalOwed(cardId, entry.historyKey, entry.operationNumber);
+  }, []);
+
+  // U1 #5: a cleanup that failed for a transient reason runs again on its own, a few times with a
+  // growing pause, instead of waiting for the next card save. The save path still retries after.
+  const removalRetries = useRef(new Map<string, { timer: number; attempt: number }>());
+  const restartRemovalCleanup = useRef<(cardId: number, entry: OwedStepRemoval) => void>(
+    () => undefined,
+  );
+  const scheduleRemovalRetry = useCallback((cardId: number, entry: OwedStepRemoval) => {
+    const id = `${cardId}:${entry.historyKey}:${entry.operationNumber}`;
+    const prev = removalRetries.current.get(id);
+    if (prev) window.clearTimeout(prev.timer);
+    const attempt = (prev?.attempt ?? 0) + 1;
+    const delay = REMOVAL_RETRY_MS[attempt - 1];
+    if (delay === undefined) {
+      removalRetries.current.delete(id);
+      return;
+    }
+    const fire = () => {
+      // An undo or a removal holds the steps: wait for it, the same attempt.
+      if (stepTransactionRef.current) {
+        removalRetries.current.set(id, { timer: window.setTimeout(fire, delay), attempt });
+        return;
+      }
+      // The debt as it stands now: an undo and a redo meanwhile wrote a new one under the same step,
+      // and the old candidates must not clear it.
+      const owed = owedStepRemovals(cardId).find(
+        (e) => e.historyKey === entry.historyKey && e.operationNumber === entry.operationNumber,
+      );
+      if (!owed) {
+        removalRetries.current.delete(id);
+        return;
+      }
+      restartRemovalCleanup.current(cardId, owed);
+    };
+    removalRetries.current.set(id, { timer: window.setTimeout(fire, delay), attempt });
+  }, []);
+  useEffect(() => {
+    const retries = removalRetries.current;
+    return () => {
+      for (const { timer } of retries.values()) window.clearTimeout(timer);
+      retries.clear();
+    };
+  }, []);
+
+  const startRemovalCleanup = useCallback(
+    (cardId: number, entries: readonly OwedStepRemoval[]) => {
+      if (!entries.length || !sourceStepWrites) return;
+      const before = removalCleanupFlight.current ?? Promise.resolve();
+      const run = before.then(async () => {
+        for (const entry of entries) {
+          if (useSeamsStore.getState().cardId !== cardId) return;
+          await runStepRemovalCleanup(entry, {
+            active: () => hasStepRemovalOwed(cardId, entry.historyKey, entry.operationNumber),
+            operations: () =>
+              ((getValues('operations') ?? []) as OperationFormValue[]).map((operation) => ({
+                operationNumber: operation.operationNumber,
+                seamKeys: operation.seamKeys,
+                poseKeys: operation.poseKeys,
+              })),
+            cutStrips: () => (getValues('cutStrips') ?? []) as CutStrip[],
+            rows: () => {
+              const state = useSeamsStore.getState();
+              return {
+                seams: state.cardId === cardId ? state.server : [],
+                poses: state.cardId === cardId ? state.poses : [],
+              };
+            },
+            // C1: the function, not a prebuilt delete, is queued. `runSeamChange` rebuilds it only
+            // after its body flush and on lock_version_moved, under the version that saved those
+            // operation links. A newly linked row therefore never reaches a delete request.
+            // The door is called here, not through the seam writes: its server call marks a sent
+            // delete that ended without a server answer (the rows may be gone) for the step undo.
+            change: quietCleanupChange(entry.candidateKeys, async (input) =>
+              sourceStepWrites.frozen
+                ? { ok: false, why: 'frozen' }
+                : runSeamChange(
+                    cardId,
+                    input,
+                    { verb: 'removal', quiet: true },
+                    {
+                      call: cleanupCall(entry.historyKey, (req: ChangeTechCardSeamsRequest) =>
+                        adminService.ChangeTechCardSeams(req),
+                      ),
+                      settled: (id) =>
+                        void cleanupQueryClient.invalidateQueries({
+                          queryKey: techCardKeys.detail(id),
+                        }),
+                    },
+                  ),
+            ),
+            cutHistory: () => cutHistoryForCleanup.current(),
+            clear: () => clearRemovalDebt(cardId, entry),
+            retryLater: () => scheduleRemovalRetry(cardId, entry),
+          });
+        }
+      });
+      const flight = run.finally(() => {
+        if (removalCleanupFlight.current === flight) removalCleanupFlight.current = null;
+      });
+      removalCleanupFlight.current = flight;
+    },
+    [cleanupQueryClient, clearRemovalDebt, getValues, scheduleRemovalRetry, sourceStepWrites],
+  );
+  restartRemovalCleanup.current = (cardId, entry) => startRemovalCleanup(cardId, [entry]);
+
+  const replayedRemovalCard = useRef<number | null>(null);
+  useEffect(() => {
+    if (!techCardId || !savedCard?.techCard || !stepSeams) return;
+    if (replayedRemovalCard.current === techCardId) return;
+    if (seamStoreCardId !== techCardId) return;
+    replayedRemovalCard.current = techCardId;
+    const entries = owedStepRemovals(techCardId);
+    const operations = savedCard.techCard.operations ?? [];
+    const cleanup: OwedStepRemoval[] = [];
+    for (const entry of entries) {
+      // A reload that still reads the numbered step proves the form-only removal never landed.
+      if (savedRemovalStillPresent(entry, operations)) clearRemovalDebt(techCardId, entry);
+      else cleanup.push(entry);
+    }
+    startRemovalCleanup(techCardId, cleanup);
+  }, [clearRemovalDebt, savedCard, seamStoreCardId, startRemovalCleanup, stepSeams, techCardId]);
+
+  const seenRemovalSave = useRef<{ cardId: number; at: number } | null>(null);
+  useEffect(() => {
+    const savedAt = autosave.lastSavedAt;
+    if (!techCardId || !savedAt || !stepSeams || stepTransaction) return;
+    if (seamStoreCardId !== techCardId) return;
+    const seen = seenRemovalSave.current;
+    if (seen?.cardId === techCardId && seen.at === savedAt) return;
+    seenRemovalSave.current = { cardId: techCardId, at: savedAt };
+    const current = (getValues('operations') ?? []) as OperationFormValue[];
+    const cleanup: OwedStepRemoval[] = [];
+    for (const entry of owedStepRemovals(techCardId)) {
+      if (entry.at > savedAt) continue;
+      if (current.some((operation) => operation.historyKey === entry.historyKey))
+        clearRemovalDebt(techCardId, entry);
+      else cleanup.push(entry);
+    }
+    startRemovalCleanup(techCardId, cleanup);
+  }, [
+    autosave.lastSavedAt,
+    clearRemovalDebt,
+    getValues,
+    seamStoreCardId,
+    startRemovalCleanup,
+    stepSeams,
+    stepTransaction,
+    techCardId,
+  ]);
+
+  const waitForRemovalCleanup = useCallback(async (): Promise<boolean> => {
+    // A cleanup may have been queued just before undo acquired the step transaction. Its outcome
+    // decides whether undo is the zero-request form branch or the one-upsert restore branch.
+    for (;;) {
+      const flight = removalCleanupFlight.current;
+      if (!flight) break;
+      await flight;
+      if (removalCleanupFlight.current === flight) break;
+    }
+    return waitForSeamWritesToSettle();
+  }, []);
+
+  /** Suppress history invalidation only for the synchronous form commit of an inverse gesture. */
+  const applyToForm = (fn: () => void) => {
+    applying.current = true;
+    try {
+      fn();
+    } finally {
+      applying.current = false;
+    }
+  };
 
   const setHistory = useCallback((next: Hist) => {
     // Чистые функции отдают ТОТ ЖЕ объект, когда менять нечего, — и ре-рендера тогда не будет.
@@ -6027,11 +6777,16 @@ export function OperationsField({
    * строк, ни правка полей, ни выпуск карточки, ни закрытие фулскрина раскладку не трогают, и
    * хоронить вместе с формой возможность вернуть подвинутую ноду не за что.
    */
-  const clearFormHistory = useCallback(() => {
-    if (applying.current) return;
+  const clearFormHistoryNow = useCallback(() => {
     pendingAppend.current = null;
     setHistory(dropStale(history.current));
   }, [setHistory]);
+
+  const clearFormHistory = useCallback(() => {
+    if (applying.current) return;
+    if (stepTransactionRef.current) return;
+    clearFormHistoryNow();
+  }, [clearFormHistoryNow]);
 
   /** The card was replaced, frozen, or the screen left: removals die here too. */
   const dropFormHistory = useCallback(() => {
@@ -6103,8 +6858,13 @@ export function OperationsField({
   /** Everything a removal must return, read while the row is still on the card. */
   const removeRecord = (index: number): RemoveEntry | null => {
     const operations = (getValues('operations') ?? []) as OperationFormValue[];
-    const row = operations[index];
-    if (!row?.historyKey) return null;
+    const stored = operations[index];
+    if (!stored?.historyKey) return null;
+    // Snapshot the whole row before a binding teardown. Its strips and every patched link return
+    // with it on undo; only the later cleanup is allowed to remove their server rows.
+    const row = structuredClone(stored);
+    const seamState = useSeamsStore.getState();
+    const seamRows = linkedStepRows(row, { seams: seamState.server, poses: seamState.poses });
     const onCard = cardKeysNow();
     const seamKeys = [...(row.seamKeys ?? []), ...(row.poseKeys ?? [])];
     const number = operationStepNumber(index);
@@ -6113,13 +6873,14 @@ export function OperationsField({
     );
     return {
       kind: 'remove',
-      historyKey: row.historyKey,
-      row: structuredClone(row),
+      historyKey: stored.historyKey,
+      row,
       before: operations.map((op) => op.historyKey ?? ''),
       issues: structuredClone(linkedIssues),
       pieceKeys: [...new Set(row.inputKeys ?? [])].filter((key) => onCard.pieceKeys.has(key)),
-      seamKeys: [...new Set(seamKeys)].filter((key) => onCard.seamKeys.has(key)),
+      seamKeys: [...new Set(seamKeys)],
       bomLineKeys: [...new Set(row.bomLineKeys ?? [])].filter((key) => onCard.bomLineKeys.has(key)),
+      seamRows: structuredClone(seamRows),
       label: removeLabel(index),
     };
   };
@@ -6141,58 +6902,209 @@ export function OperationsField({
   // <button> под внешним `<fieldset disabled>`, а док фулскрина обёрнут своим fieldset. Но
   // прикрытие разметкой — не контракт: `moveOperation` уже уезжает пропом в портал (потребитель
   // Ф6в), и первый вызыватель вне формы дописал бы перенумерацию в выпущенную карточку молча.
-  const removeOperation = (index: number) => {
-    if (frozen) return;
-    const operations = (getValues('operations') ?? []) as OperationFormValue[];
-    if (foldsClosingOn(operations, index).length > 0) {
-      refuseGesture('FOLDS', FOLD_STEP_REFUSAL, 'NO STEP');
-      return;
-    }
-    if (!applying.current && serverKeepsFusingStep(operations[index], getValues('pieces') ?? [])) {
-      refuseGesture(`STEP ${operationStepNumber(index)}`, 'auto fuse', 'piece is fused');
-      return;
-    }
-    const undoRecord = applying.current ? null : removeRecord(index);
-    const historyKey = getValues(`operations.${index}.historyKey`);
-    if (historyKey) placeBlankOnFirstInput.current.delete(historyKey);
-    clearFormHistory(); // (1/10) массив поехал — формовые записи протухли
-    remapIssues((old) => (old === index ? null : old > index ? old - 1 : old));
-    remove(index);
-    if (undoRecord) setHistory(record(history.current, undoRecord));
-    // Clamp the STORED index, not just the rendered one: deleting the open last row leaves
-    // `selected` past the end, and the next reorder would then compute the selection from a
-    // position that no longer exists and open the wrong step.
-    const lastAfter = Math.max(0, fields.length - 2);
-    setSelected((s) => Math.min(s > index ? s - 1 : s, lastAfter));
+  const removeOperation = async (
+    index: number,
+    {
+      preserveHistory = false,
+      redo = false,
+      recordRemoval,
+    }: {
+      preserveHistory?: boolean;
+      redo?: boolean;
+      recordRemoval?: (record: RemoveEntry) => void;
+    } = {},
+  ): Promise<boolean> => {
+    if (frozen) return false;
+    if (!stepSeams) return false;
+    const requestedHistoryKey = getValues(`operations.${index}.historyKey`);
+    if (!requestedHistoryKey) return false;
+    const run = redo ? runStepRemovalRedoChange : runStepRemovalChange;
+    return run<RemovalChangeSnapshot>({
+      settle: waitForSeamWritesToSettle,
+      // Step removal cuts the card history; the step's own record is its only way back.
+      cutHistory: () => undoHistoryApi.cut('step-removal'),
+      snapshot: () => {
+        const operations = (getValues('operations') ?? []) as OperationFormValue[];
+        const currentIndex = operations.findIndex(
+          (operation) => operation.historyKey === requestedHistoryKey,
+        );
+        if (currentIndex < 0) {
+          refuseGesture('SEQUENCE', 'not removed', 'the sequence has changed since');
+          return null;
+        }
+        if (foldsClosingOn(operations, currentIndex).length > 0) {
+          refuseGesture('FOLDS', FOLD_STEP_REFUSAL, 'NO STEP');
+          return null;
+        }
+        if (
+          !preserveHistory &&
+          serverKeepsFusingStep(operations[currentIndex], getValues('pieces') ?? [])
+        ) {
+          refuseGesture(`STEP ${operationStepNumber(currentIndex)}`, 'auto fuse', 'piece is fused');
+          return null;
+        }
+        const removalRecord = removeRecord(currentIndex);
+        if (!removalRecord) return null;
+        const seamState = useSeamsStore.getState();
+        const stripsBefore = structuredClone((getValues('cutStrips') ?? []) as CutStrip[]);
+        // A binding step takes its strip with it. This plan and every row payload are captured before
+        // the form edit; the server is untouched until a saved body no longer holds the step.
+        const teardown = teardownBindingStrips(
+          {
+            cutStrips: stripsBefore,
+            operations,
+            seamRows: seamState.server,
+          },
+          { stepIndexes: [currentIndex] },
+        );
+        const bindingChanged =
+          teardown.operations.length > 0 || teardown.strips.length !== stripsBefore.length;
+        const patches = teardown.operations.flatMap((patch) => {
+          if (patch.index === currentIndex) return [];
+          const operation = operations[patch.index];
+          if (!operation?.historyKey) return [];
+          return [
+            {
+              historyKey: operation.historyKey,
+              before: {
+                inputKeys: [...(operation.inputKeys ?? [])],
+                seamKeys: [...(operation.seamKeys ?? [])],
+              },
+              after: { inputKeys: [...patch.inputKeys], seamKeys: [...patch.seamKeys] },
+            },
+          ];
+        });
+        const rows = mergeStepRemovalRows(removalRecord.seamRows ?? { seams: [], poses: [] }, {
+          seams: seamState.server.filter((row) => teardown.seamRowsToRemove.includes(row.seamKey)),
+          poses: [],
+        });
+        const operationNumber =
+          operations[currentIndex]?.operationNumber ?? operationStepNumber(currentIndex);
+        // A strip that outlives the step (not torn down with it) still holds its seam: never owed.
+        const stripHeld = heldSeamKeys({ operations: [], cutStrips: teardown.strips });
+        const candidateKeys = [
+          ...new Set([...linkKeys(removalRecord.row), ...teardown.seamRowsToRemove]),
+        ].filter((key) => !stripHeld.has(key));
+        const binding = bindingChanged
+          ? {
+              stripsBefore,
+              stripsAfter: structuredClone(teardown.strips),
+              patches,
+            }
+          : undefined;
+        const record = {
+          ...removalRecord,
+          seamRows: structuredClone(rows),
+          operationNumber,
+          cleanupKeys: candidateKeys,
+          ...(binding ? { binding } : {}),
+        };
+        return {
+          step: { historyKey: record.historyKey },
+          row: structuredClone(record.row),
+          rows: structuredClone(rows),
+          operationNumber,
+          candidateKeys,
+          record,
+          owed: {
+            historyKey: record.historyKey,
+            operationNumber,
+            candidateKeys,
+            at: Date.now(),
+          },
+        };
+      },
+      remove: (snapshot) => {
+        const commit = () => {
+          const operations = (getValues('operations') ?? []) as OperationFormValue[];
+          const currentIndex = operations.findIndex(
+            (operation) => operation.historyKey === snapshot.step.historyKey,
+          );
+          if (currentIndex < 0) return;
+          const operationNumber =
+            operations[currentIndex]?.operationNumber ?? snapshot.operationNumber;
+          placeBlankOnFirstInput.current.delete(snapshot.step.historyKey);
+          if (!preserveHistory) clearFormHistoryNow(); // (1/10) массив поехал
+          const binding = snapshot.record.binding;
+          if (binding) {
+            setValue('cutStrips', structuredClone(binding.stripsAfter) as never, {
+              shouldDirty: true,
+            });
+            for (const patch of binding.patches) {
+              const patchIndex = operations.findIndex(
+                (operation) => operation.historyKey === patch.historyKey,
+              );
+              if (patchIndex < 0) continue;
+              setValue(`operations.${patchIndex}.inputKeys`, [...patch.after.inputKeys], {
+                shouldDirty: true,
+              });
+              setValue(`operations.${patchIndex}.seamKeys`, [...patch.after.seamKeys], {
+                shouldDirty: true,
+              });
+            }
+          }
+          remapIssues((old) => (old === currentIndex ? null : old > currentIndex ? old - 1 : old));
+          remove(currentIndex);
+          // Clamp the STORED index, not just the rendered one: deleting the open last row leaves
+          // `selected` past the end, and the next reorder would then open the wrong step.
+          const lastAfter = Math.max(0, operations.length - 2);
+          setSelected((selectedIndex) =>
+            Math.min(selectedIndex > currentIndex ? selectedIndex - 1 : selectedIndex, lastAfter),
+          );
+          if (techCardId && operationNumber > 0) clearStepLinksOwed(techCardId, operationNumber);
+        };
+        if (preserveHistory) applyToForm(commit);
+        else commit();
+      },
+      record: (snapshot) => {
+        if (recordRemoval) recordRemoval(snapshot.record);
+        else if (!preserveHistory) setHistory(record(history.current, snapshot.record));
+      },
+      owe: (snapshot) => {
+        if (techCardId && snapshot.candidateKeys.length)
+          markStepRemovalOwed(techCardId, snapshot.owed);
+      },
+      refuse: (why) => refuseGesture('SEQUENCE', 'not removed', why),
+      unsettled: STILL_SAVING,
+    });
   };
 
+  const runDirectRemoval = async (index: number): Promise<boolean> =>
+    (await runStepMutation(stepTransactionRef, setStepTransaction, () => removeOperation(index))) ??
+    false;
+
   const insertAfter = (index: number) => {
-    if (frozen) return;
+    if (isEditorFrozen()) return;
     clearFormHistory(); // (2/10)
     remapIssues((old) => (old > index ? old + 1 : old));
     insert(index + 1, newOperationRow());
     setSelected(index + 1);
   };
 
-  const moveOperation = (from: number, to: number, standalone = false) => {
+  const moveOperation = (from: number, to: number, standalone = false, choice?: string) => {
     // ГЕЙТ С ОТКАЗОМ СЛОВАМИ, а не молчанием: ручка ⠿ рельса в СПИСКЕ ФУЛСКРИНА — настоящая
     // <button> в портале, вне обоих fieldset (внешнего карточки и докового), и на выпущенной
     // карточке жест перетаскивания честно начинается и доезжает досюда — строка прыгала бы
     // обратно без единого слова. Инлайновую ручку глушит внешний fieldset, снекбар не спамит.
-    if (frozen) {
-      refuseGesture('SEQUENCE', 'frozen', FROZEN_REFUSAL);
+    if (isEditorFrozen()) {
+      if (choice) setPendingMoveChoice(null);
+      refuseGesture(
+        'SEQUENCE',
+        stepTransactionRef.current ? 'not moved' : 'frozen',
+        stepTransactionRef.current ? 'still saving' : FROZEN_REFUSAL,
+      );
       return;
     }
     const operations = (getValues('operations') ?? []) as OperationFormValue[];
     const operation = operations[from];
     if (!operation) return;
-    if (operation.historyKey) placeBlankOnFirstInput.current.delete(operation.historyKey);
     const membership = operationMoveMembership(
       operation,
       standalone,
       new Set(pieces.map((piece) => piece.lineKey)),
     );
     if (!membership.accepted) {
+      if (choice) setPendingMoveChoice(null);
       if (membership.reason === 'pieces-only') {
         refuseGesture('SEQUENCE', 'pieces only', 'use cut pieces');
         return;
@@ -6205,41 +7117,77 @@ export function OperationsField({
     }
     if (from === to && !!operation.assemblyBlockDetached === membership.assemblyBlockDetached)
       return;
-    // (3/10) САМАЯ ДОРОГАЯ ИЗ ДЕСЯТИ: после перестановки `removeOperation(index)` удалил бы ЧУЖОЙ
-    // шаг. Guard по `fieldId` это ловит и сам, но отказ словами лучше отказа по совпадению.
-    clearFormHistory();
-    if (from !== to) {
-      remapIssues((old) => {
-        if (old === from) return to;
-        if (from < to) return old > from && old <= to ? old - 1 : old;
-        return old >= to && old < from ? old + 1 : old;
+    const plannedOperations = operations.map((row, index) =>
+      index === from ? { ...row, assemblyBlockDetached: membership.assemblyBlockDetached } : row,
+    );
+    const plan = planMove(plannedOperations, from, to, {
+      pieces: pieces.map((piece) => ({ lineKey: piece.lineKey, name: piece.name })),
+      foldRows: foldRowsOf(useFoldsStore.getState()),
+      choice,
+    });
+    if (plan.kind === 'refuse') {
+      if (choice) setPendingMoveChoice(null);
+      refuseGesture(
+        'SEQUENCE',
+        plan.reason === FOLD_STEP_REFUSAL ? FOLD_STEP_REFUSAL : 'move refused',
+        plan.reason === FOLD_STEP_REFUSAL ? 'FOLD ORDER' : plan.reason,
+      );
+      return;
+    }
+    if (plan.kind === 'choose') {
+      setPendingMoveChoice({
+        from,
+        to,
+        standalone,
+        stepKey: plan.stepKey,
+        options: plan.options,
+        selected: plan.options.includes(choice ?? '') ? choice! : plan.options[0],
       });
-      move(from, to);
-      setSelected((s) => {
-        if (s === from) return to;
-        if (from < s && s <= to) return s - 1;
-        if (to <= s && s < from) return s + 1;
-        return s;
+      return;
+    }
+
+    // (3/10) САМАЯ ДОРОГАЯ ИЗ ДЕСЯТИ: row + repaired inputs land as one field-array write. An
+    // intermediate moved row with its old input would be exactly the refused state this gate
+    // prevents, and autosave is allowed to observe neither half on its own.
+    setPendingMoveChoice(null);
+    if (operation.historyKey) placeBlankOnFirstInput.current.delete(operation.historyKey);
+    clearFormHistory();
+    const target = Math.min(Math.max(to, 0), plannedOperations.length - 1);
+    if (from !== target) {
+      remapIssues((old) => {
+        if (old === from) return target;
+        if (from < target) return old > from && old <= target ? old - 1 : old;
+        return old >= target && old < from ? old + 1 : old;
       });
     }
-    // Inputs are a production fact and stay untouched. Divider drop sets only membership; an
-    // ordinary row drop clears it. Write after `move` so the address is the final row position.
-    setValue(`operations.${to}.assemblyBlockDetached`, membership.assemblyBlockDetached, {
-      shouldDirty: true,
-    });
+    const next = [...plannedOperations];
+    const [movedOperation] = next.splice(from, 1);
+    next.splice(target, 0, { ...movedOperation, inputKeys: plan.inputKeys });
+    replace(next);
+    if (from !== target) {
+      setSelected((selectedIndex) => {
+        if (selectedIndex === from) return target;
+        if (from < selectedIndex && selectedIndex <= target) return selectedIndex - 1;
+        if (target <= selectedIndex && selectedIndex < from) return selectedIndex + 1;
+        return selectedIndex;
+      });
+    }
   };
 
   // append here (this field array owns the rendered list) when the panel requests it. The request
   // no longer carries a step title: there is no title to carry, and the two fields it used to
   // pre-fill (`node`, `placement`) were the same piece name written twice.
+  const seenAddRequest = useRef<number | null>(null);
   useEffect(() => {
-    if (!addRequest) return;
+    if (!addRequest || addRequest.nonce === seenAddRequest.current) return;
+    if (isEditorFrozen()) return;
+    seenAddRequest.current = addRequest.nonce;
     clearFormHistory(); // (4/10) шаг дописала ПАНЕЛЬ, а не жест полотна
     append(newOperationRow());
     setSelected(fields.length);
     onAdded?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addRequest?.nonce]);
+  }, [addRequest?.nonce, stepTransaction]);
 
   // --- КАРКАС СБОРКИ: ЗАПИСЬ ПРЕДЛОЖЕНИЯ ---------------------------------------------------------
   //
@@ -6247,7 +7195,6 @@ export function OperationsField({
   // которое просто смотрят, не меняет ни одного поля (приёмка волны, п.5 — «ничего молча»).
   // Строки собирает `rowFromStep`, то есть тот же писатель, что и диалог создания: после записи это
   // обычные шаги; след происхождения — только поле `draft` (0410), до первой правки или «reviewed».
-  const autosave = useTechCardAutosave();
   // Отзыв подстановок открытого шага — регистрирует редактор (см. OperationEditor.revokeAll).
   const revokeSuggestions = useRef<(() => void) | null>(null);
 
@@ -6260,7 +7207,11 @@ export function OperationsField({
     const answer = (r: Omit<SkeletonApplyResult, 'nonce'>) =>
       onSkeletonApplied?.({ nonce: applyRequest.nonce, ...r });
     // Гейт заморозки первой строкой — как у каждого мутатора этого файла.
-    if (frozen) return answer({ applied: 0, refused: FROZEN_REFUSAL });
+    if (isEditorFrozen())
+      return answer({
+        applied: 0,
+        refused: stepTransactionRef.current ? 'still saving' : FROZEN_REFUSAL,
+      });
     const steps = applyRequest.steps;
     if (steps.length === 0) return answer({ applied: 0, refused: 'no steps to apply' });
     const current = getValues('operations') ?? [];
@@ -6271,80 +7222,98 @@ export function OperationsField({
         refused: `replacing ${current.length} ${current.length === 1 ? 'step' : 'steps'} needs a confirmation`,
       });
     }
-    const park = getValues('construction.equipmentDefaults');
-    const defaultSeamClass = getValues('construction.defaultSeamClass') ?? '';
-    const rows = steps.map((s) =>
-      rowFromStep(s, {
-        machines: park?.machines ?? [],
-        presses: park?.presses ?? [],
-        defaultSeamClass,
-        bomLines: getValues('bomItems') ?? [],
-      }),
-    );
-    // ОТМЕНА ЗАПИСИ (03-P2 §6): снимок «до» берётся ДО записи, глубоко — строки с `media[].mediaId`,
-    // флаги карточки и номера шагов в дефектах. Формовые записи старше этой не гасятся: после
-    // replace их щит по `fieldId` откажет сам, словами; после append они и так целы.
-    // Подстановка открытого шага (без жеста человека) не должна попасть в снимок «до» голым
-    // значением: отозвать её сейчас — после отмены редактор предложит её снова, С МЕТКОЙ.
-    revokeSuggestions.current?.();
-    const settled = (getValues('operations') ?? []) as typeof current;
-    const before = {
-      rows: replacing ? structuredClone(settled) : [],
-      mediaCleared: !!getValues('mediaCleared'),
-      assemblyCleared: !!getValues('assemblyCleared'),
-      issues: structuredClone(getValues('issues') ?? []),
-    };
-    if (replacing) {
-      // Старые шаги уходят все: позиционные ссылки дефектов на них повисли бы на чужих шагах.
-      remapIssues(() => null);
-      replace(rows);
-    } else {
-      // Хвостом: номера стоящих шагов не двигаются, ремапить нечего.
-      append(rows);
-    }
-    // ЗАМЕНА СНИМАЕТ ТО, ЧТО НЕСЛИ СТАРЫЕ ШАГИ, — и обязана сказать это серверу. Строки каркаса
-    // приходят без снимков; без объявленного намерения щит сервера отвергает «осведомлённую
-    // пустоту» против карточки со снимками — и с ней КАЖДЫЙ следующий автосейв. Так же с узлами,
-    // когда ни одна новая строка узла не объявляет. Маппер всё равно сверит флаг с сохранённой
-    // карточкой, так что лишний флаг на карточке без снимков/узлов не уходит.
-    const hadMedia =
-      storedHasMedia || current.some((o) => ((o as { media?: unknown[] }).media?.length ?? 0) > 0);
-    const hadUnits = storedHasUnits || current.some((o) => (o?.outputUnitKey ?? '').trim() !== '');
-    if (replacing && hadMedia) setValue('mediaCleared', true, { shouldDirty: true });
-    if (rows.some((r) => r.outputUnitKey)) {
-      setValue('assemblyCleared', false, { shouldDirty: true });
-    } else if (replacing && hadUnits) {
-      setValue('assemblyCleared', true, { shouldDirty: true });
-    }
-    const from = replacing ? 0 : current.length;
-    pendingAppend.current = null;
-    snapshotPending.current = applyRequest.nonce;
-    setHistory(
-      record(history.current, {
-        kind: 'skeleton',
-        nonce: applyRequest.nonce,
-        mode: replacing ? 'replace' : 'append',
-        from,
-        count: rows.length,
-        before,
-        after: {
-          rows: structuredClone(rows),
-          // Чужие шаги — какими они стоят сейчас; пачка — как построена. Чужая часть уточняется
-          // первым проходом детектора после записи (`snapshotPending`): открытый до записи шаг
-          // мог нести живую подстановку редактора, которую его размонтирование тут же отзовёт.
-          all: structuredClone([...(replacing ? [] : settled), ...rows]),
-          mediaCleared: !!getValues('mediaCleared'),
-          assemblyCleared: !!getValues('assemblyCleared'),
-          issues: (getValues('issues') ?? []).map((iss) => iss.operationNumber ?? 0),
-        },
-        label: skeletonLabel(replacing ? 'replace' : 'append', rows.length),
-      }),
-    );
-    setSelected(from);
-    // Запись — правка без жеста клавиатуры: автосейв ждёт человека, и просьба говорит ему, что
-    // человек был (кнопка «apply»).
-    autosave.request('skeleton');
-    answer({ applied: rows.length });
+    void (async () => {
+      if (
+        replacing &&
+        !(await teardownBinding({ stepIndexes: current.map((_, index) => index) }))
+      ) {
+        answer({ applied: 0, refused: 'binding seams not removed' });
+        return;
+      }
+      if (isEditorFrozen()) {
+        answer({
+          applied: 0,
+          refused: stepTransactionRef.current ? 'still saving' : FROZEN_REFUSAL,
+        });
+        return;
+      }
+      const park = getValues('construction.equipmentDefaults');
+      const defaultSeamClass = getValues('construction.defaultSeamClass') ?? '';
+      const rows = steps.map((s) =>
+        rowFromStep(s, {
+          machines: park?.machines ?? [],
+          presses: park?.presses ?? [],
+          defaultSeamClass,
+          bomLines: getValues('bomItems') ?? [],
+        }),
+      );
+      // ОТМЕНА ЗАПИСИ (03-P2 §6): снимок «до» берётся ДО записи, глубоко — строки с `media[].mediaId`,
+      // флаги карточки и номера шагов в дефектах. Формовые записи старше этой не гасятся: после
+      // replace их щит по `fieldId` откажет сам, словами; после append они и так целы.
+      // Подстановка открытого шага (без жеста человека) не должна попасть в снимок «до» голым
+      // значением: отозвать её сейчас — после отмены редактор предложит её снова, С МЕТКОЙ.
+      revokeSuggestions.current?.();
+      const settled = (getValues('operations') ?? []) as typeof current;
+      const before = {
+        rows: replacing ? structuredClone(settled) : [],
+        mediaCleared: !!getValues('mediaCleared'),
+        assemblyCleared: !!getValues('assemblyCleared'),
+        issues: structuredClone(getValues('issues') ?? []),
+      };
+      if (replacing) {
+        // Старые шаги уходят все: позиционные ссылки дефектов на них повисли бы на чужих шагах.
+        remapIssues(() => null);
+        replace(rows);
+      } else {
+        // Хвостом: номера стоящих шагов не двигаются, ремапить нечего.
+        append(rows);
+      }
+      // ЗАМЕНА СНИМАЕТ ТО, ЧТО НЕСЛИ СТАРЫЕ ШАГИ, — и обязана сказать это серверу. Строки каркаса
+      // приходят без снимков; без объявленного намерения щит сервера отвергает «осведомлённую
+      // пустоту» против карточки со снимками — и с ней КАЖДЫЙ следующий автосейв. Так же с узлами,
+      // когда ни одна новая строка узла не объявляет. Маппер всё равно сверит флаг с сохранённой
+      // карточкой, так что лишний флаг на карточке без снимков/узлов не уходит.
+      const hadMedia =
+        storedHasMedia ||
+        current.some((o) => ((o as { media?: unknown[] }).media?.length ?? 0) > 0);
+      const hadUnits =
+        storedHasUnits || current.some((o) => (o?.outputUnitKey ?? '').trim() !== '');
+      if (replacing && hadMedia) setValue('mediaCleared', true, { shouldDirty: true });
+      if (rows.some((r) => r.outputUnitKey)) {
+        setValue('assemblyCleared', false, { shouldDirty: true });
+      } else if (replacing && hadUnits) {
+        setValue('assemblyCleared', true, { shouldDirty: true });
+      }
+      const from = replacing ? 0 : current.length;
+      pendingAppend.current = null;
+      snapshotPending.current = applyRequest.nonce;
+      setHistory(
+        record(history.current, {
+          kind: 'skeleton',
+          nonce: applyRequest.nonce,
+          mode: replacing ? 'replace' : 'append',
+          from,
+          count: rows.length,
+          before,
+          after: {
+            rows: structuredClone(rows),
+            // Чужие шаги — какими они стоят сейчас; пачка — как построена. Чужая часть уточняется
+            // первым проходом детектора после записи (`snapshotPending`): открытый до записи шаг
+            // мог нести живую подстановку редактора, которую его размонтирование тут же отзовёт.
+            all: structuredClone([...(replacing ? [] : settled), ...rows]),
+            mediaCleared: !!getValues('mediaCleared'),
+            assemblyCleared: !!getValues('assemblyCleared'),
+            issues: (getValues('issues') ?? []).map((iss) => iss.operationNumber ?? 0),
+          },
+          label: skeletonLabel(replacing ? 'replace' : 'append', rows.length),
+        }),
+      );
+      setSelected(from);
+      // Запись — правка без жеста клавиатуры: автосейв ждёт человека, и просьба говорит ему, что
+      // человек был (кнопка «apply»).
+      autosave.request('skeleton');
+      answer({ applied: rows.length });
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applyRequest?.nonce]);
 
@@ -6486,7 +7455,7 @@ export function OperationsField({
       });
     }
     reviewRowsRef.current = anyReview;
-    if (!frozen) {
+    if (!editorFrozen) {
       // Призраки карты — только если правка задела помеченный шаг (иначе считать нечего).
       const ghosts = touched.some((index) => ops[index]?.review)
         ? unaliasedPieceKeys(
@@ -6506,15 +7475,15 @@ export function OperationsField({
     setDraftIds((prev) =>
       prev.size === next.size && [...next].every((id) => prev.has(id)) ? prev : next,
     );
-  }, [touchTick, fields, getValues, setValue, control, frozen, setHistory]);
+  }, [touchTick, fields, getValues, setValue, control, editorFrozen, setHistory]);
   // Жест «проверено»: клик по чипу draft снимает метку, не трогая ни одного поля шага. Выпущенная
   // карточка не правится — и метку там не снять (чип — кнопка внутри `<fieldset disabled>`).
   const markReviewed = (i: number) => {
-    if (frozen) return;
+    if (isEditorFrozen()) return;
     setValue(`operations.${i}.draft`, false, { shouldDirty: true, shouldTouch: true });
   };
   const acceptReview = (i: number) => {
-    if (frozen) return;
+    if (isEditorFrozen()) return;
     const operations = (getValues('operations') ?? []) as CardOperation[];
     const mark = operations[i]?.review?.trim() ?? '';
     // An orphan is resolved by replacing or removing the missing piece, never by acknowledging it.
@@ -6707,7 +7676,7 @@ export function OperationsField({
 
   const relinkOrphan = useCallback(
     (lineKey: string, candidate: OrphanBlockCandidate) => {
-      if (frozen) return;
+      if (isEditorFrozen()) return;
       const scope = scopes.find((item) => item.key === candidate.scopeKey);
       if (!scope) return;
       clearFormHistory();
@@ -6735,12 +7704,12 @@ export function OperationsField({
       );
       setExpandedOrphan(null);
     },
-    [clearFormHistory, frozen, getValues, scopes, setValue],
+    [clearFormHistory, getValues, isEditorFrozen, scopes, setValue],
   );
 
   const deleteOrphan = useCallback(
     (lineKey: string) => {
-      if (frozen) return;
+      if (isEditorFrozen()) return;
       clearFormHistory();
       const currentPieces = getValues('pieces') ?? [];
       setValue(
@@ -6762,7 +7731,7 @@ export function OperationsField({
       if (plan.changed) setValue('operations', plan.operations, { shouldDirty: true });
       setExpandedOrphan(null);
     },
-    [clearFormHistory, frozen, getValues, setValue],
+    [clearFormHistory, getValues, isEditorFrozen, setValue],
   );
 
   const orphanBoard = useMemo<OrphanBoardState>(
@@ -6772,7 +7741,7 @@ export function OperationsField({
       orphanKeys,
       expandedKey: expandedOrphan,
       showHidden: showHiddenOrphans,
-      frozen,
+      frozen: editorFrozen,
       onTogglePiece: (lineKey) =>
         setExpandedOrphan((current) => (current === lineKey ? null : lineKey)),
       onToggleHidden: () => setShowHiddenOrphans((current) => !current),
@@ -6785,7 +7754,7 @@ export function OperationsField({
       orphanKeys,
       expandedOrphan,
       showHiddenOrphans,
-      frozen,
+      editorFrozen,
       relinkOrphan,
       deleteOrphan,
     ],
@@ -6927,7 +7896,8 @@ export function OperationsField({
   // ВСЕ ОРГАНЫ СОЗДАНИЯ ВХОДЯТ ЧЕРЕЗ ЭТУ ДВЕРЬ. Ховер-полоса уже несёт явный `at`; выбор одной
   // детали или одного узла раньше нёс только состав и потому дописывал тот же шаг в общий хвост.
   const openCreate = useCallback(
-    (prefill: CreatePrefill | null) =>
+    (prefill: CreatePrefill | null) => {
+      if (prefill && isEditorFrozen()) return;
       setPendingCreate(
         prefill
           ? targetAddPrefill(
@@ -6937,8 +7907,9 @@ export function OperationsField({
               grouping.schematicBlocks,
             )
           : null,
-      ),
-    [grouping.schematicSteps, grouping.res, grouping.schematicBlocks],
+      );
+    },
+    [grouping.schematicSteps, grouping.res, grouping.schematicBlocks, isEditorFrozen],
   );
   const editorRef = useRef<HTMLDivElement>(null);
   // Карточку выпустили, пока диалог открыт — диалог обязан закрыться сам: он живёт порталом, и
@@ -6947,6 +7918,7 @@ export function OperationsField({
     if (!frozen) return;
     setPendingCreate(null);
     setRemoveWarning(null);
+    setPendingMoveChoice(null);
     // (8/10) ГОНКА RELEASE. Карточку выпустили, пока фулскрин открыт: жест, сделанный секунду
     // назад, отменять уже нельзя — правка выпущенной карточки запрещена целиком (R10). Гейт на
     // самом ⌘Z стоит тоже, но записи обязаны умереть, а не ждать, пока в них упрутся.
@@ -6955,6 +7927,21 @@ export function OperationsField({
     // выпущенной карточке ЗАКОННА (R10), значит и отмена перестановки обязана её пережить.
     dropFormHistory();
   }, [frozen, dropFormHistory]);
+  useEffect(() => {
+    if (!stepTransaction) return;
+    setPendingCreate(null);
+    setRemoveWarning(null);
+    setPendingMoveChoice(null);
+    setRatifyOpen(false);
+  }, [stepTransaction]);
+  // While a step transaction runs, the editor takes no pointer, focus or typing at all: a plain
+  // field edit is not a mutator and would slip past the frozen gates.
+  useEffect(() => {
+    const roots = document.querySelectorAll<HTMLElement>('[data-history-owner="construction"]');
+    roots.forEach((root) => {
+      root.inert = stepTransaction;
+    });
+  }, [stepTransaction]);
   // ЯВНЫЙ ВЫБОР ПОЛЬЗОВАТЕЛЯ СИЛЬНЕЕ ВЫВОДА — иначе получается замкнутый круг, в который я и
   // попал: схема была доступна только на размеченной карточке, а разметить первый узел можно было
   // только в списке. Схема, на которой сборку собирают с нуля, обязана быть достижима с нуля.
@@ -7036,7 +8023,7 @@ export function OperationsField({
     // (`onDropPiece`). То есть на ВЫПУЩЕННОЙ карточке дроп правил форму, взводя isDirty, и никакая
     // разметка этого не останавливала. Тем более он не остановит фулскрин: тот живёт порталом в
     // body, куда fieldset не достаёт вовсе.
-    if (frozen) return;
+    if (isEditorFrozen()) return;
     if (index < 0 || !key) return;
     const cur = (getValues(`operations.${index}.inputKeys`) ?? []) as string[];
     if (cur.includes(key)) return;
@@ -7147,7 +8134,7 @@ export function OperationsField({
     // Тот же гейт и по той же причине: сегодня кнопку «+ operation» душит внешний fieldset, но
     // мутатор про заморозку не знает, а вызыватель ВНЕ формы дописал бы шаг в выпущенную
     // карточку. Гейт стоит у мутатора, а не у каждой кнопки.
-    if (frozen) return;
+    if (isEditorFrozen()) return;
     // (5/10) Пустой шаг — не жест полотна: отменять его ⌘Z нечего, а старая запись после него
     // указывала бы на шаг, стоящий уже не там.
     clearFormHistory();
@@ -7167,7 +8154,7 @@ export function OperationsField({
   };
 
   const replaceStepGhost = (index: number, ghostKey: string, nextKey: string) => {
-    if (frozen) return;
+    if (isEditorFrozen()) return;
     const operations = (getValues('operations') ?? []) as OperationFormValue[];
     const next = replaceGhost(operations, ghostKey, nextKey, { ghosts: ghostKeys });
     if (next.every((row, i) => row === operations[i])) return;
@@ -7180,7 +8167,7 @@ export function OperationsField({
   };
 
   const removeStepGhost = (index: number, ghostKey: string) => {
-    if (frozen) return;
+    if (isEditorFrozen()) return;
     const operations = (getValues('operations') ?? []) as OperationFormValue[];
     const row = operations[index];
     if (!row) return;
@@ -7191,17 +8178,8 @@ export function OperationsField({
     // метка увела бы на следующий шаг мимо нарушения. Отказ — словами движка, как у дропа;
     // джойн чинят входом, удалением шага или заменой призрака.
     const sweepPieces = pieces.map((p) => ({ lineKey: p.lineKey, name: p.name }));
-    const pieceKeys = new Set(sweepPieces.map((p) => p.lineKey));
     const violationsOf = (ops: readonly OperationFormValue[]) =>
-      assemblySweep(
-        sweepPieces,
-        ops.map((o) => ({
-          inputs: classifyAssemblyInputs(pieceKeys, (o?.inputKeys ?? []).filter(Boolean)),
-          outputUnitKey: (o?.outputUnitKey ?? '').trim(),
-          outputUnitName: (o?.outputUnitName ?? '').trim(),
-          assemblyBlockDetached: !!o?.assemblyBlockDetached,
-        })),
-      ).violations;
+      sweepOperationOrder(sweepPieces, ops).violations;
     const sig = (v: { rule: number; detail: string; step: number; key: string }) =>
       `${v.rule}|${v.detail}|${v.step}|${v.key}`;
     const had = new Set(violationsOf(operations).map(sig));
@@ -7216,7 +8194,7 @@ export function OperationsField({
   };
 
   const addReuploadedPiece = (pieceKey: string) => {
-    if (frozen || !pieceKey) return;
+    if (isEditorFrozen() || !pieceKey) return;
     clearFormHistory();
     const placed = targetAddPrefill(
       { inputKeys: [pieceKey], intent: 'process' },
@@ -7231,6 +8209,16 @@ export function OperationsField({
     requestAnimationFrame(() =>
       editorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
     );
+  };
+
+  /** `+ fold` on a piece tile: the Press step its fold closes on, at `at`. Returns its index. */
+  const insertFoldPress = (at: number, pieceKey: string, foldKeys: readonly string[]) => {
+    if (isEditorFrozen() || !pieceKey) return null;
+    clearFormHistory();
+    const index = Math.min(Math.max(at, 0), fields.length);
+    remapIssues((old) => (old >= index ? old + 1 : old));
+    insert(index, rowForFold(pieceKey, foldKeys));
+    return index;
   };
 
   // --- авторинг, общий для СПИСКА и СХЕМЫ -------------------------------------------------------
@@ -7263,7 +8251,7 @@ export function OperationsField({
     // внешний `<fieldset disabled>` карточки до него не достаёт вовсе. Гонка настоящая: нажали
     // Release, пока запрос летит открыли создание, ответ перевёл карточку в RELEASED — и
     // «создать» дописал бы шаг в выпущенную карточку, взведя isDirty.
-    if (frozen) return;
+    if (isEditorFrozen()) return;
     // СТРОКА СОБИРАЕТСЯ ОТДЕЛЬНОЙ ПЕРЕМЕННОЙ, потому что её берёт себе запись истории: ⇧⌘Z
     // дописывает ЕЁ ЖЕ, а не пустой шаг. Собрать её второй раз в повторе значило бы завести второе
     // определение того, что такое «созданный этим жестом шаг».
@@ -7409,8 +8397,8 @@ export function OperationsField({
    * Every user door of REMOVE asks this gate; undo of a created step calls the mutator directly.
    * A fold refusal comes first and stays inside the mutator, so it is said in one place.
    */
-  const requestRemoveOperation = (stepIndex: number) => {
-    if (frozen) return;
+  const requestRemoveOperation = async (stepIndex: number) => {
+    if (isEditorFrozen()) return;
     const ops = getValues('operations') ?? [];
     const closing = foldsClosingOn(ops, stepIndex);
     const seamsLost = savedSeamsOnStep(ops[stepIndex]?.seamKeys, rowsOf(useSeamsStore.getState()));
@@ -7418,7 +8406,7 @@ export function OperationsField({
     const fieldId = fields[stepIndex]?.id;
     const refused = serverKeepsFusingStep(ops[stepIndex], getValues('pieces') ?? []);
     if (refused || removeGate(closing, price) !== 'ask' || !price || !fieldId) {
-      removeOperation(stepIndex);
+      await runDirectRemoval(stepIndex);
       return;
     }
     setRemoveWarning({ stepIndex, fieldId, price });
@@ -7467,6 +8455,7 @@ export function OperationsField({
    */
   const moveNodes = useCallback(
     (moves: { key: string; at: { x: number; y: number } }[]) => {
+      if (stepTransactionRef.current) return;
       if (moves.length === 0) return;
       const back = prefs.restore(moves);
       setHistory(
@@ -7507,6 +8496,7 @@ export function OperationsField({
    * последовательность шагов сбросом раскладки не менялась.
    */
   const resetPositions = useCallback(() => {
+    if (stepTransactionRef.current) return;
     setHistory(dropMove(history.current));
     prefs.reset();
   }, [prefs, setHistory]);
@@ -7521,16 +8511,6 @@ export function OperationsField({
    */
   const inputKeysOf = (i: number) =>
     ((getValues(`operations.${i}.inputKeys`) as string[]) ?? []) as string[];
-
-  /** Применить формовую половину инверсии, не дав мутаторам погасить остальную историю. */
-  const applyToForm = (fn: () => void) => {
-    applying.current = true;
-    try {
-      fn();
-    } finally {
-      applying.current = false;
-    }
-  };
 
   /**
    * ИНВЕРСИЯ ЗАПИСИ КАРКАСА — ОДНА НА ОБА РЕЖИМА ПО СМЫСЛУ: вернуть то, что стояло до записи.
@@ -7580,6 +8560,14 @@ export function OperationsField({
   useEffect(() => {
     if (!skeletonUndoRequest || skeletonUndoRequest.seq === seenUndo.current) return;
     seenUndo.current = skeletonUndoRequest.seq;
+    if (stepTransactionRef.current) {
+      onSkeletonUndone?.({
+        nonce: skeletonUndoRequest.nonce,
+        undone: 0,
+        refused: 'still saving',
+      });
+      return;
+    }
     const top = peekUndo(history.current);
     if (top?.kind !== 'skeleton' || top.nonce !== skeletonUndoRequest.nonce) {
       onSkeletonUndone?.({
@@ -7620,48 +8608,179 @@ export function OperationsField({
    * ревью Ф4 («молчание на ⌘Z хуже»). Провалившийся guard молчанием НЕ покрывается: там запись
    * БЫЛА, и молчание читалось бы как «отменил», хотя не отменено ничего.
    */
-  const undoRemoval = (rec: RemoveEntry) => {
-    const rowKeys = ((getValues('operations') ?? []) as OperationFormValue[]).map(
-      (op) => op.historyKey ?? '',
+  const undoRemoval = async (rec: RemoveEntry): Promise<boolean> => {
+    const saved = rec.seamRows ?? { seams: [], poses: [] };
+    return runStepRemovalUndoChange<OperationFormValue, { at: number }>(
+      {
+        step: { historyKey: rec.historyKey },
+        row: structuredClone(rec.row),
+        rows: structuredClone(saved),
+        operationNumber: rec.operationNumber ?? 0,
+        candidateKeys: rec.cleanupKeys ?? linkKeys(rec.row),
+      },
+      {
+        alreadyBack: () =>
+          ((getValues('operations') ?? []) as OperationFormValue[]).some(
+            (op) => op.historyKey === rec.historyKey,
+          ),
+        close: () => {
+          if (techCardId && rec.operationNumber)
+            clearStepRemovalOwed(techCardId, rec.historyKey, rec.operationNumber);
+          if (peekUndo(history.current) === rec) setHistory(dropUndoTop(history.current));
+        },
+        validate: () => {
+          const seamState = useSeamsStore.getState();
+          const operations = (getValues('operations') ?? []) as OperationFormValue[];
+          const rowKeys = operations.map((op) => op.historyKey ?? '');
+          const confirmedSeamKeys = new Set(
+            [...seamState.server, ...seamState.poses].map((row) => row.seamKey),
+          );
+          const bindingChanged = rec.binding?.patches.some((patch) => {
+            const operation = operations.find((row) => row.historyKey === patch.historyKey);
+            return (
+              !operation ||
+              JSON.stringify(operation.inputKeys ?? []) !== JSON.stringify(patch.after.inputKeys) ||
+              JSON.stringify(operation.seamKeys ?? []) !== JSON.stringify(patch.after.seamKeys)
+            );
+          });
+          const keys = cardKeysNow();
+          for (const strip of rec.binding?.stripsBefore ?? []) {
+            const stripKey = strip.lineKey?.trim();
+            if (stripKey) keys.pieceKeys.add(stripKey);
+          }
+          return frozenRef.current
+            ? FROZEN_REFUSAL
+            : peekUndo(history.current) !== rec
+              ? 'the sequence has changed since'
+              : bindingChanged
+                ? 'the sequence has changed since'
+                : removeUndoRefusal(rec, {
+                    rowKeys,
+                    ...keys,
+                    seamKeys: restorableSeamKeys(confirmedSeamKeys, saved),
+                  });
+        },
+        settle: waitForRemovalCleanup,
+        // A cleanup delete may have landed unseen: the card itself, from the server, not the cache.
+        readServer: async () => (techCardId ? readCardForStepUndo(techCardId) : false),
+        cutHistory: () => undoHistoryApi.cut('step-removal-undo'),
+        rows: () => {
+          const seamState = useSeamsStore.getState();
+          return { seams: seamState.server, poses: seamState.poses };
+        },
+        restore: (row, keyMap) => {
+          const rowKeys = ((getValues('operations') ?? []) as OperationFormValue[]).map(
+            (op) => op.historyKey ?? '',
+          );
+          const at = removeRestoreIndex(rec.before, rec.historyKey, rowKeys);
+          applyToForm(() => {
+            if (rec.binding) {
+              const current = structuredClone((getValues('cutStrips') ?? []) as CutStrip[]);
+              const afterKeys = new Set(
+                rec.binding.stripsAfter.map((strip) => strip.lineKey?.trim() ?? ''),
+              );
+              const removed = rec.binding.stripsBefore
+                .filter((strip) => !afterKeys.has(strip.lineKey?.trim() ?? ''))
+                .map((strip) => ({
+                  ...structuredClone(strip),
+                  seamKey: strip.seamKey
+                    ? keyMap.get(strip.seamKey) ?? strip.seamKey
+                    : strip.seamKey,
+                }));
+              const restored = [...current];
+              for (const strip of removed) {
+                const stripKey = strip.lineKey?.trim() ?? '';
+                if (!stripKey || restored.some((currentStrip) => currentStrip.lineKey === stripKey))
+                  continue;
+                const home = rec.binding.stripsBefore.findIndex(
+                  (currentStrip) => currentStrip.lineKey?.trim() === stripKey,
+                );
+                let target = restored.length;
+                for (let distance = 1; distance < rec.binding.stripsBefore.length; distance += 1) {
+                  const before = rec.binding.stripsBefore[home - distance]?.lineKey?.trim();
+                  const beforeAt = before
+                    ? restored.findIndex((currentStrip) => currentStrip.lineKey?.trim() === before)
+                    : -1;
+                  if (beforeAt >= 0) {
+                    target = beforeAt + 1;
+                    break;
+                  }
+                  const after = rec.binding.stripsBefore[home + distance]?.lineKey?.trim();
+                  const afterAt = after
+                    ? restored.findIndex((currentStrip) => currentStrip.lineKey?.trim() === after)
+                    : -1;
+                  if (afterAt >= 0) {
+                    target = afterAt;
+                    break;
+                  }
+                }
+                restored.splice(target, 0, strip);
+              }
+              setValue('cutStrips', restored as never, { shouldDirty: true });
+              const operations = (getValues('operations') ?? []) as OperationFormValue[];
+              for (const patch of rec.binding.patches) {
+                const patchIndex = operations.findIndex(
+                  (operation) => operation.historyKey === patch.historyKey,
+                );
+                if (patchIndex < 0) continue;
+                setValue(`operations.${patchIndex}.inputKeys`, [...patch.before.inputKeys], {
+                  shouldDirty: true,
+                });
+                setValue(
+                  `operations.${patchIndex}.seamKeys`,
+                  patch.before.seamKeys.map((key) => keyMap.get(key) ?? key),
+                  { shouldDirty: true },
+                );
+              }
+            }
+            remapIssues((old) => (old >= at ? old + 1 : old));
+            // A label undo that ran while this step was out owes it those refs.
+            insert(at, withOwedLabelRefs(row, getValues), { shouldFocus: false });
+            for (const i of issuesToRelink(rec.issues, getValues('issues') ?? [])) {
+              setValue(`issues.${i}.operationNumber`, operationStepNumber(at), {
+                shouldDirty: true,
+              });
+            }
+          });
+          return { at };
+        },
+        change: (input) =>
+          issueTransactionWrite(
+            () =>
+              stepSeams?.writes.change(input, { verb: 'undo', quiet: true }) ??
+              Promise.resolve({ ok: false as const, why: STILL_SAVING }),
+          ),
+        clearOwed: () => {
+          if (techCardId && rec.operationNumber)
+            clearStepRemovalOwed(techCardId, rec.historyKey, rec.operationNumber);
+        },
+        finishHistory: () => setHistory(finishUndo(history.current, rec, true)),
+        select: ({ at }) => setSelected(at),
+        refuse: (why) => refuseGesture('SEQUENCE', 'not undone', why),
+        unsettled: STILL_SAVING,
+      },
     );
-    const refused = removeUndoRefusal(rec, { rowKeys, ...cardKeysNow() });
-    if (refused) {
-      setHistory(dropUndoTop(history.current));
-      refuseGesture('SEQUENCE', 'not undone', refused);
-      return;
-    }
-    const at = removeRestoreIndex(rec.before, rec.historyKey, rowKeys);
-    applyToForm(() => {
-      remapIssues((old) => (old >= at ? old + 1 : old));
-      insert(at, structuredClone(rec.row), { shouldFocus: false });
-      for (const i of issuesToRelink(rec.issues, getValues('issues') ?? [])) {
-        setValue(`issues.${i}.operationNumber`, operationStepNumber(at), { shouldDirty: true });
-      }
-      // A refusal of the save without this step names rows by position: none of them holds now.
-      clearErrors('operations');
-    });
-    setSelected(at);
-    setHistory(undoStep(history.current));
   };
 
-  const redoRemoval = (rec: RemoveEntry) => {
+  const redoRemoval = async (rec: RemoveEntry): Promise<boolean> => {
     const operations = (getValues('operations') ?? []) as OperationFormValue[];
     const index = operations.findIndex((op) => op.historyKey === rec.historyKey);
-    const fresh =
-      index < 0 || foldsClosingOn(operations, index).length > 0 ? null : removeRecord(index);
-    if (!fresh) {
+    if (index < 0 || foldsClosingOn(operations, index).length > 0) {
       setHistory(dropRedoTop(history.current));
       refuseGesture('SEQUENCE', 'nothing to redo', 'the sequence has changed since');
-      return;
+      return false;
     }
-    applyToForm(() => {
-      removeOperation(index);
-      clearErrors('operations');
+    return removeOperation(index, {
+      preserveHistory: true,
+      redo: true,
+      recordRemoval: (fresh) => {
+        if (peekRedo(history.current) !== rec) return;
+        setHistory(pushUndo(dropRedoTop(history.current), fresh));
+      },
     });
-    setHistory(pushUndo(dropRedoTop(history.current), fresh));
   };
 
-  const undoGesture = () => {
+  const performUndoGesture = async () => {
     const rec = peekUndo(history.current);
     if (!rec) return; // тишина: отменять нечего, и говорить не о чем
     if (rec.kind !== 'move' && frozen) {
@@ -7677,7 +8796,7 @@ export function OperationsField({
       return;
     }
     if (rec.kind === 'remove') {
-      undoRemoval(rec);
+      await undoRemoval(rec);
       return;
     }
     if (!canUndo(rec, fields, outputUnitKeyOf, inputKeysOf)) {
@@ -7692,14 +8811,16 @@ export function OperationsField({
     } else if (rec.kind === 'append' || rec.kind === 'insert') {
       // ОДНА ИНВЕРСИЯ НА ОБА РОДА: удалить строку по адресу. Дописывание и вставка расходятся
       // только в повторе — там надо знать, куда возвращать, — а обратно они идут одинаково.
+      // Ремап ссылок дефектов уже внутри мутатора — своего удаления заводить нельзя (R3).
+      const removed = await removeOperation(rec.index, { preserveHistory: true });
+      if (!removed) return;
       applyToForm(() => {
-        // Ремап ссылок дефектов уже внутри мутатора — своего удаления заводить нельзя (R3).
-        removeOperation(rec.index);
         // Жест перезаписал `assemblyCleared` — инверсия возвращает и его.
-        if (rec.clearedBefore !== undefined) {
+        if (rec.clearedBefore !== undefined)
           setValue('assemblyCleared', rec.clearedBefore, { shouldDirty: true });
-        }
       });
+      setHistory(finishUndo(history.current, rec, true));
+      return;
     } else {
       // ОДНО НАЖАТИЕ ВОЗВРАЩАЕТ ВСЕ ТРИ ВИДА МЕСТ. Тем же переписывателем, что их и правил, — по
       // адресам, записанным жестом, а не по повторному скану: шаг, дописавший ссылку на НОВЫЙ ключ
@@ -7713,8 +8834,10 @@ export function OperationsField({
     }
     setHistory(undoStep(history.current));
   };
+  const undoGesture = () =>
+    runStepMutation(stepTransactionRef, setStepTransaction, performUndoGesture);
 
-  const redoGesture = () => {
+  const performRedoGesture = async () => {
     const rec = peekRedo(history.current);
     if (!rec) return; // та же тишина: возвращать нечего
     if (rec.kind !== 'move' && frozen) {
@@ -7722,7 +8845,7 @@ export function OperationsField({
       return;
     }
     if (rec.kind === 'remove') {
-      redoRemoval(rec);
+      await redoRemoval(rec);
       return;
     }
     if (!canRedo(rec, fields, outputUnitKeyOf, inputKeysOf)) {
@@ -7806,6 +8929,8 @@ export function OperationsField({
     setRenamedUnit({ from: rec.from, to: rec.to });
     setHistory(redoStep(history.current));
   };
+  const redoGesture = () =>
+    runStepMutation(stepTransactionRef, setStepTransaction, performRedoGesture);
 
   // --- общее для ВСЕХ ТРЁХ видов ----------------------------------------------------------------
   //
@@ -8090,6 +9215,7 @@ export function OperationsField({
   // The fullscreen answers for itself. A layout move has nothing to show here and stays in it.
   const undoHistoryApi = useUndoHistory();
   const setHistoryOwner = undoHistoryApi.setOwner;
+  cutHistoryForCleanup.current = () => undoHistoryApi.cut('step-removal-cleanup');
   const historyDoors = useRef({ undo: undoGesture, redo: redoGesture });
   historyDoors.current = { undo: undoGesture, redo: redoGesture };
   useEffect(() => {
@@ -8136,8 +9262,8 @@ export function OperationsField({
       (event.ctrlKey && !event.metaKey && event.code === 'KeyY');
     if (!undo && !redo) return;
     event.preventDefault();
-    if (undo) undoGesture();
-    else redoGesture();
+    if (undo) void undoGesture();
+    else void redoGesture();
   };
 
   return (
@@ -8148,7 +9274,7 @@ export function OperationsField({
         action={
           <>
             <OperationsHeaderWarnings
-              frozen={frozen}
+              frozen={editorFrozen}
               onRatify={() => setRatifyOpen(true)}
               onStepProblem={(index) => setSelected(index)}
               stepProblems={stepProblems}
@@ -8169,13 +9295,17 @@ export function OperationsField({
           снимки в форме и снимки сохранённой карточки. Внешнее условие про второй источник
           прятало кнопку там, где снимки добавили, но ещё не сохранили. */}
       <ChipRow>
-        <ClearOperationMediaButton storedHasMedia={storedHasMedia} frozen={frozen} />
+        <ClearOperationMediaButton storedHasMedia={storedHasMedia} frozen={editorFrozen} />
         {/* ТА ЖЕ ПРИЧИНА, ЧТО У СОСЕДА СЛЕВА, и её пришлось усвоить дважды: кнопка снятия
             разметки узлов жила ВНУТРИ лотка деталей, а лоток прячется при нуле операций. Сценарий
             отказа ровно такой: у сохранённой карточки узлы есть, технолог удалил все шаги, чтобы
             пересобрать последовательность, сервер требует объявить намерение — и кнопка, которой
             это делают, оказалась за `hidden`. Починку применили к одному щиту из двух. */}
-        <ClearAssemblyButton pieces={pieces} storedHasUnits={storedHasUnits} frozen={frozen} />
+        <ClearAssemblyButton
+          pieces={pieces}
+          storedHasUnits={storedHasUnits}
+          frozen={editorFrozen}
+        />
       </ChipRow>
 
       {/* piece tray — click a chip to add it to the open step, or drag it onto any step. Hidden
@@ -8232,7 +9362,7 @@ export function OperationsField({
         <SeamWalk
           fields={fields}
           cardId={techCardId}
-          frozen={frozen}
+          frozen={editorFrozen}
           selectedIndex={selectedIndex}
           onExit={(index) => {
             setSelected(index);
@@ -8373,7 +9503,8 @@ export function OperationsField({
                   // который этот раунд вычищал.
                   renamedUnit={renamedUnit}
                   orphanBoard={orphanBoard}
-                  frozen={frozen}
+                  onInsertFoldPress={insertFoldPress}
+                  frozen={editorFrozen}
                 />
               ) : (
                 <div className='lg:max-h-[calc(100vh-16rem)] lg:overflow-y-auto'>
@@ -8468,7 +9599,9 @@ export function OperationsField({
                   onReplaceGhost={replaceStepGhost}
                   onRemoveGhost={removeStepGhost}
                   mediaUrls={operationMediaUrls}
-                  frozen={frozen}
+                  serverOperations={savedCard?.techCard?.operations}
+                  isEditorFrozen={isEditorFrozen}
+                  frozen={editorFrozen}
                 />
               </div>
             )}
@@ -8486,6 +9619,7 @@ export function OperationsField({
           labelOf={labelOfStep}
           pieceShapes={pieceShapes}
           orphanBoard={orphanBoard}
+          onInsertFoldPress={insertFoldPress}
           smvOfBlock={grouping.smvOfBlock}
           tailSmv={grouping.tailSmv}
           // ЦЕЛИКОМ, а не разложенный на positions/onMove/…: после Ф5б в объекте появятся ось и её
@@ -8575,7 +9709,9 @@ export function OperationsField({
                 onReplaceGhost={replaceStepGhost}
                 onRemoveGhost={removeStepGhost}
                 mediaUrls={operationMediaUrls}
-                frozen={frozen}
+                serverOperations={savedCard?.techCard?.operations}
+                isEditorFrozen={isEditorFrozen}
+                frozen={editorFrozen}
               />
             ) : null
           }
@@ -8592,7 +9728,7 @@ export function OperationsField({
               {reuploadedPieceDoors}
             </>
           }
-          frozen={frozen}
+          frozen={editorFrozen}
           onSave={onSave}
           saving={saving}
           pieceClothByColorway={pieceClothByColorway ?? []}
@@ -8602,19 +9738,19 @@ export function OperationsField({
       )}
 
       <ConfirmationModal
-        open={removeWarning != null}
+        open={removeWarning != null && !editorFrozen}
         onOpenChange={(open) => {
           if (!open) setRemoveWarning(null);
         }}
-        onConfirm={() => {
-          if (!removeWarning) return;
+        onConfirm={async () => {
+          if (!removeWarning || isEditorFrozen()) return;
           // The dialog holds an address: an autosave reset or a release can move the rows under it,
           // and removing by a stale index would delete someone else's step.
           if (fields[removeWarning.stepIndex]?.id !== removeWarning.fieldId) {
             refuseGesture('SEQUENCE', 'not removed', 'the sequence has changed since');
             return;
           }
-          removeOperation(removeWarning.stepIndex);
+          await runDirectRemoval(removeWarning.stepIndex);
         }}
         title={
           removeWarning
@@ -8667,12 +9803,12 @@ export function OperationsField({
           (список и схема), и панель обязана пережить переключение вида: она про имена шагов, а не
           про то, каким из двух способов эти шаги сейчас нарисованы. */}
       <OperationsRatifyPanel
-        open={ratifyOpen}
+        open={ratifyOpen && !editorFrozen}
         // ЗАМОРОЗКА — ПРОПОМ, И ЭТО НЕ ПОВТОР ВНЕШНЕГО `<fieldset disabled>`. До панели фиелдсет не
         // достаёт вовсе (`Dialog.Portal container={document.body}` выносит её наружу), а кнопка,
         // которая панель открывает, на выпущенной карточке не рисуется — то есть без этого пропа
         // панель, открытая на черновике и пережившая выпуск карточки, продолжала бы писать.
-        frozen={frozen}
+        frozen={editorFrozen}
         onClose={() => setRatifyOpen(false)}
         catalog={workCatalog}
         // ПУСТЫЕ ЗНАЧЕНИЯ СТРОКИ ШАГА — ПРОПОМ. Это тот же щит, что и у строки шага: имя, которого
@@ -8692,8 +9828,82 @@ export function OperationsField({
         }}
       />
 
+      <ConfirmationModal
+        open={pendingMoveChoice != null && !editorFrozen}
+        onOpenChange={(open) => {
+          if (!open) setPendingMoveChoice(null);
+        }}
+        onConfirm={() => {
+          if (!pendingMoveChoice || isEditorFrozen()) return;
+          const current = (getValues('operations') ?? []) as OperationFormValue[];
+          const operation = current[pendingMoveChoice.from];
+          const currentStepKey = operation?.historyKey?.trim() || `step:${pendingMoveChoice.from}`;
+          if (!operation || currentStepKey !== pendingMoveChoice.stepKey) {
+            setPendingMoveChoice(null);
+            refuseGesture('SEQUENCE', 'not moved', 'the sequence has changed since');
+            return;
+          }
+          moveOperation(
+            pendingMoveChoice.from,
+            pendingMoveChoice.to,
+            pendingMoveChoice.standalone,
+            pendingMoveChoice.selected,
+          );
+        }}
+        onCancel={() => setPendingMoveChoice(null)}
+        title='Pieces'
+        confirmLabel='Move'
+        hideCancel
+        confirmDisabled={!pendingMoveChoice?.selected}
+        closeOnConfirm={false}
+        onCloseAutoFocus={restoreScreenFocus}
+      >
+        <Tiles min={96}>
+          {(pendingMoveChoice?.options ?? []).map((key) => {
+            const piece = pieces.find((candidate) => candidate.lineKey === key);
+            const selected = pendingMoveChoice?.selected === key;
+            const name =
+              piece?.name ??
+              unitDisplayName({ key, outputUnitName: grouping.res.units.get(key)?.name });
+            return (
+              <Tile
+                key={key}
+                selected={selected}
+                pressed={selected}
+                title={name}
+                onClick={() =>
+                  setPendingMoveChoice((current) =>
+                    current ? { ...current, selected: key } : current,
+                  )
+                }
+                media={
+                  piece ? (
+                    piece.strip ? (
+                      <StripTileFace
+                        name={piece.name}
+                        qty={piece.strip.qty}
+                        found={pieceShapes?.get(pieceRefKey(key)) ?? null}
+                        className='size-14'
+                      />
+                    ) : (
+                      <PieceTile
+                        found={pieceShapes?.get(pieceRefKey(key)) ?? null}
+                        name={piece.name}
+                        cloth={inlineCloth?.map.get(key) ?? null}
+                      />
+                    )
+                  ) : undefined
+                }
+                name={piece ? undefined : name}
+                sub={piece ? undefined : 'unit'}
+              />
+            );
+          })}
+        </Tiles>
+      </ConfirmationModal>
+
       <AssemblyCreateDialog
-        prefill={pendingCreate}
+        prefill={editorFrozen ? null : pendingCreate}
         onClose={() => setPendingCreate(null)}
         onCreate={appendStep}
         // ФРОНТИР ЦЕЛЕВОЙ ПОЗИЦИИ, А НЕ КОНЦА ЛИСТА. У жеста без позиции это одно и то же, у
