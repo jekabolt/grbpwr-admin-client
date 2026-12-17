@@ -185,12 +185,12 @@ export function parse(src: string): Block[] {
 }
 
 /**
- * `code` | **жирный** | *курсив* | [текст](адрес) | ![текст](адрес). Всё прочее — текст, и голые
+ * `code` | **жирный** | *курсив* | [текст](адрес) | ![текст](адрес) | ~~зачёркнутый~~. Всё прочее — текст, и голые
  * адреса в нём становятся ссылками (`autolinkNodes`) — уже ПОСЛЕ того, как токены разметки нашли
  * свои места.
  */
 const INLINE =
-  /(`[^`]+`)|(\*\*\*[^*]+?\*\*\*)|(\*\*[^*]+?\*\*)|(\*[^*\s][^*]*?\*)|(!?\[[^\]]*\]\([^)\s]*\))/g;
+  /(`[^`]+`)|(\*\*\*[^*]+?\*\*\*)|(\*\*[^*]+?\*\*)|(\*[^*\s][^*]*?\*)|(!?\[[^\]]*\]\([^)\s]*\))|(~~[^~\s][^~]*?~~)/g;
 
 /** Адрес из токена `[..](адрес)`; для `![..](адрес)` — он же. */
 function tokenHref(token: string): string {
@@ -398,6 +398,8 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
       out.push(<b key={key}>{inline(token.slice(2, -2), key)}</b>);
     } else if (token.startsWith('*')) {
       out.push(<i key={key}>{inline(token.slice(1, -1), key)}</i>);
+    } else if (token.startsWith('~~')) {
+      out.push(<s key={key}>{inline(token.slice(2, -2), key)}</s>);
     } else {
       const image = token.startsWith('!');
       const label = token.slice(image ? 2 : 1, token.indexOf(']('));

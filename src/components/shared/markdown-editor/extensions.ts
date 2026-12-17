@@ -15,7 +15,7 @@ import StarterKit from '@tiptap/starter-kit';
  * СХЕМА ВИЗУАЛЬНОГО РЕДАКТОРА — РОВНО ГРАММАТИКА РАЗМЕТЧИКА, НИЧЕГО СВЕРХ.
  *
  * Хранится markdown (`md-convert.ts`), поэтому редактор не должен давать собрать то, чего
- * разметчик не покажет: вложенный список, список в цитате, абзац в ячейке таблицы, зачёркнутый.
+ * разметчик не покажет: вложенный список, список в цитате, абзац в ячейке таблицы.
  * Отсюда свои пункт списка (только абзац, глубина — отступом), своя цитата (только абзацы), свои
  * ячейки (только строка). Остальное берётся из StarterKit.
  *
@@ -108,10 +108,14 @@ const MdBlockquote = Node.create({
 });
 
 /**
- * Код строкой. Свой, а не из набора: у набора ⌘E — а ⌘E в заметке уже занят (выход из правки).
+ * Код строкой, ⌘E — как у Tiptap. Заметка свой ⌘E (вход в правку) берёт, только если поле
+ * клавишу не забрало (`defaultPrevented`).
  */
 const MdCode = Mark.create({
   name: 'code',
+  addKeyboardShortcuts() {
+    return { 'Mod-e': () => this.editor.commands.toggleMark(this.name) };
+  },
   excludes: '_',
   code: true,
   parseHTML: () => [{ tag: 'code' }],
@@ -315,6 +319,8 @@ export const HostKeys = Extension.create<{ onLink: () => boolean }>({
   addKeyboardShortcuts() {
     return {
       'Mod-k': () => this.options.onLink(),
+      // Зачёркнутый: ⌘⇧X, как в Google Docs и Notion; ⌘⇧S Tiptap тоже работает.
+      'Mod-Shift-x': () => this.editor.commands.toggleStrike(),
     };
   },
 });
@@ -328,7 +334,6 @@ export function markdownExtensions(opts: { onLink: () => boolean }) {
       code: false,
       link: false,
       underline: false,
-      strike: false,
       trailingNode: false,
       listKeymap: false,
     }),
