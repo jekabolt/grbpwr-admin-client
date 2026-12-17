@@ -46,6 +46,7 @@ export function NoteEditor({
   leaveLabel,
   fresh,
   namePlaceholder,
+  onBack,
 }: {
   handleRef?: RefObject<NoteEditorHandle | null>;
   name: string;
@@ -74,6 +75,8 @@ export function NoteEditor({
   /** A note that does not exist yet: no «saved» pill until something is typed. */
   fresh?: boolean;
   namePlaceholder?: string;
+  /** «back» слева — туда, откуда пришли (владелец 17.12); на телефоне заменяет «done». */
+  onBack?: () => void;
 }) {
   const mdRef = useRef<MarkdownEditorHandle>(null);
   const phone = useMediaQuery(PHONE_QUERY);
@@ -129,10 +132,10 @@ export function NoteEditor({
             size='sm'
             variant='underline'
             className='min-h-11 shrink-0'
-            onClick={onLeaveEdit}
-            aria-label={leaveLabel ? 'close' : undefined}
+            onClick={onBack ?? onLeaveEdit}
+            aria-label={leaveLabel && !onBack ? 'close' : undefined}
           >
-            {leaveLabel ?? 'done'}
+            {onBack ? 'back' : leaveLabel ?? 'done'}
           </Button>
           <div className='flex min-w-0 flex-1 flex-col items-center gap-0.5'>
             <Text component='span' className='max-w-full truncate font-bold'>
@@ -158,6 +161,11 @@ export function NoteEditor({
         </Toolbar>
       ) : (
         <Toolbar>
+          {onBack && (
+            <Button size='sm' variant='underline' onClick={onBack}>
+              back
+            </Button>
+          )}
           <label className='flex items-center gap-2'>
             <Text size='micro' variant='label' component='span' className='uppercase'>
               name

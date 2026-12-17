@@ -477,15 +477,20 @@ export function NotePage() {
     if (ok) exitEdit();
   }, [exitEdit, save]);
 
-  /** SAVE ВОЗВРАЩАЕТ В МОДАЛКУ ПРОСМОТРА (владелец 17.12): туда, откуда открыли (`state.back`
-   * ставит «open» модалки), иначе — модалка этого файла поверх библиотеки. */
-  const saveAndReturn = useCallback(async () => {
-    if (!(await save(false))) return;
+  /** НАЗАД — В МОДАЛКУ ПРОСМОТРА (владелец 17.12): туда, откуда открыли (`state.back` ставит
+   * «open» модалки), иначе — модалка этого файла поверх библиотеки. Несохранённое не теряется:
+   * черновик дописывается при уходе со страницы. */
+  const goBack = useCallback(() => {
     const back = (location.state as { back?: unknown } | null)?.back;
     navigate(typeof back === 'string' && back ? back : `${ROUTES.files}/${id}`, {
       replace: true,
     });
-  }, [id, location.state, navigate, save]);
+  }, [id, location.state, navigate]);
+
+  /** SAVE СОХРАНЯЕТ И ВОЗВРАЩАЕТ ТУДА ЖЕ. */
+  const saveAndReturn = useCallback(async () => {
+    if (await save(false)) goBack();
+  }, [goBack, save]);
 
   /** «discard»: буфер и имя — к тому, что лежит на сервере, и выход. Черновик снимет эффект
    * черновика сам: буфер сравнялся с сервером. */
@@ -932,6 +937,7 @@ export function NotePage() {
             canSave={canSave}
             onSave={() => void saveAndReturn()}
             onLeaveEdit={leaveEdit}
+            onBack={goBack}
             sizeHint={sizeHint}
             banners={banners}
             wrapLines={wrapLines}
@@ -940,7 +946,11 @@ export function NotePage() {
         </div>
       ) : (
         <div className='-mt-10 flex flex-col gap-gutter md:mt-0'>
-          <Toolbar className='grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2 gap-y-1 md:hidden'>
+          <Toolbar className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 md:hidden'>
+            <Button size='sm' variant='underline' onClick={goBack}>
+              back
+            </Button>
+
             {/* На телефоне имя — первая точка чтения, а действия не выталкивают его за экран.
                 Полное имя остаётся в `title`; видимая строка честно обрезается многоточием. */}
             <Text
@@ -952,7 +962,7 @@ export function NotePage() {
               {name || file?.fileName || 'note'}
             </Text>
 
-            <div className='col-span-3 flex min-w-0 items-center gap-2'>
+            <div className='col-span-2 flex min-w-0 items-center gap-2'>
               <Text
                 size='micro'
                 variant='label'
@@ -982,6 +992,9 @@ export function NotePage() {
           </Toolbar>
 
           <Toolbar className='hidden md:flex'>
+            <Button size='sm' variant='underline' onClick={goBack}>
+              back
+            </Button>
             {/* Имя берётся из ПОЛЯ, а не из файла: переименовали, вышли по Esc — в шапке
                 обязано стоять то, что сохранится, иначе pill «not saved» относился бы к
                 чему-то невидимому. */}

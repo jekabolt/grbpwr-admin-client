@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { FileTopic } from 'api/proto-http/admin';
 import { publicFilePageUrl } from 'components/file-share-viewer/link';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
@@ -140,6 +140,7 @@ export function FileCardModal({
   const { copyToMedia } = useLibraryMutations();
   const file = data?.file;
   const navigate = useNavigate();
+  const location = useLocation();
   const viewer = useMediaViewer();
 
   const [name, setName] = useState('');
@@ -371,7 +372,9 @@ export function FileCardModal({
     void commit({ fileName: next }, "couldn't rename");
   };
 
-  const openNote = () => navigate(notePath(id));
+  // «back» и «save» заметки возвращают сюда же — в эту модалку с той же папкой (владелец 17.12).
+  const openNote = () =>
+    navigate(notePath(id), { state: { back: location.pathname + location.search } });
 
   const remove = async () => {
     setFailure(undefined);
