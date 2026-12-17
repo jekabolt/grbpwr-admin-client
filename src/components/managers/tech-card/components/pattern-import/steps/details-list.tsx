@@ -118,7 +118,7 @@ export function DetailsList({
       >
         <Button
           variant='simpleReverse'
-          className='flex h-auto w-full items-baseline justify-between gap-2 p-0 text-left normal-case'
+          className='flex h-auto w-full flex-col items-start gap-1 p-0 text-left normal-case'
           aria-expanded={isOpen}
           onClick={() => {
             if (seed != null) setExpanded((e) => (e === seed ? null : seed));
@@ -137,7 +137,7 @@ export function DetailsList({
               size='micro'
               variant='label'
               component='span'
-              className='min-w-0 truncate'
+              className='min-w-0 whitespace-normal'
               title={summary}
             >
               {summary}

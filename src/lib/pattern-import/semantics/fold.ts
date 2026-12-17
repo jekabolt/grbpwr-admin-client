@@ -131,6 +131,42 @@ export function foldEdgeCut(
 }
 
 /**
+ * A hull edge may end at a short nick even though the same straight fold
+ * continues on its far side. Extend on the selected axis only. A long
+ * parallel return (a vent) or a deep cut must still stop the unfold.
+ */
+export function continuedFold(pts: readonly PtMm[], fold: FoldLine): FoldLine | null {
+  const span = spanAlong(pts, fold);
+  if (!span) return null;
+  const n = pts.length;
+  const extend = (start: number, step: number) => {
+    let end = start;
+    let gap = 0;
+    for (let k = 1; k < n; k++) {
+      const i = (start + step * k + n) % n;
+      const d = Math.abs(sideOf(fold, pts[i]));
+      if (d > FOLD_LOOSE_TOL_MM) break;
+      if (d > FOLD_TOL_MM || gap > 0) {
+        gap += dist(pts[i], pts[(i - step + n) % n]);
+        if (gap > FOLD_MIN_MM) break;
+      }
+      if (d <= FOLD_TOL_MM) {
+        end = i;
+        gap = 0;
+      }
+    }
+    return end;
+  };
+  const i = extend(span.i0, -1);
+  const j = extend(span.i1, 1);
+  if (i === span.i0 && j === span.i1) return null;
+  const a = onLine(fold, pts[i]);
+  const b = onLine(fold, pts[j]);
+  if (dist(a, b) < dist(pts[span.i0], pts[span.i1]) + FOLD_EDGE_MIN_MM) return null;
+  return along(fold, a) < along(fold, b) ? { a, b } : { a: b, b: a };
+}
+
+/**
  * Mirror a closed half outline across its fold edge into the whole outline. Null when the line is
  * not an edge of the outline (no run of ≥ 2 vertices on it ≥ 10 mm long) or the half straddles it.
  */
@@ -616,7 +652,7 @@ export function foldShapeIssue(
   if (slot)
     return {
       kind: 'slot',
-      detail: `a ${(2 * slot.h).toFixed(0)} mm slot runs ${slot.o.toFixed(0)} mm along the fold line — not a fold edge`,
+      detail: `a ${2 * slot.h < 1 ? 'sub-millimetre' : (2 * slot.h).toFixed(0) + ' mm'} slot runs ${slot.o.toFixed(0)} mm along the fold line — not a fold edge`,
     };
   if (worstRun > Math.max(100, 0.3 * L))
     return {

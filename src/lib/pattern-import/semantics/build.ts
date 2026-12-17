@@ -135,6 +135,7 @@ import {
   quantityListEntries,
   foldListEntries,
   normFoldLine,
+  continuedFold,
   foldEdgeCut,
   foldShapeIssue,
   FOLD_LOOSE_TOL_MM,
@@ -727,6 +728,11 @@ export function tryUnfold(
     };
   const issue = foldShapeIssue(u.pts, u.edge, outer);
   if (!issue) return { u, problem: null };
+  if (span && (issue.kind === 'slot' || issue.kind === 'run')) {
+    const longer = continuedFold(outer, fold);
+    const retry = longer && unfold(outer, longer, tol, true);
+    if (retry && !foldShapeIssue(retry.pts, retry.edge, outer)) return { u: retry, problem: null };
+  }
   // the checks before 'run' (self-cross, area, size, symmetry, slot) all passed: the unfold is a
   // simple closed outline, symmetric about the fold
   return issue.kind === 'run'
@@ -2079,12 +2085,26 @@ function buildForMaterial(
       let offset: OffsetReport | null = null;
       let derived: { base: PtMm[]; mm: number } | null = null;
       let seamUnverified: PieceSizeSpec['seamUnverified'];
+      // Preserve the source line and allowance. An automatic draft or a picked
+      // fold may retry only the derived line, with round joins, before asking
+      // for an outline edit. Never release a split or a self-intersection.
+      const derive = (base: PtMm[], mm: number) => {
+        if (halfEdge) return offsetAcrossFold(base, mm, halfEdge);
+        const first = offsetContour(base, mm);
+        if (first.report.ok || (mm < 0 && first.report.onlyDeviation) || !(opFold || c.systemDraft))
+          return first;
+        const retry = offsetContour(base, mm, { join: 'round' });
+        if (!retry.report.ok || retry.report.selfIntersects || retry.report.loops !== 1)
+          return first;
+        pieceNotes.push(
+          `${card.token}: allowance rebuilt with round joins after the original offset failed`,
+        );
+        return retry;
+      };
       if (meaning === 'seam') {
         seam = outer;
         // L13: a half on fold keeps no allowance across its fold line
-        const r = halfEdge
-          ? offsetAcrossFold(seam, allowMm, halfEdge)
-          : offsetContour(seam, allowMm);
+        const r = derive(seam, allowMm);
         cut = r.pts;
         offset = r.report;
         derived = { base: seam, mm: allowMm };
@@ -2104,9 +2124,7 @@ function buildForMaterial(
         cut = outer;
         if (drawnSeam) seam = drawnSeam;
         else {
-          const r = halfEdge
-            ? offsetAcrossFold(cut, -allowMm, halfEdge)
-            : offsetContour(cut, -allowMm);
+          const r = derive(cut, -allowMm);
           seam = r.pts;
           offset = r.report;
           derived = { base: cut, mm: -allowMm };

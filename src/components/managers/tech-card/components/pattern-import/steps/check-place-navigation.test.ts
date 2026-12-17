@@ -196,7 +196,7 @@ describe('places of the selected written size', () => {
   });
 });
 
-it('shows written contour and notch findings without a corrections panel in unattended mode', async () => {
+it('keeps Download focused on the layout without the report or correction controls', async () => {
   const { CheckStep } = await import('./check');
   const draftScope = {
     ...scope,
@@ -224,9 +224,10 @@ it('shows written contour and notch findings without a corrections panel in unat
     },
   } as unknown as ImportSessionApi;
   const html = renderToStaticMarkup(createElement(CheckStep, { api, automaticDraft: true }));
-  expect(html).toContain('Ready to download');
-  expect(html).toContain('notch off the cut line');
-  expect(html).toContain('front / M');
+  expect(html).not.toContain('Ready to download');
+  expect(html).not.toContain('notch off the cut line');
+  expect(html).not.toContain('front / M');
+  expect(html).not.toMatch(/download report|automatic outlines|findings|60vh/i);
   expect(html).not.toContain('check-board');
   expect(html).not.toContain('check-confirm');
 });

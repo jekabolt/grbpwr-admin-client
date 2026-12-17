@@ -67,7 +67,7 @@
   color: var(--color-labelColor);
 }
 .details-card button:not([role='checkbox']):not([class*='underline']) {
-  padding: 12px 14px;
+  padding: 8px 12px;
   height: auto;
   font: inherit;
   border-color: var(--color-textColor);
@@ -122,7 +122,7 @@
 }
 .details-panel [data-testid='details-list'] > li > button > :first-child {
   flex-shrink: 0;
-  max-width: 55%;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }

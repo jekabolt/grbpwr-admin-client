@@ -92,3 +92,32 @@ describe('unfold across a known fold edge', () => {
     expect('runOnly' in t && t.runOnly?.pts).toEqual(before.pts);
   });
 });
+
+describe('continuation of a selected fold past an interrupted hull edge', () => {
+  const part = { a: { x: 100, y: 0 }, b: { x: 100, y: 110 } };
+  const half = (depth: number, end: number) =>
+    pts([
+      [0, 0],
+      [100, 0],
+      [100, 110],
+      [100, 113],
+      [100 - depth, 114],
+      [100 - depth, end],
+      [100, end + 1],
+      [100, 400],
+      [0, 400],
+    ]);
+  it('joins the collinear continuation past a short nick and rechecks the full unfold', () => {
+    for (const ring of [half(1.3, 115), half(1.3, 115).reverse()]) {
+      const { u } = tryUnfold(ring, part, 110, undefined, true);
+      expect(u).toBeTruthy();
+      expect(Math.abs(u!.edge[1].y - u!.edge[0].y)).toBeCloseTo(400);
+      expect(foldShapeIssue(u!.pts, u!.edge, ring)).toBeNull();
+    }
+  });
+  it('keeps deep cuts and long slots blocked, and does not infer a fold without a known edge', () => {
+    expect(tryUnfold(half(4, 115), part, 110, undefined, true).u).toBeNull();
+    expect(tryUnfold(half(1.3, 180), part, 110, undefined, true).u).toBeNull();
+    expect(tryUnfold(half(1.3, 115), part, 110).u).toBeNull();
+  });
+});

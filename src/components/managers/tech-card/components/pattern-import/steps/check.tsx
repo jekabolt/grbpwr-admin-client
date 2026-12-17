@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { readRawDxf, type RawDxf } from 'lib/pattern-import/gate/reader';
 import type { BoxMm, DraftScope } from 'lib/pattern-import/types';
 import { bboxOf, unionBox } from 'lib/pattern-import/write/geom';
-import { Button, Text } from 'ui';
+import { Text } from 'ui';
 import type { ImportSessionApi } from '../use-import-session';
 import { SheetViewport, SHEET_INK, ptsAttr, vy } from '../sheet-viewport';
 import { NativeSelect, Panel } from '../ui-bits';
@@ -67,6 +67,8 @@ function WrittenSheet({ scopes }: { scopes: DraftScope[] }) {
   return (
     <Panel
       title='Cut layout'
+      className='h-full'
+      bodyClassName='flex flex-col p-0'
       aside={
         <NativeSelect
           aria-label='Displayed size'
@@ -80,7 +82,7 @@ function WrittenSheet({ scopes }: { scopes: DraftScope[] }) {
       }
     >
       {bounds && visible ? (
-        <div className='h-[60vh] min-h-72' data-testid='written-sheet'>
+        <div className='min-h-0 flex-1' data-testid='written-sheet'>
           <SheetViewport bbox={bounds}>
             {({ unit }) =>
               layout.map((s) => (
@@ -159,47 +161,19 @@ export function CheckStep({
   const scopes = api.session.draft?.scopes ?? [];
   return (
     <div
-      className='h-full overflow-auto'
+      className='flex h-full min-h-0 flex-col'
       data-testid={automaticDraft ? 'automatic-check-summary' : 'check-summary'}
     >
       {!scopes.length && <Text size='micro'>No file written</Text>}
+      {scopes.map(
+        (scope) =>
+          api.session.gate?.[scope.target.scopeKey]?.passed === false && (
+            <div role='alert' className='shrink-0 text-error' key={scope.target.scopeKey}>
+              File blocked · {scope.filename}
+            </div>
+          ),
+      )}
       {scopes.length > 0 && <WrittenSheet scopes={scopes} />}
-      {scopes.map((scope) => {
-        const report = api.session.gate[scope.target.scopeKey],
-          issues = report?.checks.filter((c) => !c.ok) ?? [];
-        const drafts =
-          scope.manifest.autopilot?.assumptions.filter((a) => a.kind === 'automatic-draft') ?? [];
-        return (
-          <Panel key={scope.target.scopeKey} title={scope.filename}>
-            <Text size='micro'>
-              {report ? (report.passed ? 'Ready to download' : 'File blocked') : 'Checking file'}
-            </Text>
-            {issues.length > 0 && (
-              <details>
-                <summary>{issues.length} findings</summary>
-                {issues.map((c, i) => (
-                  <p key={i}>
-                    {c.severity} · {c.id} · {c.note}
-                  </p>
-                ))}
-              </details>
-            )}
-            {drafts.length > 0 && (
-              <details>
-                <summary>{drafts.length} automatic outlines</summary>
-                {drafts.map((a, i) => (
-                  <p key={i}>
-                    {a.subject} · {a.answer}
-                  </p>
-                ))}
-              </details>
-            )}
-          </Panel>
-        );
-      })}
-      <Button variant='underline' size='xs' onClick={api.downloadReport}>
-        download report
-      </Button>
     </div>
   );
 }
