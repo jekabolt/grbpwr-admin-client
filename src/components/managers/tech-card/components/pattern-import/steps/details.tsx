@@ -6,6 +6,7 @@ import {
   QuestionRow,
 } from '../operator-panel';
 import './details-panel.css';
+import { FoldChoices, FoldSource } from './fold-choices';
 import { OutlineDetails } from './outline-details';
 // Step 6 · DETAILS (contract step `meaning`) — one row per piece: the code (grammar checked as you
 // type), the name, how many per garment, fold, the L/R pair, the grainline, the line meaning and
@@ -643,8 +644,7 @@ export function DetailsStep({
   const selMiss = sel != null && !selAsk ? foldMissOf(sel) : undefined;
   // the edges a click picks from: the open question's, or (a pick not found in every size) the
   // edges of the size the pick was made on — never for a fold line the source draws itself
-  const selPick: { rank: number; edges: FoldAsk['edges'] } | undefined =
-    selAsk ?? (selMiss?.picked && selMiss.edges.length ? selMiss : undefined);
+  const selPick = selAsk ?? (selMiss?.picked && selMiss.edges.length ? selMiss : undefined);
   // a fold question is asked on its own size: show that one, so the edges sit on the outline
   const selOn = selAsk ?? selMiss;
   const selCand = selFamily?.candidates.find((c) => c.rank === (selOn?.rank ?? selRank));
@@ -1059,6 +1059,12 @@ export function DetailsStep({
             ! fold? {fa.why}
           </Text>
         )}
+        <FoldSource question={fa} />
+        <p>
+          {fa.suggested != null
+            ? `Edge ${fa.suggested + 1} unfolds cleanly in the displayed size. Check the fold arrows or cutting diagram.`
+            : 'Check the fold arrows or cutting diagram before choosing a side.'}
+        </p>
         <div className='details-fold-actions'>
           {fa.suggested != null && (
             <Chip
@@ -1068,7 +1074,7 @@ export function DetailsStep({
               selected
               onClick={() => answer(pickFold(seed, fa.edges[fa.suggested!]))}
             >
-              Use the suggested edge
+              Use edge {fa.suggested + 1}
             </Chip>
           )}
           {!(pickingFold && sel === seed) && (
@@ -1084,7 +1090,7 @@ export function DetailsStep({
               }
               onClick={() => startFold(seed)}
             >
-              pick edge
+              Compare unfolded shapes
             </Chip>
           )}
           <Chip {...ask('details-fold-edge')} onClick={() => answer(notFold(seed))}>
@@ -2542,17 +2548,12 @@ export function DetailsStep({
                         }
                       : {})}
                   >
-                    {/* owner 16.10: a drawing answer says what to click ON the canvas, big */}
-                    {(drawing || (pickingFold && selPick)) && (
+                    {drawing && (
                       <div
                         data-testid='details-canvas-banner'
                         className='pointer-events-none absolute inset-x-0 top-0 z-10 bg-warning/90 px-3 py-2 text-center text-[18px] leading-tight text-white'
                       >
-                        {drawing
-                          ? grainA
-                            ? 'now click the other end'
-                            : 'click one end of the grain'
-                          : 'click the fold edge'}
+                        {grainA ? 'now click the other end' : 'click one end of the grain'}
                       </div>
                     )}
                     {selAsk && !drawing && !pickingFold && (
@@ -2653,7 +2654,7 @@ export function DetailsStep({
                               pointerEvents='none'
                             />
                           )}
-                          {pickingFold &&
+                          {(pickingFold || (selAsk && !drawing)) &&
                             selPick?.edges.map((e, i) => (
                               <g
                                 key={i}
@@ -2849,26 +2850,16 @@ export function DetailsStep({
                       </>
                     ) : pickingFold && sel != null && selPick ? (
                       <>
-                        <strong>Which edge is the fold?</strong>
-                        <p>
-                          Find the straight edge marked FOLD on the pattern. Click it on the canvas
-                          or choose its number below.
-                        </p>
-                        <div className='details-fold-actions'>
-                          {selPick.edges.map((e, i) => (
-                            <Button
-                              key={i}
-                              variant='secondary'
-                              onClick={() => {
-                                const pending = pickFold(sel, e);
-                                if (activeIsFor(sel, 'fold')) answer(pending);
-                              }}
-                            >
-                              {i + 1} · {Math.round(Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y))} mm
-                              {selAsk?.suggested === i ? ' · Suggested' : ''}
-                            </Button>
-                          ))}
-                        </div>
+                        {selOuter && (
+                          <FoldChoices
+                            outer={selOuter}
+                            question={selPick}
+                            onPick={(e) => {
+                              const pending = pickFold(sel, e);
+                              if (activeIsFor(sel, 'fold')) answer(pending);
+                            }}
+                          />
+                        )}
                         <Button variant='underline' onClick={() => answer(notFold(sel))}>
                           Keep as drawn (no fold)
                         </Button>
