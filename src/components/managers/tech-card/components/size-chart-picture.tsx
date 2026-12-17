@@ -28,6 +28,7 @@ import {
   ViewSwitch,
   type ViewSwitchOption,
 } from 'ui';
+import { useFileDropSlot } from 'lib/file-drop';
 
 export type SizeChartSketch = { id: number; url: string; label: string };
 
@@ -470,9 +471,18 @@ export function SizeChartPictureEditor({
     await onUpload(file);
     if (inputRef.current) inputRef.current.value = '';
   };
+  // The window-wide drag placeholder outlines this picture; a drop on it uploads (lib/file-drop).
+  const slotAttrs = useFileDropSlot({
+    enabled: editing && !disabled && !uploading,
+    label: 'size chart picture',
+    onFiles: (files) => {
+      const image = files.find((f) => f.type.startsWith('image/'));
+      if (image) void upload(image);
+    },
+  });
 
   return (
-    <div className='flex min-w-0 flex-col gap-2'>
+    <div {...slotAttrs} className='flex min-w-0 flex-col gap-2'>
       {editing && (
         <div className='flex flex-wrap items-center gap-1'>
           <Chip

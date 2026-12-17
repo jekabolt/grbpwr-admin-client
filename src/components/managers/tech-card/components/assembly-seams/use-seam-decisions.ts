@@ -21,15 +21,25 @@ import { useCardSeamGraph } from '../card-unit-pictures';
 import { FROZEN_REFUSAL } from '../assembly-fullscreen';
 import { useUndoHistory } from '../undo-history';
 import { buildReview, type Review } from './review-model';
-import { poseChange, type SeamChange, type StepRef } from './seam-change-plan';
+import { poseChange, type StepRef } from './seam-change-plan';
 import {
+  capturedSeamWriteOptions,
   NOT_SAVED,
   runSeamChange,
+  type CapturedSeamWriteGuard,
   type SeamChangeInput,
   type SeamChangeOpts,
   type SeamChangeResult,
 } from './seam-change';
-import { hydrateSeams, reuseKeys, rowsOf, useSeamsStore } from './seams-store';
+import {
+  hydrateSeams,
+  readWire,
+  reuseKeys,
+  reuseExactKeys,
+  rowExactAnchorSig,
+  rowsOf,
+  useSeamsStore,
+} from './seams-store';
 import { seamRefresher } from './seam-refresh';
 
 export type SeamReviewRead = {
@@ -66,7 +76,12 @@ export function useSeamReview(): SeamReviewRead {
 /** A server list older than this is read again before a new row is written. */
 const FRESH_MS = 10_000;
 const refreshSeams = seamRefresher(async (cardId) => {
-  const res = await adminService.GetTechCard({ id: cardId, vatCountryCode: undefined });
+  const res = await adminService.GetTechCard({
+    id: cardId,
+    vatCountryCode: undefined,
+    clothFormSizeId: undefined,
+    clothFormModelId: undefined,
+  });
   if (useSeamsStore.getState().cardId !== cardId) return;
   // An older read than the list in the store (a write landed meanwhile) changes nothing.
   if (
@@ -82,6 +97,147 @@ const refreshSeams = seamRefresher(async (cardId) => {
 type Refused = { ok: false; why: string };
 const NOT_WRITTEN: Refused = { ok: false, why: NOT_SAVED };
 
+export type StrictSeamUpsertFailureCode =
+  | 'frozen'
+  | 'card-unsaved'
+  | 'write-in-flight'
+  | 'write-failed'
+  | 'card-changed'
+  | 'echo-missing'
+  | 'receipt-missing'
+  | 'receipt-ambiguous';
+
+export type StrictSeamUpsertResult =
+  | Readonly<{
+      ok: true;
+      rows: readonly StoredRow[];
+      seamKeys: readonly string[];
+      lockVersion: number;
+      outcome: 'verified-echo';
+      blocker: null;
+    }>
+  | Readonly<{
+      ok: false;
+      rows: readonly [];
+      seamKeys: readonly [];
+      outcome: 'not-attempted' | 'unknown' | 'acknowledged-unverified';
+      blocker: Readonly<{ code: StrictSeamUpsertFailureCode; detail: string }>;
+    }>;
+
+export type StrictSeamAcceptResult =
+  | Readonly<{
+      ok: true;
+      /** Exact persisted row echoed by the atomic seam + operation-link write. */
+      row: StoredSeam;
+      seamKey: string;
+      lockVersion: number;
+      outcome: 'verified-echo';
+      blocker: null;
+    }>
+  | Extract<StrictSeamUpsertResult, { ok: false }>;
+
+export type StrictSeamAcceptGuardResult = ReturnType<CapturedSeamWriteGuard['validate']>;
+
+export type StrictSeamAcceptGuard = CapturedSeamWriteGuard &
+  Readonly<{
+    /** An existing seam edit keeps its persisted identity. */
+    expectedExistingSeamKey?: string;
+  }>;
+
+function strictUpsertBlocked(
+  code: StrictSeamUpsertFailureCode,
+  detail: string,
+  outcome: Extract<StrictSeamUpsertResult, { ok: false }>['outcome'],
+): Extract<StrictSeamUpsertResult, { ok: false }> {
+  return Object.freeze({
+    ok: false as const,
+    rows: Object.freeze([]) as readonly [],
+    seamKeys: Object.freeze([]) as readonly [],
+    outcome,
+    blocker: Object.freeze({ code, detail }),
+  });
+}
+
+/** Resolve the exact final rows acknowledged by the seam RPC. */
+export function resolveStrictSeamUpsertReceipt(
+  submitted: readonly StoredRow[],
+  echo: readonly TechCardSeamWire[],
+  lockVersion: number,
+): StrictSeamUpsertResult {
+  if (!Number.isSafeInteger(lockVersion) || lockVersion < 0)
+    return strictUpsertBlocked(
+      'receipt-missing',
+      'The strict seam write echo has no exact committed card lock version.',
+      'acknowledged-unverified',
+    );
+  const decoded = readWire(echo);
+  const resolved: StoredRow[] = [];
+  const seenSeamPairs = new Set<string>();
+  const seenPoseKeys = new Set<string>();
+  for (const row of submitted) {
+    if (row.kind === 'pose') {
+      if (seenPoseKeys.has(row.seamKey))
+        return strictUpsertBlocked(
+          'receipt-ambiguous',
+          `Pose ${row.seamKey} was submitted more than once.`,
+          'acknowledged-unverified',
+        );
+      seenPoseKeys.add(row.seamKey);
+      const matches = decoded.poses.filter(({ seamKey }) => seamKey === row.seamKey);
+      if (matches.length === 0)
+        return strictUpsertBlocked(
+          'receipt-missing',
+          `The seam write echo does not contain pose ${row.seamKey}.`,
+          'acknowledged-unverified',
+        );
+      if (matches.length !== 1)
+        return strictUpsertBlocked(
+          'receipt-ambiguous',
+          `The seam write echo contains multiple poses for ${row.seamKey}.`,
+          'acknowledged-unverified',
+        );
+      resolved.push(matches[0]);
+      continue;
+    }
+    const pair = rowExactAnchorSig(row);
+    if (seenSeamPairs.has(pair))
+      return strictUpsertBlocked(
+        'receipt-ambiguous',
+        'The same seam pair was submitted more than once.',
+        'acknowledged-unverified',
+      );
+    seenSeamPairs.add(pair);
+    const matches = decoded.rows.filter((candidate) => rowExactAnchorSig(candidate) === pair);
+    if (matches.length === 0)
+      return strictUpsertBlocked(
+        'receipt-missing',
+        `The seam write echo does not contain the submitted pair for ${row.seamKey}.`,
+        'acknowledged-unverified',
+      );
+    if (matches.length !== 1)
+      return strictUpsertBlocked(
+        'receipt-ambiguous',
+        `The seam write echo contains multiple rows for the submitted pair ${row.seamKey}.`,
+        'acknowledged-unverified',
+      );
+    if (row.status === 'confirmed' && matches[0]!.stale)
+      return strictUpsertBlocked(
+        'receipt-missing',
+        'The saved source has changed since this seam was anchored.',
+        'acknowledged-unverified',
+      );
+    resolved.push(matches[0]);
+  }
+  return Object.freeze({
+    ok: true as const,
+    rows: Object.freeze(resolved),
+    seamKeys: Object.freeze(resolved.map(({ seamKey }) => seamKey)),
+    lockVersion,
+    outcome: 'verified-echo' as const,
+    blocker: null,
+  });
+}
+
 export type SeamWrites = {
   /**
    * One gesture in one request (C7): rows and step links together, under the card's version. The
@@ -92,6 +248,12 @@ export type SeamWrites = {
   fresh: () => Promise<boolean>;
   /** Insert or replace these rows (by seam key); resolves true when the server took them. */
   upsert: (rows: StoredRow[], errorAt?: string) => Promise<boolean>;
+  /** Same write, but only succeeds with the exact final rows and keys echoed by the server. */
+  upsertWithReceipt: (
+    rows: StoredRow[],
+    errorAt?: string,
+    guard?: CapturedSeamWriteGuard,
+  ) => Promise<StrictSeamUpsertResult>;
   /** Delete these rows; resolves true when the server took it. */
   remove: (rows: StoredRow[]) => Promise<boolean>;
   /** Insert or replace these pose rows (P8, by seam key); true when the server took them. */
@@ -103,6 +265,15 @@ export type SeamWrites = {
   // the strip teardown — they keep the form saved first.
   /** ACCEPT: one seam row written AND linked to the step in one change; the key it is stored under. */
   acceptSeam: (row: StoredSeam, step: StepRef) => Promise<{ ok: true; key: string } | Refused>;
+  /**
+   * Exact ACCEPT for a captured saved operation. It never retries after a lock move, and succeeds
+   * only when the RPC echoes the submitted exact row.
+   */
+  acceptSeamStrict: (
+    row: StoredSeam,
+    step: StepRef,
+    guard?: StrictSeamAcceptGuard,
+  ) => Promise<StrictSeamAcceptResult>;
   /**
    * A seam taken off a step. The server deletes the row with its last link; `gone`: this page expects
    * that (no other step links it), so the row leaves the list at once.
@@ -187,6 +358,74 @@ export function useSeamWrites(cardId: number | undefined, frozen: boolean): Seam
     [cardId, change, fresh],
   );
 
+  const upsertWithReceipt = useCallback(
+    async (
+      rows0: StoredRow[],
+      errorAt?: string,
+      guard?: CapturedSeamWriteGuard,
+    ): Promise<StrictSeamUpsertResult> => {
+      if (rows0.length === 0)
+        return strictUpsertBlocked(
+          'receipt-missing',
+          'A strict seam write requires at least one row.',
+          'not-attempted',
+        );
+      if (frozen) return strictUpsertBlocked('frozen', FROZEN_REFUSAL, 'not-attempted');
+      if (!cardId)
+        return strictUpsertBlocked(
+          'card-unsaved',
+          'Save the card before writing exact seams.',
+          'not-attempted',
+        );
+      if (!(await fresh()))
+        return strictUpsertBlocked(
+          'write-failed',
+          'The seam list did not load before the write.',
+          guard ? 'not-attempted' : 'unknown',
+        );
+      if (useSeamsStore.getState().cardId !== cardId)
+        return strictUpsertBlocked(
+          'card-changed',
+          'The open tech card changed before the seam write started.',
+          'not-attempted',
+        );
+      const seams = reuseExactKeys(
+        rows0.filter((row): row is StoredSeam => row.kind !== 'pose'),
+        rowsOf(useSeamsStore.getState()),
+      );
+      const poses = rows0.filter((row): row is StoredPose => row.kind === 'pose');
+      const rows: StoredRow[] = [...seams, ...poses];
+      const result = await change(
+        { upsert: rows },
+        {
+          verb: rows.length > 1 ? `decisions (${rows.length})` : 'decision',
+          errorAt,
+          ...(guard ? capturedSeamWriteOptions(guard) : {}),
+        },
+      );
+      if (!result.ok)
+        return strictUpsertBlocked(
+          result.why === 'still saving' ? 'write-in-flight' : 'write-failed',
+          result.why,
+          result.why === 'still saving' ? 'not-attempted' : result.outcome ?? 'unknown',
+        );
+      if (useSeamsStore.getState().cardId !== cardId)
+        return strictUpsertBlocked(
+          'card-changed',
+          'The open tech card changed before the seam write echo arrived.',
+          'acknowledged-unverified',
+        );
+      if (!result.echo || result.echo.length === 0)
+        return strictUpsertBlocked(
+          'echo-missing',
+          'The seam write was acknowledged without a row echo.',
+          'acknowledged-unverified',
+        );
+      return resolveStrictSeamUpsertReceipt(rows, result.echo, result.lockVersion);
+    },
+    [cardId, change, fresh, frozen],
+  );
+
   const remove = useCallback(
     async (rows: StoredRow[]) => {
       undoHistory.cut('seam-delete');
@@ -230,6 +469,103 @@ export function useSeamWrites(cardId: number | undefined, frozen: boolean): Seam
     [cardId, change, fresh],
   );
 
+  const acceptSeamStrict = useCallback(
+    async (
+      row0: StoredSeam,
+      step: StepRef,
+      guard?: StrictSeamAcceptGuard,
+    ): Promise<StrictSeamAcceptResult> => {
+      if (frozen) return strictUpsertBlocked('frozen', FROZEN_REFUSAL, 'not-attempted');
+      if (!cardId)
+        return strictUpsertBlocked(
+          'card-unsaved',
+          'Save the card before linking an exact seam.',
+          'not-attempted',
+        );
+      if (!(await fresh()))
+        return strictUpsertBlocked(
+          'write-failed',
+          'The seam list did not load before the exact link write.',
+          'not-attempted',
+        );
+      if (useSeamsStore.getState().cardId !== cardId)
+        return strictUpsertBlocked(
+          'card-changed',
+          'The open tech card changed before the exact link write started.',
+          'not-attempted',
+        );
+      const seamState = useSeamsStore.getState();
+      const existingKey = guard?.expectedExistingSeamKey;
+      if (
+        existingKey &&
+        (row0.seamKey !== existingKey ||
+          seamState.server.filter(({ seamKey }) => seamKey === existingKey).length !== 1)
+      )
+        return strictUpsertBlocked(
+          'write-failed',
+          'The existing exact seam is no longer uniquely saved on this card.',
+          'not-attempted',
+        );
+      const [row] = existingKey ? [row0] : reuseExactKeys([row0], rowsOf(seamState));
+      const result = await change(
+        { upsert: [row], link: [{ step, seamKey: row.seamKey }] },
+        {
+          verb: 'decision',
+          pastInvalidForm: true,
+          ...capturedSeamWriteOptions(guard),
+          ...(row.seamKey !== row0.seamKey ? { errorAt: row0.seamKey } : {}),
+        },
+      );
+      if (!result.ok)
+        return strictUpsertBlocked(
+          result.why === 'still saving' ? 'write-in-flight' : 'write-failed',
+          result.why,
+          result.why === 'still saving' ? 'not-attempted' : result.outcome ?? 'unknown',
+        );
+      if (useSeamsStore.getState().cardId !== cardId)
+        return strictUpsertBlocked(
+          'card-changed',
+          'The open tech card changed before the exact link write echo arrived.',
+          'acknowledged-unverified',
+        );
+      if (!result.echo || result.echo.length === 0)
+        return strictUpsertBlocked(
+          'echo-missing',
+          'The exact link write was acknowledged without a seam row echo.',
+          'acknowledged-unverified',
+        );
+      const receipt = resolveStrictSeamUpsertReceipt([row], result.echo, result.lockVersion);
+      if (!receipt.ok) return receipt;
+      const echoed = receipt.rows[0];
+      if (
+        !echoed ||
+        echoed.kind === 'pose' ||
+        echoed.status !== row.status ||
+        echoed.kind !== row.kind ||
+        echoed.direction !== row.direction ||
+        echoed.source !== row.source ||
+        echoed.anchoredSize !== row.anchoredSize ||
+        echoed.note !== row.note ||
+        JSON.stringify(echoed.sideA) !== JSON.stringify(row.sideA) ||
+        JSON.stringify(echoed.sideB) !== JSON.stringify(row.sideB)
+      )
+        return strictUpsertBlocked(
+          'receipt-missing',
+          'The exact link write echoed a different seam row.',
+          'acknowledged-unverified',
+        );
+      return Object.freeze({
+        ok: true as const,
+        row: echoed,
+        seamKey: echoed.seamKey,
+        lockVersion: receipt.lockVersion,
+        outcome: 'verified-echo' as const,
+        blocker: null,
+      });
+    },
+    [cardId, change, fresh, frozen],
+  );
+
   const detachSeam = useCallback(
     async (step: StepRef, seamKey: string, gone: boolean) => {
       if (gone) undoHistory.cut('seam-delete');
@@ -262,10 +598,12 @@ export function useSeamWrites(cardId: number | undefined, frozen: boolean): Seam
       change,
       fresh,
       upsert,
+      upsertWithReceipt,
       remove,
       upsertPoses,
       removePoses,
       acceptSeam,
+      acceptSeamStrict,
       detachSeam,
       placePoses,
       frozen,
@@ -274,10 +612,12 @@ export function useSeamWrites(cardId: number | undefined, frozen: boolean): Seam
       change,
       fresh,
       upsert,
+      upsertWithReceipt,
       remove,
       upsertPoses,
       removePoses,
       acceptSeam,
+      acceptSeamStrict,
       detachSeam,
       placePoses,
       frozen,

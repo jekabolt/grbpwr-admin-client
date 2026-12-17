@@ -1,0 +1,247 @@
+{
+  "source": "Trimmed copy of the cloth library answer to a remesh edit (right sleeve +20 mm, tmp/cloth-toolchain/target/remesh-11-final.json, field \"remesh\"). positionsM is cut to its first points with the full count kept; recentMotion and recentStepMotionMm are dropped.",
+  "positionCount": 1875,
+  "trimmed": {
+    "recentMotion": 10,
+    "recentStepMotionMm": 100
+  },
+  "result": {
+    "check": {
+      "baseline": {
+        "edgeLengthErrorPct": 8.83626193397008,
+        "seamGapMaxMm": 12.112376091497381
+      },
+      "easedSeams": [
+        {
+          "easeMm": 5.595845374455763,
+          "seam": "shirt-ec1aa4a6e8e91c213d2e"
+        },
+        {
+          "easeMm": 5.595873289642526,
+          "seam": "shirt-395e59d6db51f4edcdec"
+        },
+        {
+          "easeMm": 54.18506055007515,
+          "seam": "shirt-c2e329705c2cec4e9ddc"
+        },
+        {
+          "easeMm": 5.572025217338933,
+          "seam": "shirt-6c962bee4a28198e5096"
+        },
+        {
+          "easeMm": 3.7146104881505266,
+          "seam": "shirt-3a98b59893a2121581af"
+        },
+        {
+          "easeMm": 4.280546890527916,
+          "seam": "shirt-c614bed1d6d774dc118b"
+        }
+      ],
+      "edgeLengthErrorPct": 8.55929238770532,
+      "lastMotionMm": 0.1825746000376423,
+      "seamGapMaxMm": 10.459914390190722
+    },
+    "lengths": [
+      {
+        "edgeDrapedM": 1.4071133726567633,
+        "edgePatternM": 1.4180347652617884,
+        "edgePct": 99.22982194283446,
+        "panel": "SL_R",
+        "seamDrapedM": 0.9918165237239892,
+        "seamPatternM": 1.0132613596901714,
+        "seamPct": 97.8835829708596
+      }
+    ],
+    "maxPositionM": 1.510968139712976,
+    "ms": 78903.102,
+    "newVertexCount": 445,
+    "otherPanelTransferMaxM": 0.0,
+    "panel": "SL_R",
+    "path": "remesh",
+    "previousVertexCount": 151,
+    "reason": null,
+    "revision": 1,
+    "seamCounts": [
+      {
+        "counts": [17, 17],
+        "id": "shirt-6d4a198956938f3a43e2",
+        "operation": 90
+      },
+      {
+        "counts": [20, 20],
+        "id": "shirt-6c962bee4a28198e5096",
+        "operation": 100
+      },
+      {
+        "counts": [10, 10],
+        "id": "shirt-8df6d5b2260e8ed28d0e",
+        "operation": 110
+      },
+      {
+        "counts": [14, 14],
+        "id": "shirt-3a98b59893a2121581af",
+        "operation": 120
+      }
+    ],
+    "seamGapBeforeMm": 12.112376091497381,
+    "seamLengths": [
+      {
+        "drapedMm": [486.88845721176784, 486.6468969692489],
+        "eased": false,
+        "panels": ["FP_R", "BP_1"],
+        "patternMm": [488.52774198644306, 487.8643632334763],
+        "seam": "shirt-99722d597a59af16ea14"
+      },
+      {
+        "drapedMm": [488.1061073514868, 487.9527433037466],
+        "eased": false,
+        "panels": ["FP_L", "BP_1"],
+        "patternMm": [488.52774191722654, 487.7847060800139],
+        "seam": "shirt-5fa972f3d3ea71f735c9"
+      },
+      {
+        "drapedMm": [187.49651559500978, 186.93141046787085],
+        "eased": true,
+        "panels": ["FP_R", "BP"],
+        "patternMm": [192.36234800510368, 186.76650263064792],
+        "seam": "shirt-ec1aa4a6e8e91c213d2e"
+      },
+      {
+        "drapedMm": [188.40108068807044, 186.11013160730997],
+        "eased": true,
+        "panels": ["FP_L", "BP"],
+        "patternMm": [192.3623470624627, 186.76647377282018],
+        "seam": "shirt-395e59d6db51f4edcdec"
+      },
+      {
+        "drapedMm": [460.8813597067173, 469.90082205068296],
+        "eased": true,
+        "panels": ["BP", "BP_1"],
+        "patternMm": [493.3425604704946, 547.5276210205698],
+        "seam": "shirt-c2e329705c2cec4e9ddc"
+      },
+      {
+        "drapedMm": [471.6337745408431, 474.80002806319914],
+        "eased": false,
+        "panels": ["BP", "BP_2"],
+        "patternMm": [493.3425604704948, 493.34262147049435],
+        "seam": "shirt-8821e7f8eaf15d54523a"
+      },
+      {
+        "drapedMm": [186.93141046787082, 185.36132418196124],
+        "eased": false,
+        "panels": ["BP", "BP_2"],
+        "patternMm": [186.76650263064792, 186.7665026306479],
+        "seam": "shirt-7c419b222ad025ad655e"
+      },
+      {
+        "drapedMm": [186.1101316073099, 183.72523043492802],
+        "eased": false,
+        "panels": ["BP", "BP_2"],
+        "patternMm": [186.76647377282018, 186.76647470371776],
+        "seam": "shirt-bc29d0b3432a57f9f881"
+      },
+      {
+        "drapedMm": [228.4565752290885, 228.54735081142866],
+        "eased": false,
+        "panels": ["SL_R", "SL_R"],
+        "patternMm": [227.65917653869607, 229.52816644337378],
+        "seam": "shirt-6d4a198956938f3a43e2"
+      },
+      {
+        "drapedMm": [256.0578267584143, 256.5019722992042],
+        "eased": true,
+        "panels": ["SL_R", "FP_R"],
+        "patternMm": [264.99930264002114, 259.4272774226822],
+        "seam": "shirt-6c962bee4a28198e5096"
+      },
+      {
+        "drapedMm": [113.53907697584279, 113.29946343890822],
+        "eased": false,
+        "panels": ["SL_R", "BP"],
+        "patternMm": [118.74206362364468, 117.18632177519999],
+        "seam": "shirt-8df6d5b2260e8ed28d0e"
+      },
+      {
+        "drapedMm": [165.21569394921494, 165.85718557880205],
+        "eased": true,
+        "panels": ["SL_R", "BP_1"],
+        "patternMm": [172.33265044443593, 168.6180399562854],
+        "seam": "shirt-3a98b59893a2121581af"
+      },
+      {
+        "drapedMm": [216.29481766277308, 216.34269543348964],
+        "eased": false,
+        "panels": ["SL_L", "SL_L"],
+        "patternMm": [217.0017902735481, 215.27881515441243],
+        "seam": "shirt-55318397ca53189d0d0a"
+      },
+      {
+        "drapedMm": [165.16042116097046, 164.6457784390204],
+        "eased": false,
+        "panels": ["SL_L", "BP_1"],
+        "patternMm": [169.6663055312616, 168.64535757874123],
+        "seam": "shirt-5b46e76a50c302471529"
+      },
+      {
+        "drapedMm": [112.8347974290013, 112.24198594486708],
+        "eased": false,
+        "panels": ["SL_L", "BP"],
+        "patternMm": [117.65012392074196, 117.18633073477724],
+        "seam": "shirt-533f6bb748788c4c5d5e"
+      },
+      {
+        "drapedMm": [256.1017213756142, 257.0309936309667],
+        "eased": false,
+        "panels": ["SL_L", "FP_L"],
+        "patternMm": [260.9948086361846, 259.42738350452925],
+        "seam": "shirt-0f251fac7a7ab2b954c4"
+      },
+      {
+        "drapedMm": [139.03702077344724, 138.05938617907776],
+        "eased": false,
+        "panels": ["CLR_3", "FP_R"],
+        "patternMm": [137.94835408649024, 135.39036124875568],
+        "seam": "shirt-8a39f02aa3ddae5e0125"
+      },
+      {
+        "drapedMm": [202.75153087404968, 192.9392180402196],
+        "eased": true,
+        "panels": ["CLR_3", "BP"],
+        "patternMm": [206.7434573067056, 202.4629104161777],
+        "seam": "shirt-c614bed1d6d774dc118b"
+      },
+      {
+        "drapedMm": [136.92781159194737, 137.446970831312],
+        "eased": false,
+        "panels": ["CLR_3", "FP_L"],
+        "patternMm": [137.94887158639227, 135.3904714388944],
+        "seam": "shirt-34ade910db9d8a7f784d"
+      },
+      {
+        "drapedMm": [637.0298714423167, 627.0608101377442],
+        "eased": false,
+        "panels": ["CLR_3", "CLR_4"],
+        "patternMm": [685.7567333133795, 685.7567340756586],
+        "seam": "shirt-700b37a1558d7bdcdc30"
+      }
+    ],
+    "settle": {
+      "consecutiveBelow": 12,
+      "lastDisplacementM": 0.0001825746000376423,
+      "maxDisplacementM": 0.013612949239981754,
+      "settled": true,
+      "steps": 270
+    },
+    "settleMs": 78816.639958,
+    "state": "settled",
+    "positionsM": [
+      [-0.22176405993334097, 1.3149929710566926, -0.06015380594018092],
+      [-0.2236505312037527, 1.3259746034934337, -0.05336083975332478],
+      [-0.22572037884887589, 1.3368267736287758, -0.04647242671503782],
+      [-0.22662570591354686, 1.3460953386285086, -0.03800816652700557],
+      [-0.22957689875068163, 1.3567351179078122, -0.032393897928908844],
+      [-0.23323003454498945, 1.3674306012148678, -0.02758792427039485]
+    ]
+  }
+}

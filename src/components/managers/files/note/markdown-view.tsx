@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  type Block,
   collectFileRefIds,
   collectPictures,
   MarkdownDoc,
@@ -8,7 +9,7 @@ import {
 } from 'components/shared/markdown/doc';
 import { MarkdownRefsProvider, type MarkdownRefs } from 'components/shared/markdown/refs';
 import { cn } from 'lib/utility';
-import { FileRefImage, FileRefsProvider } from './file-refs';
+import { FileRefImage, FileRefsProvider, FileRefTile, FolderRefTile } from './file-refs';
 import { NoteImage, NotePicturesProvider, useNotePictures } from './note-pictures';
 
 /**
@@ -73,6 +74,8 @@ const ADMIN_REFS: MarkdownRefs = {
   fileImage: (id, label, pictureKey) => (
     <AdminFileImage id={id} label={label} pictureKey={pictureKey} />
   ),
+  fileTile: (id, label) => <FileRefTile id={id} label={label} />,
+  folderTile: (id, label) => <FolderRefTile id={id} label={label} />,
   externalImage: ({ src, label, pictureKey, fallback }) => (
     <NoteImage src={src} label={label} pictureKey={pictureKey} fallback={fallback} />
   ),
@@ -88,7 +91,39 @@ const ADMIN_REFS_NEW_TAB: MarkdownRefs = {
   fileImage: (id, label, pictureKey) => (
     <AdminFileImage id={id} label={label} pictureKey={pictureKey} newTab />
   ),
+  fileTile: (id, label) => <FileRefTile id={id} label={label} newTab />,
 };
+
+/**
+ * Доступ к библиотеке для куска разметки: файлы документа одним запросом, ряд снимков и
+ * админские ссылки. Тем же зонтом накрыт визуальный редактор — картинка и плитка файла
+ * в правке те же, что в показе.
+ */
+export function MarkdownRefsScope({
+  source,
+  blocks: parsed,
+  linksInNewTab,
+  children,
+}: {
+  source: string;
+  blocks?: Block[];
+  linksInNewTab?: boolean;
+  children: ReactNode;
+}) {
+  const blocks = useMemo(() => parsed ?? parse(source), [parsed, source]);
+  const idsKey = collectFileRefIds(blocks).join(',');
+  const refIds = useMemo(() => (idsKey ? idsKey.split(',').map(Number) : []), [idsKey]);
+  const pictures = useMemo(() => collectPictures(blocks), [blocks]);
+  return (
+    <FileRefsProvider ids={refIds}>
+      <NotePicturesProvider pictures={pictures}>
+        <MarkdownRefsProvider value={linksInNewTab ? ADMIN_REFS_NEW_TAB : ADMIN_REFS}>
+          {children}
+        </MarkdownRefsProvider>
+      </NotePicturesProvider>
+    </FileRefsProvider>
+  );
+}
 
 export function MarkdownView({
   source,
@@ -107,28 +142,16 @@ export function MarkdownView({
   // Разбор — единственная дорогая операция на экране чтения (потолок заметки 512 КиБ), и она
   // не имеет права повторяться из-за перерисовки соседнего баннера.
   const blocks = useMemo(() => parse(source), [source]);
-  // Список номеров держится за разобранный документ, а не за строку: пока текст не изменился,
-  // набор запросов тот же самый, и перерисовка баннера не заводит новых.
-  const refIds = useMemo(() => collectFileRefIds(blocks), [blocks]);
-  const pictures = useMemo(() => collectPictures(blocks), [blocks]);
-
-  // Провайдер снаружи готового документа, а не внутри разметки: он и есть то «одно место»,
-  // которое спрашивает файлы за весь документ сразу. Ряд снимков — ВНУТРИ него: адреса файлов
-  // библиотеки он берёт из уже разобранного, своих запросов не делает.
   return (
-    <FileRefsProvider ids={refIds}>
-      <NotePicturesProvider pictures={pictures}>
-        <MarkdownRefsProvider value={linksInNewTab ? ADMIN_REFS_NEW_TAB : ADMIN_REFS}>
-          <MarkdownDoc
-            blocks={blocks}
-            className={cn(
-              '[&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre',
-              '[&_pre]:font-family-mono [&_pre]:text-textBaseSize',
-              className,
-            )}
-          />
-        </MarkdownRefsProvider>
-      </NotePicturesProvider>
-    </FileRefsProvider>
+    <MarkdownRefsScope source={source} blocks={blocks} linksInNewTab={linksInNewTab}>
+      <MarkdownDoc
+        blocks={blocks}
+        className={cn(
+          '[&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre',
+          '[&_pre]:font-family-mono [&_pre]:text-textBaseSize',
+          className,
+        )}
+      />
+    </MarkdownRefsScope>
   );
 }

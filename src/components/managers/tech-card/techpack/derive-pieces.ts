@@ -63,7 +63,6 @@ const drawBox = (found: FoundPiece | null): { w: number; h: number } | null => {
   return { w: bboxW + 2 * pad, h: bboxH + 2 * pad };
 };
 
-const PAIR = /^(left|right)\s+(.+)$/i;
 const INTERNAL_PIECE_ID =
   /^(?:[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i;
 
@@ -73,27 +72,75 @@ export const pieceCode = (lineKey?: string, name?: string): string => {
   return INTERNAL_PIECE_ID.test(value) ? clean(name) : value.toUpperCase();
 };
 
+const SIDE_TOKEN = /^(left|right|l|r)$/i;
+
 /**
- * «Left flap» + «Right flap» of one fabric print as one tile «flap · 2 pcs · L+R»: the workshop
- * cuts them as a mirrored pair. A side without its partner stays a tile of its own.
+ * The side a piece name carries and the name without it: «left flap» → left · flap, the
+ * pattern-maker's code «SLV_L» → left · SLV, «P_R_MAIN» → right · P_MAIN. A name with no side
+ * token, or with more than one, has no side.
  */
-function pairTiles<T extends { key: string; name: string }>(pieces: readonly T[]) {
+export function pieceSide(name: string): { left: boolean; base: string; label: string } | null {
+  const tokens = name
+    .trim()
+    .split(/[\s_-]+/)
+    .filter(Boolean);
+  const sides = tokens.flatMap((token, index) => (SIDE_TOKEN.test(token) ? [index] : []));
+  if (sides.length !== 1 || tokens.length < 2) return null;
+  const at = sides[0];
+  const rest = tokens.filter((_, index) => index !== at);
+  const glue = /\s/.test(name.trim()) ? ' ' : '_';
+  return {
+    left: tokens[at].toLowerCase().startsWith('l'),
+    base: tokens.map((token, index) => (index === at ? '*' : token.toLowerCase())).join(' '),
+    label: rest.join(glue),
+  };
+}
+
+type PairablePiece = {
+  key: string;
+  name: string;
+  perimeterCm: number | null;
+  shape: FoundPiece | null;
+};
+
+const close = (a: number, b: number) => Math.abs(a - b) <= 0.03 * Math.max(a, b, 1e-9);
+
+/** Two drawn sides pair only when they are one shape (a mirror keeps area and perimeter). */
+const sameShape = (a: PairablePiece, b: PairablePiece) => {
+  if (!a.shape || !b.shape) return true;
+  return (
+    close(a.shape.piece.areaCm2, b.shape.piece.areaCm2) &&
+    close(a.perimeterCm ?? 0, b.perimeterCm ?? 0)
+  );
+};
+
+/**
+ * «Left flap» + «Right flap» (or the codes SLV_L + SLV_R) of one fabric print as one tile
+ * «flap · 2 pcs · L+R»: the workshop cuts them as a mirrored pair. A side without its partner,
+ * or whose partner is drawn as a different shape, stays a tile of its own.
+ */
+function pairTiles<T extends PairablePiece>(pieces: readonly T[]) {
   const used = new Set<number>();
   const tiles: { key: string; name: string; pieces: T[] }[] = [];
   pieces.forEach((piece, index) => {
     if (used.has(index)) return;
     used.add(index);
-    const match = PAIR.exec(piece.name);
-    if (match) {
-      const left = match[1].toLowerCase() === 'left';
-      const partner = `${left ? 'right' : 'left'} ${match[2].toLowerCase()}`;
-      const at = pieces.findIndex(
-        (other, i) => !used.has(i) && other.name.toLowerCase() === partner,
-      );
+    const side = pieceSide(piece.name);
+    if (side) {
+      const at = pieces.findIndex((other, i) => {
+        if (used.has(i)) return false;
+        const theirs = pieceSide(other.name);
+        return (
+          theirs !== null &&
+          theirs.left !== side.left &&
+          theirs.base === side.base &&
+          sameShape(piece, other)
+        );
+      });
       if (at >= 0) {
         used.add(at);
-        const pair = left ? [piece, pieces[at]] : [pieces[at], piece];
-        tiles.push({ key: pair.map((p) => p.key).join('+'), name: match[2], pieces: pair });
+        const pair = side.left ? [piece, pieces[at]] : [pieces[at], piece];
+        tiles.push({ key: pair.map((p) => p.key).join('+'), name: side.label, pieces: pair });
         return;
       }
     }

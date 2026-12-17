@@ -238,6 +238,10 @@ const patternSchema = z.object({
   // on this card before and preserves the number for one it has, so the client only ever pins a
   // version deliberately (the factory's own numbering).
   version: z.number().optional().default(0),
+  // Server-owned ABA clock for the saved pattern row. It is read into the form only so exact
+  // saved-DXF consumers can bind a transactional snapshot to this row; the full-card save mapper
+  // deliberately omits it because the server alone advances the clock.
+  savedRowRevision: z.number().optional().default(0),
   // Server-owned; round-tripped read-only so the grid can show when a PDF actually arrived. Sending
   // it back is harmless — the write path drops it and carries the stored value forward by url.
   uploadedAt: z.string().optional().default(''),
@@ -2875,6 +2879,7 @@ export function mapTechCardToForm(techCard: common_TechCard): TechCardFormData {
       // so the form value passes z.number() (a string would silently block save).
       sizeBytes: wireInt(p.sizeBytes),
       version: p.version || 0,
+      savedRowRevision: p.savedRowRevision || 0,
       uploadedAt: p.uploadedAt ?? '',
       // Kept EXACTLY as stored, including the LEGACY… keys the 0260 backfill wrote: this client
       // never re-mints an existing row's key (see patternSchema).
@@ -3522,6 +3527,28 @@ export function operationWriteOrder(
         sourceOperations.length,
       )
     : sourceOperations.map((_, index) => index);
+}
+
+function operationSeamKeysForSave(
+  operation: { seamKeys?: readonly string[]; poseKeys?: readonly string[] },
+  previousKeys?: readonly string[],
+): string[] {
+  const unique = (keys: readonly string[] = []) => [
+    ...new Set(keys.map((key) => key.trim()).filter(Boolean)),
+  ];
+  const seams = unique(operation.seamKeys);
+  const seamSet = new Set(seams);
+  const poses = unique(operation.poseKeys).filter((key) => !seamSet.has(key));
+  const combined = [...seams, ...poses];
+  const previous = unique(previousKeys);
+  if (previous.length !== combined.length) return combined;
+
+  const sameOrder = (left: readonly string[], right: readonly string[]) =>
+    left.length === right.length && left.every((key, index) => key === right[index]);
+  // An untouched split in the form must round-trip the stored order across both row kinds.
+  const previousSeams = previous.filter((key) => seamSet.has(key));
+  const previousPoses = previous.filter((key) => !seamSet.has(key));
+  return sameOrder(previousSeams, seams) && sameOrder(previousPoses, poses) ? previous : combined;
 }
 
 export function mapFormToTechCardInsert(
@@ -4184,10 +4211,11 @@ export function mapFormToTechCardInsert(
         // молча при первом же сохранении шага, у которого класс шва поменяли.
         bindingStyle: (o.bindingStyle ||
           'TECH_CARD_BINDING_STYLE_UNKNOWN') as common_TechCardBindingStyle,
-        // J1: an «attach label» step takes its stitch from the label it links (label-attach-stitch).
+        // J1: link or attachment edits update the step's stitch; unrelated saves preserve it.
         labelAttachStitch: stepLabelStitch(
-          { work: o.work, labelAttachStitch: o.labelAttachStitch, labelKeys: o.labelKeys },
+          o,
           data.garmentLabels,
+          original,
         ) as common_TechCardLabelAttachStitch,
       }));
       const placementLayout = blockOut(() => ({
@@ -4280,13 +4308,12 @@ export function mapFormToTechCardInsert(
         labelKeys: [...new Set((o.labelKeys ?? []).map((k) => k.trim()).filter(Boolean))],
         outputUnitKey: (o.outputUnitKey ?? '').trim(),
         outputUnitName: (o.outputUnitName ?? '').trim(),
-        // Carried through unchanged (dedup only): the server refuses a key the card does not hold.
-        // The step's pose keys (P8) ride the same wire list, after its seams.
-        seamKeys: [
-          ...new Set(
-            [...(o.seamKeys ?? []), ...(o.poseKeys ?? [])].map((k) => k.trim()).filter(Boolean),
-          ),
-        ],
+        // Seam and pose keys use one ordered wire list. Keep its order on unrelated saves.
+        seamKeys: operationSeamKeysForSave(
+          o,
+          original?.operations?.find(({ operationNumber }) => operationNumber === o.operationNumber)
+            ?.seamKeys,
+        ),
         // Same: the server refuses a key the card does not hold and a repeat on one step.
         foldKeys: [...new Set((o.foldKeys ?? []).map((k) => k.trim()).filter(Boolean))],
         // The server refuses a repeat; a key no longer among the inputs is simply skipped.

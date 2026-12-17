@@ -7,10 +7,9 @@ import {
   TaskFormValues,
   TaskStatus,
 } from 'components/managers/tasks/api/types';
-import { TaskFormModal } from 'components/managers/tasks/components/task-form-modal';
+import { TaskCreateModal } from 'components/managers/tasks/components/task-create-modal';
 import {
   boardIdForLegacy,
-  useCreateTask,
   useTaskBoards,
   useTasks,
 } from 'components/managers/tasks/hooks/useTasks';
@@ -25,7 +24,7 @@ import { Button, Text } from 'ui';
 // summary tasks/related-tasks.tsx already renders at the very bottom of tech-card/page.tsx (a
 // dense text list, no create affordance, no per-row deep link — kept as-is; out of this
 // component's edit scope). This panel reuses the tasks domain's own hooks/modal/utils end to end
-// (useTasks/useCreateTask, TaskFormModal, the meta label/due helpers) rather than re-deriving
+// (useTasks, TaskCreateModal, the meta label/due helpers) rather than re-deriving
 // task business logic, and adds the one thing neither existing surface has: a scannable card grid
 // with a status chip per card (owner preference — cards over dense lists) plus a "+ new task"
 // affordance that pre-links techCardId. Each card deep-links to /tasks/:id; the reverse link back
@@ -125,7 +124,6 @@ export function TechCardTasksPanel({ techCardId }: { techCardId: number }) {
   const tasks = useMemo(() => sortForHub(data?.tasks ?? []), [data]);
 
   const [creating, setCreating] = useState(false);
-  const createTask = useCreateTask();
   const { data: boards } = useTaskBoards();
   const seedBoardId = boardIdForLegacy(boards, 'TASK_BOARD_DEVELOPMENT');
   // Pre-linked create: techCardId is baked into the initial values, so a task opened from this
@@ -138,16 +136,6 @@ export function TechCardTasksPanel({ techCardId }: { techCardId: number }) {
     }),
     [techCardId, seedBoardId],
   );
-
-  async function handleCreate(values: TaskFormValues) {
-    const { boardId, status, ...content } = values;
-    try {
-      await createTask.mutateAsync({ content, boardId: boardId || seedBoardId, status });
-      setCreating(false);
-    } catch {
-      /* snackbar shown by the mutation; keep the modal open */
-    }
-  }
 
   if (!canView) return null;
 
@@ -206,14 +194,7 @@ export function TechCardTasksPanel({ techCardId }: { techCardId: number }) {
         </div>
       )}
 
-      <TaskFormModal
-        open={creating}
-        onOpenChange={setCreating}
-        mode='create'
-        initial={initial}
-        saving={createTask.isPending}
-        onSubmit={handleCreate}
-      />
+      <TaskCreateModal open={creating} onOpenChange={setCreating} initial={initial} />
     </div>
   );
 }

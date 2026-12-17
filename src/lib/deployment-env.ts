@@ -1,6 +1,6 @@
 const DEPLOYED_STOREFRONT_DEFAULT = 'https://grbpwr.com';
 const LOCAL_STOREFRONT_DEFAULT = 'http://localhost:3000';
-const PRODUCTION_BACKEND_HOST = 'backend.grbpwr.com';
+const PRODUCTION_BACKEND_HOSTS = new Set(['api.lekalo.studio', 'backend.grbpwr.com']);
 
 /** Storefront base URL for links and embedded previews. */
 export function storefrontUrl(override?: string, localDevelopmentFallback = false): string {
@@ -31,7 +31,7 @@ export function sentryEnvironment(): string {
 
   try {
     const host = new URL(import.meta.env.VITE_SERVER_URL || '').hostname.replace(/\.$/, '');
-    return host === PRODUCTION_BACKEND_HOST ? 'prod' : 'beta';
+    return PRODUCTION_BACKEND_HOSTS.has(host) ? 'prod' : 'beta';
   } catch {
     return 'beta';
   }

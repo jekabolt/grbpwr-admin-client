@@ -192,11 +192,79 @@ export type ProductionRunCoverageSource =
   // and the two share an article. Silently picking one of the two sources would lie in the very
   // signature the field exists to carry. A CONTRIBUTION is never MIXED — a contribution is one slot.
   | "PRODUCTION_RUN_COVERAGE_SOURCE_MIXED";
+export type TechCardSavedAssemblySnapshotProfile =
+  | "TECH_CARD_SAVED_ASSEMBLY_SNAPSHOT_PROFILE_UNKNOWN"
+  | "TECH_CARD_SAVED_ASSEMBLY_SNAPSHOT_PROFILE_COMPLETE_SOURCE_V1"
+  | "TECH_CARD_SAVED_ASSEMBLY_SNAPSHOT_PROFILE_COMPLETE_SOURCE_WITH_AUTHORED_FOLDS_V1";
+// TechCardClothFormSettleReason says why the solver stopped.
+export type TechCardClothFormSettleReason =
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_UNKNOWN"
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_REST"
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_STEP_LIMIT"
+  | "TECH_CARD_CLOTH_FORM_SETTLE_REASON_FIXED";
+export type TechCardClothFormState =
+  | "TECH_CARD_CLOTH_FORM_STATE_UNKNOWN"
+  | "TECH_CARD_CLOTH_FORM_STATE_NONE"
+  | "TECH_CARD_CLOTH_FORM_STATE_FRESH"
+  | "TECH_CARD_CLOTH_FORM_STATE_STALE";
 // AccessLevel is the level of access an account has to a section. WRITE implies READ.
 export type AccessLevel =
   | "ACCESS_LEVEL_UNSPECIFIED"
   | "ACCESS_LEVEL_READ"
   | "ACCESS_LEVEL_WRITE";
+export type TranslateContext =
+  // TRANSLATE_CONTEXT_UNKNOWN: shop copy (fashion e-commerce translator).
+  | "TRANSLATE_CONTEXT_UNKNOWN"
+  // TRANSLATE_CONTEXT_TECHPACK: a tech pack for a sewing factory (garment technologist).
+  | "TRANSLATE_CONTEXT_TECHPACK";
+export type LibrarySource =
+  | "LIBRARY_SOURCE_UNSPECIFIED"
+  | "LIBRARY_SOURCE_MEDIA"
+  | "LIBRARY_SOURCE_FILE";
+export type LibraryKind =
+  | "LIBRARY_KIND_UNSPECIFIED"
+  | "LIBRARY_KIND_IMAGE"
+  | "LIBRARY_KIND_VIDEO"
+  | "LIBRARY_KIND_VECTOR"
+  | "LIBRARY_KIND_MODEL"
+  | "LIBRARY_KIND_DOCUMENT";
+// LibraryFileType is the file-type axis of the library filter (the toolbar's «type» group). Media:
+// image and vector = IMAGE, video = VIDEO, model = OTHER. Files by content type, the file name's
+// extension deciding when the content type is generic (empty, application/octet-stream, text/plain):
+// dxf = DXF, pdf = PDF, markdown = NOTE, xlsx/xls/csv/ods/numbers = TABLE, zip/rar/7z/gzip/tar =
+// ARCHIVE, image/* (svg too) = IMAGE, video/* = VIDEO, the rest = OTHER. Additive to LibraryKind.
+export type LibraryFileType =
+  | "LIBRARY_FILE_TYPE_UNSPECIFIED"
+  | "LIBRARY_FILE_TYPE_IMAGE"
+  | "LIBRARY_FILE_TYPE_VIDEO"
+  | "LIBRARY_FILE_TYPE_PDF"
+  | "LIBRARY_FILE_TYPE_NOTE"
+  | "LIBRARY_FILE_TYPE_TABLE"
+  | "LIBRARY_FILE_TYPE_ARCHIVE"
+  | "LIBRARY_FILE_TYPE_DXF"
+  | "LIBRARY_FILE_TYPE_OTHER";
+export type LibraryAccept =
+  | "LIBRARY_ACCEPT_UNSPECIFIED"
+  | "LIBRARY_ACCEPT_ANY"
+  | "LIBRARY_ACCEPT_VISUAL";
+export type LibraryUsage =
+  | "LIBRARY_USAGE_UNSPECIFIED"
+  | "LIBRARY_USAGE_USED"
+  | "LIBRARY_USAGE_FREE";
+// LibraryAccess filters the unified list by who can see an item: PRIVATE = library files that
+// have no public media twin; PUBLIC = media rows.
+export type LibraryAccess =
+  | "LIBRARY_ACCESS_UNSPECIFIED"
+  | "LIBRARY_ACCESS_PRIVATE"
+  | "LIBRARY_ACCESS_PUBLIC";
+export type LibrarySort =
+  | "LIBRARY_SORT_UNSPECIFIED"
+  | "LIBRARY_SORT_NEW"
+  | "LIBRARY_SORT_OLD"
+  | "LIBRARY_SORT_NAME"
+  | "LIBRARY_SORT_SIZE"
+  // By colour mark in the palette order (red … grey), unmarked rows last; newest first inside one colour.
+  | "LIBRARY_SORT_COLOR";
 export type GetDictionaryRequest = {
 };
 
@@ -533,6 +601,8 @@ export type UploadContentImageRequest = {
   // everything» would be the dishonest wording.
   // Absent/false = the ordinary path (re-encode + derive thumbnail/compressed), unchanged.
   preserveOriginal: boolean | undefined;
+  // Optional original file name for the library list: trimmed, at most 255 runes, never a path.
+  fileName: string | undefined;
 };
 
 export type UploadContentImageResponse = {
@@ -576,6 +646,8 @@ export type common_MediaItem = {
   compressed: common_MediaInfo | undefined;
   // BlurHash
   blurhash: string | undefined;
+  // Tiny color preview, 6px wide, as a data URI; drawn as a pixel mosaic while the image loads
+  pixelPreview: string | undefined;
 };
 
 export type common_MediaInfo = {
@@ -590,6 +662,8 @@ export type common_MediaInfo = {
 export type UploadContentVideoRequest = {
   raw: string | undefined;
   contentType: string | undefined;
+  // Optional original file name (see UploadContentImageRequest.file_name). 2 and 3 are retired.
+  fileName: string | undefined;
 };
 
 export type UploadContentVideoResponse = {
@@ -613,6 +687,8 @@ export type UploadContentVectorRequest = {
   // trusted. A GLB has its own door (UploadContentModel), for the same reason: one verb, one
   // content type, so no client can choose which branch of the non-raster path its payload takes.
   raw: string | undefined;
+  // Optional original file name (see UploadContentImageRequest.file_name).
+  fileName: string | undefined;
 };
 
 export type UploadContentVectorResponse = {
@@ -633,6 +709,8 @@ export type UploadContentModelRequest = {
   // no preview: the media row keeps the old shape (every url slot is the .glb), which is what every
   // model uploaded before this field looks like. The same raster ceilings as UploadContentImage.
   preview: string | undefined;
+  // Optional original file name of the .glb (see UploadContentImageRequest.file_name).
+  fileName: string | undefined;
 };
 
 export type UploadContentModelResponse = {
@@ -654,6 +732,17 @@ export type common_OrderFactor =
   | "ORDER_FACTOR_DESC";
 export type ListObjectsPagedResponse = {
   list: common_MediaFull[] | undefined;
+};
+
+export type ReplaceMediaPictureRequest = {
+  mediaId: number | undefined;
+  // data:[mediatype];base64,[data] — exactly UploadContentImageRequest.raw_b64_image.
+  rawB64Image: string | undefined;
+};
+
+export type ReplaceMediaPictureResponse = {
+  // The same id with its new urls, sizes, blurhash and content hash.
+  media: common_MediaFull | undefined;
 };
 
 export type DeleteFromBucketRequest = {
@@ -4628,12 +4717,20 @@ export type common_ModelInsert = {
   thumbnailId: number | undefined;
   mediaIds: number[] | undefined;
   defaultSizeIds: number[] | undefined;
+  // Writer-awareness version for BodyMeasurementName. The server emits 2.
+  // 0 identifies a legacy writer that only knew values 1..20; on update the
+  // server preserves stored values 21..35 that are absent from its payload.
+  // 1 identifies a P0 writer that knew values 1..34; on update the server
+  // preserves a stored value 35 (NECK) that is absent from its payload.
+  // 2 means the sparse measurements list is authoritative for all values 1..35.
+  bodyMeasurementSchemaVersion: number | undefined;
 };
 
 // ModelMeasurement is a single body measurement value, in millimetres.
 export type common_ModelMeasurement = {
   name: common_BodyMeasurementName | undefined;
   valueMm: number | undefined;
+  metadata: common_BodyMeasurementMetadataV1 | undefined;
 };
 
 // BodyMeasurementName enumerates the body-measurement types captured for a fit
@@ -4664,7 +4761,46 @@ export type common_BodyMeasurementName =
   | "BODY_MEASUREMENT_NAME_CB_NECK_TO_WAIST"
   // Widths (front / back)
   | "BODY_MEASUREMENT_NAME_ACROSS_FRONT"
-  | "BODY_MEASUREMENT_NAME_ACROSS_BACK";
+  | "BODY_MEASUREMENT_NAME_ACROSS_BACK"
+  // P0 mannequin-shape contract. These are distinct tape/vertical/depth
+  // observations; HEIGHT remains standing stature and is not reinterpreted.
+  // Exact landmarks and path semantics are identified by ModelMeasurement.metadata.
+  | "BODY_MEASUREMENT_NAME_HPS_HEIGHT"
+  | "BODY_MEASUREMENT_NAME_CF_NECK_TO_WAIST"
+  | "BODY_MEASUREMENT_NAME_WAIST_HEIGHT"
+  | "BODY_MEASUREMENT_NAME_WAIST_TO_HIGH_HIP"
+  | "BODY_MEASUREMENT_NAME_WAIST_TO_HIP"
+  | "BODY_MEASUREMENT_NAME_CHEST_DEPTH"
+  | "BODY_MEASUREMENT_NAME_WAIST_DEPTH"
+  | "BODY_MEASUREMENT_NAME_HIP_DEPTH"
+  | "BODY_MEASUREMENT_NAME_SHOULDER_LENGTH"
+  | "BODY_MEASUREMENT_NAME_SHOULDER_DROP"
+  | "BODY_MEASUREMENT_NAME_ARMSCYE_DEPTH"
+  | "BODY_MEASUREMENT_NAME_ARMSCYE_CIRCUMFERENCE"
+  | "BODY_MEASUREMENT_NAME_BUST_APEX_TO_APEX"
+  | "BODY_MEASUREMENT_NAME_HPS_TO_BUST_APEX"
+  // P1 (body_measurement_schema_version 2). Mid-neck circumference, taped
+  // around the neck at mid-length. Distinct from NECK_BASE: neither value is
+  // ever derived from the other.
+  | "BODY_MEASUREMENT_NAME_NECK";
+// BodyMeasurementMetadataV1 binds one value to an acquisition method and a
+// caller-owned protocol identifier. Presence is optional for legacy rows. When
+// present, schema_version is exactly 1, source is non-UNKNOWN, and protocol_id
+// is a non-empty stable identifier; the server validates all three together.
+export type common_BodyMeasurementMetadataV1 = {
+  schemaVersion: number | undefined;
+  source: common_BodyMeasurementSource | undefined;
+  protocolId: string | undefined;
+};
+
+// BodyMeasurementSource records how a value was obtained. It is provenance,
+// not evidence that the value, landmarks, or resulting mannequin are accurate.
+export type common_BodyMeasurementSource =
+  | "BODY_MEASUREMENT_SOURCE_UNKNOWN"
+  | "BODY_MEASUREMENT_SOURCE_MANUAL_TAPE"
+  | "BODY_MEASUREMENT_SOURCE_THREE_D_SCAN"
+  | "BODY_MEASUREMENT_SOURCE_IMPORTED"
+  | "BODY_MEASUREMENT_SOURCE_DERIVED";
 export type AddModelResponse = {
   id: number | undefined;
 };
@@ -4698,6 +4834,89 @@ export type GetModelRequest = {
 
 export type GetModelResponse = {
   model: common_Model | undefined;
+};
+
+export type GetModelMannequinPoseRequest = {
+  modelId: number | undefined;
+};
+
+export type GetModelMannequinPoseResponse = {
+  storedPose: common_StoredModelMannequinPose | undefined;
+};
+
+export type common_StoredModelMannequinPose = {
+  modelId: number | undefined;
+  pose: common_ModelMannequinPoseV2 | undefined;
+  // Canonical positive decimal uint64 string. The admin TypeScript generator
+  // maps protobuf uint64 to number, which is lossy above 2^53.
+  revision: string | undefined;
+  updatedAt: wellKnownTimestamp | undefined;
+  updatedBy: string | undefined;
+};
+
+// ModelMannequinPoseV2 is the typed persistence shape for the direct-pose-v9
+// editor. canonical_sha256 is the lowercase SHA-256 of the canonical frontend
+// V2 JSON document; the server rebuilds and verifies it before every write.
+export type common_ModelMannequinPoseV2 = {
+  schemaVersion: number | undefined;
+  poseSpace: common_ModelMannequinPoseSpace | undefined;
+  bodyFlexionDegrees: number | undefined;
+  bodySideBendDegrees: number | undefined;
+  bodyTwistDegrees: number | undefined;
+  armMode: common_ModelMannequinArmMode | undefined;
+  leftArm: common_ModelMannequinArmPoseV1 | undefined;
+  rightArm: common_ModelMannequinArmPoseV1 | undefined;
+  headPitchDegrees: number | undefined;
+  headYawDegrees: number | undefined;
+  headSideDegrees: number | undefined;
+  legMode: common_ModelMannequinLegMode | undefined;
+  leftLeg: common_ModelMannequinLegPoseV1 | undefined;
+  rightLeg: common_ModelMannequinLegPoseV1 | undefined;
+  canonicalSha256: string | undefined;
+  shoulderProtractionDegrees: number | undefined;
+  shoulderElevationDegrees: number | undefined;
+  shoulderLevelDegrees: number | undefined;
+};
+
+// ModelMannequinPoseSpace names the coordinate/control contract used by a
+// mannequin pose. Stored V2 resources admit only DIRECT_POSE_V9; FULL_BODY_V4
+// remains an explicit migration vocabulary value and must not be guessed.
+export type common_ModelMannequinPoseSpace =
+  | "MODEL_MANNEQUIN_POSE_SPACE_UNKNOWN"
+  | "MODEL_MANNEQUIN_POSE_SPACE_MAKEHUMAN_OPEN_REFERENCE_FULL_BODY_V4"
+  | "MODEL_MANNEQUIN_POSE_SPACE_MAKEHUMAN_OPEN_REFERENCE_DIRECT_POSE_V9";
+export type common_ModelMannequinArmMode =
+  | "MODEL_MANNEQUIN_ARM_MODE_UNKNOWN"
+  | "MODEL_MANNEQUIN_ARM_MODE_LINKED"
+  | "MODEL_MANNEQUIN_ARM_MODE_INDEPENDENT";
+export type common_ModelMannequinArmPoseV1 = {
+  shoulderRaiseDegrees: number | undefined;
+  shoulderForwardDegrees: number | undefined;
+  elbowBendDegrees: number | undefined;
+  wristBendDegrees: number | undefined;
+};
+
+export type common_ModelMannequinLegMode =
+  | "MODEL_MANNEQUIN_LEG_MODE_UNKNOWN"
+  | "MODEL_MANNEQUIN_LEG_MODE_LINKED"
+  | "MODEL_MANNEQUIN_LEG_MODE_INDEPENDENT";
+export type common_ModelMannequinLegPoseV1 = {
+  hipForwardDegrees: number | undefined;
+  hipSideDegrees: number | undefined;
+  kneeBendDegrees: number | undefined;
+  ankleBendDegrees: number | undefined;
+};
+
+export type PutModelMannequinPoseRequest = {
+  modelId: number | undefined;
+  pose: common_ModelMannequinPoseV2 | undefined;
+  // Canonical positive decimal uint64 string. Absent means the caller observed
+  // no stored pose; zero, leading zeroes and non-decimal forms are invalid.
+  expectedRevision?: string;
+};
+
+export type PutModelMannequinPoseResponse = {
+  storedPose: common_StoredModelMannequinPose | undefined;
 };
 
 export type UpdateModelRequest = {
@@ -5530,6 +5749,9 @@ export type GetTaskResponse = {
   // Detail-only status audit trail, ordered by changed_at DESC, id DESC. Kept off common.Task
   // because that message is reused in heavy lists and durable snapshots.
   statusHistory: common_TaskStatusChange[] | undefined;
+  // Attached library folders, in common.Task.folder_ids order. A folder deleted meanwhile is gone
+  // from both (the link cascades).
+  folders: LibraryFolder[] | undefined;
 };
 
 // Task is a stored kanban card: its content (TaskInsert), its placement on the
@@ -5582,6 +5804,16 @@ export type common_Task = {
   subtaskDone: number | undefined;
   // Placement: TaskBoardEntry.id of the board; set by AddTask, changed by MoveTask.
   boardId: number | undefined;
+  // TICKER: the task's key, "<board ticker>-<board_number>" (LEK-67). board_number is the task's
+  // number within its board, given at creation; a task moved to another board takes that board's
+  // next number. Empty / 0 only for a task an older server inserted and has not numbered yet.
+  ticker: string | undefined;
+  boardNumber: number | undefined;
+  // Library folders attached to the card, in display order. Only the ids: the resolved folders
+  // ride on admin.GetTaskResponse.folders. READ HERE, WRITTEN ONLY BY SetTaskFolders and never
+  // inside TaskInsert: the content is saved by full replace, and a client that does not know the
+  // field would wipe the folders with every save (the same reason as parent_task_id).
+  folderIds: number[] | undefined;
 };
 
 // TaskChecklistItem is one row of a task's checklist — a lightweight subtask with
@@ -5689,6 +5921,15 @@ export type LibraryFile = {
   // whole feature: a file may be «исходники» in one shoot and «идея» in another,
   // and a flat set would make «съёмка × идея» find it in the shoot too.
   roles: LibraryFileRole[] | undefined;
+  // public_media_id is the public media made from this file (CopyLibraryFileToMedia), by the
+  // same twin rule the library list uses: a media row whose lib_source_sha256 or content_hash is
+  // this file's sha256, the lowest id if several. 0 = not published, a blank sha, or a caller
+  // without media read access. Filled by GetLibraryFile, ListLibraryFiles and the file rows of
+  // ListLibraryItems; 0 everywhere else.
+  publicMediaId: number | undefined;
+  // color is the file's mark, the same words as LibraryFolder.color: "" (none) | red | orange |
+  // yellow | green | blue | purple | grey. Set through LabelLibraryItems.
+  color: string | undefined;
 };
 
 // FileTopic is a topic LABEL, not a folder.
@@ -5732,6 +5973,14 @@ export type AdminRef = {
   // of super-admins is not a secret, and the difference between «доступа нет» and
   // «доступ выдаёт jekabolt» is the difference between a dead end and a minute.
   isSuper: boolean | undefined;
+  // name is the person's display name: trim(first_name + ' ' + last_name); empty when both are empty.
+  name: string | undefined;
+  // public_username is the person's effective @username (the username when none was chosen); empty outside teams mode
+  // (show username then).
+  // username stays the lookup key; public_username is only for display.
+  publicUsername: string | undefined;
+  // avatar_url is the absolute URL of the person's avatar; empty when there is none.
+  avatarUrl: string | undefined;
 };
 
 // LibraryFileRole is «what this file is in THIS project» — a pair, not a label.
@@ -5761,6 +6010,33 @@ export type common_TaskStatusChange = {
   changedBy: string | undefined;
   changedAt: wellKnownTimestamp | undefined;
   approximate: boolean | undefined;
+};
+
+export type LibraryFolder = {
+  id: number | undefined;
+  parentId: number | undefined;
+  name: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  itemCount: number | undefined;
+  childCount: number | undefined;
+  // color is the folder's mark: "" (none) | red | orange | yellow | green | blue | purple | grey.
+  color: string | undefined;
+  topicIds: number[] | undefined;
+  // matches: the folder itself passes the request filter's topic_ids / project_topic_id / search
+  // (its own topics or name), whatever its item_count; false when the filter has none of these.
+  matches: boolean | undefined;
+  // system_role marks a folder the server keeps for tech card files; "" = an ordinary user folder.
+  // One of: collection | item | dxf | moodboard | prototyping | fittings | fitting | other.
+  // While its tech card exists (a collection folder: while any card of that collection exists) a
+  // system folder cannot be renamed or deleted (FailedPrecondition `folder_system`); moving it,
+  // colour, topics and putting files into it all work. The server finds its folders by role and
+  // card, never by name, so a moved one is not created twice. When the card is deleted its folders
+  // become ordinary folders (system_role "", tech_card_id 0).
+  systemRole: string | undefined;
+  // tech_card_id is the card a system folder belongs to; 0 = none (user folders, collection folders).
+  techCardId: number | undefined;
+  // access_level is team | link (see SetLibraryFolderAccess).
+  accessLevel: string | undefined;
 };
 
 // FileRole is one entry of the closed role vocabulary OF ONE PROJECT.
@@ -5810,6 +6086,32 @@ export type GetLibraryFileContentResponse = {
   // The file is over the viewing ceiling, content is empty. Data rather than an
   // error: it is an ordinary state of an ordinary file, and it ends in a download.
   tooLarge: boolean | undefined;
+  // sha256 is the base for SaveLibraryFileContent. These three come from the row and
+  // are filled on too_large as well.
+  sha256: string | undefined;
+  // Empty and null for a file that was never edited in place.
+  lastEditedBy: string | undefined;
+  lastEditedAt: wellKnownTimestamp | undefined;
+};
+
+export type SaveLibraryFileContentRequest = {
+  fileId: number | undefined;
+  content: string | undefined;
+  // base_sha256 is the sha256 this edit started from. A mismatch means somebody else
+  // saved in the meantime.
+  baseSha256: string | undefined;
+  // force writes over that other version deliberately.
+  force: boolean | undefined;
+};
+
+export type SaveLibraryFileContentResponse = {
+  // conflict = true means NOTHING WAS WRITTEN and the fields below describe the stored
+  // version; the client re-reads the bytes through GetLibraryFileContent.
+  conflict: boolean | undefined;
+  currentSha256: string | undefined;
+  lastEditedBy: string | undefined;
+  lastEditedAt: wellKnownTimestamp | undefined;
+  sizeBytes: number | undefined;
 };
 
 export type ListLibraryFilesRequest = {
@@ -6508,6 +6810,18 @@ export type ListSharedLibraryFilesRequest = {
 export type ListSharedLibraryFilesResponse = {
   files: SharedLibraryFile[] | undefined;
   total: number | undefined;
+  // folders open by link — only on the first page (offset 0) and for level "" or "link"; not in
+  // total. A folder has no `people` level.
+  folders: SharedLibraryFolder[] | undefined;
+};
+
+// SharedLibraryFolder is a folder open by link on the shared screen.
+export type SharedLibraryFolder = {
+  folder: LibraryFolder | undefined;
+  link: LibraryFilePublicLink | undefined;
+  sharedBy: string | undefined;
+  sharedAt: wellKnownTimestamp | undefined;
+  fileCount: number | undefined;
 };
 
 export type CreateLibraryNoteRequest = {
@@ -6574,19 +6888,34 @@ export type SaveLibraryNoteContentResponse = {
   lastEditedAt: wellKnownTimestamp | undefined;
 };
 
-export type FormatLibraryNoteMarkdownRequest = {
-  // content is EXACTLY what goes to the model: the whole buffer or the selection,
-  // decided by the client. Nothing else — not the file name, not the topics, not
-  // the owners, not the discussion — so the leak perimeter is readable from one
-  // function. Capped at 12 000 runes; longer gets InvalidArgument and the client
-  // offers to send a selection instead.
-  content: string | undefined;
+export type ListNoteContentSavesRequest = {
+  fileId: number | undefined;
+  // since: only saves strictly after it; unset lists all.
+  since: wellKnownTimestamp | undefined;
 };
 
-export type FormatLibraryNoteMarkdownResponse = {
-  // The suggestion. It is not stored anywhere: accepting it replaces the editor's
-  // BUFFER, and the write is a normal SaveLibraryNoteContent with its CAS.
-  content: string | undefined;
+export type ListNoteContentSavesResponse = {
+  saves: NoteContentSave[] | undefined;
+};
+
+// NoteContentSave is one successful save of a note's text.
+export type NoteContentSave = {
+  id: number | undefined;
+  author: string | undefined;
+  sha256: string | undefined;
+  savedAt: wellKnownTimestamp | undefined;
+};
+
+export type TranscribeVoiceRequest = {
+  // audio is the whole recording: a RIFF/WAVE file (16-bit PCM), ≤ 5 minutes.
+  audio: string | undefined;
+};
+
+export type TranscribeVoiceResponse = {
+  // raw is what was said, word for word, with punctuation.
+  raw: string | undefined;
+  // markdown is the same words tidied: paragraphs, lists where a list was dictated.
+  markdown: string | undefined;
 };
 
 export type EnhanceTextRequest = {
@@ -6714,6 +7043,9 @@ export type common_TaskBoardEntry = {
   archivedTaskCount: number | undefined;
   createdBy: string | undefined;
   createdAt: wellKnownTimestamp | undefined;
+  // Task key prefix (LEK in LEK-67): A-Z0-9, 1..8 chars, starts with a letter, unique. Derived from
+  // the name when the board is created; changed with UpdateTaskBoard.ticker.
+  ticker: string | undefined;
 };
 
 export type ReorderTaskBoardsRequest = {
@@ -6726,6 +7058,9 @@ export type ReorderTaskBoardsResponse = {
 
 export type AddTaskBoardRequest = {
   name: string | undefined;
+  // Optional ticker (task key prefix); "" = derived from the name. Same rules as
+  // UpdateTaskBoardRequest.ticker; taken by another board = ALREADY_EXISTS.
+  ticker: string | undefined;
 };
 
 export type AddTaskBoardResponse = {
@@ -6735,6 +7070,9 @@ export type AddTaskBoardResponse = {
 export type UpdateTaskBoardRequest = {
   id: number | undefined;
   name: string | undefined;
+  // Optional new ticker (task key prefix); "" = keep. Upper-cased; a letter then up to 7 letters or
+  // digits, else INVALID_ARGUMENT; taken by another board = ALREADY_EXISTS. Task numbers stay.
+  ticker: string | undefined;
 };
 
 export type UpdateTaskBoardResponse = {
@@ -6794,6 +7132,10 @@ export type ListTasksResponse = {
   closed: common_TaskClosed[] | undefined;
   timing: common_TaskTiming[] | undefined;
   matches: common_TaskMatch[] | undefined;
+  // cover_files: task id → its first attached library picture (png/jpeg/webp/gif/avif), only for a
+  // returned task with no media: the board card shows it as the cover. Presigned urls with a 6-12h
+  // life, like GetTaskResponse.files — never persist them.
+  coverFiles: { [key: string]: LibraryFile } | undefined;
 };
 
 // TaskClosed is list-only closing metadata. It deliberately does not live on Task: Task is
@@ -6861,6 +7203,73 @@ export type common_TaskComment = {
   authorId: number | undefined;
 };
 
+// TaskDescriptionVersion is one edit session of a task description: autosaves of the same author
+// within 10 minutes of the previous save update the same version. The author pair is the one
+// TaskComment carries.
+export type TaskDescriptionVersion = {
+  id: number | undefined;
+  taskId: number | undefined;
+  description: string | undefined;
+  author: string | undefined;
+  authorId: number | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  updatedAt: wellKnownTimestamp | undefined;
+};
+
+export type ListTaskDescriptionVersionsRequest = {
+  taskId: number | undefined;
+};
+
+export type ListTaskDescriptionVersionsResponse = {
+  versions: TaskDescriptionVersion[] | undefined;
+};
+
+export type GetTaskDescriptionVersionRequest = {
+  taskId: number | undefined;
+  versionId: number | undefined;
+};
+
+export type GetTaskDescriptionVersionResponse = {
+  version: TaskDescriptionVersion | undefined;
+};
+
+// TaskMention is one "@you" in a task: who wrote it, where (the task, and the comment or the
+// description), when, and whether the mentioned person has read it.
+export type TaskMention = {
+  id: number | undefined;
+  taskId: number | undefined;
+  taskTitle: string | undefined;
+  // comment_id is the comment that mentions; 0 = the task's description.
+  commentId: number | undefined;
+  // author is the username of the person who wrote the mention.
+  author: string | undefined;
+  // excerpt is the text around the mention as it was saved, trimmed to about 160 characters.
+  excerpt: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  read: boolean | undefined;
+};
+
+export type ListMyMentionsRequest = {
+  // limit caps the list; 0 = 50, at most 200.
+  limit: number | undefined;
+};
+
+export type ListMyMentionsResponse = {
+  mentions: TaskMention[] | undefined;
+  // unread counts every unread mention of the caller, not only those in this page.
+  unread: number | undefined;
+};
+
+export type ReadMyMentionsRequest = {
+  ids: number[] | undefined;
+  // all marks every unread mention of the caller read; ids are then ignored.
+  all: boolean | undefined;
+};
+
+export type ReadMyMentionsResponse = {
+  unread: number | undefined;
+};
+
 export type ArchiveTaskRequest = {
   id: number | undefined;
 };
@@ -6905,6 +7314,14 @@ export type SetTaskParentRequest = {
 };
 
 export type SetTaskParentResponse = {
+};
+
+export type SetTaskFoldersRequest = {
+  id: number | undefined;
+  folderIds: number[] | undefined;
+};
+
+export type SetTaskFoldersResponse = {
 };
 
 export type AddTaskLinkRequest = {
@@ -8212,6 +8629,102 @@ export type RunTierBackfillResponse = {
   ordersSnapshotted: number | undefined;
   accountsProcessed: number | undefined;
   accountsUpgraded: number | undefined;
+};
+
+// PatternProject is searchable metadata for one live opaque editor project. tech_card_id = 0 means
+// detached. Payload bytes are returned only by GetPatternProject.
+export type PatternProject = {
+  id: string | undefined;
+  title: string | undefined;
+  techCardId: number | undefined;
+  format: string | undefined;
+  payloadSha256: string | undefined;
+  payloadSize: number | undefined;
+  currentRevision: number | undefined;
+  lockVersion: number | undefined;
+  createdBy: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  updatedBy: string | undefined;
+  updatedAt: wellKnownTimestamp | undefined;
+};
+
+export type PatternProjectRevision = {
+  revision: number | undefined;
+  payloadSha256: string | undefined;
+  payloadSize: number | undefined;
+  author: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+};
+
+export type ListPatternProjectsRequest = {
+  techCardId: number | undefined;
+  limit: number | undefined;
+  offset: number | undefined;
+};
+
+export type ListPatternProjectsResponse = {
+  projects: PatternProject[] | undefined;
+};
+
+export type GetPatternProjectRequest = {
+  id: string | undefined;
+  revision: number | undefined;
+};
+
+export type GetPatternProjectResponse = {
+  project: PatternProject | undefined;
+  revision: PatternProjectRevision | undefined;
+  payload: string | undefined;
+};
+
+export type SavePatternProjectRequest = {
+  projectId: string | undefined;
+  title: string | undefined;
+  techCardId: number | undefined;
+  format: string | undefined;
+  payload: string | undefined;
+  payloadSha256: string | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type SavePatternProjectResponse = {
+  project: PatternProject | undefined;
+};
+
+export type ListPatternProjectRevisionsRequest = {
+  id: string | undefined;
+};
+
+export type ListPatternProjectRevisionsResponse = {
+  revisions: PatternProjectRevision[] | undefined;
+};
+
+export type AttachPatternProjectRequest = {
+  projectId: string | undefined;
+  techCardId: number | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type AttachPatternProjectResponse = {
+  project: PatternProject | undefined;
+};
+
+export type DetachPatternProjectRequest = {
+  projectId: string | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type DetachPatternProjectResponse = {
+  project: PatternProject | undefined;
+};
+
+export type DeletePatternProjectRequest = {
+  id: string | undefined;
+  expectedLockVersion: number | undefined;
+};
+
+export type DeletePatternProjectResponse = {
+  lockVersion: number | undefined;
 };
 
 export type CreateTechCardRequest = {
@@ -10143,6 +10656,7 @@ export type common_TechCardSeamAnchor = {
   // Which way THIS anchor's piece lies against the other side's pieces in the step that sews the
   // row (the owner's under/over switch). UNKNOWN = unset: the client's own rule, as before.
   layer: common_TechCardSeamLayer | undefined;
+  pointClosure?: common_TechCardSeamPointClosureAnchor;
 };
 
 // TechCardSeamSample is one point of an edge's shape, in the piece's own bbox-normalised frame
@@ -10167,6 +10681,32 @@ export type common_TechCardSeamLayer =
   | "TECH_CARD_SEAM_LAYER_UNKNOWN"
   | "TECH_CARD_SEAM_LAYER_UNDER"
   | "TECH_CARD_SEAM_LAYER_OVER";
+// The exact original L8 mark of one piece in one saved size. The point is derived from the signed
+// DXF after reading. A decoded PathId by itself is not a durable entity identity.
+export type common_TechCardSeamPointClosureAnchor = {
+  patternLineKey: string | undefined;
+  savedRowRevision: number | undefined;
+  dxfSha256: string | undefined;
+  sizeId: number | undefined;
+  aliasBlockName: string | undefined;
+  nativeBlockName: string | undefined;
+  sourceInstancePath: string[] | undefined;
+  sourceEntityOp?: number;
+  role: common_TechCardSeamPointClosureRole | undefined;
+  // The buttonhole side holds the owner's choice, independent of physical closure in a frame.
+  intent: common_TechCardSeamPointClosureIntent | undefined;
+  buttonholeOperationNumber: number | undefined;
+  buttonOperationNumber: number | undefined;
+};
+
+export type common_TechCardSeamPointClosureRole =
+  | "TECH_CARD_SEAM_POINT_CLOSURE_ROLE_UNKNOWN"
+  | "TECH_CARD_SEAM_POINT_CLOSURE_ROLE_BUTTONHOLE_MIDPOINT"
+  | "TECH_CARD_SEAM_POINT_CLOSURE_ROLE_BUTTON_MARK_CENTER";
+export type common_TechCardSeamPointClosureIntent =
+  | "TECH_CARD_SEAM_POINT_CLOSURE_INTENT_UNKNOWN"
+  | "TECH_CARD_SEAM_POINT_CLOSURE_INTENT_OPEN"
+  | "TECH_CARD_SEAM_POINT_CLOSURE_INTENT_CLOSED";
 // One size of a measured topstitch line.
 export type common_TechCardTopstitchLineSize = {
   sizeId: number | undefined;
@@ -10477,6 +11017,9 @@ export type common_TechCardSizePattern = {
   // Superseded files, newest first. OUTPUT-ONLY: ignored when this message comes back through
   // UpdateTechCard; restoring one means putting its url into the active fields above.
   history: common_TechCardPatternRevision[] | undefined;
+  // SERVER-OWNED monotonic instance clock of this stable line. Distinct from `version`: version is
+  // factory-facing and may be pinned/restored, while this value closes ABA for exact byte reads.
+  savedRowRevision: number | undefined;
 };
 
 // TechCardPatternRevision is one superseded file of a pattern sheet. The active file stays on
@@ -11085,6 +11628,11 @@ export type GetTechCardRequest = {
   // country, which is what a studio pricing a style means by "the margin" unless it says otherwise.
   // An ISO 3166-1 alpha-2 code with no rate on file nets nothing (export) rather than erroring.
   vatCountryCode: string | undefined;
+  // cloth_form_size_id > 0 asks for cloth_form_token of that size and fit model (0 = the default
+  // mannequin): the save token of a 3D shape, read in the same snapshot as the card. The size must be
+  // in the card's size range.
+  clothFormSizeId: number | undefined;
+  clothFormModelId: number | undefined;
 };
 
 export type GetTechCardResponse = {
@@ -11096,6 +11644,19 @@ export type GetTechCardResponse = {
   // blob, and a capability token must never reach a persisted snapshot. Never persisted;
   // empty when the pattern service is not wired.
   patternViewerToken: string | undefined;
+  // The input of a 3D shape of this card on the asked size and fit model, computed in the same
+  // snapshot as tech_card: send it back as SaveTechCardClothForm.computed_on_token. Empty unless
+  // cloth_form_size_id was set. Never persisted.
+  clothFormToken: string | undefined;
+  // The fit model the shape is draped on, read in the same snapshot as tech_card and
+  // cloth_form_token: drape on exactly these measurements, and check the pose by pose_sha256. Unset
+  // for the default mannequin (cloth_form_model_id 0) and when cloth_form_size_id was not set.
+  // Never persisted.
+  clothFormMannequin: TechCardClothFormMannequin | undefined;
+  // What the shape is computed on that tech_card does not carry, resolved as cloth_form_token hashes
+  // it and read in the same snapshot: take these values from here, never from another read. Unset
+  // when cloth_form_size_id was not set. Never persisted.
+  clothFormInputs: TechCardClothFormInputs | undefined;
 };
 
 // TechCard is a stored tech card with resolved sketch media.
@@ -11825,7 +12386,8 @@ export type common_TechCardSeamKind =
   | "TECH_CARD_SEAM_KIND_COMPOSITE"
   | "TECH_CARD_SEAM_KIND_SURFACE"
   | "TECH_CARD_SEAM_KIND_CLOSURE"
-  | "TECH_CARD_SEAM_KIND_POSE";
+  | "TECH_CARD_SEAM_KIND_POSE"
+  | "TECH_CARD_SEAM_KIND_POINT_CLOSURE";
 // TechCardSeamDirection is how the two sides walk against each other. REVERSED is the normal seam
 // (face-up pieces walk a shared seam oppositely); SAME when one side is a flipped instance. UNKNOWN
 // is legal on write: the reader then picks the pairing itself.
@@ -11920,6 +12482,39 @@ export type common_TechCardCutStripNorm = {
   complete: boolean | undefined;
 };
 
+// A fit model as a 3D shape is computed on it: the inputs of the shape, not the model record.
+export type TechCardClothFormMannequin = {
+  modelId: number | undefined;
+  gender: string | undefined;
+  measurementsMm: { [key: string]: number } | undefined;
+  poseSchema: number | undefined;
+  poseSha256: string | undefined;
+};
+
+// The inputs of a 3D shape that the card does not carry (GetTechCardResponse.cloth_form_inputs). The
+// rest the shape is computed on is the card itself: its pieces, strips with their cut_mm and sewn_mm
+// on the size, confirmed seams, folds, BOM lines and sheets (a sheet with no sha256 cannot be checked).
+export type TechCardClothFormInputs = {
+  // The interlining strip width of every strip-fused piece: its own width, else the card's seam
+  // allowance, else the workshop default.
+  fusingWidths: TechCardClothFormFusingWidth[] | undefined;
+  // The catalogue fabric of every roll-goods line linked to a material.
+  fabric: TechCardClothFormFabric[] | undefined;
+};
+
+export type TechCardClothFormFusingWidth = {
+  pieceLineKey: string | undefined;
+  widthMm: googletype_Decimal | undefined;
+};
+
+// Unset or empty: unknown.
+export type TechCardClothFormFabric = {
+  bomLineKey: string | undefined;
+  weightGsm: googletype_Decimal | undefined;
+  fabricDirection: string | undefined;
+  shrinkagePct: googletype_Decimal | undefined;
+};
+
 export type UpdateTechCardRequest = {
   id: number | undefined;
   techCard: common_TechCardInsert | undefined;
@@ -11930,6 +12525,77 @@ export type UpdateTechCardRequest = {
   // UUID minted when the edit screen opens. Non-empty ordinary saves coalesce their pre-images into
   // one autosave snapshot per server-side five-minute bucket; absent keeps legacy save behaviour.
   saveSessionId: string | undefined;
+  // Name-only Workbench edit. Send without tech_card. Linked cards require the three
+  // additional authority fields inside this message; older servers still refuse linked cards.
+  guardedPieceRename: GuardedZeroOperationPieceRename | undefined;
+  guardedPieceJoin: GuardedNativePieceJoin | undefined;
+  // Pattern edit bound to the same Assembly state used by Review. Send the document inside
+  // the guard, without tech_card, so an older handler cannot save it without the precondition.
+  guardedAssemblyPatternUpdate: GuardedAssemblyPatternUpdate | undefined;
+};
+
+// Pins a display name edit to a saved DXF row. With no attached authority fields,
+// a card must have zero operations and no protected attachments.
+export type GuardedZeroOperationPieceRename = {
+  pieceLineKey: string | undefined;
+  expectedName: string | undefined;
+  nextName: string | undefined;
+  scopeKey: string | undefined;
+  patternLineKey: string | undefined;
+  expectedSavedRowRevision: number | undefined;
+  expectedDxfSha256: string | undefined;
+  // All three fields opt into an attached-card rename. The exact current V10 is
+  // retained as historical placement; the rename advances the card and Assembly clocks.
+  expectedServerAssemblyRevision?: string;
+  expectedCompleteSourceSha256?: string;
+  expectedCurrentSidecarSha256?: string;
+};
+
+// Explicit, single-size saved native boundary Join. The server constructs the document delta.
+export type GuardedNativePieceJoin = {
+  expectedRow: TechCardSavedPatternRowIdentity | undefined;
+  expectedAssemblyRevision: string | undefined;
+  expectedCompleteSourceSha256: string | undefined;
+  fixed: GuardedNativePieceJoin_Boundary | undefined;
+  moving: GuardedNativePieceJoin_Boundary | undefined;
+  resultLineKey: string | undefined;
+  resultIdentity: string | undefined;
+  fabricPurpose: string | undefined;
+  bomLineKey: string | undefined;
+  sizeId: number | undefined;
+  sizeToken: string | undefined;
+  translateXMillionthsMm: number | undefined;
+  translateYMillionthsMm: number | undefined;
+  reviewedUrl: string | undefined;
+  reviewedSizeBytes: number | undefined;
+  reviewedSha256: string | undefined;
+  reviewedFilename: string | undefined;
+};
+
+export type TechCardSavedPatternRowIdentity = {
+  techCardId: number | undefined;
+  scopeKey: string | undefined;
+  patternLineKey: string | undefined;
+  savedRowRevision: number | undefined;
+  cardLockVersion: number | undefined;
+  url: string | undefined;
+  sizeBytes: number | undefined;
+  sha256: string | undefined;
+  patternVersion: number | undefined;
+  downloadUrl: string | undefined;
+};
+
+export type GuardedNativePieceJoin_Boundary = {
+  pieceLineKey: string | undefined;
+  pieceIdentity: string | undefined;
+  curveId: string | undefined;
+  startVertexId: string | undefined;
+  endVertexId: string | undefined;
+};
+
+export type GuardedAssemblyPatternUpdate = {
+  techCard: common_TechCardInsert | undefined;
+  expectedServerAssemblyRevision: string | undefined;
 };
 
 export type UpdateTechCardResponse = {
@@ -12465,6 +13131,20 @@ export type common_TechCardListItem = {
   // The card is still being set up: guided, no moodboard picture (reference rows do not count) and
   // no concept text. Derived server-side, the same rule for ListTechCards and GetStylePipeline.
   setup: boolean | undefined;
+};
+
+export type ListMyRecentTechCardsRequest = {
+  limit: number | undefined;
+};
+
+// RecentTechCard is one card the caller touched (opened or wrote) and when they last did.
+export type RecentTechCard = {
+  card: common_TechCardListItem | undefined;
+  touchedAt: wellKnownTimestamp | undefined;
+};
+
+export type ListMyRecentTechCardsResponse = {
+  items: RecentTechCard[] | undefined;
 };
 
 // TechCardReadinessRequirement is ONE condition on a style's progress, evaluated server-side against
@@ -14721,6 +15401,147 @@ export type SaveTechCardPieceAreasResponse = {
   stored: number | undefined;
 };
 
+export type TechCardPatternSemanticSidecar = {
+  techCardId: number | undefined;
+  patternLineKey: string | undefined;
+  dxfSha256: string | undefined;
+  patternVersion: number | undefined;
+  sidecarSha256: string | undefined;
+  mediaType: string | undefined;
+  byteLength: number | undefined;
+  sidecarBytes: string | undefined;
+  postSaveReceiptSha256: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  createdBy: string | undefined;
+  cardLockVersion: number | undefined;
+  savedRowRevision: number | undefined;
+};
+
+export type PutTechCardPatternSemanticSidecarRequest = {
+  techCardId: number | undefined;
+  patternLineKey: string | undefined;
+  expectedDxfSha256: string | undefined;
+  expectedPatternVersion: number | undefined;
+  expectedPostSaveReceiptSha256: string | undefined;
+  mediaType: string | undefined;
+  sidecarSha256: string | undefined;
+  sidecarBytes: string | undefined;
+  expectedCardLockVersion?: number;
+  expectedSavedRowRevision?: number;
+  expectedPreviousSidecarSha256?: string;
+  expectedServerAssemblyRevision?: string;
+  expectedAssemblyTopologySha256?: string;
+  selectedOperationNumber: number | undefined;
+};
+
+export type PutTechCardPatternSemanticSidecarResponse = {
+  semanticSidecar: TechCardPatternSemanticSidecar | undefined;
+};
+
+export type GetTechCardPatternSemanticSidecarRequest = {
+  techCardId: number | undefined;
+  patternLineKey: string | undefined;
+};
+
+export type GetTechCardPatternSemanticSidecarResponse = {
+  semanticSidecar: TechCardPatternSemanticSidecar | undefined;
+};
+
+export type GetTechCardSavedAssemblySnapshotRequest = {
+  techCardId: number | undefined;
+  patternLineKey: string | undefined;
+  expectedScopeKey: string | undefined;
+  expectedSavedRowRevision: number | undefined;
+  expectedCardLockVersion: number | undefined;
+  expectedUrl: string | undefined;
+  expectedSizeBytes: number | undefined;
+  expectedSha256: string | undefined;
+  selectedOperationNumber: number | undefined;
+  expectedServerAssemblyRevision?: string;
+  expectedAssemblyTopologySha256?: string;
+  profile?: TechCardSavedAssemblySnapshotProfile;
+  expectedCompleteSourceSha256?: string;
+  // Required for the authored-fold profile. A current card size ID from the size dictionary.
+  selectedSizeId?: number;
+  expectedAuthoredFoldSourceSha256?: string;
+  // Complete source only. Do not read or admit a stored placement or review carrier.
+  sourceOnly?: boolean;
+};
+
+export type TechCardSavedAssemblySourceAliasV1 = {
+  scopeKey: string | undefined;
+  blockName: string | undefined;
+  pieceLineKey: string | undefined;
+};
+
+// Exact saved source data. Confirmed status, samples, POSE transforms, and missing anchor sizes
+// are persisted facts, not native DXF edge bindings or physical admission.
+export type TechCardSavedAssemblyCompleteSourceV1 = {
+  // Sorted by canonical scope and stable pattern line key. Download URLs are minted separately.
+  rows: TechCardSavedPatternRowIdentity[] | undefined;
+  // Same order as the top-level operations' seam_keys concatenated in operation order.
+  ownedSeams: common_TechCardSeam[] | undefined;
+  // Sorted by scope and stored block name. A scope can have several sheets.
+  aliases: TechCardSavedAssemblySourceAliasV1[] | undefined;
+  // SHA-256("tech-card-saved-assembly-complete-source/1" + NUL + canonical_json).
+  sourceSha256: string | undefined;
+  // Sorted-key JSON of serverAssemblyRevision, rows (without downloadUrl), full AO operations,
+  // ownedSeams, aliases and garmentLabels in their response order. The wire lists use lowerCamelCase and
+  // the same EmitUnpopulated protobuf JSON projection as the production gateway.
+  canonicalJson: string | undefined;
+  // Card-owned generated sources referenced by AO label keys or owned anchors, sorted by line key.
+  // The existing label wire preserves saved dimensions and fold/stitch settings. An unset dimension
+  // stays unknown here, and no label acquires DXF edge authority.
+  garmentLabels: common_TechCardGarmentLabel[] | undefined;
+  // Cut-to-length trim referenced by owned seam anchors. The canonical JSON includes these only
+  // when present; old strip-free sources keep exactly the same seal.
+  cutStrips: TechCardSavedAssemblyCutStripSourceV1[] | undefined;
+};
+
+export type TechCardSavedAssemblyCutStripSourceV1 = {
+  strip: common_TechCardCutStrip | undefined;
+  bomSection: string | undefined;
+  bomUnit: string | undefined;
+  bomMaterialId?: number;
+};
+
+export type TechCardSavedAssemblyAuthoredFoldV1 = {
+  operationNumber: number | undefined;
+  operationOrder: number | undefined;
+  fold: common_TechCardPieceFold | undefined;
+  sourceFingerprint: string | undefined;
+};
+
+// Authored source witnesses for the selected rank. The fold coordinates and anchored_size
+// remain as stored. Native per-rank geometry resolution belongs to the compiler.
+export type TechCardSavedAssemblyAuthoredFoldSourceV1 = {
+  completeSourceSha256: string | undefined;
+  selectedSizeId: number | undefined;
+  selectedSizeToken: string | undefined;
+  // In persisted operation order, then in each operation's fold_keys order.
+  folds: TechCardSavedAssemblyAuthoredFoldV1[] | undefined;
+  // SHA-256("tech-card-saved-assembly-authored-fold-source/1" + NUL + canonical_json).
+  sourceSha256: string | undefined;
+  // Sorted-key protobuf JSON of the first four fields with EmitUnpopulated enabled.
+  canonicalJson: string | undefined;
+};
+
+export type GetTechCardSavedAssemblySnapshotResponse = {
+  row: TechCardSavedPatternRowIdentity | undefined;
+  selectedOperationNumber: number | undefined;
+  operations: common_TechCardOperation[] | undefined;
+  selectedSeams: common_TechCardSeam[] | undefined;
+  serverAssemblyRevision: string | undefined;
+  assemblyTopologySha256: string | undefined;
+  topologyCanonicalJson: string | undefined;
+  // Existing anchor carrier read in the same database snapshot. Its own CAS governs carrier bytes.
+  semanticSidecar?: TechCardPatternSemanticSidecar;
+  // Present for both complete-source profiles, which leave selected-operation fields unset.
+  completeSourceV1?: TechCardSavedAssemblyCompleteSourceV1;
+  // Present only for COMPLETE_SOURCE_WITH_AUTHORED_FOLDS_V1, even when no folds are linked.
+  authoredFoldSourceV1?: TechCardSavedAssemblyAuthoredFoldSourceV1;
+};
+
 export type UpsertTechCardSeamsRequest = {
   techCardId: number | undefined;
   // Rows to insert or replace whole, by seam_key. Output-only fields (stale, *_by, *_at) are ignored.
@@ -14740,6 +15561,93 @@ export type DeleteTechCardSeamsRequest = {
 export type DeleteTechCardSeamsResponse = {
   seams: common_TechCardSeam[] | undefined;
   deleted: number | undefined;
+};
+
+// TechCardClothFormBuild describes how a shape was made: the inputs the server does not hold. Equal
+// builds on equal server inputs give interchangeable shapes. solver_version is required.
+export type TechCardClothFormBuild = {
+  solverVersion: string | undefined;
+  mesher: string | undefined;
+  sceneBuilder: string | undefined;
+  body: string | undefined;
+  fabricByPanel: { [key: string]: string } | undefined;
+};
+
+// TechCardClothFormPanel is one scene panel's contiguous vertex range.
+export type TechCardClothFormPanel = {
+  id: string | undefined;
+  vertexStart: number | undefined;
+  vertexCount: number | undefined;
+};
+
+// TechCardClothFormSettle is how a shape was obtained. The rest test: the largest per-step vertex
+// move stays strictly below threshold_mm for window_steps steps in a row (both 0 for FIXED).
+// residual_mm is the largest per-step vertex move of the last step. Required on save. threshold_mm is
+// 0.01..5 mm for REST and STEP_LIMIT; a REST needs residual_mm < threshold_mm. A second save of the
+// same input replaces the stored shape, except a non-rest never replaces a rest.
+export type TechCardClothFormSettle = {
+  reason: TechCardClothFormSettleReason | undefined;
+  thresholdMm: number | undefined;
+  windowSteps: number | undefined;
+  steps: number | undefined;
+  residualMm: number | undefined;
+};
+
+// TechCardClothForm is the shape and the mesh it was computed on. format_version 1:
+// positions f32 little-endian xyz per vertex (metres, scene frame, scene vertex order);
+// flat f32 LE uv per vertex; triangles u32 LE x3 per triangle; panels in order cover [0, vertex_count).
+// At most 100000 vertices and 400000 triangles. Positions only: a resting shape has no velocity.
+export type TechCardClothForm = {
+  formatVersion: number | undefined;
+  vertexCount: number | undefined;
+  triangleCount: number | undefined;
+  positions: string | undefined;
+  flat: string | undefined;
+  triangles: string | undefined;
+  panels: TechCardClothFormPanel[] | undefined;
+  settle: TechCardClothFormSettle | undefined;
+};
+
+export type GetTechCardClothFormRequest = {
+  techCardId: number | undefined;
+  sizeId: number | undefined;
+  modelId: number | undefined;
+  build: TechCardClothFormBuild | undefined;
+};
+
+export type GetTechCardClothFormResponse = {
+  state: TechCardClothFormState | undefined;
+  // Today's input as a state id: compare only (equal parts after the prefix = equal input). A save
+  // refuses it: the save token is GetTechCard's cloth_form_token.
+  currentToken: string | undefined;
+  form: TechCardClothForm | undefined;
+  formToken: string | undefined;
+  // What moved since the returned shape was computed (STALE only): structure never appears here;
+  // pattern, seams, folds, fabric, mannequin, build.
+  staleReasons: string[] | undefined;
+  formBuild: TechCardClothFormBuild | undefined;
+  savedAt: wellKnownTimestamp | undefined;
+  savedBy: string | undefined;
+};
+
+export type SaveTechCardClothFormRequest = {
+  techCardId: number | undefined;
+  sizeId: number | undefined;
+  modelId: number | undefined;
+  build: TechCardClothFormBuild | undefined;
+  computedOnToken: string | undefined;
+  form: TechCardClothForm | undefined;
+};
+
+export type SaveTechCardClothFormResponse = {
+  state: TechCardClothFormState | undefined;
+  currentToken: string | undefined;
+  formToken: string | undefined;
+  staleReasons: string[] | undefined;
+  savedAt: wellKnownTimestamp | undefined;
+  // The stored shape of the same input rested and the sent one did not: the sent one was not written.
+  keptExisting: boolean | undefined;
+  settle: TechCardClothFormSettle | undefined;
 };
 
 // SeamLink names one step → seam link by the step's operation_number on the card.
@@ -14773,6 +15681,8 @@ export type ChangeTechCardSeamsRequest = {
   link: SeamLink[] | undefined;
   // Links to remove; keys may name rows of this request's upsert by their sent key.
   detach: SeamLink[] | undefined;
+  // Required for changes to a POINT_CLOSURE, including its operation link or intent.
+  expectedServerAssemblyRevision?: string;
 };
 
 export type ChangeTechCardSeamsResponse = {
@@ -15882,6 +16792,13 @@ export type AdminAccount = {
   // specialties is the «чем занимается» column of the accounts table and the
   // chips on the account card. It grants nothing — see AdminRef.specialties.
   specialties: string[] | undefined;
+  // name is the account's display name: trim(first_name + ' ' + last_name); empty when both are empty.
+  name: string | undefined;
+  // public_username is the account's effective @username (the username when none was chosen); empty outside teams mode
+  // (show username then).
+  publicUsername: string | undefined;
+  // avatar_url is the absolute URL of the account's avatar; empty when there is none.
+  avatarUrl: string | undefined;
 };
 
 // AdminSectionInfo describes a grantable section for the permission picker.
@@ -15896,6 +16813,41 @@ export type GetCurrentAccountRequest = {
 
 export type GetCurrentAccountResponse = {
   account: AdminAccount | undefined;
+  // workspace is the team the token belongs to.
+  workspace: Workspace | undefined;
+};
+
+// Workspace is the calling team as the admin shell sees it.
+export type Workspace = {
+  slug: string | undefined;
+  name: string | undefined;
+  // role is owner or member.
+  role: string | undefined;
+  // features are the enabled feature keys of the team.
+  features: string[] | undefined;
+  // read_only is true while the team is suspended.
+  readOnly: boolean | undefined;
+  // logo_url is the absolute URL of the team's logo (changes when the logo does); empty when there is none.
+  logoUrl: string | undefined;
+  // brand is the team's brand data; set only in teams mode, null otherwise.
+  brand: TeamBrand | undefined;
+  // entry_needed is true while the calling member has not finished the first-entry screen of this team
+  // (FinishTeamEntry clears it); false for legacy tokens, operators and outside teams mode.
+  entryNeeded: boolean | undefined;
+};
+
+// TeamBrand is the calling team's brand data; only in teams mode.
+export type TeamBrand = {
+  brandName: string | undefined;
+  legalEntity: string | undefined;
+  // legal_address is up to three address lines.
+  legalAddress: string[] | undefined;
+  contactEmail: string | undefined;
+  website: string | undefined;
+  // first_team is true for team #1: the house vector mark and the build's VAT id are this team's.
+  firstTeam: boolean | undefined;
+  // unavailable is true when the control plane could not be read: values are empty, nothing may print or save.
+  unavailable: boolean | undefined;
 };
 
 export type ListAccountSectionsRequest = {
@@ -20144,6 +21096,644 @@ export type GetAiSpendReportResponse = {
   byActor: AiSpendActorRow[] | undefined;
 };
 
+// TeamMember is one member of the calling team.
+export type TeamMember = {
+  username: string | undefined;
+  email: string | undefined;
+  // role is owner or member.
+  role: string | undefined;
+  lastSeenAt: wellKnownTimestamp | undefined;
+  // you is true for the calling account.
+  you: boolean | undefined;
+  // permissions are the member's grants inside the grantable set; empty for an owner (full access).
+  permissions: AdminPermission[] | undefined;
+  // name is the member's display name: trim(first_name + ' ' + last_name); empty when both are empty.
+  name: string | undefined;
+  // public_username is the member's effective @username (the handle when none was chosen); never empty.
+  publicUsername: string | undefined;
+  // avatar_url is the absolute URL of the member's avatar; empty when there is none.
+  avatarUrl: string | undefined;
+};
+
+// TeamInvite is one invite of the calling team.
+export type TeamInvite = {
+  // invite_ref is an opaque handle for revoke/resend; never shown.
+  inviteRef: string | undefined;
+  email: string | undefined;
+  role: string | undefined;
+  sentAt: wellKnownTimestamp | undefined;
+  expiresAt: wellKnownTimestamp | undefined;
+  // status is pending, accepted, revoked or expired.
+  status: string | undefined;
+  // name is the name the inviter typed; it seeds first/last name of a new account on accept; empty when none.
+  name: string | undefined;
+};
+
+export type ListTeamMembersRequest = {
+};
+
+export type ListTeamMembersResponse = {
+  members: TeamMember[] | undefined;
+  invites: TeamInvite[] | undefined;
+  // sections are the sections a member can be given, in screen order (key, title = screen word).
+  sections: AdminSectionInfo[] | undefined;
+  joinRequests: TeamJoinRequest[] | undefined;
+};
+
+// TeamJoinRequest is one pending join-link request. Its database id never leaves the server.
+export type TeamJoinRequest = {
+  requestRef: string | undefined;
+  email: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+};
+
+export type InviteTeamMemberRequest = {
+  email: string | undefined;
+  role: string | undefined;
+  // permissions are the rights the invited person gets on joining; empty = the team's default.
+  permissions: AdminPermission[] | undefined;
+  // name is the invited person's optional full name; it prefills their invite sheet and seeds first/last name
+  // of a new account on accept; at most 80 characters after trimming; a bad value refuses the request with
+  // bad_name.
+  name: string | undefined;
+};
+
+export type InviteTeamMemberResponse = {
+  invite: TeamInvite | undefined;
+};
+
+export type RevokeTeamInviteRequest = {
+  inviteRef: string | undefined;
+};
+
+export type RevokeTeamInviteResponse = {
+};
+
+export type ResendTeamInviteRequest = {
+  inviteRef: string | undefined;
+};
+
+export type ResendTeamInviteResponse = {
+};
+
+export type GetTeamJoinLinkRequest = {
+};
+
+export type GetTeamJoinLinkResponse = {
+  link: string | undefined;
+};
+
+export type RotateTeamJoinLinkRequest = {
+};
+
+export type RotateTeamJoinLinkResponse = {
+  link: string | undefined;
+};
+
+export type ApproveTeamJoinRequestRequest = {
+  requestRef: string | undefined;
+  // role is "member" (default) or "owner"; rights are the ordinary invite defaults.
+  role: string | undefined;
+};
+
+export type ApproveTeamJoinRequestResponse = {
+};
+
+export type DeclineTeamJoinRequestRequest = {
+  requestRef: string | undefined;
+};
+
+export type DeclineTeamJoinRequestResponse = {
+};
+
+export type RemoveTeamMemberRequest = {
+  username: string | undefined;
+};
+
+export type RemoveTeamMemberResponse = {
+};
+
+export type SetTeamMemberRoleRequest = {
+  username: string | undefined;
+  role: string | undefined;
+};
+
+export type SetTeamMemberRoleResponse = {
+};
+
+export type SetTeamBrandRequest = {
+  brandName: string | undefined;
+  legalEntity: string | undefined;
+  // legal_address is up to three address lines.
+  legalAddress: string[] | undefined;
+  contactEmail: string | undefined;
+  website: string | undefined;
+};
+
+export type SetTeamBrandResponse = {
+  brand: TeamBrand | undefined;
+};
+
+export type SetTeamMemberAccessRequest = {
+  username: string | undefined;
+  // permissions is the full set of the member's grants; a section left out gets none.
+  permissions: AdminPermission[] | undefined;
+};
+
+export type SetTeamMemberAccessResponse = {
+  member: TeamMember | undefined;
+};
+
+export type GetTeamStorageRequest = {
+};
+
+export type GetTeamStorageResponse = {
+  // used_bytes is the team's storage in use (counted at upload / delete, recounted daily).
+  usedBytes: number | undefined;
+  // cap_bytes is the cap that applies to the team; 0 = no cap (teams mode off answers 0 / 0).
+  capBytes: number | undefined;
+  // full: uploads are refused until files are removed or the cap is raised.
+  full: boolean | undefined;
+};
+
+// Shop is the calling team's shop (lane X18).
+export type Shop = {
+  // enabled: the team turned its shop on.
+  enabled: boolean | undefined;
+  // status: "off" (turned off), "open" (taking orders), "closed" (the operator closed it, or the
+  // team's products / orders features are off), "checkout_off" (open, no payments set up).
+  status: string | undefined;
+  // address is the shop's own address on the platform: "{slug}.shop.lekalo.studio"; empty while off.
+  address: string | undefined;
+  // primary_host is the main address (no scheme): a live custom domain, the address above or, for
+  // the storefront team, one of its legacy hosts.
+  primaryHost: string | undefined;
+  // domains are every host of the shop, the platform address first.
+  domains: ShopDomain[] | undefined;
+  payments: ShopPayments | undefined;
+  mail: ShopMail | undefined;
+  // closed_by_operator: the platform operator closed the shop; the team cannot reopen it.
+  closedByOperator: boolean | undefined;
+  // missing_features are feature keys the shop needs and the team does not have ("products", "orders").
+  missingFeatures: string[] | undefined;
+};
+
+// ShopDomain is one host the shop answers on.
+export type ShopDomain = {
+  // host is the bare host name, lowercase, no scheme or port.
+  host: string | undefined;
+  // kind: "subdomain" ({slug}.shop.lekalo.studio, managed by the platform), "custom" (the team's own),
+  // "legacy" (grbpwr's existing domains).
+  kind: string | undefined;
+  // status: "records_needed" (add the records), "verifying", "live", "failed".
+  status: string | undefined;
+  // primary: this host is the main address.
+  primary: boolean | undefined;
+  // managed: the platform owns the DNS (the shop.lekalo.studio address); it cannot be removed.
+  managed: boolean | undefined;
+  // redirect_to is set when this host only redirects (e.g. "www." to the bare domain).
+  redirectTo: string | undefined;
+  // records are the DNS records to add at the team's DNS provider; empty for managed hosts.
+  records: ShopDnsRecord[] | undefined;
+  verifiedAt: wellKnownTimestamp | undefined;
+  checkedAt: wellKnownTimestamp | undefined;
+};
+
+// ShopDnsRecord is one DNS record the team adds.
+export type ShopDnsRecord = {
+  // type: "A", "CNAME" or "TXT".
+  type: string | undefined;
+  // name is the record name as DNS providers take it ("@", "www", "_vercel").
+  name: string | undefined;
+  value: string | undefined;
+  // found: the last check saw this record in DNS.
+  found: boolean | undefined;
+};
+
+// ShopPayments is how the shop takes payments. No Stripe account id or key reaches the admin.
+export type ShopPayments = {
+  // method: "none", "connect" (Stripe Connect), "keys" (the team's own keys), "platform" (grbpwr's keys).
+  method: string | undefined;
+  // status: "none", "onboarding" (Connect started, not finished), "active", "restricted", "disconnected".
+  status: string | undefined;
+  // account_name is the Stripe account's display name.
+  accountName: string | undefined;
+  chargesEnabled: boolean | undefined;
+  payoutsEnabled: boolean | undefined;
+  detailsSubmitted: boolean | undefined;
+  // mode: "live" or "test".
+  mode: string | undefined;
+  // key_last4 is the last four characters of the team's secret key (method keys only).
+  keyLast4: string | undefined;
+  // webhook_url is where the team points its Stripe webhook (method keys only).
+  webhookUrl: string | undefined;
+};
+
+// ShopMail is the sender of the shop's letters.
+export type ShopMail = {
+  // from_name is the sender's name; empty = the team's brand name.
+  fromName: string | undefined;
+  // from_address is the sending address (set by the platform, read-only).
+  fromAddress: string | undefined;
+  // reply_to is where customers' replies go; empty = no reply-to.
+  replyTo: string | undefined;
+};
+
+export type GetShopRequest = {
+};
+
+export type GetShopResponse = {
+  shop: Shop | undefined;
+};
+
+export type SetShopEnabledRequest = {
+  enabled: boolean | undefined;
+};
+
+export type SetShopEnabledResponse = {
+  shop: Shop | undefined;
+};
+
+export type AttachShopDomainRequest = {
+  // host is the team's domain ("brand.com" or "shop.brand.com"); a scheme, path or port is refused.
+  host: string | undefined;
+};
+
+export type AttachShopDomainResponse = {
+  shop: Shop | undefined;
+  // domain is the attached host with the records to add.
+  domain: ShopDomain | undefined;
+};
+
+export type CheckShopDomainRequest = {
+  host: string | undefined;
+};
+
+export type CheckShopDomainResponse = {
+  shop: Shop | undefined;
+  domain: ShopDomain | undefined;
+};
+
+export type RemoveShopDomainRequest = {
+  host: string | undefined;
+};
+
+export type RemoveShopDomainResponse = {
+  shop: Shop | undefined;
+};
+
+export type SetShopPrimaryHostRequest = {
+  // host must be one of the shop's live hosts, not a redirect; the storefront team may send "" to
+  // clear its main address.
+  host: string | undefined;
+};
+
+export type SetShopPrimaryHostResponse = {
+  shop: Shop | undefined;
+};
+
+export type SetShopMailRequest = {
+  fromName: string | undefined;
+  replyTo: string | undefined;
+};
+
+export type SetShopMailResponse = {
+  shop: Shop | undefined;
+};
+
+export type StartStripeConnectRequest = {
+  // return_path is the admin page Stripe sends the owner back to; empty = the shop screen.
+  returnPath: string | undefined;
+};
+
+export type StartStripeConnectResponse = {
+  // url is the Stripe onboarding (or dashboard) link; open it in the same tab.
+  url: string | undefined;
+  shop: Shop | undefined;
+};
+
+export type FinishStripeConnectRequest = {
+  // token is the #token=… fragment of the address Stripe's callback sent the owner back to
+  // (?stripe=finish); single use, valid for 5 minutes.
+  token: string | undefined;
+};
+
+export type FinishStripeConnectResponse = {
+  shop: Shop | undefined;
+};
+
+export type SetStripeKeysRequest = {
+  // publishable_key: pk_live_… or pk_test_….
+  publishableKey: string | undefined;
+  // secret_key: sk_… or rk_…; never answered back.
+  secretKey: string | undefined;
+  // webhook_secret: whsec_… of the endpoint the team made at ShopPayments.webhook_url.
+  webhookSecret: string | undefined;
+};
+
+export type SetStripeKeysResponse = {
+  shop: Shop | undefined;
+};
+
+export type DisconnectStripeRequest = {
+};
+
+export type DisconnectStripeResponse = {
+  shop: Shop | undefined;
+};
+
+// TranslateFieldsRequest — the admin client's /api/translate body
+// ({source:{langName, fields}, targets:[{code, langName}], constraints}).
+export type TranslateFieldsRequest = {
+  source: TranslateSource | undefined;
+  targets: TranslateTarget[] | undefined;
+  // constraints by field name; a field without an entry has no limit.
+  constraints: { [key: string]: TranslateConstraint } | undefined;
+  // context picks who reads the translation (the client's `context: 'techpack'`);
+  // unspecified = shop copy, as before.
+  context: TranslateContext | undefined;
+};
+
+export type TranslateSource = {
+  // lang_name is the source language in words ("English").
+  langName: string | undefined;
+  // fields by name; empty values are not sent to the model.
+  fields: { [key: string]: string } | undefined;
+};
+
+export type TranslateTarget = {
+  // code is the key the answer uses for this language ("fr", "zh").
+  code: string | undefined;
+  langName: string | undefined;
+};
+
+export type TranslateConstraint = {
+  // max_length caps the translation in characters; 0 = no cap.
+  maxLength: number | undefined;
+};
+
+export type TranslateFieldsResponse = {
+  // translations by target code; each holds the translated fields by name.
+  // A language or field the model did not return is absent.
+  translations: { [key: string]: TranslatedFields } | undefined;
+};
+
+export type TranslatedFields = {
+  fields: { [key: string]: string } | undefined;
+};
+
+// LibraryItemRef is the row key of the unified list: media id 7 and file id 7 are different rows.
+export type LibraryItemRef = {
+  source: LibrarySource | undefined;
+  id: number | undefined;
+};
+
+export type LibraryItemFilter = {
+  kinds: LibraryKind[] | undefined;
+  accept: LibraryAccept | undefined;
+  sources: LibrarySource[] | undefined;
+  folderId: number | undefined;
+  noFolder: boolean | undefined;
+  includeSubfolders: boolean | undefined;
+  search: string | undefined;
+  projectTopicId: number | undefined;
+  topicIds: number[] | undefined;
+  uploadedById: number | undefined;
+  createdFrom: wellKnownTimestamp | undefined;
+  createdTo: wellKnownTimestamp | undefined;
+  usage: LibraryUsage | undefined;
+  ratios: string[] | undefined;
+  access: LibraryAccess | undefined;
+  types: LibraryFileType[] | undefined;
+};
+
+export type LibraryItem = {
+  ref: LibraryItemRef | undefined;
+  kind: LibraryKind | undefined;
+  name: string | undefined;
+  sizeBytes: number | undefined;
+  contentType: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  folderId: number | undefined;
+  uploadedById: number | undefined;
+  uploadedBy: string | undefined;
+  inUse: boolean | undefined;
+  media: common_MediaFull | undefined;
+  file: LibraryFile | undefined;
+  width: number | undefined;
+  height: number | undefined;
+  type: LibraryFileType | undefined;
+  // color and topics are a photo's labels (LabelLibraryItems media_ids), set iff source = MEDIA;
+  // a file carries its own in file.color / file.topics. color uses the LibraryFolder.color words.
+  color: string | undefined;
+  topics: FileTopic[] | undefined;
+};
+
+export type ListLibraryItemsRequest = {
+  filter: LibraryItemFilter | undefined;
+  sort: LibrarySort | undefined;
+  limit: number | undefined;
+  offset: number | undefined;
+};
+
+export type ListLibraryItemsResponse = {
+  items: LibraryItem[] | undefined;
+  total: number | undefined;
+  sourcesVisible: LibrarySource[] | undefined;
+};
+
+export type LibraryKindCount = {
+  kind: LibraryKind | undefined;
+  count: number | undefined;
+};
+
+export type LibraryFileTypeCount = {
+  type: LibraryFileType | undefined;
+  count: number | undefined;
+};
+
+export type LibraryRatioCount = {
+  ratio: string | undefined;
+  count: number | undefined;
+};
+
+// LibraryUploaderCount is one person of the «uploaded by» facet: every account that uploaded at
+// least one row under the filter minus uploaded_by_id. username is the account's handle (disabled
+// accounts included: they still uploaded); the picker does not depend on ListAdmins.
+export type LibraryUploaderCount = {
+  adminId: number | undefined;
+  username: string | undefined;
+  count: number | undefined;
+};
+
+export type GetLibraryFacetsRequest = {
+  filter: LibraryItemFilter | undefined;
+};
+
+export type GetLibraryFacetsResponse = {
+  months: MonthCount[] | undefined;
+  kinds: LibraryKindCount[] | undefined;
+  used: number | undefined;
+  free: number | undefined;
+  ratios: LibraryRatioCount[] | undefined;
+  total: number | undefined;
+  accessPrivate: number | undefined;
+  accessPublic: number | undefined;
+  types: LibraryFileTypeCount[] | undefined;
+  uploaders: LibraryUploaderCount[] | undefined;
+};
+
+export type ListLibraryFoldersRequest = {
+  filter: LibraryItemFilter | undefined;
+};
+
+export type ListLibraryFoldersResponse = {
+  folders: LibraryFolder[] | undefined;
+};
+
+export type CreateLibraryFolderRequest = {
+  parentId: number | undefined;
+  name: string | undefined;
+};
+
+export type CreateLibraryFolderResponse = {
+  folder: LibraryFolder | undefined;
+};
+
+export type RenameLibraryFolderRequest = {
+  id: number | undefined;
+  name: string | undefined;
+};
+
+export type RenameLibraryFolderResponse = {
+  folder: LibraryFolder | undefined;
+};
+
+export type MoveLibraryFolderRequest = {
+  id: number | undefined;
+  newParentId: number | undefined;
+};
+
+export type MoveLibraryFolderResponse = {
+  folder: LibraryFolder | undefined;
+};
+
+export type DeleteLibraryFolderRequest = {
+  id: number | undefined;
+};
+
+export type DeleteLibraryFolderResponse = {
+};
+
+export type SetLibraryFolderLabelsRequest = {
+  id: number | undefined;
+  color: string | undefined;
+  topicIds: number[] | undefined;
+};
+
+export type SetLibraryFolderLabelsResponse = {
+  folder: LibraryFolder | undefined;
+};
+
+export type CreateLibraryFolderZipLinkRequest = {
+  id: number | undefined;
+};
+
+export type CreateLibraryFolderZipLinkResponse = {
+  url: string | undefined;
+  expiresAt: wellKnownTimestamp | undefined;
+  totalBytes: number | undefined;
+  fileCount: number | undefined;
+};
+
+export type GetLibraryFolderAccessRequest = {
+  id: number | undefined;
+};
+
+export type GetLibraryFolderAccessResponse = {
+  // The file's access shape: level team | link, people always empty, link as for a file (url empty
+  // unless the folder is at level `link`).
+  access: LibraryFileAccess | undefined;
+};
+
+export type SetLibraryFolderAccessRequest = {
+  folderId: number | undefined;
+  level: string | undefined;
+  // link_ttl: life of the public link in hours, 24 / 168 / 720, 0 = no expiry. Read only at `link`.
+  linkTtl: number | undefined;
+};
+
+export type SetLibraryFolderAccessResponse = {
+  access: LibraryFileAccess | undefined;
+};
+
+export type RotateLibraryFolderLinkRequest = {
+  folderId: number | undefined;
+};
+
+export type RotateLibraryFolderLinkResponse = {
+  link: LibraryFilePublicLink | undefined;
+};
+
+export type LabelLibraryItemsRequest = {
+  fileIds: number[] | undefined;
+  folderIds: number[] | undefined;
+  setColor: boolean | undefined;
+  color: string | undefined;
+  addTopicIds: number[] | undefined;
+  // new_topics are names typed on the fly, added like add_topic_ids; an existing name resolves
+  // to the existing topic instead of failing.
+  newTopics: string[] | undefined;
+  removeTopicIds: number[] | undefined;
+  mediaIds: number[] | undefined;
+};
+
+export type LabelLibraryItemsResponse = {
+  // new_topic_ids are the ids new_topics resolved to, in the same order.
+  newTopicIds: number[] | undefined;
+};
+
+export type MoveLibraryItemsRequest = {
+  refs: LibraryItemRef[] | undefined;
+  folderId: number | undefined;
+};
+
+export type MoveLibraryItemsResponse = {
+  moved: number | undefined;
+};
+
+export type CopyLibraryFileToMediaRequest = {
+  fileId: number | undefined;
+};
+
+export type CopyLibraryFileToMediaResponse = {
+  media: common_MediaFull | undefined;
+  existed: boolean | undefined;
+};
+
+export type FileTechCardsIntoLibraryRequest = {
+  // dry_run answers what would happen and writes nothing.
+  dryRun: boolean | undefined;
+};
+
+export type FileTechCardsIntoLibraryResponse = {
+  foldersCreated: number | undefined;
+  mediaFiled: number | undefined;
+  filesFiled: number | undefined;
+  patternsMirrored: number | undefined;
+  cards: number | undefined;
+  collections: FileTechCardsCollectionLine[] | undefined;
+};
+
+export type FileTechCardsCollectionLine = {
+  collection: string | undefined;
+  cards: number | undefined;
+  foldersCreated: number | undefined;
+  mediaFiled: number | undefined;
+  filesFiled: number | undefined;
+  patternsMirrored: number | undefined;
+};
+
 export interface AdminService {
   // Retrieves a key-value dictionary.
   GetDictionary(request: GetDictionaryRequest): Promise<GetDictionaryResponse>;
@@ -20235,6 +21825,14 @@ export interface AdminService {
   // threed ones. So nothing here can make a hand-uploaded model reach a paid provider call.
   // NOTHING IS SPENT HERE. This verb calls no generator; it puts bytes on a shelf.
   UploadContentModel(request: UploadContentModelRequest): Promise<UploadContentModelResponse>;
+  // ReplaceMediaPicture puts a new picture into an EXISTING media row (a rotated photo): the same
+  // data URL UploadContentImage takes, the same re-encode into full-size / compressed / thumbnail,
+  // blurhash, pixel preview and content hash — written into the row in place. The id, created_at,
+  // folder, file name, colour and topics stay, so every tech card, fitting, model and product that
+  // points at the id shows the new picture. The objects are new keys (the CDN caches the old ones);
+  // the old objects are left in the bucket. Only a raster image row can be replaced: a video, an
+  // SVG or a model is FailedPrecondition. Unknown id (another team's included) is NotFound.
+  ReplaceMediaPicture(request: ReplaceMediaPictureRequest): Promise<ReplaceMediaPictureResponse>;
   // DeleteFromBucket deletes objects specified by their keys.
   DeleteFromBucket(request: DeleteFromBucketRequest): Promise<DeleteFromBucketResponse>;
   // ListObjectsPaged lists all objects in the base folder.
@@ -20560,6 +22158,12 @@ export interface AdminService {
   AddModel(request: AddModelRequest): Promise<AddModelResponse>;
   // GetModel returns a fit-model profile by id.
   GetModel(request: GetModelRequest): Promise<GetModelResponse>;
+  // GetModelMannequinPose returns the dedicated, versioned pose resource. An
+  // existing model with no saved pose returns an empty stored_pose.
+  GetModelMannequinPose(request: GetModelMannequinPoseRequest): Promise<GetModelMannequinPoseResponse>;
+  // PutModelMannequinPose creates or replaces the dedicated pose resource under
+  // optimistic revision control; it never participates in UpdateModel.
+  PutModelMannequinPose(request: PutModelMannequinPoseRequest): Promise<PutModelMannequinPoseResponse>;
   // UpdateModel updates a fit-model profile.
   UpdateModel(request: UpdateModelRequest): Promise<UpdateModelResponse>;
   // DeleteModel deletes a fit-model profile by id.
@@ -20650,6 +22254,22 @@ export interface AdminService {
   AddTaskComment(request: AddTaskCommentRequest): Promise<AddTaskCommentResponse>;
   // ListTaskComments returns a task's comments, oldest first.
   ListTaskComments(request: ListTaskCommentsRequest): Promise<ListTaskCommentsResponse>;
+  // ListTaskDescriptionVersions returns a task's description history, newest first, with full texts
+  // (the client diffs locally). One version = one edit session of one author. rd(tasks).
+  ListTaskDescriptionVersions(request: ListTaskDescriptionVersionsRequest): Promise<ListTaskDescriptionVersionsResponse>;
+  // GetTaskDescriptionVersion returns one description version of a task; NotFound when the version
+  // does not belong to the task. Restore has no rpc: the client saves the old text with UpdateTask,
+  // which records a new version. rd(tasks).
+  GetTaskDescriptionVersion(request: GetTaskDescriptionVersionRequest): Promise<GetTaskDescriptionVersionResponse>;
+  // ListMyMentions returns the caller's @mentions in task comments and descriptions, newest first,
+  // plus how many are unread. A mention is written when a comment or a description is saved with
+  // "@username" of a workspace person (not the author); a description records only the people
+  // newly added to it, so an autosave does not mention anybody twice. rd(tasks).
+  ListMyMentions(request: ListMyMentionsRequest): Promise<ListMyMentionsResponse>;
+  // ReadMyMentions marks the caller's mentions read: the listed ids, or all of them. Only the
+  // caller's own rows change; ids of somebody else's mentions are ignored. rd(tasks): it changes
+  // nothing but the reader's own unread state.
+  ReadMyMentions(request: ReadMyMentionsRequest): Promise<ReadMyMentionsResponse>;
   // ListTasks lists tasks with optional board/status/assignee filters. Declared
   // last (see route-ordering note above) so GET /task/list is not shadowed by
   // GET /task/{id}.
@@ -20687,6 +22307,10 @@ export interface AdminService {
   // placement меняется отдельным MoveTask.
   // Циклы запрещены: подъём по цепочке родителей идёт внутри пишущей SERIALIZABLE-транзакции.
   SetTaskParent(request: SetTaskParentRequest): Promise<SetTaskParentResponse>;
+  // SetTaskFolders replaces the library folders attached to a task (a folder is a live link: the
+  // card shows what the folder holds now). A separate RPC, not a TaskInsert field, for the same
+  // reason as SetTaskParent: UpdateTask replaces the content wholesale and must not wipe folders.
+  SetTaskFolders(request: SetTaskFoldersRequest): Promise<SetTaskFoldersResponse>;
   // AddTaskLink связывает две задачи. ИДЕМПОТЕНТНО: существующая связь — no-op, а не 1062.
   // kind задаётся С ТОЧКИ ЗРЕНИЯ task_id; BLOCKED_BY хранится перевёрнутым blocks, поэтому пара
   // никогда не может полусуществовать. Прямая пара A⇄B по blocks отвергается (она ошибка всегда);
@@ -20708,6 +22332,12 @@ export interface AdminService {
   // files:read, and it refuses exactly what GetLibraryFile refuses: a file the caller
   // may not see, like an unknown id, is NotFound.
   GetLibraryFileContent(request: GetLibraryFileContentRequest): Promise<GetLibraryFileContentResponse>;
+  // SaveLibraryFileContent replaces the bytes of an .xlsx or .csv straight from its
+  // library card, under the same compare-and-set on sha256 as SaveTaskFileContent.
+  // It changes the file itself: every task with this file sees the new bytes at once,
+  // and no old version is kept. Gated on files:write; a file the caller may not see,
+  // like an unknown id, is NotFound. Pattern mirrors are FailedPrecondition.
+  SaveLibraryFileContent(request: SaveLibraryFileContentRequest): Promise<SaveLibraryFileContentResponse>;
   // ListLibraryFiles is the grid: a page of files filtered by topic, by "no topic
   // at all", or by a search that matches file names AND topic names.
   // Declared AFTER GET /files/{id} on purpose — same reason as the task routes:
@@ -20871,24 +22501,22 @@ export interface AdminService {
   // deliberate overwrite; without it, silently overwriting somebody's text is not
   // reachable at all, which is the whole point of asking for it.
   SaveLibraryNoteContent(request: SaveLibraryNoteContentRequest): Promise<SaveLibraryNoteContentResponse>;
-  // FormatLibraryNoteMarkdown turns the plain text the editor is holding into
-  // tidy markdown. It is a SUGGESTION and persists NOTHING: the answer replaces
-  // the editor's buffer only if the person accepts it, and the write still goes
-  // through SaveLibraryNoteContent with its CAS — so the assistant cannot
-  // overwrite a colleague's text even by racing it.
-  // The request carries the TEXT and NO file_id, and that is load-bearing: with
-  // no file id there is nothing for the visibility predicate to check, which is
-  // precisely why this RPC is legitimately absent from the list of points where
-  // the predicate stands. Adding file_id «for the logs» would create an RPC that
-  // takes a file id past the predicate.
-  // Classified as a WRITE (files:write) although it stores nothing — the rule
-  // EnhanceText and AnalyzeTechCardConstruction follow too: AI-assisted
-  // authoring is authoring.
-  FormatLibraryNoteMarkdown(request: FormatLibraryNoteMarkdownRequest): Promise<FormatLibraryNoteMarkdownResponse>;
+  // ListNoteContentSaves returns who saved a note's text and when, newest first: one entry per
+  // successful save (creating a note with text included, a conflict never). The note page names
+  // everyone who saved after an unsaved browser draft was started, so it asks with `since` = the
+  // draft's start; no `since` lists all. At most 200 entries. rd(files).
+  ListNoteContentSaves(request: ListNoteContentSavesRequest): Promise<ListNoteContentSavesResponse>;
+  // TranscribeVoice turns one dictated recording (the mic in a task description or
+  // a note) into text: the raw transcript plus the same words as tidy markdown.
+  // It is a SUGGESTION and persists NOTHING — the
+  // audio lives in this request's memory only (never stored, never logged), the
+  // client inserts the markdown at the cursor and the write is the editor's own.
+  // Capped: WAV only, ≤ 5 minutes, ≤ 10 MB. No key → FailedPrecondition.
+  TranscribeVoice(request: TranscribeVoiceRequest): Promise<TranscribeVoiceResponse>;
   // EnhanceText rewrites ONE free-text field of a tech card — improve (fix errors,
   // clearer), expand (more detail), shorten, or prompt (the text as an
   // image-generation prompt, O-50) — for the small `ai ✦` button in the corner
-  // of the field (T15). Like FormatLibraryNoteMarkdown it is a SUGGESTION
+  // of the field (T15). It is a SUGGESTION
   // and persists NOTHING: the answer goes back as a string, the client puts it in
   // the field with a short-lived undo, and the save is the field's ordinary write.
   // What reaches the model is req.text plus req.context (card facts the client
@@ -20902,6 +22530,11 @@ export interface AdminService {
   // is an authoring grant. The route sits under /api/admin/ai/, not /tech-card/,
   // so it cannot be shadowed by /tech-card/{id}.
   EnhanceText(request: EnhanceTextRequest): Promise<EnhanceTextResponse>;
+  // TranslateFields translates a few named text fields from one language into
+  // every requested target language in one model call (the AI router, purpose
+  // chat.email_translate; spend booked to the caller's team). Stores nothing.
+  // Replaces the admin client's Vercel /api/translate function: same body shape.
+  TranslateFields(request: TranslateFieldsRequest): Promise<TranslateFieldsResponse>;
   // SuggestPrompts — the `Ideas ▾` door of a PLAYGROUND prompt field: 3–5 short starting phrases for one field of one
   // workflow, from the field's purpose, the card facts the client attaches, the text so far and at most two pictures
   // (their thumbnails). Nothing is stored; the answer is cached in memory for ten minutes per identical request.
@@ -21012,6 +22645,23 @@ export interface AdminService {
   // /tech-card/list before /tech-card/{id}. Guarded by
   // TestTechCardListRouteNotShadowed.
   ListTechCards(request: ListTechCardsRequest): Promise<ListTechCardsResponse>;
+  // ListMyRecentTechCards returns the cards the caller opened or changed most recently, latest
+  // first. The caller is always «me»: no account id travels in the request. Archived (obsolete)
+  // and system cards are skipped; limit defaults to 6, capped at 20. Guarded by the tech-card
+  // read right; the route lives outside /tech-card/ so the {id} pattern cannot shadow it.
+  ListMyRecentTechCards(request: ListMyRecentTechCardsRequest): Promise<ListMyRecentTechCardsResponse>;
+  // GetPatternProject returns one opaque prototype ZIP, latest when revision is zero.
+  GetPatternProject(request: GetPatternProjectRequest): Promise<GetPatternProjectResponse>;
+  // ListPatternProjects lists live standalone editor projects, optionally attached to one card.
+  // Declared after GetPatternProject so the literal /list route wins over /{id} in this gateway.
+  ListPatternProjects(request: ListPatternProjectsRequest): Promise<ListPatternProjectsResponse>;
+  ListPatternProjectRevisions(request: ListPatternProjectRevisionsRequest): Promise<ListPatternProjectRevisionsResponse>;
+  // SavePatternProject creates a project when project_id is empty, otherwise compares
+  // expected_lock_version and appends one immutable payload revision.
+  SavePatternProject(request: SavePatternProjectRequest): Promise<SavePatternProjectResponse>;
+  AttachPatternProject(request: AttachPatternProjectRequest): Promise<AttachPatternProjectResponse>;
+  DetachPatternProject(request: DetachPatternProjectRequest): Promise<DetachPatternProjectResponse>;
+  DeletePatternProject(request: DeletePatternProjectRequest): Promise<DeletePatternProjectResponse>;
   // GetStylePipeline returns the development board: per-stage counts + a few light cards per column
   // (gap-01), so the idea→prod pipeline loads in one call.
   // GetTechCardReadiness reports what is missing before a style can advance a stage or be released.
@@ -21041,7 +22691,7 @@ export interface AdminService {
   // AN AI FAILURE IS NOT AN RPC FAILURE. Every way this can go wrong — no key, a retired model
   // slug, a timeout, output that is not usable — arrives as `ai_status` with HTTP 200 and an empty
   // findings list. That is the deliberate INVERSE of the AI RPCs that are nothing but the model
-  // (EnhanceText, FormatLibraryNoteMarkdown), which answer FailedPrecondition without a key because
+  // (EnhanceText), which answer FailedPrecondition without a key because
   // without the model they have nothing at all to return. Here the deterministic half of the review
   // is already rendered, so a status the panel can name beats an error that blanks the tab.
   // IT SPENDS MONEY ON EVERY PRESS, which is why it is classified wr(tech_cards) while its machine
@@ -21465,6 +23115,13 @@ export interface AdminService {
   // wr(tech_cards): the same right as the size index — this writes a derived fact about the card's
   // patterns, from the patterns tab, and it feeds costing and the release gate.
   SaveTechCardPieceAreas(request: SaveTechCardPieceAreasRequest): Promise<SaveTechCardPieceAreasResponse>;
+  // Post-save CAS for canonical browser-derived DXF semantics. This attachment is invalidated by
+  // the next full card save and therefore must be written only after the final document save.
+  PutTechCardPatternSemanticSidecar(request: PutTechCardPatternSemanticSidecarRequest): Promise<PutTechCardPatternSemanticSidecarResponse>;
+  GetTechCardPatternSemanticSidecar(request: GetTechCardPatternSemanticSidecarRequest): Promise<GetTechCardPatternSemanticSidecarResponse>;
+  // Narrow server-transactional authority for reopening one already-saved Assembly Order row.
+  // The expected row is POSTed because all eight identity fields are comparison inputs, not filters.
+  GetTechCardSavedAssemblySnapshot(request: GetTechCardSavedAssemblySnapshotRequest): Promise<GetTechCardSavedAssemblySnapshotResponse>;
   // UpsertTechCardSeams stores the technologist's seam decisions — confirmed / rejected seams and
   // seams connected by hand on the pieces map — so every reader resolves ONE list.
   // KEYED AND PARTIAL: a row per seam_key is inserted or replaced whole; rows not named are
@@ -21481,6 +23138,22 @@ export interface AdminService {
   // or a decision the technologist takes back). Unknown keys are not an error. Same lock, same
   // released-card refusal, same echo of the full list as UpsertTechCardSeams.
   DeleteTechCardSeams(request: DeleteTechCardSeamsRequest): Promise<DeleteTechCardSeamsResponse>;
+  // GetTechCardClothForm returns the best stored 3D shape of a card on one size and one fit model
+  // (model_id 0 = the default mannequin), judged by the SERVER against today's inputs: FRESH when
+  // it was computed on today's pieces, patterns, seams, folds, fabric, mannequin and this build;
+  // STALE when only the structure and the format still match (stale_reasons names what moved, the
+  // solver re-fits from it); NONE otherwise. current_token and form_token are state ids, for
+  // comparison only; the save token is GetTechCard's cloth_form_token, read with the card data.
+  // rd(tech_cards). A POST because the build rides in the body.
+  GetTechCardClothForm(request: GetTechCardClothFormRequest): Promise<GetTechCardClothFormResponse>;
+  // SaveTechCardClothForm stores a computed shape under the input computed_on_token names (the
+  // cloth_form_token GetTechCard returned with the card data the shape was computed on). When the
+  // inputs moved meanwhile the shape is ACCEPTED AS STALE (a first drape takes minutes; it is the
+  // best start for a re-fit); when the pieces or the seam topology moved it is FailedPrecondition
+  // `structure_moved` on computed_on_token and nothing is written. At most 3 shapes per slot; the
+  // one matching today's input is never pruned. A cache, not card content: no lock_version bump, no
+  // released-card refusal. wr(tech_cards), the same right as the seams.
+  SaveTechCardClothForm(request: SaveTechCardClothFormRequest): Promise<SaveTechCardClothFormResponse>;
   // ChangeTechCardSeams applies one seam gesture atomically: upsert rows, link them to steps, detach
   // them from steps and delete rows, all in ONE transaction under the card's lock_version.
   // expected_lock_version is REQUIRED (absent = InvalidArgument); a different stored version refuses
@@ -22258,6 +23931,118 @@ export interface AdminService {
   // provider × model, and beside it, per provider, their number from the provider's cost API where
   // one exists and a key is set.
   GetAiSpendReport(request: GetAiSpendReportRequest): Promise<GetAiSpendReportResponse>;
+  // ListTeamMembers returns the calling team's members and its open invites.
+  ListTeamMembers(request: ListTeamMembersRequest): Promise<ListTeamMembersResponse>;
+  // InviteTeamMember sends an invite letter to join the calling team.
+  InviteTeamMember(request: InviteTeamMemberRequest): Promise<InviteTeamMemberResponse>;
+  // RevokeTeamInvite cancels an open invite.
+  RevokeTeamInvite(request: RevokeTeamInviteRequest): Promise<RevokeTeamInviteResponse>;
+  // ResendTeamInvite sends the invite letter again.
+  ResendTeamInvite(request: ResendTeamInviteRequest): Promise<ResendTeamInviteResponse>;
+  // GetTeamJoinLink returns the calling team's stable join link.
+  GetTeamJoinLink(request: GetTeamJoinLinkRequest): Promise<GetTeamJoinLinkResponse>;
+  // RotateTeamJoinLink invalidates the old link and pending requests made through older generations.
+  RotateTeamJoinLink(request: RotateTeamJoinLinkRequest): Promise<RotateTeamJoinLinkResponse>;
+  // ApproveTeamJoinRequest joins one pending requester with the ordinary invite defaults.
+  ApproveTeamJoinRequest(request: ApproveTeamJoinRequestRequest): Promise<ApproveTeamJoinRequestResponse>;
+  // DeclineTeamJoinRequest declines one pending requester.
+  DeclineTeamJoinRequest(request: DeclineTeamJoinRequestRequest): Promise<DeclineTeamJoinRequestResponse>;
+  // RemoveTeamMember removes a member from the calling team.
+  RemoveTeamMember(request: RemoveTeamMemberRequest): Promise<RemoveTeamMemberResponse>;
+  // SetTeamMemberRole sets a member's role (owner or member).
+  SetTeamMemberRole(request: SetTeamMemberRoleRequest): Promise<SetTeamMemberRoleResponse>;
+  // SetTeamBrand replaces the calling team's brand data and answers the stored (normalised) values.
+  SetTeamBrand(request: SetTeamBrandRequest): Promise<SetTeamBrandResponse>;
+  // SetTeamMemberAccess replaces a member's section rights with the full set sent; a section left out gets none.
+  SetTeamMemberAccess(request: SetTeamMemberAccessRequest): Promise<SetTeamMemberAccessResponse>;
+  // GetTeamStorage returns the calling team's file storage: bytes in use and its cap (lane X11). Any
+  // member may read it; only the operator changes the cap (PlatformService.SetTeamStorageCap).
+  GetTeamStorage(request: GetTeamStorageRequest): Promise<GetTeamStorageResponse>;
+  // GetShop answers the calling team's shop as the admin «shop» screen shows it.
+  GetShop(request: GetShopRequest): Promise<GetShopResponse>;
+  // SetShopEnabled turns the shop on or off. Turning it on gives it the address
+  // {slug}.shop.lekalo.studio (and makes it the main address when the team has none).
+  SetShopEnabled(request: SetShopEnabledRequest): Promise<SetShopEnabledResponse>;
+  // AttachShopDomain stores a domain of the team's own and answers the DNS records to add. A bare
+  // domain ("brand.com") also gets "www.brand.com" redirecting to it when that host is free; the
+  // redirect is proven by the domain's own TXT record.
+  AttachShopDomain(request: AttachShopDomainRequest): Promise<AttachShopDomainResponse>;
+  // CheckShopDomain asks the domain provider again and answers the domain's fresh status.
+  CheckShopDomain(request: CheckShopDomainRequest): Promise<CheckShopDomainResponse>;
+  // RemoveShopDomain removes a domain of the team's own and the "www." redirect that came with it
+  // (the shop.lekalo.studio address stays).
+  RemoveShopDomain(request: RemoveShopDomainRequest): Promise<RemoveShopDomainResponse>;
+  // SetShopPrimaryHost picks the main address: mail links, revalidation and redirects use it. The
+  // storefront team (grbpwr) may pick one of its legacy hosts, or clear it with an empty host.
+  SetShopPrimaryHost(request: SetShopPrimaryHostRequest): Promise<SetShopPrimaryHostResponse>;
+  // SetShopMail sets the sender name and reply-to address of the shop's letters.
+  SetShopMail(request: SetShopMailRequest): Promise<SetShopMailResponse>;
+  // StartStripeConnect answers the Stripe onboarding link for Stripe Connect (lane X18-L3).
+  StartStripeConnect(request: StartStripeConnectRequest): Promise<StartStripeConnectResponse>;
+  // FinishStripeConnect connects the Stripe account with the token Stripe's callback sent the
+  // owner back with; only the user who started the connect may finish it (lane X18-L3).
+  FinishStripeConnect(request: FinishStripeConnectRequest): Promise<FinishStripeConnectResponse>;
+  // SetStripeKeys stores the team's own Stripe keys, sealed at rest (lane X18-L3).
+  SetStripeKeys(request: SetStripeKeysRequest): Promise<SetStripeKeysResponse>;
+  // DisconnectStripe stops payments through the team's Stripe account or keys (lane X18-L3).
+  DisconnectStripe(request: DisconnectStripeRequest): Promise<DisconnectStripeResponse>;
+  // ListLibraryItems is one page of the unified library: media rows and library files in one
+  // list, keyed by (source, id). Branches the caller may not read are dropped silently.
+  ListLibraryItems(request: ListLibraryItemsRequest): Promise<ListLibraryItemsResponse>;
+  // GetLibraryFacets answers the counts for the same filter: months, kinds, used/free, ratios.
+  GetLibraryFacets(request: GetLibraryFacetsRequest): Promise<GetLibraryFacetsResponse>;
+  // ListLibraryFolders answers every folder, flat, ordered by parent then name.
+  ListLibraryFolders(request: ListLibraryFoldersRequest): Promise<ListLibraryFoldersResponse>;
+  // CreateLibraryFolder makes a folder under parent_id (0 = root).
+  CreateLibraryFolder(request: CreateLibraryFolderRequest): Promise<CreateLibraryFolderResponse>;
+  // RenameLibraryFolder renames a folder; the name stays unique among its siblings.
+  RenameLibraryFolder(request: RenameLibraryFolderRequest): Promise<RenameLibraryFolderResponse>;
+  // MoveLibraryFolder moves a folder under a new parent (0 = root); no cycles, depth capped.
+  MoveLibraryFolder(request: MoveLibraryFolderRequest): Promise<MoveLibraryFolderResponse>;
+  // DeleteLibraryFolder deletes a folder and releases what was in it: subfolders move up to its
+  // parent, items go out of every folder. Nothing but the folder is deleted. A subfolder whose
+  // name is taken in the parent refuses with folder_name_taken and changes nothing.
+  DeleteLibraryFolder(request: DeleteLibraryFolderRequest): Promise<DeleteLibraryFolderResponse>;
+  // SetLibraryFolderLabels replaces a folder's colour mark and topics in one write. color is one
+  // of LibraryFolder.color's words ("" clears it); topic_ids are file topics (as on library
+  // files), unknown ids refuse with InvalidArgument `topic_not_found`.
+  SetLibraryFolderLabels(request: SetLibraryFolderLabelsRequest): Promise<SetLibraryFolderLabelsResponse>;
+  // CreateLibraryFolderZipLink answers a short-lived link that streams the folder, with its
+  // subfolders, as a zip (folders become zip folders, original file names, a repeated name gets
+  // ` (2)` before its extension). The link is a plain GET, so the browser downloads it natively;
+  // it carries its own signed token and expires at expires_at.
+  CreateLibraryFolderZipLink(request: CreateLibraryFolderZipLinkRequest): Promise<CreateLibraryFolderZipLinkResponse>;
+  // FOLDER LINK — a folder shared like a file (folder-share lane). Levels are team | link only:
+  // `people` would hide the folder inside the team, a visibility rule folders do not have. `link`
+  // opens /api/fd/{token}: a public listing of every library file and photo in the folder and its
+  // subfolders, read live (files added later appear, files moved out disappear). Files at level
+  // `people` and tech card pattern mirrors are never listed: sharing a folder does not change a
+  // file's own access. Same epoch model as RotateLibraryFileLink. A folder of another team does not
+  // exist for the caller (NotFound).
+  // Get needs files:read; Set / Rotate need files:write AND the folder's creator or a super admin.
+  GetLibraryFolderAccess(request: GetLibraryFolderAccessRequest): Promise<GetLibraryFolderAccessResponse>;
+  SetLibraryFolderAccess(request: SetLibraryFolderAccessRequest): Promise<SetLibraryFolderAccessResponse>;
+  RotateLibraryFolderLink(request: RotateLibraryFolderLinkRequest): Promise<RotateLibraryFolderLinkResponse>;
+  // LabelLibraryItems puts the same labels on a set of library files, photos (media) and folders
+  // in one transaction, all or nothing: the «⋯» menu of one tile and the select bar's colour /
+  // topic for many. It carries DELTAS, never sets — a bulk action has not seen every item's labels
+  // (see AssignLibraryFileTopics), so add_topic_ids / remove_topic_ids touch only the named topics
+  // and set_color = false leaves every colour alone. Unknown file, media, folder or topic ids
+  // refuse with InvalidArgument (`file_not_found`, `media_not_found`, `folder_not_found`,
+  // `topic_not_found`); an unknown colour word with `bad_color`. media_ids need media write
+  // access, file_ids and new_topics need files write access.
+  LabelLibraryItems(request: LabelLibraryItemsRequest): Promise<LabelLibraryItemsResponse>;
+  // MoveLibraryItems puts items into a folder (0 = out of every folder), all or nothing.
+  MoveLibraryItems(request: MoveLibraryItemsRequest): Promise<MoveLibraryItemsResponse>;
+  // CopyLibraryFileToMedia turns a private library image/vector/video into a media row through
+  // the normal upload pipeline (three sizes for raster). The file stays; dedup by sha256.
+  CopyLibraryFileToMedia(request: CopyLibraryFileToMediaRequest): Promise<CopyLibraryFileToMediaResponse>;
+  // FileTechCardsIntoLibrary files every tech card of the team into its library folders:
+  // collection / item / {dxf, moodboard, prototyping, fittings / <date>, other}. Only files that sit
+  // out of every folder are filed; a file a human moved stays where it is. Pattern versions get a
+  // library file row each (same object, no copy) unless the user removed that row. dry_run counts
+  // and writes nothing. Saving a card files that card on its own; this call is the backfill.
+  FileTechCardsIntoLibrary(request: FileTechCardsIntoLibraryRequest): Promise<FileTechCardsIntoLibraryResponse>;
 }
 
 type RequestType = {
@@ -22373,6 +24158,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "UploadContentModel",
       }) as Promise<UploadContentModelResponse>;
+    },
+    ReplaceMediaPicture(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/content/image/replace`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ReplaceMediaPicture",
+      }) as Promise<ReplaceMediaPictureResponse>;
     },
     DeleteFromBucket(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/content`; // eslint-disable-line quotes
@@ -24698,6 +26500,46 @@ export function createAdminServiceClient(
         method: "GetModel",
       }) as Promise<GetModelResponse>;
     },
+    GetModelMannequinPose(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.modelId) {
+        throw new Error("missing required field request.model_id");
+      }
+      const path = `api/admin/model/${request.modelId}/mannequin-pose`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetModelMannequinPose",
+      }) as Promise<GetModelMannequinPoseResponse>;
+    },
+    PutModelMannequinPose(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.modelId) {
+        throw new Error("missing required field request.model_id");
+      }
+      const path = `api/admin/model/${request.modelId}/mannequin-pose`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "PutModelMannequinPose",
+      }) as Promise<PutModelMannequinPoseResponse>;
+    },
     UpdateModel(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/model/update`; // eslint-disable-line quotes
       const body = JSON.stringify(request);
@@ -25310,6 +27152,86 @@ export function createAdminServiceClient(
         method: "ListTaskComments",
       }) as Promise<ListTaskCommentsResponse>;
     },
+    ListTaskDescriptionVersions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.taskId) {
+        throw new Error("missing required field request.task_id");
+      }
+      const path = `api/admin/task/${request.taskId}/description/versions`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListTaskDescriptionVersions",
+      }) as Promise<ListTaskDescriptionVersionsResponse>;
+    },
+    GetTaskDescriptionVersion(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.taskId) {
+        throw new Error("missing required field request.task_id");
+      }
+      if (!request.versionId) {
+        throw new Error("missing required field request.version_id");
+      }
+      const path = `api/admin/task/${request.taskId}/description/versions/${request.versionId}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetTaskDescriptionVersion",
+      }) as Promise<GetTaskDescriptionVersionResponse>;
+    },
+    ListMyMentions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task/mention/list`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListMyMentions",
+      }) as Promise<ListMyMentionsResponse>;
+    },
+    ReadMyMentions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task/mention/read`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ReadMyMentions",
+      }) as Promise<ReadMyMentionsResponse>;
+    },
     ListTasks(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/task/list`; // eslint-disable-line quotes
       const body = null;
@@ -25583,6 +27505,23 @@ export function createAdminServiceClient(
         method: "SetTaskParent",
       }) as Promise<SetTaskParentResponse>;
     },
+    SetTaskFolders(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task/folders`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetTaskFolders",
+      }) as Promise<SetTaskFoldersResponse>;
+    },
     AddTaskLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/task/link/add`; // eslint-disable-line quotes
       const body = JSON.stringify(request);
@@ -25676,6 +27615,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "GetLibraryFileContent",
       }) as Promise<GetLibraryFileContentResponse>;
+    },
+    SaveLibraryFileContent(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/files/content/save`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SaveLibraryFileContent",
+      }) as Promise<SaveLibraryFileContentResponse>;
     },
     ListLibraryFiles(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/files/list`; // eslint-disable-line quotes
@@ -26324,8 +28280,31 @@ export function createAdminServiceClient(
         method: "SaveLibraryNoteContent",
       }) as Promise<SaveLibraryNoteContentResponse>;
     },
-    FormatLibraryNoteMarkdown(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
-      const path = `api/admin/files/note/format`; // eslint-disable-line quotes
+    ListNoteContentSaves(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.fileId) {
+        throw new Error("missing required field request.file_id");
+      }
+      const path = `api/admin/files/${request.fileId}/note/saves`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.since) {
+        queryParams.push(`since=${encodeURIComponent(request.since.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListNoteContentSaves",
+      }) as Promise<ListNoteContentSavesResponse>;
+    },
+    TranscribeVoice(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/ai/voice`; // eslint-disable-line quotes
       const body = JSON.stringify(request);
       const queryParams: string[] = [];
       let uri = path;
@@ -26338,8 +28317,8 @@ export function createAdminServiceClient(
         body,
       }, {
         service: "AdminService",
-        method: "FormatLibraryNoteMarkdown",
-      }) as Promise<FormatLibraryNoteMarkdownResponse>;
+        method: "TranscribeVoice",
+      }) as Promise<TranscribeVoiceResponse>;
     },
     EnhanceText(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/ai/enhance-text`; // eslint-disable-line quotes
@@ -26357,6 +28336,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "EnhanceText",
       }) as Promise<EnhanceTextResponse>;
+    },
+    TranslateFields(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/ai/translate`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "TranslateFields",
+      }) as Promise<TranslateFieldsResponse>;
     },
     SuggestPrompts(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/ai/suggest-prompts`; // eslint-disable-line quotes
@@ -26774,6 +28770,12 @@ export function createAdminServiceClient(
       if (request.vatCountryCode) {
         queryParams.push(`vatCountryCode=${encodeURIComponent(request.vatCountryCode.toString())}`)
       }
+      if (request.clothFormSizeId) {
+        queryParams.push(`clothFormSizeId=${encodeURIComponent(request.clothFormSizeId.toString())}`)
+      }
+      if (request.clothFormModelId) {
+        queryParams.push(`clothFormModelId=${encodeURIComponent(request.clothFormModelId.toString())}`)
+      }
       let uri = path;
       if (queryParams.length > 0) {
         uri += `?${queryParams.join("&")}`
@@ -26956,6 +28958,175 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "ListTechCards",
       }) as Promise<ListTechCardsResponse>;
+    },
+    ListMyRecentTechCards(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/me/recent-tech-cards`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListMyRecentTechCards",
+      }) as Promise<ListMyRecentTechCardsResponse>;
+    },
+    GetPatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/pattern-project/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.revision) {
+        queryParams.push(`revision=${encodeURIComponent(request.revision.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetPatternProject",
+      }) as Promise<GetPatternProjectResponse>;
+    },
+    ListPatternProjects(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/pattern-project/list`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.techCardId) {
+        queryParams.push(`techCardId=${encodeURIComponent(request.techCardId.toString())}`)
+      }
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      if (request.offset) {
+        queryParams.push(`offset=${encodeURIComponent(request.offset.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListPatternProjects",
+      }) as Promise<ListPatternProjectsResponse>;
+    },
+    ListPatternProjectRevisions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/pattern-project/${request.id}/revisions`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListPatternProjectRevisions",
+      }) as Promise<ListPatternProjectRevisionsResponse>;
+    },
+    SavePatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/pattern-project/save`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SavePatternProject",
+      }) as Promise<SavePatternProjectResponse>;
+    },
+    AttachPatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.projectId) {
+        throw new Error("missing required field request.project_id");
+      }
+      const path = `api/admin/pattern-project/${request.projectId}/attach`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "AttachPatternProject",
+      }) as Promise<AttachPatternProjectResponse>;
+    },
+    DetachPatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.projectId) {
+        throw new Error("missing required field request.project_id");
+      }
+      const path = `api/admin/pattern-project/${request.projectId}/detach`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "DetachPatternProject",
+      }) as Promise<DetachPatternProjectResponse>;
+    },
+    DeletePatternProject(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/pattern-project/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.expectedLockVersion) {
+        queryParams.push(`expectedLockVersion=${encodeURIComponent(request.expectedLockVersion.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "DELETE",
+        body,
+      }, {
+        service: "AdminService",
+        method: "DeletePatternProject",
+      }) as Promise<DeletePatternProjectResponse>;
     },
     GetTechCardReadiness(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.techCardId) {
@@ -28404,6 +30575,75 @@ export function createAdminServiceClient(
         method: "SaveTechCardPieceAreas",
       }) as Promise<SaveTechCardPieceAreasResponse>;
     },
+    PutTechCardPatternSemanticSidecar(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.techCardId) {
+        throw new Error("missing required field request.tech_card_id");
+      }
+      if (!request.patternLineKey) {
+        throw new Error("missing required field request.pattern_line_key");
+      }
+      const path = `api/admin/tech-card/${request.techCardId}/patterns/${request.patternLineKey}/semantic-sidecar`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "PUT",
+        body,
+      }, {
+        service: "AdminService",
+        method: "PutTechCardPatternSemanticSidecar",
+      }) as Promise<PutTechCardPatternSemanticSidecarResponse>;
+    },
+    GetTechCardPatternSemanticSidecar(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.techCardId) {
+        throw new Error("missing required field request.tech_card_id");
+      }
+      if (!request.patternLineKey) {
+        throw new Error("missing required field request.pattern_line_key");
+      }
+      const path = `api/admin/tech-card/${request.techCardId}/patterns/${request.patternLineKey}/semantic-sidecar`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetTechCardPatternSemanticSidecar",
+      }) as Promise<GetTechCardPatternSemanticSidecarResponse>;
+    },
+    GetTechCardSavedAssemblySnapshot(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.techCardId) {
+        throw new Error("missing required field request.tech_card_id");
+      }
+      if (!request.patternLineKey) {
+        throw new Error("missing required field request.pattern_line_key");
+      }
+      const path = `api/admin/tech-card/${request.techCardId}/patterns/${request.patternLineKey}:read-assembly-snapshot`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetTechCardSavedAssemblySnapshot",
+      }) as Promise<GetTechCardSavedAssemblySnapshotResponse>;
+    },
     UpsertTechCardSeams(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.techCardId) {
         throw new Error("missing required field request.tech_card_id");
@@ -28443,6 +30683,46 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "DeleteTechCardSeams",
       }) as Promise<DeleteTechCardSeamsResponse>;
+    },
+    GetTechCardClothForm(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.techCardId) {
+        throw new Error("missing required field request.tech_card_id");
+      }
+      const path = `api/admin/tech-card/${request.techCardId}/cloth-form:read`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetTechCardClothForm",
+      }) as Promise<GetTechCardClothFormResponse>;
+    },
+    SaveTechCardClothForm(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.techCardId) {
+        throw new Error("missing required field request.tech_card_id");
+      }
+      const path = `api/admin/tech-card/${request.techCardId}/cloth-form`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "PUT",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SaveTechCardClothForm",
+      }) as Promise<SaveTechCardClothFormResponse>;
     },
     ChangeTechCardSeams(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/tech-card/seams/change`; // eslint-disable-line quotes
@@ -31487,6 +33767,1248 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "GetAiSpendReport",
       }) as Promise<GetAiSpendReportResponse>;
+    },
+    ListTeamMembers(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/members`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListTeamMembers",
+      }) as Promise<ListTeamMembersResponse>;
+    },
+    InviteTeamMember(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/invites`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "InviteTeamMember",
+      }) as Promise<InviteTeamMemberResponse>;
+    },
+    RevokeTeamInvite(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.inviteRef) {
+        throw new Error("missing required field request.invite_ref");
+      }
+      const path = `api/admin/team/invites/${request.inviteRef}/revoke`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "RevokeTeamInvite",
+      }) as Promise<RevokeTeamInviteResponse>;
+    },
+    ResendTeamInvite(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.inviteRef) {
+        throw new Error("missing required field request.invite_ref");
+      }
+      const path = `api/admin/team/invites/${request.inviteRef}/resend`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ResendTeamInvite",
+      }) as Promise<ResendTeamInviteResponse>;
+    },
+    GetTeamJoinLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/join-link`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetTeamJoinLink",
+      }) as Promise<GetTeamJoinLinkResponse>;
+    },
+    RotateTeamJoinLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/join-link/rotate`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "RotateTeamJoinLink",
+      }) as Promise<RotateTeamJoinLinkResponse>;
+    },
+    ApproveTeamJoinRequest(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.requestRef) {
+        throw new Error("missing required field request.request_ref");
+      }
+      const path = `api/admin/team/join-requests/${request.requestRef}/approve`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ApproveTeamJoinRequest",
+      }) as Promise<ApproveTeamJoinRequestResponse>;
+    },
+    DeclineTeamJoinRequest(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.requestRef) {
+        throw new Error("missing required field request.request_ref");
+      }
+      const path = `api/admin/team/join-requests/${request.requestRef}/decline`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "DeclineTeamJoinRequest",
+      }) as Promise<DeclineTeamJoinRequestResponse>;
+    },
+    RemoveTeamMember(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.username) {
+        throw new Error("missing required field request.username");
+      }
+      const path = `api/admin/team/members/${request.username}/remove`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "RemoveTeamMember",
+      }) as Promise<RemoveTeamMemberResponse>;
+    },
+    SetTeamMemberRole(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.username) {
+        throw new Error("missing required field request.username");
+      }
+      const path = `api/admin/team/members/${request.username}/role`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetTeamMemberRole",
+      }) as Promise<SetTeamMemberRoleResponse>;
+    },
+    SetTeamBrand(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/brand`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetTeamBrand",
+      }) as Promise<SetTeamBrandResponse>;
+    },
+    SetTeamMemberAccess(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.username) {
+        throw new Error("missing required field request.username");
+      }
+      const path = `api/admin/team/members/${request.username}/access`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetTeamMemberAccess",
+      }) as Promise<SetTeamMemberAccessResponse>;
+    },
+    GetTeamStorage(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/storage`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetTeamStorage",
+      }) as Promise<GetTeamStorageResponse>;
+    },
+    GetShop(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/shop`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetShop",
+      }) as Promise<GetShopResponse>;
+    },
+    SetShopEnabled(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/shop/enabled`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetShopEnabled",
+      }) as Promise<SetShopEnabledResponse>;
+    },
+    AttachShopDomain(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/shop/domains`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "AttachShopDomain",
+      }) as Promise<AttachShopDomainResponse>;
+    },
+    CheckShopDomain(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.host) {
+        throw new Error("missing required field request.host");
+      }
+      const path = `api/admin/team/shop/domains/${request.host}/check`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "CheckShopDomain",
+      }) as Promise<CheckShopDomainResponse>;
+    },
+    RemoveShopDomain(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.host) {
+        throw new Error("missing required field request.host");
+      }
+      const path = `api/admin/team/shop/domains/${request.host}/remove`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "RemoveShopDomain",
+      }) as Promise<RemoveShopDomainResponse>;
+    },
+    SetShopPrimaryHost(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/shop/primary`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetShopPrimaryHost",
+      }) as Promise<SetShopPrimaryHostResponse>;
+    },
+    SetShopMail(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/shop/mail`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetShopMail",
+      }) as Promise<SetShopMailResponse>;
+    },
+    StartStripeConnect(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/shop/stripe/connect`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "StartStripeConnect",
+      }) as Promise<StartStripeConnectResponse>;
+    },
+    FinishStripeConnect(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/shop/stripe/finish`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "FinishStripeConnect",
+      }) as Promise<FinishStripeConnectResponse>;
+    },
+    SetStripeKeys(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/shop/stripe/keys`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetStripeKeys",
+      }) as Promise<SetStripeKeysResponse>;
+    },
+    DisconnectStripe(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/shop/stripe/disconnect`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "DisconnectStripe",
+      }) as Promise<DisconnectStripeResponse>;
+    },
+    ListLibraryItems(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/items/list`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListLibraryItems",
+      }) as Promise<ListLibraryItemsResponse>;
+    },
+    GetLibraryFacets(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/facets`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetLibraryFacets",
+      }) as Promise<GetLibraryFacetsResponse>;
+    },
+    ListLibraryFolders(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/list`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListLibraryFolders",
+      }) as Promise<ListLibraryFoldersResponse>;
+    },
+    CreateLibraryFolder(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/create`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "CreateLibraryFolder",
+      }) as Promise<CreateLibraryFolderResponse>;
+    },
+    RenameLibraryFolder(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/rename`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "RenameLibraryFolder",
+      }) as Promise<RenameLibraryFolderResponse>;
+    },
+    MoveLibraryFolder(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/move`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "MoveLibraryFolder",
+      }) as Promise<MoveLibraryFolderResponse>;
+    },
+    DeleteLibraryFolder(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/delete`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "DeleteLibraryFolder",
+      }) as Promise<DeleteLibraryFolderResponse>;
+    },
+    SetLibraryFolderLabels(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/labels`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetLibraryFolderLabels",
+      }) as Promise<SetLibraryFolderLabelsResponse>;
+    },
+    CreateLibraryFolderZipLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/zip-link`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "CreateLibraryFolderZipLink",
+      }) as Promise<CreateLibraryFolderZipLinkResponse>;
+    },
+    GetLibraryFolderAccess(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/library/folders/${request.id}/access`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "GetLibraryFolderAccess",
+      }) as Promise<GetLibraryFolderAccessResponse>;
+    },
+    SetLibraryFolderAccess(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/access/set`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetLibraryFolderAccess",
+      }) as Promise<SetLibraryFolderAccessResponse>;
+    },
+    RotateLibraryFolderLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/folders/access/rotate`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "RotateLibraryFolderLink",
+      }) as Promise<RotateLibraryFolderLinkResponse>;
+    },
+    LabelLibraryItems(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/items/labels`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "LabelLibraryItems",
+      }) as Promise<LabelLibraryItemsResponse>;
+    },
+    MoveLibraryItems(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/items/move`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "MoveLibraryItems",
+      }) as Promise<MoveLibraryItemsResponse>;
+    },
+    CopyLibraryFileToMedia(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/files/copy-to-media`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "CopyLibraryFileToMedia",
+      }) as Promise<CopyLibraryFileToMediaResponse>;
+    },
+    FileTechCardsIntoLibrary(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/library/tech-cards/file`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "FileTechCardsIntoLibrary",
+      }) as Promise<FileTechCardsIntoLibraryResponse>;
+    },
+  };
+}
+// PlatformTeam is one team as the console sees it.
+export type PlatformTeam = {
+  slug: string | undefined;
+  name: string | undefined;
+  // status is active, read_only, provisioning, pending, review (waits for approval)
+  // or deleted (hidden; data is wiped at purge_at).
+  status: string | undefined;
+  people: number | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  // features are the enabled feature keys.
+  features: string[] | undefined;
+  // ai_spend_month_usd is the current month's AI spend, decimal string.
+  aiSpendMonthUsd: string | undefined;
+  aiUnpricedCallsMonth: number | undefined;
+  schemaOk: boolean | undefined;
+  // purge_at is set only while status is deleted: the moment the team's data is wiped.
+  purgeAt: wellKnownTimestamp | undefined;
+  // storage_used_bytes is the team's file storage in use (counted at upload / delete, recounted daily).
+  storageUsedBytes: number | undefined;
+  // storage_cap_bytes is the cap that applies to the team; 0 = no cap.
+  storageCapBytes: number | undefined;
+  // storage_cap_default is true when the team follows the installation's default cap (no own cap).
+  storageCapDefault: boolean | undefined;
+  // shop is the team's shop: "off", "open", "closed" (by the operator) or "checkout_off".
+  shop: string | undefined;
+  // shop_host is the shop's main address (no scheme); empty while off.
+  shopHost: string | undefined;
+};
+
+// PlatformMember is one member of a team as the console sees it.
+export type PlatformMember = {
+  handle: string | undefined;
+  email: string | undefined;
+  role: string | undefined;
+  lastSeenAt: wellKnownTimestamp | undefined;
+  // name is the member's display name: trim(first_name + ' ' + last_name); empty when both are empty.
+  name: string | undefined;
+};
+
+// FeatureInfo is one entry of the feature catalog.
+export type FeatureInfo = {
+  key: string | undefined;
+  title: string | undefined;
+  group: string | undefined;
+  defaultOn: boolean | undefined;
+  teamOneOnly: boolean | undefined;
+};
+
+export type ListTeamsRequest = {
+  query: string | undefined;
+};
+
+export type ListTeamsResponse = {
+  teams: PlatformTeam[] | undefined;
+  // ai_spend_month_total_usd is the fleet total, decimal string.
+  aiSpendMonthTotalUsd: string | undefined;
+};
+
+export type GetTeamRequest = {
+  teamSlug: string | undefined;
+};
+
+export type GetTeamResponse = {
+  team: PlatformTeam | undefined;
+  members: PlatformMember[] | undefined;
+};
+
+export type ListFeaturesRequest = {
+};
+
+export type ListFeaturesResponse = {
+  features: FeatureInfo[] | undefined;
+};
+
+export type SetTeamFeatureRequest = {
+  teamSlug: string | undefined;
+  feature: string | undefined;
+  enabled: boolean | undefined;
+};
+
+export type SetTeamFeatureResponse = {
+  team: PlatformTeam | undefined;
+};
+
+export type SetTeamStatusRequest = {
+  teamSlug: string | undefined;
+  readOnly: boolean | undefined;
+};
+
+export type SetTeamStatusResponse = {
+  team: PlatformTeam | undefined;
+};
+
+export type SetTeamStorageCapRequest = {
+  teamSlug: string | undefined;
+  // Exactly one of: cap_bytes > 0, no_cap, default_cap; anything else is INVALID_ARGUMENT.
+  capBytes: number | undefined;
+  // no_cap: the team has no storage cap.
+  noCap: boolean | undefined;
+  // default_cap: the team goes back to the installation's default cap (its own cap is removed).
+  defaultCap: boolean | undefined;
+};
+
+export type SetTeamStorageCapResponse = {
+  team: PlatformTeam | undefined;
+};
+
+export type SetTeamShopRequest = {
+  teamSlug: string | undefined;
+  // closed: true closes the shop, false lifts the operator's close (the team's own on/off stays).
+  closed: boolean | undefined;
+};
+
+export type SetTeamShopResponse = {
+  team: PlatformTeam | undefined;
+};
+
+export type RenameTeamRequest = {
+  teamSlug: string | undefined;
+  newSlug: string | undefined;
+  newName: string | undefined;
+};
+
+export type RenameTeamResponse = {
+  team: PlatformTeam | undefined;
+};
+
+export type ApproveTeamRequest = {
+  teamSlug: string | undefined;
+};
+
+export type ApproveTeamResponse = {
+  team: PlatformTeam | undefined;
+};
+
+export type DeclineTeamRequest = {
+  teamSlug: string | undefined;
+};
+
+export type DeclineTeamResponse = {
+};
+
+export type EnterTeamRequest = {
+  teamSlug: string | undefined;
+};
+
+export type EnterTeamResponse = {
+  handoffCode: string | undefined;
+};
+
+export type DeleteTeamRequest = {
+  teamSlug: string | undefined;
+  // password is the calling operator's own console password.
+  password: string | undefined;
+};
+
+export type DeleteTeamResponse = {
+  team: PlatformTeam | undefined;
+};
+
+export type RestoreTeamRequest = {
+  teamSlug: string | undefined;
+};
+
+export type RestoreTeamResponse = {
+  team: PlatformTeam | undefined;
+};
+
+// PlatformOperator is one console operator.
+export type PlatformOperator = {
+  email: string | undefined;
+  // app_set_up: an authenticator app is confirmed.
+  appSetUp: boolean | undefined;
+  recoveryCodesLeft: number | undefined;
+};
+
+export type ListOperatorsRequest = {
+};
+
+export type ListOperatorsResponse = {
+  operators: PlatformOperator[] | undefined;
+};
+
+export type ResetOperatorAppRequest = {
+  email: string | undefined;
+  // password is the calling operator's own console password.
+  password: string | undefined;
+};
+
+export type ResetOperatorAppResponse = {
+};
+
+// PlatformService is the operator console over the control plane. A team is
+// addressed by slug, never by id.
+export interface PlatformService {
+  // ListTeams returns every team with its people, features and AI spend.
+  // Deleted teams whose data is not wiped yet are listed too (status deleted).
+  ListTeams(request: ListTeamsRequest): Promise<ListTeamsResponse>;
+  // GetTeam returns one team and its members.
+  GetTeam(request: GetTeamRequest): Promise<GetTeamResponse>;
+  // ListFeatures returns the feature catalog.
+  ListFeatures(request: ListFeaturesRequest): Promise<ListFeaturesResponse>;
+  // SetTeamFeature switches one feature of a team on or off.
+  SetTeamFeature(request: SetTeamFeatureRequest): Promise<SetTeamFeatureResponse>;
+  // SetTeamStatus suspends a team (read only) or makes it active again.
+  SetTeamStatus(request: SetTeamStatusRequest): Promise<SetTeamStatusResponse>;
+  // RenameTeam changes a team's slug and/or name; the old slug redirects.
+  RenameTeam(request: RenameTeamRequest): Promise<RenameTeamResponse>;
+  // ApproveTeam lets a team that waits for approval start provisioning.
+  ApproveTeam(request: ApproveTeamRequest): Promise<ApproveTeamResponse>;
+  // DeclineTeam rejects a team that waits for approval.
+  DeclineTeam(request: DeclineTeamRequest): Promise<DeclineTeamResponse>;
+  // EnterTeam issues a hand-off code that opens the team's workspace for the operator.
+  EnterTeam(request: EnterTeamRequest): Promise<EnterTeamResponse>;
+  // DeleteTeam hides the team at once; its data is wiped when purge_at passes;
+  // until then RestoreTeam brings it back.
+  DeleteTeam(request: DeleteTeamRequest): Promise<DeleteTeamResponse>;
+  // RestoreTeam brings back a deleted team whose data is not wiped yet.
+  RestoreTeam(request: RestoreTeamRequest): Promise<RestoreTeamResponse>;
+  // ListOperators lists the console operators and whether each has an authenticator app.
+  ListOperators(request: ListOperatorsRequest): Promise<ListOperatorsResponse>;
+  // ResetOperatorApp removes an operator's authenticator app and recovery codes (lost phone) and signs that
+  // operator out of the console; their next sign-in sets an app up again behind a mailed code. Every operator
+  // gets a letter. Needs the calling operator's own password.
+  ResetOperatorApp(request: ResetOperatorAppRequest): Promise<ResetOperatorAppResponse>;
+  // SetTeamStorageCap sets how much file storage a team may use — exactly one of three states:
+  // cap_bytes > 0 (this team's own cap), no_cap (no cap at all), or default_cap (back to the
+  // installation's default, TEAM_STORAGE_CAP_GB). An upload that would take the team over its cap
+  // is refused; nothing stored is touched.
+  SetTeamStorageCap(request: SetTeamStorageCapRequest): Promise<SetTeamStorageCapResponse>;
+  // SetTeamShop closes or reopens a team's shop (lane X18). A closed shop answers "shop closed" to
+  // every storefront call; the team cannot reopen it itself.
+  SetTeamShop(request: SetTeamShopRequest): Promise<SetTeamShopResponse>;
+}
+
+export function createPlatformServiceClient(
+  handler: RequestHandler
+): PlatformService {
+  return {
+    ListTeams(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/platform/teams`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.query) {
+        queryParams.push(`query=${encodeURIComponent(request.query.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "ListTeams",
+      }) as Promise<ListTeamsResponse>;
+    },
+    GetTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "GetTeam",
+      }) as Promise<GetTeamResponse>;
+    },
+    ListFeatures(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/platform/features`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "ListFeatures",
+      }) as Promise<ListFeaturesResponse>;
+    },
+    SetTeamFeature(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/features`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "SetTeamFeature",
+      }) as Promise<SetTeamFeatureResponse>;
+    },
+    SetTeamStatus(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/status`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "SetTeamStatus",
+      }) as Promise<SetTeamStatusResponse>;
+    },
+    RenameTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/rename`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "RenameTeam",
+      }) as Promise<RenameTeamResponse>;
+    },
+    ApproveTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/approve`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "ApproveTeam",
+      }) as Promise<ApproveTeamResponse>;
+    },
+    DeclineTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/decline`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "DeclineTeam",
+      }) as Promise<DeclineTeamResponse>;
+    },
+    EnterTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/enter`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "EnterTeam",
+      }) as Promise<EnterTeamResponse>;
+    },
+    DeleteTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/delete`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "DeleteTeam",
+      }) as Promise<DeleteTeamResponse>;
+    },
+    RestoreTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/restore`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "RestoreTeam",
+      }) as Promise<RestoreTeamResponse>;
+    },
+    ListOperators(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/platform/operators`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "ListOperators",
+      }) as Promise<ListOperatorsResponse>;
+    },
+    ResetOperatorApp(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/platform/operators/reset-app`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "ResetOperatorApp",
+      }) as Promise<ResetOperatorAppResponse>;
+    },
+    SetTeamStorageCap(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/storage-cap`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "SetTeamStorageCap",
+      }) as Promise<SetTeamStorageCapResponse>;
+    },
+    SetTeamShop(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/shop`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "SetTeamShop",
+      }) as Promise<SetTeamShopResponse>;
     },
   };
 }

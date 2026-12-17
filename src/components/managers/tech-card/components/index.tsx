@@ -8,6 +8,7 @@
                   в студию узлом — печатный порядок concept → aspects → notes сохранён. */
 }
 
+import { usePaperBrand } from 'lib/workspace/paper-brand-context';
 import { fusingBaseResolver } from 'lib/grade-map/fusing-base-store';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
@@ -70,12 +71,23 @@ import { ReleaseBlocker, ReleaseBlockersModal } from './release-blockers-modal';
 import { BomField } from './bom-field';
 import { ColorwayRecipes } from './colorway-recipe';
 import { LabDipTab } from './lab-dip-tab';
-import { ConstructionTab } from './construction-tab';
+import { AssemblyTableTab } from './assembly-table-tab';
 import { CostEstimateField } from './cost-estimate-field';
 import { CostingField } from './costing-field';
 import { DetailsEditor } from './details-editor';
 import { IssuesField } from './issues-field';
 import { AssemblyField } from './assembly-field';
+import {
+  GuardedPieceRenameContext,
+  verifyGuardedSavedPieceRenameAttachment,
+  writeGuardedSavedPieceRename,
+  type GuardedSavedPieceRename,
+} from './guarded-piece-rename';
+import {
+  GuardedPieceJoinContext,
+  writeGuardedSavedPieceJoin,
+  type SaveJoin,
+} from './guarded-piece-join';
 import { LabelsBlock, PackagingBlock } from './labels-blocks';
 import { StyleProjects } from './style-projects';
 import { TechCardTasksPanel } from './tech-card-tasks-panel';
@@ -90,6 +102,7 @@ import { SignoffsField } from './signoffs-field';
 import { useEditHistory } from 'components/managers/tech-card/annotation/history';
 import { gateTechCardPayload, isDesignOnlyMediaKind } from './design/payload-gate';
 import { useDesignBand } from './design/use-design-band';
+import { newCardAddBusyProps } from './new-card-add-state';
 import { CardDetails } from './design/card-details';
 import { ArtifactsTab, StudioTab } from './design/studio-tab';
 import {
@@ -192,119 +205,21 @@ import {
   stageLabel,
   type FormErrorRow,
 } from './stage-progress';
+import {
+  TECH_CARD_FOLDED_TABS,
+  TECH_CARD_TAB_GROUPS,
+  TECH_CARD_TABS,
+  type TechCardTabId,
+} from './tech-card-tabs';
 
 // U-2 / C-5: the fit select and its `FIT_OPTIONS` import left this file with the classification FKs
 // — they render in GENERAL INFORMATION on CONSTRUCTION now (construction-general-info.tsx, which
 // takes the same exported copy from `design/render/model.ts`).
 
-const TABS = [
-  { id: 'studio', label: 'studio' },
-  { id: 'artifacts', label: 'artifacts' },
-  // `sketch` И `moodboard` УДАЛЕНЫ ОТСЮДА ЦЕЛИКОМ, а не оставлены «на всякий случай».
-  //
-  // Обе свёрнуты в STUDIO (FOLDED_TABS), то есть `?tab=sketch` и `?tab=moodboard` резолвятся ДО
-  // сверки с этим списком и никогда не становятся activeTab. Пока их id стояли здесь, под ними
-  // жили две панели, которых не мог открыть ни рейл, ни ссылка, ни закладка, — мёртвый код с
-  // комментарием, утверждавшим обратное. Ссылки при этом не сломаны: свёртка их и обслуживает.
-  { id: 'patterns', label: 'patterns' },
-  { id: 'samples', label: 'samples' },
-  { id: 'bom', label: 'BOM' },
-  { id: 'colorways', label: 'colorways' },
-  { id: 'construction', label: 'assembly' },
-  { id: 'sizes', label: 'sizes' },
-  { id: 'labels', label: 'labels & pkg' },
-  { id: 'costing', label: 'costing' },
-  { id: 'production', label: 'production' },
-  { id: 'issues', label: 'issues' },
-  { id: 'signoff', label: 'sign-off' },
-  { id: 'history', label: 'history' },
-] as const;
-type TabId = (typeof TABS)[number]['id'];
-
-// Tabs grouped into lifecycle bands so the rail reads at a glance (R-2): DESIGN what it is,
-// DEVELOP how it's made, SPEC what ships. History stands alone.
-const TAB_GROUPS: { band: string; tabs: TabId[] }[] = [
-  // В DESIGN РОВНО ДВЕ ВКЛАДКИ, и это рейл самого прототипа (`40-organs.js`, константа `RAIL`:
-  // `{ band: 'design', tabs: [['studio', 1], ['artifacts', 1]] }`). STUDIO — где на стиль смотрят:
-  // доска настроения, референсы, эскизы, верстак. ARTIFACTS — во что эта работа заморожена. Вдвоём
-  // они заменили пару moodboard/sketch, которая делила ОДНУ поверхность на два входа рейла; порядок
-  // остался порядком работы: сначала смотрят, потом морозят.
-  { band: 'design', tabs: ['studio', 'artifacts'] },
-  // Patterns OPENS develop rather than closing design: nothing on it describes what the style is.
-  // The DXF sheets and the раскладки (the size range and chart moved to SIZES) are the first artefacts
-  // MADE from the sketch, and the sheets are filed by BOM material — «how it's made» throughout. It
-  // leads the band because everything under it is downstream of a pattern: a sample is cut from
-  // these sheets, and the marker on this tab is what the BOM's fabric consumption is measured from.
-  //
-  // Cut pieces live HERE too, directly under the DXF sheets. A piece is a property of the PATTERN,
-  // not of a colour — every colourway cuts the same pieces — and they are literally created from
-  // the sheets above them by «↔ детали кроя». They used to sit on colorways, so the dialog that
-  // makes them and the list they land in were on different tabs. What stays on colorways is the
-  // per-colourway fabric map: which article each piece is cut from IN THAT COLOUR.
-  //
-  // BOM sits directly under patterns, ahead of samples: the выкройки panel files its DXF sheets BY
-  // BOM material line and names every rollgoods line with no sheet as a hole, so the tab that
-  // DEFINES those lines belongs next to the tab that reads them — two entries apart it read as an
-  // unrelated stop. Samples follow both, which is also the order the work happens in: you cannot
-  // cut a sample before there is a pattern and a fabric to cut it from.
-  // SIZES opens develop, ahead of patterns (owner, 15.10): the size range and the measurement chart
-  // are worked out together with the pattern — every sheet, marker, norm and run is filed against
-  // that range, so it is set first. They used to head PATTERNS; the pattern panels still read the
-  // range from the same form, they just no longer host its editor.
-  {
-    band: 'develop',
-    tabs: ['sizes', 'patterns', 'bom', 'samples', 'colorways', 'construction'],
-  },
-  { band: 'spec', tabs: ['labels', 'costing', 'issues', 'signoff'] },
-  // Production is its own band: it is what happens AFTER the spec is settled, and folding it into
-  // `spec` would break the rail's lifecycle reading — the bands are the story of the card, in order.
-  { band: 'produce', tabs: ['production'] },
-  { band: '', tabs: ['history'] },
-];
-
-// Tabs that were folded into another one keep their deep links working: ?tab=dev became a costing
-// section, ?tab=pieces a section of patterns (it lived on colorways in between). A shared link or a
-// bookmark still lands on the right place, and the address bar is rewritten to match what is
-// rendered. Both targets exist on every card, auxiliary included — which is why no alias needs
-// re-resolving per card any more.
-//
-// TWO tabs fold into STUDIO, not one. `sketch` and `moodboard` were two independent entries here
-// and in the rail — they rendered the SAME component in two modes, but a link, a bookmark and a
-// toast could each name either one. Folding only `sketch` would leave every `?tab=moodboard` link
-// landing on the header with no explanation.
-const FOLDED_TABS: Record<string, TabId> = {
-  dev: 'costing',
-  // LAB DIP was its own tab for one beta round (17.10); it is back under the colourways matrix.
-  'lab-dip': 'colorways',
-  pieces: 'patterns',
-  // ОБЕ СТАРЫЕ ВКЛАДКИ СВЁРНУТЫ, и свёрнуты только теперь, когда за каждую отнятую способность
-  // отвечает названное место. Мудборд студия заменила сразу: её доска пишет `moodboardMedia` и
-  // указания на них. С техническим эскизом было три долга, и вот чем каждый закрыт.
-  //
-  // ЗАВЕСТИ ЭСКИЗ. Путь целиком: полка загрузок → слот верстака → лист на ARTIFACTS. Пока этой
-  // вкладки не было, довод «свернём потом» был верен, и он держал `sketch` на рейле честно.
-  //
-  // (Здесь стояло, что плиты верстака вкладывает в `technicalMedia` документа СЕРВЕР, в транзакции
-  // минта. Минта больше нет — версии листа снесены целиком, вместе с бэкендом, — и вкладывать
-  // плиты в документ этим путём некому. Долг закрыт не этой транзакцией, а тем, что у эскиза
-  // появилось НАЗВАННОЕ МЕСТО: верстак заводит плиту, лист её показывает. Оставить прежний текст
-  // значило бы отправить читателя за доводом в файл, которого нет.)
-  //
-  // СНЯТЬ ЭСКИЗ. Раньше умел только `removeMedia` свёрнутой вкладки; теперь плиту откалывает от
-  // документа ARTIFACTS, тем же правилом — выноски откалываются, их ТЕКСТ остаётся.
-  //
-  // НАРИСОВАТЬ УКАЗАНИЕ. Редактор не переписан и не потерян: он ТОТ ЖЕ САМЫЙ компонент, только
-  // открывается модалкой над ARTIFACTS — над плитами, которые перечисляет документ, — а не
-  // отдельной вкладкой. Не путать с векторным редактором из `proto-15-modal-vector.png`: тот
-  // рисует ШТРИХИ по самому чертежу, слоями, с растром-калькой снизу, и он действительно
-  // следующей волной; дверь `edit ▸` в верстаке ведёт именно к нему и остаётся инертной честно.
-  //
-  // Свернуть раньше, чем закрыт хоть один из трёх, значило бы выдать потерю за переезд.
-  moodboard: 'studio',
-  sketch: 'studio',
-  // `header` тоже свёрнут: его блоки стали шапкой студии, как в прототипе.
-  header: 'studio',
-};
+const TABS = TECH_CARD_TABS;
+type TabId = TechCardTabId;
+const TAB_GROUPS = TECH_CARD_TAB_GROUPS;
+const FOLDED_TABS = TECH_CARD_FOLDED_TABS;
 
 // Maps a form-error root key to the tab that owns it; unmapped keys are header fields.
 const ERROR_TAB: Record<string, TabId> = {
@@ -329,12 +244,12 @@ const ERROR_TAB: Record<string, TabId> = {
   pieces: 'patterns',
   pieceDxfAliases: 'patterns',
   details: 'studio',
-  construction: 'construction',
+  construction: 'assembly-order',
   // A CARD-level field (it deliberately does not live inside `construction` — see schema.ts), but it
   // RENDERS on the construction tab next to the free-text seam-allowance note it disambiguates.
   // Without this row it would fall through to the header default and the toast would name a field
   // that tab does not contain.
-  requiredSeamAllowanceMm: 'construction',
+  requiredSeamAllowanceMm: 'assembly-order',
   // C-5 (круг 19) → ⚠ ИСПРАВЛЕНО В КРУГЕ 20. Эти четыре строки указывали на `construction` и после
   // круга 20 стали ЛОЖЬЮ — ровно тем видом лжи, от которого предостерегает комментарий выше:
   // нарушение сервера приводило на вкладку, которая этого поля больше не показывает.
@@ -356,7 +271,7 @@ const ERROR_TAB: Record<string, TabId> = {
   categoryId: 'studio',
   baseModelId: 'studio',
   baseSampleSizeId: 'studio',
-  operations: 'construction',
+  operations: 'assembly-order',
   labels: 'labels',
   packaging: 'labels',
   careLabel: 'labels',
@@ -387,7 +302,7 @@ const RELEASE_BLOCKER_TAB: Record<string, TabId> = {
   bom_linked: 'bom',
   costing: 'costing',
   costing_computes: 'costing',
-  construction_graph: 'construction',
+  construction_graph: 'assembly-order',
   colorway_linked: 'colorways',
   lab_dip: 'colorways',
   signoffs: 'signoff',
@@ -483,6 +398,8 @@ function FormWithAutosave({
   gestures,
   undoHistory,
   historyCapture,
+  guardedPieceRename,
+  guardedPieceJoin,
   children,
 }: {
   form: UseFormReturn<TechCardFormData>;
@@ -491,6 +408,8 @@ function FormWithAutosave({
   gestures: GestureProps;
   undoHistory: UndoHistoryApi;
   historyCapture: UndoHistoryCaptureProps;
+  guardedPieceJoin: SaveJoin | null;
+  guardedPieceRename: React.ContextType<typeof GuardedPieceRenameContext>;
   children: React.ReactNode;
 }) {
   return (
@@ -535,7 +454,11 @@ function FormWithAutosave({
             }}
             onPointerUpCapture={historyCapture.onPointerUpCapture}
           >
-            {children}
+            <GuardedPieceRenameContext.Provider value={guardedPieceRename}>
+              <GuardedPieceJoinContext.Provider value={guardedPieceJoin}>
+                {children}
+              </GuardedPieceJoinContext.Provider>
+            </GuardedPieceRenameContext.Provider>
           </div>
         </UndoHistoryProvider>
       </AutosaveContext.Provider>
@@ -704,6 +627,8 @@ export function TechCardForm({
   // One server coalescing identity for the life of this mounted edit screen. Every ordinary card
   // PUT from this screen carries it, including retries after a partially-created card.
   const [saveSessionId] = useState(() => crypto.randomUUID());
+  // a new card starts with the team's card brand: `grbpwr` for teams OFF and the first team only
+  const { cardBrand } = usePaperBrand();
   const initialStage = techCardStageOptions.some((o) => o.value === stageParam)
     ? (stageParam as TechCardFormData['stage'])
     : undefined;
@@ -713,8 +638,8 @@ export function TechCardForm({
     defaultValues: techCard
       ? mapTechCardToForm(techCard)
       : initialStage
-        ? { ...techCardDefaultData, stage: initialStage }
-        : techCardDefaultData,
+        ? { ...techCardDefaultData, brand: cardBrand, stage: initialStage }
+        : { ...techCardDefaultData, brand: cardBrand },
     mode: 'onSubmit',
   });
 
@@ -1126,7 +1051,7 @@ export function TechCardForm({
     // (isTabVisible), and stating `false` for a section that cannot exist would be a claim about
     // work that is not outstanding.
     colorways: isAux ? undefined : (techCard?.colorways?.length ?? 0) > 0,
-    construction: len(operationsW) > 0,
+    'assembly-order': len(operationsW) > 0,
     labels: len(labelsW) > 0,
     // "filled" = actually signed off, not merely present — 7 REJECTED rows must not read as done (M10).
     signoff: signoffsApproved,
@@ -1271,7 +1196,7 @@ export function TechCardForm({
   // `tab=construction` в OperationsField и фолбэк `navTo('studio')` выше зациклились бы,
   // бесконечно переписывая адрес друг за другом — каждый прав в своём правиле, и уступить некому.
   useEffect(() => {
-    if (params.get('fs') === '1' && !isTabVisible('construction')) leaveFullscreen();
+    if (params.get('fs') === '1' && !isTabVisible('assembly-order')) leaveFullscreen();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params, isIdea, canReadCosting, isEditMode, isAux, boughtAux]);
 
@@ -1334,6 +1259,7 @@ export function TechCardForm({
   };
   // A write chain of this page is on the wire: its own reads settle `base`; a background read waits.
   const writing = useRef(0);
+  const guardedPatternWriteInFlight = useRef(false);
   // m1: a read this page needed after its own write did not come back — the next body write reads first.
   const needsRead = useRef(false);
   // The version this page's own staged rebuild (the fusing DXF) left when it actually wrote the card
@@ -1503,7 +1429,14 @@ export function TechCardForm({
     lockOverride.current = null;
     let fresh: common_TechCard | undefined;
     try {
-      fresh = (await adminService.GetTechCard({ id: numId, vatCountryCode: undefined })).techCard;
+      fresh = (
+        await adminService.GetTechCard({
+          id: numId,
+          vatCountryCode: undefined,
+          clothFormSizeId: undefined,
+          clothFormModelId: undefined,
+        })
+      ).techCard;
     } catch {
       return 'failed';
     }
@@ -1641,7 +1574,12 @@ export function TechCardForm({
     }
     let fresh: common_TechCard | undefined;
     try {
-      const res = await adminService.GetTechCard({ id: numId, vatCountryCode: undefined });
+      const res = await adminService.GetTechCard({
+        id: numId,
+        vatCountryCode: undefined,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
+      });
       fresh = res.techCard;
     } catch {
       // Not fatal — the save itself landed. Fall back to what was sent; useUpdateTechCard's own
@@ -1755,6 +1693,13 @@ export function TechCardForm({
     data: TechCardFormData,
     opts: { mode: SaveMode; autoStage?: boolean; keepPurpose?: string } = { mode: 'explicit' },
   ): Promise<WriteResult> {
+    if (guardedPatternWriteInFlight.current)
+      return {
+        bodySaved: false,
+        ok: false,
+        outcome: 'error',
+        message: 'Finish the saved piece rename before saving the card.',
+      };
     writing.current += 1;
     try {
       // mn-5: the decision is pending — nothing goes out but its answer («keep mine» closes it first).
@@ -1805,7 +1750,14 @@ export function TechCardForm({
     if (!numId) return 'same';
     let fresh: common_TechCard | undefined;
     try {
-      fresh = (await adminService.GetTechCard({ id: numId, vatCountryCode: undefined })).techCard;
+      fresh = (
+        await adminService.GetTechCard({
+          id: numId,
+          vatCountryCode: undefined,
+          clothFormSizeId: undefined,
+          clothFormModelId: undefined,
+        })
+      ).techCard;
     } catch {
       fresh = undefined;
     }
@@ -1830,7 +1782,14 @@ export function TechCardForm({
       return false;
     let fresh: common_TechCard | undefined;
     try {
-      fresh = (await adminService.GetTechCard({ id: numId, vatCountryCode: undefined })).techCard;
+      fresh = (
+        await adminService.GetTechCard({
+          id: numId,
+          vatCountryCode: undefined,
+          clothFormSizeId: undefined,
+          clothFormModelId: undefined,
+        })
+      ).techCard;
     } catch {
       return false;
     }
@@ -1972,11 +1931,15 @@ export function TechCardForm({
             cardId,
             (data.patterns ?? []).map((p) => p.url),
           );
+          const assemblyGuard = snapshot?.assemblyGuard;
+          if (assemblyGuard && assemblyGuard.expectedLockVersion !== expected)
+            throw new Error('The saved card changed. Reopen the pattern review before applying.');
           await updateTechCard.mutateAsync({
             id: cardId,
             techCard: techCardInsert,
             expectedLockVersion: expected,
             saveSessionId,
+            expectedServerAssemblyRevision: assemblyGuard?.expectedServerAssemblyRevision,
             ...(snapshot ? { snapshotReason: snapshot.reason } : {}),
           });
           consumeReuploadSnapshot(cardId, snapshot);
@@ -2147,7 +2110,12 @@ export function TechCardForm({
         // through the UPDATE pipeline for THAT card before the panels: fields edited while the
         // operator was sorting out the failure are part of the card too, and «add» used to skip
         // straight to the panels and drop them on the way to the list.
-        const current = await adminService.GetTechCard({ id: newId, vatCountryCode: undefined });
+        const current = await adminService.GetTechCard({
+          id: newId,
+          vatCountryCode: undefined,
+          clothFormSizeId: undefined,
+          clothFormModelId: undefined,
+        });
         const { payload } = gateTechCardPayload(
           mapFormToTechCardInsert(
             data,
@@ -2161,13 +2129,17 @@ export function TechCardForm({
           newId,
           (data.patterns ?? []).map((p) => p.url),
         );
+        // The version read a moment ago, including any panels written since create.
+        const expected = current.techCard?.lockVersion ?? 0;
+        const assemblyGuard = snapshot?.assemblyGuard;
+        if (assemblyGuard && assemblyGuard.expectedLockVersion !== expected)
+          throw new Error('The saved card changed. Reopen the pattern review before applying.');
         await updateTechCard.mutateAsync({
           id: newId,
           techCard: payload,
-          // The version read a moment ago. This card is seconds old and only this page knows it; a
-          // version remembered from the create would 409 against the panels written since.
-          expectedLockVersion: current.techCard?.lockVersion ?? 0,
+          expectedLockVersion: expected,
           saveSessionId,
+          expectedServerAssemblyRevision: assemblyGuard?.expectedServerAssemblyRevision,
           ...(snapshot ? { snapshotReason: snapshot.reason } : {}),
         });
         consumeReuploadSnapshot(newId, snapshot);
@@ -2943,7 +2915,14 @@ export function TechCardForm({
     for (let attempt = 0; !fresh; attempt++) {
       if (!pageMounted.current) return newId;
       try {
-        fresh = (await adminService.GetTechCard({ id: newId, vatCountryCode: undefined })).techCard;
+        fresh = (
+          await adminService.GetTechCard({
+            id: newId,
+            vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
+          })
+        ).techCard;
       } catch {
         fresh = undefined;
       }
@@ -3093,7 +3072,12 @@ export function TechCardForm({
   const keepMineAndOverwrite = async () => {
     if (!numId) return;
     try {
-      const res = await adminService.GetTechCard({ id: numId, vatCountryCode: undefined });
+      const res = await adminService.GetTechCard({
+        id: numId,
+        vatCountryCode: undefined,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
+      });
       lockOverride.current = res.techCard?.lockVersion ?? 0;
       // The operator's own choice (M-3): this page stands on their card from here, and the write below
       // claims its version. MJ-1: what the operator did NOT change takes their card first — «keep mine»
@@ -3334,6 +3318,115 @@ export function TechCardForm({
       restoreFlight.current = false;
       setRestoringSnapshotId(null);
     }
+  };
+
+  async function withCurrentPatternSave(
+    cardId: number | undefined,
+    lock: number | undefined,
+    perform: (
+      read: () => Promise<common_TechCard>,
+      checkWrite: () => void,
+    ) => Promise<common_TechCard>,
+  ) {
+    if (
+      !cardId ||
+      numId !== cardId ||
+      !canWrite(SECTION.techCards) ||
+      frozen ||
+      writing.current ||
+      conflictOpen.current ||
+      lockOverride.current != null ||
+      needsRead.current ||
+      claimVersion() !== lock ||
+      bodyWorkOf(form) ||
+      staging.peek().length
+    )
+      throw new Error(
+        'Save pending edits and reopen the current pattern before applying this change.',
+      );
+    const release = autosave.holdWrites();
+    guardedPatternWriteInFlight.current = true;
+    writing.current += 1;
+    try {
+      const fresh = await perform(
+        async () => {
+          const { techCard } = await adminService.GetTechCard({
+            id: cardId,
+            vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
+          });
+          if (!techCard) throw new Error('The saved card could not be read.');
+          return techCard;
+        },
+        () => {
+          if (
+            bodyWorkOf(form) ||
+            staging.peek().length ||
+            writing.current !== 1 ||
+            claimVersion() !== lock ||
+            conflictOpen.current ||
+            lockOverride.current != null
+          )
+            throw new Error('The card changed. Reopen the current pattern.');
+          needsRead.current = true;
+        },
+      );
+      ownBodyVersion.current = fresh.lockVersion ?? null;
+      reconcileRead(fresh);
+      ownBodyVersion.current = null;
+      needsRead.current = false;
+      queryClient.setQueryData(techCardKeys.detail(cardId), fresh);
+    } finally {
+      guardedPatternWriteInFlight.current = false;
+      writing.current -= 1;
+      release();
+      if (writing.current === 0) queueMicrotask(reconcileLatest);
+    }
+  }
+  async function saveGuardedPieceRename(intent: GuardedSavedPieceRename) {
+    await withCurrentPatternSave(
+      intent.row.techCardId,
+      intent.row.cardLockVersion,
+      (read, checkWrite) =>
+        writeGuardedSavedPieceRename(intent, {
+          read,
+          verifyAttachment: verifyGuardedSavedPieceRenameAttachment,
+          update: async (guardedPieceRename) => {
+            checkWrite();
+            try {
+              return (
+                await updateTechCard.mutateAsync({
+                  id: intent.row.techCardId,
+                  expectedLockVersion: intent.row.cardLockVersion,
+                  guardedPieceRename,
+                })
+              ).lockVersion;
+            } catch (error) {
+              throw new Error(techCardErrorMessage(error, 'The saved piece rename was refused.'));
+            }
+          },
+        }),
+    );
+  }
+  const saveGuardedPieceJoin: SaveJoin = async (command, requireCurrent) => {
+    const row = command.expectedRow;
+    await withCurrentPatternSave(row?.techCardId, row?.cardLockVersion, (read, checkWrite) =>
+      writeGuardedSavedPieceJoin(command, {
+        read,
+        update: async (guardedPieceJoin) => {
+          requireCurrent();
+          checkWrite();
+          return (
+            await updateTechCard.mutateAsync({
+              id: row!.techCardId!,
+              expectedLockVersion: row!.cardLockVersion!,
+              guardedPieceJoin,
+            })
+          ).lockVersion;
+        },
+      }),
+    );
   };
 
   // ═══ THE SEAM WRITE'S DOOR (C7) ═══════════════════════════════════════════════════════════════════
@@ -3653,6 +3746,12 @@ export function TechCardForm({
       gestures={autosave.gestureProps}
       undoHistory={undoHistory.api}
       historyCapture={undoHistory.captureProps}
+      guardedPieceJoin={
+        isEditMode && canWrite(SECTION.techCards) && !frozen ? saveGuardedPieceJoin : null
+      }
+      guardedPieceRename={
+        isEditMode && canWrite(SECTION.techCards) && !frozen ? saveGuardedPieceRename : null
+      }
     >
       {/* ONE AUTOSAVE FOR THE WHOLE PAGE. The studio's organs read it through `useTechCardAutosave()`
           (design/autosave-contract.ts): the construction draft asks for a save after its autoFill,
@@ -3765,8 +3864,7 @@ export function TechCardForm({
                 // `converting` as well as `saving`: the guided convert drives its re-save WITHOUT
                 // form.handleSubmit, so isSubmitting stays false for the whole archive→flip
                 // sequence and this button would otherwise stay live through it.
-                disabled={saving || converting}
-                loading={saving || converting}
+                {...newCardAddBusyProps(saving || converting)}
                 onClick={() => void save()}
               >
                 add
@@ -3799,7 +3897,7 @@ export function TechCardForm({
               if (canRelease) return void submitWithApproval(RELEASED);
               if (releaseBlockers.length > 0 || markedOperationCount === 0)
                 return setBlockersOpen(true);
-              navTo('construction', {
+              navTo('assembly-order', {
                 opi: String(firstMarkedOperation((operationsW ?? []) as CardOperation[])),
               });
             }}
@@ -4063,7 +4161,7 @@ export function TechCardForm({
                         key={tab.id}
                         type='button'
                         onClick={() => {
-                          if (tab.id === 'construction' && markedOperationCount > 0) {
+                          if (tab.id === 'assembly-order' && markedOperationCount > 0) {
                             const first = firstMarkedOperation(
                               (operationsW ?? []) as CardOperation[],
                             );
@@ -4093,7 +4191,7 @@ export function TechCardForm({
                         </span>
                         {isNext && <span className='sr-only'>(next step)</span>}
                         <span className='min-w-0 flex-1 truncate'>{tab.label}</span>
-                        {tab.id === 'construction' && markedOperationCount > 0 && (
+                        {tab.id === 'assembly-order' && markedOperationCount > 0 && (
                           <span className='shrink-0 font-bold text-error'>
                             ! {markedOperationCount}
                           </span>
@@ -4409,9 +4507,8 @@ export function TechCardForm({
                 ))}
             </SectionStack>
 
-            {/* CONSTRUCTION — how it's made: the assembly map and the operations. The cut list used
-                to close this tab; it moved to PATTERNS, next to the cut pieces it is derived from. */}
-            <SectionStack hidden={activeTab !== 'construction'}>
+            {/* ASSEMBLY TABLE — the only production mount of the CAD/Assembly Order owner. */}
+            <SectionStack hidden={activeTab !== 'assembly-table' && activeTab !== 'assembly-order'}>
               {/* No PiecesTab branch here any more. It used to be mounted for an AUXILIARY card,
                   whose colourways tab (the pieces' old home) does not exist — two conditional mounts
                   of one field array, which is exactly the shape that made a piece created from the
@@ -4421,9 +4518,16 @@ export function TechCardForm({
                   спрятаны, а разбор выкроек на вкладке заказывается автоматически. Без флага
                   каждое открытие любой тех-карты качало бы её DXF — включая правку одного поля в
                   шапке. */}
-              <ConstructionTab
+              <AssemblyTableTab
                 techCard={techCard}
-                active={activeTab === 'construction'}
+                active={activeTab === 'assembly-table' || activeTab === 'assembly-order'}
+                view={
+                  activeTab === 'assembly-table'
+                    ? 'workbench'
+                    : activeTab === 'assembly-order'
+                      ? 'assembly-order'
+                      : 'hidden'
+                }
                 // Прокладка до хрома фулскрина: его кнопка save обязана быть той же самой, что в
                 // шапке карточки, — второй путь сохранения разошёлся бы с первым. У карточки, которая
                 // сохраняет себя сама, кнопки нет и там (O-60, D-59): без прокладки хром её не рисует.

@@ -238,26 +238,13 @@
   "src/components/managers/files/components/file-access-section.tsx": {
     "design/no-arbitrary-px": 2,
     "design/no-local-primitive": 1,
-    "design/no-raw-control": 2
+    "design/no-raw-control": 1
   },
   "src/components/managers/files/components/file-card-modal.tsx": {
     "design/no-arbitrary-px": 3
   },
-  "src/components/managers/files/components/file-comments.tsx": {
-    "design/no-arbitrary-px": 3
-  },
-  "src/components/managers/files/components/file-owners-section.tsx": {
-    "design/no-arbitrary-px": 1,
-    "design/no-local-primitive": 1,
-    "design/no-raw-control": 1
-  },
   "src/components/managers/files/components/file-reader.tsx": {
     "design/no-arbitrary-px": 1
-  },
-  "src/components/managers/files/components/file-tasks-section.tsx": {
-    "design/no-arbitrary-px": 1,
-    "design/no-local-primitive": 1,
-    "design/no-raw-control": 1
   },
   "src/components/managers/files/components/file-tile.tsx": {
     "design/no-arbitrary-px": 1,
@@ -317,9 +304,6 @@
   },
   "src/components/managers/files/projects/projects-index.tsx": {
     "design/no-arbitrary-px": 1
-  },
-  "src/components/managers/files/topics/topics-page.tsx": {
-    "design/no-arbitrary-px": 4
   },
   "src/components/managers/fitting/components/tech-card-field.tsx": {
     "design/no-raw-control": 1
@@ -389,8 +373,257 @@
   "src/components/managers/hero/components/tag-picker.tsx": {
     "design/no-raw-control": 3
   },
-  "src/components/managers/materials/components/catalog-tab.tsx": {
+  "src/components/managers/lekalo/artwork-panel.tsx": {
+    "design/no-local-primitive": 1
+  },
+  "src/components/managers/lekalo/assembly-inspection-panel.tsx": {
+    "design/no-hex-color": 2,
+    "design/no-local-primitive": 1,
+    "design/no-raw-control": 3
+  },
+  "src/components/managers/lekalo/body-measurement-chart.tsx": {
+    "design/no-hand-empty-cell": 1
+  },
+  "src/components/managers/lekalo/button-finishing-panel.tsx": {
+    "design/no-arbitrary-px": 1
+  },
+  "src/components/managers/lekalo/button-row-panel.tsx": {
+    "design/no-local-primitive": 1
+  },
+  "src/components/managers/lekalo/callout-table.tsx": {
+    "design/no-non-token-class": 1,
+    "design/no-raw-control": 5
+  },
+  "src/components/managers/lekalo/canvas-bottom-panel.tsx": {
+    "design/no-arbitrary-px": 1,
+    "design/no-local-primitive": 1
+  },
+  "src/components/managers/lekalo/canvas-display.tsx": {
+    "design/no-hex-color": 2
+  },
+  "src/components/managers/lekalo/canvas-seam-review.tsx": {
+    "design/no-arbitrary-px": 1,
+    "design/no-hex-color": 2,
+    "design/no-local-primitive": 1,
+    "design/no-radius-shadow": 2
+  },
+  "src/components/managers/lekalo/canvas-sewing.tsx": {
+    "design/no-hex-color": 2
+  },
+  "src/components/managers/lekalo/canvas-shapes.tsx": {
+    "design/no-arbitrary-px": 1,
+    "design/no-raw-control": 1
+  },
+  "src/components/managers/lekalo/catalog-picker.tsx": {
+    "design/no-hex-color": 15,
+    "design/no-non-token-class": 1,
+    "design/no-raw-control": 1
+  },
+  "src/components/managers/lekalo/chest-adjustment-panel.tsx": {
+    "design/no-hand-empty-cell": 1,
+    "design/no-local-primitive": 1,
+    "design/no-raw-control": 2
+  },
+  "src/components/managers/lekalo/cloth-fold-tool.tsx": {
+    "design/no-hex-color": 4,
     "design/no-raw-control": 6
+  },
+  "src/components/managers/lekalo/collar-unit-panel.tsx": {
+    "design/no-local-primitive": 1,
+    "design/no-radius-shadow": 1,
+    "design/no-raw-control": 1
+  },
+  "src/components/managers/lekalo/corner-fold-review.tsx": {
+    "design/no-hand-empty-cell": 2,
+    "design/no-raw-control": 1
+  },
+  "src/components/managers/lekalo/curve-truing-panel.tsx": {
+    "design/no-arbitrary-px": 1,
+    "design/no-hex-color": 4,
+    "design/no-local-primitive": 1,
+    "design/no-raw-control": 3
+  },
+  "src/components/managers/lekalo/cut-tool.tsx": {
+    "design/no-hex-color": 6
+  },
+  "src/components/managers/lekalo/dart-tool.tsx": {
+    "design/no-raw-control": 1
+  },
+  "src/components/managers/lekalo/draft-point-tool.tsx": {
+    "design/no-arbitrary-px": 3
+  },
+  "src/components/managers/lekalo/draw-outline.tsx": {
+    "design/no-arbitrary-px": 1
+  },
+  "src/components/managers/lekalo/edge-finish-library.tsx": {
+    "design/no-arbitrary-px": 3
+  },
+  "src/components/managers/lekalo/export-menu.tsx": {
+    "design/no-non-token-class": 1,
+    "design/no-raw-control": 2
+  },
+  "src/components/managers/lekalo/facing-tool.tsx": {
+    "design/no-raw-control": 2
+  },
+  "src/components/managers/lekalo/finish-option-grid.tsx": {
+    "design/no-raw-control": 1
+  },
+  "src/components/managers/lekalo/finish-tool-picker.tsx": {
+    "design/no-arbitrary-px": 1,
+    "design/no-raw-control": 2
+  },
+  "src/components/managers/lekalo/finishing-review.tsx": {
+    "design/no-arbitrary-px": 2,
+    "design/no-hex-color": 8,
+    "design/no-raw-control": 2,
+    "design/no-style-design": 1
+  },
+  "src/components/managers/lekalo/fit-map-panel.tsx": {
+    "design/no-local-primitive": 1,
+    "design/no-raw-control": 1
+  },
+  "src/components/managers/lekalo/fullness-tool.tsx": {
+    "design/no-raw-control": 1
+  },
+  "src/components/managers/lekalo/garment-label-panel.tsx": {
+    "design/no-hex-color": 4
+  },
+  "src/components/managers/lekalo/grade-length-panel.tsx": {
+    "design/no-local-primitive": 1,
+    "design/no-raw-control": 3
+  },
+  "src/components/managers/lekalo/internal-drawing.tsx": {
+    "design/no-hex-color": 1
+  },
+  "src/components/managers/lekalo/layer-guide-editor.tsx": {
+    "design/no-raw-control": 2
+  },
+  "src/components/managers/lekalo/local-back-width-tool.tsx": {
+    "design/no-non-token-class": 1
+  },
+  "src/components/managers/lekalo/measure-tool.tsx": {
+    "design/no-hex-color": 2,
+    "design/no-radius-shadow": 1,
+    "design/no-raw-control": 4
+  },
+  "src/components/managers/lekalo/notch-mark-tool.tsx": {
+    "design/no-arbitrary-px": 1,
+    "design/no-non-token-class": 1,
+    "design/no-raw-control": 2
+  },
+  "src/components/managers/lekalo/piece-editor.tsx": {
+    "design/no-arbitrary-px": 1,
+    "design/no-raw-control": 1
+  },
+  "src/components/managers/lekalo/point-binding-tool.tsx": {
+    "design/no-hex-color": 6,
+    "design/no-raw-control": 6
+  },
+  "src/components/managers/lekalo/pom-annotations.tsx": {
+    "design/no-arbitrary-px": 3,
+    "design/no-non-token-class": 8,
+    "design/no-radius-shadow": 5,
+    "design/no-raw-control": 3
+  },
+  "src/components/managers/lekalo/pom-table.tsx": {
+    "design/no-hand-back-link": 1,
+    "design/no-non-token-class": 1,
+    "design/no-radius-shadow": 2,
+    "design/no-raw-control": 10
+  },
+  "src/components/managers/lekalo/precision-pattern-tool.tsx": {
+    "design/no-hex-color": 11,
+    "design/no-raw-control": 4
+  },
+  "src/components/managers/lekalo/reinforcement-panel.tsx": {
+    "design/no-hex-color": 1
+  },
+  "src/components/managers/lekalo/seam-allowance-panel.tsx": {
+    "design/no-local-primitive": 1,
+    "design/no-raw-control": 2
+  },
+  "src/components/managers/lekalo/seam-finish-panel.tsx": {
+    "design/no-arbitrary-px": 2
+  },
+  "src/components/managers/lekalo/seam-length-check-panel.tsx": {
+    "design/no-local-primitive": 1,
+    "design/no-raw-control": 2
+  },
+  "src/components/managers/lekalo/seam-walk-preview.tsx": {
+    "design/no-local-primitive": 1,
+    "design/no-raw-control": 2
+  },
+  "src/components/managers/lekalo/shoulder-balance-tool.tsx": {
+    "design/no-non-token-class": 1,
+    "design/no-raw-control": 3
+  },
+  "src/components/managers/lekalo/size-range-compare.tsx": {
+    "design/no-non-token-class": 1
+  },
+  "src/components/managers/lekalo/size-range-panel.tsx": {
+    "design/no-local-primitive": 1,
+    "design/no-raw-control": 4
+  },
+  "src/components/managers/lekalo/sleeve-cap-panel.tsx": {
+    "design/no-hand-empty-cell": 3,
+    "design/no-local-primitive": 1,
+    "design/no-raw-control": 2
+  },
+  "src/components/managers/lekalo/stage-settings.tsx": {
+    "design/no-hex-color": 15
+  },
+  "src/components/managers/lekalo/symmetry-panel.tsx": {
+    "design/no-local-primitive": 1,
+    "design/no-raw-control": 1
+  },
+  "src/components/managers/lekalo/tech-flats-sheet.tsx": {
+    "design/no-hex-color": 3
+  },
+  "src/components/managers/lekalo/tech-pack-delete-button.tsx": {
+    "design/no-local-primitive": 1
+  },
+  "src/components/managers/lekalo/tech-pack-sheet.tsx": {
+    "design/no-hand-empty-cell": 2
+  },
+  "src/components/managers/lekalo/text-artwork.tsx": {
+    "design/no-hex-color": 1
+  },
+  "src/components/managers/lekalo/vendor/components/managers/tech-card/components/design/seam-icons.tsx": {
+    "design/no-hex-color": 15
+  },
+  "src/components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-feature-marks-v1.tsx": {
+    "design/no-hex-color": 1
+  },
+  "src/components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport.tsx": {
+    "design/no-hex-color": 8
+  },
+  "src/components/managers/lekalo/vendor/ui/components/confirmation-modal.tsx": {
+    "design/no-arbitrary-px": 2,
+    "design/no-deep-ui-import": 4,
+    "design/no-radius-shadow": 2
+  },
+  "src/components/managers/lekalo/vendor/ui/components/popover.tsx": {
+    "design/no-arbitrary-px": 3,
+    "design/no-deep-ui-import": 3,
+    "design/no-radius-shadow": 1
+  },
+  "src/components/managers/lekalo/waistband-fields.tsx": {
+    "design/no-hand-empty-cell": 1,
+    "design/no-radius-shadow": 1,
+    "design/no-raw-control": 1
+  },
+  "src/components/managers/lekalo/walk-pattern-tool.tsx": {
+    "design/no-hex-color": 1
+  },
+  "src/components/managers/lekalo/workbench.tsx": {
+    "design/no-arbitrary-px": 1,
+    "design/no-hex-color": 15,
+    "design/no-radius-shadow": 1,
+    "design/no-raw-control": 3
+  },
+  "src/components/managers/lekalo/zipper-panel.tsx": {
+    "design/no-arbitrary-px": 5,
+    "design/no-hex-color": 1
   },
   "src/components/managers/materials/components/composition-wizard.tsx": {
     "design/no-arbitrary-px": 1,
@@ -398,7 +631,7 @@
   },
   "src/components/managers/materials/components/material-modal.tsx": {
     "design/no-arbitrary-px": 3,
-    "design/no-raw-control": 33
+    "design/no-raw-control": 30
   },
   "src/components/managers/materials/components/material-picker.tsx": {
     "design/no-arbitrary-px": 6,
@@ -413,24 +646,11 @@
     "design/no-arbitrary-px": 1,
     "design/no-raw-control": 24
   },
-  "src/components/managers/materials/components/movements-tab.tsx": {
-    "design/no-raw-control": 3
-  },
-  "src/components/managers/materials/components/packaging-bom-tab.tsx": {
-    "design/no-raw-control": 4
-  },
   "src/components/managers/materials/components/stock-tab.tsx": {
-    "design/no-raw-control": 5
+    "design/no-raw-control": 2
   },
   "src/components/managers/materials/index.tsx": {
     "design/no-raw-control": 1
-  },
-  "src/components/managers/media/components/dragdrop-area.tsx": {
-    "design/no-arbitrary-px": 1,
-    "design/no-raw-control": 2
-  },
-  "src/components/managers/media/components/expander.tsx": {
-    "design/no-raw-control": 2
   },
   "src/components/managers/media/components/media-gallery-selector.tsx": {
     "design/no-raw-control": 1
@@ -438,20 +658,8 @@
   "src/components/managers/media/components/media-intake-dialog.tsx": {
     "design/no-arbitrary-px": 1
   },
-  "src/components/managers/media/components/media-item.tsx": {
-    "design/no-raw-control": 4
-  },
-  "src/components/managers/media/components/media-list.tsx": {
-    "design/no-arbitrary-px": 1
-  },
   "src/components/managers/media/components/media-slot.tsx": {
     "design/no-raw-control": 2
-  },
-  "src/components/managers/media/components/pending-media-plate.tsx": {
-    "design/no-arbitrary-px": 2
-  },
-  "src/components/managers/media/index.tsx": {
-    "design/no-arbitrary-px": 1
   },
   "src/components/managers/membership/audit/page.tsx": {
     "design/no-raw-control": 1
@@ -759,9 +967,6 @@
   "src/components/managers/tasks/components/related-tasks.tsx": {
     "design/no-arbitrary-px": 1
   },
-  "src/components/managers/tasks/components/task-media-viewer.tsx": {
-    "design/no-local-primitive": 1
-  },
   "src/components/managers/tasks/components/task-text.tsx": {
     "design/no-local-primitive": 1
   },
@@ -796,26 +1001,12 @@
     "design/no-raw-control": 1,
     "design/no-style-design": 3
   },
-  "src/components/managers/tech-card/annotation/zoom-dialog.tsx": {
-    "design/no-non-token-class": 2
-  },
   "src/components/managers/tech-card/assembly-print/page.tsx": {
     "design/no-arbitrary-px": 1,
     "design/no-hex-color": 2
   },
   "src/components/managers/tech-card/assembly-print/paper-svg.tsx": {
     "design/no-hex-color": 15,
-    "design/no-style-design": 1
-  },
-  "src/components/managers/tech-card/care-labels/holes-panel.tsx": {
-    "design/no-local-primitive": 1
-  },
-  "src/components/managers/tech-card/care-labels/page.tsx": {
-    "design/no-arbitrary-px": 1,
-    "design/no-raw-control": 1
-  },
-  "src/components/managers/tech-card/care-labels/qr-settings.tsx": {
-    "design/no-hex-color": 2,
     "design/no-style-design": 1
   },
   "src/components/managers/tech-card/components/assembly-canvas.tsx": {
@@ -828,11 +1019,10 @@
     "design/no-raw-control": 1
   },
   "src/components/managers/tech-card/components/assembly-doll/doll-column.tsx": {
-    "design/no-arbitrary-px": 1,
     "design/no-raw-control": 1
   },
   "src/components/managers/tech-card/components/assembly-doll/doll-overlay.tsx": {
-    "design/no-arbitrary-px": 2
+    "design/no-arbitrary-px": 1
   },
   "src/components/managers/tech-card/components/assembly-field.tsx": {
     "design/no-arbitrary-px": 1,
@@ -843,16 +1033,9 @@
     "design/no-local-primitive": 1,
     "design/no-raw-control": 3
   },
-  "src/components/managers/tech-card/components/assembly-map/pair-shape.tsx": {
-    "design/no-hex-color": 7,
-    "design/no-style-design": 2
-  },
   "src/components/managers/tech-card/components/assembly-map/piece-map-shape.tsx": {
     "design/no-hex-color": 9,
     "design/no-style-design": 1
-  },
-  "src/components/managers/tech-card/components/assembly-map/sewn-strip.tsx": {
-    "design/no-arbitrary-px": 3
   },
   "src/components/managers/tech-card/components/assembly-schematic.tsx": {
     "design/no-local-primitive": 1
@@ -896,10 +1079,8 @@
     "design/no-raw-control": 5
   },
   "src/components/managers/tech-card/components/composition-label/composition-label-block.tsx": {
-    "design/no-arbitrary-px": 7,
-    "design/no-hex-color": 2,
-    "design/no-local-primitive": 1,
-    "design/no-raw-control": 1
+    "design/no-arbitrary-px": 1,
+    "design/no-local-primitive": 1
   },
   "src/components/managers/tech-card/components/composition-label/doors.tsx": {
     "design/no-arbitrary-px": 1,
@@ -929,9 +1110,6 @@
   "src/components/managers/tech-card/components/construction-general-info.tsx": {
     "design/no-arbitrary-px": 1,
     "design/no-raw-control": 1
-  },
-  "src/components/managers/tech-card/components/construction-tab.tsx": {
-    "design/no-arbitrary-px": 1
   },
   "src/components/managers/tech-card/components/cost-estimate-field.tsx": {
     "design/no-arbitrary-px": 2
@@ -1078,7 +1256,6 @@
     "design/no-raw-control": 1
   },
   "src/components/managers/tech-card/components/design/pattern/fabrics-hardware.tsx": {
-    "design/no-arbitrary-px": 1,
     "design/no-hex-color": 2,
     "design/no-local-primitive": 1,
     "design/no-raw-control": 5
@@ -1152,7 +1329,7 @@
     "design/no-raw-control": 3
   },
   "src/components/managers/tech-card/components/design/render/model-picker.tsx": {
-    "design/no-arbitrary-px": 4
+    "design/no-arbitrary-px": 3
   },
   "src/components/managers/tech-card/components/design/render/outputs.tsx": {
     "design/no-local-primitive": 1
@@ -1197,7 +1374,6 @@
     "design/no-arbitrary-px": 1
   },
   "src/components/managers/tech-card/components/equipment-park.tsx": {
-    "design/no-arbitrary-px": 1,
     "design/no-local-primitive": 1
   },
   "src/components/managers/tech-card/components/header-meta-fields.tsx": {
@@ -1208,17 +1384,8 @@
     "design/no-arbitrary-px": 1,
     "design/no-raw-control": 2
   },
-  "src/components/managers/tech-card/components/kind-picker.tsx": {
-    "design/no-arbitrary-px": 3,
-    "design/no-raw-control": 1
-  },
   "src/components/managers/tech-card/components/lab-dip-tab.tsx": {
     "design/no-arbitrary-px": 3,
-    "design/no-raw-control": 3
-  },
-  "src/components/managers/tech-card/components/label-card.tsx": {
-    "design/no-arbitrary-px": 4,
-    "design/no-local-primitive": 1,
     "design/no-raw-control": 3
   },
   "src/components/managers/tech-card/components/labels-blocks.tsx": {
@@ -1228,7 +1395,7 @@
     "design/no-hex-color": 2
   },
   "src/components/managers/tech-card/components/nesting/dxf-geometry.tsx": {
-    "design/no-hex-color": 7
+    "design/no-hex-color": 5
   },
   "src/components/managers/tech-card/components/nesting/dxf-measure-conditions.tsx": {
     "design/no-raw-control": 1
@@ -1255,8 +1422,8 @@
     "design/no-raw-control": 4
   },
   "src/components/managers/tech-card/components/nesting/piece-match-modal.tsx": {
-    "design/no-arbitrary-px": 3,
-    "design/no-raw-control": 6
+    "design/no-arbitrary-px": 2,
+    "design/no-raw-control": 4
   },
   "src/components/managers/tech-card/components/nesting/piece-sheet.tsx": {
     "design/no-arbitrary-px": 1,
@@ -1268,13 +1435,10 @@
     "design/no-hex-color": 8,
     "design/no-style-design": 2
   },
-  "src/components/managers/tech-card/components/operation-media-strip.tsx": {
-    "design/no-raw-control": 1
-  },
   "src/components/managers/tech-card/components/operations-field.tsx": {
-    "design/no-arbitrary-px": 2,
+    "design/no-arbitrary-px": 1,
     "design/no-local-primitive": 4,
-    "design/no-raw-control": 5
+    "design/no-raw-control": 4
   },
   "src/components/managers/tech-card/components/operations-ratify-panel.tsx": {
     "design/no-arbitrary-px": 1,
@@ -1288,9 +1452,6 @@
   "src/components/managers/tech-card/components/pantone-picker.tsx": {
     "design/no-arbitrary-px": 5,
     "design/no-raw-control": 6
-  },
-  "src/components/managers/tech-card/components/pattern-export/export-menu.tsx": {
-    "design/no-arbitrary-px": 1
   },
   "src/components/managers/tech-card/components/pattern-import/autopilot/view.tsx": {
     "design/no-arbitrary-px": 2,
@@ -1342,7 +1503,7 @@
     "design/no-raw-control": 1
   },
   "src/components/managers/tech-card/components/pattern-import/steps/pieces-guide.tsx": {
-    "design/no-hex-color": 4,
+    "design/no-hex-color": 3,
     "design/no-raw-control": 1
   },
   "src/components/managers/tech-card/components/pattern-import/steps/pieces.tsx": {
@@ -1371,7 +1532,7 @@
   },
   "src/components/managers/tech-card/components/patterns-field.tsx": {
     "design/no-arbitrary-px": 7,
-    "design/no-raw-control": 3
+    "design/no-raw-control": 2
   },
   "src/components/managers/tech-card/components/piece-picker.tsx": {
     "design/no-arbitrary-px": 4,
@@ -1417,7 +1578,7 @@
   "src/components/managers/tech-card/components/sample-screen.tsx": {
     "design/no-arbitrary-px": 11,
     "design/no-local-primitive": 3,
-    "design/no-raw-control": 14
+    "design/no-raw-control": 11
   },
   "src/components/managers/tech-card/components/samples-tab.tsx": {
     "design/no-arbitrary-px": 1,
@@ -1428,12 +1589,11 @@
     "design/no-raw-control": 2
   },
   "src/components/managers/tech-card/components/save-status-chip.tsx": {
-    "design/no-arbitrary-px": 1,
     "design/no-local-primitive": 1,
     "design/no-raw-control": 2
   },
   "src/components/managers/tech-card/components/sequence-rail.tsx": {
-    "design/no-raw-control": 2
+    "design/no-raw-control": 1
   },
   "src/components/managers/tech-card/components/signoffs-field.tsx": {
     "design/no-local-primitive": 1,
@@ -1504,19 +1664,13 @@
     "design/no-arbitrary-px": 1
   },
   "src/components/shared/media-viewer/media-viewer-zoom.tsx": {
-    "design/no-arbitrary-px": 1,
-    "design/no-hex-color": 8,
-    "design/no-local-primitive": 2,
-    "design/no-non-token-class": 5,
-    "design/no-radius-shadow": 2,
-    "design/no-raw-control": 6,
-    "design/no-style-design": 1
+    "design/no-hex-color": 7,
+    "design/no-raw-control": 1
   },
   "src/components/shared/media-viewer/media-viewer.tsx": {
-    "design/no-arbitrary-px": 1,
     "design/no-local-primitive": 2,
-    "design/no-non-token-class": 3,
-    "design/no-raw-control": 3
+    "design/no-non-token-class": 2,
+    "design/no-raw-control": 2
   },
   "src/components/shared/translation/language-buttons.tsx": {
     "design/no-raw-control": 1

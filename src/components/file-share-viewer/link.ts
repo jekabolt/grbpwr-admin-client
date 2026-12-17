@@ -94,3 +94,19 @@ export function publicFilePageUrl(backendUrl?: string, origin: string = fileShar
   const token = shareTokenOf(backendUrl);
   return base && token ? `${base}/f/${token}` : '';
 }
+
+/** Токен папки из адреса маршрута `/api/fd/{token}`. Пусто, если это не ссылка на папку. */
+export function folderShareTokenOf(backendUrl?: string): string {
+  const m = /\/api\/fd\/([^/?#]+)/.exec((backendUrl ?? '').trim());
+  return m ? m[1] : '';
+}
+
+/** Адрес страницы папки `/fd/{token}` — те же правила домена, что у файла. */
+export function publicFolderPageUrl(
+  backendUrl?: string,
+  origin: string = fileShareOrigin(),
+): string {
+  const base = origin.trim().replace(/\/$/, '');
+  const token = folderShareTokenOf(backendUrl);
+  return base && token ? `${base}/fd/${token}` : '';
+}

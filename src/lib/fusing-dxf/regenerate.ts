@@ -1,4 +1,5 @@
 import { adminService } from 'api/api';
+import { GENERATED_FUSING_NAME_PREFIX, isGenerated } from './generated-pattern';
 import { OPERATION_FIELDS_AWARE } from 'lib/tech-card-operation-aware';
 import type {
   common_Size,
@@ -72,7 +73,7 @@ import type {
 import { attachGradeMaps } from './grade-map-source';
 import { fuseSpecFromPiece } from './types';
 
-export const GENERATED_FUSING_NAME_PREFIX = 'Fusing · generated · ';
+export { GENERATED_FUSING_NAME_PREFIX, isGenerated } from './generated-pattern';
 
 export type RegenerateFusingSheetsResult = {
   generated: number;
@@ -118,9 +119,6 @@ function interliningLines(items: readonly common_TechCardBomItem[]): FusingBomLi
     ];
   });
 }
-
-export const isGenerated = (pattern: common_TechCardSizePattern) =>
-  (pattern.name ?? '').startsWith(GENERATED_FUSING_NAME_PREFIX);
 
 function isMainPattern(
   pattern: common_TechCardSizePattern,
@@ -485,7 +483,12 @@ export async function regenerateFusingSheets(
 ): Promise<RegenerateFusingSheetsResult> {
   if (!Number.isInteger(techCardId) || techCardId <= 0)
     throw new Error('techCardId must be positive');
-  const response = await adminService.GetTechCard({ id: techCardId, vatCountryCode: undefined });
+  const response = await adminService.GetTechCard({
+    id: techCardId,
+    vatCountryCode: undefined,
+    clothFormSizeId: undefined,
+    clothFormModelId: undefined,
+  });
   const stored = response.techCard;
   const card = stored?.techCard;
   if (!stored || !card) throw new Error(`tech card ${techCardId} was not found`);
@@ -537,7 +540,7 @@ export async function regenerateFusingSheets(
       );
       warnings.push(...merged.notes);
       files = [
-        new File([merged.bytes], merged.name, {
+        new File([new Uint8Array(merged.bytes)], merged.name, {
           type: 'image/vnd.dxf',
         }),
       ];
@@ -694,6 +697,8 @@ export async function regenerateFusingSheets(
       filename: uploadedFile.filename ?? filename,
       sizeBytes: Number(uploadedFile.sizeBytes ?? bytes.byteLength) || bytes.byteLength,
       version: 0,
+      // Server advances the saved-row ABA clock after the card write.
+      savedRowRevision: 0,
       uploadedAt: undefined,
       name: clampUtf8Bytes(
         `${GENERATED_FUSING_NAME_PREFIX}${
@@ -761,6 +766,9 @@ export async function regenerateFusingSheets(
         },
         expectedLockVersion,
         snapshotReason: 'Regenerate generated fusing DXF sheets',
+        guardedPieceRename: undefined,
+        guardedPieceJoin: undefined,
+        guardedAssemblyPatternUpdate: undefined,
         saveSessionId,
       });
     wroteOver = await writeOverOnlyVersionMoved(
@@ -768,7 +776,14 @@ export async function regenerateFusingSheets(
       put,
       opts.onlyVersionMoved,
       async () =>
-        (await adminService.GetTechCard({ id: techCardId, vatCountryCode: undefined })).techCard,
+        (
+          await adminService.GetTechCard({
+            id: techCardId,
+            vatCountryCode: undefined,
+            clothFormSizeId: undefined,
+            clothFormModelId: undefined,
+          })
+        ).techCard,
     );
   }
   return {

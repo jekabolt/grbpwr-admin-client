@@ -20,7 +20,14 @@ import { ListTasksFilter, Task, TaskStatus } from '../api/types';
 import { useMoveTask } from '../hooks/useTasks';
 import { STATUS_LABEL, STATUSES } from '../utils/meta';
 import { BoardColumn, HeldCard } from './board-column';
-import { cursorThenNearest, dropPosition, DropSlot, keyboardStep, slotBefore } from './board-drag';
+import {
+  COLUMN_END,
+  cursorThenNearest,
+  dropPosition,
+  DropSlot,
+  keyboardStep,
+  slotBefore,
+} from './board-drag';
 import { TaskCardBody } from './task-card';
 
 const PHONE_STATUS_KEY = 'grbpwr.kanban.phoneStatus';
@@ -76,7 +83,8 @@ export function groupByStatus(tasks: Task[]): Record<TaskStatus, Task[]> {
     TASK_STATUS_DONE: [],
   };
   for (const t of tasks) (map[t.status] ??= []).push(t);
-  for (const s of STATUSES) map[s].sort((a, b) => a.position - b.position);
+  // Ties broken by id, as the server orders them — otherwise equal positions swap on a refetch.
+  for (const s of STATUSES) map[s].sort((a, b) => a.position - b.position || a.id - b.id);
   return map;
 }
 
@@ -265,16 +273,12 @@ export function Board({
     const dragged = tasks.find((t) => t.id === activeIdNum);
     if (!dragged || !slot) return;
 
-    // Taken from the FULL column, not the rendered one: the position we send is applied to the
-    // full column server-side, so measuring it on a filtered subset would drop the card above
-    // every hidden card that still occupies a slot.
+    // Read off the cards' own positions (see dropPosition): an index counted in the loaded column
+    // dropped the card above every card a filter keeps out of it.
     const position = dropPosition(fullByStatus[slot.status], activeIdNum, slot.before);
 
     // Skip a genuine no-op (same column, same slot).
-    if (dragged.status === slot.status) {
-      const currentIndex = fullByStatus[slot.status].findIndex((t) => t.id === activeIdNum);
-      if (currentIndex === position) return;
-    }
+    if (dragged.status === slot.status && dragged.position === position) return;
 
     move.mutate({
       id: activeIdNum,
@@ -291,26 +295,24 @@ export function Board({
   }
 
   /**
-   * ПЕРЕЕЗД С КАРТОЧКИ. Та же мутация, что у драга, и позиция — КОНЕЦ целевой
-   * колонки, посчитанный по ПОЛНОЙ колонке (довод — в handleDragEnd). На телефоне карточка уходит
-   * из видимой колонки, поэтому квитанция с undo: индекс снят с полной исходной колонки ДО
-   * переезда — вставка по тому же индексу ставит её на место.
+   * ПЕРЕЕЗД С КАРТОЧКИ. Та же мутация, что у драга, позиция — КОНЕЦ целевой колонки (сервер
+   * зажимает её по своей колонке). На телефоне карточка уходит из видимой колонки, поэтому
+   * квитанция с undo: собственная позиция карточки ДО переезда и есть её слот — вставка по ней
+   * ставит её на место.
    */
   function moveTo(task: Task, status: TaskStatus) {
     if (task.status === status) return;
     const prevStatus = task.status;
-    const prevIndex = Math.max(
-      0,
-      fullByStatus[prevStatus].findIndex((t) => t.id === task.id),
-    );
-    const position = fullByStatus[status].filter((t) => t.id !== task.id).length;
+    // Its own position is its slot: put back there, it lands where it was.
+    const prevPosition = task.position;
+    const position = COLUMN_END;
     move.mutate(
       { id: task.id, boardId: task.boardId, status, position },
       {
         onSuccess: () =>
           notify({
             sev: 'ok',
-            subject: `TASK ${task.id}`,
+            subject: 'TASK',
             text: `moved to ${STATUS_LABEL[status]}`,
             action: {
               label: 'undo',
@@ -319,7 +321,7 @@ export function Board({
                   id: task.id,
                   boardId: task.boardId,
                   status: prevStatus,
-                  position: prevIndex,
+                  position: prevPosition,
                 }),
             },
           }),

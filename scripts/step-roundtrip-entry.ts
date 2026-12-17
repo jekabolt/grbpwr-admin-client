@@ -27,9 +27,9 @@ export function emptyOp(): Op {
   return (form.operations ?? [])[0] as unknown as Op;
 }
 
-export function toWire(ops: Op[]): common_TechCardInsert {
+export function toWire(ops: Op[], referenceCard?: common_TechCard): common_TechCardInsert {
   const data = {
-    ...techCardDefaultData,
+    ...(referenceCard ? mapTechCardToForm(referenceCard) : techCardDefaultData),
     operations: ops,
   } as unknown as TechCardFormData;
   return mapFormToTechCardInsert(data);

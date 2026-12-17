@@ -1,0 +1,167 @@
+import { type ReactNode, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ROUTES } from 'constants/routes';
+import { Button, Text } from 'ui';
+import GenericPopover from 'components/managers/lekalo/vendor/ui/components/popover';
+
+type Action = Readonly<{ label: string; run: () => void; disabled?: boolean }>;
+
+export function CadWorkbenchFittingActionsV1({
+  file,
+  undo,
+  redo,
+  children,
+  part = 'all',
+}: Readonly<{
+  part?: 'file' | 'history' | 'all';
+  file: readonly Action[];
+  undo?: () => void;
+  redo?: () => void;
+  children?: ReactNode;
+}>) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className='flex shrink-0 items-center gap-1' aria-label='Workbench actions' role='group'>
+      {part !== 'history' && (
+        <GenericPopover
+          open={open}
+          onOpenChange={setOpen}
+          openElement={
+            <Text component='span' size='micro'>
+              File
+            </Text>
+          }
+          triggerProps={{
+            className: 'min-h-6 border border-borderColor bg-bgColor px-2 focus-visible:outline-2',
+            'aria-label': 'File actions',
+          }}
+          noTail
+        >
+          <div className='flex flex-col items-stretch gap-1'>
+            {file.map(({ label, run, disabled }) => (
+              <Button
+                key={label}
+                size='xs'
+                variant='underline'
+                disabled={disabled}
+                className='min-h-7 justify-start text-left'
+                onClick={() => {
+                  setOpen(false);
+                  run();
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        </GenericPopover>
+      )}
+      {part !== 'file' && (
+        <>
+          <Button
+            size='xs'
+            variant='underline'
+            disabled={!undo}
+            onClick={undo}
+            title='Undo placement edit'
+          >
+            Undo
+          </Button>
+          <Button
+            size='xs'
+            variant='underline'
+            disabled={!redo}
+            onClick={redo}
+            title='Redo placement edit'
+          >
+            Redo
+          </Button>
+        </>
+      )}
+      {children}
+    </div>
+  );
+}
+
+export function CadWorkbenchFittingCardActionsV1({
+  techCardId,
+  save,
+  undo,
+  redo,
+  hasDraft,
+}: Readonly<{
+  techCardId: number;
+  save?: () => void;
+  undo?: () => void;
+  redo?: () => void;
+  hasDraft: boolean;
+}>) {
+  const navigate = useNavigate();
+  const [, setSearchParams] = useSearchParams();
+  const goToTab = (tab: 'patterns' | 'bom' | 'colorways' | 'studio') =>
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set('tab', tab);
+      return next;
+    });
+
+  return (
+    <CadWorkbenchFittingActionsV1
+      file={[
+        { label: 'Patterns and DXF', run: () => goToTab('patterns'), disabled: hasDraft },
+        ...(save ? [{ label: 'Save placement', run: save }] : []),
+      ]}
+      undo={undo}
+      redo={redo}
+    >
+      <GenericPopover
+        openElement={
+          <Text component='span' size='micro'>
+            Library
+          </Text>
+        }
+        triggerProps={{
+          className: 'min-h-6 border border-borderColor bg-bgColor px-2 focus-visible:outline-2',
+          'aria-label': 'Card library',
+          disabled: hasDraft,
+        }}
+        noTail
+      >
+        <div className='flex flex-col items-stretch gap-1'>
+          <Button
+            size='xs'
+            variant='underline'
+            className='min-h-7 justify-start'
+            onClick={() => goToTab('bom')}
+          >
+            Materials
+          </Button>
+          <Button
+            size='xs'
+            variant='underline'
+            className='min-h-7 justify-start'
+            onClick={() => goToTab('colorways')}
+          >
+            Colorways
+          </Button>
+          <Button
+            size='xs'
+            variant='underline'
+            className='min-h-7 justify-start'
+            onClick={() => goToTab('studio')}
+          >
+            Graphics and artwork
+          </Button>
+        </div>
+      </GenericPopover>
+      <Button
+        size='xs'
+        variant='underline'
+        disabled={hasDraft}
+        onClick={() => navigate(ROUTES.techCardPrint.replace(':id', String(techCardId)))}
+      >
+        Tech pack
+      </Button>
+    </CadWorkbenchFittingActionsV1>
+  );
+}

@@ -36,8 +36,7 @@ export function useSharedFiles(filter: SharedFilter, offset: number, enabled = t
   const level = levelParam(filter);
   return useQuery({
     queryKey: sharedKeys.page(level, offset),
-    queryFn: () =>
-      adminService.ListSharedLibraryFiles({ level, limit: SHARED_PAGE_SIZE, offset }),
+    queryFn: () => adminService.ListSharedLibraryFiles({ level, limit: SHARED_PAGE_SIZE, offset }),
     staleTime: URL_SAFE_STALE_TIME,
     // Тот же `retry: false`, что у трёх секций карточки, и по той же причине: до выката шлюз
     // отвечает Unimplemented (501), а на 403 и 501 повтор не меняет ничего — он лишь удваивает
@@ -98,5 +97,60 @@ export function useCloseSharedAccess() {
     // карточку — перечислять их поимённо значит однажды забыть одну. Плюс корень задач: бейдж
     // уровня едет и на плитке вложения задачи — см. `invalidateFileViews`.
     onSuccess: () => invalidateFileViews(qc),
+  });
+}
+
+/** Закрыть ссылку папки — вернуть её уровню команды; старый адрес умирает сразу. */
+export function useCloseSharedFolderAccess() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (folderId: number) =>
+      adminService.SetLibraryFolderAccess({ folderId, level: 'team', linkTtl: 0 }),
+    retry: 0,
+    onSuccess: () => {
+      invalidateFileViews(qc);
+      qc.invalidateQueries({ queryKey: ['library'] });
+    },
+  });
+}
+
+/** Every shared file id and every link-shared folder id, for the library's «shared» filter. */
+export type SharedIds = { files: Set<number>; folders: Set<number> };
+
+const SHARED_IDS_PAGE = 1000;
+
+/**
+ * All of the shared list, not a page: the library narrows its own rows by these ids. Pages of the
+ * server's maximum until `total` is reached; folders ride the first page only.
+ */
+export function useSharedIds(enabled: boolean) {
+  return useQuery({
+    queryKey: [...sharedKeys.all, 'ids'] as const,
+    queryFn: async (): Promise<SharedIds> => {
+      const files = new Set<number>();
+      const folders = new Set<number>();
+      for (let offset = 0; ; ) {
+        const res = await adminService.ListSharedLibraryFiles({
+          level: '',
+          limit: SHARED_IDS_PAGE,
+          offset,
+        });
+        const page = res.files ?? [];
+        for (const row of page) {
+          const id = Number(row.file?.id ?? 0);
+          if (id > 0) files.add(id);
+        }
+        for (const row of res.folders ?? []) {
+          const id = Number(row.folder?.id ?? 0);
+          if (id > 0) folders.add(id);
+        }
+        offset += page.length;
+        if (!page.length || offset >= Number(res.total ?? 0)) break;
+      }
+      return { files, folders };
+    },
+    staleTime: URL_SAFE_STALE_TIME,
+    retry: false,
+    enabled,
   });
 }

@@ -49,10 +49,11 @@ import { findInDictionary } from 'lib/features/findInDictionary';
 import { useDictionary } from 'lib/providers/dictionary-provider';
 import { ReactNode, useEffect, useMemo } from 'react';
 import { PatternQR } from 'components/managers/tech-card/patterns/pattern-qr';
-import { GrbpwrMark } from 'ui';
+import { PaperMark, usePaperBrand } from 'lib/workspace/paper-brand-context';
 import { decimalToInput } from 'utils/decimal';
 import { viewerOrigin } from 'utils/viewer-origin';
 import { cmToM } from './lay-card';
+import { materialIssueRoles } from './material-issue-roles';
 import { runDate, runStatusLabel } from './options';
 import { VERDICT_GLYPH, layVerdict, useRunLays } from './useLays';
 import { useMaterialPlan } from './useProductionRuns';
@@ -123,6 +124,7 @@ export function RunPackDocument({
    */
   printQuery?: PrintQuery;
 }) {
+  const paper = usePaperBrand();
   const ins = run.run;
   const runId = wireInt(run.id);
   const techCardId = wireInt(ins?.techCardId);
@@ -430,6 +432,10 @@ export function RunPackDocument({
   const materialRows = materialPlan?.rows ?? [];
   const materialBlockers = materialPlan?.blockers ?? [];
   const materialCaveats = materialPlan?.caveats ?? [];
+  const factoryMaterialRoles = useMemo(
+    () => materialIssueRoles(tc?.bomItems ?? []),
+    [tc?.bomItems],
+  );
 
   const packaging = tc?.packaging;
   // Лист цеха о ЭТОЙ партии: предмет только для белого не кладут в короб чёрного тиража.
@@ -508,10 +514,14 @@ export function RunPackDocument({
       <header className='mb-5 border-b-2 border-black pb-3'>
         <div className='flex items-start justify-between gap-4'>
           <div className='flex items-start gap-3'>
-            <GrbpwrMark className='mt-0.5 h-10 w-10 shrink-0 text-black' />
+            <PaperMark brand={paper} className='mt-0.5 h-10 w-10 shrink-0 text-black' />
             <div>
               <div className='text-micro uppercase tracking-[0.2em] text-labelColor'>
-                {tc?.brand || 'GRBPWR'} · production run pack
+                {tc?.brand || paper.name ? (
+                  <>{tc?.brand || paper.name} · production run pack</>
+                ) : (
+                  'production run pack'
+                )}
               </div>
               <div className='text-2xl font-bold uppercase leading-tight'>PR-{runId || '—'}</div>
               <div className='text-sm'>
@@ -1078,8 +1088,9 @@ export function RunPackDocument({
             </div>
             {materialBlockers.map((b, i) => (
               <p key={`${wireInt(b.bomItemId)}-${wireInt(b.colorwayId)}-${i}`}>
-                {b.slotName || 'slot'} · {b.colorwayName || colorwayLabel(wireInt(b.colorwayId))} —{' '}
-                {b.plannedQty ?? 0} units: {b.reason || 'reason not given'}
+                {factoryMaterialRoles.byBomItemId.get(wireInt(b.bomItemId)) || 'slot'} ·{' '}
+                {b.colorwayName || colorwayLabel(wireInt(b.colorwayId))} — {b.plannedQty ?? 0}{' '}
+                units: {b.reason || 'reason not given'}
               </p>
             ))}
           </div>
@@ -1156,7 +1167,7 @@ export function RunPackDocument({
 
         {materialCaveats.map((c, i) => (
           <p key={i} className='text-nano text-labelColor'>
-            · {c}
+            · {factoryMaterialRoles.rewrite(c)}
           </p>
         ))}
       </Sheet>

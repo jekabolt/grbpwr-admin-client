@@ -1,3 +1,4 @@
+import { loadSourcePixels } from 'components/managers/media/utils/getExpanded';
 import { urlToDataUrl } from 'lib/features/getCropped';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +15,8 @@ const WHEEL_STEP = 1.18;
 const BUTTON_STEP = 1.6;
 const DOUBLE_CLICK_SCALE = 2.5;
 const SWIPE_THRESHOLD = 48;
+const TAP_SLOP = 10;
+const SWIPE_DBLCLICK_GUARD_MS = 500;
 const STROKE_WIDTH = 4;
 
 interface Point {
@@ -151,10 +154,17 @@ export function useMediaStageGestures(params: {
     setPos({ x: 0, y: 0 });
   }, []);
 
+  // Where the current press started and when a press last travelled: a swipe must never read
+  // as a double tap (zoom), and its synthesized clicks must not either.
+  const pressStart = useRef<Point | null>(null);
+  const lastMovedAt = useRef(0);
+
   const onImageDoubleClick = useCallback(
     (e: React.MouseEvent) => {
       if (!active) return;
       e.stopPropagation();
+      // The two "clicks" came from a swipe, not a double tap.
+      if (Date.now() - lastMovedAt.current < SWIPE_DBLCLICK_GUARD_MS) return;
       if (scaleRef.current > 1) reset();
       else zoomAt(e.clientX, e.clientY, DOUBLE_CLICK_SCALE);
     },
@@ -188,6 +198,16 @@ export function useMediaStageGestures(params: {
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent) => {
+      // A fresh touch sequence starts with the primary pointer. Anything still in the map is a
+      // finger whose pointerup was lost (the picture changed under it, a cancel never arrived) —
+      // left there it turns the next one-finger swipe into a "pinch" and zooms instead of closing.
+      if (e.isPrimary) {
+        pointers.current.clear();
+        pinch.current = null;
+        drag.current = null;
+        swipe.current = null;
+        pressStart.current = { x: e.clientX, y: e.clientY };
+      }
       pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (active && pointers.current.size === 2) {
@@ -227,6 +247,10 @@ export function useMediaStageGestures(params: {
     (e: React.PointerEvent) => {
       if (!pointers.current.has(e.pointerId)) return;
       pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const start = pressStart.current;
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP) {
+        lastMovedAt.current = Date.now();
+      }
 
       if (pointers.current.size === 2 && pinch.current) {
         const [a, b] = Array.from(pointers.current.values());
@@ -307,6 +331,7 @@ export function useMediaStageGestures(params: {
       onPointerMove,
       onPointerUp: endGesture,
       onPointerCancel: endGesture,
+      onLostPointerCapture: endGesture,
     },
     onImageDoubleClick,
     consumeJustSwiped,
@@ -564,14 +589,16 @@ export function useImageAdjust(params: {
     setStatus('loading');
     void (async () => {
       try {
-        const dataUrl = await urlToDataUrl(src);
+        // Тот же разобранный исходник, что у crop/expand: один запрос через прокси на снимок, а не
+        // по запросу на каждый вход. Ушли из adjust раньше, чем он доехал, — кадр всё равно
+        // остаётся: иначе повторный вход снова шёл бы в сеть.
+        const { dataUrl } = await loadSourcePixels(src);
         const el = new Image();
         el.src = dataUrl;
         await el.decode();
-        if (!alive) return;
         sourceRef.current = el;
         loadedForRef.current = src;
-        setStatus('ready');
+        if (alive) setStatus('ready');
       } catch {
         if (alive) setStatus('failed');
       }

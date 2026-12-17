@@ -60,19 +60,20 @@ Create a `.env` in the repo root. The app reads Vite-prefixed variables:
 
 | Variable | Used by | Description |
 |----------|---------|-------------|
-| `VITE_SERVER_URL` | `src/api/api.ts` | Base URL of the backend HTTP/gRPC gateway. **Required.** |
+| `VITE_SERVER_URL` | `src/api/api.ts` | Base URL of the backend HTTP/gRPC gateway. Required on deployed builds. Leave empty locally to use the Vite proxy. |
 | `VITE_MEDIA_PROXY_URL` | `src/lib/features/getCropped.ts` | Optional. Override for the media proxy used when cropping remote images. |
 | `VITE_API_BASE_URL` | `vite.config.ts` | Optional. Target for the dev-server `/api` proxy. Defaults to `http://localhost:3999`. |
-| `VITE_PATTERN_VIEWER_ORIGIN` | `src/utils/viewer-origin.ts` | Origin baked into the QR codes on printed paper for BOTH public viewers (`/p/{token}` pattern viewer, `/r/{token}` run pack). **Set it on every deployed contour** (Vercel Production *and* Preview/beta) to that contour's stable admin host, e.g. `https://admin.grbpwr.com` / `https://admin.beta.grbpwr.com`. Unset, it falls back to `window.location.origin` — printing from a Vercel preview then bakes an ephemeral SSO-protected alias into the paper, and the QR dies silently later, in a workshop. |
+| `VITE_PATTERN_VIEWER_ORIGIN` | `src/utils/viewer-origin.ts` | Origin baked into the QR codes on printed paper for BOTH public viewers (`/p/{token}` pattern viewer, `/r/{token}` run pack). **Set it on every deployed contour** (Vercel Production *and* Preview/beta) to that contour's stable admin host, e.g. `https://lekalo.studio` / `https://beta.lekalo.studio`. Unset, it falls back to `window.location.origin` — printing from a Vercel preview then bakes an ephemeral SSO-protected alias into the paper, and the QR dies silently later, in a workshop. |
 
-Example:
+For local development with real beta data, route browser requests through Vite to avoid cross-origin requests. Set these values in `.env.local` and restart Vite.
 
 ```dotenv
-VITE_SERVER_URL="https://backend-beta.grbpwr.com"
+VITE_SERVER_URL=""
+VITE_API_BASE_URL="https://api.beta.lekalo.studio"
 ```
 
-Local development defaults to the beta backend. Vite refuses to start the dev server when either
-`VITE_SERVER_URL` or `VITE_API_BASE_URL` targets `backend.grbpwr.com`; for an intentional exception,
+Vite refuses to start the dev server when either
+`VITE_SERVER_URL` or `VITE_API_BASE_URL` targets `api.lekalo.studio` or the legacy `backend.grbpwr.com`. For an intentional exception,
 start it with `ALLOW_PROD_BACKEND=1`. Production builds are not subject to this local-development
 guard.
 

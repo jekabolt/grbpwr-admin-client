@@ -9,10 +9,15 @@
 //
 // Observability (M5): every open / stage start / end / error is one console line with the prefix
 // `[pattern-import]` and lands in `client.log` (a ring buffer), which the error report carries.
+import {
+  takeReviewedAddPointWorkerOpen,
+  type ReviewedAddPointLease,
+} from './reviewed-add-point-main';
 import type {
   ImportErrorCode,
   ImportWorkerRequest,
   ImportWorkerResponse,
+  PatternImportOpenFile,
   SourceFileInfo,
   StageIO,
   StageName,
@@ -67,6 +72,53 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 /** How long a soft cancel may take before the worker is terminated (sync stages never yield). */
 const HARD_CANCEL_MS = 1200;
 
+function snapshotDxfPathProvenanceOpen(value: unknown): { sourceFileId: string } | null {
+  if ((typeof value !== 'object' && typeof value !== 'function') || value === null) return null;
+  try {
+    if (Object.getPrototypeOf(value) !== Object.prototype) return null;
+    const keys = Reflect.ownKeys(value);
+    const descriptor = Object.getOwnPropertyDescriptor(value, 'sourceFileId');
+    if (
+      keys.length !== 1 ||
+      keys[0] !== 'sourceFileId' ||
+      !descriptor?.enumerable ||
+      !Object.prototype.hasOwnProperty.call(descriptor, 'value') ||
+      typeof descriptor.value !== 'string'
+    )
+      return null;
+    return { sourceFileId: descriptor.value };
+  } catch {
+    return null;
+  }
+}
+
+function wireOpenFiles(
+  files: PatternImportOpenFile[],
+): Extract<ImportWorkerRequest, { type: 'open' }>['files'] {
+  return files.map((file) => {
+    const out: Extract<ImportWorkerRequest, { type: 'open' }>['files'][number] = {
+      name: file.name,
+      bytes: file.bytes,
+    };
+    const generated = Object.getOwnPropertyDescriptor(file, 'generatedFusing');
+    if (generated && Object.prototype.hasOwnProperty.call(generated, 'value'))
+      out.generatedFusing = generated.value as boolean | undefined;
+    let provenance: PropertyDescriptor | undefined;
+    try {
+      provenance = Object.getOwnPropertyDescriptor(file, 'dxfPathProvenance');
+    } catch {
+      out.dxfPathProvenance = null;
+      return out;
+    }
+    if (provenance) {
+      out.dxfPathProvenance = Object.prototype.hasOwnProperty.call(provenance, 'value')
+        ? snapshotDxfPathProvenanceOpen(provenance.value)
+        : null;
+    }
+    return out;
+  });
+}
+
 type Pending = {
   resolve: (m: WorkerMessage) => void;
   reject: (e: Error) => void;
@@ -85,6 +137,7 @@ export class ImportWorkerClient {
   private pending = new Map<number, Pending>();
   /** Sessions of the CURRENT worker; a respawn empties it (their state died with the worker). */
   private live = new Set<number>();
+  private reviewedSessions = new Map<number, ReviewedAddPointLease>();
   private running: number | null = null;
   /** Worker JS heap after the last answer, and the peak over the client's life (MB). */
   heapMb: number | null = null;
@@ -164,6 +217,8 @@ export class ImportWorkerClient {
     this.worker = null;
     this.ran = false;
     this.live.clear();
+    for (const lease of this.reviewedSessions.values()) lease.release();
+    this.reviewedSessions.clear();
     this.running = null;
     this.waiters.splice(0).forEach((waiter) => waiter.reject(err));
     // Reject, never abandon: an unsettled promise pins its closure (and the bytes it holds).
@@ -199,7 +254,7 @@ export class ImportWorkerClient {
   }
 
   async open(
-    files: { name: string; bytes: ArrayBuffer; generatedFusing?: boolean }[],
+    files: PatternImportOpenFile[],
   ): Promise<{ sessionId: number; files: SourceFileInfo[] }> {
     const id = this.nextId++;
     const total = files.reduce((a, f) => a + f.bytes.byteLength, 0);
@@ -213,19 +268,40 @@ export class ImportWorkerClient {
       throw new ImportWorkerError(refusal.code, refusal.message);
     }
     // Transferred: the bytes leave the main thread (the wizard keeps the File objects).
-    const msg = await this.whenRunning()
-      .then(() =>
-        this.request(
-          { type: 'open', id, files },
-          files.map((f) => f.bytes),
-        ),
-      )
-      .catch((e) => {
-        this.logError(e);
-        throw e;
-      });
-    if (msg.type !== 'opened') throw new ImportWorkerError('internal', 'unexpected worker reply');
+    const wireFiles = wireOpenFiles(files);
+    const reviewed = takeReviewedAddPointWorkerOpen(files);
+    let msg: WorkerMessage;
+    try {
+      await this.whenRunning();
+      reviewed?.check();
+      msg = await this.request(
+        {
+          type: 'open',
+          id,
+          files: wireFiles,
+          ...(reviewed ? { reviewedAddPoint: reviewed.wire } : {}),
+        },
+        wireFiles.map((f) => f.bytes),
+      );
+    } catch (error) {
+      reviewed?.release();
+      this.logError(error);
+      throw error;
+    }
+    if (msg.type !== 'opened') {
+      reviewed?.release();
+      throw new ImportWorkerError('internal', 'unexpected worker reply');
+    }
     this.live.add(msg.sessionId);
+    if (reviewed) {
+      this.reviewedSessions.set(msg.sessionId, reviewed);
+      try {
+        reviewed.check();
+      } catch (e) {
+        await this.close(msg.sessionId);
+        throw e;
+      }
+    }
     return { sessionId: msg.sessionId, files: msg.files };
   }
 
@@ -243,16 +319,26 @@ export class ImportWorkerClient {
       );
     const id = this.nextId++;
     this.running = id;
+    const reviewed = stage === 'write' ? this.reviewedSessions.get(sessionId) : undefined;
     const t0 = now();
     this.log.push({ event: 'start', stage });
     try {
+      reviewed?.check();
       const msg = await this.request(
-        { type: 'run', id, sessionId, stage, input } as ImportWorkerRequest,
+        {
+          type: 'run',
+          id,
+          sessionId,
+          stage,
+          input,
+          ...(reviewed ? { reviewedAddPointAtWrite: reviewed.atWrite() } : {}),
+        } as ImportWorkerRequest,
         [],
         onProgress,
       );
       if (msg.type !== 'result' || msg.stage !== stage)
         throw new ImportWorkerError('internal', 'unexpected worker reply', stage);
+      reviewed?.check();
       this.log.push({ event: 'end', stage, ms: Math.round(now() - t0), heapMb: this.heapMb });
       return msg.output as StageIO[S]['out'];
     } catch (e) {
@@ -301,6 +387,8 @@ export class ImportWorkerClient {
   }
 
   async close(sessionId: number): Promise<void> {
+    this.reviewedSessions.get(sessionId)?.release();
+    this.reviewedSessions.delete(sessionId);
     if (!this.live.delete(sessionId) || !this.worker) return;
     const id = this.nextId++;
     await this.request({ type: 'close', id, sessionId }).catch(() => undefined);

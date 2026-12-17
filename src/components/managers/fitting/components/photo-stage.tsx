@@ -39,6 +39,7 @@ import {
 import { nextEditNumber, type FormCallout } from './edit-rows';
 import { FittingFormData } from './schema';
 import { type PendingMark, useFittingWorkspace } from './workspace';
+import { useScreenFileDrop } from 'lib/file-drop';
 
 type DrawingTool = 'pin' | 'label' | 'dim' | 'arc' | 'polygon' | 'ink';
 type ToolSelection = DrawingTool | 'none';
@@ -328,6 +329,7 @@ function PhotoThumbnail({
             type='image'
             src={url}
             alt=''
+            pixelPreview={media?.media?.pixelPreview}
             blurhash={media?.media?.blurhash}
             aspectRatio='auto'
             fit='cover'
@@ -481,16 +483,14 @@ export function PhotoStage() {
     const sourceId = item.meta?.id ?? 0;
     const before = getValues('mediaIds') ?? [];
     const targetIndex = before.indexOf(sourceId);
-    if (!sourceId || targetIndex < 0)
-      throw new Error('slot changed');
+    if (!sourceId || targetIndex < 0) throw new Error('slot changed');
 
     const uploaded = await uploadMedia.mutateAsync(dataUrl);
     const newId = uploaded.id;
     if (!newId) throw new Error('upload failed');
 
     const latest = getValues('mediaIds') ?? [];
-    if (latest[targetIndex] !== sourceId)
-      throw new Error('slot changed');
+    if (latest[targetIndex] !== sourceId) throw new Error('slot changed');
 
     addPicked([uploaded]);
     const nextIds = latest.slice();
@@ -514,6 +514,12 @@ export function PhotoStage() {
     onMedia: addMedia,
   });
   usePasteFiles({ claims: !readOnly, accepts: !readOnly, accept: 'image' }, pasteIntake.openFiles);
+  // A drop anywhere in the window adds photos, like ⌘V (lib/file-drop).
+  useScreenFileDrop({
+    enabled: !readOnly,
+    label: 'fitting photos',
+    onFiles: pasteIntake.openFiles,
+  });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

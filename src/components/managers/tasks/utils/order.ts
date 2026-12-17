@@ -1,11 +1,11 @@
 import { Task, TaskStatus } from '../api/types';
 
-// Pure re-sequencing used by the optimistic cache patch in useMoveTask, so the
-// board reorders instantly and matches what the server re-sequences on MoveTask.
-// Moves `id` into `targetStatus` at `targetPosition` and renumbers positions to
-// 0..n-1 within each affected column of the moving card's board. Board is
-// unchanged (the board DnD never crosses boards); other boards and untouched
-// columns are returned as-is.
+// The optimistic cache patch in useMoveTask: the same arithmetic MoveTask runs on the server, so
+// the board reorders at once and the refetch changes nothing. It works on POSITIONS, never on
+// indexes of the cached list — the cache may hold only part of a column (a project filter is
+// applied server-side), and positions are the one thing both sides agree on. The source column
+// closes the card's gap, the target opens one at `targetPosition` (clamped to the end), and the
+// card takes it. Archived cards sit outside the sequence and are never renumbered.
 export function applyMove(
   tasks: Task[],
   id: number,
@@ -15,31 +15,23 @@ export function applyMove(
   const moving = tasks.find((t) => t.id === id);
   if (!moving) return tasks;
 
-  const board = moving.boardId;
-  const sourceStatus = moving.status;
+  const inColumn = (t: Task, status: TaskStatus) =>
+    t.id !== id && t.boardId === moving.boardId && t.status === status && !t.archivedAt;
 
-  const otherBoards = tasks.filter((t) => t.boardId !== board);
-  const boardTasks = tasks.filter((t) => t.boardId === board && t.id !== id);
+  const compacted = tasks.map((t) =>
+    inColumn(t, moving.status) && t.position > moving.position
+      ? { ...t, position: t.position - 1 }
+      : t,
+  );
+  const end = compacted.filter((t) => inColumn(t, targetStatus)).length
+    ? Math.max(...compacted.filter((t) => inColumn(t, targetStatus)).map((t) => t.position)) + 1
+    : 0;
+  const position = Math.max(0, Math.min(targetPosition, end));
 
-  // Rebuild the target column with the moving card inserted at the clamped index.
-  const targetCol = boardTasks
-    .filter((t) => t.status === targetStatus)
-    .sort((a, b) => a.position - b.position);
-  const clamped = Math.max(0, Math.min(targetPosition, targetCol.length));
-  targetCol.splice(clamped, 0, { ...moving, status: targetStatus });
-  const reindexedTarget = targetCol.map((t, i) => ({ ...t, position: i }));
-
-  // If the card changed columns, renumber the source column (it left a gap).
-  const reindexedSource =
-    sourceStatus === targetStatus
-      ? []
-      : boardTasks
-          .filter((t) => t.status === sourceStatus)
-          .sort((a, b) => a.position - b.position)
-          .map((t, i) => ({ ...t, position: i }));
-
-  const touched = new Set([...reindexedTarget, ...reindexedSource].map((t) => t.id));
-  const untouchedBoard = boardTasks.filter((t) => !touched.has(t.id));
-
-  return [...otherBoards, ...untouchedBoard, ...reindexedTarget, ...reindexedSource];
+  return compacted.map((t) => {
+    if (t.id === id) return { ...t, status: targetStatus, position };
+    return inColumn(t, targetStatus) && t.position >= position
+      ? { ...t, position: t.position + 1 }
+      : t;
+  });
 }

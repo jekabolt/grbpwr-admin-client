@@ -1,30 +1,17 @@
-import { useQueryClient } from '@tanstack/react-query';
 import type { LibraryFile } from 'api/proto-http/admin';
-import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import { filesKeys } from 'components/managers/files/hooks/useFiles';
-import { SECTION } from 'constants/routes';
 import { notify } from 'lib/stores/store';
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { tasksService, type TaskFileContent } from '../../api/tasksService';
-import { uploadLibraryFile } from '../../hooks/useTaskAttachmentIntake';
-import { tasksKeys, useTaskFileContent } from '../../hooks/useTasks';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { base64FromBytes } from './file-view';
-import { SheetEmbedsContext } from './sheet-context';
 import { copyName, loadSheetDoc, type SheetDoc } from './sheet-doc';
 import { addressOf, parseAddress, type SheetEdits } from './sheet-edit';
-import {
-  draftCount,
-  NO_SESSION,
-  sheetSessionKey,
-  useSheetSessions,
-  type SheetSession,
-} from './sheet-session';
+import { draftCount, NO_SESSION, useSheetSessions, type SheetSession } from './sheet-session';
+import type { SheetEditorSource, SheetFileContent } from './sheet-source';
 
 const NO_EDITS: Record<string, string> = {};
 const NO_TOTALS = new Map<string, number>();
 
 /** Чтение → разобранный файл. Пока новое разбирается, на экране остаётся старое. */
-function useSheetDoc(fileName: string, data: TaskFileContent | undefined) {
+function useSheetDoc(fileName: string, data: SheetFileContent | undefined) {
   const [state, setState] = useState<{ doc: SheetDoc | null; failed: boolean }>({
     doc: null,
     failed: false,
@@ -43,14 +30,14 @@ function useSheetDoc(fileName: string, data: TaskFileContent | undefined) {
 }
 
 /** Всё состояние и все действия одной таблицы. Вид — в `sheet-view.tsx`. */
-export function useSheetEditor(taskId: number, file: LibraryFile, onClosed?: () => void) {
-  const fileId = file.id ?? 0;
+export function useSheetEditor(
+  file: LibraryFile,
+  source: SheetEditorSource,
+  onClosed?: () => void,
+) {
   const fileName = file.fileName ?? 'file';
-  const key = sheetSessionKey(taskId, fileId);
+  const key = source.sessionKey;
   const host = useId();
-  const qc = useQueryClient();
-  const { canWrite } = usePermissions();
-  const embeds = useContext(SheetEmbedsContext);
 
   const patchStore = useSheetSessions((state) => state.patch);
   const session = useSheetSessions((state) => state.sessions[key]) ?? NO_SESSION;
@@ -59,7 +46,7 @@ export function useSheetEditor(taskId: number, file: LibraryFile, onClosed?: () 
     [key, patchStore],
   );
 
-  const query = useTaskFileContent(taskId, fileId);
+  const query = source.query;
   const data = session.editing && session.data ? session.data : query.data;
   const { doc, failed } = useSheetDoc(fileName, data);
 
@@ -77,7 +64,7 @@ export function useSheetEditor(taskId: number, file: LibraryFile, onClosed?: () 
   const bookIndex = bookIndexOf(sheetIndex);
   const sheetEditable = bookIndex >= 0 && !!book?.sheets[bookIndex].editable;
   const viewOnly = !!doc && !sheetEditable;
-  const canEdit = canWrite(SECTION.tasks) && sheetEditable && !data?.tooLarge;
+  const canEdit = source.writable && sheetEditable && !data?.tooLarge;
 
   const count = draftCount(session.drafts);
   const draft = session.drafts[sheetIndex] ?? NO_EDITS;
@@ -191,16 +178,6 @@ export function useSheetEditor(taskId: number, file: LibraryFile, onClosed?: () 
     return edits;
   }, [bookIndexOf, session.drafts]);
 
-  /** Старые ссылки на файл после записи мертвы: перечитывается всё, кроме только что записанного. */
-  const invalidateReads = useCallback(() => {
-    const own = tasksKeys.fileContent(taskId, fileId);
-    qc.invalidateQueries({
-      queryKey: tasksKeys.all,
-      predicate: (q) => JSON.stringify(q.queryKey) !== JSON.stringify(own),
-    });
-    qc.invalidateQueries({ queryKey: filesKeys.all });
-  }, [fileId, qc, taskId]);
-
   const inFlight = useRef(false);
 
   const write = useCallback(
@@ -212,9 +189,7 @@ export function useSheetEditor(taskId: number, file: LibraryFile, onClosed?: () 
       patch({ saving: true, error: null, active: null });
       try {
         const content = base64FromBytes(book.apply(collectEdits()));
-        const saved = await tasksService.saveTaskFileContent({
-          taskId,
-          fileId,
+        const saved = await source.save({
           content,
           baseSha256: base.sha256,
           force,
@@ -227,15 +202,7 @@ export function useSheetEditor(taskId: number, file: LibraryFile, onClosed?: () 
           });
           return;
         }
-        qc.setQueryData<TaskFileContent>(tasksKeys.fileContent(taskId, fileId), {
-          content,
-          tooLarge: false,
-          sha256: saved.currentSha256,
-          lastEditedBy: saved.lastEditedBy,
-          lastEditedAt: saved.lastEditedAt,
-        });
         patch(ended);
-        invalidateReads();
         notify({ sev: 'ok', subject: 'FILE', text: 'saved' });
         if (closeAfter) onClosed?.();
       } catch {
@@ -244,33 +211,19 @@ export function useSheetEditor(taskId: number, file: LibraryFile, onClosed?: () 
         inFlight.current = false;
       }
     },
-    [
-      book,
-      collectEdits,
-      ended,
-      fileId,
-      invalidateReads,
-      onClosed,
-      patch,
-      qc,
-      session.closing,
-      session.data,
-      taskId,
-    ],
+    [book, collectEdits, ended, onClosed, patch, session.closing, session.data, source],
   );
 
   /** Чужую версию читаем заново, мимо кэша: правка остаётся открытой, черновик сброшен. */
   const takeTheirs = useCallback(async () => {
     patch({ saving: true, error: null });
     try {
-      const fresh = await tasksService.getTaskFileContent(taskId, fileId);
-      qc.setQueryData(tasksKeys.fileContent(taskId, fileId), fresh);
-      invalidateReads();
+      const fresh = await source.readLatest();
       patch({ data: fresh, drafts: {}, sel: null, active: null, conflict: null, saving: false });
     } catch {
       patch({ saving: false, error: 'not opened' });
     }
-  }, [fileId, invalidateReads, patch, qc, taskId]);
+  }, [patch, source]);
 
   /** Копия садится рядом с оригиналом: тот же файл не трогается вовсе. */
   const saveAsCopy = useCallback(async () => {
@@ -278,32 +231,20 @@ export function useSheetEditor(taskId: number, file: LibraryFile, onClosed?: () 
     inFlight.current = true;
     patch({ saving: true, error: null, active: null });
     try {
-      if (!canWrite(SECTION.files)) throw new Error('no upload right');
       const bytes = book.apply(collectEdits());
       const copy = new File([bytes as BlobPart], copyName(fileName), {
         type: file.contentType ?? 'application/octet-stream',
       });
-      const copyId = await uploadLibraryFile(copy);
-      if (!(await embeds?.attachFile(copyId))) throw new Error('not attached');
+      await source.saveAsCopy(copy);
       patch(ended);
-      notify({ sev: 'ok', subject: 'FILE', text: 'copy attached' });
+      notify({ sev: 'ok', subject: 'FILE', text: source.copySuccessText });
     } catch (error) {
       const reason = error instanceof Error && error.message === 'no upload right';
       patch({ saving: false, error: reason ? 'no upload right' : 'not saved' });
     } finally {
       inFlight.current = false;
     }
-  }, [
-    book,
-    canWrite,
-    collectEdits,
-    embeds,
-    ended,
-    file.contentType,
-    fileName,
-    patch,
-    session.data,
-  ]);
+  }, [book, collectEdits, ended, file.contentType, fileName, patch, session.data, source]);
 
   /** Закрытие окна просмотра. С правками сначала вопрос, без них правка просто кончается. */
   const requestClose = useCallback(() => {

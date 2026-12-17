@@ -1,7 +1,9 @@
 import type { LibraryFile } from 'api/proto-http/admin';
+import { usePeopleDirectory } from 'components/people/directory';
+import { PersonAvatar } from 'components/people/person';
 import type { ReactNode } from 'react';
 import { cn } from 'lib/utility';
-import { Avatar, Pill, Text } from 'ui';
+import { Pill, Text } from 'ui';
 import { ACCESS_LEVEL_BADGE, asAccessLevel } from '../api/accessService';
 import { extensionOf, formatBytes, kindWord, previewExpected, stemOf } from '../utils/format';
 import { isMarkdownNote } from '../utils/reader-find';
@@ -68,6 +70,7 @@ export function FileTile({
   onDetails,
   onView,
   onPreviewError,
+  hideTopic,
   children,
 }: {
   file: LibraryFile;
@@ -89,6 +92,8 @@ export function FileTile({
    * битый объект гоняет её по кругу.
    */
   onPreviewError?: (url: string) => void;
+  /** Без пометки «no topic»: она для разбора библиотеки, на вложениях задачи не нужна. */
+  hideTopic?: boolean;
   /** Досыл под подвал плитки — кнопка «построить заново» у состояния «превью не вышло». */
   children?: ReactNode;
 }) {
@@ -97,7 +102,9 @@ export function FileTile({
   // Строка-имя, а не id: она переживает аккаунт, и «чьи это файлы» на глаз отвечается и для
   // ушедшего из команды человека.
   const uploader = file.uploadedBy ?? '';
-  const noTopics = !(file.topics ?? []).length;
+  const { who } = usePeopleDirectory();
+  const uploaderWord = uploader ? who(uploader).label : '';
+  const noTopics = !hideTopic && !(file.topics ?? []).length;
   // «Не вышло» против «не бывает». У картинки и pdf превью строит браузер, значит пустое
   // превью у такого типа — сбой отрисовки; у .zip первой страницы не существует, и подпись
   // «не вышло» на нём была бы обещанием, которое никто не сможет выполнить.
@@ -126,10 +133,10 @@ export function FileTile({
   // делают одно и то же, и разночтение в предлоге читалось бы как разные действия.
   const frameLabel = split
     ? `${viewable ? `view ${name}` : `details of ${name}`}${
-        uploader ? ` · uploaded by ${uploader}` : ''
+        uploader ? ` · uploaded by ${uploaderWord}` : ''
       }`
     : uploader
-      ? `${name} · uploaded by ${uploader}`
+      ? `${name} · uploaded by ${uploaderWord}`
       : name;
 
   // Тело подвала одно на обе раскладки: кнопкой он становится или остаётся `div`, но читается
@@ -200,7 +207,7 @@ export function FileTile({
             selected && 'opacity-0',
           )}
         >
-          <Avatar name={uploader} size={16} />
+          <PersonAvatar handle={uploader} size={16} />
         </span>
       )}
 
@@ -234,7 +241,7 @@ export function FileTile({
         // инициалы: у инициалов `pointer-events-none` (иначе прозрачный кружок съедал бы клик
         // по углу превью), своей подсказки у них быть не может — а «кто такой AL» спрашивают
         // ровно на наведении.
-        title={uploader ? `${name}\nuploaded by ${uploader}` : name}
+        title={uploader ? `${name}\nuploaded by ${uploaderWord}` : name}
         aria-label={frameLabel}
         // `min-w-0 max-w-full` — ЛОВУШКА ПРИМИТИВА, а не украшение: `button` меряется по
         // содержимому, вылезает за колонку грида и ложится поверх соседней плитки, а `truncate`

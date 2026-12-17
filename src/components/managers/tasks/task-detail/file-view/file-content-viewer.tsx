@@ -1,5 +1,7 @@
 import type { LibraryFile } from 'api/proto-http/admin';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { MarkdownView } from 'components/managers/files/note/markdown-view';
+import { isMarkdownNote } from 'components/managers/files/utils/reader-find';
 import { Button, Text } from 'ui';
 import {
   bytesFromBase64,
@@ -137,6 +139,11 @@ function renderable(file: LibraryFile, text: string): { body: ReactNode; note?: 
       note: rowsNote(shown.length, rows.length),
     };
   }
+  // Markdown reads as markdown, the same renderer as the task description.
+  const name = (file.fileName ?? '').toLowerCase();
+  if (isMarkdownNote(name, file.contentType ?? undefined) || name.endsWith('.markdown')) {
+    return { body: <MarkdownView source={text} linksInNewTab className='p-3' /> };
+  }
   return {
     body: (
       <pre className='m-0 max-w-[90ch] whitespace-pre-wrap p-3 font-mono text-textBaseSize [overflow-wrap:anywhere]'>
@@ -161,7 +168,8 @@ function TableView({ rows }: { rows: TableCell[][] }) {
   const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
   const columns = Array.from({ length: width }, (_, index) => index);
   return (
-    <table className='min-w-full border-separate border-spacing-0 text-textBaseSize'>
+    // w-max: columns take their content width (capped per cell), never the spare width of the box.
+    <table className='w-max border-separate border-spacing-0 text-textBaseSize'>
       <thead>
         <tr>
           <th className={`${EDGE} left-0 top-0 z-[3] h-6`} />
@@ -196,7 +204,11 @@ function TableView({ rows }: { rows: TableCell[][] }) {
                     cell?.numeric ? 'text-right tabular-nums' : 'text-left'
                   } ${rowIndex === 0 ? 'sticky top-6 z-[1]' : ''}`}
                 >
-                  {cell?.text}
+                  {cell?.text ? (
+                    <span className='block max-w-[20rem] truncate' title={cell.text}>
+                      {cell.text}
+                    </span>
+                  ) : null}
                 </td>
               );
             })}

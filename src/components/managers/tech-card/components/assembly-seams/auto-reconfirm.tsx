@@ -77,7 +77,12 @@ export function SeamsReconfirmRunner({
     if (gate === 'failed') return finish(0);
     let live = true;
     adminService
-      .GetTechCard({ id: cardId, vatCountryCode: undefined })
+      .GetTechCard({
+        id: cardId,
+        vatCountryCode: undefined,
+        clothFormSizeId: undefined,
+        clothFormModelId: undefined,
+      })
       .then((res) => {
         if (!live) return;
         const read = res.techCard;

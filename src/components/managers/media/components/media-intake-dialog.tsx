@@ -1,11 +1,42 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { common_MediaFull } from 'api/proto-http/admin';
+import type { common_MediaFull, LibraryFile } from 'api/proto-http/admin';
+import { filesService } from 'components/managers/files/api/filesService';
+import { uploadLibraryFile } from 'components/managers/tasks/hooks/useTaskAttachmentIntake';
+import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Button, Close, Media, Pill, Text } from 'ui';
-import { formatBytes, usePendingFiles, type PreviewItem } from '../utils/usePendingFiles';
-import { MediaCropper } from './cropper';
+import {
+  Button,
+  CheckIcon,
+  Close,
+  CropIcon,
+  DotsHorizontalIcon,
+  FlipIcon,
+  GenericPopover,
+  Media,
+  Pencil1Icon,
+  Pill,
+  RotateCounterClockwiseIcon,
+  Text,
+  TextIcon,
+  TrashIcon,
+  ViewSwitch,
+} from 'ui';
+import {
+  bakeEdit,
+  blankEdit,
+  fitAspect,
+  FULL,
+  isEdited,
+  loadImage,
+  orientedPreview,
+  type Edit,
+  type Point,
+} from '../utils/intake-edits';
+import { usePendingFiles, type PreviewItem } from '../utils/usePendingFiles';
+import { IntakePaint, type PaintMode } from './intake-paint';
+import { Stage } from './intake-stage';
 
 // ПРИЁМНАЯ МОДАЛКА — ЕДИНСТВЕННЫЙ ПУТЬ, КОТОРЫМ ФАЙЛ ИЗВНЕ ПОПАДАЕТ В СЛОТ.
 //
@@ -40,27 +71,35 @@ import { MediaCropper } from './cropper';
 // ушла бы под оверлей ровно в тот момент, когда её надо видеть. Поэтому пилюля своя, но того же
 // языка и на том же месте, что и свёрнутая полоса загрузки файлов.
 //
+// ОКНО ПО МАКЕТУ «strip» (одобрен владельцем): один кадр — на всё окно с плашкой инструментов,
+// два и больше — большой кадр с рамкой кропа и лента миниатюр. Поворот, зеркало, рисунок и текст
+// живут в `intake-edits` дробями повёрнутого кадра и ВПЕКАЮТСЯ в картинку на холсте при отправке;
+// оригинал рядом не хранится. «without compression» шлёт байты с `preserveOriginal`.
+//
 // ВИДЕО НЕ КАДРИРУЕТСЯ. Кроп видео — это перекодирование, которого в браузере здесь нет и не
 // планировалось. Ролик уезжает как есть.
+
+export type IntakeKind = 'media' | 'file';
 
 export type MediaIntakeDialogProps = {
   /** Очередь принятых извне файлов. Пустая — модалки нет. */
   files: File[];
   /** Соотношение, с которым открывается кроп. */
   aspect?: number;
-  /** Соотношение обязательно: сетка кропа сводится к одной кнопке. */
+  /** Соотношение обязательно: рамка кропа держит его и не снимается. */
   lockAspect?: boolean;
-  /** Куда это ляжет — в заголовок («thumbnail», «moodboard reference»). */
+  /** Куда это ляжет. */
   purpose?: string;
   /** Готовое медиа, в том же виде, в каком его отдаёт выбор из библиотеки. */
-  onDone: (media: common_MediaFull[]) => void;
+  onDone: (media: common_MediaFull[], opts: { grouped: boolean }) => void;
   /** Закрыли, ничего не приняв (или бросили остаток очереди). */
   onCancel: () => void;
-  /**
-   * Очередь изменилась изнутри: убрали строку, доставили пачку, остались отказы. Проп
-   * НЕОБЯЗАТЕЛЬНЫЙ — без него окно ведёт себя как прежде, только очередь родителя не худеет.
-   */
+  /** Очередь изменилась изнутри: убрали строку, доставили пачку, остались отказы. */
   onQueueChange?: (files: File[]) => void;
+  /** «⋯ → grouped / ungrouped»: только там, где пачка ложится галереей (текст). */
+  grouping?: boolean;
+  /** Есть — в подвале выбор «media | file»; «file» кладёт файлы в библиотеку и отдаёт их сюда. */
+  onFiles?: (files: LibraryFile[]) => void;
 };
 
 function statusPill(item: PreviewItem) {
@@ -84,92 +123,64 @@ function statusPill(item: PreviewItem) {
   }
 }
 
-/** Кадрировать можно только картинку и только пока она не уехала — как в полосе библиотеки. */
-const canCrop = (item: PreviewItem) =>
+/** Править можно только картинку и только пока она не уехала. */
+const canEdit = (item: PreviewItem) =>
   item.type === 'image' &&
   (item.status === 'wait' || item.status === 'error' || item.status === 'blocked');
 
-function Tile({
-  item,
-  thumbSrc,
-  cropping,
-  onCropOpen,
-  onDrop,
-}: {
-  item: PreviewItem;
-  thumbSrc: string;
-  cropping: boolean;
-  onCropOpen: () => void;
-  onDrop: () => void;
-}) {
-  const pill = statusPill(item);
+type View = { key: string; url: string; aspect: number };
+const viewKey = (e: Edit | undefined) => `${e?.rot ?? 0}|${e?.flip ? 1 : 0}`;
+
+/** Экранный поворот против часовой: точки, рамка и сам угол — в кадре, который видит человек. */
+function turnLeft(e: Edit): Edit {
+  const p = ([x, y]: Point): Point => [y, 1 - x];
+  const c = e.crop;
+  return {
+    rot: ((e.rot + (e.flip ? 90 : 270)) % 360) as Edit['rot'],
+    flip: e.flip,
+    crop: { x: c.y, y: 1 - c.x - c.w, w: c.h, h: c.w },
+    strokes: e.strokes.map((s) => ({ ...s, points: s.points.map(p) })),
+    texts: e.texts.map((t) => {
+      const [x, y] = p([t.x, t.y]);
+      return { ...t, x, y };
+    }),
+  };
+}
+
+function mirror(e: Edit): Edit {
+  return {
+    ...e,
+    flip: !e.flip,
+    crop: { ...e.crop, x: 1 - e.crop.x - e.crop.w },
+    strokes: e.strokes.map((s) => ({
+      ...s,
+      points: s.points.map(([x, y]) => [1 - x, y] as Point),
+    })),
+    texts: e.texts.map((t) => ({ ...t, x: 1 - t.x })),
+  };
+}
+
+/** One square tool on the picture; a plain function, not a component of its own. */
+function tool(
+  label: string,
+  icon: React.ReactNode,
+  onClick: () => void,
+  opts: { pressed?: boolean; disabled?: boolean } = {},
+) {
   return (
-    <div className='min-w-0'>
-      <div
-        className={cn(
-          'group relative size-24 overflow-hidden border bg-bgColor',
-          cropping ? 'border-textColor' : 'border-borderColor',
-        )}
-      >
-        <Media src={thumbSrc} alt={item.name} type={item.type} aspectRatio='auto' fit='cover' />
-
-        {pill && (
-          <div className='absolute inset-x-0 bottom-0 flex justify-center pb-0.5'>{pill}</div>
-        )}
-
-        {/* КНОПКИ ПОЯВЛЯЮТСЯ ПО НАВЕДЕНИЮ — но не ТОЛЬКО по нему. Чисто-ховерная кнопка
-            недостижима с клавиатуры и на тачпаде без мыши: там наведения не бывает вовсе.
-            Поэтому те же кнопки проявляются и по фокусу внутри плитки, и на устройствах без
-            наведения — это добавка к просьбе, а не замена. */}
-        <div
-          className={cn(
-            'absolute right-0.5 top-0.5 flex gap-0.5 opacity-0 transition-opacity',
-            'group-hover:opacity-100 group-focus-within:opacity-100',
-            '[@media(hover:none)]:opacity-100',
-          )}
-        >
-          {canCrop(item) && (
-            <Button
-              size='xs'
-              variant={cropping ? 'simple' : 'secondary'}
-              className='border border-textColor'
-              aria-pressed={cropping}
-              title='crop this frame'
-              onClick={onCropOpen}
-            >
-              crop
-            </Button>
-          )}
-          <Close
-            size='sm'
-            aria-label={`remove ${item.name} from the queue`}
-            title={item.status === 'sending' ? 'already uploading, no way to cancel' : 'remove'}
-            disabled={item.status === 'sending'}
-            onClick={onDrop}
-          />
-        </div>
-      </div>
-
-      <Text
-        size='micro'
-        variant='label'
-        component='p'
-        className='mt-0.5 w-24 truncate leading-tight'
-      >
-        {item.croppedUrl ? 'cropped · ' : ''}
-        {formatBytes(item.size)}
-      </Text>
-      {item.status === 'blocked' && !!item.blockers?.length && (
-        <Text size='micro' component='p' className='w-24 leading-tight text-error'>
-          {item.blockers.join(' · ')}
-        </Text>
-      )}
-      {item.status === 'error' && (
-        <Text size='micro' component='p' className='w-24 leading-tight text-error'>
-          {item.error}
-        </Text>
-      )}
-    </div>
+    <Button
+      key={label}
+      size='sm'
+      variant='simple'
+      aria-label={label}
+      title={label}
+      aria-pressed={opts.pressed}
+      disabled={opts.disabled}
+      className={cn('size-8 justify-center p-0', opts.pressed && 'border border-textColor')}
+      onClick={onClick}
+    >
+      {icon}
+    </Button>
   );
 }
 
@@ -181,24 +192,35 @@ export function MediaIntakeDialog({
   onDone,
   onCancel,
   onQueueChange,
+  grouping = false,
+  onFiles,
 }: MediaIntakeDialogProps) {
   const engine = usePendingFiles();
-  const { previews, pendingFiles, croppedUrls } = engine;
+  const { previews, pendingFiles } = engine;
+  const { showMessage } = useSnackBarStore();
   const [collapsed, setCollapsed] = useState(false);
-  const [croppingId, setCroppingId] = useState<string | null>(null);
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [views, setViews] = useState<Record<string, View>>({});
+  const [selId, setSelId] = useState<string | null>(null);
+  const [cropOn, setCropOn] = useState(false);
+  const [paint, setPaint] = useState<PaintMode | null>(null);
+  const [verbatim, setVerbatim] = useState(false);
+  const [grouped, setGrouped] = useState(true);
+  const [kind, setKind] = useState<IntakeKind>('media');
+  const [baking, setBaking] = useState(false);
+  const [filing, setFiling] = useState(0);
   /** Файлы, уже отданные движку. Диф по личности объекта: одинаковые скриншоты — разные File. */
   const seenRef = useRef<Set<File>>(new Set());
   /** Отправку начинали. Без флага доставка сработала бы на пустой пачке ещё до нажатия. */
   const startedRef = useRef(false);
+  const groupedRef = useRef(grouped);
+  groupedRef.current = grouped;
 
   const open = files.length > 0;
 
-  // СВЕРКА, А НЕ СБРОС. Раньше на смену массива очередь начиналась сначала — со второй вставкой
-  // это стирало бы кропы первой. Отдаётся движку только то, чего он ещё не видел.
+  // СВЕРКА, А НЕ СБРОС: вторая вставка ДОБАВЛЯЕТ кадр, а замещение в слоте на одну картинку
+  // убирает старую строку вместе с её правками.
   useEffect(() => {
-    // ПРОП — ИСТОЧНИК ПРАВДЫ В ОБЕ СТОРОНЫ. Родитель не только добавляет: слот на одну картинку
-    // ЗАМЕЩАЕТ кадр вторым ⌘V, и старая строка обязана уйти вместе с ним. Пока сверка умела
-    // только добавлять, замещение давало ДВЕ миниатюры на слоте, который держит одну.
     const want = new Set(files);
     const gone = previews.reduce<number[]>((acc, _, index) => {
       if (!want.has(pendingFiles[index])) acc.push(index);
@@ -214,18 +236,65 @@ export function MediaIntakeDialog({
       fresh.forEach((f) => seenRef.current.add(f));
       engine.addFiles(fresh);
     }
-    // Родитель очистил очередь (отмена, доставка) — движок обязан опустеть вместе с ней.
     if (!files.length) {
       seenRef.current = new Set();
       startedRef.current = false;
       setCollapsed(false);
-      setCroppingId(null);
-      if (engine.previews.length) {
-        engine.removeFile(engine.previews.map((_, i) => i));
-      }
+      setPaint(null);
+      setCropOn(false);
+      setEdits({});
+      setViews((prev) => {
+        Object.values(prev).forEach((v) => v.url.startsWith('blob:') && URL.revokeObjectURL(v.url));
+        return {};
+      });
+      if (engine.previews.length) engine.removeFile(engine.previews.map((_, i) => i));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files]);
+
+  // ПОВЁРНУТЫЙ КАДР ДЛЯ ЭКРАНА — маленький blob на каждый поворот; без поворота — сам оригинал.
+  useEffect(() => {
+    let alive = true;
+    previews.forEach((item) => {
+      if (item.type !== 'image') return;
+      const e = edits[item.id];
+      const key = viewKey(e);
+      if (views[item.id]?.key === key) return;
+      const turned = !!e && (e.rot !== 0 || e.flip);
+      const job = turned ? orientedPreview(item.url, e.rot, e.flip) : Promise.resolve(item.url);
+      job
+        .then((url) =>
+          loadImage(url).then((img) => ({ url, aspect: img.naturalWidth / img.naturalHeight })),
+        )
+        .then(({ url, aspect: a }) => {
+          if (!alive) {
+            if (url !== item.url) URL.revokeObjectURL(url);
+            return;
+          }
+          setViews((prev) => {
+            const old = prev[item.id];
+            if (old && old.url !== item.url && old.url !== url) URL.revokeObjectURL(old.url);
+            return { ...prev, [item.id]: { key, url, aspect: a } };
+          });
+          // Первая встреча с кадром: рамка по пропорции слота, если она обязательна.
+          setEdits((prev) => {
+            const cur = prev[item.id];
+            if (!cur) {
+              const crop = lockAspect && aspect ? fitAspect(aspect, a) : { ...FULL };
+              return { ...prev, [item.id]: { ...blankEdit(), crop } };
+            }
+            if (lockAspect && aspect)
+              return { ...prev, [item.id]: { ...cur, crop: fitAspect(aspect, a) } };
+            return prev;
+          });
+        })
+        .catch(() => undefined);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previews, edits]);
 
   const tally = useMemo(() => {
     const count = (status: PreviewItem['status']) =>
@@ -239,19 +308,14 @@ export function MediaIntakeDialog({
       done: count('done'),
       error: count('error'),
       blocked,
-      /** Сколько вообще может уехать: то, что не пролезет, из знаменателя выкинуто. */
       can: previews.length - blocked,
     };
   }, [previews]);
 
-  const live = tally.queued + tally.sending > 0;
-  const single = previews.length === 1;
-  /** Что вообще может уехать по нажатию: нетронутые строки и отказавшие. Не пролезшие — нет. */
+  const live = tally.queued + tally.sending > 0 || filing > 0;
   const sendable = tally.wait + tally.error;
 
-  // РАСЧЁТ С ВЛАДЕЛЬЦЕМ — ОДНИМ ВЫЗОВОМ НА ПАЧКУ. Владелец слота на каждый вызов делает
-  // `append`/`setValue`, и три отдельных вызова из одной вставки прошли бы тремя правками формы —
-  // с тремя записями в историю и тремя перерисовками списка.
+  // РАСЧЁТ С ВЛАДЕЛЬЦЕМ — ОДНИМ ВЫЗОВОМ НА ПАЧКУ.
   useEffect(() => {
     if (!startedRef.current || live) return;
     const done = previews
@@ -263,32 +327,23 @@ export function MediaIntakeDialog({
     const doneFiles = new Set(done.map(({ index }) => pendingFiles[index]));
 
     engine.removeFile(done.map(({ index }) => index));
-    if (media.length) onDone(media);
-    // Остаток — только отказы и то, что не пролезло: их человек ещё может починить кропом или
-    // повтором. Пустой остаток закрывает окно сам.
+    if (media.length) onDone(media, { grouped: groupedRef.current });
     onQueueChange?.(files.filter((f) => !doneFiles.has(f)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previews, live]);
 
-  // Строку, которую кадрировали, могли убрать из очереди — панель кропа тогда показывает чужой кадр.
-  const cropIndex = croppingId ? previews.findIndex((item) => item.id === croppingId) : -1;
-  const cropping = cropIndex >= 0 ? previews[cropIndex] : undefined;
-  useEffect(() => {
-    if (!croppingId) return;
-    // Панель закрывается и когда строка УЕХАЛА: держать открытым кроп над тем, что уже в пути,
-    // значит предлагать жест, который движок обязан отказать. Отказ он теперь отказывает молча
-    // и честно (`usePendingFiles`), но предлагать нечего — вторая половина той же починки.
-    if (cropIndex < 0 || !canCrop(previews[cropIndex])) setCroppingId(null);
-  }, [croppingId, cropIndex, previews]);
+  const selIndex = Math.max(
+    0,
+    previews.findIndex((item) => item.id === selId),
+  );
+  const sel = previews[selIndex] as PreviewItem | undefined;
+  const selEdit = sel ? edits[sel.id] : undefined;
+  const selView = sel ? views[sel.id] : undefined;
+  const single = previews.length === 1;
+  const editable = !!sel && canEdit(sel) && kind === 'media' && !!selEdit && !!selView;
 
-  // ОДИНОЧНЫЙ КАДР В СЛОТ С ЖЁСТКОЙ ПРОПОРЦИЕЙ ОТКРЫВАЕТ КРОП СРАЗУ: там кадрирование не
-  // «возможность», а условие — слот другого соотношения не покажет.
-  useEffect(() => {
-    if (!lockAspect || croppingId || previews.length !== 1) return;
-    const only = previews[0];
-    if (canCrop(only)) setCroppingId(only.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lockAspect, previews.length]);
+  const patchEdit = (id: string, fn: (e: Edit) => Edit) =>
+    setEdits((prev) => (prev[id] ? { ...prev, [id]: fn(prev[id]) } : prev));
 
   function dropAt(index: number) {
     const file = pendingFiles[index];
@@ -296,47 +351,62 @@ export function MediaIntakeDialog({
     onQueueChange?.(files.filter((f) => f !== file));
   }
 
-  function beginUpload() {
+  // ОТПРАВКА: сначала впекаются правки (поворот, зеркало, кроп, рисунок, текст), потом пачка
+  // уходит тем же движком. Строки без правок едут своими байтами.
+  async function uploadMedia() {
+    if (!sendable || baking) return;
+    setBaking(true);
+    try {
+      const jobs = previews
+        .map((item, index) => ({ item, index }))
+        .filter(
+          ({ item }) => canEdit(item) && item.status !== 'blocked' && isEdited(edits[item.id]),
+        );
+      for (const { item, index } of jobs) {
+        // eslint-disable-next-line no-await-in-loop
+        const data = await bakeEdit(item.url, item.mime, edits[item.id], verbatim ? 1 : 0.92);
+        // eslint-disable-next-line no-await-in-loop
+        await engine.setCroppedUrl(index, data);
+      }
+    } catch (e) {
+      showMessage(e instanceof Error ? e.message : 'the picture did not bake', 'error');
+      setBaking(false);
+      return;
+    }
+    setBaking(false);
+    engine.setVerbatim(verbatim);
     startedRef.current = true;
-    setCroppingId(null);
+    setPaint(null);
     setCollapsed(true);
     engine.handleUploadAll();
   }
 
-  function startUpload() {
-    // Сворачиваться не во что, если отправлять нечего: пилюля с нулём в пути читалась бы как
-    // «идёт», а не идёт ничего.
-    if (!sendable) return;
-    beginUpload();
-  }
-
-  /**
-   * ВЕДОМЫЙ СЦЕНАРИЙ ОДИНОЧНОГО КАДРА: «crop & add» и «add without crop» — ОДНО нажатие.
-   *
-   * Один кадр в слот с жёсткой пропорцией — самый частый жест этого органа, и второе нажатие
-   * здесь никто не заказывал. Отправка после кропа ждёт ОБЕЩАНИЯ движка: оно резолвится ровно
-   * тогда, когда обмер кадрированного варианта осел и статус записан. Гонки нет по построению —
-   * не «окно короче», а порядок задан. `blocked` отправку не начинает: причина уже стоит в
-   * строке, и отправлять заведомо отвергаемое значило бы врать про попытку.
-   */
-  const guided = single && lockAspect;
-
-  async function applyCrop(index: number, url: string) {
-    const status = await engine.setCroppedUrl(index, url);
-    setCroppingId(null);
-    if (guided && status === 'wait') beginUpload();
-  }
-
-  function keepOriginal() {
-    setCroppingId(null);
-    if (guided && cropping && (cropping.status === 'wait' || cropping.status === 'error')) {
-      beginUpload();
+  // «file»: файлы уходят в библиотеку как есть и возвращаются вызывающему плитками.
+  async function uploadFiles() {
+    if (!onFiles || filing) return;
+    const batch = [...pendingFiles];
+    setFiling(batch.length);
+    setCollapsed(true);
+    const got: LibraryFile[] = [];
+    let failed = 0;
+    for (const f of batch) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const id = await uploadLibraryFile(f);
+        // eslint-disable-next-line no-await-in-loop
+        const { file } = await filesService.getFile(id);
+        if (file) got.push(file);
+      } catch {
+        failed += 1;
+      }
+      setFiling((n) => Math.max(0, n - 1));
     }
+    if (got.length) onFiles(got);
+    if (failed) showMessage(`${failed} of ${batch.length} did not upload`, 'error');
+    setFiling(0);
+    onCancel();
   }
 
-  // ЗАКРЫТИЕ ВО ВРЕМЯ ОТПРАВКИ СВОРАЧИВАЕТ, А НЕ ОТМЕНЯЕТ. Отменить отправку этому API нечем:
-  // файл уже в пути, и «отмена» означала бы только потерю адреса того, что всё равно ляжет в
-  // библиотеку. Раньше от этого спасал запрет закрывать окно — то есть страница стояла.
   function handleOpenChange(next: boolean) {
     if (next) return;
     if (live) {
@@ -348,41 +418,24 @@ export function MediaIntakeDialog({
 
   if (!open) return null;
 
-  // ── СВЁРНУТО ──────────────────────────────────────────────────────────────────────────────
-  //
-  // Дерево Radix здесь НЕ рендерится вовсе: модальный диалог держит ловушку фокуса и `inert` на
-  // остальной странице, и «свернуть», оставив его смонтированным, означало бы ровно ту же
-  // запертую страницу, от которой мы уходим.
+  // ── СВЁРНУТО: пилюля внизу, страница живая (см. шапку файла) ───────────────────────────────
   if (collapsed) {
-    // ПИЛЮЛЯ ГОВОРИТ СЛОВОМ, А НЕ ЦВЕТОМ: свёрнутая очередь читается боковым зрением, и «что-то
-    // идёт» без числа не отличимо от «что-то сломалось».
-    const label = live
-      ? `uploading ${tally.done} of ${tally.can}${purpose ? ` · ${purpose}` : ''}`
-      : tally.error
-        ? `${tally.error} failed — show the upload (${tally.all})`
-        : tally.blocked
-          ? `${tally.blocked} too big — show the upload (${tally.all})`
-          : `show the upload (${tally.all})`;
+    const label = filing
+      ? `uploading ${filing} files`
+      : live
+        ? `uploading ${tally.done} of ${tally.can}${purpose ? ` · ${purpose}` : ''}`
+        : tally.error
+          ? `${tally.error} failed — show the upload (${tally.all})`
+          : tally.blocked
+            ? `${tally.blocked} too big — show the upload (${tally.all})`
+            : `show the upload (${tally.all})`;
     return createPortal(
-      // ТАМ ЖЕ, ГДЕ СВЁРНУТАЯ ПОЛОСА ЗАГРУЗКИ ФАЙЛОВ, и той же кнопкой: для человека это один и
-      // тот же орган, и разное место читалось бы как второй, соперничающий.
-      //
-      // Слой — `--z-toast`, а не `--z-dock`: приёмка законно живёт ПОВЕРХ чужого диалога, и на
-      // доковом слое пилюля ушла бы под его оверлей. Отступ снизу поднимает её НАД файловым
-      // доком, если тот сейчас на экране.
+      // `pointer-events-auto` — не косметика: под чужим модальным слоем Radix body не кликается.
       <div
-        // `pointer-events-auto` — НЕ КОСМЕТИКА. Пока на экране есть хоть один модальный слой
-        // Radix, он держит `document.body.style.pointerEvents = 'none'` и возвращает «auto»
-        // только САМИМ СЛОЯМ (react-dismissable-layer). Приёмка живёт внутри чужого модального
-        // окна (диалог выбора медиа, вложения задачи), и когда её собственный слой сворачивается,
-        // родительский остаётся — а пилюля порталится в body и слоем не является. Без этой
-        // строки клик проходил СКВОЗЬ пилюлю в оверлей родителя, считался кликом мимо и закрывал
-        // всё окно вместе с недоставленной очередью: повтор становился недостижим, а уже
-        // загруженное уехало бы в бакет вторым экземпляром.
         className='pointer-events-auto fixed left-1/2 z-[var(--z-toast)] -translate-x-1/2'
         style={{ bottom: 'calc(var(--dock-bottom-h, 0px) + 10px)' }}
       >
-        <Button size='sm' variant='main' onClick={() => setCollapsed(false)}>
+        <Button size='sm' variant='main' disabled={!!filing} onClick={() => setCollapsed(false)}>
           {label}
         </Button>
       </div>,
@@ -392,128 +445,224 @@ export function MediaIntakeDialog({
 
   // ── РАЗВЁРНУТО ────────────────────────────────────────────────────────────────────────────
 
-  const grid = (
-    <div className='flex flex-wrap gap-2.5' role='list' aria-label='files waiting to be uploaded'>
-      {previews.map((item, index) => (
-        <div role='listitem' key={item.id}>
-          <Tile
-            item={item}
-            thumbSrc={croppedUrls[index] || item.url}
-            cropping={croppingId === item.id}
-            onCropOpen={() => setCroppingId((prev) => (prev === item.id ? null : item.id))}
-            onDrop={() => dropAt(index)}
-          />
+  const turn = () => sel && patchEdit(sel.id, turnLeft);
+  const flip = () => sel && patchEdit(sel.id, mirror);
+  const frameOn = single ? cropOn || lockAspect : true;
+
+  const tools = editable &&
+    sel && [
+      single &&
+        tool('crop', <CropIcon />, () => setCropOn((v) => !v), {
+          pressed: frameOn,
+          disabled: lockAspect,
+        }),
+      tool('rotate', <RotateCounterClockwiseIcon />, turn),
+      tool('flip', <FlipIcon />, flip),
+      tool('draw', <Pencil1Icon />, () => setPaint('draw')),
+      tool('text', <TextIcon />, () => setPaint('text')),
+    ];
+
+  const stage = sel && (
+    <Stage
+      src={sel.type === 'image' ? selView?.url ?? sel.url : sel.url}
+      video={sel.type === 'video'}
+      aspect={selView?.aspect ?? (sel.width && sel.height ? sel.width / sel.height : 1)}
+      edit={kind === 'media' && canEdit(sel) ? selEdit : undefined}
+      frame={frameOn && editable}
+      ratio={lockAspect ? aspect : undefined}
+      onCrop={(crop) => patchEdit(sel.id, (e) => ({ ...e, crop }))}
+      maxHeight={single ? '(90vh - 130px)' : '(90vh - 240px)'}
+    >
+      {single && (
+        <div className='absolute bottom-2 right-2 flex border border-borderColor bg-bgColor'>
+          {tools}
+          {tool('remove', <TrashIcon />, () => dropAt(0), { disabled: sel.status === 'sending' })}
         </div>
-      ))}
-    </div>
+      )}
+      {statusPill(sel) && <div className='absolute left-2 top-2'>{statusPill(sel)}</div>}
+    </Stage>
+  );
+
+  const note =
+    sel?.status === 'blocked' && sel.blockers?.length
+      ? sel.blockers.join(' · ')
+      : sel?.status === 'error'
+        ? sel.error
+        : '';
+
+  const menu = (
+    <GenericPopover
+      noTail
+      triggerProps={{ 'aria-label': 'options' }}
+      openElement={
+        <span className='flex size-8 items-center justify-center'>
+          <DotsHorizontalIcon />
+        </span>
+      }
+      contentProps={{ align: 'end' }}
+    >
+      <div className='flex flex-col'>
+        {(
+          [
+            ['with compression', !verbatim, () => setVerbatim(false)],
+            ['without compression', verbatim, () => setVerbatim(true)],
+            ...(grouping && previews.length > 1 && kind === 'media'
+              ? ([
+                  ['grouped', grouped, () => setGrouped(true)],
+                  ['ungrouped', !grouped, () => setGrouped(false)],
+                ] as const)
+              : []),
+          ] as const
+        ).map(([label, on, act]) => (
+          <Button
+            key={label}
+            size='sm'
+            variant='simple'
+            aria-pressed={on}
+            className='justify-between gap-4'
+            onClick={act}
+          >
+            {label}
+            <span className={on ? '' : 'invisible'}>
+              <CheckIcon />
+            </span>
+          </Button>
+        ))}
+      </div>
+    </GenericPopover>
   );
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className='fixed inset-0 z-[60] bg-overlay' />
-        {/* Фокус УВОДИТСЯ СЮДА по умолчанию Radix. Задержать его снаружи (как просилось: вставка
-            всё равно ловится на document) значило бы оставить окно без клавиатуры — родительский
-            диалог выбора медиа держит свою ловушку фокуса, и до кнопок этой модалки Tab бы не
-            дошёл. */}
         <DialogPrimitive.Content
-          className='fixed left-1/2 top-1/2 z-[60] flex max-h-[90vh] w-full max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden border border-borderColor bg-bgColor p-2.5'
-          // ПРОМАХ МИМО ОКНА НЕ ВЫБРАСЫВАЕТ НАБРАННОЕ. Пока очередь жила один жест, случайный
-          // клик по подложке стоил одного кадра; теперь в ней копится восемь из четырёх вставок,
-          // и отдавать их клику мимо — слишком дорого. Уйти по-прежнему можно тремя явными
-          // способами: [x], Esc, «cancel».
+          aria-describedby={undefined}
+          className={cn(
+            'fixed left-1/2 top-1/2 z-[60] flex max-h-[90vh] w-full max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden border border-borderColor bg-bgColor',
+            paint && 'h-[90vh]',
+          )}
+          // Промах мимо окна не выбрасывает набранное; уйти можно ×, Esc, «cancel».
           onInteractOutside={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => {
+            if (!paint) return;
+            e.preventDefault();
+            setPaint(null);
+          }}
         >
-          <div className='flex flex-shrink-0 items-center justify-between border-b border-borderColor pb-2'>
-            <DialogPrimitive.Title className='text-lg uppercase'>
-              add {purpose || 'media'}
-              {previews.length > 1 ? ` · ${previews.length} frames` : ''}
-            </DialogPrimitive.Title>
+          <div className='grid flex-shrink-0 grid-cols-[2rem_1fr_2rem] items-center border-b border-hairline px-2.5 py-1.5'>
             <Close onClick={() => handleOpenChange(false)} />
+            <DialogPrimitive.Title className='text-center text-textBaseSize'>
+              {previews.length} {kind === 'file' ? (single ? 'file' : 'files') : 'media'}
+            </DialogPrimitive.Title>
+            {kind === 'media' ? menu : <span />}
           </div>
 
-          <DialogPrimitive.Description asChild>
-            <Text size='micro' variant='label' component='p' className='mt-1 flex-shrink-0'>
-              paste more with ⌘V — they pile up here · hover a frame to crop or drop it · “upload
-              all” sends them the way you see them
-            </Text>
-          </DialogPrimitive.Description>
-
-          <div className='mt-2.5 flex-1 min-h-0 overflow-y-auto'>
-            {cropping ? (
-              // КАДРИРОВАНИЕ НЕ ПРЯЧЕТ ОСТАЛЬНЫЕ КАДРЫ: кроп встаёт слева, сетка остаётся справа.
-              <div className='grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,620px)_minmax(0,1fr)]'>
-                <div className='min-w-0 lg:border-r lg:border-hairline lg:pr-2.5'>
-                  <MediaCropper
-                    key={cropping.id}
-                    hideHeader
-                    selectedFile={cropping.url}
-                    initialAspect={aspect}
-                    lockAspect={lockAspect}
-                    outputFormat={cropping.mime || undefined}
-                    saveLabel={guided ? 'crop & add' : 'apply crop'}
-                    originalLabel={guided ? 'add without crop' : 'keep the original'}
-                    saveCroppedImage={(url: string) => void applyCrop(cropIndex, url)}
-                    onUseOriginal={keepOriginal}
-                    onCancel={() => setCroppingId(null)}
-                  />
-                </div>
-                <div className='min-w-0'>{grid}</div>
+          <div className={cn('relative min-h-0 flex-1 overflow-hidden', !single && 'p-2.5')}>
+            {stage}
+            {!single && editable && <div className='mt-1.5 flex justify-center gap-1'>{tools}</div>}
+            {note && (
+              <Text size='micro' component='p' className='mt-1 text-center text-error'>
+                {note}
+              </Text>
+            )}
+            {!single && (
+              <div className='mt-2 flex gap-1.5 overflow-x-auto pb-1' role='list'>
+                {previews.map((item, index) => {
+                  const v = views[item.id];
+                  return (
+                    <div role='listitem' key={item.id} className='relative flex-shrink-0'>
+                      <Button
+                        variant='simple'
+                        aria-label={item.name}
+                        aria-current={item.id === sel?.id}
+                        onClick={() => setSelId(item.id)}
+                        className={cn(
+                          'block size-14 min-h-0 overflow-hidden border p-0',
+                          item.id === sel?.id ? 'border-textColor' : 'border-borderColor',
+                        )}
+                      >
+                        <Media
+                          src={v?.url ?? item.url}
+                          alt={item.name}
+                          type={item.type}
+                          aspectRatio='1/1'
+                          fit='cover'
+                        />
+                      </Button>
+                      <Close
+                        size='sm'
+                        aria-label={`remove ${item.name}`}
+                        disabled={item.status === 'sending'}
+                        onClick={() => dropAt(index)}
+                        className='absolute right-0.5 top-0.5 bg-bgColor'
+                      />
+                    </div>
+                  );
+                })}
               </div>
-            ) : (
-              grid
+            )}
+
+            {paint && sel && selEdit && selView && (
+              <IntakePaint
+                key={`${sel.id}-${paint}`}
+                src={selView.url}
+                aspect={selView.aspect}
+                edit={selEdit}
+                mode={paint}
+                onCancel={() => setPaint(null)}
+                onDone={(ink) => {
+                  patchEdit(sel.id, (e) => ({ ...e, ...ink }));
+                  setPaint(null);
+                }}
+              />
             )}
           </div>
 
-          <div className='mt-2 flex flex-shrink-0 flex-wrap items-center gap-2 border-t border-hairline pt-2'>
-            <Text size='micro' variant='label' component='p'>
-              {tally.blocked > 0
-                ? `${tally.blocked} will not fit the bucket and stay behind`
-                : 'sent one by one — this bucket reports no progress along the way'}
-            </Text>
-            <div className='ml-auto flex flex-wrap items-center gap-2'>
-              {/* ОТМЕНА НЕ ОТМЕНЯЕТ ТО, ЧТО УЖЕ ЛЕТИТ. `onCancel` очищает очередь, а вместе с
-                  ней и строки движка — включая `done`, ещё не отданные форме, и `sending`,
-                  которую этому API не отозвать. Нажатие в середине пачки означало бы: первый
-                  кадр уже в библиотеке, но в слот не встал и никем не назван, а второй долетит
-                  туда же сиротой. Крестик и Esc в это время честно СВОРАЧИВАЮТ (см.
-                  `handleOpenChange`); после расчёта отмена снова безопасна. */}
-              <Button
-                size='lg'
-                variant='simpleReverse'
-                className='uppercase'
-                disabled={live}
-                title={
-                  live
-                    ? 'the batch is already in flight — it cannot be called back; [x] hides this window'
-                    : undefined
-                }
-                onClick={onCancel}
-              >
-                cancel
-              </Button>
-              {/* ОДНА КНОПКА НА ОТПРАВКУ И НА ПОВТОР, потому что это одно действие: движок берёт
-                  и нетронутые строки, и отказавшие. Две кнопки означали бы, что при одном отказе
-                  свежевставленный кадр отправить нечем — «повтор» его не видит, а «отправить»
-                  на экране нет. Слово меняется только когда отправлять больше нечего, кроме
-                  отказавших: тогда это ровно повтор, и называть его иначе было бы враньём. */}
-              <Button
-                size='lg'
-                variant='main'
-                className='uppercase'
-                disabled={!sendable}
-                onClick={startUpload}
-              >
-                {tally.error > 0 && !tally.wait
-                  ? `retry failed (${tally.error})`
-                  : single
-                    ? 'upload'
-                    : `upload all (${sendable})`}
-              </Button>
+          {!paint && (
+            <div className='flex flex-shrink-0 flex-wrap items-center gap-2 border-t border-hairline px-2.5 py-2'>
+              {onFiles && (
+                <ViewSwitch
+                  label='upload as'
+                  value={kind}
+                  options={KINDS}
+                  onChange={setKind}
+                  disabled={live}
+                />
+              )}
+              <div className='ml-auto flex items-center gap-2'>
+                <Button
+                  size='lg'
+                  variant='simpleReverse'
+                  className='uppercase'
+                  disabled={live}
+                  onClick={onCancel}
+                >
+                  cancel
+                </Button>
+                <Button
+                  size='lg'
+                  variant='main'
+                  className='uppercase'
+                  disabled={kind === 'file' ? !pendingFiles.length : !sendable || baking}
+                  onClick={() => void (kind === 'file' ? uploadFiles() : uploadMedia())}
+                >
+                  {kind === 'media' && tally.error > 0 && !tally.wait
+                    ? `retry (${tally.error})`
+                    : single || kind === 'file'
+                      ? 'upload'
+                      : `upload (${sendable})`}
+                </Button>
+              </div>
             </div>
-          </div>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
 }
+
+const KINDS = [
+  { value: 'media' as const, label: 'media' },
+  { value: 'file' as const, label: 'file' },
+];

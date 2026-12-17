@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { Button, ConfirmationModal, GenericPopover, Input, Text } from 'ui';
-import { AiPanel, useNoteAssistant, type AiSuggestion } from './ai-panel';
 import { BlockSheet } from './block-sheet';
 import { MarkdownView } from './markdown-view';
 import { insertBlock, replaceBlock, splitBlocks } from './note-blocks';
@@ -153,8 +151,6 @@ export function NoteBlocksView({
   sizeHint?: string;
   banners?: React.ReactNode;
 }) {
-  const { showMessage } = useSnackBarStore();
-  const assistant = useNoteAssistant();
   const blocks = useMemo(() => splitBlocks(value), [value]);
   const [sheet, setSheet] = useState<SheetState | null>(null);
   /** Последний открытый блок — чернильная полоса слева, чтобы видно было, где был. */
@@ -217,35 +213,9 @@ export function NoteBlocksView({
     { label: 'wrap lines', on: wrapLines, run: () => onWrapLinesChange(!wrapLines) },
   ];
 
-  /* ── помощник: в режиме блоков — только вся заметка ─────────────────────────────────────── */
-
-  const working = assistant.state.kind === 'working';
-  const accept = (s: AiSuggestion) => {
-    // Пока помощник работал, буфер могли поправить: предложение построено по прошлой версии.
-    if (value !== s.before) {
-      showMessage('text changed — ask again', 'error');
-      return;
-    }
-    onChange(s.after);
-    assistant.applied(value, s.after, s.scope);
-  };
-  const revert = (previous: string, next: string) => {
-    if (value !== next) {
-      showMessage('edited since — no revert', 'error');
-      return;
-    }
-    onChange(previous);
-    assistant.dismiss();
-  };
-
   const menu: { label: string; run: () => void; disabled?: boolean; on?: boolean }[] = [
     { label: 'rename', run: () => setRenameDraft(name) },
     { label: 'edit as text', run: onEditAsText },
-    {
-      label: 'tidy with ai',
-      run: () => assistant.run({ text: value, range: null }),
-      disabled: working || !value.trim(),
-    },
     { label: 'wrap lines', on: wrapLines, run: () => onWrapLinesChange(!wrapLines) },
   ];
 
@@ -325,19 +295,6 @@ export function NoteBlocksView({
                 </Text>
               )}
               {banners}
-              <AiPanel
-                state={assistant.state}
-                stale={
-                  assistant.state.kind === 'ready' && !assistant.state.suggestion.range
-                    ? value !== assistant.state.suggestion.before
-                    : false
-                }
-                onCancel={assistant.cancel}
-                onDismiss={assistant.dismiss}
-                onAccept={(s) => accept(s)}
-                onRevert={revert}
-                onRetry={(req) => assistant.run(req)}
-              />
               {blocks.length > 0 && (
                 <div className='bg-bgColor py-1.5'>
                   {blocks.map((b, i) => (

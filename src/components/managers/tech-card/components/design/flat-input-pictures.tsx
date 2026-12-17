@@ -311,6 +311,21 @@ function useInputHold(techCardId: number) {
 /** A picture added in this input, this session — in the tray until a press sends it. */
 type Added = { mediaId: number; full: common_MediaFull };
 
+/** A preview request needs at least one saved board image or one occupied flat-bench slot. */
+export function hasFlatPreviewInput(
+  items: readonly Pick<BoardItem, 'mediaId'>[],
+  band: GetDesignBandResponse,
+): boolean {
+  if (items.some((item) => item.mediaId > 0)) return true;
+  return (band.bench ?? []).some(
+    (slot) =>
+      (slot.kind ?? 'flat') === 'flat' &&
+      !(slot.colorwayId ?? 0) &&
+      (slot.pictureId ?? 0) > 0 &&
+      !!slot.picture,
+  );
+}
+
 export function FlatInputPictures({
   techCardId,
   band,
@@ -336,6 +351,7 @@ export function FlatInputPictures({
   // Картинка ждёт ярлыка — полоса перечитывается и здесь: доска на шаге FLAT не смонтирована.
   const all = (useWatch({ control, name: 'moodboardMedia' }) ?? []) as BoardItem[];
   const items = useMemo(() => all.filter(isBoardRow), [all]);
+  const previewEnabled = useMemo(() => hasFlatPreviewInput(items, band), [items, band]);
   const purposeOf = useMemo(
     () => new Map(items.map((i) => [i.mediaId, (i.role ?? '').trim()])),
     [items],
@@ -451,7 +467,7 @@ export function FlatInputPictures({
     techCardId,
     selection?.views ?? NO_PARAMS,
     stamp,
-    !!selection && bandRead,
+    !!selection && bandRead && previewEnabled,
   );
   const viewsHeld = useMemo(() => {
     const m = new Map<number, string>();
@@ -544,6 +560,7 @@ export function FlatInputPictures({
       : undefined,
     techCardId,
     stamp,
+    previewEnabled,
     labels,
     canWrite,
     hidden,
@@ -664,6 +681,7 @@ export function FlatInputPictures({
 type GroupShared = {
   techCardId: number;
   stamp: string;
+  previewEnabled: boolean;
   labels: ReadonlyMap<number, common_DesignReference>;
   canWrite: boolean;
   hidden: (mediaId: number) => boolean;
@@ -761,6 +779,7 @@ function PressGroup({
   detailName = 'detail',
   params,
   stamp,
+  previewEnabled,
   on,
   always = false,
   labels,
@@ -788,7 +807,7 @@ function PressGroup({
   /** Draw the group even when the press sends nothing of its own (the views; the selected detail). */
   always?: boolean;
 }) {
-  const preview = useFlatPreviewTiles(techCardId, params, stamp);
+  const preview = useFlatPreviewTiles(techCardId, params, stamp, previewEnabled);
 
   const refs = useMemo(
     () =>
@@ -856,6 +875,7 @@ function PressGroup({
   // Undo counts what is still out: a picture put back elsewhere (the modal, the board) left it.
   const removedNow = removal ? removal.mediaIds.filter(hidden) : [];
 
+  if (!previewEnabled) return null;
   // A detail the server would not answer for stays off the input; the views say so above.
   if (preview.isError) return null;
   const answered = !!preview.data;

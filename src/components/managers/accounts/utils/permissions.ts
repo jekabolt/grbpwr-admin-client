@@ -1,7 +1,11 @@
 import { AccessLevel } from 'api/proto-http/admin';
 import { SECTION, SIDE_BAR_ITEMS } from 'constants/routes';
+import { currentHost, isLekaloHost } from 'lib/host';
+import { featureOn } from 'lib/workspace/features';
+import { useWorkspace } from 'lib/workspace/use-workspace';
 import { useMemo } from 'react';
-import { ACCESS, accessSatisfies, useAccountSections, useCurrentAccount } from './hooks';
+import { ACCESS, useAccountSections, useCurrentAccount } from './hooks';
+import { sectionAllowed } from './section-access';
 
 // usePermissions resolves the calling account's effective access so the panel can
 // decide which sections to show.
@@ -12,9 +16,18 @@ import { ACCESS, accessSatisfies, useAccountSections, useCurrentAccount } from '
 // key is one the backend actually publishes in ListAccountSections. Wrong key guesses
 // therefore fail open rather than hiding legitimate navigation. The backend remains the
 // real enforcement boundary; this only tidies the UI.
+//
+// Teams (design §8): once the backend answers with a workspace, gating closes — an unknown key
+// is refused, the client's old key names are mapped to the backend's (BACKEND_SECTION), and a
+// nav item whose team feature is off is not a landing page. With no workspace (a backend before
+// teams) everything above stays exactly as it was.
+// A suspended team (workspace.readOnly) writes nowhere: every write check is false, so the
+// controls behind canWrite are off — the server refuses those writes anyway (section-access.ts).
 export function usePermissions() {
   const { data: accountData, isLoading: accountLoading } = useCurrentAccount();
   const { data: sectionsData } = useAccountSections();
+  const { workspace, gate, readOnly } = useWorkspace();
+  const closed = gate === 'gated';
 
   const account = accountData?.account;
   const isSuper = account?.isSuper ?? false;
@@ -41,14 +54,9 @@ export function usePermissions() {
 
   const hasSection = useMemo(
     () =>
-      (section?: string, level: AccessLevel = ACCESS.READ): boolean => {
-        if (!section) return true;
-        if (!resolved || isSuper) return true;
-        // Only gate keys the backend recognises; unknown keys fail open.
-        if (catalog.size > 0 && !catalog.has(section)) return true;
-        return accessSatisfies(grants.get(section), level);
-      },
-    [resolved, isSuper, catalog, grants],
+      (section?: string | readonly string[], level: AccessLevel = ACCESS.READ): boolean =>
+        sectionAllowed({ resolved, isSuper, closed, readOnly, catalog, grants }, section, level),
+    [resolved, isSuper, catalog, grants, closed, readOnly],
   );
 
   // First navigable section the account can read, in sidebar order. Used to land
@@ -56,11 +64,16 @@ export function usePermissions() {
   // A super-only item has no section, so `hasSection` alone would call it readable and land an
   // account with no other grant on a page that bounces it to /me; it counts for supers only.
   const homeRoute = useMemo(() => {
+    const team = currentHost().kind === 'team';
     const item = SIDE_BAR_ITEMS.find(
-      (it) => (isSuper || !it.superOnly) && hasSection(it.section, ACCESS.READ),
+      (it) =>
+        !(team && it.legacyOnly) &&
+        (isSuper || !it.superOnly) &&
+        featureOn(workspace, it.feature) &&
+        hasSection(it.section, ACCESS.READ),
     );
     return item?.route ?? null;
-  }, [hasSection, isSuper]);
+  }, [hasSection, isSuper, workspace]);
 
   return {
     account,
@@ -70,6 +83,20 @@ export function usePermissions() {
     hasSection,
     homeRoute,
     canRead: (section?: string) => hasSection(section, ACCESS.READ),
+    /** Is a nav item drawn: super-only rule, team feature, and read access. */
+    canSee: (item: {
+      section?: string | readonly string[];
+      superOnly?: boolean;
+      feature?: string | readonly string[];
+      legacyOnly?: boolean;
+    }) =>
+      gate !== 'missing' &&
+      !(item.legacyOnly && currentHost().kind === 'team') &&
+      !(gate === 'loading' && isLekaloHost()) &&
+      (isSuper || !item.superOnly) &&
+      featureOn(workspace, item.feature) &&
+      hasSection(item.section, ACCESS.READ),
+    workspaceGate: gate,
     canWrite: (section?: string) => hasSection(section, ACCESS.WRITE),
     canManageAccounts: hasSection(SECTION.accounts, ACCESS.READ),
     canManageAccountsWrite: hasSection(SECTION.accounts, ACCESS.WRITE),

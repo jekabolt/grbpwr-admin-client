@@ -12,6 +12,13 @@ import { applyPlaceEdits, previewCorner, replayCornerChoices } from '../pieces/i
 // polupalto at 777 MB RSS in node with docs + sheet alive). Once a sheet is assembled the docs are
 // dropped; the file bytes stay in the blob store (Blob, not a JS ArrayBuffer), so re-assembling a
 // different sheet or with a hand grid re-reads them (seconds) instead of keeping them (hundreds MB).
+import { isNativeCutOrFoldPolyline } from '../adapters/dxf/extract';
+import { productDxfFoldAxes } from '../adapters/dxf/product-fold-axis';
+import { readManifestBytes } from '../manifest';
+import { sha256Hex as hashNativeOutput } from '../adapters/vector/builder';
+import { readProtectedLineSplit } from '../write/read-protected-line-split';
+import { identifyReviewedAddPoint } from './reviewed-add-point';
+import type { ConversionManifest, ReviewedAddPointOpen, ReviewedAddPointAtWrite } from '../types';
 import type {
   AllowanceDecision,
   BackgroundKind,
@@ -60,8 +67,13 @@ import type {
   SourceFileInfo,
   StageIO,
   StageName,
+  WriteJob,
 } from '../types';
-import { MODELS_MAX, PATIMPORT } from '../types';
+import {
+  MODELS_MAX,
+  PATIMPORT,
+  PATTERN_IMPORT_DXF_PRODUCT_WRITER_REPLAY_CARRIER_V1,
+} from '../types';
 import type { GarmentPassport } from '../passport/types';
 import {
   bindPassport,
@@ -83,6 +95,7 @@ import {
   dxfWrittenPresegmentedIdentities,
   dxfScaleCandidates,
   readDxf,
+  readDxfWithPathProvenanceV1,
   settleSeamPair,
   segmentDxf,
   type DxfFastPath,
@@ -90,6 +103,49 @@ import {
   type DxfRead,
   type DxfSegmentation,
 } from '../adapters/dxf';
+import {
+  createDxfPieceSpecProvenanceSourceV1,
+  projectDxfPieceSpecContourBoundaryV1,
+  type DxfPieceSpecContourBoundaryV1,
+  type DxfPieceSpecProvenanceSourceV1,
+  type DxfPieceSpecTopologyMutationV1,
+} from '../dxf-piece-spec-provenance-bridge-v1';
+import {
+  attachDxfPipelineContentBindingV1,
+  blockedDxfPipelineProvenanceV1,
+  bridgeDxfPipelineProvenanceV1,
+  computeDxfPipelineContentBindingV1,
+  createDxfCandidateLineageSidecarV1,
+  createDxfNativeSewingCandidateLineageV1,
+  createDxfPipelineContourIdV1,
+  dxfPipelineBlockerV1,
+  phaseCBlockersToPipelineV1,
+  validateDxfPipelineProvenanceRequestV1,
+  type DxfCandidateLineageSidecarV1,
+  type DxfPipelineProvenanceBlockerV1,
+  type DxfPipelineProvenanceStageOutputV1,
+} from '../dxf-pipeline-provenance-v1';
+import {
+  blockedDxfProductPhaseDReplayV1,
+  buildDxfProductPhaseDReplayV1,
+  validateDxfProductPhaseDReplayRequestV1,
+  type DxfProductPhaseDReplayStageOutputV1,
+} from '../dxf-product-phase-d-replay-v1';
+import {
+  blockedDxfNativeSewingReplayV1,
+  buildDxfNativeSewingReplayV1,
+  validateDxfNativeSewingReplayRequestV1,
+  type DxfNativeSewingReplayStageOutputV1,
+} from '../dxf-native-sewing-replay-v1';
+import {
+  readDxfWithSourceNativeStraightEdgeAuthorityV1,
+  readDxfWithSourceNativeStraightEdgeSelectedPathAuthorityV1,
+  projectDxfSourceNativeStraightEdgeAuthorityV1,
+  projectDxfSourceNativeStraightEdgeSelectedPathsV1,
+  DXF_SOURCE_NATIVE_STRAIGHT_EDGE_PROJECTION_REQUEST_V1,
+  DXF_SOURCE_NATIVE_STRAIGHT_EDGE_SELECTED_PATHS_REQUEST_V1,
+} from '../dxf-source-native-straight-edge-authority-v1';
+import { createDxfSourceCurveIdV1 } from '../dxf-path-provenance-v1';
 import { extractRasterImageDetailed } from '../adapters/raster';
 import { pdfHasNoCurves } from '../etalon/junk';
 import { extractHpgl } from '../adapters/hpgl';
@@ -117,6 +173,7 @@ import { marksOn, pageStats } from '../clean/page-roles';
 import { writeAndGate } from '../gate';
 import { writeR12 } from '../write/r12';
 import type { PlannedBlock } from '../write/plan';
+import { gradeMapBytes } from 'lib/grade-map/serialize';
 import { withGradeMap, type RulGrades } from '../write/grade-map';
 import { expandRul, looksLikeRul, packRul, parseRul, zipRulPair } from '../adapters/rul';
 import { equalizeForRul } from '../adapters/rul/correspond';
@@ -268,6 +325,7 @@ const ORDER: StageName[] = [
 ];
 
 export type StageCtx = {
+  reviewedAddPointAtWrite?: ReviewedAddPointAtWrite;
   progress: Progress;
   /** Throws `cancelled` when the operator stopped the stage (checked at every progress tick). */
   checkCancel: () => void;
@@ -281,6 +339,116 @@ const DEFAULT_OPTS: ExtractOpts = { sagittaMm: PATIMPORT.sagittaMm, keepFills: t
 const PREVIEW_MASK_BUDGET = 60_000;
 /** Points all page previews of the files step carry together. */
 const PREVIEW_PAGES_BUDGET = 250_000;
+
+type SessionOpenFile = {
+  name: string;
+  bytes: ArrayBuffer;
+  generatedFusing?: boolean;
+  dxfPathProvenance?: Readonly<{ sourceFileId: string }> | null;
+};
+
+type DxfOpenProvenance = Readonly<{
+  requested: boolean;
+  fileIndex: number | null;
+  sourceFileId: string | null;
+  blockers: readonly DxfPipelineProvenanceBlockerV1[];
+}>;
+
+function captureDxfOpenProvenance(input: readonly SessionOpenFile[]): DxfOpenProvenance {
+  const found: { fileIndex: number; sourceFileId: string | null }[] = [];
+  const blockers: DxfPipelineProvenanceBlockerV1[] = [];
+  for (let fileIndex = 0; fileIndex < input.length; fileIndex += 1) {
+    let optionDescriptor: PropertyDescriptor | undefined;
+    try {
+      optionDescriptor = Object.getOwnPropertyDescriptor(input[fileIndex], 'dxfPathProvenance');
+    } catch {
+      found.push({ fileIndex, sourceFileId: null });
+      blockers.push(
+        dxfPipelineBlockerV1(
+          'invalid-input',
+          `file index ${fileIndex} has an inaccessible DXF provenance option.`,
+        ),
+      );
+      continue;
+    }
+    if (!optionDescriptor) continue;
+    if (
+      !optionDescriptor.enumerable ||
+      !Object.prototype.hasOwnProperty.call(optionDescriptor, 'value')
+    ) {
+      found.push({ fileIndex, sourceFileId: null });
+      blockers.push(
+        dxfPipelineBlockerV1(
+          'invalid-input',
+          `file index ${fileIndex} has an accessor-backed DXF provenance option.`,
+        ),
+      );
+      continue;
+    }
+    const option = optionDescriptor.value;
+    let sourceFileId: string | null = null;
+    try {
+      if (
+        (typeof option !== 'object' && typeof option !== 'function') ||
+        option === null ||
+        Object.getPrototypeOf(option) !== Object.prototype
+      )
+        throw new TypeError('invalid option');
+      const keys = Reflect.ownKeys(option);
+      const descriptor = Object.getOwnPropertyDescriptor(option, 'sourceFileId');
+      if (
+        keys.length !== 1 ||
+        keys[0] !== 'sourceFileId' ||
+        !descriptor?.enumerable ||
+        !Object.prototype.hasOwnProperty.call(descriptor, 'value') ||
+        typeof descriptor.value !== 'string'
+      )
+        throw new TypeError('invalid option');
+      sourceFileId = descriptor.value;
+      const identityProbe = createDxfSourceCurveIdV1({
+        sourceFileId,
+        instancePath: [],
+        entityHandle: null,
+        entityOp: 0,
+        sub: 0,
+        primitiveSegmentIndex: 0,
+      });
+      if (!identityProbe.ok) throw new TypeError('invalid sourceFileId');
+    } catch {
+      blockers.push(
+        dxfPipelineBlockerV1(
+          'invalid-input',
+          `file index ${fileIndex} has an invalid descriptor-safe DXF provenance option.`,
+        ),
+      );
+    }
+    found.push({ fileIndex, sourceFileId });
+  }
+  if (found.length > 1) {
+    const nonNull = found.flatMap((entry) =>
+      entry.sourceFileId === null ? [] : [entry.sourceFileId],
+    );
+    blockers.push(
+      dxfPipelineBlockerV1(
+        new Set(nonNull).size < nonNull.length ? 'duplicate-identity' : 'source-file-mismatch',
+        'DXF provenance V1 binds one sourceFileId to one exact session file index.',
+      ),
+    );
+  }
+  if (found.length && input.length !== 1)
+    blockers.push(
+      dxfPipelineBlockerV1(
+        'unsupported-source-set',
+        'DXF provenance V1 supports exactly one direct source file per session.',
+      ),
+    );
+  return Object.freeze({
+    requested: found.length > 0,
+    fileIndex: found.length === 1 ? found[0].fileIndex : null,
+    sourceFileId: found.length === 1 ? found[0].sourceFileId : null,
+    blockers: Object.freeze(blockers),
+  });
+}
 
 /** A8: each masked page drawn — live lines and masked lines by kind (the files step's strip). */
 function cleanPreviews(docs: SourceDoc[], masks: PageMask[]): CleanPreview[] {
@@ -409,6 +577,22 @@ export class Session {
   private scaleCands: ScaleCandidate[] = [];
   private extractWarnings: string[] = [];
   private dxf: { read: DxfRead; seg: DxfSegmentation } | null = null;
+  /** Explicit caller opt-in captured before ZIP/RUL/source-set rewriting. */
+  private readonly dxfOpenProvenance: DxfOpenProvenance;
+  private dxfProvenanceSetupBlockers: DxfPipelineProvenanceBlockerV1[] = [];
+  private dxfProvenanceRunBlockers: DxfPipelineProvenanceBlockerV1[] = [];
+  /** Exact Phase-B source; only the explicit replay side-stage may return a detached copy. */
+  private dxfProvenanceSource: DxfPieceSpecProvenanceSourceV1 | null = null;
+  /** Exact projected Phase-C contours; only the explicit replay side-stage may detach them. */
+  private dxfProvenanceContours: readonly DxfPieceSpecContourBoundaryV1[] | null = null;
+  /** Private pre-candidate PathId selection; never returned by any worker stage. */
+  private dxfCandidateLineage: DxfCandidateLineageSidecarV1 | null = null;
+  private dxfPipelineProvenance: DxfPipelineProvenanceStageOutputV1 | null = null;
+  private dxfSewingLineage: DxfCandidateLineageSidecarV1 | null = null;
+  private dxfSewingBlockers: readonly DxfPipelineProvenanceBlockerV1[] = [];
+  private dxfSewingTrace: SemanticsDetail['dxfSewingProvenanceOf'] | null = null;
+  private dxfSewingEpoch = 0;
+
   /** Several DXF files, one per size (owner decision 5): merged into one drawing by the first read
    * (R4: in the cancellable read stage, never at open), kept for the rereads. */
   private isDxfSet = false;
@@ -513,12 +697,16 @@ export class Session {
   /** sha256 per file id, computed once when the bytes are first read (provenance, error report). */
   private sha = new Map<string, string>();
 
-  constructor(
-    id: number,
-    input: { name: string; bytes: ArrayBuffer; generatedFusing?: boolean }[],
-  ) {
+  private readonly reviewedAddPoint?: ReviewedAddPointOpen;
+  private readonly protectedInput: boolean;
+  private readonly nativeLayout?: Pick<ConversionManifest, 'techCardId' | 'scope'>;
+  constructor(id: number, input: SessionOpenFile[], reviewedAddPoint?: ReviewedAddPointOpen) {
     let files = input;
     this.id = id;
+    this.dxfOpenProvenance = captureDxfOpenProvenance(input);
+    this.reviewedAddPoint =
+      reviewedAddPoint === undefined ? undefined : structuredClone(reviewedAddPoint);
+    this.dxfProvenanceSetupBlockers = [...this.dxfOpenProvenance.blockers];
     if (!files.length) throw new ImportError('out-of-order', 'no files given');
     // M6: the main thread checked the File sizes already; the worker re-checks what it received.
     const refusal = checkInputSet(files.map((f) => ({ name: f.name, bytes: f.bytes.byteLength })));
@@ -537,6 +725,13 @@ export class Session {
       }
       if (pair) files = [pair.dxf, pair.rul];
     }
+    if (files !== input && this.dxfOpenProvenance.requested)
+      this.dxfProvenanceSetupBlockers.push(
+        dxfPipelineBlockerV1(
+          'unsupported-source-set',
+          'the opted-in file was a container; V1 cannot rebind its sourceFileId to an extracted member.',
+        ),
+      );
     const ruls = files.filter((f) => looksLikeRul(f.bytes));
     if (ruls.length) {
       const rest = files.filter((f) => !ruls.includes(f));
@@ -558,6 +753,13 @@ export class Session {
         );
       rulFile = ruls[0];
       files = rest;
+      if (this.dxfOpenProvenance.requested)
+        this.dxfProvenanceSetupBlockers.push(
+          dxfPipelineBlockerV1(
+            'rul-derived-source',
+            'RUL expansion changes source geometry before the detailed DXF read.',
+          ),
+        );
     }
     const routes = files.map((f) => {
       const sn = sniffFormat(f.bytes, f.name);
@@ -573,9 +775,30 @@ export class Session {
         'unsupported-format',
         `one run reads one format — got ${[...kinds].join(' + ')}. Import each format on its own.`,
       );
+    if (this.dxfOpenProvenance.requested && routes[0].route !== 'dxf')
+      this.dxfProvenanceSetupBlockers.push(
+        dxfPipelineBlockerV1(
+          'unsupported-source-set',
+          'the opted-in session source is not a direct DXF file.',
+        ),
+      );
     // Several DXF files = one file per size: merged into one drawing by the read stage (R4: the
     // set is guarded, decoded and merged there — cancellable, after its size checks), read as one
     // DXF after.
+    let nativeLayout: typeof this.nativeLayout;
+    this.protectedInput = files.some((f, index) => {
+      if (routes[index]?.route !== 'dxf') return false;
+      try {
+        const manifest = readManifestBytes(f.bytes);
+        if (files === input && files.length === 1 && manifest?.preserveNativeLayout) {
+          nativeLayout = { techCardId: manifest.techCardId, scope: manifest.scope };
+        }
+        return !!manifest?.blocks.some((b) => b.protectedLineSplit);
+      } catch (error) {
+        return error instanceof Error && error.message.includes('.protectedLineSplit');
+      }
+    });
+    this.nativeLayout = nativeLayout;
     this.isDxfSet = routes[0].route === 'dxf' && files.length > 1;
     this.files = files.map((f, i) => ({
       id: String(i),
@@ -595,6 +818,10 @@ export class Session {
   }
 
   close() {
+    this.dxfSewingEpoch += 1;
+    this.dxfSewingLineage = null;
+    this.dxfSewingTrace = null;
+    this.dxfSewingBlockers = [];
     this.blobs.clear();
     this.docs = null;
     this.sheet = null;
@@ -602,12 +829,18 @@ export class Session {
     this.fast = null;
     this.dxf = null;
     this.dxfSet = null;
+    this.dxfProvenanceSource = null;
+    this.dxfProvenanceContours = null;
+    this.dxfCandidateLineage = null;
+    this.dxfPipelineProvenance = null;
   }
 
   /** Running stage S drops every output after S (render-som drops nothing). */
   private invalidateAfter(stage: StageName) {
     const at = ORDER.indexOf(stage);
     if (at < 0) return;
+    this.dxfSewingEpoch += 1;
+    if (at <= ORDER.indexOf('semantics')) this.dxfSewingTrace = null;
     if (at < ORDER.indexOf('clean')) {
       this.masks = null;
       this.cleanEdits = [];
@@ -617,6 +850,9 @@ export class Session {
     if (at < ORDER.indexOf('scale')) {
       this.decision = null;
       this.fast = null;
+      this.dxfCandidateLineage = null;
+      this.dxfSewingLineage = null;
+      this.dxfSewingBlockers = [];
     }
     if (at < ORDER.indexOf('assemble')) {
       this.sheet = null;
@@ -662,6 +898,8 @@ export class Session {
       this.onePieceOf = null;
       this.gradeOf = null;
       this.carryOf = null;
+      this.dxfPipelineProvenance = null;
+      this.dxfProvenanceContours = null;
     }
   }
 
@@ -807,6 +1045,15 @@ export class Session {
           return this.piecesStage(input as StageIO['pieces']['in'], ctx);
         case 'semantics':
           return this.semanticsStage(input as StageIO['semantics']['in'], ctx);
+        case 'dxf-provenance':
+          return this.dxfProvenanceStage(input as StageIO['dxf-provenance']['in']);
+        case 'dxf-phase-d-replay':
+          return this.dxfPhaseDReplayStage(input as StageIO['dxf-phase-d-replay']['in']);
+        case 'dxf-native-sewing-replay':
+          return this.dxfNativeSewingReplayStage(
+            input as StageIO['dxf-native-sewing-replay']['in'],
+            ctx,
+          );
         case 'render-som':
           return this.renderSomStage(input as StageIO['render-som']['in']);
         case 'render-pages':
@@ -828,9 +1075,26 @@ export class Session {
     const docs: SourceDoc[] = [];
     this.calibrations = [];
     this.dxf = null;
+    this.dxfProvenanceSource = null;
+    this.dxfProvenanceContours = null;
+    this.dxfCandidateLineage = null;
+    this.dxfPipelineProvenance = null;
+    this.dxfSewingLineage = null;
+    this.dxfSewingTrace = null;
+    this.dxfSewingBlockers = [];
+    this.dxfProvenanceRunBlockers = [...this.dxfProvenanceSetupBlockers];
     // C4: one work budget for all files of this read (adapters/budget.ts)
     const runOpts: ExtractOpts = { ...opts, budget: new WorkBudget() };
-    if (this.isDxfSet) return [await this.readDxfSet(ctx, runOpts)];
+    if (this.isDxfSet) {
+      if (this.dxfOpenProvenance.requested)
+        this.dxfProvenanceRunBlockers.push(
+          dxfPipelineBlockerV1(
+            'unsupported-source-set',
+            'a per-size DXF set is merged before reading; V1 cannot rebind exact file identity.',
+          ),
+        );
+      return [await this.readDxfSet(ctx, runOpts)];
+    }
     const n = this.files.length;
     for (let i = 0; i < n; i++) {
       ctx.checkCancel();
@@ -881,13 +1145,48 @@ export class Session {
                   skipped: `${this.rul.name} not applied: base size only`,
                 }
               : await this.gradeByRul(f);
-          const read = await readDxf(
+          const dxfFile =
             graded && !graded.skipped
               ? { ...f, bytes: graded.bytes, generatedFusing: info.generatedFusing }
-              : { ...f, generatedFusing: info.generatedFusing },
-            o,
-            p,
-          );
+              : { ...f, generatedFusing: info.generatedFusing };
+          if (info.generatedFusing && this.dxfOpenProvenance.requested)
+            this.dxfProvenanceRunBlockers.push(
+              dxfPipelineBlockerV1(
+                'synthetic-source',
+                'generated fusing geometry is synthetic and cannot carry original DXF identity.',
+              ),
+            );
+          let read: DxfRead | null = null;
+          if (
+            !graded &&
+            this.dxfOpenProvenance.requested &&
+            this.dxfOpenProvenance.fileIndex === i &&
+            this.dxfOpenProvenance.sourceFileId !== null &&
+            this.dxfProvenanceRunBlockers.length === 0
+          ) {
+            const detailed = await readDxfWithPathProvenanceV1(
+              dxfFile,
+              o,
+              { sourceFileId: this.dxfOpenProvenance.sourceFileId },
+              p,
+            );
+            if (detailed.ok) {
+              read = detailed.value.read;
+              const source = createDxfPieceSpecProvenanceSourceV1(detailed.value);
+              if (source.ok) this.dxfProvenanceSource = source.value;
+              else
+                this.dxfProvenanceRunBlockers.push(...phaseCBlockersToPipelineV1(source.blockers));
+            } else
+              this.dxfProvenanceRunBlockers.push(
+                ...detailed.blockers.map((blocker) =>
+                  dxfPipelineBlockerV1(
+                    'detailed-read-blocked',
+                    `${blocker.code}: ${blocker.detail}`,
+                  ),
+                ),
+              );
+          }
+          read ??= await readDxf(dxfFile, o, p);
           const seg = segmentDxf(read);
           this.rulSkipped = !!graded?.skipped;
           if (graded?.skipped) read.doc.warnings.unshift(graded.skipped);
@@ -1154,6 +1453,16 @@ export class Session {
       scale,
       warnings,
       presegmented: !!this.dxf,
+      ...(this.files.length === 1 &&
+      this.dxf?.read.meta.manifest &&
+      !this.dxf.read.meta.binary &&
+      !this.dxf.read.meta.generatedFusing &&
+      (this.dxf.read.meta.version === 'AC1009' || this.dxf.read.meta.version === 'AC1015')
+        ? {
+            productWriterDialect:
+              this.dxf.read.meta.version === 'AC1009' ? ('r12' as const) : ('r2000' as const),
+          }
+        : {}),
       calibrations: this.calibrations.length ? this.calibrations : undefined,
       ...(this.passport ? { passport: this.passport } : {}),
     };
@@ -1174,13 +1483,33 @@ export class Session {
     if (this.dxf) {
       // The fast path is built in the confirmed units; the docs are only re-scaled when needed.
       const { read, seg } = this.dxf;
+      const appliedDxfFactor = Math.abs(d.factor - 1) < 1e-12 ? 1 : d.factor;
       const scaled =
-        Math.abs(d.factor - 1) < 1e-12
+        appliedDxfFactor === 1
           ? { read, seg }
           : (() => {
               const r2: DxfRead = { doc: applyScale(read.doc, d), meta: read.meta };
               return { read: r2, seg: segmentDxf(r2) };
             })();
+      this.dxfCandidateLineage = null;
+      this.dxfSewingLineage = null;
+      this.dxfSewingBlockers = [];
+      if (this.dxfProvenanceSource && this.dxfProvenanceRunBlockers.length === 0) {
+        const sewing = createDxfNativeSewingCandidateLineageV1(
+          scaled.seg,
+          this.dxfProvenanceSource,
+          appliedDxfFactor,
+        );
+        if (sewing.ok) this.dxfSewingLineage = sewing.value;
+        else this.dxfSewingBlockers = sewing.blockers;
+        const lineage = createDxfCandidateLineageSidecarV1(
+          scaled.seg,
+          this.dxfProvenanceSource,
+          appliedDxfFactor,
+        );
+        if (lineage.ok) this.dxfCandidateLineage = lineage.value;
+        else this.dxfProvenanceRunBlockers.push(...lineage.blockers);
+      }
       this.fast = dxfFastPath(scaled.read, scaled.seg, !!this.rul && !this.rulSkipped);
       if (this.dxfSet) this.fast = attributeSizes(this.fast, this.setSizes);
       ctx.progress(1, 1);
@@ -2078,7 +2407,14 @@ export class Session {
       this.setAside = [];
       this.run = this.run ?? this.fast.run;
       this.wallSet = this.fast.chains;
-      return { seeds: this.fast.seeds, families };
+      const productFoldAxes = this.dxf
+        ? productDxfFoldAxes(this.dxf.read, families, isNativeCutOrFoldPolyline)
+        : [];
+      return {
+        seeds: this.fast.seeds,
+        families,
+        ...(productFoldAxes.length ? { productFoldAxes } : {}),
+      };
     }
     const base = this.chains;
     if (!base) throw new ImportError('out-of-order', 'trace the lines first', 'pieces');
@@ -2427,10 +2763,10 @@ export class Session {
     return Object.keys(out).length ? out : undefined;
   }
 
-  private semanticsStage(
+  private async semanticsStage(
     input: StageIO['semantics']['in'],
     ctx: StageCtx,
-  ): StageIO['semantics']['out'] {
+  ): Promise<StageIO['semantics']['out']> {
     const sheet = this.sheet;
     const set = this.wallSet ?? this.chains;
     if (!sheet || !set || !this.families || !this.run)
@@ -2542,7 +2878,431 @@ export class Session {
     this.onePieceOf = detail.onePieceOf;
     this.gradeOf = detail.gradeOf;
     this.carryOf = detail.carryOf;
+    this.dxfPipelineProvenance = await this.buildDxfPipelineProvenance(detail, output);
+    this.dxfSewingTrace = detail.dxfSewingProvenanceOf;
     return output;
+  }
+
+  private async buildDxfPipelineProvenance(
+    detail: SemanticsDetail,
+    output: SemanticsOutput,
+  ): Promise<DxfPipelineProvenanceStageOutputV1 | null> {
+    // Every semantics pass must either publish a freshly proven contour set or leave none behind.
+    // In particular, a blocked rerun must never make the replay side stage observe contours from
+    // an earlier successful pass in the same worker session.
+    this.dxfProvenanceContours = null;
+    if (!this.dxfOpenProvenance.requested) return null;
+    if (this.dxfProvenanceRunBlockers.length)
+      return blockedDxfPipelineProvenanceV1(this.dxfProvenanceRunBlockers);
+    const lineage = this.dxfCandidateLineage;
+    if (!lineage)
+      return blockedDxfPipelineProvenanceV1([
+        dxfPipelineBlockerV1(
+          'candidate-lineage-missing',
+          'scale did not publish an exact DXF candidate-lineage sidecar.',
+        ),
+      ]);
+
+    const blockers: DxfPipelineProvenanceBlockerV1[] = [];
+    const boundaries: DxfPieceSpecContourBoundaryV1[] = [];
+    const byCandidate = new Map<string, DxfCandidateLineageSidecarV1['entries'][number]>(
+      lineage.entries.map((entry) => [`${entry.seed}:${entry.rank}`, entry] as const),
+    );
+    const usedCandidates = new Set<string>();
+    let traceCount = 0;
+    let finalSizeCount = 0;
+
+    for (const piece of output.pieces) {
+      for (const size of piece.sizes) {
+        finalSizeCount += 1;
+        const trace = detail.dxfProvenanceOf(piece.identity, size.rank);
+        if (!trace) {
+          blockers.push(
+            dxfPipelineBlockerV1(
+              'candidate-lineage-missing',
+              'a final PieceSpec size has no exact DXF semantics trace.',
+              piece.identity,
+              size.sizeToken,
+            ),
+          );
+          continue;
+        }
+        traceCount += 1;
+        const candidateKey = `${trace.seed}:${trace.rank}`;
+        const candidate = byCandidate.get(candidateKey);
+        if (!candidate) {
+          blockers.push(
+            dxfPipelineBlockerV1(
+              'candidate-lineage-missing',
+              `semantics trace ${candidateKey} has no pre-flatten candidate lineage.`,
+              piece.identity,
+              size.sizeToken,
+            ),
+          );
+          continue;
+        }
+        if (usedCandidates.has(candidateKey)) {
+          blockers.push(
+            dxfPipelineBlockerV1(
+              'split-lineage-not-preserved',
+              `candidate lineage ${candidateKey} feeds more than one final contour.`,
+              piece.identity,
+              size.sizeToken,
+            ),
+          );
+          continue;
+        }
+        usedCandidates.add(candidateKey);
+        if (trace.geometry !== candidate.sourceGeometry) {
+          blockers.push(
+            dxfPipelineBlockerV1(
+              'ambiguous-final-locator',
+              `candidate ${candidateKey} selected ${candidate.sourceGeometry}, but semantics declared ${trace.geometry}.`,
+              piece.identity,
+              size.sizeToken,
+            ),
+          );
+          continue;
+        }
+        if (trace.mutations.includes('unknown')) {
+          blockers.push(
+            dxfPipelineBlockerV1(
+              'unclassified-mutation',
+              `candidate ${candidateKey} changed in an unclassified semantics branch.`,
+              piece.identity,
+              size.sizeToken,
+            ),
+          );
+          continue;
+        }
+        if (trace.mutations.includes('synthetic')) {
+          blockers.push(
+            dxfPipelineBlockerV1(
+              'synthetic-source',
+              `candidate ${candidateKey} is synthetic geometry.`,
+              piece.identity,
+              size.sizeToken,
+            ),
+          );
+          continue;
+        }
+        const contourId = createDxfPipelineContourIdV1(
+          piece.identity,
+          size.sizeToken,
+          trace.geometry,
+        );
+        if (!contourId) {
+          blockers.push(
+            dxfPipelineBlockerV1(
+              'bounds-exceeded',
+              'the deterministic final contour identity exceeds 256 UTF-8 bytes.',
+              piece.identity,
+              size.sizeToken,
+            ),
+          );
+          continue;
+        }
+        const mutations = Object.freeze(
+          trace.mutations.filter(
+            (mutation): mutation is DxfPieceSpecTopologyMutationV1 =>
+              mutation !== 'unknown' && mutation !== 'synthetic',
+          ),
+        );
+        const projected = projectDxfPieceSpecContourBoundaryV1(
+          piece,
+          size.sizeToken,
+          Object.freeze({
+            contourId,
+            role:
+              trace.geometry === 'cut' ? ('cut-boundary' as const) : ('sewing-boundary' as const),
+            geometry: Object.freeze({ kind: trace.geometry }),
+            lineage: Object.freeze({
+              sourcePathIds: candidate.sourcePathIds,
+              uniformPositiveScale: lineage.uniformPositiveScale,
+              cyclicShift: trace.cyclicShift,
+              direction: trace.direction,
+              mutations,
+            }),
+          }),
+        );
+        if (projected.ok) boundaries.push(projected.value);
+        else blockers.push(...phaseCBlockersToPipelineV1(projected.blockers));
+        const cutLoopPaths = trace.cutLoopSourcePathIds ?? [];
+        if (
+          (size.cutLoops?.length ?? 0) !== cutLoopPaths.length ||
+          (cutLoopPaths.length > 0 && (trace.geometry !== 'cut' || mutations.length > 0))
+        ) {
+          blockers.push(
+            dxfPipelineBlockerV1(
+              'ambiguous-final-locator',
+              'Native cut holes must keep their original path, order, and unmodified outer cut.',
+              piece.identity,
+              size.sizeToken,
+            ),
+          );
+          continue;
+        }
+        for (const [index, sourcePathId] of cutLoopPaths.entries()) {
+          const geometry = { kind: 'cut-loop', index } as const;
+          const holeId = createDxfPipelineContourIdV1(piece.identity, size.sizeToken, geometry);
+          if (!holeId) {
+            blockers.push(
+              dxfPipelineBlockerV1(
+                'bounds-exceeded',
+                'The native cut-loop identity exceeds 256 UTF-8 bytes.',
+                piece.identity,
+                size.sizeToken,
+              ),
+            );
+            break;
+          }
+          const hole = projectDxfPieceSpecContourBoundaryV1(piece, size.sizeToken, {
+            contourId: holeId,
+            role: 'hole',
+            geometry,
+            lineage: {
+              sourcePathIds: [sourcePathId],
+              uniformPositiveScale: lineage.uniformPositiveScale,
+              cyclicShift: 0,
+              direction: 'forward',
+              mutations: [],
+            },
+          });
+          if (hole.ok) boundaries.push(hole.value);
+          else blockers.push(...phaseCBlockersToPipelineV1(hole.blockers));
+        }
+      }
+    }
+    for (const entry of lineage.entries) {
+      const key = `${entry.seed}:${entry.rank}`;
+      if (!usedCandidates.has(key))
+        blockers.push(
+          dxfPipelineBlockerV1(
+            'delete-lineage-not-preserved',
+            `candidate lineage ${key} has no unique final PieceSpec contour.`,
+          ),
+        );
+    }
+    if (traceCount !== finalSizeCount || traceCount !== lineage.entries.length)
+      blockers.push(
+        dxfPipelineBlockerV1(
+          'candidate-lineage-missing',
+          `candidate/semantics/final cardinality mismatch (${lineage.entries.length}/${traceCount}/${finalSizeCount}).`,
+        ),
+      );
+    if (blockers.length) return blockedDxfPipelineProvenanceV1(blockers);
+    const carried = bridgeDxfPipelineProvenanceV1(lineage.source, Object.freeze(boundaries));
+    if (!carried.pipelineIntegrated || !carried.carrier) return carried;
+    const sourceIndex = this.dxfOpenProvenance.fileIndex;
+    const sourceSha256 = sourceIndex === null ? null : this.sha.get(String(sourceIndex));
+    if (!sourceSha256)
+      return blockedDxfPipelineProvenanceV1([
+        dxfPipelineBlockerV1(
+          'content-binding-unavailable',
+          'the exact direct-DXF byte SHA-256 is unavailable for content binding.',
+        ),
+      ]);
+    const contentBinding = await computeDxfPipelineContentBindingV1(
+      carried.carrier,
+      output.pieces,
+      sourceSha256,
+    );
+    if (!contentBinding.ok) return blockedDxfPipelineProvenanceV1([contentBinding.blocker]);
+    const bound = attachDxfPipelineContentBindingV1(carried, contentBinding.value);
+    if (bound.pipelineIntegrated && bound.carrier && !bound.blockers.length)
+      this.dxfProvenanceContours = Object.freeze([...boundaries]);
+    return bound;
+  }
+
+  private dxfProvenanceStage(
+    input: StageIO['dxf-provenance']['in'],
+  ): StageIO['dxf-provenance']['out'] {
+    const invalid = validateDxfPipelineProvenanceRequestV1(input);
+    if (invalid) return blockedDxfPipelineProvenanceV1([invalid]);
+    if (!this.dxfOpenProvenance.requested)
+      return blockedDxfPipelineProvenanceV1([
+        dxfPipelineBlockerV1(
+          'not-opted-in',
+          'the open request did not carry an explicit caller-owned sourceFileId.',
+        ),
+      ]);
+    if (this.dxfProvenanceSetupBlockers.length)
+      return blockedDxfPipelineProvenanceV1(this.dxfProvenanceSetupBlockers);
+    if (!this.semantics)
+      return blockedDxfPipelineProvenanceV1([
+        dxfPipelineBlockerV1(
+          'semantics-not-ready',
+          'run semantics before reading the DXF provenance side stage.',
+        ),
+      ]);
+    return (
+      this.dxfPipelineProvenance ??
+      blockedDxfPipelineProvenanceV1([
+        dxfPipelineBlockerV1(
+          'candidate-lineage-missing',
+          'the automatic semantics handoff did not publish a provenance result.',
+        ),
+      ])
+    );
+  }
+
+  private async dxfNativeSewingReplayStage(
+    input: StageIO['dxf-native-sewing-replay']['in'],
+    ctx: StageCtx,
+  ): Promise<DxfNativeSewingReplayStageOutputV1> {
+    const invalid = validateDxfNativeSewingReplayRequestV1(input);
+    if (invalid) return blockedDxfNativeSewingReplayV1([invalid]);
+    const refuse = (detail: string) =>
+      blockedDxfNativeSewingReplayV1([dxfPipelineBlockerV1('candidate-lineage-missing', detail)]);
+    if (!this.dxfOpenProvenance.requested)
+      return refuse('Native sewing requires exact original-source opt-in.');
+    if (this.dxfProvenanceRunBlockers.length)
+      return blockedDxfNativeSewingReplayV1(this.dxfProvenanceRunBlockers);
+    if (this.dxfSewingBlockers.length)
+      return blockedDxfNativeSewingReplayV1(this.dxfSewingBlockers);
+    const lineage = this.dxfSewingLineage,
+      semantics = this.semantics,
+      trace = this.dxfSewingTrace;
+    const sourceIndex = this.dxfOpenProvenance.fileIndex;
+    const sourceFileId = this.dxfOpenProvenance.sourceFileId;
+    if (!lineage || !semantics || !trace || sourceIndex === null || sourceFileId === null)
+      return refuse('Native sewing needs a current pre-flatten lineage and semantics pass.');
+    const blob = this.blobs.get(`file:${sourceIndex}`),
+      sourceSha256 = this.sha.get(String(sourceIndex));
+    if (!blob || !sourceSha256)
+      return refuse('Exact retained original bytes and digest are unavailable.');
+    const epoch = this.dxfSewingEpoch;
+    const current = () => {
+      ctx.checkCancel();
+      if (
+        epoch !== this.dxfSewingEpoch ||
+        lineage !== this.dxfSewingLineage ||
+        semantics !== this.semantics ||
+        trace !== this.dxfSewingTrace ||
+        blob !== this.blobs.get(`file:${sourceIndex}`)
+      )
+        throw new ImportError(
+          'out-of-order',
+          'Native sewing source changed during replay.',
+          'dxf-native-sewing-replay',
+        );
+    };
+    current();
+    const traces = semantics.pieces.flatMap((piece) =>
+      piece.sizes.map((size) => ({
+        pieceId: piece.identity,
+        sizeToken: size.sizeToken,
+        trace: trace(piece.identity, size.rank) ?? null,
+      })),
+    );
+    const bytes = await blob.arrayBuffer();
+    current();
+    const file = { id: String(sourceIndex), name: this.files[sourceIndex].name, bytes };
+    // Extra opt-in decode is intentional: parameter-space labels alone never prove a straight line.
+    const nativeRead = await readDxfWithSourceNativeStraightEdgeAuthorityV1(
+      file,
+      DEFAULT_OPTS,
+      { sourceFileId },
+      () => current(),
+    );
+    current();
+    let native;
+    let sourceDecodePasses: 1 | 2 = 1;
+    if (nativeRead.ok) {
+      native = projectDxfSourceNativeStraightEdgeAuthorityV1(nativeRead.value.owner, {
+        schemaVersion: DXF_SOURCE_NATIVE_STRAIGHT_EDGE_PROJECTION_REQUEST_V1,
+        sourceFileId,
+        sourceSha256,
+      });
+    } else {
+      if (nativeRead.blockers[0]?.code !== 'canonical-bytes-exceeded')
+        return refuse(nativeRead.blockers.map((blocker) => blocker.detail).join('; '));
+      if (
+        lineage.entries.some(
+          (entry) => entry.sourceGeometry !== 'seam' || entry.sourcePathIds.length !== 1,
+        )
+      )
+        return refuse('Scoped native sewing requires one exact path per private candidate.');
+      const sourcePathIds = [
+        ...new Set(lineage.entries.map((entry) => entry.sourcePathIds[0])),
+      ].sort((a, b) => a - b);
+      const request = {
+        schemaVersion: DXF_SOURCE_NATIVE_STRAIGHT_EDGE_SELECTED_PATHS_REQUEST_V1,
+        sourceFileId,
+        sourceSha256,
+        sourcePathIds,
+      };
+      const scoped = await readDxfWithSourceNativeStraightEdgeSelectedPathAuthorityV1(
+        file,
+        DEFAULT_OPTS,
+        request,
+        () => current(),
+      );
+      current();
+      if (!scoped.ok) return refuse(scoped.blockers.map((blocker) => blocker.detail).join('; '));
+      native = await projectDxfSourceNativeStraightEdgeSelectedPathsV1(scoped.value.owner, request);
+      current();
+      if (native.ok && !native.projection.complete)
+        return refuse(native.projection.blockers.map((blocker) => blocker.detail).join('; '));
+      sourceDecodePasses = 2;
+    }
+    if (!native.ok) return refuse(native.blockers.map((blocker) => blocker.detail).join('; '));
+    current();
+    const result = await buildDxfNativeSewingReplayV1(
+      lineage,
+      semantics.pieces,
+      traces,
+      native.projection,
+      sourceDecodePasses,
+    );
+    current();
+    return result;
+  }
+
+  private async dxfPhaseDReplayStage(
+    input: StageIO['dxf-phase-d-replay']['in'],
+  ): Promise<DxfProductPhaseDReplayStageOutputV1> {
+    const invalid = validateDxfProductPhaseDReplayRequestV1(input);
+    if (invalid) return blockedDxfProductPhaseDReplayV1([invalid]);
+    if (!this.dxfOpenProvenance.requested)
+      return blockedDxfProductPhaseDReplayV1([
+        dxfPipelineBlockerV1(
+          'not-opted-in',
+          'the open request did not carry an explicit caller-owned sourceFileId.',
+        ),
+      ]);
+    if (this.dxfProvenanceSetupBlockers.length)
+      return blockedDxfProductPhaseDReplayV1(this.dxfProvenanceSetupBlockers);
+    if (!this.semantics)
+      return blockedDxfProductPhaseDReplayV1([
+        dxfPipelineBlockerV1(
+          'semantics-not-ready',
+          'run semantics before reading the Phase-D replay side stage.',
+        ),
+      ]);
+    const expected = this.dxfPipelineProvenance;
+    if (!expected)
+      return blockedDxfProductPhaseDReplayV1([
+        dxfPipelineBlockerV1(
+          'candidate-lineage-missing',
+          'the automatic semantics handoff did not publish a provenance result.',
+        ),
+      ]);
+    if (!expected.pipelineIntegrated || !expected.carrier || expected.blockers.length)
+      return blockedDxfProductPhaseDReplayV1(expected.blockers);
+    if (!this.dxfProvenanceSource || !this.dxfProvenanceContours)
+      return blockedDxfProductPhaseDReplayV1([
+        dxfPipelineBlockerV1(
+          'candidate-lineage-missing',
+          'the exact source/contour replay inputs are unavailable.',
+        ),
+      ]);
+    return buildDxfProductPhaseDReplayV1(
+      this.dxfProvenanceSource,
+      this.dxfProvenanceContours,
+      this.semantics.pieces,
+      expected,
+    );
   }
 
   /**
@@ -2680,6 +3440,11 @@ export class Session {
   ): Promise<StageIO['write']['out']> {
     const sem = this.semantics;
     if (!sem) throw new ImportError('out-of-order', 'piece details have not been built', 'write');
+    if (
+      input.assignment.dxfOmissions?.seeds.length &&
+      (!this.fast || !this.dxf || this.files.length !== 1 || this.rul)
+    )
+      throw new ImportError('out-of-order', 'Select pieces from one garment DXF file.', 'write');
     const raster = this.files.some((f) => f.kind === 'raster');
     const presegmentedIdentities = [
       ...new Set([
@@ -2801,7 +3566,7 @@ export class Session {
     // not faces of one drawing, and blocks laid over each other are no outline across two pieces
     const onePiece = this.fast ? null : this.onePieceOf;
     // SILENT (G26 / G8): the grade model reads the fill's nested size lines, as G24 does
-    const grade = this.fast ? null : this.gradeOf;
+    const grade = this.gradeOf;
     // G28: the sheet's internal lines inside each written cut and how many reached the size
     const carry = this.carryOf;
     const specOf = new Map(
@@ -2857,6 +3622,34 @@ export class Session {
         });
       }
     const sheets = this.sheetCover(sem.pieces.map((p) => p.seed));
+    const reviewed = this.reviewedAddPoint;
+    const contours = this.dxfProvenanceContours,
+      sourceBlob = this.blobs.get('file:0');
+    const checkReviewedPhase = () => {
+      ctx.checkCancel();
+      if (
+        this.semantics !== sem ||
+        this.dxfProvenanceContours !== contours ||
+        this.blobs.get('file:0') !== sourceBlob
+      )
+        throw new Error('Reviewed Add point worker phase changed during write.');
+    };
+    if (this.protectedInput && !reviewed)
+      throw new Error('Protected Add point requires an explicit current review File.');
+    if (
+      reviewed &&
+      (!this.protectedInput ||
+        this.files.length !== 1 ||
+        plan.scopes.length !== 1 ||
+        !this.dxfOpenProvenance.sourceFileId ||
+        this.dxfOpenProvenance.fileIndex !== 0 ||
+        input.storage === 'rul' ||
+        !this.blobs.has('file:0'))
+    ) {
+      throw new Error(
+        'Reviewed Add point requires its exact single DXF, native source and material scope.',
+      );
+    }
     const scopes: DraftScope[] = [];
     const gate: Record<string, GateReport> = {};
     let k = 0;
@@ -2874,7 +3667,7 @@ export class Session {
       const scopeContinuity = lining?.continuityOf ?? continuity,
         scopeIdentity = lining?.identityOf ?? identity;
       const scopeOnePiece = this.fast ? null : lining?.onePieceOf ?? onePiece,
-        scopeGrade = this.fast ? null : lining?.gradeOf ?? grade,
+        scopeGrade = lining?.gradeOf ?? grade,
         scopeCarry = lining?.carryOf ?? carry;
       const liningUsed = (id: string, rank: number) => {
         const spec = sp.specs.find((p) => p.identity === id);
@@ -2936,61 +3729,84 @@ export class Session {
       const record = drafts.length
         ? { v: 1 as const, assumptions: [...(input.autopilot?.assumptions ?? []), ...drafts] }
         : input.autopilot;
-      const res = await writeAndGate(
-        {
-          techCardId: input.techCardId,
-          scope,
-          pieces: sp.specs,
-          sizes: input.sizes,
-          source: sourceFor(sp.seeds.map((seed) => ({ seed }))),
-          generator: input.generator,
-          dialect: input.dialect,
-          ...(record ? { autopilot: record } : {}),
-          ...(this.passportBound ? { passport: passportDigest(this.passportBound) } : {}),
-          ...(input.replay ? { replay: input.replay } : {}),
-          ...(input.confirmations?.[scope.scopeKey]?.length
-            ? { confirmations: input.confirmations[scope.scopeKey] }
-            : {}),
-          ...(input.sizePens?.length ? { sizePens: input.sizePens } : {}),
-          ...(absent.length ? { absentSizes: absent } : {}),
-          ...(shared.length ? { sharedLines: shared } : {}),
-        },
-        {
-          rules: cardRules,
-          automaticDraft: input.automaticDraft,
-          sizeTokens,
-          wallsOf: scopeWalls ? (id, rank) => scopeWalls(sourceId(id), rank) : undefined,
-          sharedWallsOf: scopeShared ? (id, rank) => scopeShared(sourceId(id), rank) : undefined,
-          sharedOwnInkOf: scopeOwnInk ? (id, rank) => scopeOwnInk(sourceId(id), rank) : undefined,
-          ownPrintOf: scopeOwnPrint ? (id, rank) => scopeOwnPrint(sourceId(id), rank) : undefined,
-          wallsUsedOf: lining
-            ? liningUsed
-            : wallsUsed
-              ? (id, rank) => wallsUsed(sp.sourceOf[id] ?? id, rank)
-              : undefined,
-          derivedOf: scopeDerived ? (id, rank) => scopeDerived(sourceId(id), rank) : undefined,
-          notchChordsOf: scopeChords ? (id, rank) => scopeChords(sourceId(id), rank) : undefined,
-          continuityOf: scopeContinuity
-            ? (id, rank) => scopeContinuity(sourceId(id), rank)
+      const retained = this.nativeLayout;
+      const preserveNativeLayout =
+        input.storage !== 'rul' &&
+        retained?.techCardId === input.techCardId &&
+        retained.scope.bomLineKey === scope.bomLineKey &&
+        retained.scope.fabricPurpose === scope.fabricPurpose;
+      const writerJob: WriteJob = {
+        techCardId: input.techCardId,
+        scope,
+        pieces: sp.specs,
+        sizes: input.sizes,
+        source: sourceFor(sp.seeds.map((seed) => ({ seed }))),
+        generator: input.generator,
+        dialect: input.dialect,
+        ...(preserveNativeLayout ? { preserveNativeLayout: true as const } : {}),
+        ...(record ? { autopilot: record } : {}),
+        ...(this.passportBound ? { passport: passportDigest(this.passportBound) } : {}),
+        ...(input.replay ? { replay: input.replay } : {}),
+        ...(input.confirmations?.[scope.scopeKey]?.length
+          ? { confirmations: input.confirmations[scope.scopeKey] }
+          : {}),
+        ...(input.sizePens?.length ? { sizePens: input.sizePens } : {}),
+        ...(absent.length ? { absentSizes: absent } : {}),
+        ...(shared.length ? { sharedLines: shared } : {}),
+      };
+      const retainedLineSplit = reviewed
+        ? await identifyReviewedAddPoint({
+            bytes: await sourceBlob!.arrayBuffer(),
+            fileId: this.dxfOpenProvenance.sourceFileId!,
+            wire: reviewed,
+            atWrite: ctx.reviewedAddPointAtWrite,
+            job: writerJob,
+            sourceOf: sp.sourceOf,
+            contours,
+          })
+        : undefined;
+      const res = await writeAndGate(writerJob, {
+        ...(retainedLineSplit ? { retainedLineSplit } : {}),
+        rules: cardRules,
+        automaticDraft: input.automaticDraft,
+        sizeTokens,
+        wallsOf: scopeWalls ? (id, rank) => scopeWalls(sourceId(id), rank) : undefined,
+        sharedWallsOf: scopeShared ? (id, rank) => scopeShared(sourceId(id), rank) : undefined,
+        sharedOwnInkOf: scopeOwnInk ? (id, rank) => scopeOwnInk(sourceId(id), rank) : undefined,
+        ownPrintOf: scopeOwnPrint ? (id, rank) => scopeOwnPrint(sourceId(id), rank) : undefined,
+        wallsUsedOf: lining
+          ? liningUsed
+          : wallsUsed
+            ? (id, rank) => wallsUsed(sp.sourceOf[id] ?? id, rank)
             : undefined,
-          identityOf: scopeIdentity ? (id, rank) => scopeIdentity(sourceId(id), rank) : undefined,
-          onePieceOf: scopeOnePiece ? (id, rank) => scopeOnePiece(sourceId(id), rank) : undefined,
-          gradeOf: scopeGrade ? (id, rank) => scopeGrade(sourceId(id), rank) : undefined,
-          carryOf: scopeCarry ? (id, rank) => scopeCarry(sourceId(id), rank) : undefined,
-          chrome,
-          openFolds,
-          ...(sheets ? { sheets } : {}),
-          hausdorffP95Mm: raster ? PATIMPORT.hausdorffP95RasterMm : PATIMPORT.hausdorffP95VectorMm,
-        },
-      );
+        derivedOf: scopeDerived ? (id, rank) => scopeDerived(sourceId(id), rank) : undefined,
+        notchChordsOf: scopeChords ? (id, rank) => scopeChords(sourceId(id), rank) : undefined,
+        continuityOf: scopeContinuity
+          ? (id, rank) => scopeContinuity(sourceId(id), rank)
+          : undefined,
+        identityOf: scopeIdentity ? (id, rank) => scopeIdentity(sourceId(id), rank) : undefined,
+        onePieceOf: scopeOnePiece ? (id, rank) => scopeOnePiece(sourceId(id), rank) : undefined,
+        gradeOf: scopeGrade ? (id, rank) => scopeGrade(sourceId(id), rank) : undefined,
+        carryOf: scopeCarry ? (id, rank) => scopeCarry(sourceId(id), rank) : undefined,
+        chrome,
+        openFolds,
+        ...(sheets ? { sheets } : {}),
+        hausdorffP95Mm: raster ? PATIMPORT.hausdorffP95RasterMm : PATIMPORT.hausdorffP95VectorMm,
+      });
       const base = (this.files[0]?.name ?? 'pattern').replace(/\.[^.]+$/, '');
       const filename = `${base}-${purposeWord(scope)}.dxf`;
       // GRADEMAP-DESIGN §2: the grade map rides in the written file, built from that file itself.
-      const mapped = await withGradeMap(
-        res.dxfText,
-        input.sizes,
-        this.rul && !this.rulSkipped ? this.rulGrades : null,
-      );
+      const rulGrades = this.rul && !this.rulSkipped ? this.rulGrades : null;
+      const mapped = await withGradeMap(res.dxfText, input.sizes, rulGrades);
+      if (retainedLineSplit) {
+        const outputBytes = new TextEncoder().encode(mapped.text).buffer;
+        await readProtectedLineSplit(outputBytes, 'reviewed-add-point-output', {
+          fileSha256: await hashNativeOutput(outputBytes),
+          block: retainedLineSplit.block,
+          record: retainedLineSplit.record,
+        });
+        checkReviewedPhase();
+      }
       scopes.push({
         target: scope,
         filename,
@@ -2998,6 +3814,15 @@ export class Session {
         dxfText: mapped.text,
         ...(mapped.notes.length ? { gradeMapNotes: mapped.notes } : {}),
         manifest: res.detail.manifest,
+        writerReplay: {
+          schemaVersion: PATTERN_IMPORT_DXF_PRODUCT_WRITER_REPLAY_CARRIER_V1,
+          ...(retainedLineSplit ? { retainedLineSplit } : {}),
+          job: writerJob,
+          createdAt: res.detail.manifest.createdAt,
+          ...(rulGrades?.grades.length && mapped.file
+            ? { gradeMapJson: new TextDecoder().decode(gradeMapBytes(mapped.file)) }
+            : {}),
+        },
         ...(input.storage === 'rul'
           ? {
               rul: rulPackageOf(

@@ -22,7 +22,8 @@ import { applyMove } from '../utils/order';
 
 type MaybeTask = Task | undefined;
 
-const taskSubject = (id?: number) => `TASK${id ? ` ${id}` : ''}`;
+// Номер записи в уведомлении не показываем (правило владельца: никаких id в интерфейсе).
+const taskSubject = (_id?: number) => 'TASK';
 
 export const tasksKeys = {
   all: ['tasks'] as const,
@@ -31,6 +32,8 @@ export const tasksKeys = {
   fileContent: (taskId: number, fileId: number) =>
     [...tasksKeys.all, 'file-content', taskId, fileId] as const,
   comments: (taskId: number) => [...tasksKeys.all, 'comments', taskId] as const,
+  descriptionVersions: (taskId: number) =>
+    [...tasksKeys.all, 'description-versions', taskId] as const,
   // Under `all`, so every task write that invalidates `all` refreshes the rail counts too.
   boards: () => [...tasksKeys.all, 'boards'] as const,
   // Not under 'list': its answer carries `closed[]`, and list writers assume the board shape.
@@ -95,7 +98,8 @@ export function boardIdForLegacy(
 export function useAddTaskBoard() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (name: string) => tasksService.addBoard(name),
+    mutationFn: (vars: { name: string; ticker: string }) =>
+      tasksService.addBoard(vars.name, vars.ticker),
     onSuccess: () => qc.invalidateQueries({ queryKey: tasksKeys.boards() }),
     onError: (e) => notifyFailure('BOARD', 'not added', e),
   });
@@ -133,8 +137,8 @@ export function useReorderTaskBoards() {
 export function useRenameTaskBoard() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { id: number; name: string }) =>
-      tasksService.renameBoard(vars.id, vars.name),
+    mutationFn: (vars: { id: number; name: string; ticker: string }) =>
+      tasksService.renameBoard(vars.id, vars.name, vars.ticker),
     onSuccess: () => qc.invalidateQueries({ queryKey: tasksKeys.boards() }),
     onError: (e, vars) => notifyFailure(`BOARD ${vars.id}`, 'not renamed', e),
   });
@@ -210,9 +214,23 @@ export function useTaskComments(taskId: number | null) {
   });
 }
 
+export function useTaskDescriptionVersions(taskId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: tasksKeys.descriptionVersions(taskId),
+    queryFn: () => tasksService.listDescriptionVersions(taskId),
+    enabled,
+    staleTime: 0,
+  });
+}
+
 // ---- Mutations ----
 
-export function useCreateTask() {
+/**
+ * `awaitRefresh: false` — промис мутации разрешается сразу с ответом сервера, списки обновляются
+ * в фоне. Нужен окну заведения: оно уводит на страницу новой задачи, и ждать перечитывания всех
+ * списков страницы под ним (секунды на техкарте) незачем.
+ */
+export function useCreateTask({ awaitRefresh = true }: { awaitRefresh?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (vars: {
@@ -227,7 +245,10 @@ export function useCreateTask() {
       parentTaskId?: number;
     }) => tasksService.addTask(vars.content, vars.boardId, vars.status, vars.parentTaskId),
     // The new card on the board (or under its parent) is the receipt.
-    onSuccess: () => qc.invalidateQueries({ queryKey: tasksKeys.all }),
+    onSuccess: () => {
+      const refresh = qc.invalidateQueries({ queryKey: tasksKeys.all });
+      return awaitRefresh ? refresh : undefined;
+    },
     onError: (e) => notifyFailure('TASK', 'not created', e),
   });
 }
@@ -415,7 +436,13 @@ export function useInlineTaskPatch(taskId: number) {
   // НАРУЖУ — ТОЛЬКО ДВЕ ВЕЩИ. Не `{...mutation}`: у наблюдателя есть свой `isPending` и свой
   // `status`, и они законно расходятся с кэшем после перемонтирования. Отдать их рядом значило бы
   // положить в одну дверь два разных ответа на вопрос «летит ли запись».
-  return { isPending, mutateAsync: guarded };
+  /** Синхронный вопрос «летит ли запись» для автосохранения: оно ждёт, а не ловит снекбар засова. */
+  const isBusy = useCallback(
+    () => qc.isMutating({ mutationKey: inlinePatchKey(taskId) }) > 0,
+    [qc, taskId],
+  );
+
+  return { isPending, isBusy, mutateAsync: guarded };
 }
 
 export function useDeleteTask() {
@@ -566,6 +593,16 @@ export function useSetTaskParent() {
     // The relation tree is the receipt.
     onSuccess: () => qc.invalidateQueries({ queryKey: tasksKeys.all }),
     onError: (e, vars) => notifyFailure(taskSubject(vars.id), 'parent not set', e),
+  });
+}
+
+export function useSetTaskFolders() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: number; folderIds: number[] }) =>
+      tasksService.setTaskFolders(vars.id, vars.folderIds),
+    onSuccess: (_, vars) => qc.invalidateQueries({ queryKey: tasksKeys.detail(vars.id) }),
+    onError: (e, vars) => notifyFailure(taskSubject(vars.id), 'folders not saved', e),
   });
 }
 

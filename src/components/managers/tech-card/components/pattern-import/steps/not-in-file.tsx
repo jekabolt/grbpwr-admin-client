@@ -65,6 +65,16 @@ export function leftOut(
           to: 'pieces',
           absent: true,
         });
+  for (const p of session.semantics?.pieces ?? []) {
+    if (!session.fabrics?.dxfOmissions?.seeds.includes(p.seed) || seen.has(p.seed)) continue;
+    seen.add(p.seed);
+    pieces.push({
+      seed: p.seed,
+      what: p.displayName || p.identity,
+      why: 'omitted from this import',
+      to: 'fabrics',
+    });
+  }
   // a built piece that no fabric file carries (no fabric proposed, or fused only)
   const inFiles = new Set(session.draft?.scopes.flatMap((s) => s.identities) ?? []);
   if (session.draft)

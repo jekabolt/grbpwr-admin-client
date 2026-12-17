@@ -92,35 +92,45 @@ describe('G27: a written cut is one simple closed ring (raw vertices)', () => {
     expect(r.report.passed).toBe(false);
   });
 
-  it('a clean square passes G27', async () => {
-    const piece = squareSpec();
-    const job: WriteJob = {
-      techCardId: 0,
-      scope: {
-        scopeKey: 'probe',
-        fabricPurpose: 'probe',
-        bomLineKey: '',
-        label: 'probe',
-        isInterlining: false,
-      },
-      pieces: [piece],
-      sizes: [{ token: 'M', sizeId: 1, name: 'm', sourceLabel: 'M', rank: 0 }],
-      source: {
-        files: [],
-        scale: { method: 'none', factor: 1, measuredMm: null, declaredMm: null },
-        sheet: { pages: 1, method: 'single', maxResidualMm: 0 },
-        sizeEncoding: 'single',
-        variant: null,
-      },
-      generator: 'test',
-      dialect: 'r2000',
-    };
-    const r = await writeAndGate(job, {
-      rules: cardRules,
-      sizeTokens: new Set(['M']),
-      now: () => new Date(0),
-      hausdorffP95Mm: PATIMPORT.hausdorffP95VectorMm,
-    });
-    expect(r.report.checks.find((c) => c.id === 'G27-simple-cut')?.ok).toBe(true);
-  });
+  it.each(['r12', 'r2000'] as const)(
+    'checks the exterior and every declared hole in %s',
+    async (dialect) => {
+      const piece = squareSpec();
+      const job: WriteJob = {
+        techCardId: 0,
+        scope: {
+          scopeKey: 'probe',
+          fabricPurpose: 'probe',
+          bomLineKey: '',
+          label: 'probe',
+          isInterlining: false,
+        },
+        pieces: [piece],
+        sizes: [{ token: 'M', sizeId: 1, name: 'm', sourceLabel: 'M', rank: 0 }],
+        source: {
+          files: [],
+          scale: { method: 'none', factor: 1, measuredMm: null, declaredMm: null },
+          sheet: { pages: 1, method: 'single', maxResidualMm: 0 },
+          sizeEncoding: 'single',
+          variant: null,
+        },
+        generator: 'test',
+        dialect,
+      };
+      const check = async () =>
+        (
+          await writeAndGate(job, {
+            rules: cardRules,
+            sizeTokens: new Set(['M']),
+            now: () => new Date(0),
+            hausdorffP95Mm: PATIMPORT.hausdorffP95VectorMm,
+          })
+        ).report.checks.find((c) => c.id === 'G27-simple-cut')?.ok;
+      expect(await check()).toBe(true);
+      piece.sizes[0].cutLoops = [[P(10, 10), P(10, 20), P(20, 20), P(20, 10)]];
+      expect(await check()).toBe(true);
+      piece.sizes[0].cutLoops = [[P(10, 10), P(20, 20), P(10, 20), P(20, 10)]];
+      expect(await check()).toBe(false);
+    },
+  );
 });

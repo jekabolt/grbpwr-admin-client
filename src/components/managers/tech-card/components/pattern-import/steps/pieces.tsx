@@ -221,11 +221,11 @@ function refusalExtra(detail: string | undefined): string | null {
 }
 
 const STYLE: Record<FillOutcome, { fill: string; stroke: string; dash: boolean }> = {
-  closed: { fill: '#f2f2f2', stroke: SHEET_INK.ink, dash: false },
-  leak: { fill: '#ffffff', stroke: SHEET_INK.red, dash: true },
-  merged: { fill: '#ffffff', stroke: SHEET_INK.blue, dash: true },
-  tiny: { fill: '#fafafa', stroke: SHEET_INK.mut, dash: true },
-  refused: { fill: '#ffffff', stroke: SHEET_INK.blue, dash: true },
+  closed: { fill: SHEET_INK.fill, stroke: SHEET_INK.ink, dash: false },
+  leak: { fill: 'var(--color-bgColor)', stroke: SHEET_INK.red, dash: true },
+  merged: { fill: 'var(--color-bgColor)', stroke: SHEET_INK.blue, dash: true },
+  tiny: { fill: 'color-mix(in srgb, var(--color-bgColor) 60%, var(--color-pageBg))', stroke: SHEET_INK.mut, dash: true },
+  refused: { fill: 'var(--color-bgColor)', stroke: SHEET_INK.blue, dash: true },
 };
 
 const centre = (pts: PtMm[]) => {
@@ -4628,7 +4628,7 @@ export function PiecesStep({
                           x={s.at.x}
                           y={vy(s.at.y)}
                           fontSize={unit * (big ? 22 : 11)}
-                          fill='#ffffff'
+                          fill='var(--color-bgColor)'
                           textAnchor='middle'
                           dominantBaseline='central'
                         >
@@ -4640,7 +4640,7 @@ export function PiecesStep({
                           y={vy(s.at.y) + r + unit * 13}
                           fontSize={unit * 12}
                           fill={on ? SHEET_INK.blue : SHEET_INK.ink}
-                          stroke='#ffffff'
+                          stroke='var(--color-bgColor)'
                           strokeWidth={unit * 3}
                           paintOrder='stroke'
                           textAnchor='middle'

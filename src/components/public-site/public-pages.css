@@ -1,0 +1,260 @@
+.lk-site :is(.lk-entry, .lk-story-body) {
+  padding: clamp(24px, 5cqw, 76px) var(--lk-pad);
+}
+.lk-site .lk-entry {
+  background: var(--lk-ground);
+}
+.lk-site .lk-entry-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
+  max-width: 1072px;
+  margin-inline: auto;
+}
+.lk-site .lk-entry-content {
+  min-width: 0;
+  padding: clamp(18px, 3.2cqw, 47px);
+  border: 1px solid var(--lk-edge);
+  background: var(--lk-white);
+}
+.lk-site .lk-entry-heading h1,
+.lk-site .lk-page-heading h1 {
+  font-size: clamp(24px, 3cqw, 39px);
+  line-height: 1.08;
+  text-wrap: balance;
+}
+.lk-site .lk-entry-heading p {
+  margin-top: 9px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--lk-label);
+}
+.lk-site .lk-entry .lk-sheet-form {
+  margin-top: 21px;
+  padding: 0;
+  border: 0;
+}
+.lk-site .lk-entry .lk-sheet-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding-block: 0;
+  margin-bottom: 12px;
+  border: 0;
+}
+.lk-site .lk-entry .lk-sheet-row > span:first-child {
+  padding: 0;
+}
+.lk-site .lk-entry .lk-sheet-row label {
+  color: var(--lk-ink);
+  font-size: 12px;
+}
+.lk-site .lk-entry input:is([type='text'], [type='email'], [type='password'], [type='url']) {
+  min-height: 45px;
+  color: var(--lk-ink);
+  font-size: 16px;
+}
+.lk-site .lk-entry input::placeholder {
+  color: var(--lk-label);
+}
+.lk-site .lk-entry input:focus-visible {
+  outline: 2px solid var(--lk-highlight);
+  outline-offset: 1px;
+}
+.lk-site .lk-entry button[type='submit'] {
+  min-height: 44px;
+}
+.lk-site .lk-entry .lk-sheet-foot {
+  padding-block: 6px 0;
+  min-width: 0;
+}
+.lk-site .lk-entry .lk-sheet-note {
+  border-left: 1px solid var(--color-error);
+  padding-left: 8px;
+  color: var(--color-error);
+  font-size: 13px;
+}
+.lk-site .lk-entry-alternate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  margin-top: 20px;
+  font-size: 13px;
+}
+.lk-site :is(.lk-entry-alternate, .lk-page-heading) a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--lk-highlight);
+  text-decoration: underline;
+  text-underline-offset: 0.24em;
+}
+.lk-site :is(.lk-entry-plate, .lk-story-hero) {
+  color: var(--lk-white);
+  background-color: var(--lk-highlight);
+  background-image: radial-gradient(circle, #ffffff35 0.8px, transparent 0.95px);
+  background-size: 13px 13px;
+}
+.lk-site .lk-entry-plate {
+  display: grid;
+  align-items: center;
+  min-width: 0;
+  padding: 20px;
+}
+.lk-site .lk-pattern-plate {
+  display: block;
+  width: 100%;
+  max-width: 460px;
+  height: auto;
+  margin-inline: auto;
+}
+.lk-site .lk-pattern-plate :is(.lk-plate-grid, .lk-plate-edge, .lk-plate-echo, .lk-plate-cut) {
+  fill: none;
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+}
+.lk-site .lk-pattern-plate .lk-plate-grid {
+  opacity: 0.35;
+}
+.lk-site .lk-pattern-plate .lk-plate-echo {
+  stroke-opacity: 0.65;
+  stroke-dasharray: 4 5;
+}
+.lk-site .lk-pattern-plate .lk-plate-cut {
+  fill: #ffffff19;
+  stroke-width: 1.5;
+}
+.lk-site .lk-story-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
+  align-items: center;
+  gap: clamp(12px, 4cqw, 52px);
+  padding: clamp(24px, 4cqw, 58px) var(--lk-pad);
+}
+.lk-site .lk-story-hero h1 {
+  font-size: clamp(29px, 5.3cqw, 69px);
+  letter-spacing: -0.04em;
+}
+.lk-site .lk-story-hero p {
+  max-width: 30ch;
+  margin-top: 13px;
+  font-size: clamp(16px, 2cqw, 25px);
+  line-height: 1.4;
+}
+.lk-site .lk-story-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(20px, 4.5cqw, 67px);
+}
+.lk-site .lk-story-body h2 {
+  font-size: clamp(17px, 2.2cqw, 29px);
+}
+.lk-site .lk-story-body p {
+  margin-top: 10px;
+  max-width: 48ch;
+  font-size: 15px;
+}
+.lk-site .lk-story-body .lk-hero-workflow {
+  grid-column: 1 / -1;
+}
+.lk-site .lk-story-cta {
+  justify-self: start;
+  min-height: 44px;
+}
+.lk-site .lk-page-heading {
+  margin-bottom: var(--lk-gutter);
+}
+.lk-site .lk-page-heading p {
+  margin-top: 11px;
+  max-width: 58ch;
+  font-size: 15px;
+}
+.lk-site .lk-reading-layout {
+  display: grid;
+  grid-template-columns: minmax(175px, 1fr) minmax(0, 3fr);
+  gap: var(--lk-gutter);
+  align-items: start;
+}
+.lk-site .lk-reading-index {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 14px 14px 6px;
+  border: 1px solid var(--lk-edge);
+  background: var(--lk-white);
+  font-size: 13px;
+}
+.lk-site .lk-reading-index :is(p, summary) {
+  padding-bottom: 7px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.lk-site .lk-reading-index summary {
+  cursor: pointer;
+}
+.lk-site .lk-reading-index ul {
+  list-style: none;
+  padding: 0;
+}
+.lk-site .lk-reading-index a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 44px;
+  padding: 5px 0;
+  border-top: 1px solid var(--lk-rule);
+}
+.lk-site .lk-reading-index a:hover {
+  color: var(--lk-highlight);
+}
+.lk-site .lk-reading-layout .lk-article-content {
+  margin: 0;
+}
+.lk-site .lk-legal-document {
+  min-width: 0;
+  padding: clamp(16px, 3cqw, 36px);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.lk-site .lk-legal-document h2 {
+  margin: 22px 0 9px;
+  font-size: clamp(15px, 1.9cqw, 21px);
+  scroll-margin-top: 16px;
+}
+.lk-site .lk-legal-document p {
+  margin-bottom: 11px;
+}
+.lk-site .lk-legal-document ul {
+  max-width: 42rem;
+}
+
+@container (max-width: 760px) {
+  .lk-site .lk-entry-layout {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 525px;
+  }
+  .lk-site .lk-entry-plate {
+    display: none;
+  }
+  .lk-site .lk-reading-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lk-site .lk-reading-index {
+    position: static;
+    max-height: none;
+  }
+  .lk-site .lk-reading-index ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
+  }
+}
+@container (max-width: 530px) {
+  .lk-site :is(.lk-story-hero, .lk-story-body) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lk-site .lk-story-hero .lk-pattern-plate {
+    max-width: 295px;
+  }
+}

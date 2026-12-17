@@ -63,11 +63,56 @@ export type SourcePixels = {
   expand: (margins: Margins, background: string, format: string) => string;
 };
 
+/*
+ * ═══ РАЗОБРАННЫЙ ИСХОДНИК ДЕРЖИТСЯ, ПОКА ПО НЕМУ ХОДЯТ ════════════════════════════════════════
+ *
+ * Владелец: «моментально переключаться между crop, draw и всем остальным». Редактор кадра
+ * монтируется заново на каждый вход в crop/expand, и без памяти каждый вход заново тянул байты
+ * через прокси и разбирал 27 Мпикс — секунды «loading image». Здесь последние два исходника
+ * живут разобранными: повторный вход берёт их СИНХРОННО (`peekSourcePixels`), без сети и без
+ * кадра ожидания. Два, а не больше: холст 4656×5820 — это ~108 МБ памяти.
+ */
+const PIXEL_CACHE_SIZE = 2;
+const pixelCache = new Map<string, Promise<SourcePixels>>();
+const pixelReady = new Map<string, SourcePixels>();
+
+/** The decoded source if it is already in memory — no network, no wait. */
+export function peekSourcePixels(url: string): SourcePixels | undefined {
+  return pixelReady.get(url);
+}
+
 /**
  * Тянет исходник через прокси, разбирает его в холст и отдаёт две операции над ним.
  * Бросает — с человеческим текстом — если байты не пришли или картинка не разобралась.
+ * Повторный вызов с тем же адресом отдаёт тот же разбор.
  */
-export async function loadSourcePixels(url: string): Promise<SourcePixels> {
+export function loadSourcePixels(url: string): Promise<SourcePixels> {
+  const hit = pixelCache.get(url);
+  if (hit) {
+    pixelCache.delete(url);
+    pixelCache.set(url, hit);
+    return hit;
+  }
+  const job = decodeSourcePixels(url).then(
+    (pixels) => {
+      if (pixelCache.get(url) === job) pixelReady.set(url, pixels);
+      return pixels;
+    },
+    (reason: unknown) => {
+      if (pixelCache.get(url) === job) pixelCache.delete(url);
+      throw reason;
+    },
+  );
+  pixelCache.set(url, job);
+  while (pixelCache.size > PIXEL_CACHE_SIZE) {
+    const oldest = pixelCache.keys().next().value as string;
+    pixelCache.delete(oldest);
+    pixelReady.delete(oldest);
+  }
+  return job;
+}
+
+async function decodeSourcePixels(url: string): Promise<SourcePixels> {
   const dataUrl = await urlToDataUrl(url);
 
   const image = new Image();
@@ -135,7 +180,13 @@ export async function loadSourcePixels(url: string): Promise<SourcePixels> {
     // Та же лестница качества, что у кроппера (`getCropped.ts`): webp пишется без потерь,
     // остальное на 0.95. Расхождение здесь означало бы, что два соседних органа медиатеки
     // отдают разный вес на одном и том же снимке.
-    return out.toDataURL(format, format === 'image/webp' ? 1.0 : 0.95);
+    const written = out.toDataURL(format, format === 'image/webp' ? 1.0 : 0.95);
+    // Safari writes no webp and silently hands back a lossless PNG (~4× the weight, 408 at the
+    // edge on a big photo). The canvas is filled, so it is opaque: JPEG loses nothing it has.
+    if (format === 'image/webp' && !written.startsWith('data:image/webp')) {
+      return out.toDataURL('image/jpeg', 0.95);
+    }
+    return written;
   };
 
   return { dataUrl, width, height, sampleAt, expand };

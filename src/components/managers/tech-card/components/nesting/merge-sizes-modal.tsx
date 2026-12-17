@@ -14,6 +14,7 @@ import { Button, ConfirmationModal, HeaderWarnings, type HeaderWarning, Pill, Te
 import { MAX_PATTERN_BYTES, formatBytes, patternFileError } from 'utils/pattern';
 import { orderSizeFiles, planSizeMerge, sizeLadderOrder, type SizeMergePlan } from './size-merge';
 import { useDictionarySizeTokens } from './use-block-sizes';
+import { useScreenFileDrop } from 'lib/file-drop';
 
 /** Сколько листов принимаем за раз: размерный ряд, а не «всю папку». */
 const MAX_SHEETS = 20;
@@ -122,7 +123,7 @@ export function MergeSizesModal({
           names.map((name, i) => ({ name, text: texts[i] })),
           plan.offsets,
         );
-        const file = new File([encodeDxfBytes(result.text)], mergedFileName(plan), {
+        const file = new File([new Uint8Array(encodeDxfBytes(result.text))], mergedFileName(plan), {
           type: 'application/dxf',
         });
         if (dead) return;
@@ -146,6 +147,9 @@ export function MergeSizesModal({
       client.terminate();
     };
   }, [picked, dictTokens]);
+
+  // While the modal is open, a drop anywhere in the window adds the sizes (lib/file-drop).
+  useScreenFileDrop({ enabled: open, label: 'dxf sizes', onFiles: (files) => handleFiles(files) });
 
   function handleFiles(list: FileList | File[] | null) {
     const files = list ? Array.from(list) : [];

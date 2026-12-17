@@ -1,4 +1,5 @@
-import { common_MediaFull } from 'api/proto-http/admin';
+import type { common_MediaFull, LibraryFile } from 'api/proto-http/admin';
+import { useFileDropSlot } from 'lib/file-drop';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { isFileDrag } from '../components/gallery-order';
@@ -40,7 +41,11 @@ export type MediaIntakeOptions = {
   /** Куда это ляжет; уходит в заголовок модалки. */
   purpose?: string;
   /** Готовое медиа. Тот же обработчик, что и у выбора из библиотеки. */
-  onMedia: (media: common_MediaFull[]) => void;
+  onMedia: (media: common_MediaFull[], opts: { grouped: boolean }) => void;
+  /** The window offers «⋯ → grouped / ungrouped» for a batch. */
+  grouping?: boolean;
+  /** The window offers «media | file»; «file» hands back library files. */
+  onFiles?: (files: LibraryFile[]) => void;
 };
 
 export function useMediaIntake({
@@ -51,6 +56,8 @@ export function useMediaIntake({
   lockAspect,
   purpose,
   onMedia,
+  grouping,
+  onFiles,
 }: MediaIntakeOptions) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -153,6 +160,11 @@ export function useMediaIntake({
     [enabled, openFiles],
   );
 
+  // Слот виден общей заглушке окна (`lib/file-drop`): она его обводит и называет, а когда он на
+  // экране один — бросок мимо него тоже идёт сюда.
+  const slotAttrs = useFileDropSlot({ enabled, onFiles: openFiles, label: purpose });
+  const slotLabel = slotAttrs['data-file-drop'];
+
   /** Наведение, фокус и бросок — вешаются на корень слота одним спредом. */
   const regionHandlers = useMemo(
     () => ({
@@ -160,16 +172,20 @@ export function useMediaIntake({
       onPointerLeave: () => setHovered(false),
       onFocus: () => setFocused(true),
       onBlur: () => setFocused(false),
+      'data-file-drop': slotLabel,
       ...dropHandlers,
     }),
-    [dropHandlers],
+    [dropHandlers, slotLabel],
   );
 
   // ДОСТАВКА И ОЧЕРЕДЬ — ДВА РАЗНЫХ СОБЫТИЯ, И РАЗНИМАТЬ ИХ ПРИШЛОСЬ. Пока отправка шла внутри
   // окна, «пачка доехала» и «очередь кончилась» совпадали. Теперь пачка может доехать НАПОЛОВИНУ:
   // доставленное уходит в форму сразу, а отказавшееся остаётся в очереди с причиной и кнопкой
   // повтора. Очередью правит окно (`onQueueChange`), доставкой — владелец слота.
-  const finish = useCallback((media: common_MediaFull[]) => onMedia(media), [onMedia]);
+  const finish = useCallback(
+    (media: common_MediaFull[], opts: { grouped: boolean }) => onMedia(media, opts),
+    [onMedia],
+  );
 
   const dialog = (
     <MediaIntakeDialog
@@ -180,6 +196,8 @@ export function useMediaIntake({
       lockAspect={accept === 'vector' ? false : lockAspect}
       purpose={purpose}
       onDone={finish}
+      grouping={grouping}
+      onFiles={onFiles}
       onQueueChange={setQueue}
       onCancel={() => setQueue([])}
     />

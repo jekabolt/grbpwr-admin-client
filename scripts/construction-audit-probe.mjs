@@ -1287,8 +1287,8 @@ ck(!tA.includes('op:999'), 'it is NOT shown on the sequence finding', 'op:999 le
 // ═══ 4. anchors ════════════════════════════════════════════════════════════════════════════════
 head('4. clicking a ref anchor calls onGoTab with the right (tab, extra)');
 const CASES = [
-  ['op:460', 'construction', { op: '460' }],
-  ['unit:base', 'construction', { unit: 'base' }],
+  ['op:460', 'assembly-order', { op: '460' }],
+  ['unit:base', 'assembly-order', { unit: 'base' }],
   ['piece:sl_ins_l', 'patterns', undefined],
   ['bom:подкладка', 'bom', undefined],
 ];
@@ -2133,7 +2133,7 @@ await mount({ stub: AI_ON() });
     ck(
       a.role === 'button' &&
         after.length === before + 1 &&
-        last?.[0] === 'construction' &&
+        last?.[0] === 'assembly-order' &&
         last?.[1]?.op === label.slice('op:'.length),
       `«${label}» matches the run and navigates to its exact operation`,
       JSON.stringify(last ?? null),
@@ -2159,7 +2159,7 @@ await mount({ stub: AI_MOVED, keepSession: true });
   const after = await gone();
   const last = after[after.length - 1];
   ck(
-    after.length === before + 1 && last?.[0] === 'construction' && last?.[1]?.op === '200',
+    after.length === before + 1 && last?.[0] === 'assembly-order' && last?.[1]?.op === '200',
     'AMBER STILL NAVIGATES — §9 refuses to withhold the jump from someone who wants to look',
     JSON.stringify(last ?? null),
   );

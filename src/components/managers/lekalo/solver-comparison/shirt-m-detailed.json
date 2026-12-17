@@ -1,0 +1,34 @@
+{
+  "sceneSHA256": "effa5737f51b10eaa83e26ec3b89e2b36d8f1ee6e6a34ce5b18aea017beea36e",
+  "layoutSHA256": "7d8b30ac596f979a23fbb458e4b976399c576e958a4ae3f34fca614b5b2fe7b9",
+  "vertices": 5023,
+  "armholes": [120, 140],
+  "ringVertices": 133,
+  "spanM": 0.214796,
+  "rotations": [
+    {
+      "pieces": ["BP", "BP_2"],
+      "pivotYM": 1.07,
+      "pivotZM": 0.313,
+      "degrees": 6.35
+    },
+    {
+      "pieces": ["FP_L", "FP_R"],
+      "pivotYM": 0,
+      "pivotZM": -1.022,
+      "degrees": -1.6
+    }
+  ],
+  "trajectory": {
+    "stepsPerFrame": 2,
+    "sendEvery": 4,
+    "extraBrakeFrames": 32,
+    "frames": 209,
+    "assemblyIterations": 6,
+    "boostStart": 144,
+    "boostEnd": 160,
+    "localIterations": 2,
+    "fullLead": 16,
+    "fullIterations": 16
+  }
+}

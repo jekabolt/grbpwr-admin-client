@@ -16,6 +16,7 @@ import {
   stripDataUrlPrefix,
 } from 'utils/pattern';
 import { Button, ConfirmationModal, Input, Text } from 'ui';
+import { useFileDropSlot } from 'lib/file-drop';
 
 export type UploadedPattern = {
   url: string;
@@ -304,7 +305,7 @@ export function PatternUploadButton({
   const [picked, setPicked] = useState<File[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  function handleFiles(list: FileList | null) {
+  function handleFiles(list: FileList | File[] | null) {
     setError(null);
     // Array.from, not spread — FileList iteration needs lib dom.iterable, which tsconfig omits.
     const files = list ? Array.from(list) : [];
@@ -319,8 +320,15 @@ export function PatternUploadButton({
     if (good.length > 0) setPicked(good);
   }
 
+  // The window-wide drag placeholder outlines this button; a drop on it is a pick (lib/file-drop).
+  const slotAttrs = useFileDropSlot({
+    enabled: !disabled && !picked,
+    label: 'pattern',
+    onFiles: handleFiles,
+  });
+
   return (
-    <div className={className}>
+    <div {...slotAttrs} className={className}>
       <input
         ref={inputRef}
         id={inputId}

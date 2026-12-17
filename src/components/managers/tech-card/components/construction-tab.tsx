@@ -1,7 +1,19 @@
 import { common_MediaFull, common_TechCard, type common_Material } from 'api/proto-http/admin';
 import { useMaterials } from 'components/managers/materials/components/useMaterials';
+import {
+  useSizeNames,
+  useSizeOrdering,
+} from 'components/managers/model/components/use-size-systems';
 import { techCardMediaKindOptions } from 'constants/filter';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import {
   Canvas,
@@ -38,11 +50,20 @@ import { SeamHintsBar } from './step-seams/seam-hints-map';
 import { StepResultProvider } from './step-seams/step-result-context';
 import { StepSeamsProvider } from './step-seams/step-seams-context';
 import { FoldsHydrate } from './assembly-folds/folds-hydrate';
-import { useTechCardPrint } from 'components/managers/tech-cards/components/useTechCardQuery';
+import {
+  useTechCardConstructionAudit,
+  useTechCardPrint,
+} from 'components/managers/tech-cards/components/useTechCardQuery';
 import { gapSubjects } from '../techpack/gap-findings';
 import { usePdfGaps } from '../techpack/use-pdf-gaps';
 import { CalloutsPanel, PanelCollapseDoor, useCalloutsPanel } from './design/callouts-panel';
 import { ASSEMBLY_MAP_PREFS_KEY } from './design/use-callouts-prefs';
+import { projectPatternImportDxfPhaseEGoldenCardWarningCountFactsV1 } from './pattern-import/phase-e-workbench-v2/golden-card-aggregate-metrics-v1';
+import { PatternImportDxfPhaseEGoldenCardPreflightProductionMountV1 } from './pattern-import/phase-e-workbench-v2/golden-card-preflight-production-mount-v1';
+import {
+  readPatternImportDxfPhaseEGoldenCardProductionV2SnapshotFeedV1,
+  subscribePatternImportDxfPhaseEGoldenCardProductionV2SnapshotFeedV1,
+} from './pattern-import/phase-e-workbench-v2/golden-card-production-v2-snapshot-feed-v1';
 
 const mediaKindLabels: Record<string, string> = Object.fromEntries(
   techCardMediaKindOptions.map((o) => [o.value, o.label]),
@@ -351,6 +372,7 @@ function sameCloth(a: PieceCloth, b: PieceCloth): boolean {
 export function ConstructionTab({
   techCard,
   active = false,
+  view = 'assembly-order',
   onSave,
   saving = false,
   onGoTab,
@@ -358,6 +380,8 @@ export function ConstructionTab({
   techCard?: common_TechCard;
   /** Вкладка открыта. Вкладки смонтированы все сразу — без этого разбор заказывался бы всегда. */
   active?: boolean;
+  /** One owner, two top-level views: focused CAD Workbench or legacy Assembly Order. */
+  view?: 'workbench' | 'assembly-order' | 'hidden';
   /**
    * Сохранение карточки и его состояние — ПРОКЛАДКА ДО ФУЛСКРИНА. Хром полноэкранной схемы несёт
    * свою кнопку save: оверлей закрывает шапку карточки целиком, и без неё единственным выходом из
@@ -384,6 +408,39 @@ export function ConstructionTab({
   // Подписка на ткань живёт ниже, в `useEffect` через `watch(cb)`, и рендер вызывает только на
   // смене отпечатка — см. там же.
   const { getValues, watch } = useFormContext<TechCardFormData>();
+
+  // ONE card-level owner for the saved construction audit. The panel below consumes this exact
+  // query result; future whole-card preflight may consume its count-only projection without
+  // starting another GetTechCardConstructionAudit request. `active` remains the sole network gate.
+  const assemblyOrderVisible = active && view === 'assembly-order';
+  const workbenchVisible = active && view === 'workbench';
+  const constructionAuditOwner = useTechCardConstructionAudit(techCard?.id, assemblyOrderVisible);
+  const subscribeGoldenV2Feed = useCallback(
+    (listener: () => void) =>
+      subscribePatternImportDxfPhaseEGoldenCardProductionV2SnapshotFeedV1(techCard?.id, listener),
+    [techCard?.id],
+  );
+  const readGoldenV2Feed = useCallback(
+    () => readPatternImportDxfPhaseEGoldenCardProductionV2SnapshotFeedV1(techCard?.id),
+    [techCard?.id],
+  );
+  const goldenV2Feed = useSyncExternalStore(
+    subscribeGoldenV2Feed,
+    readGoldenV2Feed,
+    readGoldenV2Feed,
+  );
+  const sizeNameById = useSizeNames();
+  const orderSizeIds = useSizeOrdering();
+  const [assemblyWarningCount, setAssemblyWarningCount] = useState<number | null>(null);
+  useEffect(() => setAssemblyWarningCount(null), [techCard?.id]);
+  const goldenWarningFacts = useMemo(
+    () =>
+      projectPatternImportDxfPhaseEGoldenCardWarningCountFactsV1(
+        techCard?.id,
+        assemblyWarningCount,
+      ),
+    [assemblyWarningCount, techCard?.id],
+  );
 
   // ЗДЕСЬ ЧИТАЛИСЬ `purpose` / `isAux` / `canWriteCard` / `frozen` — ГЕЙТЫ БЛОКА C-5, и они сняты
   // вместе с ним: подписка на `purpose` и запрос прав, которые никто больше не спрашивает, — это
@@ -614,7 +671,7 @@ export function ConstructionTab({
   // подписан: панель читает форму, только пока открыта.
   const frozen = techCard?.techCard?.approvalState === 'TECH_CARD_APPROVAL_STATE_RELEASED';
   // The tech pack's red marks, from the same saved card and inputs as the PDF (print-page).
-  const print = useTechCardPrint(active ? techCard?.id : undefined);
+  const print = useTechCardPrint(assemblyOrderVisible ? techCard?.id : undefined);
   const pdfGaps = usePdfGaps(print.data?.techCard, {
     patternViewerToken: print.data?.patternViewerToken,
   });
@@ -647,7 +704,7 @@ export function ConstructionTab({
           (`ConstructionAudit`), стандарты карточки (`CardStandards` — припуск и оборудование,
           пункт C-6 их не двигал) и сам рельс операций. То есть вкладка стала тем, чем и
           называлась: КАК это собирают. */}
-      <ConstructionSummary />
+      {assemblyOrderVisible ? <ConstructionSummary /> : null}
 
       {/* The sketch is a reference, not the work: a fixed 320px column reads it fine and leaves the
           assembly sequence the rest of the screen. At 2/5 the drawing was 640px wide on a 1600px
@@ -666,43 +723,65 @@ export function ConstructionTab({
             <StepResultProvider>
               <StepResultUnitPicturesProvider>
                 <div className='flex flex-col gap-3.5 lg:flex-row lg:items-start'>
-                  <AssemblyColumn
-                    techCard={techCard}
-                    mediaById={mediaById}
-                    activePin={pin.active}
-                    onActivePinChange={pin.setActive}
-                  />
+                  {assemblyOrderVisible ? (
+                    <AssemblyColumn
+                      techCard={techCard}
+                      mediaById={mediaById}
+                      activePin={pin.active}
+                      onActivePinChange={pin.setActive}
+                    />
+                  ) : null}
 
                   <div className='flex w-full min-w-0 flex-col gap-2.5 lg:flex-1'>
                     {/* СНАЧАЛА ОТЧЁТ, ПОТОМ ТО, О ЧЁМ ОН. Аудит говорит и про стандарты карточки, и про весь
                     рельс операций под ними, поэтому стоит НАД обоими: под списком из ста двадцати шагов
                     его бы не нашёл никто, а найденное в конце экрана читается как приложение. */}
-                    <SeamHintsBar />
-                    <ConstructionAudit
-                      techCardId={techCard?.id}
-                      active={active}
-                      onGoTab={onGoTab}
-                      // ТОТ ЖЕ ПРЕДИКАТ, ЧТО ГЛУШИТ ВКЛАДКУ ФИЛДСЕТОМ (ниже, у OperationsField, и в
-                      // index.tsx). Панель по нему решает, КУДА уходит поданная претензия: на живой
-                      // карточке — в форму, обычным сохранением; на выпущенной сохранения нет вовсе, и
-                      // претензия идёт на сервер напрямую. Разойдись этот признак с филдсетом — на
-                      // замороженной карточке претензии писались бы в форму, которую уже не сохранить,
-                      // и исчезали бы молча.
-                      frozen={
-                        techCard?.techCard?.approvalState === 'TECH_CARD_APPROVAL_STATE_RELEASED'
+                    {assemblyOrderVisible ? <SeamHintsBar /> : null}
+                    {assemblyOrderVisible ? (
+                      <ConstructionAudit
+                        techCardId={techCard?.id}
+                        auditOwner={constructionAuditOwner}
+                        onGoTab={onGoTab}
+                        // ТОТ ЖЕ ПРЕДИКАТ, ЧТО ГЛУШИТ ВКЛАДКУ ФИЛДСЕТОМ (ниже, у OperationsField, и в
+                        // index.tsx). Панель по нему решает, КУДА уходит поданная претензия: на живой
+                        // карточке — в форму, обычным сохранением; на выпущенной сохранения нет вовсе, и
+                        // претензия идёт на сервер напрямую. Разойдись этот признак с филдсетом — на
+                        // замороженной карточке претензии писались бы в форму, которую уже не сохранить,
+                        // и исчезали бы молча.
+                        frozen={
+                          techCard?.techCard?.approvalState === 'TECH_CARD_APPROVAL_STATE_RELEASED'
+                        }
+                        // Шагов на СОХРАНЁННОЙ карточке — для строки «reviewing N operations…». Не из формы:
+                        // разбор гоняется по сохранённым фактам, и число из формы обещало бы разбор
+                        // несохранённых правок.
+                        operationCount={(techCard?.techCard?.operations ?? []).length}
+                        gaps={pdfGaps ?? undefined}
+                        gapSubject={gapSubject}
+                      />
+                    ) : null}
+                    {assemblyOrderVisible ? (
+                      <PatternImportDxfPhaseEGoldenCardPreflightProductionMountV1
+                        techCard={techCard}
+                        active
+                        auditOwner={constructionAuditOwner}
+                        warningFacts={goldenWarningFacts}
+                        orderSizeIds={orderSizeIds}
+                        sizeNameById={sizeNameById}
+                        betaAcceptanceV2Feed={goldenV2Feed}
+                      />
+                    ) : null}
+                    {assemblyOrderVisible ? <CardStandards /> : null}
+                    <section
+                      className={
+                        workbenchVisible ? 'min-w-0' : 'border border-borderColor bg-bgColor p-4'
                       }
-                      // Шагов на СОХРАНЁННОЙ карточке — для строки «reviewing N operations…». Не из формы:
-                      // разбор гоняется по сохранённым фактам, и число из формы обещало бы разбор
-                      // несохранённых правок.
-                      operationCount={(techCard?.techCard?.operations ?? []).length}
-                      gaps={pdfGaps ?? undefined}
-                      gapSubject={gapSubject}
-                    />
-                    <CardStandards />
-                    <section className='border border-borderColor bg-bgColor p-4'>
+                    >
                       {/* The block header (title, warnings, the pattern's state, the skeleton door) is drawn
                     by OperationsField: its warnings read the rail's own subscriptions. */}
                       <OperationsField
+                        assemblyTableActive={workbenchVisible}
+                        workbenchOnly={workbenchVisible}
+                        onWarningCountChange={setAssemblyWarningCount}
                         activePin={pin.active}
                         onActivePinChange={pin.setActive}
                         activeBom={bom.active}
@@ -763,7 +842,7 @@ export function ConstructionTab({
                           />
                         }
                       />
-                      {skeleton.panel}
+                      {assemblyOrderVisible ? skeleton.panel : null}
                     </section>
                   </div>
                 </div>

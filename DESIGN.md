@@ -13,6 +13,7 @@ colors:
   success: '#0f7a34' # green
   warning: '#2323ff'
   overlay: 'rgba(0, 0, 0, 0.4)'
+  dropScrim: 'rgba(0, 0, 0, 0.55)'
 typography:
   fontSizes:
     textBaseSize: '12px'
@@ -267,6 +268,7 @@ components:
 | color          | `--color-success`        | `#0f7a34`                                                             | `text-success`        |
 | color          | `--color-warning`        | `#2323ff`                                                             | `text-warning`        |
 | color          | `--color-overlay`        | `rgba(0, 0, 0, 0.4)`                                                  | `bg-overlay`          |
+| color          | `--color-dropScrim`      | `rgba(0, 0, 0, 0.55)`                                                 | `bg-dropScrim`        |
 | font size      | `--text-textBaseSize`    | `12px`                                                                | `text-textBaseSize`   |
 | font size      | `--text-small`           | `12px`                                                                | `text-small`          |
 | font size      | `--text-control`         | `11px`                                                                | `text-control`        |
@@ -316,6 +318,7 @@ Use the token name in prose and the matching Tailwind class in code.
 | `hairline`       | `#e6e6e6`            | `border-hairline`, `bg-hairline` | Inner rules and progress rails                   |
 | `labelColor`     | `#666666`            | `text-labelColor`              | Readable secondary text                            |
 | `overlay`        | `rgba(0, 0, 0, 0.4)` | `bg-overlay`                   | Modal and drawer scrims                            |
+| `dropScrim`      | `rgba(0, 0, 0, 0.55)` | `bg-dropScrim`                | Window-wide file drop placeholder                  |
 | `error`          | `#ff0000`            | `text-error`, `border-error`   | Broken, missing, blocking, destructive             |
 | `warning`        | `#2323ff`            | `text-warning`, `bg-warning`   | Mid-flight, unsaved, stale, or needing a human     |
 | `success`        | `#0f7a34`            | `text-success`, `bg-success`   | Done, approved, in stock, or under budget          |

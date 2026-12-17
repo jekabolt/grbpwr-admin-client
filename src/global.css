@@ -58,6 +58,7 @@
   --color-warning: #2323ff;
 
   --color-overlay: rgba(0, 0, 0, 0.4);
+  --color-dropScrim: rgba(0, 0, 0, 0.55);
 
   /* Z-INDEX SCALE (semantic — reference via z-[var(--z-*)])
      sticky page chrome < bottom dock < nav < modal < popover-in-modal < toast */

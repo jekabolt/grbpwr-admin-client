@@ -1,3 +1,4 @@
+import type { ApplyNewPieceIntent } from 'lib/pattern-import/fabrics/apply-new-piece-intent';
 // What the wizard needs from the outside world, as three narrow seams.
 //
 // The wizard is written against the CONTRACT (lib/pattern-import/types.ts §11), not against an
@@ -15,6 +16,7 @@ import type {
   DraftScopeTarget,
   DraftShapeRef,
   NameDecision,
+  PatternImportOpenFile,
   SourceFileInfo,
   StageIO,
   StageName,
@@ -26,7 +28,7 @@ export type StageProgress = { done: number; total: number; note?: string };
 export interface ImportClient {
   /** 'stub' renders fixture data and writes nothing; the shell says so on screen. */
   readonly kind: 'stub' | 'worker';
-  open(files: { name: string; bytes: ArrayBuffer; generatedFusing?: boolean }[]): Promise<{
+  open(files: PatternImportOpenFile[]): Promise<{
     sessionId: number;
     files: SourceFileInfo[];
   }>;
@@ -151,6 +153,11 @@ export type DraftBuilder = (
      * `SemanticsInput.pieceOverrides` (I1), so the draft and the manifest inside the DXF agree.
      */
     semantics: StageIO['semantics']['out'];
+    /** Same-session Phase-D provenance side-stage; absent for sources that did not opt in. */
+    dxfProvenance?: StageIO['dxf-provenance']['out'];
+    /** Separate exact source/contour replay carrier; contains no raw DXF. */
+    dxfPhaseDReplay?: StageIO['dxf-phase-d-replay']['out'];
+    dxfNativeSewingReplay?: StageIO['dxf-native-sewing-replay']['out'];
   },
 ) => CardDraft;
 
@@ -164,4 +171,10 @@ export type ApplyProgress = { scopeKey: string; state: 'uploading' | 'uploaded' 
 export type ApplyDraftFn = (
   draft: CardDraft,
   onProgress?: (p: ApplyProgress) => void,
+  options?: Readonly<{
+    replaceMatchingFile?: true;
+    newPieceIntent?: ApplyNewPieceIntent;
+    join?: import('./phase-e-workbench-v2/draft-cad-saved-join-review').JoinApply;
+    fixedEndReplacement?: import('./phase-e-workbench-v2/saved-fixed-end-outline-authority-v1').SavedFixedEndReplacementV1;
+  }>,
 ) => Promise<ApplyResult>;

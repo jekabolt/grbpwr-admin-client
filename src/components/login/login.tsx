@@ -1,8 +1,9 @@
 import { authService } from 'api/api';
+import { readAuthToken, writeAuthToken } from 'api/auth-headers';
 import { ROUTES } from 'constants/routes';
 import { Field, Formik } from 'formik';
 import { FC, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Button, Input, Text, GrbpwrMark } from 'ui';
 import * as Yup from 'yup';
 import { isTokenExpired } from './protectedRoute';
@@ -12,12 +13,14 @@ interface LoginFormValues {
   password: string;
 }
 
-export const LoginBlock: FC = () => {
+// `onSignedIn`: the guard shows this in place of a page whose session died; signing in reopens it.
+export const LoginBlock: FC<{ onSignedIn?: () => void }> = ({ onSignedIn }) => {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [generalError, setGeneralError] = useState<string | null>(null);
 
   useEffect(() => {
-    const authToken = localStorage.getItem('authToken');
+    const authToken = readAuthToken();
     if (authToken && !isTokenExpired(authToken)) {
       navigate(ROUTES.main, { replace: true });
     }
@@ -27,8 +30,9 @@ export const LoginBlock: FC = () => {
     try {
       const response = await authService.Login(values);
       if (!response.authToken) throw new Error('Invalid credentials');
-      localStorage.setItem('authToken', response.authToken);
-      navigate(ROUTES.main, { replace: true });
+      writeAuthToken(response.authToken);
+      if (onSignedIn && pathname !== ROUTES.login) onSignedIn();
+      else navigate(ROUTES.main, { replace: true });
     } catch (e) {
       const msg =
         e instanceof Error ? e.message : 'Invalid username or password. Please try again.';

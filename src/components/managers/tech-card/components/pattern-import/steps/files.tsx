@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 import { gradeRefusalDetail, refusalMessage } from 'lib/pattern-import/adapters/sniff/errors';
 import { refusalForName } from 'lib/pattern-import/adapters/sniff/native';
 import type { PageClass } from 'lib/pattern-import/types';
+import { useScreenFileDrop } from 'lib/file-drop';
 import { cn } from 'lib/utility';
 import {
   Button,
@@ -64,7 +65,6 @@ export function FilesStep({
 }) {
   const { session, inputs, extracted } = api;
   const [staged, setStaged] = useState<File[]>(inputs.fileList);
-  const [over, setOver] = useState(false);
   /** The page drawn with its mask (`file:page`); null = the first page with something set aside. */
   const [shownPage, setShownPage] = useState<string | null>(null);
   /** The kinds fold on the files panel; null = its own rule (open while a kind is suggested). */
@@ -103,6 +103,8 @@ export function FilesStep({
     const files = Array.from(list);
     setStaged((prev) => [...prev, ...files.filter((f) => !prev.some((p) => p.name === f.name))]);
   };
+  // A drop anywhere in the window stages the files (lib/file-drop), same as the striped box.
+  useScreenFileDrop({ enabled: true, label: 'pattern files', onFiles: add });
 
   const counts = CLASS_ORDER.map(
     (c) => [c, session.pages.filter((p) => p.cls === c).length] as const,
@@ -157,21 +159,11 @@ export function FilesStep({
                 pick.current?.click();
               }
             }}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setOver(true);
-            }}
-            onDragLeave={() => setOver(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setOver(false);
-              add(e.dataTransfer.files);
-            }}
             title='vector PDF · DXF from CLO / Gerber / Optitex · PLT / HPGL · SVG · AI · scans (PNG, JPG, TIFF with a known dpi) — several files are read as one file per size'
             style={PLACEHOLDER_SURFACE}
             className={cn(
               'flex min-h-28 cursor-pointer flex-col items-center justify-center gap-1 border border-dashed px-4 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
-              over ? 'border-textColor' : 'border-borderColor',
+              'border-borderColor',
               staged.length === 0 && 'flex-1',
             )}
           >

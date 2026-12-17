@@ -279,7 +279,7 @@ export function FlatBoard({
                 textAnchor='middle'
                 fontSize={fs}
                 fill={SHEET_INK.ink}
-                stroke='#ffffff'
+                stroke='var(--color-bgColor)'
                 strokeWidth={unit * 3}
                 paintOrder='stroke'
               >

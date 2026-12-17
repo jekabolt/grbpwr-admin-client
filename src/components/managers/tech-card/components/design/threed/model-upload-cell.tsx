@@ -10,6 +10,7 @@ import {
   Glyph,
 } from 'ui';
 import { getBase64File } from 'lib/features/getBase64';
+import { useFileDropSlot } from 'lib/file-drop';
 import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
@@ -290,7 +291,7 @@ export function useBringOwnModel(techCardId: number): BringOwnModel {
       const preview = staged.preview
         ? stripDataUrlPrefix(await getBase64File(staged.preview))
         : undefined;
-      const response = await adminService.UploadContentModel({ raw, preview });
+      const response = await adminService.UploadContentModel({ raw, preview, fileName: undefined });
       mediaId = response.media?.id ?? 0;
       if (!mediaId) throw new Error('the model went up but came back without an id');
     } catch (e) {
@@ -306,6 +307,9 @@ export function useBringOwnModel(techCardId: number): BringOwnModel {
       sendInFlight.current = false;
     }
   }, [staged, busy, fileOnCard, undoHistory]);
+
+  // The window-wide drag placeholder outlines this frame; a drop on it still lands in `take`.
+  const slotAttrs = useFileDropSlot({ enabled: !busy, label: '3d model', onFiles: take });
 
   const discard = () => {
     setStaged(NOTHING);
@@ -355,6 +359,7 @@ export function useBringOwnModel(techCardId: number): BringOwnModel {
           }
           disabled={!!busy}
           data-model-upload-door=''
+          {...slotAttrs}
           onClick={() => inputRef.current?.click()}
           onDragOver={(e) => {
             e.preventDefault();

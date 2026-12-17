@@ -6,6 +6,7 @@ import { SheetEmbedsContext, type SheetEmbeds } from './sheet-context';
 import { SheetView } from './sheet-view';
 import { TaskFileViewer } from './task-file-viewer';
 import { useSheetEditor } from './use-sheet-editor';
+import { useTaskSheetSource } from './use-task-sheet-source';
 
 /** Страница задачи: файлы для токенов и общий просмотр на весь экран, открытый из таблицы. */
 export function SheetEmbedsProvider({
@@ -62,7 +63,8 @@ function LiveEmbed({
   file: LibraryFile;
   onOpen: () => void;
 }) {
-  const editor = useSheetEditor(taskId, file);
+  const source = useTaskSheetSource(taskId, file);
+  const editor = useSheetEditor(file, source);
   return <SheetView file={file} editor={editor} where='embed' onOpen={onOpen} />;
 }
 

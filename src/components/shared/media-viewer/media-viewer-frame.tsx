@@ -14,8 +14,8 @@ import { ModeDock, ModeHeader, type ViewerLayout } from './media-viewer-panels';
  * Its own component, so the editor (and the pixels it loads) lives exactly as long as the mode:
  * leaving the mode unmounts it, and the next entry starts from the untouched picture.
  *
- * The kind has two owners on purpose — the desktop top bar has separate `crop` and `expand`
- * buttons, the panel has the chips — so it is mirrored both ways and the viewer stays the truth.
+ * The kind is entered from the viewer (the bar's one frame button opens `crop`) and switched by the
+ * panel's chips, so it is mirrored both ways and the viewer stays the truth.
  */
 export function FrameMode({
   src,

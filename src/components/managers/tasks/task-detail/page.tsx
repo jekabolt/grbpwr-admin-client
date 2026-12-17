@@ -1,7 +1,14 @@
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
 import { differenceInCalendarDays, format } from 'date-fns';
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { invalidateLibrary } from 'components/managers/library/hooks/useLibraryMutations';
+import {
+  uploadDiskFolder,
+  type DiskFolder,
+} from 'components/managers/library/upload/folder-upload';
+import { useSnackBarStore } from 'lib/stores/store';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { cn } from 'lib/utility';
 import {
@@ -40,14 +47,22 @@ import {
   useTaskBoards,
   useUnarchiveTask,
   type InlinePatch,
+  useSetTaskFolders,
 } from '../hooks/useTasks';
-import { AttachmentTiles } from './attachment-tiles';
+import { AttachmentTiles, type FolderUpload } from './attachment-tiles';
 import { SheetEmbedsProvider } from './file-view/sheet-embeds';
-import { MediaSelector } from 'components/managers/media/components/media-selector';
+import { FilePicker } from '../components/file-attachments';
 import { mergePickedMedia } from '../components/media-attachments';
-import { DueField, InlineDescription, InlineTitle } from './inline-fields';
+import {
+  clearDescriptionBackup,
+  DueField,
+  InlineDescription,
+  InlineTitle,
+  readDescriptionBackup,
+} from './inline-fields';
 import { AssigneesPicker } from '../components/assignees-picker';
 import { TaskDescriptionView } from '../components/task-description';
+import { DescriptionHistory } from './description-history';
 import { ParentPicker, TaskRelations } from '../components/task-relations';
 import { openBlockers } from '../utils/relations';
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
@@ -167,19 +182,66 @@ export function TaskDetail() {
 
   const [deleting, setDeleting] = useState(false);
   const [editingDescription, setEditingDescription] = useState(false);
+  const [descriptionMode, setDescriptionMode] = useState<'text' | 'history'>('text');
+  // Другая задача открывается в тексте, а не в истории предыдущей.
+  useEffect(() => setDescriptionMode('text'), [numId]);
+  // Esc из истории — обратно к тексту (если Esc не забрал открытый поверх диалог или поле).
+  useEffect(() => {
+    if (descriptionMode !== 'history') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+      setDescriptionMode('text');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [descriptionMode]);
+  const [restoredDraft, setRestoredDraft] = useState<string | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [pickingParent, setPickingParent] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const phone = useMediaQuery(PHONE_QUERY);
-  const mediaTrigger = useRef<HTMLButtonElement>(null);
-  const fileTrigger = useRef<HTMLInputElement>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  // The window hands files and media back in two calls; both go out as one write.
+  const pickedFileIds = useRef<number[] | null>(null);
   const taskRef = useRef(task);
   const navigate = useNavigate();
 
   useEffect(() => {
     taskRef.current = task;
   }, [task]);
+
+  // Другая задача — редактор описания прошлой закрывается (свой черновик он уже дописал).
+  useEffect(() => {
+    setEditingDescription(false);
+    setRestoredDraft(undefined);
+  }, [numId]);
+
+  // Черновик описания, не доехавший до сервера до перезагрузки, возвращается в редактор — но
+  // только если описание на сервере всё то же, от которого он начинался.
+  const restoreCheckedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!task || !canWrite || restoreCheckedFor.current === task.id) return;
+    restoreCheckedFor.current = task.id;
+    const backup = readDescriptionBackup(task.id);
+    if (!backup) return;
+    // Сравнение по обрезанной форме: сервер хранит описание без пробелов по краям.
+    const server = (task.task.description ?? '').trim();
+    if (backup.base.trim() === server && backup.draft.trim() !== server) {
+      setRestoredDraft(backup.draft);
+      setEditingDescription(true);
+    } else {
+      clearDescriptionBackup(task.id);
+    }
+  }, [task, canWrite]);
+
+  /** Запись описания из автосохранения — строго в ту задачу, где его набирали. */
+  async function saveDescription(taskId: number, description: string, seen: string) {
+    if (taskRef.current?.id !== taskId) return false;
+    return patchInline({ description }, { description: seen });
+  }
 
   function editDescriptionOnClick(e: React.MouseEvent<HTMLDivElement>) {
     // ТОЛЬКО ИЗ СВОЕГО DOM. Просмотрщик вложений, открытый из описания, рисуется порталом, а
@@ -239,6 +301,51 @@ export function TaskDetail() {
   };
   const attachFile = useCallback((id: number) => attachFileRef.current(id), []);
 
+  // Folders ride their own call (SetTaskFolders), never the content write: a save of the card
+  // cannot wipe them. The ref is the list as last written, so two uploads ending together append.
+  const qc = useQueryClient();
+  const { showMessage } = useSnackBarStore();
+  const setTaskFolders = useSetTaskFolders();
+  const folderIdsRef = useRef<number[]>([]);
+  const taskFolders = task?.folders;
+  useEffect(() => {
+    folderIdsRef.current = (taskFolders ?? []).map((f) => f.id ?? 0).filter((id) => id > 0);
+  }, [taskFolders]);
+  const writeFolders = (next: number[]) => {
+    if (!task) return Promise.resolve();
+    const before = folderIdsRef.current;
+    folderIdsRef.current = next;
+    // A refusal is shown by the mutation; the list goes back to what the server still holds.
+    return setTaskFolders.mutateAsync({ id: task.id, folderIds: next }).then(
+      () => undefined,
+      () => {
+        folderIdsRef.current = before;
+      },
+    );
+  };
+  const [folderUploads, setFolderUploads] = useState<FolderUpload[]>([]);
+  const folderSeq = useRef(0);
+  const uploadFolders = (list: DiskFolder[]) => {
+    if (!canWrite) return;
+    for (const folder of list) {
+      folderSeq.current += 1;
+      const key = `folder-up-${folderSeq.current}`;
+      const setProgress = (p: number) =>
+        setFolderUploads((all) =>
+          all.map((u) => (u.key === key ? { ...u, progress: Math.round(p * 100) } : u)),
+        );
+      setFolderUploads((all) => [...all, { key, name: folder.name, progress: 0 }]);
+      void uploadDiskFolder(folder, 0, setProgress)
+        .then(async ({ id, failed }) => {
+          if (failed) showMessage(`${folder.name}: ${failed} not uploaded`, 'error');
+          await invalidateLibrary(qc);
+          await writeFolders([...folderIdsRef.current.filter((f) => f !== id), id]);
+        })
+        .catch(() => showMessage(`${folder.name}: not uploaded`, 'error'))
+        .finally(() => setFolderUploads((all) => all.filter((u) => u.key !== key)));
+    }
+  };
+
   const attachmentIntake = useTaskAttachmentIntake({
     enabled: canWrite,
     onMedia: async (id) => {
@@ -255,6 +362,7 @@ export function TaskDetail() {
       if (!taskRef.current) return;
       if (!(await attachFileRef.current(id))) throw new Error('not attached');
     },
+    onFolders: uploadFolders,
   });
 
   /**
@@ -340,7 +448,7 @@ export function TaskDetail() {
   // не отменяет «сначала то, потом это» (довод — в `utils/relations.ts`).
   const blockers = openBlockers(task.relations);
   const archiveBusy = archiveTask.isPending || unarchiveTask.isPending;
-  const attachmentCount = media.length + task.files.length;
+  const attachmentCount = media.length + task.files.length + task.folders.length;
 
   /** Пока летит инлайн-запись, «+ file» ждёт: `isPending` из кэша записей. */
   const editLocked = inlinePatch.isPending;
@@ -351,12 +459,8 @@ export function TaskDetail() {
     (boardId !== task.boardId || status !== task.status) &&
     move.mutate({ id: task.id, boardId, status, position: 0 });
 
-  const openMediaPicker = () => {
-    if (!editLocked) mediaTrigger.current?.click();
-  };
-
-  const openFilePicker = () => {
-    if (!editLocked) fileTrigger.current?.click();
+  const openLibrary = () => {
+    if (!editLocked) setLibraryOpen(true);
   };
 
   const overdue = due.state === 'overdue';
@@ -501,31 +605,24 @@ export function TaskDetail() {
   );
 
   const page = (
-    <div
-      {...attachmentIntake.dropProps}
-      className='relative isolate mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-5 overflow-x-clip pb-10'
-    >
-      {attachmentIntake.dragging && (
-        <div
-          aria-hidden
-          className='pointer-events-none absolute inset-0 z-10 flex items-start justify-center border-2 border-dashed border-textColor bg-bgColor/95'
-        >
-          <Text
-            size='micro'
-            variant='uppercase'
-            tracking='section'
-            component='span'
-            className='sticky top-[50vh]'
-          >
-            drop files
-          </Text>
-        </div>
-      )}
+    <div className='relative isolate mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-5 overflow-x-clip pb-10'>
       {/* ── 1. Верхняя полоса: дорога назад и меню действий ─────────────────────────────── */}
       <div className='flex items-center justify-between gap-3 border-b border-borderColor'>
-        <BackLink className='inline-flex min-h-11 items-center sm:min-h-8' to={ROUTES.tasks}>
-          {boardNameOf(boards, task.boardId) || 'tasks'}
-        </BackLink>
+        <span className='flex min-w-0 items-center gap-3'>
+          <BackLink className='inline-flex min-h-11 items-center sm:min-h-8' to={ROUTES.tasks}>
+            {boardNameOf(boards, task.boardId) || 'tasks'}
+          </BackLink>
+          {task.ticker && (
+            <Text
+              size='micro'
+              variant='label'
+              component='span'
+              className='shrink-0 select-all uppercase tabular-nums tracking-label'
+            >
+              {task.ticker}
+            </Text>
+          )}
+        </span>
         {(canWrite || hasHistory) && (
           <GenericPopover
             open={menuOpen}
@@ -734,10 +831,10 @@ export function TaskDetail() {
             </Text>
             <Link
               to={`/tasks/${blockers[0].taskId}`}
-              title={blockers.map((b) => b.title || `#${b.taskId}`).join(', ')}
+              title={blockers.map((b) => b.title || 'untitled').join(', ')}
               className='min-w-0 truncate text-micro underline decoration-transparent underline-offset-2 hover:decoration-current'
             >
-              {blockers[0].title || `#${blockers[0].taskId}`}
+              {blockers[0].title || 'untitled'}
             </Link>
             {blockers.length > 1 && (
               <Text size='micro' component='span' className='tabular-nums'>
@@ -768,18 +865,43 @@ export function TaskDetail() {
           title='description'
           className='min-w-0'
           action={
-            canWrite &&
             !editingDescription && (
-              <Button
-                type='button'
-                variant='underline'
-                size='xs'
-                className='min-h-11 sm:min-h-0'
-                aria-label='edit description'
-                onClick={() => setEditingDescription(true)}
-              >
-                {t.description ? 'edit' : '+ add'}
-              </Button>
+              <span className='flex items-center gap-3'>
+                {/* ИСТОРИЯ — ПЕРЕКЛЮЧАТЕЛЬ (владелец 17.12: «убрать кнопку текст»): первый щелчок
+                    открывает историю и подсвечивает `history`, второй или Esc — обратно к тексту. */}
+                {t.description || descriptionMode === 'history' ? (
+                  <Button
+                    type='button'
+                    variant={descriptionMode === 'history' ? 'default' : 'underline'}
+                    size='xs'
+                    className={cn(
+                      'min-h-11 sm:min-h-0',
+                      descriptionMode === 'history' && 'border-b-2 border-textColor',
+                    )}
+                    aria-pressed={descriptionMode === 'history'}
+                    onClick={() =>
+                      setDescriptionMode((m) => (m === 'history' ? 'text' : 'history'))
+                    }
+                  >
+                    history
+                  </Button>
+                ) : null}
+                {canWrite && (
+                  <Button
+                    type='button'
+                    variant='underline'
+                    size='xs'
+                    className='min-h-11 sm:min-h-0'
+                    aria-label='edit description'
+                    onClick={() => {
+                      setDescriptionMode('text');
+                      setEditingDescription(true);
+                    }}
+                  >
+                    {t.description ? 'edit' : '+ add'}
+                  </Button>
+                )}
+              </span>
             )
           }
         >
@@ -788,14 +910,26 @@ export function TaskDetail() {
                  каждом фоновом перечитывании описания — то есть молча заменял набранное чужим
                  текстом. Черновик редактор засеивает сам, один раз при открытии. */
             <InlineDescription
+              key={task.id}
+              taskId={task.id}
               value={t.description}
-              media={media}
-              saving={inlinePatch.isPending}
-              onSave={async (description, seenDescription) => {
-                if (await patchInline({ description }, { description: seenDescription }))
-                  setEditingDescription(false);
+              initialDraft={restoredDraft}
+              onSave={saveDescription}
+              isBusy={inlinePatch.isBusy}
+              onClose={() => {
+                setRestoredDraft(undefined);
+                setEditingDescription(false);
               }}
-              onCancel={() => setEditingDescription(false)}
+            />
+          ) : descriptionMode === 'history' ? (
+            <DescriptionHistory
+              taskId={task.id}
+              canWrite={canWrite}
+              onRestore={async (text) => {
+                const ok = await saveDescription(task.id, text, t.description ?? '');
+                if (ok) setDescriptionMode('text');
+                return !!ok;
+              }}
             />
           ) : (
             /* ЩЕЛЧОК ОТКРЫВАЕТ ПРАВКУ, наведение подчёркивает — по слову владельца. Щелчок
@@ -863,11 +997,37 @@ export function TaskDetail() {
               taskId={task.id}
               media={media}
               files={task.files}
+              folders={task.folders}
+              uploadingFolders={folderUploads}
               annotations={annotations}
               onOpenMedia={attachments.openIndex}
-              onAdd={canWrite ? openFilePicker : undefined}
-              onAddMedia={canWrite ? openMediaPicker : undefined}
+              onAddMedia={canWrite ? openLibrary : undefined}
               addDisabled={editLocked}
+              onRemoveMedia={
+                canWrite
+                  ? (index) => {
+                      const seen = t.mediaIds ?? [];
+                      patchInline(
+                        { mediaIds: seen.filter((_, i) => i !== index) },
+                        { mediaIds: seen },
+                      );
+                    }
+                  : undefined
+              }
+              onRemoveFile={
+                canWrite
+                  ? (id) =>
+                      patchInline(
+                        { fileIds: t.fileIds.filter((f) => f !== id) },
+                        { fileIds: t.fileIds },
+                      )
+                  : undefined
+              }
+              onRemoveFolder={
+                canWrite
+                  ? (id) => void writeFolders(folderIdsRef.current.filter((f) => f !== id))
+                  : undefined
+              }
             />
           </Section>
         )}
@@ -896,36 +1056,37 @@ export function TaskDetail() {
 
       {attachments.node}
 
-      {canWrite && (
-        <MediaSelector
-          label='media'
-          purpose='attachment'
-          aspectRatio={['Custom']}
-          allowMultiple
-          showVideos
-          saveSelectedMedia={(picked) => {
-            const seen = t.mediaIds ?? [];
-            const next = mergePickedMedia(seen, picked);
-            if (next !== seen) patchInline({ mediaIds: next }, { mediaIds: seen });
+      {canWrite && libraryOpen && (
+        <FilePicker
+          selected={t.fileIds}
+          mediaIds={t.mediaIds ?? []}
+          folderIds={folderIdsRef.current}
+          onDoneFolders={(ids) => void writeFolders(ids)}
+          onDiskFolders={uploadFolders}
+          onClose={() => setLibraryOpen(false)}
+          onDone={(ids) => {
+            pickedFileIds.current = ids;
           }}
-          trigger={
-            <Button ref={mediaTrigger} type='button' tabIndex={-1} aria-hidden className='sr-only'>
-              media
-            </Button>
-          }
-        />
-      )}
-
-      {canWrite && (
-        <input
-          ref={fileTrigger}
-          type='file'
-          multiple
-          hidden
-          onChange={(event: ChangeEvent<HTMLInputElement>) => {
-            const files = Array.from(event.target.files ?? []);
-            event.target.value = '';
-            attachmentIntake.openFiles(files);
+          onDoneMedia={(ids, picked) => {
+            const seenMedia = t.mediaIds ?? [];
+            const seenFiles = t.fileIds;
+            const nextFiles = pickedFileIds.current ?? seenFiles;
+            pickedFileIds.current = null;
+            const nextMedia = mergePickedMedia(
+              seenMedia.filter((id) => ids.includes(id)),
+              picked.filter((m) => m.id != null && ids.includes(m.id)),
+            );
+            const patch: InlinePatch = {};
+            const seen: InlinePatch = {};
+            if (nextFiles.join() !== seenFiles.join()) {
+              patch.fileIds = nextFiles;
+              seen.fileIds = seenFiles;
+            }
+            if (nextMedia.join() !== seenMedia.join()) {
+              patch.mediaIds = nextMedia;
+              seen.mediaIds = seenMedia;
+            }
+            if (Object.keys(patch).length) patchInline(patch, seen);
           }}
         />
       )}

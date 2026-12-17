@@ -353,7 +353,7 @@ export default function FileTopicsPage() {
                 + topic
               </Button>
               <Button asChild size='xs' variant='underline'>
-                <Link to={ROUTES.files}>to the files</Link>
+                <Link to={ROUTES.files}>library</Link>
               </Button>
             </>
           }
@@ -745,12 +745,7 @@ export default function FileTopicsPage() {
         </div>
       </ConfirmationModal>
 
-      <FilesDropOverlay
-        enabled={writable}
-        disabledNote={mayWrite ? 'read mode — switch writing on' : 'files:write needed'}
-        topicLabels={[]}
-        onFiles={intake}
-      />
+      <FilesDropOverlay enabled={writable} topicLabels={[]} onFiles={intake} />
 
       <FilesUploadBar mayWrite={mayWrite} />
     </>

@@ -36,7 +36,6 @@ scripts/media-intake-probe.mjs
 scripts/media-tray-probe.mjs
 scripts/moodboard-client-ref-probe.mjs
 scripts/moodboard-crop-probe.mjs
-scripts/note-preview-sync-probe.mjs
 scripts/operation-inference-probe.mjs
 scripts/operation-ratify-panel-probe.mjs
 scripts/operation-ratify-probe.mjs
@@ -58,6 +57,7 @@ scripts/render-start-retry-probe.mjs
 scripts/render-tile-probe.mjs
 scripts/resolved-media-probe.mjs
 scripts/scope-move-probe.mjs
+scripts/sentry-privacy-probe.mjs
 scripts/share-view-probe.mjs
 scripts/sides-plate-probe.mjs
 scripts/sketch-tile-probe.mjs
@@ -77,3 +77,4 @@ scripts/unnamed-count-probe.mjs
 scripts/version-skew-probe.mjs
 scripts/words-brief-probe.mjs
 scripts/work-picker-probe.mjs
+scripts/md-roundtrip-probe.mjs

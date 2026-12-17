@@ -25,7 +25,7 @@ import { GrainArrow } from '../../grain-arrow';
 import { SHEET_INK, ptsAttr, vy } from '../sheet-viewport';
 
 /** The check step's ink for a piece's inner drawing (piece-sheet.tsx). */
-const MARK_INK = '#9a9a9a';
+const MARK_INK = SHEET_INK.mut;
 /** A printed label longer than this is a label block, not a name: the number is shown instead. */
 const NAME_MAX = 28;
 

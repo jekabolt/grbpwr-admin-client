@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onSessionReplaced } from 'api/auth-headers';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { LoginBlock } from 'components/login/login';
 import ProtectedRoute from 'components/login/protectedRoute';
@@ -7,17 +8,21 @@ import { Archives } from 'components/managers/archives';
 import { CustomerPage } from 'components/managers/customer-support';
 import { Shipping } from 'components/managers/shipping';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import { ROUTES, SECTION } from 'constants/routes';
+import { LEGACY_PROTECTED_REDIRECTS, ROUTES, SECTION } from 'constants/routes';
 import { ContextProvider } from 'context';
 import { initObservability, observabilityEnabled, reportBoundaryError } from 'lib/observability';
+import { startEarlyKeys } from 'lib/early-keys';
 import { DictionaryProvider } from 'lib/providers/dictionary-provider';
-import { reloadForNewVersion, reloadWindowOpen } from 'lib/stale-reload';
-import { lazy, StrictMode, Suspense, type ComponentType } from 'react';
+import { recoverStaleBuild, registerStaleBuildProbe } from 'lib/stale-reload';
+import { lazy, StrictMode, Suspense, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { TooltipProvider } from 'ui';
+import { FileDropLayer } from 'components/managers/files/components/drop-overlay';
 import { Layout } from 'components/shell/layout';
+import { currentHost, titleForHost } from 'lib/host';
+import { EntryGuard, FeatureGuard, WorkspaceProvider } from 'lib/workspace/provider';
 import './global.css';
 
 // A deploy replaces every hashed chunk, so a tab that was already open asks for a file that is no
@@ -36,10 +41,13 @@ import './global.css';
 function lazyRoute<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>) {
   return lazy(() =>
     factory().catch((err) => {
-      if (isStaleChunkError(err) && reloadWindowOpen()) {
-        reloadForNewVersion();
-        // Never resolves — the reload takes over before React can render anything from it.
-        return new Promise<{ default: T }>(() => {});
+      if (isStaleChunkError(err)) {
+        const recovery = recoverStaleBuild();
+        if (recovery !== 'none') {
+          // Never resolves: either the reload takes over, or the current page stays mounted while
+          // the user decides when it is safe to use the warning's explicit reload action.
+          return new Promise<{ default: T }>(() => {});
+        }
       }
       throw err;
     }),
@@ -52,6 +60,11 @@ function isStaleChunkError(e: unknown): boolean {
   return /dynamically imported module|MIME type|module script failed|Loading chunk|error loading/i.test(
     msg,
   );
+}
+
+// A fresh load of the new-note page: keys typed before its chunk arrives go into the note.
+if (typeof window !== 'undefined' && window.location.pathname === ROUTES.fileNewNote) {
+  startEarlyKeys();
 }
 
 // Lazy load routes for code splitting
@@ -68,9 +81,6 @@ const SegmentEditor = lazyRoute(() =>
   import('components/managers/email/components/segment-builder/segment-editor').then((m) => ({
     default: m.SegmentEditor,
   })),
-);
-const MediaManager = lazyRoute(() =>
-  import('components/managers/media').then((m) => ({ default: m.MediaManager })),
 );
 const OrderDetails = lazyRoute(() =>
   import('components/managers/order/page').then((m) => ({ default: m.OrderDetails })),
@@ -125,11 +135,56 @@ const Models = lazyRoute(() =>
 const Model = lazyRoute(() =>
   import('components/managers/model/page').then((m) => ({ default: m.Model })),
 );
+const ModelOpenReferencePreviewDevPage = import.meta.env.DEV
+  ? lazyRoute(() =>
+      import('components/managers/model/components/model-open-reference-preview-dev-page').then(
+        (m) => ({ default: m.ModelOpenReferencePreviewDevPage }),
+      ),
+    )
+  : null;
+const AssemblyCarrierDevPage = import.meta.env.DEV
+  ? lazyRoute(() =>
+      import(
+        'components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/assembly-carrier-dev-page'
+      ).then((m) => ({ default: m.AssemblyCarrierDevPage })),
+    )
+  : null;
+const ModelFormPersonalizedPreviewDevPage = import.meta.env.DEV
+  ? lazyRoute(() =>
+      import('components/managers/model/components/model-form-personalized-preview-dev-page').then(
+        (m) => ({ default: m.ModelFormPersonalizedPreviewDevPage }),
+      ),
+    )
+  : null;
+const ModelMeasurementGuideCaptureDevPage = import.meta.env.DEV
+  ? lazyRoute(() =>
+      import('components/managers/model/components/model-measurement-guide-capture-dev-page').then(
+        (m) => ({ default: m.ModelMeasurementGuideCaptureDevPage }),
+      ),
+    )
+  : null;
+const ModelCreatePoseHandoffDevPage = import.meta.env.DEV
+  ? lazyRoute(() =>
+      import('components/managers/model/components/model-create-pose-handoff-dev-page').then(
+        (m) => ({ default: m.ModelCreatePoseHandoffDevPage }),
+      ),
+    )
+  : null;
+const ModelCardListDevPage = import.meta.env.DEV
+  ? lazyRoute(() =>
+      import('components/managers/models/components/model-card-list-dev-page').then((m) => ({
+        default: m.ModelCardListDevPage,
+      })),
+    )
+  : null;
 const Fittings = lazyRoute(() =>
   import('components/managers/fittings').then((m) => ({ default: m.Fittings })),
 );
 const Fitting = lazyRoute(() =>
   import('components/managers/fitting/page').then((m) => ({ default: m.Fitting })),
+);
+const LekaloWorkbench = lazyRoute(() =>
+  import('components/managers/lekalo/workbench').then((m) => ({ default: m.LekaloWorkbench })),
 );
 const TechCards = lazyRoute(() =>
   import('components/managers/tech-cards').then((m) => ({ default: m.TechCards })),
@@ -189,11 +244,10 @@ const MyProfile = lazyRoute(() =>
 const AiProviders = lazyRoute(() =>
   import('components/managers/ai-providers/page').then((m) => ({ default: m.AiProviders })),
 );
-const FilesLibrary = lazyRoute(() => import('components/managers/files/page'));
-const FileTopics = lazyRoute(() => import('components/managers/files/topics/topics-page'));
-const FilesShared = lazyRoute(() => import('components/managers/files/shared/shared-page'));
-const FileProjects = lazyRoute(() => import('components/managers/files/projects/projects-index'));
+// The one library (photos, videos, documents); a project board still renders the files page.
+const FilesLibrary = lazyRoute(() => import('components/managers/library/page/library-page'));
 const FileNote = lazyRoute(() => import('components/managers/files/note/note-page'));
+const FileNewNote = lazyRoute(() => import('components/managers/files/note/new-note-page'));
 
 const Tasks = lazyRoute(() =>
   import('components/managers/tasks').then((m) => ({ default: m.Tasks })),
@@ -262,6 +316,11 @@ const RunPackViewerPage = lazyRoute(() =>
 const FileShareViewerPage = lazyRoute(() =>
   import('components/file-share-viewer/page').then((m) => ({ default: m.FileShareViewerPage })),
 );
+const FolderShareViewerPage = lazyRoute(() =>
+  import('components/file-share-viewer/folder-page').then((m) => ({
+    default: m.FolderShareViewerPage,
+  })),
+);
 // Стенд печати: обе бумаги на синтетических данных, без бэкенда и без логина. Существует потому,
 // что между «код компилируется» и «компонент выполняется» лежит целый класс ошибок — печать уже
 // роняли TDZ-ошибкой, которую пропустили и tsc, и четыре прохода ревью, а поймал бы один рендер.
@@ -269,6 +328,23 @@ const FileShareViewerPage = lazyRoute(() =>
 const PrintSmokePage = lazyRoute(() =>
   import('components/managers/print/print-smoke').then((m) => ({ default: m.PrintSmokePage })),
 );
+
+// Lekalo hosts (design §4): the root host is only sign-up / log-in, the console host is the
+// operator shell, a team host is this admin plus its own log-in, hand-off and invite pages.
+const HOST = currentHost();
+const HOST_KIND = HOST.kind;
+document.title = titleForHost(HOST, document.title);
+const RootApp = lazyRoute(() => import('components/auth/root-app'));
+const ConsoleApp = lazyRoute(() => import('components/shell/console-layout'));
+const ConsoleHome = lazyRoute(() => import('components/console/console-page'));
+const WorkspacePage = lazyRoute(() => import('components/workspace/workspace-page'));
+const ShopPage = lazyRoute(() => import('components/shop/shop-page'));
+const MyWork = lazyRoute(() => import('components/home/my-work'));
+const Handoff = lazyRoute(() =>
+  import('components/auth/handoff').then((m) => ({ default: m.Handoff })),
+);
+const Welcome = lazyRoute(() => import('components/welcome/welcome-page'));
+const Join = lazyRoute(() => import('components/auth/join').then((m) => ({ default: m.Join })));
 
 // Configure QueryClient with best practices
 const queryClient = new QueryClient({
@@ -283,6 +359,7 @@ const queryClient = new QueryClient({
     },
   },
 });
+onSessionReplaced(() => queryClient.clear());
 
 // Error fallback component. A stale chunk gets its own wording and its own button: retrying the
 // render asks for the same missing file, so "Try again" is the one thing that cannot work here.
@@ -321,9 +398,12 @@ const LoadingFallback = () => (
 
 // The /main landing is analytics. Scoped accounts without analytics access are
 // redirected to the first section they can open, instead of a permission error.
+// A team host has no store analytics: its home is «my work» (the person's tasks, fittings, runs,
+// files). The legacy grbpwr host keeps the analytics landing as it was.
 const AnalyticsHome = () => {
   const { canRead, homeRoute, isLoading } = usePermissions();
   if (isLoading) return <LoadingFallback />;
+  if (HOST_KIND === 'team') return <MyWork />;
   if (canRead(SECTION.analytics)) return <Analitic />;
   if (homeRoute && homeRoute !== ROUTES.main) return <Navigate to={homeRoute} replace />;
   return (
@@ -338,11 +418,17 @@ const ProtectedLayout = () => (
     {/* Mounted inside the auth gate so the dictionary is fetched only once a
         valid token exists (after login), not at app boot before login. */}
     <DictionaryProvider>
-      <Layout>
-        <Suspense fallback={<LoadingFallback />}>
-          <Outlet />
-        </Suspense>
-      </Layout>
+      <WorkspaceProvider>
+        <Layout>
+          <Suspense fallback={<LoadingFallback />}>
+            <EntryGuard>
+              <FeatureGuard>
+                <Outlet />
+              </FeatureGuard>
+            </EntryGuard>
+          </Suspense>
+        </Layout>
+      </WorkspaceProvider>
     </DictionaryProvider>
   </ProtectedRoute>
 );
@@ -352,11 +438,30 @@ const ProtectedLayout = () => (
 const ProtectedBare = () => (
   <ProtectedRoute>
     <DictionaryProvider>
-      <Suspense fallback={<LoadingFallback />}>
-        <Outlet />
-      </Suspense>
+      <WorkspaceProvider>
+        <Suspense fallback={<LoadingFallback />}>
+          <EntryGuard>
+            <FeatureGuard>
+              <Outlet />
+            </FeatureGuard>
+          </EntryGuard>
+        </Suspense>
+      </WorkspaceProvider>
     </DictionaryProvider>
   </ProtectedRoute>
+);
+
+// The root and console hosts get their own route trees; team and legacy hosts keep the admin's.
+const HostRoutes = ({ children }: { children: ReactNode }) => (
+  <Suspense fallback={<LoadingFallback />}>
+    {HOST_KIND === 'root' ? (
+      <RootApp />
+    ) : HOST_KIND === 'console' ? (
+      <ConsoleApp home={<ConsoleHome />} />
+    ) : (
+      children
+    )}
+  </Suspense>
 );
 
 const container = document.getElementById('root');
@@ -374,15 +479,40 @@ const app = (
       <ContextProvider>
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>
-            <Suspense fallback={<LoadingFallback />}>
+            {/* One drag placeholder for the whole app: screens register targets (lib/file-drop). */}
+            <FileDropLayer />
+            <HostRoutes>
               <Routes>
-                <Route path={ROUTES.login} element={<LoginBlock />} />
+                <Route
+                  path={ROUTES.login}
+                  element={
+                    HOST_KIND === 'team' ? (
+                      <ProtectedRoute>
+                        <Navigate to={ROUTES.main} replace />
+                      </ProtectedRoute>
+                    ) : (
+                      <LoginBlock />
+                    )
+                  }
+                />
+                {HOST_KIND === 'team' && <Route path={ROUTES.handoff} element={<Handoff />} />}
+                {HOST_KIND === 'team' && <Route path={ROUTES.join} element={<Join />} />}
                 <Route path='/' element={<ProtectedLayout />}>
+                  {LEGACY_PROTECTED_REDIRECTS.map(({ from, to }) => (
+                    <Route key={from} path={from} element={<Navigate to={to} replace />} />
+                  ))}
+                  {HOST_KIND === 'team' && (
+                    <Route index element={<Navigate to={ROUTES.main} replace />} />
+                  )}
                   <Route path={ROUTES.main} element={<AnalyticsHome />} />
-                  {/* Без `disabled`: страница библиотеки — единственное место, где снимки можно
-                      выбрать пачкой и удалить одним действием. Флаг глушил `toggleMedia`, то есть
-                      выбор на ней был мёртв физически, и чистка после съёмки шла по одному кадру. */}
-                  <Route path={ROUTES.media} element={<MediaManager />} />
+                  {import.meta.env.DEV && AssemblyCarrierDevPage ? (
+                    <Route path='/dev/assembly-carrier' element={<AssemblyCarrierDevPage />} />
+                  ) : null}
+                  {/* Media lives in the one library now: old links land on its pictures. */}
+                  <Route
+                    path={ROUTES.media}
+                    element={<Navigate to={`${ROUTES.files}?kind=pictures,video`} replace />}
+                  />
                   <Route path={ROUTES.singleProduct} element={<Product />} />
                   <Route path={ROUTES.product} element={<ProductsCatalog />} />
                   <Route path={ROUTES.waitlist} element={<Waitlist />} />
@@ -422,6 +552,7 @@ const app = (
                   <Route path={ROUTES.fittings} element={<Fittings />} />
                   <Route path={ROUTES.addFitting} element={<Fitting />} />
                   <Route path={ROUTES.singleFitting} element={<Fitting />} />
+                  <Route path={ROUTES.lekalo} element={<LekaloWorkbench />} />
                   <Route path={ROUTES.techCards} element={<TechCards />} />
                   <Route path={ROUTES.addTechCard} element={<TechCard />} />
                   {/* Перед `singleTechCard` для читаемости; побеждает он не порядком, а
@@ -435,17 +566,23 @@ const app = (
                   {/* Один компонент на оба адреса: /files/:id — это тот же экран с открытой
                       карточкой поверх сетки, а не отдельная страница. */}
                   <Route path={ROUTES.files} element={<FilesLibrary />} />
-                  {/* Объявлен раньше `/files/:id` для читаемости; порядок здесь ни на что не
-                      влияет — статический сегмент выигрывает у динамического по рангу. */}
-                  <Route path={ROUTES.fileTopics} element={<FileTopics />} />
-                  {/* Витрина открытого. Статический сегмент, как и «topics», поэтому «shared»
-                      никогда не разберётся как `/files/:id`. */}
-                  <Route path={ROUTES.filesShared} element={<FilesShared />} />
-                  {/* Индекс проектов — третий статический сегмент того же семейства: тридцать
-                      проектов ряд чипов не вмещает, а список сортируется и ищется. */}
-                  <Route path={ROUTES.filesProjects} element={<FileProjects />} />
+                  {/* Topics, shared and projects left the UI (05.12): old links land on the
+                      library. Static segments, so they never parse as `/files/:id`. */}
+                  <Route
+                    path={ROUTES.fileTopics}
+                    element={<Navigate to={ROUTES.files} replace />}
+                  />
+                  <Route
+                    path={ROUTES.filesShared}
+                    element={<Navigate to={ROUTES.files} replace />}
+                  />
+                  <Route
+                    path={ROUTES.filesProjects}
+                    element={<Navigate to={ROUTES.files} replace />}
+                  />
                   {/* Заметка объявлена раньше `/files/:id` для читаемости; порядок и здесь ни
                       на что не влияет — маршруты различаются длиной, а не рангом сегмента. */}
+                  <Route path={ROUTES.fileNewNote} element={<FileNewNote />} />
                   <Route path={ROUTES.fileNote} element={<FileNote />} />
                   <Route path={ROUTES.file} element={<FilesLibrary />} />
                   <Route path={ROUTES.opex} element={<Opex />} />
@@ -469,16 +606,36 @@ const app = (
                   </Route>
                   <Route path={ROUTES.employees} element={<Employees />} />
                   <Route path={ROUTES.taskDetails} element={<TaskDetail />} />
-                  <Route path={ROUTES.accounts} element={<Accounts />} />
+                  <Route
+                    path={ROUTES.accounts}
+                    element={
+                      HOST_KIND === 'team' ? (
+                        <Navigate to={ROUTES.workspace} replace />
+                      ) : (
+                        <Accounts />
+                      )
+                    }
+                  />
                   {/* Свой аккаунт открыт любому вошедшему и потому НЕ гейтится секцией —
                       в отличие от /accounts, который гейт закрывает и который уводит сюда
                       редиректом, когда accounts:read нет. */}
                   <Route path={ROUTES.me} element={<MyProfile />} />
+                  {HOST_KIND === 'team' && (
+                    <Route path={ROUTES.workspace} element={<WorkspacePage />} />
+                  )}
+                  {HOST_KIND === 'team' && <Route path={ROUTES.shop} element={<ShopPage />} />}
+                  {HOST_KIND === 'team' && (
+                    <Route
+                      path={ROUTES.people}
+                      element={<Navigate to={ROUTES.workspace} replace />}
+                    />
+                  )}
                 </Route>
                 {/* Layout-less protected route: a standalone page so the browser print
                     engine (Safari especially) renders the document in normal flow, with
                     no app chrome to isolate via fragile print CSS. */}
                 <Route path='/' element={<ProtectedBare />}>
+                  <Route path={ROUTES.welcome} element={<Welcome />} />
                   <Route path={ROUTES.techCardPrint} element={<TechCardPrint />} />
                   <Route path={ROUTES.techCardMarkerViewer} element={<TechCardMarkerViewer />} />
                   {/* Схема сборки на одном листе (420 / 841 мм): лист сам объявляет @page,
@@ -512,6 +669,7 @@ const app = (
                     DictionaryProvider). Всё, что странице нужно, приезжает с публичного
                     `/api/f/{token}?mode=json`. */}
                 <Route path={ROUTES.publicFile} element={<FileShareViewerPage />} />
+                <Route path={ROUTES.publicFolder} element={<FolderShareViewerPage />} />
                 {/* PUBLIC ui-kit: every primitive from 'ui' on one static page, no fetch, no JWT.
                     Public so the screenshot test (yarn test:ui-kit) opens it without a backend. */}
                 <Route path={ROUTES.uiKit} element={<UiKitPage />} />
@@ -528,8 +686,50 @@ const app = (
                     }
                   />
                 )}
+                {import.meta.env.DEV && (
+                  <Route
+                    path='/__model-open-reference-preview-v1'
+                    element={
+                      ModelOpenReferencePreviewDevPage ? <ModelOpenReferencePreviewDevPage /> : null
+                    }
+                  />
+                )}
+                {import.meta.env.DEV && (
+                  <Route
+                    path='/__model-form-personalized-preview-v1'
+                    element={
+                      ModelFormPersonalizedPreviewDevPage ? (
+                        <ModelFormPersonalizedPreviewDevPage />
+                      ) : null
+                    }
+                  />
+                )}
+                {import.meta.env.DEV && (
+                  <Route
+                    path='/__model-measurement-guide-capture-v1'
+                    element={
+                      ModelMeasurementGuideCaptureDevPage ? (
+                        <ModelMeasurementGuideCaptureDevPage />
+                      ) : null
+                    }
+                  />
+                )}
+                {import.meta.env.DEV && (
+                  <Route
+                    path='/__model-create-pose-handoff-v1'
+                    element={
+                      ModelCreatePoseHandoffDevPage ? <ModelCreatePoseHandoffDevPage /> : null
+                    }
+                  />
+                )}
+                {import.meta.env.DEV && (
+                  <Route
+                    path='/__model-card-list-preview-v1'
+                    element={ModelCardListDevPage ? <ModelCardListDevPage /> : null}
+                  />
+                )}
               </Routes>
-            </Suspense>
+            </HostRoutes>
           </BrowserRouter>
           <ReactQueryDevtools initialIsOpen={false} />
         </QueryClientProvider>
@@ -537,6 +737,10 @@ const app = (
     </ErrorBoundary>
   </StrictMode>
 );
+
+// An already-open route can remain fully executable after a deploy and therefore never throw a
+// chunk error. Check the entry hash only when the user returns to a production tab.
+if (!import.meta.env.DEV) registerStaleBuildProbe();
 
 // With a DSN, error reporting starts before the first render so a crash on boot is caught too.
 // The wait is capped: a slow or blocked Sentry chunk must not hold the app back.

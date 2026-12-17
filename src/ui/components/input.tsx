@@ -1,7 +1,17 @@
 import { cn } from 'lib/utility';
 
 export interface InputProps {
-  type?: 'email' | 'number' | 'tel' | 'text' | 'file' | 'color' | 'date' | 'password';
+  type?:
+    | 'email'
+    | 'number'
+    | 'tel'
+    | 'text'
+    | 'file'
+    | 'color'
+    | 'date'
+    | 'password'
+    | 'range'
+    | 'radio';
   className?: string;
   name?: string;
   [k: string]: any;
@@ -11,6 +21,8 @@ function Input({ type = 'text', className, name, ref, ...props }: InputProps) {
   return (
     <input
       id={name}
+      // react-hook-form's register() finds the field by event.target.name
+      name={name}
       type={type}
       ref={ref}
       className={cn(

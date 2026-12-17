@@ -1,6 +1,6 @@
 import type { LibraryFile } from 'api/proto-http/admin';
 import { formatBytes } from 'components/managers/files/utils/format';
-import { Button, Text, Toolbar, ToolbarSpacer } from 'ui';
+import { Button, Close, Text, Toolbar, ToolbarSpacer } from 'ui';
 import { sheetByline } from './sheet-doc';
 import { Centered, SheetTable, type SheetEditing } from './sheet-table';
 import type { SheetEditor } from './use-sheet-editor';
@@ -31,10 +31,12 @@ export function SheetView({
 }: {
   file: LibraryFile;
   editor: SheetEditor;
-  where: 'full' | 'embed';
+  where: 'full' | 'embed' | 'library-full';
   onOpen?: () => void;
 }) {
-  const full = where === 'full';
+  const taskFull = where === 'full';
+  const libraryFull = where === 'library-full';
+  const full = taskFull || libraryFull;
   const { session, data, sheet, sheets, query, book } = editor;
   const busy = session.saving;
 
@@ -51,7 +53,7 @@ export function SheetView({
       open
     </Button>
   );
-  const close = full && (
+  const close = taskFull && (
     <Button size='xs' variant='secondary' disabled={busy} onClick={editor.requestClose}>
       close
     </Button>
@@ -113,29 +115,25 @@ export function SheetView({
       data-sheet-embed={full ? undefined : true}
       className={full ? 'flex min-h-0 flex-1 flex-col' : 'my-2 flex w-full min-w-0 flex-col'}
     >
-      <Toolbar sticky>
-        <b className='max-w-[34ch] truncate'>{file.fileName ?? 'file'}</b>
-        {full && <Note>{formatBytes(Number(file.sizeBytes ?? 0))}</Note>}
-        {sheets.length > 1 &&
-          sheets.map((tab, i) => (
-            <Button
-              key={tab.name}
-              size='xs'
-              variant={i === editor.sheetIndex ? 'default' : 'secondary'}
-              aria-pressed={i === editor.sheetIndex}
-              onClick={() => editor.setSheet(i)}
-            >
-              {tab.name}
-            </Button>
-          ))}
-        {truncated && <Note>{truncated}</Note>}
-        {!session.editing && editor.viewOnly && <Note>view only</Note>}
-        {!session.editing && !editor.viewOnly && edited && <Note>{edited}</Note>}
-        {session.error && <Note error>{session.error}</Note>}
-        <ToolbarSpacer />
-        {session.editing ? (
-          <>
-            <Note>{editor.count ? `${editor.count} changed` : 'no changes'}</Note>
+      {libraryFull ? (
+        <Toolbar sticky>
+          {sheets.length > 1 &&
+            sheets.map((tab, i) => (
+              <Button
+                key={tab.name}
+                size='xs'
+                variant={i === editor.sheetIndex ? 'default' : 'secondary'}
+                aria-pressed={i === editor.sheetIndex}
+                onClick={() => editor.setSheet(i)}
+              >
+                {tab.name}
+              </Button>
+            ))}
+          {truncated && <Note>{truncated}</Note>}
+          {!session.editing && editor.doc && <Note>view only</Note>}
+          {session.error && <Note error>{session.error}</Note>}
+          <ToolbarSpacer />
+          {session.editing && (
             <Button
               size='xs'
               variant='main'
@@ -144,25 +142,61 @@ export function SheetView({
             >
               save
             </Button>
-            <Button size='xs' variant='secondary' disabled={busy} onClick={editor.cancel}>
-              cancel
-            </Button>
-            {open}
-            {close}
-          </>
-        ) : (
-          <>
-            {editor.canEdit && (
-              <Button size='xs' variant='secondary' onClick={editor.startEdit}>
-                edit
+          )}
+          <Close disabled={busy} onClick={editor.requestClose} />
+        </Toolbar>
+      ) : (
+        <Toolbar sticky>
+          <b className='max-w-[34ch] truncate'>{file.fileName ?? 'file'}</b>
+          {full && <Note>{formatBytes(Number(file.sizeBytes ?? 0))}</Note>}
+          {sheets.length > 1 &&
+            sheets.map((tab, i) => (
+              <Button
+                key={tab.name}
+                size='xs'
+                variant={i === editor.sheetIndex ? 'default' : 'secondary'}
+                aria-pressed={i === editor.sheetIndex}
+                onClick={() => editor.setSheet(i)}
+              >
+                {tab.name}
               </Button>
-            )}
-            {open}
-            {download}
-            {close}
-          </>
-        )}
-      </Toolbar>
+            ))}
+          {truncated && <Note>{truncated}</Note>}
+          {!session.editing && editor.viewOnly && <Note>view only</Note>}
+          {!session.editing && !editor.viewOnly && edited && <Note>{edited}</Note>}
+          {session.error && <Note error>{session.error}</Note>}
+          <ToolbarSpacer />
+          {session.editing ? (
+            <>
+              <Note>{editor.count ? `${editor.count} changed` : 'no changes'}</Note>
+              <Button
+                size='xs'
+                variant='main'
+                disabled={editor.count === 0 || busy}
+                onClick={editor.save}
+              >
+                save
+              </Button>
+              <Button size='xs' variant='secondary' disabled={busy} onClick={editor.cancel}>
+                cancel
+              </Button>
+              {open}
+              {close}
+            </>
+          ) : (
+            <>
+              {editor.canEdit && (
+                <Button size='xs' variant='secondary' onClick={editor.startEdit}>
+                  edit
+                </Button>
+              )}
+              {open}
+              {download}
+              {close}
+            </>
+          )}
+        </Toolbar>
+      )}
 
       {closingHere ? (
         <Banner text={`${editor.count} unsaved`}>

@@ -1,3 +1,5 @@
+import { FEATURE, type FeatureKey } from 'lib/workspace/features';
+
 export const BASE_PATH = process.env.NODE_ENV === 'production' ? '/grbpwr-admin-client' : '';
 
 // A single navigation destination. `section` (from AdminService.ListAccountSections)
@@ -6,11 +8,17 @@ export const BASE_PATH = process.env.NODE_ENV === 'production' ? '/grbpwr-admin-
 export type NavItem = {
   label: string;
   route: string;
-  section?: string;
+  // A list is any-of: the library item shows for an account with files OR media.
+  section?: string | readonly string[];
   // Shown to super accounts only, whatever the section grants say. For screens the backend
   // gates on `is_super` itself (rbac SuperOnly) rather than on a section: a section key would
   // fail open for a scoped account and hand it a menu entry whose every read is refused.
   superOnly?: boolean;
+  // The team switch the item lives under (design §8). Hidden when the team has it off; `core`
+  // is never off. No workspace (a backend before teams) leaves every item on.
+  feature?: FeatureKey | readonly FeatureKey[];
+  // Not on a team host: the team's people live on `/workspace` there (wave «teams»).
+  legacyOnly?: boolean;
 };
 
 // A labeled group of destinations. On desktop each group is a dropdown in the top
@@ -97,6 +105,7 @@ export enum ROUTES {
   fittings = '/fittings',
   addFitting = '/add-fitting',
   singleFitting = '/fittings/:id',
+  lekalo = '/lekalo',
   techCards = '/tech-cards',
   addTechCard = '/add-tech-card',
   singleTechCard = '/tech-cards/:id',
@@ -132,6 +141,8 @@ export enum ROUTES {
   // файл сразу; отличие в том, что сюда можно прийти по мёртвой ссылке и прочитать об этом
   // фразу вместо голого 404 браузера.
   publicFile = '/f/:token',
+  // Публичная страница папки по ссылке (`/api/fd/{token}`, скоуп 'd'): список всех файлов.
+  publicFolder = '/fd/:token',
   // PUBLIC kit of every ui primitive: static, no data, no login (screenshot-tested).
   uiKit = '/ui-kit',
   materials = '/materials',
@@ -147,6 +158,9 @@ export enum ROUTES {
   // Библиотека файлов. Карточка файла — отдельный адрес, а не состояние экрана: ссылку на
   // файл кидают в чат вместо самого файла, и именно этим команда узнаёт, что библиотека есть.
   files = '/files',
+  // The teams launch linked the file library as `/library`. Keep that protected address alive:
+  // an unauthenticated visit must reach the auth gate instead of missing the route tree entirely.
+  library = '/library',
   // Словарь тем — отдельный экран, а не панель в библиотеке: в холсте чип по клику
   // ФИЛЬТРУЕТ, и правка имени там потребовала бы второго жеста на том же элементе.
   // Статический сегмент выигрывает у `/files/:id` по правилам ранжирования react-router,
@@ -163,6 +177,8 @@ export enum ROUTES {
   // выигрывает у `/files/:id` по рангу react-router, поэтому «projects» никогда не разберётся
   // как идентификатор файла.
   filesProjects = '/files/projects',
+  // A new note opens straight in the editor; the file is created on the first save.
+  fileNewNote = '/files/new-note',
   file = '/files/:id',
   // Заметка — ОТДЕЛЬНЫЙ экран, а не режим карточки: она открывается чтением во всю ширину,
   // а карточка это модалка поверх сетки. Сегмент `note` стоит ПОСЛЕ `:id`, поэтому со
@@ -197,7 +213,23 @@ export enum ROUTES {
   accountingPeriods = '/accounting/periods',
   accountingEvents = '/accounting/events',
   employees = '/employees',
+  // Old address of the team's people; redirects to `/workspace`.
+  people = '/people',
+  // The team's brand and people (wave «teams»). On team hosts only.
+  workspace = '/workspace',
+  // The team's own shop: on/off, domain, payments, mail (lane X18). On team hosts only.
+  shop = '/shop',
+  // lekalo hosts: the root sheet and the team host's own entry points (design §5).
+  signIn = '/login',
+  confirm = '/confirm',
+  reset = '/reset',
+  handoff = '/auth',
+  join = '/join',
+  welcome = '/welcome',
 }
+
+/** Protected old addresses: registered under the same auth gate as their destinations. */
+export const LEGACY_PROTECTED_REDIRECTS = [{ from: ROUTES.library, to: ROUTES.files }] as const;
 
 // Primary navigation, grouped by domain. Desktop renders each group as a top-bar
 // dropdown; mobile renders each as a titled drawer section. This is the single
@@ -206,46 +238,135 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'operations',
     items: [
-      { label: 'analytics', route: ROUTES.main, section: SECTION.analytics },
-      { label: 'opex', route: ROUTES.opex, section: SECTION.analytics },
-      { label: 'employees', route: ROUTES.employees, section: SECTION.analytics },
-      { label: 'accounting', route: ROUTES.accounting, section: SECTION.accounting },
-      { label: 'orders', route: ROUTES.orders, section: SECTION.orders },
-      { label: 'fulfillment', route: ROUTES.fulfillment, section: SECTION.fulfillment },
-      { label: 'tasks', route: ROUTES.tasks, section: SECTION.tasks },
-      { label: 'files', route: ROUTES.files, section: SECTION.files },
+      {
+        label: 'analytics',
+        route: ROUTES.main,
+        section: SECTION.analytics,
+        feature: FEATURE.analytics,
+      },
+      { label: 'opex', route: ROUTES.opex, section: SECTION.analytics, feature: FEATURE.analytics },
+      {
+        label: 'employees',
+        route: ROUTES.employees,
+        section: SECTION.analytics,
+        feature: FEATURE.analytics,
+      },
+      {
+        label: 'accounting',
+        route: ROUTES.accounting,
+        section: SECTION.accounting,
+        feature: FEATURE.accounting,
+      },
+      { label: 'orders', route: ROUTES.orders, section: SECTION.orders, feature: FEATURE.orders },
+      {
+        label: 'fulfillment',
+        route: ROUTES.fulfillment,
+        section: SECTION.fulfillment,
+        feature: FEATURE.fulfillment,
+      },
+      { label: 'tasks', route: ROUTES.tasks, section: SECTION.tasks, feature: FEATURE.tasks },
+      {
+        label: 'library',
+        route: ROUTES.files,
+        section: [SECTION.files, SECTION.media],
+        feature: [FEATURE.files, FEATURE.media],
+      },
     ],
   },
   {
     label: 'catalog',
     items: [
-      { label: 'products', route: ROUTES.product, section: SECTION.products },
-      { label: 'waitlist', route: ROUTES.waitlist, section: SECTION.products },
-      { label: 'media', route: ROUTES.media, section: SECTION.media },
-      { label: 'hero', route: ROUTES.hero, section: SECTION.hero },
-      { label: 'promo', route: ROUTES.promo, section: SECTION.promo },
-      { label: 'email', route: ROUTES.emailCampaigns, section: SECTION.marketing },
-      { label: 'timeline', route: ROUTES.archives, section: SECTION.archive },
+      {
+        label: 'products',
+        route: ROUTES.product,
+        section: SECTION.products,
+        feature: FEATURE.products,
+      },
+      {
+        label: 'waitlist',
+        route: ROUTES.waitlist,
+        section: SECTION.products,
+        feature: FEATURE.products,
+      },
+      { label: 'hero', route: ROUTES.hero, section: SECTION.hero, feature: FEATURE.hero },
+      { label: 'promo', route: ROUTES.promo, section: SECTION.promo, feature: FEATURE.promo },
+      {
+        label: 'email',
+        route: ROUTES.emailCampaigns,
+        section: SECTION.marketing,
+        feature: FEATURE.emailCampaigns,
+      },
+      {
+        label: 'timeline',
+        route: ROUTES.archives,
+        section: SECTION.archive,
+        feature: FEATURE.archive,
+      },
     ],
   },
   {
     label: 'production',
     items: [
-      { label: 'models', route: ROUTES.models, section: SECTION.models },
-      { label: 'fittings', route: ROUTES.fittings, section: SECTION.fittings },
-      { label: 'tech cards', route: ROUTES.techCards, section: SECTION.techCards },
-      { label: 'materials', route: ROUTES.materials, section: SECTION.techCards },
-      { label: 'production', route: ROUTES.productionRuns, section: SECTION.production },
+      { label: 'models', route: ROUTES.models, section: SECTION.models, feature: FEATURE.models },
+      {
+        label: 'fittings',
+        route: ROUTES.fittings,
+        section: SECTION.fittings,
+        feature: FEATURE.fittings,
+      },
+      {
+        label: 'tech cards',
+        route: ROUTES.techCards,
+        section: SECTION.techCards,
+        feature: FEATURE.techCards,
+      },
+      {
+        label: 'materials',
+        route: ROUTES.materials,
+        section: SECTION.techCards,
+        feature: FEATURE.materials,
+      },
+      {
+        label: 'production',
+        route: ROUTES.productionRuns,
+        section: SECTION.production,
+        feature: FEATURE.production,
+      },
     ],
   },
   {
     label: 'members',
     items: [
-      { label: 'members', route: ROUTES.members, section: SECTION.members },
-      { label: 'tier config', route: ROUTES.tierConfig, section: SECTION.members },
-      { label: 'tier audit', route: ROUTES.tierAudit, section: SECTION.members },
-      { label: 'hacker', route: ROUTES.hacker, section: SECTION.members },
-      { label: 'support', route: ROUTES.customerSupport, section: SECTION.support },
+      {
+        label: 'members',
+        route: ROUTES.members,
+        section: SECTION.members,
+        feature: FEATURE.membership,
+      },
+      {
+        label: 'tier config',
+        route: ROUTES.tierConfig,
+        section: SECTION.members,
+        feature: FEATURE.membership,
+      },
+      {
+        label: 'tier audit',
+        route: ROUTES.tierAudit,
+        section: SECTION.members,
+        feature: FEATURE.membership,
+      },
+      {
+        label: 'hacker',
+        route: ROUTES.hacker,
+        section: SECTION.members,
+        feature: FEATURE.membership,
+      },
+      {
+        label: 'support',
+        route: ROUTES.customerSupport,
+        section: SECTION.support,
+        feature: FEATURE.support,
+      },
     ],
   },
 ];
@@ -255,15 +376,41 @@ export const NAV_GROUPS: NavGroup[] = [
 export const ADMIN_GROUP: NavGroup = {
   label: 'admin',
   items: [
-    { label: 'settings', route: ROUTES.settings, section: SECTION.settings },
-    { label: 'dictionaries', route: ROUTES.dictionaries, section: SECTION.settings },
-    { label: 'shipping', route: ROUTES.shipping, section: SECTION.shipping },
-    { label: 'accounts', route: ROUTES.accounts, section: SECTION.accounts },
+    {
+      label: 'settings',
+      route: ROUTES.settings,
+      section: SECTION.settings,
+      feature: FEATURE.settings,
+    },
+    {
+      label: 'dictionaries',
+      route: ROUTES.dictionaries,
+      section: SECTION.settings,
+      feature: FEATURE.core,
+    },
+    {
+      label: 'shipping',
+      route: ROUTES.shipping,
+      section: SECTION.shipping,
+      feature: FEATURE.settings,
+    },
+    {
+      label: 'accounts',
+      route: ROUTES.accounts,
+      section: SECTION.accounts,
+      feature: FEATURE.core,
+      legacyOnly: true,
+    },
     // Keys, routes and the spend report are money: every AiProviders RPC is SuperOnly on the
     // server (no section, owner decision D-03), so the entry is drawn for super accounts only.
     // Last in the last group, and skipped by `homeRoute` for everyone else, so it can never
     // become a scoped account's landing page.
-    { label: 'ai providers', route: ROUTES.aiProviders, superOnly: true },
+    {
+      label: 'ai providers',
+      route: ROUTES.aiProviders,
+      superOnly: true,
+      feature: FEATURE.aiProviders,
+    },
   ],
 };
 

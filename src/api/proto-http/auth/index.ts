@@ -2,6 +2,19 @@
 /* eslint-disable camelcase */
 // @ts-nocheck
 
+// SignInTarget is where a SignIn token is meant to be used.
+export type SignInTarget =
+  | "SIGN_IN_TARGET_UNKNOWN"
+  // root: lists teams, valid only for IssueHandoff.
+  | "SIGN_IN_TARGET_ROOT"
+  // team: the team named by Grpc-Metadata-X-Team.
+  | "SIGN_IN_TARGET_TEAM"
+  // console: the operator console.
+  | "SIGN_IN_TARGET_CONSOLE";
+export type OperatorSecondStep =
+  | "OPERATOR_SECOND_STEP_UNKNOWN"
+  | "OPERATOR_SECOND_STEP_CODE"
+  | "OPERATOR_SECOND_STEP_SETUP";
 // LoginRequest is the request message for the Login RPC.
 export type LoginRequest = {
   // username is the username of the user.
@@ -58,6 +71,498 @@ export type ChangePasswordResponse = {
   authToken: string | undefined;
 };
 
+// TeamRef is one team the signed-in user belongs to.
+export type TeamRef = {
+  slug: string | undefined;
+  name: string | undefined;
+  // role is owner or member.
+  role: string | undefined;
+  readOnly: boolean | undefined;
+  // ready is false while the team is provisioning.
+  ready: boolean | undefined;
+  // awaiting_approval is true while the team waits for an operator's approval; ready is false then.
+  awaitingApproval: boolean | undefined;
+  // logo_url is the absolute URL of the team's logo (changes when the logo does); empty when there is none.
+  logoUrl: string | undefined;
+};
+
+export type SignUpRequest = {
+  email: string | undefined;
+  password: string | undefined;
+  teamName: string | undefined;
+  teamSlug: string | undefined;
+  // terms_accepted must be true for a new account; the server refuses otherwise.
+  termsAccepted: boolean | undefined;
+  // logo is an optional team logo, PNG or JPEG, at most 1 MB (JSON: base64); a bad image refuses
+  // the whole request with bad_logo.
+  logo: string | undefined;
+  // brand is optional brand data of the new team; empty = nothing is stored; a bad value refuses the
+  // whole request with the same keys as SetTeamBrand.
+  brand: admin_TeamBrand | undefined;
+  // name is the optional full name of the person creating the account, typed in one box; the server splits it
+  // at the first space into first/last name (the rest goes to last; each at most 60 characters); empty = no
+  // name; at most 80 characters after trimming; a bad value refuses the request with bad_name.
+  name: string | undefined;
+  // join_link creates no team. The pending account receives a join code for the team named by the
+  // current host or X-Team header.
+  joinLink: string | undefined;
+};
+
+// TeamBrand is the calling team's brand data; only in teams mode.
+export type admin_TeamBrand = {
+  brandName: string | undefined;
+  legalEntity: string | undefined;
+  // legal_address is up to three address lines.
+  legalAddress: string[] | undefined;
+  contactEmail: string | undefined;
+  website: string | undefined;
+  // first_team is true for team #1: the house vector mark and the build's VAT id are this team's.
+  firstTeam: boolean | undefined;
+  // unavailable is true when the control plane could not be read: values are empty, nothing may print or save.
+  unavailable: boolean | undefined;
+};
+
+export type SignUpResponse = {
+};
+
+export type JoinLinkInfoRequest = {
+  link: string | undefined;
+};
+
+export type JoinLinkInfoResponse = {
+  teamName: string | undefined;
+};
+
+export type JoinTeamRequest = {
+  link: string | undefined;
+};
+
+export type JoinTeamResponse = {
+  // state is already_member, joined or pending.
+  state: string | undefined;
+};
+
+export type ConfirmJoinCodeRequest = {
+  email: string | undefined;
+  code: string | undefined;
+  // password is the one set at the join sign-up: the code works only for whoever set it.
+  password: string | undefined;
+};
+
+export type ConfirmJoinCodeResponse = {
+  // state is already_member, joined or pending.
+  state: string | undefined;
+};
+
+export type CheckTeamSlugRequest = {
+  slug: string | undefined;
+  name: string | undefined;
+};
+
+export type CheckTeamSlugResponse = {
+  available: boolean | undefined;
+  suggestion: string | undefined;
+};
+
+export type VerifyEmailRequest = {
+  token: string | undefined;
+  email: string | undefined;
+  code: string | undefined;
+};
+
+export type VerifyEmailResponse = {
+  teamSlug: string | undefined;
+  handoffCode: string | undefined;
+  // awaiting_approval is true when the team waits for an operator's approval; handoff_code is empty then.
+  awaitingApproval: boolean | undefined;
+  // root_token is a root token, valid for 30 days: the person is signed in on the root site after
+  // confirming the email; set also while the team awaits approval.
+  rootToken: string | undefined;
+};
+
+export type ResendVerificationRequest = {
+  email: string | undefined;
+};
+
+export type ResendVerificationResponse = {
+};
+
+export type SignInRequest = {
+  // login is an email or a handle.
+  login: string | undefined;
+  password: string | undefined;
+  target: SignInTarget | undefined;
+};
+
+export type SignInResponse = {
+  token: string | undefined;
+  teams: TeamRef[] | undefined;
+  // account_deleted_until is set, with no token and no teams, when the password is right but the account is
+  // deleted and can still be restored until this time (RequestAccountRestore).
+  accountDeletedUntil: wellKnownTimestamp | undefined;
+  // second_step is set, with no token, on a console sign-in: the operator must pass a code from an
+  // authenticator app (CODE) or set one up first (SETUP: a code was mailed). ticket names this sign-in
+  // in OperatorVerify / OperatorSetupMail / OperatorSetupConfirm and lives 10 minutes.
+  secondStep: OperatorSecondStep | undefined;
+  ticket: string | undefined;
+  // setup_letter_sent is false on SETUP when this hour's mail limit is spent (no new code was mailed).
+  setupLetterSent: boolean | undefined;
+};
+
+// Encoded using RFC 3339, where generated output will always be Z-normalized
+// and uses 0, 3, 6 or 9 fractional digits.
+// Offsets other than "Z" are also accepted.
+type wellKnownTimestamp = string;
+
+export type OperatorSetupMailRequest = {
+  ticket: string | undefined;
+  // code is the six-digit code from the setup letter.
+  code: string | undefined;
+};
+
+export type OperatorSetupMailResponse = {
+  // secret is the app key in base32, to type by hand.
+  secret: string | undefined;
+  // otpauth_url is the otpauth://totp/... link the QR code carries.
+  otpauthUrl: string | undefined;
+};
+
+export type OperatorSetupConfirmRequest = {
+  ticket: string | undefined;
+  // code is a six-digit code from the new app.
+  code: string | undefined;
+};
+
+export type OperatorSetupConfirmResponse = {
+  token: string | undefined;
+  // recovery_codes are shown once; each signs in once instead of an app code.
+  recoveryCodes: string[] | undefined;
+};
+
+export type OperatorVerifyRequest = {
+  ticket: string | undefined;
+  // code is a six-digit app code or a recovery code (xxxx-xxxx).
+  code: string | undefined;
+};
+
+export type OperatorVerifyResponse = {
+  token: string | undefined;
+  // recovery_codes_left is set when a recovery code was used: how many are left.
+  recoveryCodesLeft: number | undefined;
+};
+
+export type IssueHandoffRequest = {
+  teamSlug: string | undefined;
+};
+
+export type IssueHandoffResponse = {
+  url: string | undefined;
+  code: string | undefined;
+};
+
+export type ExchangeHandoffRequest = {
+  code: string | undefined;
+};
+
+export type ExchangeHandoffResponse = {
+  token: string | undefined;
+};
+
+export type SignOutRequest = {
+  // device is true for the profile's log out: with a team token the whole chain of the token ends (this
+  // device leaves every team). false keeps the old behaviour.
+  device: boolean | undefined;
+};
+
+export type SignOutResponse = {
+};
+
+export type RequestPasswordResetRequest = {
+  email: string | undefined;
+};
+
+export type RequestPasswordResetResponse = {
+};
+
+export type ResetPasswordRequest = {
+  token: string | undefined;
+  email: string | undefined;
+  code: string | undefined;
+  newPassword: string | undefined;
+};
+
+export type ResetPasswordResponse = {
+};
+
+export type GetInviteRequest = {
+  token: string | undefined;
+};
+
+export type GetInviteResponse = {
+  teamName: string | undefined;
+  email: string | undefined;
+  accountExists: boolean | undefined;
+  // name is the name the inviter typed (it prefills the sheet and seeds first/last name of a new account);
+  // empty when none.
+  name: string | undefined;
+};
+
+export type AcceptInviteRequest = {
+  token: string | undefined;
+  password: string | undefined;
+  // handle is the person's name inside the team when the invited email has no account yet.
+  handle: string | undefined;
+  // terms_accepted must be true for a new account; the server refuses otherwise.
+  termsAccepted: boolean | undefined;
+  // name is the person's optional full name, typed in one box; for a new account the server splits it at the
+  // first space into first/last name (the rest goes to last; each at most 60 characters); at most 80
+  // characters after trimming; a bad value refuses the request with bad_name.
+  name: string | undefined;
+};
+
+export type AcceptInviteResponse = {
+  teamSlug: string | undefined;
+  handoffCode: string | undefined;
+};
+
+export type ListMyTeamsRequest = {
+};
+
+export type ListMyTeamsResponse = {
+  // teams are the account's teams, review and suspended included; deleted and pending are absent.
+  teams: TeamRef[] | undefined;
+  // email is the account's email.
+  email: string | undefined;
+  // can_create_team is false while the account already owns the most teams it may own.
+  canCreateTeam: boolean | undefined;
+  // terms_needed is true when CreateTeam must carry terms_accepted (the current terms are not accepted yet).
+  termsNeeded: boolean | undefined;
+  // name is the account's display name: trim(first_name + ' ' + last_name); empty when both are empty.
+  name: string | undefined;
+};
+
+export type CreateTeamRequest = {
+  teamName: string | undefined;
+  teamSlug: string | undefined;
+  // terms_accepted is required while ListMyTeamsResponse.terms_needed is true.
+  termsAccepted: boolean | undefined;
+  // logo is an optional team logo, PNG or JPEG, at most 1 MB (JSON: base64); a bad image refuses
+  // the whole request with bad_logo.
+  logo: string | undefined;
+  // brand is optional brand data of the new team; empty = nothing is stored; a bad value refuses the
+  // whole request with the same keys as SetTeamBrand.
+  brand: admin_TeamBrand | undefined;
+};
+
+export type CreateTeamResponse = {
+  // team is the new team; awaiting_approval is true while it waits for an operator's approval.
+  team: TeamRef | undefined;
+};
+
+export type GetSignInOptionsRequest = {
+};
+
+export type GetSignInOptionsResponse = {
+  // google is true when the sign in with Google button is shown.
+  google: boolean | undefined;
+  // apple is true when the sign in with Apple button is shown.
+  apple: boolean | undefined;
+};
+
+export type ExchangeSignInCodeRequest = {
+  // code is the one-time code from the #code= fragment of /auth/oauth (60 seconds, single use).
+  code: string | undefined;
+};
+
+export type ExchangeSignInCodeResponse = {
+  // token is a root token, valid for 30 days from sign-in.
+  token: string | undefined;
+  teams: TeamRef[] | undefined;
+  // enter_team_slug is set when an invite was accepted with a provider: IssueHandoff to that team.
+  enterTeamSlug: string | undefined;
+};
+
+export type SetTeamLogoRequest = {
+  // logo is a PNG or JPEG, at most 1 MB (JSON: base64); empty removes the logo.
+  logo: string | undefined;
+};
+
+export type SetTeamLogoResponse = {
+  // logo_url is the absolute URL of the new logo; empty after a removal.
+  logoUrl: string | undefined;
+};
+
+// MyProfile is the calling person's own account.
+export type MyProfile = {
+  firstName: string | undefined;
+  lastName: string | undefined;
+  // public_username is the effective @username (the handle when none was chosen); never empty.
+  publicUsername: string | undefined;
+  email: string | undefined;
+  // avatar_url is the absolute URL of the avatar; empty when there is none.
+  avatarUrl: string | undefined;
+  // password_set is false for an account that signs in only with a provider.
+  passwordSet: boolean | undefined;
+  // password_changed_at is unset when the change time is unknown.
+  passwordChangedAt: wellKnownTimestamp | undefined;
+  // google_email is the connected Google account's email; empty = not connected.
+  googleEmail: string | undefined;
+  // sole_owner_teams are the teams where the person is the only active owner and others are members;
+  // DeleteMyAccount is refused while this is not empty.
+  soleOwnerTeams: TeamRef[] | undefined;
+  // closing_teams are the teams where the person is the only active member: they close with the account
+  // and come back with it while its 30 days run.
+  closingTeams: TeamRef[] | undefined;
+};
+
+// MySession is one signed-in device: a root session plus the team sessions opened from it.
+export type MySession = {
+  // key identifies the device for RevokeMySession; opaque, never shown.
+  key: string | undefined;
+  // browser is chrome, safari, firefox, edge, opera or browser.
+  browser: string | undefined;
+  // os is macos, windows, ios, android, linux or empty.
+  os: string | undefined;
+  ip: string | undefined;
+  lastSeenAt: wellKnownTimestamp | undefined;
+  // this_device is true for the calling token's device (listed first).
+  thisDevice: boolean | undefined;
+};
+
+export type GetMyProfileRequest = {
+};
+
+export type GetMyProfileResponse = {
+  profile: MyProfile | undefined;
+};
+
+export type UpdateMyProfileRequest = {
+  // first_name and last_name are at most 60 characters each after trimming (name_too_long).
+  firstName: string | undefined;
+  lastName: string | undefined;
+  // public_username matches ^[a-z0-9][a-z0-9._-]{1,29}$ after lowercasing and stripping a leading @
+  // (bad_username); taken by another person = username_taken; the own handle clears the choice.
+  publicUsername: string | undefined;
+};
+
+export type UpdateMyProfileResponse = {
+  profile: MyProfile | undefined;
+};
+
+export type SetMyAvatarRequest = {
+  // avatar is a PNG or JPEG, at most 1 MB (JSON: base64); empty removes the avatar.
+  avatar: string | undefined;
+};
+
+export type SetMyAvatarResponse = {
+  // avatar_url is the absolute URL of the new avatar; empty after a removal.
+  avatarUrl: string | undefined;
+};
+
+export type ChangeMyPasswordRequest = {
+  // current_password must be empty when the account has no password yet (password_set false).
+  currentPassword: string | undefined;
+  // new_password is at least 8 characters (weak_password).
+  newPassword: string | undefined;
+  // sign_out_others true also signs out every other device.
+  signOutOthers: boolean | undefined;
+};
+
+export type ChangeMyPasswordResponse = {
+  passwordChangedAt: wellKnownTimestamp | undefined;
+  // signed_out is the number of devices signed out.
+  signedOut: number | undefined;
+};
+
+export type ListMySessionsRequest = {
+};
+
+export type ListMySessionsResponse = {
+  sessions: MySession[] | undefined;
+};
+
+export type RevokeMySessionRequest = {
+  // key is MySession.key.
+  key: string | undefined;
+};
+
+export type RevokeMySessionResponse = {
+};
+
+export type RevokeMyOtherSessionsRequest = {
+};
+
+export type RevokeMyOtherSessionsResponse = {
+  // signed_out is the number of devices signed out.
+  signedOut: number | undefined;
+};
+
+export type StartGoogleLinkRequest = {
+};
+
+export type StartGoogleLinkResponse = {
+  // ticket is single use and lives 2 minutes; post it to /api/auth/oauth/google/start with target=link.
+  ticket: string | undefined;
+};
+
+export type UnlinkMyGoogleRequest = {
+};
+
+export type UnlinkMyGoogleResponse = {
+};
+
+export type DeleteMyAccountRequest = {
+  // confirm_username must equal the effective @username (bad_confirm).
+  confirmUsername: string | undefined;
+};
+
+export type DeleteMyAccountResponse = {
+  // purge_at is when the account is erased; until then RestoreAccount brings it back.
+  purgeAt: wellKnownTimestamp | undefined;
+};
+
+export type FinishTeamEntryRequest = {
+};
+
+export type FinishTeamEntryResponse = {
+};
+
+export type RequestAccountRestoreRequest = {
+  // login is an email, a handle or an @username.
+  login: string | undefined;
+};
+
+export type RequestAccountRestoreResponse = {
+};
+
+export type RestoreAccountRequest = {
+  // token is the restore letter's link token; without it, login + code from the same letter.
+  token: string | undefined;
+  // login is an email, a handle or an @username.
+  login: string | undefined;
+  code: string | undefined;
+};
+
+export type RestoreAccountResponse = {
+  // root_token is a root token, valid for 30 days.
+  rootToken: string | undefined;
+  // teams are the account's teams after the restore, the teams that closed with it included.
+  teams: TeamRef[] | undefined;
+};
+
+// AuthService. Plain HTTP routes of the same /api/auth mount that are not RPCs (no gateway, no session):
+// POST /api/auth/oauth/{google|apple}/start  (HTML form: target signin|invite; for an invite
+// invite_token and terms_accepted) starts a provider sign-in;
+// GET  /api/auth/oauth/google/callback and POST /api/auth/oauth/apple/callback end it with a 303 to
+// https://<base>/auth/oauth#code=<one-time code for ExchangeSignInCode> or #error=<fixed key>
+// (cancelled, expired, unverified, invite_mismatch, disabled, try_again, account_deleted — the
+// account is deleted and can still be restored: RequestAccountRestore);
+// GET  /api/auth/team-logo/{slug} serves a team's logo as PNG (public; 404 when there is none);
+// GET|HEAD /api/auth/avatar/{sha256} serves an account avatar as PNG (public, immutable; 404 when gone).
+// Google connect: StartGoogleLink, then the HTML form POST /api/auth/oauth/google/start with
+// target=link&ticket=<ticket>; the callback redirects to https://<slug>.<base>/profile?google=linked|taken|unverified.
+// Restore letters link to https://<base>/restore#token=<token> (RestoreAccount).
+// "root session" below = a Bearer token from SignIn target root or ExchangeSignInCode.
 export interface AuthService {
   // Authenticate a user. Returns a JWT token if the user is authenticated.
   Login(request: LoginRequest): Promise<LoginResponse>;
@@ -67,6 +572,90 @@ export interface AuthService {
   Delete(request: DeleteRequest): Promise<DeleteResponse>;
   // ChangePassword changes the password for the user. Can be updated by user or admin.
   ChangePassword(request: ChangePasswordRequest): Promise<ChangePasswordResponse>;
+  // SignUp creates a pending user and team, or a teamless join intent when join_link is set.
+  SignUp(request: SignUpRequest): Promise<SignUpResponse>;
+  // JoinLinkInfo returns the team name for the current host's join link.
+  JoinLinkInfo(request: JoinLinkInfoRequest): Promise<JoinLinkInfoResponse>;
+  // JoinTeam explicitly joins or requests access using the current host's join link.
+  JoinTeam(request: JoinTeamRequest): Promise<JoinTeamResponse>;
+  // ConfirmJoinCode confirms a join sign-up's email and runs its join decision.
+  ConfirmJoinCode(request: ConfirmJoinCodeRequest): Promise<ConfirmJoinCodeResponse>;
+  // CheckTeamSlug tells whether a team address is free and suggests one.
+  CheckTeamSlug(request: CheckTeamSlugRequest): Promise<CheckTeamSlugResponse>;
+  // VerifyEmail confirms an email by link token or by email + six-digit code.
+  VerifyEmail(request: VerifyEmailRequest): Promise<VerifyEmailResponse>;
+  // ResendVerification sends a new verify letter.
+  ResendVerification(request: ResendVerificationRequest): Promise<ResendVerificationResponse>;
+  // SignIn authenticates by email or handle and returns a token for the target.
+  SignIn(request: SignInRequest): Promise<SignInResponse>;
+  // IssueHandoff turns a root token into a single-use code for a team origin.
+  IssueHandoff(request: IssueHandoffRequest): Promise<IssueHandoffResponse>;
+  // ExchangeHandoff swaps a hand-off code for a team token; the slug travels in Grpc-Metadata-X-Team.
+  ExchangeHandoff(request: ExchangeHandoffRequest): Promise<ExchangeHandoffResponse>;
+  // SignOut revokes the session of the calling token. A root token ends the root session and every
+  // team session opened from it; a team token ends only itself, unless device is true: then it ends the
+  // token's whole chain (the root session plus every team session opened from it).
+  SignOut(request: SignOutRequest): Promise<SignOutResponse>;
+  // RequestPasswordReset sends a reset letter (generic response).
+  RequestPasswordReset(request: RequestPasswordResetRequest): Promise<RequestPasswordResetResponse>;
+  // ResetPassword sets a new password by link token or by email + code.
+  ResetPassword(request: ResetPasswordRequest): Promise<ResetPasswordResponse>;
+  // GetInvite describes an invite by its link token.
+  GetInvite(request: GetInviteRequest): Promise<GetInviteResponse>;
+  // AcceptInvite joins the invited team; a new user sets a password.
+  AcceptInvite(request: AcceptInviteRequest): Promise<AcceptInviteResponse>;
+  // ListMyTeams lists the teams of the root session's account (root session).
+  ListMyTeams(request: ListMyTeamsRequest): Promise<ListMyTeamsResponse>;
+  // CreateTeam creates one more team owned by the root session's account (root session).
+  CreateTeam(request: CreateTeamRequest): Promise<CreateTeamResponse>;
+  // GetSignInOptions tells which provider sign-in buttons to show (public).
+  GetSignInOptions(request: GetSignInOptionsRequest): Promise<GetSignInOptionsResponse>;
+  // ExchangeSignInCode swaps the one-time code of a provider sign-in for a root token (public).
+  ExchangeSignInCode(request: ExchangeSignInCodeRequest): Promise<ExchangeSignInCodeResponse>;
+  // SetTeamLogo sets or removes the logo of the calling team (team session, owner only).
+  SetTeamLogo(request: SetTeamLogoRequest): Promise<SetTeamLogoResponse>;
+  // RequestAccountRestore emails a restore letter (code + link, 1 hour) when login names an account deleted
+  // less than 30 days ago (public; always {}, whatever the login is; on the per-email letter cap).
+  RequestAccountRestore(request: RequestAccountRestoreRequest): Promise<RequestAccountRestoreResponse>;
+  // RestoreAccount brings a deleted account back while its 30 days run, by the restore letter's link token
+  // or by (login, code), and signs the person in on the root site (public). Errors: invalid or expired code.
+  RestoreAccount(request: RestoreAccountRequest): Promise<RestoreAccountResponse>;
+  // GetMyProfile returns the calling person's own account profile.
+  GetMyProfile(request: GetMyProfileRequest): Promise<GetMyProfileResponse>;
+  // UpdateMyProfile sets first/last name and @username. Errors: bad_username, username_taken, name_too_long.
+  UpdateMyProfile(request: UpdateMyProfileRequest): Promise<UpdateMyProfileResponse>;
+  // SetMyAvatar sets or removes the calling person's avatar. Errors: bad_avatar.
+  SetMyAvatar(request: SetMyAvatarRequest): Promise<SetMyAvatarResponse>;
+  // ChangeMyPassword changes (or, for a Google-only account, sets) the password.
+  // Errors: wrong_password, weak_password, too_many_attempts.
+  ChangeMyPassword(request: ChangeMyPasswordRequest): Promise<ChangeMyPasswordResponse>;
+  // ListMySessions lists the calling person's live devices (a root session plus its team sessions).
+  ListMySessions(request: ListMySessionsRequest): Promise<ListMySessionsResponse>;
+  // RevokeMySession signs one device out. Errors: this_device, not_found.
+  RevokeMySession(request: RevokeMySessionRequest): Promise<RevokeMySessionResponse>;
+  // RevokeMyOtherSessions signs out every device except the calling one.
+  RevokeMyOtherSessions(request: RevokeMyOtherSessionsRequest): Promise<RevokeMyOtherSessionsResponse>;
+  // StartGoogleLink returns a single-use ticket for the Google connect form. Errors: already_linked.
+  StartGoogleLink(request: StartGoogleLinkRequest): Promise<StartGoogleLinkResponse>;
+  // UnlinkMyGoogle disconnects Google from the account. Errors: only_sign_in.
+  UnlinkMyGoogle(request: UnlinkMyGoogleRequest): Promise<UnlinkMyGoogleResponse>;
+  // DeleteMyAccount deletes the calling person's account: sign-in closes at once, the teams where the person
+  // is the only member close with it, and RestoreAccount brings everything back for 30 days.
+  // Errors: bad_confirm, sole_owner, try_again (a closing team is still provisioning), operator.
+  DeleteMyAccount(request: DeleteMyAccountRequest): Promise<DeleteMyAccountResponse>;
+  // FinishTeamEntry ends the first-entry screen of the calling team (team token only).
+  FinishTeamEntry(request: FinishTeamEntryRequest): Promise<FinishTeamEntryResponse>;
+  // OperatorSetupMail is the first of three steps of a console sign-in by an operator with no authenticator app
+  // yet (SignInResponse.second_step = SETUP): the code mailed to the operator's address. The answer is the new
+  // app's key and its otpauth:// link (the page draws the QR). Errors: invalid or expired code (also a used,
+  // expired or burned ticket), too many attempts.
+  OperatorSetupMail(request: OperatorSetupMailRequest): Promise<OperatorSetupMailResponse>;
+  // OperatorSetupConfirm confirms the new app with one of its codes and returns the console token and ten
+  // recovery codes, shown only this once.
+  OperatorSetupConfirm(request: OperatorSetupConfirmRequest): Promise<OperatorSetupConfirmResponse>;
+  // OperatorVerify is the second step of a console sign-in (second_step = CODE): a six-digit app code, or a
+  // recovery code (each works once). Errors: invalid or expired code, too many attempts (locked for a while).
+  OperatorVerify(request: OperatorVerifyRequest): Promise<OperatorVerifyResponse>;
 }
 
 type RequestType = {
@@ -154,6 +743,618 @@ export function createAuthServiceClient(
         service: "AuthService",
         method: "ChangePassword",
       }) as Promise<ChangePasswordResponse>;
+    },
+    SignUp(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/sign-up`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "SignUp",
+      }) as Promise<SignUpResponse>;
+    },
+    JoinLinkInfo(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/join-link-info`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "JoinLinkInfo",
+      }) as Promise<JoinLinkInfoResponse>;
+    },
+    JoinTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/join-team`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "JoinTeam",
+      }) as Promise<JoinTeamResponse>;
+    },
+    ConfirmJoinCode(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/confirm-join-code`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "ConfirmJoinCode",
+      }) as Promise<ConfirmJoinCodeResponse>;
+    },
+    CheckTeamSlug(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/check-team-slug`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "CheckTeamSlug",
+      }) as Promise<CheckTeamSlugResponse>;
+    },
+    VerifyEmail(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/verify-email`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "VerifyEmail",
+      }) as Promise<VerifyEmailResponse>;
+    },
+    ResendVerification(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/resend-verification`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "ResendVerification",
+      }) as Promise<ResendVerificationResponse>;
+    },
+    SignIn(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/sign-in`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "SignIn",
+      }) as Promise<SignInResponse>;
+    },
+    IssueHandoff(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/issue-handoff`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "IssueHandoff",
+      }) as Promise<IssueHandoffResponse>;
+    },
+    ExchangeHandoff(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/exchange-handoff`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "ExchangeHandoff",
+      }) as Promise<ExchangeHandoffResponse>;
+    },
+    SignOut(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/sign-out`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "SignOut",
+      }) as Promise<SignOutResponse>;
+    },
+    RequestPasswordReset(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/request-password-reset`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "RequestPasswordReset",
+      }) as Promise<RequestPasswordResetResponse>;
+    },
+    ResetPassword(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/reset-password`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "ResetPassword",
+      }) as Promise<ResetPasswordResponse>;
+    },
+    GetInvite(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/get-invite`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "GetInvite",
+      }) as Promise<GetInviteResponse>;
+    },
+    AcceptInvite(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/accept-invite`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "AcceptInvite",
+      }) as Promise<AcceptInviteResponse>;
+    },
+    ListMyTeams(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/list-my-teams`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "ListMyTeams",
+      }) as Promise<ListMyTeamsResponse>;
+    },
+    CreateTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/create-team`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "CreateTeam",
+      }) as Promise<CreateTeamResponse>;
+    },
+    GetSignInOptions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/get-sign-in-options`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "GetSignInOptions",
+      }) as Promise<GetSignInOptionsResponse>;
+    },
+    ExchangeSignInCode(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/exchange-sign-in-code`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "ExchangeSignInCode",
+      }) as Promise<ExchangeSignInCodeResponse>;
+    },
+    SetTeamLogo(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/set-team-logo`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "SetTeamLogo",
+      }) as Promise<SetTeamLogoResponse>;
+    },
+    RequestAccountRestore(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/request-account-restore`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "RequestAccountRestore",
+      }) as Promise<RequestAccountRestoreResponse>;
+    },
+    RestoreAccount(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/restore-account`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "RestoreAccount",
+      }) as Promise<RestoreAccountResponse>;
+    },
+    GetMyProfile(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/get-my-profile`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "GetMyProfile",
+      }) as Promise<GetMyProfileResponse>;
+    },
+    UpdateMyProfile(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/update-my-profile`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "UpdateMyProfile",
+      }) as Promise<UpdateMyProfileResponse>;
+    },
+    SetMyAvatar(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/set-my-avatar`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "SetMyAvatar",
+      }) as Promise<SetMyAvatarResponse>;
+    },
+    ChangeMyPassword(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/change-my-password`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "ChangeMyPassword",
+      }) as Promise<ChangeMyPasswordResponse>;
+    },
+    ListMySessions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/list-my-sessions`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "ListMySessions",
+      }) as Promise<ListMySessionsResponse>;
+    },
+    RevokeMySession(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/revoke-my-session`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "RevokeMySession",
+      }) as Promise<RevokeMySessionResponse>;
+    },
+    RevokeMyOtherSessions(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/revoke-my-other-sessions`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "RevokeMyOtherSessions",
+      }) as Promise<RevokeMyOtherSessionsResponse>;
+    },
+    StartGoogleLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/start-google-link`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "StartGoogleLink",
+      }) as Promise<StartGoogleLinkResponse>;
+    },
+    UnlinkMyGoogle(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/unlink-my-google`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "UnlinkMyGoogle",
+      }) as Promise<UnlinkMyGoogleResponse>;
+    },
+    DeleteMyAccount(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/delete-my-account`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "DeleteMyAccount",
+      }) as Promise<DeleteMyAccountResponse>;
+    },
+    FinishTeamEntry(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/finish-team-entry`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "FinishTeamEntry",
+      }) as Promise<FinishTeamEntryResponse>;
+    },
+    OperatorSetupMail(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/operator/setup-mail`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "OperatorSetupMail",
+      }) as Promise<OperatorSetupMailResponse>;
+    },
+    OperatorSetupConfirm(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/operator/setup-confirm`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "OperatorSetupConfirm",
+      }) as Promise<OperatorSetupConfirmResponse>;
+    },
+    OperatorVerify(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/operator/verify`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "OperatorVerify",
+      }) as Promise<OperatorVerifyResponse>;
     },
   };
 }

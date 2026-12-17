@@ -8,13 +8,13 @@ import { proxyMedia } from './api/media-proxy.js';
 // @ts-ignore - plain JS helper shared with the Vercel serverless function (api/translate.js)
 import { translateFields } from './api/_openrouter.js';
 
-const PRODUCTION_BACKEND_HOST = 'backend.grbpwr.com';
+const PRODUCTION_BACKEND_HOSTS = new Set(['api.lekalo.studio', 'backend.grbpwr.com']);
 
 function isProductionBackend(value?: string) {
   if (!value) return false;
 
   try {
-    return new URL(value).hostname.replace(/\.$/, '') === PRODUCTION_BACKEND_HOST;
+    return PRODUCTION_BACKEND_HOSTS.has(new URL(value).hostname.replace(/\.$/, ''));
   } catch {
     return false;
   }
@@ -89,6 +89,32 @@ function mediaProxyPlugin(allowedHosts?: string) {
   };
 }
 
+// Tab title and link-preview text are build-time values: the legacy admin keeps today's wording, a
+// lekalo build sets VITE_APP_TITLE / VITE_APP_DESCRIPTION to its own neutral text.
+const DEFAULT_APP_TITLE = 'GRBPWR';
+const DEFAULT_APP_DESCRIPTION = 'grbpwr admin panel';
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function appMetaPlugin(title?: string, description?: string): PluginOption {
+  const t = escapeHtml(title?.trim() || DEFAULT_APP_TITLE);
+  const d = escapeHtml(description?.trim() || DEFAULT_APP_DESCRIPTION);
+  return {
+    name: 'app-meta',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: (html: string) =>
+        html.replaceAll('%APP_TITLE%', t).replaceAll('%APP_DESCRIPTION%', d),
+    },
+  };
+}
+
 /** Release = git sha. Vercel exposes it as VERCEL_GIT_COMMIT_SHA; a local build asks git. */
 function gitRelease(env: Record<string, string>) {
   const fromEnv = (env.SENTRY_RELEASE || env.VERCEL_GIT_COMMIT_SHA || '').trim();
@@ -140,12 +166,13 @@ export default defineConfig(({ command, mode }) => {
     [env.VITE_SERVER_URL, apiProxyTarget].some(isProductionBackend)
   ) {
     throw new Error(
-      'Local dev refused: backend.grbpwr.com is production; set ALLOW_PROD_BACKEND=1 to override.',
+      'Local dev refused: production backend detected; set ALLOW_PROD_BACKEND=1 to override.',
     );
   }
 
   return {
     plugins: [
+      appMetaPlugin(env.VITE_APP_TITLE, env.VITE_APP_DESCRIPTION),
       mediaProxyPlugin(env.MEDIA_PROXY_ALLOWED_HOSTS),
       translateApiPlugin(env.OPENROUTER_API_KEY, env.OPENROUTER_MODEL),
       react({
@@ -193,6 +220,13 @@ export default defineConfig(({ command, mode }) => {
       // Vite's default worker format is iife, which breaks the moment a worker chunk
       // contains a dynamic import (the nesting worker's dependency graph does).
       format: 'es' as const,
+    },
+    optimizeDeps: {
+      // Three's WebGPU capability module uses top-level await. The cloth runtime is lazy and only
+      // runs in current WebGPU-capable browsers, but Vite still discovers that dependency during
+      // the initial dev scan. Its legacy default esbuild target otherwise crashes the whole card
+      // before auth or the lazy Phase-E door can render.
+      esbuildOptions: { target: 'esnext' },
     },
     build: {
       outDir: 'dist',

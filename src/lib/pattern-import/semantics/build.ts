@@ -22,6 +22,13 @@ import { growthComparison } from './growth-comparison';
 import { assignDrawnNotches, legendPathRanks } from './notch-owners';
 import { tileFeatureExclusions } from './tile-feature-exclusions';
 import { compatiblePrintedRegions } from '../printed-regions';
+import {
+  equalAxisPoint,
+  hasSingleCutEdge,
+  isReadProductFoldAxis,
+  matchesSavedFoldRank,
+} from '../adapters/dxf/product-fold-axis';
+import { nativeCutLoopPathIds, resolveNativeCutLoops } from '../adapters/dxf/native-cut-holes';
 import { liningCut } from '../pieces/material-cut';
 import { isMirrorSymmetric } from '../ai/geom';
 import { chainView, partAt, sheetView } from '../assemble/composite';
@@ -93,7 +100,7 @@ import { wallModel } from '../pieces/walls';
 import { fullyVisibleSourcePath } from '../pieces/source-visibility';
 import { hausdorffMm } from '../pieces/fill';
 import { silentRead, type SilentRead } from '../pieces/gfit/silent-inputs';
-import { silentOff } from '../pieces/gfit/silent';
+import { sameDxfRankOutline, silentOff } from '../pieces/gfit/silent';
 import { type Excursion, stripSpikes } from '../spikes';
 import { featuresOf, innerSeamLines, measuredAllowance } from './allowance';
 import { readNotchMarks, type MarkRead } from '../pieces/notch-marks';
@@ -167,6 +174,7 @@ import {
   compose,
   dist,
   reflection,
+  signedArea,
 } from './geom';
 import { identityCheck, isTitleLabel, readName } from './names';
 import {
@@ -178,15 +186,40 @@ import {
 } from './offset';
 import { repairMinorityKinks, kinkRepairOff, ownLineOn, type KinkDone } from './kink-repair';
 import { PAIR_WORDS, mirrorSizeAcrossGrain, planPair } from './pairs';
+import type {
+  DxfPipelineMutationEventV1,
+  DxfSemanticsProvenanceTraceV1,
+} from '../dxf-pipeline-provenance-v1';
+
+export function resolvePatternImportSemanticsAllowanceMm(
+  decision: Pick<AllowanceDecision, 'meaning' | 'allowanceMm' | 'origin'>,
+): Readonly<{ allowanceMm: number; defaulted: boolean }> {
+  const preservesExplicitCutZero =
+    decision.allowanceMm === 0 && decision.meaning === 'cut' && decision.origin === 'operator';
+  const defaulted = !(decision.allowanceMm > 0) && !preservesExplicitCutZero;
+  return {
+    allowanceMm: defaulted ? PATIMPORT.defaultAllowanceMm : decision.allowanceMm,
+    defaulted,
+  };
+}
 
 type DxfExtra = {
   dxf?: {
+    block?: string;
+    group?: number;
     identity?: string;
+    savedDisplayName?: string;
     outerIsSeam?: boolean;
+    zeroAllowanceSeam?: true;
+    authoredAllowanceCorner?: PieceSizeSpec['authoredAllowanceCorner'];
+    authoredOutlineCorner?: PieceSizeSpec['authoredOutlineCorner'];
+    textMarks?: PieceSizeSpec['textMarks'];
+    pointMarks?: PieceSizeSpec['pointMarks'];
     sizeSource?: 'label' | 'block-name' | 'none';
     identitySource?: 'label' | 'block-name';
     generatedFusing?: boolean;
     features?: Feature[];
+    nativeCutHoles?: true;
     instances?: number;
     /** The block's own QUANTITY label (AAMA/CLO), if it carries one. */
     quantity?: number | null;
@@ -194,6 +227,16 @@ type DxfExtra = {
     rulGraded?: boolean;
   };
 };
+
+function isLabelledDxfBlock(
+  dxf: DxfExtra['dxf'],
+): dxf is NonNullable<DxfExtra['dxf']> & { block: string; group: number } {
+  return (
+    !!dxf?.block &&
+    dxf.group != null &&
+    (dxf.sizeSource === 'label' || dxf.sizeSource === 'block-name')
+  );
+}
 type Blocked = SemanticsOutput['blocked'][number];
 
 /** How a written size relates to its source candidate, for the walls the gate compares (G3/G4). */
@@ -256,6 +299,13 @@ export type SemanticsDetail = {
    * walls (same frame as `wallsOf`). undefined = none.
    */
   notchChordsOf: (identity: string, rank: number) => NotchChord[] | undefined;
+  /** Internal opt-in trace for the exact DXF lineage side stage; never added to SemanticsOutput. */
+  dxfProvenanceOf: (identity: string, rank: number) => DxfSemanticsProvenanceTraceV1 | undefined;
+  /** Separate native drawn sewing trace; never substitutes for the legacy outer trace. */
+  dxfSewingProvenanceOf: (
+    identity: string,
+    rank: number,
+  ) => DxfSemanticsProvenanceTraceV1 | undefined;
   /** Per piece: the offset reports and measured numbers the probe and the wizard show. */
   notes: Record<PieceKey, string[]>;
 };
@@ -851,6 +901,15 @@ function buildForMaterial(
   const refusedSeed = new Map<string, SeedId>();
   /** GRADE P1: per `${seed}:${rank}`, the notch bumps crossed by their chord (source frame). */
   const notchChords = new Map<string, NotchChord[]>();
+  /** Known outline mutations, keyed before written identities can mirror or rename a candidate. */
+  const dxfMutations = new Map<string, Set<DxfPipelineMutationEventV1>>();
+  const markDxfMutation = (c: PieceCandidate & DxfExtra, mutation: DxfPipelineMutationEventV1) => {
+    if (!c.dxf) return;
+    const key = `${c.seed}:${c.rank}`;
+    const events = dxfMutations.get(key) ?? new Set<DxfPipelineMutationEventV1>();
+    events.add(mutation);
+    dxfMutations.set(key, events);
+  };
   const notes: Record<PieceKey, string[]> = {};
   const notchRanks = traced ? new Map<number, number>() : legendPathRanks(sheet, set, run);
   const tilePaths = tileFeatureExclusions(sheet);
@@ -1044,6 +1103,7 @@ function buildForMaterial(
     const name = readName({
       override: ov,
       dxfIdentity: sorted[0].dxf?.identity ?? null,
+      dxfDisplayName: sorted[0].dxf?.savedDisplayName,
       texts,
       isSizeToken,
       isTitle: titleTest(top, textById),
@@ -1096,6 +1156,16 @@ function buildForMaterial(
       name.notes.push(oneFromClosed.note);
     } else if (!fam.printedSizeRange && !ungraded && mapped.length >= 2) {
       ungraded = sameOutline(mapped);
+      // A complete set of independently size-labelled DXF blocks is graded even when the
+      // drafter used the same coordinates at every rank. Keep each drawn contour and its lineage.
+      const explicitDxfRanks =
+        ungraded &&
+        sorted.length === run.sizes.length &&
+        sorted.every(
+          (candidate, rank) =>
+            candidate.rank === run.sizes[rank].rank && isLabelledDxfBlock(candidate.dxf),
+        ) &&
+        new Set(sorted.map(({ dxf }) => dxf!.group)).size === sorted.length;
       // MOOD Ф5: under a size key, one outline in every size is ONE evidence — the drawing (drawn
       // once / by every pen in one place) and the label (no size named) make it one piece for all
       // sizes; one of them alone asks; a size's own line beside it makes it graded (semantics/
@@ -1107,7 +1177,8 @@ function buildForMaterial(
       // equal areas and boxes, but contours apart: not one outline
       if (one && !alike(mapped))
         one = { kind: 'graded', why: 'the sizes close on outlines of one area and box, apart' };
-      if (ungraded && ov.ungraded === false) ungraded = false;
+      if (ungraded && (ov.ungraded === false || (ov.ungraded == null && explicitDxfRanks)))
+        ungraded = false;
       else if (ungraded && ov.ungraded === true)
         name.notes.push('one piece for all sizes: the operator');
       else if (one?.kind === 'proven')
@@ -1351,8 +1422,20 @@ function buildForMaterial(
         ],
       };
     }
-    let allowMm = A.allowanceMm > 0 ? A.allowanceMm : PATIMPORT.defaultAllowanceMm;
-    if (!(A.allowanceMm > 0))
+    const explicitZeroAllowance =
+      !ov.allowance && p.cands.every(({ c }) => c.dxf?.zeroAllowanceSeam);
+    if (explicitZeroAllowance)
+      A = {
+        meaning: 'both',
+        allowanceMm: 0,
+        origin: 'measured',
+        evidence: ['The exact saved DXF cut and sewing boundaries coincide.'],
+      };
+    const resolvedAllowance = explicitZeroAllowance
+      ? { allowanceMm: 0, defaulted: false }
+      : resolvePatternImportSemanticsAllowanceMm(A);
+    const allowMm = resolvedAllowance.allowanceMm;
+    if (resolvedAllowance.defaulted)
       pieceNotes.push(`no allowance known: the other line is ${allowMm} mm (default)`);
     // D3: the sheet's word (text), two drawn lines (measured), the operator, or a DXF layer 14
     // outline (a seam line by the format; decision 7 gives its amount). Else the run asks.
@@ -1361,6 +1444,25 @@ function buildForMaterial(
     // ── fold (E1a, D3): a fold word unfolds the piece only when it is bound to a straight edge of
     // THIS outline and the result is a believable whole; otherwise the operator is asked.
     const wantFold = ov.unfoldedFold ?? null;
+    const savedRanks = input.savedNativeHalfFolds?.[seed];
+    if (
+      savedRanks !== undefined &&
+      (!Array.isArray(savedRanks) ||
+        savedRanks.length < 1 ||
+        savedRanks.length > 2 ||
+        savedRanks.length !== p.cands.length ||
+        p.cands.length !== p.all.length ||
+        wantFold !== null ||
+        operatorFold[seed] ||
+        new Set(savedRanks.map((a) => a.rank)).size !== savedRanks.length)
+    ) {
+      block(
+        seed,
+        'fold-unresolved',
+        'Saved half requires one distinct native answer per current size.',
+      );
+      continue;
+    }
     const opFold = wantFold === false ? null : operatorFold[seed] ?? null;
     const foldWords = wantFold === false ? [] : foldWordsOf(p.fam, sheet);
     let refEdge: FoldLine | null = opFold;
@@ -1763,6 +1865,10 @@ function buildForMaterial(
         tr = cleanTracedOutline(outer);
         outer = tr.pts;
       }
+      if (mr?.cleaned.length || nb?.length) markDxfMutation(c, 'clean');
+      if (kk) markDxfMutation(c, 'repair');
+      if (st?.spikes) markDxfMutation(c, 'simplify');
+      if (tr?.report.cleaned) markDxfMutation(c, 'clean');
       const out = { outer, st, tr };
       cleanedByCand.set(c, out);
       return out;
@@ -1897,7 +2003,58 @@ function buildForMaterial(
       let halfEdge: FoldEdge | null = null;
       if (wantFold !== false) {
         foldFeat = (feats.find((f) => f.kind === 'fold') as FoldFeature | undefined) ?? null;
-        if (foldFeat) fold = { a: foldFeat.a, b: foldFeat.b };
+        const savedRank = savedRanks?.find((a) => a.rank === c.rank);
+        if (
+          savedRanks &&
+          (!savedRank ||
+            !foldFeat ||
+            savedRank.seed !== seed ||
+            savedRank.sizeId !== card.sizeId ||
+            savedRank.size !== card.token ||
+            savedRank.block !== c.dxf?.block ||
+            savedRank.identity !== c.dxf?.identity ||
+            !matchesSavedFoldRank(foldFeat, savedRank))
+        ) {
+          blockedHere = {
+            reason: 'fold-unresolved',
+            detail: `${card.token}: saved half axis does not match the native source rank`,
+          };
+          break;
+        }
+        if (
+          !savedRanks &&
+          halfPick &&
+          p.cands.length > 1 &&
+          foldFeat &&
+          isReadProductFoldAxis(foldFeat)
+        ) {
+          blockedHere = {
+            reason: 'fold-unresolved',
+            detail: `${card.token}: a saved graded half requires a directed answer for each rank`,
+          };
+          break;
+        }
+        const nativePick = savedRank ?? halfPick;
+        if (foldFeat && nativePick && isReadProductFoldAxis(foldFeat)) {
+          if (
+            !equalAxisPoint(nativePick.a, foldFeat.a) ||
+            !equalAxisPoint(nativePick.b, foldFeat.b) ||
+            feats.filter((f) => f.kind === 'fold').length !== 1 ||
+            !hasSingleCutEdge(outer, foldFeat.a, foldFeat.b)
+          ) {
+            blockedHere = {
+              reason: 'fold-unresolved',
+              detail: `${card.token}: selected half axis does not exact-match the native cut edge`,
+            };
+            break;
+          }
+          halfEdge = {
+            a: foldFeat.a,
+            b: foldFeat.b,
+            lenMm: Math.hypot(foldFeat.b.x - foldFeat.a.x, foldFeat.b.y - foldFeat.a.y),
+          };
+          halfSizes.push(`${card.token}: selected exact native half axis`);
+        } else if (foldFeat) fold = { a: foldFeat.a, b: foldFeat.b };
         else if (halfPick) {
           // L13: the edge the sheet points at in THIS size (parallel to the answer), else the
           // straight run matching the answered edge — no convex-hull filter (a half whose tips
@@ -1930,6 +2087,7 @@ function buildForMaterial(
           halfEdge = e;
           // its fold edge exactly straight (a drawn wobble ≤ 0.5 mm), as an unfold's fold line is
           outer = snapOntoFold(outer, e, FOLD_TOL_MM);
+          markDxfMutation(c, 'clean');
           if (c === p.cands[p.cands.length - 1].c)
             pieceNotes.push(
               `half on fold: the ${e.lenMm.toFixed(0)} mm straight edge — exported as drawn, its fold line on the mirror layer (the cutter folds the fabric)`,
@@ -2043,6 +2201,7 @@ function buildForMaterial(
           if (c === p.cands[p.cands.length - 1].c)
             pieceNotes.push(`unfolded: ${foldFeat ? 'fold line in the source' : refWhy}`);
           outer = u.pts;
+          markDxfMutation(c, 'unfold');
           foldEdge = u.edge;
           anyFold = true;
           if (u.straightened)
@@ -2089,6 +2248,8 @@ function buildForMaterial(
 
       // ── lines
       const meaning = dxfSeamOuter || A.meaning === 'seam' ? 'seam' : 'cut';
+      const sourceGeometry = c.dxf?.outerIsSeam ? 'seam' : 'cut';
+      if (c.dxf && sourceGeometry !== meaning) markDxfMutation(c, 'offset');
       let cut: PtMm[];
       let seam: PtMm[] | null;
       let offset: OffsetReport | null = null;
@@ -2243,7 +2404,14 @@ function buildForMaterial(
       lastGrain = grain;
 
       // L13: the half's fold line — the cut line's own run along the fold edge
-      const halfLine = halfEdge ? halfFoldLine(halfEdge, cut) : null;
+      const halfLine =
+        halfEdge && foldFeat
+          ? hasSingleCutEdge(cut, foldFeat.a, foldFeat.b)
+            ? ([foldFeat.a, foldFeat.b] as const)
+            : null
+          : halfEdge
+            ? halfFoldLine(halfEdge, cut)
+            : null;
       if (halfEdge && !halfLine) {
         blockedHere = {
           reason: 'fold-unresolved',
@@ -2278,12 +2446,31 @@ function buildForMaterial(
               confidence: foldFeat ? foldFeat.confidence : 0.6,
             } satisfies FoldFeature)
           : null;
+      const cutLoops = c.dxf?.nativeCutHoles
+        ? resolveNativeCutLoops(c.dxf, c.rank, card, cut)
+        : null;
+      if (c.dxf?.nativeCutHoles && !cutLoops) {
+        blockedHere = {
+          reason: 'offset-topology',
+          detail: `${card.token}: the size or native cut boundary changed; its holes cannot be applied to this shape.`,
+        };
+        break;
+      }
       const spec: PieceSizeSpec = {
         // SOURCE rank (SizeRun.sizes[rank]): the write stage looks walls up by candidate rank
         rank: c.rank,
         sizeToken: card.token,
         sizeId: card.sizeId,
         cut,
+        ...(cutLoops ? { cutLoops } : {}),
+        ...(c.dxf?.textMarks?.length ? { textMarks: c.dxf.textMarks } : {}),
+        ...(c.dxf?.authoredAllowanceCorner
+          ? { authoredAllowanceCorner: c.dxf.authoredAllowanceCorner }
+          : {}),
+        ...(c.dxf?.authoredOutlineCorner
+          ? { authoredOutlineCorner: c.dxf.authoredOutlineCorner }
+          : {}),
+        ...(c.dxf?.pointMarks?.length ? { pointMarks: c.dxf.pointMarks } : {}),
         seam,
         grain,
         notches: notchesOut,
@@ -2293,7 +2480,7 @@ function buildForMaterial(
         offset,
         walls: mr?.cleaned.length ? c.walls.filter((w) => !mr.cleaned.includes(w)) : c.walls,
         bbox: bboxOf(cut),
-        areaMm2: areaOf(cut),
+        areaMm2: areaOf(cut) + (cutLoops?.reduce((a, loop) => a + signedArea(loop), 0) ?? 0),
         ...(c.rankFrom === 'continuity' ? { continuity: continuityRecord(c) } : {}),
         ...(sizeKinks.length ? { kinks: sizeKinks } : {}),
         ...(unconfirmedOf(c) ? { unconfirmed: unconfirmedOf(c) } : {}),
@@ -2310,6 +2497,9 @@ function buildForMaterial(
             }
           : {}),
       };
+      if (c.rankFrom === 'repair' || c.rankFrom === 'continuity') markDxfMutation(c, 'repair');
+      if (c.dxf?.rulGraded) markDxfMutation(c, 'rul');
+      if (c.dxf?.generatedFusing) markDxfMutation(c, 'synthetic');
       sizes.push(spec);
       // GRADE P2 (D5): a size repaired from the grade is recorded, never presented as drawn
       if (c.rankFrom === 'repair' && c.repair) {
@@ -2575,7 +2765,7 @@ function buildForMaterial(
           );
           continue;
         }
-        warnings.push(`${name.code}: area does not strictly grow with size`);
+        warnings.push(`${name.code}: area does not grow between its two sizes`);
       }
     }
     // ── pair / quantity
@@ -2952,6 +3142,119 @@ function buildForMaterial(
     const cand = famBySeed.get(w.seed)?.candidates.find((c) => c.rank === w.rank);
     return cand ? { w, cand } : undefined;
   };
+  const dxfProvenanceOf = (
+    identity: string,
+    rank: number,
+  ): DxfSemanticsProvenanceTraceV1 | undefined => {
+    const src = sourceOf(identity, rank);
+    if (!src || !(src.cand as PieceCandidate & DxfExtra).dxf) return undefined;
+    const cand = src.cand as PieceCandidate & DxfExtra;
+    const geometry = cand.dxf!.outerIsSeam ? ('seam' as const) : ('cut' as const);
+    const spec = unique.find((piece) => piece.identity === identity);
+    const matches = spec?.sizes.filter((size) => size.rank === rank) ?? [];
+    const events = new Set(dxfMutations.get(`${cand.seed}:${cand.rank}`) ?? []);
+    if (
+      src.w.t.a !== 1 ||
+      src.w.t.b !== 0 ||
+      src.w.t.c !== 0 ||
+      src.w.t.d !== 1 ||
+      src.w.t.e !== 0 ||
+      src.w.t.f !== 0
+    )
+      events.add('mirror');
+    if (src.w.fold) events.add('unfold');
+    const direction = signedArea(cand.outer) < 0 ? ('reverse' as const) : ('forward' as const);
+    const nativeHolePaths =
+      matches.length === 1 && matches[0].cutLoops?.length
+        ? nativeCutLoopPathIds(cand.dxf!, cand.rank, matches[0])
+        : null;
+    if (matches.length !== 1) events.add('unknown');
+    else if (events.size === 0) {
+      const target = geometry === 'cut' ? matches[0].cut : matches[0].seam;
+      const expected = direction === 'reverse' ? [...cand.outer].reverse() : [...cand.outer];
+      if (
+        !target ||
+        target.length !== expected.length ||
+        target.some(
+          (point, index) =>
+            Math.abs(point.x - expected[index].x) > 1e-9 ||
+            Math.abs(point.y - expected[index].y) > 1e-9,
+        )
+      )
+        events.add('unknown');
+    }
+    const mutationOrder: readonly DxfPipelineMutationEventV1[] = [
+      'delete',
+      'merge',
+      'split',
+      'clean',
+      'offset',
+      'simplify',
+      'repair',
+      'unfold',
+      'mirror',
+      'rul',
+      'synthetic',
+      'unknown',
+    ];
+    return Object.freeze({
+      seed: cand.seed,
+      rank: cand.rank,
+      geometry,
+      cyclicShift: 0 as const,
+      direction,
+      ...(nativeHolePaths ? { cutLoopSourcePathIds: nativeHolePaths } : {}),
+      mutations: Object.freeze(mutationOrder.filter((mutation) => events.has(mutation))),
+    });
+  };
+  const dxfSewingProvenanceOf = (
+    identity: string,
+    rank: number,
+  ): DxfSemanticsProvenanceTraceV1 | undefined => {
+    const src = sourceOf(identity, rank);
+    if (!src || !(src.cand as PieceCandidate & DxfExtra).dxf) return undefined;
+    const cand = src.cand as PieceCandidate & DxfExtra;
+    const seams = cand.dxf!.features?.filter((feature) => feature.kind === 'seam') ?? [];
+    const drawn = seams.length === 1 && seams[0].kind === 'seam' ? seams[0].pts : null;
+    const events = new Set<DxfPipelineMutationEventV1>();
+    if (!drawn || drawn.length < 3) events.add('unknown');
+    if (cand.dxf!.rulGraded) events.add('rul');
+    if (src.w.fold) events.add('unfold');
+    if (
+      src.w.t.a !== 1 ||
+      src.w.t.b !== 0 ||
+      src.w.t.c !== 0 ||
+      src.w.t.d !== 1 ||
+      src.w.t.e !== 0 ||
+      src.w.t.f !== 0
+    )
+      events.add('mirror');
+    const direction = drawn && signedArea(drawn) < 0 ? ('reverse' as const) : ('forward' as const);
+    const expected = drawn ? (direction === 'reverse' ? [...drawn].reverse() : drawn) : null;
+    const matches = unique.filter((piece) => piece.identity === identity);
+    const sizes = matches.length === 1 ? matches[0].sizes.filter((size) => size.rank === rank) : [];
+    const actual = sizes.length === 1 ? sizes[0].seam : null;
+    // Only compare the declared sample order. Never search coordinates or transfer cut IDs.
+    if (
+      !expected ||
+      !actual ||
+      actual.length !== expected.length ||
+      actual.some(
+        (point, index) =>
+          Math.abs(point.x - expected[index].x) > 1e-9 ||
+          Math.abs(point.y - expected[index].y) > 1e-9,
+      )
+    )
+      events.add('unknown');
+    return Object.freeze({
+      seed: cand.seed,
+      rank: cand.rank,
+      geometry: 'seam' as const,
+      cyclicShift: 0 as const,
+      direction,
+      mutations: Object.freeze([...events]),
+    });
+  };
   /** Source-frame lines → the identity's frame: the fold edge dropped and mirrored, then `t`. */
   const toFrame = (w: WallMap, lines: PtMm[][]): PtMm[][] => {
     if (w.fold) {
@@ -3290,8 +3593,25 @@ function buildForMaterial(
   const gradeOf = (identity: string, rank: number): GradeEvidence | undefined => {
     const src = sourceOf(identity, rank);
     if (!src || traced) return undefined;
-    // a DXF's blocks are no drawing of nested size lines: nothing to read
-    if ((src.cand as PieceCandidate & DxfExtra).dxf) return undefined;
+    const dxf = (src.cand as PieceCandidate & DxfExtra).dxf;
+    if (dxf) {
+      const previous = sourceOf(identity, rank - 1);
+      const other = (previous?.cand as (PieceCandidate & DxfExtra) | undefined)?.dxf;
+      // The two ranks must come from separate source blocks. Duplicating one common outline into
+      // missing ranks cannot supply this evidence.
+      if (
+        previous &&
+        previous.cand.rank === rank - 1 &&
+        src.cand.rank === rank &&
+        isLabelledDxfBlock(dxf) &&
+        isLabelledDxfBlock(other) &&
+        dxf.block !== other.block &&
+        dxf.group !== other.group &&
+        sameDxfRankOutline(previous.cand.outer, src.cand.outer)
+      )
+        return { coincidentDxfRank: previous.cand.rank };
+      return undefined;
+    }
     return silentOf().evidence(src.cand.seed, src.cand.rank);
   };
   // G28: what lies inside the written cut reaches the size. The ring is the cut as written
@@ -3423,6 +3743,8 @@ function buildForMaterial(
     gradeOf,
     carryOf,
     notchChordsOf,
+    dxfProvenanceOf,
+    dxfSewingProvenanceOf,
     notes,
   };
 }

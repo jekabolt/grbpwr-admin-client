@@ -6,6 +6,7 @@
 // glyph each; a stage behind is a door back (contract: `back{to}` keeps that step's inputs, drops
 // the outputs after it). The footer is three things only: ← back · the one question (a link to
 // the control that answers it, `data-ask` in ui-bits.tsx) · the one primary, named by what it does.
+import { describeSavedJoinFile } from './phase-e-workbench-v2/draft-cad-saved-join-file';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ImportSession, SeedId, WizardStep } from 'lib/pattern-import/types';
@@ -38,6 +39,7 @@ import { createAiNamer } from './ai-namer';
 import { cardBuildDraft } from './card-apply';
 import { setRefusalSink } from './refusal-report';
 import { ApplyStep } from './steps/apply';
+import { isSavedFixedEndReviewFileV1 } from './phase-e-workbench-v2/draft-cad-saved-dart-tip-file-v1';
 import {
   assemblyImpact,
   blockingCount,
@@ -125,6 +127,9 @@ type WizardProps = {
   initialFiles?: File[];
   /** The slot the files were dropped on: every piece defaults to this fabric scope. */
   initialScopeKey?: string;
+  /** Explicit review entry always requires the operator to confirm the final Apply. */
+  requireManualApply?: boolean;
+  savedCopyFile?: File;
 };
 
 /**
@@ -189,6 +194,8 @@ function WizardBody({
   onReviewPieces,
   initialFiles,
   initialScopeKey,
+  requireManualApply = false,
+  savedCopyFile,
   kit,
   onToggleStub,
 }: WizardProps & { kit: StubKit | null; onToggleStub?: () => void }) {
@@ -234,7 +241,7 @@ function WizardBody({
         : undefined,
     [client],
   );
-  const [autopilot, setAutopilot] = useState(readAutopilotPref);
+  const [autopilot, setAutopilot] = useState(() => !requireManualApply && readAutopilotPref());
   const automaticDraft = autopilot;
   const api = useReplayable(
     useImportSession({
@@ -246,6 +253,7 @@ function WizardBody({
       pageRoles,
       pinScopeKey: initialScopeKey,
       automaticDraft,
+      savedCopyFile,
     }),
   );
   latest.current = api.session;
@@ -285,6 +293,7 @@ function WizardBody({
       card: apiRef.current.runCard,
       baseSeeds: apiRef.current.baseSeeds,
       presegmented: !!apiRef.current.extracted.presegmented,
+      dxfImportScopeKey: apiRef.current.dxfImportScopeKey,
     });
     const log = {
       miss: (m: ReplayMiss) =>
@@ -635,6 +644,10 @@ function WizardBody({
   const [override, setOverride] = useState<PrimaryOverride | null>(null);
   const draft = session.draft;
   const created = createdCount(draft);
+  const reviewsFixedEnd =
+    requireManualApply &&
+    api.inputs.fileList.length === 1 &&
+    api.inputs.fileList.some(isSavedFixedEndReviewFileV1);
   // T4: answers the apply step's assembly tiles still owe (apply waits for them)
   const impactOpen =
     session.step === 'apply' && !card.downloadOnly
@@ -696,14 +709,20 @@ function WizardBody({
       if (impactOpen && !applyRunning)
         return { label: `answer ${impactOpen}`, onClick: onAsk, title: blocker ?? undefined };
       return {
-        label: applyRunningLabel(api.apply) ?? `apply ${plural(created, 'piece')} to the card`,
+        label:
+          applyRunningLabel(api.apply) ??
+          (reviewsFixedEnd
+            ? 'Save new DXF revision'
+            : `apply ${plural(created, 'piece')} to the card`),
         onClick: blocked ? onAsk : () => void api.dispatch({ type: 'apply' }),
         disabled: !draft || applyRunning,
         loading: applyRunning,
         overlay: true,
-        title: draft
-          ? `uploads ${plural(draft.scopes.filter((s) => !s.alreadyOnCard).length, 'file')}, then adds the pieces`
-          : undefined,
+        title: reviewsFixedEnd
+          ? 'Replace the reviewed DXF in its existing pattern row'
+          : draft
+            ? `uploads ${plural(draft.scopes.filter((s) => !s.alreadyOnCard).length, 'file')}, then adds the pieces`
+            : undefined,
       };
     }
     // check: the way to the apply screen (replace / add, what goes up) — the ellipsis says one
@@ -713,8 +732,10 @@ function WizardBody({
         // b9, 7 Dec (A6): a download-only card had «download .dxf (1)» twice here (the quiet one
         // downloads, this one opens the download screen) — one button, saying where it goes
         label: card.downloadOnly
-          ? `review, then download .dxf (${draft?.downloads.length ?? 0})`
-          : `apply ${plural(created, 'piece')} to the card…`,
+          ? `review, then download .dxf (${draft?.downloads.length ?? 0})…`
+          : reviewsFixedEnd
+            ? 'Review the DXF revision'
+            : `apply ${plural(created, 'piece')} to the card…`,
         onClick: () => void api.next(),
         disabled: blocked || !nextStep,
         title: blocked ? blocker ?? undefined : 'review what goes to the card, then apply',
@@ -853,6 +874,7 @@ function WizardBody({
       case 'apply':
         return (
           <ApplyStep
+            join={describeSavedJoinFile(savedCopyFile)}
             api={api}
             card={card}
             stub={client.kind === 'stub'}
@@ -878,6 +900,8 @@ function WizardBody({
           className='fixed inset-0 z-[var(--z-modal)] bg-pageBg p-4 focus:outline-none'
           data-testid='pattern-import-wizard'
           data-step={session.step}
+          data-initial-scope-key={initialScopeKey || undefined}
+          data-initial-file-count={initialFiles?.length ?? 0}
           // The screen itself takes the focus, not the first control: "close" lit up as the
           // focused thing on open read as a prompt to leave.
           onOpenAutoFocus={(e) => {
@@ -1037,7 +1061,7 @@ function WizardBody({
                   onClick={() => {
                     const on = !autopilot;
                     const how = autopilotSwitch(on, session.sessionId, !!session.busy);
-                    writeAutopilotPref(on);
+                    if (!requireManualApply) writeAutopilotPref(on);
                     // 6f, 8 Dec: switched on, it is what «skip — decide for me» was — the step's
                     // likely answers now and at every later stop, then on
                     if (how === 'skip') return skipQuiz();
@@ -1190,6 +1214,24 @@ function WizardBody({
                   base size only
                 </Button>
               )}
+              {requireManualApply &&
+              !reviewsFixedEnd &&
+              session.step === 'apply' &&
+              !applied &&
+              !card.downloadOnly &&
+              draft?.scopes.length === 1 &&
+              draft.scopes[0]?.alreadyOnCard ? (
+                <Button
+                  variant='secondary'
+                  size='sm'
+                  className='shrink-0'
+                  title='Replace the matching DXF in the same pattern row and save a new revision'
+                  disabled={applyRunning || Boolean(session.busy) || Boolean(blocker)}
+                  onClick={() => void api.dispatch({ type: 'apply', replaceMatchingFile: true })}
+                >
+                  Save new DXF revision
+                </Button>
+              ) : null}
               {!session.reviewingOutlines && (nextStep || session.step === 'apply') && (
                 <Button
                   ref={primaryRef}

@@ -2,8 +2,6 @@ import { useCallback, useSyncExternalStore } from 'react';
 
 /** Below the `md` breakpoint (768px) the task form is a full-screen page, not a modal. */
 export const PHONE_QUERY = '(max-width: 767px)';
-/** A mouse or trackpad is attached — only then a keyboard shortcut hint is worth showing. */
-export const FINE_POINTER_QUERY = '(pointer: fine)';
 
 /** Live `matchMedia` answer; `false` where `matchMedia` is missing. */
 export function useMediaQuery(query: string): boolean {

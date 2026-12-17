@@ -1,7 +1,12 @@
+import { renderFileTile } from 'components/managers/files/note/file-refs';
+import { MarkdownEditor } from 'components/shared/markdown-editor/markdown-editor';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { formatDistanceToNow } from 'date-fns';
-import { useState } from 'react';
-import { Avatar, Button, ConfirmationModal, Section, Text, Textarea } from 'ui';
+import { cn } from 'lib/utility';
+import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { PersonAvatar, PersonLabel } from 'components/people/person';
+import { Button, Close, ConfirmationModal, Section, Text } from 'ui';
 import type { TaskComment, TaskMedia } from '../api/types';
 import { useAddComment, useDeleteComment, useTaskComments } from '../hooks/useTasks';
 import { TaskText, type MediaRef } from './task-text';
@@ -66,6 +71,26 @@ export function canDeleteComment(
   return isSuper || isOwnComment(c, currentUser);
 }
 
+/**
+ * Пришли из «mentions» (`#comment-N`): прокрутить к реплике и подсветить её на пару секунд.
+ * Ждёт, пока лента загрузится — до этого узла с таким id ещё нет.
+ */
+function useMentionFlash(loaded: number): number | null {
+  const { hash } = useLocation();
+  const [flash, setFlash] = useState<number | null>(null);
+  useEffect(() => {
+    const id = Number(/^#comment-(\d+)$/.exec(hash)?.[1] ?? 0);
+    if (!id || !loaded) return;
+    const el = document.getElementById(`comment-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setFlash(id);
+    const t = window.setTimeout(() => setFlash(null), 2500);
+    return () => window.clearTimeout(t);
+  }, [hash, loaded]);
+  return flash;
+}
+
 export function TaskComments({
   taskId,
   media = [],
@@ -83,6 +108,7 @@ export function TaskComments({
   const add = useAddComment(taskId);
   const del = useDeleteComment(taskId);
   const [body, setBody] = useState('');
+  const flash = useMentionFlash(comments.length);
   /** Какую реплику собираются стереть; `null` — никакую. Слова стирают с подтверждением. */
   const [pendingDelete, setPendingDelete] = useState<TaskComment | null>(null);
   /**
@@ -120,35 +146,34 @@ export function TaskComments({
           </Text>
         ) : (
           comments.map((c) => (
-            <div key={c.id} className='flex gap-2 border-b border-borderColor pb-2 last:border-b-0'>
-              <Avatar name={c.author} title={c.author} />
+            <div
+              key={c.id}
+              id={`comment-${c.id}`}
+              className={cn(
+                'flex gap-2 border-b border-borderColor pb-2 transition-colors duration-700 last:border-b-0',
+                flash === c.id && 'bg-changed',
+              )}
+            >
+              <PersonAvatar handle={c.author} />
               <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
                 <div className='flex items-baseline justify-between gap-2'>
-                  <Text
-                    size='micro'
-                    component='span'
-                    className='font-bold uppercase tracking-label'
-                  >
-                    {c.author}
+                  <Text size='micro' component='span' className='font-bold tracking-label'>
+                    <PersonLabel handle={c.author} />
                   </Text>
                   <span className='flex shrink-0 items-baseline gap-1.5'>
                     <Text size='nano' variant='label' component='span'>
                       {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
                     </Text>
                     {canDeleteComment(c, account?.username, isSuper) && (
-                      <Button
-                        type='button'
-                        variant='underline'
-                        size='xs'
-                        /* Имя РАЗЛИЧИМОЕ: в ленте таких кнопок столько же, сколько реплик, и
-                           «delete» без адреса не находится ни читалкой с экрана, ни стендом. */
+                      /* × как у остальных «убрать» в админке (владелец 17.12). Имя РАЗЛИЧИМОЕ: в ленте
+                         таких кнопок столько же, сколько реплик, и «delete» без адреса не находится
+                         ни читалкой с экрана, ни стендом. */
+                      <Close
+                        size='sm'
                         aria-label={`delete comment ${c.id}`}
                         disabled={del.isPending}
                         onClick={() => setPendingDelete(c)}
-                        className='min-h-11 text-nano text-labelColor hover:text-error disabled:opacity-50 sm:min-h-0'
-                      >
-                        delete
-                      </Button>
+                      />
                     )}
                   </span>
                 </div>
@@ -162,25 +187,26 @@ export function TaskComments({
       {/* ОДНА СТРОКА: поле и «send» рядом (detail v2). Enter отправляет, Shift+Enter — новая
           строка; поле растёт по содержимому, а не держит три пустые строки заранее. */}
       <div className='flex items-end gap-2'>
-        <Textarea
-          name='newComment'
-          variant='secondary'
-          aria-label='new comment'
-          placeholder='comment…'
-          rows={1}
-          autoGrow={false}
-          className='mb-0 max-h-40 min-h-11 min-w-0 flex-1 resize-none border border-borderColor field-sizing-content sm:min-h-8'
-          value={body}
-          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setBody(e.target.value)}
-          onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-            // Enter сравнивается по `e.key` сознательно: он не буква. Набор через IME
-            // (`isComposing`) Enter'ом подтверждает слово, а не отправляет реплику.
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              submit();
-            }
-          }}
-        />
+        <div className='min-w-0 flex-1'>
+          <MarkdownEditor
+            ariaLabel='new comment'
+            placeholder='comment…'
+            className='max-h-40 min-h-0 overflow-y-auto py-1.5'
+            value={body}
+            onChange={setBody}
+            renderToken={(line) => <TaskText text={line} media={media} onOpen={onOpenMedia} />}
+            renderFileTile={renderFileTile}
+            toolbar='none'
+            onKeyDown={(e: KeyboardEvent) => {
+              // Enter отправляет, Shift+Enter — новая строка. Набор через IME Enter'ом
+              // подтверждает слово, а не отправляет реплику.
+              if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+          />
+        </div>
         <Button
           type='button'
           variant='main'
@@ -203,15 +229,12 @@ export function TaskComments({
           if (pendingDelete) del.mutate(pendingDelete.id);
           setPendingDelete(null);
         }}
-        title={pendingIsMine ? 'delete comment' : 'delete someone else’s comment'}
+        title={pendingIsMine ? 'delete comment?' : 'delete their comment?'}
         confirmLabel='delete'
+        lowercase
         width='sm'
       >
-        <Text size='micro' component='span'>
-          {pendingIsMine
-            ? 'Delete your comment? This can’t be undone.'
-            : `Delete ${pendingDelete?.author || 'this'}’s comment? You are removing someone else’s words. This can’t be undone.`}
-        </Text>
+        {null}
       </ConfirmationModal>
     </Section>
   );

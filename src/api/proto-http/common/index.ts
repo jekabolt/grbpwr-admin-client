@@ -119,6 +119,8 @@ export type MediaItem = {
   compressed: MediaInfo | undefined;
   // BlurHash
   blurhash: string | undefined;
+  // Tiny color preview, 6px wide, as a data URI; drawn as a pixel mosaic while the image loads
+  pixelPreview: string | undefined;
 };
 
 export type MediaInfo = {
@@ -1808,6 +1810,14 @@ export type AssemblyResolutionBasis =
   // Unresolved: the component card has neither colours nor an output material — it was never wired to
   // the warehouse. Fix on the card.
   | "ASSEMBLY_RESOLUTION_BASIS_NO_OUTPUT";
+export type TechCardSeamPointClosureRole =
+  | "TECH_CARD_SEAM_POINT_CLOSURE_ROLE_UNKNOWN"
+  | "TECH_CARD_SEAM_POINT_CLOSURE_ROLE_BUTTONHOLE_MIDPOINT"
+  | "TECH_CARD_SEAM_POINT_CLOSURE_ROLE_BUTTON_MARK_CENTER";
+export type TechCardSeamPointClosureIntent =
+  | "TECH_CARD_SEAM_POINT_CLOSURE_INTENT_UNKNOWN"
+  | "TECH_CARD_SEAM_POINT_CLOSURE_INTENT_OPEN"
+  | "TECH_CARD_SEAM_POINT_CLOSURE_INTENT_CLOSED";
 // TechCardSeamLayer is an explicit stacking of a seam side's piece: under or over the other side.
 export type TechCardSeamLayer =
   | "TECH_CARD_SEAM_LAYER_UNKNOWN"
@@ -1832,7 +1842,8 @@ export type TechCardSeamKind =
   | "TECH_CARD_SEAM_KIND_COMPOSITE"
   | "TECH_CARD_SEAM_KIND_SURFACE"
   | "TECH_CARD_SEAM_KIND_CLOSURE"
-  | "TECH_CARD_SEAM_KIND_POSE";
+  | "TECH_CARD_SEAM_KIND_POSE"
+  | "TECH_CARD_SEAM_KIND_POINT_CLOSURE";
 // TechCardSeamDirection is how the two sides walk against each other. REVERSED is the normal seam
 // (face-up pieces walk a shared seam oppositely); SAME when one side is a flipped instance. UNKNOWN
 // is legal on write: the reader then picks the pairing itself.
@@ -3092,6 +3103,9 @@ export type TechCardSizePattern = {
   // Superseded files, newest first. OUTPUT-ONLY: ignored when this message comes back through
   // UpdateTechCard; restoring one means putting its url into the active fields above.
   history: TechCardPatternRevision[] | undefined;
+  // SERVER-OWNED monotonic instance clock of this stable line. Distinct from `version`: version is
+  // factory-facing and may be pinned/restored, while this value closes ABA for exact byte reads.
+  savedRowRevision: number | undefined;
 };
 
 // TechCardMachineProfile is one row of CARD DEFAULTS: «this card is sewn on such a machine, set up
@@ -3669,6 +3683,7 @@ export type TechCardSeamAnchor = {
   // Which way THIS anchor's piece lies against the other side's pieces in the step that sews the
   // row (the owner's under/over switch). UNKNOWN = unset: the client's own rule, as before.
   layer: TechCardSeamLayer | undefined;
+  pointClosure?: TechCardSeamPointClosureAnchor;
 };
 
 // TechCardSeamSample is one point of an edge's shape, in the piece's own bbox-normalised frame
@@ -3686,6 +3701,24 @@ export type TechCardSeamPlacement = {
   yMm: number | undefined;
   rotDeg: number | undefined;
   flip: boolean | undefined;
+};
+
+// The exact original L8 mark of one piece in one saved size. The point is derived from the signed
+// DXF after reading. A decoded PathId by itself is not a durable entity identity.
+export type TechCardSeamPointClosureAnchor = {
+  patternLineKey: string | undefined;
+  savedRowRevision: number | undefined;
+  dxfSha256: string | undefined;
+  sizeId: number | undefined;
+  aliasBlockName: string | undefined;
+  nativeBlockName: string | undefined;
+  sourceInstancePath: string[] | undefined;
+  sourceEntityOp?: number;
+  role: TechCardSeamPointClosureRole | undefined;
+  // The buttonhole side holds the owner's choice, independent of physical closure in a frame.
+  intent: TechCardSeamPointClosureIntent | undefined;
+  buttonholeOperationNumber: number | undefined;
+  buttonOperationNumber: number | undefined;
 };
 
 // One size of a measured topstitch line.
@@ -8924,11 +8957,114 @@ export type BodyMeasurementName =
   | "BODY_MEASUREMENT_NAME_CB_NECK_TO_WAIST"
   // Widths (front / back)
   | "BODY_MEASUREMENT_NAME_ACROSS_FRONT"
-  | "BODY_MEASUREMENT_NAME_ACROSS_BACK";
+  | "BODY_MEASUREMENT_NAME_ACROSS_BACK"
+  // P0 mannequin-shape contract. These are distinct tape/vertical/depth
+  // observations; HEIGHT remains standing stature and is not reinterpreted.
+  // Exact landmarks and path semantics are identified by ModelMeasurement.metadata.
+  | "BODY_MEASUREMENT_NAME_HPS_HEIGHT"
+  | "BODY_MEASUREMENT_NAME_CF_NECK_TO_WAIST"
+  | "BODY_MEASUREMENT_NAME_WAIST_HEIGHT"
+  | "BODY_MEASUREMENT_NAME_WAIST_TO_HIGH_HIP"
+  | "BODY_MEASUREMENT_NAME_WAIST_TO_HIP"
+  | "BODY_MEASUREMENT_NAME_CHEST_DEPTH"
+  | "BODY_MEASUREMENT_NAME_WAIST_DEPTH"
+  | "BODY_MEASUREMENT_NAME_HIP_DEPTH"
+  | "BODY_MEASUREMENT_NAME_SHOULDER_LENGTH"
+  | "BODY_MEASUREMENT_NAME_SHOULDER_DROP"
+  | "BODY_MEASUREMENT_NAME_ARMSCYE_DEPTH"
+  | "BODY_MEASUREMENT_NAME_ARMSCYE_CIRCUMFERENCE"
+  | "BODY_MEASUREMENT_NAME_BUST_APEX_TO_APEX"
+  | "BODY_MEASUREMENT_NAME_HPS_TO_BUST_APEX"
+  // P1 (body_measurement_schema_version 2). Mid-neck circumference, taped
+  // around the neck at mid-length. Distinct from NECK_BASE: neither value is
+  // ever derived from the other.
+  | "BODY_MEASUREMENT_NAME_NECK";
+// ModelMannequinPoseSpace names the coordinate/control contract used by a
+// mannequin pose. Stored V2 resources admit only DIRECT_POSE_V9; FULL_BODY_V4
+// remains an explicit migration vocabulary value and must not be guessed.
+export type ModelMannequinPoseSpace =
+  | "MODEL_MANNEQUIN_POSE_SPACE_UNKNOWN"
+  | "MODEL_MANNEQUIN_POSE_SPACE_MAKEHUMAN_OPEN_REFERENCE_FULL_BODY_V4"
+  | "MODEL_MANNEQUIN_POSE_SPACE_MAKEHUMAN_OPEN_REFERENCE_DIRECT_POSE_V9";
+export type ModelMannequinArmMode =
+  | "MODEL_MANNEQUIN_ARM_MODE_UNKNOWN"
+  | "MODEL_MANNEQUIN_ARM_MODE_LINKED"
+  | "MODEL_MANNEQUIN_ARM_MODE_INDEPENDENT";
+export type ModelMannequinLegMode =
+  | "MODEL_MANNEQUIN_LEG_MODE_UNKNOWN"
+  | "MODEL_MANNEQUIN_LEG_MODE_LINKED"
+  | "MODEL_MANNEQUIN_LEG_MODE_INDEPENDENT";
+// BodyMeasurementSource records how a value was obtained. It is provenance,
+// not evidence that the value, landmarks, or resulting mannequin are accurate.
+export type BodyMeasurementSource =
+  | "BODY_MEASUREMENT_SOURCE_UNKNOWN"
+  | "BODY_MEASUREMENT_SOURCE_MANUAL_TAPE"
+  | "BODY_MEASUREMENT_SOURCE_THREE_D_SCAN"
+  | "BODY_MEASUREMENT_SOURCE_IMPORTED"
+  | "BODY_MEASUREMENT_SOURCE_DERIVED";
+export type ModelMannequinArmPoseV1 = {
+  shoulderRaiseDegrees: number | undefined;
+  shoulderForwardDegrees: number | undefined;
+  elbowBendDegrees: number | undefined;
+  wristBendDegrees: number | undefined;
+};
+
+export type ModelMannequinLegPoseV1 = {
+  hipForwardDegrees: number | undefined;
+  hipSideDegrees: number | undefined;
+  kneeBendDegrees: number | undefined;
+  ankleBendDegrees: number | undefined;
+};
+
+// ModelMannequinPoseV2 is the typed persistence shape for the direct-pose-v9
+// editor. canonical_sha256 is the lowercase SHA-256 of the canonical frontend
+// V2 JSON document; the server rebuilds and verifies it before every write.
+export type ModelMannequinPoseV2 = {
+  schemaVersion: number | undefined;
+  poseSpace: ModelMannequinPoseSpace | undefined;
+  bodyFlexionDegrees: number | undefined;
+  bodySideBendDegrees: number | undefined;
+  bodyTwistDegrees: number | undefined;
+  armMode: ModelMannequinArmMode | undefined;
+  leftArm: ModelMannequinArmPoseV1 | undefined;
+  rightArm: ModelMannequinArmPoseV1 | undefined;
+  headPitchDegrees: number | undefined;
+  headYawDegrees: number | undefined;
+  headSideDegrees: number | undefined;
+  legMode: ModelMannequinLegMode | undefined;
+  leftLeg: ModelMannequinLegPoseV1 | undefined;
+  rightLeg: ModelMannequinLegPoseV1 | undefined;
+  canonicalSha256: string | undefined;
+  shoulderProtractionDegrees: number | undefined;
+  shoulderElevationDegrees: number | undefined;
+  shoulderLevelDegrees: number | undefined;
+};
+
+export type StoredModelMannequinPose = {
+  modelId: number | undefined;
+  pose: ModelMannequinPoseV2 | undefined;
+  // Canonical positive decimal uint64 string. The admin TypeScript generator
+  // maps protobuf uint64 to number, which is lossy above 2^53.
+  revision: string | undefined;
+  updatedAt: wellKnownTimestamp | undefined;
+  updatedBy: string | undefined;
+};
+
+// BodyMeasurementMetadataV1 binds one value to an acquisition method and a
+// caller-owned protocol identifier. Presence is optional for legacy rows. When
+// present, schema_version is exactly 1, source is non-UNKNOWN, and protocol_id
+// is a non-empty stable identifier; the server validates all three together.
+export type BodyMeasurementMetadataV1 = {
+  schemaVersion: number | undefined;
+  source: BodyMeasurementSource | undefined;
+  protocolId: string | undefined;
+};
+
 // ModelMeasurement is a single body measurement value, in millimetres.
 export type ModelMeasurement = {
   name: BodyMeasurementName | undefined;
   valueMm: number | undefined;
+  metadata: BodyMeasurementMetadataV1 | undefined;
 };
 
 // ModelInsert is the writable payload for a fit-model profile. Measurements are
@@ -8941,6 +9077,13 @@ export type ModelInsert = {
   thumbnailId: number | undefined;
   mediaIds: number[] | undefined;
   defaultSizeIds: number[] | undefined;
+  // Writer-awareness version for BodyMeasurementName. The server emits 2.
+  // 0 identifies a legacy writer that only knew values 1..20; on update the
+  // server preserves stored values 21..35 that are absent from its payload.
+  // 1 identifies a P0 writer that knew values 1..34; on update the server
+  // preserves a stored value 35 (NECK) that is absent from its payload.
+  // 2 means the sparse measurements list is authoritative for all values 1..35.
+  bodyMeasurementSchemaVersion: number | undefined;
 };
 
 // Model is a stored fit-model profile.
@@ -9950,6 +10093,16 @@ export type Task = {
   subtaskDone: number | undefined;
   // Placement: TaskBoardEntry.id of the board; set by AddTask, changed by MoveTask.
   boardId: number | undefined;
+  // TICKER: the task's key, "<board ticker>-<board_number>" (LEK-67). board_number is the task's
+  // number within its board, given at creation; a task moved to another board takes that board's
+  // next number. Empty / 0 only for a task an older server inserted and has not numbered yet.
+  ticker: string | undefined;
+  boardNumber: number | undefined;
+  // Library folders attached to the card, in display order. Only the ids: the resolved folders
+  // ride on admin.GetTaskResponse.folders. READ HERE, WRITTEN ONLY BY SetTaskFolders and never
+  // inside TaskInsert: the content is saved by full replace, and a client that does not know the
+  // field would wipe the folders with every save (the same reason as parent_task_id).
+  folderIds: number[] | undefined;
 };
 
 // TaskBoardEntry is one kanban board (department lane) as the board rail draws it.
@@ -9964,6 +10117,9 @@ export type TaskBoardEntry = {
   archivedTaskCount: number | undefined;
   createdBy: string | undefined;
   createdAt: wellKnownTimestamp | undefined;
+  // Task key prefix (LEK in LEK-67): A-Z0-9, 1..8 chars, starts with a letter, unique. Derived from
+  // the name when the board is created; changed with UpdateTaskBoard.ticker.
+  ticker: string | undefined;
 };
 
 // TaskCommentInsert is the writable payload for a comment. author is set

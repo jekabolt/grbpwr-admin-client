@@ -82,23 +82,27 @@ export const useSeamsStore = create<SeamsState>(() => EMPTY);
 function overlay<T extends { seamKey: string }>(
   server: readonly T[],
   pending: Readonly<Record<string, { kind: 'upsert'; row: T } | { kind: 'delete' }>>,
+  committedKey?: string,
 ): T[] {
   const out: T[] = [];
   const seen = new Set<string>();
   for (const r of server) {
     seen.add(r.seamKey);
-    const p = pending[r.seamKey];
+    const p = r.seamKey === committedKey ? undefined : pending[r.seamKey];
     if (p?.kind === 'delete') continue;
     out.push(p?.kind === 'upsert' ? p.row : r);
   }
   for (const [key, p] of Object.entries(pending))
-    if (p.kind === 'upsert' && !seen.has(key)) out.push(p.row);
+    if (p.kind === 'upsert' && key !== committedKey && !seen.has(key)) out.push(p.row);
   return out;
 }
 
-/** Server rows with the optimistic writes laid over them, in server order, new rows last. */
-export function rowsOf(s: Pick<SeamsState, 'server' | 'pending'>): StoredSeam[] {
-  return overlay(s.server, s.pending);
+/** Allow a write guard to compare its own row to the server version while it is optimistic. */
+export function rowsOf(
+  s: Pick<SeamsState, 'server' | 'pending'>,
+  committedKey?: string,
+): StoredSeam[] {
+  return overlay(s.server, s.pending, committedKey);
 }
 
 /** The pose rows (P8) with the optimistic pose writes laid over them — the seams' twin of `rowsOf`. */
@@ -155,6 +159,47 @@ export function rowPairRangeSig(r: StoredSeam): string {
       .sort()
       .join('+');
   return `${r.kind}|${[side(r.sideA), side(r.sideB)].sort().join('~')}`;
+}
+
+function exactAnchorSig(anchor: StoredSeam['sideA'][number]): string {
+  return JSON.stringify([
+    anchor.piece,
+    anchor.edgeHint,
+    anchor.contourSig,
+    anchor.samples,
+    anchor.perimShare,
+    anchor.lenMm,
+    anchor.notches,
+    anchor.turnDeg,
+    anchor.range,
+    anchor.placement
+      ? [anchor.placement.xMm, anchor.placement.yMm, anchor.placement.rotDeg, anchor.placement.flip]
+      : null,
+    anchor.layer ?? null,
+  ]);
+}
+
+/** Exact order-free pair identity used only by strict writers and their verified echo. */
+export function rowExactAnchorSig(row: StoredSeam): string {
+  const side = (anchors: StoredSeam['sideA']) => JSON.stringify(anchors.map(exactAnchorSig).sort());
+  return JSON.stringify([row.kind, row.anchoredSize, [side(row.sideA), side(row.sideB)].sort()]);
+}
+
+/** Strict writes reuse a key only when every persisted anchor fact is identical. */
+export function reuseExactKeys(
+  rows: readonly StoredSeam[],
+  have: readonly StoredSeam[],
+): StoredSeam[] {
+  const keys = new Set(have.map((row) => row.seamKey));
+  const bySignature = new Map<string, string>();
+  for (const row of have)
+    if (!bySignature.has(rowExactAnchorSig(row)))
+      bySignature.set(rowExactAnchorSig(row), row.seamKey);
+  return rows.map((row) => {
+    if (keys.has(row.seamKey)) return row;
+    const seamKey = bySignature.get(rowExactAnchorSig(row));
+    return seamKey ? { ...row, seamKey } : row;
+  });
 }
 
 /**

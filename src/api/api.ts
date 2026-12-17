@@ -1,7 +1,19 @@
+import {
+  complete,
+  dataUrlBlob,
+  DIRECT_MIN_BYTES,
+  DirectError,
+  DirectUnavailable,
+  presign,
+  putToBucket,
+} from 'lib/direct-upload';
 import { reportApiError } from 'lib/observability';
+import { emitWorkspaceSignal, signalOf } from 'lib/workspace/events';
+import { authHeaders } from './auth-headers';
 import { createAdminServiceClient } from './proto-http/admin';
 import { createAuthServiceClient } from './proto-http/auth';
 import { createFrontendServiceClient } from './proto-http/frontend';
+import { noteAuthStatus } from './session';
 
 interface RequestHandlerParams {
   path: string;
@@ -22,21 +34,77 @@ const OUTLIVES_THE_PAGE = new Set([
   'DeleteTechCardSeams',
 ]);
 const KEEPALIVE_MAX_CHARS = 20_000;
+// A 401 from these ends the session. Not `api/auth/` (a wrong password is a 401 there too) and not
+// `api/frontend/` (the shop's customer session, not this one).
+const SESSION_GUARDED = /^\/?api\/(admin|platform)\//;
+
 const outlivesThePage = (meta: ProtoMetaParams | undefined, body: string | null): boolean =>
   !!meta && OUTLIVES_THE_PAGE.has(meta.method) && (body?.length ?? 0) <= KEEPALIVE_MAX_CHARS;
+
+/**
+ * A large picture (UploadContentImage carries it as a data: URL) goes straight to the bucket and
+ * is then recorded by `/api/content/image-complete`, with the same answer as the RPC: Safari
+ * stalls large POSTs to the API (lib/direct-upload). `undefined` = the direct road is closed and
+ * nothing was recorded: the caller sends the RPC as before.
+ */
+async function directContentImage(body: string | null, signal?: AbortSignal): Promise<unknown> {
+  if (!body || body.length < DIRECT_MIN_BYTES) return undefined;
+  let req: { rawB64Image?: string; preserveOriginal?: boolean; fileName?: string };
+  try {
+    req = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+  const blob = req.rawB64Image ? dataUrlBlob(req.rawB64Image) : null;
+  if (!blob) return undefined;
+  try {
+    const ticket = await presign(
+      'content',
+      { name: req.fileName || 'image', type: blob.type, size: blob.size },
+      signal,
+    );
+    await putToBucket(ticket, blob, { signal });
+    return await complete(
+      '/api/content/image-complete',
+      {
+        token: ticket.token,
+        file_name: req.fileName ?? '',
+        preserve_original: req.preserveOriginal === true,
+      },
+      signal,
+    );
+  } catch (e) {
+    if (e instanceof DirectUnavailable) return undefined;
+    if (e instanceof DirectError) {
+      const err = new Error(e.message) as Error & { status?: number };
+      err.status = e.status;
+      reportApiError(err, { route: 'direct.UploadContentImage', status: e.status, method: 'POST' });
+      throw err;
+    }
+    throw e;
+  }
+}
 
 const send = async (
   { path, method, body }: RequestHandlerParams,
   signal?: AbortSignal,
   meta?: ProtoMetaParams,
+  extra?: Record<string, string>,
 ) => {
-  const authToken = localStorage.getItem('authToken');
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    ...authHeaders(),
+    ...extra,
   };
 
-  if (authToken) {
-    headers['Grpc-Metadata-Authorization'] = `Bearer ${authToken}`;
+  if (import.meta.env.DEV && import.meta.env.VITE_AUTH_STUB && meta) {
+    const { stubAnswer } = await import('components/auth/dev-stub');
+    return stubAnswer(meta.method, body, path);
+  }
+
+  if (meta?.method === 'UploadContentImage') {
+    const direct = await directContentImage(body, signal);
+    if (direct !== undefined) return direct;
   }
 
   try {
@@ -51,6 +119,10 @@ const send = async (
     });
 
     console.log('[BE] response: ', response.status, response.statusText);
+
+    if (SESSION_GUARDED.test(path)) {
+      noteAuthStatus(response.status, headers['Grpc-Metadata-Authorization'] ?? '');
+    }
 
     if (!response.ok) {
       let msg = `Error: ${response.status} - ${response.statusText}`;
@@ -77,6 +149,8 @@ const send = async (
       const err = new Error(msg) as Error & { status?: number; details?: unknown[] };
       err.status = response.status;
       err.details = details;
+      const signal = signalOf(msg, response.status);
+      if (signal) emitWorkspaceSignal(signal);
       reportApiError(err, {
         route: meta ? `${meta.service}.${meta.method}` : path.split('?')[0],
         status: response.status,
@@ -108,3 +182,7 @@ export const abortableAdminService = (signal: AbortSignal) =>
 export const frontendService = createFrontendServiceClient(requestHandler);
 export const adminService = createAdminServiceClient(requestHandler);
 export const authService = createAuthServiceClient(requestHandler);
+
+/** The auth client with extra request headers (the sign-up «not a robot» answer). */
+export const authServiceWith = (headers: Record<string, string>) =>
+  createAuthServiceClient((params, meta) => send(params, undefined, meta, headers));

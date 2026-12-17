@@ -7,9 +7,10 @@ import { Button, Text, Toolbar, ToolbarSpacer } from 'ui';
 import { useTaskFileContent } from '../../hooks/useTasks';
 import { FileContentViewer } from './file-content-viewer';
 import { taskFileViewOf } from './file-view';
-import { sheetSessionKey, useSheetSessions } from './sheet-session';
+import { useSheetSessions } from './sheet-session';
 import { SheetView } from './sheet-view';
 import { useSheetEditor } from './use-sheet-editor';
+import { useTaskSheetSource } from './use-task-sheet-source';
 
 /** Просмотр вложения прямо в задаче, на весь экран. Оформление как у читалки PDF в файлах. */
 export function TaskFileViewer({
@@ -74,8 +75,9 @@ function SheetViewer({
   file: LibraryFile;
   onClose: () => void;
 }) {
-  const editor = useSheetEditor(taskId, file, onClose);
-  const key = sheetSessionKey(taskId, file.id ?? 0);
+  const source = useTaskSheetSource(taskId, file);
+  const editor = useSheetEditor(file, source, onClose);
+  const key = source.sessionKey;
   return (
     <ViewerShell
       name={file.fileName ?? 'file'}

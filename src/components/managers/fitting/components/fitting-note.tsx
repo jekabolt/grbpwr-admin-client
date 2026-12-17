@@ -1,8 +1,9 @@
 import { Button, Loader, Section, Textarea } from 'ui';
 import { notify } from 'lib/stores/store';
+import { useAiOn } from 'lib/workspace/use-workspace';
 import { useState } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { draftFittingEdits } from './draft-api';
+import { draftFittingEdits, fittingDraftFailure } from './draft-api';
 import { FittingFormData } from './schema';
 import { useFittingWorkspace } from './workspace';
 
@@ -11,6 +12,7 @@ const SAVE_WORD = { idle: '', saving: 'saving', saved: 'saved', error: 'not save
 // Note block: the fitting comment (autosaved by the shell) + «Draft edits».
 export function FittingNote() {
   const ws = useFittingWorkspace();
+  const aiOn = useAiOn();
   const { watch, setValue } = useFormContext<FittingFormData>();
   const comment = watch('comment') ?? '';
   const [touched, setTouched] = useState(false);
@@ -25,9 +27,10 @@ export function FittingNote() {
       const edits = await draftFittingEdits(ws.fittingId, comment);
       ws.setDrafts(edits);
       setState(edits.length ? `${edits.length} drafts` : 'nothing to draft');
-    } catch {
-      setState('not drafted');
-      notify({ sev: 'error', subject: 'DRAFT EDITS', text: 'not drafted' });
+    } catch (error) {
+      const failure = fittingDraftFailure(error);
+      setState(failure);
+      notify({ sev: 'error', subject: 'DRAFT EDITS', text: failure });
     } finally {
       setBusy(false);
     }
@@ -47,24 +50,32 @@ export function FittingNote() {
           setValue('comment', e.target.value, { shouldDirty: true });
         }}
       />
-      <div className='mt-2 flex items-center gap-2'>
-        <Button
-          type='button'
-          variant='secondary'
-          size='sm'
-          disabled={busy || ws.readOnly || !comment.trim()}
-          onClick={draft}
-        >
-          Draft edits
-        </Button>
-        {busy ? (
-          <Loader />
-        ) : (
-          <span className={state === 'not drafted' ? 'text-error' : 'text-labelColor'}>
-            {state}
-          </span>
-        )}
-      </div>
+      {aiOn && (
+        <div className='mt-2 flex items-center gap-2'>
+          <Button
+            type='button'
+            variant='secondary'
+            size='sm'
+            disabled={busy || ws.readOnly || !comment.trim()}
+            onClick={draft}
+          >
+            Draft edits
+          </Button>
+          {busy ? (
+            <Loader />
+          ) : (
+            <span
+              className={
+                state === 'not drafted' || state === 'not connected'
+                  ? 'text-error'
+                  : 'text-labelColor'
+              }
+            >
+              {state}
+            </span>
+          )}
+        </div>
+      )}
     </Section>
   );
 }

@@ -7,8 +7,10 @@
 export { Accordion } from './components/accordion';
 /** @primitive Dashed «+ noun» door after a list */
 export { AddDoor, addDoorClass, type AddDoorShape } from './components/board';
-/** @primitive Person initials circle */
+/** @primitive Person photo or initials circle */
 export { Avatar, AvatarPicker, initials } from './components/avatar';
+/** @primitive Person name and @username */
+export { PersonName } from './components/avatar';
 /** @primitive «← word» way back */
 export { BackLink } from './components/button';
 /** @primitive Horizontal bar chart row */
@@ -160,12 +162,17 @@ export { default as ToggleGroupField } from './form/fields/toggle-group-field';
 
 /** @primitive Chevron arrow icon */
 export { Arrow } from './icons/arrow';
+/** @primitive Mirror (flip) icon */
+export { FlipIcon } from './icons/flip-icon';
 /** @primitive Brand mark logo */
 export { GrbpwrMark } from './icons/grbpwr-mark';
 /** @primitive Icon set */
 export {
   ArchiveIcon,
+  BorderDashedIcon,
+  BoxIcon,
   ArrowRightIcon,
+  ArrowTopRightIcon,
   ChatBubbleIcon,
   CheckCircledIcon,
   CheckIcon,
@@ -175,19 +182,40 @@ export {
   ChevronUpIcon,
   ClipboardCopyIcon,
   ClockIcon,
+  CircleIcon,
+  Component1Icon,
   CopyIcon,
+  CropIcon,
+  Crosshair2Icon,
+  CursorArrowIcon,
+  DimensionsIcon,
   DotsHorizontalIcon,
   DownloadIcon,
+  DrawingPinIcon,
   EnterFullScreenIcon,
+  EraserIcon,
   ExternalLinkIcon,
+  EyeOpenIcon,
+  FileTextIcon,
+  HandIcon,
   EyeNoneIcon,
   Half2Icon,
   InfoCircledIcon,
+  LayersIcon,
+  MagicWandIcon,
   MinusIcon,
   Pencil1Icon,
   PlusIcon,
+  ResetIcon,
   RotateCounterClockwiseIcon,
+  RulerHorizontalIcon,
+  RulerSquareIcon,
+  ScissorsIcon,
+  SewingPinIcon,
+  TargetIcon,
+  TextIcon,
   TrashIcon,
+  ValueIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from './icons';

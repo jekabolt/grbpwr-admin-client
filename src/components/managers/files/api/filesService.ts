@@ -1,4 +1,6 @@
 import { adminService } from 'api/api';
+import { authHeaders, bearer } from 'api/auth-headers';
+import { noteAuthStatus } from 'api/session';
 import type {
   common_OrderFactor,
   LibraryFileSort,
@@ -19,11 +21,6 @@ import type {
  * picker rather than after minutes of uploading. */
 export const MAX_UPLOAD_BYTES = 95 * 1024 * 1024;
 
-function authHeader(): string {
-  const token = localStorage.getItem('authToken') ?? '';
-  return token ? `Bearer ${token}` : '';
-}
-
 function apiUrl(path: string): string {
   const base = (import.meta.env.VITE_SERVER_URL ?? '').replace(/\/+$/, '');
   return `${base}${path}`;
@@ -40,16 +37,18 @@ export async function uploadLibraryPreview(id: number, preview: Blob): Promise<v
   form.append('preview', preview, 'preview.webp');
 
   let res: Response;
+  const sent = bearer();
   try {
     res = await fetch(apiUrl(`/api/files/${id}/preview`), {
       method: 'POST',
-      headers: { 'Grpc-Metadata-Authorization': authHeader() },
+      headers: authHeaders(),
       body: form,
     });
   } catch {
     throw new Error("the connection dropped — the preview wasn't replaced");
   }
   if (res.ok) return;
+  noteAuthStatus(res.status, sent);
 
   const body = await res.text().catch(() => '');
   throw new Error(previewErrorMessage(res.status, body));
@@ -121,6 +120,17 @@ export const filesService = {
     adminService.GetLibraryFileContent({ id }).then((response) => ({
       content: response.content ?? '',
       tooLarge: !!response.tooLarge,
+      sha256: response.sha256 ?? '',
+      lastEditedBy: response.lastEditedBy ?? '',
+      lastEditedAt: response.lastEditedAt ?? '',
+    })),
+  saveContent: (input: { fileId: number; content: string; baseSha256: string; force: boolean }) =>
+    adminService.SaveLibraryFileContent(input).then((response) => ({
+      conflict: !!response.conflict,
+      currentSha256: response.currentSha256 ?? '',
+      lastEditedBy: response.lastEditedBy ?? '',
+      lastEditedAt: response.lastEditedAt ?? '',
+      sizeBytes: Number(response.sizeBytes ?? 0),
     })),
   updateFile: (args: { id: number; fileName: string; topicIds: number[]; newTopics: string[] }) =>
     adminService.UpdateLibraryFile(args),

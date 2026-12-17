@@ -10,12 +10,17 @@
  */
 import { useMutation } from '@tanstack/react-query';
 import { adminService } from 'api/api';
+import { authHeaders, bearer } from 'api/auth-headers';
+import { noteAuthStatus } from 'api/session';
 import { TechCardImportReport } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
+import { useScreenFileDrop } from 'lib/file-drop';
 import { wakeSeamHints } from 'lib/seam-hints/wake';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { complete, DirectUnavailable, presign, putToBucket } from 'lib/direct-upload';
+import { inMemoryBlob } from 'lib/upload-body';
 import {
   BackLink,
   Button,
@@ -29,13 +34,6 @@ import {
 import { ImportReportCounters, ImportReportTable } from './import-report-table';
 
 const UPLOAD_PATH = '/api/techcard-archive/upload';
-
-/** Заголовок авторизации ровно тот же, что у всего api-слоя (`src/api/api.ts`) и у заливки
- *  файлов (`files/upload/transport.ts`): грпц-шлюз читает метаданные из `Grpc-Metadata-*`. */
-function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem('authToken');
-  return token ? { 'Grpc-Metadata-Authorization': `Bearer ${token}` } : {};
-}
 
 function endpoint(): string {
   const base = (import.meta.env.VITE_SERVER_URL ?? '').replace(/\/+$/, '');
@@ -86,13 +84,49 @@ function alreadyImportedCardId(error: unknown): number | null {
   return null;
 }
 
+type ArchiveAnswer = {
+  import_id?: string;
+  dry_run?: boolean;
+  report?: TechCardImportReport;
+};
+
+async function uploadArchivePost(archive: Blob, name: string): Promise<ArchiveAnswer> {
+  const form = new FormData();
+  form.append('archive', archive, name);
+  const sent = bearer();
+  const res = await fetch(endpoint(), { method: 'POST', headers: authHeaders(), body: form });
+  noteAuthStatus(res.status, sent);
+  if (!res.ok) throw new Error(await uploadFailure(res));
+  return (await res.json()) as ArchiveAnswer;
+}
+
+/**
+ * The archive straight to the bucket, then the dry run on the server (lib/direct-upload): Safari
+ * stalls large POSTs to the API. `null` = the direct road is closed, nothing was recorded.
+ */
+async function uploadArchiveDirect(archive: Blob, name: string): Promise<ArchiveAnswer | null> {
+  try {
+    const ticket = await presign('archive', {
+      name,
+      type: archive.type || 'application/zip',
+      size: archive.size,
+    });
+    await putToBucket(ticket, archive);
+    return await complete<ArchiveAnswer>('/api/techcard-archive/upload-complete', {
+      token: ticket.token,
+    });
+  } catch (e) {
+    if (e instanceof DirectUnavailable) return null;
+    throw e;
+  }
+}
+
 export function TechCardImport() {
   const { canWrite } = usePermissions();
   // A refusal of the archive or of the import: on the page, over the place it came from.
   const [refusal, setRefusal] = useState<string | null>(null);
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [dragging, setDragging] = useState(false);
   const [fileName, setFileName] = useState('');
 
   /**
@@ -105,19 +139,11 @@ export function TechCardImport() {
 
   const upload = useMutation({
     mutationFn: async (file: File): Promise<UploadResult> => {
-      const form = new FormData();
-      form.append('archive', file, file.name);
-      const res = await fetch(endpoint(), {
-        method: 'POST',
-        headers: authHeaders(),
-        body: form,
-      });
-      if (!res.ok) throw new Error(await uploadFailure(res));
-      const body = (await res.json()) as {
-        import_id?: string;
-        dry_run?: boolean;
-        report?: TechCardImportReport;
-      };
+      // Из памяти, а не с диска: Safari 26.5–26.6 теряет байты дискового File (lib/upload-body).
+      const archive = await inMemoryBlob(file);
+      const body =
+        (await uploadArchiveDirect(archive, file.name)) ??
+        (await uploadArchivePost(archive, file.name));
       if (!body.import_id) throw new Error('the server accepted the archive but named no import');
       // `dry_run` — НЕ УКРАШЕНИЕ (так и сказано в `techcard_archive_upload.go`): тело заливки
       // повторяет тело фиксации минус id карты, и отличить «что БЫЛО БЫ» от «что СТАЛО» клиент
@@ -169,7 +195,10 @@ export function TechCardImport() {
     },
   });
 
-  function accept(files: FileList | null) {
+  // A drop anywhere in the window reads the archive (lib/file-drop): the dashed box is the button.
+  useScreenFileDrop({ enabled: !result, label: 'archive', onFiles: (files) => accept(files) });
+
+  function accept(files: FileList | File[] | null) {
     // ВТОРОЙ АРХИВ ВО ВРЕМЯ ЗАЛИВКИ НЕ ПРИНИМАЕТСЯ. Дропзона — не кнопка, её нельзя погасить
     // `disabled`, а `upload.mutate` на летящей мутации не встаёт в очередь, а начинает вторую
     // заливку. От брошенной первой остаются строка `tech_card_import` и объект в бакете, на
@@ -233,21 +262,7 @@ export function TechCardImport() {
             {/* Дропзона — <div>, а не <button>: внутрь кладётся текст в две строки, а кнопка в
                 этой системе меряется по содержимому и ложится поверх соседей. Клавиатурный путь
                 закрыт отдельной кнопкой ниже, а не ролью на контейнере. */}
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragging(false);
-                accept(e.dataTransfer.files);
-              }}
-              className={`flex flex-col items-center justify-center gap-2.5 border border-dashed p-10 ${
-                dragging ? 'border-textColor bg-pageBg' : 'border-borderColor'
-              }`}
-            >
+            <div className='flex flex-col items-center justify-center gap-2.5 border border-dashed border-borderColor p-10'>
               <Text variant='uppercase'>
                 {upload.isPending ? 'reading the archive…' : 'drop a .zip here'}
               </Text>
