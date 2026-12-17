@@ -38,8 +38,8 @@ import { usePeopleDirectory } from 'components/people/directory';
  * ЭКРАН ЗАМЕТКИ (вариант md=v3 макета).
  *
  * Открывается ЧТЕНИЕМ во всю ширину вьюпорта, а не редактором в колонке: заметку в девяти
- * случаях из десяти открывают почитать. Правка включается по ⌘E, а выключается ⌘E же или кнопкой
- * «finish editing» — Esc из правки НЕ выводит (см. роутер клавиш ниже).
+ * случаях из десяти открывают почитать. Правка включается по ⌘E, а выключается Esc или кликом
+ * мимо (владелец 17.12); ⌘E в тексте — код строкой.
  *
  * ── ТРИ ВЕЩИ, РАДИ КОТОРЫХ ЭКРАН УСТРОЕН ИМЕННО ТАК ─────────────────────────────────────────
  *
@@ -68,6 +68,11 @@ interface ConflictState {
 
 /** Мак отличается тем, что в его текстовых полях живут emacs-привязки: ctrl+e там — «в конец
  * строки», ctrl+a — «в начало». Проверка платформы нужна ровно для того, чтобы не отнимать их. */
+/** Окна, меню и выпадашки живут в портале: клик и Esc в них — ещё правка. */
+const PORTAL_UI =
+  '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[data-radix-popper-content-wrapper]';
+const OPEN_MODAL = '[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]';
+
 const IS_MAC =
   typeof navigator !== 'undefined' &&
   /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent);
@@ -447,7 +452,8 @@ export function NotePage() {
    * ВЫХОД С НЕСОХРАНЁННЫМ СПРАШИВАЕТ: save / discard / cancel. Сохранение ручное (решение
    * владельца 2026-10-19), и раньше выход молча оставлял набранное висеть «not saved» в чтении —
    * на телефоне «done» читается как «готово, записано», а не записано ничего. Без правок —
-   * выходим сразу. Один путь на все три двери: «done», «finish editing» и ⌘E.
+   * выходим сразу. Так теперь только телефонный «done»; Esc, клик мимо и ⌘E выходят сразу
+   * (владелец 17.12): буфер и черновик остаются, метка «not saved» — до ⌘S.
    */
   const [confirmLeave, setConfirmLeave] = useState(false);
   const leaveEdit = useCallback(() => {
@@ -568,24 +574,24 @@ export function NotePage() {
         // правки посреди набора. ⌘E остаётся везде; на прочих системах Ctrl+E остаётся тоже —
         // там он ничего не значит.
         if (IS_MAC && e.ctrlKey && !e.metaKey && isTextField(e.target)) return;
+        // В тексте ⌘E — код строкой (клавиша Tiptap): редактор забрал её себе.
+        if (e.defaultPrevented) return;
         if (!writable) return;
         e.preventDefault();
-        if (editing) leaveEdit();
+        if (editing) exitEdit();
         else setEditing(true);
         return;
       }
-      // ── ESC ИЗ ПРАВКИ БОЛЬШЕ НЕ ВЫВОДИТ ────────────────────────────────────────────────
+      // ── ESC ВЫХОДИТ ИЗ ПРАВКИ, КАК В ОПИСАНИИ ЗАДАЧИ (владелец 17.12) ────────────────────
       //
-      // Претензия владельца дословно: «если у нас открыта модалка, допустим, добавления файла, и
-      // мы нажимаем esc, то нас выкидывает из редактирования файла, а должно закрывать модалку;
-      // в принципе esc не должен закрывать редактирование».
-      //
-      // ПОЧИНКА НЕ В ТОМ, ЧТОБЫ ПЕРЕЧИСЛИТЬ МОДАЛКИ. Слушатель висит на `window`, а модалки живут
-      // в портале body — то есть их Esc всплывает СЮДА в любом случае, и гейт `confirmOverwrite ||
-      // confirmRestore` перечислял ровно две из них поимённо. Каждая следующая (пикер файла,
-      // медиатека, просмотрщик снимка) выбрасывала из правки, и список надо было бы дописывать
-      // вечно — а пропущенная строка в нём стоит человеку набранного экрана.
-      // Выход из правки — ⌘E и кнопка «finish editing»; у Esc здесь дела нет.
+      // Несохранённое остаётся в буфере и черновике, метка «not saved» — до ⌘S. Прежняя жалоба
+      // («esc из модалки выкидывает из правки») закрыта гейтом: Esc из диалога, меню, выпадашки,
+      // окна ссылки или упоминаний (их забирает редактор — `defaultPrevented`) — их, не наш.
+      if (e.key === 'Escape' && editing && !e.defaultPrevented) {
+        const from = e.target as HTMLElement | null;
+        if (from?.closest?.(PORTAL_UI) || document.querySelector(OPEN_MODAL)) return;
+        exitEdit();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -595,11 +601,27 @@ export function NotePage() {
     confirmOverwrite,
     confirmRestore,
     editing,
+    exitEdit,
     leaveEdit,
     save,
     saving,
     writable,
   ]);
+
+  /** Клик мимо правки — выход, как в описании задачи. Телефонный слой блоков — свой экран. */
+  const editBoxRef = useRef<HTMLDivElement>(null);
+  const blocksLayer = editing && phone && !asText;
+  useEffect(() => {
+    if (!editing || blocksLayer) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (!target || !target.isConnected || editBoxRef.current?.contains(target)) return;
+      if (target.closest(PORTAL_UI) || document.querySelector(OPEN_MODAL)) return;
+      exitEdit();
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [blocksLayer, editing, exitEdit]);
 
   useEffect(() => {
     if (editing) editorRef.current?.focus(caretRef.current);
@@ -877,7 +899,7 @@ export function NotePage() {
       ) : editing ? (
         // Тот же подъём, что у чтения: на телефоне правка начинается сразу под навигацией. На
         // компьютере обёртка растворяется (`contents`) — раскладка прежняя.
-        <div className='-mt-10 flex flex-col gap-gutter md:contents'>
+        <div ref={editBoxRef} className='-mt-10 flex flex-col gap-gutter md:contents'>
           <NoteEditor
             handleRef={editorRef}
             name={name}
