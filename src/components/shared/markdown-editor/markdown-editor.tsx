@@ -494,14 +494,9 @@ export function MarkdownEditor({
       on: st?.italic,
       run: () => chain().toggleItalic().run(),
     },
-    { label: 'list', glyph: '•', on: st?.bullet, run: () => chain().toggleBulletList().run() },
-    {
-      label: 'numbering',
-      glyph: '1.',
-      on: st?.ordered,
-      run: () => chain().toggleOrderedList().run(),
-    },
     // «link» в полосе нет (владелец 17.12): адрес становится ссылкой сам, ⌘K — окно адреса.
+    // Списков в полосе нет (владелец 17.12): «- » и «1. » в начале строки, ⌘⇧8 и ⌘⇧7.
+    // На их месте частые «library» и «table» — ниже, после B и I.
   ];
   const MORE: MarkdownEditorMoreItem[] = [
     { label: 'heading', run: heading },
@@ -564,6 +559,23 @@ export function MarkdownEditor({
                       <span className={t.cls}>{t.glyph}</span>
                     </Button>
                   ))}
+                  {library && (
+                    <Button
+                      type='button'
+                      variant='default'
+                      {...KEEP_FOCUS}
+                      onClick={() => setPicker('link')}
+                      className={TOOL_CELL}
+                    >
+                      library
+                    </Button>
+                  )}
+                  {/* Те же классы, что Button даёт соседним клеткам (text-textBaseSize поверх
+                    text-micro), — иначе «table» мельче соседей. */}
+                  <TableSizePicker
+                    cellClassName={cn(TOOL_CELL, 'text-textBaseSize')}
+                    onPick={insertTable}
+                  />
                   {canDictate && (
                     <VoiceTool voice={voice} className={TOOL_CELL} keepFocus={KEEP_FOCUS} />
                   )}
@@ -595,41 +607,24 @@ export function MarkdownEditor({
                       </Button>
                     ))}
                     {library && (
-                      <>
-                        <Button
-                          type='button'
-                          variant='default'
-                          {...KEEP_FOCUS}
-                          onClick={() => setPicker('link')}
-                          className={MORE_CELL}
-                        >
-                          library
-                        </Button>
-                        <MediaSelector
-                          label='media'
-                          purpose='a picture in the text'
-                          allowMultiple
-                          showVideos={false}
-                          saveSelectedMedia={insertMedia}
-                          trigger={
-                            <Button
-                              type='button'
-                              variant='default'
-                              {...KEEP_FOCUS}
-                              className={MORE_CELL}
-                            >
-                              media
-                            </Button>
-                          }
-                        />
-                      </>
+                      <MediaSelector
+                        label='media'
+                        purpose='a picture in the text'
+                        allowMultiple
+                        showVideos={false}
+                        saveSelectedMedia={insertMedia}
+                        trigger={
+                          <Button
+                            type='button'
+                            variant='default'
+                            {...KEEP_FOCUS}
+                            className={MORE_CELL}
+                          >
+                            media
+                          </Button>
+                        }
+                      />
                     )}
-                    {/* Те же классы, что Button даёт соседним плиткам (text-textBaseSize поверх
-                    text-micro), — иначе «table» мельче heading/quote/code. */}
-                    <TableSizePicker
-                      cellClassName={cn(MORE_CELL, 'text-textBaseSize')}
-                      onPick={insertTable}
-                    />
                   </div>
                 )}
               </>
