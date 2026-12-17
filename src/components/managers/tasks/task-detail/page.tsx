@@ -50,6 +50,7 @@ import {
   useUnarchiveTask,
   type InlinePatch,
   useSetTaskFolders,
+  useTaskDescriptionVersions,
 } from '../hooks/useTasks';
 import { AttachmentTiles, type FolderUpload } from './attachment-tiles';
 import { SheetEmbedsProvider } from './file-view/sheet-embeds';
@@ -262,6 +263,9 @@ export function TaskDetail() {
   // дефолту»): без «No description.» и «+ add», плейсхолдер на месте, бар — только при фокусе.
   const emptyDescriptionField =
     !!task && canWrite && !task.task.description && descriptionMode === 'text';
+  // Стёртое описание всё равно можно вернуть: `history` стоит, пока у задачи есть хоть одна версия.
+  const emptyVersions = useTaskDescriptionVersions(task?.id ?? 0, !!task && !task.task.description);
+  const hasDescriptionHistory = !!emptyVersions.data?.length;
 
   /** Запись описания из автосохранения — строго в ту задачу, где его набирали. */
   async function saveDescription(
@@ -904,7 +908,7 @@ export function TaskDetail() {
               <span className='flex items-center gap-3'>
                 {/* ИСТОРИЯ — ПЕРЕКЛЮЧАТЕЛЬ (владелец 17.12: «убрать кнопку текст»): первый щелчок
                     открывает историю и подсвечивает `history`, второй или Esc — обратно к тексту. */}
-                {t.description || descriptionMode === 'history' ? (
+                {t.description || hasDescriptionHistory || descriptionMode === 'history' ? (
                   <Button
                     type='button'
                     variant={descriptionMode === 'history' ? 'default' : 'underline'}
