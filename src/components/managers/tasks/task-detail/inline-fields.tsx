@@ -242,9 +242,12 @@ export function InlineDescription({
   onSave,
   isBusy,
   onClose,
+  autoFocus = true,
 }: {
   taskId: number;
   value: string;
+  /** `false` — поле стоит пустым по умолчанию (описания нет) и ждёт, пока в него ткнут. */
+  autoFocus?: boolean;
   /** Черновик, поднятый из `localStorage` после перезагрузки. */
   initialDraft?: string;
   /** `seen` — описание, от которого шла правка. `true` — записано. */
@@ -361,7 +364,7 @@ export function InlineDescription({
     <div ref={boxRef} className='flex flex-col gap-block'>
       <DescriptionEditor
         ariaLabel='task description'
-        autoFocus
+        autoFocus={autoFocus}
         value={draft}
         onChange={change}
         onKeyDown={(e: KeyboardEvent) => {

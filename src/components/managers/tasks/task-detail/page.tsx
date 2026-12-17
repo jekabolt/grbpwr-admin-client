@@ -258,6 +258,11 @@ export function TaskDetail() {
     }
   }, [task, canWrite]);
 
+  // ПУСТОЕ ОПИСАНИЕ — СРАЗУ ПОЛЕ (владелец 17.12: «не должно быть стейта… как на втором скрине по
+  // дефолту»): без «No description.» и «+ add», плейсхолдер на месте, бар — только при фокусе.
+  const emptyDescriptionField =
+    !!task && canWrite && !task.task.description && descriptionMode === 'text';
+
   /** Запись описания из автосохранения — строго в ту задачу, где его набирали. */
   async function saveDescription(
     taskId: number,
@@ -915,7 +920,7 @@ export function TaskDetail() {
                     history
                   </Button>
                 ) : null}
-                {canWrite && (
+                {canWrite && !emptyDescriptionField && (
                   <Button
                     type='button'
                     variant='underline'
@@ -934,22 +939,27 @@ export function TaskDetail() {
             )
           }
         >
-          {editingDescription ? (
+          {editingDescription || emptyDescriptionField ? (
             /* БЕЗ `key` ПО СЕРВЕРНОМУ ЗНАЧЕНИЮ. Он здесь стоял и размонтировал редактор на
                  каждом фоновом перечитывании описания — то есть молча заменял набранное чужим
                  текстом. Черновик редактор засеивает сам, один раз при открытии. */
-            <InlineDescription
-              key={task.id}
-              taskId={task.id}
-              value={t.description}
-              initialDraft={restoredDraft}
-              onSave={saveDescription}
-              isBusy={inlinePatch.isBusy}
-              onClose={() => {
-                setRestoredDraft(undefined);
-                setEditingDescription(false);
-              }}
-            />
+            /* Фокус в пустом поле = правка: дальше поле живёт, даже когда первая запись сделает
+                 описание непустым, и закрывается как обычно. */
+            <div onFocus={() => setEditingDescription(true)}>
+              <InlineDescription
+                key={task.id}
+                taskId={task.id}
+                value={t.description}
+                initialDraft={restoredDraft}
+                onSave={saveDescription}
+                isBusy={inlinePatch.isBusy}
+                autoFocus={editingDescription}
+                onClose={() => {
+                  setRestoredDraft(undefined);
+                  setEditingDescription(false);
+                }}
+              />
+            </div>
           ) : descriptionMode === 'history' ? (
             <DescriptionHistory
               taskId={task.id}
