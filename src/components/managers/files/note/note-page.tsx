@@ -186,6 +186,7 @@ export function NotePage() {
    * нечего: буфер разошёлся с сервером, на экране конфликт, на экране предложение черновика.
    */
   const seededRef = useRef<number | null>(null);
+  const offerPendingRef = useRef(false);
   useEffect(() => {
     const loaded = contentQuery.data;
     if (!loaded || !Number.isFinite(id)) return;
@@ -223,6 +224,8 @@ export function NotePage() {
     // заметки, ни разу его не показав.
     const offer = readNoteDraft(id);
     if (offer && offer.content !== text) {
+      // Правка «сразу» в этом же проходе ещё видит старое `draftOffer` (null) — флаг держит её.
+      offerPendingRef.current = true;
       setDraftOffer(offer);
     } else {
       // Предложение от ПРОШЛОЙ заметки обязано уйти вместе с ней: без этого баннер про
@@ -237,7 +240,12 @@ export function NotePage() {
    * модалки просмотра, читают там же, в модалке. Один раз на заметку, после засева текста. */
   const autoEditRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!writable || seededRef.current !== id || autoEditRef.current === id || draftOffer) return;
+    if (draftOffer) return;
+    if (offerPendingRef.current) {
+      offerPendingRef.current = false;
+      return;
+    }
+    if (!writable || seededRef.current !== id || autoEditRef.current === id) return;
     autoEditRef.current = id;
     setEditing(true);
   }, [contentQuery.data, draftOffer, id, writable]);
