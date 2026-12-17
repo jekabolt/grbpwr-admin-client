@@ -51,7 +51,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Button, Input, Text } from 'ui';
+import { Button, Glyph, type GlyphName, Input, Text } from 'ui';
+import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { markdownExtensions, MdFileLink, MdImage, MdToken } from './extensions';
 import { useMentionSource } from './use-mention';
 import { MentionPopup, mentionKeyDown, refreshMentions } from './mention';
@@ -175,9 +176,19 @@ const PROSE = cn(
 /** Запас под прилипшей полосой (полоса, «⋯», окошко ссылки): каретка не уходит под неё. */
 const CARET_CLEARANCE = 140;
 
-const TOOL_CELL = 'min-h-11 flex-1 border-r border-hairline text-micro last:border-r-0 md:min-h-8';
+/** Полоса «strip» (владелец 17.12, макет 3qswFD3i87NV9vuQBgD3CH): значки без рамок и перегородок,
+ * микрофон отдельно справа. Нажатое — чертой под значком: цвет только у линий. */
+const TOOL = 'relative flex h-10 w-11 shrink-0 items-center justify-center md:h-8 md:w-9';
+const TOOL_ON =
+  'after:absolute after:bottom-1 after:left-1/2 after:h-px after:w-3.5 after:-translate-x-1/2 after:bg-textColor';
 const MORE_CELL =
-  'flex min-h-11 w-full items-center justify-center border-r border-b border-hairline text-micro uppercase tracking-label md:min-h-8';
+  'flex min-h-13 w-full flex-col items-center justify-center gap-1 border-r border-b border-hairline text-micro md:min-h-10';
+const MORE_GLYPH: Partial<Record<string, GlyphName>> = {
+  heading: 'heading',
+  quote: 'quote',
+  code: 'code',
+  media: 'photo',
+};
 const KEEP_FOCUS = {
   onPointerDown: (e: React.PointerEvent) => e.preventDefault(),
   onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
@@ -247,6 +258,29 @@ export function MarkdownEditor({
   const linkOpenRef = useRef(linkOpen);
   linkOpenRef.current = linkOpen;
   const [focused, setFocused] = useState(false);
+  const phone = useMediaQuery(PHONE_QUERY);
+  /** На телефоне в правке полоса висит над клавиатурой, а не в поле (владелец 17.12). */
+  const docked = phone && focused;
+  const barRef = useRef<HTMLDivElement>(null);
+  /* `fixed; bottom: 0` на iOS стоит ЗА клавиатурой: она сжимает только видимый вьюпорт. Низ
+   * полосы ставится по видимому (`offsetTop + height`), как у ряда в format-bar. Пишется в узел:
+   * `scroll` видимого вьюпорта идёт каждый кадр. */
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const bar = barRef.current;
+    if (!docked || !vv || !bar) return;
+    const place = () => {
+      bar.style.top = `${vv.offsetTop + vv.height}px`;
+    };
+    place();
+    vv.addEventListener('resize', place);
+    vv.addEventListener('scroll', place);
+    return () => {
+      vv.removeEventListener('resize', place);
+      vv.removeEventListener('scroll', place);
+      bar.style.top = '';
+    };
+  }, [docked]);
   const [moreTools, setMoreTools] = useState(false);
   const [picker, setPicker] = useState<NoteFileInsert | null>(null);
   const openIntakeRef = useRef<(files: File[]) => void>(() => {});
@@ -547,74 +581,37 @@ export function MarkdownEditor({
           </div>
           {/* Длинный текст — полоса прилипает к низу экрана, пока редактор на нём; низ редактора
             в виду — полоса на своём месте (владелец 17.12). */}
-          <div className='sticky bottom-0 z-[3] bg-bgColor'>
+          <div
+            ref={barRef}
+            className={
+              docked
+                ? 'fixed inset-x-0 z-[var(--z-dock)] -translate-y-full border-t border-borderColor bg-bgColor'
+                : 'sticky bottom-0 z-[3] bg-bgColor'
+            }
+          >
             {(linkOpen || (st?.link && focused)) && (
               <LinkBar editor={editor} key={String(linkOpen)} onClose={() => setLinkOpen(false)} />
             )}
             {showTools && (
               <>
-                <div className='flex border-t border-hairline'>
-                  {PRIMARY.map((t) => (
-                    <Button
-                      key={t.label}
-                      type='button'
-                      variant='default'
-                      aria-label={t.label}
-                      aria-pressed={!!t.on}
-                      {...KEEP_FOCUS}
-                      onClick={t.run}
-                      className={cn(TOOL_CELL, t.on && 'bg-pageBg')}
-                    >
-                      <span className={t.cls}>{t.glyph}</span>
-                    </Button>
-                  ))}
-                  {library && (
-                    <Button
-                      type='button'
-                      variant='default'
-                      {...KEEP_FOCUS}
-                      onClick={() => setPicker('link')}
-                      className={TOOL_CELL}
-                    >
-                      library
-                    </Button>
-                  )}
-                  {/* Те же классы, что Button даёт соседним клеткам (text-textBaseSize поверх
-                    text-micro), — иначе «table» мельче соседей. */}
-                  <TableSizePicker
-                    cellClassName={cn(TOOL_CELL, 'text-textBaseSize')}
-                    onPick={insertTable}
-                  />
-                  {canDictate && (
-                    <VoiceTool voice={voice} className={TOOL_CELL} keepFocus={KEEP_FOCUS} />
-                  )}
-                  <Button
-                    type='button'
-                    variant='default'
-                    aria-label='more formatting'
-                    aria-expanded={moreTools}
-                    {...KEEP_FOCUS}
-                    onClick={() => setMoreTools((v) => !v)}
-                    className={cn(TOOL_CELL, moreTools && 'bg-textColor text-bgColor')}
-                  >
-                    ⋯
-                  </Button>
-                </div>
-                <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />
                 {moreTools && (
                   <div className='grid grid-cols-4 border-t border-hairline'>
-                    {MORE.map((m) => (
-                      <Button
-                        key={m.label}
-                        type='button'
-                        variant='default'
-                        {...KEEP_FOCUS}
-                        onClick={m.run}
-                        className={MORE_CELL}
-                      >
-                        {m.label}
-                      </Button>
-                    ))}
+                    {MORE.map((m) => {
+                      const g = MORE_GLYPH[m.label];
+                      return (
+                        <Button
+                          key={m.label}
+                          type='button'
+                          variant='default'
+                          {...KEEP_FOCUS}
+                          onClick={m.run}
+                          className={MORE_CELL}
+                        >
+                          {g && <Glyph name={g} />}
+                          {m.label}
+                        </Button>
+                      );
+                    })}
                     {library && (
                       <MediaSelector
                         label='media'
@@ -629,6 +626,7 @@ export function MarkdownEditor({
                             {...KEEP_FOCUS}
                             className={MORE_CELL}
                           >
+                            <Glyph name='photo' />
                             media
                           </Button>
                         }
@@ -636,6 +634,61 @@ export function MarkdownEditor({
                     )}
                   </div>
                 )}
+                <div className={cn('flex px-1', !docked && 'border-t border-hairline')}>
+                  {PRIMARY.map((t) => (
+                    <Button
+                      key={t.label}
+                      type='button'
+                      variant='default'
+                      aria-label={t.label}
+                      aria-pressed={!!t.on}
+                      {...KEEP_FOCUS}
+                      onClick={t.run}
+                      className={cn(TOOL, 'text-textBaseSize', t.on && TOOL_ON)}
+                    >
+                      <span className={t.cls}>{t.glyph}</span>
+                    </Button>
+                  ))}
+                  {library && (
+                    <Button
+                      type='button'
+                      variant='default'
+                      aria-label='library'
+                      {...KEEP_FOCUS}
+                      onClick={() => setPicker('link')}
+                      className={TOOL}
+                    >
+                      <Glyph name='folder' />
+                    </Button>
+                  )}
+                  <TableSizePicker
+                    cellClassName={TOOL}
+                    icon={<Glyph name='table' />}
+                    onPick={insertTable}
+                  />
+                  <Button
+                    type='button'
+                    variant='default'
+                    aria-label='more formatting'
+                    aria-expanded={moreTools}
+                    {...KEEP_FOCUS}
+                    onClick={() => setMoreTools((v) => !v)}
+                    className={cn(TOOL, moreTools && TOOL_ON)}
+                  >
+                    <Glyph name='more' />
+                  </Button>
+                  {canDictate && (
+                    <>
+                      <span className='flex-1' />
+                      <VoiceTool
+                        voice={voice}
+                        className={cn(TOOL, 'w-13 border-l border-hairline md:w-11')}
+                        keepFocus={KEEP_FOCUS}
+                      />
+                    </>
+                  )}
+                </div>
+                <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />
               </>
             )}
           </div>

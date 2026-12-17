@@ -2,7 +2,7 @@ import { adminService } from 'api/api';
 import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Close, Text } from 'ui';
+import { Button, Close, Glyph, Text } from 'ui';
 
 /**
  * ГОЛОСОВОЙ ВВОД В РЕДАКТОР (лекало L, макет DYcmNdqZCGMJ26dsQnL1A1, вариант 1).
@@ -208,7 +208,7 @@ export function VoiceTool({
       onClick={on ? voice.stop : voice.start}
       className={className}
     >
-      {on ? <span className='text-error'>●</span> : 'mic'}
+      <Glyph name='mic' className={on ? 'text-error' : undefined} />
     </Button>
   );
 }
