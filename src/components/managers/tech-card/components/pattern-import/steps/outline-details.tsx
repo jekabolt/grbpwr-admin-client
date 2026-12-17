@@ -179,21 +179,11 @@ function AbsentActions({
   );
 }
 
-export function hasOutlineReview(session: Session, edits: PieceEdit[] = []) {
-  return reviewRows(session, edits).length > 0;
-}
-
 type LocationListProps = {
   rows: ReviewRow[];
   selected?: Target;
   onSelect: (target: Target) => void;
 };
-
-// Stage 2 item 5: no «Awaiting reconstruction» section — nothing reconstructs a size on its own
-// any more; a size with no outline is a row of the one queue, with its answers.
-function IssueButtons({ rows, selected, onSelect }: LocationListProps) {
-  return <LocationList rows={rows} selected={selected} onSelect={onSelect} />;
-}
 
 function LocationList({ rows, selected, onSelect }: LocationListProps) {
   const list = useRef<HTMLUListElement>(null);
@@ -256,27 +246,6 @@ function LocationList({ rows, selected, onSelect }: LocationListProps) {
   );
 }
 
-export function PiecesOutlineQueue({ api }: { api: ImportSessionApi }) {
-  const rows = useMemo(
-    () => reviewRows(api.session, api.inputs.edits),
-    [api.session, api.inputs.edits],
-  );
-  if (!rows.length) return null;
-  return (
-    <div>
-      <Button onClick={() => void api.dispatch({ type: 'review-outlines' })}>
-        Open outline details
-      </Button>
-      <div className='mt-1 max-h-56 overflow-y-auto'>
-        <IssueButtons
-          rows={rows}
-          onSelect={(target) => void api.dispatch({ type: 'review-outlines', target })}
-        />
-      </div>
-    </div>
-  );
-}
-
 function ReviewWithoutBase({
   api,
   row,
@@ -301,7 +270,7 @@ function ReviewWithoutBase({
     (e) => e.kind === 'corner' && e.seed === c.seed && e.rank === c.rank,
   );
   const reference = outlineReference(c, row.family, api.session.sizes?.run);
-  // owner, 7 Dec («зачем это»): on a HELD size the blue «possible size strokes» read as the program
+  // owner, 7 Dec (why show this): on a HELD size the blue «possible size strokes» read as the program
   // proposing something, though the size is read and nothing is offered — they show only once the
   // operator opened the size to build it from its strokes (stretch-open); open sizes keep them
   const held = c.outcome === 'closed' && (c.guard ?? c.cornerBase?.guard)?.status === 'held';
@@ -492,7 +461,7 @@ export function OutlineDetails({
             {rows.length} review {rows.length === 1 ? 'entry' : 'entries'}
           </Text>
           <div ref={sideRef}>
-            <IssueButtons rows={rows} selected={selected} onSelect={select} />
+            <LocationList rows={rows} selected={selected} onSelect={select} />
           </div>
         </Panel>
       }

@@ -2132,16 +2132,16 @@ function buildForMaterial(
             `${card.token}: seam = cut − ${allowMm} mm, deviation ${r.report.maxDeviationMm.toFixed(3)} mm${r.report.dropped ? `, ${r.report.dropped.loops} offset remnant(s) dropped (≤ ${r.report.dropped.maxAreaMm2} mm²)` : ''}`,
           );
           if (r.report.onlyDeviation) {
-            // stage 2 item 4 (b9, 5 Dec, (а)): the cut is as read and the seam one simple loop off
-            // its parallel by a distance — written as it came out, marked on the piece, confirmed
-            // on the check step (G6). The pair of layers 1 + 14 stays whole: no seam would make
+            // stage 2 item 4 (b9, 5 Dec, (a)): the cut is as read and the seam one simple loop off
+            // its parallel by a distance — written as it came out, marked on the piece and
+            // recorded in the output. The pair of layers 1 + 14 stays whole: no seam would make
             // the card add the allowance again.
             seamUnverified = {
               maxDeviationMm: r.report.maxDeviationMm,
               ...(r.report.worstAt ? { worstAt: r.report.worstAt } : {}),
             };
             pieceNotes.push(
-              `${card.token}: seam line unverified — off the cut's parallel by up to ${r.report.maxDeviationMm.toFixed(2)} mm (confirm on the check step)`,
+              `${card.token}: seam line unverified — off the cut's parallel by up to ${r.report.maxDeviationMm.toFixed(2)} mm`,
             );
           } else if (!r.report.ok) {
             // a split, a hole, a self-crossing or a hull collapse: no such seam goes to the file

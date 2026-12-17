@@ -781,7 +781,7 @@ async function ratifyDoors({ keepOpen = false } = {}) {
   const dialog = page.getByRole('dialog').filter({ has: page.getByText('warnings', { exact: true }) });
   if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
     const opened = await trigger.click({ timeout: 3000 }).then(() => true).catch(() => false);
-    if (!opened) return { count: -1, label: 'поповер предупреждений не открылся', warning: null };
+    if (!opened) return { count: -1, label: 'Warning popover failed to open', warning: null };
   }
   await dialog.waitFor({ timeout: 3000 });
   const doors = dialog.locator(RATIFY_DOOR);
@@ -936,7 +936,7 @@ ck(
   );
   ck(
     door.warning === '9 of 12 steps not named',
-    'выпущенная карточка открывает предупреждение для чтения',
+    'A released card allows reading the warning',
     String(door.warning),
   );
 }
@@ -1444,7 +1444,7 @@ await mount(TWELVE, { mode: 'schematic' });
 // и панель открыть нечем. Здесь панель открыта на ЧЕРНОВИКЕ и выпуск случается под ней — стенд
 // переключает `frozen` на живом дереве (`window.__ratifyPanel.freeze()`), не перемонтируя ничего:
 // перемонтирование закрыло бы панель само и доказывало бы не то.
-head('ЦМОРОЗ · выпуск закрывает панель, а форма сохраняет те же байты');
+head('Release closes the panel and preserves the form byte for byte');
 await mount(TWELVE);
 await openPanel();
 {

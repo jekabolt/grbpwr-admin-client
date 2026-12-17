@@ -59,14 +59,14 @@ export type WallModel = {
   bandCuts?: { rank: number; from: PtMm; to: PtMm; ticks: ChainId[] }[];
   /** Rank by continuity: chains moved to their outline's rank, and undecided components. */
   relinked?: { moved: number; conflicts: ChainId[]; labelled?: number };
-  /** MOOD Ф2: corners closed by a size's own stub / ramps / extended edges — walls of `rank`. */
+  /** MOOD F2: corners closed by a size's own stub / ramps / extended edges — walls of `rank`. */
   corners?: { rank: number; pts: PtMm[]; chains: ChainId[] }[];
   /** MOOD TICKS: a size's proven end tick across a strip — a knife of its rank (pieces/ticks.ts). */
   endTicks?: EndTick[];
 };
 
 /**
- * MOOD Ф2: the corner walls recover found (sizes/corners.ts), kept only where they still hang on
+ * MOOD F2: the corner walls recover found (sizes/corners.ts), kept only where they still hang on
  * lines of ONE rank of the final model drawn with that rank's pen (the legend step may have moved
  * a line since): the rank's identity, re-checked.
  */
@@ -98,7 +98,7 @@ function cornerWalls(
   return corners.length ? { corners } : {};
 }
 
-/** MOOD Ф2: the stub / ramp chains a validated corner wall stands for — no rescue, no foreign line. */
+/** MOOD F2: the stub / ramp chains a validated corner wall stands for — no rescue, no foreign line. */
 /**
  * LINEFIX: the operator's per-line answers (`ChainSet.assigned`, chains/assign.ts) — `all` every
  * answered line, `ignored` the lines he called no size line (a row of role 'ignore'). No heuristic
@@ -345,7 +345,7 @@ export function wallModel(
   const kept = [...kept0, ...[...band.edges].filter((id) => !kept0.includes(id))];
   const folds =
     mode === 'graded' && !probeOff('F4_NOFOLDS') ? sharedFolds(set, ranks, new Set(kept)) : [];
-  // MOOD Ф2: a stub or ramp read as rank r's corner is r's alone — never a common wall nor
+  // MOOD F2: a stub or ramp read as rank r's corner is r's alone — never a common wall nor
   // another rank's line (Codex r2: another size closing on r's stub)
   const cw0 = mode === 'graded' ? cornerWalls(set, run, ranks, styles) : {};
   // LINEFIX: a corner drawn through a line the operator put elsewhere (another size, no size line)

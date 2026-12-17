@@ -466,7 +466,7 @@ export function locatePrintedFragments(
   // A class may have its own chain ID yet share an original path with another
   // class. Keep that ambiguous path out of every review overlay. A line the operator or the program
   // set aside (role 'ignore') claims nothing: it may not take a stroke from a size (6f, 7 Dec — palto
-  // piece 5: 72's dashes shared their paths with an ignore chain and «участок» found 43 of its mm).
+  // piece 5: 72's dashes shared their paths with an ignore chain and the stretch tool found 43 of its mm).
   const classClaims = new Map<number, Map<number, PathRange[]>>();
   const relevantChains = new Map<number, number[]>();
   if (wantedPaths.size)
@@ -577,7 +577,7 @@ export function locatePrintedFragments(
     const located = fragments.get(f.seed);
     if (!located) return f;
     const candidates = f.candidates.map((c) => {
-      // a held closed size keeps its strokes too: «участок» opens on it by the operator's word
+      // a held closed size keeps its strokes too: the stretch tool opens on it by the operator's word
       // (stretch.ts heldOpened); nothing else reads them on a closed size
       const held = c.outcome === 'closed' && (c.guard ?? c.cornerBase?.guard)?.status === 'held';
       if ((!held && (c.outcome === 'closed' || c.outer.length)) || c.hole || c.operatorCorner)

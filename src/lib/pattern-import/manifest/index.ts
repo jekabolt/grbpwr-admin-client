@@ -52,7 +52,6 @@ import {
   type GateCheck,
   type GateCheckId,
   type ConfirmedPlace,
-  type GatePlace,
   type GrainEvidenceKind,
   type GrainFeature,
   type GradeCountFeature,
@@ -828,7 +827,7 @@ export function validateManifest(x: unknown): ConversionManifest {
     // informational, shape-tolerant like `takenShapes`
     if (Array.isArray(pc.notChecked) && pc.notChecked.length && pc.notChecked.every(isStr))
       out.notChecked = [...pc.notChecked];
-    // «участок» (C): informational, shape-tolerant
+    // the stretch tool (C): informational, shape-tolerant
     if (Array.isArray(pc.builtLines))
       out.builtLines = pc.builtLines.flatMap((b: unknown) => {
         const r = b as Record<string, unknown>;

@@ -65,7 +65,7 @@
 //   --mutate-fallback   → 5 провалов: список пуст (0 строк), знакомых работ нет, выбрать нечего,
 //                         запись не появилась. Цитаты А–Е на живом каталоге при этом зелёные —
 //                         дыра именно в деградации;
-//   --mutate-priority   → карточный отступ 6 подменён глобальным 9 в форме и контроле.
+// --mutate-priority replaces the card offset of 6 with the global value of 9.
 //   --mutate-nowrite    → 9 провалов (адверсарная): личность пишется, работа — нет; жест «снять вид»
 //                         исчезает из списка (снимать нечего), имя работы откатывается к выведенному.
 //                         Это ровно то состояние, в котором фаза оказалась бы, забудь исполнитель
@@ -813,8 +813,8 @@ head('З. Enter без слова и без подсветки не делает
   ck(v2.work === 'moscow_hem', '«моско» + Enter выбирает московский шов', String(v2.work));
 }
 
-// ── Ж. МАШИНКИ И НОРМА ВРЕМЕНИ — ИЗ КАТАЛОГА ──────────────────────────────────────────────
-head('Ж. суженный список машинок и значение нормы времени приходят из каталога');
+// Machine options and standard times come from the catalogue.
+head('The catalogue supplies machine choices and standard time');
 {
   // РАБОТА БЕЗ ПУНКТА, СПРАШИВАЮЩАЯ МАШИНКУ: суженного списка в бандле нет вовсе, и без каталога
   // человек получил бы полный список из двадцати с лишним машинок вместо двух законных.
@@ -828,7 +828,7 @@ head('Ж. суженный список машинок и значение но�
     String(v.machineType),
   );
   const label = await page.locator('[data-field="operations.0.machineType"] label').first().textContent();
-  ck((label ?? '').trim() === 'machine *', 'машинка названа обязательным полем', String(label));
+  ck((label ?? '').trim() === 'machine *', 'The machine field is required', String(label));
   // И СПИСОК ДЕЙСТВИТЕЛЬНО СУЖЕН — двумя машинками каталога, а не двадцатью с лишним словаря.
   await page.locator('[data-field="operations.0.machineType"] button').first().click();
   await page.waitForSelector('[role="option"]', { timeout: 5000 });
@@ -851,9 +851,9 @@ head('Ж. суженный список машинок и значение но�
 {
   // The catalog time is written into the editable field on the work-picker action.
   await mount([{ operationType: T.MACHINE, machineType: T.LOCKSTITCH, zone: T.ZONE }]);
-  ck(await pickWork('moscow_hem'), 'выбрана работа с каталожной нормой времени');
+  ck(await pickWork('moscow_hem'), 'The selected work has a catalogue time');
   const smv = stepInput('smv');
-  ck((await smv.inputValue()) === '2.4', 'в контроле времени стоит норма каталога');
+  ck((await smv.inputValue()) === '2.4', 'The time input shows the catalogue value');
   const v = await values();
   ck(v.smv === '2.4', 'и это ЗНАЧЕНИЕ из каталога, записанное в поле', `«${v.smv}»`);
 }
@@ -868,7 +868,7 @@ await mount([
   ck(text.includes('unknown_work_x'), 'сам токен стоит в пикере ТЕКСТОМ', text);
   ck(
     text === 'unknown_work_x — unknown to this app version',
-    'и пикер прямо называет токен незнакомым этой версии приложения',
+    'The picker identifies a token unknown to this app version',
     text,
   );
   const wire = await page.evaluate(() =>
@@ -904,7 +904,7 @@ head('Д. дефолты: карточный последний шаг > гло�
   ck(await pickWork('topstitch'), 'работа выбрана на одиноком шаге');
   const v = await values();
   ck(v.topstitchWidthMm === '9', 'пустое поле заполнено ГЛОБАЛЬНЫМ дефолтом', String(v.topstitchWidthMm));
-  ck((await stepInput('topstitchWidthMm').inputValue()) === '9', 'поле на экране показывает глобальное значение');
+  ck((await stepInput('topstitchWidthMm').inputValue()) === '9', 'The control displays the global value');
 }
 {
   // Карточная ступень обязана ПЕРЕКРЫТЬ глобальную. Второй шаг — тот же вид с другим отступом.
@@ -926,7 +926,7 @@ head('Д. дефолты: карточный последний шаг > гло�
     'карточный последний шаг ПЕРЕКРЫЛ глобальный дефолт (9 → 6)',
     String(v.topstitchWidthMm),
   );
-  ck((await stepInput('topstitchWidthMm').inputValue()) === '6', 'поле на экране показывает приоритетное карточное значение');
+  ck((await stepInput('topstitchWidthMm').inputValue()) === '6', 'The control displays the card override');
   // ЗАПОЛНЕННОЕ НЕ ТРОГАЕТСЯ НИКОГДА — ни своё, ни чужое.
   await mount([
     { operationType: T.MACHINE, machineType: T.LOCKSTITCH, zone: T.ZONE, topstitchWidthMm: '2' },
@@ -950,13 +950,13 @@ head('Д. дефолты: карточный последний шаг > гло�
   ]);
   ck(await pickWork('topstitch'), 'работа выбрана, дефолт подставлен');
   const width = stepInput('topstitchWidthMm');
-  ck((await width.inputValue()) === '9', 'до правки в поле глобальное значение');
+  ck((await width.inputValue()) === '9', 'The field starts with the global value');
   await width.fill('7');
   await width.blur();
-  ck(await pickWork('moscow_hem') && (await values()).work === 'moscow_hem', 'другая работа действительно выбрана');
-  ck(await pickWork('topstitch') && (await values()).work === 'topstitch', 'отстрочка снова выбрана');
+  ck(await pickWork('moscow_hem') && (await values()).work === 'moscow_hem', 'The work changed');
+  ck(await pickWork('topstitch') && (await values()).work === 'topstitch', 'Topstitch is selected again');
   const v3 = await values();
-  ck(v3.topstitchWidthMm === '7' && (await width.inputValue()) === '7', 'правка пережила смену работы и повторный дефолт', String(v3.topstitchWidthMm));
+  ck(v3.topstitchWidthMm === '7' && (await width.inputValue()) === '7', 'The edit survives switching work and reapplying defaults', String(v3.topstitchWidthMm));
 }
 
 // ── Е. ЖЕСТ «ЗАПОМНИТЬ» — ПО СЕРВЕРНОМУ РЕЕСТРУ ─────────────────────────────────────────────────
@@ -1013,14 +1013,14 @@ head('Е. «запомнить как дефолт» рисуется по defau
 }
 
 // ── Б. КАТАЛОГ НЕ ПРИЕХАЛ ───────────────────────────────────────────────────────────────────────
-head('Б. при подтверждённом отказе каталога пикер выбирает работы из снимка');
+head('The picker uses the snapshot when the catalogue request fails');
 catalogMode = 'fail';
 const mountWithRefusedCatalog = async () => {
   const [response] = await Promise.all([
     page.waitForResponse((r) => r.url().includes('operation-work/catalog')),
     mount([{ operationType: T.MACHINE, machineType: T.LOCKSTITCH, zone: T.ZONE }]),
   ]);
-  ck(response.status() === 500, 'запрос каталога действительно получил отказ', String(response.status()));
+  ck(response.status() === 500, 'The catalogue request returned an error', String(response.status()));
 };
 {
   await mountWithRefusedCatalog();
@@ -1235,10 +1235,10 @@ const cutState = () =>
   ]);
   await openSetup();
   const st = await cutState();
-  ck(st.controlCount === 1 && !st.residue, 'на петельном автомате у прорези одно поле длины', JSON.stringify(st));
+  ck(st.controlCount === 1 && !st.residue, 'The buttonhole machine has one slit length control', JSON.stringify(st));
   ck(
     st.label === 'cut, mm' && (await triggerText()).includes('Slit — overcast'),
-    'в группе способа поле называет размер, а пикер сохраняет имя работы «Slit — overcast»',
+    'The method field displays the size and the picker retains Slit — overcast',
     `«${st.label}»`,
   );
 }
@@ -1248,8 +1248,8 @@ const cutState = () =>
   await mount([{ operationType: T.MACHINE, machineType: T.BUTTONHOLE, zone: T.ZONE }]);
   await openSetup();
   const st = await cutState();
-  ck(st.controlCount === 1 && !st.residue, 'петельный шаг без токена тоже имеет одно поле длины', JSON.stringify(st));
-  ck(st.label === 'cut, mm', 'поле размера в группе способа называет единицу', `«${st.label}»`);
+  ck(st.controlCount === 1 && !st.residue, 'A buttonhole step without a token also has one length control', JSON.stringify(st));
+  ck(st.label === 'cut, mm', 'The method group displays the unit on the size field', `«${st.label}»`);
 }
 {
   // ЗАПОЛНЕННАЯ ДЛИНА НА ШАГЕ ПРОРЕЗИ — В КОНТРОЛЕ, А НЕ В ОСТАТКЕ.

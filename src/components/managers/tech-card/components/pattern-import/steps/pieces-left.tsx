@@ -128,7 +128,7 @@ export function sizesWord(waiting: readonly PieceCandidate[], of: number): strin
 }
 
 /**
- * The card's one sentence and its question (place-panel mockup, third column, owner «ок» 7 Dec):
+ * The card's one sentence and its question (place-panel mockup, third column, owner approved 7 Dec):
  * what is wrong with this size, said once, then what the operator is asked. Every kind of row
  * has its own pair — a held outline, a join that opened the size, a sliver, no closed outline.
  */
@@ -436,7 +436,7 @@ export function leftPlaces(it: LeftItem, name: string, size: string): PlaceView[
 /**
  * «The cut is right — keep it» on the pieces step: the held outline accepted as it is — the one
  * `accept-outline` edit of that size (an earlier one replaced). Null when nothing closed is there
- * to accept. On Check the same button only marks the spot kept and writes no edit (check-board).
+ * to accept.
  */
 export function keepOnPieces(edits: readonly PieceEdit[], c: PieceCandidate): PieceEdit[] | null {
   const accept = acceptOutlineEdit(c, undefined);

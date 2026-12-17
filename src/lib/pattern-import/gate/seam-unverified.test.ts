@@ -1,4 +1,4 @@
-// Stage 2 item 4 (b9, 5 Dec, decision (а)): a seam derived from the cut that came out one simple
+// Stage 2 item 4 (b9, 5 Dec, decision (a)): a seam derived from the cut that came out one simple
 // loop but off its parallel is written as it came out, marked SEAM LINE UNVERIFIED on the piece, and
 // confirmed by the operator on the check step — G6 asks with the distance and the place. A seam with
 // a loop or a self-crossing is a fact: nothing to confirm. A changed cut or seam asks again.

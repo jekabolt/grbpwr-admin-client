@@ -1,7 +1,7 @@
 // Drawn stretches in the DXF: the parts of a written cut line that were not read from the PDF but
 // drawn from the grade (`grade-draw`) or filled across a hole from it (`grade-fill`).
 //
-// Owner decision (12 Nov 2026, «Слой + текст», «Оба вида»): the workshop must SEE them in any CAD —
+// Owner decision (12 Nov 2026, layer and text in both views): the workshop must SEE them in any CAD —
 //   • a copy of each stretch on its own layer `GRADE_DRAWN` (orange, thick in R2000), laid exactly ON
 //     the written cut line: the sub-arc of the cut ring between the stretch's ends. Layer 1 stays one
 //     closed polyline (the card, CLO and our reader count pieces by it) — the copy is a marker only;

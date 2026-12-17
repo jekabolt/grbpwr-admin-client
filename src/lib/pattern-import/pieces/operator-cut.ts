@@ -1,6 +1,6 @@
 // pieces/ — a size the operator decided, or one derived from its neighbours, is a cut like any other.
 //
-// Owner, 4 Dec 2026 (operator-closing-plan, decision 4 and stage 1): such a size stays in the cut on
+// Owner, 4 Dec 2026: such a size stays in the cut on
 // layer 1 — the card, CLO and our reader count pieces by it — and what no ink confirms is marked
 // there: a copy of the stretch on GRADE_DRAWN and a word on the piece (write/drawn.ts). Only the
 // unconfirmed stretches are copied, not the whole ring (owner, 4 Dec): the workshop sees where to
@@ -93,7 +93,7 @@ export function replacedFill(c: PieceCandidate): boolean {
   );
 }
 
-/** Owner, 7 Dec 2026 («согласен, записывай 0.5 мм»): a cut further than this from the print is a
+/** Owner, 7 Dec 2026 (0.5 mm approved): a cut further than this from the print is a
  *  defect the operator is shown; two rings this close are the same ring (the size ladder). */
 export const CUT_TOLERANCE_MM = 0.5;
 

@@ -219,7 +219,7 @@ const pressItems = offered.filter((k) => ['G1', 'G2', 'G4', 'G5', 'G6', 'G7', 'G
 // The label/tag authoring change added J3 to the existing 53 choices.
 ck(
   offered.length === 54 && offered.some((k) => k.id === 'J3' && k.label === 'Hang tag'),
-  'в списке 54 пункта, включая J3 «Hang tag»',
+  'The list has 54 items including J3 Hang tag',
   String(offered.length),
 );
 const pressLabels = pressItems.map((k) => k.label);
@@ -274,14 +274,14 @@ await mount({ operationType: T.PRESS, zone: T.ZONE, pressEquipment: T.IRON });
 ck(await has(F('pressAction')), 'контрол под-глагола на экране — стенд действительно смонтирован');
 
 await tile('pressAction', 'flat').click();
-ck((await values()).pressAction === 'TECH_CARD_PRESS_ACTION_PRESS_FLAT', 'плитка записала «press flat»');
-ck((await directionTiles.count()) === 0, 'при «press flat» направления НЕТ');
+ck((await values()).pressAction === 'TECH_CARD_PRESS_ACTION_PRESS_FLAT', 'The tile selects press flat');
+ck((await directionTiles.count()) === 0, 'Press flat hides the direction');
 
 // The unanswered step shows the action quiz. Choosing an action resolves that kind.
 await mount({ operationType: T.PRESS, zone: T.ZONE, pressEquipment: T.IRON });
 await tile('pressAction', 'one side').click();
-ck((await values()).pressAction === T.ONE_SIDE, 'плитка записала «press to one side»');
-ck(await directionTiles.first().isVisible(), 'при «press to one side» направление ПОЯВИЛОСЬ');
+ck((await values()).pressAction === T.ONE_SIDE, 'The tile selects press to one side');
+ck(await directionTiles.first().isVisible(), 'Press to one side shows the direction');
 
 const towardItems = await directionTiles.evaluateAll((nodes) =>
   nodes.map((node) => node.getAttribute('title')),
@@ -293,26 +293,26 @@ const supportedDirections = [
 // The retired side-seam option must not return. Unset is represented by no pressed tile.
 ck(
   JSON.stringify(towardItems) === JSON.stringify(supportedDirections),
-  'направления: четыре стрелки и восемь именованных плиток',
+  'Directions include four arrows and eight named tiles',
   towardItems.join(' | '),
 );
 ck(
   !towardItems.some((label) => /side seam/i.test(label ?? '')),
-  'снятое «toward the side seam» в список не вернулось',
+  'The removed side seam option stays absent',
 );
 
 // ОТКАЗ СТОИТ НА КОНТРОЛЕ, а не тостом после сохранения шести вкладок.
-ck(await directionShowsError(true), 'пустое направление отвергнуто НА СВОЁМ контроле');
+ck(await directionShowsError(true), 'An empty direction shows an error on its own control');
 const backTile = tile('pressToward', 'back');
 await backTile.click();
-ck((await backTile.getAttribute('aria-pressed')) === 'true', 'плитка «back» выбрана');
-ck(await directionShowsError(false), 'ответ снимает отказ');
+ck((await backTile.getAttribute('aria-pressed')) === 'true', 'The back tile is selected');
+ck(await directionShowsError(false), 'Selecting a direction clears the error');
 await backTile.click();
 ck(
   (await values()).pressToward === T.TOWARD_UNSET &&
     (await backTile.getAttribute('aria-pressed')) === 'false' &&
     (await directionShowsError(true)),
-  'повторное нажатие очищает направление и возвращает отказ',
+  'A second click clears the direction and restores the error',
   String((await values()).pressToward),
 );
 await backTile.click();
@@ -321,8 +321,8 @@ await backTile.click();
 // Ф4 («перестать терять данные») сняла очистку: набранное направление стоит строкой ПОЛОСЫ
 // ОСТАТКОВ с [clear], и стирает его только человек. Тот же `data-field` теперь есть и у строки
 // полосы, поэтому «контрола нет» спрашивается за вычетом строк полосы.
-ck(await pick(KIND, 'Steam'), 'пикер переключил работу на «Steam»');
-ck((await values()).pressAction === 'TECH_CARD_PRESS_ACTION_STEAM', 'записан именно «Steam»');
+ck(await pick(KIND, 'Steam'), 'The picker switches to Steam');
+ck((await values()).pressAction === 'TECH_CARD_PRESS_ACTION_STEAM', 'The form stores Steam');
 ck(
   (await page.locator(F('pressToward')).count()) ===
     (await page.locator(`[data-residue-strip] ${F('pressToward')}`).count()),

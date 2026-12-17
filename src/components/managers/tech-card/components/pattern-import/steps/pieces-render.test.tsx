@@ -32,13 +32,19 @@ function apiWith(edits: PieceEdit[], sharedLines: SharedLineState[] = []): Impor
     error: null,
     variant: null,
     files: [],
+    names: [],
     sheet,
     chains,
     sizes,
     pieces,
   };
   return new Proxy(
-    { session, inputs: { edits, clickSeeds: [], sheetAnswers: {} }, baseSeeds: [] },
+    {
+      session,
+      flatSemantics: null,
+      inputs: { edits, clickSeeds: [], sheetAnswers: {} },
+      baseSeeds: [],
+    },
     { get: (t, k) => (k in t ? t[k as keyof typeof t] : noop) },
   ) as unknown as ImportSessionApi;
 }

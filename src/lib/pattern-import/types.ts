@@ -688,7 +688,7 @@ export type ChainAmbiguity = {
 };
 
 /**
- * MOOD Ф2 (sizes/corners.ts): a corner closed by a size's own pieces, as a wall of its rank: `pts`
+ * MOOD F2 (sizes/corners.ts): a corner closed by a size's own pieces, as a wall of its rank: `pts`
  * from one own end (or a ramp's far end) round the corner to the other; `own` = the size lines it
  * hangs on (one rank, one pen — re-checked where the walls are built); `ends` = their ends it
  * closes ("chain:end"); `chains` = the stub / ramp drawn there.
@@ -711,7 +711,7 @@ export type ChainSet = {
   };
   printedInk?: PrintedInkLayer[];
   chains: Chain[];
-  /** MOOD Ф2: derived corner walls (sizes/corners.ts); absent on sets joined from several sheets. */
+  /** MOOD F2: derived corner walls (sizes/corners.ts); absent on sets joined from several sheets. */
   cornerWalls?: CornerWall[];
   /** Shared-pen outlines distinguished by both neighbouring legend-identified sizes. */
   bracketedOutlines?: { chain: ChainId; label: string }[];
@@ -1288,12 +1288,12 @@ export type PieceCandidate = {
   /** A ladder edit no longer laid on: an anchor's ring changed since it was built — the size is open again. */
   operatorLadderStale?: { from: [number, number]; why: string };
   /**
-   * «Участок» (C, owner 7 Dec 2026): the ring was built by the operator from the size's found
+   * The stretch tool (C, owner 7 Dec 2026): the ring was built by the operator from the size's found
    * strokes (pieces/stretch): how much was found, and how each gap was closed — along a printed
    * line, straight, by hand or in another size's shape; proposed by the program or the operator's
    * own. `outlineOf` = the outline of another size taken as it is.
    */
-  /** «Участок»: the size's found line and its gaps, as the worker laid them (pieces/stretch). */
+  /** The stretch tool: the size's found line and its gaps, as the worker laid them (pieces/stretch). */
   stretchLine?: FoundLine;
   operatorLine?: {
     foundMm: number;
@@ -1817,19 +1817,19 @@ export type PieceEdit =
    */
   | { kind: 'as-drawn'; rank: number; on: boolean }
   /**
-   * «Участок» (C, owner 7 Dec 2026, pieces/stretch): the operator accepts the found line of size
+   * The stretch tool (C, owner 7 Dec 2026, pieces/stretch): the operator accepts the found line of size
    * `rank` on piece `seed` — its strokes in order, joined across the size's own blanks — while `key`
    * (the line as shown) still matches.
    */
   | { kind: 'found-line'; seed: SeedId; rank: number; key: string }
   /**
-   * «Участок» on a HELD size (closed, the guard holding it; b9 7 Dec, palto 21/72): the operator
+   * The stretch tool on a HELD size (closed, the guard holding it; b9 7 Dec, palto 21/72): the operator
    * opens the size's found line although the fill closed it. Without this word a closed size never
    * shows one. `undo` closes it again; the fill's ring stays until a line is accepted.
    */
   | { kind: 'stretch-open'; seed: SeedId; rank: number; undo?: true }
   /**
-   * «Участок» (b9, 7 Dec; palto 22/72): the operator takes one stroke `stroke` (pieces/stretch
+   * The stretch tool (b9, 7 Dec; palto 22/72): the operator takes one stroke `stroke` (pieces/stretch
    * `strokeKey`) out of the size's found line — a tick, a mark across the line. A gap remains and
    * is closed the usual way. `undo` puts it back. No stroke is ever dropped by length, angle or motif.
    */
@@ -1847,7 +1847,7 @@ export type PieceEdit =
       undo?: true;
     }
   /**
-   * «Участок»: one gap of a found line (`key`) closed from the run end `from` to the run start
+   * The stretch tool: one gap of a found line (`key`) closed from the run end `from` to the run start
    * `to` by `pts` (sheet mm, `from` … `to`): along a printed line, straight, by hand, or in the shape
    * of size `ofRank`; `by` 'program' = the program's proposal accepted. `undo` takes it back.
    */
@@ -2272,7 +2272,7 @@ export type PieceSizeSpec = {
   /** The operator confirmed this size as drawn, not checked against the print (PieceEdit 'as-drawn'). */
   notChecked?: 'operator';
   /**
-   * «Участок» (C): the operator built this size from its found strokes (`PieceCandidate.operatorLine`)
+   * The stretch tool (C): the operator built this size from its found strokes (`PieceCandidate.operatorLine`)
    * — how each gap was closed — or took the outline of size rank `outlineOf` as it is.
    */
   builtLine?: NonNullable<PieceCandidate['operatorLine']>;
@@ -3134,7 +3134,7 @@ export type ManifestPiece = {
   /** Sizes the operator confirmed as drawn although nothing checked them against the print. */
   notChecked?: string[];
   /**
-   * «Участок» (C): sizes the operator built from their found strokes, per size: the stretches by
+   * The stretch tool (C): sizes the operator built from their found strokes, per size: the stretches by
    * source and whose word (`program` = proposed by the program, accepted by the operator), or the
    * size whose outline was taken as it is.
    */
@@ -3412,7 +3412,7 @@ export type GateCheck = {
    * G4: every stretch of written cut with no print under it (the drawn line stops, or nothing
    * within 20 mm), passed or not — `mm` = the stretch's length, `at` = its middle. Information for
    * the operator's eye, never a block nor a thing to confirm: a corner clipped inside such a
-   * stretch is invisible to G4 (oahu-run-journal.md).
+   * stretch is invisible to G4.
    */
   noPrint?: GatePlace[];
   /** SHAPE-KINK: the G5 one-shape hold, per held size (the check step's fixShape / dropSize). */

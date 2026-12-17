@@ -597,7 +597,7 @@ export function PiecesStep({
     | { kind: 'absent'; key: string }
     // seed null: the pen opened for the whole sheet (the «not checked against the print» row)
     | { kind: 'pen'; key: string; seed: number | null; rank: number }
-    // «участок» (C): a size built from its found strokes, and «the outline of size M»
+    // the stretch tool (C): a size built from its found strokes, and «the outline of size M»
     | StretchPanel
     | { kind: 'outline-of'; key: string; from: number }
     | null
@@ -1648,9 +1648,7 @@ export function PiecesStep({
     setSharedPending(null);
     if (!p || !f) return;
     const ranks = f.candidates.map((c) => c.rank).sort((a, b) => a - b);
-    setHint(
-      `line declared shared by ${plural(ranks.length, 'size')} of this piece — each stretch of the cut it explains is shown on the check step`,
-    );
+    setHint(`line declared shared by ${plural(ranks.length, 'size')} of this piece`);
     return api.editPieces({
       kind: 'shared-line',
       seed: p.seed,
@@ -3079,8 +3077,8 @@ export function PiecesStep({
     // b9, 7 Dec: «sizes drawn alike» (refused, the size not named) is the case the pen is built
     // for; a wrong size count is answered on the sizes step, not here
     const refused = c.outcome === 'refused' && c.gradeRefusal !== 'size-count';
-    // b9, 7 Dec (б): a HELD size (closed, the guard holding it — palto 21/72 «runs on size 80»)
-    // opens «участок» on the operator's word; a ready size gets no such path
+    // b9, 7 Dec (b): a HELD size (closed, the guard holding it — palto 21/72 «runs on size 80»)
+    // opens the stretch tool on the operator's word; a ready size gets no such path
     if (c.outcome === 'closed' && c.guard?.status === 'held') {
       if (!c.printedFragments?.length) return [];
       const opened = heldOpened(c, api.inputs.edits);
@@ -3130,7 +3128,7 @@ export function PiecesStep({
       note: 'Click it on the sheet; it counts on every piece.',
       onClick: () => startPen(it),
     };
-    // «участок» (C, owner 7 Dec): the size built from its own found strokes — the main action
+    // the stretch tool (C, owner 7 Dec): the size built from its own found strokes — the main action
     // where strokes were found; «follow this line» names a whole line the size's (set-wall); the
     // pen by look comes after them on such a sheet (owner via b9)
     const line = c.stretchLine;
@@ -3290,7 +3288,7 @@ export function PiecesStep({
     setPenLooks([]);
     setLeftPanel({ kind: 'pen', key: it.key, seed: it.family.seed, rank: it.candidate.rank });
   };
-  /** b9 (б), 7 Dec: the pen for one size on the whole sheet, from the row over «left». */
+  /** b9 (b), 7 Dec: the pen for one size on the whole sheet, from the row over «left». */
   const startSheetPen = (r: number) => {
     // palto pass, 7 Dec: the same «Show its line» again puts the pen away (it stayed on the sheet)
     if (leftPanel?.kind === 'pen' && leftPanel.key === SHEET_PEN && leftPanel.rank === r) {
@@ -3403,7 +3401,7 @@ export function PiecesStep({
       },
     });
   };
-  // b9 (б), 7 Dec: closed outlines the outline check could not hold against their own print — the
+  // b9 (b), 7 Dec: closed outlines the outline check could not hold against their own print — the
   // sheet gives no line of that size to check them by (`guard/index.ts`: no ink for the size).
   // Owner, 7 Dec: they stop the step until a pen judges them or the operator confirms «as drawn».
   const unchecked = new Map<number, Set<number>>();
@@ -3764,7 +3762,7 @@ export function PiecesStep({
       />
     );
 
-  // «участок»: the found line of the size whose panel is open, and the line its gap shows now
+  // the stretch tool: the found line of the size whose panel is open, and the line its gap shows now
   const stretchItem =
     leftPanel?.kind === 'stretch' ? left.find((x) => x.key === leftPanel.key) : undefined;
   const stretchLine = stretchItem?.candidate.stretchLine;
@@ -4180,7 +4178,7 @@ export function PiecesStep({
                     </g>
                   )}
                   {stretchLine && leftPanel?.kind === 'stretch' && (
-                    // «участок»: the size's found strokes green, the program's joins across the
+                    // the stretch tool: the size's found strokes green, the program's joins across the
                     // dash blanks blue, the gap ends as circles, the outline it is laid along grey
                     // dashed; the open gap's line thick blue, closed ones blue
                     <g fill='none' pointerEvents='none' data-testid='stretch-preview'>

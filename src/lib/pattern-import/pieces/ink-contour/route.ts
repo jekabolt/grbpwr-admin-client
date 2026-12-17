@@ -1,4 +1,4 @@
-// Stage 4, «route through points» (operator-closing-plan): the operator clicks two printed marks of
+// Stage 4, «route through points»: the operator clicks two printed marks of
 // the size's own pen on the outline, either side of a stretch the outline does not follow (BACK
 // 46 on Harrington: a 122.7 mm chord across the hem, up to 2 mm off its print). The stretch between
 // them is replaced by a path through the size's own marks only — no chord, no other size's line.

@@ -192,7 +192,7 @@ await mount({
 ck(pageErrors.length === 0, 'редактор смонтировался без исключений', pageErrors[0] ?? '');
 ck(await has('[data-residue-strip]'), 'полоса остатков нарисована');
 const caption = await textOf('[data-residue-strip] > p');
-ck(caption === 'stored fields', 'открытая секция Setup называет сохранённые поля', caption);
+ck(caption === 'stored fields', 'Expanded Setup labels the stored fields', caption);
 ck(await has(RES('threadCount')), 'число ниток стоит строкой остатка');
 ck(
   (await textOf(RES('threadCount'))).includes('3'),
@@ -309,7 +309,7 @@ ck((await dirty()).isDirty === false, 'и здесь открытие не па�
 // Отказ кладётся тем же жестом, что у applyServerFieldErrors: setError(path, {type:'server'}).
 head('6. catch-строка: отказ сервера на несмонтированном пути');
 await mount({ operationType: T.PACK, zone: T.ZONE }, { openSetup: false });
-ck((await setup.getAttribute('aria-expanded')) === 'false', 'до отказа секция Setup закрыта');
+ck((await setup.getAttribute('aria-expanded')) === 'false', 'Setup starts collapsed before validation');
 ck(!(await has('[data-residue-strip]')), 'до отказа полосы нет');
 await page.evaluate(() =>
   window.__residue.setError('operations.0.pressToward', 'needs press action «to one side»'),
@@ -317,7 +317,7 @@ await page.evaluate(() =>
 await setup.and(page.locator('[aria-expanded="true"]')).waitFor({ timeout: 5000 });
 ck(
   (await setup.getAttribute('aria-expanded')) === 'true',
-  'отказ на скрытом поле раскрывает Setup',
+  'An error on a hidden field expands Setup',
 );
 ck(
   await has(RES('pressToward')),
@@ -344,7 +344,7 @@ ck(
 );
 ck(
   (await textOf(`${CTRL('machineType')} [id$="-form-item-message"]`)).includes('pick the machine'),
-  'отказ виден на собственном контроле машинки',
+  'The machine control shows the error',
 );
 
 head('6-тер. отказ на ОСТАТКЕ встаёт в ту же строку, что и значение');

@@ -1,4 +1,4 @@
-// pieces/ — «участок» (C), owner 7 Dec 2026: a size that does not close is built from its own found
+// pieces/ — the stretch tool (C), owner 7 Dec 2026: a size that does not close is built from its own found
 // strokes. The program lays the strokes of size N (`printedFragments`, plus the chains the operator
 // already named N with «follow this line») in order along the closed outline of a neighbouring size
 // (or the grade prediction), joins them across blanks no longer than the size's own dash blanks (the
@@ -30,7 +30,6 @@ import type {
 import { DASH_TRAIN } from '../sizes/dash-train';
 import { ringDefects, simpleOuterRing, type RingDefect } from './shared-outline';
 import { bboxOf, segNearest, signedArea } from './geom';
-import { measureShape, type ShapeMeasure } from './shape-from';
 
 export type FoundLineEdit = Extract<PieceEdit, { kind: 'found-line' }>;
 export type StretchEdit = Extract<PieceEdit, { kind: 'stretch' }>;
@@ -111,7 +110,7 @@ const same = (a: PtMm, b: PtMm) => a.x === b.x && a.y === b.y;
 /**
  * The longest blank of the size's own dash, with the dash-train tolerance; snap with no rhythm.
  * `declared`: with no recovered rhythm, the dash the file declares for the size (auto-mend: Leah's
- * lines carry only a declared dash; «участок» keeps reading the recovered one alone).
+ * lines carry only a declared dash; the stretch tool keeps reading the recovered one alone).
  */
 export function ownBlankMm(
   set: Pick<ChainSet, 'classes'>,
@@ -174,7 +173,7 @@ function arcFrame(ring: readonly PtMm[]) {
 }
 
 /** The template a size's strokes are ordered along: the nearest closed size, else the prediction. */
-/** The operator opened «участок» on this held size, and has not closed it again. */
+/** The operator opened the stretch tool on this held size, and has not closed it again. */
 export function heldOpened(c: PieceCandidate, edits: readonly PieceEdit[]): boolean {
   if (c.outcome !== 'closed' || (c.guard ?? c.cornerBase?.guard)?.status !== 'held') return false;
   const last = edits.findLast(
@@ -799,19 +798,6 @@ export function lineDefects(line: FoundLine): LineDefect[] {
 /** The defects of the ring with one gap closed by `pts` and the other open ones by straight chords. */
 function stretchDefects(line: FoundLine, gap: StretchGap, pts: readonly PtMm[]): LineDefect[] {
   return lineDefects(trialLine(line, gap, pts));
-}
-
-/** The finished ring against the print, as «take the shape» measures it (condition 3). */
-export function measureLine(
-  ring: readonly PtMm[],
-  ink: readonly (readonly PtMm[])[],
-  f: PieceFamily,
-  rank: number,
-): ShapeMeasure {
-  const others = f.candidates
-    .filter((o) => o.rank !== rank && o.outcome === 'closed' && o.outer.length >= 3)
-    .map((o) => ({ rank: o.rank, ring: o.outer }));
-  return measureShape(ring, ink, others);
 }
 
 /**

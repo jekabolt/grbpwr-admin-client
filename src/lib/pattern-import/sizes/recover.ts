@@ -89,7 +89,7 @@ export type RecoverOut = {
   chains: Chain[];
   runEvidence: string[];
   diag: Record<string, unknown>;
-  /** MOOD Ф2: corners closed by a size's own stub / ramps / extended edges, as derived walls. */
+  /** MOOD F2: corners closed by a size's own stub / ramps / extended edges, as derived walls. */
   cornerWalls: CornerWall[];
   bracketedOutlines?: { chain: number; label: string }[];
 };
@@ -169,19 +169,6 @@ function lenOf(chains: Chain[], ids: Iterable<number>) {
   let L = 0;
   for (const i of ids) L += chains[i].lengthMm;
   return L;
-}
-
-/** Signed total turning (rad) of a polyline — > 0 turns left (counter-clockwise). */
-function turning(pts: PtMm[]): number {
-  let t = 0;
-  for (let i = 1; i + 1 < pts.length; i++) {
-    const ax = pts[i].x - pts[i - 1].x;
-    const ay = pts[i].y - pts[i - 1].y;
-    const bx = pts[i + 1].x - pts[i].x;
-    const by = pts[i + 1].y - pts[i].y;
-    t += Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
-  }
-  return t;
 }
 
 /** Texts that are size tokens, with the nearest chain within `maxMm`. */
@@ -1897,7 +1884,7 @@ export function recoverSizes(inp: RecoverInput): RecoverOut {
   const joined = bridgeSameRank(chains, rankOf);
   for (const [f, h] of adopted) joined.set(f, h);
   let cornerWalls: CornerWall[] = [];
-  // MOOD Ф2: corners closed by the size's own stub / ramps / extended edges (sizes/corners.ts) —
+  // MOOD F2: corners closed by the size's own stub / ramps / extended edges (sizes/corners.ts) —
   // only where a chain's own look names its rank (declared dashes, the drawing's key)
   if ((encoding === 'declared-dash' || legendId) && !debugFlag('MOOD_F2_OFF')) {
     const ownLook = (c: number) =>
@@ -2701,7 +2688,7 @@ function medianWidth(
   return ws.length ? ws[0] : 0;
 }
 
-/** The sheet's glyphs (small paths of line work) for MOOD Ф2 MARKS (`sizes/corners.ts`). */
+/** The sheet's glyphs (small paths of line work) for MOOD F2 MARKS (`sizes/corners.ts`). */
 function glyphMarks(sheet: Sheet): CornerMark[] {
   const out: CornerMark[] = [];
   for (const p of sheet.paths) {

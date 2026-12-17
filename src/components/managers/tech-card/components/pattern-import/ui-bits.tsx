@@ -109,7 +109,7 @@ export type LikelyGuess = {
   sig?: string;
   pastOffer?: boolean;
   /**
-   * Owner 16.12: «не просить оператора нажать на кнопку, если есть уже вся нужная инфа». The
+   * Owner 16.12: skip confirmation when all required information is available. The
    * answer rests on what the file itself says (a drawn grainline mark, a name the sheet gives two
    * pieces) — the wizard applies it as soon as the step is idle, autopilot on or off, and lists it
    * under auto with its door back. A guess from shape alone is never `sure`: it stays a question.

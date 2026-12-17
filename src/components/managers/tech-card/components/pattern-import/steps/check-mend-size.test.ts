@@ -1,8 +1,5 @@
-// 6f, 8 Dec (Leah): «no — mend it on pieces» on size 6-8 opened size 2 — a block written once for
-// two sizes names them both, the manifest lists each, the lookup missed and pieces fell back to
-// its default size. The pair is its first size.
 import { describe, expect, it } from 'vitest';
-import { rankOfSize } from './check-board';
+import { rankOfSize } from '../piece-focus';
 
 const sizes = [
   { token: '00', rank: 0 },

@@ -1,4 +1,4 @@
-// Offline nest alignment (Э4–Э5). No pipeline.
+// Offline nest alignment (E4–E5). No pipeline.
 //   npx vite-node scripts/pattern-import/nest-align-check.ts <shot>/<file> [--only <letter>] [--loo]
 // Reads cells.json + rows.json. --loo runs the leave-one-out gate (slower).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -246,7 +246,7 @@ function agree(fam: Family, got: NonNullable<ReturnType<typeof runFamily>>) {
   const onPiece = hit + indistinct;
   const measurable = !(onPiece > 0 && indistinct > onPiece / 2);
   const share = hit ? ok / hit : 1;
-  const status = !measurable ? 'не измерима' : share >= 0.98 ? '≥98%' : 'ниже';
+  const status = !measurable ? 'not measurable' : share >= 0.98 ? '≥98%' : 'below target';
   return {
     share,
     wrong: hit ? wrong / hit : 0,

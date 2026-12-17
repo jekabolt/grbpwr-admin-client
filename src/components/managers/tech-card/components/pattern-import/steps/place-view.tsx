@@ -1,13 +1,5 @@
 import './place-panel.css';
 import { writtenTarget, type PieceTarget } from '../piece-focus';
-// 5a (b9, owner OK 6 Dec 2026): ONE place-edit window for the check and the pieces steps. It is the
-// outline editor (corner-review) opened at a place — a gate place on Check, a doubtful spot on
-// Pieces — and it returns where the operator came from. Right column, top to bottom: the question,
-// where on the piece, why it is shown (the measurement only), what happens if you do nothing, the
-// tools, «keep it», prev / next, back. Under the picture the legend: black = goes into the file,
-// green = what the PDF prints for this size (the raw `printedInk`), grey = the other sizes.
-// Also here: the 12 mm picture of one place (the check step's grid) and where a gate place (the
-// written frame) lies on the sheet.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Text } from 'ui';
 import type {
@@ -159,120 +151,7 @@ export function checkTarget(
     : writtenTarget(scope, session.semantics?.pieces ?? [], block, why);
 }
 
-/** The printed ink of every size, once per page (`<use>` in each picture). */
-export function InkDefs({ session }: { session: Session }) {
-  const ink = session.chains?.printedInk ?? {};
-  return (
-    <svg width={0} height={0} className='absolute' aria-hidden>
-      <defs>
-        {Object.entries(ink).map(([id, d]) => (
-          // `vector-effect` is not inherited through `<use>`: it sits on the path itself
-          <path key={id} id={`place-ink-${id}`} d={d} vectorEffect='non-scaling-stroke' />
-        ))}
-      </defs>
-    </svg>
-  );
-}
-
-/** The class ids of a size and its two neighbours of the piece (the window's layers). */
-function sizeClasses(session: Session, seed: number, rank: number) {
-  const sizes = session.sizes?.run.sizes ?? [];
-  const family = session.pieces?.families.find((f) => f.seed === seed);
-  const declared = new Set(family?.candidates.map((c) => c.rank));
-  const order = sizes.filter((s) => declared.has(s.rank)).sort((a, b) => a.rank - b.rank);
-  const i = order.findIndex((s) => s.rank === rank);
-  const id = (k: number) => order[k]?.classId ?? null;
-  return { own: id(i), others: [id(i - 1), id(i + 1)].filter((x): x is number => x != null) };
-}
-
-/** The outline's stretch inside a window, as one path (y up → SVG y down). */
-function clipPath(ring: readonly PtMm[], at: PtMm, half: number): string {
-  const inside = (p: PtMm) => Math.abs(p.x - at.x) <= half && Math.abs(p.y - at.y) <= half;
-  let d = '';
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i];
-    const b = ring[(i + 1) % ring.length];
-    if (!inside(a) && !inside(b) && segNearest(at, a, b).d > half * 1.5) continue;
-    d += `M${a.x} ${-a.y}L${b.x} ${-b.y}`;
-  }
-  return d;
-}
-
-/**
- * One place, `sizeMm` across: the written outline black, the size's print green, the neighbour
- * sizes' print grey, the measured point a blue ring.
- */
-export function PlacePicture({
-  session,
-  seed,
-  rank,
-  at,
-  sizeMm = 12,
-}: {
-  session: Session;
-  seed: number;
-  rank: number;
-  at: PtMm;
-  sizeMm?: number;
-}) {
-  const c = session.pieces?.families
-    .find((f) => f.seed === seed)
-    ?.candidates.find((x) => x.rank === rank);
-  const ring = c ? placeOutline(c) : undefined;
-  const half = sizeMm / 2;
-  const cut = useMemo(() => (ring ? clipPath(ring, at, half) : ''), [ring, at, half]);
-  const ink = session.chains?.printedInk ?? {};
-  const { own, others } = sizeClasses(session, seed, rank);
-  return (
-    <svg
-      viewBox={`${at.x - half} ${-at.y - half} ${sizeMm} ${sizeMm}`}
-      className='aspect-square w-full'
-      data-place-picture=''
-    >
-      {others
-        .filter((id) => ink[id])
-        .map((id) => (
-          <use
-            key={id}
-            href={`#place-ink-${id}`}
-            fill='none'
-            stroke={SHEET_INK.source}
-            strokeWidth={1}
-            vectorEffect='non-scaling-stroke'
-          />
-        ))}
-      {own != null && ink[own] && (
-        <use
-          href={`#place-ink-${own}`}
-          fill='none'
-          stroke={SHEET_INK.green}
-          strokeOpacity={0.6}
-          strokeWidth={4}
-          strokeLinecap='round'
-          vectorEffect='non-scaling-stroke'
-        />
-      )}
-      <path
-        d={cut}
-        fill='none'
-        stroke={SHEET_INK.ink}
-        strokeWidth={1.6}
-        vectorEffect='non-scaling-stroke'
-      />
-      <circle
-        cx={at.x}
-        cy={-at.y}
-        r={sizeMm / 14}
-        fill='none'
-        stroke={SHEET_INK.blue}
-        strokeWidth={2}
-        vectorEffect='non-scaling-stroke'
-      />
-    </svg>
-  );
-}
-
-/** The legend under the window's picture (and over the check step's grid). */
+/** The legend under the window's picture. */
 export function PlaceLegend({
   extra,
   mode,
@@ -282,7 +161,7 @@ export function PlaceLegend({
 }: {
   extra?: string;
   mode?: 'place' | 'issue';
-  /** b9, 7 Dec (д): the blue line is named only while one is drawn. */
+  /** b9, 7 Dec (e): the blue line is named only while one is drawn. */
   proposal?: boolean;
   pdfDrawing?: boolean;
   savedLine?: boolean;

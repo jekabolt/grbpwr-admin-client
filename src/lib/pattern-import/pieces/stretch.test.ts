@@ -61,7 +61,7 @@ function family(frags: PtMm[][]): PieceFamily {
   } as unknown as PieceFamily;
 }
 
-describe('«участок»: the found line of a size, its gaps, and the operator closing them', () => {
+describe('the stretch tool: the found line of a size, its gaps, and the operator closing them', () => {
   it('reads the own blank from the class motif, with the dash-train tolerance', () => {
     expect(ownBlankMm(set, run, 0)).toBeCloseTo(3 + 0.4 + 0.03 * 3, 6);
     expect(ownBlankMm(set, run, 1)).toBe(0.3); // no rhythm read: the snap
@@ -152,7 +152,7 @@ describe('«участок»: the found line of a size, its gaps, and the operat
     expect(back.operatorCorner).toBeUndefined();
   });
 
-  it("a held size opens «участок» only on the operator's word; a ready one never (b9 7 Dec)", () => {
+  it("a held size opens the stretch tool only on the operator's word; a ready one never (b9 7 Dec)", () => {
     const frags = dashes(ring76, [[40, 70]]);
     const held = (status: 'held' | 'ready'): PieceFamily =>
       ({
@@ -207,7 +207,7 @@ describe('«участок»: the found line of a size, its gaps, and the operat
   });
 });
 
-describe('«участок» on palto 22/72 (b9, 7 Dec): a closed line that is no ring', () => {
+describe('the stretch tool on palto 22/72 (b9, 7 Dec): a closed line that is no ring', () => {
   const gaps: [number, number][] = [
     [40, 70],
     [215, 250],

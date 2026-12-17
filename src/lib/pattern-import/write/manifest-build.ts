@@ -64,7 +64,7 @@ export function manifestPiece(p: PieceSpec): ManifestPiece {
   // the operator's «as drawn — not checked against the print» (pieces/unchecked)
   const notChecked = p.sizes.filter((z) => z.notChecked === 'operator').map((z) => z.sizeToken);
   if (notChecked.length) m.notChecked = notChecked;
-  // «участок» (C): the sizes the operator built from their strokes, and how
+  // the stretch tool (C): the sizes the operator built from their strokes, and how
   const built = p.sizes.flatMap((z) =>
     z.builtLine
       ? [

@@ -781,51 +781,6 @@ export function matchCorners(
   return best;
 }
 
-/** Indices of `size` corners not used by a subset match to `etalon` (for dumps). */
-export function unmatchedCorners(
-  etalon: readonly PtMm[],
-  size: readonly PtMm[],
-  opts?: { nrms?: readonly PtMm[]; residMm?: number; coneDeg?: number },
-): number[] {
-  const matched = matchCorners(etalon, size, opts);
-  if (!matched) return size.map((_, i) => i);
-  const used = new Set(matched.map((p) => size.findIndex((q) => q === p || dist(q, p) < 1e-9)));
-  // also mark by nearest if reference equality failed
-  for (const p of matched) {
-    let bi = 0;
-    let bd = Infinity;
-    for (let i = 0; i < size.length; i++) {
-      const d = dist(size[i], p);
-      if (d < bd) [bd, bi] = [d, i];
-    }
-    if (bd < 1e-6) used.add(bi);
-  }
-  return size.map((_, i) => i).filter((i) => !used.has(i));
-}
-
-/** CCW stretch of a closed outline from corner `a` to corner `b` (nearest ring points). */
-function edgeBetween(outer: readonly PtMm[], a: PtMm, b: PtMm): PtMm[] {
-  const ring = canonRing(outer).pts;
-  const n = ring.length;
-  const near = (q: PtMm) => {
-    let bi = 0;
-    let bd = Infinity;
-    for (let i = 0; i < n; i++) {
-      const d = dist(ring[i], q);
-      if (d < bd) [bd, bi] = [d, i];
-    }
-    return bi;
-  };
-  const ia = near(a);
-  const ib = near(b);
-  const out: PtMm[] = [];
-  for (let i = ia, guard = 0; guard <= n; i = (i + 1) % n, guard++) {
-    out.push(ring[i]);
-    if (i === ib) break;
-  }
-  return out;
-}
-
 // A skipped size between measured r−1 and r+1: grades are stepped by size range (Leah D, one
 // landmark: 6.3 mm for 0–8, 9.5 for 10–14, 12.7 for 16–24), so the even split misses by half the
 // jump at a range boundary. Along the normal, the chord T = s_r + s_{r+1} is 2·s_{r−1} (break after

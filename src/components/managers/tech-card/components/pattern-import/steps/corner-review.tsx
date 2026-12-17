@@ -726,7 +726,7 @@ function CornerEditor({
           and does not scroll the panel, so buttons under it were out of reach on a short window */}
       {portal(
         // in the window the wrappers step aside (contents): its tools are siblings of the window's
-        // own («shared by sizes»), so «Adjust corner points» can be the last of them (b9 г)
+        // own («shared by sizes»), so «Adjust corner points» can be the last of them (b9 d)
         <div data-review-actions className={windowed ? 'contents' : 'grid gap-2'}>
           {copiedFrom != null &&
             portal(
@@ -835,7 +835,7 @@ function CornerEditor({
               <Button
                 variant='secondary'
                 size='xs'
-                // b9, 7 Dec (г): in the window the corner points are the last tool
+                // b9, 7 Dec (d): in the window the corner points are the last tool
                 className={windowed ? 'order-last justify-start !text-left' : undefined}
                 aria-pressed={pointsOpen}
                 disabled={!!held || (pointsOpen && busy)}
@@ -1235,8 +1235,7 @@ function CornerEditor({
 /**
  * The outline a place window edits: the size as written, with the guard's remarks when it has any.
  * An outline the operator closed (a stretch, «use the outline of size M», as drawn) on a size whose
- * fill leaked carries no guard — its window still draws the cut (owner, 7 Dec, palto P03_L: «нет
- * канваса — нечего править»: the picture was empty, the legend alone).
+ * fill leaked carries no guard — its window still draws the cut (owner, 7 Dec, palto P03_L: the canvas was missing: the picture was empty, the legend alone).
  */
 export function placeBase(c: PieceCandidate): { points: PtMm[]; guard: GuardVerdict } | undefined {
   const points = placeOutline(c);

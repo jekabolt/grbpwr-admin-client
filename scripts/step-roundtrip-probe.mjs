@@ -537,7 +537,7 @@ const savedSeams = [
   const form2 = readBack(wire, savedSeams)[0];
   ck(
     JSON.stringify(wire.operations[0].seamKeys) === JSON.stringify(['seam-physical', 'seam-pose']),
-    'шов и POSE разделены в форме и едут в общем списке ключей',
+    'The form separates seam and POSE and submits both keys together',
   );
   const lost = [];
   for (const n of names) {

@@ -213,7 +213,7 @@ import {
 } from '../semantics';
 import { isLiningScope, planScopes, proposeFabricsDetailed, purposeWord } from '../fabrics';
 import { cardRules } from './card-rules';
-import { ImportError, cancelled, stageUnavailable } from './errors';
+import { ImportError, cancelled } from './errors';
 import { chainPreviewOf, printedGlyphPreview, printedPreviewOf, previewOf } from './preview';
 import { legendSwatches } from '../chains/swatch';
 import { wallsUsedBy } from './walls-used';
@@ -1941,7 +1941,7 @@ export class Session {
         e.kind !== 'ladder' &&
         e.kind !== 'absent-size' &&
         e.kind !== 'as-drawn' &&
-        // «участок»: laid on the decided outline, never a fill input
+        // the stretch tool: laid on the decided outline, never a fill input
         !isStretchEdit(e) &&
         // (iii) evidence for the gate, read at semantics: never a fill input
         e.kind !== 'shared-line',
@@ -2287,7 +2287,7 @@ export class Session {
       // stage 3: so are a shape taken and a size left out
       reviewEdits.length > 0 ||
       hasOperatorDecision(input.edits) ||
-      // «участок»: a size with found strokes and no outline shows its found line
+      // the stretch tool: a size with found strokes and no outline shows its found line
       families.some((f) => f.candidates.some((c) => canAssemble(c, input.edits))) ||
       families.some(
         (f) =>

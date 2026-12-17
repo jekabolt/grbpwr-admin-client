@@ -311,7 +311,7 @@ if (process.argv[5]) {
   }
   ctx.font = 'bold 21px sans-serif';
   ctx.fillStyle = '#222';
-  ctx.fillText('Cassandra A · продолжение среза через пересечение · стр. 4–5', 14, 27);
+  ctx.fillText('Cassandra A · cut through the crossing · pp. 4–5', 14, 27);
   for (const c of now.filter((c) => c.printedMotif)) {
     const label = loaded.run.sizes[c.rank].label,
       min = c.outer.reduce((p, q) => (q.x < p.x ? q : p));
@@ -332,7 +332,7 @@ if (process.argv[5]) {
   }
   ctx.fillStyle = '#333';
   ctx.font = '14px sans-serif';
-  ctx.fillText('Чёрный — оригинал PDF. Бирюзовый — финализированный контур.', 14, H - 3);
+  ctx.fillText('Black shows the source PDF. Teal shows the final outline.', 14, H - 3);
   fs.writeFileSync(process.argv[5], canvas.toBuffer('image/png'));
 }
 fs.writeFileSync(process.argv[4], JSON.stringify(results, null, 2));

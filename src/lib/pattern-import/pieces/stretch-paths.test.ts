@@ -74,7 +74,7 @@ const lineOf = (set: Pick<ChainSet, 'classes' | 'chains'>) =>
 const cornerGap = (set: Pick<ChainSet, 'classes' | 'chains'>) =>
   lineOf(set).gaps.find((g) => Math.hypot(g.from.x - 33, g.from.y + 60) < 1)!;
 
-describe('«участок»: a printed path of several chains across a gap (6f, 7 Dec)', () => {
+describe('the stretch tool: a printed path of several chains across a gap (6f, 7 Dec)', () => {
   it('one path of three chains round a corner is proposed, named by whose print it is', () => {
     const g = cornerGap(setOf([A, B, C]));
     expect(g.printed).toBe(0);

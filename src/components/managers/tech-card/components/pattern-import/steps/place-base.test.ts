@@ -1,4 +1,4 @@
-// Owner, 7 Dec (palto P03_L, size 10, spot 2 of 5): «нет канваса — нечего править» — the place
+// Owner, 7 Dec (palto P03_L, size 10, spot 2 of 5): editing requires a visible canvas — the place
 // window drew the legend alone. A size the operator closed on a leaked fill has no guard, and the
 // editor returned nothing without one.
 import { describe, expect, it } from 'vitest';

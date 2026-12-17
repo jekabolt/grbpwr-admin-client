@@ -3,7 +3,7 @@
 // The clean stage keeps a page frame whose end another line touches (its ownEnds guard: a frame
 // stroke may be a piece's edge on the page border), and on tiled PDFs a neighbour tile's frame copy
 // almost always touches it (Opal PDF 5, 16 Dec: 0.09 mm). So the frames reach the sheet. The
-// reading is right to keep them; the canvas need not show them (owner, 16 Dec: «скрыть»).
+// reading is right to keep them; the canvas need not show them (owner, 16 Dec: hide them).
 //
 // A line is a frame here when it is straight and axis-parallel, lies in a page's edge band, and
 // the same page-relative place carries such a line on at least two different rows or columns of

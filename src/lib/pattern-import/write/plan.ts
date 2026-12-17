@@ -444,7 +444,7 @@ export function planBlocks(
       if (w.spec.unfoldedFold) annotation.push('UNFOLDED');
       // L14: the drawing is the HALF — said in words, with the count (one unit per garment)
       if (foldIsMirror) annotation.push(halfOnFoldText(w.spec.piecesPerGarment));
-      // the owner's «пометить»: a line drawn from the grade is said on the piece (write/drawn.ts)
+      // the owner's marking requirement: a line drawn from the grade is said on the piece (write/drawn.ts)
       const drawnWord = drawnText(s);
       if (drawnWord) annotation.push(drawnWord);
       const unconfirmedWord = unconfirmedText(s);

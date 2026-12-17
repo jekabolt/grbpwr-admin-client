@@ -51,7 +51,7 @@ function distTo(p: PtMm, lines: readonly (readonly PtMm[])[]) {
 /**
  * The size's own print: its ink layer when the sheet has one, else the chains of its class — with
  * the blanks of its own dash: two strokes whose ends are no further apart than the size's blank
- * (`ownBlankMm`, as «участок» joins them) are one printed line (Leah 5/32: the fix runs along the
+ * (`ownBlankMm`, as the stretch tool joins them) are one printed line (Leah 5/32: the fix runs along the
  * side through a 5 mm blank, 2.9 mm from the nearest ink yet on the line).
  */
 export function ownPrint(

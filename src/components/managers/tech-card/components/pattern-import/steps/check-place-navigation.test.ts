@@ -1,11 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { DraftScope, GatePlace, GateReport, PieceFamily } from 'lib/pattern-import/types';
+import type { DraftScope, GatePlace, PieceFamily } from 'lib/pattern-import/types';
 import type { ImportSessionApi } from '../use-import-session';
 import { targetFromBlocked } from '../piece-focus';
-import { QuizHistoryContext, type QuizHistory } from '../ui-bits';
-import { CheckBoard, sizePlaces } from './check-board';
 import { targetPlace } from './pieces-left';
 import { checkTarget } from './place-view';
 
@@ -60,13 +58,6 @@ const place: GatePlace = {
   mm: 2,
   what: 'Cut is beside the print',
 };
-const report = {
-  checks: [
-    { id: 'G4-hausdorff', ok: false, blocks: [block.block], places: [place], note: 'measured' },
-    { id: 'G27-simple-cut', ok: false, blocks: [block.block], note: 'crosses' },
-    { id: 'G8-monotone', ok: false, blocks: [other.block], note: 'area' },
-  ],
-} as unknown as GateReport;
 const destination = (t: NonNullable<ReturnType<typeof checkTarget>>) =>
   targetPlace(t, family, family.candidates[0], 'front', '6');
 
@@ -123,79 +114,6 @@ describe('opening Pieces from a later step', () => {
     }
   });
 });
-describe('places of the selected written size', () => {
-  it('includes DXF and accepted guard points plus the unlocated check row', () => {
-    const spots = sizePlaces(session, scope, report, scope.manifest.blocks[0], 'front');
-    expect(spots.map((s) => s.view?.at ?? null)).toEqual([pt(5, 0), null, pt(20, 10)]);
-    expect(spots[2].text).toContain('sideways step');
-    expect(
-      sizePlaces(session, scope, report, scope.manifest.blocks[1], 'front').map((s) => s.view),
-    ).toEqual([null]);
-  });
-  it('renders two selectable map markers, one editor action and only the applicable note', () => {
-    const api = {
-      session,
-      checkConfirmations: {},
-      writeStorage: { rewriting: false },
-    } as unknown as ImportSessionApi;
-    const history: QuizHistory = new Map();
-    const board = createElement(CheckBoard, {
-      api,
-      scope,
-      report: {
-        ...report,
-        checks: [...report.checks, { ...report.checks[0], id: 'G5-features', places: [] }],
-      },
-      rows: [],
-      name: (id) => id,
-      noPrint: [],
-      side: null,
-    });
-    const view = createElement(QuizHistoryContext.Provider, { value: history }, board);
-    expect(renderToStaticMarkup(view)).toContain('data-testid="flat-board"');
-    // Inspect the selected piece in the legacy review board to exercise its place markers.
-    const slot = history.get('check-board/' + scope.target.scopeKey);
-    if (!slot || typeof slot !== 'object' || !('flat' in slot)) throw Error('missing board state');
-    slot.flat = false;
-    const html = renderToStaticMarkup(view);
-    expect(html).toContain('2 places on the drawing · 1 note');
-    expect(html.match(/data-testid="check-board-spot"/g)).toHaveLength(1);
-    expect(html.match(/data-testid="check-place-marker"/g)).toHaveLength(2);
-    expect(html.match(/data-testid="check-board-spot-open"/g)).toHaveLength(1);
-    expect(html).not.toContain('data-testid="check-mend-size"');
-    expect(html).not.toContain('Notches, drills');
-    expect(html.match(/data-testid="check-place-note"/g)).toHaveLength(1);
-  });
-  it('keeps a single editable row when the accepted guard names the same sheet point', () => {
-    const same = { ...place, at: [120, 60] as [number, number] };
-    const one = { ...report, checks: [{ ...report.checks[0], places: [same] }] };
-    const spots = sizePlaces(session, scope, one, scope.manifest.blocks[0], 'front');
-    expect(spots).toHaveLength(1);
-    expect(spots[0].view?.at).toEqual(pt(20, 10));
-    expect(spots[0].text).toContain('Measured beside the print');
-    expect(spots[0].text).toContain('sideways step');
-  });
-  it('shows an accepted guard with no saved coordinate as text', () => {
-    const candidate = {
-      ...family.candidates[0],
-      operatorAccepted: { guard: { issues: [{ kind: 'jog', mm: 2 }] } },
-    };
-    const old = {
-      ...session,
-      pieces: { families: [{ ...family, candidates: [candidate] }] },
-    } as unknown as ImportSessionApi['session'];
-    const spots = sizePlaces(
-      old,
-      scope,
-      { ...report, checks: [] },
-      scope.manifest.blocks[0],
-      'front',
-    );
-    expect(spots).toHaveLength(1);
-    expect(spots[0]).toMatchObject({ view: null, text: 'a sideways step of 2.0 mm' });
-  });
-});
-
 it('keeps Download focused on the layout without the report or correction controls', async () => {
   const { CheckStep } = await import('./check');
   const draftScope = {

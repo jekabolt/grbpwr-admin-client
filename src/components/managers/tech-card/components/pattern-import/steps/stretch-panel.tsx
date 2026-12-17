@@ -1,4 +1,4 @@
-// «Участок» (C, owner 7 Dec 2026, pieces-draw-stretch-mockup.html): the panel a «left» card shows
+// The stretch tool (C, owner 7 Dec 2026, pieces-draw-stretch-mockup.html): the panel a «left» card shows
 // while the operator builds a size from its found strokes (lib/pattern-import/pieces/stretch). The
 // program joins the blanks of the size's own dash itself (blue on the sheet); what is left are the
 // gaps. For each gap the sources come in the owner's order: a printed line first (the program's one

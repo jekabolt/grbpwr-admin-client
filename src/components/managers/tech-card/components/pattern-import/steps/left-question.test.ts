@@ -6,7 +6,7 @@ import { notOfferedWords } from './outline-reasons';
 import { leftQuestion, rowWords } from './pieces-left';
 import { apartRows } from './sizes-apart';
 
-describe('the blue line not offered (b9 а)', () => {
+describe('the blue line not offered (b9 a)', () => {
   it('one sentence with the distance, no check label, no «(new)»', () => {
     expect(notOfferedWords([{ kind: 'corner_miss', mm: 0.456 }])).toBe(
       'The blue line was not offered: it misses the corner by 0.46 mm.',

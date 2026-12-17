@@ -1,4 +1,4 @@
-// sizes/ — MOOD Ф2: closing a size line's CORNERS with its own pieces, never a neighbour's line.
+// sizes/ — MOOD F2: closing a size line's CORNERS with its own pieces, never a neighbour's line.
 //
 // Mood (Illustrator, "align dashes to corners") cuts each size's outline at every corner into the
 // main dashed path, short RAMPS (a sub-rhythm of the same pen: [0.35 1.04] out of

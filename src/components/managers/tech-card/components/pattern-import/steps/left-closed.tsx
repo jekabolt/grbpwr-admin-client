@@ -3,7 +3,6 @@
 // what is left on the piece, and shows the next size. UI state only: it reads the edits and the
 // list, it writes nothing but the undo of the very action it reports.
 import { useEffect, useRef, useState } from 'react';
-import { Button, Text } from 'ui';
 import type { PieceEdit } from 'lib/pattern-import/types';
 import type { ImportSessionApi } from '../use-import-session';
 import type { LeftItem } from './pieces-left';
@@ -109,98 +108,4 @@ export function undoClosed(api: ImportSessionApi, c: LeftClosed): (() => void) |
 /** What comes after: the next size of the same piece, else the next row, else nothing. */
 export function nextAfter(left: readonly LeftItem[], seed: number): LeftItem | null {
   return left.find((x) => x.family.seed === seed) ?? left[0] ?? null;
-}
-
-export function LeftClosedNote({
-  closed,
-  left,
-  piece,
-  labelOf,
-  busy,
-  onUndo,
-  onShow,
-  nameOf,
-}: {
-  closed: LeftClosed;
-  left: readonly LeftItem[];
-  piece: string;
-  labelOf: (rank: number) => string;
-  busy: boolean;
-  onUndo: (() => void) | null;
-  onShow: (it: LeftItem) => void;
-  /** The next piece's name, for «Show piece …» (item 6 mockup). */
-  nameOf?: (seed: number) => string;
-}) {
-  const size = labelOf(closed.rank);
-  const onPiece = left.filter((x) => x.family.seed === closed.seed).length;
-  const next = nextAfter(left, closed.seed);
-  const out = closedWords(closed, labelOf) === 'is left out of the file';
-  return (
-    <span
-      className='flex flex-col gap-2 px-2 py-2'
-      data-testid='left-closed'
-      data-left-key={closed.key}
-    >
-      <Text size='micro' component='p' role='status'>
-        <span className='font-bold text-success'>{out ? 'Done ✓' : 'Closed ✓'}</span>
-        {` Size ${size} of ${piece} ${closedWords(closed, labelOf)}. `}
-        {onUndo && (
-          <Button
-            variant='underline'
-            size='xs'
-            className='inline'
-            disabled={busy}
-            data-testid='left-closed-undo'
-            onClick={onUndo}
-          >
-            Undo
-          </Button>
-        )}
-      </Text>
-      {/* the action did change the edits, but later ones were made since: its undo is not lost,
-          it is in the step's edit list (coordinator, 7 Dec: not silent) */}
-      {!onUndo && closed.after !== closed.before && (
-        <Text size='micro' variant='label' component='p' data-testid='left-closed-undo-later'>
-          Undo is in the edit list — later edits were made since.
-        </Text>
-      )}
-      <Text size='micro' component='p' data-testid='left-closed-left'>
-        {onPiece === 0
-          ? 'No size is left on this piece.'
-          : `${onPiece} ${onPiece === 1 ? 'size is' : 'sizes are'} left on this piece.`}
-      </Text>
-      {next ? (
-        <Button
-          variant='main'
-          size='lg'
-          className='w-full !text-left'
-          disabled={busy}
-          data-testid='left-closed-next'
-          onClick={() => onShow(next)}
-        >
-          <span className='block uppercase'>
-            {next.family.seed === closed.seed
-              ? `Show size ${labelOf(next.candidate.rank)}`
-              : nameOf
-                ? `Show ${nameOf(next.family.seed)}`
-                : 'Show the next row'}
-          </span>
-          {next.family.seed !== closed.seed && (
-            <span className='block normal-case opacity-70'>
-              {(() => {
-                const open = left.filter((x) => x.family.seed === next.family.seed);
-                return `${open.length} ${open.length === 1 ? 'size' : 'sizes'} open: ${open
-                  .map((x) => labelOf(x.candidate.rank))
-                  .join(', ')}`;
-              })()}
-            </span>
-          )}
-        </Button>
-      ) : (
-        <Text size='micro' component='p' className='font-bold' data-testid='left-closed-all'>
-          All rows are closed — go on to the next step.
-        </Text>
-      )}
-    </span>
-  );
 }

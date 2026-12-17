@@ -1,11 +1,7 @@
-// b9, 6 Dec (answer 2): the place window has one «the cut is right — keep it». On the pieces step
-// it writes the size's `accept-outline` (what «Accept current outline» wrote before it was
-// removed); on Check it only marks the spot kept and writes no edit.
 import { describe, expect, it } from 'vitest';
 
 import type { PieceCandidate, PieceEdit, PtMm } from 'lib/pattern-import/types';
 import { acceptOutlineEdit } from 'lib/pattern-import/pieces/accept-outline';
-import { keepSpot } from './check-board';
 import { keepOnPieces } from './pieces-left';
 
 const square = (s: number): PtMm[] => [
@@ -55,34 +51,5 @@ describe('keep it on the pieces step', () => {
   it('writes nothing when nothing closed is there to accept', () => {
     const c = { ...heldSize(1, 4), cornerBase: undefined } as PieceCandidate;
     expect(keepOnPieces([], c)).toBeNull();
-  });
-});
-
-describe('keep it on Check', () => {
-  it('returns to a previously opened but unanswered spot', () => {
-    const state = new Map<string, 'kept' | 'mended' | 'opened'>([['b', 'opened']]);
-    expect(keepSpot(state, ['a', 'b', 'c'], 'a', 0)).toBe('b');
-    expect([...state]).toEqual([
-      ['b', 'opened'],
-      ['a', 'kept'],
-    ]);
-    // keepSpot takes no edits and returns none: the outline stays as written
-    expect(keepSpot.length).toBe(4);
-  });
-
-  it('wraps to an earlier unanswered place and skips kept and mended places', () => {
-    const state = new Map<string, 'kept' | 'mended' | 'opened'>([
-      ['a', 'mended'],
-      ['b', 'opened'],
-      ['c', 'kept'],
-    ]);
-    expect(keepSpot(state, ['a', 'b', 'c', 'd'], 'd', 3)).toBe('b');
-    expect(keepSpot(state, ['a', 'b', 'c', 'd'], 'b', 1)).toBeNull();
-  });
-
-  it('returns null after the last spot', () => {
-    const state = new Map<string, 'kept' | 'mended' | 'opened'>();
-    expect(keepSpot(state, ['a'], 'a', 0)).toBeNull();
-    expect(state.get('a')).toBe('kept');
   });
 });

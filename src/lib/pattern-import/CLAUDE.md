@@ -46,79 +46,11 @@ A vector file whose pages are classed cover or instructions. Assemble then stops
 - `Final-Book-Clutch-Pattern.pdf` — 15 pages, 73 closed paths, 1 picture, no tile.
 - `Bucket-Hat-Instructions-1.pdf` — 3 pages, all unsure. Page 1 holds a 272 mm line and 5.16 m of strokes. 185 open strokes, 70 ends within 0.5–2 mm of another end. Those ends are Meet, on a page the wizard set aside.
 
-Any other block on the card step. Its sentence is `CHECK_ASK` in `steps/check-quiz.ts`. A size the host card has and the file does not draw is the card: SS26-029 carries m, l, xl, and these files draw one size.
+## Diagnose a wizard stop
 
-## A new stop
+Record the input, step and visible message. Compare the file's size list with the card before changing a size mapping.
 
-Add the file, the stage, the sentence on screen, and the class. Ends that continue one stroke and stay apart are Meet.
-
-## Open lines work (branch `fix-pattern-pdf-open-lines`) — read before touching chains / sizes / pieces
-
-The plan is [open-lines-plan.md](../../../docs/pattern-import/open-lines-plan.md); what it rests on
-is [open-cells-diagnosis.md](../../../docs/pattern-import/open-cells-diagnosis.md). Everything else
-written before 24 Nov 2026 (per-file source checks, the gap-recovery plan, the journal, Cursor
-tasks) was deleted on 25 Nov because it described goals that are no longer the goal; git history
-has it. This section holds state and rules only: replace, never append, stay about this long.
-
-### Goal
-
-The program draws each size's outline on that size's own printed lines:
-
-- **No jump onto another stroke.** The typical error is short: the outline leaves its own line for
-  a neighbour size's line at a corner for a few millimetres and comes back. A check over the whole
-  outline does not see it (`docs/pattern-import/family-fit.md` §3); the check must be local.
-- **Corners are built** as the intersection of the two sides, not rounded, cut or bridged.
-- **Missing lines are drawn in** from evidence (the same stretch of a closed neighbour size, the
-  walk), never from the grade prediction alone, and on their own DXF layer (owner, 11 Nov).
-- **Means:** the graph walk over the size's own lines, the common lines and the stretches where
-  four or more sizes coincide (`scripts/pattern-import/diag/walk-carry.mjs`, plan stages 3–5); the
-  fill where it is the better tool. Which tool applies is chosen by a feature the program can see
-  on the piece (two nested closed paths of one pen, a size drawn as a row of marks, a piece with
-  no closed size), never by the file or piece name.
-
-A closed cell is not progress by itself: a cell can close on other sizes' lines (Kalla and Leah
-sizes 0/6/14 closed with 20–30 % of the outline on foreign strokes). Measures, in this order:
-
-1. verified-ok outlines of the reference set (`scripts/pattern-import/reference.json`) moved by
-   more than 1 mm — must stay 0;
-2. share of each outline within 0.5 mm of its own size line (`diag/own-share.mjs`) — must not fall;
-3. cells opened on the control files (Leah, Cassandra, Dyanna, Kalla) — must stay 0;
-4. files that pass the pieces step; files that reach DXF.
-
-### The operator
-
-The operator is called when the program holds evidence for more than one answer, and then
-**chooses between finished variants**; the operator does not draw and does not click ends on the
-sheet. The program does the rest itself: a gap between two printed ends of one line, a corner, a
-shared edge, a row of marks.
-
-Disputed cases (first definition, 25 Nov; the owner will refine it):
-
-1. **Two outlines.** For one size two whole outlines both lie on printed lines, differ by more than
-   1 mm over 12 mm or more, and nothing (pen, mark rhythm, nesting order, the neighbours' grade)
-   picks one. Show both; the operator picks.
-2. **Drawn-in line with weak support.** A stretch with no printed line under it, where the size is
-   the first or last of the range, or its neighbours were themselves drawn in, or the piece has no
-   closed size. Show the drawn stretch; the operator accepts or rejects it.
-3. **What kind of piece.** No size closed and the program cannot tell "drawn once for all sizes"
-   (`pieces/one-outline.ts`) from "given by measurements" (`byMeasureSeeds` in `pieces/seeds.ts`)
-   from a missing drawing.
-4. **Rank.** A line whose pen and position match two sizes equally.
-
-Form: a choice on the pieces step between the variants, drawn over the sheet (the November mock-up:
-flagged sizes, the predicted outline, a frame on the place in question).
-
-### Open outlines and saved bridges
-
-The Pieces step offers review of the printed stroke and corner where source data supports it.
-Keep an unresolved size open when the available evidence is ambiguous.
-
-The last exit for an open size is the operator's own stretch (operator-closing-plan stage 4): the
-«draw stretch» tool on the Pieces step, also the first answer of an open-outline question. Each
-click lands like `snapBridge` (a line end within 4 mm, else a line within 2 mm) and draws on from
-the previous one, so two clicks bridge a gap between two ends and more clicks draw a missing
-stretch. Every segment is an ordinary `bridge` edit; the fill marks it `operator-bridge` (drawn
-in, `pieces/fill.ts`). Nothing in the engine changed for this — the tool was taken off the step on 2 Dec and put back on 6 Dec.
+For a missing or incorrect outline, follow the [decision order](../../../docs/pattern-import/autopilot-integration-plan.md). For a wizard prompt or export issue, check [draft behaviour](../../../docs/pattern-import/automatic-draft.md). Compare the displayed contour with the written cut before attributing an error to the PDF.
 
 ### How to verify
 
@@ -132,34 +64,7 @@ in, `pieces/fill.ts`). Nothing in the engine changed for this — the tool was t
   noise on unchanged code ≤ 0.4 mm. Pieces of set `confirm` (holdout40) never tune a rule. To grow
   it: `reference-export.ts` → review page → `reference-build.ts`. One piece:
   `single-reference-check.ts`.
-  A size with a `note` was re-judged: on 25 Nov the owner took the walk's outline for penelope-B 16
-  and matrix-B XS, L, 2XL (the fill stepped onto the neighbouring row of circles). Code without
-  the leak repair (`applyLeakRepairs`, branch `open-lines-walk`) shows exactly these four as MOVED.
-  On 26 Nov the owner judged the ok sizes whose outline makes a step from one printed line onto
-  the next (`diag/ref-jogs.ts`, branch `open-lines-walk`): a step is an error. memoirA-O 12,
-  emma-A 14, taos-B 14 took the walk's outline (MOVED on code that keeps the step); 25 sizes went
-  to bad (12 seen, 13 not seen and judged by the same rule). Now 523 ok / 88 bad.
-- Unit: `npx vitest run src/lib/pattern-import`. Do not run `yarn lint` / `yarn fix` (they rewrite
-  all of `src/`). `yarn build:check` — xlsx / `tasks/sheet.ts` errors predate this branch.
-
-### Env
-
-Research switches, all `=1` to turn a rule off unless noted. The product has none (plan rule 3).
-The ablation of 25 Nov (each switch alone, 10–20 most-changed files, log `.runs/ablate/queue.log`)
-found `MOOD_F2_OFF` the main wall of the fill (1245 cells opened) and 14 switches that change
-nothing or almost nothing there: `P3_NOFACE` `F4_NOLABEL` `F4_NOBANDS` `ONE_BLOCK_OFF`
-`LADDER_JUDGE_OFF` `LADDER_RESCUE_OFF` `SILENT_OFF` `KINKS_LOOPS_OFF` `M_TAIL_OFF` `CONT_ORDER_OFF`
-`GFIT_NEST_WALK=0` `NEST_CROSS_OFF` `GRADE_P2_LOOSE_OFF` `AMBIGUOUS_DROP_OFF`. A sample is not
-proof, and it ran on code before the rows merge. Removal waits for plan stage 8 (fill or walk):
-then one full-set run with all 14 off together, diff 0 → delete them in one commit, else halve.
-"Active" means "changes something", not "good".
-
-- `DASH_TRAIN_OFF` `ALIKE_NESTS_OFF` `MOOD_MARKS_OFF` `MOOD_WIDE_OFF` `TICK_KNIFE_SPREAD_OFF`
-  `GRADE_DRAW_OFF` `NEST_CROSS_OFF` `CONT_ORDER_OFF` `TICK_THROUGH_OFF` `TICK_ORDER_OFF`
-  `TICK_THROUGH_NEAREST_OFF` `BORROW_LANDED_OFF` `SPLIT_PEN_OFF` `TILE_TEXT_JOIN_OFF`
-  `ONE_BLOCK_OFF` `GFIT_LOCAL_OFF` `GRADE_P2_LOOSE_OFF`.
-- `GFIT_NEST_WALK` is on by default; only `=0` disables it.
-- On with `=1` (off in the browser): `GFIT_EDGE_ACCEPT` `GFIT_LOCAL_CORRIDOR` `OFFSET_HULL_POCKETS`.
+- Run `npx vitest run src/lib/pattern-import src/components/managers/tech-card/components/pattern-import` and `yarn build:check`. Format only the files you changed.
 
 ### Dead ends — do not retry
 
