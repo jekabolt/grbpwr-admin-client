@@ -70,6 +70,7 @@ export function FileTile({
   onDetails,
   onView,
   onPreviewError,
+  hideTopic,
   children,
 }: {
   file: LibraryFile;
@@ -91,6 +92,8 @@ export function FileTile({
    * битый объект гоняет её по кругу.
    */
   onPreviewError?: (url: string) => void;
+  /** Без пометки «no topic»: она для разбора библиотеки, на вложениях задачи не нужна. */
+  hideTopic?: boolean;
   /** Досыл под подвал плитки — кнопка «построить заново» у состояния «превью не вышло». */
   children?: ReactNode;
 }) {
@@ -101,7 +104,7 @@ export function FileTile({
   const uploader = file.uploadedBy ?? '';
   const { who } = usePeopleDirectory();
   const uploaderWord = uploader ? who(uploader).label : '';
-  const noTopics = !(file.topics ?? []).length;
+  const noTopics = !hideTopic && !(file.topics ?? []).length;
   // «Не вышло» против «не бывает». У картинки и pdf превью строит браузер, значит пустое
   // превью у такого типа — сбой отрисовки; у .zip первой страницы не существует, и подпись
   // «не вышло» на нём была бы обещанием, которое никто не сможет выполнить.

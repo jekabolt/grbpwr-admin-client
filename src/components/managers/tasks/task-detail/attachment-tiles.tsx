@@ -265,7 +265,12 @@ export function AttachmentTiles({
           // холсте библиотеки. Обмен решён в пользу остановок. Если пойдут жалобы «клик по
           // картинке открывает не картинку» — они отсюда, и лечатся передачей `onView`.
           <div key={`f-${f.id}`} className='relative h-full min-w-0'>
-            <FileTile file={f} onDetails={() => openFile(f)} onPreviewError={onPreviewError} />
+            <FileTile
+              file={f}
+              onDetails={() => openFile(f)}
+              onPreviewError={onPreviewError}
+              hideTopic
+            />
             {onRemoveFile && f.id != null && (
               <Close
                 size='sm'
