@@ -872,14 +872,11 @@ export function TaskDetail() {
                 {t.description || descriptionMode === 'history' ? (
                   <Button
                     type='button'
-                    variant='underline'
+                    variant={descriptionMode === 'history' ? 'default' : 'underline'}
                     size='xs'
                     // Одного вида с `edit`; открытая история — то же слово без подчёркивания
                     // (макет Ho49tU5755WwipWZRtJBwm, вариант 1).
-                    className={cn(
-                      'min-h-11 sm:min-h-0',
-                      descriptionMode === 'history' && 'no-underline',
-                    )}
+                    className='min-h-11 sm:min-h-0'
                     aria-pressed={descriptionMode === 'history'}
                     onClick={() =>
                       setDescriptionMode((m) => (m === 'history' ? 'text' : 'history'))
