@@ -1,5 +1,5 @@
 import { PersonLabel } from 'components/people/person';
-import { format, formatDistanceToNow } from 'date-fns';
+import { format } from 'date-fns';
 import { cn } from 'lib/utility';
 import { useMemo, useState } from 'react';
 import { WordDiffText, wordDiff } from 'components/shared/word-diff';
@@ -12,9 +12,17 @@ import { useTaskDescriptionVersions } from '../hooks/useTasks';
 // добавленное зелёным подчёркнутым, удалённое красным зачёркнутым. `restore` записывает
 // текст захода как новое описание обычной правкой — история при этом не теряется.
 
+/** Короткое «когда» одной строкой с автором (макет Ho49tU5755WwipWZRtJBwm, вариант 1):
+ * now · 5 min · 3 h · 2 d, старше недели — дата. Полная дата — в `title` и над разницей. */
 function when(at: string) {
   const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? '' : formatDistanceToNow(d, { addSuffix: true });
+  if (Number.isNaN(d.getTime())) return '';
+  const min = Math.floor((Date.now() - d.getTime()) / 60000);
+  if (min < 1) return 'now';
+  if (min < 60) return `${min} min`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h`;
+  if (min < 7 * 24 * 60) return `${Math.floor(min / (24 * 60))} d`;
+  return format(d, 'MMM d').toLowerCase();
 }
 
 function stamp(at: string) {
@@ -67,9 +75,12 @@ export function DescriptionHistory({
     }
   }
 
+  // ВАРИАНТ 1 МАКЕТА (владелец 17.12): слева «кто · когда» одной строкой, выбранная — чёрная с
+  // чертой слева; справа дата, restore (только у старой версии) и тихая разница. На телефоне
+  // список стоит над текстом.
   return (
-    <div className='grid min-w-0 gap-4 sm:grid-cols-4'>
-      <ul className='min-w-0 sm:col-span-1 sm:border-r sm:border-hairline sm:pr-3'>
+    <div className='grid min-w-0 gap-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)] sm:gap-0'>
+      <ul className='min-w-0 border-b border-hairline pb-2 sm:border-b-0 sm:border-r sm:pb-0 sm:pr-3'>
         {list.map((v, i) => (
           <li key={v.id}>
             <Button
@@ -77,31 +88,27 @@ export function DescriptionHistory({
               variant='simpleReverse'
               onClick={() => setSelectedId(v.id)}
               aria-current={i === index || undefined}
+              title={stamp(v.at)}
               className={cn(
-                'flex w-full min-w-0 flex-col items-start gap-0.5 py-1.5 text-left',
-                i === index ? 'text-textColor' : 'text-labelColor hover:text-textColor',
+                'flex min-h-11 w-full min-w-0 items-center justify-between gap-2 border-l-2 px-2 text-left sm:min-h-8',
+                i === index
+                  ? 'border-textColor text-textColor'
+                  : 'border-transparent text-labelColor hover:text-textColor',
               )}
             >
-              <Text size='micro' component='span' className='min-w-0 max-w-full truncate'>
+              <Text size='micro' component='span' className='min-w-0 truncate text-inherit'>
                 <PersonLabel handle={v.author || undefined} short />
-                {i === 0 && <span className='ml-2 text-labelColor'>now</span>}
               </Text>
-              <Text
-                size='nano'
-                variant='label'
-                component='span'
-                className='shrink-0'
-                title={stamp(v.at)}
-              >
+              <Text size='micro' component='span' className='shrink-0 text-inherit'>
                 {when(v.at)}
               </Text>
             </Button>
           </li>
         ))}
       </ul>
-      <div className='min-w-0 sm:col-span-3'>
-        <div className='mb-3 flex items-baseline justify-between gap-2'>
-          <Text size='nano' variant='label' component='span'>
+      <div className='min-w-0 sm:pl-4'>
+        <div className='mb-3 flex items-baseline justify-between gap-2 border-b border-hairline pb-1.5'>
+          <Text size='micro' variant='label' component='span'>
             {stamp(selected.at)}
           </Text>
           {canWrite && index > 0 && (
@@ -109,6 +116,7 @@ export function DescriptionHistory({
               type='button'
               variant='underline'
               size='xs'
+              className='min-h-11 sm:min-h-0'
               disabled={restoring}
               onClick={restore}
             >
@@ -116,7 +124,7 @@ export function DescriptionHistory({
             </Button>
           )}
         </div>
-        <WordDiffText parts={parts} />
+        <WordDiffText parts={parts} quiet />
       </div>
     </div>
   );
