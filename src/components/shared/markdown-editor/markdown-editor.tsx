@@ -840,7 +840,7 @@ function TableCellMenu({
       {open && (
         <div
           style={{ top: at.top + 24, right: menuRight, width: MENU_W }}
-          className='absolute z-[2] grid grid-cols-2 border border-borderColor bg-bgColor'
+          className='absolute z-[4] grid grid-cols-2 border border-borderColor bg-bgColor'
         >
           {ops.map((o) => (
             <Button
