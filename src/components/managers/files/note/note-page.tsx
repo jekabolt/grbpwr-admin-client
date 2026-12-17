@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
@@ -13,7 +13,6 @@ import {
   Button,
   CalloutBox,
   ConfirmationModal,
-  GenericPopover,
   Pill,
   Section,
   Text,
@@ -111,6 +110,7 @@ export function NotePage() {
   const { id: rawId } = useParams<{ id: string }>();
   const id = Number(rawId);
   const navigate = useNavigate();
+  const location = useLocation();
   const qc = useQueryClient();
   const { showMessage } = useSnackBarStore();
   const { canRead, canWrite, resolved } = usePermissions();
@@ -230,6 +230,15 @@ export function NotePage() {
       if (offer) draft.clear();
     }
   }, [base, conflict, contentDirty, contentQuery.data, draft, draftOffer, id, serverContent]);
+
+  /** СРАЗУ В ПРАВКЕ (владелец 17.12): на страницу заметки приходят править — «open» из
+   * модалки просмотра, читают там же, в модалке. Один раз на заметку, после засева текста. */
+  const autoEditRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!writable || seededRef.current !== id || autoEditRef.current === id) return;
+    autoEditRef.current = id;
+    setEditing(true);
+  }, [contentQuery.data, id, writable]);
 
   /**
    * Имя правится в режиме правки и уезжает обычным UpdateLibraryFile.
@@ -468,6 +477,16 @@ export function NotePage() {
     if (ok) exitEdit();
   }, [exitEdit, save]);
 
+  /** SAVE ВОЗВРАЩАЕТ В МОДАЛКУ ПРОСМОТРА (владелец 17.12): туда, откуда открыли (`state.back`
+   * ставит «open» модалки), иначе — модалка этого файла поверх библиотеки. */
+  const saveAndReturn = useCallback(async () => {
+    if (!(await save(false))) return;
+    const back = (location.state as { back?: unknown } | null)?.back;
+    navigate(typeof back === 'string' && back ? back : `${ROUTES.files}/${id}`, {
+      replace: true,
+    });
+  }, [id, location.state, navigate, save]);
+
   /** «discard»: буфер и имя — к тому, что лежит на сервере, и выход. Черновик снимет эффект
    * черновика сам: буфер сравнялся с сервером. */
   const discardAndLeave = useCallback(() => {
@@ -565,7 +584,7 @@ export function NotePage() {
       if (mod && (e.code === 'KeyS' || e.key.toLowerCase() === 's')) {
         e.preventDefault();
         if (!canSave || saving) return;
-        void save(false);
+        void saveAndReturn();
         return;
       }
       if (mod && (e.code === 'KeyE' || e.key.toLowerCase() === 'e')) {
@@ -604,6 +623,7 @@ export function NotePage() {
     exitEdit,
     leaveEdit,
     save,
+    saveAndReturn,
     saving,
     writable,
   ]);
@@ -888,7 +908,7 @@ export function NotePage() {
           dirty={dirty}
           saving={saving}
           canSave={canSave}
-          onSave={() => void save(false)}
+          onSave={() => void saveAndReturn()}
           onLeave={leaveEdit}
           onEditAsText={() => setAsText(true)}
           wrapLines={wrapLines}
@@ -910,7 +930,7 @@ export function NotePage() {
             saving={saving}
             savedLabel={savedLabel}
             canSave={canSave}
-            onSave={() => void save(false)}
+            onSave={() => void saveAndReturn()}
             onLeaveEdit={leaveEdit}
             sizeHint={sizeHint}
             banners={banners}
@@ -931,41 +951,6 @@ export function NotePage() {
             >
               {name || file?.fileName || 'note'}
             </Text>
-            {writable && (
-              <Button size='sm' variant='main' onClick={() => setEditing(true)}>
-                edit
-              </Button>
-            )}
-            <GenericPopover
-              noTail
-              className='w-40'
-              contentProps={{ align: 'end' }}
-              triggerProps={{
-                'aria-label': 'note actions',
-                className:
-                  'flex items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
-              }}
-              openElement={
-                <Button asChild size='sm' variant='secondary'>
-                  <span aria-hidden>•••</span>
-                </Button>
-              }
-            >
-              <div role='menu' className='-mx-2 -my-1.5 flex flex-col divide-y divide-hairline'>
-                <Button asChild size='sm' className='w-full py-2 text-left hover:bg-pageBg'>
-                  <Link role='menuitem' to={`${ROUTES.files}/${id}`}>
-                    details
-                  </Link>
-                </Button>
-                {file?.downloadUrl && (
-                  <Button asChild size='sm' className='w-full py-2 text-left hover:bg-pageBg'>
-                    <a role='menuitem' href={file.downloadUrl}>
-                      download .md
-                    </a>
-                  </Button>
-                )}
-              </div>
-            </GenericPopover>
 
             <div className='col-span-3 flex min-w-0 items-center gap-2'>
               <Text
@@ -983,7 +968,7 @@ export function NotePage() {
                   size='sm'
                   variant='secondary'
                   disabled={!canSave || saving}
-                  onClick={() => void save(false)}
+                  onClick={() => void saveAndReturn()}
                 >
                   {saving ? 'saving…' : 'save'}
                 </Button>
@@ -1008,14 +993,6 @@ export function NotePage() {
             </Text>
             <ToolbarSpacer />
             {dirty && <Pill tone='attention'>not saved</Pill>}
-            {file?.downloadUrl && (
-              <Button asChild size='sm' variant='secondary'>
-                <a href={file.downloadUrl}>download .md</a>
-              </Button>
-            )}
-            <Button asChild size='sm' variant='secondary'>
-              <Link to={`${ROUTES.files}/${id}`}>details</Link>
-            </Button>
             {writable ? (
               <>
                 {dirty && (
@@ -1023,14 +1000,11 @@ export function NotePage() {
                     size='sm'
                     variant='secondary'
                     disabled={!canSave || saving}
-                    onClick={() => void save(false)}
+                    onClick={() => void saveAndReturn()}
                   >
                     {saving ? 'saving…' : 'save ⌘s'}
                   </Button>
                 )}
-                <Button size='sm' variant='main' onClick={() => setEditing(true)}>
-                  edit ⌘e
-                </Button>
               </>
             ) : (
               <Text size='micro' variant='label' component='span'>
