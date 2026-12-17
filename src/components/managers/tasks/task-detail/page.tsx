@@ -50,6 +50,7 @@ import {
   useUnarchiveTask,
   type InlinePatch,
   useSetTaskFolders,
+  useTaskDescriptionVersions,
 } from '../hooks/useTasks';
 import { AttachmentTiles, type FolderUpload } from './attachment-tiles';
 import { SheetEmbedsProvider } from './file-view/sheet-embeds';
@@ -258,10 +259,23 @@ export function TaskDetail() {
     }
   }, [task, canWrite]);
 
+  // ПУСТОЕ ОПИСАНИЕ — СРАЗУ ПОЛЕ (владелец 17.12: «не должно быть стейта… как на втором скрине по
+  // дефолту»): без «No description.» и «+ add», плейсхолдер на месте, бар — только при фокусе.
+  const emptyDescriptionField =
+    !!task && canWrite && !task.task.description && descriptionMode === 'text';
+  // Стёртое описание всё равно можно вернуть: `history` стоит, пока у задачи есть хоть одна версия.
+  const emptyVersions = useTaskDescriptionVersions(task?.id ?? 0, !!task && !task.task.description);
+  const hasDescriptionHistory = !!emptyVersions.data?.length;
+
   /** Запись описания из автосохранения — строго в ту задачу, где его набирали. */
-  async function saveDescription(taskId: number, description: string, seen: string) {
+  async function saveDescription(
+    taskId: number,
+    description: string,
+    seen: string,
+    restore?: boolean,
+  ) {
     if (taskRef.current?.id !== taskId) return false;
-    return patchInline({ description }, { description: seen });
+    return patchInline({ description }, { description: seen }, restore);
   }
 
   function editDescriptionOnClick(e: React.MouseEvent<HTMLDivElement>) {
@@ -290,7 +304,11 @@ export function TaskDetail() {
    * Отказ уже показан снекбаром внутри хука — здесь он только глушится, чтобы не всплыть
    * необработанным промисом.
    */
-  async function patchInline(patch: InlinePatch, seen: InlinePatch): Promise<boolean> {
+  async function patchInline(
+    patch: InlinePatch,
+    seen: InlinePatch,
+    restore?: boolean,
+  ): Promise<boolean> {
     if (!task) return false;
     try {
       // `seen` НАКЛАДЫВАЕТСЯ НА ЖИВУЮ КАРТОЧКУ, а не берётся из неё: конфликт-проверка читает
@@ -298,7 +316,7 @@ export function TaskDetail() {
       // Живой `task.task` подходит для мгновенных контролов рейки (там увиденное = нарисованное),
       // но НЕ для заголовка и описания: пока их правят, чужое значение доезжает в кэш незаметно,
       // и сверка с живым сравнивала бы чужую правку саму с собой.
-      await inlinePatch.mutateAsync({ patch, base: { ...task.task, ...seen } });
+      await inlinePatch.mutateAsync({ patch, base: { ...task.task, ...seen }, restore });
       return true;
     } catch {
       // Снекбар показан мутацией. ВОЗВРАЩАЕМ ОТКАЗ, а не глотаем его: редактор обязан остаться
@@ -890,7 +908,7 @@ export function TaskDetail() {
               <span className='flex items-center gap-3'>
                 {/* ИСТОРИЯ — ПЕРЕКЛЮЧАТЕЛЬ (владелец 17.12: «убрать кнопку текст»): первый щелчок
                     открывает историю и подсвечивает `history`, второй или Esc — обратно к тексту. */}
-                {t.description || descriptionMode === 'history' ? (
+                {t.description || hasDescriptionHistory || descriptionMode === 'history' ? (
                   <Button
                     type='button'
                     variant={descriptionMode === 'history' ? 'default' : 'underline'}
@@ -906,7 +924,7 @@ export function TaskDetail() {
                     history
                   </Button>
                 ) : null}
-                {canWrite && (
+                {canWrite && !emptyDescriptionField && (
                   <Button
                     type='button'
                     variant='underline'
@@ -925,28 +943,34 @@ export function TaskDetail() {
             )
           }
         >
-          {editingDescription ? (
+          {editingDescription || emptyDescriptionField ? (
             /* БЕЗ `key` ПО СЕРВЕРНОМУ ЗНАЧЕНИЮ. Он здесь стоял и размонтировал редактор на
                  каждом фоновом перечитывании описания — то есть молча заменял набранное чужим
                  текстом. Черновик редактор засеивает сам, один раз при открытии. */
-            <InlineDescription
-              key={task.id}
-              taskId={task.id}
-              value={t.description}
-              initialDraft={restoredDraft}
-              onSave={saveDescription}
-              isBusy={inlinePatch.isBusy}
-              onClose={() => {
-                setRestoredDraft(undefined);
-                setEditingDescription(false);
-              }}
-            />
+            /* Фокус в пустом поле = правка: дальше поле живёт, даже когда первая запись сделает
+                 описание непустым, и закрывается как обычно. */
+            <div onFocus={() => setEditingDescription(true)}>
+              <InlineDescription
+                key={task.id}
+                taskId={task.id}
+                value={t.description}
+                initialDraft={restoredDraft}
+                onSave={saveDescription}
+                isBusy={inlinePatch.isBusy}
+                autoFocus={editingDescription}
+                onClose={() => {
+                  setRestoredDraft(undefined);
+                  setEditingDescription(false);
+                }}
+              />
+            </div>
           ) : descriptionMode === 'history' ? (
             <DescriptionHistory
               taskId={task.id}
               canWrite={canWrite}
               onRestore={async (text) => {
-                const ok = await saveDescription(task.id, text, t.description ?? '');
+                // Restore — отдельная строка истории, не склеивается с правками рядом (владелец 17.12).
+                const ok = await saveDescription(task.id, text, t.description ?? '', true);
                 if (ok) setDescriptionMode('text');
                 return !!ok;
               }}

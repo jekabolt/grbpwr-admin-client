@@ -7009,6 +7009,9 @@ export type CalloutSuggestion = {
 export type UpdateTaskRequest = {
   id: number | undefined;
   task: common_TaskInsert | undefined;
+  // The description is put back from an older version (history → restore): recorded as a version
+  // of its own, marked restored, never merged with the saves around it.
+  descriptionRestore: boolean | undefined;
 };
 
 export type UpdateTaskResponse = {
@@ -7223,6 +7226,7 @@ export type TaskDescriptionVersion = {
   authorId: number | undefined;
   createdAt: wellKnownTimestamp | undefined;
   updatedAt: wellKnownTimestamp | undefined;
+  restored: boolean | undefined;
 };
 
 export type ListTaskDescriptionVersionsRequest = {

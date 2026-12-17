@@ -363,7 +363,7 @@ export function useInlineTaskPatch(taskId: number) {
   const qc = useQueryClient();
   const mutation = useMutation({
     mutationKey: inlinePatchKey(taskId),
-    mutationFn: async (vars: { patch: InlinePatch; base: TaskInsert }) => {
+    mutationFn: async (vars: { patch: InlinePatch; base: TaskInsert; restore?: boolean }) => {
       // МИМО КЭША, а не `qc.fetchQuery`: у чтения `staleTime` 30 секунд, и кэш законно ответил
       // бы той же копией, ради обхода которой всё это и написано.
       const fresh = await tasksService.getTask(taskId);
@@ -375,7 +375,7 @@ export function useInlineTaskPatch(taskId: number) {
         qc.invalidateQueries({ queryKey: tasksKeys.detail(taskId) });
         throw new Error(INLINE_CONFLICT_MESSAGE);
       }
-      await tasksService.updateTask(taskId, merged.content);
+      await tasksService.updateTask(taskId, merged.content, { restore: vars.restore });
     },
     onError: (e) => notifyFailure(taskSubject(taskId), 'not saved', e),
     onSettled: () => qc.invalidateQueries({ queryKey: tasksKeys.all }),
@@ -428,7 +428,7 @@ export function useInlineTaskPatch(taskId: number) {
    */
   const { mutateAsync } = mutation;
   const guarded = useCallback(
-    async (vars: { patch: InlinePatch; base: TaskInsert }) => {
+    async (vars: { patch: InlinePatch; base: TaskInsert; restore?: boolean }) => {
       if (qc.isMutating({ mutationKey: inlinePatchKey(taskId) }) > 0) {
         notify({
           sev: 'error',

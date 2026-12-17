@@ -242,9 +242,12 @@ export function InlineDescription({
   onSave,
   isBusy,
   onClose,
+  autoFocus = true,
 }: {
   taskId: number;
   value: string;
+  /** `false` — поле стоит пустым по умолчанию (описания нет) и ждёт, пока в него ткнут. */
+  autoFocus?: boolean;
   /** Черновик, поднятый из `localStorage` после перезагрузки. */
   initialDraft?: string;
   /** `seen` — описание, от которого шла правка. `true` — записано. */
@@ -333,16 +336,20 @@ export function InlineDescription({
     };
   }, [flush]);
 
+  const boxRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef(false);
   const close = useCallback(async () => {
     if (closingRef.current) return;
     closingRef.current = true;
     const ok = await flush();
     closingRef.current = false;
-    if (ok) onClose();
+    if (!ok) return;
+    // Пустое описание остаётся полем и после закрытия — фокус уходит, бар прячется.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && boxRef.current?.contains(active)) active.blur();
+    onClose();
   }, [flush, onClose]);
 
-  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       const target = e.target as Element | null;
@@ -361,7 +368,7 @@ export function InlineDescription({
     <div ref={boxRef} className='flex flex-col gap-block'>
       <DescriptionEditor
         ariaLabel='task description'
-        autoFocus
+        autoFocus={autoFocus}
         value={draft}
         onChange={change}
         onKeyDown={(e: KeyboardEvent) => {
