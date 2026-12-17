@@ -36,6 +36,8 @@ export const PALETTE_KEY_HINT = IS_MAC ? '⌘K' : 'ctrl K';
 export function useCommandPaletteShortcut(onOpen: () => void) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      // ⌘K в тексте — окно ссылки: редактор забрал клавишу, палитра не открывается поверх.
+      if (e.defaultPrevented) return;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         onOpen();

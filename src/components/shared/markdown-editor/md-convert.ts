@@ -1,3 +1,4 @@
+import { folderRefId } from 'components/shared/markdown/refs';
 import { parse, type Block } from 'components/shared/markdown/doc';
 import {
   isTableRow,
@@ -43,7 +44,7 @@ export type JSONNode = {
  * `**` съел бы его как жирный со звёздочкой внутри.
  */
 const INLINE =
-  /(`[^`]+`)|(\*\*\*[^*]+?\*\*\*)|(\*\*[^*]+?\*\*)|(\*[^*\s][^*]*?\*)|(!?\[[^\]]*\]\([^)\s]*\))/g;
+  /(`[^`]+`)|(\*\*\*[^*]+?\*\*\*)|(\*\*[^*]+?\*\*)|(\*[^*\s][^*]*?\*)|(!?\[[^\]]*\]\([^)\s]*\))|(~~[^~\s][^~]*?~~)/g;
 
 const TOKEN_LINE = /\[\[(?:media:\d+(?:#\d+)?|sheet:\d+)\]\]/;
 
@@ -68,6 +69,7 @@ export function parseInline(src: string, marks: JSONMark[] = []): JSONNode[] {
       out.push(...parseInline(tok.slice(3, -3), [...marks, { type: 'bold' }, { type: 'italic' }]));
     else if (m[3]) out.push(...parseInline(tok.slice(2, -2), [...marks, { type: 'bold' }]));
     else if (m[4]) out.push(...parseInline(tok.slice(1, -1), [...marks, { type: 'italic' }]));
+    else if (m[6]) out.push(...parseInline(tok.slice(2, -2), [...marks, { type: 'strike' }]));
     else {
       const image = tok.startsWith('!');
       const mid = tok.indexOf('](');
@@ -76,7 +78,7 @@ export function parseInline(src: string, marks: JSONMark[] = []): JSONNode[] {
       if (image) out.push({ type: 'mdImage', attrs: { src: href, alt: label } });
       else if (label === '') out.push({ type: 'mdEmptyLink', attrs: { href } });
       // Файл библиотеки сам по себе (без жирного/курсива вокруг) — плитка-превью, как в показе.
-      else if (!marks.length && /^\/files\/\d+$/.test(href))
+      else if (!marks.length && (/^\/files\/\d+$/.test(href) || folderRefId(href) !== null))
         out.push({ type: 'mdFileLink', attrs: { href, label } });
       else push(text(label, [...marks, { type: 'link', attrs: { href } }]));
     }
@@ -104,27 +106,35 @@ function wrap(s: string, mk: string): string {
 export function serializeInline(nodes: JSONNode[] | undefined, breakAs = '\n'): string {
   if (!nodes) return '';
   // Склейка соседних кусков одной ссылки: «[**жир**обычн](u)» пишется ОДНОЙ ссылкой, а не двумя.
-  type Run = { href: string | null; bold: boolean; italic: boolean; parts: JSONNode[] };
+  type Run = {
+    href: string | null;
+    bold: boolean;
+    italic: boolean;
+    strike: boolean;
+    parts: JSONNode[];
+  };
   const runs: Run[] = [];
   for (const n of nodes) {
     if (n.type === 'hardBreak') {
-      runs.push({ href: null, bold: false, italic: false, parts: [n] });
+      runs.push({ href: null, bold: false, italic: false, strike: false, parts: [n] });
       continue;
     }
     const href = n.type === 'text' ? hrefOf(n) : null;
     const bold = n.type === 'text' && has(n, 'bold');
     const italic = n.type === 'text' && has(n, 'italic');
+    const strike = n.type === 'text' && has(n, 'strike');
     const prev = runs[runs.length - 1];
     if (
       prev &&
       prev.href === href &&
       prev.bold === bold &&
       prev.italic === italic &&
+      prev.strike === strike &&
       n.type === 'text' &&
       prev.parts[0].type === 'text'
     )
       prev.parts.push(n);
-    else runs.push({ href, bold, italic, parts: [n] });
+    else runs.push({ href, bold, italic, strike, parts: [n] });
   }
   let out = '';
   for (const r of runs) {
@@ -143,6 +153,7 @@ export function serializeInline(nodes: JSONNode[] | undefined, breakAs = '\n'): 
     if (r.bold && r.italic) s = wrap(s, '***');
     else if (r.bold) s = wrap(s, '**');
     else if (r.italic) s = wrap(s, '*');
+    if (r.strike) s = wrap(s, '~~');
     out += s;
   }
   return out;

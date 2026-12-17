@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
@@ -13,7 +13,6 @@ import {
   Button,
   CalloutBox,
   ConfirmationModal,
-  GenericPopover,
   Pill,
   Section,
   Text,
@@ -31,15 +30,17 @@ import { MarkdownView } from './markdown-view';
 import { NoteBlocksView } from './note-blocks-view';
 import { NoteDiff } from './note-diff';
 import { NoteEditor, type NoteCaret, type NoteEditorHandle } from './note-editor';
+import { textOffsetAt } from './text-offset';
 import { readNoteDraft, useNoteDraft } from './use-note-draft';
 import { usePeopleDirectory } from 'components/people/directory';
+import { WordDiffText, wordDiff } from 'components/shared/word-diff';
 
 /**
  * ЭКРАН ЗАМЕТКИ (вариант md=v3 макета).
  *
  * Открывается ЧТЕНИЕМ во всю ширину вьюпорта, а не редактором в колонке: заметку в девяти
- * случаях из десяти открывают почитать. Правка включается по ⌘E, а выключается ⌘E же или кнопкой
- * «finish editing» — Esc из правки НЕ выводит (см. роутер клавиш ниже).
+ * случаях из десяти открывают почитать. Правка включается по ⌘E, а выключается Esc или кликом
+ * мимо (владелец 17.12); ⌘E в тексте — код строкой.
  *
  * ── ТРИ ВЕЩИ, РАДИ КОТОРЫХ ЭКРАН УСТРОЕН ИМЕННО ТАК ─────────────────────────────────────────
  *
@@ -68,6 +69,11 @@ interface ConflictState {
 
 /** Мак отличается тем, что в его текстовых полях живут emacs-привязки: ctrl+e там — «в конец
  * строки», ctrl+a — «в начало». Проверка платформы нужна ровно для того, чтобы не отнимать их. */
+/** Окна, меню и выпадашки живут в портале: клик и Esc в них — ещё правка. */
+const PORTAL_UI =
+  '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[data-radix-popper-content-wrapper]';
+const OPEN_MODAL = '[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]';
+
 const IS_MAC =
   typeof navigator !== 'undefined' &&
   /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent);
@@ -106,6 +112,7 @@ export function NotePage() {
   const { id: rawId } = useParams<{ id: string }>();
   const id = Number(rawId);
   const navigate = useNavigate();
+  const location = useLocation();
   const qc = useQueryClient();
   const { showMessage } = useSnackBarStore();
   const { canRead, canWrite, resolved } = usePermissions();
@@ -179,6 +186,7 @@ export function NotePage() {
    * нечего: буфер разошёлся с сервером, на экране конфликт, на экране предложение черновика.
    */
   const seededRef = useRef<number | null>(null);
+  const offerPendingRef = useRef(false);
   useEffect(() => {
     const loaded = contentQuery.data;
     if (!loaded || !Number.isFinite(id)) return;
@@ -216,6 +224,8 @@ export function NotePage() {
     // заметки, ни разу его не показав.
     const offer = readNoteDraft(id);
     if (offer && offer.content !== text) {
+      // Правка «сразу» в этом же проходе ещё видит старое `draftOffer` (null) — флаг держит её.
+      offerPendingRef.current = true;
       setDraftOffer(offer);
     } else {
       // Предложение от ПРОШЛОЙ заметки обязано уйти вместе с ней: без этого баннер про
@@ -225,6 +235,20 @@ export function NotePage() {
       if (offer) draft.clear();
     }
   }, [base, conflict, contentDirty, contentQuery.data, draft, draftOffer, id, serverContent]);
+
+  /** СРАЗУ В ПРАВКЕ (владелец 17.12): на страницу заметки приходят править — «open» из
+   * модалки просмотра, читают там же, в модалке. Один раз на заметку, после засева текста. */
+  const autoEditRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (draftOffer) return;
+    if (offerPendingRef.current) {
+      offerPendingRef.current = false;
+      return;
+    }
+    if (!writable || seededRef.current !== id || autoEditRef.current === id) return;
+    autoEditRef.current = id;
+    setEditing(true);
+  }, [contentQuery.data, draftOffer, id, writable]);
 
   /**
    * Имя правится в режиме правки и уезжает обычным UpdateLibraryFile.
@@ -447,7 +471,8 @@ export function NotePage() {
    * ВЫХОД С НЕСОХРАНЁННЫМ СПРАШИВАЕТ: save / discard / cancel. Сохранение ручное (решение
    * владельца 2026-10-19), и раньше выход молча оставлял набранное висеть «not saved» в чтении —
    * на телефоне «done» читается как «готово, записано», а не записано ничего. Без правок —
-   * выходим сразу. Один путь на все три двери: «done», «finish editing» и ⌘E.
+   * выходим сразу. Так теперь только телефонный «done»; Esc, клик мимо и ⌘E выходят сразу
+   * (владелец 17.12): буфер и черновик остаются, метка «not saved» — до ⌘S.
    */
   const [confirmLeave, setConfirmLeave] = useState(false);
   const leaveEdit = useCallback(() => {
@@ -461,6 +486,21 @@ export function NotePage() {
     // Конфликт или ошибка — остаёмся в правке: баннер конфликта стоит над полем.
     if (ok) exitEdit();
   }, [exitEdit, save]);
+
+  /** НАЗАД — В МОДАЛКУ ПРОСМОТРА (владелец 17.12): туда, откуда открыли (`state.back` ставит
+   * «open» модалки), иначе — модалка этого файла поверх библиотеки. Несохранённое не теряется:
+   * черновик дописывается при уходе со страницы. */
+  const goBack = useCallback(() => {
+    const back = (location.state as { back?: unknown } | null)?.back;
+    navigate(typeof back === 'string' && back ? back : `${ROUTES.files}/${id}`, {
+      replace: true,
+    });
+  }, [id, location.state, navigate]);
+
+  /** SAVE СОХРАНЯЕТ И ВОЗВРАЩАЕТ ТУДА ЖЕ. */
+  const saveAndReturn = useCallback(async () => {
+    if (await save(false)) goBack();
+  }, [goBack, save]);
 
   /** «discard»: буфер и имя — к тому, что лежит на сервере, и выход. Черновик снимет эффект
    * черновика сам: буфер сравнялся с сервером. */
@@ -559,7 +599,7 @@ export function NotePage() {
       if (mod && (e.code === 'KeyS' || e.key.toLowerCase() === 's')) {
         e.preventDefault();
         if (!canSave || saving) return;
-        void save(false);
+        void saveAndReturn();
         return;
       }
       if (mod && (e.code === 'KeyE' || e.key.toLowerCase() === 'e')) {
@@ -568,32 +608,23 @@ export function NotePage() {
         // правки посреди набора. ⌘E остаётся везде; на прочих системах Ctrl+E остаётся тоже —
         // там он ничего не значит.
         if (IS_MAC && e.ctrlKey && !e.metaKey && isTextField(e.target)) return;
+        // В тексте ⌘E — код строкой (клавиша Tiptap): редактор забрал её себе.
+        if (e.defaultPrevented) return;
         if (!writable) return;
         e.preventDefault();
-        if (editing) leaveEdit();
+        if (editing) exitEdit();
         else setEditing(true);
         return;
       }
-      // ── ESC ИЗ ПРАВКИ БОЛЬШЕ НЕ ВЫВОДИТ ────────────────────────────────────────────────
+      // ── ESC ВЫХОДИТ ИЗ ПРАВКИ, КАК В ОПИСАНИИ ЗАДАЧИ (владелец 17.12) ────────────────────
       //
-      // Претензия владельца дословно: «если у нас открыта модалка, допустим, добавления файла, и
-      // мы нажимаем esc, то нас выкидывает из редактирования файла, а должно закрывать модалку;
-      // в принципе esc не должен закрывать редактирование».
-      //
-      // ПОЧИНКА НЕ В ТОМ, ЧТОБЫ ПЕРЕЧИСЛИТЬ МОДАЛКИ. Слушатель висит на `window`, а модалки живут
-      // в портале body — то есть их Esc всплывает СЮДА в любом случае, и гейт `confirmOverwrite ||
-      // confirmRestore` перечислял ровно две из них поимённо. Каждая следующая (пикер файла,
-      // медиатека, просмотрщик снимка) выбрасывала из правки, и список надо было бы дописывать
-      // вечно — а пропущенная строка в нём стоит человеку набранного экрана.
-      //
-      // ВЗАМЕН У ESC ЗДЕСЬ ОСТАЁТСЯ РОВНО ОДНО ДЕЛО — закрыть блок помощника, и то лишь когда
-      // нажатие пришло НЕ из диалога: у Radix-диалога свой Esc, он закрывает сам себя, и
-      // подслушивать его чужому экрану нечего. Выход из правки остаётся у ⌘E и у кнопки «finish
-      // editing» — оба видимы, и ни один не срабатывает мимо намерения.
-      if (e.key === 'Escape' && editing) {
+      // Несохранённое остаётся в буфере и черновике, метка «not saved» — до ⌘S. Прежняя жалоба
+      // («esc из модалки выкидывает из правки») закрыта гейтом: Esc из диалога, меню, выпадашки,
+      // окна ссылки или упоминаний (их забирает редактор — `defaultPrevented`) — их, не наш.
+      if (e.key === 'Escape' && editing && !e.defaultPrevented) {
         const from = e.target as HTMLElement | null;
-        if (from?.closest?.('[role="dialog"]')) return;
-        editorRef.current?.consumeEscape();
+        if (from?.closest?.(PORTAL_UI) || document.querySelector(OPEN_MODAL)) return;
+        exitEdit();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -604,14 +635,53 @@ export function NotePage() {
     confirmOverwrite,
     confirmRestore,
     editing,
+    exitEdit,
     leaveEdit,
     save,
+    saveAndReturn,
     saving,
     writable,
   ]);
 
+  /** Клик мимо правки — выход, как в описании задачи. Телефонный слой блоков — свой экран. */
+  const editBoxRef = useRef<HTMLDivElement>(null);
+  const blocksLayer = editing && phone && !asText;
   useEffect(() => {
-    if (editing) editorRef.current?.focus(caretRef.current);
+    if (!editing || blocksLayer) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (!target || !target.isConnected || editBoxRef.current?.contains(target)) return;
+      if (target.closest(PORTAL_UI) || document.querySelector(OPEN_MODAL)) return;
+      exitEdit();
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [blocksLayer, editing, exitEdit]);
+
+  /** Знак текста под двойным щелчком (здесь или в модалке просмотра, `state.caretText`):
+   * правка открывается с кареткой там, куда щёлкнули. Один раз. */
+  const clickTextRef = useRef<number | null>(
+    (() => {
+      const at = (location.state as { caretText?: unknown } | null)?.caretText;
+      return typeof at === 'number' ? at : null;
+    })(),
+  );
+  useEffect(() => {
+    if (!editing) return;
+    const at = clickTextRef.current;
+    clickTextRef.current = null;
+    // По прямой ссылке редактор ещё не создан, когда правка уже включена: фокус повторяется по
+    // кадрам, пока каретка не встанет в текст (иначе «сразу правка» без каретки).
+    let frame = 0;
+    let tries = 0;
+    const place = () => {
+      if (at !== null) editorRef.current?.focusAtText(at);
+      else editorRef.current?.focus(caretRef.current);
+      const inText = (document.activeElement as HTMLElement | null)?.isContentEditable;
+      if (!inText && ++tries < 60) frame = requestAnimationFrame(place);
+    };
+    place();
+    return () => cancelAnimationFrame(frame);
   }, [editing]);
 
   // Из блоков в сырое поле — фокус в поле: человек пришёл туда писать.
@@ -620,6 +690,31 @@ export function NotePage() {
   }, [asText]);
 
   /* ── отказы ───────────────────────────────────────────────────────────────────────────── */
+
+  /** Кто сохранял заметку после черновика — по журналу сохранений, старые первыми. Пока журнал
+   * пуст (сохраняли до него) — последний сохранивший, если он сохранял позже черновика. */
+  const savesQuery = useQuery({
+    queryKey: ['files', 'note-saves', id, draftOffer?.at ?? 0],
+    queryFn: () => notesService.listSaves(id, draftOffer?.at ?? 0),
+    enabled: !!draftOffer && Number.isFinite(id) && id > 0,
+    staleTime: 0,
+  });
+  const savesAfterDraft = useMemo(() => {
+    if (!draftOffer) return [];
+    const logged = (savesQuery.data?.saves ?? [])
+      .filter((v) => v.author && v.savedAt)
+      .map((v) => ({ author: v.author ?? '', at: v.savedAt ?? '' }))
+      .reverse();
+    if (logged.length) return logged;
+    const at = file?.contentUpdatedAt;
+    const by = file?.contentUpdatedBy;
+    if (!at || !by || new Date(at).getTime() <= draftOffer.at) return [];
+    return [{ author: by, at }];
+  }, [draftOffer, file?.contentUpdatedAt, file?.contentUpdatedBy, savesQuery.data]);
+  const draftDiff = useMemo(
+    () => (draftOffer ? wordDiff(serverContent, draftOffer.content) : []),
+    [draftOffer, serverContent],
+  );
 
   if (!mayRead) return <NoAccessState />;
 
@@ -737,42 +832,6 @@ export function NotePage() {
         </CalloutBox>
       )}
 
-      {draftOffer && (
-        <CalloutBox tone='warning'>
-          <div className='flex flex-wrap items-baseline gap-2'>
-            <Text size='micro' component='span'>
-              <b>an unsaved draft is left in the browser</b>
-              {draftOffer.at
-                ? ` from ${formatWhenShort(new Date(draftOffer.at).toISOString())}`
-                : ''}
-              . it is not substituted on its own: in that time someone else could have saved the
-              note, and a quiet substitution would be a rollback of their work.
-              {contentDirty &&
-                ' something else is already typed in the field — restoring will ask first.'}
-            </Text>
-            <div className='ml-auto flex gap-1.5'>
-              <Button
-                size='xs'
-                variant='secondary'
-                onClick={() => (contentDirty ? setConfirmRestore(true) : restoreDraft())}
-              >
-                restore
-              </Button>
-              <Button
-                size='xs'
-                variant='secondary'
-                onClick={() => {
-                  draft.clear();
-                  setDraftOffer(null);
-                }}
-              >
-                discard
-              </Button>
-            </div>
-          </div>
-        </CalloutBox>
-      )}
-
       {conflict && (
         <CalloutBox tone='warning'>
           <div className='space-y-stack'>
@@ -864,6 +923,40 @@ export function NotePage() {
     </>
   );
 
+  // ПОДПИСЬ ЧЕРНОВИКА (макет Nf4XE7ktzerLNPAtHBbT75, вариант 3, владелец 17.12): серая строка
+  // внизу блока заметки, под разницей; без отдельной полосы и без красного.
+  const draftCaption = draftOffer ? (
+    <div className='mt-auto flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-hairline pt-stack'>
+      <Text size='micro' variant='label' component='span'>
+        your draft
+        {draftOffer.at ? ` ${formatWhenShort(new Date(draftOffer.at).toISOString())}` : ''}
+        {savesAfterDraft.length > 0
+          ? ` vs ${savesAfterDraft.map((v) => `${who(v.author).label} ${formatWhenShort(v.at)}`).join(', ')}`
+          : ''}
+      </Text>
+      <span className='flex-1' />
+      {writable && (
+        <Button
+          size='xs'
+          variant='underline'
+          onClick={() => (contentDirty ? setConfirmRestore(true) : restoreDraft())}
+        >
+          restore
+        </Button>
+      )}
+      <Button
+        size='xs'
+        variant='underline'
+        onClick={() => {
+          draft.clear();
+          setDraftOffer(null);
+        }}
+      >
+        discard
+      </Button>
+    </div>
+  ) : null;
+
   return (
     <PageShell>
       {editing && phone && !asText ? (
@@ -875,7 +968,7 @@ export function NotePage() {
           dirty={dirty}
           saving={saving}
           canSave={canSave}
-          onSave={() => void save(false)}
+          onSave={() => void saveAndReturn()}
           onLeave={leaveEdit}
           onEditAsText={() => setAsText(true)}
           wrapLines={wrapLines}
@@ -886,7 +979,7 @@ export function NotePage() {
       ) : editing ? (
         // Тот же подъём, что у чтения: на телефоне правка начинается сразу под навигацией. На
         // компьютере обёртка растворяется (`contents`) — раскладка прежняя.
-        <div className='-mt-10 flex flex-col gap-gutter md:contents'>
+        <div ref={editBoxRef} className='-mt-10 flex flex-col gap-gutter md:contents'>
           <NoteEditor
             handleRef={editorRef}
             name={name}
@@ -897,8 +990,9 @@ export function NotePage() {
             saving={saving}
             savedLabel={savedLabel}
             canSave={canSave}
-            onSave={() => void save(false)}
+            onSave={() => void saveAndReturn()}
             onLeaveEdit={leaveEdit}
+            onBack={goBack}
             sizeHint={sizeHint}
             banners={banners}
             wrapLines={wrapLines}
@@ -907,7 +1001,11 @@ export function NotePage() {
         </div>
       ) : (
         <div className='-mt-10 flex flex-col gap-gutter md:mt-0'>
-          <Toolbar className='grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2 gap-y-1 md:hidden'>
+          <Toolbar className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 md:hidden'>
+            <Button size='sm' variant='underline' onClick={goBack}>
+              back
+            </Button>
+
             {/* На телефоне имя — первая точка чтения, а действия не выталкивают его за экран.
                 Полное имя остаётся в `title`; видимая строка честно обрезается многоточием. */}
             <Text
@@ -918,43 +1016,8 @@ export function NotePage() {
             >
               {name || file?.fileName || 'note'}
             </Text>
-            {writable && (
-              <Button size='sm' variant='main' onClick={() => setEditing(true)}>
-                edit
-              </Button>
-            )}
-            <GenericPopover
-              noTail
-              className='w-40'
-              contentProps={{ align: 'end' }}
-              triggerProps={{
-                'aria-label': 'note actions',
-                className:
-                  'flex items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
-              }}
-              openElement={
-                <Button asChild size='sm' variant='secondary'>
-                  <span aria-hidden>•••</span>
-                </Button>
-              }
-            >
-              <div role='menu' className='-mx-2 -my-1.5 flex flex-col divide-y divide-hairline'>
-                <Button asChild size='sm' className='w-full py-2 text-left hover:bg-pageBg'>
-                  <Link role='menuitem' to={`${ROUTES.files}/${id}`}>
-                    details
-                  </Link>
-                </Button>
-                {file?.downloadUrl && (
-                  <Button asChild size='sm' className='w-full py-2 text-left hover:bg-pageBg'>
-                    <a role='menuitem' href={file.downloadUrl}>
-                      download .md
-                    </a>
-                  </Button>
-                )}
-              </div>
-            </GenericPopover>
 
-            <div className='col-span-3 flex min-w-0 items-center gap-2'>
+            <div className='col-span-2 flex min-w-0 items-center gap-2'>
               <Text
                 size='micro'
                 variant='label'
@@ -970,7 +1033,7 @@ export function NotePage() {
                   size='sm'
                   variant='secondary'
                   disabled={!canSave || saving}
-                  onClick={() => void save(false)}
+                  onClick={() => void saveAndReturn()}
                 >
                   {saving ? 'saving…' : 'save'}
                 </Button>
@@ -995,13 +1058,9 @@ export function NotePage() {
             </Text>
             <ToolbarSpacer />
             {dirty && <Pill tone='attention'>not saved</Pill>}
-            {file?.downloadUrl && (
-              <Button asChild size='sm' variant='secondary'>
-                <a href={file.downloadUrl}>download .md</a>
-              </Button>
-            )}
-            <Button asChild size='sm' variant='secondary'>
-              <Link to={`${ROUTES.files}/${id}`}>details</Link>
+            {/* «back» справа рядом с save (владелец 17.12). */}
+            <Button size='sm' variant='underline' onClick={goBack}>
+              back
             </Button>
             {writable ? (
               <>
@@ -1010,14 +1069,11 @@ export function NotePage() {
                     size='sm'
                     variant='secondary'
                     disabled={!canSave || saving}
-                    onClick={() => void save(false)}
+                    onClick={() => void saveAndReturn()}
                   >
                     {saving ? 'saving…' : 'save ⌘s'}
                   </Button>
                 )}
-                <Button size='sm' variant='main' onClick={() => setEditing(true)}>
-                  edit ⌘e
-                </Button>
               </>
             ) : (
               <Text size='micro' variant='label' component='span'>
@@ -1040,22 +1096,28 @@ export function NotePage() {
               БЕЗ ПРАВА НА ЗАПИСЬ ЖЕСТА НЕТ: `writable` здесь тот же, что у кнопки «edit ⌘e». */}
           <div
             onDoubleClick={
-              writable
+              writable && !draftOffer
                 ? (e) => {
                     if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target))
                       return;
                     if (e.target.closest('a, button, [role="button"], img, video, input, textarea'))
                       return;
+                    clickTextRef.current = textOffsetAt(e.currentTarget, e.clientX, e.clientY);
                     // Выделение от двойного щелчка остаётся на тексте, который сейчас уйдёт.
                     window.getSelection()?.removeAllRanges();
                     setEditing(true);
                   }
                 : undefined
             }
-            className='min-w-0 bg-bgColor p-block md:min-h-[50vh] md:border md:border-borderColor'
+            className='flex min-w-0 flex-col bg-bgColor p-block md:min-h-[50vh] md:border md:border-borderColor'
           >
             {/* Граница ⌘A — только документ, без пустой подсказки и рамки (см. обработчик). */}
-            {value.trim() ? (
+            {draftOffer ? (
+              <>
+                <WordDiffText parts={draftDiff} quiet />
+                {draftCaption}
+              </>
+            ) : value.trim() ? (
               <div data-note-document=''>
                 <MarkdownView source={value} />
               </div>

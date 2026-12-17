@@ -185,6 +185,18 @@ export function TaskDetail() {
   const [descriptionMode, setDescriptionMode] = useState<'text' | 'history'>('text');
   // Другая задача открывается в тексте, а не в истории предыдущей.
   useEffect(() => setDescriptionMode('text'), [numId]);
+  // Esc из истории — обратно к тексту (если Esc не забрал открытый поверх диалог или поле).
+  useEffect(() => {
+    if (descriptionMode !== 'history') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+      setDescriptionMode('text');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [descriptionMode]);
   const [restoredDraft, setRestoredDraft] = useState<string | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -855,31 +867,24 @@ export function TaskDetail() {
           action={
             !editingDescription && (
               <span className='flex items-center gap-3'>
-                {/* РЕЖИМЫ ОПИСАНИЯ (вариант 3 макета истории): text | history | edit. Текущий
-                    режим — без подчёркивания, как выбранная ссылка. */}
+                {/* ИСТОРИЯ — ПЕРЕКЛЮЧАТЕЛЬ (владелец 17.12: «убрать кнопку текст»): первый щелчок
+                    открывает историю и подсвечивает `history`, второй или Esc — обратно к тексту. */}
                 {t.description || descriptionMode === 'history' ? (
-                  <>
-                    <Button
-                      type='button'
-                      variant={descriptionMode === 'text' ? 'default' : 'underline'}
-                      size='xs'
-                      className='min-h-11 sm:min-h-0'
-                      aria-pressed={descriptionMode === 'text'}
-                      onClick={() => setDescriptionMode('text')}
-                    >
-                      text
-                    </Button>
-                    <Button
-                      type='button'
-                      variant={descriptionMode === 'history' ? 'default' : 'underline'}
-                      size='xs'
-                      className='min-h-11 sm:min-h-0'
-                      aria-pressed={descriptionMode === 'history'}
-                      onClick={() => setDescriptionMode('history')}
-                    >
-                      history
-                    </Button>
-                  </>
+                  <Button
+                    type='button'
+                    variant={descriptionMode === 'history' ? 'default' : 'underline'}
+                    size='xs'
+                    className={cn(
+                      'min-h-11 sm:min-h-0',
+                      descriptionMode === 'history' && 'border-b-2 border-textColor',
+                    )}
+                    aria-pressed={descriptionMode === 'history'}
+                    onClick={() =>
+                      setDescriptionMode((m) => (m === 'history' ? 'text' : 'history'))
+                    }
+                  >
+                    history
+                  </Button>
                 ) : null}
                 {canWrite && (
                   <Button

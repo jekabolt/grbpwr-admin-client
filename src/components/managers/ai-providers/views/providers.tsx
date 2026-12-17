@@ -123,6 +123,8 @@ function ProviderRow({
         </div>
         <div className='flex shrink-0 items-center gap-2'>
           {fault && <Pill tone='attention'>{fault}</Pill>}
+          {/* On, but nothing to call it with: every route through it will refuse. */}
+          {enabled && !hasKey(p) && <Pill tone='attention'>no key</Pill>}
           {/* The breaker's three words: closed says nothing; open = paused (red: calls skip it);
               half-open = testing (the attention colour: one trial call is let through, and the
               breaker closes again if it succeeds). */}
@@ -423,4 +425,9 @@ function ModelList({ models }: { models: AiModelInfo[] }) {
       </ul>
     </div>
   );
+}
+
+// A key the server can call with: one stored here, or the legacy env one it still reads.
+function hasKey(p: AiProviderInfo): boolean {
+  return p.keySource === 'db' || p.keySource === 'env';
 }

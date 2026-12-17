@@ -151,9 +151,7 @@ function limitBreaches(item: Pick<PreviewItem, 'type' | 'size' | 'width' | 'heig
   if (!isVideo && item.width && item.height) {
     const mp = (item.width * item.height) / 1e6;
     if (mp > MAX_IMAGE_MEGAPIXELS) {
-      out.push(
-        `${formatMegapixels(item.width, item.height)}, limit ${MAX_IMAGE_MEGAPIXELS} MP`,
-      );
+      out.push(`${formatMegapixels(item.width, item.height)}, limit ${MAX_IMAGE_MEGAPIXELS} MP`);
     }
   }
   return out;
@@ -165,7 +163,8 @@ function measure(url: string, isVideo: boolean): Promise<{ width: number; height
     if (isVideo) {
       const video = document.createElement('video');
       video.preload = 'metadata';
-      video.onloadedmetadata = () => resolve({ width: video.videoWidth, height: video.videoHeight });
+      video.onloadedmetadata = () =>
+        resolve({ width: video.videoWidth, height: video.videoHeight });
       video.onerror = () => resolve(null);
       video.src = url;
       return;
@@ -213,6 +212,11 @@ export function usePendingFiles() {
   const runningRef = useRef(false);
   const uploadRef = useRef(uploadMedia);
   uploadRef.current = uploadMedia;
+  /** «without compression» in the upload window; read at send time, so a late toggle counts. */
+  const verbatimRef = useRef(false);
+  const setVerbatim = (on: boolean) => {
+    verbatimRef.current = on;
+  };
 
   /**
    * ОЧЕРЕДЬЮ ВЛАДЕЕТ REF, СОСТОЯНИЕ — ЕГО ЗЕРКАЛО ДЛЯ РИСОВАНИЯ.
@@ -331,11 +335,11 @@ export function usePendingFiles() {
 
         patch(id, { status: 'sending', error: undefined });
         try {
-          const payload = item.croppedUrl
-            ? dataUrlToFile(item.croppedUrl, item.name)
-            : item.file;
+          const payload = item.croppedUrl ? dataUrlToFile(item.croppedUrl, item.name) : item.file;
           // eslint-disable-next-line no-await-in-loop
-          const media = await uploadRef.current.mutateAsync(payload);
+          const media = await uploadRef.current.mutateAsync(
+            verbatimRef.current ? { input: payload, preserveOriginal: true } : payload,
+          );
           patch(id, {
             status: 'done',
             mediaId: media.id,
@@ -378,9 +382,7 @@ export function usePendingFiles() {
     queueRef.current = [...queueRef.current, ...fresh];
     write((prev) =>
       prev.map((item) =>
-        fresh.includes(item.id)
-          ? { ...item, status: 'queued' as const, error: undefined }
-          : item,
+        fresh.includes(item.id) ? { ...item, status: 'queued' as const, error: undefined } : item,
       ),
     );
     void pump();
@@ -460,6 +462,7 @@ export function usePendingFiles() {
     uploadingIndices,
     handleUploadAll,
     setCroppedUrl,
+    setVerbatim,
     removeFile,
     removeFileById,
     addFiles,

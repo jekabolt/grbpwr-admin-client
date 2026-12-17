@@ -1,12 +1,14 @@
 // Kit icon set. Import icons from 'ui', never from '@radix-ui/react-icons' directly,
 // so the set stays in one place.
 export { Arrow } from './arrow';
+export { FlipIcon } from './flip-icon';
 export { GrbpwrMark } from './grbpwr-mark';
 export {
   ArchiveIcon,
   BorderDashedIcon,
   BoxIcon,
   ArrowRightIcon,
+  ArrowTopRightIcon,
   ChatBubbleIcon,
   CheckCircledIcon,
   CheckIcon,
@@ -19,6 +21,7 @@ export {
   CircleIcon,
   Component1Icon,
   CopyIcon,
+  CropIcon,
   Crosshair2Icon,
   CursorArrowIcon,
   DimensionsIcon,
@@ -26,6 +29,7 @@ export {
   DownloadIcon,
   DrawingPinIcon,
   EnterFullScreenIcon,
+  EraserIcon,
   ExternalLinkIcon,
   EyeOpenIcon,
   FileTextIcon,
@@ -38,12 +42,14 @@ export {
   MinusIcon,
   Pencil1Icon,
   PlusIcon,
+  ResetIcon,
   RotateCounterClockwiseIcon,
   RulerHorizontalIcon,
   RulerSquareIcon,
   ScissorsIcon,
   SewingPinIcon,
   TargetIcon,
+  TextIcon,
   TrashIcon,
   ValueIcon,
   ZoomInIcon,

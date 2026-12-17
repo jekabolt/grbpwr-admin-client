@@ -6888,19 +6888,34 @@ export type SaveLibraryNoteContentResponse = {
   lastEditedAt: wellKnownTimestamp | undefined;
 };
 
-export type FormatLibraryNoteMarkdownRequest = {
-  // content is EXACTLY what goes to the model: the whole buffer or the selection,
-  // decided by the client. Nothing else — not the file name, not the topics, not
-  // the owners, not the discussion — so the leak perimeter is readable from one
-  // function. Capped at 12 000 runes; longer gets InvalidArgument and the client
-  // offers to send a selection instead.
-  content: string | undefined;
+export type ListNoteContentSavesRequest = {
+  fileId: number | undefined;
+  // since: only saves strictly after it; unset lists all.
+  since: wellKnownTimestamp | undefined;
 };
 
-export type FormatLibraryNoteMarkdownResponse = {
-  // The suggestion. It is not stored anywhere: accepting it replaces the editor's
-  // BUFFER, and the write is a normal SaveLibraryNoteContent with its CAS.
-  content: string | undefined;
+export type ListNoteContentSavesResponse = {
+  saves: NoteContentSave[] | undefined;
+};
+
+// NoteContentSave is one successful save of a note's text.
+export type NoteContentSave = {
+  id: number | undefined;
+  author: string | undefined;
+  sha256: string | undefined;
+  savedAt: wellKnownTimestamp | undefined;
+};
+
+export type TranscribeVoiceRequest = {
+  // audio is the whole recording: a RIFF/WAVE file (16-bit PCM), ≤ 5 minutes.
+  audio: string | undefined;
+};
+
+export type TranscribeVoiceResponse = {
+  // raw is what was said, word for word, with punctuation.
+  raw: string | undefined;
+  // markdown is the same words tidied: paragraphs, lists where a list was dictated.
+  markdown: string | undefined;
 };
 
 export type EnhanceTextRequest = {
@@ -22486,24 +22501,22 @@ export interface AdminService {
   // deliberate overwrite; without it, silently overwriting somebody's text is not
   // reachable at all, which is the whole point of asking for it.
   SaveLibraryNoteContent(request: SaveLibraryNoteContentRequest): Promise<SaveLibraryNoteContentResponse>;
-  // FormatLibraryNoteMarkdown turns the plain text the editor is holding into
-  // tidy markdown. It is a SUGGESTION and persists NOTHING: the answer replaces
-  // the editor's buffer only if the person accepts it, and the write still goes
-  // through SaveLibraryNoteContent with its CAS — so the assistant cannot
-  // overwrite a colleague's text even by racing it.
-  // The request carries the TEXT and NO file_id, and that is load-bearing: with
-  // no file id there is nothing for the visibility predicate to check, which is
-  // precisely why this RPC is legitimately absent from the list of points where
-  // the predicate stands. Adding file_id «for the logs» would create an RPC that
-  // takes a file id past the predicate.
-  // Classified as a WRITE (files:write) although it stores nothing — the rule
-  // EnhanceText and AnalyzeTechCardConstruction follow too: AI-assisted
-  // authoring is authoring.
-  FormatLibraryNoteMarkdown(request: FormatLibraryNoteMarkdownRequest): Promise<FormatLibraryNoteMarkdownResponse>;
+  // ListNoteContentSaves returns who saved a note's text and when, newest first: one entry per
+  // successful save (creating a note with text included, a conflict never). The note page names
+  // everyone who saved after an unsaved browser draft was started, so it asks with `since` = the
+  // draft's start; no `since` lists all. At most 200 entries. rd(files).
+  ListNoteContentSaves(request: ListNoteContentSavesRequest): Promise<ListNoteContentSavesResponse>;
+  // TranscribeVoice turns one dictated recording (the mic in a task description or
+  // a note) into text: the raw transcript plus the same words as tidy markdown.
+  // It is a SUGGESTION and persists NOTHING — the
+  // audio lives in this request's memory only (never stored, never logged), the
+  // client inserts the markdown at the cursor and the write is the editor's own.
+  // Capped: WAV only, ≤ 5 minutes, ≤ 10 MB. No key → FailedPrecondition.
+  TranscribeVoice(request: TranscribeVoiceRequest): Promise<TranscribeVoiceResponse>;
   // EnhanceText rewrites ONE free-text field of a tech card — improve (fix errors,
   // clearer), expand (more detail), shorten, or prompt (the text as an
   // image-generation prompt, O-50) — for the small `ai ✦` button in the corner
-  // of the field (T15). Like FormatLibraryNoteMarkdown it is a SUGGESTION
+  // of the field (T15). It is a SUGGESTION
   // and persists NOTHING: the answer goes back as a string, the client puts it in
   // the field with a short-lived undo, and the save is the field's ordinary write.
   // What reaches the model is req.text plus req.context (card facts the client
@@ -22678,7 +22691,7 @@ export interface AdminService {
   // AN AI FAILURE IS NOT AN RPC FAILURE. Every way this can go wrong — no key, a retired model
   // slug, a timeout, output that is not usable — arrives as `ai_status` with HTTP 200 and an empty
   // findings list. That is the deliberate INVERSE of the AI RPCs that are nothing but the model
-  // (EnhanceText, FormatLibraryNoteMarkdown), which answer FailedPrecondition without a key because
+  // (EnhanceText), which answer FailedPrecondition without a key because
   // without the model they have nothing at all to return. Here the deterministic half of the review
   // is already rendered, so a status the panel can name beats an error that blanks the tab.
   // IT SPENDS MONEY ON EVERY PRESS, which is why it is classified wr(tech_cards) while its machine
@@ -28267,8 +28280,31 @@ export function createAdminServiceClient(
         method: "SaveLibraryNoteContent",
       }) as Promise<SaveLibraryNoteContentResponse>;
     },
-    FormatLibraryNoteMarkdown(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
-      const path = `api/admin/files/note/format`; // eslint-disable-line quotes
+    ListNoteContentSaves(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.fileId) {
+        throw new Error("missing required field request.file_id");
+      }
+      const path = `api/admin/files/${request.fileId}/note/saves`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.since) {
+        queryParams.push(`since=${encodeURIComponent(request.since.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListNoteContentSaves",
+      }) as Promise<ListNoteContentSavesResponse>;
+    },
+    TranscribeVoice(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/ai/voice`; // eslint-disable-line quotes
       const body = JSON.stringify(request);
       const queryParams: string[] = [];
       let uri = path;
@@ -28281,8 +28317,8 @@ export function createAdminServiceClient(
         body,
       }, {
         service: "AdminService",
-        method: "FormatLibraryNoteMarkdown",
-      }) as Promise<FormatLibraryNoteMarkdownResponse>;
+        method: "TranscribeVoice",
+      }) as Promise<TranscribeVoiceResponse>;
     },
     EnhanceText(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/ai/enhance-text`; // eslint-disable-line quotes

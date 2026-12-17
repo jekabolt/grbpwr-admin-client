@@ -46,6 +46,8 @@ export function DescriptionEditor({
       autoFocus={autoFocus}
       onKeyDown={onKeyDown}
       renderFileTile={renderFileTile}
+      // «⋯ → library»: файл или папка библиотеки в текст описания, как в заметке (владелец 17.12).
+      library
       className={className ?? 'max-h-[60vh] overflow-y-auto'}
       renderToken={(line) => <TaskDescriptionView text={line} media={media ?? []} />}
     />

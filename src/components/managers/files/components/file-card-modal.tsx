@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { FileTopic } from 'api/proto-http/admin';
 import { publicFilePageUrl } from 'components/file-share-viewer/link';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
@@ -39,6 +39,7 @@ import {
   useLibraryFileContent,
 } from '../hooks/useFiles';
 import { MarkdownView } from '../note/markdown-view';
+import { LIVE_TARGET, textOffsetAt } from '../note/text-offset';
 import { extensionOf, formatBytes } from '../utils/format';
 import { isMarkdownNote, isReadablePdf } from '../utils/reader-find';
 import { FailureText } from './failure-text';
@@ -140,6 +141,7 @@ export function FileCardModal({
   const { copyToMedia } = useLibraryMutations();
   const file = data?.file;
   const navigate = useNavigate();
+  const location = useLocation();
   const viewer = useMediaViewer();
 
   const [name, setName] = useState('');
@@ -371,7 +373,21 @@ export function FileCardModal({
     void commit({ fileName: next }, "couldn't rename");
   };
 
-  const openNote = () => navigate(notePath(id));
+  // «back» и «save» заметки возвращают сюда же — в эту модалку с той же папкой (владелец 17.12).
+  const openNote = () =>
+    navigate(notePath(id), { state: { back: location.pathname + location.search } });
+
+  /** Двойной щелчок по тексту заметки — то же, что «open» (страница заметки сразу в правке), и
+   * каретка встаёт туда, куда щёлкнули (владелец 17.12). */
+  const editNoteAt = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target)) return;
+    if (e.target.closest(LIVE_TARGET)) return;
+    const caretText = textOffsetAt(e.currentTarget, e.clientX, e.clientY);
+    window.getSelection()?.removeAllRanges();
+    navigate(notePath(id), {
+      state: { back: location.pathname + location.search, caretText },
+    });
+  };
 
   const remove = async () => {
     setFailure(undefined);
@@ -715,7 +731,9 @@ export function FileCardModal({
         className={`${previewBox} overflow-y-auto overscroll-contain border-b border-borderColor px-3 py-2`}
       >
         {noteSource.trim() ? (
-          <MarkdownView source={noteSource} />
+          <div onDoubleClick={writable ? editNoteAt : undefined}>
+            <MarkdownView source={noteSource} />
+          </div>
         ) : (
           <Text size='micro' variant='label'>
             empty

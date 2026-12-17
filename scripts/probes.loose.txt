@@ -48,7 +48,6 @@ scripts/nest-budget-probe.mjs — loose: no node:assert import, assert(...) call
 scripts/nest-conditions-probe.mjs — loose: no node:assert import, assert(...) call, process.exit(1), or throw new Error
 scripts/nest-fold-probe.mjs — loose: no node:assert import, assert(...) call, process.exit(1), or throw new Error
 scripts/nest-probe.mjs — loose: no node:assert import, assert(...) call, process.exit(1), or throw new Error
-scripts/note-assistant-reason-probe.mjs — loose: no node:assert import, assert(...) call, process.exit(1), or throw new Error
 scripts/note-pictures-probe.mjs — loose: no node:assert import, assert(...) call, process.exit(1), or throw new Error
 scripts/note-select-all-probe.mjs — loose: no node:assert import, assert(...) call, process.exit(1), or throw new Error
 scripts/operation-move-probe.mjs — loose: no node:assert import, assert(...) call, process.exit(1), or throw new Error

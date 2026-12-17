@@ -32,7 +32,7 @@ import {
 } from './format-edits';
 import type { TableAlign } from 'components/shared/markdown/table';
 
-/** Пункт меню «•••» телефонной полосы, который приносит редактор (rename, preview, tidy, wrap). */
+/** Пункт меню «•••» телефонной полосы, который приносит редактор (rename, preview, wrap). */
 export interface FormatMenuItem {
   label: string;
   run: () => void;

@@ -17,7 +17,17 @@ import { WriteError } from './write-error';
 // it — the moment a text field's own `change` fires). No Save button, no reordering, no policy.
 
 // The panel's headings, in this order; a group a newer server adds goes after them, not nowhere.
-const GROUP_ORDER = ['chat', 'images', '3d'];
+// Text jobs are grouped by the admin area they run in (17.12); `chat` is an older server's single
+// text group, kept so its routes still land under a heading.
+const GROUP_ORDER = ['tasks', 'shop', 'fitting', 'techcard', 'design', 'chat', 'images', '3d'];
+
+// A group key's heading where the key alone does not read well. B-32: the 3D group also holds
+// video.generate (runblob's clip route); the group key stays `3d` on the wire.
+const GROUP_HEADING: Record<string, string> = {
+  tasks: 'tasks & notes',
+  techcard: 'tech card',
+  '3d': '3d & video',
+};
 
 // Select values for the two candidates that are not a provider key. "" cannot be used: the select
 // primitive reserves it, and here "" already means "the default provider" on the wire.
@@ -172,9 +182,7 @@ export function RoutesView({
           )}
           {groups.map((g) => (
             <div key={g.key} data-route-group={g.key}>
-              {/* B-32: the 3D group also holds video.generate (runblob's clip route) — the heading
-                  says so; the group key stays `3d` on the wire and in GROUP_ORDER. */}
-              <GroupLabel>{g.key === '3d' ? '3d & video' : g.key}</GroupLabel>
+              <GroupLabel>{GROUP_HEADING[g.key] ?? g.key}</GroupLabel>
               <div className='divide-y divide-hairline'>
                 {g.purposes.map((p) => (
                   <PurposeRow key={p.key} purpose={p} config={config} />

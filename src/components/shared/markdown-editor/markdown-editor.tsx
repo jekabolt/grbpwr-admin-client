@@ -17,7 +17,8 @@ import { useMediaIntake } from 'components/managers/media/utils/useMediaIntake';
 import { mediaFromClipboard } from 'components/managers/media/utils/usePasteFiles';
 import { InlineMarkdown } from 'components/shared/markdown/doc';
 import type { TableAlign } from 'components/shared/markdown/table';
-import { InlinePlate } from 'components/shared/markdown/refs';
+import { folderLinkPath, folderRefId, InlinePlate } from 'components/shared/markdown/refs';
+import { renderFolderTile } from 'components/managers/files/note/file-refs';
 import { useSnackBarStore } from 'lib/stores/store';
 import { cn } from 'lib/utility';
 import {
@@ -55,6 +56,7 @@ import { markdownExtensions, MdFileLink, MdImage, MdToken } from './extensions';
 import { useMentionSource } from './use-mention';
 import { MentionPopup, mentionKeyDown, refreshMentions } from './mention';
 import { docToMd, fromEditor, mdToDoc, type JSONNode } from './md-convert';
+import { useVoiceInput, voiceSupported, VoiceBar, VoiceTool } from './voice';
 
 /**
  * ОДИН ВИЗУАЛЬНЫЙ РЕДАКТОР MARKDOWN — описание задачи, комментарий, заметка в файлах.
@@ -73,8 +75,6 @@ export interface MarkdownEditorHandle {
   focus: (at?: 'start' | 'end') => void;
   /** Вставить разметку на место выделения (файл, снимок, таблица, ответ AI). */
   insertMarkdown: (md: string) => void;
-  /** Выделенное — markdown; пусто, если ничего не выделено. */
-  selectionMarkdown: () => string;
   editor: () => Editor | null;
 }
 
@@ -122,13 +122,17 @@ function FileLinkView({ node, selected }: NodeViewProps) {
   const href = String(node.attrs.href ?? '');
   const label = String(node.attrs.label ?? '');
   const id = Number(/^\/files\/(\d+)$/.exec(href)?.[1] ?? NaN);
+  // Папка `[имя](/files?folder=N)` — плитка папки; хост без библиотеки — плашка с именем.
+  const folderId = folderRefId(href);
   return (
     <NodeViewWrapper
       as='span'
       data-drag-handle
       className={cn('inline-block align-top', selected && 'outline outline-1 outline-textColor')}
     >
-      {render && Number.isFinite(id) ? (
+      {render && folderId !== null ? (
+        renderFolderTile(folderId, label)
+      ) : render && Number.isFinite(id) ? (
         render(id, label)
       ) : (
         <InlinePlate>{label || href}</InlinePlate>
@@ -164,8 +168,12 @@ const PROSE = cn(
   '[&_.md-table]:my-1.5 [&_.md-table]:overflow-x-auto [&_table]:w-full [&_table]:border-collapse',
   '[&_th]:border-b [&_th]:border-borderColor [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-left [&_th]:align-bottom [&_th]:font-normal [&_th]:text-labelColor',
   '[&_td]:border-b [&_td]:border-hairline [&_td]:px-1.5 [&_td]:py-1 [&_td]:align-top',
+  '[&_th+th]:border-l [&_th+th]:border-l-hairline [&_td+td]:border-l',
   '[&_.selectedCell]:bg-pageBg',
 );
+
+/** Запас под прилипшей полосой (полоса, «⋯», окошко ссылки): каретка не уходит под неё. */
+const CARET_CLEARANCE = 140;
 
 const TOOL_CELL = 'min-h-11 flex-1 border-r border-hairline text-micro last:border-r-0 md:min-h-8';
 const MORE_CELL =
@@ -242,6 +250,8 @@ export function MarkdownEditor({
   const [moreTools, setMoreTools] = useState(false);
   const [picker, setPicker] = useState<NoteFileInsert | null>(null);
   const openIntakeRef = useRef<(files: File[]) => void>(() => {});
+  /** Рамка текста: от неё меряется угол клетки для «⋯» таблицы. */
+  const textBoxRef = useRef<HTMLDivElement>(null);
   const mention = useMentionSource();
 
   const extensions = useMemo(
@@ -274,6 +284,9 @@ export function MarkdownEditor({
     shouldRerenderOnTransaction: false,
     editorProps: {
       attributes: { 'aria-label': ariaLabel, 'aria-multiline': 'true', role: 'textbox' },
+      // Полоса прилипает к низу экрана: каретку держим выше неё, иначе строка набора уходит под полосу.
+      scrollThreshold: { top: 0, right: 0, bottom: CARET_CLEARANCE, left: 0 },
+      scrollMargin: { top: 0, right: 0, bottom: CARET_CLEARANCE, left: 0 },
       handleKeyDown: (view, event) => {
         if (mentionKeyDown(view, event)) return true;
         if (event.key === 'Escape' && linkOpenRef.current) {
@@ -364,14 +377,21 @@ export function MarkdownEditor({
       .run();
   };
 
+  // Диктовка — своим шагом истории: `undo` снимает ровно вставку, не набранное до неё.
+  const voice = useVoiceInput(
+    (md) => {
+      if (!editor || editor.isDestroyed) return;
+      editor.view.dispatch(closeHistory(editor.state.tr));
+      insertMarkdown(md);
+      editor.view.dispatch(closeHistory(editor.state.tr));
+    },
+    () => editor?.commands.undo(),
+  );
+  const canDictate = voiceSupported() && !disabled;
+
   useImperativeHandle(handleRef, () => ({
     focus: (at) => editor?.commands.focus(at ?? null),
     insertMarkdown,
-    selectionMarkdown: () => {
-      if (!editor || editor.state.selection.empty) return '';
-      const slice = editor.state.selection.content();
-      return docToMd(fromEditor({ type: 'doc', content: slice.content.toJSON() as JSONNode[] }));
-    },
     editor: () => editor,
   }));
 
@@ -406,7 +426,7 @@ export function MarkdownEditor({
     if (cell > 0) editor.commands.setTextSelection(cell);
   };
 
-  const insertMedia = (media: common_MediaFull[]) => {
+  const insertMedia = (media: common_MediaFull[], opts?: { grouped: boolean }) => {
     const items: MediaInsert[] = [];
     for (const m of media) {
       const id = Number(m.id);
@@ -415,13 +435,22 @@ export function MarkdownEditor({
     }
     if (items.length < media.length)
       showMessage(`${media.length - items.length} of ${media.length} have no address`, 'error');
-    if (items.length) insertMarkdown(mediaEdit('', 0, 0, items).text);
+    if (!items.length) return;
+    // «ungrouped» в окне загрузки: каждый кадр своим абзацем, а не галереей.
+    insertMarkdown(
+      opts?.grouped === false
+        ? items.map((m) => mediaEdit('', 0, 0, [m]).text).join('\n\n')
+        : mediaEdit('', 0, 0, items).text,
+    );
   };
   const intake = useMediaIntake({
     enabled: pictures,
     accept: 'image',
     purpose: 'picture in the text',
     onMedia: insertMedia,
+    grouping: true,
+    onFiles: (files) =>
+      insertMarkdown(files.map((f) => fileEdit('', 0, 0, f, 'preview').text).join('\n\n')),
   });
   openIntakeRef.current = intake.openFiles;
 
@@ -474,14 +503,9 @@ export function MarkdownEditor({
       on: st?.italic,
       run: () => chain().toggleItalic().run(),
     },
-    { label: 'list', glyph: '•', on: st?.bullet, run: () => chain().toggleBulletList().run() },
-    {
-      label: 'numbering',
-      glyph: '1.',
-      on: st?.ordered,
-      run: () => chain().toggleOrderedList().run(),
-    },
-    { label: 'link', glyph: 'link', on: st?.link, run: () => setLinkOpen(true) },
+    // «link» в полосе нет (владелец 17.12): адрес становится ссылкой сам, ⌘K — окно адреса.
+    // Списков в полосе нет (владелец 17.12): «- » и «1. » в начале строки, ⌘⇧8 и ⌘⇧7.
+    // На их месте частые «library» и «table» — ниже, после B и I.
   ];
   const MORE: MarkdownEditorMoreItem[] = [
     { label: 'heading', run: heading },
@@ -491,18 +515,25 @@ export function MarkdownEditor({
   ];
 
   const showTools =
-    toolbar !== 'none' && (toolbar === 'always' || focused || moreTools || !st?.empty || linkOpen);
+    toolbar !== 'none' &&
+    (toolbar === 'always' ||
+      focused ||
+      moreTools ||
+      !st?.empty ||
+      linkOpen ||
+      voice.phase !== 'idle');
 
   return (
     <TokenRenderContext.Provider value={renderToken ?? null}>
       <FileTileRenderContext.Provider value={renderFileTile ?? null}>
         <div className='flex flex-col border border-borderColor bg-bgColor'>
-          <div className='relative'>
+          <div ref={textBoxRef} className='relative'>
             <EditorContent
               editor={editor}
               className={cn('min-h-24 px-3 py-2 text-textColor', PROSE, className)}
             />
             <MentionPopup ui={mention.ui} />
+            {st?.table && focused && <TableCellMenu editor={editor} boxRef={textBoxRef} />}
             {st?.empty && placeholder && (
               <Text
                 size='small'
@@ -514,64 +545,77 @@ export function MarkdownEditor({
               </Text>
             )}
           </div>
-          {(linkOpen || (st?.link && focused)) && (
-            <LinkBar editor={editor} key={String(linkOpen)} onClose={() => setLinkOpen(false)} />
-          )}
-          {st?.table && <TableBar editor={editor} />}
-          {showTools && (
-            <>
-              <div className='flex border-t border-hairline'>
-                {PRIMARY.map((t) => (
-                  <Button
-                    key={t.label}
-                    type='button'
-                    variant='default'
-                    aria-label={t.label}
-                    aria-pressed={!!t.on}
-                    {...KEEP_FOCUS}
-                    onClick={t.run}
-                    className={cn(TOOL_CELL, t.on && 'bg-pageBg')}
-                  >
-                    <span className={t.cls}>{t.glyph}</span>
-                  </Button>
-                ))}
-                <Button
-                  type='button'
-                  variant='default'
-                  aria-label='more formatting'
-                  aria-expanded={moreTools}
-                  {...KEEP_FOCUS}
-                  onClick={() => setMoreTools((v) => !v)}
-                  className={cn(TOOL_CELL, moreTools && 'bg-textColor text-bgColor')}
-                >
-                  ⋯
-                </Button>
-              </div>
-              {moreTools && (
-                <div className='grid grid-cols-4 border-t border-hairline'>
-                  {MORE.map((m) => (
+          {/* Длинный текст — полоса прилипает к низу экрана, пока редактор на нём; низ редактора
+            в виду — полоса на своём месте (владелец 17.12). */}
+          <div className='sticky bottom-0 z-[3] bg-bgColor'>
+            {(linkOpen || (st?.link && focused)) && (
+              <LinkBar editor={editor} key={String(linkOpen)} onClose={() => setLinkOpen(false)} />
+            )}
+            {showTools && (
+              <>
+                <div className='flex border-t border-hairline'>
+                  {PRIMARY.map((t) => (
                     <Button
-                      key={m.label}
+                      key={t.label}
                       type='button'
                       variant='default'
+                      aria-label={t.label}
+                      aria-pressed={!!t.on}
                       {...KEEP_FOCUS}
-                      onClick={m.run}
-                      className={MORE_CELL}
+                      onClick={t.run}
+                      className={cn(TOOL_CELL, t.on && 'bg-pageBg')}
                     >
-                      {m.label}
+                      <span className={t.cls}>{t.glyph}</span>
                     </Button>
                   ))}
                   {library && (
-                    <>
+                    <Button
+                      type='button'
+                      variant='default'
+                      {...KEEP_FOCUS}
+                      onClick={() => setPicker('link')}
+                      className={TOOL_CELL}
+                    >
+                      library
+                    </Button>
+                  )}
+                  {/* Те же классы, что Button даёт соседним клеткам (text-textBaseSize поверх
+                    text-micro), — иначе «table» мельче соседей. */}
+                  <TableSizePicker
+                    cellClassName={cn(TOOL_CELL, 'text-textBaseSize')}
+                    onPick={insertTable}
+                  />
+                  {canDictate && (
+                    <VoiceTool voice={voice} className={TOOL_CELL} keepFocus={KEEP_FOCUS} />
+                  )}
+                  <Button
+                    type='button'
+                    variant='default'
+                    aria-label='more formatting'
+                    aria-expanded={moreTools}
+                    {...KEEP_FOCUS}
+                    onClick={() => setMoreTools((v) => !v)}
+                    className={cn(TOOL_CELL, moreTools && 'bg-textColor text-bgColor')}
+                  >
+                    ⋯
+                  </Button>
+                </div>
+                <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />
+                {moreTools && (
+                  <div className='grid grid-cols-4 border-t border-hairline'>
+                    {MORE.map((m) => (
                       <Button
+                        key={m.label}
                         type='button'
                         variant='default'
                         {...KEEP_FOCUS}
-                        onClick={() => setPicker('link')}
+                        onClick={m.run}
                         className={MORE_CELL}
                       >
-                        file
+                        {m.label}
                       </Button>
+                    ))}
+                    {library && (
                       <MediaSelector
                         label='media'
                         purpose='a picture in the text'
@@ -589,18 +633,12 @@ export function MarkdownEditor({
                           </Button>
                         }
                       />
-                    </>
-                  )}
-                  {/* Те же классы, что Button даёт соседним плиткам (text-textBaseSize поверх
-                    text-micro), — иначе «table» мельче heading/quote/code. */}
-                  <TableSizePicker
-                    cellClassName={cn(MORE_CELL, 'text-textBaseSize')}
-                    onPick={insertTable}
-                  />
-                </div>
-              )}
-            </>
-          )}
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
           {intake.dialog}
           {picker && (
             <FilePicker
@@ -610,6 +648,9 @@ export function MarkdownEditor({
                 const sel = editor.state.doc.textBetween(from, to, ' ');
                 insertMarkdown(fileEdit(sel, 0, sel.length, f, picker).text);
               }}
+              onPickFolder={(id, name) =>
+                insertMarkdown(`[${linkLabel(name) || 'folder'}](${folderLinkPath(id)})`)
+              }
               onClose={() => setPicker(null)}
             />
           )}
@@ -621,7 +662,7 @@ export function MarkdownEditor({
 
 /**
  * АДРЕС ССЫЛКИ — В ОКОШКЕ ПОД ПОЛЕМ, а не в тексте. Каретка в ссылке — окошко показывает адрес;
- * ⌘K или «link» — открывает его для новой. Enter — применить, Esc — закрыть, пусто — снять ссылку.
+ * ⌘K — открывает его для новой. Enter — применить, Esc — закрыть, пусто — снять ссылку.
  */
 function LinkBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
   const current = String(editor.getAttributes('link').href ?? '');
@@ -702,13 +743,66 @@ function LinkBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
 
 const ALIGNS: TableAlign[] = ['left', 'center', 'right'];
 
-/** Строение таблицы и выравнивание столбца — пока каретка в таблице. */
-function TableBar({ editor }: { editor: Editor }) {
+const ALIGN_GLYPH: Record<TableAlign, string> = { left: '⇤', center: '↔', right: '⇥' };
+const MENU_W = 216;
+
+/**
+ * Строение таблицы и выравнивание столбца — чёрный «⋯» в углу клетки с кареткой (владелец 17.12,
+ * вариант «cell menu»): каретка в абзаце — его нет.
+ */
+function TableCellMenu({
+  editor,
+  boxRef,
+}: {
+  editor: Editor;
+  boxRef: RefObject<HTMLDivElement | null>;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // Меню под нижней клеткой уходило за низ экрана под липкую полосу: при открытии
+  // страница докручивается, чтобы меню целиком было над полосой.
+  useEffect(() => {
+    if (open) menuRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [open]);
+  const [at, setAt] = useState<{ top: number; right: number; width: number } | null>(null);
+  const [align, setAlign] = useState<TableAlign | null>(null);
+
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const place = () => {
+      let cell: Element | null = null;
+      try {
+        const { node } = editor.view.domAtPos(editor.state.selection.from);
+        cell = (node instanceof Element ? node : node.parentElement)?.closest('td,th') ?? null;
+      } catch {
+        cell = null;
+      }
+      if (!cell || !box.contains(cell)) return setAt(null);
+      const c = cell.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      setAt({ top: c.top - b.top, right: Math.max(0, b.right - c.right), width: b.width });
+      const a = editor.state.selection.$from.node(-1)?.attrs.align;
+      setAlign(ALIGNS.includes(a) ? a : null);
+    };
+    place();
+    editor.on('transaction', place);
+    box.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      editor.off('transaction', place);
+      box.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [editor, boxRef]);
+
+  if (!at) return null;
+
   const run = (cmd: (s: Editor['state'], d: Editor['view']['dispatch']) => boolean) => {
     cmd(editor.state, editor.view.dispatch);
     editor.commands.focus();
   };
-  const align = (a: TableAlign) => {
+  const alignCol = (a: TableAlign) => {
     const state = editor.state;
     let rect;
     try {
@@ -733,22 +827,71 @@ function TableBar({ editor }: { editor: Editor }) {
     { label: '− row', run: () => run(deleteRow) },
     { label: '+ col', run: () => run(addColumnAfter) },
     { label: '− col', run: () => run(deleteColumn) },
-    ...ALIGNS.map((a) => ({ label: a, run: () => align(a) })),
   ];
+  const cellCls =
+    'flex min-h-11 items-center justify-center border-hairline text-micro uppercase tracking-label hover:bg-pageBg md:min-h-8';
+  // Меню не вылезает за левый край рамки: у клетки у левого края оно прижимается к краю.
+  const menuRight = Math.max(0, Math.min(at.right - 1, at.width - MENU_W));
+
   return (
-    <div className='flex flex-wrap items-center gap-1 border-t border-hairline px-1.5 py-1'>
-      {ops.map((o) => (
-        <Button
-          key={o.label}
-          type='button'
-          size='xs'
-          variant='secondary'
-          {...KEEP_FOCUS}
-          onClick={o.run}
+    <>
+      <Button
+        type='button'
+        variant='default'
+        aria-label='table'
+        aria-expanded={open}
+        {...KEEP_FOCUS}
+        onClick={() => setOpen((v) => !v)}
+        style={{ top: at.top + 3, right: at.right + 2 }}
+        className='absolute z-[1] flex size-7 items-center justify-center border border-textColor bg-textColor text-micro leading-none text-bgColor md:size-4.5'
+      >
+        ⋯
+      </Button>
+      {open && (
+        <div
+          ref={menuRef}
+          style={{
+            top: at.top + 24,
+            right: menuRight,
+            width: MENU_W,
+            scrollMarginBottom: CARET_CLEARANCE,
+          }}
+          className='absolute z-[4] grid grid-cols-2 border border-borderColor bg-bgColor'
         >
-          {o.label}
-        </Button>
-      ))}
-    </div>
+          {ops.map((o) => (
+            <Button
+              key={o.label}
+              type='button'
+              variant='default'
+              {...KEEP_FOCUS}
+              onClick={o.run}
+              className={cn(cellCls, 'border-b even:border-l')}
+            >
+              {o.label}
+            </Button>
+          ))}
+          <div className='col-span-2 flex'>
+            {ALIGNS.map((a) => (
+              <Button
+                key={a}
+                type='button'
+                variant='default'
+                aria-label={a}
+                aria-pressed={align === a}
+                {...KEEP_FOCUS}
+                onClick={() => alignCol(a)}
+                className={cn(
+                  cellCls,
+                  'flex-1 border-l first:border-l-0',
+                  align === a && 'bg-pageBg',
+                )}
+              >
+                {ALIGN_GLYPH[a]}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
   );
 }

@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { cn } from 'lib/utility';
 import { autolinkNodes } from './autolink';
 import { isTableRow, isTableRule, parseTable, type TableAlign } from './table';
-import { fileRefId, InlinePlate, useMarkdownRefs } from './refs';
+import { fileRefId, folderRefId, InlinePlate, useMarkdownRefs } from './refs';
 
 /**
  * РАЗМЕТЧИК ЗАМЕТКИ — ровно те конструкции, которые в заметках действительно пишут.
@@ -185,12 +185,12 @@ export function parse(src: string): Block[] {
 }
 
 /**
- * `code` | **жирный** | *курсив* | [текст](адрес) | ![текст](адрес). Всё прочее — текст, и голые
+ * `code` | **жирный** | *курсив* | [текст](адрес) | ![текст](адрес) | ~~зачёркнутый~~. Всё прочее — текст, и голые
  * адреса в нём становятся ссылками (`autolinkNodes`) — уже ПОСЛЕ того, как токены разметки нашли
  * свои места.
  */
 const INLINE =
-  /(`[^`]+`)|(\*\*\*[^*]+?\*\*\*)|(\*\*[^*]+?\*\*)|(\*[^*\s][^*]*?\*)|(!?\[[^\]]*\]\([^)\s]*\))/g;
+  /(`[^`]+`)|(\*\*\*[^*]+?\*\*\*)|(\*\*[^*]+?\*\*)|(\*[^*\s][^*]*?\*)|(!?\[[^\]]*\]\([^)\s]*\))|(~~[^~\s][^~]*?~~)/g;
 
 /** Адрес из токена `[..](адрес)`; для `![..](адрес)` — он же. */
 function tokenHref(token: string): string {
@@ -398,6 +398,8 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
       out.push(<b key={key}>{inline(token.slice(2, -2), key)}</b>);
     } else if (token.startsWith('*')) {
       out.push(<i key={key}>{inline(token.slice(1, -1), key)}</i>);
+    } else if (token.startsWith('~~')) {
+      out.push(<s key={key}>{inline(token.slice(2, -2), key)}</s>);
     } else {
       const image = token.startsWith('!');
       const label = token.slice(image ? 2 : 1, token.indexOf(']('));
@@ -453,6 +455,9 @@ function InlineLink({ image, label, href }: { image: boolean; label: string; hre
   if (image && refId !== null) return refs.fileImage(refId, label, pictureKeyOf(href));
   // Ссылка на файл библиотеки — плитка-превью, а не синяя строчка.
   if (refId !== null) return refs.fileTile(refId, label);
+  // Папка библиотеки — плитка папки с коллажем.
+  const folderId = image ? null : folderRefId(href);
+  if (folderId !== null) return refs.folderTile(folderId, label);
 
   // Картинкой показывается и то, что автор объявил восклицательным знаком, и то, что объявляет
   // о себе сам адрес (`isPictureHref`). Второе и есть починка синих ссылок в принесённых
@@ -514,7 +519,9 @@ function hasFileTile(lines: string[]): boolean {
     re.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = re.exec(l)) !== null) {
-      if (m[0].startsWith('[') && fileRefId(tokenHref(m[0])) !== null) return true;
+      if (!m[0].startsWith('[')) continue;
+      const href = tokenHref(m[0]);
+      if (fileRefId(href) !== null || folderRefId(href) !== null) return true;
     }
     return false;
   });
@@ -657,7 +664,8 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
                     полагаться на порядок утилит в собранном CSS, который нам не принадлежит.
                     Здесь каждая ячейка получает свой класс выравнивания явно, и спорить не с чем.
                     Вид при этом тот же, что у примитива: шапка — 10px label над линией
-                    borderColor, ячейки — 12px над волосяной. */}
+                    borderColor, ячейки — 12px над волосяной; между колонками — та же волосяная
+                    (владелец 17.12: без неё пустая таблица — набор полос). */}
                 <table className='w-full border-collapse'>
                   <thead>
                     <tr>
@@ -666,6 +674,7 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
                           key={`${key}-h${j}`}
                           className={cn(
                             'border-b border-borderColor px-1.5 py-1 align-bottom',
+                            'border-l border-l-hairline first:border-l-0',
                             'text-micro font-normal uppercase tracking-label text-labelColor',
                             alignClass(t.align[j]),
                           )}
@@ -682,7 +691,7 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
                           <td
                             key={`${key}-r${ri}c${j}`}
                             className={cn(
-                              'border-b border-hairline px-1.5 py-1 align-top',
+                              'border-b border-l border-hairline px-1.5 py-1 align-top first:border-l-0',
                               alignClass(t.align[j]),
                             )}
                           >

@@ -63,6 +63,7 @@ export function SortableBoardRow({
   name,
   handle,
   phone,
+  onDoubleClick,
   children,
 }: {
   id: number;
@@ -70,6 +71,8 @@ export function SortableBoardRow({
   name: string;
   handle: boolean;
   phone?: boolean;
+  /** Opens the board's rename field. The grip is outside it, so a drag never triggers it. */
+  onDoubleClick?: () => void;
   children: React.ReactNode;
 }) {
   const {
@@ -107,7 +110,9 @@ export function SortableBoardRow({
           <DotsHorizontalIcon aria-hidden className='rotate-90' width={14} height={14} />
         </span>
       )}
-      <div className='min-w-0 flex-1'>{children}</div>
+      <div className='min-w-0 flex-1' onDoubleClick={onDoubleClick}>
+        {children}
+      </div>
     </div>
   );
 }
