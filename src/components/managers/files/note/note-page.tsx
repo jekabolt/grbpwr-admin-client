@@ -585,16 +585,7 @@ export function NotePage() {
       // confirmRestore` перечислял ровно две из них поимённо. Каждая следующая (пикер файла,
       // медиатека, просмотрщик снимка) выбрасывала из правки, и список надо было бы дописывать
       // вечно — а пропущенная строка в нём стоит человеку набранного экрана.
-      //
-      // ВЗАМЕН У ESC ЗДЕСЬ ОСТАЁТСЯ РОВНО ОДНО ДЕЛО — закрыть блок помощника, и то лишь когда
-      // нажатие пришло НЕ из диалога: у Radix-диалога свой Esc, он закрывает сам себя, и
-      // подслушивать его чужому экрану нечего. Выход из правки остаётся у ⌘E и у кнопки «finish
-      // editing» — оба видимы, и ни один не срабатывает мимо намерения.
-      if (e.key === 'Escape' && editing) {
-        const from = e.target as HTMLElement | null;
-        if (from?.closest?.('[role="dialog"]')) return;
-        editorRef.current?.consumeEscape();
-      }
+      // Выход из правки — ⌘E и кнопка «finish editing»; у Esc здесь дела нет.
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

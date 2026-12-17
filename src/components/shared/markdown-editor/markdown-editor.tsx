@@ -74,8 +74,6 @@ export interface MarkdownEditorHandle {
   focus: (at?: 'start' | 'end') => void;
   /** Вставить разметку на место выделения (файл, снимок, таблица, ответ AI). */
   insertMarkdown: (md: string) => void;
-  /** Выделенное — markdown; пусто, если ничего не выделено. */
-  selectionMarkdown: () => string;
   editor: () => Editor | null;
 }
 
@@ -381,11 +379,6 @@ export function MarkdownEditor({
   useImperativeHandle(handleRef, () => ({
     focus: (at) => editor?.commands.focus(at ?? null),
     insertMarkdown,
-    selectionMarkdown: () => {
-      if (!editor || editor.state.selection.empty) return '';
-      const slice = editor.state.selection.content();
-      return docToMd(fromEditor({ type: 'doc', content: slice.content.toJSON() as JSONNode[] }));
-    },
     editor: () => editor,
   }));
 
