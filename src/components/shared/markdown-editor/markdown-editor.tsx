@@ -754,6 +754,12 @@ function TableCellMenu({
   boxRef: RefObject<HTMLDivElement | null>;
 }) {
   const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // Меню под нижней клеткой уходило за низ экрана под липкую полосу: при открытии
+  // страница докручивается, чтобы меню целиком было над полосой.
+  useEffect(() => {
+    if (open) menuRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [open]);
   const [at, setAt] = useState<{ top: number; right: number; width: number } | null>(null);
   const [align, setAlign] = useState<TableAlign | null>(null);
 
@@ -839,7 +845,13 @@ function TableCellMenu({
       </Button>
       {open && (
         <div
-          style={{ top: at.top + 24, right: menuRight, width: MENU_W }}
+          ref={menuRef}
+          style={{
+            top: at.top + 24,
+            right: menuRight,
+            width: MENU_W,
+            scrollMarginBottom: CARET_CLEARANCE,
+          }}
           className='absolute z-[4] grid grid-cols-2 border border-borderColor bg-bgColor'
         >
           {ops.map((o) => (
