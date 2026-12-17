@@ -242,6 +242,8 @@ export function MarkdownEditor({
   const [moreTools, setMoreTools] = useState(false);
   const [picker, setPicker] = useState<NoteFileInsert | null>(null);
   const openIntakeRef = useRef<(files: File[]) => void>(() => {});
+  /** Рамка текста: от неё меряется угол клетки для «⋯» таблицы. */
+  const textBoxRef = useRef<HTMLDivElement>(null);
   const mention = useMentionSource();
 
   const extensions = useMemo(
@@ -510,12 +512,13 @@ export function MarkdownEditor({
     <TokenRenderContext.Provider value={renderToken ?? null}>
       <FileTileRenderContext.Provider value={renderFileTile ?? null}>
         <div className='flex flex-col border border-borderColor bg-bgColor'>
-          <div className='relative'>
+          <div ref={textBoxRef} className='relative'>
             <EditorContent
               editor={editor}
               className={cn('min-h-24 px-3 py-2 text-textColor', PROSE, className)}
             />
             <MentionPopup ui={mention.ui} />
+            {st?.table && focused && <TableCellMenu editor={editor} boxRef={textBoxRef} />}
             {st?.empty && placeholder && (
               <Text
                 size='small'
@@ -530,7 +533,6 @@ export function MarkdownEditor({
           {(linkOpen || (st?.link && focused)) && (
             <LinkBar editor={editor} key={String(linkOpen)} onClose={() => setLinkOpen(false)} />
           )}
-          {st?.table && <TableBar editor={editor} />}
           {showTools && (
             <>
               <div className='flex border-t border-hairline'>
@@ -719,13 +721,60 @@ function LinkBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
 
 const ALIGNS: TableAlign[] = ['left', 'center', 'right'];
 
-/** Строение таблицы и выравнивание столбца — пока каретка в таблице. */
-function TableBar({ editor }: { editor: Editor }) {
+const ALIGN_GLYPH: Record<TableAlign, string> = { left: '⇤', center: '↔', right: '⇥' };
+const MENU_W = 216;
+
+/**
+ * Строение таблицы и выравнивание столбца — чёрный «⋯» в углу клетки с кареткой (владелец 17.12,
+ * вариант «cell menu»): каретка в абзаце — его нет.
+ */
+function TableCellMenu({
+  editor,
+  boxRef,
+}: {
+  editor: Editor;
+  boxRef: RefObject<HTMLDivElement | null>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<{ top: number; right: number; width: number } | null>(null);
+  const [align, setAlign] = useState<TableAlign | null>(null);
+
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const place = () => {
+      let cell: Element | null = null;
+      try {
+        const { node } = editor.view.domAtPos(editor.state.selection.from);
+        cell = (node instanceof Element ? node : node.parentElement)?.closest('td,th') ?? null;
+      } catch {
+        cell = null;
+      }
+      if (!cell || !box.contains(cell)) return setAt(null);
+      const c = cell.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      setAt({ top: c.top - b.top, right: Math.max(0, b.right - c.right), width: b.width });
+      const a = editor.state.selection.$from.node(-1)?.attrs.align;
+      setAlign(ALIGNS.includes(a) ? a : null);
+    };
+    place();
+    editor.on('transaction', place);
+    box.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      editor.off('transaction', place);
+      box.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [editor, boxRef]);
+
+  if (!at) return null;
+
   const run = (cmd: (s: Editor['state'], d: Editor['view']['dispatch']) => boolean) => {
     cmd(editor.state, editor.view.dispatch);
     editor.commands.focus();
   };
-  const align = (a: TableAlign) => {
+  const alignCol = (a: TableAlign) => {
     const state = editor.state;
     let rect;
     try {
@@ -750,22 +799,65 @@ function TableBar({ editor }: { editor: Editor }) {
     { label: '− row', run: () => run(deleteRow) },
     { label: '+ col', run: () => run(addColumnAfter) },
     { label: '− col', run: () => run(deleteColumn) },
-    ...ALIGNS.map((a) => ({ label: a, run: () => align(a) })),
   ];
+  const cellCls =
+    'flex min-h-11 items-center justify-center border-hairline text-micro uppercase tracking-label hover:bg-pageBg md:min-h-8';
+  // Меню не вылезает за левый край рамки: у клетки у левого края оно прижимается к краю.
+  const menuRight = Math.max(0, Math.min(at.right - 1, at.width - MENU_W));
+
   return (
-    <div className='flex flex-wrap items-center gap-1 border-t border-hairline px-1.5 py-1'>
-      {ops.map((o) => (
-        <Button
-          key={o.label}
-          type='button'
-          size='xs'
-          variant='secondary'
-          {...KEEP_FOCUS}
-          onClick={o.run}
+    <>
+      <Button
+        type='button'
+        variant='default'
+        aria-label='table'
+        aria-expanded={open}
+        {...KEEP_FOCUS}
+        onClick={() => setOpen((v) => !v)}
+        style={{ top: at.top + 3, right: at.right + 2 }}
+        className='absolute z-[1] flex size-7 items-center justify-center border border-textColor bg-textColor text-micro leading-none text-bgColor md:size-4.5'
+      >
+        ⋯
+      </Button>
+      {open && (
+        <div
+          style={{ top: at.top + 24, right: menuRight, width: MENU_W }}
+          className='absolute z-[2] grid grid-cols-2 border border-borderColor bg-bgColor'
         >
-          {o.label}
-        </Button>
-      ))}
-    </div>
+          {ops.map((o) => (
+            <Button
+              key={o.label}
+              type='button'
+              variant='default'
+              {...KEEP_FOCUS}
+              onClick={o.run}
+              className={cn(cellCls, 'border-b even:border-l')}
+            >
+              {o.label}
+            </Button>
+          ))}
+          <div className='col-span-2 flex'>
+            {ALIGNS.map((a) => (
+              <Button
+                key={a}
+                type='button'
+                variant='default'
+                aria-label={a}
+                aria-pressed={align === a}
+                {...KEEP_FOCUS}
+                onClick={() => alignCol(a)}
+                className={cn(
+                  cellCls,
+                  'flex-1 border-l first:border-l-0',
+                  align === a && 'bg-pageBg',
+                )}
+              >
+                {ALIGN_GLYPH[a]}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
