@@ -106,9 +106,10 @@
   opacity: 0.4;
 }
 
-.details-panel {
-  align-self: start;
-  max-height: 100%;
+@media (width < 48rem) {
+  .grid:has(> .details-panel) {
+    grid-template-rows: repeat(2, minmax(16rem, 1fr));
+  }
 }
 .details-panel .details-card .details-fold-actions > button {
   text-transform: uppercase;
