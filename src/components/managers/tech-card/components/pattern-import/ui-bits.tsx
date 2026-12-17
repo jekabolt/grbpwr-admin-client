@@ -310,12 +310,14 @@ export function Panel({
   children,
   className,
   bodyClassName,
+  footer,
 }: {
   title?: React.ReactNode;
   aside?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
   bodyClassName?: string;
+  footer?: React.ReactNode;
 }) {
   return (
     <section
@@ -339,6 +341,7 @@ export function Panel({
         </div>
       )}
       <div className={cn('min-h-0 flex-1 overflow-y-auto p-2', bodyClassName)}>{children}</div>
+      {footer}
     </section>
   );
 }

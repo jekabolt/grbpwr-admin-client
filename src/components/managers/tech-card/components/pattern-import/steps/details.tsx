@@ -335,6 +335,14 @@ export function DetailsStep({
     if (autopilotOn) shellGo(promise, options);
   };
   const [section, setSection] = useState<'pieces' | 'allowance' | null>(null);
+  const sectionRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const content = sectionRef.current;
+    const body = content?.parentElement;
+    if (section && content && body) {
+      body.scrollTop += content.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    }
+  }, [section]);
   // the active question's free answer (a count not offered, a new name) is open
   const [other, setOther] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -2947,6 +2955,26 @@ export function DetailsStep({
           <Panel
             title={grade || readback || queue.length || api.blocker ? 'Details' : 'Details ✓'}
             className='details-panel'
+            footer={
+              <PanelSections
+                className='details-sections'
+                open={section}
+                onChange={setSection}
+                items={[
+                  {
+                    key: 'pieces',
+                    label: 'Pieces',
+                    value: rows.length,
+                    disabled: rows.length === 0,
+                  },
+                  {
+                    key: 'allowance',
+                    label: 'Line & allowance',
+                    value: `${fileAllowance.meaning} · ${fileAllowance.allowanceMm} mm`,
+                  },
+                ]}
+              />
+            }
             bodyClassName='p-0'
             aside={
               <PanelCount
@@ -3119,21 +3147,9 @@ export function DetailsStep({
                 {scope(q)}
               </QuestionRow>
             ))}
-            <PanelSections
-              className='details-sections'
-              open={section}
-              onChange={setSection}
-              items={[
-                { key: 'pieces', label: 'Pieces', value: rows.length, disabled: rows.length === 0 },
-                {
-                  key: 'allowance',
-                  label: 'Line & allowance',
-                  value: `${fileAllowance.meaning} · ${fileAllowance.allowanceMm} mm`,
-                },
-              ]}
-            />
             {section === 'pieces' && (
               <div
+                ref={sectionRef}
                 className='details-fold'
                 data-ask={active?.kind === 'gate' ? 'details-ready' : undefined}
               >
@@ -3146,7 +3162,7 @@ export function DetailsStep({
               </div>
             )}
             {section === 'allowance' && (
-              <div className='details-fold'>
+              <div ref={sectionRef} className='details-fold'>
                 {!outlineOpen && (
                   <div className='mb-1 flex flex-wrap items-end gap-2'>
                     <Field label='drawn outline' className='w-40'>

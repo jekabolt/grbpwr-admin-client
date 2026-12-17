@@ -101,7 +101,10 @@
   width: 100%;
 }
 
-[inert] .details-panel > :last-child,
+.details-sections {
+  flex-shrink: 0;
+}
+[inert] .details-panel > :not(:first-child),
 [inert]:has(.details-panel) [data-testid='details-board'] {
   opacity: 0.4;
 }
