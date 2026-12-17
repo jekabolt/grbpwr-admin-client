@@ -336,16 +336,20 @@ export function InlineDescription({
     };
   }, [flush]);
 
+  const boxRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef(false);
   const close = useCallback(async () => {
     if (closingRef.current) return;
     closingRef.current = true;
     const ok = await flush();
     closingRef.current = false;
-    if (ok) onClose();
+    if (!ok) return;
+    // Пустое описание остаётся полем и после закрытия — фокус уходит, бар прячется.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && boxRef.current?.contains(active)) active.blur();
+    onClose();
   }, [flush, onClose]);
 
-  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       const target = e.target as Element | null;
