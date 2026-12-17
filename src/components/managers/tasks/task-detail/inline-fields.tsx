@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, DatePicker, Input, Text } from 'ui';
+import { Button, Close, DatePicker, Text, Textarea } from 'ui';
 import { DescriptionEditor } from '../components/description-editor';
 import type { TaskMedia } from '../api/types';
 
@@ -63,7 +63,7 @@ export function InlineTitle({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   /**
    * ЧТО ЧЕЛОВЕК ВИДЕЛ, ОТКРЫВАЯ ПОЛЕ. Не то же самое, что `value` на момент нажатия «save»:
    * `value` живой, и `refetchOnWindowFocus` намеренно делает его освежение частым. Пока
@@ -112,17 +112,24 @@ export function InlineTitle({
     if (await onSave(next, baseRef.current)) setEditing(false);
   };
 
+  // ✓ × ВНУТРИ ПОЛЯ (макет Eh8Yy9ePxWcWArHYu8UdvW, вариант 2, владелец 17.12): правка занимает
+  // ровно место заголовка — без строк под save/cancel, страница под ним не едет. Длинное название
+  // переносится, как в чтении. Уход фокуса по-прежнему ничего не делает (правило выше).
   return (
-    <div className='flex flex-col items-stretch gap-2 sm:flex-row sm:items-center'>
-      <Input
+    <div className='flex items-start gap-1 border border-textColor bg-bgColor py-1 pl-2 pr-1'>
+      <Textarea
         ref={inputRef}
         name='inline-title'
         aria-label='task title'
-        className='min-h-11 min-w-0 flex-1 text-lg font-bold sm:min-h-0 sm:text-statBig'
+        rows={1}
+        spareLines={0}
+        className='min-h-0 flex-1 border-0 bg-transparent px-0 py-1 text-lg font-bold leading-tight sm:text-statBig'
         value={draft}
         disabled={saving}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDraft(e.target.value)}
-        onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+        onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+          setDraft(e.target.value.replace(/\s*\n\s*/g, ' '))
+        }
+        onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
           if (e.key === 'Enter') {
             e.preventDefault();
             commit();
@@ -135,25 +142,19 @@ export function InlineTitle({
       />
       <Button
         type='button'
-        variant='secondary'
-        size='sm'
-        className='min-h-11 sm:min-h-0'
+        variant='default'
+        aria-label='save title'
         data-inline-save='title'
         loading={saving}
         disabled={!draft.trim()}
         onClick={commit}
+        className='flex size-11 shrink-0 items-center justify-center sm:size-8'
       >
-        save
+        <span aria-hidden className='text-lg leading-none'>
+          ✓
+        </span>
       </Button>
-      <Button
-        type='button'
-        variant='underline'
-        size='xs'
-        className='min-h-11 sm:min-h-0'
-        onClick={() => setEditing(false)}
-      >
-        cancel
-      </Button>
+      <Close aria-label='cancel' onClick={() => setEditing(false)} className='shrink-0' />
     </div>
   );
 }
