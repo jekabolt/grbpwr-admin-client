@@ -6,7 +6,7 @@ import { cn } from 'lib/utility';
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { PersonAvatar, PersonLabel } from 'components/people/person';
-import { Button, ConfirmationModal, Section, Text } from 'ui';
+import { Button, Close, ConfirmationModal, Section, Text } from 'ui';
 import type { TaskComment, TaskMedia } from '../api/types';
 import { useAddComment, useDeleteComment, useTaskComments } from '../hooks/useTasks';
 import { TaskText, type MediaRef } from './task-text';
@@ -165,19 +165,15 @@ export function TaskComments({
                       {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
                     </Text>
                     {canDeleteComment(c, account?.username, isSuper) && (
-                      <Button
-                        type='button'
-                        variant='underline'
-                        size='xs'
-                        /* Имя РАЗЛИЧИМОЕ: в ленте таких кнопок столько же, сколько реплик, и
-                           «delete» без адреса не находится ни читалкой с экрана, ни стендом. */
+                      /* × как у остальных «убрать» в админке (владелец 17.12). Имя РАЗЛИЧИМОЕ: в ленте
+                         таких кнопок столько же, сколько реплик, и «delete» без адреса не находится
+                         ни читалкой с экрана, ни стендом. */
+                      <Close
+                        size='sm'
                         aria-label={`delete comment ${c.id}`}
                         disabled={del.isPending}
                         onClick={() => setPendingDelete(c)}
-                        className='min-h-11 text-nano text-labelColor hover:text-error disabled:opacity-50 sm:min-h-0'
-                      >
-                        delete
-                      </Button>
+                      />
                     )}
                   </span>
                 </div>
@@ -233,15 +229,12 @@ export function TaskComments({
           if (pendingDelete) del.mutate(pendingDelete.id);
           setPendingDelete(null);
         }}
-        title={pendingIsMine ? 'delete comment' : 'delete someone else’s comment'}
+        title={pendingIsMine ? 'delete comment?' : 'delete their comment?'}
         confirmLabel='delete'
+        lowercase
         width='sm'
       >
-        <Text size='micro' component='span'>
-          {pendingIsMine
-            ? 'Delete your comment? This can’t be undone.'
-            : `Delete ${pendingDelete?.author || 'this'}’s comment? You are removing someone else’s words. This can’t be undone.`}
-        </Text>
+        {null}
       </ConfirmationModal>
     </Section>
   );
