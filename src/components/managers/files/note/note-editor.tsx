@@ -281,17 +281,6 @@ export function NoteEditor({
             />
           </label>
 
-          {aiOn && (
-            <Button
-              size='sm'
-              variant='secondary'
-              onClick={tidy}
-              disabled={working || !value.trim()}
-            >
-              {working ? 'the assistant is reading…' : 'tidy with ai'}
-            </Button>
-          )}
-
           <ToolbarSpacer />
 
           {savePill}
