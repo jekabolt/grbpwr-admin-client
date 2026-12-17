@@ -468,6 +468,15 @@ export function Tasks() {
                     id={board.id}
                     name={board.name}
                     handle={writable && boards.length > 1}
+                    onDoubleClick={
+                      writable
+                        ? () => {
+                            setClosedView(false);
+                            setActiveBoard(board.id);
+                            startRenaming();
+                          }
+                        : undefined
+                    }
                   >
                     <SideRailItem
                       label={board.name}
