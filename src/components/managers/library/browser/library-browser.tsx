@@ -34,10 +34,12 @@ import {
 import { generatePath, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
+  CheckIcon,
   ChevronLeftIcon,
   ConfirmationModal,
   ChevronRightIcon,
   DateScrubber,
+  EnterFullScreenIcon,
   GroupLabel,
   Input,
   Loader,
@@ -100,6 +102,7 @@ import { invalidateLibrary, useLibraryMutations } from '../hooks/useLibraryMutat
 import { acceptsFile } from '../upload/route';
 import { foldersFromInput, splitDrop, type DiskFolder } from '../upload/folder-upload';
 import { useScreenFileDrop } from 'lib/file-drop';
+import { cn } from 'lib/utility';
 import { useLibraryUpload } from '../upload/use-library-upload';
 import { DeleteDialog, DeleteFolderDialog, MoveDialog } from './dialogs';
 import { libraryKindWord, relativeFolderPath } from './all-inside';
@@ -487,6 +490,8 @@ export function LibraryBrowser({
   }, [emit]);
   // Pick mode: «open» on a tile previews it without choosing it (host's onOpen, else our viewer).
   const viewer = useMediaViewer();
+  const pressTimer = useRef<number | undefined>(undefined);
+  const pressFired = useRef(false);
   const viewerMedia = useMemo(() => items.flatMap((i) => (i.media ? [i.media] : [])), [items]);
   const pendingPictures = usePendingPictures();
   const viewerItems = useMemo(
@@ -1608,10 +1613,29 @@ export function LibraryBrowser({
       upload
     </DoorTile>
   );
+  // Picker on a phone: a long press opens the file instead of choosing it.
+  const pickHold = (item: LibraryItem) => ({
+    onPointerDown: (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      window.clearTimeout(pressTimer.current);
+      pressFired.current = false;
+      pressTimer.current = window.setTimeout(() => {
+        pressFired.current = true;
+        preview(item);
+      }, LONG_PRESS_MS);
+    },
+    onPointerUp: () => window.clearTimeout(pressTimer.current),
+    onPointerCancel: () => window.clearTimeout(pressTimer.current),
+    onPointerLeave: () => window.clearTimeout(pressTimer.current),
+    onContextMenu: (e: ReactMouseEvent) => {
+      if (pressFired.current) e.preventDefault();
+    },
+  });
   const itemTiles = items.map((item, i) => {
     const ref = refOf(item);
     if (!ref) return null;
     const key = refKey(ref);
+    const isSelected = selectedKeys.has(key);
     const menu = menuForItem(item);
     const allPath = view === 'all' ? relativeFolderPath(libraryById, loc, item.folderId) : '';
     const allMeta = [
@@ -1629,15 +1653,23 @@ export function LibraryBrowser({
         draggable={canDrag || undefined}
         onDragStart={canDrag ? (e) => startDrag(e, { ref }) : undefined}
         onDragEnd={canDrag ? endDrag : undefined}
+        {...(page ? {} : pickHold(item))}
       >
         <ItemThumb
           item={item}
-          selected={selectedKeys.has(key)}
+          selected={isSelected}
           targetRatios={targetRatios}
           mark={errors?.[key]}
           busy={busySet.has(key)}
           fresh={uploader.fresh.has(key)}
-          onClick={() => handleItemClick(item, itemSelectionKey(ref))}
+          quietSelect={!page}
+          onClick={() => {
+            if (pressFired.current) {
+              pressFired.current = false;
+              return;
+            }
+            handleItemClick(item, itemSelectionKey(ref));
+          }}
           sub={
             view === 'all' ? (
               <span className='block truncate'>
@@ -1651,15 +1683,36 @@ export function LibraryBrowser({
         />
         {menu && <ItemMenu actions={menu} triggerClassName='absolute right-2.5 top-2.5 z-[1]' />}
         {!page && (
-          <Button
-            variant='underline'
-            size='xs'
-            data-selection-ignore
-            className='absolute right-1 top-1 bg-bgColor px-1'
-            onClick={() => preview(item)}
-          >
-            open
-          </Button>
+          <>
+            <span
+              aria-hidden
+              className={cn(
+                'pointer-events-none absolute left-2.5 top-2.5 z-[1] size-4.5 items-center justify-center border border-textColor',
+                isSelected
+                  ? 'flex bg-textColor text-bgColor'
+                  : 'hidden bg-bgColor group-hover:flex',
+              )}
+            >
+              {isSelected && <CheckIcon width={14} height={14} />}
+            </span>
+            <span
+              className={cn(
+                'absolute right-2.5 top-2.5 z-[1] hidden group-hover:flex group-has-[:focus-visible]:flex',
+                isSelected && '[@media(hover:none)]:flex',
+              )}
+            >
+              <Button
+                variant='simpleReverseWithBorder'
+                data-selection-ignore
+                aria-label='open'
+                title='open'
+                className='border-textColor p-1 hover:bg-textColor hover:text-bgColor [&>svg]:block'
+                onClick={() => preview(item)}
+              >
+                <EnterFullScreenIcon width={14} height={14} aria-hidden />
+              </Button>
+            </span>
+          </>
         )}
       </div>
     );
