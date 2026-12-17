@@ -26,6 +26,8 @@ export interface NoteEditorHandle {
    * заметки — замерено: правил сороковую строку из шестидесяти, вернулся в позицию 0.
    */
   caret: () => NoteCaret | null;
+  /** Каретка на N-й знак текста (без разметки) — туда, где дважды щёлкнули в чтении. */
+  focusAtText: (offset: number) => void;
 }
 
 export function NoteEditor({
@@ -99,6 +101,26 @@ export function NoteEditor({
         ed.commands.focus(null, { scrollIntoView: false });
         ed.commands.setTextSelection({ from: Math.min(at.start, max), to: Math.min(at.end, max) });
         document.scrollingElement?.scrollTo({ top: at.scroll });
+      },
+      focusAtText: (offset) => {
+        const ed = mdRef.current?.editor();
+        if (!ed) return;
+        // Знаки — по текстовым узлам, как в отрисованном чтении (`text-offset.ts`).
+        let left = Math.max(0, offset);
+        let at: number | null = null;
+        ed.state.doc.descendants((node, pos) => {
+          if (at !== null) return false;
+          if (!node.isText) return true;
+          const len = node.text?.length ?? 0;
+          if (left <= len) at = pos + left;
+          else left -= len;
+          return false;
+        });
+        ed.chain()
+          .focus()
+          .setTextSelection(at ?? ed.state.doc.content.size)
+          .scrollIntoView()
+          .run();
       },
       caret: () => {
         const ed = mdRef.current?.editor();

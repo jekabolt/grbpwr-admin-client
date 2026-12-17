@@ -30,6 +30,7 @@ import { MarkdownView } from './markdown-view';
 import { NoteBlocksView } from './note-blocks-view';
 import { NoteDiff } from './note-diff';
 import { NoteEditor, type NoteCaret, type NoteEditorHandle } from './note-editor';
+import { textOffsetAt } from './text-offset';
 import { readNoteDraft, useNoteDraft } from './use-note-draft';
 import { usePeopleDirectory } from 'components/people/directory';
 import { WordDiffText, wordDiff } from 'components/shared/word-diff';
@@ -649,8 +650,20 @@ export function NotePage() {
     return () => document.removeEventListener('pointerdown', onDown, true);
   }, [blocksLayer, editing, exitEdit]);
 
+  /** Знак текста под двойным щелчком (здесь или в модалке просмотра, `state.caretText`):
+   * правка открывается с кареткой там, куда щёлкнули. Один раз. */
+  const clickTextRef = useRef<number | null>(
+    (() => {
+      const at = (location.state as { caretText?: unknown } | null)?.caretText;
+      return typeof at === 'number' ? at : null;
+    })(),
+  );
   useEffect(() => {
-    if (editing) editorRef.current?.focus(caretRef.current);
+    if (!editing) return;
+    const at = clickTextRef.current;
+    clickTextRef.current = null;
+    if (at !== null) editorRef.current?.focusAtText(at);
+    else editorRef.current?.focus(caretRef.current);
   }, [editing]);
 
   // Из блоков в сырое поле — фокус в поле: человек пришёл туда писать.
@@ -1064,6 +1077,7 @@ export function NotePage() {
                       return;
                     if (e.target.closest('a, button, [role="button"], img, video, input, textarea'))
                       return;
+                    clickTextRef.current = textOffsetAt(e.currentTarget, e.clientX, e.clientY);
                     // Выделение от двойного щелчка остаётся на тексте, который сейчас уйдёт.
                     window.getSelection()?.removeAllRanges();
                     setEditing(true);
