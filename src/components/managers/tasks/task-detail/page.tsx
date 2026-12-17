@@ -399,7 +399,7 @@ export function TaskDetail() {
 
   // Единственная дверь к вложению на этом экране: ею открывают и плитку в галерее, и ссылку
   // посреди описания, и ссылку из комментария.
-  const attachments = useTaskMediaViewer({ media });
+  const attachments = useTaskMediaViewer({ media, files: task?.files });
 
   function confirmDelete() {
     if (!task) return;
@@ -1001,6 +1001,7 @@ export function TaskDetail() {
               uploadingFolders={folderUploads}
               annotations={annotations}
               onOpenMedia={attachments.openIndex}
+              onOpenViewerFile={attachments.openFile}
               onAddMedia={canWrite ? openLibrary : undefined}
               addDisabled={editLocked}
               onRemoveMedia={
