@@ -172,6 +172,9 @@ const PROSE = cn(
   '[&_.selectedCell]:bg-pageBg',
 );
 
+/** Запас под прилипшей полосой (полоса, «⋯», окошко ссылки): каретка не уходит под неё. */
+const CARET_CLEARANCE = 140;
+
 const TOOL_CELL = 'min-h-11 flex-1 border-r border-hairline text-micro last:border-r-0 md:min-h-8';
 const MORE_CELL =
   'flex min-h-11 w-full items-center justify-center border-r border-b border-hairline text-micro uppercase tracking-label md:min-h-8';
@@ -281,6 +284,9 @@ export function MarkdownEditor({
     shouldRerenderOnTransaction: false,
     editorProps: {
       attributes: { 'aria-label': ariaLabel, 'aria-multiline': 'true', role: 'textbox' },
+      // Полоса прилипает к низу экрана: каретку держим выше неё, иначе строка набора уходит под полосу.
+      scrollThreshold: { top: 0, right: 0, bottom: CARET_CLEARANCE, left: 0 },
+      scrollMargin: { top: 0, right: 0, bottom: CARET_CLEARANCE, left: 0 },
       handleKeyDown: (view, event) => {
         if (mentionKeyDown(view, event)) return true;
         if (event.key === 'Escape' && linkOpenRef.current) {
@@ -495,7 +501,7 @@ export function MarkdownEditor({
       on: st?.ordered,
       run: () => chain().toggleOrderedList().run(),
     },
-    { label: 'link', glyph: 'link', on: st?.link, run: () => setLinkOpen(true) },
+    // «link» в полосе нет (владелец 17.12): адрес становится ссылкой сам, ⌘K — окно адреса.
   ];
   const MORE: MarkdownEditorMoreItem[] = [
     { label: 'heading', run: heading },
@@ -535,96 +541,100 @@ export function MarkdownEditor({
               </Text>
             )}
           </div>
-          {(linkOpen || (st?.link && focused)) && (
-            <LinkBar editor={editor} key={String(linkOpen)} onClose={() => setLinkOpen(false)} />
-          )}
-          {showTools && (
-            <>
-              <div className='flex border-t border-hairline'>
-                {PRIMARY.map((t) => (
-                  <Button
-                    key={t.label}
-                    type='button'
-                    variant='default'
-                    aria-label={t.label}
-                    aria-pressed={!!t.on}
-                    {...KEEP_FOCUS}
-                    onClick={t.run}
-                    className={cn(TOOL_CELL, t.on && 'bg-pageBg')}
-                  >
-                    <span className={t.cls}>{t.glyph}</span>
-                  </Button>
-                ))}
-                {canDictate && (
-                  <VoiceTool voice={voice} className={TOOL_CELL} keepFocus={KEEP_FOCUS} />
-                )}
-                <Button
-                  type='button'
-                  variant='default'
-                  aria-label='more formatting'
-                  aria-expanded={moreTools}
-                  {...KEEP_FOCUS}
-                  onClick={() => setMoreTools((v) => !v)}
-                  className={cn(TOOL_CELL, moreTools && 'bg-textColor text-bgColor')}
-                >
-                  ⋯
-                </Button>
-              </div>
-              <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />
-              {moreTools && (
-                <div className='grid grid-cols-4 border-t border-hairline'>
-                  {MORE.map((m) => (
+          {/* Длинный текст — полоса прилипает к низу экрана, пока редактор на нём; низ редактора
+            в виду — полоса на своём месте (владелец 17.12). */}
+          <div className='sticky bottom-0 z-[3] bg-bgColor'>
+            {(linkOpen || (st?.link && focused)) && (
+              <LinkBar editor={editor} key={String(linkOpen)} onClose={() => setLinkOpen(false)} />
+            )}
+            {showTools && (
+              <>
+                <div className='flex border-t border-hairline'>
+                  {PRIMARY.map((t) => (
                     <Button
-                      key={m.label}
+                      key={t.label}
                       type='button'
                       variant='default'
+                      aria-label={t.label}
+                      aria-pressed={!!t.on}
                       {...KEEP_FOCUS}
-                      onClick={m.run}
-                      className={MORE_CELL}
+                      onClick={t.run}
+                      className={cn(TOOL_CELL, t.on && 'bg-pageBg')}
                     >
-                      {m.label}
+                      <span className={t.cls}>{t.glyph}</span>
                     </Button>
                   ))}
-                  {library && (
-                    <>
+                  {canDictate && (
+                    <VoiceTool voice={voice} className={TOOL_CELL} keepFocus={KEEP_FOCUS} />
+                  )}
+                  <Button
+                    type='button'
+                    variant='default'
+                    aria-label='more formatting'
+                    aria-expanded={moreTools}
+                    {...KEEP_FOCUS}
+                    onClick={() => setMoreTools((v) => !v)}
+                    className={cn(TOOL_CELL, moreTools && 'bg-textColor text-bgColor')}
+                  >
+                    ⋯
+                  </Button>
+                </div>
+                <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />
+                {moreTools && (
+                  <div className='grid grid-cols-4 border-t border-hairline'>
+                    {MORE.map((m) => (
                       <Button
+                        key={m.label}
                         type='button'
                         variant='default'
                         {...KEEP_FOCUS}
-                        onClick={() => setPicker('link')}
+                        onClick={m.run}
                         className={MORE_CELL}
                       >
-                        file
+                        {m.label}
                       </Button>
-                      <MediaSelector
-                        label='media'
-                        purpose='a picture in the text'
-                        allowMultiple
-                        showVideos={false}
-                        saveSelectedMedia={insertMedia}
-                        trigger={
-                          <Button
-                            type='button'
-                            variant='default'
-                            {...KEEP_FOCUS}
-                            className={MORE_CELL}
-                          >
-                            media
-                          </Button>
-                        }
-                      />
-                    </>
-                  )}
-                  {/* Те же классы, что Button даёт соседним плиткам (text-textBaseSize поверх
+                    ))}
+                    {library && (
+                      <>
+                        <Button
+                          type='button'
+                          variant='default'
+                          {...KEEP_FOCUS}
+                          onClick={() => setPicker('link')}
+                          className={MORE_CELL}
+                        >
+                          library
+                        </Button>
+                        <MediaSelector
+                          label='media'
+                          purpose='a picture in the text'
+                          allowMultiple
+                          showVideos={false}
+                          saveSelectedMedia={insertMedia}
+                          trigger={
+                            <Button
+                              type='button'
+                              variant='default'
+                              {...KEEP_FOCUS}
+                              className={MORE_CELL}
+                            >
+                              media
+                            </Button>
+                          }
+                        />
+                      </>
+                    )}
+                    {/* Те же классы, что Button даёт соседним плиткам (text-textBaseSize поверх
                     text-micro), — иначе «table» мельче heading/quote/code. */}
-                  <TableSizePicker
-                    cellClassName={cn(MORE_CELL, 'text-textBaseSize')}
-                    onPick={insertTable}
-                  />
-                </div>
-              )}
-            </>
-          )}
+                    <TableSizePicker
+                      cellClassName={cn(MORE_CELL, 'text-textBaseSize')}
+                      onPick={insertTable}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+          </div>
           {intake.dialog}
           {picker && (
             <FilePicker
@@ -648,7 +658,7 @@ export function MarkdownEditor({
 
 /**
  * АДРЕС ССЫЛКИ — В ОКОШКЕ ПОД ПОЛЕМ, а не в тексте. Каретка в ссылке — окошко показывает адрес;
- * ⌘K или «link» — открывает его для новой. Enter — применить, Esc — закрыть, пусто — снять ссылку.
+ * ⌘K — открывает его для новой. Enter — применить, Esc — закрыть, пусто — снять ссылку.
  */
 function LinkBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
   const current = String(editor.getAttributes('link').href ?? '');
