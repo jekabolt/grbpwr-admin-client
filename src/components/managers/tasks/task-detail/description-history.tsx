@@ -2,6 +2,7 @@ import { PersonLabel } from 'components/people/person';
 import { format, formatDistanceToNow } from 'date-fns';
 import { cn } from 'lib/utility';
 import { useMemo, useState } from 'react';
+import { WordDiffText, wordDiff } from 'components/shared/word-diff';
 import { Button, SkeletonRows, Text } from 'ui';
 import type { TaskDescriptionVersion } from '../api/types';
 import { useTaskDescriptionVersions } from '../hooks/useTasks';
@@ -10,43 +11,6 @@ import { useTaskDescriptionVersions } from '../hooks/useTasks';
 // слева заходы правки (кто, когда), справа разница выбранного захода с предыдущим —
 // добавленное зелёным подчёркнутым, удалённое красным зачёркнутым. `restore` записывает
 // текст захода как новое описание обычной правкой — история при этом не теряется.
-
-type Part = { kind: 'same' | 'ins' | 'del'; text: string };
-
-/** Разница по словам (LCS по словам и пробелам между ними). Описания короткие — квадрат терпим. */
-export function wordDiff(before: string, after: string): Part[] {
-  const a = before.split(/(\s+)/);
-  const b = after.split(/(\s+)/);
-  const n = a.length;
-  const m = b.length;
-  // Длинный текст — без поиска общего: весь старый удалён, весь новый добавлен.
-  if (n * m > 4_000_000) {
-    return [
-      { kind: 'del', text: before },
-      { kind: 'ins', text: after },
-    ];
-  }
-  const lcs = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
-  for (let i = n - 1; i >= 0; i--)
-    for (let j = m - 1; j >= 0; j--)
-      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-  const out: Part[] = [];
-  const push = (kind: Part['kind'], text: string) => {
-    const last = out[out.length - 1];
-    if (last && last.kind === kind) last.text += text;
-    else out.push({ kind, text });
-  };
-  let i = 0;
-  let j = 0;
-  while (i < n && j < m) {
-    if (a[i] === b[j]) push('same', a[i++]), j++;
-    else if (lcs[i + 1][j] >= lcs[i][j + 1]) push('del', a[i++]);
-    else push('ins', b[j++]);
-  }
-  while (i < n) push('del', a[i++]);
-  while (j < m) push('ins', b[j++]);
-  return out;
-}
 
 function when(at: string) {
   const d = new Date(at);
@@ -152,21 +116,7 @@ export function DescriptionHistory({
             </Button>
           )}
         </div>
-        <Text component='p' className='whitespace-pre-wrap break-words'>
-          {parts.map((p, k) =>
-            p.kind === 'ins' ? (
-              <ins key={k} className='text-success underline underline-offset-2'>
-                {p.text}
-              </ins>
-            ) : p.kind === 'del' ? (
-              <del key={k} className='text-error line-through'>
-                {p.text}
-              </del>
-            ) : (
-              <span key={k}>{p.text}</span>
-            ),
-          )}
-        </Text>
+        <WordDiffText parts={parts} />
       </div>
     </div>
   );

@@ -32,6 +32,7 @@ import { NoteDiff } from './note-diff';
 import { NoteEditor, type NoteCaret, type NoteEditorHandle } from './note-editor';
 import { readNoteDraft, useNoteDraft } from './use-note-draft';
 import { usePeopleDirectory } from 'components/people/directory';
+import { WordDiffText, wordDiff } from 'components/shared/word-diff';
 
 /**
  * ЭКРАН ЗАМЕТКИ (вариант md=v3 макета).
@@ -235,10 +236,10 @@ export function NotePage() {
    * модалки просмотра, читают там же, в модалке. Один раз на заметку, после засева текста. */
   const autoEditRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!writable || seededRef.current !== id || autoEditRef.current === id) return;
+    if (!writable || seededRef.current !== id || autoEditRef.current === id || draftOffer) return;
     autoEditRef.current = id;
     setEditing(true);
-  }, [contentQuery.data, id, writable]);
+  }, [contentQuery.data, draftOffer, id, writable]);
 
   /**
    * Имя правится в режиме правки и уезжает обычным UpdateLibraryFile.
@@ -719,6 +720,20 @@ export function NotePage() {
     );
   }
 
+  /** Кто сохранял заметку после черновика. Пока журнала сохранений нет — последний сохранивший,
+   * если он сохранял позже черновика. */
+  const savesAfterDraft = useMemo(() => {
+    if (!draftOffer) return [];
+    const at = file?.contentUpdatedAt;
+    const by = file?.contentUpdatedBy;
+    if (!at || !by || new Date(at).getTime() <= draftOffer.at) return [];
+    return [{ author: by, at }];
+  }, [draftOffer, file?.contentUpdatedAt, file?.contentUpdatedBy]);
+  const draftDiff = useMemo(
+    () => (draftOffer ? wordDiff(serverContent, draftOffer.content) : []),
+    [draftOffer, serverContent],
+  );
+
   /* ── шапка чтения ─────────────────────────────────────────────────────────────────────── */
 
   const editedBy = file?.contentUpdatedBy ? who(file.contentUpdatedBy).label : '';
@@ -776,39 +791,42 @@ export function NotePage() {
       )}
 
       {draftOffer && (
-        <CalloutBox tone='warning'>
-          <div className='flex flex-wrap items-baseline gap-2'>
-            <Text size='micro' component='span'>
-              <b>an unsaved draft is left in the browser</b>
-              {draftOffer.at
-                ? ` from ${formatWhenShort(new Date(draftOffer.at).toISOString())}`
-                : ''}
-              . it is not substituted on its own: in that time someone else could have saved the
-              note, and a quiet substitution would be a rollback of their work.
-              {contentDirty &&
-                ' something else is already typed in the field — restoring will ask first.'}
+        // ВАРИАНТ 2 МАКЕТА ЧЕРНОВИКА (владелец 17.12): одна строка — когда черновик, кто сохранял
+        // после него, restore / discard; вместо текста заметки ниже стоит разница.
+        <Toolbar className='flex-wrap gap-x-3 gap-y-1'>
+          <Text size='micro' component='span'>
+            unsaved draft
+            {draftOffer.at ? ` · ${formatWhenShort(new Date(draftOffer.at).toISOString())}` : ''}
+          </Text>
+          {savesAfterDraft.length > 0 && (
+            <Text size='micro' component='span' className='text-error'>
+              saved by{' '}
+              {savesAfterDraft
+                .map((v) => `${who(v.author).label} · ${formatWhenShort(v.at)}`)
+                .join(', ')}
             </Text>
-            <div className='ml-auto flex gap-1.5'>
-              <Button
-                size='xs'
-                variant='secondary'
-                onClick={() => (contentDirty ? setConfirmRestore(true) : restoreDraft())}
-              >
-                restore
-              </Button>
-              <Button
-                size='xs'
-                variant='secondary'
-                onClick={() => {
-                  draft.clear();
-                  setDraftOffer(null);
-                }}
-              >
-                discard
-              </Button>
-            </div>
-          </div>
-        </CalloutBox>
+          )}
+          <ToolbarSpacer />
+          {writable && (
+            <Button
+              size='xs'
+              variant='underline'
+              onClick={() => (contentDirty ? setConfirmRestore(true) : restoreDraft())}
+            >
+              restore
+            </Button>
+          )}
+          <Button
+            size='xs'
+            variant='underline'
+            onClick={() => {
+              draft.clear();
+              setDraftOffer(null);
+            }}
+          >
+            discard
+          </Button>
+        </Toolbar>
       )}
 
       {conflict && (
@@ -1040,7 +1058,7 @@ export function NotePage() {
               БЕЗ ПРАВА НА ЗАПИСЬ ЖЕСТА НЕТ: `writable` здесь тот же, что у кнопки «edit ⌘e». */}
           <div
             onDoubleClick={
-              writable
+              writable && !draftOffer
                 ? (e) => {
                     if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target))
                       return;
@@ -1055,7 +1073,9 @@ export function NotePage() {
             className='min-w-0 bg-bgColor p-block md:min-h-[50vh] md:border md:border-borderColor'
           >
             {/* Граница ⌘A — только документ, без пустой подсказки и рамки (см. обработчик). */}
-            {value.trim() ? (
+            {draftOffer ? (
+              <WordDiffText parts={draftDiff} />
+            ) : value.trim() ? (
               <div data-note-document=''>
                 <MarkdownView source={value} />
               </div>
