@@ -165,6 +165,7 @@ const PROSE = cn(
   '[&_.md-table]:my-1.5 [&_.md-table]:overflow-x-auto [&_table]:w-full [&_table]:border-collapse',
   '[&_th]:border-b [&_th]:border-borderColor [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-left [&_th]:align-bottom [&_th]:font-normal [&_th]:text-labelColor',
   '[&_td]:border-b [&_td]:border-hairline [&_td]:px-1.5 [&_td]:py-1 [&_td]:align-top',
+  '[&_th+th]:border-l [&_th+th]:border-l-hairline [&_td+td]:border-l',
   '[&_.selectedCell]:bg-pageBg',
 );
 

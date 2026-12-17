@@ -657,7 +657,8 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
                     полагаться на порядок утилит в собранном CSS, который нам не принадлежит.
                     Здесь каждая ячейка получает свой класс выравнивания явно, и спорить не с чем.
                     Вид при этом тот же, что у примитива: шапка — 10px label над линией
-                    borderColor, ячейки — 12px над волосяной. */}
+                    borderColor, ячейки — 12px над волосяной; между колонками — та же волосяная
+                    (владелец 17.12: без неё пустая таблица — набор полос). */}
                 <table className='w-full border-collapse'>
                   <thead>
                     <tr>
@@ -666,6 +667,7 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
                           key={`${key}-h${j}`}
                           className={cn(
                             'border-b border-borderColor px-1.5 py-1 align-bottom',
+                            'border-l border-l-hairline first:border-l-0',
                             'text-micro font-normal uppercase tracking-label text-labelColor',
                             alignClass(t.align[j]),
                           )}
@@ -682,7 +684,7 @@ export function MarkdownDoc({ blocks, className }: { blocks: Block[]; className?
                           <td
                             key={`${key}-r${ri}c${j}`}
                             className={cn(
-                              'border-b border-hairline px-1.5 py-1 align-top',
+                              'border-b border-l border-hairline px-1.5 py-1 align-top first:border-l-0',
                               alignClass(t.align[j]),
                             )}
                           >
