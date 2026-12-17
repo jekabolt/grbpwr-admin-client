@@ -96,7 +96,9 @@ export interface TasksService {
     status: TaskStatus,
     parentTaskId?: number,
   ): Promise<{ id: number }>;
-  updateTask(id: number, content: TaskInsert): Promise<void>;
+  /** `restore`: the description is put back from an older version — the server keeps it as a
+   * history line of its own instead of folding it into the current edit session. */
+  updateTask(id: number, content: TaskInsert, opts?: { restore?: boolean }): Promise<void>;
   moveTask(id: number, boardId: number, status: TaskStatus, position: number): Promise<void>;
   listBoards(): Promise<TaskBoardEntry[]>;
   /** The whole rail order: every board id exactly once. Answers the boards in the new order. */
@@ -517,8 +519,10 @@ export const tasksService: TasksService = {
       })
       .then((r) => ({ id: r.id ?? 0 })),
 
-  updateTask: (id, content) =>
-    adminService.UpdateTask({ id, task: taskInsertToWire(content) }).then(() => undefined),
+  updateTask: (id, content, opts) =>
+    adminService
+      .UpdateTask({ id, task: taskInsertToWire(content), descriptionRestore: opts?.restore })
+      .then(() => undefined),
 
   moveTask: (id, boardId, status, position) =>
     adminService

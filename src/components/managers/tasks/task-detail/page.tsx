@@ -259,9 +259,14 @@ export function TaskDetail() {
   }, [task, canWrite]);
 
   /** Запись описания из автосохранения — строго в ту задачу, где его набирали. */
-  async function saveDescription(taskId: number, description: string, seen: string) {
+  async function saveDescription(
+    taskId: number,
+    description: string,
+    seen: string,
+    restore?: boolean,
+  ) {
     if (taskRef.current?.id !== taskId) return false;
-    return patchInline({ description }, { description: seen });
+    return patchInline({ description }, { description: seen }, restore);
   }
 
   function editDescriptionOnClick(e: React.MouseEvent<HTMLDivElement>) {
@@ -290,7 +295,11 @@ export function TaskDetail() {
    * Отказ уже показан снекбаром внутри хука — здесь он только глушится, чтобы не всплыть
    * необработанным промисом.
    */
-  async function patchInline(patch: InlinePatch, seen: InlinePatch): Promise<boolean> {
+  async function patchInline(
+    patch: InlinePatch,
+    seen: InlinePatch,
+    restore?: boolean,
+  ): Promise<boolean> {
     if (!task) return false;
     try {
       // `seen` НАКЛАДЫВАЕТСЯ НА ЖИВУЮ КАРТОЧКУ, а не берётся из неё: конфликт-проверка читает
@@ -298,7 +307,7 @@ export function TaskDetail() {
       // Живой `task.task` подходит для мгновенных контролов рейки (там увиденное = нарисованное),
       // но НЕ для заголовка и описания: пока их правят, чужое значение доезжает в кэш незаметно,
       // и сверка с живым сравнивала бы чужую правку саму с собой.
-      await inlinePatch.mutateAsync({ patch, base: { ...task.task, ...seen } });
+      await inlinePatch.mutateAsync({ patch, base: { ...task.task, ...seen }, restore });
       return true;
     } catch {
       // Снекбар показан мутацией. ВОЗВРАЩАЕМ ОТКАЗ, а не глотаем его: редактор обязан остаться
@@ -946,7 +955,8 @@ export function TaskDetail() {
               taskId={task.id}
               canWrite={canWrite}
               onRestore={async (text) => {
-                const ok = await saveDescription(task.id, text, t.description ?? '');
+                // Restore — отдельная строка истории, не склеивается с правками рядом (владелец 17.12).
+                const ok = await saveDescription(task.id, text, t.description ?? '', true);
                 if (ok) setDescriptionMode('text');
                 return !!ok;
               }}
