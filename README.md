@@ -70,7 +70,10 @@ For local development with real beta data, route browser requests through Vite t
 ```dotenv
 VITE_SERVER_URL=""
 VITE_API_BASE_URL="https://api.beta.lekalo.studio"
+VITE_DEV_HOST="grbpwr.beta.lekalo.studio"
 ```
+
+Use your own team slug in place of `grbpwr`. Open the site at `http://localhost:4040`. For same-origin requests from this computer, the Vite proxy uses the configured beta team origin when the team header matches. This keeps the browser and the API on the same workspace.
 
 Vite refuses to start the dev server when either
 `VITE_SERVER_URL` or `VITE_API_BASE_URL` targets `api.lekalo.studio` or the legacy `backend.grbpwr.com`. For an intentional exception,

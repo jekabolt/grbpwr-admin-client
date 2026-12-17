@@ -1,3 +1,4 @@
+import { localTeamOrigin } from './scripts/dev-team-origin';
 import react from '@vitejs/plugin-react';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 import { execSync } from 'child_process';
@@ -212,7 +213,14 @@ export default defineConfig(({ command, mode }) => {
         '/api': {
           target: apiProxyTarget,
           changeOrigin: true,
-          secure: false,
+          secure: apiProxyTarget.startsWith('https://'),
+          configure(proxy) {
+            if (command !== 'serve' || env.VITE_SERVER_URL) return;
+            proxy.on('proxyReq', (outgoing, request) => {
+              const origin = localTeamOrigin(apiProxyTarget, env.VITE_DEV_HOST, request);
+              if (origin) outgoing.setHeader('Origin', origin);
+            });
+          },
         },
       },
     },

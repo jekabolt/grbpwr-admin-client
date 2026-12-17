@@ -9,7 +9,7 @@ import {
 } from 'lib/direct-upload';
 import { reportApiError } from 'lib/observability';
 import { emitWorkspaceSignal, signalOf } from 'lib/workspace/events';
-import { authHeaders, bearer } from './auth-headers';
+import { authHeaders } from './auth-headers';
 import { createAdminServiceClient } from './proto-http/admin';
 import { createAuthServiceClient } from './proto-http/auth';
 import { createFrontendServiceClient } from './proto-http/frontend';
@@ -120,21 +120,8 @@ const send = async (
 
     console.log('[BE] response: ', response.status, response.statusText);
 
-    if (response.status === 401 && SESSION_GUARDED.test(path)) {
-      const sent = headers['Grpc-Metadata-Authorization'];
-      // A team may be denied access to orders while its admin session is still valid.
-      // Keep the original error for the orders screen. Only a verified session survives.
-      if (sent && sent === bearer()) {
-        const team = headers['Grpc-Metadata-X-Team'];
-        const valid =
-          team &&
-          meta?.method === 'ListOrders' &&
-          (await adminService.GetCurrentAccount({}).then(
-            ({ account, workspace }) => !!account && workspace?.slug === team,
-            () => false,
-          ));
-        if (!valid) noteAuthStatus(response.status, sent);
-      }
+    if (SESSION_GUARDED.test(path)) {
+      noteAuthStatus(response.status, headers['Grpc-Metadata-Authorization'] ?? '');
     }
 
     if (!response.ok) {
