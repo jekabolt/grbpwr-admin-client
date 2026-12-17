@@ -162,6 +162,8 @@ export { default as ToggleGroupField } from './form/fields/toggle-group-field';
 
 /** @primitive Chevron arrow icon */
 export { Arrow } from './icons/arrow';
+/** @primitive Mirror (flip) icon */
+export { FlipIcon } from './icons/flip-icon';
 /** @primitive Brand mark logo */
 export { GrbpwrMark } from './icons/grbpwr-mark';
 /** @primitive Icon set */
@@ -170,6 +172,7 @@ export {
   BorderDashedIcon,
   BoxIcon,
   ArrowRightIcon,
+  ArrowTopRightIcon,
   ChatBubbleIcon,
   CheckCircledIcon,
   CheckIcon,
@@ -182,6 +185,7 @@ export {
   CircleIcon,
   Component1Icon,
   CopyIcon,
+  CropIcon,
   Crosshair2Icon,
   CursorArrowIcon,
   DimensionsIcon,
@@ -189,6 +193,7 @@ export {
   DownloadIcon,
   DrawingPinIcon,
   EnterFullScreenIcon,
+  EraserIcon,
   ExternalLinkIcon,
   EyeOpenIcon,
   FileTextIcon,
@@ -201,12 +206,14 @@ export {
   MinusIcon,
   Pencil1Icon,
   PlusIcon,
+  ResetIcon,
   RotateCounterClockwiseIcon,
   RulerHorizontalIcon,
   RulerSquareIcon,
   ScissorsIcon,
   SewingPinIcon,
   TargetIcon,
+  TextIcon,
   TrashIcon,
   ValueIcon,
   ZoomInIcon,

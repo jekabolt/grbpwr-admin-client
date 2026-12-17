@@ -426,7 +426,7 @@ export function MarkdownEditor({
     if (cell > 0) editor.commands.setTextSelection(cell);
   };
 
-  const insertMedia = (media: common_MediaFull[]) => {
+  const insertMedia = (media: common_MediaFull[], opts?: { grouped: boolean }) => {
     const items: MediaInsert[] = [];
     for (const m of media) {
       const id = Number(m.id);
@@ -435,13 +435,22 @@ export function MarkdownEditor({
     }
     if (items.length < media.length)
       showMessage(`${media.length - items.length} of ${media.length} have no address`, 'error');
-    if (items.length) insertMarkdown(mediaEdit('', 0, 0, items).text);
+    if (!items.length) return;
+    // «ungrouped» в окне загрузки: каждый кадр своим абзацем, а не галереей.
+    insertMarkdown(
+      opts?.grouped === false
+        ? items.map((m) => mediaEdit('', 0, 0, [m]).text).join('\n\n')
+        : mediaEdit('', 0, 0, items).text,
+    );
   };
   const intake = useMediaIntake({
     enabled: pictures,
     accept: 'image',
     purpose: 'picture in the text',
     onMedia: insertMedia,
+    grouping: true,
+    onFiles: (files) =>
+      insertMarkdown(files.map((f) => fileEdit('', 0, 0, f, 'preview').text).join('\n\n')),
   });
   openIntakeRef.current = intake.openFiles;
 

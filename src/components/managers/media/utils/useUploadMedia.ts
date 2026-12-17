@@ -87,6 +87,11 @@ function mediaUploadErrorMessage(error: unknown, isVideo: boolean, isSvg = false
 }
 
 export type UploadMediaInput = File | string;
+/** The same input, with the «without compression» choice of the upload window attached. */
+export type UploadMediaRequest =
+  | UploadMediaInput
+  | { input: UploadMediaInput; preserveOriginal: boolean };
+const VERBATIM = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 /** Отказ с сохранённым кодом ответа: вызывающий может перевести его сам, не разбирая текст. */
 function uploadError(error: unknown, isVideo: boolean, isSvg = false): Error {
@@ -113,6 +118,8 @@ export async function uploadMediaInput(
   input: UploadMediaInput,
   /** The original name the row keeps (`uploadFileName`); omitted = the server names it. */
   fileName?: string,
+  /** «without compression» in the upload window: the bytes are stored as sent. */
+  preserveOriginal = false,
 ): Promise<common_MediaFull> {
   if (isSvgInput(input)) return uploadVector(input, fileName);
   let base64: string;
@@ -154,11 +161,10 @@ export async function uploadMediaInput(
       response = await adminService.UploadContentImage({
         rawB64Image: base64,
         fileName,
-        // Приехало с контрактом полосы DESIGN. `false` — это ПРЕЖНЕЕ поведение медиатеки:
-        // сервер жмёт и приводит формат. Verbatim-путь (побайтовое сохранение оригинала) нужен
-        // плитам полосы, а не общей загрузке, и включать его здесь означало бы молча поменять
-        // вес и формат всего, что грузят через медиа-менеджер.
-        preserveOriginal: false,
+        // `false` — прежнее поведение медиатеки: сервер жмёт и приводит формат. `true` просит
+        // только окно загрузки («without compression»), и только для форматов, которые бакет
+        // хранит побайтно — HEIC он на этом пути отвергает, поэтому тот идёт обычной дорогой.
+        preserveOriginal: preserveOriginal && VERBATIM.includes(contentType),
       });
     } catch (e) {
       throw uploadError(e, false);
@@ -226,8 +232,11 @@ export function useUploadMedia(options?: {
   const { showMessage } = useSnackBarStore();
   const silent = options?.silent ?? false;
 
-  return useMutation<common_MediaFull, Error, UploadMediaInput>({
-    mutationFn: (input) => uploadMediaInput(input),
+  return useMutation<common_MediaFull, Error, UploadMediaRequest>({
+    mutationFn: (req) =>
+      typeof req === 'object' && 'input' in req
+        ? uploadMediaInput(req.input, undefined, req.preserveOriginal)
+        : uploadMediaInput(req),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: mediaKeys.all });
     },
