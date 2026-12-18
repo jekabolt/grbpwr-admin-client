@@ -1,4 +1,8 @@
 import { matchesSlotRatio } from 'components/managers/media/utils/calculate-aspect';
+import {
+  NoteSnapshotView,
+  noteSnapshotOf,
+} from 'components/managers/files/components/note-snapshot-view';
 import { extensionOf, formatBytes } from 'components/managers/files/utils/format';
 import { isVideo } from 'lib/features/filterContentType';
 import type { ReactNode } from 'react';
@@ -69,6 +73,10 @@ export function ItemPicture({
         fit='contain'
       />
     );
+  }
+  const note = noteSnapshotOf(item.file, item.name ?? '');
+  if (note) {
+    return <NoteSnapshotView note={note} style={{ aspectRatio: FRAME_RATIO }} />;
   }
   return (
     <Placeholder

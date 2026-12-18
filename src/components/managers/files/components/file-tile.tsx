@@ -5,9 +5,9 @@ import type { ReactNode } from 'react';
 import { cn } from 'lib/utility';
 import { Pill, Text } from 'ui';
 import { ACCESS_LEVEL_BADGE, asAccessLevel } from '../api/accessService';
-import { extensionOf, formatBytes, kindWord, previewExpected, stemOf } from '../utils/format';
-import { noteSnapshot } from '../utils/note-snapshot';
 import { isMarkdownNote } from '../utils/reader-find';
+import { NoteSnapshotView, noteSnapshotOf } from './note-snapshot-view';
+import { extensionOf, formatBytes, kindWord, previewExpected, stemOf } from '../utils/format';
 
 /**
  * У ФАЙЛА ЕСТЬ ПУТЬ ПРОСМОТРА ИЛИ ЕГО НЕТ — и решает это одно правило на весь раздел.
@@ -114,15 +114,11 @@ export function FileTile({
   const level = asAccessLevel(file.accessLevel ?? undefined);
   const badge = level ? ACCESS_LEVEL_BADGE[level] : undefined;
   /**
-   * Выдержка заметки вместо кадра. Пустая у `.md`, залитого ФАЙЛОМ, а не набранного в
-   * редакторе: сервер не читает содержимое на пути загрузки, и колонка дозаполнится первым
-   * сохранением через экран заметки. Пустая строка здесь и означает «показывай расширение»,
-   * поэтому проверка на `trim`, а не на наличие поля.
+   * Снимок заметки вместо кадра. Пустой у `.md`, залитого ФАЙЛОМ, а не набранного в
+   * редакторе: сервер не читает содержимое на пути загрузки, и выдержка дозаполнится первым
+   * сохранением через экран заметки — до тех пор плитка показывает расширение.
    */
-  const excerpt = isMarkdownNote(name, file.contentType ?? undefined)
-    ? (file.contentExcerpt ?? '').trim()
-    : '';
-  const note = excerpt ? noteSnapshot(excerpt) : null;
+  const note = noteSnapshotOf(file, name);
   const kind = kindWord(file.contentType ?? undefined, name);
 
   // Разделена ли плитка надвое. Не «есть ли у файла превью» и не «можно ли его посмотреть»:
@@ -260,30 +256,8 @@ export function FileTile({
             className='aspect-square w-full object-contain'
           />
         ) : note ? (
-          // СНИМОК НАЧАЛА ЗАМЕТКИ, а не глиф «MD» на всех заметках сразу: заголовок, первая
-          // картинка, текст — как страница, срезанная по кадру. Рисуется из выдержки, поэтому
-          // у старых заметок он есть сразу, без перестройки. Низ гаснет маской, а не
-          // заливкой: под ним фон плитки, какой бы он ни был.
-          <span className='flex aspect-square w-full flex-col justify-start gap-1 overflow-hidden bg-bgColor p-2 text-left [mask-image:linear-gradient(to_bottom,black_70%,transparent)]'>
-            {note.heading && (
-              <Text size='micro' component='span' className='line-clamp-2 break-words uppercase'>
-                {note.heading}
-              </Text>
-            )}
-            {note.image && (
-              <img
-                src={note.image}
-                alt=''
-                loading='lazy'
-                className='aspect-[16/9] w-full flex-none object-cover'
-              />
-            )}
-            {note.body && (
-              <Text size='nano' variant='label' component='span' className='block break-words'>
-                {note.body}
-              </Text>
-            )}
-          </span>
+          // Снимок начала заметки вместо глифа «MD» (см. NoteSnapshotView).
+          <NoteSnapshotView note={note} className='aspect-square' />
         ) : (
           // ЗАКОНЧЕННОЕ СОСТОЯНИЕ, А НЕ ЗАГРУЗКА. У .zip и .step первой страницы не
           // существует — спиннера здесь не будет никогда, иначе плитка вечно выглядит
