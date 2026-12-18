@@ -11,7 +11,7 @@ import {
 } from 'components/managers/tasks/task-detail/file-view/file-view';
 import { useMemo } from 'react';
 import { DxfView, isDxfFile } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
-import { BackLink, Button, Text, Toolbar, ToolbarSpacer } from 'ui';
+import { BackLink, Text, Toolbar, ToolbarSpacer } from 'ui';
 
 /** How «open» shows a library file in the picker; null — nothing to show it with (no «open»). */
 export type FileOpenKind = 'read' | 'pdf' | 'viewer' | 'dxf' | null;
@@ -32,16 +32,7 @@ export function fileOpenKind(f: LibraryFile): FileOpenKind {
  * The picker's read view: the same renderers the file card uses (markdown for notes, the
  * table / text / html viewer for the rest), in place of the grid, with «back» to it.
  */
-export function FileReadView({
-  file,
-  onBack,
-  closeable,
-}: {
-  file: LibraryFile;
-  onBack: () => void;
-  /** Квик вью поверх страницы: «download» и «close» в шапке вместо «back». */
-  closeable?: boolean;
-}) {
+export function FileReadView({ file, onBack }: { file: LibraryFile; onBack: () => void }) {
   const name = file.fileName ?? 'file';
   const note = isMarkdownNote(name, file.contentType ?? undefined);
   const dxf = isDxfFile(file);
@@ -58,21 +49,11 @@ export function FileReadView({
 
   const header = (
     <Toolbar sticky>
-      {!closeable && <BackLink onClick={onBack} />}
+      <BackLink onClick={onBack} />
       <Text size='micro' component='span' className='min-w-0 truncate'>
         {name}
       </Text>
       <ToolbarSpacer />
-      {closeable && file.downloadUrl && (
-        <Button asChild size='xs' variant='secondary'>
-          <a href={file.downloadUrl}>download</a>
-        </Button>
-      )}
-      {closeable && (
-        <Button size='xs' variant='secondary' onClick={onBack}>
-          close
-        </Button>
-      )}
     </Toolbar>
   );
 
