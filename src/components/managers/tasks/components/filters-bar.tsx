@@ -1,6 +1,8 @@
-import { AvatarPicker, Button, Chip, ChipRow, GroupLabel, Text } from 'ui';
+import { AvatarPicker, Button, Chip, ChipRow, GenericPopover, GroupLabel, Text } from 'ui';
+import { isPast } from 'components/home/model';
 import { Task, TaskPriority } from '../api/types';
 import { PRIORITIES, PRIORITY_LABEL } from '../utils/meta';
+import { isBlocked } from '../utils/relations';
 
 /**
  * tskFilters v2 — the filter row is CHIPS, not selects. Priority is a single-select
@@ -37,6 +39,12 @@ export interface TaskFilters {
    * вопрос «на чём кто стоит», и слить его с «фильтра нет» значило бы потерять целую кучку.
    */
   assignee?: string;
+  /** Срок прошёл (раньше сегодняшнего дня), карточка не в done. */
+  overdue: boolean;
+  /** Есть открытый блокер (`isBlocked`). */
+  blocked: boolean;
+  /** Карточку завёл я (`createdBy`). */
+  byMe: boolean;
 }
 
 export interface TaskProjectFilter {
@@ -45,10 +53,65 @@ export interface TaskProjectFilter {
   count?: number;
 }
 
-export const emptyFilters: TaskFilters = { priority: '', mine: false, assignee: undefined };
+export const emptyFilters: TaskFilters = {
+  priority: '',
+  mine: false,
+  assignee: undefined,
+  overdue: false,
+  blocked: false,
+  byMe: false,
+};
 
 export function filtersActive(f: TaskFilters): boolean {
-  return f.priority !== '' || f.mine || f.assignee !== undefined;
+  return (
+    f.priority !== '' || f.mine || f.assignee !== undefined || f.overdue || f.blocked || f.byMe
+  );
+}
+
+/**
+ * ФИЛЬТРЫ ЖИВУТ В АДРЕСЕ (п.8 волны): суженную доску отправляют ссылкой, и получатель видит то же.
+ * Ключи короткие и читаемые глазами — их видно в чате, куда ссылку вставили:
+ * `priority=high`, `mine=1`, `person=<имя>`, `unassigned=1`, `overdue=1`, `blocked=1`, `by=me`.
+ * `archived=1` и `project=N` читает страница — они не в `TaskFilters`.
+ */
+export const FILTER_PARAM_KEYS = [
+  'priority',
+  'mine',
+  'person',
+  'unassigned',
+  'overdue',
+  'blocked',
+  'by',
+] as const;
+
+const PRIORITY_BY_WORD = new Map(PRIORITIES.map((p) => [PRIORITY_LABEL[p], p]));
+
+export function filtersFromParams(params: URLSearchParams): TaskFilters {
+  const on = (k: string) => params.get(k) === '1';
+  const person = params.get('person')?.trim();
+  return setFilter(emptyFilters, {
+    priority: PRIORITY_BY_WORD.get(params.get('priority') ?? '') ?? '',
+    mine: on('mine'),
+    // Лицо важнее «никто не взял»: два ключа сразу — ссылка, собранная руками.
+    assignee: person ? person : on('unassigned') ? '' : undefined,
+    overdue: on('overdue'),
+    blocked: on('blocked'),
+    byMe: params.get('by') === 'me',
+  });
+}
+
+/** Новый адрес: прежние чужие ключи (`q`, `project`, `archived`…) остаются как были. */
+export function filtersToParams(params: URLSearchParams, f: TaskFilters): URLSearchParams {
+  const next = new URLSearchParams(params);
+  for (const k of FILTER_PARAM_KEYS) next.delete(k);
+  if (f.priority) next.set('priority', PRIORITY_LABEL[f.priority]);
+  if (f.mine) next.set('mine', '1');
+  if (f.assignee === '') next.set('unassigned', '1');
+  else if (f.assignee !== undefined) next.set('person', f.assignee);
+  if (f.overdue) next.set('overdue', '1');
+  if (f.blocked) next.set('blocked', '1');
+  if (f.byMe) next.set('by', 'me');
+  return next;
 }
 
 /** Number shown on the phone's compact filters door. `mine` has its own door beside it. */
@@ -60,6 +123,9 @@ export function taskFilterCount(
   return (
     Number(filters.priority !== '') +
     Number(filters.assignee !== undefined) +
+    Number(filters.overdue) +
+    Number(filters.blocked) +
+    Number(filters.byMe) +
     Number(showArchived) +
     Number(projectScoped)
   );
@@ -82,8 +148,17 @@ export function setFilter(f: TaskFilters, patch: Partial<TaskFilters>): TaskFilt
   return next;
 }
 
-export function applyFilters(tasks: Task[], f: TaskFilters, currentUser?: string): Task[] {
+export function applyFilters(
+  tasks: Task[],
+  f: TaskFilters,
+  currentUser?: string,
+  now: Date = new Date(),
+): Task[] {
   return tasks.filter((t) => {
+    if (f.overdue && (t.status === 'TASK_STATUS_DONE' || !isPast(t.task.dueDate, now)))
+      return false;
+    if (f.blocked && !isBlocked(t)) return false;
+    if (f.byMe && !(!!currentUser && t.createdBy === currentUser)) return false;
     if (f.priority && t.task.priority !== f.priority) return false;
     // «МОЯ» = Я В СПИСКЕ, а не я первый. Кучка человека отвечает на вопрос «на чём он стоит»,
     // а не «чего он единственный владелец», поэтому задача на двоих считается обоим.
@@ -137,6 +212,98 @@ export function assigneePiles(
   return [...withUnassigned, { name: keep, count: 0 }];
 }
 
+/**
+ * БОКС ФИЛЬТРОВ (п.8, выбор владельца C): приоритет, люди, состояние — внутри одного бокса.
+ * Снаружи на компьютере только «my tasks» и дверь «+ filter» / «filters N»; телефон кладёт те же
+ * группы под свою дверь. Один компонент на оба экрана, чтобы группы не разъехались.
+ */
+function FilterGroups({
+  filters,
+  onChange,
+  showMine,
+  people,
+  showArchived,
+  onToggleArchived,
+}: {
+  filters: TaskFilters;
+  onChange: (f: TaskFilters) => void;
+  showMine: boolean;
+  people?: { name: string; count: number }[];
+  showArchived: boolean;
+  onToggleArchived: () => void;
+}) {
+  const set = (patch: Partial<TaskFilters>) => onChange(setFilter(filters, patch));
+  const toggle = (key: 'overdue' | 'blocked' | 'byMe', label: string) => (
+    <Chip
+      selected={filters[key]}
+      pressed={filters[key]}
+      onClick={() => set({ [key]: !filters[key] })}
+      className='min-h-9 sm:min-h-0'
+    >
+      {label}
+    </Chip>
+  );
+  const named = people?.filter((p) => p.name !== '') ?? [];
+  const unassigned = filters.assignee === '';
+
+  return (
+    <>
+      <GroupLabel flush>priority</GroupLabel>
+      <ChipRow className='gap-1.5'>
+        {PRIORITIES.map((p) => {
+          const on = filters.priority === p;
+          return (
+            <Chip
+              key={p}
+              selected={on}
+              pressed={on}
+              onClick={() => set({ priority: on ? '' : p })}
+              className='min-h-9 sm:min-h-0'
+            >
+              {PRIORITY_LABEL[p]}
+            </Chip>
+          );
+        })}
+      </ChipRow>
+
+      <GroupLabel>people</GroupLabel>
+      <ChipRow className='gap-1.5'>
+        {showMine && toggle('byMe', 'created by me')}
+        <Chip
+          selected={unassigned}
+          pressed={unassigned}
+          onClick={() => set({ assignee: unassigned ? undefined : '' })}
+          className='min-h-9 sm:min-h-0'
+        >
+          unassigned
+        </Chip>
+      </ChipRow>
+      {named.length > 0 && (
+        <AvatarPicker
+          people={named}
+          selected={filters.assignee}
+          onSelect={(name) => set({ assignee: name })}
+          className='mt-1.5'
+        />
+      )}
+
+      <GroupLabel>state</GroupLabel>
+      <ChipRow className='gap-1.5'>
+        {toggle('overdue', 'overdue')}
+        {toggle('blocked', 'blocked')}
+        <Chip
+          selected={showArchived}
+          pressed={showArchived}
+          onClick={onToggleArchived}
+          className='min-h-9 sm:min-h-0'
+        >
+          archived
+        </Chip>
+      </ChipRow>
+    </>
+  );
+}
+
 export function FiltersBar({
   filters,
   onChange,
@@ -152,7 +319,7 @@ export function FiltersBar({
   filters: TaskFilters;
   onChange: (f: TaskFilters) => void;
   showMine: boolean;
-  /** Кучки по людям для ряда лиц (`assigneePiles`); пусто = ряд не рисуется. */
+  /** Кучки по людям (`assigneePiles`); пусто = в боксе только «unassigned». */
   people?: { name: string; count: number }[];
   showArchived: boolean;
   onToggleArchived: () => void;
@@ -164,13 +331,12 @@ export function FiltersBar({
   search?: React.ReactNode;
 }) {
   const set = (patch: Partial<TaskFilters>) => onChange(setFilter(filters, patch));
+  const inBox = taskFilterCount(filters, showArchived, false);
   const dirty = filtersActive(filters) || showArchived || !!projectLabel;
 
   return (
-    // Телефон: ряд в одну строку и листается вбок — перенос растил бы его на полэкрана.
-    <ChipRow className='w-full gap-1.5 max-sm:flex-nowrap max-sm:overflow-x-auto'>
-      {/* Сужение проектом стоит ПЕРВЫМ: остальные чипы работают внутри него, и человек,
-          пришедший сюда ссылкой, обязан видеть, почему на доске не все карточки. */}
+    <ChipRow className='w-full gap-1.5'>
+      {/* Сужение проектом стоит ПЕРВЫМ: пришедший ссылкой видит, почему на доске не все карточки. */}
       {projectLabel && (
         <Chip
           selected
@@ -182,21 +348,6 @@ export function FiltersBar({
           project: {projectLabel}
         </Chip>
       )}
-      {PRIORITIES.map((p) => {
-        const on = filters.priority === p;
-        return (
-          <Chip
-            key={p}
-            selected={on}
-            pressed={on}
-            onClick={() => set({ priority: on ? '' : p })}
-            className={TAP}
-          >
-            {PRIORITY_LABEL[p]}
-          </Chip>
-        );
-      })}
-
       {showMine && (
         <Chip
           selected={filters.mine}
@@ -208,33 +359,32 @@ export function FiltersBar({
         </Chip>
       )}
 
-      <Chip
-        selected={showArchived}
-        pressed={showArchived}
-        onClick={onToggleArchived}
-        className={TAP}
+      <GenericPopover
+        title='filters'
+        className='w-80'
+        triggerProps={{ 'aria-label': 'filters' }}
+        openElement={
+          <Chip selected={inBox > 0} dashed={inBox === 0} className={TAP}>
+            {inBox > 0 ? `filters ${inBox}` : '+ filter'}
+          </Chip>
+        }
       >
-        archived
-      </Chip>
-
-      {/* РЯД ЛИЦ — ЭТО «ПО ЧУЖИМ». «my tasks» рядом умеет ровно одну кучку — мою; здесь их
-          столько, сколько людей на доске, и у каждого написано, сколько он тянет. Готовый
-          `AvatarPicker` — тот же узор, что в fulfillment: клик по зажжённому снимает. */}
-      {!!people?.length && (
-        <AvatarPicker
+        <FilterGroups
+          filters={filters}
+          onChange={onChange}
+          showMine={showMine}
           people={people}
-          selected={filters.assignee}
-          onSelect={(name) => set({ assignee: name })}
-          className='ml-1 shrink-0 max-sm:flex-nowrap'
+          showArchived={showArchived}
+          onToggleArchived={onToggleArchived}
         />
-      )}
+      </GenericPopover>
 
       {dirty && (
         <Button
           variant='underline'
           size='xs'
           onClick={onClear}
-          className={`ml-1 items-center text-labelColor hover:text-textColor max-sm:inline-flex ${TAP}`}
+          className={`ml-1 items-center text-labelColor hover:text-textColor ${TAP}`}
         >
           clear
         </Button>
@@ -245,10 +395,11 @@ export function FiltersBar({
   );
 }
 
-/** Phone-only expansion below the compact tasks header. Filter state still flows through setFilter. */
+/** Phone-only expansion below the compact tasks header: project, then the same groups as the box. */
 export function PhoneFilterGroups({
   filters,
   onChange,
+  showMine,
   people,
   projects,
   projectId,
@@ -259,6 +410,7 @@ export function PhoneFilterGroups({
 }: {
   filters: TaskFilters;
   onChange: (f: TaskFilters) => void;
+  showMine: boolean;
   people?: { name: string; count: number }[];
   projects: TaskProjectFilter[];
   projectId: number;
@@ -267,7 +419,6 @@ export function PhoneFilterGroups({
   onToggleArchived: () => void;
   onClear: () => void;
 }) {
-  const set = (patch: Partial<TaskFilters>) => onChange(setFilter(filters, patch));
   const dirty = filtersActive(filters) || showArchived || projectId > 0;
 
   return (
@@ -297,53 +448,24 @@ export function PhoneFilterGroups({
         </Text>
       )}
 
-      <GroupLabel>priority</GroupLabel>
-      <ChipRow className='gap-1.5'>
-        {PRIORITIES.map((priority) => {
-          const selected = filters.priority === priority;
-          return (
-            <Chip
-              key={priority}
-              selected={selected}
-              pressed={selected}
-              onClick={() => set({ priority: selected ? '' : priority })}
-              className='min-h-9'
-            >
-              {PRIORITY_LABEL[priority]}
-            </Chip>
-          );
-        })}
-      </ChipRow>
-
-      <GroupLabel>people</GroupLabel>
-      {!!people?.length ? (
-        <AvatarPicker
+      <div className='mt-stack'>
+        <FilterGroups
+          filters={filters}
+          onChange={onChange}
+          showMine={showMine}
           people={people}
-          selected={filters.assignee}
-          onSelect={(name) => set({ assignee: name })}
+          showArchived={showArchived}
+          onToggleArchived={onToggleArchived}
         />
-      ) : (
-        <Text size='micro' variant='label' component='span'>
-          none
-        </Text>
-      )}
+      </div>
 
-      <GroupLabel>scope</GroupLabel>
-      <div className='flex flex-wrap items-center gap-1.5'>
-        <Chip
-          selected={showArchived}
-          pressed={showArchived}
-          onClick={onToggleArchived}
-          className='min-h-9'
-        >
-          archived
-        </Chip>
+      <div className='mt-stack flex justify-end'>
         <Button
           variant='underline'
           size='xs'
           onClick={onClear}
           disabled={!dirty}
-          className='ml-auto min-h-9 items-center text-labelColor hover:text-textColor'
+          className='min-h-9 items-center text-labelColor hover:text-textColor'
         >
           clear
         </Button>
