@@ -29,6 +29,7 @@ import { Board } from './components/board';
 import { BoardNameField } from './components/board-name-field';
 import { SortableBoardRow, SortableBoards } from './components/board-order';
 import { BoardSkeleton } from './components/board-skeleton';
+import { CalendarView } from './components/calendar-view';
 import { ClosedSummary } from './components/closed-summary';
 import {
   applyFilters,
@@ -69,6 +70,9 @@ const ARCHIVED_KEY = 'grbpwr.kanban.archived';
 const CLOSED_VIEW_KEY = 'grbpwr.kanban.closedView';
 /** Rail entry that is not a board: the summary of cards closed in a period, every board. */
 const CLOSED_VIEW = 'closed';
+/** Rail entry after «closed»: due and start dates of every board (mockup Qx2yf5GHpQtjC2yKR463up B). */
+const CALENDAR_VIEW = 'calendar';
+type RailView = '' | typeof CLOSED_VIEW | typeof CALENDAR_VIEW;
 // Boards block (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «boards block» A): no frame, one size
 // and case, the current board filled ink.
 const RAIL_ROW = 'min-h-7 px-2';
@@ -152,20 +156,24 @@ export function Tasks() {
   const activeBoard = useMemo(() => resolveBoard(storedBoard, boards), [storedBoard, boards]);
   // «closed» sits in the rail after the boards; the last board stays chosen underneath it, and
   // choosing any board (rail, chip, select, a new board, a search hit) leaves the summary.
-  const [closedView, setClosedView] = useState(() => {
+  // `closedView` = any rail view that is not a board (closed or calendar): both hide the board chrome.
+  const [railView, setRailView] = useState<RailView>(() => {
     try {
-      return localStorage.getItem(CLOSED_VIEW_KEY) === '1';
+      const v = localStorage.getItem(CLOSED_VIEW_KEY);
+      return v === '1' ? CLOSED_VIEW : v === CALENDAR_VIEW ? CALENDAR_VIEW : '';
     } catch {
-      return false;
+      return '';
     }
   });
+  const closedView = railView !== '';
+  const setClosedView = (on: boolean) => setRailView(on ? CLOSED_VIEW : '');
   useEffect(() => {
     try {
-      localStorage.setItem(CLOSED_VIEW_KEY, closedView ? '1' : '0');
+      localStorage.setItem(CLOSED_VIEW_KEY, railView === CLOSED_VIEW ? '1' : railView || '0');
     } catch {
       /* storage blocked: the view just is not remembered */
     }
-  }, [closedView]);
+  }, [railView]);
   const setActiveBoard = (id: number) => {
     setClosedView(false);
     setStoredBoard(String(id));
@@ -349,14 +357,18 @@ export function Tasks() {
   // Phone: the board list is a sheet (it also carries the drag grips).
   const [boardSheetOpen, setBoardSheetOpen] = useState(false);
   const phoneBoardLabel = closedView
-    ? CLOSED_VIEW
+    ? railView === CALENDAR_VIEW
+      ? `${CALENDAR_VIEW} · all boards`
+      : CLOSED_VIEW
     : activeEntry
       ? `${activeEntry.name} · ${counts.get(activeEntry.id) ?? 0}`
       : 'board';
-  const pickPhoneBoard = (value: number | typeof CLOSED_VIEW | typeof ADD_BOARD) => {
+  const pickPhoneBoard = (
+    value: number | typeof CLOSED_VIEW | typeof CALENDAR_VIEW | typeof ADD_BOARD,
+  ) => {
     setBoardSheetOpen(false);
     if (value === ADD_BOARD) startAdding();
-    else if (value === CLOSED_VIEW) setClosedView(true);
+    else if (value === CLOSED_VIEW || value === CALENDAR_VIEW) setRailView(value);
     else setActiveBoard(value);
   };
 
@@ -562,9 +574,15 @@ export function Tasks() {
               ))}
             <SideRailItem
               label={CLOSED_VIEW}
-              selected={closedView}
-              onClick={() => setClosedView(true)}
-              className={cn(RAIL_ROW, 'mt-stack', closedView && RAIL_ROW_ON)}
+              selected={railView === CLOSED_VIEW}
+              onClick={() => setRailView(CLOSED_VIEW)}
+              className={cn(RAIL_ROW, 'mt-stack', railView === CLOSED_VIEW && RAIL_ROW_ON)}
+            />
+            <SideRailItem
+              label={CALENDAR_VIEW}
+              selected={railView === CALENDAR_VIEW}
+              onClick={() => setRailView(CALENDAR_VIEW)}
+              className={cn(RAIL_ROW, railView === CALENDAR_VIEW && RAIL_ROW_ON)}
             />
           </SideRail>
         }
@@ -680,11 +698,18 @@ export function Tasks() {
                     </OptionRow>
                   )}
                   <OptionRow
-                    selected={closedView}
+                    selected={railView === CLOSED_VIEW}
                     onClick={() => pickPhoneBoard(CLOSED_VIEW)}
-                    className={cn('mt-stack border-b-0', closedView && SHEET_ROW_ON)}
+                    className={cn('mt-stack border-b-0', railView === CLOSED_VIEW && SHEET_ROW_ON)}
                   >
                     {CLOSED_VIEW}
+                  </OptionRow>
+                  <OptionRow
+                    selected={railView === CALENDAR_VIEW}
+                    onClick={() => pickPhoneBoard(CALENDAR_VIEW)}
+                    className={cn('border-b-0', railView === CALENDAR_VIEW && SHEET_ROW_ON)}
+                  >
+                    {CALENDAR_VIEW}
                   </OptionRow>
                 </PickerSheet>
                 {writable && !closedView && (
@@ -739,12 +764,20 @@ export function Tasks() {
                 </AddDoor>
               )}
               <Chip
-                selected={closedView}
-                pressed={closedView}
-                onClick={() => setClosedView(true)}
+                selected={railView === CLOSED_VIEW}
+                pressed={railView === CLOSED_VIEW}
+                onClick={() => setRailView(CLOSED_VIEW)}
                 className={TAP}
               >
                 {CLOSED_VIEW}
+              </Chip>
+              <Chip
+                selected={railView === CALENDAR_VIEW}
+                pressed={railView === CALENDAR_VIEW}
+                onClick={() => setRailView(CALENDAR_VIEW)}
+                className={TAP}
+              >
+                {CALENDAR_VIEW}
               </Chip>
             </ChipRow>
           </div>
@@ -826,7 +859,14 @@ export function Tasks() {
             </Toolbar>
           )}
 
-          {closedView ? (
+          {railView === CALENDAR_VIEW ? (
+            <CalendarView
+              boards={boards}
+              currentUser={account?.username}
+              writable={writable}
+              onOpen={(task) => navigate(taskPath(task))}
+            />
+          ) : closedView ? (
             <ClosedSummary boards={boards} onOpen={(task) => navigate(taskPath(task))} />
           ) : searching ? (
             found.isError && !found.data ? (
