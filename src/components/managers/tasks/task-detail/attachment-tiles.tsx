@@ -369,6 +369,7 @@ export function AttachmentTiles({
         {onAddMedia && (
           <AddDoor
             shape='tile'
+            lowercase
             // Beside cards the door takes their full height; alone, a square.
             className={
               media.length +
