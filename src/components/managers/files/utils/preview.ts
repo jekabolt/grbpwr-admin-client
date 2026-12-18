@@ -1,3 +1,4 @@
+import { fetchMediaBlob } from 'lib/features/media-blob';
 /**
  * Client-side preview rendering.
  *
@@ -152,22 +153,18 @@ export async function rebuildPreview(args: {
 }): Promise<Blob> {
   if (!args.downloadUrl) throw new Error('the file has no download link');
 
-  let res: Response;
+  let blob: Blob;
   try {
-    res = await fetch(args.downloadUrl);
-  } catch {
-    // ЗДЕСЬ ЖЕ ПРИХОДИТ ОТКАЗ CORS, и браузер не говорит, он это или обрыв сети. Прежняя
-    // фраза называла причиной протухшую ссылку — и на файле, загруженном минуту назад, это
-    // было заведомо неверно. Тот же путь у читалки, и там он теперь разбирается пробой
-    // (`storageReachable` в usePdfDocument); здесь проба не окупается — кнопка одна, ответ
-    // мгновенный, и человеку хватает знать, что дело не в файле.
+    // Direct, then the media proxy, and a pattern token link resolved first — the viewer's path.
+    blob = await fetchMediaBlob(args.downloadUrl);
+  } catch (e) {
+    const status = /(\d{3})$/.exec(e instanceof Error ? e.message : '')?.[1];
     throw new Error(
-      "the file didn't download: the storage wasn't reachable, or the bucket isn't opened to this admin address",
+      status
+        ? `the file wasn't served (${status})`
+        : "the file didn't download: the storage wasn't reachable",
     );
   }
-  if (!res.ok) throw new Error(`the file wasn't served (${res.status})`);
-
-  const blob = await res.blob();
   const file = new File([blob], args.fileName, { type: args.contentType || blob.type });
   const preview = await buildPreview(file);
   if (!preview) throw new Error("drawing the first page didn't work out");

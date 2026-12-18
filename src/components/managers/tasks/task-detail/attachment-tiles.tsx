@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import type { LibraryFile, LibraryFolder } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
+import { useDxfThumbBackfill } from 'components/managers/files/hooks/useDxfThumbBackfill';
 import { FileTile } from 'components/managers/files/components/file-tile';
 import { makeFilter } from 'components/managers/library/api/types';
 import { FolderTile } from 'components/managers/library/browser/folders';
@@ -109,8 +110,9 @@ export function AttachmentTiles({
   onRemoveFolder?: (id: number) => void;
 }) {
   const qc = useQueryClient();
-  const { canRead } = usePermissions();
+  const { canRead, canWrite } = usePermissions();
   const mayOpenLibrary = canRead(SECTION.files);
+  useDxfThumbBackfill(files, canWrite(SECTION.files));
   // Counts and the collage come from the library's own folder list (GetTask resolves names only).
   // Without files:read the list is refused, and the tile falls back to the bare name.
   const libraryFolders = useLibraryFolders(WHOLE_LIBRARY, {
