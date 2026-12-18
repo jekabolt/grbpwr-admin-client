@@ -185,6 +185,8 @@ export function Tasks() {
   const phoneScreen = useMediaQuery(PHONE_SCREEN_QUERY);
   const [addingBoard, setAddingBoard] = useState(false);
   const [renamingBoard, setRenamingBoard] = useState(false);
+  // Rename opened from the header name edits in the header, not in the rail.
+  const [renameInHead, setRenameInHead] = useState(false);
   const [deletingBoard, setDeletingBoard] = useState<TaskBoardEntry | null>(null);
   const addBoard = useAddTaskBoard();
   const renameBoard = useRenameTaskBoard();
@@ -243,10 +245,31 @@ export function Tasks() {
     setRenamingBoard(false);
     setAddingBoard(true);
   };
-  const startRenaming = () => {
+  const startRenaming = (inHead = false) => {
     setAddingBoard(false);
+    setRenameInHead(inHead);
     setRenamingBoard(true);
   };
+
+  // Delete shows only while the name is open for editing (owner 18.12): red, outside the field's
+  // frame, so it does not read as the field's own cancel ×.
+  const deleteBoardButton = (phone: boolean) =>
+    writable &&
+    canDeleteBoard &&
+    activeEntry && (
+      <Button
+        type='button'
+        variant='default'
+        aria-label='delete board'
+        onClick={() => setDeletingBoard(activeEntry)}
+        className={cn(
+          'flex shrink-0 items-center justify-center text-error',
+          phone ? 'min-h-11 w-11' : 'size-7',
+        )}
+      >
+        <Glyph name='close' className='size-4' />
+      </Button>
+    );
 
   // tskArchive v3 — archived is a filter, not a mode. On = include_archived so the
   // board shows active + archived (the cards dim themselves); off = active only.
@@ -463,7 +486,7 @@ export function Tasks() {
             </Text>
             <SortableBoards ids={boardIds} onReorder={reorderBoards.mutate}>
               {boards.map((board) =>
-                renamingBoard && railShown && board.id === activeBoard ? (
+                renamingBoard && railShown && !renameInHead && board.id === activeBoard ? (
                   <BoardNameField
                     key={board.id}
                     name='task-board-rename'
@@ -486,7 +509,7 @@ export function Tasks() {
                         ? () => {
                             setClosedView(false);
                             setActiveBoard(board.id);
-                            startRenaming();
+                            startRenaming(false);
                           }
                         : undefined
                     }
@@ -585,6 +608,7 @@ export function Tasks() {
                   onCancel={stopEditingBoard}
                   className='min-h-11'
                   inputClassName='uppercase tracking-label'
+                  aside={renamingBoard && deleteBoardButton(true)}
                 />
               </div>
             ) : (
@@ -659,21 +683,10 @@ export function Tasks() {
                     type='button'
                     variant='default'
                     aria-label='rename board'
-                    onClick={startRenaming}
+                    onClick={() => startRenaming(true)}
                     className='flex min-h-11 w-11 shrink-0 items-center justify-center text-labelColor'
                   >
                     <Glyph name='pen' className='size-4' />
-                  </Button>
-                )}
-                {writable && !closedView && canDeleteBoard && activeEntry && (
-                  <Button
-                    type='button'
-                    variant='default'
-                    aria-label='delete board'
-                    onClick={() => setDeletingBoard(activeEntry)}
-                    className='flex min-h-11 w-11 shrink-0 items-center justify-center text-labelColor hover:text-error'
-                  >
-                    <Glyph name='close' className='size-4' />
                   </Button>
                 )}
               </div>
@@ -728,7 +741,8 @@ export function Tasks() {
           </div>
           {!!activeEntry && !closedView && (
             <div className='group hidden items-center gap-3.5 sm:flex'>
-              {(renamingBoard || addingBoard) && !railShown && !phoneScreen ? (
+              {((renamingBoard && (renameInHead || !railShown)) || (addingBoard && !railShown)) &&
+              !phoneScreen ? (
                 <BoardNameField
                   key={addingBoard ? 'new' : `rename-${activeBoard}`}
                   name='task-board-name-header'
@@ -738,7 +752,18 @@ export function Tasks() {
                   busy={addBoard.isPending || renameBoard.isPending}
                   onSubmit={addingBoard ? submitNewBoard : submitRename}
                   onCancel={stopEditingBoard}
-                  className='w-60'
+                  withKey={addingBoard}
+                  aside={
+                    renamingBoard && (
+                      <>
+                        <Text size='micro' variant='label' component='span'>
+                          {counts.get(activeBoard) ?? 0} tasks
+                        </Text>
+                        {deleteBoardButton(false)}
+                      </>
+                    )
+                  }
+                  className='w-96'
                 />
               ) : (
                 <Text component='h2' className='font-bold'>
@@ -747,7 +772,7 @@ export function Tasks() {
                       type='button'
                       variant='default'
                       aria-label='rename board'
-                      onClick={startRenaming}
+                      onClick={() => startRenaming(true)}
                       className='cursor-text border-b border-dashed border-transparent font-bold hover:border-labelColor'
                     >
                       {activeName}
@@ -757,19 +782,10 @@ export function Tasks() {
                   )}
                 </Text>
               )}
-              <Text size='micro' variant='label' component='span'>
-                {counts.get(activeBoard) ?? 0} tasks
-              </Text>
-              {writable && canDeleteBoard && !renamingBoard && (
-                <Button
-                  type='button'
-                  variant='default'
-                  aria-label='delete board'
-                  onClick={() => setDeletingBoard(activeEntry)}
-                  className='-ml-1.5 flex size-7 items-center justify-center text-labelColor hover:text-error'
-                >
-                  <Glyph name='close' className='size-4' />
-                </Button>
+              {!(renamingBoard && renameInHead) && (
+                <Text size='micro' variant='label' component='span'>
+                  {counts.get(activeBoard) ?? 0} tasks
+                </Text>
               )}
             </div>
           )}
