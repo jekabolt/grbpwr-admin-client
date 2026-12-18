@@ -161,6 +161,7 @@ export function FilePicker(props: FilePickerProps) {
           type='button'
           size='default'
           variant='main'
+          className='px-4 py-1.75'
           disabled={attaching}
           onClick={() => {
             setAttaching(true);
@@ -178,6 +179,7 @@ export function FilePicker(props: FilePickerProps) {
           type='button'
           size='default'
           variant={oneTable ? 'secondary' : 'main'}
+          className='px-4 py-1.75'
           disabled={attaching}
           onClick={() => {
             props.onPick?.(chosen);

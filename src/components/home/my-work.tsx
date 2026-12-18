@@ -29,8 +29,8 @@ import { cn } from 'lib/utility';
 import { featureOn } from 'lib/workspace/features';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Link, Navigate } from 'react-router-dom';
-import { AddDoor, EmptyCell, Loader, Section } from 'ui';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { AddDoor, Button, EmptyCell, Loader, Section } from 'ui';
 import {
   agoWord,
   dueWord,
@@ -45,6 +45,7 @@ import {
 import { usePeopleDirectory } from 'components/people/directory';
 import { PatternsHome } from 'components/managers/page/components/PatternProjectsSection';
 import { taskPath } from 'components/managers/tasks/utils/task-path';
+import { TodayOverview } from './today';
 
 const TASK_STATUS: Record<string, string> = {
   TASK_STATUS_BACKLOG: 'backlog',
@@ -58,6 +59,7 @@ const TONE: Record<Tone, string> = {
   warn: 'text-error',
 };
 const TASKS_SHOWN = 8;
+const MY_WORK_PATH = `${ROUTES.tasks}?board=mine`;
 const RECENT_SHOWN = 6;
 const RUNS_SHOWN = 6;
 const FILES_SHOWN = 4;
@@ -150,6 +152,7 @@ function MyTasks({ me, canAdd, className }: { me: string; canAdd: boolean; class
 
   const boards = useTaskBoards(canAdd);
   const [adding, setAdding] = useState(false);
+  const navigate = useNavigate();
   const initial: TaskFormValues = useMemo(
     () => ({
       ...emptyFormValues(boards.data?.[0]?.id ?? 0, 'TASK_STATUS_TODO'),
@@ -164,10 +167,20 @@ function MyTasks({ me, canAdd, className }: { me: string; canAdd: boolean; class
       note={q.data ? open.length : undefined}
       className={className}
       action={
-        canAdd ? (
-          <AddDoor shape='inline' lowercase onClick={() => setAdding(true)}>
-            task
-          </AddDoor>
+        open.length > 0 || canAdd ? (
+          <>
+            {/* The whole list: my work, a board of my tasks across every board. */}
+            {open.length > 0 && (
+              <Button variant='underline' size='xs' onClick={() => navigate(MY_WORK_PATH)}>
+                all {open.length}
+              </Button>
+            )}
+            {canAdd && (
+              <AddDoor shape='inline' lowercase onClick={() => setAdding(true)}>
+                task
+              </AddDoor>
+            )}
+          </>
         ) : undefined
       }
     >
@@ -472,6 +485,7 @@ export default function MyWork() {
   const col = 'flex min-w-0 flex-col gap-gutter max-lg:contents';
   return (
     <div className='grid grid-cols-1 items-start gap-gutter lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]'>
+      {blocks.has('tasks') && <TodayOverview me={me} className='min-w-0 lg:col-span-2' />}
       {blocks.has('recent') && (
         <div className='min-w-0 lg:col-span-2'>
           <PatternsHome />

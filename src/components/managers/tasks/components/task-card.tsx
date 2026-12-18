@@ -1,8 +1,12 @@
 import { useDraggable } from '@dnd-kit/core';
+import type { TaskInboxItem } from 'api/proto-http/admin';
+import { agoWord } from 'components/home/model';
+import { usePeopleDirectory } from 'components/people/directory';
 import { cn } from 'lib/utility';
 import { useContext, useRef, useState } from 'react';
 import { Button, Chip, ClockIcon, EmptyCell, Glyph, Media, Pill, Text } from 'ui';
 import { Task, TaskPriority, TaskRelation, TaskStatus } from '../api/types';
+import { useInboxByTask } from '../inbox/inbox-data';
 import { dueRelative, PRIORITY_LABEL, STATUS_LABEL, STATUSES } from '../utils/meta';
 import { openBlockers } from '../utils/relations';
 import { AvatarStack } from './avatar-stack';
@@ -145,6 +149,27 @@ function BlockerLine({ blockers }: { blockers: TaskRelation[] }) {
   );
 }
 
+// Alerts on the card (owner's pick 18.12, mockup «alerts c»): the newest unread inbox line about
+// the task, in blue under the title; opening the task reads it.
+function InboxNote({ item }: { item: TaskInboxItem }) {
+  const { who } = usePeopleDirectory();
+  const actor = who(item.actor).label;
+  const ago = agoWord(item.createdAt, new Date());
+  const text =
+    item.kind === 'TASK_INBOX_KIND_COMMENT'
+      ? `${actor} commented · ${ago}`
+      : item.kind === 'TASK_INBOX_KIND_ASSIGNED'
+        ? 'assigned you'
+        : item.kind === 'TASK_INBOX_KIND_MENTION'
+          ? 'mentioned you'
+          : 'blocker closed';
+  return (
+    <Text size='micro' component='span' className='-mt-1 truncate text-warning'>
+      {text}
+    </Text>
+  );
+}
+
 // Presentational card body — reused by the sortable card and the drag overlay.
 // tskCard v5 «picture» (owner pick 19.10): photo, title, one row — priority mark + due on the
 // left, people (and the phone's status pill) on the right. Checklist, files and labels live
@@ -157,9 +182,12 @@ export function TaskCardBody({
   framed = true,
   nest,
   slim,
+  inbox,
 }: {
   task: Task;
   dragging?: boolean;
+  /** Board card: the newest unread inbox line about this task (blue dot + one line). */
+  inbox?: TaskInboxItem;
   /** Set = the phone status pill can move the card. */
   onMove?: (task: Task, status: TaskStatus) => void;
   /** Horizontal card used by compact task lists; its optional cover is exactly 44px. */
@@ -190,7 +218,7 @@ export function TaskCardBody({
   const blockers = quiet ? [] : openBlockers(task.relations);
 
   const frame = cn(
-    'flex bg-bgColor transition-[border-color,transform] duration-150',
+    'relative flex bg-bgColor transition-[border-color,transform] duration-150',
     compact ? 'min-h-16 flex-row' : 'flex-col',
     framed && 'border',
     framed &&
@@ -322,6 +350,7 @@ export function TaskCardBody({
           )}
           {t.title}
         </Text>
+        {inbox && <InboxNote item={inbox} />}
 
         <div
           className={cn(
@@ -385,6 +414,9 @@ export function TaskCardBody({
         {blockers.length > 0 && <BlockerLine blockers={blockers} />}
       </div>
       {nest?.open && task.subtaskTotal > 0 && <SubtaskList task={task} onOpen={nest.onOpen} />}
+      {inbox && (
+        <span aria-label='unread' className='absolute right-1.5 top-1.5 size-1.5 bg-warning' />
+      )}
     </div>
   );
 }
@@ -417,6 +449,7 @@ export function DraggableTask({
   } | null>(null);
   const suppressClickUntil = useRef(0);
   const { setNodeRef, attributes, listeners } = useDraggable({ id: task.id, disabled });
+  const inbox = useInboxByTask().get(task.id);
 
   const adjacentStatus = (direction: -1 | 1) => {
     const index = STATUSES.indexOf(task.status);
@@ -455,7 +488,10 @@ export function DraggableTask({
       }}
       aria-label={`Open task: ${task.task.title}`}
       className={cn(
-        'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
+        // Keyboard focus (j/k, tab) in the brand blue — owner pick «b», mockup YWbkzzsx61TfiLdMWbp7TC.
+        // `outline-solid`, not `outline`: tailwind-merge folds `outline` into the colour class and drops it,
+        // and `outline-none` leaves the style at none — the ring never drew.
+        'outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-highlightColor',
         disabled ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
         held && 'invisible',
         held === 'gone' && '-mb-1.5 h-0 shrink-0 overflow-hidden',
@@ -536,6 +572,7 @@ export function DraggableTask({
             task={task}
             onMove={disabled ? undefined : onMove}
             nest={{ open: nestOpen, onToggle: () => setNestOpen((v) => !v), onOpen }}
+            inbox={inbox}
           />
         </div>
       </div>

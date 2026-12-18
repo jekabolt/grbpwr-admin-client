@@ -149,6 +149,26 @@ export type EnhanceTextField =
   | "ENHANCE_TEXT_FIELD_FABRIC"
   | "ENHANCE_TEXT_FIELD_OTHER"
   | "ENHANCE_TEXT_FIELD_RENDER_WORDS";
+export type TaskEventKind =
+  | "TASK_EVENT_KIND_UNKNOWN"
+  | "TASK_EVENT_KIND_CREATED"
+  | "TASK_EVENT_KIND_STATUS"
+  | "TASK_EVENT_KIND_BOARD"
+  | "TASK_EVENT_KIND_TITLE"
+  | "TASK_EVENT_KIND_PRIORITY"
+  | "TASK_EVENT_KIND_DUE"
+  | "TASK_EVENT_KIND_START"
+  | "TASK_EVENT_KIND_ASSIGNEE_ADDED"
+  | "TASK_EVENT_KIND_ASSIGNEE_REMOVED"
+  | "TASK_EVENT_KIND_PARENT"
+  | "TASK_EVENT_KIND_LINK_ADDED"
+  | "TASK_EVENT_KIND_LINK_REMOVED";
+export type TaskInboxKind =
+  | "TASK_INBOX_KIND_UNKNOWN"
+  | "TASK_INBOX_KIND_MENTION"
+  | "TASK_INBOX_KIND_ASSIGNED"
+  | "TASK_INBOX_KIND_COMMENT"
+  | "TASK_INBOX_KIND_BLOCKER_DONE";
 // StyleCostPriceSource is the Q4 price-ladder level a material line resolved to.
 export type StyleCostPriceSource =
   | "STYLE_COST_PRICE_SOURCE_UNKNOWN"
@@ -7283,6 +7303,85 @@ export type ReadMyMentionsResponse = {
   unread: number | undefined;
 };
 
+// TaskEventRef is the other task a history or inbox line points at (a parent, a linked task, a
+// closed blocker). task_id = 0 when that task is gone; ticker is empty on a board without one.
+export type TaskEventRef = {
+  taskId: number | undefined;
+  ticker: string | undefined;
+  title: string | undefined;
+};
+
+// TaskEvent is one line of a task's history. from_value / to_value are as saved:
+// created — to: board name; status — backlog|todo|in_progress|review|done;
+// board / title — names; priority — low|medium|high|urgent or empty;
+// due / start — YYYY-MM-DD (UTC) or empty; assignee_* — to: the username;
+// parent — "TICKER · title" labels, empty = none;
+// link_* — from: blocks|blocked_by|relates as seen from this task, to: the other task's label.
+export type TaskEvent = {
+  id: number | undefined;
+  kind: TaskEventKind | undefined;
+  actor: string | undefined;
+  fromValue: string | undefined;
+  toValue: string | undefined;
+  ref: TaskEventRef | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  // updated_at moves when later quick edits were folded into this line.
+  updatedAt: wellKnownTimestamp | undefined;
+};
+
+export type ListTaskEventsRequest = {
+  taskId: number | undefined;
+};
+
+export type ListTaskEventsResponse = {
+  events: TaskEvent[] | undefined;
+};
+
+// TaskInboxItem is one line of the caller's inbox. id is unique within its kind group: a mention
+// line carries the mention's id, every other line its own; ReadMyInbox takes them apart.
+export type TaskInboxItem = {
+  id: number | undefined;
+  kind: TaskInboxKind | undefined;
+  taskId: number | undefined;
+  taskTicker: string | undefined;
+  taskTitle: string | undefined;
+  // actor is who did it: assigned, commented, mentioned, closed the blocker.
+  actor: string | undefined;
+  // excerpt: the comment or mention text, about 160 characters; empty for other kinds.
+  excerpt: string | undefined;
+  // comment_id: the comment of a comment or mention line; 0 = none / the description.
+  commentId: number | undefined;
+  // ref: the closed blocker of a blocker_done line.
+  ref: TaskEventRef | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  read: boolean | undefined;
+};
+
+export type ListMyInboxRequest = {
+  // limit caps the list; 0 = 50, at most 200.
+  limit: number | undefined;
+};
+
+export type ListMyInboxResponse = {
+  items: TaskInboxItem[] | undefined;
+  // unread counts every unread line of the caller, not only those in this page.
+  unread: number | undefined;
+};
+
+export type ReadMyInboxRequest = {
+  // event_ids: ids of non-mention lines; mention_ids: ids of mention lines.
+  eventIds: number[] | undefined;
+  mentionIds: number[] | undefined;
+  // task_id marks read every line about that task (opening the task does it).
+  taskId: number | undefined;
+  // all marks every line read; the other fields are then ignored.
+  all: boolean | undefined;
+};
+
+export type ReadMyInboxResponse = {
+  unread: number | undefined;
+};
+
 export type ArchiveTaskRequest = {
   id: number | undefined;
 };
@@ -7360,6 +7459,56 @@ export type DeleteTaskCommentRequest = {
 };
 
 export type DeleteTaskCommentResponse = {
+};
+
+export type TaskTemplate = {
+  id: number | undefined;
+  name: string | undefined;
+  title: string | undefined;
+  taskCount: number | undefined;
+  checklistCount: number | undefined;
+  assignees: string[] | undefined;
+  createdBy: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  updatedAt: wellKnownTimestamp | undefined;
+  spanDays: number | undefined;
+};
+
+export type ListTaskTemplatesRequest = {
+};
+
+export type ListTaskTemplatesResponse = {
+  templates: TaskTemplate[] | undefined;
+};
+
+export type SaveTaskTemplateRequest = {
+  taskId: number | undefined;
+  name: string | undefined;
+};
+
+export type SaveTaskTemplateResponse = {
+  template: TaskTemplate | undefined;
+  replaced: boolean | undefined;
+};
+
+export type DeleteTaskTemplateRequest = {
+  id: number | undefined;
+};
+
+export type DeleteTaskTemplateResponse = {
+};
+
+export type CreateTaskFromTemplateRequest = {
+  templateId: number | undefined;
+  boardId: number | undefined;
+  status: common_TaskStatus | undefined;
+  startDay: wellKnownTimestamp | undefined;
+  title: string | undefined;
+};
+
+export type CreateTaskFromTemplateResponse = {
+  id: number | undefined;
+  taskCount: number | undefined;
 };
 
 export type GetFulfillmentBoardRequest = {
@@ -22285,6 +22434,17 @@ export interface AdminService {
   // caller's own rows change; ids of somebody else's mentions are ignored. rd(tasks): it changes
   // nothing but the reader's own unread state.
   ReadMyMentions(request: ReadMyMentionsRequest): Promise<ReadMyMentionsResponse>;
+  // ListTaskEvents returns a task's change history newest first: creation, column, board, title,
+  // priority, dates, assignees, parent and links, with who did it. Quick edits of one field by one
+  // person within ten minutes are one line. Comments are not in it. rd(tasks).
+  ListTaskEvents(request: ListTaskEventsRequest): Promise<ListTaskEventsResponse>;
+  // ListMyInbox returns what happened on the caller's tasks, newest first: being assigned,
+  // comments on tasks the caller follows (author, assignee or commenter), a blocker closing, and
+  // @mentions; plus how many are unread. The caller's own actions are not in it. rd(tasks).
+  ListMyInbox(request: ListMyInboxRequest): Promise<ListMyInboxResponse>;
+  // ReadMyInbox marks inbox lines read: the listed ones, everything about one task, or all. Only
+  // the caller's own lines change. rd(tasks): it changes nothing but the reader's unread state.
+  ReadMyInbox(request: ReadMyInboxRequest): Promise<ReadMyInboxResponse>;
   // ListTasks lists tasks with optional board/status/assignee filters. Declared
   // last (see route-ordering note above) so GET /task/list is not shadowed by
   // GET /task/{id}.
@@ -22339,6 +22499,17 @@ export interface AdminService {
   // лишь tasks:write значило бы превратить журнал обсуждения в поле формы.
   // Литеральный сегмент comment отводит маршрут от DELETE /api/admin/task/{id}.
   DeleteTaskComment(request: DeleteTaskCommentRequest): Promise<DeleteTaskCommentResponse>;
+  // ListTaskTemplates: all templates, by name.
+  ListTaskTemplates(request: ListTaskTemplatesRequest): Promise<ListTaskTemplatesResponse>;
+  // SaveTaskTemplate: saves the tree under task_id as a template. A name that already exists
+  // (case-insensitively) is replaced: that is how a template is edited.
+  SaveTaskTemplate(request: SaveTaskTemplateRequest): Promise<SaveTaskTemplateResponse>;
+  // DeleteTaskTemplate: deletes a template; tasks made from it stay.
+  DeleteTaskTemplate(request: DeleteTaskTemplateRequest): Promise<DeleteTaskTemplateResponse>;
+  // CreateTaskFromTemplate: copies the template's tree onto a board in one transaction. Every task of
+  // the tree lands in the same column; due and start dates move by whole days so that the template's
+  // day 0 becomes start_day (default: today, UTC). Checklist items start undone.
+  CreateTaskFromTemplate(request: CreateTaskFromTemplateRequest): Promise<CreateTaskFromTemplateResponse>;
   // GetLibraryFile returns one file with its topics and freshly minted urls.
   GetLibraryFile(request: GetLibraryFileRequest): Promise<GetLibraryFileResponse>;
   // GetLibraryFileContent returns the BYTES of a library file, so its card can show
@@ -27267,6 +27438,63 @@ export function createAdminServiceClient(
         method: "ReadMyMentions",
       }) as Promise<ReadMyMentionsResponse>;
     },
+    ListTaskEvents(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.taskId) {
+        throw new Error("missing required field request.task_id");
+      }
+      const path = `api/admin/task/${request.taskId}/events`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListTaskEvents",
+      }) as Promise<ListTaskEventsResponse>;
+    },
+    ListMyInbox(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task/inbox/list`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListMyInbox",
+      }) as Promise<ListMyInboxResponse>;
+    },
+    ReadMyInbox(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task/inbox/read`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ReadMyInbox",
+      }) as Promise<ReadMyInboxResponse>;
+    },
     ListTasks(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/task/list`; // eslint-disable-line quotes
       const body = null;
@@ -27610,6 +27838,80 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "DeleteTaskComment",
       }) as Promise<DeleteTaskCommentResponse>;
+    },
+    ListTaskTemplates(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task-templates`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListTaskTemplates",
+      }) as Promise<ListTaskTemplatesResponse>;
+    },
+    SaveTaskTemplate(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task-templates`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SaveTaskTemplate",
+      }) as Promise<SaveTaskTemplateResponse>;
+    },
+    DeleteTaskTemplate(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/task-templates/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "DELETE",
+        body,
+      }, {
+        service: "AdminService",
+        method: "DeleteTaskTemplate",
+      }) as Promise<DeleteTaskTemplateResponse>;
+    },
+    CreateTaskFromTemplate(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.templateId) {
+        throw new Error("missing required field request.template_id");
+      }
+      const path = `api/admin/task-templates/${request.templateId}/create`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "CreateTaskFromTemplate",
+      }) as Promise<CreateTaskFromTemplateResponse>;
     },
     GetLibraryFile(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.id) {

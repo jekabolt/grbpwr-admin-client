@@ -71,7 +71,7 @@ export function NoteEditor({
   onWrapLinesChange?: (next: boolean) => void;
   /** Header controls before save (the new note's «labels»). */
   extra?: React.ReactNode;
-  /** The leave button's word: «done» on a phone by default, «×» on a new note. */
+  /** The leave button's word on a phone; «done» by default. */
   leaveLabel?: string;
   /** A note that does not exist yet: no «saved» pill until something is typed. */
   fresh?: boolean;
@@ -254,7 +254,7 @@ export function NoteEditor({
 
           {savePill}
           {extra}
-          {/* Заметка: выход — клик мимо и Esc (владелец 17.12), кнопки нет; новая — «×». */}
+          {/* Выход — клик мимо и Esc (владелец 17.12, новая заметка — 18.12), кнопки нет. */}
           {leaveLabel && (
             <Button size='sm' variant='secondary' onClick={onLeaveEdit} aria-label='close'>
               {leaveLabel}
@@ -292,6 +292,18 @@ export function NoteEditor({
           library
           toolbar='always'
           renderFileTile={renderFileTile}
+          // Новая заметка (владелец 18.12): «×» нет, Esc только выводит из поля — страницы
+          // чтения у неё нет, набранное остаётся до save. Здесь, а не на window: раскладка
+          // ProseMirror забирает Esc себе; всплывашки упоминаний и ссылки получают его раньше.
+          onKeyDown={
+            fresh
+              ? (e: KeyboardEvent) => {
+                  if (e.key !== 'Escape') return;
+                  e.preventDefault();
+                  (e.target as HTMLElement | null)?.blur?.();
+                }
+              : undefined
+          }
           className='min-h-[60vh] px-3 py-2.5 text-reading md:text-textBaseSize'
         />
       </div>

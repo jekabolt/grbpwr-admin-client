@@ -33,6 +33,8 @@ import { AvatarStack } from '../components/avatar-stack';
 import { LinkChip } from '../components/link-chip';
 import { TaskChecklist } from '../components/task-checklist';
 import { TaskComments } from '../components/task-comments';
+import { useReadTaskInbox } from '../inbox/inbox-data';
+import { TaskHistory } from './task-history';
 import { orderedMedia } from '../api/tasksService';
 import { useTaskMediaViewer } from '../components/task-media-viewer';
 
@@ -65,6 +67,7 @@ import {
   type SaveState,
 } from './inline-fields';
 import { AssigneesPicker } from '../components/assignees-picker';
+import { SaveTemplateDialog } from '../components/save-template-dialog';
 import { TaskDescriptionView } from '../components/task-description';
 import { DescriptionHistory } from './description-history';
 import { BlockerMark, ParentPicker, TaskRelations } from '../components/task-relations';
@@ -177,6 +180,7 @@ export function TaskDetail() {
 
   const taskQuery = useTask(numId ?? null);
   const { data: task } = taskQuery;
+  useReadTaskInbox(task?.id);
   const isLoading = taskQuery.isLoading || (byTicker.isLoading && numId == null);
   const isError =
     taskQuery.isError || (numId == null && (byTicker.isError || (refId == null && !tickerRef)));
@@ -214,6 +218,7 @@ export function TaskDetail() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [pickingParent, setPickingParent] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const phone = useMediaQuery(PHONE_QUERY);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -706,6 +711,17 @@ export function TaskDetail() {
                   <Button
                     type='button'
                     role='menuitem'
+                    className={MENU_ITEM}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setSavingTemplate(true);
+                    }}
+                  >
+                    save as template…
+                  </Button>
+                  <Button
+                    type='button'
+                    role='menuitem'
                     className={cn(MENU_ITEM, 'border-b-textColor')}
                     loading={archiveBusy}
                     onClick={() => {
@@ -1094,6 +1110,9 @@ export function TaskDetail() {
           onOpenMedia={attachments.openMedia}
           className='min-w-0'
         />
+
+        {/* ── 10. История правок — свой блок под комментариями; пусто — блока нет. */}
+        <TaskHistory taskId={task.id} className='min-w-0' />
       </SectionStack>
 
       {attachments.node}
@@ -1132,6 +1151,13 @@ export function TaskDetail() {
           }}
         />
       )}
+
+      <SaveTemplateDialog
+        open={savingTemplate}
+        onOpenChange={setSavingTemplate}
+        taskId={task.id}
+        defaultName={t.title}
+      />
 
       {/* История статусов — из меню «⋯», модалкой: новые сверху; строка без from — создание. */}
       <ConfirmationModal

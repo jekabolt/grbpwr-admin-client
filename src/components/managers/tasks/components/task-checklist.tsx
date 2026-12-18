@@ -1,6 +1,6 @@
 import { cn } from 'lib/utility';
-import { useRef, useState } from 'react';
-import { Button, Glyph, Input, Section, Text } from 'ui';
+import { useState } from 'react';
+import { AddDoor, Button, Glyph, Input, Section, Text } from 'ui';
 import { TaskChecklistItem } from '../api/types';
 import {
   useAddChecklistItem,
@@ -13,8 +13,10 @@ import {
 // per-item done state survives a content edit.
 //
 // «box» (owner 18.12, mockup UB73ZF7WQzfLBBivei7but): a square with a thin Glyph tick, «1 / 3» in
-// the header and no progress rail; the WHOLE row is the tick target (44px on a phone). The «new
-// item» line is always there: Enter adds and keeps the focus for the next one, no add/cancel.
+// the header and no progress rail; the WHOLE row is the tick target (44px on a phone). Adding is the
+// «slot» of every task page block (owner 18.12, mockup U9ZCgHZ3AiGPWu2Ke4GQK4): no header button, a
+// dashed «+ item» row ends the list and turns into a plain Input in place; Enter adds and keeps it
+// open for the next one, Esc or leaving it empty gives the row back.
 // × shows on hover (always on a touch screen, which has no hover).
 export function TaskChecklist({
   taskId,
@@ -32,7 +34,7 @@ export function TaskChecklist({
   const remove = useDeleteChecklistItem(taskId);
 
   const [draft, setDraft] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false);
 
   const total = items.length;
   const done = items.filter((i) => i.isDone).length;
@@ -47,7 +49,6 @@ export function TaskChecklist({
     try {
       await add.mutateAsync(content);
       setDraft('');
-      inputRef.current?.focus();
     } catch {
       /* snackbar shown by the mutation */
     }
@@ -116,34 +117,42 @@ export function TaskChecklist({
             )}
           </li>
         ))}
-        {canWrite && (
-          <li className='flex items-center gap-2.5'>
-            <span aria-hidden className='flex w-3.5 shrink-0 justify-center text-borderColor'>
-              <Glyph name='plus' className='size-3' />
-            </span>
-            <Input
-              ref={inputRef}
-              name='new-checklist-item'
-              aria-label='new checklist item'
-              placeholder='new item'
-              value={draft}
-              className='min-h-11 min-w-0 flex-1 border-transparent px-0 focus:border-transparent sm:min-h-8'
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDraft(e.target.value)}
-              onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void submit();
-                }
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  setDraft('');
-                  e.currentTarget.blur();
-                }
-              }}
-            />
-          </li>
-        )}
       </ul>
+      {canWrite && !adding && (
+        <AddDoor
+          shape='row'
+          lowercase
+          className={cn('min-h-11 py-0 sm:min-h-8', total > 0 && 'mt-1.5')}
+          onClick={() => setAdding(true)}
+        >
+          item
+        </AddDoor>
+      )}
+      {canWrite && adding && (
+        <Input
+          autoFocus
+          name='new-checklist-item'
+          aria-label='new checklist item'
+          placeholder='new item'
+          value={draft}
+          className={cn('min-h-11 min-w-0 sm:min-h-8', total > 0 && 'mt-1.5')}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDraft(e.target.value)}
+          onBlur={() => {
+            if (!draft.trim()) setAdding(false);
+          }}
+          onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void submit();
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setDraft('');
+              setAdding(false);
+            }
+          }}
+        />
+      )}
     </Section>
   );
 }

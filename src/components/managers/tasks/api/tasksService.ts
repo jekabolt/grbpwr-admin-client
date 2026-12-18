@@ -1,5 +1,6 @@
 import { adminService } from 'api/api';
 import type {
+  TaskTemplate as wire_TaskTemplate,
   common_MediaFull,
   common_Task,
   common_TaskChecklistItem,
@@ -128,6 +129,45 @@ export interface TasksService {
   addChecklistItem(taskId: number, content: string): Promise<{ id: number }>;
   setChecklistItemDone(id: number, isDone: boolean): Promise<void>;
   deleteChecklistItem(id: number): Promise<void>;
+  listTemplates(): Promise<TaskTemplate[]>;
+  /** Saves the task's tree; an existing name (any case) is replaced. */
+  saveTemplate(
+    taskId: number,
+    name: string,
+  ): Promise<{ template: TaskTemplate; replaced: boolean }>;
+  deleteTemplate(id: number): Promise<void>;
+  /** Copies the template's tree onto a board; dates move so the template's day 0 is `startDay`. */
+  createFromTemplate(input: {
+    templateId: number;
+    boardId: number;
+    status: TaskStatus;
+    startDay?: Date;
+    title?: string;
+  }): Promise<{ id: number; taskCount: number }>;
+}
+
+export type TaskTemplate = {
+  id: number;
+  name: string;
+  title: string;
+  taskCount: number;
+  checklistCount: number;
+  assignees: string[];
+  spanDays: number;
+  updatedAt: string;
+};
+
+function mapTemplate(t: wire_TaskTemplate | undefined): TaskTemplate {
+  return {
+    id: t?.id ?? 0,
+    name: t?.name ?? '',
+    title: t?.title ?? '',
+    taskCount: t?.taskCount ?? 0,
+    checklistCount: t?.checklistCount ?? 0,
+    assignees: t?.assignees ?? [],
+    spanDays: t?.spanDays ?? 0,
+    updatedAt: t?.updatedAt ?? '',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -592,4 +632,26 @@ export const tasksService: TasksService = {
 
   deleteRelation: (taskId, otherTaskId, kind) =>
     adminService.DeleteTaskLink({ taskId, otherTaskId, kind }).then(() => undefined),
+
+  listTemplates: () =>
+    adminService.ListTaskTemplates({}).then((r) => (r.templates ?? []).map(mapTemplate)),
+
+  saveTemplate: (taskId, name) =>
+    adminService.SaveTaskTemplate({ taskId, name }).then((r) => ({
+      template: mapTemplate(r.template),
+      replaced: !!r.replaced,
+    })),
+
+  deleteTemplate: (id) => adminService.DeleteTaskTemplate({ id }).then(() => undefined),
+
+  createFromTemplate: ({ templateId, boardId, status, startDay, title }) =>
+    adminService
+      .CreateTaskFromTemplate({
+        templateId,
+        boardId,
+        status,
+        startDay: startDay ? startDay.toISOString() : undefined,
+        title: title ?? '',
+      })
+      .then((r) => ({ id: r.id ?? 0, taskCount: r.taskCount ?? 0 })),
 };

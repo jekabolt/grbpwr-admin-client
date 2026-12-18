@@ -293,6 +293,7 @@ const AcctEvents = lazyRoute(() =>
 const Employees = lazyRoute(() =>
   import('components/managers/employees').then((m) => ({ default: m.Employees })),
 );
+const Inbox = lazyRoute(() => import('components/managers/tasks/inbox/inbox-page'));
 const TaskDetail = lazyRoute(() =>
   import('components/managers/tasks/task-detail/page').then((m) => ({ default: m.TaskDetail })),
 );
@@ -606,6 +607,7 @@ const app = (
                   </Route>
                   <Route path={ROUTES.employees} element={<Employees />} />
                   <Route path={ROUTES.taskDetails} element={<TaskDetail />} />
+                  <Route path={ROUTES.inbox} element={<Inbox />} />
                   <Route
                     path={ROUTES.accounts}
                     element={

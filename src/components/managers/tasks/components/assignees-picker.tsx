@@ -3,7 +3,7 @@ import { usePeopleDirectory } from 'components/people/directory';
 import { PersonAvatar, PersonLabel } from 'components/people/person';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Arrow, Button, Input, Text } from 'ui';
+import { Arrow, Button, Glyph, Input, Text } from 'ui';
 import { AvatarStack } from './avatar-stack';
 
 /**
@@ -163,7 +163,18 @@ export function AssigneesPicker({
   const summary = draft.map((n) => who(n).label).join(', ');
 
   return (
-    <div ref={rootRef} className='relative' data-assignees-picker>
+    <div
+      ref={rootRef}
+      className='relative'
+      data-assignees-picker
+      // Esc закрывает, где бы ни стоял фокус: после щелчка по строке он на кнопке, не в поиске.
+      onKeyDown={(e) => {
+        if (open && e.key === 'Escape' && e.target !== inputRef.current) {
+          e.preventDefault();
+          close();
+        }
+      }}
+    >
       <Button
         type='button'
         variant='default'
@@ -240,43 +251,31 @@ export function AssigneesPicker({
                   aria-selected={on}
                   data-assignee-option={name}
                   onMouseEnter={() => setActive(i)}
-                  onClick={() => toggle(name)}
+                  onClick={() => {
+                    toggle(name);
+                    inputRef.current?.focus();
+                  }}
                   className={cn(
-                    'flex min-h-11 w-full items-center gap-2 px-2.5 py-px text-left leading-tight sm:min-h-6',
+                    'flex min-h-11 w-full items-center gap-2.5 px-2.5 py-1 text-left leading-tight sm:min-h-8',
                     i === active && 'bg-pageBg',
                   )}
                 >
-                  {/* Квадрат-отметка, а не галочка текстом: она обязана занимать место и когда
-                      пуста, иначе строки прыгают при каждом переключении. */}
+                  {/* Тот же квадрат с тонкой ✓, что у чеклиста; место занято и пустым — строки не
+                      прыгают. Выбор пишется при закрытии: клик мимо или Esc, без своей «done»
+                      (владелец 18.12). */}
                   <span
                     aria-hidden
-                    className={cn(
-                      'flex size-3 shrink-0 items-center justify-center border border-borderColor',
-                      on && 'bg-textColor',
-                    )}
-                  />
-                  <PersonAvatar handle={name} size={16} />
+                    className='flex size-3.5 shrink-0 items-center justify-center border border-textColor'
+                  >
+                    {on && <Glyph name='check' className='size-3' />}
+                  </span>
+                  <PersonAvatar handle={name} size={20} />
                   <Text component='span' className='min-w-0 truncate'>
                     <PersonLabel handle={name} />
                   </Text>
                 </Button>
               );
             })}
-          </div>
-          <div className='flex items-center justify-between gap-2 border-t border-borderColor px-2 py-px'>
-            <Text size='nano' variant='label' component='span' className='uppercase tracking-label'>
-              {draft.length ? `${draft.length} selected` : 'nobody selected'}
-            </Text>
-            <Button
-              type='button'
-              variant='underline'
-              size='xs'
-              data-assignees-done
-              onClick={close}
-              className='min-h-11 text-labelColor hover:text-textColor sm:min-h-0'
-            >
-              done
-            </Button>
           </div>
         </div>
       )}
