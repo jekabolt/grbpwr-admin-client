@@ -71,7 +71,7 @@ export function NoteEditor({
   onWrapLinesChange?: (next: boolean) => void;
   /** Header controls before save (the new note's «labels»). */
   extra?: React.ReactNode;
-  /** The leave button's word: «done» on a phone by default, «×» on a new note. */
+  /** The leave button's word on a phone; «done» by default. */
   leaveLabel?: string;
   /** A note that does not exist yet: no «saved» pill until something is typed. */
   fresh?: boolean;
@@ -254,7 +254,7 @@ export function NoteEditor({
 
           {savePill}
           {extra}
-          {/* Заметка: выход — клик мимо и Esc (владелец 17.12), кнопки нет; новая — «×». */}
+          {/* Выход — клик мимо и Esc (владелец 17.12, новая заметка — 18.12), кнопки нет. */}
           {leaveLabel && (
             <Button size='sm' variant='secondary' onClick={onLeaveEdit} aria-label='close'>
               {leaveLabel}

@@ -193,6 +193,13 @@ export function NewNotePage() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (asking !== null || confirmLeave) return;
+      // «×» нет (владелец 18.12): Esc, как и клик мимо, только выводит из поля — страницы
+      // чтения у новой заметки нет, набранное остаётся на месте до save.
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        const at = document.activeElement as HTMLElement | null;
+        if (at?.closest('.ProseMirror')) at.blur();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && (e.code === 'KeyS' || e.key.toLowerCase() === 's')) {
         e.preventDefault();
         save();
@@ -223,7 +230,6 @@ export function NewNotePage() {
           canSave={canSave}
           onSave={save}
           onLeaveEdit={leave}
-          leaveLabel='×'
           wrapLines={wrapLines}
           onWrapLinesChange={setWrapLines}
           sizeHint={tooBig ? 'too big to save' : undefined}
