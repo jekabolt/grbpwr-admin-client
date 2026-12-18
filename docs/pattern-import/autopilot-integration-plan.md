@@ -377,6 +377,27 @@ appeared on M. The draft was neither downloaded through the UI nor applied.
 
 #### Unresolved at integration
 
+Use this [tester walkthrough](autopilot-qa.md) to reproduce the findings.
+The baseline is `d5d427177` on `fix-pattern-pdf-open-lines`. Earlier counts
+in this document describe intermediate runs. The following table records the
+last observed outcomes, not acceptance targets.
+
+| Case | Last observation | What would resolve it |
+| --- | --- | --- |
+| Islamorada, RUF, 3XL–5XL | The inner spiral disappears in all three written cuts. Only 3XL triggers G24. | Verify each inner and outer path against the PDF, including both joins. Check all nine sizes after readback. |
+| Islamorada, RUF, XS and L | G22 reports a 6.8 mm bend up to 0.9 mm off on XS and a 2.3 mm bend up to 0.8 mm off on L. | Establish which stroke the cut follows through each bend and verify the corrected readback. |
+| Islamorada, RUF, XS, S, M and L | Each restored outline gained a layer 4 mark. The automatic grain assumption is vertical with confidence 0.2. | Verify mark locations and counts independently. Confirm grain from source instructions or record it as unresolved. |
+| Islamorada, other pieces | G22 flags BP_L and BLT_5XL. The belt deviation reaches 23.9 mm. | Verify the original stroke and the turn in the written file. Do not waive identity checks. |
+| Marin, back | All 27 size decisions were preserved. Details stopped at `offset-topology`. | Reproduce the offset with the correct allowance and verify the resulting cut and seam. |
+| Penelope, previous replay | G16 and G19 blocked normal release. A local draft covered 17 card sizes. PDF size 32 was outside that test card. | Check internal strokes and page marks against the PDF. Repeat with the requested size range. |
+
+The Islamorada test used a local test card. It reached Check with one
+cutting-list confirmation and no outline prompts. The internal draft contained
+117 closed cuts. Normal release remained blocked. Neither a user download nor
+an application to a live card was verified.
+
+##### Engineering follow-up
+
 - 3XL arrives ready with a shortcut. Complete the missing graded side from
   its own evidence before treating the size as a reference. G24 still blocks it.
 - 4XL and 5XL lack support for other stretches of the fill. The common turn

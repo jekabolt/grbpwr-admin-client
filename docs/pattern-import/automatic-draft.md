@@ -4,6 +4,8 @@ Turn on Autopilot when selecting a PDF. After Pieces finishes, the wizard advanc
 
 The wizard preserves manual decisions. It can reuse a displayed outline, correct a corner, assemble existing strokes, or predict geometry from other sizes. The [integration plan](autopilot-integration-plan.md) explains the order and safeguards.
 
+See the [tester walkthrough](autopilot-qa.md) for the import steps, examples of error messages and a bug report template.
+
 ## Check and export
 
 Check displays the written DXF on one canvas. Sizes of each piece overlap in their written positions. Zoom or select a size to inspect it. Neither mode opens an editor for lines, sizes or notches. Choose the DXF format and RUL base size before writing.
