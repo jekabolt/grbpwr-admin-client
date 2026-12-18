@@ -156,6 +156,7 @@ export function TaskCardBody({
   compact = false,
   framed = true,
   nest,
+  slim,
 }: {
   task: Task;
   dragging?: boolean;
@@ -167,6 +168,11 @@ export function TaskCardBody({
   framed?: boolean;
   /** Board card only: «in <parent>» on a lone subtask, the counter and open list on a parent. */
   nest?: { open: boolean; onToggle: () => void; onOpen: (task: Task) => void };
+  /**
+   * Task page card (owner pick 18.12, mockup DuLMLd8ECn8eY5Shq1Dj3Z «cards»): the same frame and
+   * strip, lighter inside — title with × in its corner, ticker, overdue only, people, status word.
+   */
+  slim?: { onRemove?: () => void; removeLabel?: string; struck?: boolean };
 }) {
   const t = task.task;
   // Решённая карточка не краснеет: done и архив показывают срок нейтральной датой.
@@ -177,30 +183,114 @@ export function TaskCardBody({
   const isArchived = !!task.archivedAt;
   const slowDays = slowDaysInColumn(task);
   // Заархивированный блокер считается ОТКРЫТЫМ, пока не done (довод — в `utils/relations.ts`).
-  const blockers = openBlockers(task.relations);
+  // Тихая карточка в колонке done (владелец 18.12, макет CwfwsBQ98E5B7c8xRUh31T «done» A): серое
+  // название, тикер и люди; без полоски, приоритета, срока, замка. Не зачёркивается — зачёркнуто
+  // только сделанное среди несделанного (строки nest, закрытый блокер, поиск).
+  const quiet = !!nest && task.status === 'TASK_STATUS_DONE';
+  const blockers = quiet ? [] : openBlockers(task.relations);
+
+  const frame = cn(
+    'flex bg-bgColor transition-[border-color,transform] duration-150',
+    compact ? 'min-h-16 flex-row' : 'flex-col',
+    framed && 'border',
+    framed &&
+      (dragging
+        ? 'border-textColor'
+        : 'border-borderColor hover:-translate-y-0.5 hover:border-textColor motion-reduce:hover:translate-y-0'),
+    // Полоска приоритета: левый край рамки толще и окрашен; без приоритета — обычная рамка.
+    framed && !quiet && t.priority !== 'TASK_PRIORITY_UNKNOWN' && 'border-l-4',
+    framed && !quiet && PRIORITY_EDGE[t.priority],
+    isArchived && 'opacity-60',
+  );
+
+  if (slim) {
+    const settled = task.status === 'TASK_STATUS_DONE';
+    return (
+      <div className={cn(frame, 'group h-full')}>
+        <div className='flex flex-1 flex-col justify-between gap-2 p-2.5'>
+          <div className='flex items-start gap-2'>
+            <Text
+              className={cn(
+                'line-clamp-2 min-w-0 flex-1 break-words font-bold leading-snug',
+                settled && 'text-labelColor',
+                slim.struck && 'line-through',
+              )}
+            >
+              {blockers.length > 0 && !settled && (
+                <Glyph
+                  name='lock'
+                  aria-label='blocked'
+                  className='mr-1 inline size-3.5 align-text-bottom'
+                />
+              )}
+              {t.title || 'untitled'}
+            </Text>
+            {slim.onRemove && (
+              <Button
+                type='button'
+                variant='default'
+                aria-label={slim.removeLabel}
+                onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+                onKeyDown={(e: React.KeyboardEvent) => e.stopPropagation()}
+                onClick={(e: React.MouseEvent) => {
+                  e.stopPropagation();
+                  slim.onRemove?.();
+                }}
+                className='-my-3 -mr-3 flex size-11 shrink-0 items-center justify-center text-labelColor hover:text-textColor focus-visible:opacity-100 group-hover:opacity-100 sm:-my-1 sm:-mr-1.5 sm:size-6 [@media(hover:hover)]:opacity-0'
+              >
+                <Glyph name='close' className='size-3' />
+              </Button>
+            )}
+          </div>
+          <div className='flex items-center justify-between gap-2'>
+            <span className='flex min-w-0 items-center gap-1.5'>
+              {task.ticker && (
+                <Text
+                  size='micro'
+                  variant='label'
+                  component='span'
+                  className='shrink-0 uppercase tabular-nums tracking-label'
+                >
+                  {task.ticker}
+                </Text>
+              )}
+              {due.state === 'overdue' && (
+                <Text
+                  size='micro'
+                  component='span'
+                  title={due.date}
+                  className='shrink-0 font-bold uppercase tracking-label text-error'
+                >
+                  {due.label}
+                </Text>
+              )}
+            </span>
+            <span className='flex shrink-0 items-center gap-2'>
+              <AvatarStack names={t.assignees} />
+              <Text
+                size='micro'
+                variant='label'
+                component='span'
+                className='uppercase tracking-label'
+              >
+                {STATUS_LABEL[task.status]}
+              </Text>
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div
-      className={cn(
-        'flex bg-bgColor transition-[border-color,transform] duration-150',
-        compact ? 'min-h-16 flex-row' : 'flex-col',
-        framed && 'border',
-        framed &&
-          (dragging
-            ? 'border-textColor'
-            : 'border-borderColor hover:-translate-y-0.5 hover:border-textColor motion-reduce:hover:translate-y-0'),
-        // Полоска приоритета: левый край рамки толще и окрашен; без приоритета — обычная рамка.
-        framed && t.priority !== 'TASK_PRIORITY_UNKNOWN' && 'border-l-4',
-        framed && PRIORITY_EDGE[t.priority],
-        isArchived && 'opacity-60',
-      )}
-    >
+    <div className={frame}>
       {coverUrl && (
         <div
           className={cn(
             compact
               ? 'm-2.5 mr-0 size-11 shrink-0 self-center overflow-hidden border border-borderColor'
               : 'border-b border-borderColor',
+            quiet && 'opacity-50',
           )}
         >
           <Media
@@ -218,12 +308,17 @@ export function TaskCardBody({
         {nest && task.parentTaskId > 0 && <ParentLine parentId={task.parentTaskId} />}
         <Text
           className={cn(
-            'break-words font-bold leading-snug',
+            'break-words leading-snug',
+            quiet ? 'text-labelColor' : 'font-bold',
             compact ? 'truncate' : 'line-clamp-2',
           )}
         >
           {blockers.length > 0 && (
-            <Glyph name='lock' aria-label='blocked' className='mr-1 inline size-3.5 align-text-bottom' />
+            <Glyph
+              name='lock'
+              aria-label='blocked'
+              className='mr-1 inline size-3.5 align-text-bottom'
+            />
           )}
           {t.title}
         </Text>
@@ -245,8 +340,8 @@ export function TaskCardBody({
                 {task.ticker}
               </Text>
             )}
-            <PriorityTag priority={t.priority} />
-            {due.state !== 'none' && (
+            {!quiet && <PriorityTag priority={t.priority} />}
+            {!quiet && due.state !== 'none' && (
               <Text
                 size='micro'
                 component='span'

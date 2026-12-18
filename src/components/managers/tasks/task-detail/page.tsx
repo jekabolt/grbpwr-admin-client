@@ -9,7 +9,7 @@ import {
 } from 'components/managers/library/upload/folder-upload';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { cn } from 'lib/utility';
 import {
   BackLink,
@@ -21,7 +21,6 @@ import {
   Arrow,
   GenericPopover,
   Pill,
-  Progress,
   Section,
   SectionStack,
   Select,
@@ -68,8 +67,7 @@ import {
 import { AssigneesPicker } from '../components/assignees-picker';
 import { TaskDescriptionView } from '../components/task-description';
 import { DescriptionHistory } from './description-history';
-import { ParentPicker, TaskRelations } from '../components/task-relations';
-import { openBlockers } from '../utils/relations';
+import { BlockerMark, ParentPicker, TaskRelations } from '../components/task-relations';
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { taskLinks } from '../utils/links';
 import { isTaskTicker, taskPath, taskRefId } from '../utils/task-path';
@@ -405,7 +403,9 @@ export function TaskDetail() {
       if (!(await attachFileRef.current(id))) throw new Error('not attached');
     },
     onFolders: uploadFolders,
+    keepFailed: true,
   });
+  const uploadsLive = attachmentIntake.items.filter((item) => !item.failed).length;
 
   /**
    * ИНЛАЙН-ЗАПИСЬ С ЭТОЙ СТРАНИЦЫ РАЗРЕШЕНА РОВНО ЧЕРЕЗ `useInlineTaskPatch` — И БОЛЬШЕ НИКАК.
@@ -486,9 +486,6 @@ export function TaskDetail() {
   const isMine = !!account?.username && t.assignees.includes(account.username);
   const isArchived = !!task.archivedAt;
   const hasHistory = task.statusHistory.length > 0;
-  // Заархивированный блокер считается ОТКРЫТЫМ, пока не done: архив прячет карточку с доски, но
-  // не отменяет «сначала то, потом это» (довод — в `utils/relations.ts`).
-  const blockers = openBlockers(task.relations);
   const archiveBusy = archiveTask.isPending || unarchiveTask.isPending;
   const attachmentCount = media.length + task.files.length + task.folders.length;
 
@@ -861,30 +858,9 @@ export function TaskDetail() {
           <ParentPicker task={task} onDone={() => setPickingParent(false)} />
         )}
 
-        {/* ОДНА СТРОКА «blocked» — на что карточка ждёт, а не только сколько. Тон и форма — из
-            утверждённого макета; слово `blocked` несёт состояние и без цвета. */}
-        {blockers.length > 0 && (
-          <CalloutBox
-            tone='warning'
-            className='flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 sm:min-h-0'
-          >
-            <Text size='micro' component='span' className='uppercase tracking-label'>
-              blocked
-            </Text>
-            <Link
-              to={`/tasks/${blockers[0].taskId}`}
-              title={blockers.map((b) => b.title || 'untitled').join(', ')}
-              className='min-w-0 truncate text-micro underline decoration-transparent underline-offset-2 hover:decoration-current'
-            >
-              {blockers[0].title || 'untitled'}
-            </Link>
-            {blockers.length > 1 && (
-              <Text size='micro' component='span' className='tabular-nums'>
-                +{blockers.length - 1}
-              </Text>
-            )}
-          </CalloutBox>
-        )}
+        {/* Блокер — меткой под полями: замок, «blocked by» и карточка; на блокере — «blocks»
+            (макет DuLMLd8ECn8eY5Shq1Dj3Z). */}
+        <BlockerMark task={task} canWrite={canWrite} />
 
         {isArchived && (
           <CalloutBox tone='note' className='flex flex-wrap items-center justify-between gap-2'>
@@ -1051,21 +1027,19 @@ export function TaskDetail() {
 
                 Пусто — секция всё равно стоит (с правом записи): одна дверь «+ add file»,
                 чтобы было видно, что к задаче можно добавить вложение. */
-          <Section title={`attachments · ${attachmentCount}`} className='min-w-0'>
-            {attachmentIntake.busy && (
-              <div className='flex flex-col gap-1.5'>
-                <Text size='micro' variant='label' component='span' className='uppercase'>
-                  adding files
-                </Text>
-                <Progress value={attachmentIntake.progress} />
-              </div>
-            )}
+          <Section
+            title={`attachments · ${attachmentCount}${uploadsLive ? ` +${uploadsLive}` : ''}`}
+            className='min-w-0'
+          >
             <AttachmentTiles
               taskId={task.id}
               media={media}
               files={task.files}
               folders={task.folders}
               uploadingFolders={folderUploads}
+              uploads={attachmentIntake.items}
+              onCancelUpload={attachmentIntake.cancel}
+              onRetryUpload={attachmentIntake.retry}
               annotations={annotations}
               onOpenMedia={attachments.openIndex}
               onOpenViewerFile={attachments.openFile}

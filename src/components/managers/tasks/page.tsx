@@ -58,6 +58,7 @@ import {
   useTaskSearch,
   useTasks,
 } from './hooks/useTasks';
+import { useLiveBoard } from './hooks/useLiveBoard';
 import { BoardTasksContext, nestedIds } from './components/subtask-nest';
 import { searchTasks } from './utils/search';
 import { taskPath } from './utils/task-path';
@@ -185,6 +186,8 @@ export function Tasks() {
   const phoneScreen = useMediaQuery(PHONE_SCREEN_QUERY);
   const [addingBoard, setAddingBoard] = useState(false);
   const [renamingBoard, setRenamingBoard] = useState(false);
+  // Rename opened from the header name edits in the header, not in the rail.
+  const [renameInHead, setRenameInHead] = useState(false);
   const [deletingBoard, setDeletingBoard] = useState<TaskBoardEntry | null>(null);
   const addBoard = useAddTaskBoard();
   const renameBoard = useRenameTaskBoard();
@@ -243,10 +246,31 @@ export function Tasks() {
     setRenamingBoard(false);
     setAddingBoard(true);
   };
-  const startRenaming = () => {
+  const startRenaming = (inHead = false) => {
     setAddingBoard(false);
+    setRenameInHead(inHead);
     setRenamingBoard(true);
   };
+
+  // Delete shows only while the name is open for editing (owner 18.12): red, outside the field's
+  // frame, so it does not read as the field's own cancel ×.
+  const deleteBoardButton = (phone: boolean) =>
+    writable &&
+    canDeleteBoard &&
+    activeEntry && (
+      <Button
+        type='button'
+        variant='default'
+        aria-label='delete board'
+        onClick={() => setDeletingBoard(activeEntry)}
+        className={cn(
+          'flex shrink-0 items-center justify-center text-error',
+          phone ? 'min-h-11 w-11' : 'size-7',
+        )}
+      >
+        <Glyph name='close' className='size-4' />
+      </Button>
+    );
 
   // tskArchive v3 — archived is a filter, not a mode. On = include_archived so the
   // board shows active + archived (the cards dim themselves); off = active only.
@@ -261,6 +285,7 @@ export function Tasks() {
   );
   // No board id yet = the board list is still loading; a read without it would span every board.
   const tasksQuery = useTasks(filter, activeBoard > 0);
+  useLiveBoard(activeBoard > 0);
   const { data } = tasksQuery;
   const isError = tasksQuery.isError || boardsQuery.isError;
   const error = tasksQuery.error ?? boardsQuery.error;
@@ -458,12 +483,16 @@ export function Tasks() {
       <SideRailLayout
         rail={
           <SideRail className='hidden border-0 px-0 py-2 lg:block' width={170}>
-            <Text variant='label' component='span' className='block px-2 pb-1.5'>
+            <Text
+              variant='label'
+              component='span'
+              className={cn(RAIL_ROW, 'mb-stack flex items-center')}
+            >
               boards
             </Text>
             <SortableBoards ids={boardIds} onReorder={reorderBoards.mutate}>
               {boards.map((board) =>
-                renamingBoard && railShown && board.id === activeBoard ? (
+                renamingBoard && railShown && !renameInHead && board.id === activeBoard ? (
                   <BoardNameField
                     key={board.id}
                     name='task-board-rename'
@@ -473,7 +502,8 @@ export function Tasks() {
                     busy={renameBoard.isPending}
                     onSubmit={submitRename}
                     onCancel={stopEditingBoard}
-                    className='my-0.5'
+                    row
+                    className='min-h-7'
                   />
                 ) : (
                   <SortableBoardRow
@@ -486,7 +516,7 @@ export function Tasks() {
                         ? () => {
                             setClosedView(false);
                             setActiveBoard(board.id);
-                            startRenaming();
+                            startRenaming(false);
                           }
                         : undefined
                     }
@@ -513,7 +543,8 @@ export function Tasks() {
                   busy={addBoard.isPending}
                   onSubmit={submitNewBoard}
                   onCancel={stopEditingBoard}
-                  className='mt-1.5'
+                  row
+                  className='min-h-7'
                 />
               ) : (
                 <Button
@@ -533,7 +564,7 @@ export function Tasks() {
               label={CLOSED_VIEW}
               selected={closedView}
               onClick={() => setClosedView(true)}
-              className={cn(RAIL_ROW, 'mt-2.5', closedView && RAIL_ROW_ON)}
+              className={cn(RAIL_ROW, 'mt-stack', closedView && RAIL_ROW_ON)}
             />
           </SideRail>
         }
@@ -583,8 +614,10 @@ export function Tasks() {
                   busy={addBoard.isPending || renameBoard.isPending}
                   onSubmit={addingBoard ? submitNewBoard : submitRename}
                   onCancel={stopEditingBoard}
+                  row
                   className='min-h-11'
                   inputClassName='uppercase tracking-label'
+                  aside={renamingBoard && deleteBoardButton(true)}
                 />
               </div>
             ) : (
@@ -637,13 +670,6 @@ export function Tasks() {
                       </SortableBoardRow>
                     ))}
                   </SortableBoards>
-                  <OptionRow
-                    selected={closedView}
-                    onClick={() => pickPhoneBoard(CLOSED_VIEW)}
-                    className={cn('mt-2.5 border-b-0', closedView && SHEET_ROW_ON)}
-                  >
-                    {CLOSED_VIEW}
-                  </OptionRow>
                   {writable && (
                     <OptionRow
                       onClick={() => pickPhoneBoard(ADD_BOARD)}
@@ -653,27 +679,23 @@ export function Tasks() {
                       board
                     </OptionRow>
                   )}
+                  <OptionRow
+                    selected={closedView}
+                    onClick={() => pickPhoneBoard(CLOSED_VIEW)}
+                    className={cn('mt-stack border-b-0', closedView && SHEET_ROW_ON)}
+                  >
+                    {CLOSED_VIEW}
+                  </OptionRow>
                 </PickerSheet>
                 {writable && !closedView && (
                   <Button
                     type='button'
                     variant='default'
                     aria-label='rename board'
-                    onClick={startRenaming}
+                    onClick={() => startRenaming(true)}
                     className='flex min-h-11 w-11 shrink-0 items-center justify-center text-labelColor'
                   >
                     <Glyph name='pen' className='size-4' />
-                  </Button>
-                )}
-                {writable && !closedView && canDeleteBoard && activeEntry && (
-                  <Button
-                    type='button'
-                    variant='default'
-                    aria-label='delete board'
-                    onClick={() => setDeletingBoard(activeEntry)}
-                    className='flex min-h-11 w-11 shrink-0 items-center justify-center text-labelColor hover:text-error'
-                  >
-                    <Glyph name='close' className='size-4' />
                   </Button>
                 )}
               </div>
@@ -728,7 +750,8 @@ export function Tasks() {
           </div>
           {!!activeEntry && !closedView && (
             <div className='group hidden items-center gap-3.5 sm:flex'>
-              {(renamingBoard || addingBoard) && !railShown && !phoneScreen ? (
+              {((renamingBoard && (renameInHead || !railShown)) || (addingBoard && !railShown)) &&
+              !phoneScreen ? (
                 <BoardNameField
                   key={addingBoard ? 'new' : `rename-${activeBoard}`}
                   name='task-board-name-header'
@@ -738,7 +761,18 @@ export function Tasks() {
                   busy={addBoard.isPending || renameBoard.isPending}
                   onSubmit={addingBoard ? submitNewBoard : submitRename}
                   onCancel={stopEditingBoard}
-                  className='w-60'
+                  withKey={addingBoard}
+                  aside={
+                    renamingBoard && (
+                      <>
+                        <Text size='micro' variant='label' component='span'>
+                          {counts.get(activeBoard) ?? 0} tasks
+                        </Text>
+                        {deleteBoardButton(false)}
+                      </>
+                    )
+                  }
+                  className='w-96'
                 />
               ) : (
                 <Text component='h2' className='font-bold'>
@@ -747,7 +781,7 @@ export function Tasks() {
                       type='button'
                       variant='default'
                       aria-label='rename board'
-                      onClick={startRenaming}
+                      onClick={() => startRenaming(true)}
                       className='cursor-text border-b border-dashed border-transparent font-bold hover:border-labelColor'
                     >
                       {activeName}
@@ -757,19 +791,10 @@ export function Tasks() {
                   )}
                 </Text>
               )}
-              <Text size='micro' variant='label' component='span'>
-                {counts.get(activeBoard) ?? 0} tasks
-              </Text>
-              {writable && canDeleteBoard && !renamingBoard && (
-                <Button
-                  type='button'
-                  variant='default'
-                  aria-label='delete board'
-                  onClick={() => setDeletingBoard(activeEntry)}
-                  className='-ml-1.5 flex size-7 items-center justify-center text-labelColor hover:text-error'
-                >
-                  <Glyph name='close' className='size-4' />
-                </Button>
+              {!(renamingBoard && renameInHead) && (
+                <Text size='micro' variant='label' component='span'>
+                  {counts.get(activeBoard) ?? 0} tasks
+                </Text>
               )}
             </div>
           )}

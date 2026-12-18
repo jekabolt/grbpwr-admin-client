@@ -114,6 +114,12 @@ async function previewFromPdf(file: File): Promise<Blob | null> {
 export async function buildPreview(file: File): Promise<Blob | null> {
   try {
     const type = file.type.toLowerCase();
+    // Before `image/*`: browsers and the server type a .dxf as `image/vnd.dxf`.
+    if (file.name.toLowerCase().endsWith('.dxf')) {
+      const { previewFromDxf } = await import('./dxf-preview');
+      const canvas = await previewFromDxf(file);
+      return canvas ? await canvasToWebp(canvas) : null;
+    }
     if (type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
       return await previewFromPdf(file);
     }

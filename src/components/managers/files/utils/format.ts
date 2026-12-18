@@ -116,6 +116,8 @@ export function kindWord(contentType?: string, fileName?: string): string {
     return i >= 0 ? name.slice(i + 1).toLowerCase() : '';
   })();
 
+  // `image/vnd.dxf` is how a .dxf arrives: a drawing, not a picture.
+  if (ext === 'dxf' || ext === 'dwg') return 'drawing';
   if (ext === 'svg' || ct === 'image/svg+xml') return 'vector';
   if (ct.startsWith('image/')) return 'picture';
   if (ct.startsWith('video/')) return 'video';
@@ -168,7 +170,7 @@ export function kindWord(contentType?: string, fileName?: string): string {
  *
  * Различение «превью не бывает» и «превью не вышло» держится на одном этом правиле, и
  * другого у клиента нет: строит превью браузер, а браузер умеет ровно две вещи —
- * растровую картинку и первую страницу pdf. У .zip первой страницы не существует, и
+ * растровую картинку, первую страницу pdf и детали dxf. У .zip первой страницы не существует, и
  * кнопка «построить заново» на нём была бы вечным обещанием.
  */
 export function previewExpected(contentType?: string, fileName?: string): boolean {
@@ -178,9 +180,11 @@ export function previewExpected(contentType?: string, fileName?: string): boolea
     const i = name.lastIndexOf('.');
     return i >= 0 ? name.slice(i + 1).toLowerCase() : '';
   })();
+  // `image/vnd.dwg` is a binary drawing the browser cannot read.
+  if (ext === 'dwg') return false;
   if (ct.startsWith('image/')) return true;
   if (ct === 'application/pdf') return true;
-  return ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'avif'].includes(ext);
+  return ['pdf', 'dxf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'avif'].includes(ext);
 }
 
 /*

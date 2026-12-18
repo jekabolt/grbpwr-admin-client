@@ -1,4 +1,9 @@
 import { matchesSlotRatio } from 'components/managers/media/utils/calculate-aspect';
+import {
+  NoteSnapshotView,
+  noteSnapshotOf,
+} from 'components/managers/files/components/note-snapshot-view';
+import { FileName } from 'components/managers/files/components/file-name';
 import { extensionOf, formatBytes } from 'components/managers/files/utils/format';
 import { isVideo } from 'lib/features/filterContentType';
 import type { ReactNode } from 'react';
@@ -70,6 +75,10 @@ export function ItemPicture({
       />
     );
   }
+  const note = noteSnapshotOf(item.file, item.name ?? '');
+  if (note) {
+    return <NoteSnapshotView note={note} style={{ aspectRatio: FRAME_RATIO }} />;
+  }
   return (
     <Placeholder
       label={extensionOf(item.name ?? '')}
@@ -119,13 +128,14 @@ export function ItemThumb({
   // nameless old media row is named by its kind (ids are never shown).
   const name = item.name || KIND_WORD[kind];
   const color = itemColor(item);
+  const shownName = item.file ? <FileName name={name} /> : name;
   const markedName = color ? (
     <>
       <FolderDot color={color} />
       {name}
     </>
   ) : (
-    name
+    shownName
   );
   const size = Number(item.sizeBytes ?? 0);
   // Two caption lines on every tile: without a size the second line is the extension.

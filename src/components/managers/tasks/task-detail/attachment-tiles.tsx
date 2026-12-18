@@ -12,7 +12,9 @@ import { AddDoor, Button, Close, Media, Progress, Text, Tile, Tiles } from 'ui';
 import type { TaskMedia, TaskMediaAnnotations } from '../api/types';
 import { annotationsOf, NotesMark } from '../components/task-media-viewer';
 import { tasksKeys } from '../hooks/useTasks';
+import type { IntakeItem } from '../hooks/useTaskAttachmentIntake';
 import { taskFileViewOf } from './file-view/file-view';
+import { UploadTile } from './upload-tile';
 import { TaskFileViewer } from './file-view/task-file-viewer';
 
 /**
@@ -52,6 +54,9 @@ export function AttachmentTiles({
   files,
   folders = [],
   uploadingFolders = [],
+  uploads = [],
+  onCancelUpload,
+  onRetryUpload,
   annotations,
   onOpenMedia,
   onOpenViewerFile,
@@ -67,6 +72,10 @@ export function AttachmentTiles({
   /** Library folders attached as live links: the tile opens the folder in the library. */
   folders?: LibraryFolder[];
   uploadingFolders?: FolderUpload[];
+  /** Files from the computer on their way: squares until they land. */
+  uploads?: IntakeItem[];
+  onCancelUpload?: (key: string) => void;
+  onRetryUpload?: (key: string) => void;
   /**
    * Указания на снимках. Плитка их только СЧИТАЕТ — рисуют в модалке правки, где есть явная
    * кнопка сохранения.
@@ -337,12 +346,27 @@ export function AttachmentTiles({
           />
         ))}
 
+        {uploads.map((u) => (
+          <UploadTile
+            key={u.key}
+            item={u}
+            onCancel={() => onCancelUpload?.(u.key)}
+            onRetry={() => onRetryUpload?.(u.key)}
+            closeClassName={REMOVE}
+          />
+        ))}
+
         {onAddMedia && (
           <AddDoor
             shape='tile'
             // Beside cards the door takes their full height; alone, a square.
             className={
-              media.length + files.length + folders.length + uploadingFolders.length > 0
+              media.length +
+                files.length +
+                folders.length +
+                uploadingFolders.length +
+                uploads.length >
+              0
                 ? 'h-full min-h-32 w-full'
                 : 'aspect-square w-full'
             }

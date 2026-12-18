@@ -40,7 +40,8 @@ import {
 } from '../hooks/useFiles';
 import { MarkdownView } from '../note/markdown-view';
 import { LIVE_TARGET, textOffsetAt } from '../note/text-offset';
-import { extensionOf, formatBytes } from '../utils/format';
+import { extensionOf, formatBytes, previewExpected } from '../utils/format';
+import { RebuildPreview } from './gallery-states';
 import { isMarkdownNote, isReadablePdf } from '../utils/reader-find';
 import { FailureText } from './failure-text';
 import { FileAccessSection } from './file-access-section';
@@ -187,7 +188,9 @@ export function FileCardModal({
       ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg'].includes(fileExtension));
   const viewerItems = useMemo(() => {
     if (!file || !imagePreview || !file.previewUrl) return [];
-    const original = !!file.url && !!file.contentType?.startsWith('image/');
+    // A .dxf comes typed `image/vnd.dxf`: its picture is the drawn preview, never the file.
+    const original =
+      !!file.url && !!file.contentType?.startsWith('image/') && fileExtension !== 'dxf';
     return [
       {
         src: original ? file.url! : file.previewUrl,
@@ -451,6 +454,11 @@ export function FileCardModal({
       <Text size='micro' variant='label' component='span'>
         {formatBytes(Number(file.sizeBytes ?? 0))}
       </Text>
+      {/* Превью у такого типа бывает, но его нет: старый .dxf, залитый до отрисовки деталей,
+          или сбой отрисовки. Перестройка тем же кодом, что при загрузке. */}
+      {!file.previewUrl && previewExpected(file.contentType ?? undefined, file.fileName ?? '') && (
+        <RebuildPreview file={file} writable={writable} />
+      )}
     </div>
   ) : null;
 
