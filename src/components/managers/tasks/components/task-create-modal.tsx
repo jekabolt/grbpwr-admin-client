@@ -5,9 +5,12 @@ import { Button, ConfirmationModal, Input } from 'ui';
 import { TaskFormValues } from '../api/types';
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { useCreateTask } from '../hooks/useTasks';
+import { useCreateFromTemplate } from '../hooks/useTaskTemplates';
+import type { TaskTemplate } from '../api/tasksService';
 import { taskLinks } from '../utils/links';
 import { LinkChip } from './link-chip';
-import { BoardPick } from './task-form-fields';
+import { BoardPick, DatePick } from './task-form-fields';
+import { TemplatePick } from './task-template-pick';
 
 /**
  * tskCreate v1 — заведение задачи: заголовок + доска, Enter → задача создана и открыта её
@@ -19,6 +22,10 @@ import { BoardPick } from './task-form-fields';
  * где правится любая задача; второй формы для тех же полей у заведения больше нет. Засев точки
  * входа (колонка доски, ссылка на техкарту / проект, «я» на главной) едет в `initial` молча, а
  * ссылки видны чипами — человек видит, к чему привязывает задачу.
+ *
+ * Шаблон (вариант A, https://claude.ai/artifact/LuRCexYpaoahaXbYYxwatu) — серое слово рядом с
+ * доской: с ним create копирует всё дерево шаблона, сроки — от дня «start» (по умолчанию сегодня),
+ * пустое название берётся из шаблона.
  */
 interface Props {
   open: boolean;
@@ -32,6 +39,9 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
   const createTask = useCreateTask({ awaitRefresh: false });
   const [title, setTitle] = useState('');
   const [boardId, setBoardId] = useState(initial.boardId);
+  const [template, setTemplate] = useState<TaskTemplate | undefined>(undefined);
+  const [startDay, setStartDay] = useState<string | undefined>(undefined);
+  const fromTemplate = useCreateFromTemplate();
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Каждое открытие — с чистого листа и с доской точки входа.
@@ -39,6 +49,8 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
     if (!open) return;
     setTitle('');
     setBoardId(initial.boardId);
+    setTemplate(undefined);
+    setStartDay(undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -47,10 +59,27 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
     if (!boardId && initial.boardId) setBoardId(initial.boardId);
   }, [boardId, initial.boardId]);
 
-  const canSubmit = !createTask.isPending && !!title.trim() && !!boardId;
+  const busy = createTask.isPending || fromTemplate.isPending;
+  const canSubmit = !busy && (!!title.trim() || !!template) && !!boardId;
 
   const submit = async () => {
     if (!canSubmit) return;
+    if (template) {
+      try {
+        const { id } = await fromTemplate.mutateAsync({
+          templateId: template.id,
+          boardId,
+          status: initial.status,
+          startDay: startDay ? new Date(startDay) : undefined,
+          title: title.trim() || undefined,
+        });
+        onOpenChange(false);
+        navigate(`${ROUTES.tasks}/${id}`);
+      } catch {
+        /* тост показывает мутация; окно остаётся открытым */
+      }
+      return;
+    }
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- доска берётся из пикера
     const { boardId: _seedBoard, status, ...content } = initial;
     try {
@@ -88,11 +117,18 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
           <div className='flex shrink-0 items-center border-hairline px-3 max-lg:border-b lg:border-r'>
             <BoardPick phone={phone} value={boardId} onChange={setBoardId} quiet />
           </div>
+          <TemplateCell
+            phone={phone}
+            template={template}
+            onTemplate={setTemplate}
+            startDay={startDay}
+            onStartDay={setStartDay}
+          />
           <div className='flex min-w-0 flex-1 items-stretch max-lg:min-h-15'>
             <Input
               ref={inputRef}
               name='task-title'
-              placeholder='what needs doing'
+              placeholder={template ? template.title || template.name : 'what needs doing'}
               aria-label='task title'
               autoComplete='off'
               className='min-h-11 flex-1 border-0 px-3 text-lg'
@@ -124,5 +160,39 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
         )}
       </div>
     </ConfirmationModal>
+  );
+}
+
+/** Ячейка «template ▾ [start ▾]» строки новой задачи; без шаблонов в команде её нет. */
+function TemplateCell({
+  phone,
+  template,
+  onTemplate,
+  startDay,
+  onStartDay,
+}: {
+  phone: boolean;
+  template: TaskTemplate | undefined;
+  onTemplate: (t: TaskTemplate | undefined) => void;
+  startDay: string | undefined;
+  onStartDay: (d: string | undefined) => void;
+}) {
+  const pick = <TemplatePick phone={phone} value={template} onChange={onTemplate} />;
+  return (
+    <div className='flex shrink-0 items-center gap-3 border-hairline px-3 empty:hidden max-lg:border-b lg:border-r'>
+      {pick}
+      {template && (
+        <DatePick
+          phone={phone}
+          value={startDay ?? new Date().toISOString()}
+          onChange={onStartDay}
+          name='start'
+          emptyLabel='today'
+          title='start'
+          showName
+          quiet
+        />
+      )}
+    </div>
   );
 }

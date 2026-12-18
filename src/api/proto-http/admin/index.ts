@@ -7362,6 +7362,56 @@ export type DeleteTaskCommentRequest = {
 export type DeleteTaskCommentResponse = {
 };
 
+export type TaskTemplate = {
+  id: number | undefined;
+  name: string | undefined;
+  title: string | undefined;
+  taskCount: number | undefined;
+  checklistCount: number | undefined;
+  assignees: string[] | undefined;
+  createdBy: string | undefined;
+  createdAt: wellKnownTimestamp | undefined;
+  updatedAt: wellKnownTimestamp | undefined;
+  spanDays: number | undefined;
+};
+
+export type ListTaskTemplatesRequest = {
+};
+
+export type ListTaskTemplatesResponse = {
+  templates: TaskTemplate[] | undefined;
+};
+
+export type SaveTaskTemplateRequest = {
+  taskId: number | undefined;
+  name: string | undefined;
+};
+
+export type SaveTaskTemplateResponse = {
+  template: TaskTemplate | undefined;
+  replaced: boolean | undefined;
+};
+
+export type DeleteTaskTemplateRequest = {
+  id: number | undefined;
+};
+
+export type DeleteTaskTemplateResponse = {
+};
+
+export type CreateTaskFromTemplateRequest = {
+  templateId: number | undefined;
+  boardId: number | undefined;
+  status: common_TaskStatus | undefined;
+  startDay: wellKnownTimestamp | undefined;
+  title: string | undefined;
+};
+
+export type CreateTaskFromTemplateResponse = {
+  id: number | undefined;
+  taskCount: number | undefined;
+};
+
 export type GetFulfillmentBoardRequest = {
   deliveredLimit: number | undefined;
 };
@@ -22339,6 +22389,17 @@ export interface AdminService {
   // лишь tasks:write значило бы превратить журнал обсуждения в поле формы.
   // Литеральный сегмент comment отводит маршрут от DELETE /api/admin/task/{id}.
   DeleteTaskComment(request: DeleteTaskCommentRequest): Promise<DeleteTaskCommentResponse>;
+  // ListTaskTemplates: all templates, by name.
+  ListTaskTemplates(request: ListTaskTemplatesRequest): Promise<ListTaskTemplatesResponse>;
+  // SaveTaskTemplate: saves the tree under task_id as a template. A name that already exists
+  // (case-insensitively) is replaced: that is how a template is edited.
+  SaveTaskTemplate(request: SaveTaskTemplateRequest): Promise<SaveTaskTemplateResponse>;
+  // DeleteTaskTemplate: deletes a template; tasks made from it stay.
+  DeleteTaskTemplate(request: DeleteTaskTemplateRequest): Promise<DeleteTaskTemplateResponse>;
+  // CreateTaskFromTemplate: copies the template's tree onto a board in one transaction. Every task of
+  // the tree lands in the same column; due and start dates move by whole days so that the template's
+  // day 0 becomes start_day (default: today, UTC). Checklist items start undone.
+  CreateTaskFromTemplate(request: CreateTaskFromTemplateRequest): Promise<CreateTaskFromTemplateResponse>;
   // GetLibraryFile returns one file with its topics and freshly minted urls.
   GetLibraryFile(request: GetLibraryFileRequest): Promise<GetLibraryFileResponse>;
   // GetLibraryFileContent returns the BYTES of a library file, so its card can show
@@ -27610,6 +27671,80 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "DeleteTaskComment",
       }) as Promise<DeleteTaskCommentResponse>;
+    },
+    ListTaskTemplates(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task-templates`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListTaskTemplates",
+      }) as Promise<ListTaskTemplatesResponse>;
+    },
+    SaveTaskTemplate(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/task-templates`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SaveTaskTemplate",
+      }) as Promise<SaveTaskTemplateResponse>;
+    },
+    DeleteTaskTemplate(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.id) {
+        throw new Error("missing required field request.id");
+      }
+      const path = `api/admin/task-templates/${request.id}`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "DELETE",
+        body,
+      }, {
+        service: "AdminService",
+        method: "DeleteTaskTemplate",
+      }) as Promise<DeleteTaskTemplateResponse>;
+    },
+    CreateTaskFromTemplate(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.templateId) {
+        throw new Error("missing required field request.template_id");
+      }
+      const path = `api/admin/task-templates/${request.templateId}/create`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "CreateTaskFromTemplate",
+      }) as Promise<CreateTaskFromTemplateResponse>;
     },
     GetLibraryFile(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.id) {
