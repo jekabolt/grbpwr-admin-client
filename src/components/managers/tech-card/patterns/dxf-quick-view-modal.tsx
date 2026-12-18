@@ -139,6 +139,7 @@ export function DxfQuickViewModal({
   title,
   sizeBytes,
   fileName,
+  onDetails,
   onClose,
 }: {
   url: string | null; // null = closed
@@ -146,6 +147,8 @@ export function DxfQuickViewModal({
   sizeBytes?: number;
   /** The download's name; without it, the last segment of the url. */
   fileName?: string;
+  /** The library opens a .dxf here from its tile: «details» leads on to the file's card. */
+  onDetails?: () => void;
   onClose: () => void;
 }) {
   const phone = useMediaQuery(PHONE_QUERY);
@@ -181,6 +184,11 @@ export function DxfQuickViewModal({
           >
             download the file
           </Button>
+          {onDetails && (
+            <Button type='button' variant='secondary' size='xs' onClick={onDetails}>
+              details
+            </Button>
+          )}
         </div>
         <DxfCanvas url={url} className={phone ? 'h-[calc(100dvh-8rem)]' : 'h-[75vh]'} />
       </div>

@@ -561,10 +561,11 @@ export function LibraryBrowser({
   const replacePicture = useReplacePicture();
   // A .dxf opens in the drawing viewer: in the picker in place of the grid (like a note), on the
   // page over it — the tile's click still leads to its card.
-  const [dxfOpen, setDxfOpen] = useState<LibraryFile | null>(null);
+  const [dxfOpen, setDxfOpen] = useState<LibraryItem | null>(null);
+  const dxfFile = dxfOpen?.file;
   const preview = (item: LibraryItem) => {
     if (item.file && fileOpenKind(item.file) === 'dxf') {
-      if (page) setDxfOpen(item.file);
+      if (page) setDxfOpen(item);
       else openRead(item.file);
       return;
     }
@@ -1199,7 +1200,8 @@ export function LibraryBrowser({
       return;
     }
     selectOrOpen(key, () => {
-      if (onOpen) onOpen(item);
+      if (item.file && fileOpenKind(item.file) === 'dxf') preview(item);
+      else if (onOpen) onOpen(item);
       else toggle(item);
     });
   };
@@ -1827,7 +1829,13 @@ export function LibraryBrowser({
           itemFilter={itemFilter}
           folderVisible={folderVisible}
           onFolderOpen={(node) => go(node.id)}
-          onItemOpen={(item) => (page && onOpen ? onOpen(item) : toggle(item))}
+          onItemOpen={(item) =>
+            page && item.file && fileOpenKind(item.file) === 'dxf'
+              ? preview(item)
+              : page && onOpen
+                ? onOpen(item)
+                : toggle(item)
+          }
           menuForFolder={menuFor}
           menuForItem={menuForItem}
           before={
@@ -2086,10 +2094,18 @@ export function LibraryBrowser({
       </div>
       {reading && <FileReadView file={reading} onBack={() => setReading(null)} />}
       <DxfQuickViewModal
-        url={dxfOpen ? dxfOpen.downloadUrl || dxfOpen.url || null : null}
-        title={dxfOpen?.fileName ?? undefined}
-        fileName={dxfOpen?.fileName ?? undefined}
-        sizeBytes={dxfOpen ? Number(dxfOpen.sizeBytes ?? 0) : undefined}
+        url={dxfFile ? dxfFile.downloadUrl || dxfFile.url || null : null}
+        title={dxfFile?.fileName ?? undefined}
+        fileName={dxfFile?.fileName ?? undefined}
+        sizeBytes={dxfFile ? Number(dxfFile.sizeBytes ?? 0) : undefined}
+        onDetails={
+          onOpen && dxfOpen
+            ? () => {
+                setDxfOpen(null);
+                onOpen(dxfOpen);
+              }
+            : undefined
+        }
         onClose={() => setDxfOpen(null)}
       />
       {pdfId !== null && <FileReaderModal id={pdfId} onClose={() => setPdfId(null)} />}
