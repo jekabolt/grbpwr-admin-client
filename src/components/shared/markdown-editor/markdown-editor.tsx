@@ -758,6 +758,9 @@ function LinkBar({
         aria-label='link address'
         placeholder='https://'
         value={href}
+        // Нажатие в поле уводит фокус из текста раньше, чем поле его получит: без удержания строка
+        // пропадала между нажатием и фокусом (владелец 18.12, «меню сразу закрывается»).
+        onPointerDown={() => onHold(true)}
         onFocus={() => {
           editing.current = true;
           onHold(true);
