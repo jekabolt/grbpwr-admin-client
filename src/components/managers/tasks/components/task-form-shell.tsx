@@ -71,6 +71,7 @@ export function PickerSheet({
   open,
   onOpenChange,
   title,
+  action,
   trigger,
   children,
 }: {
@@ -78,6 +79,8 @@ export function PickerSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
+  /** Sits at the right of the sheet's title line (phone only). */
+  action?: React.ReactNode;
   trigger: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -91,17 +94,20 @@ export function PickerSheet({
             aria-describedby={undefined}
             className='fixed inset-x-0 bottom-0 z-[var(--z-modal)] flex max-h-[75vh] flex-col border-t-2 border-textColor bg-bgColor pb-[env(safe-area-inset-bottom)] text-textColor'
           >
-            <DialogPrimitives.Title asChild>
-              <Text
-                size='micro'
-                variant='label'
-                tracking='label'
-                component='span'
-                className='px-4 pt-3 pb-2 uppercase'
-              >
-                {title}
-              </Text>
-            </DialogPrimitives.Title>
+            <div className='flex items-center justify-between pr-1'>
+              <DialogPrimitives.Title asChild>
+                <Text
+                  size='micro'
+                  variant='label'
+                  tracking='label'
+                  component='span'
+                  className='px-4 pt-3 pb-2 uppercase'
+                >
+                  {title}
+                </Text>
+              </DialogPrimitives.Title>
+              {action}
+            </div>
             <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4'>{children}</div>
           </DialogPrimitives.Content>
         </DialogPrimitives.Portal>

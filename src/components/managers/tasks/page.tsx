@@ -605,13 +605,33 @@ export function Tasks() {
                 className={cn(RAIL_ROW, 'mb-stack', myWork && RAIL_ROW_ON)}
               />
             )}
-            <Text
-              variant='label'
-              component='span'
-              className={cn(RAIL_ROW, 'mb-stack flex items-center')}
-            >
-              boards
-            </Text>
+            <div className={cn(RAIL_ROW, 'mb-stack flex items-center justify-between pr-1')}>
+              <Text variant='label' component='span'>
+                boards
+              </Text>
+              {writable && (
+                <Button
+                  type='button'
+                  variant='default'
+                  aria-label='new board'
+                  onClick={startAdding}
+                  className='flex size-5 items-center justify-center text-labelColor hover:text-textColor'
+                >
+                  <Glyph name='plus' className='size-3.5' />
+                </Button>
+              )}
+            </div>
+            {writable && addingBoard && railShown && (
+              <BoardNameField
+                name='task-board-new'
+                takenTickers={takenTickers}
+                busy={addBoard.isPending}
+                onSubmit={submitNewBoard}
+                onCancel={stopEditingBoard}
+                row
+                className='min-h-7'
+              />
+            )}
             <SortableBoards ids={boardIds} onReorder={reorderBoards.mutate}>
               {boards.map((board) =>
                 renamingBoard && railShown && !renameInHead && board.id === activeBoard ? (
@@ -654,31 +674,6 @@ export function Tasks() {
                 ),
               )}
             </SortableBoards>
-            {writable &&
-              (addingBoard && railShown ? (
-                <BoardNameField
-                  name='task-board-new'
-                  takenTickers={takenTickers}
-                  busy={addBoard.isPending}
-                  onSubmit={submitNewBoard}
-                  onCancel={stopEditingBoard}
-                  row
-                  className='min-h-7'
-                />
-              ) : (
-                <Button
-                  type='button'
-                  variant='default'
-                  onClick={startAdding}
-                  className={cn(
-                    RAIL_ROW,
-                    'flex w-full items-center gap-1.5 text-labelColor hover:text-textColor',
-                  )}
-                >
-                  <Glyph name='plus' className='size-3.5' />
-                  board
-                </Button>
-              ))}
             <SideRailItem
               label={CLOSED_VIEW}
               selected={railView === CLOSED_VIEW}
@@ -752,6 +747,19 @@ export function Tasks() {
                   open={boardSheetOpen}
                   onOpenChange={setBoardSheetOpen}
                   title='boards'
+                  action={
+                    writable && (
+                      <Button
+                        type='button'
+                        variant='default'
+                        aria-label='new board'
+                        onClick={() => pickPhoneBoard(ADD_BOARD)}
+                        className='flex size-11 items-center justify-center text-labelColor'
+                      >
+                        <Glyph name='plus' className='size-4' />
+                      </Button>
+                    )
+                  }
                   trigger={
                     <Button
                       type='button'
@@ -812,15 +820,6 @@ export function Tasks() {
                       </SortableBoardRow>
                     ))}
                   </SortableBoards>
-                  {writable && (
-                    <OptionRow
-                      onClick={() => pickPhoneBoard(ADD_BOARD)}
-                      className='border-b-0 text-labelColor'
-                    >
-                      <Glyph name='plus' className='size-3.5' />
-                      board
-                    </OptionRow>
-                  )}
                   <OptionRow
                     selected={railView === CLOSED_VIEW}
                     onClick={() => pickPhoneBoard(CLOSED_VIEW)}
