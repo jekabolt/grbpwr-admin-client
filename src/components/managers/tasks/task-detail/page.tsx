@@ -911,11 +911,16 @@ export function TaskDetail() {
                 {t.description || hasDescriptionHistory || descriptionMode === 'history' ? (
                   <Button
                     type='button'
-                    variant={descriptionMode === 'history' ? 'default' : 'underline'}
+                    variant='underline'
                     size='xs'
                     // Одного вида с `edit`; открытая история — то же слово без подчёркивания
                     // (макет Ho49tU5755WwipWZRtJBwm, вариант 1).
-                    className='min-h-11 sm:min-h-0'
+                    // Шрифт, кегль и регистр одни во всех состояниях (владелец 18.12): вариант `default`
+                    // приносил свой кегль и раздувал слово — открытая история снимает только черту.
+                    className={cn(
+                      'min-h-11 sm:min-h-0',
+                      descriptionMode === 'history' && 'no-underline!',
+                    )}
                     aria-pressed={descriptionMode === 'history'}
                     onClick={() =>
                       setDescriptionMode((m) => (m === 'history' ? 'text' : 'history'))
@@ -924,7 +929,8 @@ export function TaskDetail() {
                     history
                   </Button>
                 ) : null}
-                {canWrite && !emptyDescriptionField && (
+                {/* Пустое описание — само поле; `+ add` нет ни в одном состоянии (владелец 18.12). */}
+                {canWrite && !!t.description && (
                   <Button
                     type='button'
                     variant='underline'
@@ -936,7 +942,7 @@ export function TaskDetail() {
                       setEditingDescription(true);
                     }}
                   >
-                    {t.description ? 'edit' : '+ add'}
+                    edit
                   </Button>
                 )}
               </span>
