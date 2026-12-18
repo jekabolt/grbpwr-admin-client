@@ -1,11 +1,16 @@
 import { useDraggable } from '@dnd-kit/core';
+import type { TaskInboxItem } from 'api/proto-http/admin';
+import { agoWord } from 'components/home/model';
+import { usePeopleDirectory } from 'components/people/directory';
 import { cn } from 'lib/utility';
-import { useRef, useState } from 'react';
-import { Button, Chip, ClockIcon, EmptyCell, Media, Pill, Text } from 'ui';
-import { Task, TaskPriority, TaskStatus } from '../api/types';
+import { useContext, useRef, useState } from 'react';
+import { Button, Chip, ClockIcon, EmptyCell, Glyph, Media, Pill, Text } from 'ui';
+import { Task, TaskPriority, TaskRelation, TaskStatus } from '../api/types';
+import { useInboxByTask } from '../inbox/inbox-data';
 import { dueRelative, PRIORITY_LABEL, STATUS_LABEL, STATUSES } from '../utils/meta';
 import { openBlockers } from '../utils/relations';
 import { AvatarStack } from './avatar-stack';
+import { BoardTasksContext, ParentLine, SubtaskCounter, SubtaskList } from './subtask-nest';
 import { OptionRow, PickerSheet } from './task-form-shell';
 
 /**
@@ -117,6 +122,54 @@ function StatusPicker({
   );
 }
 
+// Blocked card (owner 18.12, mockup «blocked card» C): the lock leads the title and the first open
+// blocker is named on the card, so it reads without a hover and on a phone.
+function BlockerLine({ blockers }: { blockers: TaskRelation[] }) {
+  const board = useContext(BoardTasksContext);
+  const first = blockers[0];
+  const ticker = board?.get(first.taskId)?.ticker;
+  return (
+    <Text
+      size='micro'
+      variant='label'
+      component='span'
+      title={blockers.map((b) => b.title || 'untitled').join(', ')}
+      className='flex min-w-0 items-baseline gap-1.5 border-t border-hairline pt-2'
+    >
+      {ticker && (
+        <span className='shrink-0 uppercase tabular-nums tracking-label text-textColor'>
+          {ticker}
+        </span>
+      )}
+      <span className='min-w-0 truncate'>{first.title || 'untitled'}</span>
+      {blockers.length > 1 && (
+        <span className='shrink-0 tabular-nums text-textColor'>+{blockers.length - 1}</span>
+      )}
+    </Text>
+  );
+}
+
+// Alerts on the card (owner's pick 18.12, mockup «alerts c»): the newest unread inbox line about
+// the task, in blue under the title; opening the task reads it.
+function InboxNote({ item }: { item: TaskInboxItem }) {
+  const { who } = usePeopleDirectory();
+  const actor = who(item.actor).label;
+  const ago = agoWord(item.createdAt, new Date());
+  const text =
+    item.kind === 'TASK_INBOX_KIND_COMMENT'
+      ? `${actor} commented · ${ago}`
+      : item.kind === 'TASK_INBOX_KIND_ASSIGNED'
+        ? 'assigned you'
+        : item.kind === 'TASK_INBOX_KIND_MENTION'
+          ? 'mentioned you'
+          : 'blocker closed';
+  return (
+    <Text size='micro' component='span' className='-mt-1 truncate text-warning'>
+      {text}
+    </Text>
+  );
+}
+
 // Presentational card body — reused by the sortable card and the drag overlay.
 // tskCard v5 «picture» (owner pick 19.10): photo, title, one row — priority mark + due on the
 // left, people (and the phone's status pill) on the right. Checklist, files and labels live
@@ -127,15 +180,27 @@ export function TaskCardBody({
   onMove,
   compact = false,
   framed = true,
+  nest,
+  slim,
+  inbox,
 }: {
   task: Task;
   dragging?: boolean;
+  /** Board card: the newest unread inbox line about this task (blue dot + one line). */
+  inbox?: TaskInboxItem;
   /** Set = the phone status pill can move the card. */
   onMove?: (task: Task, status: TaskStatus) => void;
   /** Horizontal card used by compact task lists; its optional cover is exactly 44px. */
   compact?: boolean;
   /** The parent owns the outline when the body is composed inside another clickable card. */
   framed?: boolean;
+  /** Board card only: «in <parent>» on a lone subtask, the counter and open list on a parent. */
+  nest?: { open: boolean; onToggle: () => void; onOpen: (task: Task) => void };
+  /**
+   * Task page card (owner pick 18.12, mockup DuLMLd8ECn8eY5Shq1Dj3Z «cards»): the same frame and
+   * strip, lighter inside — title with × in its corner, ticker, overdue only, people, status word.
+   */
+  slim?: { onRemove?: () => void; removeLabel?: string; struck?: boolean };
 }) {
   const t = task.task;
   // Решённая карточка не краснеет: done и архив показывают срок нейтральной датой.
@@ -146,30 +211,114 @@ export function TaskCardBody({
   const isArchived = !!task.archivedAt;
   const slowDays = slowDaysInColumn(task);
   // Заархивированный блокер считается ОТКРЫТЫМ, пока не done (довод — в `utils/relations.ts`).
-  const blockers = openBlockers(task.relations);
+  // Тихая карточка в колонке done (владелец 18.12, макет CwfwsBQ98E5B7c8xRUh31T «done» A): серое
+  // название, тикер и люди; без полоски, приоритета, срока, замка. Не зачёркивается — зачёркнуто
+  // только сделанное среди несделанного (строки nest, закрытый блокер, поиск).
+  const quiet = !!nest && task.status === 'TASK_STATUS_DONE';
+  const blockers = quiet ? [] : openBlockers(task.relations);
+
+  const frame = cn(
+    'relative flex bg-bgColor transition-[border-color,transform] duration-150',
+    compact ? 'min-h-16 flex-row' : 'flex-col',
+    framed && 'border',
+    framed &&
+      (dragging
+        ? 'border-textColor'
+        : 'border-borderColor hover:-translate-y-0.5 hover:border-textColor motion-reduce:hover:translate-y-0'),
+    // Полоска приоритета: левый край рамки толще и окрашен; без приоритета — обычная рамка.
+    framed && !quiet && t.priority !== 'TASK_PRIORITY_UNKNOWN' && 'border-l-4',
+    framed && !quiet && PRIORITY_EDGE[t.priority],
+    isArchived && 'opacity-60',
+  );
+
+  if (slim) {
+    const settled = task.status === 'TASK_STATUS_DONE';
+    return (
+      <div className={cn(frame, 'group h-full')}>
+        <div className='flex flex-1 flex-col justify-between gap-2 p-2.5'>
+          <div className='flex items-start gap-2'>
+            <Text
+              className={cn(
+                'line-clamp-2 min-w-0 flex-1 break-words font-bold leading-snug',
+                settled && 'text-labelColor',
+                slim.struck && 'line-through',
+              )}
+            >
+              {blockers.length > 0 && !settled && (
+                <Glyph
+                  name='lock'
+                  aria-label='blocked'
+                  className='mr-1 inline size-3.5 align-text-bottom'
+                />
+              )}
+              {t.title || 'untitled'}
+            </Text>
+            {slim.onRemove && (
+              <Button
+                type='button'
+                variant='default'
+                aria-label={slim.removeLabel}
+                onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+                onKeyDown={(e: React.KeyboardEvent) => e.stopPropagation()}
+                onClick={(e: React.MouseEvent) => {
+                  e.stopPropagation();
+                  slim.onRemove?.();
+                }}
+                className='-my-3 -mr-3 flex size-11 shrink-0 items-center justify-center text-labelColor hover:text-textColor focus-visible:opacity-100 group-hover:opacity-100 sm:-my-1 sm:-mr-1.5 sm:size-6 [@media(hover:hover)]:opacity-0'
+              >
+                <Glyph name='close' className='size-3' />
+              </Button>
+            )}
+          </div>
+          <div className='flex items-center justify-between gap-2'>
+            <span className='flex min-w-0 items-center gap-1.5'>
+              {task.ticker && (
+                <Text
+                  size='micro'
+                  variant='label'
+                  component='span'
+                  className='shrink-0 uppercase tabular-nums tracking-label'
+                >
+                  {task.ticker}
+                </Text>
+              )}
+              {due.state === 'overdue' && (
+                <Text
+                  size='micro'
+                  component='span'
+                  title={due.date}
+                  className='shrink-0 font-bold uppercase tracking-label text-error'
+                >
+                  {due.label}
+                </Text>
+              )}
+            </span>
+            <span className='flex shrink-0 items-center gap-2'>
+              <AvatarStack names={t.assignees} />
+              <Text
+                size='micro'
+                variant='label'
+                component='span'
+                className='uppercase tracking-label'
+              >
+                {STATUS_LABEL[task.status]}
+              </Text>
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div
-      className={cn(
-        'flex bg-bgColor transition-[border-color,transform] duration-150',
-        compact ? 'min-h-16 flex-row' : 'flex-col',
-        framed && 'border',
-        framed &&
-          (dragging
-            ? 'border-textColor'
-            : 'border-borderColor hover:-translate-y-0.5 hover:border-textColor motion-reduce:hover:translate-y-0'),
-        // Полоска приоритета: левый край рамки толще и окрашен; без приоритета — обычная рамка.
-        framed && t.priority !== 'TASK_PRIORITY_UNKNOWN' && 'border-l-4',
-        framed && PRIORITY_EDGE[t.priority],
-        isArchived && 'opacity-60',
-      )}
-    >
+    <div className={frame}>
       {coverUrl && (
         <div
           className={cn(
             compact
               ? 'm-2.5 mr-0 size-11 shrink-0 self-center overflow-hidden border border-borderColor'
               : 'border-b border-borderColor',
+            quiet && 'opacity-50',
           )}
         >
           <Media
@@ -184,14 +333,24 @@ export function TaskCardBody({
       )}
 
       <div className={cn('flex flex-col gap-2 p-2.5', compact && 'min-w-0 flex-1 justify-center')}>
+        {nest && task.parentTaskId > 0 && <ParentLine parentId={task.parentTaskId} />}
         <Text
           className={cn(
-            'break-words font-bold leading-snug',
+            'break-words leading-snug',
+            quiet ? 'text-labelColor' : 'font-bold',
             compact ? 'truncate' : 'line-clamp-2',
           )}
         >
+          {blockers.length > 0 && (
+            <Glyph
+              name='lock'
+              aria-label='blocked'
+              className='mr-1 inline size-3.5 align-text-bottom'
+            />
+          )}
           {t.title}
         </Text>
+        {inbox && <InboxNote item={inbox} />}
 
         <div
           className={cn(
@@ -210,8 +369,8 @@ export function TaskCardBody({
                 {task.ticker}
               </Text>
             )}
-            <PriorityTag priority={t.priority} />
-            {due.state !== 'none' && (
+            {!quiet && <PriorityTag priority={t.priority} />}
+            {!quiet && due.state !== 'none' && (
               <Text
                 size='micro'
                 component='span'
@@ -243,19 +402,21 @@ export function TaskCardBody({
               </Text>
             )}
             {isArchived && <Pill tone='ink'>archived</Pill>}
-            {/* `warn` = «сломано / мешает / блокирует» по словарю тонов самого примитива. */}
-            {blockers.length > 0 && (
-              <Pill tone='warn' title={blockers.map((b) => b.title || `#${b.taskId}`).join(', ')}>
-                blocked · {blockers.length}
-              </Pill>
-            )}
           </span>
           <span className='flex shrink-0 items-center gap-2'>
             <AvatarStack names={t.assignees} />
             <StatusPicker task={task} onMove={onMove} />
           </span>
         </div>
+        {nest && task.subtaskTotal > 0 && (
+          <SubtaskCounter task={task} open={nest.open} onToggle={nest.onToggle} />
+        )}
+        {blockers.length > 0 && <BlockerLine blockers={blockers} />}
       </div>
+      {nest?.open && task.subtaskTotal > 0 && <SubtaskList task={task} onOpen={nest.onOpen} />}
+      {inbox && (
+        <span aria-label='unread' className='absolute right-1.5 top-1.5 size-1.5 bg-warning' />
+      )}
     </div>
   );
 }
@@ -276,6 +437,7 @@ export function DraggableTask({
   /** Lifted off the board: `hold` keeps its room for the first measure, `gone` gives it up. */
   held?: 'hold' | 'gone';
 }) {
+  const [nestOpen, setNestOpen] = useState(false);
   const [swipeX, setSwipeX] = useState(0);
   const [trackingSwipe, setTrackingSwipe] = useState(false);
   const swipe = useRef<{
@@ -287,6 +449,7 @@ export function DraggableTask({
   } | null>(null);
   const suppressClickUntil = useRef(0);
   const { setNodeRef, attributes, listeners } = useDraggable({ id: task.id, disabled });
+  const inbox = useInboxByTask().get(task.id);
 
   const adjacentStatus = (direction: -1 | 1) => {
     const index = STATUSES.indexOf(task.status);
@@ -325,7 +488,10 @@ export function DraggableTask({
       }}
       aria-label={`Open task: ${task.task.title}`}
       className={cn(
-        'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
+        // Keyboard focus (j/k, tab) in the brand blue — owner pick «b», mockup YWbkzzsx61TfiLdMWbp7TC.
+        // `outline-solid`, not `outline`: tailwind-merge folds `outline` into the colour class and drops it,
+        // and `outline-none` leaves the style at none — the ring never drew.
+        'outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-highlightColor',
         disabled ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
         held && 'invisible',
         held === 'gone' && '-mb-1.5 h-0 shrink-0 overflow-hidden',
@@ -402,7 +568,12 @@ export function DraggableTask({
             if (swipe.current?.pointerId === event.pointerId) finishSwipe(true);
           }}
         >
-          <TaskCardBody task={task} onMove={disabled ? undefined : onMove} />
+          <TaskCardBody
+            task={task}
+            onMove={disabled ? undefined : onMove}
+            nest={{ open: nestOpen, onToggle: () => setNestOpen((v) => !v), onOpen }}
+            inbox={inbox}
+          />
         </div>
       </div>
     </div>

@@ -9,7 +9,7 @@ import {
 } from 'components/managers/library/upload/folder-upload';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { cn } from 'lib/utility';
 import {
   BackLink,
@@ -21,7 +21,6 @@ import {
   Arrow,
   GenericPopover,
   Pill,
-  Progress,
   Section,
   SectionStack,
   Select,
@@ -34,10 +33,14 @@ import { AvatarStack } from '../components/avatar-stack';
 import { LinkChip } from '../components/link-chip';
 import { TaskChecklist } from '../components/task-checklist';
 import { TaskComments } from '../components/task-comments';
+import { useReadTaskInbox } from '../inbox/inbox-data';
+import { TaskHistory } from './task-history';
 import { orderedMedia } from '../api/tasksService';
 import { useTaskMediaViewer } from '../components/task-media-viewer';
 
 import {
+  useRememberTaskTicker,
+  useTaskIdByTicker,
   useArchiveTask,
   useDeleteTask,
   useInlineTaskPatch,
@@ -48,6 +51,7 @@ import {
   useUnarchiveTask,
   type InlinePatch,
   useSetTaskFolders,
+  useTaskDescriptionVersions,
 } from '../hooks/useTasks';
 import { AttachmentTiles, type FolderUpload } from './attachment-tiles';
 import { SheetEmbedsProvider } from './file-view/sheet-embeds';
@@ -59,14 +63,17 @@ import {
   InlineDescription,
   InlineTitle,
   readDescriptionBackup,
+  SAVE_WORD,
+  type SaveState,
 } from './inline-fields';
 import { AssigneesPicker } from '../components/assignees-picker';
+import { SaveTemplateDialog } from '../components/save-template-dialog';
 import { TaskDescriptionView } from '../components/task-description';
 import { DescriptionHistory } from './description-history';
-import { ParentPicker, TaskRelations } from '../components/task-relations';
-import { openBlockers } from '../utils/relations';
+import { BlockerMark, ParentPicker, TaskRelations } from '../components/task-relations';
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { taskLinks } from '../utils/links';
+import { isTaskTicker, taskPath, taskRefId } from '../utils/task-path';
 import { useTaskAttachmentIntake } from '../hooks/useTaskAttachmentIntake';
 import {
   dueMeta,
@@ -161,13 +168,22 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 export function TaskDetail() {
-  const { id } = useParams<{ id: string }>();
-  const numId = id ? parseInt(id, 10) : undefined;
+  // The address carries the ticker (/tasks/LEK-67); an old /tasks/123 link opens by record id.
+  const { id: ref } = useParams<{ id: string }>();
+  const refId = taskRefId(ref);
+  const tickerRef = refId == null && ref && isTaskTicker(ref) ? ref : null;
+  const byTicker = useTaskIdByTicker(tickerRef);
+  const numId = refId ?? byTicker.data;
 
   const { account, canWrite: canWriteSection } = usePermissions();
   const canWrite = canWriteSection(SECTION.tasks);
 
-  const { data: task, isLoading, isError } = useTask(numId ?? null);
+  const taskQuery = useTask(numId ?? null);
+  const { data: task } = taskQuery;
+  useReadTaskInbox(task?.id);
+  const isLoading = taskQuery.isLoading || (byTicker.isLoading && numId == null);
+  const isError =
+    taskQuery.isError || (numId == null && (byTicker.isError || (refId == null && !tickerRef)));
 
   const inlinePatch = useInlineTaskPatch(numId ?? 0);
   const deleteTask = useDeleteTask();
@@ -182,6 +198,7 @@ export function TaskDetail() {
 
   const [deleting, setDeleting] = useState(false);
   const [editingDescription, setEditingDescription] = useState(false);
+  const [descriptionSave, setDescriptionSave] = useState<SaveState>('idle');
   const [descriptionMode, setDescriptionMode] = useState<'text' | 'history'>('text');
   // Другая задача открывается в тексте, а не в истории предыдущей.
   useEffect(() => setDescriptionMode('text'), [numId]);
@@ -201,6 +218,7 @@ export function TaskDetail() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [pickingParent, setPickingParent] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const phone = useMediaQuery(PHONE_QUERY);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -208,6 +226,16 @@ export function TaskDetail() {
   const pickedFileIds = useRef<number[] | null>(null);
   const taskRef = useRef(task);
   const navigate = useNavigate();
+  // Any other spelling of the address (record id, lower case, a board key from before a rename,
+  // a task moved to another board) settles on the current ticker, so a copied address carries it.
+  const location = useLocation();
+  const rememberTicker = useRememberTaskTicker();
+  useEffect(() => {
+    if (task?.ticker && ref !== task.ticker) {
+      rememberTicker(task.ticker, task.id);
+      navigate(`${taskPath(task)}${location.search}${location.hash}`, { replace: true });
+    }
+  }, [task, ref, location.search, location.hash, navigate, rememberTicker]);
 
   useEffect(() => {
     taskRef.current = task;
@@ -237,10 +265,23 @@ export function TaskDetail() {
     }
   }, [task, canWrite]);
 
+  // ПУСТОЕ ОПИСАНИЕ — СРАЗУ ПОЛЕ (владелец 17.12: «не должно быть стейта… как на втором скрине по
+  // дефолту»): без «No description.» и «+ add», плейсхолдер на месте, бар — только при фокусе.
+  const emptyDescriptionField =
+    !!task && canWrite && !task.task.description && descriptionMode === 'text';
+  // Стёртое описание всё равно можно вернуть: `history` стоит, пока у задачи есть хоть одна версия.
+  const emptyVersions = useTaskDescriptionVersions(task?.id ?? 0, !!task && !task.task.description);
+  const hasDescriptionHistory = !!emptyVersions.data?.length;
+
   /** Запись описания из автосохранения — строго в ту задачу, где его набирали. */
-  async function saveDescription(taskId: number, description: string, seen: string) {
+  async function saveDescription(
+    taskId: number,
+    description: string,
+    seen: string,
+    restore?: boolean,
+  ) {
     if (taskRef.current?.id !== taskId) return false;
-    return patchInline({ description }, { description: seen });
+    return patchInline({ description }, { description: seen }, restore);
   }
 
   function editDescriptionOnClick(e: React.MouseEvent<HTMLDivElement>) {
@@ -269,7 +310,11 @@ export function TaskDetail() {
    * Отказ уже показан снекбаром внутри хука — здесь он только глушится, чтобы не всплыть
    * необработанным промисом.
    */
-  async function patchInline(patch: InlinePatch, seen: InlinePatch): Promise<boolean> {
+  async function patchInline(
+    patch: InlinePatch,
+    seen: InlinePatch,
+    restore?: boolean,
+  ): Promise<boolean> {
     if (!task) return false;
     try {
       // `seen` НАКЛАДЫВАЕТСЯ НА ЖИВУЮ КАРТОЧКУ, а не берётся из неё: конфликт-проверка читает
@@ -277,7 +322,7 @@ export function TaskDetail() {
       // Живой `task.task` подходит для мгновенных контролов рейки (там увиденное = нарисованное),
       // но НЕ для заголовка и описания: пока их правят, чужое значение доезжает в кэш незаметно,
       // и сверка с живым сравнивала бы чужую правку саму с собой.
-      await inlinePatch.mutateAsync({ patch, base: { ...task.task, ...seen } });
+      await inlinePatch.mutateAsync({ patch, base: { ...task.task, ...seen }, restore });
       return true;
     } catch {
       // Снекбар показан мутацией. ВОЗВРАЩАЕМ ОТКАЗ, а не глотаем его: редактор обязан остаться
@@ -363,7 +408,9 @@ export function TaskDetail() {
       if (!(await attachFileRef.current(id))) throw new Error('not attached');
     },
     onFolders: uploadFolders,
+    keepFailed: true,
   });
+  const uploadsLive = attachmentIntake.items.filter((item) => !item.failed).length;
 
   /**
    * ИНЛАЙН-ЗАПИСЬ С ЭТОЙ СТРАНИЦЫ РАЗРЕШЕНА РОВНО ЧЕРЕЗ `useInlineTaskPatch` — И БОЛЬШЕ НИКАК.
@@ -399,7 +446,7 @@ export function TaskDetail() {
 
   // Единственная дверь к вложению на этом экране: ею открывают и плитку в галерее, и ссылку
   // посреди описания, и ссылку из комментария.
-  const attachments = useTaskMediaViewer({ media });
+  const attachments = useTaskMediaViewer({ media, files: task?.files });
 
   function confirmDelete() {
     if (!task) return;
@@ -444,9 +491,6 @@ export function TaskDetail() {
   const isMine = !!account?.username && t.assignees.includes(account.username);
   const isArchived = !!task.archivedAt;
   const hasHistory = task.statusHistory.length > 0;
-  // Заархивированный блокер считается ОТКРЫТЫМ, пока не done: архив прячет карточку с доски, но
-  // не отменяет «сначала то, потом это» (довод — в `utils/relations.ts`).
-  const blockers = openBlockers(task.relations);
   const archiveBusy = archiveTask.isPending || unarchiveTask.isPending;
   const attachmentCount = media.length + task.files.length + task.folders.length;
 
@@ -667,6 +711,17 @@ export function TaskDetail() {
                   <Button
                     type='button'
                     role='menuitem'
+                    className={MENU_ITEM}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setSavingTemplate(true);
+                    }}
+                  >
+                    save as template…
+                  </Button>
+                  <Button
+                    type='button'
+                    role='menuitem'
                     className={cn(MENU_ITEM, 'border-b-textColor')}
                     loading={archiveBusy}
                     onClick={() => {
@@ -819,30 +874,9 @@ export function TaskDetail() {
           <ParentPicker task={task} onDone={() => setPickingParent(false)} />
         )}
 
-        {/* ОДНА СТРОКА «blocked» — на что карточка ждёт, а не только сколько. Тон и форма — из
-            утверждённого макета; слово `blocked` несёт состояние и без цвета. */}
-        {blockers.length > 0 && (
-          <CalloutBox
-            tone='warning'
-            className='flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 sm:min-h-0'
-          >
-            <Text size='micro' component='span' className='uppercase tracking-label'>
-              blocked
-            </Text>
-            <Link
-              to={`/tasks/${blockers[0].taskId}`}
-              title={blockers.map((b) => b.title || 'untitled').join(', ')}
-              className='min-w-0 truncate text-micro underline decoration-transparent underline-offset-2 hover:decoration-current'
-            >
-              {blockers[0].title || 'untitled'}
-            </Link>
-            {blockers.length > 1 && (
-              <Text size='micro' component='span' className='tabular-nums'>
-                +{blockers.length - 1}
-              </Text>
-            )}
-          </CalloutBox>
-        )}
+        {/* Блокер — меткой под полями: замок, «blocked by» и карточка; на блокере — «blocks»
+            (макет DuLMLd8ECn8eY5Shq1Dj3Z). */}
+        <BlockerMark task={task} canWrite={canWrite} />
 
         {isArchived && (
           <CalloutBox tone='note' className='flex flex-wrap items-center justify-between gap-2'>
@@ -865,68 +899,93 @@ export function TaskDetail() {
           title='description'
           className='min-w-0'
           action={
-            !editingDescription && (
-              <span className='flex items-center gap-3'>
-                {/* ИСТОРИЯ — ПЕРЕКЛЮЧАТЕЛЬ (владелец 17.12: «убрать кнопку текст»): первый щелчок
+            <span className='flex items-center gap-3'>
+              {/* `saved` — в строке заголовка справа, перед `history`, как в заметках (владелец 18.12). */}
+              {descriptionSave !== 'idle' && (
+                <Text
+                  size='micro'
+                  variant={descriptionSave === 'failed' ? 'error' : 'label'}
+                  component='span'
+                  aria-live='polite'
+                >
+                  {SAVE_WORD[descriptionSave]}
+                </Text>
+              )}
+              {!editingDescription && (
+                <>
+                  {/* ИСТОРИЯ — ПЕРЕКЛЮЧАТЕЛЬ (владелец 17.12: «убрать кнопку текст»): первый щелчок
                     открывает историю и подсвечивает `history`, второй или Esc — обратно к тексту. */}
-                {t.description || descriptionMode === 'history' ? (
-                  <Button
-                    type='button'
-                    variant={descriptionMode === 'history' ? 'default' : 'underline'}
-                    size='xs'
-                    className={cn(
-                      'min-h-11 sm:min-h-0',
-                      descriptionMode === 'history' && 'border-b-2 border-textColor',
-                    )}
-                    aria-pressed={descriptionMode === 'history'}
-                    onClick={() =>
-                      setDescriptionMode((m) => (m === 'history' ? 'text' : 'history'))
-                    }
-                  >
-                    history
-                  </Button>
-                ) : null}
-                {canWrite && (
-                  <Button
-                    type='button'
-                    variant='underline'
-                    size='xs'
-                    className='min-h-11 sm:min-h-0'
-                    aria-label='edit description'
-                    onClick={() => {
-                      setDescriptionMode('text');
-                      setEditingDescription(true);
-                    }}
-                  >
-                    {t.description ? 'edit' : '+ add'}
-                  </Button>
-                )}
-              </span>
-            )
+                  {t.description || hasDescriptionHistory || descriptionMode === 'history' ? (
+                    <Button
+                      type='button'
+                      variant='underline'
+                      size='xs'
+                      // Одного вида с `edit`; открытая история — то же слово без подчёркивания
+                      // (макет Ho49tU5755WwipWZRtJBwm, вариант 1).
+                      // Шрифт, кегль и регистр одни во всех состояниях (владелец 18.12): вариант `default`
+                      // приносил свой кегль и раздувал слово — открытая история снимает только черту.
+                      className={cn(
+                        'min-h-11 sm:min-h-0',
+                        descriptionMode === 'history' && 'no-underline!',
+                      )}
+                      aria-pressed={descriptionMode === 'history'}
+                      onClick={() =>
+                        setDescriptionMode((m) => (m === 'history' ? 'text' : 'history'))
+                      }
+                    >
+                      history
+                    </Button>
+                  ) : null}
+                  {/* Пустое описание — само поле; `+ add` нет ни в одном состоянии (владелец 18.12). */}
+                  {canWrite && !!t.description && (
+                    <Button
+                      type='button'
+                      variant='underline'
+                      size='xs'
+                      className='min-h-11 sm:min-h-0'
+                      aria-label='edit description'
+                      onClick={() => {
+                        setDescriptionMode('text');
+                        setEditingDescription(true);
+                      }}
+                    >
+                      edit
+                    </Button>
+                  )}
+                </>
+              )}
+            </span>
           }
         >
-          {editingDescription ? (
+          {editingDescription || emptyDescriptionField ? (
             /* БЕЗ `key` ПО СЕРВЕРНОМУ ЗНАЧЕНИЮ. Он здесь стоял и размонтировал редактор на
                  каждом фоновом перечитывании описания — то есть молча заменял набранное чужим
                  текстом. Черновик редактор засеивает сам, один раз при открытии. */
-            <InlineDescription
-              key={task.id}
-              taskId={task.id}
-              value={t.description}
-              initialDraft={restoredDraft}
-              onSave={saveDescription}
-              isBusy={inlinePatch.isBusy}
-              onClose={() => {
-                setRestoredDraft(undefined);
-                setEditingDescription(false);
-              }}
-            />
+            /* Фокус в пустом поле = правка: дальше поле живёт, даже когда первая запись сделает
+                 описание непустым, и закрывается как обычно. */
+            <div onFocus={() => setEditingDescription(true)}>
+              <InlineDescription
+                key={task.id}
+                taskId={task.id}
+                value={t.description}
+                initialDraft={restoredDraft}
+                onSave={saveDescription}
+                isBusy={inlinePatch.isBusy}
+                autoFocus={editingDescription}
+                onStateChange={setDescriptionSave}
+                onClose={() => {
+                  setRestoredDraft(undefined);
+                  setEditingDescription(false);
+                }}
+              />
+            </div>
           ) : descriptionMode === 'history' ? (
             <DescriptionHistory
               taskId={task.id}
               canWrite={canWrite}
               onRestore={async (text) => {
-                const ok = await saveDescription(task.id, text, t.description ?? '');
+                // Restore — отдельная строка истории, не склеивается с правками рядом (владелец 17.12).
+                const ok = await saveDescription(task.id, text, t.description ?? '', true);
                 if (ok) setDescriptionMode('text');
                 return !!ok;
               }}
@@ -984,23 +1043,22 @@ export function TaskDetail() {
 
                 Пусто — секция всё равно стоит (с правом записи): одна дверь «+ add file»,
                 чтобы было видно, что к задаче можно добавить вложение. */
-          <Section title={`attachments · ${attachmentCount}`} className='min-w-0'>
-            {attachmentIntake.busy && (
-              <div className='flex flex-col gap-1.5'>
-                <Text size='micro' variant='label' component='span' className='uppercase'>
-                  adding files
-                </Text>
-                <Progress value={attachmentIntake.progress} />
-              </div>
-            )}
+          <Section
+            title={`attachments · ${attachmentCount}${uploadsLive ? ` +${uploadsLive}` : ''}`}
+            className='min-w-0'
+          >
             <AttachmentTiles
               taskId={task.id}
               media={media}
               files={task.files}
               folders={task.folders}
               uploadingFolders={folderUploads}
+              uploads={attachmentIntake.items}
+              onCancelUpload={attachmentIntake.cancel}
+              onRetryUpload={attachmentIntake.retry}
               annotations={annotations}
               onOpenMedia={attachments.openIndex}
+              onOpenViewerFile={attachments.openFile}
               onAddMedia={canWrite ? openLibrary : undefined}
               addDisabled={editLocked}
               onRemoveMedia={
@@ -1052,6 +1110,9 @@ export function TaskDetail() {
           onOpenMedia={attachments.openMedia}
           className='min-w-0'
         />
+
+        {/* ── 10. История правок — свой блок под комментариями; пусто — блока нет. */}
+        <TaskHistory taskId={task.id} className='min-w-0' />
       </SectionStack>
 
       {attachments.node}
@@ -1090,6 +1151,13 @@ export function TaskDetail() {
           }}
         />
       )}
+
+      <SaveTemplateDialog
+        open={savingTemplate}
+        onOpenChange={setSavingTemplate}
+        taskId={task.id}
+        defaultName={t.title}
+      />
 
       {/* История статусов — из меню «⋯», модалкой: новые сверху; строка без from — создание. */}
       <ConfirmationModal

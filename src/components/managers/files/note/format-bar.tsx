@@ -16,7 +16,7 @@ import { Button, buttonVariants, GenericPopover, Text } from 'ui';
 import {
   codeEdit,
   emphasisEdit,
-  fileEdit,
+  filesEdit,
   headingEdit,
   lineMarkEdit,
   linkEdit,
@@ -858,7 +858,7 @@ export function FormatBar({
       {picker && (
         <FilePicker
           insert={picker}
-          onPick={(f) => apply((t, s, e) => fileEdit(t, s, e, f, picker))}
+          onPick={(fs) => apply((t, s, e) => filesEdit(t, s, e, fs, picker))}
           onPickTable={
             picker === 'link' && attachTable
               ? async (f) => {
@@ -947,10 +947,16 @@ const PICK_MAX = 6;
 export function TableSizePicker({
   onPick,
   cellClassName,
+  icon,
+  onOpenChange,
 }: {
   onPick: (rows: number, cols: number) => void;
+  /** Окно открыто: хост держит полосу на экране, хотя фокус ушёл из текста в окно. */
+  onOpenChange?: (open: boolean) => void;
   /** В компактной полосе триггер — клетка сетки, а не кнопка-рамка. */
   cellClassName?: string;
+  /** Значок вместо слова в клетке (полоса редактора, владелец 17.12). */
+  icon?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
@@ -961,11 +967,13 @@ export function TableSizePicker({
       open={open}
       onOpenChange={(v) => {
         setOpen(v);
+        onOpenChange?.(v);
         if (!v) setHover(null);
       }}
       title='table'
       triggerProps={{
         onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+        'aria-label': 'table',
         // Клетка — тем же видом, что соседние `Button`, и тем же сложением, что у `Button` (без twMerge):
         // twMerge выкинул бы его размер шрифта, и подпись осталась бы мельче соседей.
         ...(cellClassName
@@ -974,7 +982,7 @@ export function TableSizePicker({
       }}
       openElement={
         cellClassName ? (
-          <span>table</span>
+          icon ?? <span>table</span>
         ) : (
           <Button type='button' size='xs' variant='secondary' title='table' asChild>
             <span>table</span>

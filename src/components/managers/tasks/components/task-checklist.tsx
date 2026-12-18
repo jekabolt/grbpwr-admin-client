@@ -1,6 +1,6 @@
 import { cn } from 'lib/utility';
-import { useEffect, useRef, useState } from 'react';
-import { AddDoor, Button, Close, Input, Progress, Section, Text } from 'ui';
+import { useState } from 'react';
+import { AddDoor, Button, Glyph, Input, Section, Text } from 'ui';
 import { TaskChecklistItem } from '../api/types';
 import {
   useAddChecklistItem,
@@ -12,9 +12,12 @@ import {
 // (add / toggle / delete), so editing them never touches the task's content —
 // per-item done state survives a content edit.
 //
-// detail v2: «N of M» in the header over a 4px rail; the WHOLE row is the tick target (one tap,
-// 44px on a phone), and the add field exists only after «+ item» is pressed — an always-open
-// empty input read as a form to fill, not as a list.
+// «box» (owner 18.12, mockup UB73ZF7WQzfLBBivei7but): a square with a thin Glyph tick, «1 / 3» in
+// the header and no progress rail; the WHOLE row is the tick target (44px on a phone). Adding is the
+// «slot» of every task page block (owner 18.12, mockup U9ZCgHZ3AiGPWu2Ke4GQK4): no header button, a
+// dashed «+ item» row ends the list and turns into a plain Input in place; Enter adds and keeps it
+// open for the next one, Esc or leaving it empty gives the row back.
+// × shows on hover (always on a touch screen, which has no hover).
 export function TaskChecklist({
   taskId,
   items,
@@ -30,13 +33,8 @@ export function TaskChecklist({
   const toggle = useSetChecklistItemDone(taskId);
   const remove = useDeleteChecklistItem(taskId);
 
-  const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (adding) requestAnimationFrame(() => inputRef.current?.focus());
-  }, [adding]);
+  const [adding, setAdding] = useState(false);
 
   const total = items.length;
   const done = items.filter((i) => i.isDone).length;
@@ -50,16 +48,10 @@ export function TaskChecklist({
     if (!content || add.isPending) return;
     try {
       await add.mutateAsync(content);
-      // The field stays open for the next item; Esc or «cancel» closes it.
       setDraft('');
     } catch {
       /* snackbar shown by the mutation */
     }
-  }
-
-  function close() {
-    setAdding(false);
-    setDraft('');
   }
 
   return (
@@ -69,113 +61,98 @@ export function TaskChecklist({
       action={
         total > 0 ? (
           <Text size='micro' variant='label' component='span' className='tabular-nums'>
-            {done} of {total}
+            {done} / {total}
           </Text>
         ) : undefined
       }
     >
-      {total > 0 && <Progress value={(done / total) * 100} />}
-
-      {total > 0 && (
-        <ul className='flex flex-col'>
-          {items.map((item) => (
-            <li
-              key={item.id}
-              className='flex items-center gap-2 border-b border-hairline last:border-b-0'
+      <ul className='flex flex-col'>
+        {items.map((item) => (
+          <li
+            key={item.id}
+            className='group flex items-start gap-2 border-b border-hairline last:border-b-0'
+          >
+            <Button
+              type='button'
+              variant='default'
+              role='checkbox'
+              aria-checked={item.isDone}
+              aria-label={
+                item.isDone ? `mark "${item.content}" not done` : `mark "${item.content}" done`
+              }
+              disabled={!canWrite}
+              onClick={() => toggle.mutate({ id: item.id, isDone: !item.isDone })}
+              className='flex min-h-11 min-w-0 flex-1 items-start gap-2.5 py-1.5 text-left text-textBaseSize disabled:cursor-default disabled:opacity-100 sm:min-h-8'
             >
+              <span
+                aria-hidden
+                className={cn(
+                  'mt-0.5 flex size-3.5 shrink-0 items-center justify-center border',
+                  item.isDone ? 'border-labelColor text-labelColor' : 'border-textColor',
+                )}
+              >
+                {item.isDone && <Glyph name='check' className='size-3' />}
+              </span>
+              <Text
+                component='span'
+                className={cn(
+                  'min-w-0 flex-1 break-words',
+                  item.isDone && 'text-labelColor line-through',
+                )}
+              >
+                {item.content}
+              </Text>
+            </Button>
+            {canWrite && (
               <Button
                 type='button'
                 variant='default'
-                role='checkbox'
-                aria-checked={item.isDone}
-                aria-label={
-                  item.isDone ? `mark "${item.content}" not done` : `mark "${item.content}" done`
-                }
-                disabled={!canWrite}
-                onClick={() => toggle.mutate({ id: item.id, isDone: !item.isDone })}
-                className='flex min-h-11 min-w-0 flex-1 items-center gap-2.5 py-1 text-left disabled:cursor-default disabled:opacity-100 sm:min-h-8'
+                aria-label={`remove "${item.content}"`}
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(item.id)}
+                className='flex min-h-11 w-11 shrink-0 items-center justify-center opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 sm:min-h-8 sm:w-8 [@media(hover:hover)]:opacity-0'
               >
-                <span
-                  aria-hidden
-                  className={cn(
-                    'flex size-4 shrink-0 items-center justify-center border border-textColor text-micro leading-none',
-                    item.isDone ? 'bg-textColor text-bgColor' : 'bg-bgColor text-transparent',
-                  )}
-                >
-                  ✓
-                </span>
-                <Text
-                  component='span'
-                  className={cn(
-                    'min-w-0 flex-1 break-words',
-                    item.isDone && 'text-labelColor line-through',
-                  )}
-                >
-                  {item.content}
-                </Text>
+                <Glyph name='close' className='size-4' />
               </Button>
-              {canWrite && (
-                <Close
-                  size='sm'
-                  aria-label={`remove "${item.content}"`}
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(item.id)}
-                  className='min-h-11 min-w-11 sm:min-h-0 sm:min-w-0'
-                />
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {canWrite &&
-        (adding ? (
-          <div className='flex items-center gap-2'>
-            <Input
-              ref={inputRef}
-              name='new-checklist-item'
-              aria-label='new checklist item'
-              placeholder='new item'
-              value={draft}
-              className='min-h-11 min-w-0 flex-1 sm:min-h-0'
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDraft(e.target.value)}
-              onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  submit();
-                }
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  close();
-                }
-              }}
-            />
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='min-h-11 shrink-0 sm:min-h-0'
-              loading={add.isPending}
-              disabled={!draft.trim() || add.isPending}
-              onClick={submit}
-            >
-              add
-            </Button>
-            <Button
-              type='button'
-              variant='underline'
-              size='xs'
-              className='min-h-11 shrink-0 sm:min-h-0'
-              onClick={close}
-            >
-              cancel
-            </Button>
-          </div>
-        ) : (
-          <AddDoor className='min-h-11 sm:min-h-0' onClick={() => setAdding(true)}>
-            item
-          </AddDoor>
+            )}
+          </li>
         ))}
+      </ul>
+      {canWrite && !adding && (
+        <AddDoor
+          shape='row'
+          lowercase
+          className={cn('min-h-11 py-0 sm:min-h-8', total > 0 && 'mt-1.5')}
+          onClick={() => setAdding(true)}
+        >
+          item
+        </AddDoor>
+      )}
+      {canWrite && adding && (
+        <Input
+          autoFocus
+          name='new-checklist-item'
+          aria-label='new checklist item'
+          placeholder='new item'
+          value={draft}
+          className={cn('min-h-11 min-w-0 sm:min-h-8', total > 0 && 'mt-1.5')}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDraft(e.target.value)}
+          onBlur={() => {
+            if (!draft.trim()) setAdding(false);
+          }}
+          onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void submit();
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setDraft('');
+              setAdding(false);
+            }
+          }}
+        />
+      )}
     </Section>
   );
 }

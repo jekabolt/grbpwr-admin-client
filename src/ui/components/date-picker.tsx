@@ -185,21 +185,39 @@ export function DateRangePicker({
           sideOffset={4}
           className='z-[var(--z-popover)] border border-borderColor bg-bgColor p-2 text-textColor shadow-[var(--shadow-popover)]'
         >
-          <DayPicker
-            mode='range'
-            weekStartsOn={1}
-            showOutsideDays
-            selected={{ from: fromDate, to: toDate } as DateRange}
-            defaultMonth={fromDate ?? toDate}
-            onSelect={(range) => {
-              onChange(isoDate(range?.from), isoDate(range?.to));
-              if (range?.from && range.to && range.from.getTime() !== range.to.getTime()) {
-                setOpen(false);
-              }
+          <RangeCalendar
+            from={fromDate}
+            to={toDate}
+            onChange={(f, t) => {
+              onChange(isoDate(f), isoDate(t));
+              if (f && t && f.getTime() !== t.getTime()) setOpen(false);
             }}
           />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+/** The range calendar of `DateRangePicker` on its own, for a surface that already exists. */
+export function RangeCalendar({
+  from,
+  to,
+  onChange,
+}: {
+  from?: Date;
+  to?: Date;
+  /** `day` is the day that was clicked, for a caller that starts a fresh range on it. */
+  onChange: (from?: Date, to?: Date, day?: Date) => void;
+}) {
+  return (
+    <DayPicker
+      mode='range'
+      weekStartsOn={1}
+      showOutsideDays
+      selected={{ from, to } as DateRange}
+      defaultMonth={from ?? to}
+      onSelect={(range, day) => onChange(range?.from, range?.to, day)}
+    />
   );
 }

@@ -2,8 +2,8 @@ import { useDockBottom } from 'hooks/useDockBottom';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ARCHIVED_WORD } from 'components/managers/files/components/topic-chips';
 import { isProjectTopic, useFileTopics } from 'components/managers/files/hooks/useFiles';
-import { ROUTES, SECTION } from 'constants/routes';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { SECTION } from 'constants/routes';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AddDoor,
@@ -15,27 +15,30 @@ import {
   Section,
   SectionHeader,
   SideRail,
-  SideRailGroup,
   SideRailItem,
   SideRailLayout,
   SkeletonLine,
   Text,
-  TILE_QUIET,
+  Glyph,
   Toolbar,
 } from 'ui';
+import { cn } from 'lib/utility';
 import { TASKS_PAGE_LIMIT } from './api/tasksService';
 import { emptyFormValues, Task, TaskBoardEntry, TaskFormValues, TaskStatus } from './api/types';
 import { Board } from './components/board';
 import { BoardNameField } from './components/board-name-field';
 import { SortableBoardRow, SortableBoards } from './components/board-order';
 import { BoardSkeleton } from './components/board-skeleton';
+import { CalendarView } from './components/calendar-view';
 import { ClosedSummary } from './components/closed-summary';
 import {
   applyFilters,
   assigneePiles,
-  emptyFilters,
   filtersActive,
+  FILTER_PARAM_KEYS,
   FiltersBar,
+  filtersFromParams,
+  filtersToParams,
   PhoneFilterGroups,
   setFilter,
   taskFilterCount,
@@ -45,6 +48,7 @@ import {
 import { TAP } from './components/filters-bar';
 import { DeleteBoardModal } from './components/delete-board-modal';
 import { TaskCreateModal } from './components/task-create-modal';
+import { BoardKeys } from './keys/board-keys';
 import { OptionRow, PickerSheet } from './components/task-form-shell';
 import { TaskSearchField, TaskSearchResults, TaskSearchScope } from './components/task-search';
 import { useSearchQuery } from './hooks/useSearchQuery';
@@ -58,17 +62,39 @@ import {
   useTaskSearch,
   useTasks,
 } from './hooks/useTasks';
+import { useLiveBoard } from './hooks/useLiveBoard';
+import { BoardTasksContext, nestedIds } from './components/subtask-nest';
 import { searchTasks } from './utils/search';
+import { taskPath } from './utils/task-path';
 
 const ACTIVE_BOARD_KEY = 'grbpwr.kanban.activeBoard';
-const FILTERS_KEY = 'grbpwr.kanban.filters';
-const ARCHIVED_KEY = 'grbpwr.kanban.archived';
+// Last filter set as a query string (`mine=1&overdue=1`), for the way back from a task page.
+const FILTERS_KEY = 'grbpwr.kanban.filter-query';
 const CLOSED_VIEW_KEY = 'grbpwr.kanban.closedView';
 /** Rail entry that is not a board: the summary of cards closed in a period, every board. */
 const CLOSED_VIEW = 'closed';
+/** Rail entry after «closed»: due and start dates of every board (mockup Qx2yf5GHpQtjC2yKR463up B). */
+const CALENDAR_VIEW = 'calendar';
+type RailView = '' | typeof CLOSED_VIEW | typeof CALENDAR_VIEW;
+// Boards block (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «boards block» A): no frame, one size
+// and case, the current board filled ink.
+const RAIL_ROW = 'min-h-7 px-2';
+const RAIL_ROW_ON = 'bg-textColor !text-bgColor [&_*]:!text-bgColor [&_span]:font-normal';
+const SHEET_ROW_ON = 'bg-textColor text-bgColor [&_*]:!text-bgColor [&>span[aria-hidden]]:hidden';
 /** The phone select's last line opens the new-board field instead of choosing a board. */
 const ADD_BOARD = 'add-board';
 const RAIL_QUERY = '(min-width: 1024px)';
+/**
+ * «MY WORK» (п.3, выбор владельца C): мои задачи со всех досок одним канбаном. В адресе
+ * `board=mine`, как любая доска — `board=<ключ доски>`: ссылку открывают в новой вкладке и видят то же.
+ */
+const MY_WORK = 'mine';
+const MY_WORK_LABEL = 'my work';
+
+/** A board's word in the address: its key, lowercase; a board without one falls back to its number. */
+function boardKey(board: TaskBoardEntry): string {
+  return (board.ticker || String(board.id)).toLowerCase();
+}
 const PHONE_SCREEN_QUERY = '(max-width: 639px)';
 
 function readStoredBoard(): string {
@@ -104,6 +130,24 @@ export function Tasks() {
    */
   const [params, setParams] = useSearchParams();
   /**
+   * ВСЕ ЗАПИСИ АДРЕСА — ОТ ЖИВОГО АДРЕСА, а не от `params` этого рендера: функция `setParams`
+   * получает адрес рендера, и две записи в одном такте (доска + фильтры при возврате со страницы
+   * задачи) затирали бы друг друга. `replace` пишет историю синхронно, поэтому следующая запись
+   * уже видит предыдущую.
+   */
+  const editParams = useCallback(
+    (edit: (next: URLSearchParams) => void) =>
+      setParams(
+        () => {
+          const next = new URLSearchParams(window.location.search);
+          edit(next);
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+  /**
    * КЛАМП `> 0` — НЕ ПЕДАНТИЗМ. Сервер сужает `ListTasks` только по ПОЛОЖИТЕЛЬНОМУ id
    * (`if f.ProjectTopicId > 0`), поэтому `?project=-5` уехал бы на него и не сузил ничего, а
    * чип над доской утверждал бы сужение — экран говорил бы одно, а показывал другое. Дробное
@@ -112,12 +156,11 @@ export function Tasks() {
    */
   const rawProject = Math.trunc(Number(params.get('project') ?? 0));
   const projectId = Number.isFinite(rawProject) && rawProject > 0 ? rawProject : 0;
-  const setProject = (id: number) => {
-    const next = new URLSearchParams(params);
-    if (id > 0) next.set('project', String(id));
-    else next.delete('project');
-    setParams(next, { replace: true });
-  };
+  const setProject = (id: number) =>
+    editParams((next) => {
+      if (id > 0) next.set('project', String(id));
+      else next.delete('project');
+    });
   const dropProject = () => setProject(0);
   // Проекты — ИЗ СЛОВАРЯ С АРХИВОМ: телефон строит отсюда первый ряд фильтров, а выбранный
   // архивный проект обязан сохранить имя (хвост задач по законченной работе нормален).
@@ -141,26 +184,52 @@ export function Tasks() {
   const boardsQuery = useTaskBoards(canView);
   const boards = useMemo(() => boardsQuery.data ?? [], [boardsQuery.data]);
   const [storedBoard, setStoredBoard] = useState(readStoredBoard);
-  const activeBoard = useMemo(() => resolveBoard(storedBoard, boards), [storedBoard, boards]);
+  const me = account?.username ?? '';
+  // The address names the board; the stored one is only the fallback for a bare `/tasks`.
+  const boardParam = (params.get('board') ?? '').trim().toLowerCase();
+  const urlBoard = boards.find((b) => boardKey(b) === boardParam)?.id;
+  const activeBoard = useMemo(
+    () => urlBoard ?? resolveBoard(storedBoard, boards),
+    [urlBoard, storedBoard, boards],
+  );
   // «closed» sits in the rail after the boards; the last board stays chosen underneath it, and
   // choosing any board (rail, chip, select, a new board, a search hit) leaves the summary.
-  const [closedView, setClosedView] = useState(() => {
+  // `closedView` = any rail view that is not a board (closed or calendar): both hide the board chrome.
+  const [railView, setRailViewState] = useState<RailView>(() => {
+    // A link that names a board opens that board, whatever view this browser was left on.
+    if (params.has('board')) return '';
     try {
-      return localStorage.getItem(CLOSED_VIEW_KEY) === '1';
+      const v = localStorage.getItem(CLOSED_VIEW_KEY);
+      return v === '1' ? CLOSED_VIEW : v === CALENDAR_VIEW ? CALENDAR_VIEW : '';
     } catch {
-      return false;
+      return '';
     }
   });
+  const closedView = railView !== '';
+  const myWork = !closedView && boardParam === MY_WORK && !!me;
+  /** A board is on screen: not a rail view, not my work. */
+  const onBoard = !closedView && !myWork;
+  const setRailView = (view: RailView) => {
+    setRailViewState(view);
+    if (view) editParams((next) => next.delete('board'));
+  };
+  const setClosedView = (on: boolean) => setRailView(on ? CLOSED_VIEW : '');
   useEffect(() => {
     try {
-      localStorage.setItem(CLOSED_VIEW_KEY, closedView ? '1' : '0');
+      localStorage.setItem(CLOSED_VIEW_KEY, railView === CLOSED_VIEW ? '1' : railView || '0');
     } catch {
       /* storage blocked: the view just is not remembered */
     }
-  }, [closedView]);
+  }, [railView]);
   const setActiveBoard = (id: number) => {
-    setClosedView(false);
+    setRailViewState('');
     setStoredBoard(String(id));
+    const entry = boards.find((b) => b.id === id);
+    if (entry) editParams((next) => next.set('board', boardKey(entry)));
+  };
+  const openMyWork = () => {
+    setRailViewState('');
+    editParams((next) => next.set('board', MY_WORK));
   };
   useEffect(() => {
     if (!activeBoard) return;
@@ -172,12 +241,20 @@ export function Tasks() {
   }, [activeBoard]);
   const activeEntry = boards.find((b) => b.id === activeBoard);
   const activeName = activeEntry?.name ?? '';
+  // A bare or stale `board=` gets the board on screen written in, so the address is always a link.
+  useEffect(() => {
+    if (closedView || boardParam === MY_WORK || !activeEntry) return;
+    const key = boardKey(activeEntry);
+    if (boardParam !== key) editParams((next) => next.set('board', key));
+  }, [closedView, boardParam, activeEntry, editParams]);
 
   // CUSTOM-BOARDS: add / rename in place, delete asks where the tasks go.
   const railShown = useMediaQuery(RAIL_QUERY);
   const phoneScreen = useMediaQuery(PHONE_SCREEN_QUERY);
   const [addingBoard, setAddingBoard] = useState(false);
   const [renamingBoard, setRenamingBoard] = useState(false);
+  // Rename opened from the header name edits in the header, not in the rail.
+  const [renameInHead, setRenameInHead] = useState(false);
   const [deletingBoard, setDeletingBoard] = useState<TaskBoardEntry | null>(null);
   const addBoard = useAddTaskBoard();
   const renameBoard = useRenameTaskBoard();
@@ -236,24 +313,55 @@ export function Tasks() {
     setRenamingBoard(false);
     setAddingBoard(true);
   };
-  const startRenaming = () => {
+  const startRenaming = (inHead = false) => {
     setAddingBoard(false);
+    setRenameInHead(inHead);
     setRenamingBoard(true);
   };
 
+  // Delete shows only while the name is open for editing (owner 18.12): red, outside the field's
+  // frame, so it does not read as the field's own cancel ×.
+  const deleteBoardButton = (phone: boolean) =>
+    writable &&
+    canDeleteBoard &&
+    activeEntry && (
+      <Button
+        type='button'
+        variant='default'
+        aria-label='delete board'
+        onClick={() => setDeletingBoard(activeEntry)}
+        className={cn(
+          'flex shrink-0 items-center justify-center text-error',
+          phone ? 'min-h-11 w-11' : 'size-7',
+        )}
+      >
+        <Glyph name='close' className='size-4' />
+      </Button>
+    );
+
   // tskArchive v3 — archived is a filter, not a mode. On = include_archived so the
   // board shows active + archived (the cards dim themselves); off = active only.
-  const [showArchived, setShowArchived] = useState(
-    () => sessionStorage.getItem(ARCHIVED_KEY) === '1',
-  );
-  useEffect(() => sessionStorage.setItem(ARCHIVED_KEY, showArchived ? '1' : '0'), [showArchived]);
+  const showArchived = params.get('archived') === '1';
+  const setShowArchived = (on: boolean | ((current: boolean) => boolean)) => {
+    const value = typeof on === 'function' ? on(showArchived) : on;
+    editParams((next) => {
+      if (value) next.set('archived', '1');
+      else next.delete('archived');
+    });
+  };
 
+  // My work reads every board narrowed to me on the server; a board reads itself.
   const filter = useMemo(
-    () => ({ boardId: activeBoard, includeArchived: showArchived, projectTopicId: projectId }),
-    [activeBoard, showArchived, projectId],
+    () =>
+      myWork
+        ? { assignee: me, includeArchived: showArchived, projectTopicId: projectId }
+        : { boardId: activeBoard, includeArchived: showArchived, projectTopicId: projectId },
+    [myWork, me, activeBoard, showArchived, projectId],
   );
   // No board id yet = the board list is still loading; a read without it would span every board.
-  const tasksQuery = useTasks(filter, activeBoard > 0);
+  const boardReady = myWork || activeBoard > 0;
+  const tasksQuery = useTasks(filter, boardReady);
+  useLiveBoard(boardReady);
   const { data } = tasksQuery;
   const isError = tasksQuery.isError || boardsQuery.isError;
   const error = tasksQuery.error ?? boardsQuery.error;
@@ -288,6 +396,13 @@ export function Tasks() {
     }
     return m;
   }, [countsData]);
+  const myCount = useMemo(
+    () =>
+      (countsData?.tasks ?? []).filter(
+        (t) => !t.archivedAt && !!me && t.task.assignees.includes(me),
+      ).length,
+    [countsData, me],
+  );
   const projectCounts = useMemo(() => {
     const result = new Map<number, number>();
     for (const task of projectCountsData?.tasks ?? []) {
@@ -317,36 +432,65 @@ export function Tasks() {
   // Phone: the board list is a sheet (it also carries the drag grips).
   const [boardSheetOpen, setBoardSheetOpen] = useState(false);
   const phoneBoardLabel = closedView
-    ? CLOSED_VIEW
-    : activeEntry
-      ? `${activeEntry.name} · ${counts.get(activeEntry.id) ?? 0}`
-      : 'board';
-  const pickPhoneBoard = (value: number | typeof CLOSED_VIEW | typeof ADD_BOARD) => {
+    ? railView === CALENDAR_VIEW
+      ? `${CALENDAR_VIEW} · all boards`
+      : CLOSED_VIEW
+    : myWork
+      ? `${MY_WORK_LABEL} · ${myCount}`
+      : activeEntry
+        ? `${activeEntry.name} · ${counts.get(activeEntry.id) ?? 0}`
+        : 'board';
+  const pickPhoneBoard = (
+    value: number | typeof CLOSED_VIEW | typeof CALENDAR_VIEW | typeof ADD_BOARD | typeof MY_WORK,
+  ) => {
     setBoardSheetOpen(false);
     if (value === ADD_BOARD) startAdding();
-    else if (value === CLOSED_VIEW) setClosedView(true);
+    else if (value === MY_WORK) openMyWork();
+    else if (value === CLOSED_VIEW || value === CALENDAR_VIEW) setRailView(value);
     else setActiveBoard(value);
   };
 
-  // Persist filters across navigation (opening a task detail unmounts the board).
-  //
-  // ВОССТАНОВЛЕНИЕ ИДЁТ ЧЕРЕЗ ТО ЖЕ `setFilter`, ЧТО И ЩЕЛЧОК ПО ЧИПУ. Раньше сохранённый JSON
-  // раскладывался в состояние напрямую — то есть МИНУЯ правило взаимного исключения «мои ↔
-  // конкретный человек». Из сегодняшнего кода такой набор недостижим (оба поля родились одной
-  // волной, и записывает их только `setFilter`), но недостижимость держалась на том, что осей у
-  // фильтра ровно две; с третьей это перестанет быть очевидным, а хранилище — вход, который
-  // переживает выкаты и правится руками из консоли. Правило обязано стоять на КАЖДОМ входе в
-  // состояние, а не на одном из двух.
-  const [filters, setFilters] = useState<TaskFilters>(() => {
+  /**
+   * ФИЛЬТРЫ — В АДРЕСЕ (п.8 волны): суженную доску отправляют ссылкой. Сессия хранит последний
+   * набор только ради возврата со страницы задачи, куда уходят без параметров: пустой адрес
+   * берёт его из сессии, непустой (пришли ссылкой) — главнее сессии.
+   */
+  const filters = useMemo(() => filtersFromParams(params), [params]);
+  // Возврат без параметров: последний набор из сессии, один раз при входе.
+  useEffect(() => {
+    if ([...FILTER_PARAM_KEYS, 'archived'].some((k) => params.has(k))) return;
     try {
-      const raw = sessionStorage.getItem(FILTERS_KEY);
-      if (!raw) return emptyFilters;
-      return setFilter(emptyFilters, JSON.parse(raw) as Partial<TaskFilters>);
+      const saved = new URLSearchParams(sessionStorage.getItem(FILTERS_KEY) ?? '');
+      const keys = [...FILTER_PARAM_KEYS, 'archived'].filter((k) => saved.has(k));
+      if (!keys.length) return;
+      editParams((next) => {
+        for (const k of keys) next.set(k, saved.get(k) ?? '');
+      });
     } catch {
-      return emptyFilters;
+      /* storage blocked or an old entry: start clean */
     }
-  });
-  useEffect(() => sessionStorage.setItem(FILTERS_KEY, JSON.stringify(filters)), [filters]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- только при входе
+  }, []);
+  const setFilters = (next: TaskFilters | ((current: TaskFilters) => TaskFilters)) => {
+    const value = typeof next === 'function' ? next(filters) : next;
+    editParams((next) => {
+      const set = filtersToParams(next, value);
+      for (const k of FILTER_PARAM_KEYS) next.delete(k);
+      set.forEach((v, k) => {
+        if ((FILTER_PARAM_KEYS as readonly string[]).includes(k)) next.append(k, v);
+      });
+    });
+  };
+  useEffect(() => {
+    try {
+      const own = new URLSearchParams();
+      for (const k of [...FILTER_PARAM_KEYS, 'archived'])
+        for (const v of params.getAll(k)) own.append(k, v);
+      sessionStorage.setItem(FILTERS_KEY, own.toString());
+    } catch {
+      /* storage blocked: the set is just not remembered */
+    }
+  }, [params]);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const active = filtersActive(filters);
@@ -356,6 +500,12 @@ export function Tasks() {
     () => applyFilters(tasks, filters, account?.username),
     [tasks, filters, account?.username],
   );
+  // Nest (owner pick 18.12): a subtask whose parent is shown lives inside the parent card.
+  const boardCards = useMemo(() => {
+    const nested = nestedIds(visible);
+    return nested.size ? visible.filter((t) => !nested.has(t.id)) : visible;
+  }, [visible]);
+  const boardById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
 
   /**
    * ЛЮДИ РЯДА СЧИТАЮТСЯ ПО НЕСУЖЕННЫМ ЗАДАЧАМ ЭТОЙ ДОСКИ. Не по `visible`: иначе клик по лицу
@@ -377,7 +527,7 @@ export function Tasks() {
   function openHit(task: Task) {
     search.clear();
     setActiveBoard(task.boardId);
-    navigate(`${ROUTES.tasks}/${task.id}`);
+    navigate(taskPath(task));
   }
   const phoneSearchField = (
     <TaskSearchField
@@ -398,6 +548,7 @@ export function Tasks() {
 
   // The create modal; `null` = closed. Column seeds the new card's status.
   const [creating, setCreating] = useState<TaskStatus | null>(null);
+  const openNew = useCallback(() => setCreating('TASK_STATUS_TODO'), []);
 
   // Заводя карточку на суженной проектом доске, человек заводит её ПО ЭТОМУ ПРОЕКТУ:
   // преселект ссылки — то же самое, что преселект колонки, из которой нажали «+».
@@ -410,11 +561,11 @@ export function Tasks() {
   );
 
   function clearFilters() {
-    setFilters(emptyFilters);
-    setShowArchived(false);
     // «Clear» значит одно и то же для всех сужений экрана: оставить проект зажжённым после
-    // него означало бы, что слово на кнопке врёт про часть ряда.
-    if (projectId) dropProject();
+    // него означало бы, что слово на кнопке врёт про часть ряда. Одна запись адреса, а не три:
+    editParams((next) => {
+      for (const k of [...FILTER_PARAM_KEYS, 'archived', 'project']) next.delete(k);
+    });
   }
 
   if (!canView) {
@@ -444,13 +595,26 @@ export function Tasks() {
 
       <SideRailLayout
         rail={
-          <SideRail className='hidden lg:block' width={170}>
-            <SideRailGroup flush>
-              <span className='normal-case tracking-normal'>boards</span>
-            </SideRailGroup>
+          <SideRail className='hidden border-0 px-0 py-2 lg:block' width={170}>
+            {!!me && (
+              <SideRailItem
+                label={MY_WORK_LABEL}
+                count={myCount}
+                selected={myWork}
+                onClick={openMyWork}
+                className={cn(RAIL_ROW, 'mb-stack', myWork && RAIL_ROW_ON)}
+              />
+            )}
+            <Text
+              variant='label'
+              component='span'
+              className={cn(RAIL_ROW, 'mb-stack flex items-center')}
+            >
+              boards
+            </Text>
             <SortableBoards ids={boardIds} onReorder={reorderBoards.mutate}>
               {boards.map((board) =>
-                renamingBoard && railShown && board.id === activeBoard ? (
+                renamingBoard && railShown && !renameInHead && board.id === activeBoard ? (
                   <BoardNameField
                     key={board.id}
                     name='task-board-rename'
@@ -460,7 +624,8 @@ export function Tasks() {
                     busy={renameBoard.isPending}
                     onSubmit={submitRename}
                     onCancel={stopEditingBoard}
-                    className='my-0.5'
+                    row
+                    className='min-h-7'
                   />
                 ) : (
                   <SortableBoardRow
@@ -473,7 +638,7 @@ export function Tasks() {
                         ? () => {
                             setClosedView(false);
                             setActiveBoard(board.id);
-                            startRenaming();
+                            startRenaming(false);
                           }
                         : undefined
                     }
@@ -481,8 +646,9 @@ export function Tasks() {
                     <SideRailItem
                       label={board.name}
                       count={counts.get(board.id) ?? 0}
-                      selected={!closedView && board.id === activeBoard}
+                      selected={onBoard && board.id === activeBoard}
                       onClick={() => setActiveBoard(board.id)}
+                      className={cn(RAIL_ROW, onBoard && board.id === activeBoard && RAIL_ROW_ON)}
                     />
                   </SortableBoardRow>
                 ),
@@ -496,20 +662,35 @@ export function Tasks() {
                   busy={addBoard.isPending}
                   onSubmit={submitNewBoard}
                   onCancel={stopEditingBoard}
-                  className='mt-1.5'
+                  row
+                  className='min-h-7'
                 />
               ) : (
-                <AddDoor onClick={startAdding} className='mt-1.5 w-full'>
+                <Button
+                  type='button'
+                  variant='default'
+                  onClick={startAdding}
+                  className={cn(
+                    RAIL_ROW,
+                    'flex w-full items-center gap-1.5 text-labelColor hover:text-textColor',
+                  )}
+                >
+                  <Glyph name='plus' className='size-3.5' />
                   board
-                </AddDoor>
+                </Button>
               ))}
-            <div className='mt-3 border-t border-hairline pt-2'>
-              <SideRailItem
-                label={CLOSED_VIEW}
-                selected={closedView}
-                onClick={() => setClosedView(true)}
-              />
-            </div>
+            <SideRailItem
+              label={CLOSED_VIEW}
+              selected={railView === CLOSED_VIEW}
+              onClick={() => setRailView(CLOSED_VIEW)}
+              className={cn(RAIL_ROW, 'mt-stack', railView === CLOSED_VIEW && RAIL_ROW_ON)}
+            />
+            <SideRailItem
+              label={CALENDAR_VIEW}
+              selected={railView === CALENDAR_VIEW}
+              onClick={() => setRailView(CALENDAR_VIEW)}
+              className={cn(RAIL_ROW, railView === CALENDAR_VIEW && RAIL_ROW_ON)}
+            />
           </SideRail>
         }
       >
@@ -520,7 +701,7 @@ export function Tasks() {
             action={
               !closedView && (
                 <>
-                  {!!account?.username && (
+                  {!!me && !myWork && (
                     <Button
                       variant='underline'
                       size='xs'
@@ -530,7 +711,7 @@ export function Tasks() {
                       }
                       className='min-h-9'
                     >
-                      {filters.mine ? '✓ mine' : 'mine'}
+                      {filters.mine ? '✓ my tasks' : 'my tasks'}
                     </Button>
                   )}
                   <Button
@@ -541,7 +722,7 @@ export function Tasks() {
                     aria-controls='task-phone-filters'
                     className='min-h-9'
                   >
-                    {phoneFilterCount > 0 ? `filters · ${phoneFilterCount}` : 'filters'}
+                    {phoneFilterCount > 0 ? `filters ${phoneFilterCount}` : 'filters'}
                   </Button>
                 </>
               )
@@ -558,23 +739,11 @@ export function Tasks() {
                   busy={addBoard.isPending || renameBoard.isPending}
                   onSubmit={addingBoard ? submitNewBoard : submitRename}
                   onCancel={stopEditingBoard}
+                  row
                   className='min-h-11'
                   inputClassName='uppercase tracking-label'
+                  aside={renamingBoard && deleteBoardButton(true)}
                 />
-                <div className='flex justify-end gap-4'>
-                  <Button variant='underline' size='xs' onClick={stopEditingBoard}>
-                    cancel
-                  </Button>
-                  {renamingBoard && canDeleteBoard && activeEntry && (
-                    <Button
-                      variant='underline'
-                      size='xs'
-                      onClick={() => setDeletingBoard(activeEntry)}
-                    >
-                      delete
-                    </Button>
-                  )}
-                </div>
               </div>
             ) : (
               <div className='flex items-center gap-2'>
@@ -596,6 +765,23 @@ export function Tasks() {
                     </Button>
                   }
                 >
+                  {!!me && (
+                    <OptionRow
+                      selected={myWork}
+                      onClick={() => pickPhoneBoard(MY_WORK)}
+                      className={cn('mb-stack border-b-0', myWork && SHEET_ROW_ON)}
+                    >
+                      <span className='min-w-0 truncate'>{MY_WORK_LABEL}</span>
+                      <Text
+                        size='micro'
+                        variant='label'
+                        component='span'
+                        className='ml-auto tabular-nums'
+                      >
+                        {myCount}
+                      </Text>
+                    </OptionRow>
+                  )}
                   <SortableBoards ids={boardIds} onReorder={reorderBoards.mutate}>
                     {boards.map((board) => (
                       <SortableBoardRow
@@ -606,15 +792,14 @@ export function Tasks() {
                         phone
                       >
                         <OptionRow
-                          selected={!closedView && board.id === activeBoard}
+                          selected={onBoard && board.id === activeBoard}
                           onClick={() => pickPhoneBoard(board.id)}
-                          className={
-                            writable && boards.length > 1 ? 'border-b-0 pl-1' : 'border-b-0'
-                          }
+                          className={cn(
+                            writable && boards.length > 1 ? 'border-b-0 pl-1' : 'border-b-0',
+                            onBoard && board.id === activeBoard && SHEET_ROW_ON,
+                          )}
                         >
-                          <span className='min-w-0 truncate uppercase tracking-label'>
-                            {board.name}
-                          </span>
+                          <span className='min-w-0 truncate'>{board.name}</span>
                           <Text
                             size='micro'
                             variant='label'
@@ -627,27 +812,39 @@ export function Tasks() {
                       </SortableBoardRow>
                     ))}
                   </SortableBoards>
+                  {writable && (
+                    <OptionRow
+                      onClick={() => pickPhoneBoard(ADD_BOARD)}
+                      className='border-b-0 text-labelColor'
+                    >
+                      <Glyph name='plus' className='size-3.5' />
+                      board
+                    </OptionRow>
+                  )}
                   <OptionRow
-                    selected={closedView}
+                    selected={railView === CLOSED_VIEW}
                     onClick={() => pickPhoneBoard(CLOSED_VIEW)}
-                    className='border-t border-hairline uppercase tracking-label'
+                    className={cn('mt-stack border-b-0', railView === CLOSED_VIEW && SHEET_ROW_ON)}
                   >
                     {CLOSED_VIEW}
                   </OptionRow>
-                  {writable && (
-                    <div className='px-4 pt-2'>
-                      <AddDoor
-                        onClick={() => pickPhoneBoard(ADD_BOARD)}
-                        className='min-h-11 w-full'
-                      >
-                        board
-                      </AddDoor>
-                    </div>
-                  )}
+                  <OptionRow
+                    selected={railView === CALENDAR_VIEW}
+                    onClick={() => pickPhoneBoard(CALENDAR_VIEW)}
+                    className={cn('border-b-0', railView === CALENDAR_VIEW && SHEET_ROW_ON)}
+                  >
+                    {CALENDAR_VIEW}
+                  </OptionRow>
                 </PickerSheet>
-                {writable && !closedView && (
-                  <Button variant='underline' size='xs' onClick={startRenaming}>
-                    edit
+                {writable && onBoard && (
+                  <Button
+                    type='button'
+                    variant='default'
+                    aria-label='rename board'
+                    onClick={() => startRenaming(true)}
+                    className='flex min-h-11 w-11 shrink-0 items-center justify-center text-labelColor'
+                  >
+                    <Glyph name='pen' className='size-4' />
                   </Button>
                 )}
               </div>
@@ -659,6 +856,7 @@ export function Tasks() {
                 <PhoneFilterGroups
                   filters={filters}
                   onChange={setFilters}
+                  showMine={!!me}
                   people={people}
                   projects={projectFilters}
                   projectId={projectId}
@@ -674,11 +872,16 @@ export function Tasks() {
           {/* Между sm и lg рельса нет: доски остаются строкой чипов из v1. */}
           <div className='hidden sm:block lg:hidden'>
             <ChipRow className='gap-1.5 overflow-x-auto flex-nowrap'>
+              {!!me && (
+                <Chip selected={myWork} pressed={myWork} onClick={openMyWork} className={TAP}>
+                  {MY_WORK_LABEL} {myCount}
+                </Chip>
+              )}
               {boards.map((board) => (
                 <Chip
                   key={board.id}
-                  selected={!closedView && board.id === activeBoard}
-                  pressed={!closedView && board.id === activeBoard}
+                  selected={onBoard && board.id === activeBoard}
+                  pressed={onBoard && board.id === activeBoard}
                   onClick={() => setActiveBoard(board.id)}
                   className={TAP}
                 >
@@ -691,18 +894,37 @@ export function Tasks() {
                 </AddDoor>
               )}
               <Chip
-                selected={closedView}
-                pressed={closedView}
-                onClick={() => setClosedView(true)}
+                selected={railView === CLOSED_VIEW}
+                pressed={railView === CLOSED_VIEW}
+                onClick={() => setRailView(CLOSED_VIEW)}
                 className={TAP}
               >
                 {CLOSED_VIEW}
               </Chip>
+              <Chip
+                selected={railView === CALENDAR_VIEW}
+                pressed={railView === CALENDAR_VIEW}
+                onClick={() => setRailView(CALENDAR_VIEW)}
+                className={TAP}
+              >
+                {CALENDAR_VIEW}
+              </Chip>
             </ChipRow>
           </div>
-          {!!activeEntry && !closedView && (
+          {myWork && (
+            <div className='hidden items-center gap-3.5 sm:flex'>
+              <Text component='h2' className='font-bold'>
+                {MY_WORK_LABEL}
+              </Text>
+              <Text size='micro' variant='label' component='span'>
+                {myCount} tasks
+              </Text>
+            </div>
+          )}
+          {!!activeEntry && onBoard && (
             <div className='group hidden items-center gap-3.5 sm:flex'>
-              {(renamingBoard || addingBoard) && !railShown && !phoneScreen ? (
+              {((renamingBoard && (renameInHead || !railShown)) || (addingBoard && !railShown)) &&
+              !phoneScreen ? (
                 <BoardNameField
                   key={addingBoard ? 'new' : `rename-${activeBoard}`}
                   name='task-board-name-header'
@@ -712,31 +934,40 @@ export function Tasks() {
                   busy={addBoard.isPending || renameBoard.isPending}
                   onSubmit={addingBoard ? submitNewBoard : submitRename}
                   onCancel={stopEditingBoard}
-                  className='w-60'
+                  withKey={addingBoard}
+                  aside={
+                    renamingBoard && (
+                      <>
+                        <Text size='micro' variant='label' component='span'>
+                          {counts.get(activeBoard) ?? 0} tasks
+                        </Text>
+                        {deleteBoardButton(false)}
+                      </>
+                    )
+                  }
+                  className='w-96'
                 />
               ) : (
                 <Text component='h2' className='font-bold'>
-                  {activeName}
+                  {writable ? (
+                    <Button
+                      type='button'
+                      variant='default'
+                      aria-label='rename board'
+                      onClick={() => startRenaming(true)}
+                      className='cursor-text border-b border-dashed border-transparent font-bold hover:border-labelColor'
+                    >
+                      {activeName}
+                    </Button>
+                  ) : (
+                    activeName
+                  )}
                 </Text>
               )}
-              <Text size='micro' variant='label' component='span'>
-                {counts.get(activeBoard) ?? 0} tasks
-              </Text>
-              {writable && (
-                <span className={`ml-auto flex items-center gap-3.5 ${TILE_QUIET}`}>
-                  <Button variant='underline' size='xs' onClick={startRenaming}>
-                    rename
-                  </Button>
-                  {canDeleteBoard && (
-                    <Button
-                      variant='underline'
-                      size='xs'
-                      onClick={() => setDeletingBoard(activeEntry)}
-                    >
-                      delete
-                    </Button>
-                  )}
-                </span>
+              {!(renamingBoard && renameInHead) && (
+                <Text size='micro' variant='label' component='span'>
+                  {counts.get(activeBoard) ?? 0} tasks
+                </Text>
               )}
             </div>
           )}
@@ -745,7 +976,8 @@ export function Tasks() {
               <FiltersBar
                 filters={filters}
                 onChange={setFilters}
-                showMine={!!account?.username}
+                showMine={!!me}
+                mineChip={!myWork}
                 people={people}
                 showArchived={showArchived}
                 onToggleArchived={() => setShowArchived((v) => !v)}
@@ -768,11 +1000,15 @@ export function Tasks() {
             </Toolbar>
           )}
 
-          {closedView ? (
-            <ClosedSummary
+          {railView === CALENDAR_VIEW ? (
+            <CalendarView
               boards={boards}
-              onOpen={(task) => navigate(`${ROUTES.tasks}/${task.id}`)}
+              currentUser={account?.username}
+              writable={writable}
+              onOpen={(task) => navigate(taskPath(task))}
             />
+          ) : closedView ? (
+            <ClosedSummary boards={boards} onOpen={(task) => navigate(taskPath(task))} />
           ) : searching ? (
             found.isError && !found.data ? (
               <div className='flex items-center gap-3'>
@@ -840,15 +1076,18 @@ export function Tasks() {
                   </Button>
                 </CalloutBox>
               )}
-              <Board
-                tasks={visible}
-                allTasks={tasks}
-                filter={filter}
-                filtered={active}
-                canWrite={writable}
-                onOpen={(task) => navigate(`${ROUTES.tasks}/${task.id}`)}
-                onAdd={(status) => setCreating(status)}
-              />
+              <BoardTasksContext.Provider value={boardById}>
+                <Board
+                  tasks={boardCards}
+                  allTasks={tasks}
+                  filter={filter}
+                  filtered={active}
+                  byDue={myWork}
+                  canWrite={writable}
+                  onOpen={(task) => navigate(taskPath(task))}
+                  onAdd={(status) => setCreating(status)}
+                />
+              </BoardTasksContext.Provider>
             </>
           )}
         </div>
@@ -877,6 +1116,8 @@ export function Tasks() {
         onOpenChange={(o) => !o && setDeletingBoard(null)}
         onConfirm={confirmDeleteBoard}
       />
+
+      <BoardKeys tasks={tasks} canWrite={writable} onNew={openNew} />
 
       <TaskCreateModal
         open={creating !== null}

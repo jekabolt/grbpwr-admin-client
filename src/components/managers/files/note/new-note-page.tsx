@@ -223,7 +223,6 @@ export function NewNotePage() {
           canSave={canSave}
           onSave={save}
           onLeaveEdit={leave}
-          leaveLabel='×'
           wrapLines={wrapLines}
           onWrapLinesChange={setWrapLines}
           sizeHint={tooBig ? 'too big to save' : undefined}

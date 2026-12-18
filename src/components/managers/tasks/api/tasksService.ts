@@ -1,5 +1,6 @@
 import { adminService } from 'api/api';
 import type {
+  TaskTemplate as wire_TaskTemplate,
   common_MediaFull,
   common_Task,
   common_TaskChecklistItem,
@@ -73,6 +74,8 @@ export interface TasksService {
     to: Date,
   ): Promise<{ tasks: Task[]; total: number; closed: TaskClosed[] }>;
   getTask(id: number): Promise<Task | undefined>;
+  /** The task a ticker names (LEK-67); a board's key from before a rename resolves too. */
+  getTaskIdByTicker(ticker: string): Promise<number>;
   /** Bytes of an attachment, base64. `tooLarge` is a state of the file, not a failure. */
   getTaskFileContent(taskId: number, fileId: number): Promise<TaskFileContent>;
   /** A conflict is data: nothing was written, and the other bytes are read again separately. */
@@ -94,7 +97,9 @@ export interface TasksService {
     status: TaskStatus,
     parentTaskId?: number,
   ): Promise<{ id: number }>;
-  updateTask(id: number, content: TaskInsert): Promise<void>;
+  /** `restore`: the description is put back from an older version — the server keeps it as a
+   * history line of its own instead of folding it into the current edit session. */
+  updateTask(id: number, content: TaskInsert, opts?: { restore?: boolean }): Promise<void>;
   moveTask(id: number, boardId: number, status: TaskStatus, position: number): Promise<void>;
   listBoards(): Promise<TaskBoardEntry[]>;
   /** The whole rail order: every board id exactly once. Answers the boards in the new order. */
@@ -124,6 +129,45 @@ export interface TasksService {
   addChecklistItem(taskId: number, content: string): Promise<{ id: number }>;
   setChecklistItemDone(id: number, isDone: boolean): Promise<void>;
   deleteChecklistItem(id: number): Promise<void>;
+  listTemplates(): Promise<TaskTemplate[]>;
+  /** Saves the task's tree; an existing name (any case) is replaced. */
+  saveTemplate(
+    taskId: number,
+    name: string,
+  ): Promise<{ template: TaskTemplate; replaced: boolean }>;
+  deleteTemplate(id: number): Promise<void>;
+  /** Copies the template's tree onto a board; dates move so the template's day 0 is `startDay`. */
+  createFromTemplate(input: {
+    templateId: number;
+    boardId: number;
+    status: TaskStatus;
+    startDay?: Date;
+    title?: string;
+  }): Promise<{ id: number; taskCount: number }>;
+}
+
+export type TaskTemplate = {
+  id: number;
+  name: string;
+  title: string;
+  taskCount: number;
+  checklistCount: number;
+  assignees: string[];
+  spanDays: number;
+  updatedAt: string;
+};
+
+function mapTemplate(t: wire_TaskTemplate | undefined): TaskTemplate {
+  return {
+    id: t?.id ?? 0,
+    name: t?.name ?? '',
+    title: t?.title ?? '',
+    taskCount: t?.taskCount ?? 0,
+    checklistCount: t?.checklistCount ?? 0,
+    assignees: t?.assignees ?? [],
+    spanDays: t?.spanDays ?? 0,
+    updatedAt: t?.updatedAt ?? '',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -479,6 +523,8 @@ export const tasksService: TasksService = {
       lastEditedAt: r.lastEditedAt ?? '',
     })),
 
+  getTaskIdByTicker: (ticker) => adminService.GetTaskIdByTicker({ ticker }).then((r) => r.id ?? 0),
+
   getTask: (id) =>
     adminService.GetTask({ id }).then((r) =>
       r.task
@@ -513,8 +559,10 @@ export const tasksService: TasksService = {
       })
       .then((r) => ({ id: r.id ?? 0 })),
 
-  updateTask: (id, content) =>
-    adminService.UpdateTask({ id, task: taskInsertToWire(content) }).then(() => undefined),
+  updateTask: (id, content, opts) =>
+    adminService
+      .UpdateTask({ id, task: taskInsertToWire(content), descriptionRestore: opts?.restore })
+      .then(() => undefined),
 
   moveTask: (id, boardId, status, position) =>
     adminService
@@ -584,4 +632,26 @@ export const tasksService: TasksService = {
 
   deleteRelation: (taskId, otherTaskId, kind) =>
     adminService.DeleteTaskLink({ taskId, otherTaskId, kind }).then(() => undefined),
+
+  listTemplates: () =>
+    adminService.ListTaskTemplates({}).then((r) => (r.templates ?? []).map(mapTemplate)),
+
+  saveTemplate: (taskId, name) =>
+    adminService.SaveTaskTemplate({ taskId, name }).then((r) => ({
+      template: mapTemplate(r.template),
+      replaced: !!r.replaced,
+    })),
+
+  deleteTemplate: (id) => adminService.DeleteTaskTemplate({ id }).then(() => undefined),
+
+  createFromTemplate: ({ templateId, boardId, status, startDay, title }) =>
+    adminService
+      .CreateTaskFromTemplate({
+        templateId,
+        boardId,
+        status,
+        startDay: startDay ? startDay.toISOString() : undefined,
+        title: title ?? '',
+      })
+      .then((r) => ({ id: r.id ?? 0, taskCount: r.taskCount ?? 0 })),
 };

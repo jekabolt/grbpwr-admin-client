@@ -100,6 +100,7 @@ const EXTRA_PATHS: [string, FeatureKey][] = [
   ['/add-fitting', FEATURE.fittings],
   ['/add-tech-card', FEATURE.techCards],
   ['/production-runs', FEATURE.production],
+  ['/inbox', FEATURE.tasks],
   ['/me', FEATURE.core],
   ['/people', FEATURE.core],
 ];

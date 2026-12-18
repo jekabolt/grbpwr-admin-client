@@ -15,6 +15,16 @@ import { cn } from 'lib/utility';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, ConfirmationModal, Input, Pill, Text } from 'ui';
+import { taskPath } from 'components/managers/tasks/utils/task-path';
+import {
+  filterActions,
+  TaskAction,
+  TaskActionRow,
+  TaskSubjectLine,
+  usePaletteTask,
+} from 'components/managers/tasks/keys/palette-task';
+import { QuickList } from 'components/managers/tasks/keys/quick-list';
+import { copyTaskLink, QuickKind } from 'components/managers/tasks/keys/task-quick';
 
 /**
  * ⌘K «EVERYTHING» (owner pick 21.10): one field over tasks (every board + archive, the same
@@ -26,7 +36,10 @@ const TASK_LIMIT = 8;
 const DEBOUNCE_MS = 200;
 
 type PageRow = { label: string; group: string; route: string };
-type Row = { kind: 'task'; hit: TaskHit } | ({ kind: 'page' } & PageRow);
+type Row =
+  | { kind: 'task'; hit: TaskHit }
+  | ({ kind: 'page' } & PageRow)
+  | { kind: 'action'; action: TaskAction };
 
 /** `true` on a Mac: the hint says ⌘K there and ctrl K elsewhere. */
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -80,7 +93,7 @@ function RowView({
   onPick,
   onHover,
 }: {
-  row: Row;
+  row: Exclude<Row, { kind: 'action' }>;
   query: string;
   active: boolean;
   boardName: string;
@@ -149,12 +162,17 @@ function RowView({
 function PaletteBody({
   onTask,
   onPage,
+  onClose,
 }: {
   onTask: (t: Task) => void;
   onPage: (route: string) => void;
+  onClose: () => void;
 }) {
-  const { canRead } = usePermissions();
+  const { canRead, canWrite } = usePermissions();
   const tasksReadable = canRead(SECTION.tasks);
+  // ⌘K on an open task or a focused card offers actions on it (item 11).
+  const subject = usePaletteTask(canWrite(SECTION.tasks));
+  const [mode, setMode] = useState<QuickKind | null>(null);
   const [draft, setDraft] = useState('');
   const query = normalizeQuery(useDebounced(draft));
   const typed = normalizeQuery(draft);
@@ -166,6 +184,11 @@ function PaletteBody({
 
   const groups = useMemo(() => {
     const out: { label: string; rows: Row[] }[] = [];
+    if (subject) {
+      const acts = filterActions(typed);
+      if (acts.length)
+        out.push({ label: 'this task', rows: acts.map((action) => ({ kind: 'action', action })) });
+    }
     if (query && found.data) {
       const hits = searchTasks(found.data.tasks, query, found.data.matches).slice(0, TASK_LIMIT);
       if (hits.length)
@@ -176,7 +199,7 @@ function PaletteBody({
     if (pageRows.length)
       out.push({ label: 'pages', rows: pageRows.map((p) => ({ kind: 'page', ...p })) });
     return out;
-  }, [query, typed, found.data, pages]);
+  }, [query, typed, found.data, pages, subject]);
   const flat = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
 
   useEffect(() => setIndex(0), [flat]);
@@ -188,13 +211,28 @@ function PaletteBody({
 
   const pick = (r: Row | undefined) => {
     if (!r) return;
-    if (r.kind === 'task') onTask(r.hit.task);
+    if (r.kind === 'action') {
+      if (!subject) return;
+      if (r.action.kind === 'copy') {
+        onClose();
+        void copyTaskLink(subject);
+      } else setMode(r.action.kind);
+    } else if (r.kind === 'task') onTask(r.hit.task);
     else onPage(r.route);
   };
   const loading = !!query && tasksReadable && found.isFetching && !found.data;
 
+  if (subject && mode)
+    return (
+      <div className='flex min-h-0 flex-col'>
+        <TaskSubjectLine task={subject} kind={mode} />
+        <QuickList task={subject} kind={mode} onDone={onClose} />
+      </div>
+    );
+
   return (
     <div className='flex min-h-0 flex-col'>
+      {subject && <TaskSubjectLine task={subject} />}
       <div className='flex items-center gap-2 border-b border-borderColor p-2.5 max-sm:px-4'>
         <Input
           name='command-palette'
@@ -250,15 +288,33 @@ function PaletteBody({
               {g.rows.map((r) => {
                 const i = flat.indexOf(r);
                 return (
-                  <div key={r.kind === 'task' ? `t${r.hit.task.id}` : `p${r.route}`} data-row={i}>
-                    <RowView
-                      row={r}
-                      query={typed}
-                      active={i === index}
-                      boardName={r.kind === 'task' ? boardNameOf(boards, r.hit.task.boardId) : ''}
-                      onPick={() => pick(r)}
-                      onHover={() => setIndex(i)}
-                    />
+                  <div
+                    key={
+                      r.kind === 'task'
+                        ? `t${r.hit.task.id}`
+                        : r.kind === 'action'
+                          ? `a${r.action.kind}`
+                          : `p${r.route}`
+                    }
+                    data-row={i}
+                  >
+                    {r.kind === 'action' ? (
+                      <TaskActionRow
+                        action={r.action}
+                        active={i === index}
+                        onPick={() => pick(r)}
+                        onHover={() => setIndex(i)}
+                      />
+                    ) : (
+                      <RowView
+                        row={r}
+                        query={typed}
+                        active={i === index}
+                        boardName={r.kind === 'task' ? boardNameOf(boards, r.hit.task.boardId) : ''}
+                        onPick={() => pick(r)}
+                        onHover={() => setIndex(i)}
+                      />
+                    )}
                   </div>
                 );
               })}
@@ -289,14 +345,14 @@ export function CommandPalette({
   const close = () => onOpenChange(false);
   const onTask = (t: Task) => {
     close();
-    navigate(`${ROUTES.tasks}/${t.id}`);
+    navigate(taskPath(t));
   };
   const onPage = (route: string) => {
     close();
     navigate(route);
   };
   // The body mounts per opening, so the field starts empty every time.
-  const body = open && <PaletteBody onTask={onTask} onPage={onPage} />;
+  const body = open && <PaletteBody onTask={onTask} onPage={onPage} onClose={close} />;
   return phone ? (
     <TaskPageShell open={open} onRequestClose={close} title='search' footer={null}>
       <div className='-m-4'>{body}</div>

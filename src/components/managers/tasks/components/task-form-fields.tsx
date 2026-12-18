@@ -32,13 +32,17 @@ export function BoardPick({
   phone,
   value,
   onChange,
+  quiet,
 }: {
   phone: boolean;
   value: number;
   onChange: (id: number) => void;
+  /** A grey underlined word instead of a framed chip — the new-task bar. */
+  quiet?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { data: boards } = useTaskBoards();
+  const label = `${boardNameOf(boards, value) || 'board'} ▾`;
   return (
     <PickerSheet
       phone={phone}
@@ -46,9 +50,21 @@ export function BoardPick({
       onOpenChange={setOpen}
       title='board'
       trigger={
-        <Chip onClick={() => {}} className={cn(PROP, SET, 'md:min-h-6')} aria-label='board'>
-          {boardNameOf(boards, value) || 'board'} ▾
-        </Chip>
+        quiet ? (
+          <Button
+            type='button'
+            variant='underline'
+            size='xs'
+            aria-label='board'
+            className='min-h-11 whitespace-nowrap text-labelColor hover:text-textColor lg:min-h-0'
+          >
+            {label}
+          </Button>
+        ) : (
+          <Chip onClick={() => {}} className={cn(PROP, SET, 'md:min-h-6')} aria-label='board'>
+            {label}
+          </Chip>
+        )
       }
     >
       {(boards ?? []).map((b) => (
@@ -227,6 +243,7 @@ export function DatePick({
   emptyLabel,
   title,
   showName,
+  quiet,
 }: {
   phone: boolean;
   value: string | undefined;
@@ -237,6 +254,8 @@ export function DatePick({
   title: string;
   /** Prefix the value with the name («due 23 oct»). */
   showName?: boolean;
+  /** A grey underlined word instead of a framed chip — the new-task bar. */
+  quiet?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const date = value ? new Date(value) : undefined;
@@ -252,10 +271,23 @@ export function DatePick({
       onOpenChange={setOpen}
       title={title}
       trigger={
-        <Chip onClick={() => {}} className={cn(PROP, valid && SET)} aria-label={name}>
-          {showName && <span className='text-labelColor'>{name}</span>}
-          {valid ? format(valid, 'd MMM') : emptyLabel}
-        </Chip>
+        quiet ? (
+          <Button
+            type='button'
+            variant='underline'
+            size='xs'
+            aria-label={name}
+            className='min-h-11 whitespace-nowrap text-labelColor hover:text-textColor lg:min-h-0'
+          >
+            {showName ? `${name} ` : ''}
+            {valid ? format(valid, 'd MMM') : emptyLabel} ▾
+          </Button>
+        ) : (
+          <Chip onClick={() => {}} className={cn(PROP, valid && SET)} aria-label={name}>
+            {showName && <span className='text-labelColor'>{name}</span>}
+            {valid ? format(valid, 'd MMM') : emptyLabel}
+          </Chip>
+        )
       }
     >
       <OptionRow onClick={() => pick(iso(new Date()))}>today</OptionRow>

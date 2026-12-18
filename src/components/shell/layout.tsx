@@ -11,7 +11,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button, HeaderNote, Pill } from 'ui';
 import { CommandPalette, PALETTE_KEY_HINT, useCommandPaletteShortcut } from './command-palette';
 import { LeftSideNavMenu } from './left-side-nav-menu';
-import { MentionsMenu } from './mentions-menu';
+import { InboxLink } from './inbox-link';
 import { NavDropdownMenu } from './nav-dropdown-menu';
 import { SnackBar } from './snackbar';
 
@@ -141,7 +141,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
               <Link to={ROUTES.me}>my profile</Link>
             </Button>
           </div>
-          <MentionsMenu />
+          <InboxLink />
           <Button
             className='px-2 underline-offset-2 hover:underline transition-colors hover:opacity-70 cursor-pointer'
             onClick={handleLogout}

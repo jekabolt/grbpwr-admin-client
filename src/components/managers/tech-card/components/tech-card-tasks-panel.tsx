@@ -14,9 +14,10 @@ import {
   useTasks,
 } from 'components/managers/tasks/hooks/useTasks';
 import { dueMeta, PRIORITY_LABEL, STATUS_LABEL } from 'components/managers/tasks/utils/meta';
-import { ROUTES, SECTION } from 'constants/routes';
+import { SECTION } from 'constants/routes';
 import { cn } from 'lib/utility';
 import { Button, Text } from 'ui';
+import { taskPath } from 'components/managers/tasks/utils/task-path';
 
 // TASKS hub panel (#75) — this tech card as a working hub: the work items linked to it, at a
 // glance, without leaving the card. Mounted in the tech-card FORM (near the lifecycle strip) so
@@ -48,7 +49,7 @@ function TaskTile({ task }: { task: Task }) {
 
   return (
     <Link
-      to={`${ROUTES.tasks}/${task.id}`}
+      to={taskPath(task)}
       className='flex flex-col gap-1.5 border border-borderColor bg-bgColor p-2.5 outline-none transition-[border-color,transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-[2px_2px_0_0_var(--text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor motion-reduce:hover:translate-y-0'
     >
       <div className='flex items-center justify-between gap-2'>

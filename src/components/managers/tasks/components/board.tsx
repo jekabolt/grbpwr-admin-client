@@ -13,6 +13,7 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
+import { toDate } from 'components/home/model';
 import { notify } from 'lib/stores/store';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Board as BoardRow, Button, Text } from 'ui';
@@ -28,11 +29,13 @@ import {
   keyboardStep,
   slotBefore,
 } from './board-drag';
+import { useHoldLiveBoard } from '../hooks/useLiveBoard';
 import { TaskCardBody } from './task-card';
 
 const PHONE_STATUS_KEY = 'grbpwr.kanban.phoneStatus';
 const LAND_MS = 180;
 const LAND_EASE = 'cubic-bezier(.2,.8,.2,1)';
+const KEY_CODES = { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] };
 const MEASURING = { droppable: { strategy: MeasuringStrategy.Always } };
 // The default starts at a fifth of the board's width, which slides the board under a card still
 // held over a middle lane. Only the edge itself should scroll.
@@ -73,7 +76,14 @@ function readPhoneStatus(): TaskStatus {
   return 'TASK_STATUS_TODO';
 }
 
-export function groupByStatus(tasks: Task[]): Record<TaskStatus, Task[]> {
+/** Due first, soonest on top; no due date sinks to the bottom. */
+function byDueDate(a: Task, b: Task): number {
+  const da = toDate(a.task.dueDate)?.getTime() ?? Infinity;
+  const db = toDate(b.task.dueDate)?.getTime() ?? Infinity;
+  return da === db ? a.id - b.id : da < db ? -1 : 1;
+}
+
+export function groupByStatus(tasks: Task[], byDue = false): Record<TaskStatus, Task[]> {
   const map: Record<TaskStatus, Task[]> = {
     TASK_STATUS_UNKNOWN: [],
     TASK_STATUS_BACKLOG: [],
@@ -85,6 +95,11 @@ export function groupByStatus(tasks: Task[]): Record<TaskStatus, Task[]> {
   for (const t of tasks) (map[t.status] ??= []).push(t);
   // Ties broken by id, as the server orders them — otherwise equal positions swap on a refetch.
   for (const s of STATUSES) map[s].sort((a, b) => a.position - b.position || a.id - b.id);
+  // Done reads as a log, freshest on top (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «done» A).
+  map.TASK_STATUS_DONE.sort(
+    (a, b) => (Date.parse(b.statusSince) || 0) - (Date.parse(a.statusSince) || 0) || b.id - a.id,
+  );
+  if (byDue) for (const s of STATUSES) if (s !== 'TASK_STATUS_DONE') map[s].sort(byDueDate);
   return map;
 }
 
@@ -146,6 +161,7 @@ export function Board({
   onAdd,
   canWrite,
   filtered,
+  byDue,
 }: {
   /** The cards actually rendered (client-filtered by priority / "my tasks"). */
   tasks: Task[];
@@ -161,12 +177,19 @@ export function Board({
   onAdd: (status: TaskStatus) => void;
   canWrite: boolean;
   filtered?: boolean;
+  /**
+   * MY WORK: cards of every board, columns ordered by due date. A position means nothing across
+   * boards, so a drop only changes the column and the card goes to its board's column end.
+   */
+  byDue?: boolean;
 }) {
   const move = useMoveTask(filter);
   const [activeId, setActiveId] = useState<number | null>(null);
   // Outlives the drag by the landing: the slot stays open until the card has settled into it.
   const [held, setHeld] = useState<(HeldCard & { landing: boolean; home: DropSlot }) | null>(null);
   const [slot, setSlot] = useState<DropSlot | null>(null);
+  // Перенос и посадка карточки: живая доска в это время не перечитывает список.
+  useHoldLiveBoard(held != null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   // Телефон (< sm) показывает ОДНУ колонку; какая — помнит вкладка.
   const [phoneStatus, setPhoneStatus] = useState<TaskStatus>(readPhoneStatus);
@@ -180,13 +203,17 @@ export function Board({
 
   const sensors = useSensors(
     useSensor(MousePointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: keyboardStep }),
+    // Space lifts a card; ↵ opens it (board keys, item 11), so it no longer lifts.
+    useSensor(KeyboardSensor, { coordinateGetter: keyboardStep, keyboardCodes: KEY_CODES }),
   );
 
   // What the operator sees…
-  const byStatus = useMemo(() => groupByStatus(tasks), [tasks]);
+  const byStatus = useMemo(() => groupByStatus(tasks, byDue), [tasks, byDue]);
   // …and what the server will re-sequence. Drop positions are computed against this.
-  const fullByStatus = useMemo(() => groupByStatus(allTasks ?? tasks), [allTasks, tasks]);
+  const fullByStatus = useMemo(
+    () => groupByStatus(allTasks ?? tasks, byDue),
+    [allTasks, tasks, byDue],
+  );
 
   const activeTask = activeId != null ? tasks.find((t) => t.id === activeId) : undefined;
 
@@ -275,7 +302,10 @@ export function Board({
 
     // Read off the cards' own positions (see dropPosition): an index counted in the loaded column
     // dropped the card above every card a filter keeps out of it.
-    const position = dropPosition(fullByStatus[slot.status], activeIdNum, slot.before);
+    if (byDue && dragged.status === slot.status) return;
+    const position = byDue
+      ? COLUMN_END
+      : dropPosition(fullByStatus[slot.status], activeIdNum, slot.before);
 
     // Skip a genuine no-op (same column, same slot).
     if (dragged.status === slot.status && dragged.position === position) return;

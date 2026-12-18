@@ -43,7 +43,8 @@ type AttachmentPickerProps = {
 
 type NotePickerProps = {
   insert?: NoteFileInsert;
-  onPick: (file: LibraryFile) => void;
+  /** Every file ticked in the window, in the order they were ticked. */
+  onPick: (files: LibraryFile[]) => void;
   /** Есть — окно даёт «attach folder»: папка уходит в текст ссылкой, окно закрывается. */
   onPickFolder?: (id: number, name: string) => void;
   /** Есть — щелчок только выбирает файл, а ряд внизу предлагает `as table` и `as link`. */
@@ -103,7 +104,7 @@ export function FilePicker(props: FilePickerProps) {
   const [folderDraft, setFolderDraft] = useState<number[]>(initialFolders);
   const [items, setItems] = useState<LibraryItem[]>([]);
   // Вставка в описание: щелчок выбирает файл, а чем он станет, решает ряд внизу окна.
-  const [chosen, setChosen] = useState<LibraryFile | null>(null);
+  const [chosen, setChosen] = useState<LibraryFile[]>([]);
   // Окно держит описание закрытым, пока файл прикрепляется: метка встанет там, где был курсор.
   const [attaching, setAttaching] = useState(false);
 
@@ -137,19 +138,8 @@ export function FilePicker(props: FilePickerProps) {
       setDraft(refs);
       return;
     }
-    const file = picked[0]?.file;
-    if (!file) {
-      setChosen(null);
-      setDraft([]);
-      return;
-    }
-    if (asTable) {
-      setChosen(file);
-      setDraft(refs);
-      return;
-    }
-    props.onPick?.(file);
-    onClose();
+    setDraft(refs);
+    setChosen(picked.flatMap((i) => (i.file ? [i.file] : [])));
   };
 
   const commit = () => {
@@ -163,17 +153,19 @@ export function FilePicker(props: FilePickerProps) {
     onClose();
   };
 
+  const oneTable = !!asTable && chosen.length === 1 && isTableFileName(chosen[0].fileName ?? '');
   const noteActions = notePicker ? (
     <>
-      {chosen && asTable && isTableFileName(chosen.fileName ?? '') && (
+      {oneTable && (
         <Button
           type='button'
           size='default'
           variant='main'
+          className='px-4 py-1.75'
           disabled={attaching}
           onClick={() => {
             setAttaching(true);
-            void asTable(chosen).finally(() => {
+            void Promise.resolve(asTable?.(chosen[0])).finally(() => {
               setAttaching(false);
               onClose();
             });
@@ -182,18 +174,19 @@ export function FilePicker(props: FilePickerProps) {
           as table
         </Button>
       )}
-      {chosen && (
+      {chosen.length > 0 && (
         <Button
           type='button'
           size='default'
-          variant='secondary'
+          variant={oneTable ? 'secondary' : 'main'}
+          className='px-4 py-1.75'
           disabled={attaching}
           onClick={() => {
             props.onPick?.(chosen);
             onClose();
           }}
         >
-          as link
+          {oneTable ? 'as link' : chosen.length > 1 ? `insert ${chosen.length}` : 'insert'}
         </Button>
       )}
     </>
@@ -208,7 +201,7 @@ export function FilePicker(props: FilePickerProps) {
       title={notePicker ? (insert === 'preview' ? 'insert preview' : 'insert file') : 'attachments'}
       accept='any'
       sources={notePicker ? ['file'] : takesMedia ? undefined : ['file']}
-      multiple={!notePicker}
+      multiple
       selected={draft}
       onSelectionChange={onSelectionChange}
       onDone={notePicker ? undefined : commit}

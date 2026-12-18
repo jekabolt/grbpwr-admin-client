@@ -1,7 +1,7 @@
 import { formatBytes } from 'components/managers/files/utils/format';
 import { cn } from 'lib/utility';
 import { type ReactNode, type RefObject, useLayoutEffect, useState } from 'react';
-import { Button, Placeholder, Progress, Text, Tile } from 'ui';
+import { Button, Glyph, Placeholder, Progress, Text, Tile } from 'ui';
 import type { PendingUpload } from '../upload/use-library-upload';
 import { type FolderDrop, useFolderDrop } from './folders';
 
@@ -25,7 +25,8 @@ function uploadSub(p: PendingUpload, onRemove: () => void) {
   if (p.state === 'done')
     return (
       <>
-        <span className='text-success'>✓</span> {formatBytes(p.size)}
+        <Glyph name='check' width={12} height={12} className='inline text-success' />{' '}
+        {formatBytes(p.size)}
       </>
     );
   if (p.state === 'wait') return 'waiting';

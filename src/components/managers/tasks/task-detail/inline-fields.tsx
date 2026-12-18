@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, DatePicker, Input, Text } from 'ui';
+import { Button, DatePicker, Glyph, Text, Textarea } from 'ui';
 import { DescriptionEditor } from '../components/description-editor';
 import type { TaskMedia } from '../api/types';
 
@@ -63,7 +63,7 @@ export function InlineTitle({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   /**
    * ЧТО ЧЕЛОВЕК ВИДЕЛ, ОТКРЫВАЯ ПОЛЕ. Не то же самое, что `value` на момент нажатия «save»:
    * `value` живой, и `refetchOnWindowFocus` намеренно делает его освежение частым. Пока
@@ -112,17 +112,24 @@ export function InlineTitle({
     if (await onSave(next, baseRef.current)) setEditing(false);
   };
 
+  // ✓ × ВНУТРИ ПОЛЯ (макет Eh8Yy9ePxWcWArHYu8UdvW, вариант 2, владелец 17.12): правка занимает
+  // ровно место заголовка — без строк под save/cancel, страница под ним не едет. Длинное название
+  // переносится, как в чтении. Уход фокуса по-прежнему ничего не делает (правило выше).
   return (
-    <div className='flex flex-col items-stretch gap-2 sm:flex-row sm:items-center'>
-      <Input
+    <div className='flex items-start gap-1 border border-textColor bg-bgColor py-1 pl-2 pr-1'>
+      <Textarea
         ref={inputRef}
         name='inline-title'
         aria-label='task title'
-        className='min-h-11 min-w-0 flex-1 text-lg font-bold sm:min-h-0 sm:text-statBig'
+        rows={1}
+        spareLines={0}
+        className='min-h-0 flex-1 border-0 bg-transparent px-0 py-1 text-lg font-bold leading-tight sm:text-statBig'
         value={draft}
         disabled={saving}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDraft(e.target.value)}
-        onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+        onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+          setDraft(e.target.value.replace(/\s*\n\s*/g, ' '))
+        }
+        onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
           if (e.key === 'Enter') {
             e.preventDefault();
             commit();
@@ -133,27 +140,29 @@ export function InlineTitle({
           }
         }}
       />
-      <Button
-        type='button'
-        variant='secondary'
-        size='sm'
-        className='min-h-11 sm:min-h-0'
-        data-inline-save='title'
-        loading={saving}
-        disabled={!draft.trim()}
-        onClick={commit}
-      >
-        save
-      </Button>
-      <Button
-        type='button'
-        variant='underline'
-        size='xs'
-        className='min-h-11 sm:min-h-0'
-        onClick={() => setEditing(false)}
-      >
-        cancel
-      </Button>
+      {/* Тонкие значки Glyph, как в баре редактора (владелец 18.12: «не наш стиль значков»).
+          Высота кнопки = первая строка поля (тот же кегль, 1lh + py-1 поля), поэтому значок стоит
+          на линии текста; до 44px на телефоне цель добирает невидимый ::after. */}
+      {(
+        [
+          ['save title', 'check', commit, !draft.trim()],
+          ['cancel', 'close', () => setEditing(false), false],
+        ] as const
+      ).map(([label, glyph, onClick, off]) => (
+        <Button
+          key={glyph}
+          type='button'
+          variant='default'
+          aria-label={label}
+          data-inline-save={glyph === 'check' ? 'title' : undefined}
+          loading={glyph === 'check' && saving}
+          disabled={off}
+          onClick={onClick}
+          className="relative flex h-[calc(1lh+0.5rem)] w-8 shrink-0 items-center justify-center text-lg leading-tight after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] sm:text-statBig"
+        >
+          <Glyph name={glyph} />
+        </Button>
+      ))}
     </div>
   );
 }
@@ -208,10 +217,10 @@ const same = (a: string, b: string) => a.trim() === b.trim();
 /** Пауза в наборе, после которой описание пишется само. */
 const AUTOSAVE_MS = 1000;
 
-type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
-const SAVE_WORD: Record<SaveState, string> = {
+export type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
+export const SAVE_WORD: Record<SaveState, string> = {
   idle: '',
-  saving: 'saving',
+  saving: 'saving…',
   saved: 'saved',
   failed: 'not saved',
 };
@@ -241,9 +250,13 @@ export function InlineDescription({
   onSave,
   isBusy,
   onClose,
+  onStateChange,
+  autoFocus = true,
 }: {
   taskId: number;
   value: string;
+  /** `false` — поле стоит пустым по умолчанию (описания нет) и ждёт, пока в него ткнут. */
+  autoFocus?: boolean;
   /** Черновик, поднятый из `localStorage` после перезагрузки. */
   initialDraft?: string;
   /** `seen` — описание, от которого шла правка. `true` — записано. */
@@ -251,6 +264,8 @@ export function InlineDescription({
   /** Летит ли сейчас любая инлайн-запись карточки (засов один на всю карточку). */
   isBusy: () => boolean;
   onClose: () => void;
+  /** Слово записи (`saved` / `saving…` / `not saved`) стоит в шапке блока, справа (владелец 18.12). */
+  onStateChange?: (state: SaveState) => void;
 }) {
   /**
    * ЧЕРНОВИК ЗАСЕИВАЕТСЯ ОДИН РАЗ — при открытии редактора — и НЕ пересаживается на новое
@@ -260,6 +275,9 @@ export function InlineDescription({
   const draftRef = useRef(initialDraft ?? value);
   const baseRef = useRef(value);
   const [state, setState] = useState<SaveState>('idle');
+  const onStateRef = useRef(onStateChange);
+  onStateRef.current = onStateChange;
+  useEffect(() => onStateRef.current?.(state), [state]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inflightRef = useRef<Promise<boolean> | null>(null);
   const onSaveRef = useRef(onSave);
@@ -332,16 +350,20 @@ export function InlineDescription({
     };
   }, [flush]);
 
+  const boxRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef(false);
   const close = useCallback(async () => {
     if (closingRef.current) return;
     closingRef.current = true;
     const ok = await flush();
     closingRef.current = false;
-    if (ok) onClose();
+    if (!ok) return;
+    // Пустое описание остаётся полем и после закрытия — фокус уходит, бар прячется.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && boxRef.current?.contains(active)) active.blur();
+    onClose();
   }, [flush, onClose]);
 
-  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       const target = e.target as Element | null;
@@ -355,10 +377,10 @@ export function InlineDescription({
   }, [close]);
 
   return (
-    <div ref={boxRef} className='flex flex-col gap-2'>
+    <div ref={boxRef}>
       <DescriptionEditor
         ariaLabel='task description'
-        autoFocus
+        autoFocus={autoFocus}
         value={draft}
         onChange={change}
         onKeyDown={(e: KeyboardEvent) => {
@@ -369,16 +391,6 @@ export function InlineDescription({
           }
         }}
       />
-      {state !== 'idle' && (
-        <Text
-          size='micro'
-          variant={state === 'failed' ? 'error' : 'label'}
-          component='span'
-          aria-live='polite'
-        >
-          {SAVE_WORD[state]}
-        </Text>
-      )}
     </div>
   );
 }

@@ -5,8 +5,10 @@ import type { ReactNode } from 'react';
 import { cn } from 'lib/utility';
 import { Pill, Text } from 'ui';
 import { ACCESS_LEVEL_BADGE, asAccessLevel } from '../api/accessService';
-import { extensionOf, formatBytes, kindWord, previewExpected, stemOf } from '../utils/format';
 import { isMarkdownNote } from '../utils/reader-find';
+import { FileName } from './file-name';
+import { NoteSnapshotView, noteSnapshotOf } from './note-snapshot-view';
+import { extensionOf, formatBytes, kindWord, previewExpected } from '../utils/format';
 
 /**
  * У ФАЙЛА ЕСТЬ ПУТЬ ПРОСМОТРА ИЛИ ЕГО НЕТ — и решает это одно правило на весь раздел.
@@ -113,14 +115,12 @@ export function FileTile({
   const level = asAccessLevel(file.accessLevel ?? undefined);
   const badge = level ? ACCESS_LEVEL_BADGE[level] : undefined;
   /**
-   * Выдержка заметки вместо кадра. Пустая у `.md`, залитого ФАЙЛОМ, а не набранного в
-   * редакторе: сервер не читает содержимое на пути загрузки, и колонка дозаполнится первым
-   * сохранением через экран заметки. Пустая строка здесь и означает «показывай расширение»,
-   * поэтому проверка на `trim`, а не на наличие поля.
+   * Снимок заметки вместо кадра. Пустой у `.md`, залитого ФАЙЛОМ, а не набранного в
+   * редакторе: сервер не читает содержимое на пути загрузки, и выдержка дозаполнится первым
+   * сохранением через экран заметки — до тех пор плитка показывает расширение.
    */
-  const excerpt = isMarkdownNote(name, file.contentType ?? undefined)
-    ? (file.contentExcerpt ?? '').trim()
-    : '';
+  const note = noteSnapshotOf(file, name);
+  const kind = kindWord(file.contentType ?? undefined, name);
 
   // Разделена ли плитка надвое. Не «есть ли у файла превью» и не «можно ли его посмотреть»:
   // это вопрос к ЭКРАНУ — предлагает ли он второй путь вообще.
@@ -143,14 +143,13 @@ export function FileTile({
   // одинаково. Две копии этой разметки разошлись бы на первой же правке.
   const foot = (
     <>
-      {/* Имя БЕЗ расширения: оно уже стоит бейджем, а «.pdf» в конце каждого второго имени
-          съедает ровно те символы, которыми одна раскладка отличается от другой. */}
+      {/* Имя как файл называется, с расширением: тип читается по нему, бейджа на кадре нет.
+          Длинное теряет середину, расширение видно всегда. */}
       <Text
-        size='micro'
         component='span'
-        className={cn('truncate font-bold uppercase', split && 'group-hover/foot:text-bgColor')}
+        className={cn('block min-w-0', split && 'group-hover/foot:text-bgColor')}
       >
-        {stemOf(name)}
+        <FileName name={name} />
       </Text>
       <span className='flex min-w-0 flex-wrap items-center gap-1.5'>
         <Text
@@ -256,26 +255,9 @@ export function FileTile({
             onError={() => onPreviewError?.(file.previewUrl ?? '')}
             className='aspect-square w-full object-contain'
           />
-        ) : excerpt ? (
-          // ИСКЛЮЧЕНИЕ ИЗ «У КОГО НЕТ КАДРА — ТОТ ПОКАЗЫВАЕТ РАСШИРЕНИЕ»: у заметки картинки
-          // нет и не будет, но есть текст, и первые строки отвечают на вопрос «что это»
-          // лучше, чем глиф «MD» на всех заметках сразу. Выравнивание по левому краю, а не по
-          // центру, — это текст, а не метка.
-          //
-          // Обрезка строками, а не символами: `line-clamp` считает по отрисованным строкам,
-          // поэтому одинаково выглядит и на узкой плитке вложений задачи (от 130px), и на
-          // широкой холста. Пяти строк хватает узнать заметку, но они не превращают превью в
-          // высокий текстовый блок. Сервер и так режет выдержку по 500 символов.
-          <span className='flex aspect-square w-full flex-col justify-start overflow-hidden p-2'>
-            <Text
-              size='nano'
-              variant='label'
-              component='span'
-              className='line-clamp-5 whitespace-pre-wrap break-words text-left'
-            >
-              {excerpt}
-            </Text>
-          </span>
+        ) : note ? (
+          // Снимок начала заметки вместо глифа «MD» (см. NoteSnapshotView).
+          <NoteSnapshotView note={note} className='aspect-square' />
         ) : (
           // ЗАКОНЧЕННОЕ СОСТОЯНИЕ, А НЕ ЗАГРУЗКА. У .zip и .step первой страницы не
           // существует — спиннера здесь не будет никогда, иначе плитка вечно выглядит
@@ -286,9 +268,13 @@ export function FileTile({
             <Text component='span' className='font-bold uppercase'>
               {ext}
             </Text>
-            <Text size='micro' variant='label' component='span' className='uppercase'>
-              {failed ? 'preview failed' : kindWord(file.contentType ?? undefined, name)}
-            </Text>
+            {/* «file» под «HTML» ничего не добавляет к расширению — слово только там,
+                где оно что-то говорит. */}
+            {(failed || kind !== 'file') && (
+              <Text size='micro' variant='label' component='span' className='uppercase'>
+                {failed ? 'preview failed' : kind}
+              </Text>
+            )}
           </span>
         )}
         {/* ПОДПИСЬ, НАЗЫВАЮЩАЯ КУДА УЙДЁТ ЩЕЛЧОК. По центру кадра, а не полосой у нижней
@@ -305,19 +291,6 @@ export function FileTile({
             {frameWord}
           </span>
         )}
-        <span className='pointer-events-none absolute inset-x-1 bottom-1 flex items-end justify-between gap-1'>
-          <span />
-          {/* Бейдж расширения поверх кадра: у картинки и pdf превью показывает содержимое, а
-              чем файл открывать — нет. На плашке он избыточен, но снимать его там значило бы
-              держать две разные плитки. */}
-          <Text
-            size='nano'
-            component='span'
-            className='flex-none bg-textColor px-1 uppercase text-bgColor'
-          >
-            {ext}
-          </Text>
-        </span>
       </button>
 
       {split ? (

@@ -40,7 +40,12 @@ import {
 } from '../hooks/useFiles';
 import { MarkdownView } from '../note/markdown-view';
 import { LIVE_TARGET, textOffsetAt } from '../note/text-offset';
-import { extensionOf, formatBytes } from '../utils/format';
+import { extensionOf, formatBytes, previewExpected } from '../utils/format';
+import { RebuildPreview } from './gallery-states';
+import {
+  DxfQuickViewModal,
+  isDxfFile,
+} from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
 import { isMarkdownNote, isReadablePdf } from '../utils/reader-find';
 import { FailureText } from './failure-text';
 import { FileAccessSection } from './file-access-section';
@@ -181,13 +186,18 @@ export function FileCardModal({
   }, [contentQuery.data, note]);
 
   const fileExtension = extensionOf(file?.fileName ?? '').toLowerCase();
+  // A .dxf opens in the drawing viewer — from «open» and from its picture.
+  const dxfUrl = file && isDxfFile(file) ? file.downloadUrl || file.url || '' : '';
+  const [dxfOpen, setDxfOpen] = useState(false);
   const imagePreview =
     !!file?.previewUrl &&
     (!!file.contentType?.startsWith('image/') ||
       ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg'].includes(fileExtension));
   const viewerItems = useMemo(() => {
     if (!file || !imagePreview || !file.previewUrl) return [];
-    const original = !!file.url && !!file.contentType?.startsWith('image/');
+    // A .dxf comes typed `image/vnd.dxf`: its picture is the drawn preview, never the file.
+    const original =
+      !!file.url && !!file.contentType?.startsWith('image/') && fileExtension !== 'dxf';
     return [
       {
         src: original ? file.url! : file.previewUrl,
@@ -451,6 +461,11 @@ export function FileCardModal({
       <Text size='micro' variant='label' component='span'>
         {formatBytes(Number(file.sizeBytes ?? 0))}
       </Text>
+      {/* Превью у такого типа бывает, но его нет: старый .dxf, залитый до отрисовки деталей,
+          или сбой отрисовки. Перестройка тем же кодом, что при загрузке. */}
+      {!file.previewUrl && previewExpected(file.contentType ?? undefined, file.fileName ?? '') && (
+        <RebuildPreview file={file} writable={writable} />
+      )}
     </div>
   ) : null;
 
@@ -708,15 +723,17 @@ export function FileCardModal({
   ) : null;
 
   // `open` does one thing per type; it is hidden when the file has nothing to open into.
-  const openAction = note
-    ? openNote
-    : readable
-      ? () => setReading(true)
-      : previewable
-        ? () => setFullView(true)
-        : imagePreview
-          ? () => viewer.openAt(0)
-          : undefined;
+  const openAction = dxfUrl
+    ? () => setDxfOpen(true)
+    : note
+      ? openNote
+      : readable
+        ? () => setReading(true)
+        : previewable
+          ? () => setFullView(true)
+          : imagePreview
+            ? () => viewer.openAt(0)
+            : undefined;
   const openHref = !openAction && file?.url ? file.url : undefined;
 
   const filed = [
@@ -772,8 +789,8 @@ export function FileCardModal({
       <Button
         type='button'
         variant='default'
-        aria-label='open picture'
-        onClick={() => viewer.openAt(0)}
+        aria-label={dxfUrl ? 'open drawing' : 'open picture'}
+        onClick={() => (dxfUrl ? setDxfOpen(true) : viewer.openAt(0))}
         className={`${previewBox} !flex w-full cursor-zoom-in items-center justify-center overflow-hidden border-b border-borderColor bg-pageBg`}
       >
         <img src={file.previewUrl} alt='' className='size-full min-h-0 object-contain' />
@@ -993,6 +1010,14 @@ export function FileCardModal({
           onIndexChange={viewer.onIndexChange}
         />
       )}
+
+      <DxfQuickViewModal
+        url={dxfOpen && dxfUrl ? dxfUrl : null}
+        title={file?.fileName ?? undefined}
+        fileName={file?.fileName ?? undefined}
+        sizeBytes={file ? Number(file.sizeBytes ?? 0) : undefined}
+        onClose={() => setDxfOpen(false)}
+      />
 
       <ConfirmationModal
         open={confirmDelete}

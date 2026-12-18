@@ -155,6 +155,8 @@ export enum ROUTES {
   productionRunPrint = '/production-runs/:id/print',
   tasks = '/tasks',
   taskDetails = '/tasks/:id',
+  // What happened on my tasks: assigned, comments, mentions, closed blockers.
+  inbox = '/inbox',
   // Библиотека файлов. Карточка файла — отдельный адрес, а не состояние экрана: ссылку на
   // файл кидают в чат вместо самого файла, и именно этим команда узнаёт, что библиотека есть.
   files = '/files',

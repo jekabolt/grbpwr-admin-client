@@ -1,11 +1,11 @@
 import type { common_MediaFull } from 'api/proto-http/admin';
-import { MediaSelector } from 'components/managers/media/components/media-selector';
 import {
   FilePicker,
   type NoteFileInsert,
 } from 'components/managers/tasks/components/file-attachments';
 import {
   fileEdit,
+  filesEdit,
   hostLabel,
   linkLabel,
   mediaEdit,
@@ -51,7 +51,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Button, Input, Text } from 'ui';
+import { Button, Glyph, type GlyphName, Input, Text } from 'ui';
+import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { markdownExtensions, MdFileLink, MdImage, MdToken } from './extensions';
 import { useMentionSource } from './use-mention';
 import { MentionPopup, mentionKeyDown, refreshMentions } from './mention';
@@ -78,11 +79,6 @@ export interface MarkdownEditorHandle {
   editor: () => Editor | null;
 }
 
-export interface MarkdownEditorMoreItem {
-  label: string;
-  run: () => void;
-}
-
 /** Строки задачи `[[media:N]]`, `[[sheet:N]]` рисует хост — у редактора нет их данных. */
 const TokenRenderContext = createContext<((line: string) => ReactNode) | null>(null);
 
@@ -99,23 +95,32 @@ function TokenView({ node, selected }: NodeViewProps) {
   );
 }
 
-function ImageView({ node, selected }: NodeViewProps) {
-  const text = `![${node.attrs.alt ?? ''}](${node.attrs.src ?? ''})`;
-  return (
-    <NodeViewWrapper
-      as='span'
-      data-drag-handle
-      className={cn('inline-block', selected && 'outline outline-1 outline-textColor')}
-    >
-      <InlineMarkdown text={text} />
-    </NodeViewWrapper>
-  );
-}
-
 /** Файл `[имя](/files/N)` — плиткой хоста (`renderFileTile`); без хоста — плашкой с именем. */
 const FileTileRenderContext = createContext<((id: number, label: string) => ReactNode) | null>(
   null,
 );
+
+function ImageView({ node, selected }: NodeViewProps) {
+  const render = useContext(FileTileRenderContext);
+  const src = String(node.attrs.src ?? '');
+  const alt = String(node.attrs.alt ?? '');
+  // Снимок библиотеки `![имя](/files/N)` — той же плиткой с превью, что файл рядом (владелец 18.12:
+  // «картинки при атаче не отображаются»). Голый разметчик без доступа к библиотеке рисовал плашку.
+  const id = Number(/^\/files\/(\d+)$/.exec(src)?.[1] ?? NaN);
+  return (
+    <NodeViewWrapper
+      as='span'
+      data-drag-handle
+      className={cn('inline-block align-top', selected && 'outline outline-1 outline-textColor')}
+    >
+      {render && Number.isFinite(id) ? (
+        render(id, alt)
+      ) : (
+        <InlineMarkdown text={`![${alt}](${src})`} />
+      )}
+    </NodeViewWrapper>
+  );
+}
 
 function FileLinkView({ node, selected }: NodeViewProps) {
   const render = useContext(FileTileRenderContext);
@@ -175,9 +180,14 @@ const PROSE = cn(
 /** Запас под прилипшей полосой (полоса, «⋯», окошко ссылки): каретка не уходит под неё. */
 const CARET_CLEARANCE = 140;
 
-const TOOL_CELL = 'min-h-11 flex-1 border-r border-hairline text-micro last:border-r-0 md:min-h-8';
-const MORE_CELL =
-  'flex min-h-11 w-full items-center justify-center border-r border-b border-hairline text-micro uppercase tracking-label md:min-h-8';
+/** Полоса «strip» (владелец 17.12, макет 3qswFD3i87NV9vuQBgD3CH): значки без рамок и перегородок,
+ * микрофон отдельно справа. Нажатое — чертой под значком: цвет только у линий. */
+/* Клетки сжимаются до 36 px, чтобы на 390 ряд B·I·library·table·H·quote·code + mic стоял одной
+ * строкой и в узкой карточке (владелец 18.12: «иконки в ряд вместо точек»). */
+const TOOL =
+  'relative flex h-10 min-w-9 max-w-11 flex-1 items-center justify-center md:h-8 md:max-w-9';
+const TOOL_ON =
+  'after:absolute after:bottom-1 after:left-1/2 after:h-px after:w-3.5 after:-translate-x-1/2 after:bg-textColor';
 const KEEP_FOCUS = {
   onPointerDown: (e: React.PointerEvent) => e.preventDefault(),
   onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
@@ -205,7 +215,6 @@ export function MarkdownEditor({
   disabled,
   className,
   onKeyDown,
-  more,
   renderToken,
   renderFileTile,
   handleRef,
@@ -223,8 +232,6 @@ export function MarkdownEditor({
   className?: string;
   /** Хост ловит ⌘Enter/Esc; `preventDefault` — значит, редактору клавишу не отдавать. */
   onKeyDown?: (e: KeyboardEvent) => void;
-  /** Пункты хоста под «⋯» (заметка: file, media). */
-  more?: MarkdownEditorMoreItem[];
   renderToken?: (line: string) => ReactNode;
   /** Файл библиотеки в тексте — плиткой хоста (у редактора нет данных файла). */
   renderFileTile?: (id: number, label: string) => ReactNode;
@@ -247,7 +254,30 @@ export function MarkdownEditor({
   const linkOpenRef = useRef(linkOpen);
   linkOpenRef.current = linkOpen;
   const [focused, setFocused] = useState(false);
-  const [moreTools, setMoreTools] = useState(false);
+  const [tableOpen, setTableOpen] = useState(false);
+  const phone = useMediaQuery(PHONE_QUERY);
+  /** На телефоне в правке полоса висит над клавиатурой, а не в поле (владелец 17.12). */
+  const docked = phone && focused;
+  const barRef = useRef<HTMLDivElement>(null);
+  /* `fixed; bottom: 0` на iOS стоит ЗА клавиатурой: она сжимает только видимый вьюпорт. Низ
+   * полосы ставится по видимому (`offsetTop + height`), как у ряда в format-bar. Пишется в узел:
+   * `scroll` видимого вьюпорта идёт каждый кадр. */
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const bar = barRef.current;
+    if (!docked || !vv || !bar) return;
+    const place = () => {
+      bar.style.top = `${vv.offsetTop + vv.height}px`;
+    };
+    place();
+    vv.addEventListener('resize', place);
+    vv.addEventListener('scroll', place);
+    return () => {
+      vv.removeEventListener('resize', place);
+      vv.removeEventListener('scroll', place);
+      bar.style.top = '';
+    };
+  }, [docked]);
   const [picker, setPicker] = useState<NoteFileInsert | null>(null);
   const openIntakeRef = useRef<(files: File[]) => void>(() => {});
   /** Рамка текста: от неё меряется угол клетки для «⋯» таблицы. */
@@ -465,6 +495,9 @@ export function MarkdownEditor({
             ordered: ed.isActive('orderedList'),
             link: ed.isActive('link'),
             table: ed.isActive('table'),
+            heading: ed.isActive('heading'),
+            quote: ed.isActive('blockquote'),
+            code: ed.isActive('codeBlock') || ed.isActive('code'),
             empty: ed.isEmpty,
           }
         : null,
@@ -507,18 +540,27 @@ export function MarkdownEditor({
     // Списков в полосе нет (владелец 17.12): «- » и «1. » в начале строки, ⌘⇧8 и ⌘⇧7.
     // На их месте частые «library» и «table» — ниже, после B и I.
   ];
-  const MORE: MarkdownEditorMoreItem[] = [
-    { label: 'heading', run: heading },
-    { label: 'quote', run: () => chain().toggleWrap('blockquote').run() },
-    { label: 'code', run: code },
-    ...(more ?? []),
+  // H · quote · code — значками в основном ряду; «⋯» и media сняты (владелец 18.12: «медиа убрать,
+  // у нас есть лайбрари, остальные иконки в ряд вместо точек»).
+  const BLOCKS: { label: string; glyph: GlyphName; on?: boolean; run: () => void }[] = [
+    { label: 'heading', glyph: 'heading', on: st?.heading, run: heading },
+    {
+      label: 'quote',
+      glyph: 'quote',
+      on: st?.quote,
+      run: () => chain().toggleWrap('blockquote').run(),
+    },
+    { label: 'code', glyph: 'code', on: st?.code, run: code },
   ];
 
+  // Окно таблицы и выбор из библиотеки уводят фокус из текста: у пустого поля полоса без этого
+  // пряталась бы под рукой и закрывала окно вместе с собой (владелец 18.12).
   const showTools =
     toolbar !== 'none' &&
     (toolbar === 'always' ||
       focused ||
-      moreTools ||
+      tableOpen ||
+      !!picker ||
       !st?.empty ||
       linkOpen ||
       voice.phase !== 'idle');
@@ -547,13 +589,20 @@ export function MarkdownEditor({
           </div>
           {/* Длинный текст — полоса прилипает к низу экрана, пока редактор на нём; низ редактора
             в виду — полоса на своём месте (владелец 17.12). */}
-          <div className='sticky bottom-0 z-[3] bg-bgColor'>
+          <div
+            ref={barRef}
+            className={
+              docked
+                ? 'fixed inset-x-0 z-[var(--z-dock)] -translate-y-full border-t border-borderColor bg-bgColor'
+                : 'sticky bottom-0 z-[3] bg-bgColor'
+            }
+          >
             {(linkOpen || (st?.link && focused)) && (
               <LinkBar editor={editor} key={String(linkOpen)} onClose={() => setLinkOpen(false)} />
             )}
             {showTools && (
               <>
-                <div className='flex border-t border-hairline'>
+                <div className={cn('flex px-1', !docked && 'border-t border-hairline')}>
                   {PRIMARY.map((t) => (
                     <Button
                       key={t.label}
@@ -563,7 +612,7 @@ export function MarkdownEditor({
                       aria-pressed={!!t.on}
                       {...KEEP_FOCUS}
                       onClick={t.run}
-                      className={cn(TOOL_CELL, t.on && 'bg-pageBg')}
+                      className={cn(TOOL, 'text-textBaseSize', t.on && TOOL_ON)}
                     >
                       <span className={t.cls}>{t.glyph}</span>
                     </Button>
@@ -572,70 +621,46 @@ export function MarkdownEditor({
                     <Button
                       type='button'
                       variant='default'
+                      aria-label='library'
                       {...KEEP_FOCUS}
                       onClick={() => setPicker('link')}
-                      className={TOOL_CELL}
+                      className={TOOL}
                     >
-                      library
+                      <Glyph name='folder' />
                     </Button>
                   )}
-                  {/* Те же классы, что Button даёт соседним клеткам (text-textBaseSize поверх
-                    text-micro), — иначе «table» мельче соседей. */}
                   <TableSizePicker
-                    cellClassName={cn(TOOL_CELL, 'text-textBaseSize')}
+                    cellClassName={TOOL}
+                    icon={<Glyph name='table' />}
                     onPick={insertTable}
+                    onOpenChange={setTableOpen}
                   />
+                  {BLOCKS.map((t) => (
+                    <Button
+                      key={t.label}
+                      type='button'
+                      variant='default'
+                      aria-label={t.label}
+                      aria-pressed={!!t.on}
+                      {...KEEP_FOCUS}
+                      onClick={t.run}
+                      className={cn(TOOL, t.on && TOOL_ON)}
+                    >
+                      <Glyph name={t.glyph} />
+                    </Button>
+                  ))}
                   {canDictate && (
-                    <VoiceTool voice={voice} className={TOOL_CELL} keepFocus={KEEP_FOCUS} />
+                    <VoiceTool
+                      voice={voice}
+                      className={cn(
+                        TOOL,
+                        'ml-auto w-13 max-w-none flex-none border-l border-hairline md:w-11 md:max-w-none',
+                      )}
+                      keepFocus={KEEP_FOCUS}
+                    />
                   )}
-                  <Button
-                    type='button'
-                    variant='default'
-                    aria-label='more formatting'
-                    aria-expanded={moreTools}
-                    {...KEEP_FOCUS}
-                    onClick={() => setMoreTools((v) => !v)}
-                    className={cn(TOOL_CELL, moreTools && 'bg-textColor text-bgColor')}
-                  >
-                    ⋯
-                  </Button>
                 </div>
                 <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />
-                {moreTools && (
-                  <div className='grid grid-cols-4 border-t border-hairline'>
-                    {MORE.map((m) => (
-                      <Button
-                        key={m.label}
-                        type='button'
-                        variant='default'
-                        {...KEEP_FOCUS}
-                        onClick={m.run}
-                        className={MORE_CELL}
-                      >
-                        {m.label}
-                      </Button>
-                    ))}
-                    {library && (
-                      <MediaSelector
-                        label='media'
-                        purpose='a picture in the text'
-                        allowMultiple
-                        showVideos={false}
-                        saveSelectedMedia={insertMedia}
-                        trigger={
-                          <Button
-                            type='button'
-                            variant='default'
-                            {...KEEP_FOCUS}
-                            className={MORE_CELL}
-                          >
-                            media
-                          </Button>
-                        }
-                      />
-                    )}
-                  </div>
-                )}
               </>
             )}
           </div>
@@ -643,10 +668,11 @@ export function MarkdownEditor({
           {picker && (
             <FilePicker
               insert={picker}
-              onPick={(f) => {
+              onPick={(fs) => {
                 const { from, to } = editor.state.selection;
                 const sel = editor.state.doc.textBetween(from, to, ' ');
-                insertMarkdown(fileEdit(sel, 0, sel.length, f, picker).text);
+                const edit = filesEdit(sel, 0, sel.length, fs, picker);
+                if (edit) insertMarkdown(edit.text);
               }}
               onPickFolder={(id, name) =>
                 insertMarkdown(`[${linkLabel(name) || 'folder'}](${folderLinkPath(id)})`)

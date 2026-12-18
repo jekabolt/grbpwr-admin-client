@@ -12,8 +12,14 @@ import { AddDoor, Button, Close, Media, Progress, Text, Tile, Tiles } from 'ui';
 import type { TaskMedia, TaskMediaAnnotations } from '../api/types';
 import { annotationsOf, NotesMark } from '../components/task-media-viewer';
 import { tasksKeys } from '../hooks/useTasks';
+import type { IntakeItem } from '../hooks/useTaskAttachmentIntake';
 import { taskFileViewOf } from './file-view/file-view';
+import { UploadTile } from './upload-tile';
 import { TaskFileViewer } from './file-view/task-file-viewer';
+import {
+  DxfQuickViewModal,
+  isDxfFile,
+} from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
 
 /**
  * Вложения задачи ПЛИТКАМИ (`task.v2`).
@@ -52,8 +58,12 @@ export function AttachmentTiles({
   files,
   folders = [],
   uploadingFolders = [],
+  uploads = [],
+  onCancelUpload,
+  onRetryUpload,
   annotations,
   onOpenMedia,
+  onOpenViewerFile,
   onAddMedia,
   addDisabled,
   onRemoveMedia,
@@ -66,6 +76,10 @@ export function AttachmentTiles({
   /** Library folders attached as live links: the tile opens the folder in the library. */
   folders?: LibraryFolder[];
   uploadingFolders?: FolderUpload[];
+  /** Files from the computer on their way: squares until they land. */
+  uploads?: IntakeItem[];
+  onCancelUpload?: (key: string) => void;
+  onRetryUpload?: (key: string) => void;
   /**
    * Указания на снимках. Плитка их только СЧИТАЕТ — рисуют в модалке правки, где есть явная
    * кнопка сохранения.
@@ -79,6 +93,8 @@ export function AttachmentTiles({
    * которой считает `useTaskMediaViewer`.
    */
   onOpenMedia: (index: number) => void;
+  /** A picture or video file opens in the same carousel; false — not one, open it as a file. */
+  onOpenViewerFile?: (id: number | undefined) => boolean;
   /**
    * «library» — the one door of the row (no prop, no door: no write right). The window picks
    * files, pictures and folders, and uploads from the computer; drops and paste work without it.
@@ -124,7 +140,14 @@ export function AttachmentTiles({
   const [viewingId, setViewingId] = useState<number | null>(null);
   const viewing = viewingId === null ? undefined : files.find((f) => f.id === viewingId);
 
+  // A .dxf opens in the drawing viewer right in the task.
+  const [dxfOpen, setDxfOpen] = useState<LibraryFile | null>(null);
   const openFile = (f: LibraryFile) => {
+    if (onOpenViewerFile?.(f.id)) return;
+    if (isDxfFile(f) && (f.downloadUrl || f.url)) {
+      setDxfOpen(f);
+      return;
+    }
     // Таблицу и текст смотрят прямо в задаче: право здесь tasks:read, карточка файла не нужна.
     // То, что браузеру показать нечем, сразу скачивается.
     const view = taskFileViewOf(f.fileName, f.contentType);
@@ -178,7 +201,8 @@ export function AttachmentTiles({
       {/* 130, а не 190 как на холсте раздела: колонка задачи вдвое уже страницы файлов, и на
           190 в ряд встают три плитки вместо четырёх. Четыре — это обещание самой раскладки:
           вложения к задаче смотрят «сколько их и что это», а не читают по одному. */}
-      <Tiles min={130}>
+      {/* auto-rows-fr: every row as tall as the tallest, so the door alone on a row is a card. */}
+      <Tiles min={130} className={`auto-rows-fr ${folders.length ? 'gap-y-4 pt-2.5' : ''}`}>
         {media.map((m, i) => {
           const thumb = m.thumbnail || m.fullSize || '';
           // Кадр без единого адреса открыть нечем: просмотрщик показал бы пустоту. Плитка
@@ -287,26 +311,34 @@ export function AttachmentTiles({
           const id = f.id ?? 0;
           const node = libraryFolders.byId.get(id);
           return (
-            <div key={`d-${id}`} className='relative h-full min-w-0'>
-              {node ? (
-                <FolderTile node={node} filter={WHOLE_LIBRARY} onOpen={() => openFolder(id)} />
-              ) : (
-                <Tile
-                  media={<span className='block aspect-square w-full bg-pageBg' />}
-                  name={f.name ?? 'folder'}
-                  onClick={mayOpenLibrary ? () => openFolder(id) : undefined}
-                  lowercase
-                />
-              )}
-              {onRemoveFolder && id > 0 && (
-                <Close
-                  size='sm'
-                  aria-label={`remove ${f.name ?? 'folder'}`}
-                  disabled={addDisabled}
-                  onClick={() => onRemoveFolder(id)}
-                  className={REMOVE}
-                />
-              )}
+            // The grid leaves the tab room above every row (as the library does): one top line.
+            <div key={`d-${id}`} className='h-full min-w-0'>
+              <div className='relative h-full'>
+                {node ? (
+                  <FolderTile
+                    node={node}
+                    filter={WHOLE_LIBRARY}
+                    onOpen={() => openFolder(id)}
+                    ratio='1/1'
+                  />
+                ) : (
+                  <Tile
+                    media={<span className='block aspect-square w-full bg-pageBg' />}
+                    name={f.name ?? 'folder'}
+                    onClick={mayOpenLibrary ? () => openFolder(id) : undefined}
+                    lowercase
+                  />
+                )}
+                {onRemoveFolder && id > 0 && (
+                  <Close
+                    size='sm'
+                    aria-label={`remove ${f.name ?? 'folder'}`}
+                    disabled={addDisabled}
+                    onClick={() => onRemoveFolder(id)}
+                    className={REMOVE}
+                  />
+                )}
+              </div>
             </div>
           );
         })}
@@ -324,10 +356,31 @@ export function AttachmentTiles({
           />
         ))}
 
+        {uploads.map((u) => (
+          <UploadTile
+            key={u.key}
+            item={u}
+            onCancel={() => onCancelUpload?.(u.key)}
+            onRetry={() => onRetryUpload?.(u.key)}
+            closeClassName={REMOVE}
+          />
+        ))}
+
         {onAddMedia && (
           <AddDoor
             shape='tile'
-            className='aspect-square w-full'
+            lowercase
+            // Beside cards the door takes their full height; alone, a square.
+            className={
+              media.length +
+                files.length +
+                folders.length +
+                uploadingFolders.length +
+                uploads.length >
+              0
+                ? 'h-full min-h-32 w-full'
+                : 'aspect-square w-full'
+            }
             disabled={addDisabled}
             onClick={onAddMedia}
           >
@@ -338,6 +391,13 @@ export function AttachmentTiles({
       {viewing && (
         <TaskFileViewer taskId={taskId} file={viewing} onClose={() => setViewingId(null)} />
       )}
+      <DxfQuickViewModal
+        url={dxfOpen ? dxfOpen.downloadUrl || dxfOpen.url || null : null}
+        title={dxfOpen?.fileName ?? undefined}
+        fileName={dxfOpen?.fileName ?? undefined}
+        sizeBytes={dxfOpen ? Number(dxfOpen.sizeBytes ?? 0) : undefined}
+        onClose={() => setDxfOpen(null)}
+      />
     </div>
   );
 }

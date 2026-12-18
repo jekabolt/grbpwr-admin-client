@@ -185,6 +185,30 @@ export function useTaskFileContent(taskId: number, fileId: number) {
   });
 }
 
+const tickerKey = (ticker: string) =>
+  [...tasksKeys.all, 'by-ticker', ticker.toUpperCase()] as const;
+
+/** Records a known ticker → id, so opening /tasks/<ticker> does not ask the server again. */
+export function useRememberTaskTicker() {
+  const qc = useQueryClient();
+  return useCallback((ticker: string, id: number) => qc.setQueryData(tickerKey(ticker), id), [qc]);
+}
+
+/** The record id a ticker link (/tasks/LEK-67) names. */
+export function useTaskIdByTicker(ticker: string | null) {
+  return useQuery({
+    queryKey: tickerKey(ticker ?? ''),
+    queryFn: async () => {
+      const id = await tasksService.getTaskIdByTicker(ticker as string);
+      if (!id) throw new Error('task not found');
+      return id;
+    },
+    enabled: !!ticker,
+    retry: false,
+    staleTime: 30_000,
+  });
+}
+
 export function useTask(id: number | null) {
   return useQuery({
     queryKey: tasksKeys.detail(id ?? -1),
@@ -339,7 +363,7 @@ export function useInlineTaskPatch(taskId: number) {
   const qc = useQueryClient();
   const mutation = useMutation({
     mutationKey: inlinePatchKey(taskId),
-    mutationFn: async (vars: { patch: InlinePatch; base: TaskInsert }) => {
+    mutationFn: async (vars: { patch: InlinePatch; base: TaskInsert; restore?: boolean }) => {
       // МИМО КЭША, а не `qc.fetchQuery`: у чтения `staleTime` 30 секунд, и кэш законно ответил
       // бы той же копией, ради обхода которой всё это и написано.
       const fresh = await tasksService.getTask(taskId);
@@ -351,7 +375,7 @@ export function useInlineTaskPatch(taskId: number) {
         qc.invalidateQueries({ queryKey: tasksKeys.detail(taskId) });
         throw new Error(INLINE_CONFLICT_MESSAGE);
       }
-      await tasksService.updateTask(taskId, merged.content);
+      await tasksService.updateTask(taskId, merged.content, { restore: vars.restore });
     },
     onError: (e) => notifyFailure(taskSubject(taskId), 'not saved', e),
     onSettled: () => qc.invalidateQueries({ queryKey: tasksKeys.all }),
@@ -404,7 +428,7 @@ export function useInlineTaskPatch(taskId: number) {
    */
   const { mutateAsync } = mutation;
   const guarded = useCallback(
-    async (vars: { patch: InlinePatch; base: TaskInsert }) => {
+    async (vars: { patch: InlinePatch; base: TaskInsert; restore?: boolean }) => {
       if (qc.isMutating({ mutationKey: inlinePatchKey(taskId) }) > 0) {
         notify({
           sev: 'error',
