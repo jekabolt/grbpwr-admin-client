@@ -292,6 +292,18 @@ export function NoteEditor({
           library
           toolbar='always'
           renderFileTile={renderFileTile}
+          // Новая заметка (владелец 18.12): «×» нет, Esc только выводит из поля — страницы
+          // чтения у неё нет, набранное остаётся до save. Здесь, а не на window: раскладка
+          // ProseMirror забирает Esc себе; всплывашки упоминаний и ссылки получают его раньше.
+          onKeyDown={
+            fresh
+              ? (e: KeyboardEvent) => {
+                  if (e.key !== 'Escape') return;
+                  e.preventDefault();
+                  (e.target as HTMLElement | null)?.blur?.();
+                }
+              : undefined
+          }
           className='min-h-[60vh] px-3 py-2.5 text-reading md:text-textBaseSize'
         />
       </div>
