@@ -481,7 +481,11 @@ export function Tasks() {
       <SideRailLayout
         rail={
           <SideRail className='hidden border-0 px-0 py-2 lg:block' width={170}>
-            <Text variant='label' component='span' className='block px-2 pb-1.5'>
+            <Text
+              variant='label'
+              component='span'
+              className={cn(RAIL_ROW, 'mb-stack flex items-center')}
+            >
               boards
             </Text>
             <SortableBoards ids={boardIds} onReorder={reorderBoards.mutate}>
@@ -556,7 +560,7 @@ export function Tasks() {
               label={CLOSED_VIEW}
               selected={closedView}
               onClick={() => setClosedView(true)}
-              className={cn(RAIL_ROW, 'mt-2.5', closedView && RAIL_ROW_ON)}
+              className={cn(RAIL_ROW, 'mt-stack', closedView && RAIL_ROW_ON)}
             />
           </SideRail>
         }
@@ -661,13 +665,6 @@ export function Tasks() {
                       </SortableBoardRow>
                     ))}
                   </SortableBoards>
-                  <OptionRow
-                    selected={closedView}
-                    onClick={() => pickPhoneBoard(CLOSED_VIEW)}
-                    className={cn('mt-2.5 border-b-0', closedView && SHEET_ROW_ON)}
-                  >
-                    {CLOSED_VIEW}
-                  </OptionRow>
                   {writable && (
                     <OptionRow
                       onClick={() => pickPhoneBoard(ADD_BOARD)}
@@ -677,6 +674,13 @@ export function Tasks() {
                       board
                     </OptionRow>
                   )}
+                  <OptionRow
+                    selected={closedView}
+                    onClick={() => pickPhoneBoard(CLOSED_VIEW)}
+                    className={cn('mt-stack border-b-0', closedView && SHEET_ROW_ON)}
+                  >
+                    {CLOSED_VIEW}
+                  </OptionRow>
                 </PickerSheet>
                 {writable && !closedView && (
                   <Button
