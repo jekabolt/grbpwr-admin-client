@@ -245,7 +245,7 @@ export function TaskCardBody({
             {isArchived && <Pill tone='ink'>archived</Pill>}
             {/* `warn` = «сломано / мешает / блокирует» по словарю тонов самого примитива. */}
             {blockers.length > 0 && (
-              <Pill tone='warn' title={blockers.map((b) => b.title || `#${b.taskId}`).join(', ')}>
+              <Pill tone='warn' title={blockers.map((b) => b.title || 'untitled').join(', ')}>
                 blocked · {blockers.length}
               </Pill>
             )}
