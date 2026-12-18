@@ -22,7 +22,8 @@ export type GlyphName =
   | 'quote'
   | 'code'
   | 'check'
-  | 'close';
+  | 'close'
+  | 'plus';
 
 const DRAWINGS: Record<GlyphName, JSX.Element> = {
   photo: (
@@ -77,6 +78,7 @@ const DRAWINGS: Record<GlyphName, JSX.Element> = {
   code: <path {...LINE} d='M9 7l-5 5 5 5M15 7l5 5-5 5' />,
   check: <path {...LINE} d='M4.5 12.5l5 5 10-11' />,
   close: <path {...LINE} d='M6 6l12 12M18 6 6 18' />,
+  plus: <path {...LINE} d='M12 5v14M5 12h14' />,
 };
 
 export function Glyph({
