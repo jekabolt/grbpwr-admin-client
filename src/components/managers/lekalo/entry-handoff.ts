@@ -147,7 +147,7 @@ export function lekaloDoneFileName(entry: LekaloTechCardEntry): string {
   const current = entry.sourceName?.trim();
   if (current) return /\.dxf$/i.test(current) ? current : `${current}.dxf`;
   const stem = `${entry.cardName.trim() || 'tech card'} ${entry.slotLabel.trim() || 'pattern'}`
-    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
+    .replace(/[^\x20-\uFFFF]|[<>:"/\\|?*]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return `${stem || 'pattern'}.dxf`;

@@ -57,6 +57,18 @@ const legacyDirectivePlugin = {
 };
 
 export default [
+  // WebGPU constants provided by the browser in the cloth solver.
+  {
+    files: ['src/components/managers/lekalo/gpu-fit/vendor/cloth-gpu/src/*.js'],
+    languageOptions: {
+      globals: {
+        GPUBufferUsage: 'readonly',
+        GPUMapMode: 'readonly',
+        GPUShaderStage: 'readonly',
+        GPUTextureUsage: 'readonly',
+      },
+    },
+  },
   // wasm-bindgen output, rebuilt by scripts/build-sparrow-wasm.sh — never hand-edited
   { ignores: ['src/lib/nesting/sparrow/pkg/**'] },
   {

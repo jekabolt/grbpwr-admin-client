@@ -127,7 +127,7 @@ import { formatCompositionCell } from 'components/managers/materials/components/
 import { useMaterials } from 'components/managers/materials/components/useMaterials';
 import { useResolvedMediaQuery } from 'components/managers/media/utils/useMediaQuery';
 import { useDictionary } from 'lib/providers/dictionary-provider';
-import { Fragment, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowMarkerDef, CalloutShape } from 'components/managers/tech-card/annotation/shapes';
 import { decimalToInput } from 'utils/decimal';
 import type { SizeChartPictureDraft } from 'lib/pom/size-chart-picture';
@@ -179,7 +179,6 @@ const auxSubtypeLabel = (v?: string) => enumLabel(v, 'TECH_CARD_AUX_SUBTYPE_');
 import {
   isMachineStepType,
   isPressStepType,
-  isWeldMachineType,
   machineProfileName,
   machineTypeLabel,
   machineTypeLabelWithStitch,

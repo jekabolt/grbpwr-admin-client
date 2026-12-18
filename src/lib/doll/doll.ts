@@ -76,7 +76,6 @@ import {
 import {
   gapStretchesOf,
   groupPieces,
-  roleOfPiece,
   unitSkipKeys,
   type GroupedPiece,
   type GroupedSeam,
@@ -87,7 +86,6 @@ import {
   isStripEnd,
   isSurfacePiece,
   pocketBagJoins,
-  stripLongEdges,
   twinUnits,
 } from './joins';
 import { liningByName } from 'lib/assembly-skeleton/names';

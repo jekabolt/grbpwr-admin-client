@@ -410,7 +410,11 @@ export function blobShapes(
       a[2] += Math.floor(k / W);
     }
   }
-  for (const a of acc.values()) if (a[0]) (a[1] /= a[0]), (a[2] /= a[0]);
+  for (const a of acc.values()) {
+    if (!a[0]) continue;
+    a[1] /= a[0];
+    a[2] /= a[0];
+  }
   // central moments: 3 mu20, 4 mu11, 5 mu02, 6 mu30, 7 mu21, 8 mu12, 9 mu03
   for (const r of map.subs ?? [map]) {
     const { W } = r.g;

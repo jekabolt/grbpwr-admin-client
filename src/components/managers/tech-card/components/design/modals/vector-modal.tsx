@@ -14,7 +14,6 @@ import { Button, CalloutBox, Chip, ChipRow, ConfirmationModal, Pill, Text, useDo
 
 import {
   FIT_INSET,
-  FIT_MIN,
   fitView,
   revealDelta,
   toWorld,
@@ -78,7 +77,6 @@ import {
   saveBackdropSoon,
   setBackdropDepth,
   setBackdropLocked,
-  setBackdropOpacity,
   setBackdropGrid,
   setBackdropQuad,
   type Backdrop,
@@ -140,15 +138,10 @@ import {
   editConvert,
   editDelete,
   editDown,
-  editHit,
   editMove,
-  editNudge,
   editPreviewD,
   editResync,
-  editSelect,
   editUp,
-  nearestOnPath,
-  nodeEditable,
   type EditState,
 } from './vector-pen-edit';
 import {
@@ -185,8 +178,6 @@ import {
   cloneAlong,
   commitStage,
   cutoutInside,
-  cutoutRect,
-  drawCutout,
   exportColourMapPng,
   exportRasterPng,
   markRect,
@@ -216,7 +207,6 @@ import {
   penDown,
   penMove,
   penPolygon,
-  penPreviewD,
   penRubberD,
   penStroke,
   penUndo,

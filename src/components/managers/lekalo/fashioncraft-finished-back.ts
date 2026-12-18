@@ -1,5 +1,4 @@
 import cdt2d, { type Cdt2dEdge, type Cdt2dPoint } from 'cdt2d';
-import type { SewingStation } from './authored-yoke';
 import type { FashionCraftAttachment } from './fashioncraft-attachment';
 import type { AuthoredYokeRoles, planAuthoredYoke } from './fashioncraft-authored-yoke';
 import { prepareFinishedReturn, reflectFold, type FoldGuide } from './fashioncraft-finished-return';

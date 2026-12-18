@@ -3,7 +3,6 @@ import type {
   ChainSet,
   IRPath,
   PieceCandidate,
-  PieceFamily,
   PieceEdit,
   Seed,
   Sheet,

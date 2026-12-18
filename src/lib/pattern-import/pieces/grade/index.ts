@@ -37,7 +37,7 @@ import {
 } from './choose';
 import { buildModel, compOfTrack, trackPortions, type GradeModel, type ModelOpts } from './model';
 import { chainSpans } from './tracks';
-import { bboxOfPts, growBox, median, unionBox } from './vec';
+import { bboxOfPts, growBox, median } from './vec';
 
 import { notEvidence } from './guard';
 

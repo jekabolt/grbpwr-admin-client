@@ -1,7 +1,7 @@
 import { useId, useMemo, useState, type ChangeEvent, type PointerEvent } from 'react';
 import { Button, Input, Select, Text } from 'ui';
 import { inside, SHEET_INK } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
-import { hitTestAddPoint, localAddPoint, edgeSnapLabel } from './add-point-tool';
+import { localAddPoint, edgeSnapLabel } from './add-point-tool';
 import { distanceToPolyline } from 'lib/grade-map/geom';
 import type { ShirtFixture, ShirtPoint } from './fixture';
 import { markPath, notchCutSpan, notchDistanceSchema, toPieceFraction, type NotchDistance, type PatternMark } from './pattern-marks';

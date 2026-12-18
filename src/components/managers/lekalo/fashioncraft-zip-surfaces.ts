@@ -11,7 +11,6 @@ import {
   zipLaneStyle,
   type ZipVertex,
 } from './zipper-installation';
-import type { Zipper } from './zipper';
 
 type Surface = Omit<MeasurementSurfaceClothZipMeshV1, 'positionsM'>;
 type Corner = { base: FashionCraftAttachment; offset: FashionCraftAttachment; liftM: number };

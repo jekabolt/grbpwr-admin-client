@@ -9,7 +9,7 @@ import { attachmentStitch } from 'components/managers/lekalo/vendor/components/m
 import { labelAttachmentFact } from 'components/managers/tech-card/components/label-attach-stitch';
 import { FinishMaterialField } from './catalog-picker';
 import { LabelShapeIcon } from 'components/managers/tech-card/components/label-shape-icon';
-import { Button, Input, Select, Text } from 'ui';
+import { Input, Select, Text } from 'ui';
 import {
   labelKinds,
   garmentLabelKindName,
