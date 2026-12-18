@@ -12,8 +12,12 @@ import { usePasteFiles } from 'components/managers/media/utils/usePasteFiles';
 import {
   MediaViewer,
   mediaFullListToViewerItems,
+  type MediaViewerItem,
   useMediaViewer,
 } from 'components/shared/media-viewer/media-viewer';
+import { FileReaderModal } from 'components/managers/files/components/file-reader';
+import { viewerKindOf } from 'components/managers/tasks/components/task-media-viewer';
+import type { LibraryFile } from 'api/proto-http/admin';
 import { ROUTES, SECTION } from 'constants/routes';
 import { useSnackBarStore } from 'lib/stores/store';
 import { noteUploadTilesMounted } from 'lib/stores/upload-queue';
@@ -27,6 +31,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -106,6 +111,7 @@ import { cn } from 'lib/utility';
 import { useLibraryUpload } from '../upload/use-library-upload';
 import { DeleteDialog, DeleteFolderDialog, MoveDialog } from './dialogs';
 import { libraryKindWord, relativeFolderPath } from './all-inside';
+import { FileReadView, fileOpenKind } from './file-read-view';
 import {
   type DragGrab,
   type DragPayload,
@@ -494,10 +500,63 @@ export function LibraryBrowser({
   const pressFired = useRef(false);
   const viewerMedia = useMemo(() => items.flatMap((i) => (i.media ? [i.media] : [])), [items]);
   const pendingPictures = usePendingPictures();
-  const viewerItems = useMemo(
-    () => withPendingPictures(mediaFullListToViewerItems(viewerMedia), pendingPictures),
-    [viewerMedia, pendingPictures],
+  // Picture and video FILES join the media in the viewer, after them (pick mode only).
+  const viewerFiles = useMemo(
+    () => (page ? [] : items.flatMap((i) => (i.file && viewerKindOf(i.file) ? [i.file] : []))),
+    [items, page],
   );
+  const viewerItems = useMemo<MediaViewerItem[]>(
+    () => [
+      ...withPendingPictures(mediaFullListToViewerItems(viewerMedia), pendingPictures),
+      ...viewerFiles.map((f) => ({
+        src: f.url ?? '',
+        thumbnail: f.previewUrl || undefined,
+        type: viewerKindOf(f) ?? undefined,
+        alt: f.fileName ?? '',
+      })),
+    ],
+    [viewerMedia, pendingPictures, viewerFiles],
+  );
+  // «open» on a document: the read view in place of the grid (which stays mounted — selection,
+  // search and loaded pages survive); «back» restores the scroll.
+  const [reading, setReading] = useState<LibraryFile | null>(null);
+  const [pdfId, setPdfId] = useState<number | null>(null);
+  const gridHost = useRef<HTMLDivElement>(null);
+  const savedScroll = useRef<{ el: HTMLElement; top: number } | null>(null);
+  const scrollParent = (from: HTMLElement | null): HTMLElement | null => {
+    for (let el = from?.parentElement ?? null; el; el = el.parentElement) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight) return el;
+    }
+    return null;
+  };
+  const openRead = (f: LibraryFile) => {
+    const el = scrollParent(gridHost.current);
+    savedScroll.current = el ? { el, top: el.scrollTop } : null;
+    if (el) el.scrollTop = 0;
+    setReading(f);
+  };
+  useLayoutEffect(() => {
+    if (reading || !savedScroll.current) return;
+    const { el, top } = savedScroll.current;
+    savedScroll.current = null;
+    el.scrollTop = top;
+  }, [reading]);
+  // Esc in the read view goes back to the grid, not out of the window.
+  useEffect(() => {
+    if (!reading) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || pdfId !== null || viewer.open) return;
+      e.stopPropagation();
+      e.preventDefault();
+      setReading(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [reading, pdfId, viewer.open]);
+  /** Whether «open» has anything to show for the item (no «open» on a zip). */
+  const canPreview = (item: LibraryItem) =>
+    !!onOpen || !!item.media || (!!item.file && !!fileOpenKind(item.file));
   const replacePicture = useReplacePicture();
   const preview = (item: LibraryItem) => {
     if (onOpen) return onOpen(item);
@@ -506,8 +565,14 @@ export function LibraryBrowser({
       if (at >= 0) viewer.openAt(at);
       return;
     }
-    const url = item.file?.previewUrl || item.file?.downloadUrl || item.file?.url;
-    if (url) saveFile(url);
+    const f = item.file;
+    if (!f) return;
+    const kind = fileOpenKind(f);
+    if (kind === 'viewer') {
+      const at = viewerFiles.findIndex((v) => v.id === f.id);
+      if (at >= 0) viewer.openAt(viewerItems.length - viewerFiles.length + at);
+    } else if (kind === 'pdf' && f.id) setPdfId(f.id);
+    else if (kind === 'read') openRead(f);
   };
   const selectedItems = selected
     .map((r) => known.current.get(refKey(r)))
@@ -1501,12 +1566,7 @@ export function LibraryBrowser({
             );
           }}
         >
-          {pickFolders.selected.includes(loc) ? '✓ attach folder' : 'attach folder'}
-        </Button>
-      )}
-      {onDiskFolders && (
-        <Button variant='underline' size='xs' onClick={() => folderPickerRef.current?.click()}>
-          + upload folder
+          {pickFolders.selected.includes(loc) ? 'detach folder' : 'attach folder'}
         </Button>
       )}
     </div>
@@ -1653,7 +1713,7 @@ export function LibraryBrowser({
         draggable={canDrag || undefined}
         onDragStart={canDrag ? (e) => startDrag(e, { ref }) : undefined}
         onDragEnd={canDrag ? endDrag : undefined}
-        {...(page ? {} : pickHold(item))}
+        {...(page || !canPreview(item) ? {} : pickHold(item))}
       >
         <ItemThumb
           item={item}
@@ -1695,23 +1755,25 @@ export function LibraryBrowser({
             >
               {isSelected && <CheckIcon width={14} height={14} />}
             </span>
-            <span
-              className={cn(
-                'absolute right-2.5 top-2.5 z-[1] hidden group-hover:flex group-has-[:focus-visible]:flex',
-                isSelected && '[@media(hover:none)]:flex',
-              )}
-            >
-              <Button
-                variant='simpleReverseWithBorder'
-                data-selection-ignore
-                aria-label='open'
-                title='open'
-                className='border-textColor p-1 hover:bg-textColor hover:text-bgColor [&>svg]:block'
-                onClick={() => preview(item)}
+            {canPreview(item) && (
+              <span
+                className={cn(
+                  'absolute right-2.5 top-2.5 z-[1] hidden group-hover:flex group-has-[:focus-visible]:flex',
+                  isSelected && '[@media(hover:none)]:flex',
+                )}
               >
-                <EnterFullScreenIcon width={14} height={14} aria-hidden />
-              </Button>
-            </span>
+                <Button
+                  variant='simpleReverseWithBorder'
+                  data-selection-ignore
+                  aria-label='open'
+                  title='open'
+                  className='border-textColor p-1 hover:bg-textColor hover:text-bgColor [&>svg]:block'
+                  onClick={() => preview(item)}
+                >
+                  <EnterFullScreenIcon width={14} height={14} aria-hidden />
+                </Button>
+              </span>
+            )}
           </>
         )}
       </div>
@@ -1780,9 +1842,9 @@ export function LibraryBrowser({
         />
       );
     }
-    const lead = newFolderFirst(
-      newFolderTile,
-      [...visibleFolderTiles, uploadDoor].filter((item): item is ReactElement => !!item),
+    // «upload» is always the first tile, before the folders, whatever the filter or search.
+    const lead = [uploadDoor, ...newFolderFirst(newFolderTile, visibleFolderTiles)].filter(
+      (item): item is ReactElement => !!item,
     );
     if (noRows && !lead.length) return narrowed ? nothing : null;
     return (
@@ -2010,8 +2072,12 @@ export function LibraryBrowser({
           }}
         />
       )}
-      {phone ? phoneLayout : desktopLayout}
-      {scroller && sort === 'new' && view !== 'list' && (
+      <div ref={gridHost} className={reading ? 'hidden' : undefined}>
+        {phone ? phoneLayout : desktopLayout}
+      </div>
+      {reading && <FileReadView file={reading} onBack={() => setReading(null)} />}
+      {pdfId !== null && <FileReaderModal id={pdfId} onClose={() => setPdfId(null)} />}
+      {!reading && scroller && sort === 'new' && view !== 'list' && (
         <DateScrubber
           scrollEl={scroller}
           months={months}

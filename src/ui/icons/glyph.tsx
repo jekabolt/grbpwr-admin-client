@@ -7,7 +7,8 @@ import { LINE } from './line';
  * `photo` — an image goes here; `model` — a 3D model box; `pen` — draw / sketch here;
  * `sparkle` — generate here. Default size 20; a `className` with a size class overrides it.
  * Editor bar (owner 17.12, mockup 3qswFD3i87NV9vuQBgD3CH): `folder` — library, `table`, `mic`,
- * `more`, `heading`, `quote`, `code`.
+ * `more`, `heading`, `quote`, `code`. Inline title edit (owner 18.12): `check` — save, `close` — cancel.
+ * Blocked task (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «blocked card» C): `lock`.
  */
 export type GlyphName =
   | 'photo'
@@ -20,7 +21,11 @@ export type GlyphName =
   | 'more'
   | 'heading'
   | 'quote'
-  | 'code';
+  | 'code'
+  | 'check'
+  | 'close'
+  | 'plus'
+  | 'lock';
 
 const DRAWINGS: Record<GlyphName, JSX.Element> = {
   photo: (
@@ -73,6 +78,15 @@ const DRAWINGS: Record<GlyphName, JSX.Element> = {
   heading: <path {...LINE} d='M6 5v14M18 5v14M6 12h12' />,
   quote: <path {...LINE} d='M5 5v14M9.5 8h9.5M9.5 12h9.5M9.5 16h6' />,
   code: <path {...LINE} d='M9 7l-5 5 5 5M15 7l5 5-5 5' />,
+  check: <path {...LINE} d='M4.5 12.5l5 5 10-11' />,
+  close: <path {...LINE} d='M6 6l12 12M18 6 6 18' />,
+  plus: <path {...LINE} d='M12 5v14M5 12h14' />,
+  lock: (
+    <>
+      <path {...LINE} d='M8 11V8a4 4 0 0 1 8 0v3' />
+      <rect {...LINE} x='5.5' y='11' width='13' height='9' rx='1' />
+    </>
+  ),
 };
 
 export function Glyph({

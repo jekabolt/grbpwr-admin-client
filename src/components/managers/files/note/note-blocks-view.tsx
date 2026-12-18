@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from 'lib/utility';
-import { Button, ConfirmationModal, GenericPopover, Input, Text } from 'ui';
+import { Button, GenericPopover, Glyph, Input, Text } from 'ui';
 import { BlockSheet } from './block-sheet';
 import { MarkdownView } from './markdown-view';
 import { insertBlock, replaceBlock, splitBlocks } from './note-blocks';
@@ -214,10 +214,15 @@ export function NoteBlocksView({
   ];
 
   const menu: { label: string; run: () => void; disabled?: boolean; on?: boolean }[] = [
-    { label: 'rename', run: () => setRenameDraft(name) },
     { label: 'edit as text', run: onEditAsText },
     { label: 'wrap lines', on: wrapLines, run: () => onWrapLinesChange(!wrapLines) },
   ];
+
+  const commitRename = () => {
+    const next = renameDraft?.trim();
+    if (next && next !== name) onNameChange(next);
+    setRenameDraft(null);
+  };
 
   return (
     <>
@@ -227,16 +232,70 @@ export function NoteBlocksView({
             <Button size='sm' variant='underline' className='min-h-11 shrink-0' onClick={onLeave}>
               done
             </Button>
-            <div className='flex min-w-0 flex-1 items-center justify-center gap-1.5'>
-              <span
-                role='img'
-                aria-label={dirty ? 'not saved' : 'saved'}
-                className={cn('size-1.5 shrink-0', dirty ? 'bg-error' : 'bg-success')}
-              />
-              <Text component='span' className='min-w-0 truncate font-bold'>
-                {name || 'note'}
-              </Text>
-            </div>
+            {renameDraft !== null ? (
+              // Rename как у названия задачи: тап по имени — правка на месте, ✓ × внутри поля
+              // (макет Eh8Yy9ePxWcWArHYu8UdvW, вариант 2).
+              <div className='flex min-w-0 flex-1 items-center gap-1 border border-textColor bg-bgColor pl-2'>
+                <Input
+                  name='noteRename'
+                  aria-label='note name'
+                  autoFocus
+                  value={renameDraft}
+                  autoComplete='off'
+                  autoCapitalize='off'
+                  autoCorrect='off'
+                  className='min-w-0 flex-1 border-0 bg-transparent px-0 font-bold'
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                    setRenameDraft(e.target.value)
+                  }
+                  onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitRename();
+                    }
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setRenameDraft(null);
+                    }
+                  }}
+                />
+                {(
+                  [
+                    ['save name', 'check', commitRename, !renameDraft.trim()],
+                    ['cancel', 'close', () => setRenameDraft(null), false],
+                  ] as const
+                ).map(([label, glyph, onClick, off]) => (
+                  <Button
+                    key={glyph}
+                    type='button'
+                    variant='default'
+                    aria-label={label}
+                    disabled={off}
+                    onClick={onClick}
+                    className='flex min-h-11 w-9 shrink-0 items-center justify-center'
+                  >
+                    <Glyph name={glyph} />
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <div className='flex min-w-0 flex-1 items-center justify-center gap-1.5'>
+                <span
+                  role='img'
+                  aria-label={dirty ? 'not saved' : 'saved'}
+                  className={cn('size-1.5 shrink-0', dirty ? 'bg-error' : 'bg-success')}
+                />
+                <Button
+                  type='button'
+                  variant='default'
+                  aria-label='rename'
+                  onClick={() => setRenameDraft(name)}
+                  className='min-w-0 truncate font-bold'
+                >
+                  {name || 'note'}
+                </Button>
+              </div>
+            )}
             {dirty && (
               <Button
                 size='sm'
@@ -352,29 +411,6 @@ export function NoteBlocksView({
           onDone={() => open(null)}
         />
       )}
-
-      <ConfirmationModal
-        open={renameDraft !== null}
-        onOpenChange={(open) => {
-          if (!open) setRenameDraft(null);
-        }}
-        onConfirm={() => {
-          if (renameDraft !== null) onNameChange(renameDraft);
-        }}
-        title='rename'
-        confirmLabel='rename'
-        confirmDisabled={!renameDraft?.trim()}
-        width='sm'
-      >
-        <Input
-          name='noteRename'
-          value={renameDraft ?? ''}
-          autoComplete='off'
-          autoCapitalize='off'
-          autoCorrect='off'
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRenameDraft(e.target.value)}
-        />
-      </ConfirmationModal>
     </>
   );
 }

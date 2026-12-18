@@ -90,7 +90,7 @@ export function SortableBoardRow({
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
         'group relative flex items-center',
-        phone ? 'gap-0 border-b border-hairline last:border-b-0' : 'gap-1',
+        phone ? 'gap-0' : 'gap-1',
         isDragging && 'z-10 bg-pageBg outline outline-1 outline-textColor',
       )}
     >
@@ -104,7 +104,7 @@ export function SortableBoardRow({
             'flex shrink-0 cursor-grab touch-none items-center justify-center text-labelColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
             phone
               ? 'min-h-12 w-10 pl-2'
-              : 'w-3 opacity-40 group-hover:opacity-100 focus-visible:opacity-100',
+              : 'w-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
           )}
         >
           <DotsHorizontalIcon aria-hidden className='rotate-90' width={14} height={14} />

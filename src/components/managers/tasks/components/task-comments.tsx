@@ -135,54 +135,54 @@ export function TaskComments({
       title={`comments${comments.length ? ` · ${comments.length}` : ''}`}
       className={className}
     >
-      <div className='flex flex-col gap-2.5'>
-        {isLoading ? (
-          <Text size='micro' variant='label' component='span'>
-            loading…
-          </Text>
-        ) : comments.length === 0 ? (
-          <Text size='micro' variant='label' component='span'>
-            no comments yet
-          </Text>
-        ) : (
-          comments.map((c) => (
-            <div
-              key={c.id}
-              id={`comment-${c.id}`}
-              className={cn(
-                'flex gap-2 border-b border-borderColor pb-2 transition-colors duration-700 last:border-b-0',
-                flash === c.id && 'bg-changed',
-              )}
-            >
-              <PersonAvatar handle={c.author} />
-              <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
-                <div className='flex items-baseline justify-between gap-2'>
-                  <Text size='micro' component='span' className='font-bold tracking-label'>
-                    <PersonLabel handle={c.author} />
-                  </Text>
-                  <span className='flex shrink-0 items-baseline gap-1.5'>
-                    <Text size='nano' variant='label' component='span'>
-                      {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
+      {/* Пусто — сразу поле «comment…», без строки-заглушки и без пустого блока над ним: отступ
+          под чертой тот же, что у других блоков (владелец 18.12). */}
+      {(isLoading || comments.length > 0) && (
+        <div className='flex flex-col gap-2.5'>
+          {isLoading ? (
+            <Text size='micro' variant='label' component='span'>
+              loading…
+            </Text>
+          ) : (
+            comments.map((c) => (
+              <div
+                key={c.id}
+                id={`comment-${c.id}`}
+                className={cn(
+                  'flex gap-2 border-b border-borderColor pb-2 transition-colors duration-700 last:border-b-0',
+                  flash === c.id && 'bg-changed',
+                )}
+              >
+                <PersonAvatar handle={c.author} />
+                <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
+                  <div className='flex items-baseline justify-between gap-2'>
+                    <Text size='micro' component='span' className='font-bold tracking-label'>
+                      <PersonLabel handle={c.author} />
                     </Text>
-                    {canDeleteComment(c, account?.username, isSuper) && (
-                      /* × как у остальных «убрать» в админке (владелец 17.12). Имя РАЗЛИЧИМОЕ: в ленте
+                    <span className='flex shrink-0 items-baseline gap-1.5'>
+                      <Text size='nano' variant='label' component='span'>
+                        {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
+                      </Text>
+                      {canDeleteComment(c, account?.username, isSuper) && (
+                        /* × как у остальных «убрать» в админке (владелец 17.12). Имя РАЗЛИЧИМОЕ: в ленте
                          таких кнопок столько же, сколько реплик, и «delete» без адреса не находится
                          ни читалкой с экрана, ни стендом. */
-                      <Close
-                        size='sm'
-                        aria-label={`delete comment ${c.id}`}
-                        disabled={del.isPending}
-                        onClick={() => setPendingDelete(c)}
-                      />
-                    )}
-                  </span>
+                        <Close
+                          size='sm'
+                          aria-label={`delete comment ${c.id}`}
+                          disabled={del.isPending}
+                          onClick={() => setPendingDelete(c)}
+                        />
+                      )}
+                    </span>
+                  </div>
+                  <TaskText text={c.body} media={media} onOpen={onOpenMedia} />
                 </div>
-                <TaskText text={c.body} media={media} onOpen={onOpenMedia} />
               </div>
-            </div>
-          ))
-        )}
-      </div>
+            ))
+          )}
+        </div>
+      )}
 
       {/* ОДНА СТРОКА: поле и «send» рядом (detail v2). Enter отправляет, Shift+Enter — новая
           строка; поле растёт по содержимому, а не держит три пустые строки заранее. */}

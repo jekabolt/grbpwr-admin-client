@@ -182,7 +182,8 @@ export function AttachmentTiles({
       {/* 130, а не 190 как на холсте раздела: колонка задачи вдвое уже страницы файлов, и на
           190 в ряд встают три плитки вместо четырёх. Четыре — это обещание самой раскладки:
           вложения к задаче смотрят «сколько их и что это», а не читают по одному. */}
-      <Tiles min={130}>
+      {/* auto-rows-fr: every row as tall as the tallest, so the door alone on a row is a card. */}
+      <Tiles min={130} className={`auto-rows-fr ${folders.length ? 'gap-y-4 pt-2.5' : ''}`}>
         {media.map((m, i) => {
           const thumb = m.thumbnail || m.fullSize || '';
           // Кадр без единого адреса открыть нечем: просмотрщик показал бы пустоту. Плитка
@@ -291,26 +292,34 @@ export function AttachmentTiles({
           const id = f.id ?? 0;
           const node = libraryFolders.byId.get(id);
           return (
-            <div key={`d-${id}`} className='relative h-full min-w-0'>
-              {node ? (
-                <FolderTile node={node} filter={WHOLE_LIBRARY} onOpen={() => openFolder(id)} />
-              ) : (
-                <Tile
-                  media={<span className='block aspect-square w-full bg-pageBg' />}
-                  name={f.name ?? 'folder'}
-                  onClick={mayOpenLibrary ? () => openFolder(id) : undefined}
-                  lowercase
-                />
-              )}
-              {onRemoveFolder && id > 0 && (
-                <Close
-                  size='sm'
-                  aria-label={`remove ${f.name ?? 'folder'}`}
-                  disabled={addDisabled}
-                  onClick={() => onRemoveFolder(id)}
-                  className={REMOVE}
-                />
-              )}
+            // The grid leaves the tab room above every row (as the library does): one top line.
+            <div key={`d-${id}`} className='h-full min-w-0'>
+              <div className='relative h-full'>
+                {node ? (
+                  <FolderTile
+                    node={node}
+                    filter={WHOLE_LIBRARY}
+                    onOpen={() => openFolder(id)}
+                    ratio='1/1'
+                  />
+                ) : (
+                  <Tile
+                    media={<span className='block aspect-square w-full bg-pageBg' />}
+                    name={f.name ?? 'folder'}
+                    onClick={mayOpenLibrary ? () => openFolder(id) : undefined}
+                    lowercase
+                  />
+                )}
+                {onRemoveFolder && id > 0 && (
+                  <Close
+                    size='sm'
+                    aria-label={`remove ${f.name ?? 'folder'}`}
+                    disabled={addDisabled}
+                    onClick={() => onRemoveFolder(id)}
+                    className={REMOVE}
+                  />
+                )}
+              </div>
             </div>
           );
         })}
@@ -331,7 +340,12 @@ export function AttachmentTiles({
         {onAddMedia && (
           <AddDoor
             shape='tile'
-            className='aspect-square w-full'
+            // Beside cards the door takes their full height; alone, a square.
+            className={
+              media.length + files.length + folders.length + uploadingFolders.length > 0
+                ? 'h-full min-h-32 w-full'
+                : 'aspect-square w-full'
+            }
             disabled={addDisabled}
             onClick={onAddMedia}
           >

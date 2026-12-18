@@ -1,12 +1,12 @@
 import { cn } from 'lib/utility';
 import { useState } from 'react';
-import { Input, Text } from 'ui';
+import { Button, Glyph, Input, Text } from 'ui';
 import { BOARD_TICKER_MAX, deriveBoardTicker, isBoardTicker } from '../utils/board-ticker';
 
 /**
  * CUSTOM-BOARDS (owner OK 21.10, mockup «+ board» / «rename»): a board name typed in place —
- * in the rail on desktop, in place of the board select on the phone. Enter saves, Esc cancels;
- * the «enter» word at the right edge is the only hint.
+ * in the rail on desktop, in place of the board select on the phone. Enter or ✓ saves, Esc or ×
+ * cancels (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «board name» B: ✓ × inside the field).
  *
  * TASK TICKERS (owner OK 16.12, mockup UXX2VcgmpEPWes99DWRUBz): under the name sits the board
  * key. A new board's key follows the name until it is typed over; a key another board has reads
@@ -81,11 +81,28 @@ export function BoardNameField({
           maxLength={64}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
-          className={cn('flex-1 border-textColor pr-12', inputClassName)}
+          className={cn('flex-1 border-textColor pr-16', inputClassName)}
         />
-        <Text size='nano' variant='label' component='span' className={corner}>
-          enter
-        </Text>
+        <span className='absolute inset-y-0 right-0 flex items-stretch'>
+          {(
+            [
+              ['save name', 'check', submit],
+              ['cancel', 'close', onCancel],
+            ] as const
+          ).map(([label, glyph, onClick]) => (
+            <Button
+              key={glyph}
+              type='button'
+              variant='default'
+              aria-label={label}
+              disabled={busy}
+              onClick={onClick}
+              className='flex w-8 items-center justify-center text-labelColor hover:text-textColor'
+            >
+              <Glyph name={glyph} className='size-4' />
+            </Button>
+          ))}
+        </span>
       </div>
       <div className='relative flex'>
         <Input

@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Close, DatePicker, Text, Textarea } from 'ui';
+import { Button, DatePicker, Glyph, Text, Textarea } from 'ui';
 import { DescriptionEditor } from '../components/description-editor';
 import type { TaskMedia } from '../api/types';
 
@@ -140,21 +140,29 @@ export function InlineTitle({
           }
         }}
       />
-      <Button
-        type='button'
-        variant='default'
-        aria-label='save title'
-        data-inline-save='title'
-        loading={saving}
-        disabled={!draft.trim()}
-        onClick={commit}
-        className='flex size-11 shrink-0 items-center justify-center sm:size-8'
-      >
-        <span aria-hidden className='text-lg leading-none'>
-          ✓
-        </span>
-      </Button>
-      <Close aria-label='cancel' onClick={() => setEditing(false)} className='shrink-0' />
+      {/* Тонкие значки Glyph, как в баре редактора (владелец 18.12: «не наш стиль значков»).
+          Высота кнопки = первая строка поля (тот же кегль, 1lh + py-1 поля), поэтому значок стоит
+          на линии текста; до 44px на телефоне цель добирает невидимый ::after. */}
+      {(
+        [
+          ['save title', 'check', commit, !draft.trim()],
+          ['cancel', 'close', () => setEditing(false), false],
+        ] as const
+      ).map(([label, glyph, onClick, off]) => (
+        <Button
+          key={glyph}
+          type='button'
+          variant='default'
+          aria-label={label}
+          data-inline-save={glyph === 'check' ? 'title' : undefined}
+          loading={glyph === 'check' && saving}
+          disabled={off}
+          onClick={onClick}
+          className="relative flex h-[calc(1lh+0.5rem)] w-8 shrink-0 items-center justify-center text-lg leading-tight after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] sm:text-statBig"
+        >
+          <Glyph name={glyph} />
+        </Button>
+      ))}
     </div>
   );
 }
@@ -209,10 +217,10 @@ const same = (a: string, b: string) => a.trim() === b.trim();
 /** Пауза в наборе, после которой описание пишется само. */
 const AUTOSAVE_MS = 1000;
 
-type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
-const SAVE_WORD: Record<SaveState, string> = {
+export type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
+export const SAVE_WORD: Record<SaveState, string> = {
   idle: '',
-  saving: 'saving',
+  saving: 'saving…',
   saved: 'saved',
   failed: 'not saved',
 };
@@ -242,6 +250,7 @@ export function InlineDescription({
   onSave,
   isBusy,
   onClose,
+  onStateChange,
   autoFocus = true,
 }: {
   taskId: number;
@@ -255,6 +264,8 @@ export function InlineDescription({
   /** Летит ли сейчас любая инлайн-запись карточки (засов один на всю карточку). */
   isBusy: () => boolean;
   onClose: () => void;
+  /** Слово записи (`saved` / `saving…` / `not saved`) стоит в шапке блока, справа (владелец 18.12). */
+  onStateChange?: (state: SaveState) => void;
 }) {
   /**
    * ЧЕРНОВИК ЗАСЕИВАЕТСЯ ОДИН РАЗ — при открытии редактора — и НЕ пересаживается на новое
@@ -264,6 +275,9 @@ export function InlineDescription({
   const draftRef = useRef(initialDraft ?? value);
   const baseRef = useRef(value);
   const [state, setState] = useState<SaveState>('idle');
+  const onStateRef = useRef(onStateChange);
+  onStateRef.current = onStateChange;
+  useEffect(() => onStateRef.current?.(state), [state]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inflightRef = useRef<Promise<boolean> | null>(null);
   const onSaveRef = useRef(onSave);
@@ -362,10 +376,8 @@ export function InlineDescription({
     return () => document.removeEventListener('pointerdown', onDown, true);
   }, [close]);
 
-  // «saved» стоит по тексту поля (рамка + px-3) и посередине между полем и низом карточки:
-  // сверху тот же p-block, что снизу (владелец 17.12).
   return (
-    <div ref={boxRef} className='flex flex-col gap-block'>
+    <div ref={boxRef}>
       <DescriptionEditor
         ariaLabel='task description'
         autoFocus={autoFocus}
@@ -379,17 +391,6 @@ export function InlineDescription({
           }
         }}
       />
-      {state !== 'idle' && (
-        <Text
-          size='micro'
-          variant={state === 'failed' ? 'error' : 'label'}
-          component='span'
-          aria-live='polite'
-          className='border-x border-transparent px-3'
-        >
-          {SAVE_WORD[state]}
-        </Text>
-      )}
     </div>
   );
 }

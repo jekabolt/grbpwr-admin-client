@@ -9,7 +9,7 @@ import {
   CalloutBox,
   Chip,
   ChipRow,
-  Drawer,
+  ConfirmationModal,
   Input,
   Pill,
   SkeletonBlocks,
@@ -76,7 +76,11 @@ const PHONE_STATUS_LABEL: Record<TaskStatus, string> = {
 function taskMatches(task: Task, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  return task.task.title.toLowerCase().includes(needle) || `#${task.id}`.includes(needle);
+  // Номер записи в интерфейсе не показываем — ищем по названию и тикеру (LEK-11).
+  return (
+    task.task.title.toLowerCase().includes(needle) ||
+    (!!task.ticker && task.ticker.toLowerCase().includes(needle))
+  );
 }
 
 function boardCounts(tasks: Task[]): Map<number, number> {
@@ -110,8 +114,8 @@ function TaskPickOption({
       onClick={onPick}
       aria-label={
         available
-          ? `Pick task #${candidate.id}: ${candidate.task.title}`
-          : `Task #${candidate.id}: ${STATE_LABEL[state as Exclude<PickState, 'ok'>]}`
+          ? `Pick task: ${candidate.task.title}`
+          : `${candidate.task.title}: ${STATE_LABEL[state as Exclude<PickState, 'ok'>]}`
       }
       className={cn(
         'w-full border border-borderColor bg-bgColor text-left transition-[border-color,transform] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor motion-reduce:transition-none',
@@ -125,9 +129,6 @@ function TaskPickOption({
     >
       <TaskCardBody task={candidate} compact={compact} framed={false} />
       <span className='flex min-w-0 items-center gap-1.5 border-t border-hairline px-2.5 py-1.5'>
-        <Text size='micro' variant='label' component='span' className='shrink-0 tabular-nums'>
-          #{candidate.id}
-        </Text>
         <span className='ml-auto flex min-w-0 items-center justify-end gap-1.5'>
           {!!boardName && <Pill>{boardName}</Pill>}
           <Text size='micro' variant='label' component='span' title={assignee} className='truncate'>
@@ -284,7 +285,7 @@ export function TaskBoardPicker({
       await onPick(candidate);
       onClose();
     } catch (error) {
-      notifyFailure(`TASK ${candidate.id}`, FAILURE[mode], error);
+      notifyFailure('TASK', FAILURE[mode], error);
       setPickingId(null);
     }
   }
@@ -329,16 +330,20 @@ export function TaskBoardPicker({
 
   const loading = tasksQuery.isLoading || boardsQuery.isLoading;
   const failed = tasksQuery.isError || boardsQuery.isError;
-  const drawerWidth = Math.round(window.innerWidth * (phone ? 1 : 0.9));
-
+  // То же окно, что у выбора из library: по центру с ровными полями, на телефоне во весь экран.
+  // Шторка шириной в 90% окна уезжала вбок; колонки прокручиваются внутри окна, не страницей.
   return (
-    <Drawer
+    <ConfirmationModal
       open={open}
       onOpenChange={(next) => {
         if (!next && pickingId === null) onClose();
       }}
+      onConfirm={() => undefined}
       title={TITLE[mode]}
-      width={drawerWidth}
+      width='lg'
+      lowercase
+      fullScreen={phone}
+      hideActions
     >
       <div className='flex min-h-full flex-col gap-2.5'>
         <ChipRow className='flex-nowrap overflow-x-auto pb-0.5'>
@@ -365,7 +370,7 @@ export function TaskBoardPicker({
             value={query}
             autoComplete='off'
             autoFocus
-            placeholder='title or #id'
+            placeholder='search'
             aria-label='search tasks'
             onChange={(event: React.ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)}
             onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -492,6 +497,6 @@ export function TaskBoardPicker({
           </>
         )}
       </div>
-    </Drawer>
+    </ConfirmationModal>
   );
 }

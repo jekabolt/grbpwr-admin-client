@@ -16,7 +16,7 @@ import { Button, buttonVariants, GenericPopover, Text } from 'ui';
 import {
   codeEdit,
   emphasisEdit,
-  fileEdit,
+  filesEdit,
   headingEdit,
   lineMarkEdit,
   linkEdit,
@@ -858,7 +858,7 @@ export function FormatBar({
       {picker && (
         <FilePicker
           insert={picker}
-          onPick={(f) => apply((t, s, e) => fileEdit(t, s, e, f, picker))}
+          onPick={(fs) => apply((t, s, e) => filesEdit(t, s, e, fs, picker))}
           onPickTable={
             picker === 'link' && attachTable
               ? async (f) => {
@@ -948,8 +948,11 @@ export function TableSizePicker({
   onPick,
   cellClassName,
   icon,
+  onOpenChange,
 }: {
   onPick: (rows: number, cols: number) => void;
+  /** Окно открыто: хост держит полосу на экране, хотя фокус ушёл из текста в окно. */
+  onOpenChange?: (open: boolean) => void;
   /** В компактной полосе триггер — клетка сетки, а не кнопка-рамка. */
   cellClassName?: string;
   /** Значок вместо слова в клетке (полоса редактора, владелец 17.12). */
@@ -964,6 +967,7 @@ export function TableSizePicker({
       open={open}
       onOpenChange={(v) => {
         setOpen(v);
+        onOpenChange?.(v);
         if (!v) setHover(null);
       }}
       title='table'

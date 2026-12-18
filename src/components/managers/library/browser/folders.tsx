@@ -17,6 +17,7 @@ import {
   Close,
   DownloadIcon,
   GenericPopover,
+  Glyph,
   Input,
   Progress,
   TILE_CORNER,
@@ -173,10 +174,12 @@ function FolderCollage({
   node,
   filter,
   scrollRoot,
+  ratio = FRAME_RATIO,
 }: {
   node: FolderNode;
   filter: LibraryFilter;
   scrollRoot?: HTMLElement | null;
+  ratio?: string;
 }) {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const seen = useSeen(el, scrollRoot);
@@ -191,7 +194,7 @@ function FolderCollage({
   const cells = list.items.slice(0, COLLAGE);
   if (empty) {
     return (
-      <div ref={setEl} className='w-full' style={{ aspectRatio: FRAME_RATIO }}>
+      <div ref={setEl} className='w-full' style={{ aspectRatio: ratio }}>
         <span aria-hidden className='block h-full w-full bg-pageBg' />
       </div>
     );
@@ -200,7 +203,7 @@ function FolderCollage({
     <div
       ref={setEl}
       className='grid w-full grid-cols-2 grid-rows-2 gap-0.5 bg-bgColor'
-      style={{ aspectRatio: FRAME_RATIO }}
+      style={{ aspectRatio: ratio }}
     >
       {Array.from({ length: COLLAGE }, (_, i) => {
         const item = cells[i];
@@ -441,7 +444,7 @@ export function ItemMenu({
               {buttonLabel}
             </Button>
           ) : (
-            <span aria-hidden>⋯</span>
+            <Glyph name='more' width={16} height={16} />
           )
         }
       >
@@ -582,7 +585,7 @@ export function ItemMenu({
                         aria-label={`remove ${topic.name}`}
                         onClick={() => onLabels(removeTopicLabelDelta(topic.id))}
                       >
-                        {topic.name} ×
+                        {topic.name} <Glyph name='close' width={12} height={12} />
                       </Chip>
                     ))}
                   </div>
@@ -690,6 +693,7 @@ export function FolderTile({
   menu,
   topicNames,
   selectionKey,
+  ratio,
 }: {
   node: FolderNode;
   /** The browser's filter: the collage shows what the list would show inside. */
@@ -702,6 +706,8 @@ export function FolderTile({
   menu?: ItemMenuActions;
   topicNames?: Map<number, string>;
   selectionKey?: string;
+  /** Collage frame; the task's attachments are square. */
+  ratio?: string;
 }) {
   const { over, handlers } = useFolderDrop(drop);
   const hot = over || !!selected;
@@ -724,7 +730,7 @@ export function FolderTile({
       />
       {/* The tab sits over the body's top edge: one contour, and both darken together on hover. */}
       <Tile
-        media={<FolderCollage node={node} filter={filter} scrollRoot={scrollRoot} />}
+        media={<FolderCollage node={node} filter={filter} scrollRoot={scrollRoot} ratio={ratio} />}
         name={folderName(node)}
         className='group-hover:border-textColor'
         sub={folderSubOrRail(node, topicNames, menu?.downloading)}

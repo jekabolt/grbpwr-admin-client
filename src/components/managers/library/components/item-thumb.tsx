@@ -2,7 +2,7 @@ import { matchesSlotRatio } from 'components/managers/media/utils/calculate-aspe
 import { extensionOf, formatBytes } from 'components/managers/files/utils/format';
 import { isVideo } from 'lib/features/filterContentType';
 import type { ReactNode } from 'react';
-import { Media, Pill, Placeholder, Progress, Tile } from 'ui';
+import { Glyph, Media, Pill, Placeholder, Progress, Tile } from 'ui';
 import { KIND_WORD, itemColor, itemTopics, type LibraryItem } from '../api/types';
 import { FolderDot } from '../browser/folder-colors';
 import { TagsOnHover } from '../browser/tags-on-hover';
@@ -172,7 +172,8 @@ export function ItemThumb({
           'uploading'
         ) : fresh ? (
           <>
-            <span className='text-success'>✓</span> {size > 0 ? formatBytes(size) : fallbackSub}
+            <Glyph name='check' width={12} height={12} className='inline text-success' />{' '}
+            {size > 0 ? formatBytes(size) : fallbackSub}
           </>
         ) : (
           <TagsOnHover

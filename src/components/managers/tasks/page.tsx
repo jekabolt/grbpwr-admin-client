@@ -15,14 +15,14 @@ import {
   Section,
   SectionHeader,
   SideRail,
-  SideRailGroup,
   SideRailItem,
   SideRailLayout,
   SkeletonLine,
   Text,
-  TILE_QUIET,
+  Glyph,
   Toolbar,
 } from 'ui';
+import { cn } from 'lib/utility';
 import { TASKS_PAGE_LIMIT } from './api/tasksService';
 import { emptyFormValues, Task, TaskBoardEntry, TaskFormValues, TaskStatus } from './api/types';
 import { Board } from './components/board';
@@ -58,6 +58,7 @@ import {
   useTaskSearch,
   useTasks,
 } from './hooks/useTasks';
+import { BoardTasksContext, nestedIds } from './components/subtask-nest';
 import { searchTasks } from './utils/search';
 import { taskPath } from './utils/task-path';
 
@@ -67,6 +68,11 @@ const ARCHIVED_KEY = 'grbpwr.kanban.archived';
 const CLOSED_VIEW_KEY = 'grbpwr.kanban.closedView';
 /** Rail entry that is not a board: the summary of cards closed in a period, every board. */
 const CLOSED_VIEW = 'closed';
+// Boards block (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «boards block» A): no frame, one size
+// and case, the current board filled ink.
+const RAIL_ROW = 'min-h-7 px-2';
+const RAIL_ROW_ON = 'bg-textColor !text-bgColor [&_*]:!text-bgColor [&_span]:font-normal';
+const SHEET_ROW_ON = 'bg-textColor text-bgColor [&_*]:!text-bgColor [&>span[aria-hidden]]:hidden';
 /** The phone select's last line opens the new-board field instead of choosing a board. */
 const ADD_BOARD = 'add-board';
 const RAIL_QUERY = '(min-width: 1024px)';
@@ -357,6 +363,12 @@ export function Tasks() {
     () => applyFilters(tasks, filters, account?.username),
     [tasks, filters, account?.username],
   );
+  // Nest (owner pick 18.12): a subtask whose parent is shown lives inside the parent card.
+  const boardCards = useMemo(() => {
+    const nested = nestedIds(visible);
+    return nested.size ? visible.filter((t) => !nested.has(t.id)) : visible;
+  }, [visible]);
+  const boardById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
 
   /**
    * ЛЮДИ РЯДА СЧИТАЮТСЯ ПО НЕСУЖЕННЫМ ЗАДАЧАМ ЭТОЙ ДОСКИ. Не по `visible`: иначе клик по лицу
@@ -445,10 +457,10 @@ export function Tasks() {
 
       <SideRailLayout
         rail={
-          <SideRail className='hidden lg:block' width={170}>
-            <SideRailGroup flush>
-              <span className='normal-case tracking-normal'>boards</span>
-            </SideRailGroup>
+          <SideRail className='hidden border-0 px-0 py-2 lg:block' width={170}>
+            <Text variant='label' component='span' className='block px-2 pb-1.5'>
+              boards
+            </Text>
             <SortableBoards ids={boardIds} onReorder={reorderBoards.mutate}>
               {boards.map((board) =>
                 renamingBoard && railShown && board.id === activeBoard ? (
@@ -484,6 +496,10 @@ export function Tasks() {
                       count={counts.get(board.id) ?? 0}
                       selected={!closedView && board.id === activeBoard}
                       onClick={() => setActiveBoard(board.id)}
+                      className={cn(
+                        RAIL_ROW,
+                        !closedView && board.id === activeBoard && RAIL_ROW_ON,
+                      )}
                     />
                   </SortableBoardRow>
                 ),
@@ -500,17 +516,25 @@ export function Tasks() {
                   className='mt-1.5'
                 />
               ) : (
-                <AddDoor onClick={startAdding} className='mt-1.5 w-full'>
+                <Button
+                  type='button'
+                  variant='default'
+                  onClick={startAdding}
+                  className={cn(
+                    RAIL_ROW,
+                    'flex w-full items-center gap-1.5 text-labelColor hover:text-textColor',
+                  )}
+                >
+                  <Glyph name='plus' className='size-3.5' />
                   board
-                </AddDoor>
+                </Button>
               ))}
-            <div className='mt-3 border-t border-hairline pt-2'>
-              <SideRailItem
-                label={CLOSED_VIEW}
-                selected={closedView}
-                onClick={() => setClosedView(true)}
-              />
-            </div>
+            <SideRailItem
+              label={CLOSED_VIEW}
+              selected={closedView}
+              onClick={() => setClosedView(true)}
+              className={cn(RAIL_ROW, 'mt-2.5', closedView && RAIL_ROW_ON)}
+            />
           </SideRail>
         }
       >
@@ -562,20 +586,6 @@ export function Tasks() {
                   className='min-h-11'
                   inputClassName='uppercase tracking-label'
                 />
-                <div className='flex justify-end gap-4'>
-                  <Button variant='underline' size='xs' onClick={stopEditingBoard}>
-                    cancel
-                  </Button>
-                  {renamingBoard && canDeleteBoard && activeEntry && (
-                    <Button
-                      variant='underline'
-                      size='xs'
-                      onClick={() => setDeletingBoard(activeEntry)}
-                    >
-                      delete
-                    </Button>
-                  )}
-                </div>
               </div>
             ) : (
               <div className='flex items-center gap-2'>
@@ -609,13 +619,12 @@ export function Tasks() {
                         <OptionRow
                           selected={!closedView && board.id === activeBoard}
                           onClick={() => pickPhoneBoard(board.id)}
-                          className={
-                            writable && boards.length > 1 ? 'border-b-0 pl-1' : 'border-b-0'
-                          }
+                          className={cn(
+                            writable && boards.length > 1 ? 'border-b-0 pl-1' : 'border-b-0',
+                            !closedView && board.id === activeBoard && SHEET_ROW_ON,
+                          )}
                         >
-                          <span className='min-w-0 truncate uppercase tracking-label'>
-                            {board.name}
-                          </span>
+                          <span className='min-w-0 truncate'>{board.name}</span>
                           <Text
                             size='micro'
                             variant='label'
@@ -631,24 +640,40 @@ export function Tasks() {
                   <OptionRow
                     selected={closedView}
                     onClick={() => pickPhoneBoard(CLOSED_VIEW)}
-                    className='border-t border-hairline uppercase tracking-label'
+                    className={cn('mt-2.5 border-b-0', closedView && SHEET_ROW_ON)}
                   >
                     {CLOSED_VIEW}
                   </OptionRow>
                   {writable && (
-                    <div className='px-4 pt-2'>
-                      <AddDoor
-                        onClick={() => pickPhoneBoard(ADD_BOARD)}
-                        className='min-h-11 w-full'
-                      >
-                        board
-                      </AddDoor>
-                    </div>
+                    <OptionRow
+                      onClick={() => pickPhoneBoard(ADD_BOARD)}
+                      className='border-b-0 text-labelColor'
+                    >
+                      <Glyph name='plus' className='size-3.5' />
+                      board
+                    </OptionRow>
                   )}
                 </PickerSheet>
                 {writable && !closedView && (
-                  <Button variant='underline' size='xs' onClick={startRenaming}>
-                    edit
+                  <Button
+                    type='button'
+                    variant='default'
+                    aria-label='rename board'
+                    onClick={startRenaming}
+                    className='flex min-h-11 w-11 shrink-0 items-center justify-center text-labelColor'
+                  >
+                    <Glyph name='pen' className='size-4' />
+                  </Button>
+                )}
+                {writable && !closedView && canDeleteBoard && activeEntry && (
+                  <Button
+                    type='button'
+                    variant='default'
+                    aria-label='delete board'
+                    onClick={() => setDeletingBoard(activeEntry)}
+                    className='flex min-h-11 w-11 shrink-0 items-center justify-center text-labelColor hover:text-error'
+                  >
+                    <Glyph name='close' className='size-4' />
                   </Button>
                 )}
               </div>
@@ -717,27 +742,34 @@ export function Tasks() {
                 />
               ) : (
                 <Text component='h2' className='font-bold'>
-                  {activeName}
+                  {writable ? (
+                    <Button
+                      type='button'
+                      variant='default'
+                      aria-label='rename board'
+                      onClick={startRenaming}
+                      className='cursor-text border-b border-dashed border-transparent font-bold hover:border-labelColor'
+                    >
+                      {activeName}
+                    </Button>
+                  ) : (
+                    activeName
+                  )}
                 </Text>
               )}
               <Text size='micro' variant='label' component='span'>
                 {counts.get(activeBoard) ?? 0} tasks
               </Text>
-              {writable && (
-                <span className={`ml-auto flex items-center gap-3.5 ${TILE_QUIET}`}>
-                  <Button variant='underline' size='xs' onClick={startRenaming}>
-                    rename
-                  </Button>
-                  {canDeleteBoard && (
-                    <Button
-                      variant='underline'
-                      size='xs'
-                      onClick={() => setDeletingBoard(activeEntry)}
-                    >
-                      delete
-                    </Button>
-                  )}
-                </span>
+              {writable && canDeleteBoard && !renamingBoard && (
+                <Button
+                  type='button'
+                  variant='default'
+                  aria-label='delete board'
+                  onClick={() => setDeletingBoard(activeEntry)}
+                  className='-ml-1.5 flex size-7 items-center justify-center text-labelColor hover:text-error'
+                >
+                  <Glyph name='close' className='size-4' />
+                </Button>
               )}
             </div>
           )}
@@ -838,15 +870,17 @@ export function Tasks() {
                   </Button>
                 </CalloutBox>
               )}
-              <Board
-                tasks={visible}
-                allTasks={tasks}
-                filter={filter}
-                filtered={active}
-                canWrite={writable}
-                onOpen={(task) => navigate(taskPath(task))}
-                onAdd={(status) => setCreating(status)}
-              />
+              <BoardTasksContext.Provider value={boardById}>
+                <Board
+                  tasks={boardCards}
+                  allTasks={tasks}
+                  filter={filter}
+                  filtered={active}
+                  canWrite={writable}
+                  onOpen={(task) => navigate(taskPath(task))}
+                  onAdd={(status) => setCreating(status)}
+                />
+              </BoardTasksContext.Provider>
             </>
           )}
         </div>
