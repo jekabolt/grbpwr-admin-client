@@ -10,6 +10,7 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { FileTopic } from 'api/proto-http/admin';
 import { publicFilePageUrl } from 'components/file-share-viewer/link';
+import { useDxfThumbBackfill } from '../hooks/useDxfThumbBackfill';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { isPublishableType } from 'components/managers/library/api/library';
 import { useLibraryMutations } from 'components/managers/library/hooks/useLibraryMutations';
@@ -155,6 +156,10 @@ export function FileCardModal({
   const sheetWritable = useFilesWritable(canWrite(SECTION.files));
   const { copyToMedia } = useLibraryMutations();
   const file = data?.file;
+  useDxfThumbBackfill(
+    useMemo(() => [file], [file]),
+    writable,
+  );
   const navigate = useNavigate();
   const location = useLocation();
   const viewer = useMediaViewer();
