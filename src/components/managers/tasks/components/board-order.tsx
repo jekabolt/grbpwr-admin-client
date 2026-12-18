@@ -90,7 +90,7 @@ export function SortableBoardRow({
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
         'group relative flex items-center',
-        phone ? 'gap-0 border-b border-hairline last:border-b-0' : 'gap-1',
+        phone ? 'gap-0' : 'gap-1',
         isDragging && 'z-10 bg-pageBg outline outline-1 outline-textColor',
       )}
     >
