@@ -17,8 +17,10 @@ export function CustomerPage() {
     return () => clearTimeout(timer);
   }, [filters]);
 
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
-    useInfiniteTickets(50, debouncedFilters);
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useInfiniteTickets(
+    50,
+    debouncedFilters,
+  );
   const tickets = data?.pages.flatMap((page) => page.tickets) || [];
   const totalCount = data?.pages[0]?.totalCount ?? 0;
 

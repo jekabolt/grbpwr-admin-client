@@ -609,14 +609,16 @@ export function fmtDeltaPct(n: number): { text: string; over: boolean } {
 
 /** Длинное объяснение необратимости — одно на все места, где о ней приходится говорить. */
 export const FROZEN_FACT_NOTE =
-  "recording the consumption actual is closed by the run status, while the cut receipt stays editable even on a closed run: the denominator is still being refined, but the numerator will never appear — “per garment” for this lay will never be computed.";
+  'recording the consumption actual is closed by the run status, while the cut receipt stays editable even on a closed run: the denominator is still being refined, but the numerator will never appear — “per garment” for this lay will never be computed.';
 
 export function clothRefusalText(r: ClothRefusal, ctx: { pair?: boolean } = {}): string {
   switch (r.kind) {
     case 'no-fact': {
       if (ctx.pair) {
         return `not computed: there is no cloth measurement for “${r.lays.join('”, “')}” — an aggregate over part of the pair's lays would give a number about nothing${
-          r.frozen ? '; recording the actual is closed by the run status, and that will no longer change' : ''
+          r.frozen
+            ? '; recording the actual is closed by the run status, and that will no longer change'
+            : ''
         }`;
       }
       return r.frozen

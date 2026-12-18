@@ -109,7 +109,11 @@ export type FitOpts = {
  * Порт `prototype.html` (`fitView`) плюс пол читаемости, которого в прототипе не было: там полотно
  * рисовалось фикстурой на десяток нод, и 0.3× никогда не случался.
  */
-export function fitView(content: Rect, viewport: { w: number; h: number }, opts: FitOpts = {}): View {
+export function fitView(
+  content: Rect,
+  viewport: { w: number; h: number },
+  opts: FitOpts = {},
+): View {
   // Нулевой контент — не ошибка вызывающего, а нормальное состояние карточки без деталей: делить
   // на него нельзя, а показывать что-то надо.
   const w = Math.max(1, content.w);
@@ -183,7 +187,10 @@ export function zoomAt(
  * пустой земле (а маркиза только с неё и начинается), не берёт ничего — и сброс выделения кликом
  * мимо всего остаётся сбросом в пустое.
  */
-export function marqueeHits(rect: Rect, nodes: { key: string; x: number; y: number; w: number; h: number }[]): string[] {
+export function marqueeHits(
+  rect: Rect,
+  nodes: { key: string; x: number; y: number; w: number; h: number }[],
+): string[] {
   const out: string[] = [];
   for (const n of nodes) {
     const touches =

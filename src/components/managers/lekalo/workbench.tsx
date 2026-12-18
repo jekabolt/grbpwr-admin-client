@@ -115,10 +115,7 @@ import { ShirtArtworkCutPrint, ShirtArtworkPanel } from './artwork-panel';
 import { restoreShirtArtwork, useShirtArtwork } from './artwork-storage';
 import { ShirtExportMenu } from './export-menu';
 import type { ShirtExportTarget } from './export-readiness';
-import {
-  makeShirtCardPatternDxf,
-  shirtPatternWriteJob,
-} from './export-pattern';
+import { makeShirtCardPatternDxf, shirtPatternWriteJob } from './export-pattern';
 import {
   makeShirtProjectDownload,
   readShirtProjectArchive,
@@ -15534,7 +15531,11 @@ function ShirtWorkbench({
                   <path d='M3 14 4 5l8-2 3 7-5 5Z' />
                 </svg>,
               ],
-              ['rectangle', 'Internal rectangle', <ShapeToolIcon key='rectangle' shape='rectangle' />],
+              [
+                'rectangle',
+                'Internal rectangle',
+                <ShapeToolIcon key='rectangle' shape='rectangle' />,
+              ],
               ['ellipse', 'Internal ellipse', <ShapeToolIcon key='ellipse' shape='ellipse' />],
             ] as const
           ).map(([mode, label, icon]) => (

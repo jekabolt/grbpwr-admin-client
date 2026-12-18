@@ -84,7 +84,8 @@ export function addSewingLine(
     }
   }
   edges.push(...creases);
-  if (line.stitchOnly) return { creases: line.allowancePress ? creases : [], fold: () => undefined };
+  if (line.stitchOnly)
+    return { creases: line.allowancePress ? creases : [], fold: () => undefined };
 
   const axes: KnifePleat | undefined = line.knifePleat && {
     outer: [toChart(line.knifePleat.outer[0]!.point), toChart(line.knifePleat.outer.at(-1)!.point)],

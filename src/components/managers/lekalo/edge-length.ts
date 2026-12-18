@@ -1,5 +1,9 @@
 import { edgeRunsOf, polylineLength } from 'lib/fusing-dxf/edge-runs';
-import { ringSelfIntersects, ringsOverlap, ringStrictlyInside } from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
+import {
+  ringSelfIntersects,
+  ringsOverlap,
+  ringStrictlyInside,
+} from 'components/managers/lekalo/vendor/lib/fusing-dxf/spline';
 import { footOnSegment } from 'lib/pattern-import/semantics/geom';
 import type { ShirtPoint } from './fixture';
 
@@ -13,10 +17,16 @@ export type EdgeLengthAdjustment = {
 type BoundaryVertex = { vertexId: string; pointMm: ShirtPoint };
 type EdgeAnchors = { startId: string; endId: string };
 
-export function assertEdgeLengthHoles(outline: readonly ShirtPoint[], holes: readonly (readonly ShirtPoint[])[]) {
+export function assertEdgeLengthHoles(
+  outline: readonly ShirtPoint[],
+  holes: readonly (readonly ShirtPoint[])[],
+) {
   for (const [index, ring] of holes.entries()) {
-    if (!ringStrictlyInside(ring, outline) || ringSelfIntersects(ring) ||
-        holes.slice(0, index).some((other) => ringsOverlap(ring, other)))
+    if (
+      !ringStrictlyInside(ring, outline) ||
+      ringSelfIntersects(ring) ||
+      holes.slice(0, index).some((other) => ringsOverlap(ring, other))
+    )
       throw new Error('Use a smaller length change to keep cut-outs inside the piece and apart.');
   }
 }

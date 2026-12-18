@@ -19,7 +19,13 @@ import { cn } from 'lib/utility';
 export const HATCH =
   'repeating-linear-gradient(45deg,#f4f4f4,#f4f4f4 6px,#ececec 6px,#ececec 12px)';
 
-export function SkeletonLine({ width, className }: { width?: number | string; className?: string }) {
+export function SkeletonLine({
+  width,
+  className,
+}: {
+  width?: number | string;
+  className?: string;
+}) {
   return (
     <span
       aria-hidden
@@ -47,7 +53,10 @@ export function SkeletonRows({
       {Array.from({ length: rows }).map((_, r) => (
         <tr key={r} className={className} aria-hidden>
           {widths.map((w, c) => (
-            <td key={c} className='border-b border-hairline px-1.5 py-1 [tr:last-child>&]:border-b-0'>
+            <td
+              key={c}
+              className='border-b border-hairline px-1.5 py-1 [tr:last-child>&]:border-b-0'
+            >
               <SkeletonLine width={w} />
             </td>
           ))}

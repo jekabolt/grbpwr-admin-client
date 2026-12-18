@@ -19,10 +19,14 @@ describe('fitting map samples', () => {
   });
 
   it('uses clipped display-face attachments rather than welded vertex indices', () => {
-    const sample = prepareShirtFitMap(vertices, Uint32Array.of(10, 11, 12, 13, 14, 15), (offset) => ({
-      vertices: [0, 1, 2],
-      weights: offset === 0 ? [0.5, 0.3, 0.2] : [0.2, 0.2, 0.6],
-    }));
+    const sample = prepareShirtFitMap(
+      vertices,
+      Uint32Array.of(10, 11, 12, 13, 14, 15),
+      (offset) => ({
+        vertices: [0, 1, 2],
+        weights: offset === 0 ? [0.5, 0.3, 0.2] : [0.2, 0.2, 0.6],
+      }),
+    );
     const { pressurePa, strain } = sample(fitted, [100, 1000, 800, 2000]);
     expect(Array.from(pressurePa!)).toEqual([510, 700]);
     expect(strain?.[0]).toBeCloseTo(0.2, 5);

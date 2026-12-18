@@ -73,8 +73,4 @@ export {
   type VectorStroke,
 } from './vector-strokes';
 
-export {
-  RASTER_FALLBACK_W,
-  RASTER_MAX_W,
-  rasteriseStrokesOverBase,
-} from './rasterise-layer';
+export { RASTER_FALLBACK_W, RASTER_MAX_W, rasteriseStrokesOverBase } from './rasterise-layer';

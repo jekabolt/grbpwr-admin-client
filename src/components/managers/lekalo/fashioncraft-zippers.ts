@@ -110,8 +110,20 @@ export function prepareFashionCraftZippers(fixture: ShirtFixture, input: Fashion
   }
   const markers: Marker[] = [];
   for (const route of tracks.values()) route.sort((a, b) => a.fraction - b.fraction);
-  for (const [id, { fraction, color, group, hardware, radiusM, range: [min, max] }] of handles) {
-    const path = tracks.get(group)?.filter((station) => station.fraction >= min && station.fraction <= max);
+  for (const [
+    id,
+    {
+      fraction,
+      color,
+      group,
+      hardware,
+      radiusM,
+      range: [min, max],
+    },
+  ] of handles) {
+    const path = tracks
+      .get(group)
+      ?.filter((station) => station.fraction >= min && station.fraction <= max);
     if (!path?.length) continue;
     const at = path.reduce((best, item) =>
       Math.abs(item.fraction - fraction) < Math.abs(best.fraction - fraction) ? item : best,

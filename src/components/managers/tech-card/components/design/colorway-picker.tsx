@@ -363,9 +363,7 @@ export function useColorwayChoice(
     if (!withRenders) return;
     settled.current = true;
     if (withRenders.some((id) => colorwayOf({ colorwayId: id }) === COLORWAY_NONE)) return;
-    const first = colorways.find((c) =>
-      withRenders.some((id) => id === (c.colorwayId ?? 0)),
-    );
+    const first = colorways.find((c) => withRenders.some((id) => id === (c.colorwayId ?? 0)));
     setColorwayId((first ?? colorways[0]).colorwayId ?? COLORWAY_NONE);
   }, [isLoading, colorways, withRenders]);
 
@@ -539,7 +537,8 @@ export function ColorwaySelect({
    * ВОВСЕ. Пока дверь рождения задана, выбирать ЕСТЬ ЧТО — `+ colourway…` — и погашенный список
    * запирал бы единственный путь к первому колорвею карточки.
    */
-  const nothing = offered.length === 0 && !onCreate && !(sampleOffered && colorwayId !== COLORWAY_NONE);
+  const nothing =
+    offered.length === 0 && !onCreate && !(sampleOffered && colorwayId !== COLORWAY_NONE);
   const emptyNote = 'this card has no colourways yet — everything here is filed as a sample';
   /**
    * ⚠ АРХИВНЫЙ ПУНКТ ОБЪЯСНЯЕТСЯ РОВНО ТАМ, ГДЕ ОН ВЫБРАН, И НИГДЕ БОЛЬШЕ: подпись `(archived)` в

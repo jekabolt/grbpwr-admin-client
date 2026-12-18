@@ -57,7 +57,8 @@ export function capsulePanel(
   const counts = new Map<string, number>();
   for (const p of pagePaths) {
     const st = styles[p.style];
-    if (st.fill && st.localClipPolygon && st.clip) counts.set(st.clip, (counts.get(st.clip) ?? 0) + 1);
+    if (st.fill && st.localClipPolygon && st.clip)
+      counts.set(st.clip, (counts.get(st.clip) ?? 0) + 1);
   }
   const marks: { p: IRPath; g: NonNullable<ReturnType<typeof capsule>> }[] = [],
     caps: { p: IRPath; hits: PtMm[] }[] = [];

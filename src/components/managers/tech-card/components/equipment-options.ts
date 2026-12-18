@@ -39,7 +39,9 @@ import {
 // ПОРЯДОК ПУНКТОВ ПИКЕРА = ПОРЯДОК КЛЮЧЕЙ КАРТЫ. `Object.keys` над строковыми (не числоподобными)
 // ключами отдаёт порядок вставки — значит карту пишут в том порядке, в каком список должен
 // читаться на экране, и «причесать» её по алфавиту или по перечислению = молча переставить пикер.
-export function optionsFrom<T extends string>(labels: Record<T, string>): Array<{ value: T; label: string }> {
+export function optionsFrom<T extends string>(
+  labels: Record<T, string>,
+): Array<{ value: T; label: string }> {
   return (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value] }));
 }
 
@@ -288,7 +290,7 @@ export const pressProcessShort = (v?: string): string => {
 // build when the contract gains a member — and it is not weakened by this. An unrecognised token
 // returns '' for the same reason UNKNOWN does: rendering a raw wire token is worse than a blank.
 const lookup = <T extends string>(labels: Record<T, string>, v: string | undefined, unset: T) =>
-  !v || v === unset ? '' : (labels[v as T] ?? '');
+  !v || v === unset ? '' : labels[v as T] ?? '';
 
 export const machineTypeLabel = (v?: string): string =>
   lookup(MACHINE_TYPE_LABELS, v, 'TECH_CARD_MACHINE_TYPE_UNKNOWN');
@@ -336,7 +338,7 @@ export function stitchTypeNumber(machineType?: string, threadCount?: number): st
   const byThreads = ISO4915_BY_THREADS[key];
   if (!byThreads) return '';
   const n = Number(threadCount ?? 0);
-  return Number.isFinite(n) ? (byThreads[n] ?? '') : '';
+  return Number.isFinite(n) ? byThreads[n] ?? '' : '';
 }
 
 /**
@@ -541,9 +543,8 @@ export const STEP_LAYS_STITCHES: Record<common_TechCardOperationType, boolean> =
  */
 export const stepLaysStitches = (operationType?: string, machineType?: string): boolean =>
   (operationType
-    ? (STEP_LAYS_STITCHES[operationType as common_TechCardOperationType] ?? true)
+    ? STEP_LAYS_STITCHES[operationType as common_TechCardOperationType] ?? true
     : true) && !isWeldMachineType(machineType);
-
 
 // --- the inheritance ladder (§3) -----------------------------------------------------------------
 //

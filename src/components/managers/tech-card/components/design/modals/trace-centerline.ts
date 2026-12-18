@@ -757,9 +757,6 @@ export function centerlineRun(
 }
 
 /** Осевая, укороченная до самих штрихов. Числа и оговорки — у `centerlineRun`. */
-export function traceCenterline(
-  m: TraceMeasurement,
-  opts: CenterlineOptions = {},
-): VectorStroke[] {
+export function traceCenterline(m: TraceMeasurement, opts: CenterlineOptions = {}): VectorStroke[] {
   return centerlineRun(m, opts).strokes;
 }

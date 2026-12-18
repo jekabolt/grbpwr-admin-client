@@ -182,7 +182,9 @@ function clipToSelection(img: ImageData, selection: Uint8Array): void {
  * разные фигуры под одним именем. `labelComponents` по той же маске даёт то же разбиение — у
  * компонент первого прохода `id` и есть номер метки.
  */
-function blobPlate(m: TraceMeasurement): { img: ImageData; mask: Uint8Array; count: number } | null {
+function blobPlate(
+  m: TraceMeasurement,
+): { img: ImageData; mask: Uint8Array; count: number } | null {
   const ids = new Set<number>();
   for (const c of m.components) if (c.klass === 'blob') ids.add(c.id);
   if (!ids.size) return null;

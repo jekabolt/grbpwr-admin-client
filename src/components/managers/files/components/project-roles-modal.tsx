@@ -192,8 +192,8 @@ export function ProjectRolesModal({
             </Text>
           ) : roles.length === 0 ? (
             <Text size='micro' variant='label'>
-              no roles here yet. this project has not needed sub-groups so far, and that is a
-              normal state — files sit in it unsorted until a word is worth giving.
+              no roles here yet. this project has not needed sub-groups so far, and that is a normal
+              state — files sit in it unsorted until a word is worth giving.
             </Text>
           ) : (
             <DataTable>
@@ -308,8 +308,8 @@ export function ProjectRolesModal({
           </div>
           <Text size='micro' variant='label'>
             this is the ONLY place where a role comes into being, and it comes into being INSIDE a
-            project: neither an upload, nor a paste, nor setting topics in bulk can start one —
-            they write into topics, and roles do not live there.
+            project: neither an upload, nor a paste, nor setting topics in bulk can start one — they
+            write into topics, and roles do not live there.
           </Text>
         </div>
       </ConfirmationModal>

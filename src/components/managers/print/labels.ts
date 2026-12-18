@@ -158,7 +158,7 @@ export const PRINT_KIND_LABEL: Partial<Record<common_TechCardBomKind, string>> =
 /** Печатный аналог kindLabel (bom-kind.ts): UNSET — не подпись, значение не из словаря — как есть. */
 export const printKindLabel = (kind?: string): string | undefined =>
   kind && kind !== UNSET_KIND
-    ? (PRINT_KIND_LABEL[kind as common_TechCardBomKind] ?? kind)
+    ? PRINT_KIND_LABEL[kind as common_TechCardBomKind] ?? kind
     : undefined;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -172,8 +172,7 @@ export const PRINT_LAY_VERDICT_WORD: Record<LayVerdict, string> = {
   unknown: 'not checked',
 };
 
-export const printLayVerdictWord = (verdict: LayVerdict): string =>
-  PRINT_LAY_VERDICT_WORD[verdict];
+export const printLayVerdictWord = (verdict: LayVerdict): string => PRINT_LAY_VERDICT_WORD[verdict];
 
 // ─────────────────────────────────────────────────────────────────────────────
 // РЕЖИМЫ НАСТИЛА (lay-card.tsx LAY_MODE_LABEL).

@@ -391,11 +391,12 @@ export default function DxfNormRecheck({
           <Line>{`this is how it was counted just now: ${conditionsText}`}</Line>
           {/* «Выкройки изменились» писать ЗАПРЕЩЕНО: расхождение значит ровно то, что ниже. */}
           <Line>
-            the calculation takes in more than the geometry of the patterns: the set of pieces of this
-            fabric, their per-garment count, the piece-to-block links and the order of those links,
-            the purpose of the fabric in the BOM, the size range and the size names, the unit of the
-            line, the cutting width, the layer and the seam allowance — and on a slot in kilograms
-            the full roll width and the density of the article too — a divergence can mean a change in any of these inputs
+            the calculation takes in more than the geometry of the patterns: the set of pieces of
+            this fabric, their per-garment count, the piece-to-block links and the order of those
+            links, the purpose of the fabric in the BOM, the size range and the size names, the unit
+            of the line, the cutting width, the layer and the seam allowance — and on a slot in
+            kilograms the full roll width and the density of the article too — a divergence can mean
+            a change in any of these inputs
           </Line>
           <Line>
             what the conditions were at the time of applying, the line does not record — there is

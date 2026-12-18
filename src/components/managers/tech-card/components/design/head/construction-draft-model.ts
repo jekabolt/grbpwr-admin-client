@@ -762,11 +762,7 @@ export function wordDiff(
   let p = 0;
   while (p < A.length && p < B.length && A[p] === B[p]) p++;
   let s = 0;
-  while (
-    s < A.length - p &&
-    s < B.length - p &&
-    A[A.length - 1 - s] === B[B.length - 1 - s]
-  ) {
+  while (s < A.length - p && s < B.length - p && A[A.length - 1 - s] === B[B.length - 1 - s]) {
     s++;
   }
   return { A, B, p, s };

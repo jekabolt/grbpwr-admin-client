@@ -49,10 +49,7 @@ export function MonthSummary({
             return (
               // Each category sits on its own white card (opxKpi card grammar) rather than
               // as bare text on the page ground, so the breakdown reads as a stack of cards.
-              <div
-                key={c.category}
-                className='border border-borderColor bg-bgColor px-2.5 py-1.5'
-              >
+              <div key={c.category} className='border border-borderColor bg-bgColor px-2.5 py-1.5'>
                 <BarRow
                   name={
                     <>

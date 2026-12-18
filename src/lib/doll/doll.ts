@@ -81,13 +81,7 @@ import {
   type GroupedSeam,
 } from './groups';
 import { instanceMirrored } from './instance';
-import {
-  completeFromJoins,
-  isStripEnd,
-  isSurfacePiece,
-  pocketBagJoins,
-  twinUnits,
-} from './joins';
+import { completeFromJoins, isStripEnd, isSurfacePiece, pocketBagJoins, twinUnits } from './joins';
 import { liningByName } from 'lib/assembly-skeleton/names';
 import { readName } from 'lib/assembly-skeleton/skeleton';
 import { findLoops, loopPath, type RawLoop } from './loops';

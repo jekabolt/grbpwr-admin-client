@@ -159,8 +159,8 @@ function CoverageCell({
             {unknownPieces > 0
               ? ` — ${unknownPieces} ${unknownPieces === 1 ? 'piece' : 'pieces'} with no answer.`
               : '.'}{' '}
-            this is neither “covered” nor “shortfall”: what is listed below has to be marked up,
-            and then the cell will get a verdict.
+            this is neither “covered” nor “shortfall”: what is listed below has to be marked up, and
+            then the cell will get a verdict.
           </Text>
         ) : null}
 

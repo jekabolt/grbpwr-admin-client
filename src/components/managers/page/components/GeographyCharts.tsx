@@ -47,7 +47,9 @@ const BarChartWrapper: FC<BarChartWrapperProps> = ({ title, data, maxItems = 10 
       const arrow = d.changePct > 0 ? '↑' : '↓';
       extras.push(`${arrow} ${Math.abs(d.changePct).toFixed(0)}% vs compare`);
     }
-    const extraLine = extras.length ? `<br/><span style="color:#666">${extras.join(' · ')}</span>` : '';
+    const extraLine = extras.length
+      ? `<br/><span style="color:#666">${extras.join(' · ')}</span>`
+      : '';
     return `<div style="font-size:11px;line-height:1.6">${label}<br/><b>${formatCurrency(
       Number(items[0]?.value ?? 0),
     )}</b>${extraLine}</div>`;

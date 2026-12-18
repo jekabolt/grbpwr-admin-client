@@ -77,7 +77,7 @@ const LOCALE_DISPLAY: Record<string, string> = {
 };
 
 export const localeLabel = (code?: string): string =>
-  code ? (LOCALE_DISPLAY[code.toLowerCase()] ?? code.toUpperCase()) : '—';
+  code ? LOCALE_DISPLAY[code.toLowerCase()] ?? code.toUpperCase() : '—';
 
 export const heroTypes: { value: common_HeroType; label: string }[] = [
   { value: 'HERO_TYPE_MAIN', label: 'main add' },

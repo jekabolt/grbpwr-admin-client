@@ -73,9 +73,8 @@ export function Frs105Tab({ from, to }: Props) {
           <div className='flex flex-col gap-6'>
             <div>
               <Verdict>
-                The company {madeLoss ? 'made a loss of' : 'made'}{' '}
-                {formatBase(data?.profitForYear)} this year and is worth{' '}
-                {formatBase(data?.netAssets)}.
+                The company {madeLoss ? 'made a loss of' : 'made'} {formatBase(data?.profitForYear)}{' '}
+                this year and is worth {formatBase(data?.netAssets)}.
               </Verdict>
               <StatGrid>
                 <StatTile

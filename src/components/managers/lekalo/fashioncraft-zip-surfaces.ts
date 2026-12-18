@@ -70,7 +70,8 @@ export function prepareFashionCraftZipSurfaces(
         const cache = new Map<ZipVertex['section'], FashionCraftAttachment | undefined>();
         const byLane = new Map<keyof typeof zipLaneStyle, Corner[]>();
         for (const { lane, vertices } of faces) {
-          if (lane === 'cover' && input.zipperClothFolds?.includes(`${pieceId}:${seam.id}:${key}`)) continue;
+          if (lane === 'cover' && input.zipperClothFolds?.includes(`${pieceId}:${seam.id}:${key}`))
+            continue;
           const points = vertices.map((vertex) => bindSurfacePoint(input, pieceId, vertex, cache));
           if (points.some((point) => !point)) continue;
           const corners = byLane.get(lane) ?? [];

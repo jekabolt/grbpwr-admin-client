@@ -211,7 +211,13 @@ export function Combobox({
             {groups.map((g) => (
               <div key={g.key} data-combobox-group={g.key}>
                 <div className='sticky top-0 bg-bgColor px-[7px] pb-px pt-1'>
-                  <Text size='micro' variant='label' tracking='label' component='span' className='uppercase'>
+                  <Text
+                    size='micro'
+                    variant='label'
+                    tracking='label'
+                    component='span'
+                    className='uppercase'
+                  >
                     {g.label}
                   </Text>
                 </div>

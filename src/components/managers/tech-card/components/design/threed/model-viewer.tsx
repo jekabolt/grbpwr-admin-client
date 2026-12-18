@@ -177,7 +177,9 @@ export function ModelViewer({
           if (!mesh.isMesh) return;
           meshes += 1;
           const geometry = mesh.geometry;
-          const count = geometry.index ? geometry.index.count : (geometry.attributes.position?.count ?? 0);
+          const count = geometry.index
+            ? geometry.index.count
+            : geometry.attributes.position?.count ?? 0;
           triangles += Math.floor(count / 3);
         });
 
@@ -189,7 +191,8 @@ export function ModelViewer({
         /* Фон берётся ИЗ ТОКЕНА, а не задаётся числом: сцена стоит внутри модалки и обязана быть
            той же белой бумагой, что и всё вокруг. Так же читает свой фон DXF-просмотрщик. */
         const ground =
-          getComputedStyle(document.documentElement).getPropertyValue('--color-bgColor').trim() || '#ffffff';
+          getComputedStyle(document.documentElement).getPropertyValue('--color-bgColor').trim() ||
+          '#ffffff';
         scene.background = new THREE.Color(ground);
         scene.add(root);
 
@@ -310,8 +313,7 @@ export function ModelViewer({
 
         const api: ModelViewerApi = {
           snapshot: () => capture([null]),
-          snapshotSides: (views) =>
-            capture(views.map((view) => SIDE_AZIMUTH[view] ?? 0)),
+          snapshotSides: (views) => capture(views.map((view) => SIDE_AZIMUTH[view] ?? 0)),
           nearestSide: () => {
             const dx = camera.position.x - center.x;
             const dy = camera.position.y - center.y;

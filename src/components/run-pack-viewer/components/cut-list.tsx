@@ -50,8 +50,7 @@ export function CutBlockers({ blockers }: { blockers: RpCutBlocker[] }) {
         <Text size='reading' key={`${b.piece_id ?? 0}-${b.colorway_id ?? 0}-${i}`} component='p'>
           {(b.piece_name ?? '').trim() || `piece #${b.piece_id}`} ·{' '}
           {(b.colorway_name ?? '').trim() || `colourway #${b.colorway_id}`} — {b.garments ?? 0}{' '}
-          garments:{' '}
-          {(b.reason ?? '').trim() || 'reason not named'}
+          garments: {(b.reason ?? '').trim() || 'reason not named'}
         </Text>
       ))}
       <Text size='micro' variant='label' component='p'>
@@ -81,7 +80,9 @@ export function CutList({
   if (rows.length === 0) {
     return (
       <div className='space-y-2.5'>
-        <Text size='reading' component='p'>{empty}</Text>
+        <Text size='reading' component='p'>
+          {empty}
+        </Text>
         {caveats.map((c, i) => (
           <Text key={i} size='micro' variant='label' component='p'>
             · {c}

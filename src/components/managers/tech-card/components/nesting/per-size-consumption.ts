@@ -304,7 +304,13 @@ export function perSizePlan(input: PerSizePlanInput): PerSizePlan {
       if (allowMean) {
         const mean = continueFrom ? meanConsumptionCm(continueFrom) : null;
         if (mean != null) {
-          return { sizeId, consumptionCm: mean, origin: 'mean', areaCm2: null, marker: continueFrom };
+          return {
+            sizeId,
+            consumptionCm: mean,
+            origin: 'mean',
+            areaCm2: null,
+            marker: continueFrom,
+          };
         }
       }
     }

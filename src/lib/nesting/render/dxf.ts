@@ -312,10 +312,7 @@ export function renderLayoutDxf(
 
   // Машинная провенанс-метка. Плоттеры 999 пропускают, разбор — тривиальный key=value.
   const headerComments: Tag[] = hasHeader
-    ? [
-        [999, 'GRBPWR-LAY-HEADER'],
-        ...fields.map((f): Tag => [999, `${f.key}=${f.machine}`]),
-      ]
+    ? [[999, 'GRBPWR-LAY-HEADER'], ...fields.map((f): Tag => [999, `${f.key}=${f.machine}`])]
     : [];
 
   const layerTags = (name: string, color: number): Tag[] => [

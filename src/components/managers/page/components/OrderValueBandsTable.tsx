@@ -83,7 +83,10 @@ export const OrderValueBandsTable: FC<OrderValueBandsTableProps> = ({ bands, aov
                   <div className='h-1.5 bg-textColor/70' style={{ width: `${clamp(revShare)}%` }} />
                 </div>
                 <div className='h-1.5 w-full bg-pageBg/40'>
-                  <div className='h-1.5 bg-labelColor/40' style={{ width: `${clamp(ordShare)}%` }} />
+                  <div
+                    className='h-1.5 bg-labelColor/40'
+                    style={{ width: `${clamp(ordShare)}%` }}
+                  />
                 </div>
               </div>
               <div className='flex items-baseline justify-between gap-3'>

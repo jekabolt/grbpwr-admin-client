@@ -102,7 +102,12 @@ export function SheetList({
                 </Text>
               </button>
               {download && (
-                <Button asChild variant='secondary' size='lg' className='flex min-h-11 shrink-0 items-center'>
+                <Button
+                  asChild
+                  variant='secondary'
+                  size='lg'
+                  className='flex min-h-11 shrink-0 items-center'
+                >
                   <a href={download}>download</a>
                 </Button>
               )}

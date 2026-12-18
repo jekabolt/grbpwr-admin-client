@@ -79,7 +79,13 @@ export type DxfOrientedSpanV1 = Readonly<{
 }>;
 
 export type DxfTopologyMutationV1 =
-  'clean' | 'offset' | 'unfold' | 'mirror' | 'repair' | 'rul' | 'simplify';
+  | 'clean'
+  | 'offset'
+  | 'unfold'
+  | 'mirror'
+  | 'repair'
+  | 'rul'
+  | 'simplify';
 
 export type DxfBetaHandoffBlockerV1 =
   | 'provenance-invalid'
@@ -101,7 +107,10 @@ export type DxfProductionBlockerV1 =
   | 'trusted-corpus-authority-not-integrated';
 
 export type DxfProvenanceFailureCodeV1 =
-  'invalid-input' | 'sample-count-mismatch' | 'duplicate-identity' | 'sha256-unavailable';
+  | 'invalid-input'
+  | 'sample-count-mismatch'
+  | 'duplicate-identity'
+  | 'sha256-unavailable';
 
 export type DxfProvenanceResultV1<T> =
   | Readonly<{ ok: true; value: T }>

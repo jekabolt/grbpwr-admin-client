@@ -57,7 +57,7 @@ export function PatternViewerPage() {
   // обязан деградировать в «показать первую группу», а не в ошибку: рассинхрон написаний
   // ключа — штатный режим переходного периода, и вся карточка должна остаться доступной.
   const [picked, setPicked] = useState<string | null>(null);
-  const wanted = picked ?? (search.get('g') ?? '');
+  const wanted = picked ?? search.get('g') ?? '';
   const activeGroup = groups.find((g) => (g.key ?? '') === wanted) ?? groups[0];
   const activeKey = activeGroup?.key ?? '';
 
@@ -148,7 +148,9 @@ export function PatternViewerPage() {
       <Shell>
         <Section>
           <div className='space-y-2.5'>
-            <Text size='reading' component='p'>couldn't load — looks like there is no connection</Text>
+            <Text size='reading' component='p'>
+              couldn't load — looks like there is no connection
+            </Text>
             <Button
               type='button'
               variant='main'
@@ -229,6 +231,8 @@ export function PatternViewerPage() {
 // немногие — например строка отказа парсера DXF, и именно её в цеху и надо прочитать.
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className='mx-auto w-full max-w-3xl px-2.5 py-4 text-reading lg:px-4 lg:py-6'>{children}</div>
+    <div className='mx-auto w-full max-w-3xl px-2.5 py-4 text-reading lg:px-4 lg:py-6'>
+      {children}
+    </div>
   );
 }

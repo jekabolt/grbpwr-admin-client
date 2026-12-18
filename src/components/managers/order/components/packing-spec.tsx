@@ -146,7 +146,6 @@ export function OrderPackingSpec({ orderUuid }: { orderUuid: string }) {
         </>
       }
     >
-
       {open && (
         <div className='space-y-4'>
           {isLoading ? (

@@ -49,7 +49,9 @@ export function LogoEditor({
         ) : null}
       </span>
       <div className='flex flex-col gap-2'>
-        <Text className='uppercase'>{custom ? 'your SVG' : houseMark ? 'the GRBPWR mark' : 'none'}</Text>
+        <Text className='uppercase'>
+          {custom ? 'your SVG' : houseMark ? 'the GRBPWR mark' : 'none'}
+        </Text>
         {disabled ? null : (
           <MediaSelector
             label='composition label logo'

@@ -417,7 +417,9 @@ function prepareFoldedShell(
     const local = new Map(
       boundary.flatMap(({ oldId }, i) => (oldId === undefined ? [] : [[oldId, i] as const])),
     );
-    const pinned = [...new Set([...retainedStations, ...zipperStations])].filter((i) => owns(panel, i));
+    const pinned = [...new Set([...retainedStations, ...zipperStations])].filter((i) =>
+      owns(panel, i),
+    );
     const nearest = (point: Vec2) =>
       points.reduce(
         (best, other, i) => (dist(point, other.flat) < dist(point, points[best]!.flat) ? i : best),
@@ -657,9 +659,12 @@ function prepareFoldedShell(
     seams: remapStitches(input, remap),
     zipperRails: remapFashionCraftZipRails(input.zipperRails, (vertex) => remap.get(vertex)),
     reinforcementZones: input.reinforcementZones?.filter(({ pieceId }) => !touched.has(pieceId)),
-    cords: input.cords?.map(({ vertices: [a, b], restM }) => ({
-      vertices: [remap.get(a)!, remap.get(b)!] as Vec2, restM,
-    })).filter(({ vertices }) => vertices[0] !== vertices[1]),
+    cords: input.cords
+      ?.map(({ vertices: [a, b], restM }) => ({
+        vertices: [remap.get(a)!, remap.get(b)!] as Vec2,
+        restM,
+      }))
+      .filter(({ vertices }) => vertices[0] !== vertices[1]),
     closures: joints(input.closures),
     facingTacks: joints(input.facingTacks),
     layerTacks: joints(input.layerTacks),

@@ -82,11 +82,7 @@ export function TraceRasterGroup({
           onClick={onRun}
           title='turn the pixels already on this plate into editable lines — free, local, no request. Lines come back as strokes you can drag by their nodes; filled spots come back as outlines'
         >
-          {running
-            ? STAGE_WORDS[stage]
-            : hasSelection
-              ? 'trace the area'
-              : 'trace the plate'}
+          {running ? STAGE_WORDS[stage] : hasSelection ? 'trace the area' : 'trace the plate'}
         </Button>
         {suggest !== null && !running && (
           <Chip

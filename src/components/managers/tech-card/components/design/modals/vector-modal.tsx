@@ -12,14 +12,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { nearestOnPolyline } from 'components/managers/tech-card/annotation/geometry';
 import { Button, CalloutBox, Chip, ChipRow, ConfirmationModal, Pill, Text, useDoneFlash } from 'ui';
 
-import {
-  FIT_INSET,
-  fitView,
-  revealDelta,
-  toWorld,
-  zoomAt,
-  type View,
-} from '../../canvas-view';
+import { FIT_INSET, fitView, revealDelta, toWorld, zoomAt, type View } from '../../canvas-view';
 import { exactPalette, isMapInk, planHex } from '../colour-plan/model';
 import { pictureHandle } from '../handles';
 import { provenanceLabel, readProvenance } from '../provenance';

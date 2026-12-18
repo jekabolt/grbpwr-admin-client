@@ -96,7 +96,13 @@ export function OrderInvoicePrint() {
           <Placeholder label='loading order…' className='py-20' />
         ) : isError || !orderDetails ? (
           <CalloutBox tone='note' className='flex flex-col items-start gap-3'>
-            <Text size='micro' variant='label' tracking='label' component='span' className='font-bold uppercase'>
+            <Text
+              size='micro'
+              variant='label'
+              tracking='label'
+              component='span'
+              className='font-bold uppercase'
+            >
               order not found
             </Text>
             <BackLink to={ROUTES.orders}>orders</BackLink>

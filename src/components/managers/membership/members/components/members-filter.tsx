@@ -118,9 +118,7 @@ export function MembersFilter({
           value={filters.registeredFrom ? filters.registeredFrom.slice(0, 10) : ''}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
             onFiltersChange({
-              registeredFrom: e.target.value
-                ? new Date(e.target.value).toISOString()
-                : undefined,
+              registeredFrom: e.target.value ? new Date(e.target.value).toISOString() : undefined,
             })
           }
           disabled={isLoading}

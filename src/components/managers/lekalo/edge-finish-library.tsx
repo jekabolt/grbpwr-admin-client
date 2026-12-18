@@ -526,7 +526,9 @@ export function EdgeFinishFields({
             <>
               <DoubleHemSteps width={value.widthMm} />
               {value.foldIn3d && value.widthMm < 2.5 && (
-                <Text component='p' size='micro'>Cloth thickness can open a narrow fold in 3D.</Text>
+                <Text component='p' size='micro'>
+                  Cloth thickness can open a narrow fold in 3D.
+                </Text>
               )}
             </>
           )}

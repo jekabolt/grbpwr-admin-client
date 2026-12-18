@@ -169,7 +169,8 @@ export function layerOptions(
           agrees:
             m.verdict === 'unknown' ||
             (m.verdict === 'cut' &&
-              Math.abs((m.allowanceCm ?? 0) - allowance.allowanceCm!) <= MANIFEST_CROSSCHECK_TOL_CM),
+              Math.abs((m.allowanceCm ?? 0) - allowance.allowanceCm!) <=
+                MANIFEST_CROSSCHECK_TOL_CM),
         };
       }
       out.push({
@@ -368,10 +369,7 @@ export function contourIsCutLine(m: ContourAllowance | null | undefined): boolea
 // Блоки, у которых на выбранном слое контура НЕТ вовсе. Такие детали фильтр выкидывает молча —
 // а молча потерянная деталь кроя обнаруживается уже на раскроенной ткани. Считаем по имени
 // блока, а не по идентичности: пропасть может и отдельный размер.
-export function blocksMissingOnLayer(
-  pieces: readonly PieceDTO[],
-  layer: string,
-): string[] {
+export function blocksMissingOnLayer(pieces: readonly PieceDTO[], layer: string): string[] {
   const all = new Set<string>();
   const present = new Set<string>();
   for (const p of pieces) {

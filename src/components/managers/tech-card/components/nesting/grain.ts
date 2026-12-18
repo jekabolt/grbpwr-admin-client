@@ -32,7 +32,10 @@ export function grainLayerOptions(pieces: readonly PieceDTO[]): GrainLayerOption
     if (!p.blockName) continue;
     if (!perBlock.has(p.blockName)) perBlock.set(p.blockName, p.grain ?? []);
   }
-  const stat = new Map<string, { layer: string; exactlyOne: number; seen: number; lens: number[] }>();
+  const stat = new Map<
+    string,
+    { layer: string; exactlyOne: number; seen: number; lens: number[] }
+  >();
   for (const grain of perBlock.values()) {
     const perLayer = new Map<string, number[]>();
     for (const c of grain ?? []) {

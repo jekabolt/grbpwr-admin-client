@@ -2021,7 +2021,7 @@ export function TechPackDocument({
             <PaperMark brand={paper} className='mt-0.5 h-10 w-10 shrink-0 text-black' />
             <div>
               <div className='text-micro uppercase tracking-[0.2em] text-labelColor'>
-                {(tc.brand || paper.name) ? <>{tc.brand || paper.name} · tech pack</> : 'tech pack'}
+                {tc.brand || paper.name ? <>{tc.brand || paper.name} · tech pack</> : 'tech pack'}
               </div>
               <div className='text-2xl font-bold uppercase leading-tight'>
                 {tc.name || 'untitled'}
@@ -3657,7 +3657,8 @@ export function TechPackDocument({
       )}
 
       <footer className='mt-6 border-t border-borderColor pt-2 text-nano uppercase tracking-wide text-labelColor'>
-        {(tc.brand || paper.name) && <>{tc.brand || paper.name} · </>}{tc.styleNumber || ''} · {tc.name || ''} · generated{' '}
+        {(tc.brand || paper.name) && <>{tc.brand || paper.name} · </>}
+        {tc.styleNumber || ''} · {tc.name || ''} · generated{' '}
         {formatTechCardDate(techCard.updatedAt)}
       </footer>
     </div>

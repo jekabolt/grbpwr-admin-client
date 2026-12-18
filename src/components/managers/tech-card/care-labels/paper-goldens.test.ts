@@ -78,7 +78,9 @@ const CASES: [string, (o: LabelOrientation) => PrintJob][] = [
 describe('care label PDF goldens (no team brand)', () => {
   for (const orientation of ['horizontal', 'vertical'] as const) {
     it(`keeps today's bytes · ${orientation}`, async () => {
-      const all = Object.fromEntries(CASES.map(([name, make]) => [name, hashes(make(orientation))]));
+      const all = Object.fromEntries(
+        CASES.map(([name, make]) => [name, hashes(make(orientation))]),
+      );
       await expect(`${JSON.stringify(all, null, 2)}\n`).toMatchFileSnapshot(
         `./__goldens__/care-label-${orientation}.json`,
       );

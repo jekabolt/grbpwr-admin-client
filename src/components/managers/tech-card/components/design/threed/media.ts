@@ -1,4 +1,8 @@
-import type { common_DesignPicture, common_DesignRun, common_MediaFull } from 'api/proto-http/admin';
+import type {
+  common_DesignPicture,
+  common_DesignRun,
+  common_MediaFull,
+} from 'api/proto-http/admin';
 
 /**
  * ═══ ЧТО ИЗ ДВУХ КАРТИНОК ПРОГОНА — МОДЕЛЬ, А ЧТО ЕЁ МИНИАТЮРА ════════════════════════════════
@@ -207,5 +211,7 @@ export function countThreedResults(pictures: common_DesignPicture[]): number {
 /** Адрес растра для маленького кадра: миниатюра, потом сжатый, потом полный. */
 function pictureRaster(picture: common_DesignPicture): string {
   const media = picture.media?.media;
-  return media?.thumbnail?.mediaUrl || media?.compressed?.mediaUrl || media?.fullSize?.mediaUrl || '';
+  return (
+    media?.thumbnail?.mediaUrl || media?.compressed?.mediaUrl || media?.fullSize?.mediaUrl || ''
+  );
 }

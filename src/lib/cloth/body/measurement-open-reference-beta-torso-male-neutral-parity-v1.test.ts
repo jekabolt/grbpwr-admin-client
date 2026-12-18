@@ -128,13 +128,8 @@ describe('beta torso: male and neutral unchanged by the female bust wiring', () 
       expect(result.depthRepresentedMeasurements.length).toBeGreaterThan(0);
       expect(result).not.toHaveProperty('femaleBust');
       // Neck is unrequested here: its fields are the inert defaults and the rest is pinned.
-      const {
-        neckStatus,
-        neckRepresented,
-        neckLimited,
-        neckDiagnostics,
-        ...preNeckResult
-      } = result;
+      const { neckStatus, neckRepresented, neckLimited, neckDiagnostics, ...preNeckResult } =
+        result;
       expect({ neckStatus, neckRepresented, neckLimited, neckDiagnostics }).toEqual({
         neckStatus: 'unrequested',
         neckRepresented: false,

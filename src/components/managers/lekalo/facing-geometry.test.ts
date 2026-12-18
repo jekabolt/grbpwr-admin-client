@@ -78,8 +78,8 @@ it.skipIf(!fixturePath)(
     const edges = facingSourceEdges(fixture, 'FP_R');
     expect(edges.every(({ reference }) => reference.role === 'sewing-boundary')).toBe(true);
     const edge = edges.find(({ lengthMm }) => Math.abs(lengthMm - 127.91) < 1)!;
-  expect(edge.seamName).toBe('Neckline 1');
-  expect(edge.curved).toBe(true);
+    expect(edge.seamName).toBe('Neckline 1');
+    expect(edge.curved).toBe(true);
     const geometry = planFacingGeometry(fixture, {
       pieceId: 'FP_R',
       reference: edge.reference,

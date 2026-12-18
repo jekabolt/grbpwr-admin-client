@@ -13,7 +13,7 @@ export const promoDraftSchema = z
           const n = parseFloat(v || '0');
           return Number.isNaN(n) || (n >= 0 && n <= 100);
         },
-        { message: 'Discount must be between 0 and 100' }
+        { message: 'Discount must be between 0 and 100' },
       ),
     freeShipping: z.boolean(),
     voucher: z.boolean(),

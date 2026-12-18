@@ -167,7 +167,11 @@ export async function runGa(
     const seenIdx = new Set(order);
     if (seenIdx.size !== n) continue;
     let valid = true;
-    for (const i of order) if (!Number.isInteger(i) || i < 0 || i >= n) { valid = false; break; }
+    for (const i of order)
+      if (!Number.isInteger(i) || i < 0 || i >= n) {
+        valid = false;
+        break;
+      }
     if (!valid) continue;
     // `rots` индексируется ГЕНОМ, а не позицией в порядке (см. evaluate) — поэтому копируется
     // целиком у базового засева, а не собирается обходом `order`. Собранный обходом массив дал бы
@@ -177,7 +181,11 @@ export async function runGa(
   }
 
   while (pop.length < POP) {
-    const ind: Individual = { order: [...seedInd.order], rots: [...seedInd.rots], fitness: Infinity };
+    const ind: Individual = {
+      order: [...seedInd.order],
+      rots: [...seedInd.rots],
+      fitness: Infinity,
+    };
     mutate(ind, opts.genesBase, rnd);
     pop.push(ind);
   }
@@ -221,7 +229,9 @@ export async function runGa(
     if (!completed || generation + 1 >= opts.maxGenerations || abort()) break;
 
     pop.sort((a, b) => a.fitness - b.fitness);
-    const next: Individual[] = [{ order: [...pop[0].order], rots: [...pop[0].rots], fitness: Infinity }];
+    const next: Individual[] = [
+      { order: [...pop[0].order], rots: [...pop[0].rots], fitness: Infinity },
+    ];
     while (next.length < POP) {
       const pa = pick(pop, rnd);
       const pb = pick(pop, rnd, pa);
