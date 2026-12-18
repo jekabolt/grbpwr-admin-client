@@ -16,7 +16,7 @@ import { Button, buttonVariants, GenericPopover, Text } from 'ui';
 import {
   codeEdit,
   emphasisEdit,
-  fileEdit,
+  filesEdit,
   headingEdit,
   lineMarkEdit,
   linkEdit,
@@ -858,7 +858,7 @@ export function FormatBar({
       {picker && (
         <FilePicker
           insert={picker}
-          onPick={(f) => apply((t, s, e) => fileEdit(t, s, e, f, picker))}
+          onPick={(fs) => apply((t, s, e) => filesEdit(t, s, e, fs, picker))}
           onPickTable={
             picker === 'link' && attachTable
               ? async (f) => {

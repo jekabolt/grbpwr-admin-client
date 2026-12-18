@@ -291,26 +291,29 @@ export function AttachmentTiles({
           const id = f.id ?? 0;
           const node = libraryFolders.byId.get(id);
           return (
-            <div key={`d-${id}`} className='relative h-full min-w-0'>
-              {node ? (
-                <FolderTile node={node} filter={WHOLE_LIBRARY} onOpen={() => openFolder(id)} />
-              ) : (
-                <Tile
-                  media={<span className='block aspect-square w-full bg-pageBg' />}
-                  name={f.name ?? 'folder'}
-                  onClick={mayOpenLibrary ? () => openFolder(id) : undefined}
-                  lowercase
-                />
-              )}
-              {onRemoveFolder && id > 0 && (
-                <Close
-                  size='sm'
-                  aria-label={`remove ${f.name ?? 'folder'}`}
-                  disabled={addDisabled}
-                  onClick={() => onRemoveFolder(id)}
-                  className={REMOVE}
-                />
-              )}
+            // The folder's tab sits inside the row: the same top line and height as the files.
+            <div key={`d-${id}`} className={node ? 'h-full min-w-0 pt-2.25' : 'h-full min-w-0'}>
+              <div className='relative h-full'>
+                {node ? (
+                  <FolderTile node={node} filter={WHOLE_LIBRARY} onOpen={() => openFolder(id)} />
+                ) : (
+                  <Tile
+                    media={<span className='block aspect-square w-full bg-pageBg' />}
+                    name={f.name ?? 'folder'}
+                    onClick={mayOpenLibrary ? () => openFolder(id) : undefined}
+                    lowercase
+                  />
+                )}
+                {onRemoveFolder && id > 0 && (
+                  <Close
+                    size='sm'
+                    aria-label={`remove ${f.name ?? 'folder'}`}
+                    disabled={addDisabled}
+                    onClick={() => onRemoveFolder(id)}
+                    className={REMOVE}
+                  />
+                )}
+              </div>
             </div>
           );
         })}
@@ -331,7 +334,12 @@ export function AttachmentTiles({
         {onAddMedia && (
           <AddDoor
             shape='tile'
-            className='aspect-square w-full'
+            // Beside cards the door takes their full height; alone, a square.
+            className={
+              media.length + files.length + folders.length + uploadingFolders.length > 0
+                ? 'h-full min-h-32 w-full'
+                : 'aspect-square w-full'
+            }
             disabled={addDisabled}
             onClick={onAddMedia}
           >

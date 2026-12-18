@@ -865,3 +865,19 @@ export function fileEdit(
   const at = s + next.length;
   return { start: s, end: e, text: next, sel: [at, at] };
 }
+
+/** Several files at once: the first takes the selection as its label, the rest follow on new lines. */
+export function filesEdit(
+  text: string,
+  start: number,
+  end: number,
+  files: LibraryFile[],
+  insert: NoteFileInsert,
+): Edit | null {
+  if (!files.length) return null;
+  const first = fileEdit(text, start, end, files[0], insert);
+  const rest = files.slice(1).map((f) => fileEdit('', 0, 0, f, insert).text);
+  const joined = [first.text, ...rest].join(insert === 'preview' ? '\n\n' : '\n');
+  const at = first.start + joined.length;
+  return { ...first, text: joined, sel: [at, at] };
+}

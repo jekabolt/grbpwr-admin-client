@@ -17,6 +17,7 @@ import {
   Close,
   DownloadIcon,
   GenericPopover,
+  Glyph,
   Input,
   Progress,
   TILE_CORNER,
@@ -441,7 +442,7 @@ export function ItemMenu({
               {buttonLabel}
             </Button>
           ) : (
-            <span aria-hidden>⋯</span>
+            <Glyph name='more' width={16} height={16} />
           )
         }
       >
@@ -582,7 +583,7 @@ export function ItemMenu({
                         aria-label={`remove ${topic.name}`}
                         onClick={() => onLabels(removeTopicLabelDelta(topic.id))}
                       >
-                        {topic.name} ×
+                        {topic.name} <Glyph name='close' width={12} height={12} />
                       </Chip>
                     ))}
                   </div>

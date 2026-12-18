@@ -5,6 +5,7 @@ import {
 } from 'components/managers/tasks/components/file-attachments';
 import {
   fileEdit,
+  filesEdit,
   hostLabel,
   linkLabel,
   mediaEdit,
@@ -667,10 +668,11 @@ export function MarkdownEditor({
           {picker && (
             <FilePicker
               insert={picker}
-              onPick={(f) => {
+              onPick={(fs) => {
                 const { from, to } = editor.state.selection;
                 const sel = editor.state.doc.textBetween(from, to, ' ');
-                insertMarkdown(fileEdit(sel, 0, sel.length, f, picker).text);
+                const edit = filesEdit(sel, 0, sel.length, fs, picker);
+                if (edit) insertMarkdown(edit.text);
               }}
               onPickFolder={(id, name) =>
                 insertMarkdown(`[${linkLabel(name) || 'folder'}](${folderLinkPath(id)})`)

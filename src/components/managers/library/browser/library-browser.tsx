@@ -1566,12 +1566,7 @@ export function LibraryBrowser({
             );
           }}
         >
-          {pickFolders.selected.includes(loc) ? '✓ attach folder' : 'attach folder'}
-        </Button>
-      )}
-      {onDiskFolders && (
-        <Button variant='underline' size='xs' onClick={() => folderPickerRef.current?.click()}>
-          + upload folder
+          {pickFolders.selected.includes(loc) ? 'detach folder' : 'attach folder'}
         </Button>
       )}
     </div>
@@ -1847,9 +1842,9 @@ export function LibraryBrowser({
         />
       );
     }
-    const lead = newFolderFirst(
-      newFolderTile,
-      [...visibleFolderTiles, uploadDoor].filter((item): item is ReactElement => !!item),
+    // «upload» is always the first tile, before the folders, whatever the filter or search.
+    const lead = [uploadDoor, ...newFolderFirst(newFolderTile, visibleFolderTiles)].filter(
+      (item): item is ReactElement => !!item,
     );
     if (noRows && !lead.length) return narrowed ? nothing : null;
     return (
