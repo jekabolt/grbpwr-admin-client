@@ -442,9 +442,6 @@ export function FormatBar({
     // Видео сюда не берётся по той же причине, по какой его нет у кнопки: разметчик заметки
     // умеет только `<img>`, и вставленный ролик показался бы битой картинкой.
     onMedia: insertMedia,
-    // Как в редакторе: по умолчанию файл библиотеки — плитка с превью (владелец 18.12).
-    defaultKind: 'file',
-    onFiles: (fs) => apply((t, s, e) => filesEdit(t, s, e, fs, 'preview')),
   });
   const openIntake = intake.openFiles;
 
