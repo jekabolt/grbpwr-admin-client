@@ -1,3 +1,13 @@
+import {
+  AnswerStatus,
+  PanelCount,
+  PanelSections,
+  OperatorQuestion,
+  QuestionRow,
+} from '../operator-panel';
+import './details-panel.css';
+import { FoldChoices, FoldSource } from './fold-choices';
+import { OutlineDetails } from './outline-details';
 // Step 6 · DETAILS (contract step `meaning`) — one row per piece: the code (grammar checked as you
 // type), the name, how many per garment, fold, the L/R pair, the grainline, the line meaning and
 // the allowance. AI names above the threshold arrive accepted but FLAGGED (owner decision 11);
@@ -10,8 +20,10 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { grainDisplaySegment } from 'lib/nesting/geom/grain-display';
 import type {
   AllowanceDecision,
+  BlockReason,
   FoldAsk,
   FoldMiss,
+  NotchReadback,
   GradeAnswer,
   GradeAsk,
   LineMeaning,
@@ -20,23 +32,13 @@ import type {
   PtMm,
   SemanticsOutput,
   SeedId,
+  GrainFeature,
 } from 'lib/pattern-import/types';
 import { PATIMPORT } from 'lib/pattern-import/types';
-import { cn } from 'lib/utility';
 import { GrainArrow } from '../../grain-arrow';
-import {
-  BackLink,
-  Button,
-  CheckboxCommon,
-  Chip,
-  ChipRow,
-  DataTable,
-  HeaderWarnings,
-  Input,
-  Pill,
-  Text,
-  EmptyCell,
-} from 'ui';
+import { READING, asPrinted, readingControl, useProgramAnswers } from './details-read';
+import { DetailsList, listRows, readLine } from './details-list';
+import { Button, CheckboxCommon, Chip, ChipRow, DataTable, HeaderWarnings, Input, Text } from 'ui';
 import type { CardContext } from '../client';
 import {
   codeWordsOf,
@@ -46,49 +48,68 @@ import {
 } from 'lib/pattern-import/manifest';
 import { isKnownCode } from 'lib/pattern-import/dictionary/codes';
 import { SHEET_INK, SheetViewport, ptsAttr, vy } from '../sheet-viewport';
+import { FlatBoard, type FlatPiece } from './flat-board';
+import { flatMarks } from './pieces-flat';
 import { questionKey } from '../answers';
 import type { ImportSessionApi, Inputs } from '../use-import-session';
 import { textNameOf } from '../use-import-session';
 import { PendingDetails } from './details-pending';
 import {
-  GradeCanvasMarks,
-  GradeSizes,
+  GradeSheet,
+  gradeWord,
+  placesBySize,
   gradeAnswerChoices,
   gradeRefusal,
   openGradeAsks,
 } from './details-grade';
+import { MarksAnswers, MarksCanvas, useMarksModes } from './details-marks-card';
 import {
-  ConfirmStrip,
+  chainLines,
+  chainsInBox,
+  markCount,
+  marksLine,
+  marksFrame,
+  marksOfChains,
+} from './details-marks';
+import { ignoredChains } from 'lib/pattern-import/pieces';
+import { earlierAnswer, earlierFirst } from './grade-reask';
+import {
   OutlineQuestion,
   outlineAsked,
-  RowQuestions,
   passportWarning,
   qtyOpen,
   rowOpen,
   useOpenQuestions,
 } from './details-confirm';
 import {
-  DebugFold,
   Field,
-  Fold,
   NativeSelect,
   NumberField,
   Panel,
-  STICKY_END,
   SplitStage,
   ask,
-  fmtPct,
   AnsweredAndGoContext,
   AutopilotOnContext,
   type AnsweredAndGo,
-  SkipQuiz,
   useAnsweredAndGo,
   useAutoAnswer,
   useLikelySlot,
   useQuizSlot,
 } from '../ui-bits';
 import { plural } from '../stages';
-import { PIECES_REASONS, focusFromBlocked, type PieceFocus } from '../piece-focus';
+import {
+  cutlistActions,
+  detailsFamilies,
+  foldMissActions,
+  offsetBlockActions,
+} from './stop-actions';
+import {
+  PIECES_REASONS,
+  targetFromBlocked,
+  reportedGrowth,
+  offsetWhy,
+  type PieceTarget,
+} from '../piece-focus';
 import { bulkNames, codeBlocked } from '../bulk-names';
 import { principalAxis } from '../autopilot/grain';
 import { mappedRanks, outlineOf as exportOutlineOf } from '../autopilot/replay-record';
@@ -218,6 +239,7 @@ function OffsetTopologyAllowanceAnswer({
 
 const REASON: Record<string, string> = {
   'no-grain': 'no grainline',
+  'outline-review': 'outline needs review',
   'offset-hull': 'offset collapsed',
   'offset-self-intersection': 'offset crosses itself',
   'offset-topology': 'offset broke the shape',
@@ -228,7 +250,7 @@ const REASON: Record<string, string> = {
   grammar: 'code grammar',
   'duplicate-identity': 'code used twice',
   'size-unmapped': 'size not mapped',
-  'fold-unresolved': 'fold edge not found',
+  'fold-unresolved': 'Check the fold edge',
   'fold-question': 'fold?',
   'facing-fold': 'facing fold line?',
   'one-size-question': 'one piece for all sizes?',
@@ -258,8 +280,9 @@ type Problem = {
     | 'code'
     | 'gate'
     | 'group'
-    | 'grade';
-  reason?: string;
+    | 'grade'
+    | 'marks';
+  reason?: BlockReason;
   label: string;
   /** A group question (owner 16.10: one question for the same ask on many pieces). */
   group?: Group;
@@ -279,7 +302,7 @@ export function firstBlockedSeed(
 ): SeedId | null {
   const blocked = sem?.blocked ?? [];
   if (!blocked.length) return null;
-  const order = families.filter((f) => f.candidates.every((c) => c.outcome !== 'tiny'));
+  const order = detailsFamilies(families);
   const first = (ok: (r: string) => boolean) =>
     order.find((f) => blocked.some((b) => b.seed === f.seed && ok(b.reason)))?.seed ??
     blocked.find((b) => ok(b.reason))?.seed ??
@@ -295,10 +318,8 @@ export function firstBlockedSeed(
 /** 'fold-unresolved' in words: which size fails, and why, against which pick. */
 function foldMissWords(m: FoldMiss): string {
   if (m.kind === 'no-edge')
-    return `size ${m.size}: its outline has no straight edge where the fold you picked on size ${m.refSize} is (a loose match was tried too)`;
-  return m.picked
-    ? `size ${m.size}: unfolding across the fold you picked fails — ${m.problem}`
-    : `size ${m.size}: the fold line drawn in the source does not unfold — ${m.problem}`;
+    return `Size ${m.size} has no matching straight edge for the fold selected on size ${m.refSize}.`;
+  return `Size ${m.size} cannot unfold along the red edge. Select the straight side marked FOLD, or keep the piece as drawn if it is already complete.`;
 }
 
 /** The candidate edge nearest a click, within 30 mm; null = the click missed every edge. */
@@ -322,19 +343,26 @@ export function DetailsStep({
   card,
   onFixInPieces,
   jump,
+  onJumpHandled,
 }: {
   api: ImportSessionApi;
   card: CardContext;
   /** Back to the pieces step with this piece selected and the reason on screen (M5). */
-  onFixInPieces?: (f: PieceFocus) => void;
+  onFixInPieces?: (f: PieceTarget) => void;
   /** The footer's "N pieces are blocked": select this row and focus its actions (a new `n` each click). */
-  jump?: { seed: SeedId; n: number } | null;
+  onJumpHandled?: () => void;
+  jump?: { seed: SeedId; n: number; drawGrain?: boolean; readback?: NotchReadback } | null;
 }) {
   const { session, inputs, patchInputs } = api;
   const sem = session.semantics;
   const families = useMemo(() => session.pieces?.families ?? [], [session.pieces]);
   // a blocked piece opens selected: its next action is on screen without a click
+  const [highlight, setHighlight] = useState<string | null>(null);
   const [sel, setSel] = useState<SeedId | null>(() => firstBlockedSeed(sem, families));
+  const [readback, setReadback] = useState<NotchReadback>();
+  // the flat board's size (no piece selected): null = the step's own default size
+  const [flatSize, setFlatSize] = useState<string | null>(null);
+  const [view, setView] = useState({ key: '', size: '', index: 0, zoom: false });
   const [grainA, setGrainA] = useState<PtMm | null>(null);
   // A1: the overview of every proposed grainline (accepting happens only there)
   const [reviewing, setReviewing] = useState(false);
@@ -351,6 +379,15 @@ export function DetailsStep({
   // every question seen on this run, in first-seen order: the answered ones stay listed, ticked
   // (the wizard owns it — the step unmounts while a semantics re-run shows the busy screen)
   const seen = useQuizSlot('details', () => new Map<string, Problem>());
+  // Details B (2): the questions answered on this run, in the order they closed (the last one's
+  // row offers «undo»)
+  const closed = useQuizSlot('details-closed', () => [] as string[]);
+  // b9, 7 Dec: the marks question's card per piece (ask / box / kept / removed)
+  const marksModes = useMarksModes();
+  const lines = useMemo(
+    () => chainLines(session.chains?.chainPreview),
+    [session.chains?.chainPreview],
+  );
   // the groups the operator opened "one by one" (kept while the step remounts on a re-run)
   const split = useQuizSlot('details-split', () => new Set<Group>());
   const [, setSplitN] = useState(0);
@@ -360,45 +397,25 @@ export function DetailsStep({
     setPick(null);
     setSplitN((n) => n + 1);
   };
+  const lastInteraction = useQuizSlot('details-last-question', () => ({ key: '' }));
+  const [omitted, setOmitted] = useState<SeedId[]>([]);
+  const [reviewSeeds, setReviewSeeds] = useState<SeedId[] | null>(null);
   const [synced, setSynced] = useState<string | null>(null);
   // ANSWERED AND GO (ui-bits): a quiz answer that leaves nothing asked moves the step on
   const shellGo = useAnsweredAndGo();
-  // GRADE P1: the per-size questions never block, so the shell cannot see them — it would move on
-  // past them after any answer. The step's own go hands the shell, AT ONCE, a gate promise: the
-  // shell captures the step it is called on (its stepRef) and drops the go if another step is
-  // showing by then (back, next, close). The gate resolves only after the answer's re-run is
-  // rendered with no per-size question still open, and only for the newest answer (`gen`: a
-  // later answer supersedes, so rapid answers forward once); otherwise it never resolves and the
-  // shell does nothing. Not cancelled on unmount: the step remounts during every busy re-run.
-  const gradeLive = useQuizSlot('details-grade-live', () => ({
-    sem: null as SemanticsOutput | null,
-    gen: 0,
-  }));
-  if (sem) {
-    gradeLive.sem = sem;
-  }
   const autopilotOn = useContext(AutopilotOnContext);
-  const go: AnsweredAndGo = (p, opts) => {
-    const gen = ++gradeLive.gen;
-    // the autopilot on: the shell's go resumes the drive, which never waits for these questions
-    if (autopilotOn) return shellGo(p, opts);
-    const was = gradeLive.sem;
-    const gate = new Promise<void>((resolve) => {
-      Promise.resolve(p).then(
-        async () => {
-          // the re-run's output reaches the slot on its render (≤ 2 s; no re-run: at once)
-          for (let k = 0; p && k < 60 && gradeLive.sem === was && gradeLive.gen === gen; k++)
-            await new Promise((r) => setTimeout(r, 35));
-          if (gradeLive.gen !== gen) return;
-          const still = gradeLive.sem ? openGradeAsks(gradeLive.sem).length : 0;
-          if (!still) resolve();
-        },
-        // a failed answer: the step shows its error, nothing moves on
-        () => {},
-      );
-    });
-    shellGo(gate, opts);
+  const go: AnsweredAndGo = (promise, options) => {
+    if (autopilotOn) shellGo(promise, options);
   };
+  const [section, setSection] = useState<'pieces' | 'allowance' | null>(null);
+  const sectionRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const content = sectionRef.current;
+    const body = content?.parentElement;
+    if (section && content && body) {
+      body.scrollTop = 0;
+    }
+  }, [section]);
   // the active question's free answer (a count not offered, a new name) is open
   const [other, setOther] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -411,11 +428,20 @@ export function DetailsStep({
     setPickingFold(false);
     setFocusN((k) => k + 1);
   };
-  const [seenJump, setSeenJump] = useState(jump ?? null);
+  const [seenJump, setSeenJump] = useState<typeof jump>(null);
   if ((jump ?? null) !== seenJump) {
     setSeenJump(jump ?? null);
-    if (jump) showActions(jump.seed);
+    if (jump) {
+      showActions(jump.seed);
+      setReadback(jump.readback);
+      setSection(jump.drawGrain || jump.readback ? null : 'pieces');
+      // the check step's G5 «grainline outside the cut»: the two-click tool is already on
+      if (jump.drawGrain) setDrawing(true);
+    }
   }
+  useEffect(() => {
+    if (jump && seenJump === jump) onJumpHandled?.();
+  }, [jump, seenJump, onJumpHandled]);
   useEffect(() => {
     if (!focusN) return;
     // the active problem's card holds the answer; the side panel's actions otherwise
@@ -431,7 +457,45 @@ export function DetailsStep({
   const likelyCodes = useLikelySlot('details-codes');
   const likelyQty = useLikelySlot('details-qty');
   const likelyNames = useLikelySlot('details-names');
-  if (!sem) return <PendingDetails api={api} />;
+  // Details B (8 Dec): what the program answers from its own reading — written in, shown as read
+  const programRead = useProgramAnswers(api);
+  // Details B (3): Enter takes the open question's first answer, Cmd+Z takes back the last answer
+  // (set each render below; a typed field keeps its own keys, a focused button its own Enter)
+  const keys = useRef<{ enter: () => boolean; undo: () => boolean }>({
+    enter: () => false,
+    undo: () => false,
+  });
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const t = e.target instanceof HTMLElement ? e.target : null;
+      if (t?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+      if (e.key === 'Enter' && plain) {
+        if (t?.closest('button, a')) return;
+        if (keys.current.enter()) e.preventDefault();
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        if (keys.current.undo()) e.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
+  if (session.reviewingOutlines) return <OutlineDetails api={api} />;
+  if (!sem)
+    return (
+      <SplitStage
+        stackOnNarrow
+        canvas={<PendingDetails api={api} />}
+        side={
+          <Panel title='Details' className='details-panel' aside={<span>Recalculating…</span>}>
+            <p className='p-2' role='status'>
+              Reading the pieces…
+            </p>
+          </Panel>
+        }
+      />
+    );
   if (!session.sheet) return null;
 
   // FLY copy 2: the header says what the file's outline IS — the operator's answer, else what the
@@ -443,7 +507,13 @@ export function DetailsStep({
   );
   const nameOf = (seed: SeedId) => session.names.find((n) => n.seed === seed);
   const specsOf = (seed: SeedId) => sem.pieces.filter((p) => p.seed === seed);
-  const blockedOf = (seed: SeedId) => sem.blocked.find((b) => b.seed === seed);
+  const blockedOf = (seed: SeedId) => {
+    const b = sem.blocked.find((item) => item.seed === seed);
+    if (b?.reason === 'non-monotone' && !b.growth) {
+      return { ...b, growth: reportedGrowth(b.detail, session.sizes?.map.entries ?? []) };
+    }
+    return b;
+  };
   // A1: the grainlines proposed for pieces that have none yet
   const proposals = (sem.grainProposals ?? []).filter((g) => !inputs.operatorGrain[g.seed]);
   const proposalOf = (seed: SeedId) => proposals.find((g) => g.seed === seed);
@@ -499,20 +569,21 @@ export function DetailsStep({
       },
     });
   };
+  const reviewed = proposals.filter((g) => !reviewSeeds || reviewSeeds.includes(g.seed));
   const acceptProposals = () => {
     setReviewing(false);
     return rerun({
       operatorGrain: {
         ...inputs.operatorGrain,
         ...Object.fromEntries(
-          proposals.map((g) => [g.seed, { a: g.a, b: g.b, accepted: g.evidence }]),
+          reviewed.map((g) => [g.seed, { a: g.a, b: g.b, accepted: g.evidence }]),
         ),
       },
     });
   };
   // the overview frames the pieces that carry a proposal
   const reviewBox = (() => {
-    const boxes = proposals.flatMap((g) => {
+    const boxes = reviewed.flatMap((g) => {
       const c = families.find((f) => f.seed === g.seed)?.candidates;
       return c?.length ? [c[c.length - 1].bbox] : [];
     });
@@ -603,9 +674,16 @@ export function DetailsStep({
       },
     });
   };
+  /** Stage 2: unfold across the pick the 'run' check refuses (`FoldMiss.overrule`). */
+  const unfoldAnyway = (seed: SeedId) => {
+    const pick = inputs.operatorFold[seed];
+    if (!pick) return Promise.resolve(null);
+    return rerun({ operatorFold: { ...inputs.operatorFold, [seed]: { ...pick, despite: 'run' } } });
+  };
   const notFold = (seed: SeedId) => {
     setPickingFold(false);
-    const { [seed]: _drop, ...operatorFold } = inputs.operatorFold;
+    const operatorFold = { ...inputs.operatorFold };
+    delete operatorFold[seed];
     return rerun({
       operatorFold,
       overrides: {
@@ -624,29 +702,52 @@ export function DetailsStep({
     if (asking) go(p);
   };
 
+  const rows = detailsFamilies(families);
+  const tokenOfRank = (r: number) =>
+    sem.pieces.flatMap((p) => p.sizes).find((z) => z.rank === r)?.sizeToken ??
+    session.sizes?.run.sizes.find((z) => z.rank === r)?.label ??
+    `#${r + 1}`;
+  const flatRanks = [...new Set(rows.flatMap((f) => f.candidates.map((c) => c.rank)))].sort(
+    (a, b) => a - b,
+  );
+  const flatTokens = flatRanks.map(tokenOfRank);
+  const flatDefault = rows[0]?.candidates[Math.min(2, rows[0].candidates.length - 1)]?.rank;
+  const flatToken =
+    (flatSize && flatTokens.includes(flatSize) ? flatSize : null) ??
+    (flatDefault != null ? tokenOfRank(flatDefault) : flatTokens[0]);
   const selFamily = families.find((f) => f.seed === sel);
+  // the marks question's box: the canvas drags it while the card is in its box state
+  const selMarks = sel != null ? marksModes.of(sel) : null;
+  const marksBoxing = selMarks?.mode === 'box';
+  const marksBox = selMarks?.mode === 'box' ? selMarks.box : null;
   const selSpec = sel != null ? specsOf(sel)[0] : undefined;
-  const selRank = selSpec?.sizes[0]?.rank ?? Math.min(2, (selFamily?.candidates.length ?? 1) - 1);
+  const selectedRank = flatSize ? flatRanks[flatTokens.indexOf(flatSize)] : undefined;
+  const selRank =
+    (selectedRank != null &&
+    selFamily?.candidates.some((c) => c.rank === selectedRank && c.outer.length >= 3)
+      ? selectedRank
+      : undefined) ??
+    selSpec?.sizes[0]?.rank ??
+    selFamily?.candidates[Math.min(2, selFamily.candidates.length - 1)]?.rank ??
+    0;
   const selAsk = sel != null ? foldAskOf(sel) : undefined;
   const selMiss = sel != null && !selAsk ? foldMissOf(sel) : undefined;
   // the edges a click picks from: the open question's, or (a pick not found in every size) the
   // edges of the size the pick was made on — never for a fold line the source draws itself
-  const selPick: { rank: number; edges: FoldAsk['edges'] } | undefined =
-    selAsk ?? (selMiss?.picked && selMiss.edges.length ? selMiss : undefined);
+  const selPick = selAsk ?? (selMiss?.picked && selMiss.edges.length ? selMiss : undefined);
   // a fold question is asked on its own size: show that one, so the edges sit on the outline
   const selOn = selAsk ?? selMiss;
-  const selCand = selOn
-    ? selFamily?.candidates.find((c) => c.rank === selOn.rank) ?? selFamily?.candidates[selRank]
-    : selFamily?.candidates[selRank];
+  const selCand = selFamily?.candidates.find((c) => c.rank === (selOn?.rank ?? selRank));
   const selOuter = selCand?.outer;
   const selGrain =
     sel != null
       ? inputs.operatorGrain[sel] ??
-        (selSpec && selSpec.pairHand !== 'R' ? selSpec.sizes[0]?.grain : null)
+        (selSpec && selSpec.pairHand !== 'R'
+          ? selSpec.sizes.find((z) => z.rank === selCand?.rank)?.grain
+          : null)
       : null;
   const selProposal = sel != null && !selGrain ? proposalOf(sel) : undefined;
 
-  const rows = families.filter((f) => f.candidates.every((c) => c.outcome !== 'tiny'));
   const startGrain = (seed: SeedId) => {
     setSel(seed);
     setPickingFold(false);
@@ -668,10 +769,8 @@ export function DetailsStep({
     const b = blockedOf(seed);
     if (!b || !onFixInPieces) return;
     onFixInPieces(
-      focusFromBlocked(
+      targetFromBlocked(
         b,
-        codeOf(seed),
-        REASON[b.reason] ?? b.reason,
         families.find((f) => f.seed === seed),
       ),
     );
@@ -707,28 +806,39 @@ export function DetailsStep({
                 {foldMissWords(m)}
               </Text>
             )}
-            <ChipRow>
+            <div className='details-fold-actions'>
               <Chip
                 {...ask('details-blocked', !noPick)}
                 {...hint('click the fold edge on the piece')}
                 disabled={!!noPick}
                 title={noPick ?? undefined}
                 onClick={() => {
-                  setDrawing(false);
-                  setGrainA(null);
-                  setPickingFold(true);
+                  startFold(seed);
                 }}
               >
-                pick the edge again
+                Choose another edge
               </Chip>
               <Chip
                 {...ask('details-blocked')}
                 onClick={() => answer(notFold(seed))}
                 title='the outline is cut exactly as drawn — only if it is the whole piece'
               >
-                not a fold
+                Keep as drawn (no fold)
               </Chip>
-            </ChipRow>
+              {m &&
+                foldMissActions(m).map((a) =>
+                  a.kind === 'unfold-anyway' ? (
+                    <Chip
+                      key={a.kind}
+                      {...ask('details-blocked')}
+                      onClick={() => answer(unfoldAnyway(seed))}
+                      title={`every size unfolds to a simple outline; only the check refuses it in ${a.sizes.length} size${a.sizes.length > 1 ? 's' : ''} (${a.sizes.join(', ')}) — unfold across this edge as you picked it`}
+                    >
+                      unfold anyway
+                    </Chip>
+                  ) : null,
+                )}
+            </div>
             {noPick && say(noPick)}
           </>
         );
@@ -840,7 +950,13 @@ export function DetailsStep({
           <ChipRow>
             {lone ? (
               <>
-                <Chip {...ask('details-blocked')} title={lone.label} onClick={pick(lone.key)}>
+                <Chip
+                  {...ask('details-blocked')}
+                  {...(nv.suggested === lone.key ? READING : {})}
+                  selected={nv.suggested === lone.key}
+                  title={lone.label}
+                  onClick={pick(lone.key)}
+                >
                   yes
                 </Chip>
                 <Chip {...ask('details-blocked')} onClick={pick('none')}>
@@ -853,7 +969,8 @@ export function DetailsStep({
                   <Chip
                     key={o.key}
                     {...ask('details-blocked')}
-                    tone={o.key === nv.suggested ? 'attention' : undefined}
+                    {...(o.key === nv.suggested ? READING : {})}
+                    selected={o.key === nv.suggested}
                     title={o.label}
                     onClick={pick(o.key)}
                   >
@@ -873,11 +990,13 @@ export function DetailsStep({
       case 'duplicate-identity':
         body = (
           <>
-            {bulk.has(seed) && (
+            {bulk.size > 1 && bulk.has(seed) && (
               <ChipRow>
                 <Chip
                   {...ask('details-blocked')}
                   {...hint('name every piece in one click')}
+                  {...READING}
+                  selected
                   onClick={() => answer(nameAll())}
                 >
                   name {plural(bulk.size, 'piece')}
@@ -887,6 +1006,32 @@ export function DetailsStep({
             {say(`type a code in row ${mark(seed)}`)}
           </>
         );
+        break;
+      case 'non-monotone':
+        if (b.growth && onFixInPieces) {
+          const { peak, drop } = b.growth;
+          body = (
+            <Button
+              className='w-full'
+              variant='main'
+              {...ask('details-blocked')}
+              onClick={() => fixInPieces(seed)}
+            >
+              Compare sizes {peak.sizeToken} and {drop.sizeToken} in Pieces
+            </Button>
+          );
+        } else if (onFixInPieces) {
+          body = (
+            <Button
+              className='w-full'
+              variant='main'
+              {...ask('details-blocked')}
+              onClick={() => fixInPieces(seed)}
+            >
+              fix in pieces
+            </Button>
+          );
+        }
         break;
       case 'size-unmapped':
       case 'size-count':
@@ -910,27 +1055,73 @@ export function DetailsStep({
         break;
       case 'offset-hull':
       case 'offset-self-intersection':
-      case 'offset-topology':
-        body = say('check line & allowance, or the outline in pieces');
+      case 'offset-topology': {
+        // stage 2 item 4: the size and the worst place; the outline fixed there, or the size out
+        // of this piece — never «confirm»: such a line does not go to the file
+        const fam = families.find((f) => f.seed === seed);
+        const acts = b.offset
+          ? offsetBlockActions(
+              b,
+              fam?.candidates.find((c) => c.rank === b.offset!.rank),
+            )
+          : [];
+        body = acts.length ? (
+          <ChipRow>
+            {acts.map((a) =>
+              a.kind === 'fix-outline' ? (
+                <Chip
+                  key={a.kind}
+                  {...ask('details-blocked')}
+                  disabled={!onFixInPieces}
+                  onClick={() => fixInPieces(seed)}
+                  title={offsetWhy(b.offset!, b.detail)}
+                >
+                  ← fix the outline there
+                </Chip>
+              ) : (
+                <Chip
+                  key={a.kind}
+                  disabled={!!api.session.busy}
+                  onClick={() => void api.editPieces(a.edit)}
+                  title='the size leaves this piece: the manifest lists it as absent'
+                >
+                  not in this piece
+                </Chip>
+              ),
+            )}
+          </ChipRow>
+        ) : (
+          say('check line & allowance, or the outline in pieces')
+        );
         break;
+      }
       default:
         body = PIECES_REASONS.has(b.reason) ? (
           onFixInPieces ? (
-            <BackLink {...ask('details-blocked')} onClick={() => fixInPieces(seed)}>
+            <Button
+              className='w-full'
+              variant='main'
+              {...ask('details-blocked')}
+              onClick={() => fixInPieces(seed)}
+            >
               fix in pieces
-            </BackLink>
+            </Button>
           ) : (
-            say('fixed on the pieces step')
+            say(b.detail)
           )
         ) : null;
     }
     return (
-      <div className='mt-1 flex flex-col items-start gap-1'>
+      <div className='mt-1 flex flex-col items-stretch gap-2'>
         {/* no grainline: the button says it, the footer's ask line says why — no third sentence */}
         {sentence && b.reason !== 'no-grain' && (
           <Text size='micro' component='p' className='text-error'>
             ! {REASON[b.reason] ?? b.reason}
-            {b.reason === 'fold-unresolved' && foldMissOf(seed) ? '' : ` — ${b.detail}`}
+            {b.reason === 'fold-unresolved' && foldMissOf(seed)
+              ? ''
+              : b.offset
+                ? ` — size ${b.detail.split(':')[0]}: ${offsetWhy(b.offset, b.detail)}`
+                : ` — ${b.detail}`}
           </Text>
         )}
         {body}
@@ -958,34 +1149,44 @@ export function DetailsStep({
             ! fold? {fa.why}
           </Text>
         )}
-        <ChipRow>
+        <FoldSource question={fa} />
+        <p>
+          {fa.suggested != null
+            ? `Edge ${fa.suggested + 1} unfolds cleanly in the displayed size. Check the fold arrows or cutting diagram.`
+            : 'Check the fold arrows or cutting diagram before choosing a side.'}
+        </p>
+        <div className='details-fold-actions'>
           {fa.suggested != null && (
             <Chip
               {...ask('details-fold-edge')}
               {...hint('unfold on the suggested solid edge')}
+              {...READING}
+              selected
               onClick={() => answer(pickFold(seed, fa.edges[fa.suggested!]))}
             >
-              solid edge
+              Use edge {fa.suggested + 1}
             </Chip>
           )}
-          <Chip
-            {...ask('details-fold-edge')}
-            selected={pickingFold && sel === seed}
-            pressed={pickingFold && sel === seed}
-            disabled={!fa.edges.length}
-            title={
-              fa.edges.length
-                ? undefined
-                : 'no straight edge to unfold across: draw the whole piece, or not a fold'
-            }
-            onClick={() => startFold(seed)}
-          >
-            pick edge
-          </Chip>
+          {!(pickingFold && sel === seed) && (
+            <Chip
+              {...ask('details-fold-edge')}
+              selected={fa.suggested == null && pickingFold && sel === seed}
+              pressed={pickingFold && sel === seed}
+              disabled={!fa.edges.length}
+              title={
+                fa.edges.length
+                  ? undefined
+                  : 'no straight edge to unfold across: draw the whole piece, or not a fold'
+              }
+              onClick={() => startFold(seed)}
+            >
+              Compare unfolded shapes
+            </Chip>
+          )}
           <Chip {...ask('details-fold-edge')} onClick={() => answer(notFold(seed))}>
             not a fold
           </Chip>
-        </ChipRow>
+        </div>
       </div>
     );
   };
@@ -1016,7 +1217,10 @@ export function DetailsStep({
             ? 'L'
             : null;
     const unfolded =
-      ov.unfoldedFold ?? (specs.length ? specs[0].unfoldedFold : !!n?.suggestion?.onFold);
+      ov.unfoldedFold ??
+      (specs.length
+        ? specs[0].unfoldedFold
+        : !!inputs.operatorFold[seed] || !!n?.suggestion?.onFold);
     const allowance = ov.allowance ?? specs[0]?.allowance ?? fileAllowance;
     const grainOrigin = inputs.operatorGrain[seed]
       ? inputs.operatorGrain[seed]?.accepted
@@ -1035,7 +1239,36 @@ export function DetailsStep({
   // ── GUIDED: every problem of the step as a question, in the footer's order (its ask line
   // names the first): blocked pieces (grainlines, then fold questions, then the rest —
   // firstBlockedSeed), the cutting list, the outline, the counts and names, then the codes ──
-  const pieceWord = (seed: SeedId) => nameOf(seed)?.displayName || codeOf(seed);
+  const linkPiece = (seed: SeedId) => ({
+    onPointerEnter: () => setHighlight(String(seed)),
+    onPointerLeave: () => setHighlight(null),
+    onFocus: () => setHighlight(String(seed)),
+    onBlur: () => setHighlight(null),
+    'data-highlighted': highlight === String(seed) || sel === seed || undefined,
+  });
+  const pieceWord = (seed: SeedId, identity?: string | null) => {
+    const specs = specsOf(seed);
+    const spec = specs.find((s) => s.identity === identity) ?? specs[0];
+    if (!spec) return [codeOf(seed), nameOf(seed)?.displayName].filter(Boolean).join(' — ');
+    const pair =
+      !identity &&
+      specs.length === 2 &&
+      specs[0].displayName === specs[1].displayName &&
+      specs.every(
+        (s) => s.identity.replace(/_[LR]$/, '') === spec.identity.replace(/_[LR]$/, ''),
+      ) &&
+      specs.some((s) => s.identity.endsWith('_L')) &&
+      specs.some((s) => s.identity.endsWith('_R'));
+    if (!identity && !pair && specs.length > 1)
+      return specs
+        .map((s) => [s.identity, s.displayName.toUpperCase()].filter(Boolean).join(' — '))
+        .join(' / ');
+    const code = pair ? spec.identity.slice(0, -2) : spec.identity;
+    const label = [...new Set([code, spec.displayName.trim().toUpperCase()].filter(Boolean))].join(
+      ' — ',
+    );
+    return pair ? `${label} · L and R` : label;
+  };
   const problems: Problem[] = [];
   {
     const order = [...new Set([...rows.map((f) => f.seed), ...sem.blocked.map((b) => b.seed)])];
@@ -1100,7 +1333,7 @@ export function DetailsStep({
           key: `qty:${seed}`,
           seed,
           kind: 'qty',
-          label: `${pieceWord(seed)}: how many${d.pair ? ' per hand' : ''}?`,
+          label: `${pieceWord(seed)}: How many ${d.pair ? 'pairs' : 'copies'} should be cut for one garment?`,
         });
       if (open.name.some((u) => u.seed === seed) || open.aiNames.some((n) => n.seed === seed))
         problems.push({
@@ -1118,11 +1351,23 @@ export function DetailsStep({
           kind: 'code',
           label: `${pieceWord(f.seed)}: code?`,
         });
+    // 6f, 8 Dec: holes and inner lines are not asked — they go into the piece as marking (layer 8).
+    // Only the operator's «remove» on a piece row opens its box; it is not a question of the step
+    for (const seed of new Set(
+      sem.pieces.filter((p) => marksModes.of(p.seed).mode === 'box').map((p) => p.seed),
+    ))
+      if (!taken.has(seed))
+        problems.push({
+          key: `marks:${seed}`,
+          seed,
+          kind: 'marks',
+          label: `${pieceWord(seed)}: what is not part of the piece?`,
+        });
     // what the footer still asks that no question above carries: said in its own words
     if (!problems.length && api.blocker)
       problems.push({ key: `gate:${api.blocker}`, seed: null, kind: 'gate', label: api.blocker });
     // GRADE P1: the per-size questions come after every blocking one — they never hold the step
-    for (const g of openGradeAsks(sem))
+    for (const g of openGradeAsks(sem).filter((g) => pick?.key === `grade:${g.key}`))
       problems.push({
         key: `grade:${g.key}`,
         seed: g.seed,
@@ -1154,7 +1399,7 @@ export function DetailsStep({
     for (const p of problems) {
       const g = groupOf(p);
       const m = g ? members.get(g)! : [];
-      if (!g || m.length < 2 || (g !== 'name' && split.has(g))) {
+      if (!g || m.length < 2 || split.has(g)) {
         grouped.push(p);
         continue;
       }
@@ -1179,17 +1424,24 @@ export function DetailsStep({
     }
     problems.splice(0, problems.length, ...grouped);
   }
-  for (const p of problems) seen.set(p.key, p);
+  for (const p of problems) if (p.kind !== 'grade' && p.kind !== 'marks') seen.set(p.key, p);
   const listed = [...seen.values()];
-  const active =
-    (pick &&
-      problems.find((p) =>
-        pick.key != null ? p.key === pick.key : pick.seed != null && p.seed === pick.seed,
-      )) ||
-    problems[0] ||
-    null;
-  // the file-wide questions (outline, cutting list) have no piece of their own: the preview shows
-  // the largest piece — the one the outline's picture answers are drawn from
+  {
+    const openKeys = new Set(problems.map((p) => p.key));
+    const still = closed.filter((k) => !openKeys.has(k));
+    const now = listed.filter((p) => !openKeys.has(p.key) && !still.includes(p.key));
+    closed.splice(0, closed.length, ...still, ...now.map((p) => p.key));
+  }
+  const active = readback
+    ? null
+    : (pick &&
+        problems.find((p) =>
+          pick.key != null ? p.key === pick.key : pick.seed != null && p.seed === pick.seed,
+        )) ||
+      problems.find((p) => p.kind === 'marks' && p.seed === marksModes.focus()) ||
+      problems[0] ||
+      null;
+  // The outline example uses the largest piece. A cutting list needs the full board.
   const bigSeed =
     [...rows].sort(
       (x, y) =>
@@ -1197,33 +1449,38 @@ export function DetailsStep({
         (x.candidates[x.candidates.length - 1]?.areaMm2 ?? 0),
     )[0]?.seed ?? null;
   const pieceOf = (p: Problem): SeedId | null =>
-    p.seed ?? (p.kind === 'outline' ? bigSeed : sel ?? bigSeed);
-  // the canvas (left) always shows the piece of the active question (a new question moves it
-  // there) — never "select a row" while a question is open
+    p.kind === 'group' ? null : p.seed ?? (p.kind === 'outline' ? bigSeed : null);
+  // Only a new question moves the canvas. Keep an explicit return to the overview.
   if (active && active.key !== synced) {
     setSynced(active.key);
+    setHighlight(null);
+    setOmitted([]);
+    setReviewSeeds(null);
+    setReviewing(false);
     setOther(false);
     const want = pieceOf(active);
-    if (want != null && want !== sel && !reviewing) {
-      setSel(want);
-      setDrawing(false);
-      setGrainA(null);
-      setPickingFold(false);
-    }
-  } else if (active && active.kind !== 'gate' && sel == null && bigSeed != null && !reviewing)
-    setSel(pieceOf(active) ?? bigSeed);
+    if (want !== sel && !pickingFold && !drawing) setSel(want);
+  } else if (!active && !readback && synced) {
+    setSynced(null);
+    if (!drawing && !pickingFold) setSel(null);
+  }
 
   // owner 16.10: while a question is open only "question k of n" and its one card are on screen
   // (the full list was information nobody acts on; the table's state cells still jump to any row)
   // skip: the grain proposals accepted, codes in sheet order, counts and names as shown
   const busyNow = !!session.busy;
+  // a proposal on a line the sheet draws (arrowheads, a word, dashes …) is the file's own answer:
+  // taken without asking; one from the outline alone stays the operator's one-click question
+  const drawnGrain = proposals.filter((g) => g.evidence.some((e) => e !== 'geometry'));
+  const grainNow = drawnGrain.length ? drawnGrain : proposals;
   likelyGrain.current =
-    proposals.length && !busyNow
+    grainNow.length && !busyNow
       ? {
           key: 'details-blocked',
-          what: plural(proposals.length, 'grainline'),
-          answer: 'as proposed',
-          sig: proposals.map((g) => g.seed).join(','),
+          what: plural(grainNow.length, 'grainline'),
+          answer: drawnGrain.length ? 'as drawn on the sheet' : 'as proposed',
+          sure: drawnGrain.length > 0,
+          sig: grainNow.map((g) => g.seed).join(','),
           likely: () => {
             setReviewing(false);
             return rerun(
@@ -1231,7 +1488,7 @@ export function DetailsStep({
                 operatorGrain: {
                   ...inputs.operatorGrain,
                   ...Object.fromEntries(
-                    proposals.map((g) => [g.seed, { a: g.a, b: g.b, accepted: g.evidence }]),
+                    grainNow.map((g) => [g.seed, { a: g.a, b: g.b, accepted: g.evidence }]),
                   ),
                 },
               },
@@ -1246,6 +1503,9 @@ export function DetailsStep({
           key: 'details-blocked',
           what: `codes of ${plural(bulk.size, 'piece')}`,
           answer: 'in sheet order',
+          // a code is only a key: where the sheet names the piece (a repeated name, a drawn pair's
+          // hands) nothing is left to ask; a piece nothing names waits for the operator's name
+          sure: unnamed.every((b) => b.reason !== 'grammar'),
           sig: [...bulk.keys()].join(','),
           likely: () => nameAll(),
         }
@@ -1286,17 +1546,6 @@ export function DetailsStep({
             })),
         }
       : null;
-  const checklist = !listed.length ? null : !problems.length ? (
-    <Text size='micro' variant='label' component='p' className='uppercase tracking-label'>
-      all fixed ✓
-    </Text>
-  ) : (
-    <Text size='micro' variant='label' component='p' className='uppercase tracking-label'>
-      {/* k counts the answered ones: it only grows, whichever question comes next */}
-      question {listed.length - problems.length + 1} of {listed.length}
-    </Text>
-  );
-
   /** A question is open on its card: the step shows that card and nothing else to read. */
   const asking = !!active && active.kind !== 'gate';
   /** Is the open question the no-grain (or fold) question of this very piece? */
@@ -1333,16 +1582,42 @@ export function DetailsStep({
   /** GRADE P1: the spec a per-size question is drawn from (its identity, else the piece's first). */
   const gradeSpecOf = (g: GradeAsk) =>
     specsOf(g.seed).find((x) => x.identity === g.identity) ?? specsOf(g.seed)[0];
+  const grade = active?.grade;
+  const gradeRows = grade ? placesBySize(grade, gradeSpecOf(grade)) : [];
+  const selectedSize =
+    readback?.size ??
+    (grade?.kind === 'notch-lone'
+      ? grade.size
+      : gradeRows.find((r) => grade?.key === view.key && r.size === view.size)?.size ??
+        gradeRows[0]?.size);
+  const reviewSpec = readback
+    ? sem.pieces.find((s) => s.identity === readback.identity)
+    : grade && gradeSpecOf(grade);
+  const reviewSize = reviewSpec?.sizes.find((s) => s.sizeToken === selectedSize);
+  const marks = gradeRows.find((r) => r.size === selectedSize)?.at ?? [];
+  const selectedIndex = grade?.key === view.key && view.index < marks.length ? view.index : 0;
+  const zoom = grade && (grade.key === view.key ? view.zoom : grade.kind === 'notch-lone');
+  const changeView = (size: string, index: number, zoomed: boolean) =>
+    setView({ key: grade?.key ?? '', size, index, zoom: zoomed });
   /**
    * GRADE P1: an answer to a per-size question re-runs semantics with `gradeAnswers[key]`.
    * ANSWERED AND GO through the step's own go: it moves on only when no per-size question is left
    * open — a refused all / none keeps its question open (and on screen, with the reason).
    */
   const answerGrade = (g: GradeAsk, a: GradeAnswer) => {
-    go(rerun({ gradeAnswers: { ...(inputs.gradeAnswers ?? {}), [g.key]: a } }));
+    void rerun({ gradeAnswers: { ...(inputs.gradeAnswers ?? {}), [g.key]: a } });
   };
 
   /** The active question: a picture, the question, and only the answers the session takes. */
+  const groupCheckbox = (sd: SeedId) => (
+    <CheckboxCommon
+      name={`details-group-${sd}`}
+      aria-label={`Include ${pieceWord(sd)} in the answer`}
+      checked={!omitted.includes(sd)}
+      disabled={!!session.busy}
+      onChange={(on) => setOmitted((prev) => (on ? prev.filter((v) => v !== sd) : [...prev, sd]))}
+    />
+  );
   const problemCard = (p: Problem) => {
     const busy = !!session.busy;
     // the proposals overview is open on the left: the card answers it (accept, or back)
@@ -1352,13 +1627,14 @@ export function DetailsStep({
         <Button
           {...ask('details-grain-accept')}
           // every proposal is on screen (left): accepting them is the seen, one-click fix
+          {...READING}
           data-ask-fix=''
-          variant='secondary'
+          variant='main'
           size='xs'
           disabled={busy}
           onClick={() => answer(acceptProposals())}
         >
-          accept these {proposals.length}
+          Accept {plural(reviewed.length, 'grainline')}
         </Button>
         <Button variant='underline' size='xs' onClick={() => setReviewing(false)}>
           back
@@ -1369,7 +1645,6 @@ export function DetailsStep({
     let why: string | null = null;
     let answers: React.ReactNode = null;
     if (p.kind === 'outline') {
-      why = 'the sheet does not say whether the seam allowance is in the drawing';
       // the pictures are drawn from the largest piece (the one on the canvas): it reads best there
       answers = (
         <OutlineQuestion
@@ -1379,32 +1654,42 @@ export function DetailsStep({
         />
       );
     } else if (p.kind === 'group' && p.seeds) {
-      const sds = p.seeds;
+      const sds = p.seeds.filter((sd) => !omitted.includes(sd));
       const oneByOne = (
-        <Button variant='underline' size='xs' disabled={busy} onClick={() => splitGroup(p.group!)}>
+        <Button
+          className='self-start'
+          variant='underline'
+          size='xs'
+          disabled={busy}
+          onClick={() => splitGroup(p.group!)}
+        >
           one by one
         </Button>
       );
       if (p.group === 'grain') {
-        const bulkSeeds = bulkVertical();
-        const props = proposals.filter((g) => sds.includes(g.seed));
+        const bulkSeeds = bulkVertical().filter((sd) => sds.includes(sd));
+        const proposedCount = proposals.filter((g) => sds.includes(g.seed)).length;
         why = 'the sheet draws no grainline on these pieces';
         answers = reviewOpen ? (
           reviewAnswers
         ) : (
           <span className='flex flex-col items-stretch gap-1.5'>
-            {props.length > 0 && (
+            {proposedCount > 0 && (
               <Button
                 {...ask('details-blocked')}
                 // the fix opens the overview; there "accept these N" is the fix (nothing unseen)
                 data-ask-fix='details-blocked'
-                variant='secondary'
+                variant='main'
                 size='xs'
                 disabled={busy}
                 title='every proposed grainline on its piece (left), then accept them together'
-                onClick={() => setReviewing(true)}
+                {...READING}
+                onClick={() => {
+                  setReviewSeeds(sds);
+                  setReviewing(true);
+                }}
               >
-                all proposed ({props.length})
+                all proposed ({proposedCount})
               </Button>
             )}
             {bulkSeeds.length > 0 && (
@@ -1423,19 +1708,20 @@ export function DetailsStep({
           </span>
         );
       } else if (p.group === 'code') {
+        const names = new Map([...bulk].filter(([sd]) => sds.includes(sd)));
         why = 'the export writes the code on every block';
         answers = (
           <span className='flex flex-col items-stretch gap-1.5'>
-            {bulk.size > 0 && (
+            {names.size > 0 && (
               <Button
                 {...ask('details-blocked')}
                 variant='secondary'
                 size='xs'
                 disabled={busy}
                 title='codes in sheet order; the sheet words stay the names'
-                onClick={() => answer(nameAll())}
+                onClick={() => answer(api.editNames(names))}
               >
-                name {plural(bulk.size, 'piece')}
+                name {plural(names.size, 'piece')}
               </Button>
             )}
             {oneByOne}
@@ -1445,15 +1731,17 @@ export function DetailsStep({
         why = 'no sheet text gives these counts';
         // each piece with the count it is built with now and why it is asked; [all right]
         // confirms exactly these shown entries (a count that changed since is left open)
-        const shown = sds.flatMap((sd) => {
+        const entries = p.seeds.flatMap((sd) => {
           const u = qtyOpen(open, sd);
           return u ? [{ sd, u, key: questionKey(u, api.answersNow) }] : [];
         });
+        const shown = entries.filter(({ sd }) => sds.includes(sd));
         answers = (
           <span className='flex flex-col items-stretch gap-1.5'>
-            {shown.map(({ sd, u }) => (
-              <span key={sd} className='flex flex-col gap-0.5'>
+            {entries.map(({ sd, u }) => (
+              <span key={sd} className='flex flex-col gap-2'>
                 <span className='flex items-center gap-1.5'>
+                  {groupCheckbox(sd)}
                   <MarkBox n={mark(sd)} />
                   <Text size='micro' component='span' className='min-w-0 flex-1 truncate'>
                     {pieceWord(sd)}
@@ -1482,10 +1770,11 @@ export function DetailsStep({
             ))}
             <Button
               {...ask('details-confirm')}
-              variant='secondary'
+              variant='main'
               size='xs'
               disabled={busy || !shown.length}
               title='keep every count exactly as listed'
+              {...READING}
               // keep counts as shown: what the file builds now, each still editable
               data-ask-fix=''
               onClick={() => {
@@ -1502,7 +1791,7 @@ export function DetailsStep({
                 answer();
               }}
             >
-              all right
+              Confirm {plural(shown.length, 'count')}
             </Button>
             {oneByOne}
           </span>
@@ -1512,12 +1801,14 @@ export function DetailsStep({
         why = 'names read off the sheet or proposed: keep them, or type over one';
         answers = (
           <span className='flex flex-col items-stretch gap-1.5'>
-            {sds.map((sd) => {
+            {p.seeds.map((sd) => {
               const n = rowData(sd).n;
               return (
-                <label key={sd} className='flex items-center gap-1.5'>
+                <span key={sd} className='flex items-center gap-1.5'>
+                  {groupCheckbox(sd)}
                   <MarkBox n={mark(sd)} />
                   <Input
+                    disabled={!sds.includes(sd)}
                     key={n?.displayName ?? ''}
                     defaultValue={n?.displayName ?? ''}
                     aria-label={`name of piece ${mark(sd)}`}
@@ -1527,15 +1818,16 @@ export function DetailsStep({
                       if (v !== (n?.displayName ?? '')) setName(sd, { displayName: v });
                     }}
                   />
-                </label>
+                </span>
               );
             })}
             <Button
               {...ask('details-confirm')}
-              variant='secondary'
+              variant='main'
               size='xs'
-              disabled={busy}
+              disabled={busy || !sds.length}
               // keep the names as shown: each stays editable in the table
+              {...READING}
               data-ask-fix=''
               onClick={() => {
                 patchInputs((i) => ({
@@ -1544,8 +1836,9 @@ export function DetailsStep({
                 answer();
               }}
             >
-              all right
+              Confirm {plural(sds.length, 'name')}
             </Button>
+            {oneByOne}
           </span>
         );
       }
@@ -1566,10 +1859,11 @@ export function DetailsStep({
               <Button
                 {...ask('details-blocked')}
                 data-ask-fix='details-blocked'
-                variant='secondary'
+                variant={proposals.length >= 2 ? 'main' : 'secondary'}
                 size='xs'
                 disabled={busy}
                 title='every proposed grainline on its piece, then accept them together'
+                {...(proposals.length >= 2 ? READING : {})}
                 onClick={() => setReviewing(true)}
               >
                 all proposed ({proposals.length})
@@ -1591,8 +1885,8 @@ export function DetailsStep({
               <Button
                 {...ask('details-blocked')}
                 // the proposal is drawn dashed on the piece (left): seen, so the one-click fix
-                {...(proposals.length < 2 ? { 'data-ask-fix': 'details-blocked' } : {})}
-                variant='secondary'
+                {...(proposals.length < 2 ? { 'data-ask-fix': 'details-blocked', ...READING } : {})}
+                variant={proposals.length < 2 ? 'main' : 'secondary'}
                 size='xs'
                 disabled={busy}
                 title={`the dashed line on the piece · ${pr.why}`}
@@ -1634,27 +1928,34 @@ export function DetailsStep({
             </Button>
           </span>
         );
-      } else if (p.reason === 'offset-topology') {
+      } else if (
+        p.reason === 'offset-topology' ||
+        (!onFixInPieces && (p.reason === 'offset-self-intersection' || p.reason === 'offset-hull'))
+      ) {
         why = b?.detail ?? null;
         answers = (
-          <OffsetTopologyAllowanceAnswer
-            key={p.key}
-            pieceNumber={mark(seed)}
-            allowance={rowData(seed).allowance}
-            busy={busy}
-            apply={(allowance) => void override(seed, { allowance })}
-          />
+          <>
+            <p>Check the line and allowance against the pattern instructions. {why}</p>
+            <OffsetTopologyAllowanceAnswer
+              key={p.key}
+              pieceNumber={mark(seed)}
+              allowance={rowData(seed).allowance}
+              busy={busy}
+              apply={(allowance) => void override(seed, { allowance })}
+            />
+          </>
         );
       } else if (p.reason === 'grammar' || p.reason === 'duplicate-identity') {
         why = b?.detail ?? null;
         answers = (
           <span className='flex flex-col items-stretch gap-1.5'>
             {codeField(seed)}
-            {bulk.has(seed) && (
+            {bulk.size > 1 && bulk.has(seed) && (
               <Button
                 {...ask('details-blocked')}
                 {...hint('name every piece in one click')}
-                variant='secondary'
+                {...READING}
+                variant='main'
                 size='xs'
                 onClick={() => answer(nameAll())}
               >
@@ -1664,53 +1965,89 @@ export function DetailsStep({
           </span>
         );
       } else {
-        why = foldAskOf(seed)?.why ?? b?.detail ?? null;
-        answers = foldAskOf(seed) ? foldAskActions(seed, false) : blockedActions(seed, false);
+        const fold = p.reason === 'fold-question' && foldAskOf(seed);
+        why = fold ? fold.why : b?.detail ?? null;
+        answers = fold ? foldAskActions(seed, false) : blockedActions(seed, false);
       }
     } else if (p.kind === 'fold' && seed != null) {
       why = foldAskOf(seed)?.why ?? null;
       answers = foldAskActions(seed, false);
     } else if (p.kind === 'cutlist' && sem.foldList) {
-      why = `the list says ${sem.foldList.entries.map((e) => `«${e}»`).join(', ')} is cut on fold; no piece here is marked so: tick unfold on it in all pieces${
-        sem.foldList.bound.length
-          ? ` · ${sem.foldList.bound.length} other ${sem.foldList.bound.length === 1 ? 'entry is' : 'entries are'} asked on ${sem.foldList.bound.length === 1 ? 'its piece' : 'their pieces'}`
-          : ''
-      }`;
+      why = `The cutting list says ${sem.foldList.entries.map((e) => `«${e}»`).join(', ')}.`;
+      const actions = cutlistActions(
+        rows.map((f) => ({ seed: f.seed, unfolded: !!rowData(f.seed).unfolded })),
+      );
       answers = (
-        <Button
-          {...ask('details-fold-list')}
-          {...hint('tick unfold, or confirm the list')}
-          variant='secondary'
-          size='xs'
-          onClick={() =>
-            answer(
-              rerun({
-                foldListChecked: [
-                  ...new Set([...inputs.foldListChecked, ...sem.foldList!.entries]),
-                ],
-              }),
-            )
-          }
-        >
-          list is right
-        </Button>
+        <span className='flex flex-col items-stretch gap-1.5'>
+          {actions.map((a) =>
+            a.kind === 'unfold' ? (
+              <label
+                key={a.seed}
+                htmlFor={`cutlist-fold-${a.seed}`}
+                {...linkPiece(a.seed)}
+                className='flex cursor-pointer items-center gap-2 border-b border-hairline py-1.5 data-[highlighted]:text-warning'
+              >
+                <CheckboxCommon
+                  name={`cutlist-fold-${a.seed}`}
+                  checked={a.on}
+                  disabled={busy}
+                  onChange={(v) => {
+                    if (!v) return void notFold(a.seed);
+                    override(a.seed, { unfoldedFold: true });
+                    startFold(a.seed);
+                  }}
+                />
+                <MarkBox n={mark(a.seed)} />
+                <span>{pieceWord(a.seed)}</span>
+                {inputs.operatorFold[a.seed] && (
+                  <small className='ml-auto text-labelColor'>edge picked</small>
+                )}
+              </label>
+            ) : (
+              <Button
+                key='list-right'
+                {...ask('details-fold-list')}
+                {...hint('tick unfold, or confirm the list')}
+                variant='main'
+                size='xs'
+                onClick={() =>
+                  answer(
+                    rerun({
+                      foldListChecked: [
+                        ...new Set([...inputs.foldListChecked, ...sem.foldList!.entries]),
+                      ],
+                    }),
+                  )
+                }
+              >
+                Confirm cutting list
+              </Button>
+            ),
+          )}
+        </span>
       );
     } else if (p.kind === 'qty' && seed != null) {
       const d = rowData(seed);
       const q = qtyOpen(open, seed);
       const shown = d.specs[0]?.piecesPerGarment ?? 1;
       const alt = shown === 1 ? 2 : 1;
-      why = [q?.detail, d.pair ? 'counted per hand: 1 = one left + one right' : '']
-        .filter(Boolean)
-        .join(' · ');
+      const cutLabel = (n: number) =>
+        `Cut ${n} ${d.pair ? (n === 1 ? 'pair' : 'pairs') : n === 1 ? 'copy' : 'copies'}`;
+      why = q?.detail ?? '';
       answers = (
         <span className='flex flex-col items-stretch gap-1.5'>
+          <Text size='micro' component='span'>
+            {d.pair
+              ? 'One pair means one left and one right piece.'
+              : 'Check the cutting list or the label on the pattern for “Cut 1” or “Cut 2”.'}
+          </Text>
           <Button
             {...ask('details-confirm')}
             {...hint('pick how many per garment')}
+            {...READING}
             // the count as shown: the one-click fix
             data-ask-fix=''
-            variant='secondary'
+            variant='main'
             size='xs'
             disabled={busy}
             onClick={() => {
@@ -1718,7 +2055,7 @@ export function DetailsStep({
               answer();
             }}
           >
-            {shown}
+            {cutLabel(shown)}
           </Button>
           <Button
             variant='secondary'
@@ -1726,7 +2063,7 @@ export function DetailsStep({
             disabled={busy}
             onClick={() => answer(override(seed, { piecesPerGarment: alt }))}
           >
-            {alt}
+            {cutLabel(alt)}
           </Button>
           {other ? (
             <NumberField
@@ -1756,7 +2093,7 @@ export function DetailsStep({
                 startFold(seed);
               }}
             >
-              {q.foldAlt ? 'on fold (likely)' : 'on fold'}
+              {q.foldAlt ? 'Cut on fold (likely)' : 'Cut on fold'}
             </Button>
           )}
         </span>
@@ -1771,9 +2108,10 @@ export function DetailsStep({
           <Button
             {...ask('details-confirm')}
             {...hint('keep the name, or rename it')}
+            {...READING}
             // the name as shown: the one-click fix
             data-ask-fix=''
-            variant='secondary'
+            variant='main'
             size='xs'
             disabled={busy}
             onClick={() => {
@@ -1781,7 +2119,7 @@ export function DetailsStep({
               answer();
             }}
           >
-            keep it
+            Keep {pieceWord(seed)}
           </Button>
           {other ? (
             <>
@@ -1810,22 +2148,85 @@ export function DetailsStep({
     } else if (p.kind === 'grade' && p.grade) {
       const g = p.grade;
       const refusal = gradeRefusal(sem, g);
+      const earlier = earlierAnswer(inputs.gradeAnswers, g.key);
       why = 'the export goes on as drawn either way; the answer is written to the passport';
       answers = (
         <span className='flex flex-col items-stretch gap-1.5'>
-          <GradeSizes ask={g} spec={gradeSpecOf(g)} />
-          {gradeAnswerChoices(g).map((c) => (
+          <span>
+            {g.kind === 'notch-lone'
+              ? `Read from the print in size ${g.size} only.`
+              : `Size ${selectedSize} · ${marks.length} ${gradeWord(g, marks.length)}`}
+          </span>
+          {g.kind === 'counts' && (
+            <>
+              {!!marks.length && (
+                <span className='flex items-center justify-between bg-pageBg px-2 py-1'>
+                  {gradeWord(g, 1)} {selectedIndex + 1} of {marks.length}
+                  <span>
+                    {[-1, 1].map((delta) => (
+                      <Button
+                        key={delta}
+                        variant='secondary'
+                        size='xs'
+                        disabled={marks.length < 2}
+                        aria-label={delta < 0 ? 'Previous place' : 'Next place'}
+                        onClick={() =>
+                          changeView(
+                            selectedSize!,
+                            (selectedIndex + delta + marks.length) % marks.length,
+                            !!zoom,
+                          )
+                        }
+                      >
+                        {delta < 0 ? '‹' : '›'}
+                      </Button>
+                    ))}
+                  </span>
+                </span>
+              )}
+              <details key={g.key}>
+                <summary>Compare {gradeRows.length} sizes</summary>
+                <div className='flex flex-wrap gap-1 py-1'>
+                  {gradeRows.map((r) => (
+                    <Chip
+                      key={r.size}
+                      selected={r.size === selectedSize}
+                      pressed={r.size === selectedSize}
+                      onClick={() => changeView(r.size, 0, false)}
+                    >
+                      {r.size} · {r.at.length}
+                    </Chip>
+                  ))}
+                </div>
+              </details>
+            </>
+          )}
+          {earlierFirst(gradeAnswerChoices(g), earlier ?? asPrinted(g.kind)).map((c) => (
             <span key={c.label} className='flex flex-col items-stretch gap-0.5'>
               <Button
-                variant='secondary'
+                {...(c.answer === asPrinted(g.kind) ? READING : {})}
+                variant={c.answer === asPrinted(g.kind) ? 'main' : 'secondary'}
                 size='xs'
                 disabled={busy}
                 title={c.title}
                 data-testid={`grade-answer-${c.answer}`}
                 onClick={() => answerGrade(g, c.answer)}
               >
-                {c.label}
+                {c.answer === 'intended'
+                  ? 'Keep as printed'
+                  : c.answer === 'only' && g.kind === 'notch-lone'
+                    ? `Keep only in size ${g.size}`
+                    : c.answer === 'all'
+                      ? 'Use in every size'
+                      : g.kind === 'counts'
+                        ? `Remove differing ${gradeWord(g)}`
+                        : 'Use in no size'}
               </Button>
+              {earlier === c.answer && (
+                <Text size='micro' variant='label' component='p' data-testid='grade-earlier'>
+                  you answered: {c.label}
+                </Text>
+              )}
               {/* a refused all / none: why, quietly, under the answer that was refused */}
               {refusal && inputs.gradeAnswers?.[g.key] === c.answer && (
                 <Text size='micro' variant='label' component='p' data-testid='grade-refused'>
@@ -1836,28 +2237,72 @@ export function DetailsStep({
           ))}
         </span>
       );
+    } else if (p.kind === 'marks' && seed != null && specsOf(seed)[0]) {
+      const spec = specsOf(seed)[0];
+      const fam = families.find((f) => f.seed === seed);
+      const mode = marksModes.of(seed);
+      const ignored = new Set(ignoredChains(inputs.edits));
+      const inBoxIds =
+        mode.mode === 'box' && mode.box ? chainsInBox(spec, fam, lines, ignored, mode.box) : [];
+      why = 'inner lines go to the file as marking (layer 8); what is boxed leaves the piece';
+      answers = (
+        <MarksAnswers
+          mode={mode}
+          inBox={marksOfChains(spec, inBoxIds)}
+          busy={busy}
+          onMode={(m) => marksModes.set(seed, m)}
+          onRemove={() => {
+            if (!inBoxIds.length) return;
+            marksModes.set(seed, null);
+            marksModes.setFocus(null);
+            // one move: ⌘Z gives the lines back
+            const previous = inputs.overrides[seed]?.removedMarkChains ?? [];
+            void override(seed, { removedMarkChains: [...new Set([...previous, ...inBoxIds])] });
+          }}
+          onBack={() => {
+            marksModes.set(seed, null);
+            marksModes.setFocus(null);
+          }}
+        />
+      );
     } else {
-      why = 'open all pieces below: the field it names is marked';
+      why = 'Open Pieces below to edit the marked field.';
     }
-    // owner 16.10: one plain question and its answers, beside the preview — no callout box, no
-    // bold, one font size; why it is asked is the hover. The piece is the canvas on the left
     return (
-      <div className='mt-2 flex min-w-0 flex-col gap-2'>
-        <Text size='micro' component='p' title={why ?? undefined}>
-          {p.label}
-          {p.kind === 'outline' && (
-            <Text size='micro' variant='label' component='span'>
-              {' '}
-              for all pieces
-            </Text>
+      <div className='flex min-w-0 flex-col gap-2'>
+        <strong
+          className={
+            (p.kind === 'blocked' && p.reason && PIECES_REASONS.has(p.reason)) || p.kind === 'gate'
+              ? 'text-error'
+              : ''
+          }
+        >
+          {p.kind === 'cutlist'
+            ? 'Which pieces are cut on fold?'
+            : p.kind === 'outline'
+              ? 'Is the seam allowance included?'
+              : rowPhrase(p)}
+        </strong>
+        {why && (p.kind === 'gate' || p.kind === 'cutlist' || p.kind === 'group') && <p>{why}</p>}
+        {p.kind === 'group' &&
+          (p.group === 'code' || p.group === 'grain') &&
+          p.seeds &&
+          !reviewOpen && (
+            <div className='max-h-48 overflow-auto'>
+              {p.seeds.map((sd) => (
+                <label
+                  key={sd}
+                  htmlFor={`details-group-${sd}`}
+                  {...linkPiece(sd)}
+                  className='flex items-center gap-2 py-1 data-[highlighted]:text-warning'
+                >
+                  {groupCheckbox(sd)}
+                  <MarkBox n={mark(sd)} />
+                  {pieceWord(sd)}
+                </label>
+              ))}
+            </div>
           )}
-        </Text>
-        {/* where the answer is not on the card itself, the why says where it is */}
-        {why && (p.kind === 'gate' || p.kind === 'cutlist') && (
-          <Text size='micro' variant='label' component='p'>
-            {why}
-          </Text>
-        )}
         {answers}
       </div>
     );
@@ -1868,238 +2313,166 @@ export function DetailsStep({
     const d = rowData(seed);
     return (
       <CodeCell
+        key={seed}
         value={d.code}
         hand={d.pair}
         blocks={d.specs.map((x) => x.identity).join(' + ')}
         sizeTokens={api.sizeTokens}
         aiName={d.aiName}
+        explicitSave
         onCommit={(v) => setName(seed, splitCode(v))}
       />
     );
   };
 
-  /** The pieces table: the rows that ask (with their state), or the ready ones (no state). */
-  const pieceTable = (list: typeof rows, withState: boolean) => (
-    <DataTable className='mt-2'>
-      <thead>
-        <tr>
-          <th>#</th>
-          <th data-align='left'>code</th>
-          <th data-align='left'>name</th>
-          <th title='pieces per garment'>qty</th>
-          <th data-align='left'>pair</th>
-          <th data-align='left'>fold</th>
-          <th data-align='left'>grain</th>
-          {withState && (
-            <th data-align='left' className={cn(STICKY_END, 'bg-bgColor')}>
-              state
-            </th>
-          )}
-        </tr>
-      </thead>
-      <tbody>
-        {list.map((f) => {
-          const seed = f.seed;
-          const { specs, n, pair, unfolded, grainOrigin, code, aiName } = rowData(seed);
-          const b = blockedOf(seed);
-          const proposal = proposalOf(seed);
-          const on = sel === seed;
-          return (
-            <tr
-              key={seed}
-              onClick={() => setSel(seed)}
-              className={cn('cursor-pointer', on && 'bg-pageBg')}
-            >
-              <td>
-                <MarkBox n={mark(seed)} />
-              </td>
-              <td data-align='left'>
-                <CodeCell
-                  value={code}
-                  hand={pair}
-                  blocks={[
-                    specs.map((s) => s.identity).join(' + '),
-                    `name from ${nameFromWord(n, inputs.confirmedNames.includes(seed))}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                  sizeTokens={api.sizeTokens}
-                  aiName={aiName}
-                  onCommit={(v) => setName(seed, splitCode(v))}
-                />
-              </td>
-              <td data-align='left'>
-                <Input
-                  key={n?.displayName ?? ''}
-                  defaultValue={n?.displayName ?? ''}
-                  aria-label={`name of piece ${mark(seed)}`}
-                  className='h-[22px] w-28'
-                  onBlur={(e: React.FocusEvent<HTMLInputElement>) => {
-                    const v = e.currentTarget.value.trim();
-                    if (v !== (n?.displayName ?? '')) setName(seed, { displayName: v });
-                  }}
-                />
-              </td>
-              <td>
-                {!specs.length ? (
-                  <EmptyCell />
-                ) : (
-                  // A pair counts PER HAND (PieceSpec): 2 = two _L and two _R per garment.
-                  // D3: a count no sheet text gives is marked until confirmed or edited.
-                  <span
-                    className='flex items-center gap-1'
-                    title={
-                      qtyOpen(open, seed)?.detail ??
-                      (pair ? 'per hand: one _L and one _R each' : undefined)
-                    }
-                  >
-                    {/* fixed slots: the inputs line up whether or not a row is marked */}
-                    <span className='w-2 text-warning'>{qtyOpen(open, seed) ? '?' : ''}</span>
-                    <NumberField
-                      value={specs[0].piecesPerGarment}
-                      min={1}
-                      aria-label={`pieces per garment${pair ? ' per hand' : ''} of piece ${mark(seed)}`}
-                      className={cn('w-12', qtyOpen(open, seed) && 'border-warning')}
-                      onCommit={(v) =>
-                        v && v !== specs[0].piecesPerGarment
-                          ? override(seed, { piecesPerGarment: Math.round(v) })
-                          : undefined
-                      }
-                    />
-                    <Text size='nano' variant='label' component='span' className='w-7'>
-                      {pair ? '/hand' : ''}
-                    </Text>
-                  </span>
-                )}
-              </td>
-              <td data-align='left'>
-                <NativeSelect
-                  value={pair ?? ''}
-                  onChange={(v) => override(seed, { pairHand: v ? (v as 'L' | 'R') : null })}
-                  aria-label={`pair of piece ${mark(seed)}`}
-                  className='w-24'
-                  title='a pair is written as two blocks, _L and _R; say which hand is drawn'
-                  options={[
-                    { value: '', label: 'single' },
-                    { value: 'L', label: 'L+R · L' },
-                    { value: 'R', label: 'L+R · R' },
-                  ]}
-                />
-              </td>
-              <td data-align='left'>
-                {foldAskOf(seed) ? (
-                  <Button
-                    {...ask('details-fold')}
-                    variant='secondary'
-                    size='xs'
-                    className='whitespace-nowrap border-error text-error'
-                    title={foldAskOf(seed)!.why}
-                    onClick={(e: React.MouseEvent) => {
-                      e.stopPropagation();
-                      startFold(seed);
-                    }}
-                  >
-                    ! fold?
-                  </Button>
-                ) : (
-                  <label className='flex items-center gap-1.5' onClick={(e) => e.stopPropagation()}>
-                    <CheckboxCommon
-                      name={`fold-${seed}`}
-                      checked={unfolded}
-                      // ticked: semantics asks which edge (E1a); unticked: "not a fold"
-                      onChange={(v) => (v ? override(seed, { unfoldedFold: true }) : notFold(seed))}
-                    />
-                    <Text size='micro' variant='label' component='span'>
-                      unfold
-                    </Text>
-                  </label>
-                )}
-              </td>
-              <td data-align='left'>
-                {grainOrigin ? (
-                  <Text size='micro' variant='label' component='span'>
-                    {grainOrigin}
-                  </Text>
-                ) : proposal ? (
-                  <Pill
-                    tone='attention'
-                    title={`proposed · ${proposal.why} — review above, or draw your own`}
-                  >
-                    proposed
-                  </Pill>
-                ) : (
-                  <Button
-                    {...ask('details-grain')}
-                    variant='secondary'
-                    size='xs'
-                    className='whitespace-nowrap border-error text-error'
-                    onClick={(e: React.MouseEvent) => {
-                      e.stopPropagation();
-                      startGrain(seed);
-                    }}
-                  >
-                    ! draw
-                  </Button>
-                )}
-              </td>
-              {/* pinned to the right edge: the answer the footer asks for is always on screen,
-                  even when the table scrolls sideways (1024 px) */}
-              {withState && (
-                <td data-align='left' className={cn(STICKY_END, on ? 'bg-pageBg' : 'bg-bgColor')}>
-                  {b ? (
-                    <BlockedState
-                      reason={b.reason}
-                      proposed={!!proposal}
-                      onReview={() => setReviewing(true)}
-                      detail={b.detail}
-                      word={REASON[b.reason] ?? b.reason}
-                      onGrain={() => startGrain(seed)}
-                      onFold={() => startFold(seed)}
-                      onShow={() => showActions(seed)}
-                      onPieces={
-                        onFixInPieces && PIECES_REASONS.has(b.reason)
-                          ? () => fixInPieces(seed)
-                          : undefined
-                      }
-                      onSizes={
-                        b.reason === 'size-unmapped' || b.reason === 'size-count'
-                          ? () => void api.dispatch({ type: 'back', to: 'sizes' })
-                          : undefined
-                      }
-                    />
-                  ) : rowOpen(open, seed) ? (
-                    <RowQuestions
-                      api={api}
-                      seed={seed}
-                      // E4: "cut on fold" from the count question → the fold question of this
-                      // row: semantics asks for the edge, the drawing opens to pick it
-                      onFold={() => {
-                        override(seed, { unfoldedFold: true });
-                        startFold(seed);
-                      }}
-                    />
-                  ) : foldAskOf(seed) ? (
-                    <Text size='micro' component='span' className='text-error'>
-                      ! fold?
-                    </Text>
-                  ) : (
-                    <Text size='micro' component='span' className='text-error'>
-                      ! code
-                    </Text>
-                  )}
-                </td>
-              )}
-            </tr>
-          );
-        })}
-      </tbody>
-    </DataTable>
+  // Details B (2): the list of pieces — a row per piece with what was read, the questions in it
+  const answeredSeeds = new Set(
+    closed.flatMap((k) => {
+      const p = seen.get(k);
+      return p ? p.seeds ?? (p.seed != null ? [p.seed] : []) : [];
+    }),
   );
+  const lastClosed = closed.includes(lastInteraction.key)
+    ? seen.get(lastInteraction.key)
+    : undefined;
+  // in its row a question is one phrase — what is wrong and what to do; the row names the piece
+  const rowPhrase = (p: Problem): string => {
+    if (p.reason === 'fold-unresolved') return 'Check the fold edge';
+    if (p.grade)
+      return p.grade.kind === 'notch-lone'
+        ? 'Which sizes need this notch?'
+        : `Keep the ${gradeWord(p.grade)} as printed?`;
+    if (p.seed != null && (p.kind === 'code' || (p.kind === 'blocked' && p.reason === 'grammar')))
+      return `${codeWhy(rowData(p.seed)) ?? 'the code does not fit the rule'} — type a new code`;
+    if (p.kind === 'blocked' && p.reason === 'duplicate-identity')
+      return 'This code is already in use. Choose a unique code.';
+    const w = p.seed != null ? `${pieceWord(p.seed)}: ` : '';
+    return w && p.label.startsWith(w) ? p.label.slice(w.length) : p.label;
+  };
+  const listAsks = problems.map((p) => ({
+    ...p,
+    label: p.kind === 'group' ? p.label : rowPhrase(p),
+    // a group answers many pieces at once: it is asked in the «All pieces» row
+    seed: p.kind === 'group' ? null : p.seed,
+  }));
+  const list = listRows(
+    rows.map((f) => ({
+      seed: f.seed,
+      title: pieceWord(f.seed),
+      read: readLine(specsOf(f.seed)[0], !!rowData(f.seed).grainOrigin),
+      marks: marksLine(markCount(specsOf(f.seed)[0])),
+    })),
+    listAsks,
+    programRead.reads,
+    answeredSeeds,
+  );
+  const pieceList = (
+    <DetailsList
+      rows={list.rows}
+      fileReads={programRead.reads.filter((r) => r.seed == null)}
+      busy={!!session.busy}
+      selected={sel}
+      onSelect={(seed) => {
+        setDrawing(false);
+        setGrainA(null);
+        setPickingFold(false);
+        setSel(seed);
+        const question = problems.find((p) => p.seed === seed);
+        if (question) {
+          setSection(null);
+          setPick({ key: question.key });
+        }
+      }}
+      onMarks={(seed) => {
+        setSection(null);
+        marksModes.set(seed, { mode: 'box', box: null });
+        marksModes.setFocus(seed);
+        setPick({ key: `marks:${seed}` });
+        setSel(seed);
+      }}
+      onChange={(r) => {
+        setSection(null);
+        setDrawing(false);
+        setGrainA(null);
+        setPickingFold(false);
+        if (r.seed != null) setSel(r.seed);
+        if (r.kind === 'grade') setPick({ key: r.key });
+        else {
+          setPick(r.seed == null ? { key: 'outline' } : { seed: r.seed });
+          void programRead.change(r);
+        }
+      }}
+    />
+  );
+  keys.current = {
+    enter: () => {
+      if (!active || session.busy || drawing) return false;
+      const el = readingControl(cardRef.current);
+      if (!el) return false;
+      el.click();
+      return true;
+    },
+    undo: () => {
+      if (drawing) {
+        setGrainA(null);
+        return true;
+      }
+      if (!api.canUndo || session.busy) return false;
+      programRead.again();
+      void api.undo();
+      return true;
+    },
+  };
+  const savedGrade = sem.gradeAsks?.find(
+    (g) => g.answer && lastInteraction.key === `grade:${g.key}`,
+  );
+  const queue = problems.filter((p) => p.kind !== 'marks' && p.kind !== 'grade');
+  const scope = (p: Problem) =>
+    p.seeds
+      ? plural(p.seeds.length, 'piece')
+      : p.seed == null
+        ? 'All pieces'
+        : pieceWord(p.seed, p.grade?.identity);
+  const returnToPieces = () => {
+    setPick(null);
+    setSection('pieces');
+  };
+  // no piece selected: every piece flat, side by side, in one size (owner 16 Dec, CLO3D view)
+  const flatPieces: FlatPiece[] = rows.map((f) => ({
+    key: String(f.seed),
+    label: pieceWord(f.seed),
+    number: mark(f.seed),
+    onFold: !!rowData(f.seed).unfolded,
+    sizes: f.candidates.map((c) => tokenOfRank(c.rank)),
+    shape: (t) => {
+      const c = f.candidates.find((x) => tokenOfRank(x.rank) === t);
+      if (!c) return null;
+      const marks = flatMarks(f.seed, c, sem);
+      const own = inputs.operatorGrain[f.seed];
+      return {
+        outer: c.outer.length >= 3 ? c.outer : null,
+        lines: c.printedFragments,
+        // the grainline the operator drew wins, as on the piece's own view (only a and b are drawn)
+        marks: own
+          ? { ...marks, grain: { ...marks.grain, a: own.a, b: own.b } as GrainFeature }
+          : marks,
+      };
+    },
+  }));
+  const openPiece = (seed: SeedId) => {
+    setDrawing(false);
+    setPickingFold(false);
+    setGrainA(null);
+    setHighlight(null);
+    setFlatSize(flatToken);
+    setSel(seed);
+  };
 
   return (
-    // the step's own go (GRADE P1 above) for every quiz under it, the outline pictures included
+    // Autopilot may advance after an answer. Manual review continues from the wizard footer.
     <AnsweredAndGoContext.Provider value={go}>
       <SplitStage
+        stackOnNarrow
         canvas={
           reviewing && proposals.length && reviewBox ? (
             <Panel
@@ -2114,7 +2487,7 @@ export function DetailsStep({
                     back
                   </Chip>
                   <Chip {...ask('details-grain-accept')} onClick={() => answer(acceptProposals())}>
-                    accept these {proposals.length}
+                    Accept {plural(reviewed.length, 'grainline')}
                   </Chip>
                 </span>
               }
@@ -2137,7 +2510,7 @@ export function DetailsStep({
                           />
                         );
                       })}
-                      {proposals.map((g) => {
+                      {reviewed.map((g) => {
                         const family = families.find((f) => f.seed === g.seed);
                         const outline = family?.candidates[family.candidates.length - 1]?.outer;
                         if (!outline?.length) return null;
@@ -2181,33 +2554,98 @@ export function DetailsStep({
                       `fabrics proposed: ${nameOf(sel)?.suggestion?.fabrics.length ?? '—'}`,
                     ].join(' · ')}
                   >
-                    piece {mark(sel)} · {nameOf(sel)?.displayName || <EmptyCell />}
+                    {mark(sel)} · {pieceWord(sel, reviewSpec?.identity)} · size{' '}
+                    {selectedSize ?? tokenOfRank(selCand?.rank ?? selRank)}
                   </span>
                 ) : (
-                  'piece'
+                  'all pieces'
                 )
               }
               aside={
-                // a piece without a grainline draws it from the one button under the drawing
-                sel != null &&
-                blockedOf(sel)?.reason !== 'no-grain' && (
-                  <Chip
-                    quiet
-                    selected={drawing}
-                    pressed={drawing}
-                    onClick={() => {
-                      setGrainA(null);
-                      setPickingFold(false);
-                      setDrawing((d) => !d);
-                    }}
-                  >
-                    {drawing ? 'drawing grainline…' : 'draw grainline'}
-                  </Chip>
-                )
+                <>
+                  {
+                    // a piece without a grainline draws it from the one button under the drawing
+                    sel != null && !grade && !readback && blockedOf(sel)?.reason !== 'no-grain' && (
+                      <Chip
+                        quiet
+                        selected={drawing}
+                        pressed={drawing}
+                        onClick={() => {
+                          setGrainA(null);
+                          setPickingFold(false);
+                          setDrawing((d) => !d);
+                        }}
+                      >
+                        {drawing ? 'drawing grainline…' : 'draw grainline'}
+                      </Chip>
+                    )
+                  }
+                  {sel != null && !drawing && !pickingFold && !grade && !readback && (
+                    <Button
+                      variant='underline'
+                      size='xs'
+                      data-testid='flat-board-back'
+                      onClick={() => {
+                        setHighlight(null);
+                        setSel(null);
+                      }}
+                    >
+                      all pieces
+                    </Button>
+                  )}
+                </>
               }
               bodyClassName='p-0 flex flex-col'
             >
-              {sel == null || !selOuter ? (
+              {(grade || readback) && !drawing && !pickingFold ? (
+                reviewSize ? (
+                  <>
+                    {grade?.kind === 'counts' && (
+                      <div className='flex flex-wrap gap-1 px-2'>
+                        {gradeRows.map((r) => (
+                          <Chip
+                            quiet
+                            key={r.size}
+                            selected={r.size === selectedSize}
+                            pressed={r.size === selectedSize}
+                            onClick={() => changeView(r.size, 0, false)}
+                          >
+                            {r.size}
+                          </Chip>
+                        ))}
+                      </div>
+                    )}
+                    <GradeSheet
+                      size={reviewSize}
+                      marks={readback ? reviewSize.notches.map((n) => n.seg[0]) : marks}
+                      selected={readback ? undefined : selectedIndex}
+                      zoom={!!zoom}
+                    />
+                    {grade && marks.length > 0 && (
+                      <Button
+                        variant='underline'
+                        onClick={() => changeView(selectedSize!, selectedIndex, !zoom)}
+                      >
+                        {zoom ? 'Whole piece' : `Zoom to ${gradeWord(grade, 1)}`}
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <p>Outline unavailable for size {selectedSize}.</p>
+                )
+              ) : sel == null ? (
+                <div className='flex min-h-0 flex-1 flex-col p-2'>
+                  <FlatBoard
+                    pieces={flatPieces}
+                    highlight={highlight}
+                    onHighlight={setHighlight}
+                    sizes={flatTokens}
+                    size={flatToken ?? ''}
+                    onSize={setFlatSize}
+                    onPick={(key) => openPiece(Number(key) as SeedId)}
+                  />
+                </div>
+              ) : !selOuter ? (
                 <Text size='micro' variant='label' component='p' className='p-2'>
                   select a row
                 </Text>
@@ -2227,24 +2665,37 @@ export function DetailsStep({
                         }
                       : {})}
                   >
-                    {/* owner 16.10: a drawing answer says what to click ON the canvas, big */}
-                    {(drawing || (pickingFold && selPick)) && (
+                    {drawing && (
                       <div
                         data-testid='details-canvas-banner'
                         className='pointer-events-none absolute inset-x-0 top-0 z-10 bg-warning/90 px-3 py-2 text-center text-[18px] leading-tight text-white'
                       >
-                        {drawing
-                          ? grainA
-                            ? 'now click the other end'
-                            : 'click one end of the grain'
-                          : 'click the fold edge'}
+                        {grainA ? 'now click the other end' : 'click one end of the grain'}
+                      </div>
+                    )}
+                    {selAsk && !drawing && !pickingFold && (
+                      <div className='pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap justify-center gap-3 bg-bgColor/90 p-2 text-micro'>
+                        {selAsk.suggested != null && selAsk.suggested >= 0 && (
+                          <span className='text-warning'>Solid · suggested fold</span>
+                        )}
+                        <span className='text-error'>Dashed · other possible folds</span>
                       </div>
                     )}
                     <SheetViewport
                       key='preview'
                       bbox={session.sheet.sheet.bbox}
-                      focus={selCand?.bbox ?? null}
-                      tool={drawing || pickingFold ? 'point' : 'pan'}
+                      focus={
+                        (marksBoxing && selMarks?.mode === 'box' && !selMarks.whole
+                          ? marksFrame(specsOf(sel)[0])
+                          : null) ??
+                        selCand?.bbox ??
+                        null
+                      }
+                      tool={drawing || pickingFold ? 'point' : marksBoxing ? 'box' : 'pan'}
+                      onBox={(b) => {
+                        if (marksBoxing && sel != null)
+                          marksModes.set(sel, { ...selMarks, mode: 'box', box: b });
+                      }}
                       onPoint={(pt) => {
                         if (pickingFold && selPick) {
                           const e = edgeAt(selPick, pt);
@@ -2270,17 +2721,6 @@ export function DetailsStep({
                     >
                       {({ unit }) => (
                         <>
-                          {families
-                            .filter((f) => f.seed !== sel)
-                            .map((f) => (
-                              <polygon
-                                key={f.seed}
-                                points={ptsAttr(f.candidates[selRank]?.outer ?? [])}
-                                fill='none'
-                                stroke='#dddddd'
-                                strokeWidth={unit}
-                              />
-                            ))}
                           <polygon
                             points={ptsAttr(selOuter)}
                             fill='#f2f2f2'
@@ -2331,6 +2771,24 @@ export function DetailsStep({
                               pointerEvents='none'
                             />
                           )}
+                          {(pickingFold || (selAsk && !drawing)) &&
+                            selPick?.edges.map((e, i) => (
+                              <g
+                                key={i}
+                                pointerEvents='none'
+                                transform={`translate(${(e.a.x + e.b.x) / 2} ${vy((e.a.y + e.b.y) / 2)})`}
+                              >
+                                <circle r={unit * 10} fill={SHEET_INK.blue} />
+                                <text
+                                  textAnchor='middle'
+                                  dy={unit * 4}
+                                  fontSize={unit * 12}
+                                  fill='white'
+                                >
+                                  {i + 1}
+                                </text>
+                              </g>
+                            ))}
                           {selGrain && (
                             <GrainMark
                               a={selGrain.a}
@@ -2348,10 +2806,12 @@ export function DetailsStep({
                               dashed
                             />
                           )}
-                          {active?.kind === 'grade' && active.grade && active.seed === sel && (
-                            <GradeCanvasMarks
-                              ask={active.grade}
-                              spec={gradeSpecOf(active.grade)}
+                          {active?.kind === 'marks' && active.seed === sel && sel != null && (
+                            <MarksCanvas
+                              spec={specsOf(sel)[0]}
+                              fam={selFamily}
+                              lines={lines}
+                              box={marksBox}
                               unit={unit}
                             />
                           )}
@@ -2384,8 +2844,8 @@ export function DetailsStep({
                       <div className='flex items-center gap-2'>
                         <Text size='micro' component='p' className='min-w-0 flex-1 text-warning'>
                           {selAsk
-                            ? '! click the fold edge (solid = suggested)'
-                            : `! click the fold edge on size ${selMiss!.refSize} (solid = your pick, not found in ${selMiss!.size})`}
+                            ? 'Choose a numbered edge'
+                            : `Size ${selMiss!.refSize} · The solid edge failed on size ${selMiss!.size}`}
                         </Text>
                         <Chip quiet onClick={() => setPickingFold(false)}>
                           cancel
@@ -2409,137 +2869,332 @@ export function DetailsStep({
         }
         side={
           <Panel
-            title='details'
+            title={grade || readback || queue.length || api.blocker ? 'Details' : 'Details ✓'}
+            className='details-panel'
+            footer={
+              <PanelSections
+                className='details-sections'
+                open={section}
+                onChange={setSection}
+                items={[
+                  {
+                    key: 'pieces',
+                    label: 'Pieces',
+                    value: rows.length,
+                    disabled: rows.length === 0,
+                  },
+                  {
+                    key: 'allowance',
+                    label: 'Line & allowance',
+                    value: `${fileAllowance.meaning} · ${fileAllowance.allowanceMm} mm`,
+                  },
+                ]}
+              />
+            }
+            bodyClassName='p-0'
             aside={
-              // owner 16.10: nothing beside the open question — the warnings wait until it is answered
-              asking ? null : <HeaderWarnings items={[...sem.warnings, passportWarning(api)]} />
+              <PanelCount
+                data-testid='details-count'
+                notes={<HeaderWarnings items={[...sem.warnings, passportWarning(api)]} />}
+              >
+                {session.busy
+                  ? 'Recalculating…'
+                  : readback
+                    ? 'Export check'
+                    : grade
+                      ? `Reviewing ${gradeWord(grade)}`
+                      : queue.length
+                        ? `${plural(queue.length, 'question')} left`
+                        : 'all answered'}
+              </PanelCount>
             }
           >
-            {checklist}
-            {active && (
-              <div
-                ref={cardRef}
-                data-ask-zone=''
-                data-ask-label={active.label}
-                data-testid='details-question'
-              >
-                {problemCard(active)}
-                <SkipQuiz className='mt-3' />
-              </div>
+            {section && queue.length > 0 && (
+              <Button variant='underline' className='m-3' onClick={() => setSection(null)}>
+                Back to questions
+              </Button>
             )}
-
-            {!asking && (
+            {!section && (
               <>
-                <Fold
-                  label={`all pieces · ${rows.length}`}
-                  // the gate's own words with no row above: its field is in here (aria-invalid)
-                  ask={active?.kind === 'gate' ? 'details-ready' : undefined}
-                  className='mt-3'
-                >
-                  <ConfirmStrip api={api} />
-                  {pieceTable(rows, true)}
-                </Fold>
-                <Fold
-                  label={`line & allowance · ${
-                    MEANING.find((m) => m.value === fileAllowance.meaning)?.label ??
-                    fileAllowance.meaning
-                  } · ${fileAllowance.allowanceMm} mm`}
-                >
-                  {/* the file's answer: set by the question box above while it is open (one place) */}
-                  {!outlineOpen && (
-                    <div className='mb-1 flex flex-wrap items-end gap-2'>
-                      <Field label='drawn outline' className='w-40'>
-                        <NativeSelect
-                          value={fileAllowance.meaning}
-                          title={fileNote}
-                          onChange={(v) =>
-                            rerun({
-                              fileAllowance: {
-                                ...fileAllowance,
-                                meaning: v as LineMeaning,
-                                origin: 'operator',
-                              },
-                            })
-                          }
-                          options={MEANING}
-                        />
-                      </Field>
-                      <Field label='allowance, mm' className='w-40'>
-                        <NumberField
-                          value={fileAllowance.allowanceMm}
-                          min={0}
-                          title={fileNote}
-                          onCommit={(v) =>
-                            rerun({
-                              fileAllowance: {
-                                ...fileAllowance,
-                                allowanceMm: v ?? 0,
-                                origin: 'operator',
-                              },
-                            })
-                          }
-                        />
-                      </Field>
+                {readback && (
+                  <OperatorQuestion className='details-card'>
+                    <p>
+                      {reviewSpec && pieceWord(reviewSpec.seed, reviewSpec.identity)} · size{' '}
+                      {readback.size}
+                    </p>
+                    <strong>Notch counts differ after DXF read-back</strong>
+                    <p>Read from the print · {readback.expected}</p>
+                    <p>Read back from DXF · {readback.actual}</p>
+                    <p>The check reports counts only.</p>
+                    <Button
+                      variant='underline'
+                      onClick={() => {
+                        setReadback(undefined);
+                        returnToPieces();
+                      }}
+                    >
+                      Back to pieces
+                    </Button>
+                  </OperatorQuestion>
+                )}
+                {(active || drawing || pickingFold) && (
+                  <OperatorQuestion
+                    ref={cardRef}
+                    onClickCapture={() => {
+                      if (active) lastInteraction.key = active.key;
+                    }}
+                    onKeyDownCapture={() => {
+                      if (active) lastInteraction.key = active.key;
+                    }}
+                    className='details-card'
+                    data-ask-label={active?.label}
+                    data-testid='details-question'
+                  >
+                    <div className='mb-1.5 text-micro uppercase text-labelColor'>
+                      {(pickingFold || drawing) && sel != null
+                        ? pieceWord(sel)
+                        : active && scope(active)}
+                    </div>
+                    {drawing ? (
+                      <>
+                        <strong>Draw the grainline</strong>
+                        <p>Click the two ends of the grainline on the piece.</p>
+                        {grainA && (
+                          <Button variant='underline' onClick={() => setGrainA(null)}>
+                            Undo point ⌘Z
+                          </Button>
+                        )}
+                      </>
+                    ) : pickingFold && sel != null && selPick ? (
+                      <>
+                        {selOuter && (
+                          <FoldChoices
+                            outer={selOuter}
+                            question={selPick}
+                            onPick={(e) => {
+                              const pending = pickFold(sel, e);
+                              if (activeIsFor(sel, 'fold')) answer(pending);
+                            }}
+                          />
+                        )}
+                        <Button variant='underline' onClick={() => answer(notFold(sel))}>
+                          Keep as drawn (no fold)
+                        </Button>
+                        <Button variant='underline' onClick={() => setPickingFold(false)}>
+                          {active?.kind === 'cutlist'
+                            ? 'Back to the cutting list'
+                            : 'Back to question'}
+                        </Button>
+                      </>
+                    ) : (
+                      active && problemCard(active)
+                    )}
+                    {active?.kind === 'grade' && (
+                      <Button variant='underline' onClick={returnToPieces}>
+                        Back to pieces
+                      </Button>
+                    )}
+                  </OperatorQuestion>
+                )}
+                {!readback &&
+                  !queue.length &&
+                  !api.blocker &&
+                  !active &&
+                  !drawing &&
+                  !pickingFold && (
+                    <div className='details-card py-6 text-center'>
+                      <p className='mb-2 font-bold'>Nothing is left on this step.</p>
+                      <p>{plural(rows.length, 'piece')} read. Continue in the bar below.</p>
                     </div>
                   )}
-                  <DataTable>
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th data-align='left'>code</th>
-                        <th data-align='left'>line</th>
-                        <th>allow., mm</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((f) => {
-                        const d = rowData(f.seed);
-                        return (
-                          <tr key={f.seed}>
-                            <td>
-                              <MarkBox n={mark(f.seed)} />
-                            </td>
-                            <td data-align='left'>{codeOf(f.seed)}</td>
-                            <PieceAllowanceCells
-                              pieceNumber={mark(f.seed)}
-                              allowance={d.allowance}
-                              onChange={(allowance) => void override(f.seed, { allowance })}
-                            />
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </DataTable>
-                </Fold>
-                <DebugFold>
-                  <Text size='micro' variant='label' component='p'>
-                    {sem.pieces.length} blocks · {sem.blocked.length} blocked ·{' '}
-                    {fileAllowance.origin === 'operator'
-                      ? 'outline set by you'
-                      : fileAllowance.evidence.join(' · ') || fileAllowance.origin}
-                  </Text>
-                  {card.existingPieces.length > 0 && (
-                    <Text size='micro' variant='label' component='p'>
-                      card pieces already here: {card.existingPieces.map((p) => p.name).join(', ')}
-                    </Text>
-                  )}
-                  {rows.map((f) => {
-                    const n = rowData(f.seed).n;
-                    return (
-                      <Text key={f.seed} size='micro' variant='label' component='p'>
-                        {mark(f.seed)} · {codeOf(f.seed)} · name from{' '}
-                        {nameFromWord(n, inputs.confirmedNames.includes(f.seed))}
-                        {n?.source === 'ai' ? ` · ${fmtPct(n.confidence, 0)}` : ''}
-                        {specsOf(f.seed).length
-                          ? ` · ${specsOf(f.seed)
-                              .map((s) => s.identity)
-                              .join(', ')}`
-                          : ''}
-                      </Text>
-                    );
-                  })}
-                </DebugFold>
+                {grade &&
+                  openGradeAsks(sem)
+                    .filter((g) => g.seed === grade.seed)
+                    .map((g) => (
+                      <QuestionRow
+                        key={g.key}
+                        className='details-queue-row'
+                        aria-pressed={g.key === grade.key}
+                        status={g.kind === 'counts' ? 'All sizes' : `Size ${g.size}`}
+                        onClick={() => setPick({ key: `grade:${g.key}` })}
+                      >
+                        {g.kind === 'counts' ? `Compare ${gradeWord(g)}` : 'Single notch'}
+                      </QuestionRow>
+                    ))}
+                {savedGrade && (
+                  <AnswerStatus className='details-status'>
+                    Saved · {pieceWord(savedGrade.seed, savedGrade.identity)} ·{' '}
+                    {
+                      gradeAnswerChoices(savedGrade).find((c) => c.answer === savedGrade.answer)
+                        ?.label
+                    }
+                    {api.canUndo && (
+                      <Button
+                        variant='underline'
+                        size='xs'
+                        disabled={!!session.busy}
+                        onClick={() => keys.current.undo()}
+                      >
+                        Undo ⌘Z
+                      </Button>
+                    )}
+                  </AnswerStatus>
+                )}
+                {lastClosed && api.canUndo && (
+                  <AnswerStatus className='details-status'>
+                    Answered · {scope(lastClosed)} ·{' '}
+                    {lastClosed.kind === 'cutlist'
+                      ? 'cutting list'
+                      : lastClosed.kind === 'code'
+                        ? 'code'
+                        : rowPhrase(lastClosed).replace(/\?$/, '')}
+                    <Button
+                      variant='underline'
+                      size='xs'
+                      data-testid='details-undo'
+                      disabled={!!session.busy || drawing}
+                      onClick={() => keys.current.undo()}
+                    >
+                      Undo ⌘Z
+                    </Button>
+                  </AnswerStatus>
+                )}
+                {queue
+                  .filter((q) => q.key !== active?.key)
+                  .map((q) => (
+                    <QuestionRow
+                      status={
+                        q.kind === 'cutlist'
+                          ? 'cut on fold?'
+                          : q.reason === 'duplicate-identity'
+                            ? 'Duplicate code'
+                            : q.kind === 'code' || q.reason === 'grammar'
+                              ? 'code'
+                              : q.kind === 'group'
+                                ? q.label.replace(/^\d+ pieces?:\s*/i, '')
+                                : rowPhrase(q)
+                      }
+                      key={q.key}
+                      aria-current={active?.key === q.key || undefined}
+                      className='details-queue-row'
+                      onClick={() => {
+                        setPick({ key: q.key });
+                        setPickingFold(false);
+                        setDrawing(false);
+                        setGrainA(null);
+                        setSel(pieceOf(q));
+                      }}
+                    >
+                      {scope(q)}
+                    </QuestionRow>
+                  ))}
               </>
+            )}
+            {section === 'pieces' && (
+              <div
+                ref={sectionRef}
+                className='details-fold'
+                data-ask={active?.kind === 'gate' ? 'details-ready' : undefined}
+              >
+                {pieceList}
+              </div>
+            )}
+            {section === 'allowance' && (
+              <div ref={sectionRef} className='details-fold'>
+                {!outlineOpen && (
+                  <div className='mb-1 flex flex-wrap items-end gap-2'>
+                    <Field label='drawn outline' className='w-40'>
+                      <NativeSelect
+                        value={fileAllowance.meaning}
+                        title={fileNote}
+                        onChange={(v) =>
+                          rerun({
+                            fileAllowance: {
+                              ...fileAllowance,
+                              meaning: v as LineMeaning,
+                              origin: 'operator',
+                            },
+                          })
+                        }
+                        options={MEANING}
+                      />
+                    </Field>
+                    <Field label='allowance, mm' className='w-40'>
+                      <NumberField
+                        value={fileAllowance.allowanceMm}
+                        min={0}
+                        title={fileNote}
+                        onCommit={(v) =>
+                          rerun({
+                            fileAllowance: {
+                              ...fileAllowance,
+                              allowanceMm: v ?? 0,
+                              origin: 'operator',
+                            },
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                )}
+                <DataTable>
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th data-align='left'>code</th>
+                      <th data-align='left'>line</th>
+                      <th>allow., mm</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((f) => {
+                      const d = rowData(f.seed);
+                      return (
+                        <tr key={f.seed}>
+                          <td>
+                            <MarkBox n={mark(f.seed)} />
+                          </td>
+                          <td data-align='left'>{codeOf(f.seed)}</td>
+                          <td data-align='left'>
+                            <NativeSelect
+                              value={d.allowance.meaning}
+                              onChange={(v) =>
+                                override(f.seed, {
+                                  allowance: {
+                                    ...d.allowance,
+                                    meaning: v as LineMeaning,
+                                    origin: 'operator',
+                                  },
+                                })
+                              }
+                              aria-label={`line meaning of piece ${mark(f.seed)}`}
+                              className='w-24'
+                              options={MEANING}
+                            />
+                          </td>
+                          <td>
+                            <NumberField
+                              value={d.allowance.allowanceMm}
+                              min={0}
+                              aria-label={`allowance of piece ${mark(f.seed)}`}
+                              className='ml-auto w-16'
+                              onCommit={(v) =>
+                                override(f.seed, {
+                                  allowance: {
+                                    ...d.allowance,
+                                    allowanceMm: v ?? 0,
+                                    origin: 'operator',
+                                  },
+                                })
+                              }
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </DataTable>
+              </div>
             )}
           </Panel>
         }
@@ -2548,103 +3203,6 @@ export function DetailsStep({
   );
 }
 
-/**
- * The state cell of a blocked row: the answer itself where it is one click (draw the grainline,
- * the fold question), the way to the step that answers it otherwise (M5: "sizes do not grow" had
- * no action). The reason stays a word next to it, never colour alone.
- */
-function BlockedState({
-  reason,
-  proposed,
-  onReview,
-  detail,
-  word,
-  onGrain,
-  onFold,
-  onShow,
-  onPieces,
-  onSizes,
-}: {
-  reason: string;
-  /** A1: a grainline is proposed for this piece — the answer is to review it, or draw one. */
-  proposed?: boolean;
-  onReview?: () => void;
-  detail: string;
-  word: string;
-  onGrain: () => void;
-  onFold: () => void;
-  /** Select the row and focus its actions in the side panel. */
-  onShow: () => void;
-  onPieces?: () => void;
-  onSizes?: () => void;
-}) {
-  const stop = (f: () => void) => (e: React.MouseEvent) => {
-    e.stopPropagation();
-    f();
-  };
-  if (reason === 'no-grain' && proposed && onReview)
-    return (
-      <Button
-        {...ask('details-blocked')}
-        variant='secondary'
-        size='xs'
-        className='whitespace-nowrap border-warning text-warning'
-        title={detail}
-        onClick={stop(onReview)}
-      >
-        proposed — accept or draw
-      </Button>
-    );
-  // the row's grain cell carries "! draw" — the state cell does not repeat it
-  if (reason === 'no-grain') return null;
-  if (reason === 'fold-question')
-    return (
-      <Button
-        {...ask('details-blocked')}
-        variant='secondary'
-        size='xs'
-        className='whitespace-nowrap border-error text-error'
-        title={detail}
-        onClick={stop(onFold)}
-      >
-        ! fold?
-      </Button>
-    );
-  if (reason === 'fold-unresolved')
-    return (
-      <Button
-        {...ask('details-blocked')}
-        variant='secondary'
-        size='xs'
-        className='whitespace-nowrap border-error text-error'
-        title={`${detail} — pick the edge again or "not a fold"`}
-        onClick={stop(onShow)}
-      >
-        ! {word}
-      </Button>
-    );
-  const go = onPieces ?? onSizes;
-  return (
-    <span className='flex flex-col items-start gap-1'>
-      <button
-        {...ask('details-blocked')}
-        type='button'
-        className='cursor-pointer'
-        title={`${detail} — what to do: in the panel on the right`}
-        onClick={stop(onShow)}
-      >
-        <Pill tone='warn'>{word}</Pill>
-      </button>
-      {go && (
-        <BackLink className='whitespace-nowrap' title={detail} onClick={stop(go)}>
-          fix in {onPieces ? 'pieces' : 'sizes'}
-        </BackLink>
-      )}
-    </span>
-  );
-}
-
-/** The code input: grammar checked per keystroke, committed on blur/Enter. */
 /** "LIN_FP_1" → code LIN_FP (all code words), mods ['1']. */
 function splitCode(v: string): { code: string; mods: string[] } {
   const t = v.trim().split('_').filter(Boolean).join('_');
@@ -2658,6 +3216,7 @@ function CodeCell({
   blocks,
   sizeTokens,
   aiName,
+  explicitSave = false,
   onCommit,
 }: {
   value: string;
@@ -2666,6 +3225,7 @@ function CodeCell({
   sizeTokens: ReadonlySet<string>;
   /** The model's code, untouched: it must be a dictionary code (D2). A typed code is the operator's. */
   aiName: boolean;
+  explicitSave?: boolean;
   onCommit: (v: string) => void;
 }) {
   const [text, setText] = useState(value);
@@ -2677,22 +3237,34 @@ function CodeCell({
   const why = codeProblem(text, hand, sizeTokenTest(sizeTokens), aiName && text === value);
   const verdict = why ? { ok: false as const, why } : { ok: true as const };
   return (
-    <span className='flex flex-col gap-0.5'>
+    <span className='flex flex-col gap-2'>
       <Input
         value={text}
         aria-invalid={!verdict.ok || undefined}
         aria-label='piece code'
         title={blocks || undefined}
-        className='h-[22px] w-20 uppercase'
+        className={explicitSave ? 'w-full uppercase' : 'h-[22px] w-20 uppercase'}
         onClick={(e: React.MouseEvent) => e.stopPropagation()}
         onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
           setText(e.currentTarget.value.toUpperCase())
         }
-        onBlur={() => text !== value && onCommit(text.trim())}
+        onBlur={() => !explicitSave && text !== value && onCommit(text.trim())}
         onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Enter') {
+            if (explicitSave && verdict.ok && text !== value) onCommit(text.trim());
+            else e.currentTarget.blur();
+          }
         }}
       />
+      {explicitSave && (
+        <Button
+          variant='main'
+          disabled={!verdict.ok || text === value}
+          onClick={() => onCommit(text.trim())}
+        >
+          Save code
+        </Button>
+      )}
       {!verdict.ok && (
         <Text size='nano' component='span' className='text-error'>
           ! {verdict.why}
@@ -2702,21 +3274,6 @@ function CodeCell({
   );
 }
 
-/** Where a row's name came from — provenance, said in the code field's tooltip only. */
-function nameFromWord(n: NameDecision | undefined, confirmed: boolean): string {
-  if (!n) return '—';
-  if (confirmed) return 'you';
-  if (n.source === 'dxf') return 'DXF block';
-  if (n.source === 'text') return 'sheet text';
-  if (n.autoAccepted) return `AI auto · ${fmtPct(n.confidence, 0)}`;
-  return n.source === 'ai' ? `AI · ${fmtPct(n.confidence, 0)}` : n.source;
-}
-
-/**
- * A code the export cannot spell, with the gate's own G11 rule over the identities the writer
- * will actually write (both hands of a declared pair); null = it passes. `known`: the model's
- * code untouched must be a dictionary code (D2) — a typed code is the operator's.
- */
 function codeProblem(
   text: string,
   hand: 'L' | 'R' | null,

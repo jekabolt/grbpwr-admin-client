@@ -13,6 +13,8 @@
 // gate and the manifest see ordinary answers and no check is weakened. One question, one answer:
 // the step is checked again on the new outputs — a fixpoint (no question → the step's next) or a
 // stop.
+import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
+import { uncheckedWaiting } from 'lib/pattern-import/pieces/unchecked';
 import type {
   HoleCell,
   AllowanceDecision,
@@ -533,6 +535,34 @@ function valueOf(a: Assumption, act: AutopilotAction | undefined, snap: Snap): A
     case 'fold-edge': {
       const f = act?.kind === 'semantics' && sd != null ? act.patch.operatorFold?.[sd] : undefined;
       return f ? { seed: sd!, a: pt(f.a), b: pt(f.b), ...(f.half ? { half: true } : {}) } : null;
+    }
+    case 'system-outline':
+    case 'system-stretch': {
+      const edit =
+        act?.kind === 'piece-edits' &&
+        act.edits.findLast(
+          (e) =>
+            (e.kind === 'system-stretch' || e.kind === 'system-outline') &&
+            e.kind === a.kind &&
+            e.seed === sd &&
+            e.key === a.ref,
+        );
+      if (!edit || (edit.kind !== 'system-stretch' && edit.kind !== 'system-outline')) return null;
+      const candidate = snap.session.pieces?.families
+        .find((f) => f.seed === edit.seed)
+        ?.candidates.find((c) => c.rank === edit.rank);
+      const gap =
+        edit.kind === 'system-stretch'
+          ? candidate?.stretchLine?.gaps.find((g) => g.proof?.key === edit.key)
+          : undefined;
+      const refs = gap?.proof?.sources ?? candidate?.systemOutline?.sources;
+      return {
+        seed: edit.seed,
+        rank: edit.rank,
+        key: edit.key,
+        sources: (refs ?? []).map((r) => ({ file: r.file, page: r.page, op: r.op, sub: r.sub })),
+        ...(gap && gap.grade ? { from: pt(gap.from), to: pt(gap.to), basis: gap.grade.from } : {}),
+      };
     }
     case 'outline': {
       const f = act?.kind === 'semantics' ? act.patch.fileAllowance : undefined;
@@ -1384,12 +1414,113 @@ function piecesStep(snap: Snap): AutopilotDecision {
   }
   if (!blocker) return NONE;
   const mapped = exportedRanks(s.sizes?.map);
+  const bridges = fams.flatMap((f) =>
+    f.candidates.flatMap((c) =>
+      (!mapped || mapped.has(c.rank)) &&
+      !c.operatorCorner &&
+      !c.operatorAbsent &&
+      c.outcome !== 'closed'
+        ? (c.stretchLine?.gaps ?? []).flatMap((g) =>
+            g.proof &&
+            !g.closed &&
+            !i.edits.some(
+              (e) =>
+                e.kind === 'system-stretch' &&
+                e.seed === c.seed &&
+                e.rank === c.rank &&
+                e.key === g.proof!.key,
+            )
+              ? [{ seed: c.seed, rank: c.rank, proof: g.proof, mm: g.mm }]
+              : [],
+          )
+        : [],
+    ),
+  );
+  if (bridges.length)
+    return {
+      actions: [
+        {
+          kind: 'piece-edits',
+          edits: [
+            ...i.edits,
+            ...bridges.map((b) => ({
+              kind: 'system-stretch' as const,
+              seed: b.seed,
+              rank: b.rank,
+              key: b.proof.key,
+            })),
+          ],
+        },
+      ],
+      assumptions: bridges.map((b) =>
+        A(
+          'pieces',
+          'system-stretch',
+          labelOf(seeds, b.seed) ?? `Piece ${b.seed}`,
+          'Join the printed ends of this size',
+          'Both neighbouring sizes support this stretch through its own printed marks.',
+          [`${b.mm.toFixed(2)} mm, ${b.proof.sources.length} source PDF paths`],
+          1,
+          true,
+          b.seed,
+          b.proof.key,
+        ),
+      ),
+    };
+  const verified = fams.flatMap((f) =>
+    f.candidates.filter(
+      (c) =>
+        (!mapped || mapped.has(c.rank)) &&
+        waitsForOperator(c, f) &&
+        c.systemOutline &&
+        !i.edits.some(
+          (e) =>
+            e.kind === 'system-outline' &&
+            e.seed === c.seed &&
+            e.rank === c.rank &&
+            e.key === c.systemOutline!.key,
+        ),
+    ),
+  );
+  if (verified.length)
+    return {
+      actions: [
+        {
+          kind: 'piece-edits',
+          edits: [
+            ...i.edits,
+            ...verified.map((c) => ({
+              kind: 'system-outline' as const,
+              seed: c.seed,
+              rank: c.rank,
+              key: c.systemOutline!.key,
+            })),
+          ],
+        },
+      ],
+      assumptions: verified.map((c) =>
+        A(
+          'pieces',
+          'system-outline',
+          labelOf(seeds, c.seed) ?? `Piece ${c.seed}`,
+          'Save displayed size outline',
+          'The numbered PDF strokes form its complete outer route.',
+          [
+            `Size rank ${c.rank}, ${c.systemOutline!.sources.length} PDF paths, maximum deviation ${c.systemOutline!.deviation.toFixed(3)} mm`,
+          ],
+          1,
+          true,
+          c.seed,
+          c.systemOutline!.key,
+        ),
+      ),
+    };
   // PIECES_OPEN_PASS=1: the scouting switch of the step's blocker (use-import-session.ts), node only
   const openPass = typeof process !== 'undefined' && !!process.env?.PIECES_OPEN_PASS;
   const open = openPass
     ? []
     : fams.filter((f) =>
-        f.candidates.some((c) => (!mapped || mapped.has(c.rank)) && c.outcome !== 'closed'),
+        f.candidates.some((c) => (!mapped || mapped.has(c.rank)) && waitsForOperator(c, f)),
       );
   // Codex #3: a region of piece size that does not close (or whose sizes are held back) is never
   // made "not a piece" to silence the question — it is a stop
@@ -1397,7 +1528,7 @@ function piecesStep(snap: Snap): AutopilotDecision {
     const what = open
       .slice(0, 4)
       .map((f) => {
-        const c = f.candidates.find((x) => x.outcome !== 'closed');
+        const c = f.candidates.find((x) => waitsForOperator(x, f));
         return `${labelOf(seeds, f.seed) ?? `seed ${f.seed}`}: ${c?.outcome}${c?.gradeRefusal ? ` (${c.gradeRefusal})` : ''}`;
       })
       .join('; ');
@@ -1406,6 +1537,14 @@ function piecesStep(snap: Snap): AutopilotDecision {
       `${open.length} ${open.length === 1 ? 'region does' : 'regions do'} not close or ${open.length === 1 ? 'has' : 'have'} sizes held back — ${what}`,
     );
   }
+  // owner, 7 Dec 2026: «as drawn — not checked against the print» is the operator's word only; the
+  // autopilot never confirms it — it stops (a pen is the operator's too)
+  const unchecked = openPass ? 0 : uncheckedWaiting(fams, mapped);
+  if (unchecked)
+    return stopAt(
+      'pieces',
+      `${unchecked} ${unchecked === 1 ? 'size is' : 'sizes are'} not checked against the print — the operator shows the line of each size or confirms it as drawn`,
+    );
   // D6: a piece (or a whole tile sheet) drawn twice is kept once only on two evidences (the same
   // outline AND the same label) — one evidence, or a piece split between sheets, is a stop
   const sq = sheetQuestion(s.pieces?.sheets, i.sheetAnswers);
@@ -1438,7 +1577,7 @@ function piecesStep(snap: Snap): AutopilotDecision {
       ],
     };
   }
-  // the offer: piece-sized outlines set aside on a guess — kept aside only on positive evidence
+  // Exclusions are optional. Record the evidence when available and keep the import moving.
   // UXHOOKS: a set the operator reviewed (inputs.asideReviewed, never set here) is answered
   const weak = openAsides(
     weakAsides(s.pieces?.setAside, fams, s.pieces?.seeds),
@@ -1487,12 +1626,6 @@ function piecesStep(snap: Snap): AutopilotDecision {
       };
     return { a, ev: null };
   });
-  const unproven = why.filter((w) => !w.ev);
-  if (unproven.length)
-    return stopAt(
-      'pieces',
-      `${unproven.length} piece-sized ${unproven.length === 1 ? 'outline' : 'outlines'} set aside on a guess (${[...new Set(unproven.map((w) => (w.a.reason === 'size-copy' ? 'not proven a size copy of a seeded piece' : w.a.reason)))].join(', ')}) — is it a piece?`,
-    );
   return {
     actions: [{ kind: 'proceed' }],
     assumptions: why.map((w) => {
@@ -1502,9 +1635,11 @@ function piecesStep(snap: Snap): AutopilotDecision {
         'pieces',
         'set-aside',
         `outline ${a.id} at ${mm(a.at)} (${Math.round(a.areaMm2 / 100)} cm²${a.seed?.text ? ` · «${a.seed.text.text.slice(0, 24)}»` : ''})`,
-        'not a piece',
-        `a piece-sized outline is kept aside only on positive evidence that it is not a piece${kind ? ` (${kind})` : ''}`,
-        [a.reason, ...(Array.isArray(ev) ? ev : [ev!])],
+        ev ? 'not a piece' : 'left excluded',
+        ev
+          ? `evidence for exclusion${kind ? ` (${kind})` : ''}`
+          : 'kept as read; available under Excluded',
+        [a.reason, ...(Array.isArray(ev) ? ev : ev ? [ev] : [])],
         0.5,
         true,
         undefined,

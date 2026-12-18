@@ -39,7 +39,7 @@ import {
   type ChangeEvent,
   type ReactNode,
 } from 'react';
-import { Button, Input, Pill, Select, Text } from 'ui';
+import { Button, Input, Pill, Text } from 'ui';
 
 import { PatternImportDxfPhaseEDraftCadCanvasV1 } from './draft-cad-canvas-v1';
 import {

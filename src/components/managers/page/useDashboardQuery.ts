@@ -26,12 +26,7 @@ export function useDashboardQuery(
       : period;
 
   return useQuery({
-    queryKey: [
-      'dashboard',
-      periodParam,
-      options?.customTo?.toISOString(),
-      options?.compareMode,
-    ],
+    queryKey: ['dashboard', periodParam, options?.customTo?.toISOString(), options?.compareMode],
     queryFn: async (): Promise<GetDashboardResponse> =>
       adminService.GetDashboard({
         period: periodParam,

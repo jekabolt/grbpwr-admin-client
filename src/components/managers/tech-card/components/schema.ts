@@ -63,8 +63,6 @@ import {
   common_TechCardStage,
   common_StyleNumberSource,
   common_TechCardAnnotation,
-  common_TechCardAnnotationColor,
-  common_TechCardAnnotationKind,
   googletype_Decimal,
 } from 'api/proto-http/admin';
 import { ZERO_TIMESTAMP } from 'components/managers/tech-cards/components/utils';

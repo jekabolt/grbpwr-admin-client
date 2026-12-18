@@ -18,7 +18,7 @@ import { useDictionary } from 'lib/providers/dictionary-provider';
 import { FC, useCallback, useEffect, useState } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
-import { Button, Close, Media, Text } from 'ui';
+import { Close, Media, Text } from 'ui';
 import { COLORWAY_STATUS_LABEL } from './productPickerModal';
 import { HeroSchema } from './schema';
 import { SortableEntity } from './sortable-entity';

@@ -39,7 +39,10 @@ export function ABPanel({ campaign }: { campaign?: common_EmailCampaignFull | nu
   })();
 
   return (
-    <Section title='A/B testing' action={<ToggleField name='abConfig.enabled' label='enable A/B test' />}>
+    <Section
+      title='A/B testing'
+      action={<ToggleField name='abConfig.enabled' label='enable A/B test' />}
+    >
       {!enabled ? (
         <Text variant='label' size='small'>
           send one version to everyone. enable to test two variants on a slice of the audience and

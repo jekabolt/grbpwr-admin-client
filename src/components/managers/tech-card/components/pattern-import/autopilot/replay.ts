@@ -1,3 +1,4 @@
+import { readScope } from 'lib/pattern-import/chains/row-scope-record';
 // AP-replay — a re-import of the same source files into the same card reuses the answers the last
 // import ended with (its manifest's `replay` record, replay-record.ts), so an unchanged file asks
 // nothing again.
@@ -1000,7 +1001,16 @@ function sizesStep(c: Ctx): Out | null {
   if (!s.sizes || !s.chains) return null;
   if (outOfScope(c, false)) return null;
   const lc = c.get('legend-confirmed');
-  const lcv = (lc?.value ?? {}) as { rebuilt?: string[]; asked?: string[] };
+  const lcv = (lc?.value ?? {}) as { rebuilt?: string[]; asked?: string[]; manual?: string[] };
+  const confirmations = (added: string[]) => ({
+    legendConfirmed: [...i.legendConfirmed, ...added],
+    manualLegendConfirmed: [
+      ...new Set([
+        ...(i.manualLegendConfirmed ?? i.legendConfirmed),
+        ...added.filter((key) => (lcv.manual ?? lcv.rebuilt ?? []).includes(key)),
+      ]),
+    ],
+  });
   const keys = new Set(classes.map(legendKeyOf));
   // 1 · the legend rows the previous import changed (by the row's signature)
   const le = c.get('legend');
@@ -1011,11 +1021,20 @@ function sizesStep(c: Ctx): Out | null {
       s?: string;
       r: string;
       l: string | null;
+      ranges?: number;
     }[]) ?? []) {
       const row = x.s
         ? classes.find((k) => k.sig === x.s)
         : classes.find((k) => k.id === x.c && !k.sig);
-      if (!row) {
+      const scope = x.ranges ? readScope(c.prior.answers, x.s ?? `#${x.c}`, x.ranges) : undefined;
+      const historic =
+        (x.ranges != null || x.r === 'ignore') && !scope && s.files.every((f) => f.kind === 'pdf');
+      if (historic)
+        c.miss(
+          `legend-ranges|${x.s ?? x.c}`,
+          'This ignore has no complete historical PDF range list; review its lines.',
+        );
+      if (!row && !scope && !historic) {
         c.miss(
           `legend|${x.s ?? x.c}`,
           `a legend row answered last time (${x.r}${x.l ? ` ${x.l}` : ''}) is not read now`,
@@ -1023,7 +1042,8 @@ function sizesStep(c: Ctx): Out | null {
         continue;
       }
       target.push({
-        classId: row.id,
+        classId: row?.id ?? x.c,
+        ...(scope ? { scope } : historic ? { legacyReview: true } : {}),
         role: x.r as ChainRole,
         sizeLabel: x.l,
         ...(x.s ? { sig: x.s } : {}),
@@ -1033,19 +1053,29 @@ function sizesStep(c: Ctx): Out | null {
     const have = new Set(i.legend.map((e) => e.sig ?? `#${e.classId}`));
     const more = target.filter((e) => !have.has(e.sig ?? `#${e.classId}`));
     if (more.length) {
-      const add = (lcv.rebuilt ?? []).filter((k) => keys.has(k) && !i.legendConfirmed.includes(k));
+      const confirmed = more.filter((e) => !e.legacyReview);
+      const review = new Set(
+        more.filter((e) => e.legacyReview).map((e) => e.sig ?? `#${e.classId}`),
+      );
+      const add = (lcv.rebuilt ?? []).filter(
+        (k) => !review.has(k) && keys.has(k) && !i.legendConfirmed.includes(k),
+      );
       return {
-        ...(add.length ? { patch: { legendConfirmed: [...i.legendConfirmed, ...add] } } : {}),
+        ...(add.length ? { patch: confirmations(add) } : {}),
         events: [{ type: 'legend', edits: [...i.legend, ...more] }],
         as: [
-          R(
-            c,
-            le,
-            'legend-outline',
-            `${more.length} legend rows as answered before`,
-            [sameFiles(c), 'the same rows (signature)'],
-            { ref: 'legend' },
-          ),
+          ...(confirmed.length
+            ? [
+                R(
+                  c,
+                  le,
+                  'legend-outline',
+                  `${confirmed.length} legend rows as answered before`,
+                  [sameFiles(c), 'recorded physical ranges or the matching legend row'],
+                  { ref: 'legend' },
+                ),
+              ]
+            : []),
           ...(add.length && lc
             ? [
                 R(c, lc, 'legend-row', `${add.length} rows confirmed as read`, [sameFiles(c)], {
@@ -1061,7 +1091,11 @@ function sizesStep(c: Ctx): Out | null {
   const clash = (k: (typeof classes)[number]) =>
     k.evidence.some((x) => x.kind === 'face-graded' && !!x.sourceOne);
   const pending = classes.filter(
-    (k) => k.confidence < 0.6 && !i.legendConfirmed.includes(legendKeyOf(k)) && !clash(k),
+    (k) =>
+      !i.legend.some((e) => e.legacyReview && (e.sig ? e.sig === k.sig : e.classId === k.id)) &&
+      k.confidence < 0.6 &&
+      !i.legendConfirmed.includes(legendKeyOf(k)) &&
+      !clash(k),
   );
   if (pending.length && lc) {
     const rebuilt = pending
@@ -1069,7 +1103,7 @@ function sizesStep(c: Ctx): Out | null {
       .map(legendKeyOf);
     if (rebuilt.length)
       return {
-        patch: { legendConfirmed: [...i.legendConfirmed, ...rebuilt] },
+        patch: confirmations(rebuilt),
         events: [{ type: 'legend', edits: i.legend }],
         as: [
           R(
@@ -1433,6 +1467,9 @@ function piecesStep(c: Ctx): Out | null {
           case 'not-a-piece':
           case 'reseed':
           case 'wall-override':
+          case 'shared-line':
+          case 'system-stretch':
+          case 'system-outline':
             return { ...e, seed: m.get(e.seed)! } as PieceEdit;
           case 'bridge':
             return { ...e, seed: e.seed != null ? m.get(e.seed)! : null };

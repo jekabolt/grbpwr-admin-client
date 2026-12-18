@@ -502,10 +502,10 @@ export function EmptyGroupingState({
       {projectId > 0 && !roleId && !withoutRole && (
         <Text size='micro' variant='label'>
           a file is not moved into a project the way it is moved into a folder: a link is made
-          between the file and the project, and the role lives on that link. drop or upload
-          anything while this project is chosen and it lands here with no role — a lawful state,
-          the intake pile. <b>the roles belong to this project alone</b>: its own words for its own
-          sub-groups, not a list shared with the library.
+          between the file and the project, and the role lives on that link. drop or upload anything
+          while this project is chosen and it lands here with no role — a lawful state, the intake
+          pile. <b>the roles belong to this project alone</b>: its own words for its own sub-groups,
+          not a list shared with the library.
         </Text>
       )}
       {projectId > 0 && withoutRole && (

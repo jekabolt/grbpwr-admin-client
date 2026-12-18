@@ -13,9 +13,11 @@
 // (`derivedByBlockFor`) and are judged by G15, never measured against (F14b, Codex C1).
 
 import type {
+  Affine,
   ChromeLine,
   ContinuityGeometry,
   IdentityGeometry,
+  CarryEvidence,
   GradeEvidence,
   DerivedEdge,
   EmbedManifestFn,
@@ -53,6 +55,10 @@ import {
   g22,
   g23,
   g24,
+  g25,
+  g27,
+  g28,
+  g29,
   g2From,
   g3g4,
   g5,
@@ -61,7 +67,10 @@ import {
   g8,
   g9,
   sameManifest,
+  writtenCutPrint,
+  writtenPairPrint,
 } from './checks';
+import { applyConfirmations } from './confirm';
 import { g5Shape } from './shape';
 import { withShapeNotes } from '../passport/digest';
 import { countNotesOfBlocks, shapeFixNotes } from '../semantics/shape-check';
@@ -182,9 +191,37 @@ export function squareProbe(): Promise<GateCheck> {
 
 // ── runGate ────────────────────────────────────────────────────────────────────────────────
 
+export function draftReviewChecks(checks: GateCheck[]): GateCheck[] {
+  // G8 names every block of a broken size run. Keep an independent wrong-line
+  // finding on that family blocking even when the wizard can finish a draft.
+  const brokenRuns = new Set(
+    checks.flatMap((c) =>
+      c.id === 'G8-monotone' && !c.ok && c.severity === 'block' ? c.blocks : [],
+    ),
+  );
+  return checks.map((c) => {
+    if (c.ok || c.severity !== 'block') return c;
+    if (c.id === 'G22-identity' && c.blocks.some((b) => brokenRuns.has(b))) return c;
+    const review =
+      [
+        'G3-coverage',
+        'G4-hausdorff',
+        'G4-shared',
+        'G8-monotone',
+        'G21-continuity',
+        'G22-identity',
+        'G28-internals-carried',
+      ].includes(c.id) ||
+      (c.id === 'G5-features' && (!!c.shapeIssues?.length || c.draftNotchPlacementOnly));
+    if (!review) return c;
+    const { toConfirm: _toConfirm, door: _door, ...finding } = c;
+    return { ...finding, severity: 'warn', note: c.note + ' · retained in the automatic draft' };
+  });
+}
+
 export function createRunGate(
   rules: CardBlockRules,
-  opts: { read?: ReadManifestFn } = {},
+  opts: { read?: ReadManifestFn; automaticDraft?: boolean } = {},
 ): RunGateFn {
   const read = opts.read ?? readManifestLocal;
   return async (dxfText: string, expect: GateExpectation): Promise<GateReport> => {
@@ -211,7 +248,7 @@ export function createRunGate(
       ...g3g4(ctx, derived.ok),
       g5(ctx),
       ...g5Shape(ctx),
-      g6(ctx),
+      ...g6(ctx),
       g7(ctx),
       g8(ctx),
       ...g9(ctx),
@@ -227,8 +264,17 @@ export function createRunGate(
       g21(ctx),
       g22(ctx),
       g24(ctx),
+      g25(ctx),
+      g27(ctx),
+      g28(ctx),
+      ...(expect.pieceShortfall ? [g29(expect.pieceShortfall)] : []),
       ...(expect.sheets ? [g23(ctx)] : []),
     ];
+    // STAGE 5: the soft checks the operator confirmed on this very cut pass as warnings
+    const laid = applyConfirmations(checks, ctx.m.confirmations, (b, id) =>
+      id === 'G6-offset' ? writtenPairPrint(ctx, b) : writtenCutPrint(ctx, b),
+    );
+    checks.splice(0, checks.length, ...(opts.automaticDraft ? draftReviewChecks(laid) : laid));
     return {
       passed: passedOf(checks),
       checks,
@@ -263,7 +309,10 @@ export function derivedByBlockFor(
 ): Record<string, DerivedEdge[]> {
   const out: Record<string, DerivedEdge[]> = {};
   for (const b of detail.plan.blocks) {
-    const d = derivedOf(b.derivedFrom ?? b.identity, b.rank);
+    // an unconfirmed stretch is a mark (GRADE_DRAWN), not a geometry claim G15 / G4 audit
+    const d = derivedOf(b.derivedFrom ?? b.identity, b.rank)?.filter(
+      (e) => e.kind !== 'unconfirmed',
+    );
     if (!d?.length) continue;
     const T = detail.transforms[b.name];
     const map = (l: PtMm[]) => l.map((p) => applyAffine(T, p));
@@ -354,6 +403,19 @@ export function onePieceByBlockFor(
   return out;
 }
 
+/** Any per identity × rank evidence of the pieces stage, per written block (a mirror: its source). */
+export function byBlockFor<T>(
+  detail: WriteDetail,
+  of: (sourceIdentity: string, rank: number) => T | undefined,
+): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const b of detail.plan.blocks) {
+    const e = of(b.derivedFrom ?? b.identity, b.rank);
+    if (e) out[b.name] = e;
+  }
+  return out;
+}
+
 /** SILENT (G26 / G8): the pieces stage's grade evidence, per written block. */
 export function gradeByBlockFor(
   detail: WriteDetail,
@@ -375,6 +437,7 @@ export function chromeByBlockFor(
   detail: WriteDetail,
   wallsOf: (sourceIdentity: string, rank: number) => PtMm[][] | undefined,
   chrome: readonly ChromeLine[],
+  sheetToIdentity?: WriteAndGateCtx['sheetToIdentity'],
 ): Record<string, ChromeLine[]> {
   const out: Record<string, ChromeLine[]> = {};
   if (!chrome.length) return out;
@@ -383,8 +446,14 @@ export function chromeByBlockFor(
     const w = wallsOf(b.derivedFrom ?? b.identity, b.rank);
     if (!w?.length) continue;
     const wb = bboxOf(w.flat());
-    const near = chrome.filter((_, i) => {
-      const c = boxes[i];
+    // Semantics can already have made the other hand. Filter in the same frame
+    // as its walls. A mirror created later by the writer is included in T below.
+    const transform = sheetToIdentity?.(b.derivedFrom ?? b.identity, b.rank);
+    const lines = transform
+      ? chrome.map((l) => ({ mark: l.mark, pts: l.pts.map((p) => applyAffine(transform, p)) }))
+      : chrome;
+    const near = lines.filter((line, i) => {
+      const c = transform ? bboxOf(line.pts) : boxes[i];
       return (
         c.minX <= wb.maxX + 5 &&
         c.maxX >= wb.minX - 5 &&
@@ -400,6 +469,7 @@ export function chromeByBlockFor(
 }
 
 export type WriteAndGateCtx = {
+  automaticDraft?: boolean;
   retainedLineSplit?: import('../types').RetainedLineSplit;
   rules: CardBlockRules;
   sizeTokens: ReadonlySet<string>;
@@ -410,6 +480,15 @@ export type WriteAndGateCtx = {
    * see worker/walls-used.ts). Absent = `wallsOf`.
    */
   wallsUsedOf?: (sourceIdentity: string, rank: number) => PtMm[][] | undefined;
+  /**
+   * G4 and G22 kinks only (they explain, never measure): the lines the operator declared shared
+   * by this piece's sizes (`shared-line` edit), same frame as `wallsOf`. Never G3's walls.
+   */
+  sharedWallsOf?: (sourceIdentity: string, rank: number) => PtMm[][] | undefined;
+  /** (iii) G4-shared: this size's own printed ink where a line is declared shared (same frame). */
+  sharedOwnInkOf?: (sourceIdentity: string, rank: number) => PtMm[][] | undefined;
+  /** G4 and G22: the size's own print near its outline (ink layer + the blanks of its dash). */
+  ownPrintOf?: (sourceIdentity: string, rank: number) => PtMm[][] | undefined;
   /**
    * The outline's derived edges (F4b bridges, operator bridges, band cuts), same frame as
    * `wallsOf` — G15 checks them; G3/G4 never use them as walls (F14b, Codex C1).
@@ -422,7 +501,8 @@ export type WriteAndGateCtx = {
   ) => { chord: [PtMm, PtMm]; bump: PtMm[] }[] | undefined;
   /** P1 (G21): the continuity stretches of a size closed through them (same frame). */
   continuityOf?: (sourceIdentity: string, rank: number) => ContinuityGeometry | undefined;
-  /** A8b (G19): the tile chrome of the sheet (same frame as `wallsOf`), masked or offered. */
+  /** G19 maps sheet marks into the same frame as the source walls before layout. */
+  sheetToIdentity?: (identity: string, rank: number) => Affine | undefined;
   chrome?: readonly ChromeLine[];
   /** MOOD Ф0 (G22): the rank's pen lines and the common edges (same frame as `wallsOf`). */
   identityOf?: (sourceIdentity: string, rank: number) => IdentityGeometry | undefined;
@@ -430,6 +510,8 @@ export type WriteAndGateCtx = {
   onePieceOf?: (sourceIdentity: string, rank: number) => string | undefined;
   /** SILENT (G26 / G8): the grade model's verdict and the drawing's own lines per identity × rank. */
   gradeOf?: (sourceIdentity: string, rank: number) => GradeEvidence | undefined;
+  /** G28: the sheet's internal lines inside each size's cut and how many reached it. */
+  carryOf?: (sourceIdentity: string, rank: number) => CarryEvidence | undefined;
   overview?: GateExpectation['overview'];
   /**
    * Fold questions still open in this run (E1a, D3): a piece the sheet says is cut on fold, with no
@@ -441,6 +523,7 @@ export type WriteAndGateCtx = {
   hausdorffP95Mm?: number;
   /** D6 (G23): the garment's tile sheets as the run read them (absent = one sheet). */
   sheets?: GateExpectation['sheets'];
+  pieceShortfall?: GateExpectation['pieceShortfall'];
   embed?: EmbedManifestFn;
   read?: ReadManifestFn;
   now?: () => Date;
@@ -463,12 +546,35 @@ const changesFirst = (ns: { identity: string; note: string }[]) => [
 ];
 
 function embeddable(r: GateReport): GateReport {
-  if (!r.checks.some((c) => c.shapeIssues || c.door)) return r;
+  // the wizard's fields stay out of the file: the manifest reader keeps only its own keys, and the
+  // places are said in the note (G13 compares what it reads back with what it wrote)
+  const working = (c: GateCheck) =>
+    c.draftNotchPlacementOnly ||
+    c.notchReadbacks ||
+    c.shapeIssues ||
+    c.door ||
+    c.places ||
+    c.noPrint ||
+    c.facts ||
+    c.toConfirm ||
+    c.confirmed;
+  if (!r.checks.some(working)) return r;
   return {
     ...r,
     checks: r.checks.map((c) => {
-      if (!c.shapeIssues && !c.door) return c;
-      const { shapeIssues: _i, door: _d, ...plain } = c;
+      if (!working(c)) return c;
+      const {
+        draftNotchPlacementOnly: _draftNotch,
+        notchReadbacks: _rb,
+        shapeIssues: _i,
+        door: _d,
+        places: _p,
+        noPrint: _n,
+        facts: _f,
+        toConfirm: _t,
+        confirmed: _c,
+        ...plain
+      } = c;
       return plain;
     }),
   };
@@ -506,7 +612,9 @@ export async function writeAndGate(
         },
       }
     : detail0;
-  const m0 = detail.manifest;
+  const m0 = ctx.automaticDraft
+    ? { ...detail.manifest, automaticDraft: true as const }
+    : detail.manifest;
   const text0 = embed(detail.bareText, m0);
   const expect: GateExpectation = {
     pieces: detail.plan.specs,
@@ -514,6 +622,13 @@ export async function writeAndGate(
     sizeTokens: ctx.sizeTokens,
     wallsByBlock: ctx.wallsOf ? wallsByBlockFor(detail, ctx.wallsOf) : {},
     coverageWallsByBlock: ctx.wallsUsedOf ? wallsByBlockFor(detail, ctx.wallsUsedOf) : undefined,
+    ...(ctx.sharedWallsOf
+      ? { sharedWallsByBlock: wallsByBlockFor(detail, ctx.sharedWallsOf) }
+      : {}),
+    ...(ctx.sharedOwnInkOf
+      ? { sharedOwnInkByBlock: wallsByBlockFor(detail, ctx.sharedOwnInkOf) }
+      : {}),
+    ...(ctx.ownPrintOf ? { ownPrintByBlock: wallsByBlockFor(detail, ctx.ownPrintOf) } : {}),
     derivedByBlock: ctx.derivedOf ? derivedByBlockFor(detail, ctx.derivedOf) : undefined,
     ...(ctx.notchChordsOf
       ? { notchChordsByBlock: notchChordsByBlockFor(detail, ctx.notchChordsOf) }
@@ -523,17 +638,22 @@ export async function writeAndGate(
       : undefined,
     chromeByBlock:
       ctx.chrome?.length && ctx.wallsOf
-        ? chromeByBlockFor(detail, ctx.wallsOf, ctx.chrome)
+        ? chromeByBlockFor(detail, ctx.wallsOf, ctx.chrome, ctx.sheetToIdentity)
         : undefined,
     identityByBlock: ctx.identityOf ? identityByBlockFor(detail, ctx.identityOf) : undefined,
     onePieceByBlock: ctx.onePieceOf ? onePieceByBlockFor(detail, ctx.onePieceOf) : undefined,
     gradeByBlock: ctx.gradeOf ? gradeByBlockFor(detail, ctx.gradeOf) : undefined,
+    carryByBlock: ctx.carryOf ? byBlockFor(detail, ctx.carryOf) : undefined,
     overview: ctx.overview,
     hausdorffP95Mm: ctx.hausdorffP95Mm ?? PATIMPORT.hausdorffP95VectorMm,
     ...(ctx.openFolds?.length ? { openFolds: ctx.openFolds } : {}),
     ...(ctx.sheets ? { sheets: ctx.sheets } : {}),
+    ...(ctx.pieceShortfall ? { pieceShortfall: ctx.pieceShortfall } : {}),
   };
-  const report = await createRunGate(ctx.rules, { read })(text0, expect);
+  const report = await createRunGate(ctx.rules, { read, automaticDraft: ctx.automaticDraft })(
+    text0,
+    expect,
+  );
   let m1 = { ...m0, gate: embeddable(report) };
   let text1 = embed(detail.bareText, m1);
   // Preflight (M1): the manifest rides in front of `0 / SECTION`; a sniffer with a bounded head

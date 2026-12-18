@@ -85,9 +85,7 @@ export function riskTone(riskLevel: string | undefined): 'elevated' | 'highest' 
 export function hasSettlement(sd: common_OrderStripeDetails | undefined): boolean {
   if (!sd) return false;
   return (
-    num(sd.totalSettledBase) != null ||
-    num(sd.paymentFee) != null ||
-    num(sd.netSettledBase) != null
+    num(sd.totalSettledBase) != null || num(sd.paymentFee) != null || num(sd.netSettledBase) != null
   );
 }
 
@@ -111,7 +109,9 @@ export function RiskBanner({ riskLevel }: { riskLevel: string | undefined }) {
   const tone = riskTone(riskLevel);
   if (!tone) return null;
   const isHighest = tone === 'highest';
-  const tint = isHighest ? 'border-error bg-error/10 text-error' : 'border-warning bg-warning/10 text-warning';
+  const tint = isHighest
+    ? 'border-error bg-error/10 text-error'
+    : 'border-warning bg-warning/10 text-warning';
   return (
     <div className={cn('flex flex-wrap items-center gap-2 border-2 p-3', tint)}>
       <Text variant='uppercase' className='text-textBaseSize font-semibold'>
@@ -187,7 +187,8 @@ export function SettlementBlock({
   const net = formatEur(sd.netSettledBase);
   const settledNum = num(sd.totalSettledBase);
   const feeNum = num(sd.paymentFee);
-  const feePct = settledNum && settledNum > 0 && feeNum != null ? (feeNum / settledNum) * 100 : null;
+  const feePct =
+    settledNum && settledNum > 0 && feeNum != null ? (feeNum / settledNum) * 100 : null;
   const fx = num(sd.stripeExchangeRate);
   const showFx = fx != null && fx !== 1 && !!presentmentCurrency && presentmentCurrency !== 'EUR';
 

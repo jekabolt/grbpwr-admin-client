@@ -1108,7 +1108,7 @@ const editorSetupSummary = () =>
 /** These seam fixtures have no machine parameters before the seam, only the leading machine/operation. */
 const editorSeam = async () => {
   const summary = await editorSetupSummary();
-  if (!summary) return '(сводка setup не найдена)';
+  if (!summary) return '(Setup summary missing)';
   return summary.split(' · ').slice(1).join(' · ');
 };
 
@@ -1466,7 +1466,7 @@ async function mount(ops = STEPS, card) {
   await page.waitForTimeout(500);
 }
 
-/** Имя в видимой строке и полная подпись при наведении принадлежат одному узлу. */
+/** The visible name and full tooltip belong to the same node. */
 const railTitle = async (i) => {
   const name = page.locator(`[data-rail-step="${i}"] > span:last-child > span[title]`);
   if ((await name.count()) !== 1 || !(await name.isVisible())) return '';
@@ -2125,7 +2125,7 @@ ck(
 await openStep(5);
 const clsGoneEditor = await editorSeam();
 ck(
-  clsGoneEditor !== '(сводка setup не найдена)' && !clsGoneEditor.includes('TECH_CARD_'),
+  clsGoneEditor !== '(Setup summary missing)' && !clsGoneEditor.includes('TECH_CARD_'),
   'и редактор его не печатает: у живых поверхностей ОДИН ярлык, значит и одно молчание',
   clsGoneEditor,
 );

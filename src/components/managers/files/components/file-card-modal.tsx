@@ -10,6 +10,7 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { FileTopic } from 'api/proto-http/admin';
 import { publicFilePageUrl } from 'components/file-share-viewer/link';
+import { useDxfThumbBackfill } from '../hooks/useDxfThumbBackfill';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { isPublishableType } from 'components/managers/library/api/library';
 import { useLibraryMutations } from 'components/managers/library/hooks/useLibraryMutations';
@@ -28,7 +29,18 @@ import { MediaViewer, useMediaViewer } from 'components/shared/media-viewer/medi
 import { notePath, SECTION } from 'constants/routes';
 import { useFilesWritable } from 'lib/stores/files-mode';
 import { useSnackBarStore } from 'lib/stores/store';
-import { Button, Chip, ChipRow, Close, ConfirmationModal, GenericPopover, Input, Text } from 'ui';
+import {
+  Button,
+  Chip,
+  ChipRow,
+  Close,
+  ConfirmationModal,
+  CopyIcon,
+  GenericPopover,
+  Input,
+  Text,
+  TrashIcon,
+} from 'ui';
 import { ACCESS_LEVEL_TITLE, accessService, asAccessLevel } from '../api/accessService';
 import {
   isProjectTopic,
@@ -48,13 +60,12 @@ import {
 } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
 import { isMarkdownNote, isReadablePdf } from '../utils/reader-find';
 import { FailureText } from './failure-text';
-import { FileAccessSection } from './file-access-section';
+import { ACCESS_GRID, AccessKey, AccessValue, FileAccessSection } from './file-access-section';
 import { FilePdfPreview } from './file-pdf-preview';
 import { FileReaderModal } from './file-reader';
 import { LibrarySheetViewer } from './library-sheet-viewer';
 import { ProjectArchiveMark } from './topic-chips';
 
-type MenuSection = 'projects' | 'topics' | 'access' | null;
 type ProjectRole = { id: number; name: string; role?: { roleId: number; roleName: string } };
 
 function ProjectRoleRow({
@@ -145,18 +156,20 @@ export function FileCardModal({
   const sheetWritable = useFilesWritable(canWrite(SECTION.files));
   const { copyToMedia } = useLibraryMutations();
   const file = data?.file;
+  useDxfThumbBackfill(
+    useMemo(() => [file], [file]),
+    writable,
+  );
   const navigate = useNavigate();
   const location = useLocation();
   const viewer = useMediaViewer();
 
   const [name, setName] = useState('');
-  const [renaming, setRenaming] = useState(false);
-  const renameSettled = useRef(true);
-  const nameInput = useRef<HTMLInputElement>(null);
+  // Esc in the name row puts the old name back; the blur that follows must not save it.
+  const renameCancelled = useRef(false);
   const [selected, setSelected] = useState<number[]>([]);
   const [topicSearch, setTopicSearch] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [menuSection, setMenuSection] = useState<MenuSection>(null);
   const [accessUrl, setAccessUrl] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [failure, setFailure] = useState<{ e: unknown; fallback: string }>();
@@ -267,9 +280,7 @@ export function FileCardModal({
     setName(file.fileName ?? '');
     setSelected((file.topics ?? []).map((topic) => Number(topic.id)));
     setTopicSearch('');
-    setRenaming(false);
     setMenuOpen(false);
-    setMenuSection(null);
     setAccessUrl(undefined);
     setMadePublic(false);
     // The form resets only when another file opens, not on background revalidation.
@@ -277,23 +288,8 @@ export function FileCardModal({
   }, [file?.id]);
 
   useEffect(() => {
-    if (!renaming) setName(file?.fileName ?? '');
-    // Only a fresh server name refills the header; the draft is never overwritten mid-edit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setName(file?.fileName ?? '');
   }, [file?.fileName]);
-
-  useEffect(() => {
-    if (!renaming) return;
-    const frame = window.requestAnimationFrame(() => {
-      nameInput.current?.focus();
-      nameInput.current?.select();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [renaming]);
-
-  useEffect(() => {
-    if (!menuOpen) setMenuSection(null);
-  }, [menuOpen]);
 
   useEffect(() => {
     return () => {
@@ -364,18 +360,10 @@ export function FileCardModal({
     }
   };
 
-  const startRename = () => {
-    setName(file?.fileName ?? '');
-    renameSettled.current = false;
-    setMenuOpen(false);
-    setRenaming(true);
-  };
-  const finishRename = (save: boolean) => {
-    if (renameSettled.current) return;
-    renameSettled.current = true;
-    setRenaming(false);
+  const saveName = () => {
+    if (renameCancelled.current) return;
     const next = name.trim();
-    if (!save || !next || next === (file?.fileName ?? '')) {
+    if (!next || next === (file?.fileName ?? '')) {
       setName(file?.fileName ?? '');
       return;
     }
@@ -559,165 +547,206 @@ export function FileCardModal({
     </div>
   );
 
+  const chipTouch = `normal-case tracking-normal ${phone ? 'min-h-11' : ''}`;
+  // Typed text → the matching topics not on the file yet, and «+ new» when nothing matches exactly.
+  const topicDoors = normalizedTopicSearch
+    ? shownTopics.filter((topic) => !selected.includes(Number(topic.id))).slice(0, 8)
+    : [];
+  const addTopicFromSearch = () => {
+    const exact = topicDoors.find(
+      (topic) => (topic.name ?? '').trim().toLowerCase() === normalizedTopicSearch,
+    );
+    if (exact) {
+      setTopicSearch('');
+      toggleTopic(Number(exact.id));
+    } else if (canCreateTopic) addSearchedTopic();
+  };
   const topicsEditor = (
-    <div className='flex flex-col gap-2'>
-      <Input
-        name='topicSearch'
-        value={topicSearch}
-        disabled={!writable}
-        placeholder='find or add'
-        aria-label='find or add topic'
-        className={phone ? 'min-h-11' : undefined}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => setTopicSearch(event.target.value)}
-        onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
-          if (event.key !== 'Enter' || !canCreateTopic) return;
-          event.preventDefault();
-          addSearchedTopic();
-        }}
-      />
-      <ChipRow>
-        {shownTopics.map((topic) => {
-          const topicId = Number(topic.id);
-          const selectedTopic = selected.includes(topicId);
-          return (
+    <>
+      {selectedTopics.length > 0 && (
+        <ChipRow>
+          {selectedTopics.map((topic) => (
             <Chip
-              key={topicId}
-              selected={selectedTopic}
-              pressed={selectedTopic}
-              disabled={chipsBusy}
-              className={phone ? 'min-h-11' : undefined}
-              onClick={() => toggleTopic(topicId)}
+              key={Number(topic.id)}
+              className={chipTouch}
+              onRemove={chipsBusy ? undefined : () => toggleTopic(Number(topic.id))}
             >
               {topic.name}
             </Chip>
-          );
-        })}
-        {canCreateTopic && (
-          <Chip
-            dashed
-            disabled={updateFile.isPending}
-            className={phone ? 'min-h-11' : undefined}
-            onClick={addSearchedTopic}
-          >
-            + {topicSearch.trim()}
-          </Chip>
-        )}
-      </ChipRow>
-    </div>
-  );
-
-  const accessActions = (
-    <>
-      {publishable && !published && (
-        <Button
-          size='xs'
-          variant='underline'
-          className={`self-start ${touch}`}
-          disabled={copyToMedia.isPending}
-          onClick={() => void makePublic()}
-        >
-          {copyToMedia.isPending ? 'making public…' : 'make public'}
-        </Button>
+          ))}
+        </ChipRow>
+      )}
+      {writable && (
+        <Input
+          name='topicSearch'
+          value={topicSearch}
+          placeholder='+ topic'
+          aria-label='add topic'
+          className={phone ? 'min-h-11' : undefined}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => setTopicSearch(event.target.value)}
+          onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            addTopicFromSearch();
+          }}
+        />
+      )}
+      {(topicDoors.length > 0 || canCreateTopic) && (
+        <ChipRow>
+          {topicDoors.map((topic) => (
+            <Chip
+              key={Number(topic.id)}
+              dashed
+              disabled={chipsBusy}
+              className={chipTouch}
+              onClick={() => {
+                setTopicSearch('');
+                toggleTopic(Number(topic.id));
+              }}
+            >
+              + {topic.name}
+            </Chip>
+          ))}
+          {canCreateTopic && (
+            <Chip
+              dashed
+              disabled={updateFile.isPending}
+              className={chipTouch}
+              onClick={addSearchedTopic}
+            >
+              + {topicSearch.trim()}
+            </Chip>
+          )}
+        </ChipRow>
+      )}
+      {!writable && !selectedTopics.length && (
+        <Text size='micro' variant='label' component='span'>
+          none
+        </Text>
       )}
     </>
   );
 
   const projectsWord = selectedProjects.map((project) => project.name).join(', ');
   const topicsWord = selectedTopics.map((topic) => topic.name).join(', ');
+  const iconButton = `flex shrink-0 items-center justify-center ${phone ? 'size-11' : 'size-8'}`;
 
-  // One menu line: the word on the left, its current value small on the right.
-  const itemClass = `!flex w-full items-center justify-between gap-3 !px-0 text-left ${
-    phone ? 'min-h-11' : 'min-h-8'
-  }`;
-  const itemValue = (value: string) => (
-    <Text size='micro' variant='label' component='span' className='min-w-0 truncate normal-case'>
-      {value}
-    </Text>
-  );
-  const menuEntry = (section: Exclude<MenuSection, null>, value: string, body: ReactNode) =>
-    writable ? (
-      <div key={section}>
-        <Button
-          size='sm'
-          variant='simpleReverse'
-          aria-expanded={menuSection === section}
-          className={itemClass}
-          onClick={() => setMenuSection((open) => (open === section ? null : section))}
-        >
-          <span>{section}</span>
-          {menuSection !== section && itemValue(value)}
-        </Button>
-        {menuSection === section && <div className='pb-2'>{body}</div>}
-      </div>
-    ) : (
-      <div key={section} className={`${itemClass} uppercase`}>
-        <Text size='micro' tracking='label' component='span'>
-          {section}
-        </Text>
-        {itemValue(value)}
-      </div>
-    );
-  const separator = <div className='my-1 border-t border-hairline' />;
-
+  // The menu is one label table (owner, variant 3 · table of
+  // https://claude.ai/artifact/MVnyyP7mUtLeq5kBRQyw2P): name, topics and access share one label
+  // column; the name is edited in its row, make public and delete close the table.
   const menu = file ? (
     <div className='flex flex-col'>
-      {projectChips.length > 0 && menuEntry('projects', projectsWord || 'none', projectsEditor)}
-      {menuEntry('topics', topicsWord || 'none', topicsEditor)}
-      {menuEntry(
-        'access',
-        accessWord,
-        <div className='flex flex-col gap-2'>
-          {accessActions}
-          <FileAccessSection
-            file={file}
-            writable={writable}
-            phone={phone}
-            onLinkChange={setAccessUrl}
-          />
-        </div>,
+      <div className={ACCESS_GRID}>
+        <AccessKey phone={phone}>name</AccessKey>
+        <AccessValue phone={phone}>
+          {writable ? (
+            <Input
+              name='fileName'
+              value={name}
+              aria-label='file name'
+              className={`${phone ? 'min-h-11' : ''} border-transparent hover:border-borderColor focus:border-borderColor`}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                renameCancelled.current = false;
+                setName(event.target.value);
+              }}
+              onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                } else if (event.key === 'Escape') {
+                  renameCancelled.current = true;
+                  setName(file.fileName ?? '');
+                }
+              }}
+              onBlur={saveName}
+            />
+          ) : (
+            <Text component='span' className='break-all'>
+              {file.fileName}
+            </Text>
+          )}
+        </AccessValue>
+        {projectChips.length > 0 && (
+          <>
+            <AccessKey phone={phone}>projects</AccessKey>
+            <AccessValue phone={phone}>{projectsEditor}</AccessValue>
+          </>
+        )}
+        <AccessKey phone={phone}>topics</AccessKey>
+        <AccessValue phone={phone}>{topicsEditor}</AccessValue>
+        {!writable && (
+          <>
+            <AccessKey phone={phone}>access</AccessKey>
+            <AccessValue phone={phone}>
+              <div className='flex items-center gap-2'>
+                <Text component='span'>{accessWord}</Text>
+                {accessLevel === 'link' && (
+                  <Button
+                    variant='simpleReverse'
+                    type='button'
+                    aria-label='copy link'
+                    title='copy link'
+                    onClick={copyKnownLink}
+                    className={`${iconButton} ml-auto text-labelColor hover:text-textColor`}
+                  >
+                    <CopyIcon />
+                  </Button>
+                )}
+              </div>
+            </AccessValue>
+          </>
+        )}
+        {heldByTasks > 0 && firstTaskId > 0 && (
+          <>
+            <AccessKey phone={phone}>{heldByTasks > 1 ? `tasks ${heldByTasks}` : 'task'}</AccessKey>
+            <AccessValue phone={phone}>
+              <Button asChild size='xs' variant='underline' className='self-start normal-case'>
+                <Link to={`/tasks/${firstTaskId}`} target='_blank' rel='noopener noreferrer'>
+                  {firstTaskTitle || 'task'}
+                </Link>
+              </Button>
+            </AccessValue>
+          </>
+        )}
+      </div>
+      {writable && (
+        <FileAccessSection
+          file={file}
+          writable={writable}
+          phone={phone}
+          onLinkChange={setAccessUrl}
+        />
       )}
-      {!writable && (accessLevel === 'link' || (publishable && !published)) && (
-        <div className='flex items-center gap-2 pb-1'>
-          {accessActions}
-          {accessLevel === 'link' && (
-            <Button size='xs' variant='underline' className={touch} onClick={copyKnownLink}>
-              copy link
+      {((publishable && !published) || (writable && heldByTasks === 0)) && (
+        <div className={`flex items-center gap-2 ${phone ? 'min-h-13' : 'min-h-10'}`}>
+          {publishable && !published && (
+            <Button
+              size='xs'
+              variant='underline'
+              className={touch}
+              disabled={copyToMedia.isPending}
+              onClick={() => void makePublic()}
+            >
+              {copyToMedia.isPending ? 'making public…' : 'make public'}
+            </Button>
+          )}
+          {writable && heldByTasks === 0 && (
+            <Button
+              variant='simpleReverse'
+              type='button'
+              aria-label='delete'
+              title='delete'
+              disabled={deleteFile.isPending}
+              onClick={() => {
+                setMenuOpen(false);
+                setConfirmDelete(true);
+              }}
+              className={`${iconButton} -mr-2 ml-auto text-error hover:text-textColor disabled:text-borderColor`}
+            >
+              <TrashIcon />
             </Button>
           )}
         </div>
-      )}
-      {writable && (
-        <>
-          {separator}
-          <Button size='sm' variant='simpleReverse' className={itemClass} onClick={startRename}>
-            <span>rename</span>
-          </Button>
-        </>
-      )}
-      {heldByTasks > 0 && firstTaskId > 0 && (
-        <Button asChild size='sm' variant='simpleReverse' className={itemClass}>
-          <Link to={`/tasks/${firstTaskId}`} target='_blank' rel='noopener noreferrer'>
-            <span className='min-w-0 truncate normal-case'>{firstTaskTitle || 'task'}</span>
-            {itemValue(heldByTasks > 1 ? `task +${heldByTasks - 1}` : 'task')}
-          </Link>
-        </Button>
-      )}
-      {writable && heldByTasks === 0 && (
-        <>
-          {separator}
-          <Button
-            size='sm'
-            variant='simpleReverse'
-            className={`${itemClass} !text-error`}
-            disabled={deleteFile.isPending}
-            onClick={() => {
-              setMenuOpen(false);
-              setConfirmDelete(true);
-            }}
-          >
-            <span>delete</span>
-          </Button>
-        </>
       )}
     </div>
   ) : null;
@@ -803,11 +832,6 @@ export function FileCardModal({
       open
       onOpenChange={(open) => {
         if (open) return;
-        // Esc while renaming cancels the rename, not the card.
-        if (renaming) {
-          finishRename(false);
-          return;
-        }
         onClose();
       }}
       onConfirm={onClose}
@@ -849,37 +873,20 @@ export function FileCardModal({
               phone ? 'pt-[env(safe-area-inset-top)]' : 'py-1.5'
             }`}
           >
-            {renaming ? (
-              <Input
-                ref={nameInput}
-                name='fileName'
-                value={name}
-                aria-label='file name'
-                onChange={(event: ChangeEvent<HTMLInputElement>) => setName(event.target.value)}
-                onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    finishRename(true);
-                  } else if (event.key === 'Escape') {
-                    event.preventDefault();
-                    finishRename(false);
-                  }
-                }}
-                onBlur={() => finishRename(true)}
-                className={`${phone ? 'min-h-11' : 'min-h-8'} min-w-0 flex-1 font-bold`}
-              />
-            ) : (
-              <Text
-                component='span'
-                title={name || file.fileName || ''}
-                className={`${phone ? 'min-h-11' : 'min-h-8'} flex min-w-0 flex-1 items-center font-bold`}
-              >
-                <span className='truncate'>{name || file.fileName}</span>
-              </Text>
-            )}
+            <Text
+              component='span'
+              title={name || file.fileName || ''}
+              className={`${phone ? 'min-h-11' : 'min-h-8'} flex min-w-0 flex-1 items-center font-bold`}
+            >
+              <span className='truncate'>{name || file.fileName}</span>
+            </Text>
             <GenericPopover
               open={menuOpen}
-              onOpenChange={setMenuOpen}
+              onOpenChange={(open) => {
+                // A click outside closes the menu before the name field can blur: save it here.
+                if (!open) saveName();
+                setMenuOpen(open);
+              }}
               noTail
               className={phone ? 'w-[min(360px,calc(100vw-16px))]' : 'w-[320px]'}
               triggerProps={{
@@ -889,10 +896,9 @@ export function FileCardModal({
               contentProps={{
                 align: 'end',
                 sideOffset: 4,
-                // Rename takes the focus into the header field; the trigger must not steal it back.
-                onCloseAutoFocus: (event) => {
-                  if (renaming) event.preventDefault();
-                },
+                // The name row is the first field: focusing it on open would raise the phone
+                // keyboard and select the name under a stray keystroke.
+                onOpenAutoFocus: (event) => event.preventDefault(),
               }}
               openElement={
                 <Text component='span' aria-hidden className='leading-none'>

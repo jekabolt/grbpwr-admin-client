@@ -102,10 +102,7 @@ export function CatalogCommerceTags({ product }: { product: common_Colorway }) {
   return (
     <>
       {tags.map((tag) => (
-        <span
-          key={tag}
-          className='border border-borderColor bg-bgColor px-1 py-0.5 leading-none'
-        >
+        <span key={tag} className='border border-borderColor bg-bgColor px-1 py-0.5 leading-none'>
           <Text size='small' variant='label' component='span'>
             {tag}
           </Text>

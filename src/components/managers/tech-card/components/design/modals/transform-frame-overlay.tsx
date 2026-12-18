@@ -361,10 +361,11 @@ export function TransformFrameOverlay({
   );
 }
 
-const lerp = (a: readonly [number, number], b: readonly [number, number], t: number): [number, number] => [
-  a[0] + (b[0] - a[0]) * t,
-  a[1] + (b[1] - a[1]) * t,
-];
+const lerp = (
+  a: readonly [number, number],
+  b: readonly [number, number],
+  t: number,
+): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 /** Ломаная в атрибут `points`. Два знака после запятой: юнит платы — это пиксель мира. */
 const ptsAttr = (line: readonly (readonly [number, number])[]): string =>

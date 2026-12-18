@@ -7,11 +7,35 @@ import { mediaProxyBase, mediaProxyHeaders, mediaProxyUrl } from './media-proxy'
 // round through the proxy too, which reads it with the team's own rights.
 // `proxyHeaders`: a Web Worker has no localStorage, so its caller hands it the auth headers.
 
+// A pattern token link (`<api>/api/p/<token>`, a tech card pattern mirrored into the library)
+// answers with a redirect to a signed bucket url. A fetch cannot follow it (the bucket sends no
+// CORS headers, and the proxy refuses an API url), so the JSON hop asks for that url first.
+const PATTERN_TOKEN_PATH = /^\/api\/p\/[^/]+\/?$/;
+
+export function isPatternTokenUrl(url: string): boolean {
+  try {
+    return PATTERN_TOKEN_PATH.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+async function signedUrlOf(url: string, signal?: AbortSignal): Promise<string> {
+  const u = new URL(url);
+  u.searchParams.set('mode', 'json');
+  const res = await fetch(u.toString(), { signal, headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`media fetch failed: ${res.status}`);
+  const data = (await res.json()) as { url?: string };
+  if (!data.url) throw new Error('media fetch failed: no signed url');
+  return data.url;
+}
+
 export async function fetchMediaBlob(
-  url: string,
+  rawUrl: string,
   signal?: AbortSignal,
   proxyHeaders?: Record<string, string>,
 ): Promise<Blob> {
+  const url = isPatternTokenUrl(rawUrl) ? await signedUrlOf(rawUrl, signal) : rawUrl;
   const viaProxy = () => {
     const headers = proxyHeaders ?? mediaProxyHeaders();
     return fetch(

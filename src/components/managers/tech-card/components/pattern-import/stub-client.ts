@@ -34,6 +34,7 @@ import {
   fixtureMarks,
   fixtureNames,
   fixturePieces,
+  readyPieces,
   fixtureScale,
   fixtureSemantics,
   fixtureSizes,
@@ -67,6 +68,13 @@ const LATENCY: Record<StageName, number> = {
   'dxf-native-sewing-replay': 50,
   fabrics: 300,
   'render-som': 500,
+  'row-scope': 0,
+  'target-print': 0,
+  'outline-page': 0,
+  'shared-outline-page': 0,
+  'corner-preview': 0,
+  'shared-line-preview': 0,
+  'pen-preview': 0,
   'render-pages': 400,
   write: 1200,
 };
@@ -177,10 +185,13 @@ export function createStubClient(): ImportClient {
           case 'pieces': {
             const i = input as StageIO['pieces']['in'];
             const n = s.map?.entries.length ?? 5;
-            const o = fixturePieces(i, n);
+            const o =
+              import.meta.env.DEV && new URLSearchParams(location.search).get('sample') === 'pieces'
+                ? readyPieces(i, n)
+                : fixturePieces(i, n);
             s.seeds = o.seeds;
             s.families = o.families;
-            return { seeds: o.seeds, families: o.families };
+            return { seeds: o.seeds, families: o.families, setAside: o.setAside };
           }
           case 'render-som': {
             return {
@@ -190,6 +201,17 @@ export function createStubClient(): ImportClient {
             };
           }
           // A9: the stub has no pages to draw (the fixture wizard asks no AI page roles)
+          case 'row-scope':
+            return null;
+          case 'target-print':
+            return { assigned: [], continuation: [] };
+          case 'outline-page':
+          case 'shared-outline-page':
+          case 'shared-line-preview':
+          case 'pen-preview':
+            return null;
+          case 'corner-preview':
+            return { own: [], handles: [], error: 'No printed marks available.' };
           case 'render-pages':
             return { pages: [] };
           case 'semantics': {

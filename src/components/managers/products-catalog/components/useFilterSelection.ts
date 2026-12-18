@@ -17,14 +17,14 @@ export function useFilterSelection({ filterKey, multiSelect = false }: UseFilter
 
   const values = Array.isArray(defaultValue)
     ? defaultValue
-    : (defaultValue ? defaultValue.split(',') : []);
+    : defaultValue
+      ? defaultValue.split(',')
+      : [];
 
   const findInitialItems = () => {
     if (values.length === 0) return [];
     if (filterKey === 'size') {
-      return values
-        .map((id) => items.find((item: any) => String(item.id) === id))
-        .filter(Boolean);
+      return values.map((id) => items.find((item: any) => String(item.id) === id)).filter(Boolean);
     }
     return values
       .map((val) => items.find((item: any) => item.name?.toLowerCase() === val.toLowerCase()))
@@ -60,8 +60,7 @@ export function useFilterSelection({ filterKey, multiSelect = false }: UseFilter
     setSelectedValues(newSelected);
 
     // API expects comma-separated size IDs; URL stores IDs so fetch receives sizesIds
-    const filterValue =
-      newSelected.length > 0 ? newSelected.join(',') : undefined;
+    const filterValue = newSelected.length > 0 ? newSelected.join(',') : undefined;
 
     handleFilterChange(filterValue);
   };

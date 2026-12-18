@@ -43,7 +43,10 @@ export function wireFabricPurpose(enumValue?: string): string {
  * к строке L, L потом разложили в назначение P» живёт только в отображении панели. Подставить сюда
  * разрешённый ключ значило бы назвать скоуп словом, под которым сервер этот лист не хранит.
  */
-export function serverScopeKeyOfSheet(row: { fabricPurpose?: string; bomLineKey?: string }): string {
+export function serverScopeKeyOfSheet(row: {
+  fabricPurpose?: string;
+  bomLineKey?: string;
+}): string {
   const p = wireFabricPurpose(row.fabricPurpose);
   if (p) return p;
   return (row.bomLineKey ?? '').trim();
@@ -120,6 +123,9 @@ export async function publishPatternSizeIndex(input: {
           'the server has a different set of sheets — retry the check once the card has saved',
       };
     }
-    return { ok: false, reason: e instanceof Error ? e.message : "the server didn't accept the index" };
+    return {
+      ok: false,
+      reason: e instanceof Error ? e.message : "the server didn't accept the index",
+    };
   }
 }

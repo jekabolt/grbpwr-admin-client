@@ -30,7 +30,7 @@ import type { PlannedBlock } from './plan';
 import { GRAIN_SHAFT_MM, halfOnFoldText } from './plan';
 import { AUTHORED_POINT_LAYERS } from '../manifest/authored-point';
 import { drillMark, insertsOf, labelAnchor } from './r2000';
-import { DRAWN_ACI, DRAWN_LAYER } from './drawn';
+import { type GradeReference, GRADE_REFERENCE_LAYER, DRAWN_ACI, DRAWN_LAYER } from './drawn';
 import { type Tag, asciiText, num, serialize } from './format';
 
 /** AAMA layers we write: name, ACI colour, linetype, what the layer means. */
@@ -75,6 +75,7 @@ export function aamaAnnotations(b: PlannedBlock): string[] {
 export function writeR12(
   blocks: readonly PlannedBlock[],
   meta: { styleName: string; createdAt: string; sampleSize: string },
+  references: GradeReference[] = [],
 ): string {
   const T: Tag[] = [];
   const E = (c: number, v: string) => {
@@ -139,6 +140,8 @@ export function writeR12(
       ? [{ name: DRAWN_LAYER, color: DRAWN_ACI, ltype: 'CONTINUOUS' }]
       : []),
   ];
+  for (const layer of new Set(references.map((r) => r.layer ?? GRADE_REFERENCE_LAYER)))
+    layers.push({ name: layer, color: DRAWN_ACI, ltype: 'CONTINUOUS' });
   E(70, String(layers.length));
   for (const l of layers) {
     E(0, 'LAYER');
@@ -267,6 +270,10 @@ export function writeR12(
     E(10, num(ins.x));
     E(20, num(0));
     E(30, num(0));
+  }
+  for (const ref of references) {
+    pl(ref.layer ?? GRADE_REFERENCE_LAYER, ref.points, true);
+    text(ref.layer ?? GRADE_REFERENCE_LAYER, ref.points[0], 3, ref.label);
   }
   const d = new Date(meta.createdAt);
   const valid = !Number.isNaN(d.getTime());

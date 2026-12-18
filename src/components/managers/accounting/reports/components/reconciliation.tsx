@@ -47,7 +47,8 @@ function isMatched(delta?: googletype_Decimal): boolean {
   return Number.isFinite(n) && Math.abs(n) < 0.01;
 }
 
-const TH = 'whitespace-nowrap px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-labelColor';
+const TH =
+  'whitespace-nowrap px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wide text-labelColor';
 
 // A recon item's `ref` is an operational identity. Order-bearing blocks carry the order reference
 // (always `ORD-…`; order_refund events suffix it `:seq`) — only those deep-link to the order. Every

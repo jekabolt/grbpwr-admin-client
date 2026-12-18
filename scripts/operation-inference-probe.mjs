@@ -23,11 +23,11 @@
 //   И. РЕГИСТРОНЕЗАВИСИМОСТЬ: на проде регистр смешанный в пределах одной карточки;
 //   К. ЦИКЛ НЕ ВЕШАЕТ: взаимные ссылки узлов заканчиваются признанием «спуск неполон»;
 //   Л. НОРМА ВРЕМЕНИ — гоуст «в прошлый раз», и только от шага ТОГО ЖЕ вида РАНЬШЕ по карточке;
-//   М. ЖИВОЙ DOM: подставленное значение видно в настоящем поле и не делает форму грязной.
-//      Оператор может заменить или очистить зону, удалить предложенную нитку, сменить шаг.
-//      Конфликт оставляет зону пустой. Заполненные зона, утюг и нитка сохраняют свой ответ.
+// M. Check that the inferred value appears in the live field without marking the form dirty.
+// Allow changing or clearing the zone, removing a suggested thread and switching steps.
+// Conflicts leave the zone empty. Preserve existing zone, iron and thread choices.
 //
-//// МУТАЦИИ ЖИВУТ В ПАМЯТИ СБОРЩИКА, А НЕ В ФАЙЛЕ:
+// Mutations affect only the in-memory bundle.
 //   node scripts/operation-inference-probe.mjs                    прогон
 //   node scripts/operation-inference-probe.mjs --mutate-no-descent  узлы не раскрываются —
 //                                                                  цитата А обязана покраснеть
@@ -40,9 +40,7 @@
 //   --mutate-no-descent → 8 провалов: спуск не выходит за первый ярус, шаг с входом-узлом теряет
 //                         все детали, и «конфликт» вырождается в «нет данных» — то есть вывод
 //                         молчит на половине карточки, выглядя исправным. Откатано.
-//   --mutate-first-wins → 6 провалов, включая живой DOM: на конфликте появляется значение и
-//                         подставляется зона `back` там, где кандидатов трое. Ровно та ложная
-//                         подстановка, ради запрета которой заведён арбитр. Откатано.
+// --mutate-first-wins incorrectly selects back when three candidates conflict.
 //   --mutate-case       → 16 провалов: заглавные имена прода (`FP_OS`, `SL_OUT_L`) перестают
 //                         разбираться вовсе, потому что заглавная буква становится разделителем.
 //                         Откатано.
@@ -710,7 +708,7 @@ head('цитата Л — «в прошлый раз было столько-т�
 }
 
 // ─── ЖИВОЙ DOM ──────────────────────────────────────────────────────────────────────────────────
-head('живой DOM — подстановка, ручной ответ и отзыв через настоящие контролы');
+head('Live controls for suggestions, overrides and resets');
 
 function resolvePlaywright() {
   const require = createRequire(import.meta.url);
@@ -830,18 +828,18 @@ if (!chromium) {
   await page.evaluate((c) => window.__inference.mount(c), formCard([sew(['p-sl-l', 'p-sl-r'])]));
   await settle(zone.filter({ hasText: /^sleeve$/i }));
   ck(pageErrors.length === 0, 'редактор смонтировался без исключений', pageErrors[0] ?? '');
-  ck((await controlText(zone)).toLowerCase() === 'sleeve', 'подставленный рукав виден в выборе зоны');
+  ck((await controlText(zone)).toLowerCase() === 'sleeve', 'The zone picker shows the inferred sleeve');
   ck((await zoneOf()) === Z('SLEEVE'), 'значение действительно стоит в форме', await zoneOf());
   ck(
     (await page.evaluate(() => window.__inference.dirty())) === false,
     'подстановка НЕ пометила форму грязной',
   );
 
-  ck(await chooseZone('hem'), 'оператор выбирает свою зону поверх подставленной');
+  ck(await chooseZone('hem'), 'The operator can replace the inferred zone');
   await page.waitForTimeout(250);
   ck(
     (await zoneOf()) === Z('HEM') && (await controlText(zone)).toLowerCase() === 'hem',
-    'контрол и форма сохраняют ручной ответ hem',
+    'The control and form retain the manual hem choice',
     String(await zoneOf()),
   );
 
@@ -849,8 +847,8 @@ if (!chromium) {
   await page.evaluate((c) => window.__inference.mount(c), formCard([sew(['p-sl-l', 'p-fp', 'p-bp'])]));
   await settle(zone);
   await page.waitForTimeout(250);
-  ck(unset(await zoneOf()), 'при конфликте форма оставляет зону пустой', String(await zoneOf()));
-  ck(await emptyZoneControl(), 'при конфликте пикер показывает пустую зону', await controlText(zone));
+  ck(unset(await zoneOf()), 'The form leaves the zone empty on conflict', String(await zoneOf()));
+  ck(await emptyZoneControl(), 'The picker shows an empty zone on conflict', await controlText(zone));
 
   await page.evaluate(
     (c) => window.__inference.mount(c),
@@ -859,19 +857,19 @@ if (!chromium) {
   await settle(zone);
   ck(
     (await zoneOf()) === Z('HEM') && (await controlText(zone)).toLowerCase() === 'hem',
-    'заполненная зона не переписана в форме и в контроле',
+    'The form and control preserve an existing zone',
     String(await zoneOf()),
   );
 
   // The empty picker choice is also an explicit human answer.
   await page.evaluate((c) => window.__inference.mount(c), formCard([sew(['p-sl-l', 'p-sl-r'])]));
   await settle(zone.filter({ hasText: /^sleeve$/i }));
-  ck((await zoneOf()) === Z('SLEEVE'), 'до очистки в форме подставленный рукав', String(await zoneOf()));
-  ck(await chooseZone('— zone —'), 'пустая зона доступна в настоящем пикере');
+  ck((await zoneOf()) === Z('SLEEVE'), 'The inferred sleeve is in the form before clearing', String(await zoneOf()));
+  ck(await chooseZone('— zone —'), 'The picker offers an empty zone');
   await page.waitForTimeout(300);
   ck(
     unset(await zoneOf()) && (await emptyZoneControl()),
-    'очищенная зона остаётся пустой в форме и в контроле',
+    'The cleared zone stays empty in the form and control',
     String(await zoneOf()),
   );
 
@@ -891,7 +889,7 @@ if (!chromium) {
     undefined,
     { timeout: 3000 },
   ).catch(() => {});
-  ck(unset(await zoneOf()), 'смена шага отозвала временную зону предыдущего шага', String(await zoneOf()));
+  ck(unset(await zoneOf()), 'Switching steps removes the previous temporary zone', String(await zoneOf()));
 
   // (7) ШОВ С Ф4, ГВОЗДЁМ ПО ИМЕНИ ИЗ ВАЙТЛИСТА: `pressEquipment` на ЗАПОЛНЕННОМ шаге не
   // переписывается. Исключение выдано подстановке в пустое, а не праву писать по имени: стирание
@@ -933,7 +931,7 @@ if (!chromium) {
   await openSetup();
   ck(
     (await controlText(field('pressProfileKey'))).includes('iron by the window'),
-    'выбранный профиль парка виден в Setup',
+    'Setup shows the selected equipment profile',
     await controlText(field('pressProfileKey')),
   );
   {
@@ -953,14 +951,14 @@ if (!chromium) {
   await settle(thread);
   ck(
     JSON.stringify((await current())?.bomLineKeys) === '["b-thread"]' && (await thread.count()) === 1,
-    'ручная связка нитки сохраняется одной записью и одной плиткой',
+    'A manual thread link has one record and one tile',
   );
 
   await page.evaluate((c) => window.__inference.mount(c), formCard([sew(['p-fp'])]));
   await settle(thread);
   ck(
     JSON.stringify((await current())?.bomLineKeys) === '["b-thread"]' && (await thread.count()) === 1,
-    'единственная предложенная нитка связана и видна в материалах шага',
+    'The only suggested thread is linked and visible in the step materials',
   );
   if ((await thread.count()) === 1) {
     await thread.click();
@@ -968,7 +966,7 @@ if (!chromium) {
   }
   ck(
     ((await current())?.bomLineKeys ?? []).length === 0 && (await thread.count()) === 0,
-    'удалённая оператором нитка остаётся снятой',
+    'A thread removed by the operator stays removed',
   );
   ck(pageErrors.length === 0, 'все монтирования прожиты без исключений', pageErrors[0] ?? '');
 

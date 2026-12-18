@@ -1,3 +1,9 @@
+import { fragmentRowReview } from '../pieces/ink-contour/fragment-review';
+import { printedContinuations } from '../chains/printed-continuations';
+import { captureRow, rowSources, membersOf, scopedRow, holdForReview } from '../chains/row-scope';
+import { targetPrint } from '../pieces/ink-contour/target-print';
+import { renderOutlinePage } from '../adapters/pdf/render';
+import { applyPlaceEdits, previewCorner, replayCornerChoices } from '../pieces/ink-contour/corner';
 // One import session = one wizard run (08-CONTRACT §4.1). The session owns the heavy artifacts —
 // file bytes (blob store), the extracted docs, the assembled sheet, the DXF fast path, the stage
 // outputs — and every stage reads them implicitly. Re-running a stage drops everything after it.
@@ -19,6 +25,7 @@ import type {
   ChainAmbiguity,
   ChromeLine,
   CleanPreview,
+  ChainOpts,
   ChainSet,
   DraftRul,
   GradeAsk,
@@ -33,6 +40,7 @@ import type {
   PageIndex,
   PageMask,
   PageMaskEdit,
+  PieceEdit,
   PieceFamily,
   Progress,
   PtMm,
@@ -41,8 +49,10 @@ import type {
   ScaleDecision,
   Seed,
   SeedId,
+  SemanticsInput,
   SemanticsOutput,
   SetAside,
+  SharedLineState,
   Sheet,
   SizeMap,
   ExpectedSizes,
@@ -64,6 +74,7 @@ import {
   PATIMPORT,
   PATTERN_IMPORT_DXF_PRODUCT_WRITER_REPLAY_CARRIER_V1,
 } from '../types';
+import { listedSheetLabels, readPieceList, pieceShortfall } from '../gate/piece-list';
 import type { GarmentPassport } from '../passport/types';
 import {
   bindPassport,
@@ -160,7 +171,7 @@ import {
 import { renderPagePng, renderSom } from '../ai/som';
 import { pageChains } from '../clean/page-chains';
 import { marksOn, pageStats } from '../clean/page-roles';
-import { writeAndGate } from '../gate';
+import { writeDraftWithRepair } from '../gate/draft-repair';
 import { writeR12 } from '../write/r12';
 import type { PlannedBlock } from '../write/plan';
 import { gradeMapBytes } from 'lib/grade-map/serialize';
@@ -168,11 +179,20 @@ import { withGradeMap, type RulGrades } from '../write/grade-map';
 import { expandRul, looksLikeRul, packRul, parseRul, zipRulPair } from '../adapters/rul';
 import { equalizeForRul } from '../adapters/rul/correspond';
 import { rulSizesMismatch } from '../adapters/rul/settle';
-import { applyLegend, buildChainsDetailed, confirmRows, mergeSameSize, splitRows } from '../chains';
+import {
+  applyLegend,
+  buildChainsDetailed,
+  confirmRows,
+  mergeSameSize,
+  shownOnlyRows,
+  splitRows,
+  type BuildExtras,
+  type ShownRow,
+} from '../chains';
 import { layerLoopAsides } from '../chains/layer-role';
 import { gradeView, sourceClash } from '../chains/face-role';
 import { withClassSigs } from '../chains/legend';
-import { assignChains, lineKeys } from '../chains/assign';
+import { assignChains, findLines, lineKeys } from '../chains/assign';
 import { lineSuspects, sizeOutlines } from '../chains/nests';
 import { detectSizeRun } from '../sizes';
 import {
@@ -204,14 +224,41 @@ import {
   markLabels,
   modelKey,
   wallEditsInto,
+  ignoredChains,
   type PieceSession,
   type WallPieceEdit,
 } from '../pieces';
 import { pointInPoly } from '../pieces/geom';
 import { asidesOf, blobOf, faceMap, faceSeedsOf, type FaceMap } from '../pieces/faces';
 import { dartLegsDrawn, provenDarts } from '../pieces/darts';
-import { codeTextSeeds } from '../pieces/seeds';
-import { recoverAutomaticGaps } from '../pieces/automatic-gap';
+import { byMeasureSeeds, codeTextSeeds } from '../pieces/seeds';
+import { locatePrintedFragments } from '../pieces/ink-contour/located-fragments';
+import { selectPrintedContours } from '../pieces/ink-contour/select';
+import { applySharedOutlineChoices, reviewSharedOutlines } from '../pieces/shared-outline';
+import { verifySelectedCorners } from '../pieces/guard/ordered-corner';
+import { automaticDrafts } from '../pieces/automatic-draft';
+import { offerSystemOutlines, applySystemOutlines } from '../pieces/ink-contour/system-outline';
+import { applyOutlineAcceptances } from '../pieces/accept-outline';
+import { applyShapeFrom, hasOperatorDecision } from '../pieces/shape-from';
+import { applyLadder } from '../pieces/size-ladder';
+import { outlinesOn, penPick, pieceBox, piecesOn } from '../pieces/size-pen';
+import { absentPairs, applyAbsentSizes } from '../pieces/absent-size';
+import { applyStretches, canAssemble, isStretchEdit } from '../pieces/stretch';
+import { applyAsDrawn } from '../pieces/unchecked';
+import {
+  collinearChains,
+  onOneStraightLine,
+  pickStraight,
+  sharedLinesForManifest,
+} from '../pieces/shared-line';
+import { judgePdfFamilies } from '../pieces/guard';
+import {
+  applyPrintedSizes,
+  collectGuardPages,
+  keptPrintedInk,
+  readPdfLayers,
+  type GuardPage,
+} from '../pieces/guard/pdf-ink';
 import { finalizePieces } from '../pieces/finalize';
 import { sheetModule, undrawnRanks } from '../pieces/walls';
 import { sheetCoverOf, sheetLegend, sheetPieces } from '../pieces/sheets';
@@ -229,8 +276,8 @@ import {
 } from '../semantics';
 import { isLiningScope, planScopes, proposeFabricsDetailed, purposeWord } from '../fabrics';
 import { cardRules } from './card-rules';
-import { ImportError, cancelled, stageUnavailable } from './errors';
-import { chainPreviewOf, previewOf } from './preview';
+import { ImportError, cancelled } from './errors';
+import { chainPreviewOf, printedGlyphPreview, printedPreviewOf, previewOf } from './preview';
 import { legendSwatches } from '../chains/swatch';
 import { wallsUsedBy } from './walls-used';
 import { checkInputSet, imagePixelsRefusal } from './limits';
@@ -569,6 +616,8 @@ export class Session {
   private fast: DxfFastPath | null = null;
   // assemble
   private sheet: Sheet | null = null;
+  private listedPieces?: ReadonlyMap<string, string>;
+  private guardPages: GuardPage[] = [];
   /** Every page's text and the file names, kept past the docs: the legend reads size runs there. */
   private docTexts: string[] = [];
   /** `docTexts` with the file each was printed in (A6: only the selected sheet's files count). */
@@ -579,6 +628,10 @@ export class Session {
   // chains (legend applied) → sizes → pieces → semantics
   /** The legend's chain set (operator legend applied, same-label size rows merged). */
   private chains: ChainSet | null = null;
+  /** The last one-sheet read of the lines step, for the rows that are only shown (chainsStage). */
+  private displayedRevision = 0;
+  private displayedExtra: ShownRow[] = [];
+  private shownRead: { one: Sheet; used: ChainOpts; extras: BuildExtras } | null = null;
   /** The set the fill ran on (the operator's wall edits live in `pieceSession.walls`, not here). */
   private wallSet: ChainSet | null = null;
   /**
@@ -589,6 +642,8 @@ export class Session {
   private pieceSession: PieceSession | null = null;
   private pieceWallEdits: WallPieceEdit[] = [];
   private pieceKey = '';
+  /** The reviewed drawing is immutable until a geometry input or an upstream stage changes. */
+  private sharedReviewBase?: { input: string; output: StageIO['pieces']['out'] };
   private run: SizeRun | null = null;
   private sizeMap: SizeMap | null = null;
   /** pieces/grade (H1): sizes the sheet draws (sizes stage); the pieces stage fails closed on it. */
@@ -598,6 +653,8 @@ export class Session {
   private textSeeds: Seed[] | null = null;
   /** NAP: the text seeds that read as fragments of a printed code (seeds.ts codeTextSeeds). */
   private codeHeld: { seeds: Seed[]; v: Map<SeedId, string> } | null = null;
+  /** The labels of pieces cut by measurements, not drawn (seeds.ts byMeasureSeeds). */
+  private measureHeld: { seeds: Seed[]; v: Map<SeedId, string> } | null = null;
   /** A2: the sheet's closed faces for this chain set and size run (face seeds, click placement). */
   private faces: FacesEntry | null = null;
   /**
@@ -624,7 +681,11 @@ export class Session {
   private passportBound: GarmentPassport | null = null;
   /** Source walls per written identity × rank (F5) — what the gate measures the cut line against. */
   private liningSemantics: SemanticsDetail | null = null;
+  private sheetToIdentity: SemanticsDetail['sheetToIdentity'] = undefined;
   private wallsOf: SemanticsDetail['wallsOf'] | null = null;
+  private sharedLinesOf: SemanticsDetail['sharedLinesOf'] | null = null;
+  private sharedOwnInkOf: SemanticsDetail['sharedOwnInkOf'] | null = null;
+  private ownPrintOf: SemanticsDetail['ownPrintOf'] | null = null;
   /** The outlines' derived edges per written identity × rank (F14b): gate G15, never walls. */
   private derivedOf: SemanticsDetail['derivedOf'] | null = null;
   private notchChordsOf: SemanticsDetail['notchChordsOf'] | null = null;
@@ -632,6 +693,7 @@ export class Session {
   private identityOf: SemanticsDetail['identityOf'] | null = null;
   private onePieceOf: SemanticsDetail['onePieceOf'] | null = null;
   private gradeOf: SemanticsDetail['gradeOf'] | null = null;
+  private carryOf: SemanticsDetail['carryOf'] | null = null;
   /** Text of the pages that are not pattern tiles (instructions, cover, overview): cut layouts (F7). */
   private pageTexts: IRText[] = [];
 
@@ -766,6 +828,7 @@ export class Session {
     this.blobs.clear();
     this.docs = null;
     this.sheet = null;
+    this.guardPages = [];
     this.fast = null;
     this.dxf = null;
     this.dxfSet = null;
@@ -794,7 +857,10 @@ export class Session {
       this.dxfSewingLineage = null;
       this.dxfSewingBlockers = [];
     }
-    if (at < ORDER.indexOf('assemble')) this.sheet = null;
+    if (at < ORDER.indexOf('assemble')) {
+      this.sheet = null;
+      this.guardPages = [];
+    }
     if (at < ORDER.indexOf('chains')) {
       this.chains = null;
       this.textSeeds = null;
@@ -817,19 +883,25 @@ export class Session {
       this.sheetRead = null;
       this.sheetAnswers = {};
       this.pieceKey = '';
+      this.sharedReviewBase = undefined;
       this.modelClaims = new Map();
       this.pieceVariant = null;
     }
     if (at < ORDER.indexOf('semantics')) {
       this.semantics = null;
       this.liningSemantics = null;
+      this.sheetToIdentity = undefined;
       this.wallsOf = null;
+      this.sharedLinesOf = null;
+      this.sharedOwnInkOf = null;
+      this.ownPrintOf = null;
       this.derivedOf = null;
       this.notchChordsOf = null;
       this.continuityOf = null;
       this.identityOf = null;
       this.onePieceOf = null;
       this.gradeOf = null;
+      this.carryOf = null;
       this.dxfPipelineProvenance = null;
       this.dxfProvenanceContours = null;
     }
@@ -857,6 +929,122 @@ export class Session {
           return this.chainsStage(input as StageIO['chains']['in'], ctx);
         case 'sizes':
           return this.sizesStage(input as StageIO['sizes']['in']);
+        case 'row-scope': {
+          const { row, revision } = input as StageIO['row-scope']['in'];
+          if (!this.sheet || !this.chains || this.displayedRevision !== revision) return null;
+          const sel = this.chains.classes.find((c) => c.id === row);
+          if (!sel) return null;
+          const ranges = [
+            ...sel.chains.map((i) => this.chains!.chains[i].ranges),
+            ...this.displayedExtra.filter((c) => c.classId === row).map((c) => c.ranges),
+          ];
+          return captureRow(await rowSources(this.sheet, this.files, ranges.flat()), ranges);
+        }
+        case 'target-print': {
+          const { rank, at, reach } = input as StageIO['target-print']['in'];
+          return this.sheet && this.chains && this.run
+            ? targetPrint(this.sheet, this.chains, this.run, rank, at, reach)
+            : { assigned: [], continuation: [] };
+        }
+        case 'outline-page': {
+          const { file, page } = input as StageIO['outline-page']['in'];
+          if (!this.sheet?.poses.some((p) => p.file === file && p.page === page)) return null;
+          const blob = this.blobs.get(`file:${file}`);
+          return blob ? renderOutlinePage(await blob.arrayBuffer(), page) : null;
+        }
+        case 'shared-outline-page': {
+          const { seed, key } = input as StageIO['shared-outline-page']['in'];
+          const offer = this.families?.find((f) => f.seed === seed)?.sharedOutline;
+          if (!offer || offer.key !== key) return null;
+          const blob = this.blobs.get(`file:${offer.source.file}`);
+          return blob ? renderOutlinePage(await blob.arrayBuffer(), offer.source.page) : null;
+        }
+        case 'shared-line-preview': {
+          const { seed, near } = input as StageIO['shared-line-preview']['in'];
+          const fam = this.families?.find((f) => f.seed === seed);
+          if (!fam || !this.chains || !this.sheet) return null;
+          const pts = fam.candidates.flatMap((c) => c.outer);
+          const box = pts.length
+            ? {
+                minX: Math.min(...pts.map((p) => p.x)),
+                minY: Math.min(...pts.map((p) => p.y)),
+                maxX: Math.max(...pts.map((p) => p.x)),
+                maxY: Math.max(...pts.map((p) => p.y)),
+              }
+            : undefined;
+          const chain = pickStraight(this.chains, near);
+          if (chain == null)
+            return { chains: [], keys: [], sheet: this.sheet.id, straight: false, outside: 0 };
+          const got = collinearChains(this.chains, chain, box);
+          const lines = lineKeys(this.chains, this.sheet.styles, this.sheet.parts, this.sheet.id);
+          const keyed = got.chains.filter((id) => !!lines[id]?.key);
+          return {
+            chains: keyed,
+            keys: [...new Set(keyed.map((id) => lines[id].key))],
+            sheet: this.sheet.id,
+            straight: got.straight,
+            outside: got.outside,
+          };
+        }
+        case 'pen-preview': {
+          const { near, rank, size, seed } = input as StageIO['pen-preview']['in'];
+          if (!this.chains || !this.sheet) return null;
+          const fam = seed == null ? undefined : this.families?.find((f) => f.seed === seed);
+          const pick = penPick(
+            this.chains,
+            this.sheet.styles,
+            near,
+            size,
+            fam ? pieceBox(fam) : undefined,
+          );
+          if (!pick) return null;
+          const lines = lineKeys(this.chains, this.sheet.styles, this.sheet.parts, this.sheet.id);
+          const keyed = pick.chains.filter((id) => !!lines[id]?.key);
+          const rowOf = new Map<number, string>();
+          for (const cl of this.chains.classes)
+            for (const id of cl.chains)
+              rowOf.set(id, cl.role === 'size' ? `size ${cl.sizeLabel ?? '?'}` : cl.role);
+          const rows = new Map<string, { n: number; mm: number }>();
+          for (const id of keyed) {
+            const row = rowOf.get(id) ?? 'no row';
+            const r = rows.get(row) ?? { n: 0, mm: 0 };
+            r.n++;
+            r.mm += this.chains.chains[id].lengthMm;
+            rows.set(row, r);
+          }
+          return {
+            mode: pick.mode,
+            chain: pick.chain,
+            chains: keyed,
+            keys: [...new Set(keyed.map((id) => lines[id].key))],
+            sheet: this.sheet.id,
+            lengthMm: keyed.reduce((a, id) => a + this.chains!.chains[id].lengthMm, 0),
+            rows: [...rows].map(([row, r]) => ({ row, ...r })),
+            lens: keyed.map((id) => this.chains!.chains[id].lengthMm),
+            rowOf: keyed.map((id) => rowOf.get(id) ?? 'no row'),
+            keyOf: keyed.map((id) => lines[id].key),
+            pieces: piecesOn(this.chains, this.families ?? [], keyed),
+            reopen: outlinesOn(this.families ?? [], keyed, rank),
+            ...(pick.pen ? { pen: pick.pen } : {}),
+          };
+        }
+        case 'corner-preview': {
+          const edit = input as StageIO['corner-preview']['in'];
+          const c = this.families
+            ?.find((f) => f.seed === edit.seed)
+            ?.candidates.find((c) => c.rank === edit.rank);
+          if (!c || !this.sheet || !this.wallSet || !this.run)
+            throw new Error('Outline unavailable');
+          const { points: _points, ...preview } = previewCorner(
+            c,
+            this.sheet,
+            this.wallSet,
+            this.run,
+            edit,
+            this.guardPages ?? [],
+          );
+          return preview;
+        }
         case 'pieces':
           return this.piecesStage(input as StageIO['pieces']['in'], ctx);
         case 'semantics':
@@ -1254,6 +1442,10 @@ export class Session {
       d.pages.filter((p) => !tilePage.has(`${d.file.id}:${p.page}`)).flatMap((p) => p.texts),
     );
     // PASSPORT Ф1: one pass over every page and layer name — evidence, never a failure of the read
+    this.listedPieces =
+      docs.length === 1 && docs[0].file.kind === 'pdf'
+        ? readPieceList(docs[0].pages.map((p) => p.texts))
+        : undefined;
     this.passport = null;
     this.passportBound = null;
     try {
@@ -1496,6 +1688,10 @@ export class Session {
         (d, t, n) => ctx.progress(d, t, n),
         input.probeSheets,
       ).sheet;
+      this.guardPages = this.hasPdfOutlines()
+        ? collectGuardPages(docs, sheet, input.pens ?? [])
+        : [];
+      applyPrintedSizes(this.guardPages, sheet);
       // Page geometry is no longer needed once the sheet exists (memory hygiene, see the header).
       this.docs = null;
     }
@@ -1547,10 +1743,17 @@ export class Session {
     return Math.max(sheet.bbox.maxX - sheet.bbox.minX, sheet.bbox.maxY - sheet.bbox.minY);
   }
 
-  private chainsStage(input: StageIO['chains']['in'], ctx: StageCtx): StageIO['chains']['out'] {
+  private async chainsStage(
+    input: StageIO['chains']['in'],
+    ctx: StageCtx,
+  ): Promise<StageIO['chains']['out']> {
     const sheet = this.sheet;
     if (!sheet) throw new ImportError('out-of-order', 'assemble the sheet first', 'chains');
     let set: ChainSet;
+    let proposed: ChainSet | undefined;
+    const excludedRows = new Set<number>();
+    let review: ChainSet['fragmentReview'];
+    const reviewedRows = input.manualConfirmed ?? input.confirmed ?? [];
     if (this.fast) {
       set = this.fast.chains;
     } else {
@@ -1562,6 +1765,8 @@ export class Session {
           .filter((p) => this.sheetOffered.has(p.id) || this.offeredSrc.has(srcKey(p.src)))
           .map((p) => p.id),
       );
+      let lastRead: { one: Sheet; used: ChainOpts; extras: BuildExtras } | null = null;
+      let previousPenRead = false;
       const build = (one: Sheet, sub: Progress) => {
         // gb2: the face pass's size count reads only what feeds this sheet (A6 sheetFeed)
         const feed = sheetFeed(one, this.files, this.docTextSrc, this.pages);
@@ -1573,26 +1778,25 @@ export class Session {
           // graded look against it is asked, never held silently
           sourceOne: this.files.length === 1 ? fileSizeLabel(this.files[0].name) : null,
         };
-        return buildChainsDetailed(
-          one,
-          { ...input.opts },
-          {
-            extraTexts: this.docTexts,
-            fileNames: this.fileNames,
-            offeredPaths,
-            countFeed,
-            aamaLayers: this.aamaLayers,
-          },
-          (d, t, n) => {
-            ctx.checkCancel();
-            sub(d, t, n);
-          },
-        ).set;
+        const extras: BuildExtras = {
+          extraTexts: this.docTexts,
+          fileNames: this.fileNames,
+          offeredPaths,
+          countFeed,
+          aamaLayers: this.aamaLayers,
+          previousPenRead,
+        };
+        const built = buildChainsDetailed(one, { ...input.opts }, extras, (d, t, n) => {
+          ctx.checkCancel();
+          sub(d, t, n);
+        });
+        lastRead = { one, used: built.used, extras };
+        return built.set;
       };
       // D6: every tile sheet's lines are read on that sheet alone (its pens, its legend, its size
       // labels — what it was alone), then joined: the same size label is one size row
       const parts = sheet.parts;
-      set =
+      const read = () =>
         parts && parts.length > 1
           ? joinSheetChains(
               parts.map((part, i) => ({
@@ -1604,26 +1808,144 @@ export class Session {
               sheet.styles,
             )
           : build(sheet, (d, t, n) => ctx.progress(d, t, n));
+      const pdf = this.files.every((f) => f.kind === 'pdf');
+      const edits = input.legend ?? [];
+      const historic = pdf
+        ? edits.filter((e) => (e.legacyReview || e.role === 'ignore') && !e.scope && !e.split)
+        : [];
+      let earlier: ChainSet | undefined;
+      if (historic.length) {
+        previousPenRead = true;
+        earlier = withClassSigs(read(), sheet.styles);
+        previousPenRead = false;
+      }
+      set = read();
+      // rows of marks the read drops as decoration, kept only to be SHOWN on the sizes step (one
+      // sheet: on a set of tile sheets the rows would need joining first)
+      this.shownRead = !(parts && parts.length > 1) && lastRead ? lastRead : null;
       // The operator's legend: role / size label per class; two size rows given one label are one
       // size (a size drawn in two looks).
       set = withClassSigs(set, sheet.styles);
+      if (this.guardPages?.some((p) => p.printedDashes?.length || p.glyphs?.length)) proposed = set;
       // MOOD-F1: a row the operator split goes into two rows first (the new row's answers are
       // bound to its own sig)
-      if (input.legend?.length)
-        set = mergeSameSize(applyLegend(splitRows(set, input.legend), input.legend));
+      if (edits.length) {
+        const ordinary = edits.filter((e) => !e.scope && !historic.includes(e));
+        const split = splitRows(set, ordinary);
+        const initial = set,
+          edited = applyLegend(split, ordinary);
+        const scopedKeys = new Set(
+          edits.filter((e) => e.scope || historic.includes(e)).map((e) => e.sig ?? '#' + e.classId),
+        );
+        const activeKeys = reviewedRows.filter((key) => !scopedKeys.has(key));
+        review = fragmentRowReview(initial.classes, split.classes, edited.classes, activeKeys, {
+          chains: set.chains,
+          paths: sheet.paths,
+        });
+        for (const row of edited.classes) {
+          if (
+            row.role === 'ignore' &&
+            split.classes.find((c) => c.id === row.id)?.role !== 'ignore'
+          )
+            excludedRows.add(row.id);
+        }
+        set = edited;
+        for (const e of edits) {
+          const matches = (c: ChainSet['classes'][number]) =>
+            e.sig ? e.sig === c.sig : e.classId === c.id;
+          const row = set.classes.find(matches);
+          if (e.scope) {
+            const ids = membersOf(e.scope, await rowSources(sheet, this.files, e.scope), set);
+            const same =
+              row &&
+              ids.whole.size === row.chains.length &&
+              row.chains.every((i) => ids.whole.has(i));
+            set = same ? applyLegend(set, [e]) : scopedRow(set, row, ids.whole, e, false);
+            if (e.role === 'ignore')
+              for (const row of set.classes) {
+                if (row.role === 'ignore' && row.chains.some((i) => ids.whole.has(i)))
+                  excludedRows.add(row.id);
+              }
+            review.rows.push({
+              chains: [...ids.whole],
+              label: e.role === 'size' ? e.sizeLabel : null,
+              ...(e.role === 'common' ? { shared: true } : {}),
+            });
+            if (same && row.role === 'size' && e.role === 'size' && row.sizeLabel !== e.sizeLabel) {
+              const changed = fragmentRowReview(split.classes, split.classes, set.classes, [], {
+                chains: set.chains,
+                paths: sheet.paths,
+              });
+              review.bindings = changed.bindings;
+            }
+            if (ids.partial.size || ids.lost)
+              set = holdForReview(
+                set,
+                ids.partial,
+                'A recorded row contains missing or only partly matched PDF ranges. Review those lines.',
+              );
+          } else if (historic.includes(e)) {
+            const was = earlier?.classes.find(matches);
+            const current = new Set(row?.chains ?? []);
+            const disputed = new Set<number>();
+            if (was && earlier) {
+              const ranges = was.chains.map((id) => earlier!.chains[id].ranges);
+              const scope = captureRow(await rowSources(sheet, this.files, ranges.flat()), ranges);
+              if (scope) {
+                const previous = membersOf(scope, await rowSources(sheet, this.files, scope), set);
+                for (const id of previous.whole) if (!current.has(id)) disputed.add(id);
+                for (const id of current) if (!previous.whole.has(id)) disputed.add(id);
+                for (const id of previous.partial) disputed.add(id);
+              } else for (const id of current) disputed.add(id);
+            } else for (const id of current) disputed.add(id);
+            // Common members keep the reader's proposed role. Nothing in this old answer
+            // proves that any member received a physical override. Hold only divergent routes.
+            set = holdForReview(
+              set,
+              disputed,
+              'The old legend answer has no list of PDF ranges. Review the selected row.',
+              row ? [row.id] : [],
+            );
+          }
+        }
+        set = mergeSameSize(set);
+      }
       // rows confirmed as proposed are answered (confidence 1): the size checks read the answer
-      if (input.confirmed?.length) set = confirmRows(set, input.confirmed);
+      if (input.confirmed?.length) {
+        const keys = input.confirmed.filter((key) => {
+          const edit = edits.find((e) => (e.sig ?? `#${e.classId}`) === key);
+          if (!edit) return true;
+          if (historic.includes(edit)) return false;
+          // A scoped group that split off was already answered by scopedRow.
+          const row = set.classes.find((c) => (c.sig ?? `#${c.id}`) === key);
+          return (
+            !edit.scope || !set.classes.some((c) => c.sig === (row?.sig ?? '#row') + '/physical')
+          );
+        });
+        review ??= fragmentRowReview(set.classes, set.classes, set.classes, reviewedRows, {
+          chains: set.chains,
+          paths: sheet.paths,
+        });
+        set = confirmRows(set, keys);
+        for (const row of set.classes)
+          if (row.role === 'ignore' && keys.includes(row.sig ?? '#' + row.id))
+            excludedRows.add(row.id);
+      }
     }
     // LINEFIX: the operator's per-line answers, after the legend — everything downstream (faces,
     // fill, gates) reads the lines where he put them
     let lineAssign: StageIO['chains']['out']['lineAssign'];
-    if (input.chainAssign?.length) {
+    const legendSet = set;
+    if (!this.fast)
+      set = printedContinuations(legendSet, sheet, this.guardPages ?? [], excludedRows);
+    const entries = input.chainAssign;
+    if (entries?.length) {
       if (this.fast)
         lineAssign = {
           applied: [],
           flags: [],
           notes: [],
-          stale: input.chainAssign.flatMap((e, entry) =>
+          stale: entries.flatMap((e, entry) =>
             e.keys.map((key) => ({
               entry,
               key,
@@ -1633,17 +1955,75 @@ export class Session {
           ),
         };
       else {
-        const r = assignChains(set, sheet.styles, sheet.parts, sheet.id, input.chainAssign);
+        const apply = (candidate: ChainSet) =>
+          assignChains(candidate, sheet.styles, sheet.parts, sheet.id, entries);
+        let r = apply(set);
+        // Line keys may name a recovered chain. Resolve them on the displayed set first.
+        // An answer on its original ink or anchor takes precedence over automatic recovery.
+        const originalAnswers = r.set.assigned?.filter(
+          ({ chain }) => chain < legendSet.chains.length,
+        );
+        if (set !== legendSet && originalAnswers?.length) {
+          const revised = printedContinuations(
+            legendSet,
+            sheet,
+            this.guardPages ?? [],
+            excludedRows,
+            originalAnswers,
+          );
+          r = apply(revised);
+        }
         set = r.set;
         lineAssign = r.report;
       }
     }
+    const displayFills = new Map<PtMm[], PtMm[]>();
+    if (proposed) {
+      const run = detectSizeRun(sheet, proposed, this.files);
+      const layers = readPdfLayers(this.guardPages, sheet, proposed, run, false, displayFills);
+      // A renamed row keeps its ink; a split or manual move drops it; a per-line answer keeps it
+      set.printedInk = keptPrintedInk(run, layers, proposed, legendSet, set);
+    }
+    if (review) set.fragmentReview = review;
     this.chains = set;
+    // SHOWN ONLY: `this.chains` is what every later stage reads and it is not touched. The rows go
+    // out to the screen as extra lines of their size row, with chain ids past the end of the set.
+    const shown: ShownRow[] =
+      this.fast || !this.shownRead
+        ? []
+        : shownOnlyRows(this.shownRead.one, this.shownRead.used, this.shownRead.extras, set);
+    this.displayedExtra = shown;
+    this.displayedRevision = (this.displayedRevision || 0) + 1;
+    const extraOf = new Map<number, number[]>();
+    shown.forEach((r, k) => {
+      const ids = extraOf.get(r.classId) ?? [];
+      ids.push(set.chains.length + k);
+      extraOf.set(r.classId, ids);
+    });
     return {
-      classes: set.classes,
+      ...(this.files.every((f) => f.kind === 'pdf') && !this.fast
+        ? { rowRevision: this.displayedRevision }
+        : {}),
+      classes: shown.length
+        ? set.classes.map((c) =>
+            extraOf.has(c.id) ? { ...c, chains: [...c.chains, ...extraOf.get(c.id)!] } : c,
+          )
+        : set.classes,
       bundles: set.bundles,
       orphans: set.orphans,
-      chainPreview: chainPreviewOf(set.chains, this.extentOf(sheet)),
+      ...(set.printedInk?.length
+        ? { printedInk: printedPreviewOf(set.printedInk, this.extentOf(sheet)) }
+        : {}),
+      ...(displayFills.size && set.printedInk
+        ? { printedGlyphs: printedGlyphPreview(set.printedInk, displayFills, this.extentOf(sheet)) }
+        : {}),
+      chainPreview: chainPreviewOf(
+        shown.length
+          ? [...set.chains, ...shown.map((r) => ({ pts: r.pts, closed: false }))]
+          : set.chains,
+        this.extentOf(sheet),
+      ),
+      ...(shown.length ? { shownOnly: shown.length } : {}),
       warnings: set.warnings,
       ambiguities: set.ambiguities ?? [],
       ...(this.fast ? {} : legendSwatches(sheet, set)),
@@ -1784,8 +2164,13 @@ export class Session {
     const text = (this.textSeeds ??= proposeSeeds(sheet, set));
     if (this.codeHeld?.seeds !== text)
       this.codeHeld = { seeds: text, v: codeTextSeeds(sheet, text) };
+    if (this.measureHeld?.seeds !== text)
+      this.measureHeld = { seeds: text, v: byMeasureSeeds(sheet, text) };
     const code = this.codeHeld.v;
-    return code.size ? text.filter((t) => !code.has(t.id)) : text;
+    const measure = this.measureHeld.v;
+    return code.size || measure.size
+      ? text.filter((t) => !code.has(t.id) && !measure.has(t.id))
+      : text;
   }
 
   /**
@@ -1820,6 +2205,21 @@ export class Session {
         why,
       });
     }
+    // a piece the sheet gives as dimensions has no outline to find: its label is held back too
+    for (const t of text) {
+      const why = this.measureHeld?.v.get(t.id);
+      if (why == null || !t.text || held.has(t.id)) continue;
+      held.add(t.id);
+      a0.push({
+        id: -1 - t.id,
+        at: t.at,
+        box: t.text.bbox,
+        areaMm2: 0,
+        reason: 'by-measure',
+        seed: t,
+        why,
+      });
+    }
     // P2: a loop on the internal layer inside a cut piece is positive evidence of no piece
     const asides = layerLoopAsides(base, a0);
     const entry = { set: base, key, map, seeds: faceSeedsOf(map, first), held, asides };
@@ -1830,9 +2230,164 @@ export class Session {
 
   // ── pieces (F4; the DXF fast path answers from its segmentation) ─────────────────────────
 
+  private hasPdfOutlines(): boolean {
+    // PDF-compatible Illustrator files use the same PDF operators and size legend.
+    return this.files.every((file) => file.kind === 'pdf' || file.kind === 'ai');
+  }
+
+  /** (iii) The shared-line edits the last pieces run had, resolved on its chain set. */
+  private sharedLines: SharedLineState[] = [];
+
   private piecesStage(input: StageIO['pieces']['in'], ctx: StageCtx): StageIO['pieces']['out'] {
+    const out = this.piecesStageFill(input, ctx);
+    this.sharedLines = this.resolveSharedLines(input.edits);
+    return this.sharedLines.length ? { ...out, sharedLines: this.sharedLines } : out;
+  }
+
+  /**
+   * (iii) Each `shared-line` edit's keys on the chain set the lines were keyed on (`chainLines`):
+   * the chains found, the keys stale. Evidence for the gate only — the fill never sees them.
+   */
+  private resolveSharedLines(edits: readonly PieceEdit[]): SharedLineState[] {
+    const sheet = this.sheet,
+      set = this.chains;
+    if (!sheet || !set || this.fast) return [];
+    return edits.flatMap((e) => {
+      if (e.kind !== 'shared-line') return [];
+      const found = findLines(set, sheet.styles, sheet.parts, sheet.id, e.sheet, e.keys);
+      const chains = [...new Set(found.flatMap((f) => ('ids' in f.found ? f.found.ids : [])))];
+      const stale = found.flatMap((f) => ('why' in f.found ? [{ key: f.key, ...f.found }] : []));
+      // only a straight line is declared shared (b9, 6 Dec): a replayed or hand-made answer can do
+      // no more than the click — anything else declares nothing and says so, like a stale key
+      const straight = !chains.length || onOneStraightLine(set, chains);
+      return [
+        {
+          seed: e.seed,
+          sheet: e.sheet,
+          keys: [...e.keys],
+          ranks: [...e.ranks],
+          chains: straight ? chains : [],
+          stale: straight
+            ? stale
+            : [
+                ...stale,
+                ...found
+                  .filter((f) => 'ids' in f.found)
+                  .map((f) => ({
+                    key: f.key,
+                    why: 'not-straight',
+                    detail: 'the line is not straight — only a straight line is declared shared',
+                  })),
+              ],
+        },
+      ];
+    });
+  }
+
+  /** 5a: the operator's place edits on the decided outlines (none before the sheet is read). */
+  private placeEdits(families: PieceFamily[], edits: PieceEdit[]): PieceFamily[] {
+    if (!this.sheet || !this.wallSet || !this.run) return families;
+    return applyPlaceEdits(
+      families,
+      this.sheet,
+      this.wallSet,
+      this.run,
+      this.guardPages ?? [],
+      edits,
+    );
+  }
+
+  private piecesStageFill(input: StageIO['pieces']['in'], ctx: StageCtx): StageIO['pieces']['out'] {
     const sheet = this.sheet;
     if (!sheet) throw new ImportError('out-of-order', 'assemble the sheet first', 'pieces');
+    // Review decisions (a shared outline, an accepted held outline) change no geometry: they apply
+    // on the last fill's families, which stay cached while the other inputs are the same.
+    const reviewEdits = input.edits.filter(
+      (e) => e.kind === 'corner' && e.baseKind !== 'place' && e.onReviewedBase,
+    );
+    const reviewed = (families: PieceFamily[]) => {
+      const set = this.wallSet,
+        run = this.run;
+      if (!reviewEdits.length || !set || !run) return families;
+      return families.map((f) => {
+        const edits = reviewEdits.filter((e) => 'seed' in e && e.seed === f.seed);
+        if (!edits.length) return f;
+        return {
+          ...f,
+          candidates: f.candidates.map((c) =>
+            edits.some((e) => 'rank' in e && e.rank === c.rank)
+              ? replayCornerChoices(c, sheet, set, run, this.guardPages ?? [], edits)
+              : c,
+          ),
+        };
+      });
+    };
+    const geometryEdits = input.edits.filter(
+      (e) =>
+        // 5a: a place edit is laid on the decided outline (`decide`), never a fill input
+        !(e.kind === 'corner' && (e.baseKind === 'place' || e.onReviewedBase)) &&
+        e.kind !== 'shared-outline' &&
+        e.kind !== 'accept-outline' &&
+        e.kind !== 'system-outline' &&
+        e.kind !== 'shape-from' &&
+        e.kind !== 'ladder' &&
+        e.kind !== 'absent-size' &&
+        e.kind !== 'as-drawn' &&
+        // the stretch tool: laid on the decided outline, never a fill input
+        !isStretchEdit(e) &&
+        // (iii) evidence for the gate, read at semantics: never a fill input
+        e.kind !== 'shared-line',
+    );
+    const geometryKey = () => JSON.stringify({ ...input, edits: geometryEdits });
+    const manual = (families: PieceFamily[]) =>
+      applyAsDrawn(
+        applyAbsentSizes(
+          this.placeEdits(
+            applyStretches(
+              applyLadder(
+                applyShapeFrom(
+                  applyOutlineAcceptances(
+                    applySharedOutlineChoices(reviewed(families), input.edits),
+                    input.edits,
+                  ),
+                  input.edits,
+                ),
+                input.edits,
+              ),
+              this.wallSet ?? undefined,
+              this.run ?? undefined,
+              input.edits,
+              !sheet.holes?.length &&
+                sheet.poses.every((p) =>
+                  this.guardPages?.some((pg) => pg.pose.file === p.file && pg.pose.page === p.page),
+                )
+                ? this.guardPages ?? []
+                : [],
+              input.automaticDraft && this.wallSet ? { sheet, set: this.wallSet } : undefined,
+            ),
+            input.edits,
+          ),
+          input.edits,
+        ),
+        input.edits,
+      );
+    const decide = (families: PieceFamily[]) => {
+      const current = manual(families);
+      const verified = this.wallSet
+        ? applySystemOutlines(current, input.edits, sheet, this.wallSet)
+        : current;
+      return input.automaticDraft && this.wallSet
+        ? automaticDrafts(verified, sheet, this.wallSet, input.edits, this.run ?? undefined)
+        : verified;
+    };
+    const cached = this.sharedReviewBase;
+    if (cached && cached.input === geometryKey()) {
+      ctx.checkCancel();
+      const families = decide(cached.output.families);
+      this.families = families;
+      return { ...cached.output, families };
+    }
+    this.sharedReviewBase = undefined;
     if (this.fast) {
       if (input.edits.length || input.seeds?.some((s) => s.origin === 'click'))
         throw new ImportError(
@@ -1887,7 +2442,16 @@ export class Session {
     // the outline it falls in (one seed per region) — unless the operator drew walls of his own in
     // that region (a "use line" makes a region inside it the face map does not know: both seeds
     // stay), or made a set-aside outline there a piece ("this is a piece": another piece).
-    const given = input.seeds ?? [...text.filter((x) => !held.has(x.id)), ...faces.seeds];
+    const recover = listedSheetLabels(
+      input.automaticDraft && !input.seeds && !opts.variant ? this.listedPieces : undefined,
+      text,
+      faces.asides,
+      sheet.texts,
+    );
+    const given = input.seeds ?? [
+      ...text.filter((x) => !held.has(x.id) || recover.has(x.id)),
+      ...faces.seeds,
+    ];
     const walled = new Set<number>();
     for (const e of input.edits) {
       if (!isWallEdit(e)) continue;
@@ -1983,18 +2547,53 @@ export class Session {
     this.pieceWallEdits = wallEdits;
     this.pieceKey = key;
     const set = base;
-    const edits = input.edits.filter((e) => !isWallEdit(e));
-    const finalize = edits.length
-      ? (state: PieceSession) => finalizePieces(state, edits)
-      : finalizePieces;
-    let families =
-      this.files.every((f) => f.kind === 'pdf') &&
-      !this.traced() &&
-      (typeof process !== 'undefined' && process.versions?.node
-        ? process.env?.AUTO_GAP_OFF !== '1'
-        : import.meta.env?.VITE_PATTERN_IMPORT_AUTO_GAP === '1')
-        ? recoverAutomaticGaps(ps, () => ctx.checkCancel(), finalize)
-        : finalize(ps);
+    const edits = geometryEdits.filter((e) => e.kind !== 'corner' && !isWallEdit(e));
+    let families = finalizePieces(ps, edits);
+    if (this.hasPdfOutlines()) {
+      families = judgePdfFamilies(families, sheet, base, run, this.guardPages ?? [], () =>
+        ctx.checkCancel(),
+      );
+      families = selectPrintedContours(
+        families,
+        sheet,
+        base,
+        run,
+        this.guardPages ?? [],
+        geometryEdits,
+        opts.snapMm,
+        () => ctx.checkCancel(),
+        this.sizeMap ?? undefined,
+        fillSeeds,
+      );
+      families = locatePrintedFragments(
+        families,
+        fillSeeds,
+        run,
+        base,
+        sheet,
+        this.guardPages ?? [],
+      );
+      families = reviewSharedOutlines(
+        families,
+        sheet,
+        seeds,
+        run,
+        this.sizeMap,
+        this.files,
+        expected?.n,
+        opts.variant,
+      );
+      families = verifySelectedCorners(families, base, run, this.guardPages ?? []);
+      families = offerSystemOutlines(
+        families,
+        fillSeeds,
+        sheet,
+        base,
+        run,
+        this.guardPages ?? [],
+        geometryEdits,
+      );
+    }
     // VARIANTS: the pieces a model's own label block claims (D3: inside exactly one piece AND
     // beside its texts), read afresh on this run's fill — a claimed piece is left out of another
     // model's run. A seed with a model of its own (the operator's, or a label by its number) or a
@@ -2079,7 +2678,7 @@ export class Session {
     // fill's answer: the solver reads the whole sheet either way)
     if (!appended) this.gradeAmbiguities = ps.diag?.grade?.ambiguities ?? [];
     else if (ps.diag?.grade) this.gradeAmbiguities = ps.diag.grade.ambiguities;
-    return {
+    const output = {
       seeds: shown,
       families,
       sheets: this.sheetRead,
@@ -2089,6 +2688,28 @@ export class Session {
       setAside,
       asideEvidence,
     };
+    if (
+      input.automaticDraft ||
+      // 5a: a place edit is a decision on the filled families too
+      input.edits.some((e) => e.kind === 'corner' && e.baseKind === 'place') ||
+      // stage 3: so are a shape taken and a size left out
+      reviewEdits.length > 0 ||
+      hasOperatorDecision(input.edits) ||
+      // the stretch tool: a size with found strokes and no outline shows its found line
+      families.some((f) => f.candidates.some((c) => canAssemble(c, input.edits))) ||
+      families.some(
+        (f) =>
+          f.sharedOutline ||
+          f.candidates.some(
+            (c) => c.cornerBase?.guard.status === 'held' || c.operatorSection || c.systemOutline,
+          ),
+      )
+    ) {
+      this.sharedReviewBase = { input: geometryKey(), output };
+      this.families = decide(families);
+      return { ...output, families: this.families };
+    }
+    return output;
   }
 
   // ── semantics (F5) ────────────────────────────────────────────────────────────────────────
@@ -2152,6 +2773,13 @@ export class Session {
     };
   }
 
+  private sharedLinesBySeed(): SemanticsInput['sharedLines'] {
+    const out: Record<number, { ranks: number[]; chains: number[] }[]> = {};
+    for (const l of this.sharedLines)
+      if (l.chains.length) (out[l.seed] ??= []).push({ ranks: l.ranks, chains: l.chains });
+    return Object.keys(out).length ? out : undefined;
+  }
+
   private async semanticsStage(
     input: StageIO['semantics']['in'],
     ctx: StageCtx,
@@ -2211,6 +2839,7 @@ export class Session {
         sizeMap: this.sizeMap,
         families: this.families,
         ...input,
+        ignoredChains: ignoredChains(this.pieceWallEdits),
         pieceOverrides,
         fileAllowance,
         traced: this.traced(),
@@ -2219,6 +2848,10 @@ export class Session {
         variant: this.pieceVariant,
         models: variantLabels(sheet.texts.map((t) => t.text)),
         // the text label of each text seed: the cutting list binds its entries to them (S5)
+        listedTitles:
+          input.automaticDraft && !this.pieceVariant && !this.modelClaims.size && !this.fast
+            ? this.listedPieces
+            : undefined,
         seedLabels: Object.fromEntries(
           (this.seeds ?? []).flatMap((sd) =>
             sd.origin === 'text' && sd.text ? [[sd.id, sd.text.text.trim()]] : [],
@@ -2233,6 +2866,8 @@ export class Session {
         seedAts: Object.fromEntries((this.seeds ?? []).map((sd) => [sd.id, sd.at])),
         // DARTS: the darts proven of a seeded piece write their legs on layer 8
         darts: provenDarts(this.setAside, this.families ?? [], this.seeds ?? []),
+        // (iii) the lines the operator declared shared by sizes of a piece (G4, G22 own only)
+        sharedLines: this.sharedLinesBySeed(),
       },
       (d, t, n) => ctx.progress(d, t, n),
     );
@@ -2253,13 +2888,18 @@ export class Session {
       : detail.output;
     this.semantics = output;
     this.liningSemantics = detail.lining ?? null;
+    this.sheetToIdentity = detail.sheetToIdentity;
     this.wallsOf = detail.wallsOf;
+    this.sharedLinesOf = detail.sharedLinesOf ?? null;
+    this.sharedOwnInkOf = detail.sharedOwnInkOf ?? null;
+    this.ownPrintOf = detail.ownPrintOf ?? null;
     this.derivedOf = detail.derivedOf;
     this.notchChordsOf = detail.notchChordsOf;
     this.continuityOf = detail.continuityOf;
     this.identityOf = detail.identityOf;
     this.onePieceOf = detail.onePieceOf;
     this.gradeOf = detail.gradeOf;
+    this.carryOf = detail.carryOf;
     this.dxfPipelineProvenance = await this.buildDxfPipelineProvenance(detail, output);
     this.dxfSewingTrace = detail.dxfSewingProvenanceOf;
     return output;
@@ -2947,9 +3587,13 @@ export class Session {
     // reads a FILL's faces: a DXF's pieces are its blocks, each drawn in its own frame — they are
     // not faces of one drawing, and blocks laid over each other are no outline across two pieces
     const onePiece = this.fast ? null : this.onePieceOf;
-    // G8 consumes source evidence for both drawn DXF blocks and nested size lines.
+    // SILENT (G26 / G8): the grade model reads the fill's nested size lines, as G24 does
     const grade = this.gradeOf;
-    const specOf = new Map(sem.pieces.map((p) => [p.identity, p]));
+    // G28: the sheet's internal lines inside each written cut and how many reached the size
+    const carry = this.carryOf;
+    const specOf = new Map(
+      sem.pieces.flatMap((p) => p.sizes.map((z) => [`${p.identity}:${z.rank}`, p] as const)),
+    );
     // The fill's snapped outline votes which segments are this piece's — only where it is in the
     // spec's frame: the first identity of a seed (a derived `_R` is mirrored), not unfolded.
     const drawnOfSeed = new Map<number, string>();
@@ -2959,7 +3603,9 @@ export class Session {
     const wallsUsed = rawWalls
       ? (identity: string, rank: number): PtMm[][] | undefined => {
           const w = rawWalls(identity, rank);
-          const spec = specOf.get(identity);
+          const spec =
+            specOf.get(`${identity}:${rank}`) ??
+            sem.pieces.find((p) => p.identity === identity && p.ungraded);
           const size = spec?.sizes.find((z) => z.rank === rank) ?? spec?.sizes[0];
           if (!w || !spec || !size || this.fast) return w;
           const written = spec.allowance.meaning === 'seam' ? size.seam : size.cut;
@@ -2997,6 +3643,13 @@ export class Session {
           pts: p.closed && p.pts.length > 2 ? [...p.pts, p.pts[0]] : p.pts,
         });
       }
+    const shortfall =
+      source.variant || this.modelClaims.size || this.fast
+        ? undefined
+        : pieceShortfall(
+            this.listedPieces?.size,
+            plan.scopes.map((s) => s.specs.filter((p) => p.sizes.length).map((p) => p.seed)),
+          );
     const sheets = this.sheetCover(sem.pieces.map((p) => p.seed));
     const reviewed = this.reviewedAddPoint;
     const contours = this.dxfProvenanceContours,
@@ -3035,12 +3688,17 @@ export class Session {
       const lining = isLiningScope(scope) ? this.liningSemantics : null;
       const sourceId = (id: string) => sp.sourceOf[id] ?? id;
       const scopeWalls = lining?.wallsOf ?? rawWalls;
+      const sheetToIdentity = lining ? lining.sheetToIdentity : this.sheetToIdentity;
+      const scopeShared = lining?.sharedLinesOf ?? this.sharedLinesOf;
+      const scopeOwnInk = lining?.sharedOwnInkOf ?? this.sharedOwnInkOf;
+      const scopeOwnPrint = lining?.ownPrintOf ?? this.ownPrintOf;
       const scopeDerived = lining?.derivedOf ?? derived,
         scopeChords = lining?.notchChordsOf ?? chords;
       const scopeContinuity = lining?.continuityOf ?? continuity,
         scopeIdentity = lining?.identityOf ?? identity;
       const scopeOnePiece = this.fast ? null : lining?.onePieceOf ?? onePiece,
-        scopeGrade = lining?.gradeOf ?? grade; // G8 reads DXF evidence in the fast path too
+        scopeGrade = lining?.gradeOf ?? grade,
+        scopeCarry = lining?.carryOf ?? carry;
       const liningUsed = (id: string, rank: number) => {
         const spec = sp.specs.find((p) => p.identity === id);
         const size = spec?.sizes.find((z) => z.rank === rank);
@@ -3049,6 +3707,58 @@ export class Session {
         return wallsUsedBy(walls, spec.allowance.meaning === 'seam' ? size.seam : size.cut);
       };
       ctx.progress(k++, plan.scopes.length, scope.label);
+      // stage 2: the sizes the operator marked absent, listed for G25 with their reason
+      const absent = absentPairs(
+        sp.specs.map((p) => ({ identity: p.identity, seed: p.seed })),
+        this.families ?? [],
+        (rank) => input.sizes.find((s) => s.rank === rank)?.token,
+      );
+      // (iii) the operator's shared lines of this scope's pieces: key, sizes, mm per size
+      const shared = sharedLinesForManifest(
+        this.sharedLines,
+        sp.specs.map((p) => ({ identity: p.identity, seed: p.seed })),
+        this.families ?? [],
+        this.wallSet ?? this.chains!,
+        (rank) => input.sizes.find((s) => s.rank === rank)?.token,
+      );
+      const drafts = sp.specs.flatMap((spec) =>
+        (this.families?.find((f) => f.seed === spec.seed)?.candidates ?? []).flatMap((c) => {
+          const size = input.sizes.find((s) => s.rank === c.rank),
+            d = c.systemDraft;
+          if (!d || !size || !spec.sizes.some((s) => s.rank === c.rank)) return [];
+          return [
+            {
+              step: 'pieces',
+              kind: 'automatic-draft',
+              subject: spec.identity + ' / ' + size.token,
+              answer: d.extrapolated ? d.method + ' (outside anchor sizes)' : d.method,
+              evidence: (d.guard?.issues ?? []).map((i) => i.kind),
+              rule: 'Automatic draft from the displayed outline or size grading',
+              confidence: 0,
+              strong: false,
+              value: {
+                rank: c.rank,
+                from: d.from,
+                ...(d.stretches
+                  ? {
+                      stretches: d.stretches.map((s) => ({
+                        method: s.method,
+                        from: s.from,
+                        start: [c.outer[s.start].x, c.outer[s.start].y],
+                        end: [c.outer[s.end].x, c.outer[s.end].y],
+                        ...(s.proofKey ? { proofKey: s.proofKey } : {}),
+                      })),
+                    }
+                  : {}),
+                ...(d.extrapolated !== undefined ? { extrapolated: d.extrapolated } : {}),
+              },
+            },
+          ];
+        }),
+      );
+      const record = drafts.length
+        ? { v: 1 as const, assumptions: [...(input.autopilot?.assumptions ?? []), ...drafts] }
+        : input.autopilot;
       const retained = this.nativeLayout;
       const preserveNativeLayout =
         input.storage !== 'rul' &&
@@ -3060,13 +3770,19 @@ export class Session {
         scope,
         pieces: sp.specs,
         sizes: input.sizes,
-        source: sourceFor(sp.specs),
+        source: sourceFor(sp.seeds.map((seed) => ({ seed }))),
         generator: input.generator,
         dialect: input.dialect,
         ...(preserveNativeLayout ? { preserveNativeLayout: true as const } : {}),
-        ...(input.autopilot ? { autopilot: input.autopilot } : {}),
+        ...(record ? { autopilot: record } : {}),
         ...(this.passportBound ? { passport: passportDigest(this.passportBound) } : {}),
         ...(input.replay ? { replay: input.replay } : {}),
+        ...(input.confirmations?.[scope.scopeKey]?.length
+          ? { confirmations: input.confirmations[scope.scopeKey] }
+          : {}),
+        ...(input.sizePens?.length ? { sizePens: input.sizePens } : {}),
+        ...(absent.length ? { absentSizes: absent } : {}),
+        ...(shared.length ? { sharedLines: shared } : {}),
       };
       const retainedLineSplit = reviewed
         ? await identifyReviewedAddPoint({
@@ -3079,11 +3795,18 @@ export class Session {
             contours,
           })
         : undefined;
-      const res = await writeAndGate(writerJob, {
+      const res = await writeDraftWithRepair(writerJob, {
         ...(retainedLineSplit ? { retainedLineSplit } : {}),
         rules: cardRules,
+        automaticDraft: input.automaticDraft,
         sizeTokens,
+        sheetToIdentity: sheetToIdentity
+          ? (id, rank) => sheetToIdentity(sourceId(id), rank)
+          : undefined,
         wallsOf: scopeWalls ? (id, rank) => scopeWalls(sourceId(id), rank) : undefined,
+        sharedWallsOf: scopeShared ? (id, rank) => scopeShared(sourceId(id), rank) : undefined,
+        sharedOwnInkOf: scopeOwnInk ? (id, rank) => scopeOwnInk(sourceId(id), rank) : undefined,
+        ownPrintOf: scopeOwnPrint ? (id, rank) => scopeOwnPrint(sourceId(id), rank) : undefined,
         wallsUsedOf: lining
           ? liningUsed
           : wallsUsed
@@ -3097,9 +3820,11 @@ export class Session {
         identityOf: scopeIdentity ? (id, rank) => scopeIdentity(sourceId(id), rank) : undefined,
         onePieceOf: scopeOnePiece ? (id, rank) => scopeOnePiece(sourceId(id), rank) : undefined,
         gradeOf: scopeGrade ? (id, rank) => scopeGrade(sourceId(id), rank) : undefined,
+        carryOf: scopeCarry ? (id, rank) => scopeCarry(sourceId(id), rank) : undefined,
         chrome,
         openFolds,
         ...(sheets ? { sheets } : {}),
+        pieceShortfall: shortfall,
         hausdorffP95Mm: raster ? PATIMPORT.hausdorffP95RasterMm : PATIMPORT.hausdorffP95VectorMm,
       });
       const base = (this.files[0]?.name ?? 'pattern').replace(/\.[^.]+$/, '');
@@ -3126,7 +3851,7 @@ export class Session {
         writerReplay: {
           schemaVersion: PATTERN_IMPORT_DXF_PRODUCT_WRITER_REPLAY_CARRIER_V1,
           ...(retainedLineSplit ? { retainedLineSplit } : {}),
-          job: writerJob,
+          job: res.job,
           createdAt: res.detail.manifest.createdAt,
           ...(rulGrades?.grades.length && mapped.file
             ? { gradeMapJson: new TextDecoder().decode(gradeMapBytes(mapped.file)) }
@@ -3144,6 +3869,7 @@ export class Session {
             }
           : {}),
         identities: [...new Set(res.detail.plan.blocks.map((b) => b.identity))],
+        toWritten: res.detail.transforms,
       });
       gate[scope.scopeKey] = res.report;
     }

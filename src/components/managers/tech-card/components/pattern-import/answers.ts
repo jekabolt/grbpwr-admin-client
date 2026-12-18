@@ -16,6 +16,7 @@
 // footer, the write gate), so an answer that was not settled away still cannot be used.
 import type {
   ChainAssign,
+  SizePenAnswer,
   FabricAssignment,
   ImportSession,
   NameDecision,
@@ -45,6 +46,12 @@ export type Answers = {
   editedNames: SeedId[];
   /** Per seed: the `questionKey` of the count confirmed as shown. */
   confirmedQuantities: Partial<Record<SeedId, string>>;
+  /**
+   * Per seed: the `marksKey` (holes / inner lines per size) the operator answered «Yes, cut them»
+   * for (steps/details-marks.ts). Not tied to the piece's revision: an outline edit that leaves the
+   * marks as they were keeps it (b9, 7 Dec). The operator's only — no resolver sets it. Absent = none.
+   */
+  confirmedMarks?: Partial<Record<SeedId, string>>;
   overrides: Overrides;
   operatorGrain: Edges;
   operatorFold: Edges;
@@ -88,14 +95,21 @@ export function legendRevOf(i: {
   legend: readonly { classId: number; sig?: string; role: string; sizeLabel: string | null }[];
   legendConfirmed: readonly string[];
   chainAssign?: readonly ChainAssign[];
+  sizePens?: readonly SizePenAnswer[];
 }): string | undefined {
-  const lines = i.chainAssign ?? [];
-  if (!i.legend.length && !i.legendConfirmed.length && !lines.length) return undefined;
+  // stage 3: a pen the operator showed is a line answer (rhythm) or a legend key (dash) — either
+  // way another reading of the lines
+  const pens = i.sizePens ?? [];
+  const lines = [...(i.chainAssign ?? []), ...pens.flatMap((p) => p.assign ?? [])];
+  const keys = pens.flatMap((p) => p.pens ?? []);
+  if (!i.legend.length && !i.legendConfirmed.length && !lines.length && !keys.length)
+    return undefined;
   return maskRevOf(
     [...i.legendConfirmed],
     [
       ...i.legend.map((e) => [e.sig ?? `#${e.classId}`, e.role, e.sizeLabel]),
       ...lines.map((e) => ['line', e.sheet, [...e.keys].sort(), e.to]),
+      ...keys.map((k) => ['pen', k.size, k.dash, k.width]),
     ],
   );
 }
@@ -192,12 +206,20 @@ const sameRevs = (a: AnswerCtx['revs'], b: AnswerCtx['revs']) => {
   const ka = Object.keys(a);
   return ka.length === Object.keys(b).length && ka.every((k) => a[+k] === b[+k]);
 };
+/** The same pieces (seeds), whatever their outlines. */
+const sameSeeds = (a: AnswerCtx['revs'], b: AnswerCtx['revs']) => {
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => b[+k] != null);
+};
 
 /**
  * The answers that still answer today's questions — pure, nothing mutated, `answerCtx` unchanged:
  *   · per piece (names, counts, overrides, grain, fold edge): the piece's revision is the same;
  *   · the file's outline answer: the scope (sheet, grid, model) is the same;
- *   · "cutting list checked" and the fabric assignment (they speak of every piece): nothing moved.
+ *   · "cutting list checked" (it speaks of every piece's outline): nothing moved;
+ *   · the fabric assignment (it names pieces by seed): the scope and the pieces are the same, their
+ *     outlines may have moved — an outline edit is no answer about cloth (b9, 7 Dec: «ignore this
+ *     line» on MDF110 rewrote every ring's vertex list, the same rings, and dropped the answer).
  * No fingerprint yet (`answerCtx` null) = nothing was answered against anything: none is live.
  */
 export function liveAnswers<T extends Answers>(i: T, now: AnswerCtx): T {
@@ -218,11 +240,34 @@ export function liveAnswers<T extends Answers>(i: T, now: AnswerCtx): T {
     confirmedNames: i.confirmedNames.filter(live),
     editedNames: i.editedNames.filter(live),
     confirmedQuantities: keep(i.confirmedQuantities),
+    // the marks' own fingerprint is in the answer: kept while the scope is (another legend drops it)
+    ...(i.confirmedMarks ? { confirmedMarks: sameScope ? i.confirmedMarks : {} } : {}),
     overrides: keep(i.overrides),
     operatorGrain: keep(i.operatorGrain),
     operatorFold: keep(i.operatorFold),
-    assignment: sameSheet ? i.assignment : null,
+    assignment: sameScope && sameSeeds(was!.revs, now.revs) ? i.assignment : null,
   };
+}
+
+/**
+ * Stage 3 (R3): the answers a new reading of the lines drops. Another legend is another scope
+ * (`answerCtxOf`), and `liveAnswers` keeps no per-piece answer across a scope change — so every
+ * one of them counts, plus the file-wide ones that need the same scope.
+ */
+export function answersDroppedByRescope(i: Answers): number {
+  const n = (r: object) => Object.keys(r).length;
+  return (
+    (i.fileAllowance ? 1 : 0) +
+    i.foldListChecked.length +
+    i.confirmedNames.length +
+    i.editedNames.length +
+    n(i.confirmedQuantities) +
+    n(i.confirmedMarks ?? {}) +
+    n(i.overrides) +
+    n(i.operatorGrain) +
+    n(i.operatorFold) +
+    (i.assignment ? 1 : 0)
+  );
 }
 
 /** Settle: drop what no longer matches and re-stamp the rest with `now`. */
@@ -350,6 +395,7 @@ export function answersNowOf(
     legend: readonly { classId: number; sig?: string; role: string; sizeLabel: string | null }[];
     legendConfirmed: readonly string[];
     chainAssign?: readonly ChainAssign[];
+    sizePens?: readonly SizePenAnswer[];
   },
 ): AnswerCtx {
   const ids = [

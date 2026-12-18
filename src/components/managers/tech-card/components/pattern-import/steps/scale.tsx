@@ -419,10 +419,6 @@ function SquareOnPage({
   nominal: number | null | undefined;
 }) {
   const live = useMemo(() => (preview ? pathData(preview.live) : ''), [preview]);
-  const masked = useMemo(
-    () => (preview ? pathData(preview.masked.flatMap((m) => m.lines)) : ''),
-    [preview],
-  );
   if (!square) return <div className='min-h-0 flex-1' aria-hidden />;
   const side = Math.max(square.maxX - square.minX, square.maxY - square.minY);
   // the whole page when nothing is asked; the square and its ruler when the operator measures
@@ -462,13 +458,6 @@ function SquareOnPage({
             height={preview.heightMm}
             fill='#ffffff'
             stroke='#d5d5d5'
-            vectorEffect='non-scaling-stroke'
-          />
-          <path
-            d={masked}
-            fill='none'
-            stroke={SHEET_INK.source}
-            strokeWidth={0.75}
             vectorEffect='non-scaling-stroke'
           />
           <path

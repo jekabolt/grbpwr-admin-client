@@ -217,9 +217,7 @@ export function CheckRow({ done, children }: { done?: boolean; children: ReactNo
 // Two-column T-account frame (.tacct) with column + line helpers.
 export function TAccount({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn('grid grid-cols-2 border border-borderColor', className)}>
-      {children}
-    </div>
+    <div className={cn('grid grid-cols-2 border border-borderColor', className)}>{children}</div>
   );
 }
 export function TColumn({ title, children }: { title: ReactNode; children: ReactNode }) {

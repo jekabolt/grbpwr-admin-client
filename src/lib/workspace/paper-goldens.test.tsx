@@ -149,7 +149,9 @@ describe('paper goldens (no team brand)', () => {
       const id = card.id ?? 0;
       const markup = html(
         <RunPackDocument
-          run={{ id: 31, run: { techCardId: id, status: 'PRODUCTION_RUN_STATUS_PLANNED' } } as never}
+          run={
+            { id: 31, run: { techCardId: id, status: 'PRODUCTION_RUN_STATUS_PLANNED' } } as never
+          }
           runPackToken='t'
         />,
         (qc) => qc.setQueryData(techCardKeys.detail(id), card),

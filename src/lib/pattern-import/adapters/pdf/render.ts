@@ -2,7 +2,7 @@
 // pdf.js' default canvas factory needs `document`; in a worker every canvas is an OffscreenCanvas.
 // Not runnable in node (no OffscreenCanvas): node probes measure vectors only.
 
-import { loadPdfjs, type PdfDocument } from './pdfjs';
+import { loadPdfjs, type PdfPage, type PdfDocument } from './pdfjs';
 
 type Cc = { canvas: OffscreenCanvas | null; context: OffscreenCanvasRenderingContext2D | null };
 
@@ -56,17 +56,40 @@ export async function renderPageRgba(
   const p = await doc.getPage(page + 1);
   try {
     const viewport = p.getViewport({ scale: dpi / 72 });
-    const width = Math.ceil(viewport.width);
-    const height = Math.ceil(viewport.height);
-    const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) throw new Error('renderPageRgba: no 2d context');
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, width, height);
-    await p.render({ canvasContext: ctx as unknown as CanvasRenderingContext2D, viewport }).promise;
+    const { canvas, ctx } = await renderCanvas(p, viewport);
+    const { width, height } = canvas;
     const img = ctx.getImageData(0, 0, width, height);
     return { width, height, data: img.data, pxPerMm: dpi / 25.4 };
   } finally {
     p.cleanup();
+  }
+}
+
+async function renderCanvas(p: PdfPage, viewport: ReturnType<PdfPage['getViewport']>) {
+  const width = Math.ceil(viewport.width);
+  const height = Math.ceil(viewport.height);
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('renderPageRgba: no 2d context');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, width, height);
+  await p.render({ canvasContext: ctx as unknown as CanvasRenderingContext2D, viewport }).promise;
+  return { canvas, ctx };
+}
+
+/** The sheet uses the unrotated PDF crop box, including when /Rotate is set. */
+export async function renderOutlinePage(bytes: ArrayBuffer, page: number): Promise<Blob> {
+  const doc = await openPdfForRender(bytes);
+  try {
+    const p = await doc.getPage(page + 1);
+    const base = p.getViewport({ scale: 1, rotation: 0 });
+    const viewport = p.getViewport({
+      scale: 1800 / Math.max(base.width, base.height),
+      rotation: 0,
+    });
+    const { canvas } = await renderCanvas(p, viewport);
+    return await canvas.convertToBlob({ type: 'image/png' });
+  } finally {
+    await doc.destroy();
   }
 }

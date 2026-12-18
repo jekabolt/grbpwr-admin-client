@@ -140,7 +140,10 @@ export function AnnotationEditor({
   onRemove: () => void;
   onClose: () => void;
   /** Пикер детали с силуэтами. Отсутствует — строки деталей нет вовсе (печать, архив). */
-  renderPiecePicker?: (opts: { selected: string[]; onPick: (lineKey: string) => void }) => ReactNode;
+  renderPiecePicker?: (opts: {
+    selected: string[];
+    onPick: (lineKey: string) => void;
+  }) => ReactNode;
   /**
    * Поля, которые есть только у ЭТОГО владельца. У карточного указания это привязка размера
    * («14 × 16»), которую печатает тех-пак; у снимка шага её нет.
@@ -217,7 +220,12 @@ export function AnnotationEditor({
           {number ? ` · ${number}` : ''}
         </Text>
         {heading && (
-          <Text size='micro' variant='label' component='span' className='min-w-0 truncate uppercase'>
+          <Text
+            size='micro'
+            variant='label'
+            component='span'
+            className='min-w-0 truncate uppercase'
+          >
             {heading}
           </Text>
         )}
@@ -350,8 +358,8 @@ export function AnnotationEditor({
                       ? pieceKeys.filter((x) => !sameKey(x, lineKey))
                       : [...pieceKeys, lineKey],
                   );
-              },
-            })}
+                },
+              })}
             </ChipRow>
           </div>
         )}

@@ -16,7 +16,10 @@ const roundStr = (v?: string): string => {
 
 // Letters only, upper-cased, first `n` — for the short tokens in an article code (CTN, BLK, CER).
 const abbr = (s?: string, n = 3): string =>
-  (s ?? '').replace(/[^\p{L}]/gu, '').slice(0, n).toUpperCase();
+  (s ?? '')
+    .replace(/[^\p{L}]/gu, '')
+    .slice(0, n)
+    .toUpperCase();
 
 // The identifying spec of a material, by class: what makes "хлопок 180" readable as a specific
 // cloth rather than a row you have to open. Fabric → gsm · width; hardware → finish · Ø; packaging
@@ -304,7 +307,8 @@ export function composeArticle(inp: ArticleInput, withSupplier = false): string 
       const type = abbr(inp.typeHint) || abbr(inp.baseMaterial);
       if (type) t.push(type);
       if (inp.diameterMm) t.push(roundStr(inp.diameterMm));
-      if (inp.finish?.trim()) t.push(FINISH_ABBR[inp.finish.trim().toLowerCase()] ?? abbr(inp.finish));
+      if (inp.finish?.trim())
+        t.push(FINISH_ABBR[inp.finish.trim().toLowerCase()] ?? abbr(inp.finish));
       break;
     }
     case 'MATERIAL_CLASS_THREAD': {

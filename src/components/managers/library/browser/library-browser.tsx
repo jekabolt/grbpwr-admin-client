@@ -21,6 +21,7 @@ import type { LibraryFile } from 'api/proto-http/admin';
 import { ROUTES, SECTION } from 'constants/routes';
 import { useSnackBarStore } from 'lib/stores/store';
 import { noteUploadTilesMounted } from 'lib/stores/upload-queue';
+import { useDxfThumbBackfill } from 'components/managers/files/hooks/useDxfThumbBackfill';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   type ChangeEvent,
@@ -438,6 +439,10 @@ export function LibraryBrowser({
   const items = useMemo(
     () => (listItemFilter ? list.items.filter(listItemFilter) : list.items),
     [list.items, listItemFilter],
+  );
+  useDxfThumbBackfill(
+    useMemo(() => items.map((i) => i.file), [items]),
+    mayWrite,
   );
   const mutations = useLibraryMutations();
   const deleteMedia = useDeleteManyMedia();

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
 import { OPS, getDocument, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { perimeterError } from './automatic-gap-source-curves.mjs';
+import { perimeterError } from './source-curve-metrics.mjs';
 
 const [original, written] = process.argv.slice(2);
 assert(written, 'Expected the original Savannah PDF and written DXF');

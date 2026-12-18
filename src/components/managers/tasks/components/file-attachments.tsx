@@ -11,13 +11,15 @@ import { useLibraryFolders } from 'components/managers/library/hooks/useLibraryF
 import { LibraryPicker } from 'components/managers/library/picker/library-picker';
 import { fileRef, mediaRef, splitRefs } from 'components/managers/library/picker/refs';
 import type { DiskFolder } from 'components/managers/library/upload/folder-upload';
+import { insertsAsImage } from 'components/managers/files/note/format-edits';
 import { Button } from 'ui';
 import { isTableFileName } from '../utils/sheet-token';
 
 const WHOLE_LIBRARY = makeFilter();
 
 /** How a file chosen from the note format bar is inserted into its markdown. */
-export type NoteFileInsert = 'link' | 'preview';
+/** `file` — картинка тоже ложится ссылкой-файлом, а не снимком («as file», владелец 18.12). */
+export type NoteFileInsert = 'link' | 'preview' | 'file';
 
 type AttachmentPickerProps = {
   selected: number[];
@@ -43,8 +45,8 @@ type AttachmentPickerProps = {
 
 type NotePickerProps = {
   insert?: NoteFileInsert;
-  /** Every file ticked in the window, in the order they were ticked. */
-  onPick: (files: LibraryFile[]) => void;
+  /** Every file ticked in the window, in the order they were ticked; `file` — «as file». */
+  onPick: (files: LibraryFile[], as?: 'file') => void;
   /** Есть — окно даёт «attach folder»: папка уходит в текст ссылкой, окно закрывается. */
   onPickFolder?: (id: number, name: string) => void;
   /** Есть — щелчок только выбирает файл, а ряд внизу предлагает `as table` и `as link`. */
@@ -187,6 +189,22 @@ export function FilePicker(props: FilePickerProps) {
           }}
         >
           {oneTable ? 'as link' : chosen.length > 1 ? `insert ${chosen.length}` : 'insert'}
+        </Button>
+      )}
+      {/* Картинка по умолчанию ложится снимком; «as file» — та же картинка плиткой-файлом. */}
+      {insert !== 'preview' && !oneTable && chosen.some(insertsAsImage) && (
+        <Button
+          type='button'
+          size='default'
+          variant='secondary'
+          className='px-4 py-1.75'
+          disabled={attaching}
+          onClick={() => {
+            props.onPick?.(chosen, 'file');
+            onClose();
+          }}
+        >
+          as file
         </Button>
       )}
     </>

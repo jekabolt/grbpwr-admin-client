@@ -100,7 +100,7 @@ export function transportRefusal(error: unknown): string | null {
   // Отказ транспорта приходит БЕЗ поимённых нарушений: тело не разобралось, и полей, на которые
   // ругаться, у сервера ещё нет. Непустой BadRequest — это бизнес-валидация, её место у поля.
   if (extractFieldViolations(error).length > 0) return null;
-  const raw = (error instanceof Error ? error.message : (e.message ?? '')) || '';
+  const raw = (error instanceof Error ? error.message : e.message ?? '') || '';
   if (!raw.includes(PROTOJSON_PREFIX)) return null;
   if (!PROTOJSON_PHRASES.some((p) => raw.includes(p))) return null;
   return raw;

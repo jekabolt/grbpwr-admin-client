@@ -37,8 +37,7 @@ const ITEM_BY_VALUE = Object.fromEntries(ARCHIVE_ITEM_TYPES.map((t) => [t.value,
 
 // Frame + parts for the per-type schematic. Drawn from divs (not font glyphs) so
 // they render identically everywhere, and they invert with the card on hover.
-const FRAME =
-  'flex h-10 w-14 shrink-0 border border-borderColor p-1.5 group-hover:border-bgColor';
+const FRAME = 'flex h-10 w-14 shrink-0 border border-borderColor p-1.5 group-hover:border-bgColor';
 const FILL = 'bg-textColor group-hover:bg-bgColor';
 const OUTLINE = 'border border-borderColor group-hover:border-bgColor';
 

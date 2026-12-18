@@ -523,23 +523,15 @@ function units() {
   const dig = asideDigests(weak, parts);
   const offer1 = stepOffer({ ...piecesSession(weak), asideReviewed: dig });
   check(
-    'a1 the pieces step offers the set-asides; reviewed (both sheets) → no offer',
-    !!offer0 && offer1 === null,
+    'a1 excluded outlines need no answer before or after review',
+    offer0 === null && offer1 === null,
     { offer0, offer1 },
   );
   const offer2 = stepOffer({ ...piecesSession(weak), asideReviewed: { 0: dig[0] } });
-  check(
-    "a2 reviewed on sheet 1 only → sheet 2's outline is still offered",
-    /^1 piece-sized/.test(offer2 ?? ''),
-    offer2,
-  );
+  check('a2 an unreviewed sheet does not interrupt Pieces', offer2 === null, offer2);
   const changed = [aside(1, 100), aside(2, 1500, 9000)];
   const offer3 = stepOffer({ ...piecesSession(changed), asideReviewed: dig });
-  check(
-    'a3 a changed set (an outline grew) asks again',
-    /^1 piece-sized/.test(offer3 ?? ''),
-    offer3,
-  );
+  check('a3 a changed excluded outline does not interrupt Pieces', offer3 === null, offer3);
   const more = [...weak, aside(3, 400)];
   check(
     'a4 another outline on a reviewed sheet asks again',
@@ -579,9 +571,10 @@ function units() {
     question: 'q',
   });
   check(
-    'a5 the autopilot never sets asideReviewed (unreviewed: it stops on the guess)',
+    'a5 the autopilot never sets asideReviewed (unreviewed outlines remain excluded)',
     !JSON.stringify(dp.actions).includes('asideReviewed') &&
-      /set aside on a guess/.test(dp.stop?.reason ?? ''),
+      !dp.stop &&
+      dp.actions.some((a) => a.kind === 'proceed'),
     { actions: dp.actions.map((a) => a.kind), stop: dp.stop?.reason },
   );
   const dr = decide({

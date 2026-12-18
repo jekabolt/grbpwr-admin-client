@@ -114,8 +114,8 @@ function shareInterior(a: readonly Pt[], b: readonly Pt[]): boolean {
     const len = Math.hypot(dx, dy);
     if (len < 1e-9) continue;
     // Interior of a CCW polygon lies to the LEFT of the edge direction.
-    const px = (p1.x + p2.x) / 2 + ((-dy / len) * sgn * PROBE_EPS);
-    const py = (p1.y + p2.y) / 2 + ((dx / len) * sgn * PROBE_EPS);
+    const px = (p1.x + p2.x) / 2 + (-dy / len) * sgn * PROBE_EPS;
+    const py = (p1.y + p2.y) / 2 + (dx / len) * sgn * PROBE_EPS;
     if (pointInPoly({ x: px, y: py }, b)) return true;
   }
   return false;
@@ -227,7 +227,12 @@ export function checkLayout(args: {
       // c < 0 is the genuine-overlap sentinel — a violation at ANY gap, including 0
       // (where touching, exactly 0, stays legal: cut-on-line semantics).
       if (c < 0 || c < gapCm - pairTol) {
-        out.push({ index: a.index, otherIndex: b.index, clearance: Math.max(0, c), required: gapCm });
+        out.push({
+          index: a.index,
+          otherIndex: b.index,
+          clearance: Math.max(0, c),
+          required: gapCm,
+        });
       }
     }
   }

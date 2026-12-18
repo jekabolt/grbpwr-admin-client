@@ -1,15 +1,6 @@
 import type { PlatformTeam } from 'api/proto-http/admin';
 import { type ChangeEvent, useMemo, useState } from 'react';
-import {
-  Button,
-  Input,
-  Loader,
-  Placeholder,
-  Section,
-  SectionStack,
-  Text,
-  Toolbar,
-} from 'ui';
+import { Button, Input, Loader, Placeholder, Section, SectionStack, Text, Toolbar } from 'ui';
 import { Matrix } from './matrix';
 import {
   keptWord,

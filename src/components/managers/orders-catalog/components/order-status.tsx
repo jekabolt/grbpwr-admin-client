@@ -28,11 +28,7 @@ const NEEDS_ACTION: readonly string[] = [
  * dictionary-resolved name (`REFUND IN PROGRESS`) and returns the resolved form.
  */
 export function normalizeStatusName(status: string | undefined): string {
-  return (status ?? '')
-    .replace('ORDER_STATUS_ENUM_', '')
-    .replace(/_/g, ' ')
-    .toUpperCase()
-    .trim();
+  return (status ?? '').replace('ORDER_STATUS_ENUM_', '').replace(/_/g, ' ').toUpperCase().trim();
 }
 
 export function isHappyPath(status: string | undefined): boolean {

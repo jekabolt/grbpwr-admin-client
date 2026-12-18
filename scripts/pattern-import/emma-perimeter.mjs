@@ -268,13 +268,13 @@ if (process.env.OVERLAY) {
     ctx.fillStyle = '#333';
     ctx.fillRect(left, 406, scale, 3);
     ctx.font = '15px sans-serif';
-    ctx.fillText('1 мм', left + scale + 7, 412);
+    ctx.fillText('1 mm', left + scale + 7, 412);
   };
-  paint(25, old.set.chains[3639].pts, '#b33c28', 'Исходная цепь 26');
-  paint(515, ring, '#007887', 'Восстановленный срез B26');
+  paint(25, old.set.chains[3639].pts, '#b33c28', 'Original chain 26');
+  paint(515, ring, '#007887', 'Recovered cut B26');
   ctx.fillStyle = '#333';
   ctx.font = '15px sans-serif';
-  ctx.fillText('Emma · стр. 12 · чёрным показаны видимые заливки исходного пера', 25, 438);
+  ctx.fillText('Emma · p. 12 · black shows visible fills from the original pen', 25, 438);
   writeFileSync(process.env.OVERLAY, canvas.toBuffer('image/png'));
 }
 await doc.destroy();

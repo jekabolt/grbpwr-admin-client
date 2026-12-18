@@ -18,7 +18,7 @@
 import type { ChainId, ChainSet, IRText, PieceCandidate, PtMm, Sheet } from '../types';
 import { overlayShare, type OverlayLines } from '../sizes/overlay';
 import { classOverlayLines } from '../pieces/walls';
-import { closestOnPolyline, dist, pointInPolygon } from './geom';
+import { closestOnPolyline, dist, pointInPolygon, SegIndex } from './geom';
 
 /**
  * A fold LINE: "Facing Fold Line", "Fold Line". A bare "FOLD" (Mood prints it along a cut-on-fold
@@ -191,7 +191,10 @@ export function facingFolds(
   }
   if (!named.length) return out;
   const L = overlay ?? overlayOf(set, nSizes);
-  const dOut = (p: PtMm) => closestOnPolyline(p, outer, true).d;
+  // Reuse the closed outline for every half-millimetre sample. Each caller only
+  // needs a threshold comparison, so an empty search is safely outside its band.
+  const boundary = new SegIndex([{ pts: outer, closed: true }]);
+  const near = (p: PtMm, limit: number) => boundary.nearest(p, limit) <= limit;
   // the size's own line first (written as drawn), then the longest: the largest size's line
   // reaches across every smaller outline
   named.sort(
@@ -203,7 +206,9 @@ export function facingFolds(
     const c = set.chains[id];
     const smp = samples(c.pts, 0.5);
     // ── across: the longest stretch inside the outline, reaching it at both ends ──
-    const run = longestRun(smp.length, (i) => pointInPolygon(smp[i], outer) || dOut(smp[i]) <= 0.3);
+    const run =
+      !out.interior.length &&
+      longestRun(smp.length, (i) => pointInPolygon(smp[i], outer) || near(smp[i], 0.3));
     if (run) {
       const part = smp.slice(run[0], run[1] + 1);
       const len = lenOf(part);
@@ -212,12 +217,11 @@ export function facingFolds(
       // another size's line, proven by the pens, is cut by this outline itself
       const endOn = ownLine ? END_NEAR_MM : END_ON_MM;
       if (
-        !out.interior.length &&
         len >= MIN_LEN_MM &&
-        dOut(part[0]) <= endOn &&
-        dOut(part[part.length - 1]) <= endOn &&
+        near(part[0], endOn) &&
+        near(part[part.length - 1], endOn) &&
         // the stretch runs inside, not along the outline (a fold EDGE is the fold module's)
-        part.filter((p) => dOut(p) > 1.5).length >= 0.8 * part.length &&
+        part.filter((p) => !near(p, 1.5)).length >= 0.8 * part.length &&
         (ownLine || (!!L && overlayShare(part, L, null) >= PROVEN_SHARE))
       ) {
         out.interior.push({ pts: part, text, chains: [id] });
@@ -225,7 +229,7 @@ export function facingFolds(
       }
     }
     // ── along: the outline runs on the fold line; the size's own lines go on beyond it ──
-    const on = longestRun(smp.length, (i) => dOut(smp[i]) <= 1);
+    const on = longestRun(smp.length, (i) => near(smp[i], 1));
     if (!on) continue;
     const seg = smp.slice(on[0], on[1] + 1);
     if (lenOf(seg) < ALONG_MIN_MM) continue;
@@ -239,7 +243,7 @@ export function facingFolds(
       if (!o || o.pts.length < 2) continue;
       if (![a, z].some((e) => closestOnPolyline(e, o.pts, o.closed).d <= 3)) continue;
       for (const p of samples(o.pts, 2))
-        if (Math.min(dist(p, a), dist(p, z)) <= 300 && !pointInPolygon(p, outer) && dOut(p) > 1.5)
+        if (Math.min(dist(p, a), dist(p, z)) <= 300 && !pointInPolygon(p, outer) && !near(p, 1.5))
           beyond += 2;
     }
     if (beyond >= 10) out.cutOff.push({ pts: seg, text, chains: [id] });

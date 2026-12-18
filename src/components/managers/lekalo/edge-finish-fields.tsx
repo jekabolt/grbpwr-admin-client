@@ -89,7 +89,8 @@ export function ShirtEdgeFinishFields({
           placeholder='Edge finish type'
           value={kind}
           disabled={finishDisabled}
-          items={edgeFinishKind.options.filter((value) => value !== 'knit-waistband-fold')
+          items={edgeFinishKind.options
+            .filter((value) => value !== 'knit-waistband-fold')
             .map((value) => ({ value, label: edgeFinishLabels[value] }))}
           onValueChange={(value) => {
             const type = edgeFinishKind.safeParse(value);
@@ -125,7 +126,9 @@ export function ShirtEdgeFinishFields({
         )}
         {prior && (
           <Text component='p' size='micro'>
-            {prior.waistbandId ? 'Edit the waistband to change the casing.' : edgeFinishLabels[prior.kind] + ' · ' + prior.widthMm + ' mm'}
+            {prior.waistbandId
+              ? 'Edit the waistband to change the casing.'
+              : edgeFinishLabels[prior.kind] + ' · ' + prior.widthMm + ' mm'}
           </Text>
         )}
         {error && (

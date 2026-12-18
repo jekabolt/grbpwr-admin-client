@@ -16,6 +16,7 @@ import type {
   ApplyScaleFn,
   BoxMm,
   DetectScaleFn,
+  GuardCubic,
   IRPage,
   PageIndex,
   ScaleCandidate,
@@ -461,11 +462,37 @@ export const applyScale: ApplyScaleFn = (doc, decision) => {
     maxX: b.maxX * f,
     maxY: b.maxY * f,
   });
+  const scaleCurve = (c: GuardCubic) => ({
+    ...c,
+    c1: { x: c.c1.x * f, y: c.c1.y * f },
+    c2: { x: c.c2.x * f, y: c.c2.y * f },
+  });
   return {
     ...doc,
     warnings: [...doc.warnings],
     pages: doc.pages.map((p) => ({
       ...p,
+      glyphClips:
+        p.glyphClips &&
+        Object.fromEntries(
+          Object.entries(p.glyphClips).map(([id, c]) => [
+            scaleClip(id, f),
+            {
+              box: box(c.box),
+              masks: c.masks?.map((poly) => poly.map((q) => ({ x: q.x * f, y: q.y * f }))) ?? null,
+            },
+          ]),
+        ),
+      glyphCurves:
+        p.glyphCurves &&
+        Object.fromEntries(
+          Object.entries(p.glyphCurves).map(([id, cs]) => [id, cs.map(scaleCurve)]),
+        ),
+      guardSources: p.guardSources?.map((s) => ({
+        ...s,
+        clip: s.clip && box(s.clip),
+        curves: s.curves?.map(scaleCurve),
+      })),
       widthMm: p.widthMm * f,
       heightMm: p.heightMm * f,
       styles: p.styles.map((s) => ({
@@ -483,7 +510,19 @@ export const applyScale: ApplyScaleFn = (doc, decision) => {
       })),
       paths: p.paths.map((q) => ({
         ...q,
-        ...(q.visibleFill ? { visibleFill: q.visibleFill.map((p) => ({ x: p.x * f, y: p.y * f })) } : {}),
+        ...(q.motifPen
+          ? {
+              motifPen: {
+                ...q.motifPen,
+                radius: q.motifPen.radius.map((v) => v * f) as [number, number, number, number],
+                sagitta: q.motifPen.sagitta * f,
+                visible: q.motifPen.visible.map((p) => ({ x: p.x * f, y: p.y * f })),
+              },
+            }
+          : {}),
+        ...(q.visibleFill
+          ? { visibleFill: q.visibleFill.map((p) => ({ x: p.x * f, y: p.y * f })) }
+          : {}),
         pts: q.pts.map((pt) => ({ x: pt.x * f, y: pt.y * f })),
       })),
       texts: p.texts.map((t) => ({

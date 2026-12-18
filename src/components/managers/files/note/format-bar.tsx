@@ -858,7 +858,7 @@ export function FormatBar({
       {picker && (
         <FilePicker
           insert={picker}
-          onPick={(fs) => apply((t, s, e) => filesEdit(t, s, e, fs, picker))}
+          onPick={(fs, as) => apply((t, s, e) => filesEdit(t, s, e, fs, as ?? picker))}
           onPickTable={
             picker === 'link' && attachTable
               ? async (f) => {

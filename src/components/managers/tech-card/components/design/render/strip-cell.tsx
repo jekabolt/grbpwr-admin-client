@@ -341,7 +341,13 @@ export function EmptyStripCell({
               пустой полосатой коробке читается как забытая подпись, центр говорит «эта коробка
               целиком и есть слот такой-то». Цвет — `labelColor`: `borderColor` (#ccc) в этой
               системе для рамок и заглушек, а не для текста, который читают. */}
-          <Text size='micro' variant='label' tracking='label' component='span' className='uppercase'>
+          <Text
+            size='micro'
+            variant='label'
+            tracking='label'
+            component='span'
+            className='uppercase'
+          >
             {label}
             {required && (
               <span className='text-error' title='the render needs it'>

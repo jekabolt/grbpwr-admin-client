@@ -106,6 +106,8 @@ export const FABRIC_WORDS: readonly { kind: FabricKind; stems: readonly string[]
     stems: [
       'rib ',
       'ribs ',
+      // Mood's Harrington Hoodie labels its cuffs and waistband «RIBBED KNIT FABRIC Cut 2»
+      'ribbed ',
       'ribbing',
       'rib knit',
       'ribknit',
@@ -212,6 +214,16 @@ export function fabricKindsIn(text: string): { kind: FabricKind; stem: string; a
   const t = normaliseFabricText(text);
   const hits: { kind: FabricKind; stem: string; at: number }[] = [];
   const claimed: [number, number][] = [];
+  // A standalone cutting instruction names the shell. Keep the line boundary
+  // so that "lining fabric" and alternatives cannot create an extra cut.
+  const shell =
+    /^[ \t]*fabric[ \t]*[:–—-][ \t]*cut[ \t]+[1-9]\d*(?:[ \t]+(?:on[ \t]+fold|mirrored))?\.?[ \t]*$/imu.exec(
+      text,
+    );
+  if (shell) {
+    const at = normaliseFabricText(text.slice(0, shell.index)).trimEnd().length;
+    hits.push({ kind: 'main', stem: 'fabric', at });
+  }
   // Mood's older tiled sheets print «OF FABRIC AND LINING» on the piece. `fabric` alone is too
   // broad to mean main cloth (for example «lining fabric»), but this coordinated phrase is
   // unambiguous. It is also clipped at tile edges to RIC… on the left or …LI / …LININ on the
@@ -220,7 +232,7 @@ export function fabricKindsIn(text: string): { kind: FabricKind; stem: string; a
   const fabricAndLining = /\b(?:fab)?ric\s+and\s+li(?:n(?:i(?:n(?:g)?)?)?)?\b/u.exec(t);
   if (fabricAndLining) {
     const at = fabricAndLining.index;
-    hits.push({ kind: 'main', stem: 'fabric and lining', at });
+    if (!shell) hits.push({ kind: 'main', stem: 'fabric and lining', at });
     hits.push({ kind: 'lining', stem: 'lining', at: at + fabricAndLining[0].lastIndexOf('li') });
   }
   for (const row of FABRIC_WORDS)

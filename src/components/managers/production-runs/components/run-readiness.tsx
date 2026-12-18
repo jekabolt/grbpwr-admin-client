@@ -81,13 +81,7 @@ const unchecked = (n: number) => `${n} ${n === 1 ? 'check was' : 'checks were'} 
  * Одна проверка. Строка, а не Row: у неё нет колонки значения — есть факт, его причина и адрес,
  * по которому он чинится.
  */
-export function FindingRow({
-  finding,
-  techCardId,
-}: {
-  finding: Finding;
-  techCardId: number;
-}) {
+export function FindingRow({ finding, techCardId }: { finding: Finding; techCardId: number }) {
   const ui = uiOf(finding.severity);
   const href = findingHref(finding, techCardId);
   // `detail` пуст только у OK — это правило сервера, и оно значит, что пустая причина не дыра.
@@ -275,9 +269,7 @@ export function CoverageTable({
                     {short(c.required)} {c.unit ?? ''}
                   </td>
                   <td className={`${cell} text-right tabular-nums`}>{short(c.onHand)}</td>
-                  <td
-                    className={`${cell} text-right tabular-nums ${lacking ? 'text-error' : ''}`}
-                  >
+                  <td className={`${cell} text-right tabular-nums ${lacking ? 'text-error' : ''}`}>
                     {lacking ? `short by ${short_}` : <EmptyCell />}
                   </td>
                 </tr>

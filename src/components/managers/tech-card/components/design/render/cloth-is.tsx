@@ -58,7 +58,9 @@ export function ClothIsRow({
    */
   const [wrote, setWrote] = useState<string>(() => (weightGsm > 0 ? String(weightGsm) : ''));
   useEffect(() => {
-    setWrote((prev) => (readGsm(prev) === weightGsm ? prev : weightGsm > 0 ? String(weightGsm) : ''));
+    setWrote((prev) =>
+      readGsm(prev) === weightGsm ? prev : weightGsm > 0 ? String(weightGsm) : '',
+    );
   }, [weightGsm]);
 
   const light = weightGsm > 0 && weightGsm < CLOTH_GSM_MIN;

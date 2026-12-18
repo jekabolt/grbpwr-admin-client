@@ -105,12 +105,20 @@ function initialSnapshot(scope: string): Snapshot {
 }
 
 function artworkScope(fixture: ShirtFixture) {
-  return `${fixture.sha256}:${fixture.projection.sizeToken}` + (fixture.archiveId ? ':' + fixture.archiveId : '');
+  return (
+    `${fixture.sha256}:${fixture.projection.sizeToken}` +
+    (fixture.archiveId ? ':' + fixture.archiveId : '')
+  );
 }
 
 export async function restoreShirtArtwork(
   fixture: ShirtFixture,
-  artwork: readonly { pieceId: string; fileName: string; blob: Blob; placement?: ShirtPrintPlacement }[],
+  artwork: readonly {
+    pieceId: string;
+    fileName: string;
+    blob: Blob;
+    placement?: ShirtPrintPlacement;
+  }[],
 ) {
   const scope = artworkScope(fixture);
   const pieces = getShirtArtworkPieces(fixture);

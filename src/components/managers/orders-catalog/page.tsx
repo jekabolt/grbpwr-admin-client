@@ -176,7 +176,12 @@ export function OrdersCatalog() {
           )}
         </div>
         <div className='flex flex-wrap items-center gap-2'>
-          <Button variant='secondary' size='sm' className='uppercase' onClick={() => setShowReport(true)}>
+          <Button
+            variant='secondary'
+            size='sm'
+            className='uppercase'
+            onClick={() => setShowReport(true)}
+          >
             stock report
           </Button>
           {canWrite(SECTION.orders) && (

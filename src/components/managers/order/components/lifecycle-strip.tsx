@@ -21,11 +21,7 @@ const TERMINAL: string[] = [
 ];
 
 export function statusLabel(status?: string): string {
-  return (status ?? '')
-    .replace('ORDER_STATUS_ENUM_', '')
-    .replace(/_/g, ' ')
-    .toLowerCase()
-    .trim();
+  return (status ?? '').replace('ORDER_STATUS_ENUM_', '').replace(/_/g, ' ').toLowerCase().trim();
 }
 
 function clockTime(value?: string): string {
@@ -108,7 +104,14 @@ export function LifecycleStrip({
 
   const sitting = dwell(latest?.changedAt);
   const isTerminal = !!currentEnum && TERMINAL.includes(currentEnum);
-  const tone = isTerminal || !sitting ? 'mut' : sitting.days > 14 ? 'warn' : sitting.days > 3 ? 'attention' : 'mut';
+  const tone =
+    isTerminal || !sitting
+      ? 'mut'
+      : sitting.days > 14
+        ? 'warn'
+        : sitting.days > 3
+          ? 'attention'
+          : 'mut';
   const changedBy = currentEnum ? reached.get(currentEnum)?.changedBy : undefined;
 
   return (

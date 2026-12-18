@@ -307,3 +307,54 @@ export function gradeAnswerChoices(
     },
   ];
 }
+
+export function GradeSheet({
+  size,
+  marks,
+  selected,
+  zoom,
+}: {
+  size: PieceSizeSpec;
+  marks: PtMm[];
+  selected?: number;
+  zoom: boolean;
+}) {
+  const box = boxOf(size.cut);
+  if (!box) return <p>Outline unavailable for size {size.sizeToken}.</p>;
+  const p = selected === undefined ? undefined : marks[selected];
+  const extent = Math.max(1, box.maxX - box.minX, box.maxY - box.minY);
+  const pad = extent * 0.08;
+  const width = zoom && p ? extent * 0.38 : box.maxX - box.minX + 2 * pad;
+  const height = zoom && p ? width : box.maxY - box.minY + 2 * pad;
+  const x = zoom && p ? p.x - width / 2 : box.minX - pad;
+  const y = zoom && p ? vy(p.y) - height / 2 : vy(box.maxY) - pad;
+  const unit = Math.max(width, height) / 500;
+  return (
+    <svg
+      className='min-h-0 w-full flex-1'
+      role='img'
+      aria-label={`Size ${size.sizeToken}, ${marks.length} marked places`}
+      viewBox={[x, y, width, height].join(' ')}
+    >
+      <polygon
+        points={ptsAttr(size.cut)}
+        fill={SHEET_INK.fill}
+        stroke={SHEET_INK.ink}
+        strokeWidth={unit}
+      />
+      {marks.map((m, i) => (
+        <circle key={i} cx={m.x} cy={vy(m.y)} r={unit * 2} fill={SHEET_INK.ink} />
+      ))}
+      {p && (
+        <circle
+          cx={p.x}
+          cy={vy(p.y)}
+          r={unit * 6}
+          fill='none'
+          stroke={SHEET_INK.blue}
+          strokeWidth={unit * 2}
+        />
+      )}
+    </svg>
+  );
+}

@@ -93,7 +93,9 @@ export function patchRegion(
   const ox = Math.round(dx);
   const oy = Math.round(dy);
   if (ox === 0 && oy === 0) {
-    return nothing('drag the area onto a clean place — dropping it where it already is changes nothing');
+    return nothing(
+      'drag the area onto a clean place — dropping it where it already is changes nothing',
+    );
   }
 
   // ── 1. Окно: коробка области плюс кольцо в один пиксель. Кольцо — ЗЕМЛЯ, и без него у мембраны

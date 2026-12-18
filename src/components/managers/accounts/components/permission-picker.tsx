@@ -22,11 +22,7 @@ function AccessControl({
   disabled?: boolean;
 }) {
   return (
-    <div
-      role='group'
-      aria-label='access level'
-      className='flex shrink-0 border border-borderColor'
-    >
+    <div role='group' aria-label='access level' className='flex shrink-0 border border-borderColor'>
       {LEVELS.map((lvl, i) => {
         const active = value === lvl.value;
         return (

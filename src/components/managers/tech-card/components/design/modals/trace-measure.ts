@@ -653,7 +653,8 @@ export function widthModesOf(widths: number[], bandwidth = KDE_BANDWIDTH): numbe
   for (let k = 1; k < steps; k++) {
     if (dens[k] < floor) continue;
     // Плато: строго больше слева, не меньше справа — иначе ровная вершина даёт два пика.
-    if (dens[k] > dens[k - 1] && dens[k] >= dens[k + 1]) found.push({ at: k * KDE_STEP, d: dens[k] });
+    if (dens[k] > dens[k - 1] && dens[k] >= dens[k + 1])
+      found.push({ at: k * KDE_STEP, d: dens[k] });
   }
   // СЛИЯНИЕ БЛИЗКИХ ИДЁТ ОТ САМОГО ВЫСОКОГО ПИКА, А НЕ СЛЕВА НАПРАВО. Слева направо выживал бы
   // ПЕРВЫЙ из пары, то есть дрожание края (2.41 px) вытесняло бы само перо (3.00 px) — и весь
@@ -1132,7 +1133,7 @@ export function measureRaster(src: ImageData, opts: MeasureOptions = {}): TraceM
         if (!l) continue;
         subArea[l]++;
         const x = (j % bw) + bx0;
-        const y = ((j - (j % bw)) / bw) + by0;
+        const y = (j - (j % bw)) / bw + by0;
         if (skel[y * w + x]) subSkel[l]++;
       }
       for (let l = 1; l <= sub.count; l++) {
@@ -1146,7 +1147,7 @@ export function measureRaster(src: ImageData, opts: MeasureOptions = {}): TraceM
         for (let j = 0; j < rest.length; j++) {
           if (sub.lab[j] !== l) continue;
           const x = (j % bw) + bx0;
-          const y = ((j - (j % bw)) / bw) + by0;
+          const y = (j - (j % bw)) / bw + by0;
           const i = y * w + x;
           raw.pixels[a++] = i;
           if (skel[i]) raw.skelPixels[s++] = i;
@@ -1164,7 +1165,9 @@ export function measureRaster(src: ImageData, opts: MeasureOptions = {}): TraceM
   const wThin = pickThinMode(widthModes, widths);
 
   // ── НЕПРЕРЫВНОСТЬ: ШТРИХ ИЛИ СТЕЖОК ────────────────────────────────────────────────────────
-  const compact = feats.map((f) => f.skelLength < BLOB_SKEL * f.width && f.elongation < BLOB_ELONGATION);
+  const compact = feats.map(
+    (f) => f.skelLength < BLOB_SKEL * f.width && f.elongation < BLOB_ELONGATION,
+  );
   const openLens = feats.filter((_, i) => !compact[i]).map((f) => f.skelLength);
   const medDash = openLens.length ? medianOf(openLens) : 0;
 

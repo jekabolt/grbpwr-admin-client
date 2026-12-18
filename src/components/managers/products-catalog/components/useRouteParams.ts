@@ -36,10 +36,8 @@ export function useRouteParams(): RouteParams {
       ) ?? null
     : null;
 
-  const categoryName = topCategory
-    ? (topCategory.name?.toLowerCase() ?? '')
-    : '';
-  const subCategoryName = subCategory ? (subCategory.name?.toLowerCase() ?? '') : '';
+  const categoryName = topCategory ? topCategory.name?.toLowerCase() ?? '' : '';
+  const subCategoryName = subCategory ? subCategory.name?.toLowerCase() ?? '' : '';
 
   return {
     gender: gender || '',

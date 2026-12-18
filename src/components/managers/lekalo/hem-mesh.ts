@@ -76,7 +76,13 @@ export function appendHemStrips(
           widthPerTurn * (Math.cos(firstAngle) + (turn > 1 ? Math.cos(secondAngle) : 0));
         const depth =
           -widthPerTurn * (Math.sin(firstAngle) + (turn > 1 ? Math.sin(secondAngle) : 0));
-        const key = [boundaryIndex, turn, turns, Math.round(unrolled.x * 100), Math.round(unrolled.y * 100)].join(':');
+        const key = [
+          boundaryIndex,
+          turn,
+          turns,
+          Math.round(unrolled.x * 100),
+          Math.round(unrolled.y * 100),
+        ].join(':');
         const nextPosition = [
           seamPoint.x - origin.x + lengthwise * along.x + across * away.x,
           seamPoint.y - origin.y + lengthwise * along.y + across * away.y,
@@ -85,8 +91,11 @@ export function appendHemStrips(
         const previous = shared.get(key);
         if (previous !== undefined) {
           const prior = folded.get(previous)!;
-          folded.set(previous, [(prior[0] + nextPosition[0]) / 2,
-            (prior[1] + nextPosition[1]) / 2, (prior[2] + nextPosition[2]) / 2]);
+          folded.set(previous, [
+            (prior[0] + nextPosition[0]) / 2,
+            (prior[1] + nextPosition[1]) / 2,
+            (prior[2] + nextPosition[2]) / 2,
+          ]);
           return previous;
         }
         const index = mesh.length;

@@ -238,8 +238,8 @@ const draw = (it, png) => {
       cell && !closed(cell) ? String(cell.refusal ?? cell.outcome ?? '-').slice(0, 95) : '';
     g.fillText(why, ox + 12, 40);
   };
-  panel(0, it.fa, it.ca, `ДО: ${it.ca?.outcome ?? '-'}`);
-  panel(W, it.fb, it.cb, `ПОСЛЕ: ${it.cb?.outcome ?? '-'}`);
+  panel(0, it.fa, it.ca, `BEFORE: ${it.ca?.outcome ?? '-'}`);
+  panel(W, it.fb, it.cb, `AFTER: ${it.cb?.outcome ?? '-'}`);
   g.strokeStyle = '#888';
   g.lineWidth = 1;
   g.beginPath();
@@ -274,8 +274,8 @@ const drawSheet = (it, png) => {
   const g = cv.getContext('2d');
   g.fillStyle = '#fff';
   g.fillRect(0, 0, cv.width, cv.height);
-  sheetPanel(g, 0, SW, SH, a, rankOf(a, it.size), it.ca, `ДО: ${it.ca?.outcome ?? '-'}`);
-  sheetPanel(g, SW, SW, SH, b, rankOf(b, it.size), it.cb, `ПОСЛЕ: ${it.cb?.outcome ?? '-'}`);
+  sheetPanel(g, 0, SW, SH, a, rankOf(a, it.size), it.ca, `BEFORE: ${it.ca?.outcome ?? '-'}`);
+  sheetPanel(g, SW, SW, SH, b, rankOf(b, it.size), it.cb, `AFTER: ${it.cb?.outcome ?? '-'}`);
   g.strokeStyle = '#888';
   g.lineWidth = 1;
   g.beginPath();

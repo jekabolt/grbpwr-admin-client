@@ -98,11 +98,6 @@ export function SheetStep({ api }: { api: ImportSessionApi; card?: CardContext }
     },
   );
   const preview = useMemo(() => (out ? pathData(out.previewPaths) : ''), [out]);
-  // A8: what the clean stage set aside, drawn under the line work in the sheet's light grey
-  const masked = useMemo(
-    () => (out?.clean ? pathData(out.clean.masked.flatMap((m) => m.lines)) : ''),
-    [out],
-  );
   // Tile sheets of the files (a Burda file carries two; r4454 a main sheet + interfacing) — D6:
   // every one is in the drawing; the hand grid is set on one of them.
   const [gridSheet, setGridSheet] = useState<number>(inputs.sheetIndex);
@@ -330,19 +325,23 @@ export function SheetStep({ api }: { api: ImportSessionApi; card?: CardContext }
                           height={h}
                           fill={on ? SHEET_INK.pick : '#ffffff'}
                           fillOpacity={on ? 0.7 : 0}
-                          stroke={hot || on ? SHEET_INK.blue : bad ? SHEET_INK.blue : '#d5d5d5'}
+                          // owner, 15 Dec: the page grid is not drawn at rest — a page shows
+                          // its frame under the pointer, when picked, or blue when it sits badly
+                          stroke={hot || on || bad ? SHEET_INK.blue : 'none'}
                           strokeWidth={hot || on ? 2 : 1}
                           vectorEffect='non-scaling-stroke'
                         />
-                        <text
-                          x={x + 6}
-                          y={vy(y + h - 6) + Math.min(unit * 12, w / 10)}
-                          fontSize={Math.min(unit * 12, w / 10)}
-                          fill={bad ? SHEET_INK.blue : SHEET_INK.mut}
-                        >
-                          {tileName(p)}
-                          {bad ? ` · ${p.residualMm.toFixed(2)}` : ''}
-                        </text>
+                        {(hot || on || bad) && (
+                          <text
+                            x={x + 6}
+                            y={vy(y + h - 6) + Math.min(unit * 12, w / 10)}
+                            fontSize={Math.min(unit * 12, w / 10)}
+                            fill={bad ? SHEET_INK.blue : SHEET_INK.mut}
+                          >
+                            {tileName(p)}
+                            {bad ? ` · ${p.residualMm.toFixed(2)}` : ''}
+                          </text>
+                        )}
                       </g>
                     );
                   })}
@@ -390,17 +389,6 @@ export function SheetStep({ api }: { api: ImportSessionApi; card?: CardContext }
                       </g>
                     );
                   })}
-                  {masked && (
-                    <path
-                      d={masked}
-                      pointerEvents='none'
-                      fill='none'
-                      stroke={SHEET_INK.source}
-                      strokeOpacity={0.6}
-                      strokeWidth={0.5}
-                      vectorEffect='non-scaling-stroke'
-                    />
-                  )}
                   <path
                     d={preview}
                     pointerEvents='none'

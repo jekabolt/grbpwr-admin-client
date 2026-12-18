@@ -6,6 +6,10 @@ Guidance for coding agents (Codex and Claude Code) working in this repository. `
 
 `grbpwr-admin-client` — the React 19 + TypeScript admin SPA for the GRBPWR storefront. It is a pure frontend: all data comes from a backend HTTP/gRPC gateway via TypeScript clients generated from the `grbpwr-proto` contract. There is no local backend in this repo.
 
+## Release branches
+
+Open feature PRs against `beta`. A push to `beta` deploys the admin site to `https://beta.lekalo.studio` using `https://api.beta.lekalo.studio`. Verify there before promoting to `lekalo`, which deploys to `https://lekalo.studio` using `https://api.lekalo.studio`. A push to `beta` needs no approval; a push to `lekalo` (prod) needs the owner's explicit yes.
+
 ## Commands
 
 ```bash
@@ -33,14 +37,14 @@ To verify a change, run `yarn build:check` (types) and exercise the UI in `yarn 
 
 ## Environment
 
-- Required: `VITE_SERVER_URL` — backend base URL (read in `src/api/api.ts`).
+- Set `VITE_SERVER_URL` to the gateway on deployed builds. For local beta access, leave it empty and use `VITE_API_BASE_URL=https://api.beta.lekalo.studio` to proxy `/api` through Vite.
 - Optional: `VITE_MEDIA_PROXY_URL`, `VITE_API_BASE_URL` (dev `/api` proxy, default `http://localhost:3999`).
 - Optional but **set it on every deployed environment**: `VITE_PATTERN_VIEWER_ORIGIN` — the origin
   baked into the tech pack's pattern QR codes (`{origin}/p/{token}`). It defaults to
   `window.location.origin`, i.e. the address of the tab that pressed "save as pdf" — so printing
   from a Vercel _preview_ alias produces paper that points at an ephemeral, SSO-protected host and
   dies when the branch is renamed. Set it to the stable admin host of that contour
-  (`https://admin.beta.grbpwr.com`, `https://admin.grbpwr.com`). Nothing fails visibly when it is
+  (`https://beta.lekalo.studio`, `https://lekalo.studio`). Nothing fails visibly when it is
   wrong; the QR just stops working later, in a workshop.
 - Optional, almost never needed: `VITE_FILE_SHARE_ORIGIN` — the origin of the public file-share
   landing page (`{origin}/f/{token}`) that the access block and the shared-files screen copy to
@@ -53,7 +57,6 @@ To verify a change, run `yarn build:check` (types) and exercise the UI in `yarn 
   address and its copy button are not rendered at all; on a stable host the tab origin _is_ the
   product origin and the button keeps working. See `src/components/file-share-viewer/link.ts`.
   `.env.example` documents both variables.
-- `.env.example` lists a stale `REACT_APP_SERVER_URL` — the code uses `VITE_SERVER_URL`. Don't propagate the old name.
 
 ## Architecture
 

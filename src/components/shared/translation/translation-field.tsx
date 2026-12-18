@@ -148,9 +148,7 @@ export function TranslationField({ label, fieldPrefix, fieldName, maxLength }: P
         onLanguageChange={handleLanguageChange}
       />
 
-      <div
-        className={`border-b ${errorMessage || over ? 'border-error' : 'border-borderColor'}`}
-      >
+      <div className={`border-b ${errorMessage || over ? 'border-error' : 'border-borderColor'}`}>
         <Input
           name={fieldNameWithIndex}
           value={currentInputValue}

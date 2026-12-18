@@ -110,13 +110,6 @@ export function fileRefImageSrc(state: FileRefState | undefined): string {
   return state?.kind === 'ok' ? imageCandidates(state.file)[0] ?? '' : '';
 }
 
-function useFileRef(id: number): FileRefState {
-  const state = useContext(FileRefsContext).get(id);
-  // Номера собраны по тому же документу, который сейчас рисуется, поэтому «нет в карте» бывает
-  // ровно в одном случае — разметчик позвали вне провайдера. Тогда честнее ждать, чем врать.
-  return state ?? { kind: 'loading' };
-}
-
 /** Схема проверяется ВСЕГДА, даже для адреса из ответа своего же бэкенда: `src` и `href` — это
  * место, где `javascript:`/`data:` перестают быть текстом. Проверка стоит копейку, а её
  * отсутствие однажды становится дырой через чужую (или подменённую) выдачу. */
@@ -176,7 +169,8 @@ export function FileRefImage({
   /** Ссылки на карточку файла — новой вкладкой (текст живёт внутри другой карточки). */
   newTab?: boolean;
 }) {
-  const state = useFileRef(id);
+  // Вне разметчика (визуальный редактор) карты документа нет — файл читается сам, как у плитки.
+  const state = useTileFile(id);
   const tab = newTab ? { target: '_blank', rel: 'noopener' } : {};
   const file = state.kind === 'ok' ? state.file : undefined;
   const name = label || file?.fileName || `file ${id}`;
@@ -285,10 +279,16 @@ function useTileFile(id: number): FileRefState {
   return q.data?.file ? { kind: 'ok', file: q.data.file } : { kind: 'gone' };
 }
 
-/** Плитка файла для визуального редактора (`renderFileTile`): открывает новой вкладкой — черновик цел. */
-export const renderFileTile = (id: number, label: string) => (
-  <FileRefTile id={id} label={label} newTab />
-);
+/**
+ * Файл для визуального редактора (`renderFileTile`): открывает новой вкладкой — черновик цел.
+ * Картинка `![имя](/files/N)` — самой картинкой, как в показе; «as file» — плиткой (владелец 18.12).
+ */
+export const renderFileTile = (id: number, label: string, picture?: boolean) =>
+  picture ? (
+    <FileRefImage id={id} label={label} newTab />
+  ) : (
+    <FileRefTile id={id} label={label} newTab />
+  );
 
 const WHOLE_LIBRARY = makeFilter();
 

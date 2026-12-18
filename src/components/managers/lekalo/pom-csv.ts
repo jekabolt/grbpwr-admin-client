@@ -37,11 +37,13 @@ export function exportPomCsv(rows: readonly CsvPom[], sizes: readonly string[]) 
           String(pom.lowerMm ?? ''),
           String(pom.upperMm ?? ''),
           pom.qc ? 'Yes' : '',
-          pom.torsoSection ? 'Around torso' : pom.spatial
-            ? '3D distance'
-            : pom.pin
-              ? 'Point'
-              : Array.from(new Set(pom.parts.map(({ mode }) => pomModeLabels[mode]))).join(' / '),
+          pom.torsoSection
+            ? 'Around torso'
+            : pom.spatial
+              ? '3D distance'
+              : pom.pin
+                ? 'Point'
+                : Array.from(new Set(pom.parts.map(({ mode }) => pomModeLabels[mode]))).join(' / '),
           pom.fullRound || pom.torsoSection ? 'Full round' : 'Measured path',
           pom.instructions ?? '',
           ...values.map((value) =>

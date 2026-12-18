@@ -1,3 +1,4 @@
+import { canDownloadUnresolvedDraft } from 'lib/pattern-import/gate/draft-download';
 import { readSavedJoinFile } from './phase-e-workbench-v2/draft-cad-saved-join-file';
 import { savedReviewLabelV1 } from './phase-e-workbench-v2/draft-cad-saved-dart-tip-file-v1';
 import { isSavedDartTipReviewFileV1 } from './phase-e-workbench-v2/draft-cad-saved-dart-tip-file-v1';
@@ -12,9 +13,12 @@ import {
 // `ImportSession` is the latest stage output, and `inputs` are what the operator decided — kept
 // across `back`, so re-entering a step re-runs it with the previous answers (contract: "back{to}
 // re-enters a step with its previous inputs; outputs after it are dropped").
+import { waitsForOperator } from 'lib/pattern-import/pieces/accept-outline';
+import { uncheckedWaiting } from 'lib/pattern-import/pieces/unchecked';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AiPageHint,
+  SizePenAnswer,
   AllowanceDecision,
   ApplyResult,
   AutopilotRecord,
@@ -30,7 +34,6 @@ import type {
   ImportSession,
   NameDecision,
   PageMaskEdit,
-  PieceCandidate,
   PieceEdit,
   PtMm,
   ScaleDecision,
@@ -62,7 +65,15 @@ import {
   withAiNames,
 } from 'lib/pattern-import/ai/dxf-names';
 import { isKnownCode } from 'lib/pattern-import/dictionary/codes';
-import { PATIMPORT, shapeFixKey, type ShapeFixAction } from 'lib/pattern-import/types';
+import {
+  PATIMPORT,
+  shapeFixKey,
+  type SemanticsInput,
+  type ShapeFixAction,
+  type CheckConfirmation,
+  type AbsentLogEntry,
+} from 'lib/pattern-import/types';
+import { absentLogStep } from 'lib/pattern-import/pieces/absent-size';
 import { shapeIssueOf, shapeSeedOf, type ShapeMoveResult } from './shape-moves';
 import { sheetLegendQuestion, sheetQuestion } from 'lib/pattern-import/pieces/sheets';
 import {
@@ -87,6 +98,7 @@ import {
   weakAsides,
   type AutoResolver,
 } from './auto-advance';
+import { CODE_REASONS } from './bulk-names';
 import { reportRefusal } from './refusal-report';
 import { singlePageSheet } from './sheet-skip';
 import {
@@ -96,7 +108,12 @@ import {
   writtenTokens,
 } from './write-storage';
 import { driveTick, newDriveState, type DriveState, type DriveStopWhy } from './auto-drive';
-import { autopilotRecordOf, mergeAssumptions, type Assumption } from './autopilot/types';
+import {
+  autopilotRecordOf,
+  currentSystemAssumptions,
+  mergeAssumptions,
+  type Assumption,
+} from './autopilot/types';
 import { aiAsideAssumptions } from './autopilot/ai-pages';
 import { answerRecordOf } from './autopilot/replay-record';
 import {
@@ -154,6 +171,8 @@ export const STEPS: { id: WizardStep; label: string }[] = [
 export const stepIndex = (s: WizardStep) => STEPS.findIndex((x) => x.id === s);
 
 export type LegendEdit = {
+  scope?: import('lib/pattern-import/types').RowScope;
+  legacyReview?: boolean;
   classId: ClassId;
   role: ChainRole;
   sizeLabel: string | null;
@@ -168,6 +187,16 @@ export const legendKey = (c: { id: ClassId; sig?: string }) => c.sig ?? `#${c.id
 export type PieceOverride = NonNullable<StageIO['semantics']['in']['pieceOverrides'][SeedId]>;
 
 /** What the operator decided. Survives `back`; cleared only by `reset`. */
+export type CornerDraft = {
+  trace?: import('lib/pattern-import/pieces/ink-contour/corner').CornerSelection['pdfTrace'];
+  manual: boolean;
+  fill: boolean;
+  issueIndex: number;
+  pin?: PtMm;
+  handles: PtMm[];
+  gestures: import('lib/pattern-import/pieces/ink-contour/elastic-path').ElasticGesture[];
+};
+
 export type Inputs = {
   fileList: File[];
   /** A8: the operator's edits to the clean stage's mask (undo a kind, accept, a page's role). */
@@ -206,8 +235,11 @@ export type Inputs = {
   asideReviewed: Record<number, string>;
   /** Low-confidence legend rows the operator has looked at and accepted (`legendKey`). */
   legendConfirmed: string[];
+  manualLegendConfirmed?: string[];
   /** LINEFIX: the operator's per-line answers ("these lines are size N"), chains/assign.ts. */
   chainAssign: ChainAssign[];
+  /** Stage 3: «show me the line of size N», in the order given (the last is taken back first). */
+  sizePens: SizePenAnswer[];
   sizeMap: SizeMapEntry[] | null;
   /** H1: the operator's "sizes drawn on this sheet" (null = not answered). */
   drawnSizes: number | null;
@@ -217,6 +249,7 @@ export type Inputs = {
   /** Seeds the operator added by clicking (appended to the text seeds of the first run). */
   clickSeeds: Seed[];
   edits: PieceEdit[];
+  cornerDrafts?: Record<string, CornerDraft>;
   fileAllowance: AllowanceDecision | null;
   overrides: StageIO['semantics']['in']['pieceOverrides'];
   /** Two clicks, or an accepted proposal (A1: `accepted` = the proposal's evidence). */
@@ -225,7 +258,7 @@ export type Inputs = {
    * Fold edges the operator picked (E1a); "not a fold" lives in `overrides[seed].unfoldedFold`.
    * `half`: export the half as drawn with the fold line marked (L13, owner decision 19.10 a).
    */
-  operatorFold: Partial<Record<SeedId, { a: PtMm; b: PtMm; half?: true }>>;
+  operatorFold: NonNullable<SemanticsInput['operatorFold']>;
   /** The unbound cutting-list entries the operator has seen named and checked (S5). */
   foldListChecked: string[];
   /** Names the operator confirmed or typed (AI suggestions below the threshold need one of the two). */
@@ -238,6 +271,13 @@ export type Inputs = {
    * answer, another sheet or outline) is a new question.
    */
   confirmedQuantities: Partial<Record<SeedId, string>>;
+  /** Earlier runs' marks answers (answers.ts `Answers.confirmedMarks`); no longer asked or required (6f, 8 Dec). */
+  confirmedMarks?: Partial<Record<SeedId, string>>;
+  /**
+   * Details B (8 Dec): the program's own answers the operator chose to give themself («change»):
+   * `grain:<seed>`, `fold:<seed>`, `outline`, `grade:<ask key>` (steps/details-read.ts).
+   */
+  programReadOff?: string[];
   /**
    * GRADE P1: the operator's answers to semantics' `gradeAsks` by question key — a lone notch
    * ("in every size / in none / only in this one"), a per-size count difference ("intended"). The
@@ -251,6 +291,14 @@ export type Inputs = {
    * autopilot never sets it (D3/D5). Absent = none.
    */
   shapeFixes?: Record<string, ShapeFixAction>;
+  /**
+   * STAGE 5: the operator's soft-check confirmations, per scope key (one per piece). They ride in
+   * that scope's manifest; the gate counts a block only while its written cut is the one confirmed,
+   * so a changed cut asks again on its own. Kept across back / forward. Absent = none.
+   */
+  checkConfirmations?: Record<string, CheckConfirmation[]>;
+  /** STAGE 2: the operator's «not in this piece» marks and undos, in order (the journal). */
+  absentLog?: AbsentLogEntry[];
   assignment: FabricAssignment | null;
   /**
    * S3: the fingerprint (sheet, grid, model, each piece's outline) the answers above were given
@@ -273,6 +321,7 @@ export type Inputs = {
 
 const EMPTY_INPUTS: Inputs = {
   fileList: [],
+  cornerDrafts: {},
   cleanEdits: [],
   scaleIndex: 0,
   manualMeasuredMm: null,
@@ -286,7 +335,9 @@ const EMPTY_INPUTS: Inputs = {
   legend: [],
   asideReviewed: {},
   legendConfirmed: [],
+  manualLegendConfirmed: [],
   chainAssign: [],
+  sizePens: [],
   sizeMap: null,
   drawnSizes: null,
   drawnSizesAt: null,
@@ -318,7 +369,9 @@ class StaleRun extends Error {
 
 /** SHAPE-KINK: the events after which the operator's one-shape moves still name the same pieces. */
 const SHAPE_FIX_KEEPS = new Set<WizardEvent['type']>([
+  'review-outlines',
   'shape-fix',
+  'check-confirm',
   'write',
   'write-storage',
   'fabrics',
@@ -356,7 +409,13 @@ const EMPTY_SESSION: ImportSession = {
 /** Fields each step OWNS — dropped when the operator goes back to an earlier step. */
 function dropAfter(s: ImportSession, to: WizardStep): ImportSession {
   const at = stepIndex(to);
-  const next = { ...s, step: to, error: null };
+  const next = {
+    ...s,
+    step: to,
+    error: null,
+    reviewingOutlines: false,
+    outlineReviewTarget: undefined,
+  };
   if (at < stepIndex('scale')) next.scale = { ...next.scale, decision: null };
   if (at < stepIndex('sheet')) next.sheet = null;
   if (at < stepIndex('sizes')) {
@@ -443,7 +502,16 @@ export function withCardParse(run: CardContext, live: CardContext): CardContext 
 export const cardIdentity = (c: CardContext) =>
   JSON.stringify([c.cardName ?? '', c.styleNumber ?? '', c.styleLabel ?? '']);
 
+/** Stage 3: the line answers the chains stage reads — LINEFIX's, then the pens' (in order). */
+const linesOf = (i: Pick<Inputs, 'chainAssign' | 'sizePens'>): ChainAssign[] => [
+  ...(i.chainAssign ?? []),
+  ...(i.sizePens ?? []).flatMap((p) => p.assign ?? []),
+];
+/** Stage 3: the dash pens the operator showed, as legend keys for assemble. */
+const pensOf = (i: Pick<Inputs, 'sizePens'>) => (i.sizePens ?? []).flatMap((p) => p.pens ?? []);
+
 export function useImportSession(deps: {
+  automaticDraft?: boolean;
   client: ImportClient;
   card: CardContext;
   namer: NameSuggester;
@@ -463,6 +531,8 @@ export function useImportSession(deps: {
 }) {
   const pinnedSavedFile = useRef(deps.savedCopyFile);
   const { client, namer, buildDraft, applyDraft } = deps;
+  const draftMode = useRef(false);
+  draftMode.current = !!deps.automaticDraft;
   /** The LIVE card as the latest render sees it (only the freshness check reads it). */
   const cardRef = useRef(deps.card);
   cardRef.current = deps.card;
@@ -575,6 +645,17 @@ export function useImportSession(deps: {
   // React re-renders (a stale ref put a finished stage's `busy` back with `dropAfter`).
   const patch = useCallback((p: Partial<ImportSession>) => {
     sRef.current = { ...sRef.current, ...p };
+    const pieces = p.pieces;
+    if (pieces) {
+      const current = currentSystemAssumptions(iRef.current.autopilot, pieces.families);
+      if (current !== iRef.current.autopilot) {
+        iRef.current = { ...iRef.current, autopilot: current };
+        setInputs((i) => ({
+          ...i,
+          autopilot: currentSystemAssumptions(i.autopilot, pieces.families),
+        }));
+      }
+    }
     setSession((s) => ({ ...s, ...p }));
   }, []);
   const patchInputs = useCallback(
@@ -597,6 +678,23 @@ export function useImportSession(deps: {
    */
   const wid = useRef<number | null>(null);
   const workerId = () => wid.current ?? sRef.current.sessionId;
+  const lookupTargetPrint = useCallback(
+    async (input: StageIO['target-print']['in']) => {
+      const id = wid.current ?? sRef.current.sessionId;
+      return id == null
+        ? { assigned: [], continuation: [] }
+        : client.run(id, 'target-print', input, () => {});
+    },
+    [client],
+  );
+  const outlinePage = useCallback(
+    async (pose: { file: string; page: number }) => {
+      const id = wid.current ?? sRef.current.sessionId;
+      if (id == null) return null;
+      return client.run(id, 'outline-page', { file: pose.file, page: pose.page }, () => {});
+    },
+    [client],
+  );
   /** The importer was restarted under the run: the next stage restores it first. */
   const lost = useRef(false);
   const [restorePending, setRestorePending] = useState(false);
@@ -642,11 +740,44 @@ export function useImportSession(deps: {
     cardAt: string | null;
     /** A stage that holds state was sent to the worker during the move. */
     touched: boolean;
+    /** Details B (3): the stages that hold state the move ran, in order. */
+    stages: StageName[];
+    /** Details B (3): an operator's answer (`operatorActs` before it) — Cmd+Z takes it back. */
+    operator: boolean;
     stopped: boolean;
   };
   const move = useRef<Move | null>(null);
+  /** Details B (3): `operatorActs` ran and no move has taken it yet. */
+  const opMove = useRef(false);
+  /** Details B (3): the operator's moves, oldest first — each the state as it was before it. */
+  const undoStack = useRef<Move[]>([]);
+  const [undoN, setUndoN] = useState(0);
+  const pushUndo = (m: Move, force = false) => {
+    if (!force && sRef.current === m.session && iRef.current === m.inputs) return;
+    undoStack.current = [...undoStack.current.slice(-29), m];
+    setUndoN((n) => n + 1);
+  };
+  const snapshot = (): Move => ({
+    gen: histGen.current,
+    session: sRef.current,
+    inputs: iRef.current,
+    history: history.current,
+    baseSeeds: baseSeeds.current,
+    hints: pageHints.current,
+    basis: pageBasis.current,
+    lock: applyLock.current,
+    rewriteError: rewriteErr.current,
+    runCard: runCard.current,
+    cardAt: cardAt.current,
+    touched: false,
+    stages: [],
+    operator: true,
+    stopped: false,
+  });
   async function asMove<T>(f: () => Promise<T>): Promise<T> {
     if (move.current) return f();
+    const operator = opMove.current;
+    opMove.current = false;
     const m: Move = {
       gen: histGen.current,
       session: sRef.current,
@@ -660,15 +791,53 @@ export function useImportSession(deps: {
       runCard: runCard.current,
       cardAt: cardAt.current,
       touched: false,
+      stages: [],
+      operator,
       stopped: false,
     };
     move.current = m;
+    let done = false;
     try {
-      return await f();
+      const r = await f();
+      done = true;
+      return r;
     } finally {
       if (move.current === m) move.current = null;
       if (m.stopped && m.gen === histGen.current) rollBack(m);
+      else if (done && m.operator && m.gen === histGen.current) pushUndo(m);
     }
+  }
+  /**
+   * Details B (3), Cmd+Z: the operator's last answer on `step` is taken back — the screen and the
+   * inputs as they were before it (`rollBack`). A move that re-ran only semantics re-runs it with
+   * the input it had before (the worker keeps its pieces); any other stage it ran leaves the worker
+   * to be rebuilt from the history on the next stage, as after a stop.
+   */
+  async function undoLast(step: WizardStep): Promise<boolean> {
+    const m = undoStack.current.at(-1);
+    if (!m || m.gen !== histGen.current || m.session.step !== step) return false;
+    if (sRef.current.busy || move.current) return false;
+    undoStack.current = undoStack.current.slice(0, -1);
+    setUndoN((n) => n + 1);
+    // the operator acts (the drive stops), but the undo itself is not an answer to undo
+    operatorActs();
+    opMove.current = false;
+    const semOnly = m.touched && m.stages.every((x) => x === 'semantics');
+    if (!semOnly) {
+      rollBack(m);
+      return true;
+    }
+    rollBack({ ...m, touched: false });
+    history.current = m.history;
+    const was = [...m.history].reverse().find((e) => e.stage === 'semantics');
+    if (was && m.session.semantics)
+      await tracked(() =>
+        asMove(async () => {
+          const out = await run('semantics', cloneInput(was.input as StageIO['semantics']['in']));
+          patch({ semantics: out });
+        }),
+      );
+    return true;
   }
   function rollBack(m: Move) {
     const error = sRef.current.error;
@@ -775,7 +944,10 @@ export function useImportSession(deps: {
       id = workerId();
       if (id == null) throw new Error('no session — read the files first');
       const kept = RESTORE_STAGES.has(stage) ? cloneInput(actualInput) : null;
-      if (kept && move.current) move.current.touched = true;
+      if (kept && move.current) {
+        move.current.touched = true;
+        move.current.stages.push(stage);
+      }
       const out = await client.run(id, stage, actualInput, (p) => {
         if (live()) patch({ busy: { stage, done: p.done, total: p.total, note: p.note } });
       });
@@ -992,6 +1164,7 @@ export function useImportSession(deps: {
   };
 
   const piecesInput = (i: Inputs = iRef.current): StageIO['pieces']['in'] => ({
+    ...(draftMode.current ? { automaticDraft: true } : {}),
     seeds:
       i.clickSeeds.length && baseSeeds.current
         ? [...baseSeeds.current, ...i.clickSeeds]
@@ -1045,6 +1218,7 @@ export function useImportSession(deps: {
     return semanticsInputOf(i);
   };
   const semanticsInputOf = (i: Inputs): StageIO['semantics']['in'] => ({
+    ...(draftMode.current ? { automaticDraft: true } : {}),
     fileAllowance: i.fileAllowance ?? {
       meaning: 'seam',
       allowanceMm: PATIMPORT.defaultAllowanceMm,
@@ -1071,7 +1245,15 @@ export function useImportSession(deps: {
   async function dispatchRaw(ev: WizardEvent): Promise<void> {
     // SHAPE-KINK (Codex r2): a one-shape move is bound to the pieces it was made on — any event
     // that may change the sheet, the sizes or the pieces drops every move (asked again on check)
-    if (!SHAPE_FIX_KEEPS.has(ev.type) && Object.keys(iRef.current.shapeFixes ?? {}).length) {
+    if (
+      !SHAPE_FIX_KEEPS.has(ev.type) &&
+      Object.keys(iRef.current.shapeFixes ?? {}).length &&
+      !(
+        ev.type === 'piece-edits' &&
+        JSON.stringify(ev.edits.filter((e) => e.kind !== 'shared-outline')) ===
+          JSON.stringify(iRef.current.edits.filter((e) => e.kind !== 'shared-outline'))
+      )
+    ) {
       iRef.current = { ...iRef.current, shapeFixes: {} };
       patchInputs({ shapeFixes: {} });
     }
@@ -1180,6 +1362,7 @@ export function useImportSession(deps: {
               sheet: iRef.current.sheetIndex,
               override: iRef.current.gridOverride,
               acceptMissing: iRef.current.sheetAcceptMissing,
+              pens: pensOf(iRef.current),
             });
             patch({ sheet: out, step: 'sheet' });
           }
@@ -1193,6 +1376,7 @@ export function useImportSession(deps: {
             sheet: iRef.current.sheetIndex,
             override: iRef.current.gridOverride,
             acceptMissing: iRef.current.sheetAcceptMissing,
+            pens: pensOf(iRef.current),
           });
           // A0.2: one page is the sheet — nothing to assemble or pick; the step stays a door back
           if (singlePageSheet(sRef.current.pages, out, iRef.current.gridOverride)) {
@@ -1221,7 +1405,11 @@ export function useImportSession(deps: {
             sheetIndex,
             sheetAcceptMissing: [],
           };
-          const out = await run('assemble', { sheet: ev.sheet, override: ev.override });
+          const out = await run('assemble', {
+            sheet: ev.sheet,
+            override: ev.override,
+            pens: pensOf(iRef.current),
+          });
           patch(dropAfter({ ...sRef.current, sheet: out }, 'sheet'));
           return;
         }
@@ -1254,6 +1442,7 @@ export function useImportSession(deps: {
             sheet: iRef.current.sheetIndex,
             override: iRef.current.gridOverride,
             acceptMissing: sheetAcceptMissing,
+            pens: pensOf(iRef.current),
           });
           patch(dropAfter({ ...sRef.current, sheet: out }, 'sheet'));
           return;
@@ -1264,7 +1453,8 @@ export function useImportSession(deps: {
             opts: chainOpts(),
             legend: ev.edits,
             confirmed: iRef.current.legendConfirmed,
-            chainAssign: iRef.current.chainAssign ?? [],
+            manualConfirmed: iRef.current.manualLegendConfirmed,
+            chainAssign: linesOf(iRef.current),
           });
           const sizes = await run('sizes', {
             card: rc().sizes,
@@ -1278,13 +1468,22 @@ export function useImportSession(deps: {
           // an answer the worker needs too (the size checks): the chains are rebuilt with it; the
           // roles do not change, so the operator's size map stays
           const legendConfirmed = [...iRef.current.legendConfirmed, ev.key];
-          iRef.current = { ...iRef.current, legendConfirmed };
-          patchInputs({ legendConfirmed });
+          const manual = iRef.current.manualLegendConfirmed ?? iRef.current.legendConfirmed;
+          const manualLegendConfirmed = ev.automatic ? manual : [...new Set([...manual, ev.key])];
+          const legend = ev.witnessed
+            ? [
+                ...iRef.current.legend.filter((e) => (e.sig ?? `#${e.classId}`) !== ev.key),
+                ev.witnessed,
+              ]
+            : iRef.current.legend;
+          iRef.current = { ...iRef.current, legendConfirmed, manualLegendConfirmed, legend };
+          patchInputs({ legendConfirmed, manualLegendConfirmed, legend });
           const chains = await run('chains', {
             opts: chainOpts(),
             legend: iRef.current.legend,
             confirmed: legendConfirmed,
-            chainAssign: iRef.current.chainAssign ?? [],
+            manualConfirmed: manualLegendConfirmed,
+            chainAssign: linesOf(iRef.current),
           });
           const sizes = await run('sizes', {
             card: rc().sizes,
@@ -1302,7 +1501,8 @@ export function useImportSession(deps: {
             opts: chainOpts(),
             legend: iRef.current.legend,
             confirmed: iRef.current.legendConfirmed,
-            chainAssign: ev.assign,
+            manualConfirmed: iRef.current.manualLegendConfirmed,
+            chainAssign: linesOf(iRef.current),
           });
           const sizes = await run('sizes', {
             card: rc().sizes,
@@ -1310,6 +1510,45 @@ export function useImportSession(deps: {
             drawnSizes: drawnNow() ?? undefined,
           });
           patch({ chains, sizes });
+          return;
+        }
+        case 'size-pen':
+        case 'size-pen-undo': {
+          // Stage 3: the operator showed (or took back) the line of a size. A dash pen is a legend
+          // key, read at assemble; a rhythm (or a dash for one piece) is a line answer. The lines
+          // are read again and the pieces rebuilt; the wizard stays on the pieces step.
+          const was = iRef.current.sizePens;
+          const sizePens = ev.type === 'size-pen' ? [...was, ev.pen] : was.slice(0, -1);
+          if (sizePens.length === was.length) return;
+          const changed = ev.type === 'size-pen' ? ev.pen : was[was.length - 1];
+          iRef.current = { ...iRef.current, sizePens };
+          patchInputs({ sizePens });
+          let sheet = sRef.current.sheet;
+          if (changed.pens?.length) {
+            sheet = await run('assemble', {
+              sheet: iRef.current.sheetIndex,
+              override: iRef.current.gridOverride,
+              acceptMissing: iRef.current.sheetAcceptMissing,
+              pens: pensOf(iRef.current),
+            });
+          }
+          const chains = await run('chains', {
+            opts: chainOpts(),
+            legend: iRef.current.legend,
+            confirmed: iRef.current.legendConfirmed,
+            manualConfirmed: iRef.current.manualLegendConfirmed,
+            chainAssign: linesOf(iRef.current),
+          });
+          const sizes = await run('sizes', {
+            card: rc().sizes,
+            operatorMap: iRef.current.sizeMap ?? undefined,
+            drawnSizes: drawnNow() ?? undefined,
+          });
+          sRef.current = { ...sRef.current, sheet, chains, sizes };
+          const pieces = await run('pieces', piecesInput(iRef.current));
+          patch({ sheet, chains, sizes, pieces });
+          sRef.current = { ...sRef.current, pieces };
+          settleToPieces();
           return;
         }
         case 'size-map': {
@@ -1375,12 +1614,70 @@ export function useImportSession(deps: {
           settleToPieces();
           return;
         }
+        case 'review-outlines':
+          if (sRef.current.step === 'pieces' && sRef.current.pieces)
+            patch({ step: 'meaning', reviewingOutlines: true, outlineReviewTarget: ev.target });
+          return;
         case 'piece-edits': {
-          const next = { ...iRef.current, edits: ev.edits };
-          patchInputs({ edits: ev.edits });
+          const reviewEdits = [...ev.edits, ...iRef.current.edits];
+          const sharedReview = reviewEdits.some((e) => e.kind === 'shared-outline');
+          const outlineChanged =
+            sharedReview ||
+            reviewEdits.some(
+              (e) =>
+                e.kind === 'corner' ||
+                e.kind === 'accept-outline' ||
+                e.kind === 'system-outline' ||
+                e.kind === 'system-stretch' ||
+                e.kind === 'absent-size' ||
+                e.kind === 'shape-from' ||
+                e.kind === 'as-drawn' ||
+                e.kind === 'found-line' ||
+                e.kind === 'stretch' ||
+                e.kind === 'outline-of' ||
+                e.kind === 'stretch-open' ||
+                e.kind === 'stroke-out' ||
+                e.kind === 'bridge' ||
+                e.kind === 'set-wall' ||
+                e.kind === 'ignore-line',
+            );
+          const refreshDetails = !!sRef.current.semantics && outlineChanged;
+          // the operator's journal: each «not in this piece» mark and each undo of one, as a line
+          const logged = absentLogStep(iRef.current.edits, ev.edits, new Date().toISOString());
+          const absentLog = logged.length
+            ? [...(iRef.current.absentLog ?? []), ...logged]
+            : iRef.current.absentLog;
+          const next = { ...iRef.current, edits: ev.edits, ...(absentLog ? { absentLog } : {}) };
           const out = await run('pieces', piecesInput(next));
+          iRef.current = next;
+          patchInputs({ edits: ev.edits, ...(logged.length ? { absentLog } : {}) });
+          patch({
+            pieces: out,
+            ...(outlineChanged ? { semantics: null, fabrics: null, draft: null, gate: {} } : {}),
+          });
+          settleToPieces();
+          if (refreshDetails) patch({ semantics: await run('semantics', semanticsInput()) });
+          return;
+        }
+        case 'place-edits': {
+          // 5a: an edit made at a place of the check step — the pieces are made again with it and
+          // the files written again (the write runs semantics on the live answers itself); the
+          // operator stays where they were. Off the check step it is an ordinary piece edit.
+          const s = sRef.current;
+          const held = applyLock.current;
+          const free = !held || held.draft !== s.draft || held.token === REWRITE;
+          if (s.step !== 'check' || !s.draft || !s.fabrics || !free || rewriting.current) {
+            await dispatchRaw({ type: 'piece-edits', edits: ev.edits });
+            return;
+          }
+          const next = { ...iRef.current, edits: ev.edits };
+          const out = await run('pieces', piecesInput(next));
+          iRef.current = next;
+          patchInputs({ edits: ev.edits });
           patch({ pieces: out });
           settleToPieces();
+          applyLock.current = { draft: s.draft, token: REWRITE, used: true };
+          await rewrite();
           return;
         }
         case 'names': {
@@ -1430,6 +1727,31 @@ export function useImportSession(deps: {
           else shapeFixes[key] = ev.action;
           iRef.current = { ...iRef.current, shapeFixes };
           patchInputs({ shapeFixes });
+          const s = sRef.current;
+          const held = applyLock.current;
+          const free = !held || held.draft !== s.draft || held.token === REWRITE;
+          if (s.step !== 'check' || !s.draft || !free) return;
+          if (rewriting.current) {
+            rewriteAgain.current = true;
+            return;
+          }
+          applyLock.current = { draft: s.draft, token: REWRITE, used: true };
+          await rewrite();
+          return;
+        }
+        case 'check-confirm-group':
+        case 'check-confirm': {
+          // STAGE 5: one piece's confirmation replaces that piece's earlier one in its scope; the
+          // check step's draft is written again (the gate reads it from the manifest)
+          const all = { ...(iRef.current.checkConfirmations ?? {}) };
+          const identities =
+            ev.type === 'check-confirm' ? [ev.confirmation.identity] : ev.identities;
+          all[ev.scopeKey] = [
+            ...(all[ev.scopeKey] ?? []).filter((c) => !identities.includes(c.identity)),
+            ...(ev.type === 'check-confirm' ? [ev.confirmation] : ev.confirmations),
+          ];
+          iRef.current = { ...iRef.current, checkConfirmations: all };
+          patchInputs({ checkConfirmations: all });
           const s = sRef.current;
           const held = applyLock.current;
           const free = !held || held.draft !== s.draft || held.token === REWRITE;
@@ -1497,6 +1819,7 @@ export function useImportSession(deps: {
             ? {}
             : await captureDirectDxfAuthoringV1(iRef.current.fileList, run);
           const out = await run('write', {
+            ...(draftMode.current ? { automaticDraft: true } : {}),
             scopes: rc().scopes,
             assignment: a,
             sizes: sizes.map.entries.flatMap((e) =>
@@ -1533,6 +1856,24 @@ export function useImportSession(deps: {
             // AP-replay: every answer the run ends with, reproducible — a re-import of the same
             // files reuses them (autopilot/replay.ts); never a reason not to write
             ...replayOf(),
+            // STAGE 5: the operator's soft-check confirmations, each scope's into its manifest
+            ...(iRef.current.checkConfirmations
+              ? { confirmations: iRef.current.checkConfirmations }
+              : {}),
+            // Stage 3: «pen of size N shown by the operator», into every manifest
+            ...(iRef.current.sizePens.length
+              ? {
+                  sizePens: iRef.current.sizePens.map((p) => ({
+                    size: p.size,
+                    by: p.by,
+                    mode: p.mode,
+                    scope: p.scope,
+                    ...(p.piece ? { piece: p.piece } : {}),
+                    lines: p.lines,
+                    lengthMm: Math.round(p.lengthMm),
+                  })),
+                }
+              : {}),
           });
           const accepted = buildOrdinaryWizardReviewV1(iRef.current.fileList, buildDraft, out, {
             card: rc(),
@@ -1628,7 +1969,15 @@ export function useImportSession(deps: {
           return;
         }
         case 'download': {
-          for (const d of sRef.current.draft?.downloads ?? []) downloadText(d.filename, d.dxfText);
+          const session = sRef.current;
+          const unresolved = Object.values(session.gate).some((report) => !report.passed);
+          if (
+            unresolved &&
+            (!draftMode.current || session.step !== 'check' || !canDownloadUnresolvedDraft(session))
+          )
+            return;
+          for (const d of session.draft?.downloads ?? [])
+            downloadText(unresolved ? 'DRAFT-' + d.filename : d.filename, d.dxfText);
           return;
         }
         case 'back': {
@@ -1894,7 +2243,7 @@ export function useImportSession(deps: {
       try {
         names = await namer(out, { card: rc(), threshold: AI_AUTO_ACCEPT_T });
       } catch (e) {
-        namerError = `AI names unavailable (${e instanceof Error ? e.message : String(e)}) — type the codes by hand`;
+        namerError = `AI names unavailable (${e instanceof Error ? e.message : String(e)})`;
       }
     } else setSom(null);
     names = mergeNames(withAiNames(plan, names));
@@ -1904,8 +2253,18 @@ export function useImportSession(deps: {
     iRef.current = { ...iRef.current, overrides };
     const sem = await runSemantics(semanticsInput({ ...iRef.current, overrides }));
     patch({ semantics: sem });
-    namerNote.current = namerError;
-    setNotice(namerError);
+    // An unrelated question (such as grain direction) must still reach the draft resolver.
+    const namedLocally =
+      draftMode.current &&
+      sem.pieces.length > 0 &&
+      !sem.blocked.some((b) => CODE_REASONS.has(b.reason));
+    const note = namerError
+      ? namerError +
+        (namedLocally ? ' — using the names read locally' : ' — type the codes by hand')
+      : null;
+    namerNote.current = note;
+    if (draftMode.current && note) ackedNote.current = namedLocally ? note : null;
+    setNotice(note);
   }
 
   /** STOPFIX: the details of the pieces as named — what `toDetails` ends with, run on its own. */
@@ -1952,7 +2311,8 @@ export function useImportSession(deps: {
       opts: chainOpts(),
       legend: iRef.current.legend,
       confirmed: iRef.current.legendConfirmed,
-      chainAssign: iRef.current.chainAssign ?? [],
+      manualConfirmed: iRef.current.manualLegendConfirmed,
+      chainAssign: linesOf(iRef.current),
     });
     const sizes = await run('sizes', {
       card: rc().sizes,
@@ -2030,6 +2390,7 @@ export function useImportSession(deps: {
           await toDetails();
           return;
         case 'meaning': {
+          if (s.reviewingOutlines) return;
           // STOPFIX: a stop landed on the details before they were built — "next" builds them
           if (!s.semantics) return await buildDetails();
           setNotice(null);
@@ -2153,7 +2514,10 @@ export function useImportSession(deps: {
         const open = openPass
           ? []
           : fams.filter((f) =>
-              f.candidates.some((c) => (!mapped || mapped.has(c.rank)) && c.outcome !== 'closed'),
+              f.candidates.some(
+                // a closed fill the guard held waits for the operator too (owner, 4 Dec 2026)
+                (c) => (!mapped || mapped.has(c.rank)) && waitsForOperator(c, f),
+              ),
             );
         if (!fams.length) return 'no pieces — click inside a piece to seed it';
         // H1: a region whose sizes were held back has no gap to close — say why instead
@@ -2174,12 +2538,17 @@ export function useImportSession(deps: {
         }
         if (open.length)
           return `${open.length} ${open.length === 1 ? 'piece needs' : 'pieces need'} outline review before export`;
+        // owner, 7 Dec 2026: an outline nothing checked against the print is not written silently
+        const unchecked = uncheckedWaiting(fams, mapped);
+        if (!openPass && unchecked)
+          return `${unchecked} ${unchecked === 1 ? 'size is' : 'sizes are'} not checked against the print — show the line of each size, or confirm it as drawn`;
         // D6: a piece in the export twice (a copy, a sheet drawn again) or in halves is asked
         const sq = sheetQuestion(s.pieces?.sheets, inputs.sheetAnswers);
         if (sq) return sq.text;
         return null;
       }
       case 'meaning': {
+        if (s.reviewingOutlines) return 'return to pieces after reviewing sizes';
         if (!s.semantics) return 'piece details are not built yet';
         const blocked = s.semantics.blocked;
         if (blocked.length) {
@@ -2303,6 +2672,7 @@ export function useImportSession(deps: {
   /** An operator action: whatever the drive or a resolver was about to do is stale now. */
   const operatorActs = () => {
     opRev.current++;
+    opMove.current = true;
     // STOPFIX: the operator acts again — the stop he pressed is behind him
     stopReq.current = false;
     disarm();
@@ -2360,6 +2730,7 @@ export function useImportSession(deps: {
         // STOPFIX: one tick is one move — a stop puts back what the tick's answer changed
         const t = await asMove(() =>
           driveTick(d.state, {
+            unattendedPieces: draftMode.current,
             session: sRef.current,
             inputs: iRef.current,
             blocker,
@@ -2768,80 +3139,27 @@ export function useImportSession(deps: {
     });
   }
 
-  /** Re-run the chosen preview as an ordinary edit. Publish only if the worker reproduces it. */
-  async function chooseGapOutline(
-    seed: SeedId,
-    rank: number,
-    option: NonNullable<PieceCandidate['gapOptions']>[number],
-  ) {
-    const before = sRef.current.pieces;
-    const leak = before?.families
-      .find((f) => f.seed === seed)
-      ?.candidates.find((c) => c.rank === rank);
-    if (
-      sRef.current.busy ||
-      !before ||
-      leak?.outcome !== 'leak' ||
-      !leak.gapOptions?.includes(option)
-    )
-      return false;
-    operatorActs();
-    return tracked(() =>
-      asMove(async () => {
-        const edits: PieceEdit[] = [
-          ...iRef.current.edits,
-          ...option.bridges.map(
-            (b): PieceEdit => ({ kind: 'bridge', seed, rank, from: b.from, to: b.to }),
-          ),
-        ];
-        const next = { ...iRef.current, edits, shapeFixes: {} };
-        try {
-          const out = await run('pieces', piecesInput(next));
-          const matches = (family: SeedId, size: number, expected: PtMm[]) => {
-            const result = out.families
-              .find((f) => f.seed === family)
-              ?.candidates.find((c) => c.rank === size);
-            return (
-              result?.outcome === 'closed' &&
-              result.outer.length === expected.length &&
-              expected.every((p, i) => p.x === result.outer[i].x && p.y === result.outer[i].y)
-            );
-          };
-          if (
-            !matches(seed, rank, option.outer) ||
-            before.families.some((f) =>
-              f.candidates.some((c) => c.outcome === 'closed' && !matches(f.seed, c.rank, c.outer)),
-            )
-          ) {
-            // The worker already consumed the tentative edit. Restore its pre-move history too.
-            if (move.current) move.current.stopped = true;
-            setNotice('outline changed during the check; previous outlines kept');
-            return false;
-          }
-          iRef.current = next;
-          patchInputs({ edits, shapeFixes: {} });
-          patch({ pieces: out });
-          settleToPieces();
-          prunePassed();
-          return true;
-        } catch (e) {
-          fail(e);
-          return false;
-        }
-      }),
-    );
-  }
-
   /** Append (or, with `undo`, drop the last) piece edit and re-run the fill. */
-  async function editPieces(e: PieceEdit | 'undo') {
+  /** One edit, several made in one move («accept all found»), or the last one undone. */
+  /** `{ undo: n }` takes back the last n edits as one move (a box of «ignore this line»). */
+  async function editPieces(e: PieceEdit | PieceEdit[] | 'undo' | { undo: number }) {
     // STOPFIX (Codex r2): the inputs it sets are part of the move a stop undoes
     operatorActs();
     return asMove(() => editPiecesMove(e));
   }
-  async function editPiecesMove(e: PieceEdit | 'undo') {
+  async function editPiecesMove(e: PieceEdit | PieceEdit[] | 'undo' | { undo: number }) {
     const cur = iRef.current.edits;
-    const edits = e === 'undo' ? cur.slice(0, -1) : [...cur, e];
-    iRef.current = { ...iRef.current, edits };
+    const back = e === 'undo' ? 1 : !Array.isArray(e) && !('kind' in e) ? Math.max(0, e.undo) : 0;
+    const edits = back
+      ? cur.slice(0, Math.max(0, cur.length - back))
+      : [...cur, ...(Array.isArray(e) ? e : [e as PieceEdit])];
+    // the journal line is taken here: the handler below compares against these edits already
+    const logged = absentLogStep(cur, edits, new Date().toISOString());
+    const absentLog = logged.length
+      ? [...(iRef.current.absentLog ?? []), ...logged]
+      : iRef.current.absentLog;
+    iRef.current = { ...iRef.current, edits, ...(absentLog ? { absentLog } : {}) };
+    if (logged.length) patchInputs({ absentLog });
     await dispatch({ type: 'piece-edits', edits });
   }
 
@@ -2922,10 +3240,43 @@ export function useImportSession(deps: {
       : 'the card changed since this run read it (sizes, BOM fabrics or its pieces / patterns) — nothing was uploaded: go back to sizes to run against the card as it is now';
   }
 
+  // B3 (owner, 15 Dec): the pieces step shows the marks the meaning stage will write (grain,
+  // notches, internal lines) without the operator going on and back. While no meaning run exists,
+  // one quiet run of the same stage over the pieces on screen: no busy, no history, no move — its
+  // output only feeds the pieces drawing and is dropped as soon as the pieces change. The worker
+  // runs requests one after another, so an edit made meanwhile simply waits for it.
+  const [flatSem, setFlatSem] = useState<{
+    pieces: NonNullable<ImportSession['pieces']>;
+    sem: NonNullable<ImportSession['semantics']>;
+  } | null>(null);
+  const flatTried = useRef<ImportSession['pieces']>(null);
+  useEffect(() => {
+    const s = sRef.current;
+    const pieces = s.pieces;
+    if (s.step !== 'pieces' || !pieces || s.semantics || s.busy || lost.current) return;
+    if (flatTried.current === pieces) return;
+    const id = workerId();
+    if (id == null) return;
+    flatTried.current = pieces;
+    const gen = histGen.current;
+    client
+      .run(id, 'semantics', semanticsInput())
+      .then((sem) => {
+        if (gen === histGen.current && sRef.current.pieces === pieces) setFlatSem({ pieces, sem });
+      })
+      // a quiet run: a failure leaves the marks out, the meaning step runs it again
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.step, session.pieces, session.semantics, session.busy]);
+  /** B3: the meaning output for the pieces drawing — the real one, else the quiet run's. */
+  const flatSemantics =
+    session.semantics ?? (flatSem && flatSem.pieces === session.pieces ? flatSem.sem : null);
+
   return {
     session,
     inputs,
     apply,
+    flatSemantics,
     /** Codex re-check #1 (r4): the card snapshot this run reads (the autopilot reads it too). */
     runCard: rc(),
     /** Codex re-check #1: the card changed since the run read it (the reason), else null. */
@@ -2965,6 +3316,19 @@ export function useImportSession(deps: {
     clearShapeFix: (identity: string, size: string) => shapeMove(identity, size, 'clear'),
     /** SHAPE-KINK: the one-shape moves asked, `${seed}:${size}` → action. */
     shapeFixes: inputs.shapeFixes ?? {},
+    /**
+     * STAGE 5: confirm one piece's soft checks (G3, G4, G22, G5 shape) after looking at its
+     * places — recorded in the scope's manifest and the run's answers; the draft is written again.
+     */
+    confirmChecks: (scopeKey: string, confirmation: CheckConfirmation) =>
+      dispatch({ type: 'check-confirm', scopeKey, confirmation }),
+    /**
+     * 5a: the piece edits of the place-edit window (an edit at a place, its undo): on the check
+     * step the files are written again and the operator stays there.
+     */
+    editPlace: (edits: PieceEdit[]) => dispatch({ type: 'place-edits', edits }),
+    /** STAGE 5: the confirmations given, per scope key. */
+    checkConfirmations: inputs.checkConfirmations ?? {},
     /** STOPFIX: write the check step's draft again with the storage chosen (after a failed one). */
     retryWrite: () =>
       dispatch({ type: 'write-storage', ...(iRef.current.writeStorage ?? { storage: 'blocks' }) }),
@@ -2982,6 +3346,37 @@ export function useImportSession(deps: {
     /** A9 (Codex #4): some AI answers were asked before an edit — "ask the AI again" refreshes them. */
     pageRolesStale: pageHints.current.some((h) => h.stale),
     som,
+    sharedOutlinePage: async (seed: SeedId, key: string) => {
+      const id = workerId();
+      return id == null ? null : client.run(id, 'shared-outline-page', { seed, key }, () => {});
+    },
+    outlinePage,
+    captureRow: async (row: number, revision: number) => {
+      const id = workerId();
+      const scope =
+        id == null ? null : await client.run(id, 'row-scope', { row, revision }, () => {});
+      if (!scope)
+        setNotice(
+          'The displayed row could not be matched to its PDF ranges. Review the current lines.',
+        );
+      return scope;
+    },
+    lookupTargetPrint,
+    /** (iii) The lines a click on `chain` would declare shared by the piece `seed` (worker side). */
+    previewSharedLine: async (input: StageIO['shared-line-preview']['in']) => {
+      const id = workerId();
+      return id == null ? null : client.run(id, 'shared-line-preview', input, () => {});
+    },
+    /** Stage 3: the lines one click on size N's line would give that size (pieces/size-pen). */
+    previewPen: async (input: StageIO['pen-preview']['in']) => {
+      const id = workerId();
+      return id == null ? null : client.run(id, 'pen-preview', input, () => {});
+    },
+    previewCorner: async (edit: StageIO['corner-preview']['in']) => {
+      const id = workerId();
+      if (id == null) throw new Error('No active drawing.');
+      return client.run(id, 'corner-preview', edit, () => {});
+    },
     clientKind: client.kind,
     blocker,
     /** N1: what the step offers without blocking on it — why the drive stopped here. */
@@ -3012,7 +3407,6 @@ export function useImportSession(deps: {
     /** PROMOTE-BATCH: several set-aside outlines are pieces — one pieces run (UX-HOOKS §4). */
     promoteAsides,
     editPieces,
-    chooseGapOutline,
     editName,
     editNames,
     confirmSize,
@@ -3024,7 +3418,23 @@ export function useImportSession(deps: {
     /** The steps' own input answers (an operator action: a running drive stops). */
     patchInputs: (p: Partial<Inputs> | ((i: Inputs) => Partial<Inputs>)) => {
       operatorActs();
+      opMove.current = false;
+      const before = snapshot();
       patchInputs(p);
+      // the inputs reach iRef on the next render: the patch is recorded as given
+      if (!move.current) pushUndo(before, true);
+    },
+    /** Details B (3): the operator's last answer on this step can be taken back (Cmd+Z). */
+    undoBeforeInputs: undoStack.current.at(-1)?.inputs,
+    canUndo: undoN >= 0 && undoStack.current.at(-1)?.session.step === session.step,
+    undo: () => undoLast(sRef.current.step),
+    /**
+     * Details B (1): the program's own answer (its reading written in) — a move like `dispatch`, but
+     * not the operator's: the drive is not stopped and Cmd+Z does not take it back.
+     */
+    programDispatch: (ev: WizardEvent) => {
+      opMove.current = false;
+      return tracked(() => asMove(() => dispatchRaw(ev)));
     },
     acceptMissing,
     reviewAsides,

@@ -12,15 +12,10 @@ import type {
   PageMaskEdit,
   StageIO,
 } from 'lib/pattern-import/types';
-import { Button, CheckboxCommon, Chip, ChipRow, DataTable, Pill, Text } from 'ui';
+import { Button, Chip, DataTable, Pill, Text } from 'ui';
 import type { HeaderWarning } from 'ui';
 import { cn } from 'lib/utility';
-import {
-  AI_PAGES,
-  NOT_PATTERN_ROLES,
-  PATTERN_ROLES,
-  aiWords,
-} from 'lib/pattern-import/clean/page-roles';
+import { aiWords } from 'lib/pattern-import/clean/page-roles';
 import { PAGE_SURE } from '../auto-advance';
 import { SHEET_INK } from '../sheet-viewport';
 import type { ImportSessionApi } from '../use-import-session';

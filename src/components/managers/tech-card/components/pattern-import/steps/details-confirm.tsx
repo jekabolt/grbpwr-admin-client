@@ -11,7 +11,7 @@ import { useState } from 'react';
 import type { AllowanceDecision, PtMm, SeedId } from 'lib/pattern-import/types';
 import { cn } from 'lib/utility';
 import { PATIMPORT } from 'lib/pattern-import/types';
-import { Button, Chip, ChipRow, Text, Input } from 'ui';
+import { Chip, ChipRow, Text, Input } from 'ui';
 import type { ImportSessionApi } from '../use-import-session';
 import { countWords, openQuestions } from '../use-import-session';
 import { ask, useAnsweredAndGo, useLikelySlot } from '../ui-bits';
@@ -96,7 +96,7 @@ export function OutlineQuestion({
     go(api.answerOutline('seam', v));
   };
   const answers = (
-    <span className='flex flex-wrap items-start gap-2'>
+    <span className='flex w-full min-w-0 flex-col gap-2'>
       <span className='flex flex-col gap-1.5'>
         <button
           type='button'
@@ -113,10 +113,10 @@ export function OutlineQuestion({
         >
           <OutlinePicture outer={outer} kind='cut' />
           <Text size='micro' component='span' className='uppercase'>
-            cut on this line
+            Yes, included
           </Text>
           <Text size='micro' variant='label' component='span'>
-            the line is the edge
+            Cut on the printed outline. No extra width.
           </Text>
         </button>
       </span>
@@ -133,12 +133,15 @@ export function OutlineQuestion({
         >
           <OutlinePicture outer={outer} kind='seam' />
           <Text size='micro' component='span' className='uppercase'>
-            sew on this line
+            No, add allowance
           </Text>
           <Text size='micro' variant='label' component='span'>
-            add {mm} mm around
+            Cut {mm} mm outside the printed seam.
           </Text>
         </button>
+        <Text size='micro' variant='label' component='span'>
+          Or choose a width to add it immediately
+        </Text>
         <ChipRow>
           {MM_CHIPS.map((v) => (
             <Chip
@@ -191,7 +194,12 @@ export function OutlineQuestion({
   // owner 16.10: only the picture answers — the step's question card (right, beside the preview)
   // says the question; the old full-width callout with a bold title and a number spinner is gone
   return (
-    <span className='flex flex-col items-start gap-1' title={why}>
+    <span className='flex w-full flex-col items-start gap-2' title={why}>
+      <Text size='micro' component='span'>
+        {prefill === 'cut'
+          ? 'The file labels these outlines as cut lines. Choose Yes to keep them.'
+          : 'Check the pattern instructions for “seam allowance included” or “add seam allowance”. The outline alone cannot tell you.'}
+      </Text>
       {/* a clash between the layer word and the sheet, or why the layer word cannot answer:
           the reason the question is asked at all — stays on screen */}
       {(clash || word?.kind === 'stop') && (
@@ -206,15 +214,15 @@ export function OutlineQuestion({
 
 const MM_CHIPS = [7, 10, 15];
 const OUTLINE_CARD =
-  'flex w-[144px] cursor-pointer flex-col items-center gap-1 border border-borderColor bg-bgColor p-2 text-center hover:border-textColor disabled:cursor-default disabled:opacity-50';
+  'grid w-full cursor-pointer grid-cols-[64px_1fr] items-center gap-x-3 gap-y-1 border border-borderColor bg-bgColor p-2 text-left [&>svg]:row-span-2 hover:border-textColor disabled:cursor-default disabled:opacity-50';
 
 /**
- * One answer's picture: the piece fitted whole in a 132 px square. `cut` — the outline solid ink
+ * One answer's picture: the piece fitted whole in a compact square. `cut` — the outline solid ink
  * with scissors on its top; `seam` — the outline dashed (the sewing line) and the cut line solid
  * blue outside it (a stroke-ring offset, wide enough to read at this size — not to scale).
  */
 function OutlinePicture({ outer, kind }: { outer: readonly PtMm[]; kind: 'cut' | 'seam' }) {
-  const S = 112;
+  const S = 64;
   if (outer.length < 3) return <span style={{ width: S, height: S }} />;
   const xs = outer.map((p) => p.x);
   const ys = outer.map((p) => vy(p.y));

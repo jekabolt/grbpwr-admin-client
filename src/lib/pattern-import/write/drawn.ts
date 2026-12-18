@@ -1,7 +1,7 @@
 // Drawn stretches in the DXF: the parts of a written cut line that were not read from the PDF but
 // drawn from the grade (`grade-draw`) or filled across a hole from it (`grade-fill`).
 //
-// Owner decision (12 Nov 2026, «Слой + текст», «Оба вида»): the workshop must SEE them in any CAD —
+// Owner decision (12 Nov 2026, layer and text in both views): the workshop must SEE them in any CAD —
 //   • a copy of each stretch on its own layer `GRADE_DRAWN` (orange, thick in R2000), laid exactly ON
 //     the written cut line: the sub-arc of the cut ring between the stretch's ends. Layer 1 stays one
 //     closed polyline (the card, CLO and our reader count pieces by it) — the copy is a marker only;
@@ -15,6 +15,9 @@
 import type { Affine, DerivedEdge, PieceSizeSpec, PtMm } from '../types';
 import { applyAffine, closestOnPolyline, dist } from './geom';
 
+export type GradeReference = { layer?: 'OPERATOR_CONFIRMED'; points: PtMm[]; label: string };
+/** Entire derived outlines are model-space references, outside all garment blocks. */
+export const GRADE_REFERENCE_LAYER = 'GRADE_DERIVED';
 export const DRAWN_LAYER = 'GRADE_DRAWN';
 export const DRAWN_ACI = 30;
 /** R2000 lineweight of the layer, 1/100 mm. */
@@ -30,7 +33,7 @@ export const DRAWN_MIN_MM = 0.5;
  */
 export const DRAWN_OPEN_GAP_MM = 6;
 
-const KINDS = new Set(['grade-draw', 'grade-fill']);
+const KINDS = new Set(['grade-draw', 'grade-fill', 'unconfirmed']);
 
 /** Arc-length position of a point projected onto a closed ring (and how far off it was). */
 function positionOn(ring: readonly PtMm[], cum: readonly number[], p: PtMm) {
@@ -140,6 +143,23 @@ export function drawnOfBlock(
     .map((e) => ({ pts: e.pts.map((p) => applyAffine(transform, p)) }));
   return mine.length ? drawnStretches(cut, mine) : { stretches: [], skipped: 0 };
 }
+
+/**
+ * The annotation word of a size no ink fully confirms (pieces/operator-cut): «OPERATOR ACCEPTED»,
+ * «DERIVED FROM 22-24». Null for a size read from its ink.
+ */
+export function unconfirmedText(size: Pick<PieceSizeSpec, 'unconfirmed'>): string | null {
+  const u = size.unconfirmed;
+  if (!u) return null;
+  if (u.by === 'operator')
+    return u.shapeFromTokens
+      ? `SHAPE FROM ${u.shapeFromTokens.join('-')} OPERATOR CONFIRMED`
+      : 'OPERATOR ACCEPTED';
+  return `DERIVED FROM ${u.fromTokens.join('-')}`;
+}
+
+/** Stage 2 item 4: a derived seam written off its parallel, confirmed by the operator. */
+export const SEAM_UNVERIFIED_WORD = 'SEAM LINE UNVERIFIED';
 
 /** The annotation word of a size whose line was (partly) drawn from the grade; null if none. */
 export function drawnText(size: Pick<PieceSizeSpec, 'repair'>): string | null {

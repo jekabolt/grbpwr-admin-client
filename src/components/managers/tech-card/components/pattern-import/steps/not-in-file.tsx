@@ -17,7 +17,15 @@ export const DroppedLabels = createContext<{
   remember: (seed: SeedId, label: string) => void;
 }>({ labels: {}, remember: () => undefined });
 
-type Left = { what: string; why: string; to: WizardStep };
+type Left = {
+  seed: SeedId;
+  rank?: number;
+  what: string;
+  why: string;
+  to: WizardStep;
+  /** a size the operator marked «not in this piece» (named in the check step's body too) */
+  absent?: true;
+};
 
 export function leftOut(
   api: ImportSessionApi,
@@ -36,17 +44,32 @@ export function leftOut(
   for (const e of inputs.edits) {
     if (e.kind !== 'not-a-piece' || seen.has(e.seed)) continue;
     seen.add(e.seed);
-    pieces.push({ what: nameOf(e.seed), why: 'marked not a piece', to: 'pieces' });
+    pieces.push({ seed: e.seed, what: nameOf(e.seed), why: 'marked not a piece', to: 'pieces' });
   }
   for (const b of session.semantics?.blocked ?? []) {
     if (seen.has(b.seed)) continue;
     seen.add(b.seed);
-    pieces.push({ what: nameOf(b.seed), why: `blocked: ${b.detail}`, to: 'meaning' });
+    pieces.push({ seed: b.seed, what: nameOf(b.seed), why: `blocked: ${b.detail}`, to: 'meaning' });
   }
+  // stage 2: a size the operator said is not there — out of the file on purpose, named here
+  const label = (rank: number) =>
+    session.sizes?.run.sizes.find((z) => z.rank === rank)?.label || `#${rank + 1}`;
+  for (const f of session.pieces?.families ?? [])
+    for (const c of f.candidates)
+      if (c.operatorAbsent)
+        pieces.push({
+          seed: f.seed,
+          rank: c.rank,
+          what: `${nameOf(f.seed)} size ${label(c.rank)}`,
+          why: `marked ${c.operatorAbsent.reason.replace(/-/g, ' ')}`,
+          to: 'pieces',
+          absent: true,
+        });
   for (const p of session.semantics?.pieces ?? []) {
     if (!session.fabrics?.dxfOmissions?.seeds.includes(p.seed) || seen.has(p.seed)) continue;
     seen.add(p.seed);
     pieces.push({
+      seed: p.seed,
       what: p.displayName || p.identity,
       why: 'omitted from this import',
       to: 'fabrics',
@@ -58,7 +81,12 @@ export function leftOut(
     for (const p of session.semantics?.pieces ?? []) {
       if (inFiles.has(p.identity) || seen.has(p.seed)) continue;
       seen.add(p.seed);
-      pieces.push({ what: p.displayName || p.identity, why: 'in no fabric file', to: 'fabrics' });
+      pieces.push({
+        seed: p.seed,
+        what: p.displayName || p.identity,
+        why: 'in no fabric file',
+        to: 'fabrics',
+      });
     }
   const sizes = (session.sizes?.map.unmapped ?? []).map((c) => c.name);
   return { pieces, sizes };

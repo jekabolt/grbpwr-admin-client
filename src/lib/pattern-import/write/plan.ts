@@ -62,6 +62,7 @@ import { transformCutLoops } from '../semantics/geom';
 import { fitGrainInside, pointOnRings } from '../semantics/grain-inside';
 import {
   IDENTITY,
+  WRITE_SIMPLIFY_MM,
   applyAffine,
   areaOf,
   bboxOf,
@@ -74,15 +75,14 @@ import {
   translation,
   unionBox,
 } from './geom';
-import { drawnText } from './drawn';
+import { drawnText, SEAM_UNVERIFIED_WORD, unconfirmedText } from './drawn';
 
 /** L14: the annotation of a half on fold — what the drawing is, and how many units it cuts. */
 export function halfOnFoldText(piecesPerGarment: number): string {
   return `HALF - CUT ${Math.max(1, Math.round(piecesPerGarment || 1))} ON FOLD`;
 }
 
-/** Simplification tolerance for written polylines, mm (well under the 0.05 mm sagitta). */
-export const WRITE_SIMPLIFY_MM = 0.01;
+export { WRITE_SIMPLIFY_MM } from './geom';
 export const DEFAULT_NOTCH_DEPTH_MM = 5;
 /** A notch start this close to a cut vertex is on it (covers the written 6-decimal rounding). */
 const NOTCH_VERTEX_MM = 1e-4;
@@ -503,10 +503,9 @@ export function planBlocks(
       continue;
     }
     let box = bboxOf(w.sizes[0].cut);
-    for (const s of w.sizes) box = unionBox(box, pieceSizeCutBounds(s)); // srcT already applied
-    // Whole-millimetre slots and shifts: a saved file read back and written again lands every
-    // piece on the same shift (0), so the replay is byte-exact (no sub-micron drift that flips
-    // the 6th decimal).
+    for (const s of w.sizes) box = unionBox(box, pieceSizeCutBounds(s)); // srcT already applied in derived sizes
+    for (const ref of [...(w.spec.gradeReferences ?? []), ...(w.spec.operatorReferences ?? [])])
+      if (ref.points.length) box = unionBox(box, bboxOf(ref.points));
     const W = Math.ceil(box.maxX - box.minX);
     const H = Math.ceil(box.maxY - box.minY);
     if (cx > 0 && cx + W > LAYOUT_ROW_MAX_MM) {
@@ -694,9 +693,13 @@ export function planBlocks(
       if (w.spec.unfoldedFold) annotation.push('UNFOLDED');
       // L14: the drawing is the HALF — said in words, with the count (one unit per garment)
       if (foldIsMirror) annotation.push(halfOnFoldText(w.spec.piecesPerGarment));
-      // the owner's «пометить»: a line drawn from the grade is said on the piece (write/drawn.ts)
+      // the owner's marking requirement: a line drawn from the grade is said on the piece (write/drawn.ts)
       const drawnWord = drawnText(s);
       if (drawnWord) annotation.push(drawnWord);
+      const unconfirmedWord = unconfirmedText(s);
+      if (unconfirmedWord) annotation.push(unconfirmedWord);
+      // stage 2 item 4: a derived seam written off its parallel — said on the piece
+      if (s.seamUnverified) annotation.push(SEAM_UNVERIFIED_WORD);
       const srcT = w.srcT.get(s0.rank) ?? IDENTITY;
       const size: PieceSizeSpec = {
         ...s,

@@ -24,10 +24,7 @@ export function TierHistoryTable({ entries }: { entries: TierHistoryEntry[] }) {
         <thead className='bg-borderColor h-9'>
           <tr className='border-b border-borderColor'>
             {COLUMNS.map((col) => (
-              <th
-                key={col.key}
-                className='text-center h-9 min-w-20 border border-borderColor px-2'
-              >
+              <th key={col.key} className='text-center h-9 min-w-20 border border-borderColor px-2'>
                 <Text variant='uppercase' size='small'>
                   {col.label}
                 </Text>

@@ -17,7 +17,7 @@ import {
   useWatch,
   type FieldValues,
 } from 'react-hook-form';
-import { Button, GroupLabel, Pill, Text, FormLabel, SelectField } from 'ui';
+import { GroupLabel, Pill, Text, SelectField } from 'ui';
 import { FIT_KEYS, fitChoicesFor, fitLabel } from './design/fit-vocabulary';
 import { TechCardFormData, toPurposeEnum } from './schema';
 import { parseSeasonToSku } from './season-util';

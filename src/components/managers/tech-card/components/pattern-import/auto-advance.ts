@@ -331,16 +331,8 @@ export function stepOffer(s: OfferCtx): string | null {
         : null;
       return [...undrawn, ...past, ...(flags ? [flags] : [])].join(' · ') || null;
     }
-    case 'pieces': {
-      const n = openAsides(
-        weakAsides(s.pieces?.setAside, s.pieces?.families, s.pieces?.seeds),
-        s.sheet?.sheet.parts,
-        s.asideReviewed,
-      ).length;
-      return n
-        ? `${n} piece-sized ${n === 1 ? 'outline' : 'outlines'} set aside on a guess — "this is a piece", or go on`
-        : null;
-    }
+    case 'pieces':
+      return null; // Excluded outlines remain available for manual restoration.
     case 'fabrics': {
       const exported = s.semantics
         ? [...new Set(s.semantics.pieces.map((p) => p.seed))]

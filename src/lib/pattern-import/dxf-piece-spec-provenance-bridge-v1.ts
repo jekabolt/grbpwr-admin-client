@@ -819,7 +819,7 @@ export function projectDxfPieceSpecContourBoundaryV1(
         ? size.cut
         : projection.geometry.kind === 'seam'
           ? size.seam
-          : (size.cutLoops?.[projection.geometry.index] ?? null);
+          : size.cutLoops?.[projection.geometry.index] ?? null;
     if (!points)
       fail(
         'target-contour-missing',

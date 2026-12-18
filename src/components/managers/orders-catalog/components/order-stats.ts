@@ -201,7 +201,10 @@ function buildOverviewTodayStat(count: number, revenue: MoneyByCurrency[]): Orde
       .map((m) => m.currency)
       .filter(Boolean)
       .join(' · ');
-    return { value: String(count), sub: codes ? `${codes} · ${orders}` : `mixed currencies · ${orders}` };
+    return {
+      value: String(count),
+      sub: codes ? `${codes} · ${orders}` : `mixed currencies · ${orders}`,
+    };
   }
 
   const only = withMoney[0];

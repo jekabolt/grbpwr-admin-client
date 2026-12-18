@@ -127,7 +127,7 @@ import { formatCompositionCell } from 'components/managers/materials/components/
 import { useMaterials } from 'components/managers/materials/components/useMaterials';
 import { useResolvedMediaQuery } from 'components/managers/media/utils/useMediaQuery';
 import { useDictionary } from 'lib/providers/dictionary-provider';
-import { Fragment, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowMarkerDef, CalloutShape } from 'components/managers/tech-card/annotation/shapes';
 import { decimalToInput } from 'utils/decimal';
 import type { SizeChartPictureDraft } from 'lib/pom/size-chart-picture';
@@ -179,7 +179,6 @@ const auxSubtypeLabel = (v?: string) => enumLabel(v, 'TECH_CARD_AUX_SUBTYPE_');
 import {
   isMachineStepType,
   isPressStepType,
-  isWeldMachineType,
   machineProfileName,
   machineTypeLabel,
   machineTypeLabelWithStitch,
@@ -2022,7 +2021,7 @@ export function TechPackDocument({
             <PaperMark brand={paper} className='mt-0.5 h-10 w-10 shrink-0 text-black' />
             <div>
               <div className='text-micro uppercase tracking-[0.2em] text-labelColor'>
-                {(tc.brand || paper.name) ? <>{tc.brand || paper.name} · tech pack</> : 'tech pack'}
+                {tc.brand || paper.name ? <>{tc.brand || paper.name} · tech pack</> : 'tech pack'}
               </div>
               <div className='text-2xl font-bold uppercase leading-tight'>
                 {tc.name || 'untitled'}
@@ -3658,7 +3657,8 @@ export function TechPackDocument({
       )}
 
       <footer className='mt-6 border-t border-borderColor pt-2 text-nano uppercase tracking-wide text-labelColor'>
-        {(tc.brand || paper.name) && <>{tc.brand || paper.name} · </>}{tc.styleNumber || ''} · {tc.name || ''} · generated{' '}
+        {(tc.brand || paper.name) && <>{tc.brand || paper.name} · </>}
+        {tc.styleNumber || ''} · {tc.name || ''} · generated{' '}
         {formatTechCardDate(techCard.updatedAt)}
       </footer>
     </div>

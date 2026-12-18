@@ -133,7 +133,10 @@ export function Section({
    */
   if (collapsible && !isOpen && title) {
     return (
-      <section id={id} className={cn('border border-borderColor bg-bgColor', id && 'scroll-mt-20', className)}>
+      <section
+        id={id}
+        className={cn('border border-borderColor bg-bgColor', id && 'scroll-mt-20', className)}
+      >
         <button
           ref={door}
           type='button'

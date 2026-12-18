@@ -119,7 +119,13 @@ export function parseStored(raw: string | null): Stored {
     // Поэтому не «доверять и упасть», а взять только то, что похоже на правду.
     const pos: PosOverrides = {};
     for (const [k, v] of Object.entries(parsed?.pos ?? {})) {
-      if (v && typeof v.x === 'number' && typeof v.y === 'number' && Number.isFinite(v.x) && Number.isFinite(v.y)) {
+      if (
+        v &&
+        typeof v.x === 'number' &&
+        typeof v.y === 'number' &&
+        Number.isFinite(v.x) &&
+        Number.isFinite(v.y)
+      ) {
         pos[k] = { x: v.x, y: v.y };
       }
     }
@@ -250,9 +256,7 @@ export function useSchematicPrefs(cardId: number | undefined, liveKeys: () => Se
       // Отмена этого не чинит: обратная пачка знает две правки, а чистка уносит двести.
       // `move` от этого не меняется: он двигает ноду, которую свип уже видит.
       const cleaned =
-        Object.keys(next).length > POS_CEILING
-          ? prune(next, liveKeys(), edits)
-          : next;
+        Object.keys(next).length > POS_CEILING ? prune(next, liveKeys(), edits) : next;
       commit({ pos: cleaned });
       setPos(cleaned);
       return back;

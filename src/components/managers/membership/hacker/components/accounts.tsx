@@ -38,10 +38,7 @@ export function HackerAccounts() {
               </tr>
             ) : (
               members.map((m) => (
-                <tr
-                  key={m.userId}
-                  className='border-b border-borderColor last:border-b-0 h-9'
-                >
+                <tr key={m.userId} className='border-b border-borderColor last:border-b-0 h-9'>
                   <td className='border border-borderColor text-center px-2'>
                     <Text size='small'>{m.userId}</Text>
                   </td>
