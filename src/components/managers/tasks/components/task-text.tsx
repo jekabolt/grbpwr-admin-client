@@ -3,6 +3,7 @@ import { Fragment, useMemo } from 'react';
 import { Chip, Text } from 'ui';
 import { autolinkNodes } from 'components/shared/markdown/autolink';
 import { FileRefTile } from 'components/managers/files/note/file-refs';
+import { MarkdownView } from 'components/managers/files/note/markdown-view';
 import { swapMentions, usePeopleDirectory } from 'components/people/directory';
 import type { TaskMedia } from '../api/types';
 import { SHEET_TOKEN_SOURCE } from '../utils/sheet-token';
@@ -41,14 +42,22 @@ export interface MediaRef {
   note?: number;
 }
 
+type NoPart = { text?: undefined; ref?: undefined; sheet?: undefined; file?: undefined };
 export type TaskTextPart =
-  | { text: string; ref?: undefined; sheet?: undefined; file?: undefined }
-  | { text?: undefined; ref: MediaRef; sheet?: undefined; file?: undefined }
-  | { text?: undefined; ref?: undefined; sheet: number; file?: undefined }
-  | { text?: undefined; ref?: undefined; sheet?: undefined; file: { id: number; label: string } };
+  | (Omit<NoPart, 'text'> & { text: string; image?: undefined })
+  | (Omit<NoPart, 'ref'> & { ref: MediaRef; image?: undefined })
+  | (Omit<NoPart, 'sheet'> & { sheet: number; image?: undefined })
+  | (Omit<NoPart, 'file'> & { file: { id: number; label: string }; image?: undefined })
+  | (NoPart & { image: { label: string; src: string } });
 
 /** Файл библиотеки `[имя](/files/N)` — плиткой, как в описании (не картинка `![…]`). */
 const FILE_LINK_SOURCE = String.raw`(?<!!)\[([^\]]*)\]\(/files/(\d+)\)`;
+
+/**
+ * Картинка `![имя](/files/12)` или `![имя](https://…)` — сама картинка, как в описании, а не
+ * строка текста (владелец 18.12: картинки по умолчанию — картинкой).
+ */
+const IMAGE_SOURCE = String.raw`!\[([^\]]*)\]\((/files/\d+|https?://[^\s)]+)\)`;
 
 /** Единственное место, где токен собирается. Разбирает его `parseTaskText`. */
 export function mediaRefToken(mediaId: number, note?: number): string {
@@ -57,13 +66,17 @@ export function mediaRefToken(mediaId: number, note?: number): string {
 
 /** Режет строку на куски текста и ссылки, сохраняя порядок и все пробелы между ними. */
 export function parseTaskText(text: string): TaskTextPart[] {
-  const re = new RegExp(`${MEDIA_REF_SOURCE}|${SHEET_TOKEN_SOURCE}|${FILE_LINK_SOURCE}`, 'g');
+  const re = new RegExp(
+    `${MEDIA_REF_SOURCE}|${SHEET_TOKEN_SOURCE}|${FILE_LINK_SOURCE}|${IMAGE_SOURCE}`,
+    'g',
+  );
   const parts: TaskTextPart[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) parts.push({ text: text.slice(last, m.index) });
-    if (m[5]) parts.push({ file: { id: Number(m[5]), label: m[4] } });
+    if (m[7]) parts.push({ image: { label: m[6], src: m[7] } });
+    else if (m[5]) parts.push({ file: { id: Number(m[5]), label: m[4] } });
     else if (m[3]) parts.push({ sheet: Number(m[3]) });
     else parts.push({ ref: { mediaId: Number(m[1]), note: m[2] ? Number(m[2]) : undefined } });
     last = m.index + m[0].length;
@@ -147,7 +160,9 @@ export function TaskText({
       className={cn('whitespace-pre-wrap break-words', className)}
     >
       {parts.map((p, i) =>
-        p.file ? (
+        p.image ? (
+          <MarkdownView key={i} source={`![${p.image.label}](${p.image.src})`} linksInNewTab />
+        ) : p.file ? (
           <FileRefTile key={i} id={p.file.id} label={p.file.label} newTab />
         ) : p.sheet ? (
           // Таблица рисуется только в описании; в комментарии от токена остаётся слово.
