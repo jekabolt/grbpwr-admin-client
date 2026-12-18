@@ -34,6 +34,7 @@ import { TaskCardBody } from './task-card';
 const PHONE_STATUS_KEY = 'grbpwr.kanban.phoneStatus';
 const LAND_MS = 180;
 const LAND_EASE = 'cubic-bezier(.2,.8,.2,1)';
+const KEY_CODES = { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] };
 const MEASURING = { droppable: { strategy: MeasuringStrategy.Always } };
 // The default starts at a fifth of the board's width, which slides the board under a card still
 // held over a middle lane. Only the edge itself should scroll.
@@ -187,7 +188,8 @@ export function Board({
 
   const sensors = useSensors(
     useSensor(MousePointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: keyboardStep }),
+    // Space lifts a card; ↵ opens it (board keys, item 11), so it no longer lifts.
+    useSensor(KeyboardSensor, { coordinateGetter: keyboardStep, keyboardCodes: KEY_CODES }),
   );
 
   // What the operator sees…

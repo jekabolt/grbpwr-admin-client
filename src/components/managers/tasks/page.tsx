@@ -3,7 +3,7 @@ import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ARCHIVED_WORD } from 'components/managers/files/components/topic-chips';
 import { isProjectTopic, useFileTopics } from 'components/managers/files/hooks/useFiles';
 import { SECTION } from 'constants/routes';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AddDoor,
@@ -46,6 +46,7 @@ import {
 import { TAP } from './components/filters-bar';
 import { DeleteBoardModal } from './components/delete-board-modal';
 import { TaskCreateModal } from './components/task-create-modal';
+import { BoardKeys } from './keys/board-keys';
 import { OptionRow, PickerSheet } from './components/task-form-shell';
 import { TaskSearchField, TaskSearchResults, TaskSearchScope } from './components/task-search';
 import { useSearchQuery } from './hooks/useSearchQuery';
@@ -448,6 +449,7 @@ export function Tasks() {
 
   // The create modal; `null` = closed. Column seeds the new card's status.
   const [creating, setCreating] = useState<TaskStatus | null>(null);
+  const openNew = useCallback(() => setCreating('TASK_STATUS_TODO'), []);
 
   // Заводя карточку на суженной проектом доске, человек заводит её ПО ЭТОМУ ПРОЕКТУ:
   // преселект ссылки — то же самое, что преселект колонки, из которой нажали «+».
@@ -974,6 +976,8 @@ export function Tasks() {
         onOpenChange={(o) => !o && setDeletingBoard(null)}
         onConfirm={confirmDeleteBoard}
       />
+
+      <BoardKeys tasks={tasks} canWrite={writable} onNew={openNew} />
 
       <TaskCreateModal
         open={creating !== null}
