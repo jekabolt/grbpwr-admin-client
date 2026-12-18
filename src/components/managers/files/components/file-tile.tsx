@@ -6,8 +6,9 @@ import { cn } from 'lib/utility';
 import { Pill, Text } from 'ui';
 import { ACCESS_LEVEL_BADGE, asAccessLevel } from '../api/accessService';
 import { isMarkdownNote } from '../utils/reader-find';
+import { FileName } from './file-name';
 import { NoteSnapshotView, noteSnapshotOf } from './note-snapshot-view';
-import { extensionOf, formatBytes, kindWord, previewExpected, stemOf } from '../utils/format';
+import { extensionOf, formatBytes, kindWord, previewExpected } from '../utils/format';
 
 /**
  * У ФАЙЛА ЕСТЬ ПУТЬ ПРОСМОТРА ИЛИ ЕГО НЕТ — и решает это одно правило на весь раздел.
@@ -142,14 +143,13 @@ export function FileTile({
   // одинаково. Две копии этой разметки разошлись бы на первой же правке.
   const foot = (
     <>
-      {/* Имя БЕЗ расширения: оно уже стоит бейджем, а «.pdf» в конце каждого второго имени
-          съедает ровно те символы, которыми одна раскладка отличается от другой. */}
+      {/* Имя как файл называется, с расширением: тип читается по нему, бейджа на кадре нет.
+          Длинное теряет середину, расширение видно всегда. */}
       <Text
-        size='micro'
         component='span'
-        className={cn('truncate font-bold uppercase', split && 'group-hover/foot:text-bgColor')}
+        className={cn('block min-w-0', split && 'group-hover/foot:text-bgColor')}
       >
-        {stemOf(name)}
+        <FileName name={name} />
       </Text>
       <span className='flex min-w-0 flex-wrap items-center gap-1.5'>
         <Text
@@ -291,21 +291,6 @@ export function FileTile({
             {frameWord}
           </span>
         )}
-        <span className='pointer-events-none absolute inset-x-1 bottom-1 flex items-end justify-between gap-1'>
-          <span />
-          {/* Бейдж расширения поверх кадра: у картинки и pdf превью показывает содержимое, а
-              чем файл открывать — нет. На плашке расширение уже стоит крупно, и второй раз
-              бейджем оно читалось как дубль. */}
-          {(file.previewUrl || note) && (
-            <Text
-              size='nano'
-              component='span'
-              className='flex-none bg-textColor px-1 uppercase text-bgColor'
-            >
-              {ext}
-            </Text>
-          )}
-        </span>
       </button>
 
       {split ? (

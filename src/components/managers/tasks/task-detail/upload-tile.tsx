@@ -1,3 +1,4 @@
+import { FileName } from 'components/managers/files/components/file-name';
 import { formatBytes } from 'components/managers/files/utils/format';
 import { drawPixelPreview } from 'lib/pixel-mosaic';
 import { useEffect, useRef, useState } from 'react';
@@ -88,7 +89,7 @@ export function UploadTile({
     <div className='relative h-full min-w-0'>
       <Tile
         media={<UploadSquares file={item.file} progress={failed ? 0 : item.progress} />}
-        name={item.file.name}
+        name={<FileName name={item.file.name} />}
         sub={
           failed ? (
             <span className='flex items-baseline gap-2'>
