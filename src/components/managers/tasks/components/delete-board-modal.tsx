@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ConfirmationModal, Row, Select } from 'ui';
+import { ConfirmationModal, Select, Text } from 'ui';
 import type { TaskBoardEntry } from '../api/types';
 
 /**
  * CUSTOM-BOARDS delete (owner OK 21.10, mockup «delete»): one question — where the tasks go.
  * Every task of the board moves (archived ones too), so the count is the board's full count.
  * An empty board deletes without the row. The caller never opens it for the last board.
+ *
+ * Owner 18.12 (mockup CwfwsBQ98E5B7c8xRUh31T «delete board» A): the quiet lowercase shell, a
+ * sheet on the phone, and one line «69 tasks → board» with the select right after the count.
  */
 export function DeleteBoardModal({
   board,
@@ -35,28 +38,29 @@ export function DeleteBoardModal({
       onOpenChange={onOpenChange}
       title={`delete ${board?.name ?? ''}`}
       width='sm'
+      lowercase
+      sheet
       confirmLabel={total > 0 ? 'move and delete' : 'delete'}
       confirmDisabled={busy || (total > 0 && !moveTo)}
       closeOnConfirm={false}
       onConfirm={() => onConfirm(total > 0 ? moveTo : 0)}
     >
-      {total > 0 && (
-        <Row
-          className='min-h-10 items-center uppercase tracking-label'
-          label={`${total} ${total === 1 ? 'task' : 'tasks'}`}
-          value={
-            <Select
-              name='delete-board-move-to'
-              placeholder='board'
-              value={moveTo ? String(moveTo) : undefined}
-              items={others.map((b) => ({ value: String(b.id), label: b.name }))}
-              onValueChange={(v: string) => setMoveTo(Number(v))}
-              customWidth={150}
-              className='uppercase tracking-label'
-            />
-          }
-        />
-      )}
+      <div className='flex min-h-11 items-center gap-2 sm:min-h-8'>
+        <Text variant='label' component='span' className='shrink-0 tabular-nums'>
+          {total} {total === 1 ? 'task' : 'tasks'}
+          {total > 0 && ' →'}
+        </Text>
+        {total > 0 && (
+          <Select
+            name='delete-board-move-to'
+            placeholder='board'
+            value={moveTo ? String(moveTo) : undefined}
+            items={others.map((b) => ({ value: String(b.id), label: b.name }))}
+            onValueChange={(v: string) => setMoveTo(Number(v))}
+            className='min-w-0 flex-1'
+          />
+        )}
+      </div>
     </ConfirmationModal>
   );
 }
