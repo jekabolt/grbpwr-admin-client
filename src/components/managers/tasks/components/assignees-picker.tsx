@@ -163,7 +163,18 @@ export function AssigneesPicker({
   const summary = draft.map((n) => who(n).label).join(', ');
 
   return (
-    <div ref={rootRef} className='relative' data-assignees-picker>
+    <div
+      ref={rootRef}
+      className='relative'
+      data-assignees-picker
+      // Esc закрывает, где бы ни стоял фокус: после щелчка по строке он на кнопке, не в поиске.
+      onKeyDown={(e) => {
+        if (open && e.key === 'Escape' && e.target !== inputRef.current) {
+          e.preventDefault();
+          close();
+        }
+      }}
+    >
       <Button
         type='button'
         variant='default'
@@ -240,7 +251,10 @@ export function AssigneesPicker({
                   aria-selected={on}
                   data-assignee-option={name}
                   onMouseEnter={() => setActive(i)}
-                  onClick={() => toggle(name)}
+                  onClick={() => {
+                    toggle(name);
+                    inputRef.current?.focus();
+                  }}
                   className={cn(
                     'flex min-h-11 w-full items-center gap-2.5 px-2.5 py-1 text-left leading-tight sm:min-h-8',
                     i === active && 'bg-pageBg',
