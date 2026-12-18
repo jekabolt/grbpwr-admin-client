@@ -2,6 +2,7 @@ import { cn } from 'lib/utility';
 import { Fragment } from 'react';
 import { Button, Chip, ChipRow, Input, Pill, Text } from 'ui';
 import type { Task } from '../api/types';
+import { ParentLine } from './subtask-nest';
 import { boardNameOf, useTaskBoards } from '../hooks/useTasks';
 import { STATUS_LABEL } from '../utils/meta';
 import { groupByBoard, highlightParts, idQuery, TaskHit } from '../utils/search';
@@ -156,6 +157,7 @@ function ResultRow({
         >
           {field === 'title' ? <Marked text={task.task.title} query={query} /> : task.task.title}
         </Text>
+        {task.parentTaskId > 0 && <ParentLine parentId={task.parentTaskId} />}
         {snippet && field && (
           <Text
             variant='label'

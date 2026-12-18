@@ -58,6 +58,7 @@ import {
   useTaskSearch,
   useTasks,
 } from './hooks/useTasks';
+import { BoardTasksContext, nestedIds } from './components/subtask-nest';
 import { searchTasks } from './utils/search';
 import { taskPath } from './utils/task-path';
 
@@ -357,6 +358,12 @@ export function Tasks() {
     () => applyFilters(tasks, filters, account?.username),
     [tasks, filters, account?.username],
   );
+  // Nest (owner pick 18.12): a subtask whose parent is shown lives inside the parent card.
+  const boardCards = useMemo(() => {
+    const nested = nestedIds(visible);
+    return nested.size ? visible.filter((t) => !nested.has(t.id)) : visible;
+  }, [visible]);
+  const boardById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
 
   /**
    * ЛЮДИ РЯДА СЧИТАЮТСЯ ПО НЕСУЖЕННЫМ ЗАДАЧАМ ЭТОЙ ДОСКИ. Не по `visible`: иначе клик по лицу
@@ -838,15 +845,17 @@ export function Tasks() {
                   </Button>
                 </CalloutBox>
               )}
-              <Board
-                tasks={visible}
-                allTasks={tasks}
-                filter={filter}
-                filtered={active}
-                canWrite={writable}
-                onOpen={(task) => navigate(taskPath(task))}
-                onAdd={(status) => setCreating(status)}
-              />
+              <BoardTasksContext.Provider value={boardById}>
+                <Board
+                  tasks={boardCards}
+                  allTasks={tasks}
+                  filter={filter}
+                  filtered={active}
+                  canWrite={writable}
+                  onOpen={(task) => navigate(taskPath(task))}
+                  onAdd={(status) => setCreating(status)}
+                />
+              </BoardTasksContext.Provider>
             </>
           )}
         </div>

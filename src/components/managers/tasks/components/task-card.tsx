@@ -6,6 +6,7 @@ import { Task, TaskPriority, TaskStatus } from '../api/types';
 import { dueRelative, PRIORITY_LABEL, STATUS_LABEL, STATUSES } from '../utils/meta';
 import { openBlockers } from '../utils/relations';
 import { AvatarStack } from './avatar-stack';
+import { ParentLine, SubtaskCounter, SubtaskList } from './subtask-nest';
 import { OptionRow, PickerSheet } from './task-form-shell';
 
 /**
@@ -127,6 +128,7 @@ export function TaskCardBody({
   onMove,
   compact = false,
   framed = true,
+  nest,
 }: {
   task: Task;
   dragging?: boolean;
@@ -136,6 +138,8 @@ export function TaskCardBody({
   compact?: boolean;
   /** The parent owns the outline when the body is composed inside another clickable card. */
   framed?: boolean;
+  /** Board card only: «in <parent>» on a lone subtask, the counter and open list on a parent. */
+  nest?: { open: boolean; onToggle: () => void; onOpen: (task: Task) => void };
 }) {
   const t = task.task;
   // Решённая карточка не краснеет: done и архив показывают срок нейтральной датой.
@@ -184,6 +188,7 @@ export function TaskCardBody({
       )}
 
       <div className={cn('flex flex-col gap-2 p-2.5', compact && 'min-w-0 flex-1 justify-center')}>
+        {nest && task.parentTaskId > 0 && <ParentLine parentId={task.parentTaskId} />}
         <Text
           className={cn(
             'break-words font-bold leading-snug',
@@ -255,7 +260,11 @@ export function TaskCardBody({
             <StatusPicker task={task} onMove={onMove} />
           </span>
         </div>
+        {nest && task.subtaskTotal > 0 && (
+          <SubtaskCounter task={task} open={nest.open} onToggle={nest.onToggle} />
+        )}
       </div>
+      {nest?.open && task.subtaskTotal > 0 && <SubtaskList task={task} onOpen={nest.onOpen} />}
     </div>
   );
 }
@@ -276,6 +285,7 @@ export function DraggableTask({
   /** Lifted off the board: `hold` keeps its room for the first measure, `gone` gives it up. */
   held?: 'hold' | 'gone';
 }) {
+  const [nestOpen, setNestOpen] = useState(false);
   const [swipeX, setSwipeX] = useState(0);
   const [trackingSwipe, setTrackingSwipe] = useState(false);
   const swipe = useRef<{
@@ -402,7 +412,11 @@ export function DraggableTask({
             if (swipe.current?.pointerId === event.pointerId) finishSwipe(true);
           }}
         >
-          <TaskCardBody task={task} onMove={disabled ? undefined : onMove} />
+          <TaskCardBody
+            task={task}
+            onMove={disabled ? undefined : onMove}
+            nest={{ open: nestOpen, onToggle: () => setNestOpen((v) => !v), onOpen }}
+          />
         </div>
       </div>
     </div>
