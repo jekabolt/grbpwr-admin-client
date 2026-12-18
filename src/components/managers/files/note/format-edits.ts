@@ -855,7 +855,7 @@ export function fileEdit(
   const selected = linkLabel(text.slice(s, e));
   const id = Number(f.id);
   const label = selected || linkLabel(f.fileName ?? '') || `file ${id}`;
-  const asPicture = insert === 'preview' || insertsAsImage(f);
+  const asPicture = insert === 'preview' || (insert !== 'file' && insertsAsImage(f));
   // Файл без номера — это выдача, из которой ссылку собрать не из чего. `/files/NaN` выглядел
   // бы ссылкой и вёл бы в никуда, поэтому в текст уезжает одно имя.
   const next =

@@ -670,10 +670,10 @@ export function MarkdownEditor({
           {picker && (
             <FilePicker
               insert={picker}
-              onPick={(fs) => {
+              onPick={(fs, as) => {
                 const { from, to } = editor.state.selection;
                 const sel = editor.state.doc.textBetween(from, to, ' ');
-                const edit = filesEdit(sel, 0, sel.length, fs, picker);
+                const edit = filesEdit(sel, 0, sel.length, fs, as ?? picker);
                 if (edit) insertMarkdown(edit.text);
               }}
               onPickFolder={(id, name) =>
