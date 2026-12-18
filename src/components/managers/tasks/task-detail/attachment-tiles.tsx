@@ -16,6 +16,10 @@ import type { IntakeItem } from '../hooks/useTaskAttachmentIntake';
 import { taskFileViewOf } from './file-view/file-view';
 import { UploadTile } from './upload-tile';
 import { TaskFileViewer } from './file-view/task-file-viewer';
+import {
+  DxfQuickViewModal,
+  isDxfFile,
+} from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
 
 /**
  * Вложения задачи ПЛИТКАМИ (`task.v2`).
@@ -136,8 +140,14 @@ export function AttachmentTiles({
   const [viewingId, setViewingId] = useState<number | null>(null);
   const viewing = viewingId === null ? undefined : files.find((f) => f.id === viewingId);
 
+  // A .dxf opens in the drawing viewer right in the task.
+  const [dxfOpen, setDxfOpen] = useState<LibraryFile | null>(null);
   const openFile = (f: LibraryFile) => {
     if (onOpenViewerFile?.(f.id)) return;
+    if (isDxfFile(f) && (f.downloadUrl || f.url)) {
+      setDxfOpen(f);
+      return;
+    }
     // Таблицу и текст смотрят прямо в задаче: право здесь tasks:read, карточка файла не нужна.
     // То, что браузеру показать нечем, сразу скачивается.
     const view = taskFileViewOf(f.fileName, f.contentType);
@@ -380,6 +390,13 @@ export function AttachmentTiles({
       {viewing && (
         <TaskFileViewer taskId={taskId} file={viewing} onClose={() => setViewingId(null)} />
       )}
+      <DxfQuickViewModal
+        url={dxfOpen ? dxfOpen.downloadUrl || dxfOpen.url || null : null}
+        title={dxfOpen?.fileName ?? undefined}
+        fileName={dxfOpen?.fileName ?? undefined}
+        sizeBytes={dxfOpen ? Number(dxfOpen.sizeBytes ?? 0) : undefined}
+        onClose={() => setDxfOpen(null)}
+      />
     </div>
   );
 }

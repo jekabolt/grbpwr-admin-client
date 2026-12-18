@@ -60,6 +60,8 @@ export function viewerKindOf(f: LibraryFile): 'image' | 'video' | null {
   const dot = name.lastIndexOf('.');
   const ext = dot >= 0 ? name.slice(dot + 1) : '';
   const ct = (f.contentType ?? '').split(';')[0].trim().toLowerCase();
+  // A .dxf arrives typed `image/vnd.dxf`: a drawing for the DXF viewer, not a picture.
+  if (ext === 'dxf' || ct === 'image/vnd.dxf') return null;
   if (VIDEO_EXT.has(ext) || ct.startsWith('video/')) return 'video';
   if (IMAGE_EXT.has(ext) || (ct.startsWith('image/') && ct !== 'image/svg+xml')) return 'image';
   return null;

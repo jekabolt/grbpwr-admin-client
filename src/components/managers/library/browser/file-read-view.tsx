@@ -10,14 +10,16 @@ import {
   taskFileViewOf,
 } from 'components/managers/tasks/task-detail/file-view/file-view';
 import { useMemo } from 'react';
+import { DxfCanvas, isDxfFile } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
 import { BackLink, Text, Toolbar, ToolbarSpacer } from 'ui';
 
 /** How «open» shows a library file in the picker; null — nothing to show it with (no «open»). */
-export type FileOpenKind = 'read' | 'pdf' | 'viewer' | null;
+export type FileOpenKind = 'read' | 'pdf' | 'viewer' | 'dxf' | null;
 
 export function fileOpenKind(f: LibraryFile): FileOpenKind {
   const name = f.fileName ?? '';
   const ct = f.contentType ?? undefined;
+  if (isDxfFile(f)) return f.downloadUrl || f.url ? 'dxf' : null;
   if (viewerKindOf(f)) return 'viewer';
   if (isReadablePdf(name, ct) && f.url) return 'pdf';
   if (isMarkdownNote(name, ct)) return 'read';
@@ -33,7 +35,8 @@ export function fileOpenKind(f: LibraryFile): FileOpenKind {
 export function FileReadView({ file, onBack }: { file: LibraryFile; onBack: () => void }) {
   const name = file.fileName ?? 'file';
   const note = isMarkdownNote(name, file.contentType ?? undefined);
-  const q = useLibraryFileContent(file.id ?? 0, true);
+  const dxf = isDxfFile(file);
+  const q = useLibraryFileContent(file.id ?? 0, !dxf);
   const noteSource = useMemo(() => {
     const content = q.data?.content;
     if (!note || content === undefined || q.data?.tooLarge) return undefined;
@@ -53,6 +56,15 @@ export function FileReadView({ file, onBack }: { file: LibraryFile; onBack: () =
       <ToolbarSpacer />
     </Toolbar>
   );
+
+  if (dxf) {
+    return (
+      <div className='flex min-h-[60vh] flex-col'>
+        {header}
+        <DxfCanvas url={file.downloadUrl || file.url || null} className='h-[70vh]' />
+      </div>
+    );
+  }
 
   return (
     <div className='flex min-h-[60vh] flex-col'>

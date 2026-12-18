@@ -3,6 +3,8 @@ import { fetchMediaBlob } from 'lib/features/media-blob';
 import { downloadMedia } from 'lib/features/media-open';
 import { useEffect, useRef, useState } from 'react';
 import { formatBytes } from 'utils/pattern';
+import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
+import { cn } from 'lib/utility';
 import { Button, ConfirmationModal, Text } from 'ui';
 
 // Quick view for a DXF выкройка (§3). The browser has no native DXF renderer (unlike the
@@ -20,17 +22,19 @@ function fileNameOf(url: string): string {
   }
 }
 
-export function DxfQuickViewModal({
-  url,
-  title,
-  sizeBytes,
-  onClose,
-}: {
-  url: string | null; // null = closed
-  title?: string;
-  sizeBytes?: number;
-  onClose: () => void;
-}) {
+/** A .dxf by its name, or by the type browsers and the server give it (`image/vnd.dxf`). */
+export function isDxfFile(f: { fileName?: string | null; contentType?: string | null }): boolean {
+  return (
+    (f.fileName ?? '').toLowerCase().endsWith('.dxf') ||
+    (f.contentType ?? '').toLowerCase().startsWith('image/vnd.dxf')
+  );
+}
+
+/**
+ * The drawing itself: the WebGL canvas with zoom and pan, its loading and failure states. The
+ * modal below and the library picker's read view both show a DXF through this one core.
+ */
+export function DxfCanvas({ url, className }: { url: string | null; className?: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
 
@@ -101,6 +105,50 @@ export function DxfQuickViewModal({
     };
   }, [url]);
 
+  return state === 'error' ? (
+    <div
+      className={cn(
+        'flex w-full flex-col items-center justify-center gap-2 border border-borderColor bg-bgColor',
+        className,
+      )}
+    >
+      <Text size='micro' variant='label'>
+        couldn't render the DXF — the file can be downloaded and opened in a CAD
+      </Text>
+    </div>
+  ) : (
+    <div className='relative'>
+      {/* dxf-viewer owns this node: it appends its canvas and resizes with the box. */}
+      <div
+        ref={containerRef}
+        className={cn('w-full border border-borderColor bg-bgColor', className)}
+      />
+      {state === 'loading' && (
+        <div className='pointer-events-none absolute inset-0 flex items-center justify-center'>
+          <Text size='micro' variant='label'>
+            loading the DXF…
+          </Text>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function DxfQuickViewModal({
+  url,
+  title,
+  sizeBytes,
+  fileName,
+  onClose,
+}: {
+  url: string | null; // null = closed
+  title?: string;
+  sizeBytes?: number;
+  /** The download's name; without it, the last segment of the url. */
+  fileName?: string;
+  onClose: () => void;
+}) {
+  const phone = useMediaQuery(PHONE_QUERY);
   return (
     <ConfirmationModal
       open={url != null}
@@ -110,6 +158,7 @@ export function DxfQuickViewModal({
       onConfirm={onClose}
       title={title || 'pattern (DXF)'}
       width='lg'
+      fullScreen={phone}
       hideActions
     >
       <div className='space-y-2'>
@@ -125,7 +174,7 @@ export function DxfQuickViewModal({
             disabled={!url}
             onClick={() =>
               url &&
-              downloadMedia(url, fileNameOf(url)).catch((e) =>
+              downloadMedia(url, fileName || fileNameOf(url)).catch((e) =>
                 notifyFailure('PATTERN', 'not downloaded', e),
               )
             }
@@ -133,28 +182,7 @@ export function DxfQuickViewModal({
             download the file
           </Button>
         </div>
-        {state === 'error' ? (
-          <div className='flex h-[50vh] w-full flex-col items-center justify-center gap-2 border border-borderColor bg-bgColor'>
-            <Text size='micro' variant='label'>
-              couldn't render the DXF — the file can be downloaded and opened in a CAD
-            </Text>
-          </div>
-        ) : (
-          <div className='relative'>
-            {/* dxf-viewer owns this node: it appends its canvas and resizes with the box. */}
-            <div
-              ref={containerRef}
-              className='h-[75vh] w-full border border-borderColor bg-bgColor'
-            />
-            {state === 'loading' && (
-              <div className='pointer-events-none absolute inset-0 flex items-center justify-center'>
-                <Text size='micro' variant='label'>
-                  loading the DXF…
-                </Text>
-              </div>
-            )}
-          </div>
-        )}
+        <DxfCanvas url={url} className={phone ? 'h-[calc(100dvh-8rem)]' : 'h-[75vh]'} />
       </div>
     </ConfirmationModal>
   );
