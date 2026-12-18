@@ -1,5 +1,4 @@
 import type { common_MediaFull } from 'api/proto-http/admin';
-import { MediaSelector } from 'components/managers/media/components/media-selector';
 import {
   FilePicker,
   type NoteFileInsert,
@@ -187,17 +186,13 @@ const CARET_CLEARANCE = 140;
 
 /** Полоса «strip» (владелец 17.12, макет 3qswFD3i87NV9vuQBgD3CH): значки без рамок и перегородок,
  * микрофон отдельно справа. Нажатое — чертой под значком: цвет только у линий. */
-const TOOL = 'relative flex h-10 w-11 shrink-0 items-center justify-center md:h-8 md:w-9';
+/* Клетки сжимаются до 36 px, чтобы на 390 ряд B·I·library·table·H·quote·code + mic стоял одной
+ * строкой и в узкой карточке (владелец 18.12: «иконки в ряд вместо точек»). */
+const TOOL =
+  'relative flex h-10 min-w-9 max-w-11 flex-1 items-center justify-center md:h-8 md:max-w-9';
 const TOOL_ON =
   'after:absolute after:bottom-1 after:left-1/2 after:h-px after:w-3.5 after:-translate-x-1/2 after:bg-textColor';
-const MORE_CELL =
-  'flex min-h-13 w-full flex-col items-center justify-center gap-1 border-r border-b border-hairline text-micro md:min-h-10';
-const MORE_GLYPH: Partial<Record<string, GlyphName>> = {
-  heading: 'heading',
-  quote: 'quote',
-  code: 'code',
-  media: 'photo',
-};
+const MORE_CELL = 'min-h-10 flex-1 border-r border-hairline text-micro last:border-r-0 md:min-h-8';
 const KEEP_FOCUS = {
   onPointerDown: (e: React.PointerEvent) => e.preventDefault(),
   onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
@@ -509,6 +504,9 @@ export function MarkdownEditor({
             ordered: ed.isActive('orderedList'),
             link: ed.isActive('link'),
             table: ed.isActive('table'),
+            heading: ed.isActive('heading'),
+            quote: ed.isActive('blockquote'),
+            code: ed.isActive('codeBlock') || ed.isActive('code'),
             empty: ed.isEmpty,
           }
         : null,
@@ -551,12 +549,20 @@ export function MarkdownEditor({
     // Списков в полосе нет (владелец 17.12): «- » и «1. » в начале строки, ⌘⇧8 и ⌘⇧7.
     // На их месте частые «library» и «table» — ниже, после B и I.
   ];
-  const MORE: MarkdownEditorMoreItem[] = [
-    { label: 'heading', run: heading },
-    { label: 'quote', run: () => chain().toggleWrap('blockquote').run() },
-    { label: 'code', run: code },
-    ...(more ?? []),
+  // H · quote · code — значками в основном ряду; «⋯» и media сняты (владелец 18.12: «медиа убрать,
+  // у нас есть лайбрари, остальные иконки в ряд вместо точек»).
+  const BLOCKS: { label: string; glyph: GlyphName; on?: boolean; run: () => void }[] = [
+    { label: 'heading', glyph: 'heading', on: st?.heading, run: heading },
+    {
+      label: 'quote',
+      glyph: 'quote',
+      on: st?.quote,
+      run: () => chain().toggleWrap('blockquote').run(),
+    },
+    { label: 'code', glyph: 'code', on: st?.code, run: code },
   ];
+  // Своё хоста («rename» заметки на телефоне) — единственное, что ещё живёт за «⋯».
+  const MORE: MarkdownEditorMoreItem[] = more ?? [];
 
   // Окно таблицы и выбор из библиотеки уводят фокус из текста: у пустого поля полоса без этого
   // пряталась бы под рукой и закрывала окно вместе с собой (владелец 18.12).
@@ -608,44 +614,20 @@ export function MarkdownEditor({
             )}
             {showTools && (
               <>
-                {moreTools && (
-                  <div className='grid grid-cols-4 border-t border-hairline'>
-                    {MORE.map((m) => {
-                      const g = MORE_GLYPH[m.label];
-                      return (
-                        <Button
-                          key={m.label}
-                          type='button'
-                          variant='default'
-                          {...KEEP_FOCUS}
-                          onClick={m.run}
-                          className={MORE_CELL}
-                        >
-                          {g && <Glyph name={g} />}
-                          {m.label}
-                        </Button>
-                      );
-                    })}
-                    {library && (
-                      <MediaSelector
-                        label='media'
-                        purpose='a picture in the text'
-                        allowMultiple
-                        showVideos={false}
-                        saveSelectedMedia={insertMedia}
-                        trigger={
-                          <Button
-                            type='button'
-                            variant='default'
-                            {...KEEP_FOCUS}
-                            className={MORE_CELL}
-                          >
-                            <Glyph name='photo' />
-                            media
-                          </Button>
-                        }
-                      />
-                    )}
+                {moreTools && MORE.length > 0 && (
+                  <div className='flex border-t border-hairline'>
+                    {MORE.map((m) => (
+                      <Button
+                        key={m.label}
+                        type='button'
+                        variant='default'
+                        {...KEEP_FOCUS}
+                        onClick={m.run}
+                        className={MORE_CELL}
+                      >
+                        {m.label}
+                      </Button>
+                    ))}
                   </div>
                 )}
                 <div className={cn('flex px-1', !docked && 'border-t border-hairline')}>
@@ -681,26 +663,42 @@ export function MarkdownEditor({
                     onPick={insertTable}
                     onOpenChange={setTableOpen}
                   />
-                  <Button
-                    type='button'
-                    variant='default'
-                    aria-label='more formatting'
-                    aria-expanded={moreTools}
-                    {...KEEP_FOCUS}
-                    onClick={() => setMoreTools((v) => !v)}
-                    className={cn(TOOL, moreTools && TOOL_ON)}
-                  >
-                    <Glyph name='more' />
-                  </Button>
+                  {BLOCKS.map((t) => (
+                    <Button
+                      key={t.label}
+                      type='button'
+                      variant='default'
+                      aria-label={t.label}
+                      aria-pressed={!!t.on}
+                      {...KEEP_FOCUS}
+                      onClick={t.run}
+                      className={cn(TOOL, t.on && TOOL_ON)}
+                    >
+                      <Glyph name={t.glyph} />
+                    </Button>
+                  ))}
+                  {MORE.length > 0 && (
+                    <Button
+                      type='button'
+                      variant='default'
+                      aria-label='more'
+                      aria-expanded={moreTools}
+                      {...KEEP_FOCUS}
+                      onClick={() => setMoreTools((v) => !v)}
+                      className={cn(TOOL, moreTools && TOOL_ON)}
+                    >
+                      <Glyph name='more' />
+                    </Button>
+                  )}
                   {canDictate && (
-                    <>
-                      <span className='flex-1' />
-                      <VoiceTool
-                        voice={voice}
-                        className={cn(TOOL, 'w-13 border-l border-hairline md:w-11')}
-                        keepFocus={KEEP_FOCUS}
-                      />
-                    </>
+                    <VoiceTool
+                      voice={voice}
+                      className={cn(
+                        TOOL,
+                        'ml-auto w-13 max-w-none flex-none border-l border-hairline md:w-11 md:max-w-none',
+                      )}
+                      keepFocus={KEEP_FOCUS}
+                    />
                   )}
                 </div>
                 <VoiceBar voice={voice} keepFocus={KEEP_FOCUS} />
