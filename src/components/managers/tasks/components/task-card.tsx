@@ -489,7 +489,9 @@ export function DraggableTask({
       aria-label={`Open task: ${task.task.title}`}
       className={cn(
         // Keyboard focus (j/k, tab) in the brand blue — owner pick «b», mockup YWbkzzsx61TfiLdMWbp7TC.
-        'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-highlightColor',
+        // `outline-solid`, not `outline`: tailwind-merge folds `outline` into the colour class and drops it,
+        // and `outline-none` leaves the style at none — the ring never drew.
+        'outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-highlightColor',
         disabled ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
         held && 'invisible',
         held === 'gone' && '-mb-1.5 h-0 shrink-0 overflow-hidden',
