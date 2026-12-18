@@ -116,6 +116,8 @@ export function kindWord(contentType?: string, fileName?: string): string {
     return i >= 0 ? name.slice(i + 1).toLowerCase() : '';
   })();
 
+  // `image/vnd.dxf` is how a .dxf arrives: a drawing, not a picture.
+  if (ext === 'dxf' || ext === 'dwg') return 'drawing';
   if (ext === 'svg' || ct === 'image/svg+xml') return 'vector';
   if (ct.startsWith('image/')) return 'picture';
   if (ct.startsWith('video/')) return 'video';
@@ -178,6 +180,8 @@ export function previewExpected(contentType?: string, fileName?: string): boolea
     const i = name.lastIndexOf('.');
     return i >= 0 ? name.slice(i + 1).toLowerCase() : '';
   })();
+  // `image/vnd.dwg` is a binary drawing the browser cannot read.
+  if (ext === 'dwg') return false;
   if (ct.startsWith('image/')) return true;
   if (ct === 'application/pdf') return true;
   return ['pdf', 'dxf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'avif'].includes(ext);
