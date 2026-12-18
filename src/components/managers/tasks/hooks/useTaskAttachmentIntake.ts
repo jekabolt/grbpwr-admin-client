@@ -20,7 +20,20 @@ type IntakeOptions = {
   onFile: AttachId;
   /** Dropped folders with their whole tree; without it a dropped folder is skipped. */
   onFolders?: (folders: DiskFolder[]) => void;
+  /** Failures stay on their tile (failed · retry) instead of a toast. */
+  keepFailed?: boolean;
 };
+
+/** One file on its way to the task: its tile shows the squares until it lands. */
+export type IntakeItem = {
+  key: string;
+  file: File;
+  /** 0–100. */
+  progress: number;
+  failed?: string;
+};
+
+const STOPPED = 'upload stopped';
 
 type UploadOutcome =
   | { ok: true; fileId: number }
@@ -91,7 +104,13 @@ export async function uploadLibraryFile(file: File): Promise<number> {
  * the same source is queued in the private file library with no topics. Every item is processed
  * independently, so one refusal never stops the rest of a drop.
  */
-export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }: IntakeOptions) {
+export function useTaskAttachmentIntake({
+  enabled,
+  onMedia,
+  onFile,
+  onFolders,
+  keepFailed = false,
+}: IntakeOptions) {
   const queryClient = useQueryClient();
   const { canWrite } = usePermissions();
   const mayUploadFiles = canWrite(SECTION.files);
@@ -99,17 +118,31 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }:
   const { showMessage } = useSnackBarStore();
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [items, setItems] = useState<IntakeItem[]>([]);
 
   const mounted = useRef(true);
-  const pending = useRef<File[]>([]);
+  const pending = useRef<{ key: string; file: File }[]>([]);
+  const nextKey = useRef(0);
+  const cancelled = useRef<Set<string>>(new Set());
+  // The file being uploaded now: its wait and its library row, so × can stop it.
+  const active = useRef<{ key: string; controller?: AbortController; rowId?: string } | null>(null);
   const processing = useRef(false);
   const total = useRef(0);
   const completed = useRef(0);
   const waits = useRef<Set<AbortController>>(new Set());
   // Bumped when the intake is switched off: a form reopened mid-upload must not get the old file.
   const session = useRef(0);
-  const live = useRef({ enabled, mayUploadFiles, onMedia, onFile, onFolders });
-  live.current = { enabled, mayUploadFiles, onMedia, onFile, onFolders };
+  const live = useRef({ enabled, mayUploadFiles, onMedia, onFile, onFolders, keepFailed });
+  live.current = { enabled, mayUploadFiles, onMedia, onFile, onFolders, keepFailed };
+
+  const patchItem = useCallback((key: string, patch: Partial<IntakeItem>) => {
+    if (!mounted.current) return;
+    setItems((all) => all.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+  }, []);
+  const dropItem = useCallback((key: string) => {
+    if (!mounted.current) return;
+    setItems((all) => all.filter((item) => item.key !== key));
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
@@ -124,6 +157,7 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }:
     if (enabled) return;
     session.current += 1;
     pending.current = [];
+    if (mounted.current) setItems([]);
     waits.current.forEach((controller) => controller.abort());
     waits.current.clear();
   }, [enabled]);
@@ -135,29 +169,40 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }:
   }, []);
 
   const uploadLibrary = useCallback(
-    async (file: File): Promise<number> => {
+    async (file: File, key: string): Promise<number> => {
       if (!live.current.mayUploadFiles) throw new Error('no upload right');
       const [rowId] = enqueue([file], { topicIds: [], newTopics: [] });
       if (!rowId) throw new Error('upload failed');
 
       const controller = new AbortController();
       waits.current.add(controller);
-      const outcome = await waitForLibraryUpload(rowId, controller.signal, publishProgress);
+      if (active.current?.key === key) active.current = { key, controller, rowId };
+      const outcome = await waitForLibraryUpload(rowId, controller.signal, (fraction) => {
+        publishProgress(fraction);
+        patchItem(key, { progress: Math.round(fraction * 100) });
+      });
       waits.current.delete(controller);
-      if ('aborted' in outcome) throw new Error('upload stopped');
+      if ('aborted' in outcome) throw new Error(STOPPED);
       if (!outcome.ok) throw new Error(outcome.reason);
       return outcome.fileId;
     },
-    [enqueue, publishProgress],
+    [enqueue, patchItem, publishProgress],
   );
 
   const processFile = useCallback(
-    async (file: File) => {
+    async (file: File, key: string) => {
       const started = session.current;
-      const alive = () => mounted.current && session.current === started;
+      const alive = () =>
+        mounted.current && session.current === started && !cancelled.current.has(key);
       if (isMediaFile(file)) {
+        // One request with no progress of its own: the squares still get finer while it runs.
+        let shown = 0;
+        const timer = window.setInterval(() => {
+          shown += (90 - shown) * 0.08;
+          patchItem(key, { progress: Math.round(shown) });
+        }, 150);
         try {
-          const media = await uploadMediaInput(file);
+          const media = await uploadMediaInput(file).finally(() => window.clearInterval(timer));
           if (!alive()) return;
           const id = Number(media.id ?? 0);
           if (!id) throw new Error('empty media response');
@@ -184,7 +229,8 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }:
         }
       }
 
-      const fileId = await uploadLibrary(file);
+      if (!alive()) return;
+      const fileId = await uploadLibrary(file, key);
       if (!alive()) return;
       try {
         await live.current.onFile(fileId);
@@ -192,7 +238,7 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }:
         throw new Error('not attached');
       }
     },
-    [queryClient, uploadLibrary],
+    [patchItem, queryClient, uploadLibrary],
   );
 
   const run = useCallback(async () => {
@@ -201,17 +247,25 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }:
     if (mounted.current) setBusy(true);
 
     while (pending.current.length) {
-      const file = pending.current.shift();
-      if (!file || !mounted.current) break;
+      const next = pending.current.shift();
+      if (!next || !mounted.current) break;
+      const { key, file } = next;
+      active.current = { key };
       publishProgress();
       try {
-        await processFile(file);
+        await processFile(file, key);
+        dropItem(key);
       } catch (error) {
-        if (mounted.current) {
-          const reason = error instanceof Error ? error.message : 'upload failed';
-          showMessage(`${file.name}: ${reason}`, 'error');
+        const reason = error instanceof Error ? error.message : 'upload failed';
+        if (cancelled.current.has(key) || reason === STOPPED) dropItem(key);
+        else if (live.current.keepFailed) patchItem(key, { failed: reason });
+        else {
+          dropItem(key);
+          if (mounted.current) showMessage(`${file.name}: ${reason}`, 'error');
         }
       }
+      cancelled.current.delete(key);
+      active.current = null;
       completed.current += 1;
       publishProgress();
     }
@@ -222,12 +276,16 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }:
     setProgress(0);
     total.current = 0;
     completed.current = 0;
-  }, [processFile, publishProgress, showMessage]);
+  }, [dropItem, patchItem, processFile, publishProgress, showMessage]);
 
   const openFiles = useCallback(
     (files: File[]) => {
       if (!live.current.enabled || !files.length) return;
-      pending.current.push(...files);
+      const added = files.map((file) => ({ key: `up-${(nextKey.current += 1)}`, file }));
+      pending.current.push(...added);
+      if (mounted.current) {
+        setItems((all) => [...all, ...added.map(({ key, file }) => ({ key, file, progress: 0 }))]);
+      }
       total.current += files.length;
       publishProgress();
       void run();
@@ -261,5 +319,37 @@ export function useTaskAttachmentIntake({ enabled, onMedia, onFile, onFolders }:
   // paste: the hook leaves inputs, textareas and editable text alone.
   usePasteFiles({ claims: enabled, accept: 'any' }, openFiles);
 
-  return { busy, openFiles, progress };
+  /** × on an uploading tile: a waiting file leaves the line, the running one is stopped. */
+  const cancel = useCallback(
+    (key: string) => {
+      const waiting = pending.current.findIndex((item) => item.key === key);
+      if (waiting >= 0) {
+        pending.current.splice(waiting, 1);
+        total.current = Math.max(0, total.current - 1);
+        publishProgress();
+      } else if (active.current?.key === key) {
+        cancelled.current.add(key);
+        const { controller, rowId } = active.current;
+        if (rowId) useUploadQueueStore.getState().cancel(rowId);
+        controller?.abort();
+      }
+      dropItem(key);
+    },
+    [dropItem, publishProgress],
+  );
+
+  const retry = useCallback(
+    (key: string) => {
+      const item = items.find((entry) => entry.key === key);
+      if (!item?.failed || !live.current.enabled) return;
+      patchItem(key, { failed: undefined, progress: 0 });
+      pending.current.push({ key, file: item.file });
+      total.current += 1;
+      publishProgress();
+      void run();
+    },
+    [items, patchItem, publishProgress, run],
+  );
+
+  return { busy, openFiles, progress, items, cancel, retry };
 }

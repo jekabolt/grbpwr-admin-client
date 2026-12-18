@@ -21,7 +21,6 @@ import {
   Arrow,
   GenericPopover,
   Pill,
-  Progress,
   Section,
   SectionStack,
   Select,
@@ -405,7 +404,9 @@ export function TaskDetail() {
       if (!(await attachFileRef.current(id))) throw new Error('not attached');
     },
     onFolders: uploadFolders,
+    keepFailed: true,
   });
+  const uploadsLive = attachmentIntake.items.filter((item) => !item.failed).length;
 
   /**
    * ИНЛАЙН-ЗАПИСЬ С ЭТОЙ СТРАНИЦЫ РАЗРЕШЕНА РОВНО ЧЕРЕЗ `useInlineTaskPatch` — И БОЛЬШЕ НИКАК.
@@ -1051,21 +1052,19 @@ export function TaskDetail() {
 
                 Пусто — секция всё равно стоит (с правом записи): одна дверь «+ add file»,
                 чтобы было видно, что к задаче можно добавить вложение. */
-          <Section title={`attachments · ${attachmentCount}`} className='min-w-0'>
-            {attachmentIntake.busy && (
-              <div className='flex flex-col gap-1.5'>
-                <Text size='micro' variant='label' component='span' className='uppercase'>
-                  adding files
-                </Text>
-                <Progress value={attachmentIntake.progress} />
-              </div>
-            )}
+          <Section
+            title={`attachments · ${attachmentCount}${uploadsLive ? ` +${uploadsLive}` : ''}`}
+            className='min-w-0'
+          >
             <AttachmentTiles
               taskId={task.id}
               media={media}
               files={task.files}
               folders={task.folders}
               uploadingFolders={folderUploads}
+              uploads={attachmentIntake.items}
+              onCancelUpload={attachmentIntake.cancel}
+              onRetryUpload={attachmentIntake.retry}
               annotations={annotations}
               onOpenMedia={attachments.openIndex}
               onOpenViewerFile={attachments.openFile}
