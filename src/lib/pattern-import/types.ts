@@ -1251,7 +1251,17 @@ export type SystemOutlineProof = {
 };
 export type PieceCandidate = {
   systemDraft?: {
-    method: 'shown' | 'assembly' | 'corrected-corner' | 'local-stretches' | 'prediction' | 'ladder';
+    method:
+      | 'shown'
+      | 'assembly'
+      | 'retained-fill'
+      | 'restored-recess'
+      | 'corrected-corner'
+      | 'local-stretches'
+      | 'prediction'
+      | 'ladder';
+    /** Endpoints of the predicted edge realigned to this size's printed marks. */
+    printedEdge?: { start: number; end: number };
     /** Inclusive indices in the stored ring. The final stretch ends at vertex zero. */
     stretches?: {
       start: number;
@@ -2381,6 +2391,8 @@ export type ManifestContinuity = Pick<ContinuityRecord, 'edges' | 'verdict'>;
 export type ContinuityGeometry = { edges: { pts: PtMm[][]; chainLines: PtMm[][] }[] };
 
 export type SemanticsInput = {
+  /** Match the draft export policy while building Details. */
+  automaticDraft?: boolean;
   /**
    * Chains the operator ignored («ignore this line», pieces/operator.ts ignoredChains): no piece
    * binds a mark to them and G28 does not count them inside. Absent = none.
@@ -2514,6 +2526,8 @@ export type SemanticsInput = {
    */
   shapeFixes?: Readonly<Record<string, ShapeFixAction>>;
   /** The text label of each text-seeded piece ("22", "Piece 7"), for binding the cutting list. */
+  /** Single-model PDF list, supplied only by the worker. */
+  listedTitles?: ReadonlyMap<string, string>;
   seedLabels?: Partial<Record<SeedId, string>>;
   /** MOOD Ф0 (G24): the text (TextId) each text-seeded piece was seeded from — its header. */
   seedTexts?: Partial<Record<SeedId, number>>;
@@ -3695,7 +3709,8 @@ export type GateCheckId =
    * vertices of the file (the card parser unions a self-crossing loop away; gate/simple-ring.ts).
    */
   | 'G27-simple-cut'
-  | 'G28-internals-carried';
+  | 'G28-internals-carried'
+  | 'G29-piece-list';
 
 /**
  * SILENT (G26, inside G22 / G8): the pieces-stage grade evidence of one written size block.
@@ -4114,6 +4129,8 @@ export type GateExpectation = {
   openFolds?: readonly string[];
   /** D6 (G23): the tile sheets of the whole garment (every fabric scope), as the run read them. */
   sheets?: SheetCover;
+  /** Distinct source pieces missing across all planned fabric files. */
+  pieceShortfall?: { expected: number; exported: number };
 };
 
 /** D6 (G23): what the run made of the file's tile sheets — over the whole garment, not one scope. */
@@ -4572,6 +4589,7 @@ export type StageIO = {
       | 'families'
       | 'traced'
       | 'docTexts'
+      | 'listedTitles'
       | 'seedLabels'
       | 'seedTexts'
       | 'seedAts'

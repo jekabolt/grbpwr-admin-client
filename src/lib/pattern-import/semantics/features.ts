@@ -33,12 +33,22 @@ import type {
   PtMm,
   SemanticsInput,
   Sheet,
+  SizeRun,
   Style,
 } from '../types';
 import { PATIMPORT } from '../types';
 import { tileFeatureExclusions } from './tile-feature-exclusions';
 import { drawnSeam, featuresOf } from './allowance';
-import { bboxOf, centroidOf, closestOnPolyline, dist, footOnSegment, pointInPolygon } from './geom';
+import {
+  bboxOf,
+  centroidOf,
+  closestOnPolyline,
+  dist,
+  footOnSegment,
+  pointInPolygon,
+  sampleAlong,
+  SegIndex,
+} from './geom';
 import { glyphCellKey, undashed } from './glyphs';
 import type { FoldChord } from './facing';
 
@@ -94,6 +104,8 @@ const GRAIN_STRENGTH: Record<GrainEvidenceKind, number> = {
 export type FeatureOpts = {
   notchRanks?: ReadonlyMap<number, number>;
   tilePaths?: ReadonlySet<number>;
+  sizePaint?: ReadonlySet<number>;
+  siblingOutline?: ReturnType<typeof siblingOutlineCheck>;
   sizeCount?: number;
   region?: BoxMm;
   /** MOOD Ф3.3: this size's facing fold, as the family's check proved it (build.ts) — layer 8. */
@@ -393,6 +405,42 @@ export function dartVs(
   );
 }
 
+/** Joining dashes can mix several size labels in a single chain. Require
+ * agreement with every named boundary and at least one ready, non-draft size. */
+export function siblingOutlineCheck(
+  candidates: readonly PieceCandidate[],
+  run: SizeRun,
+  labels: ReadonlyMap<number, string>,
+) {
+  const byLabel = new Map<string, PieceCandidate>();
+  for (const size of run.sizes) {
+    if (run.sizes.filter((s) => s.label === size.label).length !== 1) continue;
+    const matches = candidates.filter(
+      (c) => c.rank === size.rank && c.outcome === 'closed' && !c.hole && !c.operatorAbsent,
+    );
+    if (matches.length === 1) byLabel.set(size.label, matches[0]);
+  }
+  const indices = new Map<PieceCandidate, SegIndex>();
+  return (rank: number, ranges: PathRange[], samples: PtMm[]) => {
+    if (!ranges.length || !samples.length) return false;
+    const names = new Set(ranges.map((r) => labels.get(r.path)));
+    let ready = false;
+    for (const name of names) {
+      const sibling = name && byLabel.get(name);
+      if (!sibling || sibling.rank === rank) return false;
+      let index = indices.get(sibling);
+      if (!index) {
+        index = new SegIndex([{ pts: sibling.outer, closed: true }]);
+        indices.set(sibling, index);
+      }
+      const tol = PATIMPORT.snapMm;
+      if (samples.some((p) => index.nearest(p, tol) > tol)) return false;
+      if (!sibling.systemDraft && sibling.guard?.status === 'ready') ready = true;
+    }
+    return ready;
+  };
+}
+
 /**
  * Classify the chains around one candidate into features (PDF path). The DXF fast path's own
  * features win when present: they are read from typed layers, not guessed.
@@ -487,6 +535,7 @@ export function classifyFeatures(
   const taken = new Set(grain ? [...grain.ids, ...grain.heads] : []);
   if (grain) out.push(grain.feature);
 
+  let boundary: SegIndex | undefined;
   for (const ch of inner) {
     if (taken.has(ch.id)) continue;
     const role = clsOf.get(ch.id)?.role;
@@ -516,6 +565,18 @@ export function classifyFeatures(
     }
     // a grain-classed line that lost to another is not an internal line (exactly ONE grain)
     if (role === 'grain') continue;
+    // A chain can lose its size class when several printed dashes are joined.
+    // Suppress only duplicate outline ink, before unfolding mirrors it onto layer 8.
+    if (!ch.closed && ch.ranges.length && ch.ranges.every((r) => opts.sizePaint?.has(r.path))) {
+      boundary ??= new SegIndex([{ pts: cand.outer, closed: true }]);
+      const tolerance = PATIMPORT.snapMm;
+      const samples = sampleAlong(ch.pts, false, tolerance);
+      if (
+        samples.every((p) => boundary!.nearest(p, tolerance) <= tolerance) ||
+        opts.siblingOutline?.(cand.rank, ch.ranges, samples)
+      )
+        continue;
+    }
     if (lengthOf(ch.pts, ch.closed) >= 5)
       out.push({
         kind: 'internal',

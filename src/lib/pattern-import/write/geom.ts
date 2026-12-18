@@ -5,6 +5,9 @@
 
 import type { Affine, BoxMm, PtMm } from '../types';
 
+/** Simplification tolerance for written polylines, mm (well under the 0.05 mm sagitta). */
+export const WRITE_SIMPLIFY_MM = 0.01;
+
 export const IDENTITY: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 
 export function applyAffine(t: Affine, p: PtMm): PtMm {

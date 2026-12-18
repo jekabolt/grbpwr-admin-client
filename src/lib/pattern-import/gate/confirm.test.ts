@@ -368,3 +368,146 @@ it('records automatic contour review in the DXF as a warning without an operator
   expect(draft.report.passed).toBe(true);
   expect(readManifest(draft.dxfText)?.automaticDraft).toBe(true);
 });
+
+it('offers only a marked local draft for residual export findings and preserves strict blockers', async () => {
+  const { draftDownloadAllowed, canDownloadUnresolvedDraft } = await import('./draft-download');
+  const first = await writeAndGate(job(), {
+    rules: cardRules,
+    sizeTokens: new Set(['M']),
+    wallsOf: () => lowTop,
+    automaticDraft: true,
+  });
+  const clean = first.report;
+  const blocked = (id: (typeof clean.checks)[number]['id']) => ({
+    ...clean,
+    passed: false,
+    checks: [
+      ...clean.checks,
+      { ...clean.checks[0], id, ok: false, severity: 'block' as const, blocks: ['SQ_M'] },
+    ],
+  });
+  const download = { filename: 'test.dxf', dxfText: first.dxfText };
+  const draft = {
+    techCardId: 0,
+    scopes: [
+      {
+        ...download,
+        target: job().scope,
+        manifest: first.detail.manifest,
+        identities: ['SQ'],
+        name: '',
+      },
+    ],
+    downloads: [download],
+    pieces: [],
+    aliases: [],
+    pieceUpdates: [],
+  };
+  const session = { draft, gate: { probe: blocked('G16-glyphs') } };
+  expect(canDownloadUnresolvedDraft(session)).toBe(true);
+  expect(
+    canDownloadUnresolvedDraft({
+      ...session,
+      draft: { ...draft, downloads: [{ ...download, dxfText: 'other' }] },
+    }),
+  ).toBe(false);
+  expect(canDownloadUnresolvedDraft({ ...session, gate: {} })).toBe(false);
+  expect(draftDownloadAllowed([clean])).toBe(false);
+  const { draftReviewChecks } = await import('.');
+  const line = blocked('G22-identity').checks.at(-1)!;
+  const grade = blocked('G8-monotone').checks.at(-1)!;
+  const paired = draftReviewChecks([grade, line]);
+  expect(paired.map((c) => c.severity)).toEqual(['warn', 'block']);
+  expect(
+    draftDownloadAllowed([{ ...clean, passed: false, checks: [...clean.checks, ...paired] }]),
+  ).toBe(true);
+  expect(draftDownloadAllowed([blocked('G22-identity')])).toBe(false);
+  expect(draftReviewChecks([{ ...grade, blocks: ['Other_M'] }, line])[1].severity).toBe('warn');
+  for (const id of ['G15-derived', 'G16-glyphs', 'G18-grain-source', 'G19-chrome'] as const) {
+    const residual = blocked(id);
+    expect(draftDownloadAllowed([clean, residual])).toBe(true);
+    expect(residual.passed).toBe(false);
+    expect(draftDownloadAllowed([residual, undefined])).toBe(false);
+    for (const hard of [
+      'G1-roundtrip',
+      'G2-square',
+      'G25-sizes-kept',
+      'G27-simple-cut',
+      'G6-offset',
+    ] as const)
+      expect(draftDownloadAllowed([residual, blocked(hard)])).toBe(false);
+  }
+});
+
+it('rechecks a grainline borrowed from a clean size without changing the original job or a manual line', async () => {
+  const { writeDraftWithRepair } = await import('./draft-repair');
+  const j = job();
+  j.source.files = [
+    { name: 'example.pdf', kind: 'pdf', pages: 1, bytes: 100, sha256: '0'.repeat(64) },
+  ];
+  const piece = j.pieces[0];
+  piece.ungraded = false;
+  const size = piece.sizes[0];
+  size.grain = {
+    ...size.grain!,
+    origin: 'detected',
+    evidence: ['word', 'arrowheads'],
+    a: { x: 10, y: 10 },
+    b: { x: 10, y: 90 },
+  };
+  const other = structuredClone(size);
+  other.sizeId = 2;
+  other.sizeToken = 'L';
+  other.rank = 1;
+  other.grain = { ...size.grain, a: { x: 90, y: 10 }, b: { x: 90, y: 90 } };
+  piece.sizes.push(other);
+  j.sizes.push({ token: 'L', name: 'l', sourceLabel: 'L', rank: 1, sizeId: 2 });
+  size.internal = Array.from({ length: 12 }, (_, i) => ({
+    kind: 'internal',
+    origin: 'detected',
+    confidence: 1,
+    ranges: [],
+    closed: false,
+    pts: [
+      { x: 10 + i, y: 10 },
+      { x: 11 + i, y: 11 + i / 4 },
+    ],
+  }));
+  const ctx = {
+    rules: cardRules,
+    sizeTokens: new Set(['M', 'L']),
+    automaticDraft: true,
+    now: () => new Date(0),
+  };
+  const before = await writeAndGate(j, ctx);
+  expect(before.report.checks.find((c) => c.id === 'G18-grain-source')?.ok).toBe(false);
+  const result = await writeDraftWithRepair(j, ctx);
+  expect(result.report.checks.find((c) => c.id === 'G18-grain-source')?.ok).toBe(true);
+  expect(result.job.pieces[0].sizes[0].grain?.evidence).toContain('borrowed');
+  expect(size.grain.a.x).toBe(10);
+  expect(result.job.pieces[0].sizes[0].internal).toEqual(size.internal);
+  expect((await writeDraftWithRepair(j, { ...ctx, automaticDraft: false })).job).toBe(j);
+  other.grain.origin = 'operator';
+  expect((await writeDraftWithRepair(j, ctx)).job).toBe(j);
+  other.grain.origin = 'detected';
+  size.grain.origin = 'operator';
+  expect((await writeDraftWithRepair(j, ctx)).job).toBe(j);
+});
+
+it('blocks normal release of a partial pattern even when all written sizes pass', async () => {
+  const { draftDownloadAllowed } = await import('./draft-download');
+  const result = await writeAndGate(job(), {
+    rules: cardRules,
+    sizeTokens: new Set(['M']),
+    wallsOf: () => lowTop,
+    automaticDraft: true,
+    pieceShortfall: { expected: 2, exported: 1 },
+  });
+  expect(result.report.passed).toBe(false);
+  expect(result.report.checks.find((c) => c.id === 'G29-piece-list')).toMatchObject({
+    ok: false,
+    blocks: ['*'],
+    severity: 'block',
+  });
+  expect(draftDownloadAllowed([result.report])).toBe(true);
+});

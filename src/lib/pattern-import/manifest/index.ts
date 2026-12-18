@@ -307,6 +307,7 @@ const GATE_CHECK_IDS = new Set([
   // owner's plan, stage 5: every written cut is one simple closed ring (raw vertices)
   'G27-simple-cut',
   'G28-internals-carried',
+  'G29-piece-list',
   // D6: every tile sheet in the export, no piece twice or in halves
   'G23-sheets',
 ]);

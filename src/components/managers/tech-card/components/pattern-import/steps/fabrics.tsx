@@ -6,7 +6,7 @@
 // answers sit on the right; the full piece × fabric matrix is a fold below the question. Order of
 // the questions = the footer's: AI-only cloth first, then what the planner refuses, then the
 // offer (pieces main only because nothing names a fabric). The sheet's evidence is diagnostics.
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import type { FabricAssignment, FabricEvidence, SeedId } from 'lib/pattern-import/types';
 import { PURPOSE, isLiningScope, planScopes } from 'lib/pattern-import/fabrics/scope';
 import { cn } from 'lib/utility';
@@ -21,6 +21,7 @@ import {
   Pill,
   Text,
 } from 'ui';
+import { bomPurposeLabel, UNSET_PURPOSE } from '../../bom-purpose-labels';
 import type { CardContext } from '../client';
 import { SHEET_INK, SheetViewport, ptsAttr } from '../sheet-viewport';
 import type { ImportSessionApi } from '../use-import-session';
@@ -28,6 +29,7 @@ import { writtenTokens } from '../write-storage';
 import { defaultedFabrics } from '../auto-advance';
 import { plural } from '../stages';
 import {
+  AutopilotOnContext,
   DebugFold,
   Fold,
   Panel,
@@ -85,11 +87,24 @@ type Answer = {
   pastOffer?: boolean;
 };
 
-export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardContext }) {
+export function FabricsStep({
+  api,
+  card: sourceCard,
+}: {
+  api: ImportSessionApi;
+  card: CardContext;
+}) {
+  const automatic = useContext(AutopilotOnContext);
+  // Saved labels belong to the BOM and the DXF writer. Only translate the UI heading.
+  const scopes = sourceCard.scopes.map((scope) => {
+    const purpose = scope.fabricPurpose;
+    if (!purpose || purpose === UNSET_PURPOSE) return scope;
+    return { ...scope, label: bomPurposeLabel(purpose) };
+  });
   const { session } = api;
   const a = session.fabrics;
   const sem = session.semantics;
-  const [focusScope, setFocusScope] = useState<string | null>(card.scopes[0]?.scopeKey ?? null);
+  const [focusScope, setFocusScope] = useState<string | null>(scopes[0]?.scopeKey ?? null);
   const families = useMemo(() => session.pieces?.families ?? [], [session.pieces]);
   const go = useAnsweredAndGo();
   // every question seen on this run (the wizard owns it): "question k of n" only grows
@@ -116,10 +131,10 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
   const interliningProposal = a.proposals.find((p) => p.purpose === INTERLINING);
   const fusedSet = new Set(a.interliningInBom ? [] : interliningProposal?.seeds ?? []);
   // the planner the write stage cuts the files with: what it refuses is asked here, per problem
-  const problems = planScopes(sem.pieces, a, card.scopes).problems;
+  const problems = planScopes(sem.pieces, a, sourceCard.scopes).problems;
   const refusedOf = (seed: SeedId) => (a.refused ?? []).filter((r) => r.seeds.includes(seed));
   const scopeLabel = (key: string | null | undefined) =>
-    card.scopes.find((s) => s.scopeKey === key)?.label ?? null;
+    scopes.find((s) => s.scopeKey === key)?.label ?? null;
   const short = (label: string) => label.split(' · ')[0];
 
   const set = (next: FabricAssignment) => api.dispatch({ type: 'fabrics', assignment: next });
@@ -211,12 +226,12 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
   // ── the questions, in the footer's order: AI-only, the planner's problems, then the offer ──
   const defaulted = defaultedFabrics(
     a,
-    card.scopes.length,
+    scopes.length,
     api.inputs.assignment != null,
     seeds.filter((seed) => !omitted.has(seed)),
   );
   const questions: FabricQuestion[] = [];
-  if (card.scopes.length) {
+  if (scopes.length) {
     for (const [seed, purposes] of aiPending) {
       const words = purposes.map(purposeName).join(' + ');
       questions.push({
@@ -258,7 +273,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
       });
   }
   for (const q of questions) seen.add(q.key);
-  const mainScope = card.scopes[0];
+  const mainScope = scopes[0];
   likelyMain.current =
     defaulted.length && mainScope && !session.busy
       ? {
@@ -273,7 +288,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
   const active = questions[0] ?? null;
   const asked = new Set(active?.seeds ?? []);
 
-  const main = card.scopes[0];
+  const main = scopes[0];
   const answers: Answer[] = (() => {
     if (!active) return [];
     const sds = active.seeds;
@@ -309,7 +324,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
       case 'refused':
         // coordinator, 7 Dec: the answer must not read like the fabric's own column heading — two
         // buttons «MAIN FABRIC» on one screen, and the wrong one was pressed
-        return card.scopes.slice(0, 3).map((s) => ({
+        return scopes.slice(0, 3).map((s) => ({
           label: `cut from ${short(s.label)}`,
           title: `cut from ${s.label}`,
           run: () => tickAll(s.scopeKey, sds),
@@ -367,7 +382,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
               import
             </th>
           )}
-          {card.scopes.map((s) => (
+          {scopes.map((s) => (
             <th
               key={s.scopeKey}
               data-align='left'
@@ -413,7 +428,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
                 />
               </td>
             )}
-            {card.scopes.map((s) => (
+            {scopes.map((s) => (
               <td key={s.scopeKey} data-align='left'>
                 <CheckboxCommon
                   name={`fab-${s.scopeKey}-${seed}`}
@@ -464,6 +479,14 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
   const inScope = new Set(focusScope ? includedIn(focusScope) : []);
   const k = seen.size - questions.length + 1;
 
+  if (automatic && session.busy && !active && !warnings.length && !omitted.size) {
+    return (
+      <Text size='micro' component='p'>
+        Preparing DXF…
+      </Text>
+    );
+  }
+
   return (
     <SplitStage
       sideWidth={380}
@@ -473,7 +496,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
           bodyClassName='p-0 flex flex-col'
           aside={
             <ChipRow>
-              {card.scopes.map((s) => (
+              {scopes.map((s) => (
                 <Chip
                   quiet
                   key={s.scopeKey}
@@ -521,7 +544,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
           aside={<HeaderWarnings items={warnings} />}
           bodyClassName='flex flex-col gap-2'
         >
-          {!card.scopes.length ? (
+          {!scopes.length ? (
             <Text size='micro' variant='label' component='p'>
               the BOM has no fabric line
             </Text>
@@ -595,13 +618,8 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
               include all pieces
             </Button>
           )}
-          {card.scopes.length > 0 && seeds.length > 0 && (
-            <Fold
-              label={`all pieces · ${seeds.length}`}
-              defaultOpen={!active && (!!dxfImportScopeKey || seeds.length <= 12)}
-            >
-              {matrix(seeds)}
-            </Fold>
+          {scopes.length > 0 && seeds.length > 0 && (
+            <Fold label={`Edit fabric assignments · ${seeds.length} pieces`}>{matrix(seeds)}</Fold>
           )}
           <details>
             <summary>DXF format</summary>

@@ -13,6 +13,7 @@
 // (`derivedByBlockFor`) and are judged by G15, never measured against (F14b, Codex C1).
 
 import type {
+  Affine,
   ChromeLine,
   ContinuityGeometry,
   IdentityGeometry,
@@ -57,6 +58,7 @@ import {
   g25,
   g27,
   g28,
+  g29,
   g2From,
   g3g4,
   g5,
@@ -190,8 +192,16 @@ export function squareProbe(): Promise<GateCheck> {
 // ── runGate ────────────────────────────────────────────────────────────────────────────────
 
 export function draftReviewChecks(checks: GateCheck[]): GateCheck[] {
+  // G8 names every block of a broken size run. Keep an independent wrong-line
+  // finding on that family blocking even when the wizard can finish a draft.
+  const brokenRuns = new Set(
+    checks.flatMap((c) =>
+      c.id === 'G8-monotone' && !c.ok && c.severity === 'block' ? c.blocks : [],
+    ),
+  );
   return checks.map((c) => {
     if (c.ok || c.severity !== 'block') return c;
+    if (c.id === 'G22-identity' && c.blocks.some((b) => brokenRuns.has(b))) return c;
     const review =
       [
         'G3-coverage',
@@ -257,6 +267,7 @@ export function createRunGate(
       g25(ctx),
       g27(ctx),
       g28(ctx),
+      ...(expect.pieceShortfall ? [g29(expect.pieceShortfall)] : []),
       ...(expect.sheets ? [g23(ctx)] : []),
     ];
     // STAGE 5: the soft checks the operator confirmed on this very cut pass as warnings
@@ -426,6 +437,7 @@ export function chromeByBlockFor(
   detail: WriteDetail,
   wallsOf: (sourceIdentity: string, rank: number) => PtMm[][] | undefined,
   chrome: readonly ChromeLine[],
+  sheetToIdentity?: WriteAndGateCtx['sheetToIdentity'],
 ): Record<string, ChromeLine[]> {
   const out: Record<string, ChromeLine[]> = {};
   if (!chrome.length) return out;
@@ -434,8 +446,14 @@ export function chromeByBlockFor(
     const w = wallsOf(b.derivedFrom ?? b.identity, b.rank);
     if (!w?.length) continue;
     const wb = bboxOf(w.flat());
-    const near = chrome.filter((_, i) => {
-      const c = boxes[i];
+    // Semantics can already have made the other hand. Filter in the same frame
+    // as its walls. A mirror created later by the writer is included in T below.
+    const transform = sheetToIdentity?.(b.derivedFrom ?? b.identity, b.rank);
+    const lines = transform
+      ? chrome.map((l) => ({ mark: l.mark, pts: l.pts.map((p) => applyAffine(transform, p)) }))
+      : chrome;
+    const near = lines.filter((line, i) => {
+      const c = transform ? bboxOf(line.pts) : boxes[i];
       return (
         c.minX <= wb.maxX + 5 &&
         c.maxX >= wb.minX - 5 &&
@@ -483,7 +501,8 @@ export type WriteAndGateCtx = {
   ) => { chord: [PtMm, PtMm]; bump: PtMm[] }[] | undefined;
   /** P1 (G21): the continuity stretches of a size closed through them (same frame). */
   continuityOf?: (sourceIdentity: string, rank: number) => ContinuityGeometry | undefined;
-  /** A8b (G19): the tile chrome of the sheet (same frame as `wallsOf`), masked or offered. */
+  /** G19 maps sheet marks into the same frame as the source walls before layout. */
+  sheetToIdentity?: (identity: string, rank: number) => Affine | undefined;
   chrome?: readonly ChromeLine[];
   /** MOOD Ф0 (G22): the rank's pen lines and the common edges (same frame as `wallsOf`). */
   identityOf?: (sourceIdentity: string, rank: number) => IdentityGeometry | undefined;
@@ -504,6 +523,7 @@ export type WriteAndGateCtx = {
   hausdorffP95Mm?: number;
   /** D6 (G23): the garment's tile sheets as the run read them (absent = one sheet). */
   sheets?: GateExpectation['sheets'];
+  pieceShortfall?: GateExpectation['pieceShortfall'];
   embed?: EmbedManifestFn;
   read?: ReadManifestFn;
   now?: () => Date;
@@ -618,7 +638,7 @@ export async function writeAndGate(
       : undefined,
     chromeByBlock:
       ctx.chrome?.length && ctx.wallsOf
-        ? chromeByBlockFor(detail, ctx.wallsOf, ctx.chrome)
+        ? chromeByBlockFor(detail, ctx.wallsOf, ctx.chrome, ctx.sheetToIdentity)
         : undefined,
     identityByBlock: ctx.identityOf ? identityByBlockFor(detail, ctx.identityOf) : undefined,
     onePieceByBlock: ctx.onePieceOf ? onePieceByBlockFor(detail, ctx.onePieceOf) : undefined,
@@ -628,6 +648,7 @@ export async function writeAndGate(
     hausdorffP95Mm: ctx.hausdorffP95Mm ?? PATIMPORT.hausdorffP95VectorMm,
     ...(ctx.openFolds?.length ? { openFolds: ctx.openFolds } : {}),
     ...(ctx.sheets ? { sheets: ctx.sheets } : {}),
+    ...(ctx.pieceShortfall ? { pieceShortfall: ctx.pieceShortfall } : {}),
   };
   const report = await createRunGate(ctx.rules, { read, automaticDraft: ctx.automaticDraft })(
     text0,

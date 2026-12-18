@@ -4,7 +4,13 @@ import { describe, expect, it } from 'vitest';
 import type { PtMm } from 'lib/pattern-import/types';
 
 import outline from './__fixtures__/near-collinear-edge-outline.json';
-import { loopWithoutRetraces, offsetContour, parallelDeviation } from './offset';
+import {
+  loopWithoutRetraces,
+  offsetContour,
+  parallelDeviation,
+  retryInwardSeam,
+  MAX_DEVIATION_MM,
+} from './offset';
 
 const pts = (a: readonly (readonly number[])[]): PtMm[] => a.map(([x, y]) => ({ x, y }));
 const path = (a: readonly (readonly number[])[]): Path64 => {
@@ -168,5 +174,33 @@ describe('offset result: exact out-and-back needles', () => {
     const r = offsetContour(src, -10);
     if (r.report.maxDeviationMm > 0) expect(r.report.worstAt).toBeDefined();
     else expect(r.report.worstAt).toBeUndefined();
+  });
+});
+
+describe('retrying a derived seam on the writer geometry', () => {
+  const dense = straightEdgeCorner(0.5, 65);
+  const original = offsetContour(dense, -10);
+  // Supply an already failed offset to isolate the retry from the clipping library.
+  const failed = {
+    ...original,
+    pts: dense,
+    report: { ...original.report, ok: false, onlyDeviation: true as const, maxDeviationMm: 10 },
+  };
+  it('recomputes the inward seam and measures against the full, unchanged cut', () => {
+    const saved = structuredClone(dense);
+    const retry = retryInwardSeam(dense, -10, failed);
+    expect(retry.report.ok).toBe(true);
+    expect(retry.report.maxDeviationMm).toBe(parallelDeviation(retry.pts, dense, -10));
+    expect(retry.report.maxDeviationMm).toBeLessThanOrEqual(MAX_DEVIATION_MM);
+    expect(dense).toEqual(saved);
+    expect(retry.pts).not.toEqual(failed.pts);
+  });
+  it('keeps valid offsets and never repairs a cut, split or self-intersecting seam this way', () => {
+    expect(retryInwardSeam(dense, -10, original)).toBe(original);
+    expect(retryInwardSeam(dense, 10, failed)).toBe(failed);
+    for (const extra of [{ loops: 2 }, { selfIntersects: true }, { onlyDeviation: undefined }]) {
+      const blocked = { ...failed, report: { ...failed.report, ...extra } };
+      expect(retryInwardSeam(dense, -10, blocked)).toBe(blocked);
+    }
   });
 });

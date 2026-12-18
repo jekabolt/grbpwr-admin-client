@@ -27,6 +27,7 @@
 // (`parallelDeviation`): a hull collapse, a bitten bay or a lost lobe all show as a deviation, a
 // second loop or a hole.
 
+import { simplify, WRITE_SIMPLIFY_MM } from '../write/geom';
 import { Clipper, FillRule, Path64, Paths64, Point64 } from 'clipper2-js';
 import type { OffsetReport, PtMm } from '../types';
 import { removeRetracedTips } from '../pieces/geom';
@@ -689,6 +690,34 @@ function openOffFold(
 }
 
 export type OffsetResult = { pts: PtMm[]; report: OffsetReport; sourceHullRatio: number };
+/** Dense, almost collinear samples can leave a sliver in the inward offset.
+ * Rebuild the seam on the writer's precision grid and verify against the original cut.
+ * The cut and all points attached to it stay in the source frame. */
+export function retryInwardSeam(
+  cut: readonly PtMm[],
+  mm: number,
+  first: OffsetResult,
+): OffsetResult {
+  if (
+    !(mm < 0) ||
+    first.report.ok ||
+    !first.report.onlyDeviation ||
+    first.report.selfIntersects ||
+    first.report.loops !== 1
+  )
+    return first;
+  const reduced = simplify(cut, true, WRITE_SIMPLIFY_MM);
+  if (reduced.length >= cut.length || selfIntersects(reduced)) return first;
+  const retry = offsetContour(reduced, mm);
+  if (!retry.report.ok || retry.report.selfIntersects || retry.report.loops !== 1) return first;
+  const measured = parallelMeasure(retry.pts, cut, mm);
+  if (!(measured.dev <= MAX_DEVIATION_MM)) return first;
+  return {
+    ...retry,
+    sourceHullRatio: first.sourceHullRatio,
+    report: { ...retry.report, maxDeviationMm: measured.dev, worstAt: measured.at ?? undefined },
+  };
+}
 
 /** The allowance corners `offsetContour(pts, mm)` would cut, with how it would cut each. */
 export function cornersOf(pts: readonly PtMm[], mm: number, limit = MITER_LIMIT): CornerInfo[] {

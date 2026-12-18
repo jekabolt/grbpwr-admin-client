@@ -74,6 +74,7 @@ import {
   PATIMPORT,
   PATTERN_IMPORT_DXF_PRODUCT_WRITER_REPLAY_CARRIER_V1,
 } from '../types';
+import { listedSheetLabels, readPieceList, pieceShortfall } from '../gate/piece-list';
 import type { GarmentPassport } from '../passport/types';
 import {
   bindPassport,
@@ -170,7 +171,7 @@ import {
 import { renderPagePng, renderSom } from '../ai/som';
 import { pageChains } from '../clean/page-chains';
 import { marksOn, pageStats } from '../clean/page-roles';
-import { writeAndGate } from '../gate';
+import { writeDraftWithRepair } from '../gate/draft-repair';
 import { writeR12 } from '../write/r12';
 import type { PlannedBlock } from '../write/plan';
 import { gradeMapBytes } from 'lib/grade-map/serialize';
@@ -615,6 +616,7 @@ export class Session {
   private fast: DxfFastPath | null = null;
   // assemble
   private sheet: Sheet | null = null;
+  private listedPieces?: ReadonlyMap<string, string>;
   private guardPages: GuardPage[] = [];
   /** Every page's text and the file names, kept past the docs: the legend reads size runs there. */
   private docTexts: string[] = [];
@@ -679,6 +681,7 @@ export class Session {
   private passportBound: GarmentPassport | null = null;
   /** Source walls per written identity × rank (F5) — what the gate measures the cut line against. */
   private liningSemantics: SemanticsDetail | null = null;
+  private sheetToIdentity: SemanticsDetail['sheetToIdentity'] = undefined;
   private wallsOf: SemanticsDetail['wallsOf'] | null = null;
   private sharedLinesOf: SemanticsDetail['sharedLinesOf'] | null = null;
   private sharedOwnInkOf: SemanticsDetail['sharedOwnInkOf'] | null = null;
@@ -887,6 +890,7 @@ export class Session {
     if (at < ORDER.indexOf('semantics')) {
       this.semantics = null;
       this.liningSemantics = null;
+      this.sheetToIdentity = undefined;
       this.wallsOf = null;
       this.sharedLinesOf = null;
       this.sharedOwnInkOf = null;
@@ -1438,6 +1442,10 @@ export class Session {
       d.pages.filter((p) => !tilePage.has(`${d.file.id}:${p.page}`)).flatMap((p) => p.texts),
     );
     // PASSPORT Ф1: one pass over every page and layer name — evidence, never a failure of the read
+    this.listedPieces =
+      docs.length === 1 && docs[0].file.kind === 'pdf'
+        ? readPieceList(docs[0].pages.map((p) => p.texts))
+        : undefined;
     this.passport = null;
     this.passportBound = null;
     try {
@@ -2434,7 +2442,16 @@ export class Session {
     // the outline it falls in (one seed per region) — unless the operator drew walls of his own in
     // that region (a "use line" makes a region inside it the face map does not know: both seeds
     // stay), or made a set-aside outline there a piece ("this is a piece": another piece).
-    const given = input.seeds ?? [...text.filter((x) => !held.has(x.id)), ...faces.seeds];
+    const recover = listedSheetLabels(
+      input.automaticDraft && !input.seeds && !opts.variant ? this.listedPieces : undefined,
+      text,
+      faces.asides,
+      sheet.texts,
+    );
+    const given = input.seeds ?? [
+      ...text.filter((x) => !held.has(x.id) || recover.has(x.id)),
+      ...faces.seeds,
+    ];
     const walled = new Set<number>();
     for (const e of input.edits) {
       if (!isWallEdit(e)) continue;
@@ -2831,6 +2848,10 @@ export class Session {
         variant: this.pieceVariant,
         models: variantLabels(sheet.texts.map((t) => t.text)),
         // the text label of each text seed: the cutting list binds its entries to them (S5)
+        listedTitles:
+          input.automaticDraft && !this.pieceVariant && !this.modelClaims.size && !this.fast
+            ? this.listedPieces
+            : undefined,
         seedLabels: Object.fromEntries(
           (this.seeds ?? []).flatMap((sd) =>
             sd.origin === 'text' && sd.text ? [[sd.id, sd.text.text.trim()]] : [],
@@ -2867,6 +2888,7 @@ export class Session {
       : detail.output;
     this.semantics = output;
     this.liningSemantics = detail.lining ?? null;
+    this.sheetToIdentity = detail.sheetToIdentity;
     this.wallsOf = detail.wallsOf;
     this.sharedLinesOf = detail.sharedLinesOf ?? null;
     this.sharedOwnInkOf = detail.sharedOwnInkOf ?? null;
@@ -3621,6 +3643,13 @@ export class Session {
           pts: p.closed && p.pts.length > 2 ? [...p.pts, p.pts[0]] : p.pts,
         });
       }
+    const shortfall =
+      source.variant || this.modelClaims.size || this.fast
+        ? undefined
+        : pieceShortfall(
+            this.listedPieces?.size,
+            plan.scopes.map((s) => s.specs.filter((p) => p.sizes.length).map((p) => p.seed)),
+          );
     const sheets = this.sheetCover(sem.pieces.map((p) => p.seed));
     const reviewed = this.reviewedAddPoint;
     const contours = this.dxfProvenanceContours,
@@ -3659,6 +3688,7 @@ export class Session {
       const lining = isLiningScope(scope) ? this.liningSemantics : null;
       const sourceId = (id: string) => sp.sourceOf[id] ?? id;
       const scopeWalls = lining?.wallsOf ?? rawWalls;
+      const sheetToIdentity = lining ? lining.sheetToIdentity : this.sheetToIdentity;
       const scopeShared = lining?.sharedLinesOf ?? this.sharedLinesOf;
       const scopeOwnInk = lining?.sharedOwnInkOf ?? this.sharedOwnInkOf;
       const scopeOwnPrint = lining?.ownPrintOf ?? this.ownPrintOf;
@@ -3765,11 +3795,14 @@ export class Session {
             contours,
           })
         : undefined;
-      const res = await writeAndGate(writerJob, {
+      const res = await writeDraftWithRepair(writerJob, {
         ...(retainedLineSplit ? { retainedLineSplit } : {}),
         rules: cardRules,
         automaticDraft: input.automaticDraft,
         sizeTokens,
+        sheetToIdentity: sheetToIdentity
+          ? (id, rank) => sheetToIdentity(sourceId(id), rank)
+          : undefined,
         wallsOf: scopeWalls ? (id, rank) => scopeWalls(sourceId(id), rank) : undefined,
         sharedWallsOf: scopeShared ? (id, rank) => scopeShared(sourceId(id), rank) : undefined,
         sharedOwnInkOf: scopeOwnInk ? (id, rank) => scopeOwnInk(sourceId(id), rank) : undefined,
@@ -3791,6 +3824,7 @@ export class Session {
         chrome,
         openFolds,
         ...(sheets ? { sheets } : {}),
+        pieceShortfall: shortfall,
         hausdorffP95Mm: raster ? PATIMPORT.hausdorffP95RasterMm : PATIMPORT.hausdorffP95VectorMm,
       });
       const base = (this.files[0]?.name ?? 'pattern').replace(/\.[^.]+$/, '');
@@ -3817,7 +3851,7 @@ export class Session {
         writerReplay: {
           schemaVersion: PATTERN_IMPORT_DXF_PRODUCT_WRITER_REPLAY_CARRIER_V1,
           ...(retainedLineSplit ? { retainedLineSplit } : {}),
-          job: writerJob,
+          job: res.job,
           createdAt: res.detail.manifest.createdAt,
           ...(rulGrades?.grades.length && mapped.file
             ? { gradeMapJson: new TextDecoder().decode(gradeMapBytes(mapped.file)) }

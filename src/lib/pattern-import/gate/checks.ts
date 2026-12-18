@@ -64,6 +64,7 @@ import { drillMarkKey, drillMarkKeyOf, drillMarkOf } from './drill-mark';
 import { MITER_LIMIT, hullPocketBlocks, hullPocketsOn, parallelMeasure } from '../semantics/offset';
 import { glyphCellKey, undashed } from '../semantics/glyphs';
 import { samePrintedCurve } from '../pieces/printed-cut-curves';
+import { supportedPassage, type ChromeSupport } from './chrome-support';
 import { CHROME_GATE, ChromeIndex, hairpins, onChrome } from './chrome';
 import type { RawDxf, RawEntity } from './reader';
 import { contourMm } from './roundtrip';
@@ -590,12 +591,13 @@ export function g3g4(
     // per sample, its measured distance; −1 where it is not measured (excused, no print)
     const dev: number[] = [];
     const samples = sampleAlong(line, true, 0.5);
+    const reachMm = 20;
     const explained: boolean[] = [];
     for (const p of samples) {
       bare.push(false);
       dev.push(-1);
       explained.push(false);
-      const foot = wallIdx.nearestFoot(p, 20);
+      const foot = wallIdx.nearestFoot(p, reachMm);
       let dw = foot.d;
       if (dw > snap && chordIdx && chordIdx.nearest(p, snap) <= snap) {
         excused++;
@@ -621,7 +623,7 @@ export function g3g4(
           continue;
         }
       }
-      if (dw > snap && dw === foot.d && (foot.end || !Number.isFinite(dw))) {
+      if (dw > snap && dw === foot.d && (foot.end || dw > reachMm || !Number.isFinite(dw))) {
         if (onDeclared(p)) {
           explained[explained.length - 1] = true;
           continue;
@@ -645,7 +647,7 @@ export function g3g4(
         sharedBlocks.push(b.block);
       }
     }
-    const noPrint = bareRuns(bare, samples.length);
+    const noPrint = bareRuns(bare, samples);
     if (noPrint.totalMm > 0) {
       const mid = samples[noPrint.longestMid];
       const pl = mid ? placeOf(b.block, line, mid, null, 'no print under the cut') : null;
@@ -887,60 +889,36 @@ function freeEnds(walls: readonly (readonly PtMm[])[], i: number): [boolean, boo
   return w.length < 2 ? [false, false] : [free(w[0], w[w.length - 1]), free(w[w.length - 1], w[0])];
 }
 
-/**
- * Of the closed loop of samples (0.5 mm apart): total and longest contiguous bare length, and every
- * run (its length and middle sample), longest first.
- */
-function bareRuns(
-  bare: readonly boolean[],
-  n: number,
-): {
-  totalMm: number;
-  longestMm: number;
-  longestMid: number;
-  runs: { mm: number; mid: number }[];
-} {
-  const step = 0.5;
-  const total = bare.filter(Boolean).length;
-  if (!total) return { totalMm: 0, longestMm: 0, longestMid: -1, runs: [] };
-  if (total === bare.length)
-    return {
-      totalMm: total * step,
-      longestMm: total * step,
-      longestMid: 0,
-      runs: [{ mm: total * step, mid: 0 }],
-    };
-  // start the walk just after a covered sample so a run across the seam is counted whole
-  const start = bare.findIndex((x) => !x) + 1;
-  let best = 0;
-  let bestFrom = 0;
-  let run = 0;
-  let from = 0;
+// Each sample represents half of each adjacent segment. The step is an upper
+// bound, since sampling starts over at each vertex of the written contour.
+function bareRuns(bare: readonly boolean[], samples: readonly PtMm[]) {
   const runs: { mm: number; mid: number }[] = [];
-  const close = () => {
-    if (run) runs.push({ mm: run * step, mid: (from + Math.floor(run / 2)) % Math.max(1, n) });
-  };
-  for (let k = 0; k < bare.length; k++) {
-    const i = (start + k) % bare.length;
-    if (bare[i]) {
-      if (!run) from = i;
-      run++;
-      if (run > best) {
-        best = run;
-        bestFrom = from;
-      }
-    } else {
-      close();
-      run = 0;
+  const n = samples.length;
+  const start = bare.indexOf(false) + 1;
+  let totalMm = 0;
+  const weight = (i: number) =>
+    (dist(samples[(i + n - 1) % n], samples[i]) + dist(samples[i], samples[(i + 1) % n])) / 2;
+  for (let k = 0; k < n; ) {
+    if (!bare[(start + k) % n]) {
+      k++;
+      continue;
     }
+    const from = k;
+    let mm = 0;
+    while (k < n && bare[(start + k) % n]) mm += weight((start + k++) % n);
+    if (!mm) continue;
+    let left = mm / 2;
+    let mid = (start + from) % n;
+    for (let j = from; j < k; j++) {
+      mid = (start + j) % n;
+      left -= weight(mid);
+      if (left <= 0) break;
+    }
+    totalMm += mm;
+    runs.push({ mm, mid });
   }
-  close();
-  return {
-    totalMm: total * step,
-    longestMm: best * step,
-    longestMid: (bestFrom + Math.floor(best / 2)) % Math.max(1, n),
-    runs: runs.sort((a, b) => b.mm - a.mm),
-  };
+  runs.sort((a, b) => b.mm - a.mm);
+  return { totalMm, longestMm: runs[0]?.mm ?? 0, longestMid: runs[0]?.mid ?? -1, runs };
 }
 
 // ── G15 (F14b, Codex C1) ───────────────────────────────────────────────────────────────────
@@ -2566,6 +2544,7 @@ export function chromeProblems(
   /** A traced scan: its line wobbles in 2 mm steps (leonie), and a scan has no vector chrome. */
   raster = false,
   visibleSourceCut?: PtMm[],
+  support?: ChromeSupport,
 ): { block: string[]; warn: string[] } {
   const out = { block: [] as string[], warn: [] as string[] };
   if (!chrome?.length) return out;
@@ -2594,10 +2573,22 @@ export function chromeProblems(
         const source = new ChromeIndex([[...visibleSourceCut, visibleSourceCut[0]]]);
         runs = onChrome(e.pts, e.closed, marks, source);
       }
-      for (const run of runs)
+      for (const run of runs) {
+        if (
+          !raster &&
+          e.closed &&
+          support &&
+          supportedPassage(run, e.pts, marks, support, word === 'seam')
+        ) {
+          out.warn.push(
+            `the ${word} line passes a registration mark for ${run.lengthMm.toFixed(1)} mm along a supported straight edge`,
+          );
+          continue;
+        }
         out.block.push(
           `the ${word} line runs ${run.lengthMm.toFixed(0)} mm on a registration mark from (${run.from.x.toFixed(0)}, ${run.from.y.toFixed(0)})`,
         );
+      }
       // a frame: a short contact may be a CF / fold on the tile edge (warn); a long one — more
       // than 100 mm per block, cut and seam together — is the frame traced as the piece edge
       // (Redcafe BP_L_53_52: the seam ran 273 mm along a tile frame and passed)
@@ -2627,12 +2618,33 @@ export function g19(ctx: GateCtx): GateCheck {
   const soft: string[] = [];
   const notes: string[] = [];
   let n = 0;
-  for (const { block } of ctx.blocks) {
+  for (const { block, spec, size } of ctx.blocks) {
+    const print = ctx.expect.ownPrintByBlock?.[block];
+    const cut = ctx.contours.get(block)?.get(LAYERS.cut);
+    const support =
+      ctx.expect.manifest.automaticDraft &&
+      print?.length &&
+      cut &&
+      size &&
+      spec?.allowance.meaning === 'cut' &&
+      !size.unconfirmed &&
+      !size.repair &&
+      !size.notChecked &&
+      !size.builtLine &&
+      !size.cutLoops?.length
+        ? {
+            print,
+            cut,
+            seamAllowance:
+              size.offset?.ok && !size.seamUnverified ? spec.allowance.allowanceMm : undefined,
+          }
+        : undefined;
     const why = chromeProblems(
       rawOf(ctx, block),
       ctx.expect.chromeByBlock?.[block],
       ctx.expect.hausdorffP95Mm > PATIMPORT.hausdorffP95VectorMm,
       ctx.expect.identityByBlock?.[block]?.visibleSourceCut,
+      support,
     );
     const all = [...why.block, ...why.warn];
     if (!all.length) continue;
@@ -2647,15 +2659,10 @@ export function g19(ctx: GateCtx): GateCheck {
     [...hard, ...soft],
     hard.length ? 'block' : 'warn',
     hard.length || soft.length
-      ? [
-          hard.length
-            ? CHROME_WHY
-            : 'a cut line lies on a tile frame — check it is the garment edge (a CF / fold on the tile edge), not the frame',
-          ...notes,
-        ].join('; ')
+      ? [hard.length ? CHROME_WHY : 'a garment edge runs near page markings', ...notes].join('; ')
       : 'no cut or seam line traced around tile chrome',
     n,
-    'no hairpin ≤ 2 mm wide, 3–25 mm long within 1 mm of tile chrome; no stretch ≥ 5 mm on a mark (block); on frames > 100 mm per block blocks, less warns',
+    'no hairpin ≤ 2 mm wide, 3–25 mm long within 1 mm of tile chrome; no unsupported stretch ≥ 5 mm on a mark (block); on frames > 100 mm per block blocks, less warns',
   );
 }
 
@@ -3228,4 +3235,16 @@ function kinksOfBlock(ctx: GateCtx, b: BlockInfo, g: IdentityGeometry, line: PtM
       `@@KINK ${JSON.stringify({ block: b.block, runs: runs.map((r) => ({ ...r, kink: isKink(r) })) })}`,
     );
   return runs.filter((r) => isKink(r));
+}
+
+/** Whole garment, before multiplication by size, mirrored copy or fabric. */
+export function g29({ expected, exported }: { expected: number; exported: number }): GateCheck {
+  return check(
+    'G29-piece-list',
+    ['*'],
+    'block',
+    `Incomplete pattern. The PDF lists ${expected} pieces. The export includes ${exported} distinct source ${exported === 1 ? 'piece' : 'pieces'} across all fabrics.`,
+    exported,
+    expected,
+  );
 }

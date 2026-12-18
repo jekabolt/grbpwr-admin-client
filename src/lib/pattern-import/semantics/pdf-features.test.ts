@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ChainSet, NotchFeature, PieceCandidate, PtMm, Sheet } from '../types';
-import { classifyFeatures } from './features';
+import { classifyFeatures, siblingOutlineCheck } from './features';
 import { tileFeatureExclusions } from './tile-feature-exclusions';
 
 const pt = (x: number, y: number): PtMm => ({ x, y });
@@ -115,4 +115,55 @@ it('recognizes tile numbers from repeated glyphs, preserving the same shapes ins
   const ids = tileFeatureExclusions(sheet);
   expect([...numbers, ...marks].every((id) => ids.has(id))).toBe(true);
   expect(keep.some((id) => ids.has(id))).toBe(false);
+});
+
+it('omits only fully identified size ink following the outline from internal lines', () => {
+  const chains = [
+    [pt(10, 0.1), pt(25, 0.1)],
+    [pt(10, 0.1), pt(10, 20)],
+    [pt(30, 79.9), pt(50, 79.9)],
+    [pt(0, 20), pt(20, 0)],
+    [pt(0, 30), pt(4, 30)],
+  ].map((pts, id) => ({
+    id,
+    pts,
+    closed: false,
+    style: 0,
+    motif: null,
+    ranges: [{ path: id, from: 0, to: 1 }],
+    lengthMm: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+  }));
+  chains[2].ranges.push({ path: 7, from: 0, to: 1 });
+  const set: ChainSet = { chains, classes: [], bundles: [], orphans: [], warnings: [] };
+  const result = classifyFeatures({ ...cand, inside: [0, 1, 2, 3, 4] }, set, undefined, {
+    sizePaint: new Set([0, 1, 2, 3, 4]),
+  });
+  expect(result.flatMap((f) => (f.kind === 'internal' ? [f.chain] : []))).toEqual([1, 2, 3]);
+  expect(result.some((f) => f.kind === 'notch' && f.ranges[0].path === 4)).toBe(true);
+});
+
+it('requires the complete chain to follow every named sibling, including a ready size', () => {
+  const check = siblingOutlineCheck(
+    [
+      { ...cand, guard: { status: 'ready', issues: [] } },
+      { ...cand, rank: 1, guard: { status: 'held', issues: [] } },
+    ],
+    {
+      encoding: 'declared-dash',
+      evidence: [],
+      sizes: ['S', 'M', 'L'].map((label, rank) => ({ label, rank, classId: rank, file: null })),
+    },
+    new Map([
+      [10, 'S'],
+      [11, 'M'],
+      [12, 'L'],
+    ]),
+  );
+  const ranges = [10, 11].map((path) => ({ path, from: 0, to: 1 }));
+  const samples = [pt(10, 0.1), pt(15, 0.1), pt(20, 0.1)];
+  expect(check(2, ranges, samples)).toBe(true);
+  expect(check(1, ranges, samples)).toBe(false);
+  expect(check(2, ranges.slice(1), samples)).toBe(false);
+  expect(check(2, ranges, [samples[0], pt(15, 4), samples[2]])).toBe(false);
+  expect(check(2, [...ranges, { path: 99, from: 0, to: 1 }], samples)).toBe(false);
 });

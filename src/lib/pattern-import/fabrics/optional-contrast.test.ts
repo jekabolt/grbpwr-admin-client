@@ -54,3 +54,25 @@ it('requires contrast for an independent mandatory contrast cut', () => {
   for (const labels of [['CONTRAST: CUT 2'], ['FABRIC OR CONTRAST: CUT 2', 'CONTRAST: CUT 1']])
     expect(assignment(labels, [main]).refused?.map((r) => r.purpose)).toEqual([PURPOSE.contrast]);
 });
+
+const lining = scope(PURPOSE.lining, 'lining');
+it.each([
+  ['FABRIC: Cut 1', 'LINING: Cut 1'],
+  ['FABRIC - CUT 2 MIRRORED', 'LINING - CUT 2 MIRRORED'],
+  ['FABRIC: CUT 2', 'LINING: CUT 2'],
+  ['Lining - cut 2', 'Fabric — cut 2 on fold'],
+  ['Fabric: cut 3\nLining: cut 2'],
+])('preserves a separate main cut alongside lining (%s)', (...labels) => {
+  expect(assignment(labels, [main, lining]).byPurpose).toEqual({
+    [PURPOSE.main]: [1],
+    [PURPOSE.lining]: [1],
+  });
+});
+it.each([
+  'Lining fabric: cut 2',
+  'Lining only',
+  'Lining: cut 1 of fabric',
+  'Lining: cut 1 or fabric: cut 2',
+])('does not infer an extra main cut from %s', (label) => {
+  expect(assignment([label], [main, lining]).byPurpose).toEqual({ [PURPOSE.lining]: [1] });
+});

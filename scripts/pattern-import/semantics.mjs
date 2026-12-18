@@ -17,6 +17,7 @@ await esbuild({
   entryPoints: [resolve(HERE, 'semantics-entry.ts')],
   bundle: true,
   platform: 'node',
+  define: { 'import.meta.env': '{}' },
   format: 'esm',
   target: 'node20',
   outfile,

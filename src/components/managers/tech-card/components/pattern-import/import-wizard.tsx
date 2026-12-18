@@ -46,6 +46,7 @@ import {
   createdCount,
 } from 'lib/pattern-import/fabrics/assembly-impact';
 import type { FollowUpRow, FollowUpStep } from 'lib/pattern-import/fabrics/followup';
+import { canDownloadUnresolvedDraft } from 'lib/pattern-import/gate/draft-download';
 import { CheckStep } from './steps/check';
 import { DetailsStep, firstBlockedSeed } from './steps/details';
 import { FabricsStep } from './steps/fabrics';
@@ -348,6 +349,8 @@ function WizardBody({
     const current = apiRef.current;
     if (session.step === 'pieces' && session.pieces) {
       void autoAnswer({ type: 'piece-edits', edits: current.inputs.edits });
+    } else if (session.step === 'meaning' && session.semantics) {
+      void autoAnswer({ type: 'semantics', input: current.semanticsInput() });
     }
   }, [automaticDraft, session.step, session.pieces, session.busy, autoAnswer]);
 
@@ -725,6 +728,19 @@ function WizardBody({
             : undefined,
       };
     }
+    if (
+      session.step === 'check' &&
+      blocked &&
+      automaticDraft &&
+      draft &&
+      canDownloadUnresolvedDraft(session)
+    ) {
+      return {
+        label: `Download draft DXF (${draft.scopes.length})`,
+        title: 'Unresolved checks. Download for review only. Applying to the card is blocked.',
+        onClick: () => void api.dispatch({ type: 'download' }),
+      };
+    }
     // check: the way to the apply screen (replace / add, what goes up) — the ellipsis says one
     // more screen comes before anything is written
     if (session.step === 'check')
@@ -862,7 +878,7 @@ function WizardBody({
           <DetailsStep
             api={api}
             card={card}
-            onFixInPieces={fixInPieces}
+            onFixInPieces={automaticDraft ? undefined : fixInPieces}
             jump={detailsJump}
             onJumpHandled={() => setDetailsJump(null)}
           />

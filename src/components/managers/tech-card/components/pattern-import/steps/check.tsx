@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { canDownloadUnresolvedDraft } from 'lib/pattern-import/gate/draft-download';
 import { readRawDxf, type RawDxf } from 'lib/pattern-import/gate/reader';
 import type { BoxMm, DraftScope } from 'lib/pattern-import/types';
 import { bboxOf, unionBox } from 'lib/pattern-import/write/geom';
@@ -150,6 +151,30 @@ function WrittenSheet({ scopes }: { scopes: DraftScope[] }) {
   );
 }
 
+function BlockReason({ id, note }: { id: string; note?: string }) {
+  const message = note || id;
+  const summary =
+    id === 'G15-derived' && message.includes('an end does not land')
+      ? 'A reconstructed line ends away from the printed outline.'
+      : id === 'G16-glyphs' && message.includes('short strokes')
+        ? 'Short lines inside the pieces may be lettering or a watermark.'
+        : id === 'G18-grain-source' && message.includes('read from lettering')
+          ? 'The grainline may have been picked up from text.'
+          : id === 'G19-chrome' && message.includes('registration mark')
+            ? 'The cut line follows a page registration mark.'
+            : null;
+  if (!summary) return <>{message}</>;
+  const reasons = [...new Set(message.split(/; (?=[^;: ]+: )/))];
+  return (
+    <details>
+      <summary className='cursor-pointer'>{summary}</summary>
+      {reasons.map((reason) => (
+        <div key={reason}>{reason}</div>
+      ))}
+    </details>
+  );
+}
+
 /** Check is a readback of the per-size file. It has no answer controls in either mode. */
 export function CheckStep({
   api,
@@ -165,14 +190,32 @@ export function CheckStep({
       data-testid={automaticDraft ? 'automatic-check-summary' : 'check-summary'}
     >
       {!scopes.length && <Text size='micro'>No file written</Text>}
-      {scopes.map(
-        (scope) =>
-          api.session.gate?.[scope.target.scopeKey]?.passed === false && (
-            <div role='alert' className='shrink-0 text-error' key={scope.target.scopeKey}>
-              File blocked · {scope.filename}
-            </div>
-          ),
-      )}
+      {scopes.map((scope) => {
+        const report = api.session.gate?.[scope.target.scopeKey];
+        if (!report || report.passed) return null;
+        const failures = report.checks.filter((c) => !c.ok && c.severity === 'block');
+        return (
+          <div
+            role='alert'
+            className='max-h-32 shrink-0 overflow-auto break-words text-micro'
+            key={scope.target.scopeKey}
+          >
+            <strong className='text-error'>
+              {automaticDraft && canDownloadUnresolvedDraft(api.session)
+                ? 'Draft only · Apply blocked'
+                : 'File blocked'}{' '}
+              · {scope.filename}
+            </strong>
+            {failures.map((c) => (
+              <div key={c.id} className='flex flex-wrap gap-x-2'>
+                <span>{c.blocks?.filter((name) => name !== '*').join(', ') || 'File'}</span>
+                <BlockReason id={c.id} note={c.note} />
+              </div>
+            ))}
+            {!failures.length && <div>The export check did not report a reason.</div>}
+          </div>
+        );
+      })}
       {scopes.length > 0 && <WrittenSheet scopes={scopes} />}
     </div>
   );

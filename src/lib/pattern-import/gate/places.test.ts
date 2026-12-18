@@ -93,6 +93,22 @@ describe('a failed check says where in the piece it fails worst', () => {
     expect(c4.places![0].mm).not.toBeNull();
   });
 
+  it('does not measure a wall beyond the search radius even in an indexed cell', async () => {
+    const [, c4] = g3g4(await ctxOf(job(), () => lowTop(24)));
+    expect(c4.note).toContain('no print under the cut');
+    expect(c4.places?.every((p) => p.mm != null && p.mm <= 20)).toBe(true);
+  });
+
+  it('keeps the physical length of a densely sampled unsupported edge', async () => {
+    const cut = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      ...Array.from({ length: 1001 }, (_, i) => ({ x: 100 - i / 10, y: 100 })),
+    ];
+    const [, c4] = g3g4(await ctxOf(job(undefined, cut), () => lowTop(30)));
+    expect(c4.note).toMatch(/no print under the cut: 119.5 mm/);
+  });
+
   it('preserves written slits that share an origin and reports an actual read-back loss', async () => {
     const j = job();
     const at = { x: 50, y: 0 };

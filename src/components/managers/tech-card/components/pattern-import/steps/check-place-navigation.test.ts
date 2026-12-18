@@ -211,6 +211,17 @@ it.each([true, false])(
                 note: 'notch displaced',
                 toConfirm: [{ block: block.block }],
               },
+              {
+                id: 'G15-derived',
+                ok: false,
+                severity: 'block',
+                blocks: ['SK_B_L'],
+                note: Array(2)
+                  .fill(
+                    'SK_B_L: grade-draw 2.9 mm: an end does not land on a drawn wall (0 / 1.51 mm)',
+                  )
+                  .join('; '),
+              },
             ],
           },
         },
@@ -224,6 +235,9 @@ it.each([true, false])(
     expect(html).toContain('points="2,0 12,0 0,-12"');
     for (const b of blocks) expect(html).toContain('aria-label="' + b.block + '"');
     expect(html).toContain('File blocked');
+    expect(html).toContain('notch displaced');
+    expect(html).toContain('A reconstructed line ends away from the printed outline.');
+    expect(html.match(/1\.51 mm/g)).toHaveLength(1);
     expect(html).not.toMatch(
       /check-board|check-confirm|fix in pieces|fix in sizes|fix in details/i,
     );

@@ -62,6 +62,7 @@ import { transformCutLoops } from '../semantics/geom';
 import { fitGrainInside, pointOnRings } from '../semantics/grain-inside';
 import {
   IDENTITY,
+  WRITE_SIMPLIFY_MM,
   applyAffine,
   areaOf,
   bboxOf,
@@ -81,8 +82,7 @@ export function halfOnFoldText(piecesPerGarment: number): string {
   return `HALF - CUT ${Math.max(1, Math.round(piecesPerGarment || 1))} ON FOLD`;
 }
 
-/** Simplification tolerance for written polylines, mm (well under the 0.05 mm sagitta). */
-export const WRITE_SIMPLIFY_MM = 0.01;
+export { WRITE_SIMPLIFY_MM } from './geom';
 export const DEFAULT_NOTCH_DEPTH_MM = 5;
 /** A notch start this close to a cut vertex is on it (covers the written 6-decimal rounding). */
 const NOTCH_VERTEX_MM = 1e-4;

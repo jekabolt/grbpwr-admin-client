@@ -376,14 +376,33 @@ function offStretch(
   const onOwn = nearAny(own, false);
   const onNb = nearAny(neighbour, false);
   const far = Math.max(k.farMm, ...v.edges.map((e) => e.tol));
-  let n = 0;
-  let nb = 0;
-  for (const q of samples(outer, 1)) {
-    if (pred(q, far)) continue;
-    n++;
-    if (!onOwn(q, 0.6) && onNb(q, 0.6)) nb++;
+  return measureOffGrade(
+    outer,
+    (q) => !pred(q, far),
+    (q) => !onOwn(q, 0.6) && onNb(q, 0.6),
+  );
+}
+
+/** The sample spacing is at most 1 mm and shrinks at every vertex.
+ * Weight each sample by its actual subsegment length. */
+export function measureOffGrade(
+  outer: readonly PtMm[],
+  off: (p: PtMm) => boolean,
+  neighbour: (p: PtMm) => boolean,
+) {
+  const points = samples(outer, 1);
+  let lenMm = 0,
+    neighbourMm = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i],
+      b = points[(i + 1) % points.length];
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (!off(mid)) continue;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    lenMm += length;
+    if (neighbour(mid)) neighbourMm += length;
   }
-  return { lenMm: n, neighbour: n ? nb / n : 0 };
+  return lenMm > 0 ? { lenMm, neighbour: neighbourMm / lenMm } : undefined;
 }
 
 /** Share of the prediction (where it is away from the drawn outline) on the size's own lines. */
@@ -485,7 +504,7 @@ export function gradeVerdicts(
         ...(excused ? { excused } : {}),
         note:
           cause === 'neighbour'
-            ? `${(off?.lenMm ?? 0).toFixed(0)} mm of its outline lies on another size's line (${Math.round(100 * (off?.neighbour ?? 0))} % of where it leaves the grade), ${resid.toFixed(1)} mm off the grade of the other sizes${own != null ? ` (its own line drawn along ${Math.round(100 * own)} % of where the grade puts it)` : ''}`
+            ? `${((off?.lenMm ?? 0) * (off?.neighbour ?? 0)).toFixed(1)} mm of its outline follows another size's wall in the grade model (${Math.round(100 * (off?.neighbour ?? 0))} % of where it leaves the grade), ${resid.toFixed(1)} mm off the grade of the other sizes${own != null ? ` (its own line drawn along ${Math.round(100 * own)} % of where the grade puts it)` : ''}`
             : `${resid.toFixed(1)} mm off the grade of the other sizes (${cause}${excused ? ', at a grade break of the sheet' : ''})`,
       });
     }

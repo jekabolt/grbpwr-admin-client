@@ -1107,7 +1107,7 @@ export function DetailsStep({
               fix in pieces
             </Button>
           ) : (
-            say('fixed on the pieces step')
+            say(b.detail)
           )
         ) : null;
     }
@@ -1260,8 +1260,14 @@ export function DetailsStep({
       specs.some((s) => s.identity.endsWith('_L')) &&
       specs.some((s) => s.identity.endsWith('_R'));
     if (!identity && !pair && specs.length > 1)
-      return specs.map((s) => `${s.identity} — ${s.displayName.toUpperCase()}`).join(' / ');
-    return `${pair ? spec.identity.slice(0, -2) : spec.identity} — ${spec.displayName.toUpperCase()}${pair ? ' · L and R' : ''}`;
+      return specs
+        .map((s) => [s.identity, s.displayName.toUpperCase()].filter(Boolean).join(' — '))
+        .join(' / ');
+    const code = pair ? spec.identity.slice(0, -2) : spec.identity;
+    const label = [...new Set([code, spec.displayName.trim().toUpperCase()].filter(Boolean))].join(
+      ' — ',
+    );
+    return pair ? `${label} · L and R` : label;
   };
   const problems: Problem[] = [];
   {
@@ -1327,7 +1333,7 @@ export function DetailsStep({
           key: `qty:${seed}`,
           seed,
           kind: 'qty',
-          label: `${pieceWord(seed)}: how many${d.pair ? ' per hand' : ''}?`,
+          label: `${pieceWord(seed)}: How many ${d.pair ? 'pairs' : 'copies'} should be cut for one garment?`,
         });
       if (open.name.some((u) => u.seed === seed) || open.aiNames.some((n) => n.seed === seed))
         problems.push({
@@ -1639,7 +1645,6 @@ export function DetailsStep({
     let why: string | null = null;
     let answers: React.ReactNode = null;
     if (p.kind === 'outline') {
-      why = 'the sheet does not say whether the seam allowance is in the drawing';
       // the pictures are drawn from the largest piece (the one on the canvas): it reads best there
       answers = (
         <OutlineQuestion
@@ -1923,16 +1928,22 @@ export function DetailsStep({
             </Button>
           </span>
         );
-      } else if (p.reason === 'offset-topology') {
+      } else if (
+        p.reason === 'offset-topology' ||
+        (!onFixInPieces && (p.reason === 'offset-self-intersection' || p.reason === 'offset-hull'))
+      ) {
         why = b?.detail ?? null;
         answers = (
-          <OffsetTopologyAllowanceAnswer
-            key={p.key}
-            pieceNumber={mark(seed)}
-            allowance={rowData(seed).allowance}
-            busy={busy}
-            apply={(allowance) => void override(seed, { allowance })}
-          />
+          <>
+            <p>Check the line and allowance against the pattern instructions. {why}</p>
+            <OffsetTopologyAllowanceAnswer
+              key={p.key}
+              pieceNumber={mark(seed)}
+              allowance={rowData(seed).allowance}
+              busy={busy}
+              apply={(allowance) => void override(seed, { allowance })}
+            />
+          </>
         );
       } else if (p.reason === 'grammar' || p.reason === 'duplicate-identity') {
         why = b?.detail ?? null;
@@ -2020,11 +2031,16 @@ export function DetailsStep({
       const q = qtyOpen(open, seed);
       const shown = d.specs[0]?.piecesPerGarment ?? 1;
       const alt = shown === 1 ? 2 : 1;
-      why = [q?.detail, d.pair ? 'counted per hand: 1 = one left + one right' : '']
-        .filter(Boolean)
-        .join(' · ');
+      const cutLabel = (n: number) =>
+        `Cut ${n} ${d.pair ? (n === 1 ? 'pair' : 'pairs') : n === 1 ? 'copy' : 'copies'}`;
+      why = q?.detail ?? '';
       answers = (
         <span className='flex flex-col items-stretch gap-1.5'>
+          <Text size='micro' component='span'>
+            {d.pair
+              ? 'One pair means one left and one right piece.'
+              : 'Check the cutting list or the label on the pattern for “Cut 1” or “Cut 2”.'}
+          </Text>
           <Button
             {...ask('details-confirm')}
             {...hint('pick how many per garment')}
@@ -2039,7 +2055,7 @@ export function DetailsStep({
               answer();
             }}
           >
-            {shown}
+            {cutLabel(shown)}
           </Button>
           <Button
             variant='secondary'
@@ -2047,7 +2063,7 @@ export function DetailsStep({
             disabled={busy}
             onClick={() => answer(override(seed, { piecesPerGarment: alt }))}
           >
-            {alt}
+            {cutLabel(alt)}
           </Button>
           {other ? (
             <NumberField
@@ -2077,7 +2093,7 @@ export function DetailsStep({
                 startFold(seed);
               }}
             >
-              {q.foldAlt ? 'on fold (likely)' : 'on fold'}
+              {q.foldAlt ? 'Cut on fold (likely)' : 'Cut on fold'}
             </Button>
           )}
         </span>
@@ -2264,7 +2280,7 @@ export function DetailsStep({
           {p.kind === 'cutlist'
             ? 'Which pieces are cut on fold?'
             : p.kind === 'outline'
-              ? 'What is the drawn line?'
+              ? 'Is the seam allowance included?'
               : rowPhrase(p)}
         </strong>
         {why && (p.kind === 'gate' || p.kind === 'cutlist' || p.kind === 'group') && <p>{why}</p>}

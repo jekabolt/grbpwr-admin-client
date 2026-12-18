@@ -3,11 +3,14 @@ import type { ChainSet, PieceCandidate, PieceEdit, PieceFamily, Sheet, SizeRun }
 import { acceptableOutline, needsOutlineReview, waitsForOperator } from './accept-outline';
 import { correctedDraftCorner } from './automatic-draft-corners';
 import { prepareGuard } from './guard';
-import { cutOf } from './operator-cut';
+import { cutOf, CUT_TOLERANCE_MM } from './operator-cut';
 import { shapeFromPrediction } from './shape-from';
+import { restoreRecess, sharedRecess } from './shared-recess';
 import { simpleOuterRing } from './shared-outline';
 import { anchorOf, ladderPreview } from './size-ladder';
-import { sizeShapeStretch } from './stretch';
+import { printedSide } from './printed-grade-side';
+import { dist } from './grade/vec';
+import { ownBlankMm, sizeShapeStretch } from './stretch';
 import { waitsUnchecked } from './unchecked';
 
 /** Once the system has accepted a bridge, keep it and the runs it connects. Only the
@@ -104,6 +107,39 @@ export function automaticDrafts(
         }
       }
       let from: number[] = [];
+      if (
+        shown &&
+        method === 'shown' &&
+        size &&
+        run &&
+        needsOutlineReview(c) &&
+        run.sizes.filter((s) => s.classId === size.classId).length === 1
+      ) {
+        const pen = set.classes.find((k) => k.id === size.classId && k.role === 'size');
+        if (pen) {
+          const own = pen.chains.map((id) => set.chains[id].pts);
+          const printed = anchors.filter(
+            (a) =>
+              a.rank !== c.rank &&
+              a.guard?.status === 'ready' &&
+              anchorOf(a).why === 'print' &&
+              !a.systemAccepted &&
+              !a.systemOutline,
+          );
+          const retained = sharedRecess(c.outer, shown, own, printed);
+          const restored = retained ? undefined : restoreRecess(c.outer, shown, own, printed);
+          if (restored) {
+            points = restored.points;
+            from = restored.from;
+            method = 'restored-recess';
+          }
+          if (retained) {
+            points = retained.points;
+            from = retained.from;
+            method = 'retained-fill';
+          }
+        }
+      }
       const local = draftAroundBridges(c);
       if (local) {
         points = local.points;
@@ -141,6 +177,50 @@ export function automaticDrafts(
       }
       if (!points) return c;
       let localGuard;
+      let printedEdge: { start: number; end: number } | undefined;
+      const ink = size && layers.get(size.label);
+      if (
+        method === 'prediction' &&
+        run &&
+        size &&
+        ink &&
+        from.length === 2 &&
+        Math.min(...from) < c.rank &&
+        Math.max(...from) > c.rank &&
+        run.sizes.filter((s) => s.classId === size.classId).length === 1
+      ) {
+        const ready = anchors.filter(
+          (a) =>
+            from.includes(a.rank) && a.guard?.status === 'ready' && anchorOf(a).why === 'print',
+        );
+        const side = printedSide(
+          points,
+          ink.flat(),
+          ownBlankMm(set, run, c.rank, true),
+          ready.map((a) => a.outer),
+        );
+        if (side) {
+          judge ??= prepareGuard(sheet, set, run, layers);
+          const before = judge(points, size.label);
+          const after = judge(side.points, size.label);
+          if (
+            after.status !== 'not-judged' &&
+            after.issues.length < before.issues.length &&
+            after.issues.every((issue) =>
+              before.issues.some(
+                (old) =>
+                  old.kind === issue.kind &&
+                  dist(old.at, issue.at) <= CUT_TOLERANCE_MM &&
+                  (issue.mm ?? 0) <= (old.mm ?? 0),
+              ),
+            )
+          ) {
+            printedEdge = { start: side.start, end: side.end };
+            points = side.points;
+            localGuard = after;
+          }
+        }
+      }
       if (local && size && run && layers.has(size.label)) {
         if (c.draftCornerSources?.length) {
           const sources = new Set(c.draftCornerSources.map(srcKey));
@@ -159,15 +239,17 @@ export function automaticDrafts(
       const draft = {
         method,
         from,
+        ...(printedEdge ? { printedEdge } : {}),
         ...(local ? { stretches: local.stretches } : {}),
         ...(from.length && (method === 'prediction' || method === 'ladder')
           ? { extrapolated: c.rank < Math.min(...from) || c.rank > Math.max(...from) }
           : {}),
-        guard: local
-          ? localGuard
-          : (method === 'shown' || method === 'assembly' || method === 'corrected-corner'
-              ? c.cornerBase?.guard
-              : undefined) ?? c.guard,
+        guard:
+          local || localGuard
+            ? localGuard
+            : (method === 'shown' || method === 'assembly' || method === 'corrected-corner'
+                ? c.cornerBase?.guard
+                : undefined) ?? c.guard,
       };
       return (
         cutOf(

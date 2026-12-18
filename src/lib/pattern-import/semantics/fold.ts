@@ -39,6 +39,20 @@ export const sideOf = (f: FoldLine, p: PtMm) => {
   const u = unit(f);
   return u.x * (p.y - f.a.y) - u.y * (p.x - f.a.x);
 };
+/** Once unfolded, the two halves of a graded span meet at a fold endpoint.
+ * Only their outside ends need drawn supports. Never bridge a gap to the fold. */
+export function unfoldedGradeSpan(points: PtMm[], fold: FoldLine): PtMm[] | undefined {
+  if (points.length < 2) return;
+  const atEnd = (p: PtMm) => dist(p, fold.a) === 0 || dist(p, fold.b) === 0;
+  const half = atEnd(points[0]) ? points.slice().reverse() : points;
+  if (!atEnd(half[half.length - 1])) return;
+  const side = sideOf(fold, half[0]);
+  const arm = half.slice(0, -1);
+  if (!arm.every((p) => sideOf(fold, p) * side > 0)) return;
+  const mirror = reflection(fold.a, fold.b);
+  return [...half, ...arm.reverse().map((p) => applyAffine(mirror, p))];
+}
+
 /** p projected onto the fold line. */
 const onLine = (f: FoldLine, p: PtMm): PtMm => {
   const u = unit(f);

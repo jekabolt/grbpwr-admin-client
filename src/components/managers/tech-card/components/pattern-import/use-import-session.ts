@@ -1,3 +1,4 @@
+import { canDownloadUnresolvedDraft } from 'lib/pattern-import/gate/draft-download';
 import { readSavedJoinFile } from './phase-e-workbench-v2/draft-cad-saved-join-file';
 import { savedReviewLabelV1 } from './phase-e-workbench-v2/draft-cad-saved-dart-tip-file-v1';
 import { isSavedDartTipReviewFileV1 } from './phase-e-workbench-v2/draft-cad-saved-dart-tip-file-v1';
@@ -97,6 +98,7 @@ import {
   weakAsides,
   type AutoResolver,
 } from './auto-advance';
+import { CODE_REASONS } from './bulk-names';
 import { reportRefusal } from './refusal-report';
 import { singlePageSheet } from './sheet-skip';
 import {
@@ -1216,6 +1218,7 @@ export function useImportSession(deps: {
     return semanticsInputOf(i);
   };
   const semanticsInputOf = (i: Inputs): StageIO['semantics']['in'] => ({
+    ...(draftMode.current ? { automaticDraft: true } : {}),
     fileAllowance: i.fileAllowance ?? {
       meaning: 'seam',
       allowanceMm: PATIMPORT.defaultAllowanceMm,
@@ -1966,7 +1969,15 @@ export function useImportSession(deps: {
           return;
         }
         case 'download': {
-          for (const d of sRef.current.draft?.downloads ?? []) downloadText(d.filename, d.dxfText);
+          const session = sRef.current;
+          const unresolved = Object.values(session.gate).some((report) => !report.passed);
+          if (
+            unresolved &&
+            (!draftMode.current || session.step !== 'check' || !canDownloadUnresolvedDraft(session))
+          )
+            return;
+          for (const d of session.draft?.downloads ?? [])
+            downloadText(unresolved ? 'DRAFT-' + d.filename : d.filename, d.dxfText);
           return;
         }
         case 'back': {
@@ -2242,8 +2253,11 @@ export function useImportSession(deps: {
     iRef.current = { ...iRef.current, overrides };
     const sem = await runSemantics(semanticsInput({ ...iRef.current, overrides }));
     patch({ semantics: sem });
-    // Keep the diagnostic visible when the local reader can name the whole draft itself.
-    const namedLocally = draftMode.current && sem.pieces.length > 0 && !sem.blocked.length;
+    // An unrelated question (such as grain direction) must still reach the draft resolver.
+    const namedLocally =
+      draftMode.current &&
+      sem.pieces.length > 0 &&
+      !sem.blocked.some((b) => CODE_REASONS.has(b.reason));
     const note = namerError
       ? namerError +
         (namedLocally ? ' — using the names read locally' : ' — type the codes by hand')

@@ -105,7 +105,7 @@ import { type Excursion, stripSpikes } from '../spikes';
 import { featuresOf, innerSeamLines, measuredAllowance } from './allowance';
 import { readNotchMarks, type MarkRead } from '../pieces/notch-marks';
 import { notchQualifier, notchVariantOf } from './notch-variants';
-import { classifyFeatures } from './features';
+import { classifyFeatures, siblingOutlineCheck } from './features';
 import { gradeP1Off, gradeShape } from './grade-shape';
 import {
   chordAcross,
@@ -125,8 +125,16 @@ import {
 } from '../pieces/operator-cut';
 import { ringContent } from '../pieces/ring-content';
 import { ownPrint } from '../pieces/ink-contour/auto-mend';
+import { gradeOnRing } from './grade-on-ring';
 import { ringWalls } from '../pieces/ink-contour/select';
-import { fitGrainInside, grainOutsideMm, vetProposal } from './grain-inside';
+import {
+  FAMILY_GRAIN_MM,
+  GRAIN_AGREE_DEG,
+  lineAngleDiff,
+  fitGrainInside,
+  grainOutsideMm,
+  vetProposal,
+} from './grain-inside';
 import {
   FOLD_TEXT_MAX_MM,
   FOLD_TOL_MM,
@@ -134,6 +142,7 @@ import {
   type FoldLine,
   type FoldText,
   type OtherLines,
+  unfoldedGradeSpan,
   foldWordRole,
   foldEdges,
   foldLineOnCut,
@@ -174,14 +183,17 @@ import {
   compose,
   dist,
   reflection,
+  sampleAlong,
   signedArea,
 } from './geom';
+import { resolveListedCollisions, listedNames } from './listed-names';
 import { identityCheck, isTitleLabel, readName } from './names';
 import {
   cleanTracedOutline,
   familyCornerKinds,
   offsetAcrossFold,
   offsetContour,
+  retryInwardSeam,
   snapOntoFold,
 } from './offset';
 import { repairMinorityKinks, kinkRepairOff, ownLineOn, type KinkDone } from './kink-repair';
@@ -258,6 +270,8 @@ export type SemanticsDetail = {
    * The write stage passes this as `wallsOf` to `writeAndGate` (G3/G4).
    */
   wallsOf: (identity: string, rank: number) => PtMm[][] | undefined;
+  /** A hand already reflected in semantics needs the same reflection on sheet marks. */
+  sheetToIdentity?: (identity: string, rank: number) => Affine | undefined;
   /** G4 and G22 kinks only: the operator's shared lines (`sharedLines`) in the `wallsOf` frame (`sharedWallsOf`). */
   sharedLinesOf?: (identity: string, rank: number) => PtMm[][] | undefined;
   /** (iii) G4-shared: the size's own printed ink where a shared line is declared (same frame). */
@@ -308,17 +322,6 @@ export type SemanticsDetail = {
   ) => DxfSemanticsProvenanceTraceV1 | undefined;
   /** Per piece: the offset reports and measured numbers the probe and the wizard show. */
   notes: Record<PieceKey, string[]>;
-};
-
-/** A1: per-size grains closer than this agree, degrees. */
-const GRAIN_AGREE_DEG = 2;
-/** A size borrows the family's grain only if the drawn line lies within this of its outline, mm
- *  (palto «23»: the arrow ends 0.3–1.9 mm outside 72–84). */
-const FAMILY_GRAIN_MM = 2;
-/** Smallest angle between two line directions, degrees, 0..90. */
-const lineAngleDiff = (a: number, b: number) => {
-  const d = (((a - b) % 180) + 180) % 180;
-  return Math.min(d, 180 - d);
 };
 
 /** Two segments are the same line (either direction, ends within 2 mm). */
@@ -913,6 +916,10 @@ function buildForMaterial(
   const notes: Record<PieceKey, string[]> = {};
   const notchRanks = traced ? new Map<number, number>() : legendPathRanks(sheet, set, run);
   const tilePaths = tileFeatureExclusions(sheet);
+  const paintLabels = new Map(
+    sheet.paths.flatMap((p) => (p.printedSize ? [[p.id, p.printedSize] as const] : [])),
+  );
+  const sizePaint = new Set(paintLabels.keys());
   const textById = new Map(sheet.texts.map((t) => [t.id, t]));
 
   // ── sizes ───────────────────────────────────────────────────────────────────────────────
@@ -940,6 +947,8 @@ function buildForMaterial(
     ...sizeMap.unmapped.map((c) => c.token),
   ];
   const isSizeToken = sizeTokenTest(cardTokens);
+  const alternativeNames = new Map<SeedId, NonNullable<ReturnType<typeof readName>>>();
+  const fromList = listedNames(input.listedTitles, input.seedLabels ?? {}, isSizeToken);
   const multiSize = run.sizes.length > 1;
   // SILENT: one grade reading of the sheet (every family: the sheet's grade breaks), on demand
   let silent: SilentRead | null = null;
@@ -1100,7 +1109,13 @@ function buildForMaterial(
       ? oneFromClosed.use[oneFromClosed.use.length - 1].c
       : sorted[sorted.length - 1];
     const texts = textsOf(top, textById);
-    const name = readName({
+    const verified =
+      !ov.code && !ov.displayName && !ov.mods && !sorted[0].dxf && !fam.printedSizeRange
+        ? fromList.get(seed)
+        : undefined;
+    const printed =
+      verified && texts.some((t) => t.trim() === verified.displayName) ? verified : undefined;
+    const standard = readName({
       override: ov,
       dxfIdentity: sorted[0].dxf?.identity ?? null,
       dxfDisplayName: sorted[0].dxf?.savedDisplayName,
@@ -1108,6 +1123,15 @@ function buildForMaterial(
       isSizeToken,
       isTitle: titleTest(top, textById),
     });
+    const name = standard ?? printed;
+    if (
+      standard &&
+      printed &&
+      !standard.hand &&
+      !standard.mods.length &&
+      standard.displayName === printed.displayName
+    )
+      alternativeNames.set(seed, printed);
     if (!name) {
       block(
         seed,
@@ -1382,6 +1406,7 @@ function buildForMaterial(
   const sourceWalls = new Map<PieceSpec, WallMap[]>();
   const sourceNotes = new Map<PieceSpec, string[]>(); // identity → per rank
   let done = 0;
+  const siblingChecks = new Map<SeedId, ReturnType<typeof siblingOutlineCheck>>();
   for (const p of preps) {
     progress?.(done++, preps.length, p.name.code);
     const { seed, name } = p;
@@ -1626,7 +1651,15 @@ function buildForMaterial(
     );
     // DARTS: the darts proven of this piece — each size writes its own legs on layer 8
     const darts = (input.darts ?? []).filter((d) => d.seed === seed);
+    const siblingOutline = siblingOutlineCheck(
+      p.all.map(({ c }) => c),
+      run,
+      paintLabels,
+    );
+    siblingChecks.set(seed, siblingOutline);
     const featOpts = {
+      sizePaint,
+      siblingOutline,
       sizeCount: run.sizes.length,
       region: famBox,
       ...(darts.length ? { darts } : {}),
@@ -2261,7 +2294,19 @@ function buildForMaterial(
       const derive = (base: PtMm[], mm: number) => {
         if (halfEdge) return offsetAcrossFold(base, mm, halfEdge);
         const first = offsetContour(base, mm);
-        if (first.report.ok || (mm < 0 && first.report.onlyDeviation) || !(opFold || c.systemDraft))
+        if (input.automaticDraft && !c.dxf && mm < 0 && first.report.onlyDeviation) {
+          const repaired = retryInwardSeam(base, mm, first);
+          if (repaired.report.ok)
+            pieceNotes.push(
+              `${card.token}: seam rebuilt at DXF precision and verified against the original cut`,
+            );
+          return repaired;
+        }
+        if (
+          first.report.ok ||
+          (mm < 0 && first.report.onlyDeviation) ||
+          !(opFold || c.systemDraft || input.automaticDraft)
+        )
           return first;
         const retry = offsetContour(base, mm, { join: 'round' });
         if (!retry.report.ok || retry.report.selfIntersects || retry.report.loops !== 1)
@@ -2754,7 +2799,13 @@ function buildForMaterial(
             break;
           }
         }
-        if (sizes.length > 2) {
+        // A decrease alone cannot identify which outline is wrong. Match G8 in draft
+        // mode without swapping ranks or manufacturing a different cut.
+        if (input.automaticDraft) {
+          const note = `${name.code}: size ${growth.drop.sizeToken} has less cut area than ${growth.peak.sizeToken}. Both outlines kept in the draft.`;
+          warnings.push(note);
+          pieceNotes.push(note);
+        } else if (sizes.length > 2) {
           block(
             seed,
             'non-monotone',
@@ -2764,8 +2815,9 @@ function buildForMaterial(
             growth,
           );
           continue;
+        } else {
+          warnings.push(`${name.code}: area does not grow between its two sizes`);
         }
-        warnings.push(`${name.code}: area does not grow between its two sizes`);
       }
     }
     // ── pair / quantity
@@ -3040,6 +3092,11 @@ function buildForMaterial(
   progress?.(preps.length, preps.length);
 
   // ── unique identities (the card's alias index is case-insensitive) ─────────────────────
+  const renamed = resolveListedCollisions(pieces, alternativeNames);
+  for (const s of pieces)
+    if (renamed.has(s.seed)) sourceNotes.get(s)?.push(...alternativeNames.get(s.seed)!.notes);
+  for (const a of gradeAsks)
+    if (renamed.has(a.seed)) a.identity = pieces.find((s) => s.seed === a.seed)?.identity ?? null;
   const seen = new Map<string, PieceSpec[]>();
   // Codex N3: the two sides of a drawn pair must agree on the count (a left ×2 / right ×1 export
   // would cut a garment wrong silently) — else both are asked
@@ -3267,32 +3324,47 @@ function buildForMaterial(
   const materialInk = families.some((f) => f.candidates.some((c) => c.materialMarkPaths))
     ? new Map([...sheet.paths, ...(sheet.materialMarks ?? [])].map((p) => [p.id, p]))
     : undefined;
-  const wallsOf = (identity: string, rank: number): PtMm[][] | undefined => {
-    const src = sourceOf(identity, rank);
-    if (!src) return undefined;
+  const sources = new WeakMap<PieceCandidate, { lines: PtMm[][]; updates: Map<PtMm[], PtMm[]> }>();
+  const outlineSources = (cand: PieceCandidate) => {
+    const cached = sources.get(cand);
+    if (cached) return cached;
     // An outline that replaced the fill (the operator's ring, a size derived from its neighbours)
     // is not measured against the fill's walls but against the print of its own size it runs on —
     // the walls a printed ring gets (`ringWalls`). Gate only: `cand.walls`, which the notches,
     // features, allowance and content read, stays as it was. None = no print of its size under
     // the ring: unmeasured, the operator's to confirm.
-    const replaced = replacedFill(src.cand);
-    const ring = replaced ? decidedRing(src.cand) : undefined;
+    const replaced = replacedFill(cand);
+    const ring = replaced ? decidedRing(cand) : undefined;
     const wallIds = ring
       ? ringWalls(
           ring,
           set,
-          run.sizes.find((z) => z.rank === src.cand.rank)?.classId ?? null,
+          run.sizes.find((z) => z.rank === cand.rank)?.classId ?? null,
           PATIMPORT.snapMm,
         )
-      : src.cand.walls;
-    if (replaced && !wallIds.length) return undefined;
+      : cand.walls;
+
     // a closed chain's polyline does not repeat its first vertex: close it, or the gate's walls
     // (open polylines) miss the closing edge
-    let lines = wallIds
+    const lines = wallIds
       .map((id) => set.chains[id])
       .filter((ch) => !!ch && ch.pts.length > 1)
       .map((ch) => (ch.closed ? [...ch.pts, ch.pts[0]] : ch.pts));
-    // Source chains ONLY (F14b, Codex C1): the outline's derived stretches (an auto or operator
+    const evidence = ring ? gradeOnRing(cand, set, run, lines) : undefined;
+    const result = {
+      lines: evidence?.extra.size ? [...lines, ...evidence.extra] : lines,
+      updates: evidence?.updates ?? new Map<PtMm[], PtMm[]>(),
+    };
+    sources.set(cand, result);
+    return result;
+  };
+  const wallsOf = (identity: string, rank: number): PtMm[][] | undefined => {
+    const src = sourceOf(identity, rank);
+    if (!src) return undefined;
+    const replaced = replacedFill(src.cand);
+    let { lines } = outlineSources(src.cand);
+    if (replaced && !lines.length) return undefined;
+    // Source chains and verified printed strokes only (F14b, Codex C1): the outline's derived stretches (an auto or operator
     // bridge, a band cut) are never walls — measured against them, G3/G4 certified edges the
     // pipeline itself drew. They go to the gate separately (`derivedOf` → G15).
     if (!replaced && src.cand.materialMarkPaths?.length)
@@ -3633,9 +3705,20 @@ function buildForMaterial(
       ...(input.ignoredChains ?? []),
       ...(input.pieceOverrides[src.cand.seed]?.removedMarkChains ?? []),
     ]);
+    // Reclassify from source ranges and sibling boundaries, independently
+    // of which marks were written. A sibling outline is not a missing internal.
+    const siblingOutline = siblingChecks.get(src.cand.seed);
     const lines = ringContent(ring, set.chains, [], walls, PATIMPORT.snapMm)
       .inside.map((id) => set.chains[id])
-      .filter((ch) => ch && (roleOf.get(ch.id) === 'internal' || roleOf.get(ch.id) === 'common'));
+      .filter((ch) => ch && (roleOf.get(ch.id) === 'internal' || roleOf.get(ch.id) === 'common'))
+      .filter(
+        (ch) =>
+          ch.closed ||
+          ch.pts.length < 2 ||
+          !ch.ranges.length ||
+          !ch.ranges.every((r) => sizePaint.has(r.path)) ||
+          !siblingOutline?.(src.cand.rank, ch.ranges, sampleAlong(ch.pts, false, PATIMPORT.snapMm)),
+      );
     if (!lines.length) return undefined;
     const marks = new Set(
       [...size.drills, ...size.internal, ...size.notches, ...(size.grain ? [size.grain] : [])]
@@ -3675,7 +3758,21 @@ function buildForMaterial(
       // per edge, never pooled: each edge carries only the chains that run along it
       const along =
         d.kind === 'band-cut' ? toFrame(src.w, alongOf(d.pts, src.cand.rank, d.chains)) : [];
-      for (const pts of toFrame(src.w, [d.pts]))
+      const points =
+        d.kind === 'grade-draw' ? outlineSources(src.cand).updates.get(d.pts) ?? d.pts : d.pts;
+      const { fold, t, foldTol } = src.w;
+      if (
+        d.kind === 'grade-draw' &&
+        fold &&
+        clipFold(points, fold, foldTol)[0]?.length === points.length
+      ) {
+        const span = unfoldedGradeSpan(points, fold);
+        if (span) {
+          out.push({ kind: d.kind, pts: span.map((p) => applyAffine(t, p)) });
+          continue;
+        }
+      }
+      for (const pts of toFrame(src.w, [points]))
         if (pts.length > 1) out.push({ kind: d.kind, pts, ...(along.length ? { along } : {}) });
     }
     // marks only (GRADE_DRAWN): the gate leaves them out of G15 / G4 (`derivedByBlockFor`)
@@ -3733,6 +3830,10 @@ function buildForMaterial(
         : {}),
     },
     wallsOf,
+    sheetToIdentity: (id, rank) => {
+      const t = sourceOf(id, rank)?.w.t;
+      return t === IDENTITY ? undefined : t;
+    },
     sharedLinesOf,
     sharedOwnInkOf,
     ownPrintOf,
