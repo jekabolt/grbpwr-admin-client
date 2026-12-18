@@ -7,7 +7,7 @@ import { LINE } from './line';
  * `photo` — an image goes here; `model` — a 3D model box; `pen` — draw / sketch here;
  * `sparkle` — generate here. Default size 20; a `className` with a size class overrides it.
  * Editor bar (owner 17.12, mockup 3qswFD3i87NV9vuQBgD3CH): `folder` — library, `table`, `mic`,
- * `more`, `heading`, `quote`, `code`.
+ * `more`, `heading`, `quote`, `code`. Inline title edit (owner 18.12): `check` — save, `close` — cancel.
  */
 export type GlyphName =
   | 'photo'
@@ -20,7 +20,9 @@ export type GlyphName =
   | 'more'
   | 'heading'
   | 'quote'
-  | 'code';
+  | 'code'
+  | 'check'
+  | 'close';
 
 const DRAWINGS: Record<GlyphName, JSX.Element> = {
   photo: (
@@ -73,6 +75,8 @@ const DRAWINGS: Record<GlyphName, JSX.Element> = {
   heading: <path {...LINE} d='M6 5v14M18 5v14M6 12h12' />,
   quote: <path {...LINE} d='M5 5v14M9.5 8h9.5M9.5 12h9.5M9.5 16h6' />,
   code: <path {...LINE} d='M9 7l-5 5 5 5M15 7l5 5-5 5' />,
+  check: <path {...LINE} d='M4.5 12.5l5 5 10-11' />,
+  close: <path {...LINE} d='M6 6l12 12M18 6 6 18' />,
 };
 
 export function Glyph({

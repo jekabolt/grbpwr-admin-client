@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import { cn } from 'lib/utility';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Close, DatePicker, Text, Textarea } from 'ui';
+import { Button, DatePicker, Glyph, Text, Textarea } from 'ui';
 import { DescriptionEditor } from '../components/description-editor';
 import type { TaskMedia } from '../api/types';
 
@@ -140,21 +140,29 @@ export function InlineTitle({
           }
         }}
       />
-      <Button
-        type='button'
-        variant='default'
-        aria-label='save title'
-        data-inline-save='title'
-        loading={saving}
-        disabled={!draft.trim()}
-        onClick={commit}
-        className='flex size-11 shrink-0 items-center justify-center sm:size-8'
-      >
-        <span aria-hidden className='text-lg leading-none'>
-          ✓
-        </span>
-      </Button>
-      <Close aria-label='cancel' onClick={() => setEditing(false)} className='shrink-0' />
+      {/* Тонкие значки Glyph, как в баре редактора (владелец 18.12: «не наш стиль значков»).
+          Высота кнопки = первая строка поля (тот же кегль, 1lh + py-1 поля), поэтому значок стоит
+          на линии текста; до 44px на телефоне цель добирает невидимый ::after. */}
+      {(
+        [
+          ['save title', 'check', commit, !draft.trim()],
+          ['cancel', 'close', () => setEditing(false), false],
+        ] as const
+      ).map(([label, glyph, onClick, off]) => (
+        <Button
+          key={glyph}
+          type='button'
+          variant='default'
+          aria-label={label}
+          data-inline-save={glyph === 'check' ? 'title' : undefined}
+          loading={glyph === 'check' && saving}
+          disabled={off}
+          onClick={onClick}
+          className="relative flex h-[calc(1lh+0.5rem)] w-8 shrink-0 items-center justify-center text-lg leading-tight after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] sm:text-statBig"
+        >
+          <Glyph name={glyph} />
+        </Button>
+      ))}
     </div>
   );
 }
