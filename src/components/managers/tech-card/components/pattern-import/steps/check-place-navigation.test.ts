@@ -142,6 +142,7 @@ it('keeps Download focused on the layout without the report or correction contro
     },
   } as unknown as ImportSessionApi;
   const html = renderToStaticMarkup(createElement(CheckStep, { api, automaticDraft: true }));
+  expect(html).toContain('Warnings · 3');
   expect(html).not.toContain('Ready to download');
   expect(html).not.toContain('notch off the cut line');
   expect(html).not.toContain('front / M');
@@ -231,13 +232,17 @@ it.each([true, false])(
     expect(html.match(/<svg\b/g)).toHaveLength(1);
     expect(html.match(/<polygon\b/g)).toHaveLength(2);
     expect(html).toContain('All sizes');
+    expect(html).toContain('Inspect');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('data-testid="inspect-sheet"');
+    expect(html.match(/data-key=/g)).toHaveLength(2);
     expect(html).toContain('points="0,0 10,0 0,-12"');
     expect(html).toContain('points="2,0 12,0 0,-12"');
     for (const b of blocks) expect(html).toContain('aria-label="' + b.block + '"');
     expect(html).toContain('File blocked');
-    expect(html).toContain('notch displaced');
-    expect(html).toContain('A reconstructed line ends away from the printed outline.');
-    expect(html.match(/1\.51 mm/g)).toHaveLength(1);
+    expect(html).not.toContain('notch displaced');
+    expect(html).not.toContain('A reconstructed line ends away from the printed outline.');
+    expect(html).not.toContain('1.51 mm');
     expect(html).not.toMatch(
       /check-board|check-confirm|fix in pieces|fix in sizes|fix in details/i,
     );

@@ -154,7 +154,7 @@ function nearPoint(p: PtMm, marks: PtMm[], limit: number) {
 }
 
 const sourcePaths = new WeakMap<Float32Array[], string>();
-function sheetInk(paths: Float32Array[] | undefined) {
+export function sheetInk(paths: Float32Array[] | undefined) {
   if (!paths) return '';
   const cached = sourcePaths.get(paths);
   if (cached !== undefined) return cached;
@@ -166,7 +166,7 @@ function sheetInk(paths: Float32Array[] | undefined) {
   return drawing;
 }
 
-function sourceTransform(pose: PagePose) {
+export function sourceTransform(pose: PagePose) {
   // The raster starts top-left, page and sheet millimetres start bottom-left.
   const { a, b, c, d, e, f } = pose.toSheet;
   return `matrix(${a} ${-b} ${-c} ${d} ${c * pose.heightMm + e} ${-d * pose.heightMm - f})`;

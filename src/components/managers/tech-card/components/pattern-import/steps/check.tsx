@@ -3,6 +3,7 @@ import { canDownloadUnresolvedDraft } from 'lib/pattern-import/gate/draft-downlo
 import { readRawDxf, type RawDxf } from 'lib/pattern-import/gate/reader';
 import type { BoxMm, DraftScope } from 'lib/pattern-import/types';
 import { bboxOf, unionBox } from 'lib/pattern-import/write/geom';
+import { InspectSheet } from './inspect-sheet';
 import { Text } from 'ui';
 import type { ImportSessionApi } from '../use-import-session';
 import { SheetViewport, SHEET_INK, ptsAttr, vy } from '../sheet-viewport';
@@ -37,13 +38,44 @@ function readSheet(scope: DraftScope) {
     const old = labels.get(f.block.identity);
     labels.set(f.block.identity, old ? unionBox(old, f.box) : f.box);
   }
-  return { scope, figures, labels, box, missing };
+  return { scope, blocks, figures, labels, box, missing };
 }
 
 /** The writer places all sizes of an identity with one translation. Preserve that nest;
  * only separate independent fabric files, which each start in their own coordinate frame. */
-function WrittenSheet({ scopes }: { scopes: DraftScope[] }) {
+export type ReadSheet = ReturnType<typeof readSheet>;
+function WrittenSheet({
+  scopes,
+  api,
+  automaticDraft,
+}: {
+  scopes: DraftScope[];
+  api: ImportSessionApi;
+  automaticDraft?: boolean;
+}) {
   const sheets = useMemo(() => scopes.map(readSheet), [scopes]);
+  const [inspect, setInspect] = useState<string | null>(null);
+  const [showReport, setShowReport] = useState(false);
+  const reports = sheets
+    .map((sheet) => {
+      const report = api.session.gate?.[sheet.scope.target.scopeKey];
+      return {
+        sheet,
+        blocked: report?.passed === false,
+        checks: report?.checks.filter((c) => !c.ok) ?? [],
+      };
+    })
+    .filter((r) => r.blocked || r.checks.length || r.sheet.missing.length);
+  const blocked = reports.some((r) => r.blocked);
+  const status = blocked
+    ? automaticDraft && canDownloadUnresolvedDraft(api.session)
+      ? 'Draft only · Apply blocked'
+      : 'File blocked'
+    : `Warnings · ${reports.reduce((sum, r) => sum + r.checks.length + Number(r.sheet.missing.length > 0), 0)}`;
+  function openCut(key: string) {
+    setShowReport(false);
+    setInspect(key);
+  }
   const [size, setSize] = useState('');
   const sizes = [
     ...new Set(
@@ -69,22 +101,56 @@ function WrittenSheet({ scopes }: { scopes: DraftScope[] }) {
     <Panel
       title='Cut layout'
       className='h-full'
-      bodyClassName='flex flex-col p-0'
+      bodyClassName='flex flex-col md:flex-row p-0'
       aside={
-        <NativeSelect
-          aria-label='Displayed size'
-          value={selected}
-          onChange={setSize}
-          options={[
-            { value: '', label: 'All sizes' },
-            ...sizes.map((s) => ({ value: s, label: s })),
-          ]}
-        />
+        <div className='flex items-center gap-3'>
+          {reports.length > 0 && (
+            <button
+              type='button'
+              className={`text-micro uppercase underline ${blocked ? 'text-error' : 'text-warning'}`}
+              aria-expanded={showReport}
+              onClick={() => {
+                setInspect(null);
+                setShowReport(!showReport);
+              }}
+            >
+              {status}
+            </button>
+          )}
+          {layout.length > 0 && (
+            <button
+              type='button'
+              className='text-micro uppercase underline'
+              aria-expanded={inspect !== null}
+              onClick={() => (inspect === null ? openCut('') : setInspect(null))}
+            >
+              {inspect === null ? 'Inspect' : 'Back to layout'}
+            </button>
+          )}
+          {inspect === null && (
+            <NativeSelect
+              aria-label='Displayed size'
+              value={selected}
+              onChange={setSize}
+              options={[
+                { value: '', label: 'All sizes' },
+                ...sizes.map((s) => ({ value: s, label: s })),
+              ]}
+            />
+          )}
+        </div>
       }
     >
-      {bounds && visible ? (
-        <div className='min-h-0 flex-1' data-testid='written-sheet'>
-          <SheetViewport bbox={bounds}>
+      {inspect !== null && layout.length ? (
+        <InspectSheet api={api} sheets={sheets} initial={inspect} size={selected} />
+      ) : bounds && visible ? (
+        <div className='min-h-0 min-w-0 flex-1' data-testid='written-sheet'>
+          <SheetViewport
+            bbox={bounds}
+            onPick={(key) => {
+              if (key) openCut(key);
+            }}
+          >
             {({ unit }) =>
               layout.map((s) => (
                 <g key={s.scope.target.scopeKey} transform={`translate(${s.dx} 0)`}>
@@ -93,10 +159,12 @@ function WrittenSheet({ scopes }: { scopes: DraftScope[] }) {
                       (!selected || f.block.sizeToken === selected) && (
                         <polygon
                           key={index}
+                          data-key={JSON.stringify([s.scope.target.scopeKey, f.block.block])}
+                          className='cursor-pointer hover:stroke-success'
                           role='img'
                           aria-label={f.block.block}
                           points={f.points}
-                          fill={selected ? SHEET_INK.fill : 'none'}
+                          fill={selected ? SHEET_INK.fill : 'transparent'}
                           stroke={SHEET_INK.ink}
                           strokeWidth={unit * (selected ? 1.6 : 1)}
                         >
@@ -135,17 +203,76 @@ function WrittenSheet({ scopes }: { scopes: DraftScope[] }) {
           </SheetViewport>
         </div>
       ) : (
-        <Text size='micro'>
-          {selected ? 'No pieces written in this size' : 'Outline unavailable'}
-        </Text>
+        <div className='flex-1 p-2'>
+          <Text size='micro'>
+            {selected ? 'No pieces written in this size' : 'Outline unavailable'}
+          </Text>
+        </div>
       )}
-      {sheets.map(
-        (s) =>
-          s.missing.length > 0 && (
-            <Text key={s.scope.target.scopeKey} size='micro'>
-              Outline unavailable · {s.missing.join(', ')}
-            </Text>
-          ),
+      {showReport && reports.length > 0 && (
+        <aside
+          aria-label='Inspect file issues'
+          className='max-h-[45%] shrink-0 overflow-y-auto border-hairline bg-bgColor text-textBaseSize md:max-h-none md:w-[330px] md:border-l'
+        >
+          <div className='flex justify-between p-3'>
+            <strong>INSPECT · FILE ISSUES</strong>
+            <button type='button' className='underline' onClick={() => setShowReport(false)}>
+              Close
+            </button>
+          </div>
+          {reports.map(({ sheet, blocked, checks }) => (
+            <section
+              className='border-t border-hairline p-3 break-words'
+              key={sheet.scope.target.scopeKey}
+            >
+              <strong className={blocked ? 'text-error' : 'text-labelColor'}>
+                {sheet.scope.filename}
+              </strong>
+              {blocked && !checks.some((c) => c.severity === 'block') && (
+                <p>The export check did not report a reason.</p>
+              )}
+              {sheet.missing.length > 0 && <p>Outline unavailable · {sheet.missing.join(', ')}</p>}
+              {checks.map((c, i) => {
+                const names = c.blocks?.filter((name) => name !== '*') ?? [];
+                const cuts = [
+                  ...new Set(
+                    sheet.figures
+                      .filter(
+                        (f) =>
+                          names.includes(f.block.block) ||
+                          names.includes(f.block.identity) ||
+                          c.places?.some((p) => p.block === f.block.block),
+                      )
+                      .map((f) => f.block.block),
+                  ),
+                ];
+                return (
+                  <div key={c.id + i} className='mt-3 grid gap-2 border-t border-hairline pt-3'>
+                    <span className={c.severity === 'block' ? 'text-error' : 'text-labelColor'}>
+                      {c.id} · {c.severity === 'block' ? 'Blocked' : 'Warning'}
+                    </span>
+                    <BlockReason id={c.id} note={c.note} />
+                    {names.length > 0 && <div className='text-labelColor'>{names.join(', ')}</div>}
+                    {cuts.length > 0 && (
+                      <NativeSelect
+                        className='w-full'
+                        aria-label={'Inspect affected cut · ' + c.id}
+                        value=''
+                        onChange={(name) =>
+                          openCut(JSON.stringify([sheet.scope.target.scopeKey, name]))
+                        }
+                        options={[
+                          { value: '', label: 'Inspect affected cut', disabled: true },
+                          ...cuts.map((name) => ({ value: name, label: name })),
+                        ]}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </section>
+          ))}
+        </aside>
       )}
     </Panel>
   );
@@ -190,33 +317,9 @@ export function CheckStep({
       data-testid={automaticDraft ? 'automatic-check-summary' : 'check-summary'}
     >
       {!scopes.length && <Text size='micro'>No file written</Text>}
-      {scopes.map((scope) => {
-        const report = api.session.gate?.[scope.target.scopeKey];
-        if (!report || report.passed) return null;
-        const failures = report.checks.filter((c) => !c.ok && c.severity === 'block');
-        return (
-          <div
-            role='alert'
-            className='max-h-32 shrink-0 overflow-auto break-words text-micro'
-            key={scope.target.scopeKey}
-          >
-            <strong className='text-error'>
-              {automaticDraft && canDownloadUnresolvedDraft(api.session)
-                ? 'Draft only · Apply blocked'
-                : 'File blocked'}{' '}
-              · {scope.filename}
-            </strong>
-            {failures.map((c) => (
-              <div key={c.id} className='flex flex-wrap gap-x-2'>
-                <span>{c.blocks?.filter((name) => name !== '*').join(', ') || 'File'}</span>
-                <BlockReason id={c.id} note={c.note} />
-              </div>
-            ))}
-            {!failures.length && <div>The export check did not report a reason.</div>}
-          </div>
-        );
-      })}
-      {scopes.length > 0 && <WrittenSheet scopes={scopes} />}
+      {scopes.length > 0 && (
+        <WrittenSheet api={api} scopes={scopes} automaticDraft={automaticDraft} />
+      )}
     </div>
   );
 }

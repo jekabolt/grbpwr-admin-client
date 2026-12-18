@@ -15,6 +15,16 @@ Report three results separately. Did Pieces need help? Did the written shapes ma
 7. **Check / Download.** Look for **Cut layout**. Start with **All sizes**, then isolate individual sizes in the selector. Check is read-only. Report any request to redraw lines, change sizes, edit notches or go back to Pieces. Record the final status for each filename. If the wizard proceeds directly to review, record that too.
 8. **Review.** Compare the piece list, size range and files before downloading. On a download-only card, **Review, then download .dxf** opens a summary. The next download button saves the files. If a local file is available, reopen it in a DXF viewer or CLO 3D and compare the same pieces, scale, grainlines and notches. If download is blocked, report the last visible screen. Do not mark the file as verified.
 
+## Inspect a cut on Check
+
+Click a cut or choose **Inspect** in the layout header. Select the piece and size in the side panel. Use the wheel to zoom, drag to pan and **Fit piece** to reset the view. **Back to layout** returns to the previous size filter. These controls do not change the DXF or answer wizard questions.
+
+- **Overlay** shows the green DXF cut over the source. **Original** hides the result and **Result** hides the source. The full sheet is a vector preview. Zoom and pan until the area of interest lies in the centre of the view and the PDF page number appears. Only the centre tile is rendered from the PDF. If alignment or the tile is unavailable, compare against the original separately. Allow for unfolding and added seam allowance.
+- **Grading** compares the selected cut with the previous available size in dashed grey and the next in blue. Check the labels for skipped sizes.
+- **Notches** marks written layer 4 entities in blue. Click a notch to zoom in and compare it with the original. Check the PDF separately for missing marks, which cannot appear in the DXF list.
+- **Auto repairs** displays recorded repair paths and audited endpoints. An endpoint pair does not establish the route between them. Some repairs have no saved location.
+- **Flagged cuts** lists cuts named by failed checks. Open a finding for its report. Click a location to focus on the red marker when coordinates are available. An area warning can concern the whole shape. Use **Compare adjacent sizes** for that case. No findings does not prove a correct cut.
+
 ## Answer Details from the source
 
 | Question or message | What to check |
@@ -31,7 +41,7 @@ Report three results separately. Did Pieces need help? Did the written shapes ma
 ## Read the result
 
 - **Warnings** can remain while the wizard advances. Expand the header warnings and capture the full text. A warning count does not tell you how many questions require answers.
-- **File blocked** means normal release failed. A visible layout can still come from an internal draft. Scroll the alert above the layout. Expand any disclosure arrow to see the detailed reasons. Capture the filename, affected blocks and measurements.
+- **File blocked** means normal release failed. A visible layout can still come from an internal draft. Click the status in the Cut layout header to open Inspect. Choose an affected cut to see its geometry. Expand any disclosure arrow to see the detailed reasons. Capture the filename, affected blocks and measurements.
 - **Draft only · Apply blocked** permits **Download draft DXF** for inspection. Keep it separate from approved files. A successful download does not clear a finding.
 - **! left out** on the review screen lists exclusions. **No source** means an unmapped card size. Other reasons include a piece marked absent, a blocked piece, an explicit omission or a piece in no fabric file. Compare each exclusion with the original and the requested card range. Report every unexpected loss.
 - **No pieces written in this size** means the selected size has no visible cut. **Outline unavailable** means the viewer could not read a usable closed cut. **No file written** means there is no draft file to display. Capture the selected size and any listed blocks.
