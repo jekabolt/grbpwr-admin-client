@@ -141,7 +141,11 @@ function PeriodControl({
   onDates: (from: Date, to: Date) => void;
 }) {
   const phone = useMediaQuery(PHONE_QUERY);
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    if (!next) setStart(undefined);
+  };
   const last = addDays(range.to, -1);
   const presets = PRESETS.map((p) => (
     <OptionRow
@@ -155,14 +159,23 @@ function PeriodControl({
       {p}
     </OptionRow>
   ));
+  // The calendar always shows a range, so a click would stretch it: the first click starts afresh,
+  // the second one closes the range.
+  const [start, setStart] = useState<Date>();
   const calendar = (
     <RangeCalendar
-      from={range.from}
-      to={last}
-      onChange={(f, t) => {
-        if (!f) return;
-        onDates(f, t ?? f);
-        if (t && t.getTime() !== f.getTime()) setOpen(false);
+      from={start ?? range.from}
+      to={start ? undefined : last}
+      onChange={(_f, _t, day) => {
+        if (!day) return;
+        if (!start) {
+          setStart(day);
+          return;
+        }
+        const [from, to] = day < start ? [day, start] : [start, day];
+        setStart(undefined);
+        onDates(from, to);
+        setOpen(false);
       }}
     />
   );

@@ -207,7 +207,8 @@ export function RangeCalendar({
 }: {
   from?: Date;
   to?: Date;
-  onChange: (from?: Date, to?: Date) => void;
+  /** `day` is the day that was clicked, for a caller that starts a fresh range on it. */
+  onChange: (from?: Date, to?: Date, day?: Date) => void;
 }) {
   return (
     <DayPicker
@@ -216,7 +217,7 @@ export function RangeCalendar({
       showOutsideDays
       selected={{ from, to } as DateRange}
       defaultMonth={from ?? to}
-      onSelect={(range) => onChange(range?.from, range?.to)}
+      onSelect={(range, day) => onChange(range?.from, range?.to, day)}
     />
   );
 }
