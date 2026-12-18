@@ -10,7 +10,7 @@ import {
   taskFileViewOf,
 } from 'components/managers/tasks/task-detail/file-view/file-view';
 import { useMemo } from 'react';
-import { DxfCanvas, isDxfFile } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
+import { DxfView, isDxfFile } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
 import { BackLink, Button, Text, Toolbar, ToolbarSpacer } from 'ui';
 
 /** How «open» shows a library file in the picker; null — nothing to show it with (no «open»). */
@@ -80,7 +80,7 @@ export function FileReadView({
     return (
       <div className='flex min-h-[60vh] flex-col'>
         {header}
-        <DxfCanvas url={file.downloadUrl || file.url || null} className='h-[70vh]' />
+        <DxfView url={file.downloadUrl || file.url || null} fileName={name} className='h-[70vh]' />
       </div>
     );
   }

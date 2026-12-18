@@ -10,12 +10,12 @@
 // разобрать. Здесь та же геометрия, по которой считается раскладка и заводятся детали кроя, —
 // значит увиденное и посчитанное не могут разойтись.
 import type { PieceDTO } from 'lib/nesting/types';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Button, CalloutBox, Text, HeaderWarnings } from 'ui';
 import { defaultContourLayer, layerOptions } from './contour-layer';
 import { defaultGrainLayer, grainLayerOptions } from './grain';
 import { separateForDisplay } from './sheet-separate';
-import { PieceSheet } from './piece-sheet';
+import { CanvasSegments, PieceSheet } from './piece-sheet';
 import { dedupeUniPieces } from './piece-selection';
 import { splitPiecesBySize } from './split-pieces';
 import { useNesting, type NestingFile } from './use-nesting';
@@ -26,14 +26,21 @@ export function DxfSheetView({
   files,
   dictTokens,
   touchTargets = false,
+  tall = false,
+  fallback,
 }: {
   files: NestingFile[] | null;
   // «Бывает ли такой токен размером» — модалке отвечает словарь (Map), публичной странице
   // Set из sizes[] манифеста. splitPiecesBySize большего и не спрашивает.
   dictTokens: { has(token: string): boolean };
   // Публичная страница смотрится с телефона: селекторы растут до тач-мишени ≥44px.
-  // По умолчанию false — авторизованная модалка выглядит ровно как раньше.
+  // По умолчанию false — размеры в углу холста, как у листа деталей тех-карты.
   touchTargets?: boolean;
+  // Холст 60vh, как у листа деталей тех-карты (квик вью library и вложений).
+  tall?: boolean;
+  // Файл, который не разбирается в детали (не лекало, а просто чертёж), показывает это вместо
+  // листа — квик вью отдаёт сюда линейный dxf-viewer. Без fallback — прежнее поведение.
+  fallback?: ReactNode;
 }) {
   const { parse } = useNesting(files);
   const allPieces = useMemo(() => (parse.phase === 'ready' ? parse.pieces : []), [parse]);
@@ -129,6 +136,13 @@ export function DxfSheetView({
     [parse],
   );
 
+  if (fallback && (parse.phase === 'error' || (parse.phase === 'ready' && onLayer.length === 0)))
+    return <>{fallback}</>;
+
+  // Переключатель размеров — в углу холста, как у листа деталей тех-карты (CanvasSegments).
+  // Публичная страница с телефона оставляет крупные кнопки над листом: там нужна тач-мишень.
+  const cornerSizes = !touchTargets && sizeOpts.length > 1;
+
   const pillSize = touchTargets ? 'lg' : 'xs';
   const pillClass = touchTargets ? 'min-h-11' : undefined;
 
@@ -144,7 +158,7 @@ export function DxfSheetView({
       {parse.phase === 'ready' && (
         <>
           <div className='flex flex-wrap items-center gap-2'>
-            {sizeOpts.length > 1 && (
+            {sizeOpts.length > 1 && !cornerSizes && (
               <div className='flex flex-wrap items-center gap-1'>
                 <Text size='nano' variant='label' component='span'>
                   size:
@@ -182,6 +196,20 @@ export function DxfSheetView({
             selectedKey={null}
             onPick={() => {}}
             bare
+            tall={tall}
+            topLeft={
+              cornerSizes && (
+                <CanvasSegments
+                  label='size on screen'
+                  value={shownSize}
+                  onChange={setActiveSize}
+                  options={sizeOpts.map((o) => ({
+                    key: o.size,
+                    label: o.size || (o.uni ? 'UNI' : 'no size'),
+                  }))}
+                />
+              )
+            }
           />
         </>
       )}

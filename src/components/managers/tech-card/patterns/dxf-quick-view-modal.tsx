@@ -1,7 +1,7 @@
 import { notifyFailure } from 'components/shared/notify-failure';
 import { fetchMediaBlob } from 'lib/features/media-blob';
 import { downloadMedia } from 'lib/features/media-open';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { formatBytes } from 'utils/pattern';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { cn } from 'lib/utility';
@@ -134,6 +134,43 @@ export function DxfCanvas({ url, className }: { url: string | null; className?: 
   );
 }
 
+// The pieces sheet of the tech card (sizes, names, grainlines, grid) — a lazy chunk: the parser
+// and its worker load only when a DXF is opened.
+const DxfSheetBody = lazy(() =>
+  import('components/managers/tech-card/components/nesting/dxf-sheet-viewer').then((m) => ({
+    default: m.DxfSheetBody,
+  })),
+);
+
+/**
+ * A DXF in every quick view (library tile, file card, picker, task attachments): the tech card's
+ * pieces sheet; a file with no pieces in it (a drawing, not a pattern) falls back to the line
+ * viewer above.
+ */
+export function DxfView({
+  url,
+  fileName,
+  className,
+}: {
+  url: string | null;
+  fileName?: string;
+  className?: string;
+}) {
+  if (!url) return null;
+  const canvas = <DxfCanvas url={url} className={className} />;
+  return (
+    <Suspense
+      fallback={
+        <Text size='micro' variant='label' component='p'>
+          loading the DXF…
+        </Text>
+      }
+    >
+      <DxfSheetBody url={url} name={fileName || fileNameOf(url)} fallback={canvas} />
+    </Suspense>
+  );
+}
+
 export function DxfQuickViewModal({
   url,
   title,
@@ -190,7 +227,11 @@ export function DxfQuickViewModal({
             </Button>
           )}
         </div>
-        <DxfCanvas url={url} className={phone ? 'h-[calc(100dvh-8rem)]' : 'h-[75vh]'} />
+        <DxfView
+          url={url}
+          fileName={fileName}
+          className={phone ? 'h-[calc(100dvh-8rem)]' : 'h-[75vh]'}
+        />
       </div>
     </ConfirmationModal>
   );
