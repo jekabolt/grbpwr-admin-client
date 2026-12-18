@@ -32,13 +32,17 @@ export function BoardPick({
   phone,
   value,
   onChange,
+  quiet,
 }: {
   phone: boolean;
   value: number;
   onChange: (id: number) => void;
+  /** A grey underlined word instead of a framed chip — the new-task bar. */
+  quiet?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { data: boards } = useTaskBoards();
+  const label = `${boardNameOf(boards, value) || 'board'} ▾`;
   return (
     <PickerSheet
       phone={phone}
@@ -46,9 +50,21 @@ export function BoardPick({
       onOpenChange={setOpen}
       title='board'
       trigger={
-        <Chip onClick={() => {}} className={cn(PROP, SET, 'md:min-h-6')} aria-label='board'>
-          {boardNameOf(boards, value) || 'board'} ▾
-        </Chip>
+        quiet ? (
+          <Button
+            type='button'
+            variant='underline'
+            size='xs'
+            aria-label='board'
+            className='min-h-11 whitespace-nowrap text-labelColor hover:text-textColor lg:min-h-0'
+          >
+            {label}
+          </Button>
+        ) : (
+          <Chip onClick={() => {}} className={cn(PROP, SET, 'md:min-h-6')} aria-label='board'>
+            {label}
+          </Chip>
+        )
       }
     >
       {(boards ?? []).map((b) => (

@@ -1,7 +1,7 @@
 import { ROUTES } from 'constants/routes';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ConfirmationModal, Input } from 'ui';
+import { Button, ConfirmationModal, Input } from 'ui';
 import { TaskFormValues } from '../api/types';
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { useCreateTask } from '../hooks/useTasks';
@@ -11,7 +11,9 @@ import { BoardPick } from './task-form-fields';
 
 /**
  * tskCreate v1 — заведение задачи: заголовок + доска, Enter → задача создана и открыта её
- * страница (вариант 3 макета, «ок» владельца 16.12).
+ * страница (вариант 3 макета, «ок» владельца 16.12). Окно — одна строка «доска | название |
+ * create» без шапки и подвала (вариант 3 · bar, «ок» владельца 18.12,
+ * https://claude.ai/artifact/WijnfkqjwGwznsg94TLQez); выход — Esc или клик мимо.
  *
  * Всё остальное (описание, исполнители, сроки, файлы) правится уже на странице задачи — там же,
  * где правится любая задача; второй формы для тех же полей у заведения больше нет. Засев точки
@@ -72,35 +74,49 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
       onOpenChange={onOpenChange}
       onConfirm={submit}
       title='new task'
-      headerActions={<BoardPick phone={phone} value={boardId} onChange={setBoardId} />}
-      confirmLabel='create'
-      confirmDisabled={!canSubmit}
-      closeOnConfirm={false}
+      hideHeader
+      hideActions
       onOpenAutoFocus={(e) => {
         e.preventDefault();
         inputRef.current?.focus();
       }}
       sheet
-      width='sm'
+      width='md'
     >
-      <div className='flex min-w-0 flex-col gap-3'>
-        <Input
-          ref={inputRef}
-          name='task-title'
-          placeholder='what needs doing'
-          aria-label='task title'
-          autoComplete='off'
-          className='min-h-11 text-lg'
-          value={title}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTitle(e.target.value)}
-          onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-            e.preventDefault();
-            submit();
-          }}
-        />
+      <div className='-m-2.5 flex min-w-0 flex-col'>
+        <div className='flex min-w-0 items-stretch max-lg:flex-col lg:min-h-13'>
+          <div className='flex shrink-0 items-center border-hairline px-3 max-lg:border-b lg:border-r'>
+            <BoardPick phone={phone} value={boardId} onChange={setBoardId} quiet />
+          </div>
+          <div className='flex min-w-0 flex-1 items-stretch max-lg:min-h-15'>
+            <Input
+              ref={inputRef}
+              name='task-title'
+              placeholder='what needs doing'
+              aria-label='task title'
+              autoComplete='off'
+              className='min-h-11 flex-1 border-0 px-3 text-lg'
+              value={title}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTitle(e.target.value)}
+              onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                submit();
+              }}
+            />
+            <Button
+              type='button'
+              variant='main'
+              className='shrink-0 px-4 uppercase'
+              disabled={!canSubmit}
+              onClick={submit}
+            >
+              create
+            </Button>
+          </div>
+        </div>
         {links.length > 0 && (
-          <div className='flex flex-wrap gap-2'>
+          <div className='flex flex-wrap gap-2 border-t border-hairline px-3 py-1.5'>
             {links.map((l) => (
               <LinkChip key={`${l.kind}-${l.to}`} link={l} />
             ))}
