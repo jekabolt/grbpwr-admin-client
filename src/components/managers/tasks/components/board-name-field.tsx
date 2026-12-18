@@ -149,6 +149,7 @@ export function BoardNameField({
               title={keyProblem || undefined}
               value={ticker}
               autoFocus
+              onFocus={(e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select()}
               disabled={busy}
               enterKeyHint='done'
               maxLength={BOARD_TICKER_MAX}

@@ -191,9 +191,13 @@ function PeriodControl({
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>{trigger}</Popover.Trigger>
-      <PopoverContent noTail className='w-auto flex-row gap-2.5 p-2'>
-        <div className='flex w-24 flex-col border-r border-hairline pr-2'>{presets}</div>
-        {calendar}
+      <PopoverContent noTail className='w-auto'>
+        <div className='flex items-start gap-2.5'>
+          <div className='flex shrink-0 flex-col whitespace-nowrap border-r border-hairline pr-2.5'>
+            {presets}
+          </div>
+          {calendar}
+        </div>
       </PopoverContent>
     </Popover.Root>
   );
