@@ -182,7 +182,8 @@ export function AttachmentTiles({
       {/* 130, а не 190 как на холсте раздела: колонка задачи вдвое уже страницы файлов, и на
           190 в ряд встают три плитки вместо четырёх. Четыре — это обещание самой раскладки:
           вложения к задаче смотрят «сколько их и что это», а не читают по одному. */}
-      <Tiles min={130}>
+      {/* auto-rows-fr: every row as tall as the tallest, so the door alone on a row is a card. */}
+      <Tiles min={130} className={`auto-rows-fr ${folders.length ? 'gap-y-4 pt-2.5' : ''}`}>
         {media.map((m, i) => {
           const thumb = m.thumbnail || m.fullSize || '';
           // Кадр без единого адреса открыть нечем: просмотрщик показал бы пустоту. Плитка
@@ -291,11 +292,16 @@ export function AttachmentTiles({
           const id = f.id ?? 0;
           const node = libraryFolders.byId.get(id);
           return (
-            // The folder's tab sits inside the row: the same top line and height as the files.
-            <div key={`d-${id}`} className={node ? 'h-full min-w-0 pt-2.25' : 'h-full min-w-0'}>
+            // The grid leaves the tab room above every row (as the library does): one top line.
+            <div key={`d-${id}`} className='h-full min-w-0'>
               <div className='relative h-full'>
                 {node ? (
-                  <FolderTile node={node} filter={WHOLE_LIBRARY} onOpen={() => openFolder(id)} />
+                  <FolderTile
+                    node={node}
+                    filter={WHOLE_LIBRARY}
+                    onOpen={() => openFolder(id)}
+                    ratio='1/1'
+                  />
                 ) : (
                   <Tile
                     media={<span className='block aspect-square w-full bg-pageBg' />}
