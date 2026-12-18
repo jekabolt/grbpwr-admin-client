@@ -4,7 +4,7 @@ import { readRawDxf, type RawDxf } from 'lib/pattern-import/gate/reader';
 import type { BoxMm, DraftScope } from 'lib/pattern-import/types';
 import { bboxOf, unionBox } from 'lib/pattern-import/write/geom';
 import { InspectSheet } from './inspect-sheet';
-import { Text } from 'ui';
+import { Button, Text } from 'ui';
 import type { ImportSessionApi } from '../use-import-session';
 import { SheetViewport, SHEET_INK, ptsAttr, vy } from '../sheet-viewport';
 import { NativeSelect, Panel } from '../ui-bits';
@@ -105,7 +105,7 @@ function WrittenSheet({
       aside={
         <div className='flex items-center gap-3'>
           {reports.length > 0 && (
-            <button
+            <Button
               type='button'
               className={`text-micro uppercase underline ${blocked ? 'text-error' : 'text-warning'}`}
               aria-expanded={showReport}
@@ -115,17 +115,17 @@ function WrittenSheet({
               }}
             >
               {status}
-            </button>
+            </Button>
           )}
           {layout.length > 0 && (
-            <button
+            <Button
               type='button'
               className='text-micro uppercase underline'
               aria-expanded={inspect !== null}
               onClick={() => (inspect === null ? openCut('') : setInspect(null))}
             >
               {inspect === null ? 'Inspect' : 'Back to layout'}
-            </button>
+            </Button>
           )}
           {inspect === null && (
             <NativeSelect
@@ -212,13 +212,13 @@ function WrittenSheet({
       {showReport && reports.length > 0 && (
         <aside
           aria-label='Inspect file issues'
-          className='max-h-[45%] shrink-0 overflow-y-auto border-hairline bg-bgColor text-textBaseSize md:max-h-none md:w-[330px] md:border-l'
+          className='max-h-[45%] shrink-0 overflow-y-auto border-hairline bg-bgColor text-textBaseSize md:max-h-none md:w-80 md:border-l'
         >
           <div className='flex justify-between p-3'>
             <strong>INSPECT · FILE ISSUES</strong>
-            <button type='button' className='underline' onClick={() => setShowReport(false)}>
+            <Button type='button' className='underline' onClick={() => setShowReport(false)}>
               Close
-            </button>
+            </Button>
           </div>
           {reports.map(({ sheet, blocked, checks }) => (
             <section

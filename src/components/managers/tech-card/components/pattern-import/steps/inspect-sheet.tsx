@@ -1,3 +1,4 @@
+import { Button } from 'ui';
 import { useMemo, useRef, useState } from 'react';
 import { compose, invert } from 'lib/pattern-import/adapters/raster/affine';
 import { applyAffine, unionBox } from 'lib/pattern-import/write/geom';
@@ -268,15 +269,15 @@ export function InspectSheet({
         </SheetViewport>
       </div>
       <aside
-        className='max-h-[45%] shrink-0 overflow-y-auto border-hairline bg-bgColor text-textBaseSize md:max-h-none md:w-[310px] md:border-l'
+        className='max-h-[45%] shrink-0 overflow-y-auto border-hairline bg-bgColor text-textBaseSize md:max-h-none md:w-80 md:border-l'
         aria-label='Inspect cut'
       >
         <div className='grid gap-3 p-3'>
           <div className='flex justify-between'>
             <strong>INSPECT</strong>
-            <button type='button' className='underline' onClick={() => choose(current.key)}>
+            <Button type='button' className='underline' onClick={() => choose(current.key)}>
               Fit piece
-            </button>
+            </Button>
           </div>
           <div className='flex gap-2'>
             <NativeSelect
@@ -304,7 +305,7 @@ export function InspectSheet({
           </div>
           <div className='grid grid-cols-2 gap-1'>
             {modes.map((m) => (
-              <button
+              <Button
                 type='button'
                 key={m}
                 aria-pressed={mode === m}
@@ -312,7 +313,7 @@ export function InspectSheet({
                 onClick={() => setMode(m)}
               >
                 {m}
-              </button>
+              </Button>
             ))}
           </div>
           <p className='break-all'>
@@ -341,14 +342,14 @@ export function InspectSheet({
             <>
               <p>Blue · {marks.length} DXF notch entities</p>
               {marks.map((m, i) => (
-                <button
+                <Button
                   type='button'
                   key={i}
                   className='text-left underline'
                   onClick={() => setFocus(around(m.pts[0]))}
                 >
                   Notch {i + 1}
-                </button>
+                </Button>
               ))}
             </>
           )}
@@ -359,17 +360,17 @@ export function InspectSheet({
                 Blue lines show recorded repairs. Dots mark audited endpoints.
               </p>
               {paths.map((p, i) => (
-                <button
+                <Button
                   type='button'
                   key={i}
                   className='text-left underline'
                   onClick={() => setFocus(p.pts.map(around).reduce(unionBox))}
                 >
                   {p.label} · {i + 1}
-                </button>
+                </Button>
               ))}
               {endpoints.map((e, i) => (
-                <button
+                <Button
                   type='button'
                   key={i}
                   className='text-left underline'
@@ -380,7 +381,7 @@ export function InspectSheet({
                   }
                 >
                   {e.kind} · {e.lengthMm} mm
-                </button>
+                </Button>
               ))}
               {!paths.length && !endpoints.length && 'No repair locations recorded'}
             </>
@@ -394,7 +395,7 @@ export function InspectSheet({
             </p>
           )}
           {spots.map((p, i) => (
-            <button
+            <Button
               type='button'
               key={i}
               className='block w-full border-b border-hairline py-2 text-left underline'
@@ -404,7 +405,7 @@ export function InspectSheet({
               }}
             >
               <span className='text-error'>{p.id}</span> · {p.what} {p.mm != null && `· ${p.mm} mm`}
-            </button>
+            </Button>
           ))}
           {issues.map((c, i) => (
             <details key={c.id + i} className='mt-2 break-words'>
@@ -412,7 +413,7 @@ export function InspectSheet({
                 {descriptions[c.id] ?? c.id} · {c.severity}
               </summary>
               {c.id === 'G24-one-piece' && (
-                <button
+                <Button
                   type='button'
                   className='block my-2 underline'
                   onClick={() => {
@@ -421,7 +422,7 @@ export function InspectSheet({
                   }}
                 >
                   Compare adjacent sizes
-                </button>
+                </Button>
               )}
               {c.note}
             </details>
