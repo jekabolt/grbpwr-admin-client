@@ -8,7 +8,7 @@ Guidance for coding agents (Codex and Claude Code) working in this repository. `
 
 ## Release branches
 
-Open feature PRs against `beta`. A push to `beta` deploys the admin site to `https://beta.lekalo.studio` using `https://api.beta.lekalo.studio`. Verify there before promoting to `lekalo`, which deploys to `https://lekalo.studio` using `https://api.lekalo.studio`. Both pushes require explicit owner approval.
+Open feature PRs against `beta`. A push to `beta` deploys the admin site to `https://beta.lekalo.studio` using `https://api.beta.lekalo.studio`. Verify there before promoting to `lekalo`, which deploys to `https://lekalo.studio` using `https://api.lekalo.studio`. A push to `beta` needs no approval; a push to `lekalo` (prod) needs the owner's explicit yes.
 
 ## Commands
 
