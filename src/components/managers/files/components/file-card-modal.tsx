@@ -896,6 +896,9 @@ export function FileCardModal({
               contentProps={{
                 align: 'end',
                 sideOffset: 4,
+                // The name row is the first field: focusing it on open would raise the phone
+                // keyboard and select the name under a stray keystroke.
+                onOpenAutoFocus: (event) => event.preventDefault(),
               }}
               openElement={
                 <Text component='span' aria-hidden className='leading-none'>
