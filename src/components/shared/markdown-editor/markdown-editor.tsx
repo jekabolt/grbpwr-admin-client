@@ -36,6 +36,7 @@ import {
   addRowAfter,
   deleteColumn,
   deleteRow,
+  deleteTable,
   selectedRect,
   TableMap,
 } from '@tiptap/pm/tables';
@@ -175,6 +176,7 @@ const PROSE = cn(
   '[&_td]:border-b [&_td]:border-hairline [&_td]:px-1.5 [&_td]:py-1 [&_td]:align-top',
   '[&_th+th]:border-l [&_th+th]:border-l-hairline [&_td+td]:border-l',
   '[&_.selectedCell]:bg-pageBg',
+  '[&_.md-table.ProseMirror-selectednode]:outline [&_.md-table.ProseMirror-selectednode]:outline-1 [&_.md-table.ProseMirror-selectednode]:outline-textColor',
 );
 
 /** Запас под прилипшей полосой (полоса, «⋯», окошко ссылки): каретка не уходит под неё. */
@@ -916,6 +918,17 @@ function TableCellMenu({
               </Button>
             ))}
           </div>
+          <Button
+            type='button'
+            variant='default'
+            aria-label='delete table'
+            {...KEEP_FOCUS}
+            onClick={() => run(deleteTable)}
+            className={cn(cellCls, 'col-span-2 gap-1.5 border-t')}
+          >
+            <Glyph name='close' className='size-3.5' />
+            table
+          </Button>
         </div>
       )}
     </>
