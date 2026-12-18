@@ -53,8 +53,7 @@ export const MODEL_FILE_ACCEPT = '.glb,model/gltf-binary';
  */
 export function isGlbFile(file: File): boolean {
   return (
-    file.name.toLowerCase().endsWith('.glb') ||
-    file.type.toLowerCase() === 'model/gltf-binary'
+    file.name.toLowerCase().endsWith('.glb') || file.type.toLowerCase() === 'model/gltf-binary'
   );
 }
 

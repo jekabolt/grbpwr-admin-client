@@ -257,11 +257,20 @@ export function VatTab({ from }: Props) {
               <CopyTableButton headers={vatCopyHeaders} rows={vatCopyRows} filename='vat-return' />
             </div>
             {plRows.map((r) => (
-              <RowLine key={r.label} label={lineLabel(r)} value={<AmountCell as='span' value={r.value} />} total={r.total} />
+              <RowLine
+                key={r.label}
+                label={lineLabel(r)}
+                value={<AmountCell as='span' value={r.value} />}
+                total={r.total}
+              />
             ))}
             <GroupHeader>Declared for information — settled on other returns</GroupHeader>
             {plInfoRows.map((r) => (
-              <RowLine key={r.label} label={lineLabel(r)} value={<AmountCell as='span' value={r.value} />} />
+              <RowLine
+                key={r.label}
+                label={lineLabel(r)}
+                value={<AmountCell as='span' value={r.value} />}
+              />
             ))}
             <CheckStrip
               tone='bad'
@@ -351,8 +360,8 @@ export function VatTab({ from }: Props) {
         >
           <div className='flex flex-col gap-3'>
             <Text size='small' variant='inactive'>
-              UK-stock domestic regime — a separate jurisdiction, excluded from the Polish net payable.
-              Enter these figures into MTD-compatible software to submit to HMRC.
+              UK-stock domestic regime — a separate jurisdiction, excluded from the Polish net
+              payable. Enter these figures into MTD-compatible software to submit to HMRC.
             </Text>
             <div className='flex justify-end'>
               <CopyTableButton headers={ukCopyHeaders} rows={ukCopyRows} filename='uk-vat-return' />

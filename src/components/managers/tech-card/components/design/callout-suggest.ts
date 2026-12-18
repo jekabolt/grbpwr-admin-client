@@ -1,5 +1,9 @@
 import type { CalloutSuggestion } from 'api/proto-http/admin';
-import { parseSpec, specSummary, writeSpec } from 'components/managers/tech-card/annotation/purpose';
+import {
+  parseSpec,
+  specSummary,
+  writeSpec,
+} from 'components/managers/tech-card/annotation/purpose';
 import type { SurfaceCallout } from 'components/managers/tech-card/annotation/surface';
 import { leaderTarget } from 'components/managers/tech-card/annotation/geometry';
 import { kindDef } from 'components/managers/tech-card/annotation/kinds';
@@ -9,7 +13,10 @@ import {
   type MarginItem,
   type MarginPlacement,
 } from 'components/managers/tech-card/annotation/margin-layout';
-import { annotationKindFromWire, annotationKindToWire } from 'components/managers/tech-card/annotation/wire';
+import {
+  annotationKindFromWire,
+  annotationKindToWire,
+} from 'components/managers/tech-card/annotation/wire';
 import { decimalToInput } from 'utils/decimal';
 
 /**

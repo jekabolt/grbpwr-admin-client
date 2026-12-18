@@ -64,7 +64,7 @@ describe('rotate dart', () => {
     const resized = applyShirtPieceEdits(updated, { a: {
       name: 'A', widthMm: dimensions.widthMm * 1.5, heightMm: dimensions.heightMm * 1.5, moves: [],
     } });
-    const resizedDart = applyShirtDarts(resized, operations, true).authoredDarts?.[1]!;
+    const resizedDart = applyShirtDarts(resized, operations, true).authoredDarts![1]!;
     expect(resizedDart.dart.widthMm).toBeCloseTo(operations[1]!.widthMm * 1.5, 6);
 
   });

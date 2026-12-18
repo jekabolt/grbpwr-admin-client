@@ -168,7 +168,7 @@ export function swingOpposite(
   const len = Math.hypot(ox, oy);
   const pl = Math.hypot(partner[0] * world.w, partner[1] * world.h);
   if (len === 0 || pl === 0) return partner;
-  return [clampH((-ox / len) * pl / world.w), clampH((-oy / len) * pl / world.h)];
+  return [clampH(((-ox / len) * pl) / world.w), clampH(((-oy / len) * pl) / world.h)];
 }
 
 /**
@@ -313,7 +313,10 @@ export function penDown(
     };
   }
   if (hit && hit.side) {
-    return { pen: { ...pen, drag: { kind: 'handle', index: hit.index, side: hit.side } }, closedNow: false };
+    return {
+      pen: { ...pen, drag: { kind: 'handle', index: hit.index, side: hit.side } },
+      closedNow: false,
+    };
   }
   const prev = pen.anchors[pen.anchors.length - 1];
   const put = mods.shift && prev ? snap45(prev.a, at, world) : at;

@@ -358,7 +358,8 @@ export function LacingFields({
         ))}
       </div>
       <p className='text-micro text-labelColor'>
-        Laced gap sets the distance between the edges in the fitting and is used to estimate cord length.
+        Laced gap sets the distance between the edges in the fitting and is used to estimate cord
+        length.
       </p>
       <FinishMaterialField
         group='tape'

@@ -192,12 +192,12 @@ export function MarkerAreaSplit({
         </tfoot>
       </DataTable>
       <Text size='nano' variant='label' component='p' className='max-w-[90ch]'>
-        the split is derived from the marker's efficiency, its width and its length — it explains the
-        number, but it goes nowhere and is multiplied by nothing: the measured length has already paid
-        for all three terms. the terms are rounded to whole cm², the total is computed on the unrounded
-        ones — the column sum may differ from it by a few units. into the recipe the same waste is
-        written as percentages OF THE PIECE AREA (the costing scale), so the numbers there are
-        different — it is one and the same quantity on two scales
+        the split is derived from the marker's efficiency, its width and its length — it explains
+        the number, but it goes nowhere and is multiplied by nothing: the measured length has
+        already paid for all three terms. the terms are rounded to whole cm², the total is computed
+        on the unrounded ones — the column sum may differ from it by a few units. into the recipe
+        the same waste is written as percentages OF THE PIECE AREA (the costing scale), so the
+        numbers there are different — it is one and the same quantity on two scales
       </Text>
     </div>
   );

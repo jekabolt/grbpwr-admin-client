@@ -42,7 +42,7 @@ export const waistbandSchema = z.object({
   puckers: z.number().min(0).max(100).optional(),
   fabricColor: hex.optional(),
   logo: z.object({
-    text: z.string().max(32).regex(/^[^\x00-\x1f\x7f]*$/u),
+    text: z.string().max(32).regex(/^[\x20-\x7e\u0080-\u{10ffff}]*$/u),
     color: hex.optional(),
   }).optional(),
   construction: z.literal('cut-on').optional(),

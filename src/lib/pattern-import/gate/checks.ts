@@ -10,6 +10,7 @@ import type {
   DerivedEdgeKind,
   GateCheck,
   GateCheckId,
+  GatePlace,
   GateExpectation,
   GrainFeature,
   IdentityGeometry,
@@ -20,7 +21,7 @@ import type {
   ReadManifestFn,
   RoundTrip,
 } from '../types';
-import { PATIMPORT } from '../types';
+import { GRAIN_OUTSIDE, PATIMPORT, placeWords } from '../types';
 import { SPIKE_GATE_TURN_DEG, SPIKE_GATE_WIDTH_MM, findSpikes } from '../spikes';
 import {
   SegmentIndex,
@@ -46,10 +47,13 @@ import {
   blockNameOf,
 } from '../write/plan';
 import { identityProblem } from '../manifest/identity';
+import { cutPrint } from './confirm';
+import { OWN_SPAN, acrossOwnMarks } from '../pieces/guard/geometry';
+import { ringSelfHits } from './simple-ring';
 import { f0Off } from '../pieces/identity';
 import { sameDxfRankOutline, SIZE_RUN, sizeRunProblems } from '../pieces/gfit/silent';
 import { GFIT_REPAIR } from '../pieces/gfit/repair';
-import { foldShapeProblem } from '../semantics/fold';
+import { foldShapeIssue } from '../semantics/fold';
 import {
   GRAIN_INSIDE_TOL_MM,
   GRAIN_PROPOSAL_MIN_MM,
@@ -57,14 +61,10 @@ import {
   pointOnRings,
 } from '../semantics/grain-inside';
 import { drillMarkKey, drillMarkKeyOf, drillMarkOf } from './drill-mark';
-import {
-  MITER_LIMIT,
-  hullPocketBlocks,
-  hullPocketsOn,
-  parallelDeviation,
-} from '../semantics/offset';
+import { MITER_LIMIT, hullPocketBlocks, hullPocketsOn, parallelMeasure } from '../semantics/offset';
 import { glyphCellKey, undashed } from '../semantics/glyphs';
 import { samePrintedCurve } from '../pieces/printed-cut-curves';
+import { supportedPassage, type ChromeSupport } from './chrome-support';
 import { CHROME_GATE, ChromeIndex, hairpins, onChrome } from './chrome';
 import type { RawDxf, RawEntity } from './reader';
 import { contourMm } from './roundtrip';
@@ -118,6 +118,57 @@ function check(
   };
 }
 
+/** The worst point of a block's failure, placed in the box of its written line. */
+/**
+ * The stretches of a closed ring's samples over `limit` (−1 = not measured, a break), each by
+ * the index of its worst sample, worst first. A stretch across the ring's seam is one.
+ */
+export function overRuns(dev: readonly number[], limit: number): number[] {
+  const n = dev.length;
+  const isOver = (i: number) => dev[i] > limit;
+  if (!n || !dev.some((_, i) => isOver(i))) return [];
+  // start just after a sample not over the limit, so no stretch is cut at the seam
+  const start = dev.every((_, i) => isOver(i)) ? 0 : (dev.findIndex((_, i) => !isOver(i)) + 1) % n;
+  const worst: number[] = [];
+  let cur = -1;
+  for (let k = 0; k < n; k++) {
+    const i = (start + k) % n;
+    if (isOver(i)) {
+      if (cur < 0 || dev[i] > dev[cur]) cur = i;
+    } else if (cur >= 0) {
+      worst.push(cur);
+      cur = -1;
+    }
+  }
+  if (cur >= 0) worst.push(cur);
+  return worst.sort((a, b) => dev[b] - dev[a]);
+}
+
+export function placeOf(
+  block: string,
+  ring: readonly PtMm[] | undefined,
+  p: PtMm,
+  mm: number | null,
+  what: string,
+): GatePlace {
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  let rel: [number, number] = [0.5, 0.5];
+  if (ring?.length) {
+    const xs = ring.map((q) => q.x);
+    const ys = ring.map((q) => q.y);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    rel = [r2(x1 > x0 ? (p.x - x0) / (x1 - x0) : 0.5), r2(y1 > y0 ? (p.y - y0) / (y1 - y0) : 0.5)];
+  }
+  return {
+    block,
+    at: [r1(p.x), r1(p.y)],
+    rel,
+    mm: mm != null && Number.isFinite(mm) ? r1(mm) : null,
+    what,
+  };
+}
+
 export function buildCtx(
   base: Omit<
     GateCtx,
@@ -155,6 +206,26 @@ export function buildCtx(
 }
 
 const rawOf = (ctx: GateCtx, block: string): RawEntity[] => ctx.raw?.blocks.get(block) ?? [];
+
+/** STAGE 5: the fingerprint of a block's written cut (raw layer-1 rings); null = no cut there. */
+export function writtenCutPrint(ctx: GateCtx, block: string): string | null {
+  const rings = onLayer(rawOf(ctx, block), LAYERS.cut)
+    .filter((e) => (e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.closed)
+    .map((e) => e.pts);
+  return rings.length ? cutPrint(rings) : null;
+}
+/**
+ * Stage 2 item 4: the fingerprint of a block's written cut AND seam — a G6 confirmation is of the
+ * pair, so a changed cut or a changed seam asks again.
+ */
+export function writtenPairPrint(ctx: GateCtx, block: string): string | null {
+  const cut = writtenCutPrint(ctx, block);
+  if (!cut) return null;
+  const seam = onLayer(rawOf(ctx, block), LAYERS.seam)
+    .filter((e) => (e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.closed)
+    .map((e) => e.pts);
+  return seam.length ? `${cut}+${cutPrint(seam)}` : cut;
+}
 const onLayer = (ents: RawEntity[], layer: string) => ents.filter((e) => e.layer === layer);
 const rawCut = (ctx: GateCtx, block: string): PtMm[] | null =>
   onLayer(rawOf(ctx, block), LAYERS.cut).find(
@@ -273,15 +344,69 @@ function linesFor(ctx: GateCtx, b: BlockInfo): { line: PtMm[] | null; layer: str
  * drawn line there — the part G15 bounded — is left out of G4's distances and named in the note.
  * Nothing else is excused; G3 is untouched.
  */
+/**
+ * The size's own print for a block, as G4 and G22 measure by it: its ink layer with the blanks of
+ * its dash (`ownPrintByBlock`), and the spans between two of its marks the written line runs
+ * across — the Pieces guard's own measure (`acrossOwnMarks`), so a cut the guard read as lying on
+ * its print is not read off it here. A span counts where the line is within G4's max of it.
+ * PATIMPORT_OWN_PRINT=off | ink switches the print or the spans off (measurement runs only).
+ */
+export function ownPrintOfBlock(ctx: GateCtx, block: string, line: readonly PtMm[]): PtMm[][] {
+  const mode = typeof process !== 'undefined' ? process.env?.PATIMPORT_OWN_PRINT : undefined;
+  const print = mode === 'off' ? [] : ctx.expect.ownPrintByBlock?.[block] ?? [];
+  if (!print.length || mode === 'ink' || line.length < 3) return print;
+  return [...print, ...ownSpans(line, print)];
+}
+
+/** The spans between the print's marks that `line` crosses off the print (see `acrossOwnMarks`). */
+export function ownSpans(line: readonly PtMm[], print: readonly PtMm[][]): PtMm[][] {
+  const max = PATIMPORT.hausdorffMaxMm;
+  const cell = OWN_SPAN.reachMm;
+  const grid = new Map<string, PtMm[]>();
+  for (const l of print)
+    for (const p of l) {
+      const k = `${Math.floor(p.x / cell)},${Math.floor(p.y / cell)}`;
+      const bucket = grid.get(k);
+      if (bucket) bucket.push(p);
+      else grid.set(k, [p]);
+    }
+  const idx = new SegmentIndex(
+    print.map((w) => ({ pts: w, closed: false })),
+    5,
+  );
+  const out = new Map<string, PtMm[]>();
+  for (const p of sampleAlong(line, true, 0.5)) {
+    if (idx.nearest(p, max) <= max) continue;
+    const cx = Math.floor(p.x / cell);
+    const cy = Math.floor(p.y / cell);
+    const far: PtMm[] = [];
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (const m of grid.get(`${cx + dx},${cy + dy}`) ?? [])
+          if (Math.hypot(m.x - p.x, m.y - p.y) <= cell) far.push(m);
+    const hit = acrossOwnMarks(p, far);
+    if (!hit || hit.d > max) continue;
+    const [a, b] = hit.span;
+    out.set(`${a.x.toFixed(2)},${a.y.toFixed(2)},${b.x.toFixed(2)},${b.y.toFixed(2)}`, [a, b]);
+  }
+  return [...out.values()];
+}
+
 export function g3g4(
   ctx: GateCtx,
   derivedOk: ReadonlyMap<string, readonly DerivedEdge[]> = new Map(),
-): [GateCheck, GateCheck] {
+): GateCheck[] {
   const snap = PATIMPORT.snapMm;
   const p95Max = ctx.expect.hausdorffP95Mm;
+  // (iii) G4-shared rows: the samples a declared shared line explained, per block
+  const sharedPlaces: GatePlace[] = [];
+  const sharedBlocks: string[] = [];
   const hard: string[] = [];
   const soft: string[] = [];
   const unverified: string[] = [];
+  /** Of `unverified`: the cut is an outline that replaced the fill — its walls are not its own. */
+  const byOperator: string[] = [];
+  const byGrade: string[] = [];
   const hd: string[] = [];
   let worstCov = 1;
   let worstP95 = 0;
@@ -291,6 +416,12 @@ export function g3g4(
   let excusedMm = 0;
   let excusedBlocks = 0;
   let spiked = 0;
+  const places3: GatePlace[] = [];
+  const places4: GatePlace[] = [];
+  const bareNotes: string[] = [];
+  const noPrint4: GatePlace[] = [];
+  /** Blocks failing for a geometric fact (no written line, a spike): never confirmable. */
+  const facts: string[] = [];
   for (const b of ctx.blocks) {
     // a written ring that folds back on itself (a zero-width out-and-back spike) is a needle on
     // the line, whatever the walls say — checked on both written lines, walls or not
@@ -305,6 +436,7 @@ export function g3g4(
       if (!sp.length) continue;
       spiked++;
       if (!hd.includes(b.block)) hd.push(b.block);
+      if (!facts.includes(b.block)) facts.push(b.block);
       const s0 = sp[0];
       notes4.push(
         `${b.block}: ${sp.length} zero-width spike(s) on layer ${lay} (at ${s0.at.x.toFixed(1)}, ${s0.at.y.toFixed(1)}: turns ${s0.turnDeg.toFixed(1)}°, ${s0.widthMm.toFixed(3)} mm wide)`,
@@ -315,11 +447,15 @@ export function g3g4(
     const { line, layer } = linesFor(ctx, b);
     if (!walls?.length) {
       unverified.push(b.block);
+      const by = b.size?.unconfirmed?.by;
+      if (by === 'operator') byOperator.push(b.block);
+      else if (by === 'grade') byGrade.push(b.block);
       continue;
     }
     if (!line) {
       hard.push(b.block);
       if (!hd.includes(b.block)) hd.push(b.block);
+      if (!facts.includes(b.block)) facts.push(b.block);
       notes3.push(`${b.block}: no written line on layer ${layer}`);
       continue;
     }
@@ -344,10 +480,14 @@ export function g3g4(
     // Longest contiguous stretch of wall off the written line (M7): a skipped corner or bump is
     // one run, and on a long piece its share alone may stay above the threshold.
     let gapMm = 0;
+    /** The longest run's first and last sample off the line. */
+    let gapFrom: PtMm | null = null;
+    let gapTo: PtMm | null = null;
     for (const w of used) {
       const s = sampleAlong(w, false, 0.5);
       let off: PtMm | null = null;
       let offLen = 0;
+      let runFrom: PtMm | null = null;
       let prev: PtMm | null = null;
       for (const p of s) {
         const on0 = lineIdx.nearest(p, snap) <= snap;
@@ -361,9 +501,16 @@ export function g3g4(
         if (on) near++;
         if (!on) {
           if (off && prev) offLen += Math.hypot(p.x - prev.x, p.y - prev.y);
-          else offLen = 0;
+          else {
+            offLen = 0;
+            runFrom = p;
+          }
           off = p;
-          gapMm = Math.max(gapMm, offLen);
+          if (offLen >= gapMm) {
+            gapMm = offLen;
+            gapFrom = runFrom;
+            gapTo = p;
+          }
         } else off = null;
         prev = p;
       }
@@ -373,15 +520,53 @@ export function g3g4(
     const gap = gapMm >= PATIMPORT.coverageGapMm;
     if (cov < PATIMPORT.coverageBlock || gap) hard.push(b.block);
     else if (cov < PATIMPORT.coverageWarn) soft.push(b.block);
-    if (cov < PATIMPORT.coverageWarn || gap)
+    if (cov < PATIMPORT.coverageWarn || gap) {
+      // the middle of the longest run of wall off the written line
+      const pl =
+        gapFrom && gapTo
+          ? placeOf(
+              b.block,
+              line,
+              { x: (gapFrom.x + gapTo.x) / 2, y: (gapFrom.y + gapTo.y) / 2 },
+              gapMm,
+              'longest run of wall off the line',
+            )
+          : null;
+      if (pl) places3.push(pl);
       notes3.push(
-        `${b.block}: ${(cov * 100).toFixed(1)} %${gap ? `, ${gapMm.toFixed(1)} mm of wall in one run off the line` : ''}`,
+        `${b.block}: ${(cov * 100).toFixed(1)} %${gap ? `, ${gapMm.toFixed(1)} mm of wall in one run off the line` : ''}${pl ? ` (${placeWords(pl)})` : ''}`,
       );
+    }
 
+    // a wall's end is free when no wall continues it (within G4's max): past it there is no print
     const wallIdx = new SegmentIndex(
-      walls.map((w) => ({ pts: w, closed: false })),
+      walls.map((w, i) => ({ pts: w, closed: false, free: freeEnds(walls, i) })),
       5,
     );
+    // (iii) a line the operator declared shared by this piece's sizes (`shared-line`) explains,
+    // never measures: every sample is measured against the own walls exactly as without the answer;
+    // a sample that would be over G4's max (or without print) AND lies on the declared line within
+    // that same max leaves G4 for the G4-shared row. The answer can neither add a place nor excuse
+    // a departure off the line.
+    const declared = ctx.expect.sharedWallsByBlock?.[b.block] ?? [];
+    const declaredIdx = declared.length
+      ? new SegmentIndex(
+          declared.map((w) => ({ pts: w, closed: false })),
+          5,
+        )
+      : null;
+    const onDeclared = (p: PtMm) =>
+      !!declaredIdx && declaredIdx.nearest(p, PATIMPORT.hausdorffMaxMm) <= PATIMPORT.hausdorffMaxMm;
+    // the size's own print (its ink layer with the blanks of its own dash): what the outline was
+    // built on. A sample within G4's max of it has print under it and is measured against it — the
+    // class chains alone left a cut on its own dots or across its own blank «off the print».
+    const ownPrint = ownPrintOfBlock(ctx, b.block, line);
+    const ownIdx = ownPrint.length
+      ? new SegmentIndex(
+          ownPrint.map((w) => ({ pts: w, closed: false })),
+          5,
+        )
+      : null;
     // on a derived edge G15 passed, the written line is measured against the walls AND the drawn
     // tick THAT edge runs along (a carried band cut; IR both) — per edge, never another edge's;
     // what is still off them there is the bounded invention
@@ -396,8 +581,24 @@ export function g3g4(
     }));
     const d: number[] = [];
     let excused = 0;
-    for (const p of sampleAlong(line, true, 0.5)) {
-      let dw = wallIdx.nearest(p, 20);
+    let far: { p: PtMm; d: number } | null = null;
+    /**
+     * Per sample: no print under the cut there — the nearest wall is one's free end (the written
+     * point lies past where the drawn line stops) or no wall within 20 mm. Not a deviation: not
+     * in p95/max; its length is named in the note and is G3's matter.
+     */
+    const bare: boolean[] = [];
+    // per sample, its measured distance; −1 where it is not measured (excused, no print)
+    const dev: number[] = [];
+    const samples = sampleAlong(line, true, 0.5);
+    const reachMm = 20;
+    const explained: boolean[] = [];
+    for (const p of samples) {
+      bare.push(false);
+      dev.push(-1);
+      explained.push(false);
+      const foot = wallIdx.nearestFoot(p, reachMm);
+      let dw = foot.d;
       if (dw > snap && chordIdx && chordIdx.nearest(p, snap) <= snap) {
         excused++;
         continue;
@@ -412,27 +613,100 @@ export function g3g4(
           }
         }
       }
+      if (dw > snap && ownIdx) {
+        const own = ownIdx.nearest(p, PATIMPORT.hausdorffMaxMm);
+        if (own <= PATIMPORT.hausdorffMaxMm) {
+          dw = Math.min(dw, own);
+          dev[dev.length - 1] = dw;
+          d.push(dw);
+          if (!far || dw > far.d) far = { p, d: dw };
+          continue;
+        }
+      }
+      if (dw > snap && dw === foot.d && (foot.end || dw > reachMm || !Number.isFinite(dw))) {
+        if (onDeclared(p)) {
+          explained[explained.length - 1] = true;
+          continue;
+        }
+        bare[bare.length - 1] = true;
+        continue;
+      }
+      if (dw > PATIMPORT.hausdorffMaxMm && onDeclared(p)) {
+        explained[explained.length - 1] = true;
+        continue;
+      }
+      dev[dev.length - 1] = dw;
       d.push(dw);
+      if (!far || dw > far.d) far = { p, d: dw };
+    }
+    if (explained.some(Boolean)) {
+      const ink = ctx.expect.sharedOwnInkByBlock?.[b.block] ?? [];
+      const rows = sharedRows(b.block, line, samples, explained, ink);
+      if (rows.length) {
+        sharedPlaces.push(...rows);
+        sharedBlocks.push(b.block);
+      }
+    }
+    const noPrint = bareRuns(bare, samples);
+    if (noPrint.totalMm > 0) {
+      const mid = samples[noPrint.longestMid];
+      const pl = mid ? placeOf(b.block, line, mid, null, 'no print under the cut') : null;
+      bareNotes.push(
+        `${b.block}: no print under the cut: ${noPrint.totalMm.toFixed(1)} mm (longest ${noPrint.longestMm.toFixed(1)} mm${pl ? ` ${placeWords(pl)}` : ''})`,
+      );
+      for (const r of noPrint.runs) {
+        const at = samples[r.mid];
+        const p = at ? placeOf(b.block, line, at, r.mm, 'no print under the cut') : null;
+        if (p) noPrint4.push(p);
+      }
     }
     if (excused) {
       excusedMm += excused * 0.5;
       excusedBlocks++;
     }
-    const p95 = quantile(d, 0.95);
-    const mx = Math.max(...d);
+    const p95 = d.length ? quantile(d, 0.95) : 0;
+    const mx = d.length ? Math.max(...d) : 0;
     worstP95 = Math.max(worstP95, p95);
     worstMax = Math.max(worstMax, mx);
     if (!(p95 <= p95Max) || !(mx <= PATIMPORT.hausdorffMaxMm)) {
       if (!hd.includes(b.block)) hd.push(b.block);
+      // One place per stretch of the cut over the limit, worst first: a false far value on one
+      // edge must not hide a real one elsewhere (Harrington FP 38: 28.8 mm on CF over a 1.6 mm
+      // corner). Only p95 over its limit: the farthest written point. ∞ = no drawn wall within
+      // 20 mm of it.
+      const over = overRuns(dev, PATIMPORT.hausdorffMaxMm);
+      const spots = over.length
+        ? over.map((i) => ({ p: samples[i], d: dev[i] }))
+        : far
+          ? [far]
+          : [];
+      const pls = spots.flatMap((f) => {
+        const pl = placeOf(b.block, line, f.p, f.d, 'farthest point of the written line');
+        return pl ? [pl] : [];
+      });
+      places4.push(...pls);
+      const pl = pls[0];
       notes4.push(
-        `${b.block}: p95 ${p95.toFixed(3)} max ${Number.isFinite(mx) ? mx.toFixed(3) : '∞'} mm`,
+        `${b.block}: p95 ${p95.toFixed(3)} max ${Number.isFinite(mx) ? mx.toFixed(3) : '∞'} mm${pl ? ` (${placeWords(pl)})` : ''}${pls.length > 1 ? `, ${pls.length} places over ${PATIMPORT.hausdorffMaxMm} mm` : ''}`,
       );
     }
   }
-  if (unverified.length) {
-    notes3.push(`no source walls for ${unverified.length} block(s) — not verified`);
-    notes4.push(`no source walls for ${unverified.length} block(s) — not verified`);
-  }
+  const plain = unverified.length - byOperator.length - byGrade.length;
+  const unmeasured = [
+    ...(byOperator.length
+      ? [`${byOperator.join(', ')}: outline set by the operator — not measured against the print`]
+      : []),
+    ...(byGrade.length
+      ? [
+          `${byGrade.join(', ')}: outline derived from the neighbour sizes — not measured against the print`,
+        ]
+      : []),
+    ...(plain ? [`no source walls for ${plain} block(s) — not verified`] : []),
+  ];
+  notes3.push(...unmeasured);
+  notes4.push(...unmeasured);
+  // the bare stretches are named whether G4 passes or not: they are what G3 is about
+  notes4.push(...bareNotes);
   if (excusedMm)
     notes4.push(
       `≈ ${excusedMm.toFixed(1)} mm of written line in ${excusedBlocks} block(s) runs on derived edges G15 audited — not measured here`,
@@ -446,15 +720,205 @@ export function g3g4(
     fmt(worstCov, 4),
     `≥ ${PATIMPORT.coverageWarn} (block < ${PATIMPORT.coverageBlock} or a ${PATIMPORT.coverageGapMm} mm run off)`,
   );
+  // A ring the operator set (or a size derived from its neighbours) with no print of its own size
+  // under it at all is not measured: the operator's to confirm on the piece, never a header warning
+  // (it was the way out of both measuring checks).
+  const unmeasuredRing = [...byOperator, ...byGrade].filter((b) => !hd.includes(b));
+  const g4Blocks = [...hd, ...unmeasuredRing];
   const c4 = check(
     'G4-hausdorff',
-    unverified.length && !hd.length ? unverified : hd,
-    hd.length ? 'block' : unverified.length ? 'warn' : 'block',
+    unverified.length && !g4Blocks.length ? unverified : g4Blocks,
+    g4Blocks.length ? 'block' : unverified.length ? 'warn' : 'block',
     notes4.join('; ') || `p95 ≤ ${p95Max} mm, max ≤ ${PATIMPORT.hausdorffMaxMm} mm`,
     `p95 ${fmt(worstP95)} / max ${fmt(worstMax)}${spiked ? ` / ${spiked} spiked line(s)` : ''}`,
     `p95 ≤ ${p95Max}; max ≤ ${PATIMPORT.hausdorffMaxMm}; no line folding back ≥ ${SPIKE_GATE_TURN_DEG}° within ${SPIKE_GATE_WIDTH_MM} mm`,
   );
-  return [c3, c4];
+  const withFacts = (c: GateCheck): GateCheck => {
+    const f = facts.filter((b) => c.blocks.includes(b));
+    return f.length ? { ...c, facts: f } : c;
+  };
+  return [
+    withFacts(places3.length ? { ...c3, places: places3 } : c3),
+    withFacts({
+      ...c4,
+      ...(places4.length ? { places: places4 } : {}),
+      ...(noPrint4.length ? { noPrint: noPrint4 } : {}),
+    }),
+    // (iii) only where the operator declared a shared line: no other report changes
+    ...(Object.keys(ctx.expect.sharedWallsByBlock ?? {}).length
+      ? [g4SharedCheck(sharedBlocks, sharedPlaces)]
+      : []),
+  ];
+}
+
+/** (iii) Reach of the own-print search under a declared shared stretch, mm. */
+export const SHARED_OWN_REACH_MM = 20;
+
+/**
+ * (iii) G4-shared rows of one block: each stretch of the written line whose samples a declared
+ * shared line explained (`explained`, from G4's own measuring), its place, length and the largest
+ * distance to this size's own printed ink along it. Shown, never blocking: the declaration is the
+ * operator's, and this row is how a real departure onto another size's line stays visible.
+ *
+ * A sample whose nearest own stroke is that stroke's free end (the foot lies past where the stroke
+ * stops — G4's `freeEnds`, the same 1 mm) has no own print under it: it adds to «no own print for
+ * N mm», not to the distance. The distance is the max over samples with a stroke's body under them
+ * (b9, 6 Dec: at a belt corner the own print stops short of the corner, and the distance to the end
+ * of a side stroke read as a departure). A glyph pen's ink (lone points) has no body and no end:
+ * its distance stays the one to the nearest point, bounded by the glyph spacing, and the row says
+ * «dotted print». None of either within reach: null, «no own print under this stretch».
+ */
+function sharedRows(
+  block: string,
+  line: PtMm[],
+  samples: readonly PtMm[],
+  explained: readonly boolean[],
+  ink: readonly PtMm[][],
+): GatePlace[] {
+  // a glyph pen's ink is one point per glyph: index a lone point as a zero-length segment, apart
+  // from the strokes, whose free ends say where the own print stops
+  const strokes = ink.filter((w) => w.length > 1);
+  const dots = ink.filter((w) => w.length === 1);
+  const strokeIdx = strokes.length
+    ? new SegmentIndex(
+        strokes.map((w, i) => ({ pts: w, closed: false, free: freeEnds(strokes, i) })),
+        5,
+      )
+    : null;
+  const dotIdx = dots.length
+    ? new SegmentIndex(
+        dots.map((w) => ({ pts: [w[0], w[0]], closed: false })),
+        5,
+      )
+    : null;
+  /** Own print under `p`: the distance (and whether it is a glyph's), or null where there is none. */
+  const ownAt = (p: PtMm): { d: number; dotted: boolean } | null => {
+    const st = strokeIdx?.nearestFoot(p, SHARED_OWN_REACH_MM);
+    const dd = dotIdx ? dotIdx.nearest(p, SHARED_OWN_REACH_MM) : Infinity;
+    const ds = st ? st.d : Infinity;
+    if (dd <= SHARED_OWN_REACH_MM && dd < ds) return { d: dd, dotted: true };
+    if (!st || ds > SHARED_OWN_REACH_MM || st.end) return null;
+    return { d: ds, dotted: false };
+  };
+  const n = samples.length;
+  const places: GatePlace[] = [];
+  // start after an unexplained sample, so no stretch is cut at the ring's seam
+  const start = explained.every(Boolean) ? 0 : (explained.findIndex((x) => !x) + 1) % n;
+  let run: PtMm[] = [];
+  const flush = () => {
+    if (run.length < 2) {
+      run = [];
+      return;
+    }
+    let len = 0;
+    for (let i = 1; i < run.length; i++) len += dist(run[i - 1], run[i]);
+    let worst = -1;
+    let bare = 0;
+    let dotted = false;
+    for (let i = 0; i < run.length; i++) {
+      const own = ownAt(run[i]);
+      if (!own) {
+        if (i) bare += dist(run[i - 1], run[i]);
+      } else {
+        worst = Math.max(worst, own.d);
+        dotted ||= own.dotted;
+      }
+    }
+    const mid = run[Math.floor(run.length / 2)];
+    const what =
+      worst < 0
+        ? `declared shared line, ${len.toFixed(1)} mm: no own print under this stretch`
+        : `declared shared line, ${len.toFixed(1)} mm: own print up to ${worst.toFixed(1)} mm` +
+          (bare.toFixed(1) !== '0.0' ? `; no own print for ${bare.toFixed(1)} mm` : '') +
+          (dotted ? '; dotted print' : '');
+    const pl = placeOf(block, line, mid, worst < 0 ? null : worst, what);
+    if (pl) places.push(pl);
+    run = [];
+  };
+  for (let k = 0; k < n; k++) {
+    const i = (start + k) % n;
+    if (explained[i]) run.push(samples[i]);
+    else flush();
+  }
+  flush();
+  return places;
+}
+
+function g4SharedCheck(blocks: string[], unsorted: GatePlace[]): GateCheck {
+  // worst first: no own print under the stretch, then the farthest own print (b9, 6 Dec)
+  const far = (p: GatePlace) => p.mm ?? Infinity;
+  const places = unsorted
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => far(b.p) - far(a.p) || a.i - b.i)
+    .map((o) => o.p);
+  const bare = places.filter((p) => p.mm == null).length;
+  const c = check(
+    'G4-shared',
+    blocks,
+    'warn',
+    places.length
+      ? `${places.length} stretch(es) of the cut on a line the operator declared shared, off the own print${bare ? `, ${bare} with no own print under them` : ''}`
+      : 'no stretch explained by a declared shared line',
+    places.length ? `${places.length} stretch(es)` : null,
+    null,
+  );
+  return places.length ? { ...c, places } : c;
+}
+
+/** (iii) The G4-shared row `g3g4` returns where a shared line is declared (tests, callers). */
+export function g4Shared(ctx: GateCtx): GateCheck {
+  return g3g4(ctx).find((c) => c.id === 'G4-shared') ?? g4SharedCheck([], []);
+}
+
+/**
+ * [first, last] of wall `i` is a free end: no other wall, and not its own other end, lies within
+ * G4's max of it. Two walls meeting at a corner are not free there, so a chord across that corner
+ * stays a deviation; a wall that stops short of a corner the other one never reaches is.
+ */
+function freeEnds(walls: readonly (readonly PtMm[])[], i: number): [boolean, boolean] {
+  const w = walls[i];
+  const tol = PATIMPORT.hausdorffMaxMm;
+  const free = (q: PtMm, other: PtMm) => {
+    if (dist(q, other) <= tol && w.length > 2) return false;
+    for (let j = 0; j < walls.length; j++) {
+      if (j === i || walls[j].length < 2) continue;
+      if (closestOnPolyline(q, walls[j], false).d <= tol) return false;
+    }
+    return true;
+  };
+  return w.length < 2 ? [false, false] : [free(w[0], w[w.length - 1]), free(w[w.length - 1], w[0])];
+}
+
+// Each sample represents half of each adjacent segment. The step is an upper
+// bound, since sampling starts over at each vertex of the written contour.
+function bareRuns(bare: readonly boolean[], samples: readonly PtMm[]) {
+  const runs: { mm: number; mid: number }[] = [];
+  const n = samples.length;
+  const start = bare.indexOf(false) + 1;
+  let totalMm = 0;
+  const weight = (i: number) =>
+    (dist(samples[(i + n - 1) % n], samples[i]) + dist(samples[i], samples[(i + 1) % n])) / 2;
+  for (let k = 0; k < n; ) {
+    if (!bare[(start + k) % n]) {
+      k++;
+      continue;
+    }
+    const from = k;
+    let mm = 0;
+    while (k < n && bare[(start + k) % n]) mm += weight((start + k++) % n);
+    if (!mm) continue;
+    let left = mm / 2;
+    let mid = (start + from) % n;
+    for (let j = from; j < k; j++) {
+      mid = (start + j) % n;
+      left -= weight(mid);
+      if (left <= 0) break;
+    }
+    totalMm += mm;
+    runs.push({ mm, mid });
+  }
+  runs.sort((a, b) => b.mm - a.mm);
+  return { totalMm, longestMm: runs[0]?.mm ?? 0, longestMid: runs[0]?.mid ?? -1, runs };
 }
 
 // ── G15 (F14b, Codex C1) ───────────────────────────────────────────────────────────────────
@@ -482,6 +946,8 @@ export const DERIVED_OFF_MAX_MM: Record<DerivedEdgeKind, number> = {
   'grade-fill': 15,
   // bounded per block by its share of the line (DERIVED_DRAWN_MAX_SHARE), not per edge
   'grade-draw': Infinity,
+  // a mark of a size the operator or the grade decided, never audited here (`derivedByBlockFor`)
+  unconfirmed: Infinity,
 };
 /**
  * 'grade-draw' edges (GRADE P2 draw mode): together at most this share of the written line — the
@@ -511,6 +977,7 @@ export const DERIVED_LEN_MAX_MM: Record<DerivedEdgeKind, number> = {
   'band-cut': DERIVED_OFF_MAX_MM['band-cut'] + 2 * DERIVED_LAND_REACH_MM,
   'grade-fill': DERIVED_OFF_MAX_MM['grade-fill'] + 2 * DERIVED_LAND_REACH_MM,
   'grade-draw': Infinity,
+  unconfirmed: Infinity,
 };
 export const DERIVED_CARRIED_LEN_MAX_MM = 250 + 2 * DERIVED_LAND_REACH_MM;
 /**
@@ -702,13 +1169,17 @@ const AAMA_MIRROR_LAYER = '6';
 const AAMA_DRILL_LAYER = '13';
 
 export function g5(ctx: GateCtx): GateCheck {
+  const notchReadbacks: NonNullable<GateCheck['notchReadbacks']> = {};
   const failed: string[] = [];
+  const places: GatePlace[] = [];
   const notes: string[] = [];
+  let onlyNotchPlacement = true;
   const r12 = ctx.raw?.acadver === 'AC1009';
   if (!ctx.raw) return check('G5-features', ['*'], 'block', `own reader failed: ${ctx.rawError}`);
   for (const b of ctx.blocks) {
     const ents = rawOf(ctx, b.block);
-    const bad = (why: string) => {
+    const bad = (why: string, notchPlacement = false) => {
+      if (!notchPlacement) onlyNotchPlacement = false;
       failed.push(b.block);
       notes.push(`${b.block}: ${why}`);
     };
@@ -729,10 +1200,15 @@ export function g5(ctx: GateCtx): GateCheck {
     for (const n of notches) {
       if (cut) {
         const d = closestOnPolyline(n.pts[0], cut, true).d;
-        if (d > PATIMPORT.snapMm) bad(`notch ${d.toFixed(2)} mm off the cut line`);
+        if (d > PATIMPORT.snapMm) {
+          const pl = placeOf(b.block, cut, n.pts[0], d, 'notch off the cut line');
+          places.push(pl);
+          bad(`notch ${d.toFixed(2)} mm off the cut line (${placeWords(pl)})`, true);
+        }
       }
       const depth = n.pts.length === 2 ? dist(n.pts[0], n.pts[1]) : 0;
-      if (!(depth > 0 && depth < 10)) bad(`notch depth ${depth.toFixed(2)} mm (must be < 1 cm)`);
+      if (!(depth > 0 && depth < 10))
+        bad(`notch depth ${depth.toFixed(2)} mm (must be < 1 cm)`, true);
     }
     // grain: exactly one L7 entity; R2000 = CLO 3-vertex arrow, R12 = 2-point LINE, 180 mm shaft
     const grains = onLayer(ents, LAYERS.grain);
@@ -794,10 +1270,17 @@ export function g5(ctx: GateCtx): GateCheck {
           );
       } else {
         const off = grainOutsideMm(g.a, g.b, [s.cut]);
-        if (off > 0)
+        if (off > 0) {
+          // the end the outside run is on (the source frame: the spec's own cut)
+          const mid = { x: (g.a.x + g.b.x) / 2, y: (g.a.y + g.b.y) / 2 };
+          const end =
+            grainOutsideMm(g.a, mid, [s.cut]) >= grainOutsideMm(mid, g.b, [s.cut]) ? g.a : g.b;
+          const pl = placeOf(b.block, s.cut, end, off, GRAIN_OUTSIDE);
+          places.push(pl);
           bad(
-            `grainline (${g.origin}${g.evidence?.length ? ` [${g.evidence.join('+')}]` : ''}) runs ${off.toFixed(1)} mm outside the cut line (> ${GRAIN_INSIDE_TOL_MM} mm off it)`,
+            `grainline (${g.origin}${g.evidence?.length ? ` [${g.evidence.join('+')}]` : ''}) runs ${off.toFixed(1)} mm outside the cut line (> ${GRAIN_INSIDE_TOL_MM} mm off it; ${placeWords(pl)})`,
           );
+        }
       }
     }
     if (!b.mb.hasGrain) bad('manifest hasGrain = false');
@@ -868,8 +1351,15 @@ export function g5(ctx: GateCtx): GateCheck {
       const inner = l1.inner ?? [];
       const n4 = inner.filter((p) => p.layer === LAYERS.notch).length;
       const n8 = inner.filter((p) => p.layer === LAYERS.internal).length;
-
-      if (n4 !== s.notches.length) bad(`card parser keeps ${n4} of ${s.notches.length} notches`);
+      if (n4 !== s.notches.length) {
+        notchReadbacks[b.block] = {
+          identity: b.spec.identity,
+          size: s.sizeToken,
+          expected: s.notches.length,
+          actual: n4,
+        };
+        bad(`card parser keeps ${n4} of ${s.notches.length} notches`);
+      }
       const confirmedMirror = !!(b.spec.halfFold && !b.spec.unfoldedFold && s.fold);
       if (!r12 && confirmedMirror && s.fold) {
         const kept = inner.filter((p) => p.layer === AAMA_MIRROR_LAYER);
@@ -901,7 +1391,7 @@ export function g5(ctx: GateCtx): GateCheck {
   // and the same cut-line structure (gate/shape.ts)
   // (SHAPE-KINK: the turn hold is its own G5 check with shapeIssues and the check-step door —
   // gate/shape.ts g5Shape; this check keeps the per-block feature findings)
-  return check(
+  const c = check(
     'G5-features',
     failed,
     'block',
@@ -910,6 +1400,9 @@ export function g5(ctx: GateCtx): GateCheck {
     null,
     'exact',
   );
+  if (failed.length && onlyNotchPlacement) c.draftNotchPlacementOnly = true;
+  if (Object.keys(notchReadbacks).length) c.notchReadbacks = notchReadbacks;
+  return places.length ? { ...c, places } : c;
 }
 
 // ── G6 ─────────────────────────────────────────────────────────────────────────────────────
@@ -920,10 +1413,17 @@ export const OFFSET_HULL_RATIO = 0.995;
 export const OFFSET_HULL_SOURCE_MAX = 0.99;
 export const OFFSET_MAX_DEV_MM = 0.2;
 
-export function g6(ctx: GateCtx): GateCheck {
+export function g6(ctx: GateCtx): GateCheck[] {
   const failed: string[] = [];
   const notes: string[] = [];
+  /** Stage 2: 'run' refusals the operator overruled («unfold anyway») — a warning, not a block. */
+  const confirmed: string[] = [];
+  const confirmedNotes: string[] = [];
   let worstDev = 0;
+  // stage 2 item 4: a derived seam the session wrote off its parallel (`seamUnverified`) — its
+  // distance is the operator's to confirm; every other failure of a block stays a fact
+  const hard = new Set<string>();
+  const places: GatePlace[] = [];
   // E1a (D3): a fold the sheet claims but nobody resolved blocks the whole file, not just the piece
   for (const q of ctx.expect.openFolds ?? []) {
     failed.push('*');
@@ -933,12 +1433,18 @@ export function g6(ctx: GateCtx): GateCheck {
     const s = b.size;
     const spec = b.spec;
     if (!s || !spec) continue;
-    const bad = (why: string) => {
-      failed.push(b.block);
+    const soft = (why: string) => {
+      if (!failed.includes(b.block)) failed.push(b.block);
       notes.push(`${b.block}: ${why}`);
+    };
+    const bad = (why: string) => {
+      soft(why);
+      hard.add(b.block);
     };
     const cut = ctx.contours.get(b.block)?.get(LAYERS.cut) ?? null;
     const seam = ctx.contours.get(b.block)?.get(LAYERS.seam) ?? null;
+    /** The derived line is the seam and the session marked it unverified: its distance is soft. */
+    const seamSoft = !!s.seamUnverified && spec.allowance.meaning !== 'seam';
     // owner decision 8 + "fold edge offset 0": fold pieces are exported unfolded; the fold line
     // then spans the piece from cut line to cut line.
     if (s.fold && spec.halfFold) {
@@ -975,8 +1481,16 @@ export function g6(ctx: GateCtx): GateCheck {
           bad(`fold line ends ${da.toFixed(2)}/${db.toFixed(2)} mm off the cut line`);
         // E1a: the written whole must be a believable unfold — symmetric about its fold line, simple,
         // no slot along the fold (a half mirrored across the wrong edge)
-        const why = foldShapeProblem(cut, [s.fold.a, s.fold.b]);
-        if (why) bad(`unfold: ${why}`);
+        const why = foldShapeIssue(cut, [s.fold.a, s.fold.b]);
+        // 'run' is the last test of foldShapeIssue: reaching it, every other shape test passed
+        if (
+          why?.kind === 'run' &&
+          spec.foldOverrule?.kind === 'run' &&
+          spec.foldOverrule.sizes.includes(s.sizeToken)
+        ) {
+          confirmed.push(b.block);
+          confirmedNotes.push(`${b.block}: unfold: ${why.detail} — confirmed by the operator`);
+        } else if (why) bad(`unfold: ${why.detail}`);
       }
     } else if (spec.unfoldedFold) bad('marked unfolded but carries no fold line');
     else if (spec.halfFold) bad('a half on fold carries no fold line');
@@ -987,11 +1501,16 @@ export function g6(ctx: GateCtx): GateCheck {
       bad('cut line derived from the seam line without an OffsetReport');
       continue;
     }
-    if (!r.ok) bad(`offset not ok${r.reason ? ` (${r.reason})` : ''}`);
+    if (!r.ok)
+      (seamSoft && r.onlyDeviation ? soft : bad)(
+        `offset not ok${r.reason ? ` (${r.reason})` : ''}`,
+      );
     if (r.loops !== 1) bad(`offset gave ${r.loops} loops`);
     if (r.selfIntersects) bad('offset self-intersects');
     if (r.maxDeviationMm > OFFSET_MAX_DEV_MM)
-      bad(`offset deviation ${r.maxDeviationMm.toFixed(3)} mm (semantics report)`);
+      (seamSoft && r.onlyDeviation ? soft : bad)(
+        `offset deviation ${r.maxDeviationMm.toFixed(3)} mm (semantics report)`,
+      );
     if (!cut || !seam) {
       bad('cut/seam pair missing — offset not verifiable');
       continue;
@@ -1016,18 +1535,36 @@ export function g6(ctx: GateCtx): GateCheck {
     // mitre (sides extended to their intersection) or, past MITER_LIMIT × allowance, its square cut.
     // A round join's arc stays inside the mitre and passes; a lobe or a corner overshoot does not.
     const allowance = spec.allowance.allowanceMm;
-    const dev = parallelDeviation(
+    const measured = parallelMeasure(
       derivedLine,
       baseLine,
       spec.allowance.meaning === 'seam' ? allowance : -allowance,
       // L13: a half on fold keeps no allowance across its fold line
       { lenient: true, fold: spec.halfFold && s.fold ? { a: s.fold.a, b: s.fold.b } : null },
     );
+    const dev = measured.dev;
     worstDev = Math.max(worstDev, dev);
-    if (dev > OFFSET_MAX_DEV_MM)
-      bad(`derived line deviates ${dev.toFixed(3)} mm from a ${allowance} mm parallel`);
+    if (dev > OFFSET_MAX_DEV_MM) {
+      if (seamSoft && Number.isFinite(dev)) {
+        soft(`seam line off the cut by up to ${dev.toFixed(2)} mm (SEAM LINE UNVERIFIED)`);
+        if (measured.at) places.push(placeOf(b.block, cut, measured.at, dev, SEAM_OFF_CUT));
+      } else bad(`derived line deviates ${dev.toFixed(3)} mm from a ${allowance} mm parallel`);
+    }
   }
-  return check(
+  const warn = confirmed.length
+    ? [
+        check(
+          'G6-offset',
+          confirmed,
+          'warn',
+          confirmedNotes.join('; '),
+          null,
+          "the operator's «unfold anyway» lifts only the 'run' check",
+        ),
+      ]
+    : [];
+  const facts = failed.filter((b) => b === '*' || hard.has(b));
+  const main = check(
     'G6-offset',
     failed,
     'block',
@@ -1036,7 +1573,18 @@ export function g6(ctx: GateCtx): GateCheck {
     fmt(worstDev),
     `1 loop, no self-intersection, hull < ${OFFSET_HULL_RATIO}, dev ≤ ${OFFSET_MAX_DEV_MM} mm from the mitred offset (limit ${MITER_LIMIT} × allowance)`,
   );
+  return [
+    {
+      ...main,
+      ...(places.length ? { places } : {}),
+      ...(failed.length ? { facts } : {}),
+    },
+    ...warn,
+  ];
 }
+
+/** What the check step says at a G6 place of an unverified seam. */
+export const SEAM_OFF_CUT = 'seam line off the cut';
 
 // ── G7 ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -1123,6 +1671,29 @@ export function g8(ctx: GateCtx): GateCheck {
         };
       })
       .sort((x, y) => x.rank - y.rank);
+    function matchesPrint(row: (typeof rows)[number]) {
+      const area = row.b.size?.printedCutAreaMm2;
+      return (
+        area != null &&
+        row.b.spec?.allowance.meaning !== 'seam' &&
+        row.c != null &&
+        samePrintedCurve(row.c, row.b.size!.cut)
+      );
+    }
+    const printedDrops = new Set(
+      rows
+        .filter(
+          (r, i) =>
+            i > 0 &&
+            r.area < rows[i - 1].area &&
+            r.area > 0.5 * rows[i - 1].area &&
+            (r.b.size?.printedCutAreaMm2 ?? Infinity) <
+              (rows[i - 1].b.size?.printedCutAreaMm2 ?? 0) &&
+            matchesPrint(r) &&
+            matchesPrint(rows[i - 1]),
+        )
+        .map((r) => r.b.block),
+    );
     let bad = false;
     let silent = false;
     let grossAreaLoss = false;
@@ -1143,7 +1714,11 @@ export function g8(ctx: GateCtx): GateCheck {
       }
     }
     for (let i = 1; i < rows.length; i++) {
-      if (!(rows[i].area > rows[i - 1].area) && !coincident.has(rows[i].b.block)) {
+      if (
+        !(rows[i].area > rows[i - 1].area) &&
+        !coincident.has(rows[i].b.block) &&
+        !printedDrops.has(rows[i].b.block)
+      ) {
         bad = true;
         if (rows[i].area < rows[i - 1].area * (1 - PATIMPORT.areaGrowthTolerance))
           grossAreaLoss = true;
@@ -1165,6 +1740,7 @@ export function g8(ctx: GateCtx): GateCheck {
       if (p.kind === 'collapse' && coincident.get(p.keys[1]) === p.keys[0]) continue;
       // one outline the drawing draws once for both sizes (neither draws a line of its own beside
       // it): the run shares it by design — G8's area order says the rest
+      if (p.kind === 'perimeter-drop' && printedDrops.has(p.keys[0])) continue;
       if (p.kind === 'collapse' && ev && p.keys.every((k) => ev[k]?.drawsOwn === false)) continue;
       bad = true;
       silent = true;
@@ -1298,6 +1874,147 @@ export function g9(ctx: GateCtx): GateCheck[] {
     );
   }
   return out;
+}
+
+// ── G25 ────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * G25 (owner's plan, 4 Dec 2026, stage 1 — unconditional): no size leaves the file silently. For
+ * every graded piece, each size of the file is a cut on layer 1 read back from the DXF, or is listed
+ * in the manifest's `absentSizes` (outside the region's printed range, or marked by the operator).
+ * A UNI piece (one outline for every size) is outside the comparison. A pair both cut and listed
+ * absent fails too — the cut wins, the list is wrong.
+ */
+export function g25(ctx: GateCtx): GateCheck {
+  const failed: string[] = [];
+  const notes: string[] = [];
+  const key = (identity: string, token: string) =>
+    `${ci(identity)}|${ctx.rules.bareToken(token).toLowerCase()}`;
+  const absent = new Set((ctx.m.absentSizes ?? []).map((a) => key(a.identity, a.token)));
+  const cut = new Set<string>();
+  for (const b of ctx.blocks)
+    if ((ctx.rtByBlock.get(b.block) ?? []).some((p) => p.layer === LAYERS.cut))
+      cut.add(key(b.mb.identity, b.mb.sizeToken));
+  // a pair cut AND listed absent says two things: the list must not contradict the file
+  for (const a of ctx.m.absentSizes ?? [])
+    if (cut.has(key(a.identity, a.token))) {
+      failed.push(a.identity);
+      notes.push(`${a.identity}: size ${a.token} is cut but listed as absent (${a.why})`);
+    }
+  let pairs = 0;
+  for (const piece of ctx.m.pieces) {
+    const spec = ctx.specById.get(piece.identity);
+    if (!spec || spec.ungraded) continue;
+    const missing = ctx.m.sizes.filter((s) => {
+      pairs++;
+      const k = key(piece.identity, s.token);
+      return !cut.has(k) && !absent.has(k);
+    });
+    if (!missing.length) continue;
+    failed.push(piece.identity);
+    notes.push(`${piece.identity}: no cut for size ${missing.map((s) => s.token).join(', ')}`);
+  }
+  const listed = ctx.m.absentSizes?.length ?? 0;
+  return check(
+    'G25-sizes-kept',
+    failed,
+    'block',
+    notes.join('; ') ||
+      `every size of every piece is a cut${listed ? ` or listed as absent (${listed})` : ''}`,
+    pairs,
+    null,
+  );
+}
+
+// ── G28 ────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * G28 (operator-closing plan, stage 2 — a soft check, to confirm per piece): what lies inside a cut
+ * reaches it. An internal line is printed once for every size (Oahu: BP's 20 lines, the same chains
+ * in all nine sizes), so each one the sheet holds wholly inside a size's written cut must be bound
+ * to that size, or taken out by the operator (grade D5). Not a comparison with the neighbours — a
+ * larger size legitimately holds more — but "inside and not carried". The operator may ship a size
+ * without its marks on purpose, never without knowing (Oahu BP 14-16: 1 of 20 carried).
+ */
+export function g28(ctx: GateCtx): GateCheck {
+  const failed: string[] = [];
+  const notes: string[] = [];
+  let inside = 0;
+  for (const b of ctx.blocks) {
+    const e = ctx.expect.carryByBlock?.[b.block];
+    if (!e) continue;
+    inside += e.inside;
+    if (e.carried + e.removed >= e.inside) continue;
+    failed.push(b.block);
+    notes.push(
+      `${b.mb.identity} ${b.mb.sizeToken}: ${e.carried} of ${e.inside} internal lines carried${e.removed ? ` (${e.removed} removed by the operator)` : ''}`,
+    );
+  }
+  return check(
+    'G28-internals-carried',
+    failed,
+    'block',
+    notes.join('; ') || 'every internal line inside a cut reaches its size',
+    inside,
+    null,
+  );
+}
+
+// ── G27 ────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Inspect raw layer 1 before the card parser can hide a crossing. Each block has one
+ * exterior plus its declared holes or islands. G25 checks for missing cuts.
+ */
+export function g27(ctx: GateCtx): GateCheck {
+  const failed: string[] = [];
+  const notes: string[] = [];
+  const places: GatePlace[] = [];
+  let rings = 0;
+  for (const b of ctx.blocks) {
+    // lines only: the AAMA text of the block (name, size, quantity) sits on layer 1 too
+    const ents = onLayer(rawOf(ctx, b.block), LAYERS.cut).filter(
+      (e) => isPoly(e) || e.type === 'LINE',
+    );
+    if (!ents.length) continue;
+    const closed = ents.filter((e) => isPoly(e) && e.closed);
+    rings += closed.length;
+    const expected = 1 + (b.size?.cutLoops?.length ?? 0);
+    if (ents.length !== expected || closed.length !== expected) {
+      failed.push(b.block);
+      notes.push(
+        `${b.block}: layer 1 holds ${ents.length} line(s), ${closed.length} closed — expected ${expected} closed`,
+      );
+      continue;
+    }
+    for (const { pts: ring } of closed) {
+      const hits = ringSelfHits(ring);
+      if (!hits.length) continue;
+      failed.push(b.block);
+      const h = hits[0];
+      const pl = placeOf(
+        b.block,
+        ring,
+        h.at,
+        null,
+        `the cut ${h.kind === 'cross' ? 'crosses' : h.kind === 'fold' ? 'folds back on' : 'touches'} itself`,
+      );
+      places.push(pl);
+      notes.push(
+        `${b.block}: the cut is not a simple ring — ${hits.length}${hits.length >= 5 ? '+' : ''} place(s), first ${h.kind} ${placeWords(pl)} (segments ${h.i}, ${h.j} of ${ring.length} vertices)`,
+      );
+      break;
+    }
+  }
+  const c = check(
+    'G27-simple-cut',
+    failed,
+    'block',
+    notes.join('; ') || `all written cut rings are simple and closed (${rings})`,
+    rings,
+    null,
+  );
+  return places.length ? { ...c, places } : c;
 }
 
 // ── G10 ────────────────────────────────────────────────────────────────────────────────────
@@ -1827,6 +2544,7 @@ export function chromeProblems(
   /** A traced scan: its line wobbles in 2 mm steps (leonie), and a scan has no vector chrome. */
   raster = false,
   visibleSourceCut?: PtMm[],
+  support?: ChromeSupport,
 ): { block: string[]; warn: string[] } {
   const out = { block: [] as string[], warn: [] as string[] };
   if (!chrome?.length) return out;
@@ -1855,10 +2573,22 @@ export function chromeProblems(
         const source = new ChromeIndex([[...visibleSourceCut, visibleSourceCut[0]]]);
         runs = onChrome(e.pts, e.closed, marks, source);
       }
-      for (const run of runs)
+      for (const run of runs) {
+        if (
+          !raster &&
+          e.closed &&
+          support &&
+          supportedPassage(run, e.pts, marks, support, word === 'seam')
+        ) {
+          out.warn.push(
+            `the ${word} line passes a registration mark for ${run.lengthMm.toFixed(1)} mm along a supported straight edge`,
+          );
+          continue;
+        }
         out.block.push(
           `the ${word} line runs ${run.lengthMm.toFixed(0)} mm on a registration mark from (${run.from.x.toFixed(0)}, ${run.from.y.toFixed(0)})`,
         );
+      }
       // a frame: a short contact may be a CF / fold on the tile edge (warn); a long one — more
       // than 100 mm per block, cut and seam together — is the frame traced as the piece edge
       // (Redcafe BP_L_53_52: the seam ran 273 mm along a tile frame and passed)
@@ -1888,12 +2618,33 @@ export function g19(ctx: GateCtx): GateCheck {
   const soft: string[] = [];
   const notes: string[] = [];
   let n = 0;
-  for (const { block } of ctx.blocks) {
+  for (const { block, spec, size } of ctx.blocks) {
+    const print = ctx.expect.ownPrintByBlock?.[block];
+    const cut = ctx.contours.get(block)?.get(LAYERS.cut);
+    const support =
+      ctx.expect.manifest.automaticDraft &&
+      print?.length &&
+      cut &&
+      size &&
+      spec?.allowance.meaning === 'cut' &&
+      !size.unconfirmed &&
+      !size.repair &&
+      !size.notChecked &&
+      !size.builtLine &&
+      !size.cutLoops?.length
+        ? {
+            print,
+            cut,
+            seamAllowance:
+              size.offset?.ok && !size.seamUnverified ? spec.allowance.allowanceMm : undefined,
+          }
+        : undefined;
     const why = chromeProblems(
       rawOf(ctx, block),
       ctx.expect.chromeByBlock?.[block],
       ctx.expect.hausdorffP95Mm > PATIMPORT.hausdorffP95VectorMm,
       ctx.expect.identityByBlock?.[block]?.visibleSourceCut,
+      support,
     );
     const all = [...why.block, ...why.warn];
     if (!all.length) continue;
@@ -1908,15 +2659,10 @@ export function g19(ctx: GateCtx): GateCheck {
     [...hard, ...soft],
     hard.length ? 'block' : 'warn',
     hard.length || soft.length
-      ? [
-          hard.length
-            ? CHROME_WHY
-            : 'a cut line lies on a tile frame — check it is the garment edge (a CF / fold on the tile edge), not the frame',
-          ...notes,
-        ].join('; ')
+      ? [hard.length ? CHROME_WHY : 'a garment edge runs near page markings', ...notes].join('; ')
       : 'no cut or seam line traced around tile chrome',
     n,
-    'no hairpin ≤ 2 mm wide, 3–25 mm long within 1 mm of tile chrome; no stretch ≥ 5 mm on a mark (block); on frames > 100 mm per block blocks, less warns',
+    'no hairpin ≤ 2 mm wide, 3–25 mm long within 1 mm of tile chrome; no unsupported stretch ≥ 5 mm on a mark (block); on frames > 100 mm per block blocks, less warns',
   );
 }
 
@@ -2195,20 +2941,33 @@ export function g22(ctx: GateCtx): GateCheck {
       : check('G22-identity', [], 'block', 'no identity-encoded size run — not evaluated');
   const failed: string[] = [...gradeFailed];
   const notes: string[] = [...gradeNotes];
+  const facts22: string[] = [];
   let worst = 1;
   let measured = 0;
   let kinked = 0;
+  const places22: GatePlace[] = [];
   for (const b of ctx.blocks) {
-    const g = by[b.block];
-    if (!g) continue;
-    if (!g.pen) {
+    const g0 = by[b.block];
+    if (!g0) continue;
+    if (!g0.pen) {
       failed.push(b.block);
       notes.push(`${b.block}: the size's own line is not known (no key sample matches it)`);
       continue;
     }
+    // the size's own print (its ink layer with the blanks of its dash) is its own line as much as
+    // the chains of its class are: the outline was built on it
+    const print = ownPrintOfBlock(ctx, b.block, linesFor(ctx, b).line ?? []);
+    const g: IdentityGeometry = print.length
+      ? {
+          ...g0,
+          own: [...g0.own, ...print],
+          ...(g0.ownStrict ? { ownStrict: [...g0.ownStrict, ...print] } : {}),
+        }
+      : g0;
     const { line, layer } = linesFor(ctx, b);
     if (!line) {
       failed.push(b.block);
+      facts22.push(b.block);
       notes.push(`${b.block}: no written line on layer ${layer}`);
       continue;
     }
@@ -2222,6 +2981,8 @@ export function g22(ctx: GateCtx): GateCheck {
       notes.push(
         `${b.block}: ${kinks.length} bend${kinks.length > 1 ? 's' : ''} off its own line (${g.pen}) the drawing does not make — worst ${k0.lengthMm.toFixed(1)} mm long, ${k0.offMm.toFixed(1)} mm off, turning ${k0.turnDeg.toFixed(0)}°`,
       );
+      // the place: the worst bend (length × offset), the one the note names
+      places22.push(placeOf(b.block, line, k0.at, k0.offMm, 'worst bend off its own line'));
     }
     const { share, ownAll, foreignAll } = identityShare(line, g);
     if (share == null) continue;
@@ -2235,7 +2996,7 @@ export function g22(ctx: GateCtx): GateCheck {
       );
     }
   }
-  return check(
+  const c22 = check(
     'G22-identity',
     failed,
     'block',
@@ -2244,6 +3005,8 @@ export function g22(ctx: GateCtx): GateCheck {
     fmt(worst),
     `≥ ${IDENTITY_SHARE_MIN} (declared pen) / ${IDENTITY_SHARE_MIN_MEASURED} (measured) of own + another size's line on its own pen, ≥ ${IDENTITY_OWN_MIN} of the line; no stretch > ${KINK.runMm} mm off it by ≥ ${KINK.offMm} mm${kinked ? ` (${kinked} kinked)` : ''}`,
   );
+  const withPlaces = places22.length ? { ...c22, places: places22 } : c22;
+  return facts22.length ? { ...withPlaces, facts: facts22 } : withPlaces;
 }
 
 /** G24: an area step bigger than this × its neighbours' grade step is a face across two pieces. */
@@ -2463,10 +3226,25 @@ function kinksOfBlock(ctx: GateCtx, b: BlockInfo, g: IdentityGeometry, line: PtM
   const derived = (ctx.expect.derivedByBlock?.[b.block] ?? []).map((d) => d.pts);
   // GRADE P1: the chord across a notch drawn as the outline is no bend (the notch is on layer 4)
   const chords = (ctx.expect.notchChordsByBlock?.[b.block] ?? []).map((c) => [...c.chord]);
-  const runs = kinkRuns(line, own, [...g.excused, ...derived, ...chords]);
+  // (iii) a line the operator declared shared by this size explains a stretch lying on it (as an
+  // excused line: not off), never measures one — the off distance stays to the own line
+  const declared = ctx.expect.sharedWallsByBlock?.[b.block] ?? [];
+  const runs = kinkRuns(line, own, [...g.excused, ...derived, ...chords, ...declared]);
   if (typeof process !== 'undefined' && process.env?.PATIMPORT_KINK_DEBUG)
     console.log(
       `@@KINK ${JSON.stringify({ block: b.block, runs: runs.map((r) => ({ ...r, kink: isKink(r) })) })}`,
     );
   return runs.filter((r) => isKink(r));
+}
+
+/** Whole garment, before multiplication by size, mirrored copy or fabric. */
+export function g29({ expected, exported }: { expected: number; exported: number }): GateCheck {
+  return check(
+    'G29-piece-list',
+    ['*'],
+    'block',
+    `Incomplete pattern. The PDF lists ${expected} pieces. The export includes ${exported} distinct source ${exported === 1 ? 'piece' : 'pieces'} across all fabrics.`,
+    exported,
+    expected,
+  );
 }

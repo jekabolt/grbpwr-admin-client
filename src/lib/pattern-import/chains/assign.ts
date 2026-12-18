@@ -192,6 +192,68 @@ function rankOf(c: LineClass): number | null {
   return null;
 }
 
+/** Chains by `sheet|key` (one key, two chains = the same line drawn twice in one pen). */
+function keyIndex({ info }: Lines): Map<string, ChainId[]> {
+  const byKey = new Map<string, ChainId[]>();
+  info.forEach((x, id) => {
+    if (!x.key) return;
+    const k = `${x.sheet}|${x.key}`;
+    const a = byKey.get(k);
+    if (a) a.push(id);
+    else byKey.set(k, [id]);
+  });
+  return byKey;
+}
+
+type Found =
+  | { ids: ChainId[]; via: 'exact' | 'near' | 'dup' }
+  | { why: 'bad-key' | 'ambiguous' | 'gone'; detail: string };
+
+/** One key's line(s) on tile sheet `sheet`: exact, else the one near line, else stale (why). */
+function findLine(
+  { info, geom }: Lines,
+  byKey: ReadonlyMap<string, ChainId[]>,
+  sheet: number,
+  key: string,
+): Found {
+  const p = parseLineKey(key);
+  if (!p) return { why: 'bad-key', detail: 'not a line key (L1|…)' };
+  const ids = byKey.get(`${sheet}|${key}`) ?? [];
+  if (ids.length) return { ids, via: ids.length > 1 ? 'dup' : 'exact' };
+  const tol = Math.max(1, 0.005 * p.len);
+  const hits: ChainId[] = [];
+  info.forEach((x, id) => {
+    const g = geom[id];
+    if (!g || x.sheet !== sheet || g.pen !== p.pen || g.closed !== p.closed) return;
+    if (Math.abs(g.len - p.len) > tol) return;
+    if (near(g.a, p.a) && near(g.b, p.b)) hits.push(id);
+  });
+  if (hits.length === 1) return { ids: hits, via: 'near' };
+  return hits.length
+    ? {
+        why: 'ambiguous',
+        detail: `${hits.length} lines of that pen within ${NEAR_MM} mm, none exactly`,
+      }
+    : { why: 'gone', detail: `no line of that key on tile sheet ${sheet} now` };
+}
+
+/**
+ * (iii) The line keys of a piece edit (`shared-line`) on this chain set, by the same rule as a line
+ * answer: each key's chains, or why it is stale — never another line.
+ */
+export function findLines(
+  set: ChainSet,
+  styles: readonly Style[],
+  parts: readonly SheetPart[] | undefined,
+  sheetId: number,
+  sheet: number,
+  keys: readonly string[],
+): { key: string; found: Found }[] {
+  const lines = linesOf(set, styles, parts, sheetId);
+  const byKey = keyIndex(lines);
+  return keys.map((key) => ({ key, found: findLine(lines, byKey, sheet, key) }));
+}
+
 /**
  * Applies the operator's per-line answers to a chain set (after the legend). Pure: a new set, the
  * input untouched; `report` says what landed, what is stale and what is flagged.
@@ -205,15 +267,9 @@ export function assignChains(
 ): { set: ChainSet; report: LineAssignReport } {
   const report: LineAssignReport = { applied: [], stale: [], flags: [], notes: [] };
   if (!entries.length) return { set, report };
-  const { info, geom } = linesOf(set, styles, parts, sheetId);
-  const byKey = new Map<string, ChainId[]>();
-  info.forEach((x, id) => {
-    if (!x.key) return;
-    const k = `${x.sheet}|${x.key}`;
-    const a = byKey.get(k);
-    if (a) a.push(id);
-    else byKey.set(k, [id]);
-  });
+  const lines = linesOf(set, styles, parts, sheetId);
+  const { info } = lines;
+  const byKey = keyIndex(lines);
   let nextId = Math.max(-1, ...set.classes.map((c) => c.id)) + 1;
   const opRows = new Map<'common' | 'ignore', LineClass>();
   const opRow = (cls: 'common' | 'ignore') => {
@@ -256,36 +312,12 @@ export function assignChains(
         report.stale.push({ entry, key, why: 'no-target', detail: what });
         continue;
       }
-      const p = parseLineKey(key);
-      if (!p) {
-        report.stale.push({ entry, key, why: 'bad-key', detail: 'not a line key (L1|…)' });
+      const found = findLine(lines, byKey, e.sheet, key);
+      if ('why' in found) {
+        report.stale.push({ entry, key, ...found });
         continue;
       }
-      let ids = byKey.get(`${e.sheet}|${key}`) ?? [];
-      let via: 'exact' | 'near' | 'dup' = ids.length > 1 ? 'dup' : 'exact';
-      if (!ids.length) {
-        const tol = Math.max(1, 0.005 * p.len);
-        const hits: ChainId[] = [];
-        info.forEach((x, id) => {
-          const g = geom[id];
-          if (!g || x.sheet !== e.sheet || g.pen !== p.pen || g.closed !== p.closed) return;
-          if (Math.abs(g.len - p.len) > tol) return;
-          if (near(g.a, p.a) && near(g.b, p.b)) hits.push(id);
-        });
-        if (hits.length !== 1) {
-          report.stale.push({
-            entry,
-            key,
-            why: hits.length ? 'ambiguous' : 'gone',
-            detail: hits.length
-              ? `${hits.length} lines of that pen within ${NEAR_MM} mm, none exactly`
-              : `no line of that key on tile sheet ${e.sheet} now`,
-          });
-          continue;
-        }
-        ids = hits;
-        via = 'near';
-      }
+      const { ids, via } = found;
       report.applied.push({ entry, key, chains: ids, to: row.id, via });
       for (const id of ids) {
         const t = targets.get(id);

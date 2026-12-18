@@ -91,7 +91,20 @@ export function rangeProblem(range: DayRange): string | null {
 }
 
 // Three letters, spelled here: `Intl` writes September as "Sept" in en-GB and "Sep" in en-US.
-export const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+export const MONTHS = [
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'may',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'oct',
+  'nov',
+  'dec',
+];
 
 // "1 sep – 27 sep 2026", "27 dec 2025 – 2 jan 2026". Lowercase, like every label here.
 export function periodLabel(range: DayRange): string {

@@ -10,7 +10,8 @@ const closeVariants = cva(
         // Dense: the glyph keeps its line height; the 32px / 44px target is an invisible ::after,
         // so a chip or row does not grow around it.
         sm: "relative size-4 p-0 text-micro after:absolute after:-inset-2 after:content-[''] [@media(pointer:coarse)]:after:-inset-3.5",
-        default: 'size-8 p-2 text-textBaseSize [@media(pointer:coarse)]:size-11 [@media(pointer:coarse)]:p-3.5',
+        default:
+          'size-8 p-2 text-textBaseSize [@media(pointer:coarse)]:size-11 [@media(pointer:coarse)]:p-3.5',
       },
     },
     defaultVariants: { size: 'default' },

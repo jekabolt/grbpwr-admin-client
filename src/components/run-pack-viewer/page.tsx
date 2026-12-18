@@ -110,8 +110,8 @@ export function RunPackViewerPage() {
               <b>the viewer is misconfigured</b>
             </Text>
             <Text size='micro' variant='label' component='p'>
-              the server answered with the wrong thing — show this screen to a developer, there is no
-              need to reprint the paper
+              the server answered with the wrong thing — show this screen to a developer, there is
+              no need to reprint the paper
             </Text>
           </CalloutBox>
         </Section>
@@ -124,7 +124,9 @@ export function RunPackViewerPage() {
       <Shell>
         <Section>
           <div className='space-y-2.5'>
-            <Text size='reading' component='p'>couldn't load — looks like there's no connection</Text>
+            <Text size='reading' component='p'>
+              couldn't load — looks like there's no connection
+            </Text>
             <Button
               type='button'
               variant='main'
@@ -156,8 +158,8 @@ export function RunPackViewerPage() {
               <b>the plan changed after printing</b>
             </Text>
             <Text size='reading' component='p'>
-              the paper in your hands was printed for version {printedVersion}, and the run is now at
-              version {currentVersion}. the numbers on the sheet are out of date — cut from THIS
+              the paper in your hands was printed for version {printedVersion}, and the run is now
+              at version {currentVersion}. the numbers on the sheet are out of date — cut from THIS
               screen and reprint the run pack.
             </Text>
           </CalloutBox>
@@ -252,6 +254,8 @@ export function RunPackViewerPage() {
 // размер отдельно: `DataTable` называет свой (12px) сам, и наследование до них не доходит.
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className='mx-auto w-full max-w-5xl px-2.5 py-4 text-reading lg:px-4 lg:py-6'>{children}</div>
+    <div className='mx-auto w-full max-w-5xl px-2.5 py-4 text-reading lg:px-4 lg:py-6'>
+      {children}
+    </div>
   );
 }

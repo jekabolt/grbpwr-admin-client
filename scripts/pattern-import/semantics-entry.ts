@@ -360,6 +360,7 @@ async function gate(
   src = SOURCE,
   dialect: WriteJob['dialect'] = 'r2000',
   openFolds?: string[],
+  automaticDraft = false,
 ) {
   const sizes: ManifestSize[] = map.entries.flatMap((e) =>
     e.card
@@ -390,6 +391,7 @@ async function gate(
     ].map((t) => t.toLowerCase()),
   );
   return writeAndGate(job, {
+    automaticDraft,
     rules,
     sizeTokens: tokens,
     wallsOf,
@@ -461,7 +463,8 @@ const grainLine = (x: number, y0: number, y1: number) => [
 ];
 
 // ═════════════════════════════════════════════════════════════════════════════════════════
-export async function main(): Promise<number> {
+export async function main(args: string[] = []): Promise<number> {
+  const synthetic = args.includes('--synthetic');
   const json: Record<string, unknown> = {};
 
   // ── A ─────────────────────────────────────────────────────────────────────────────────
@@ -985,13 +988,19 @@ export async function main(): Promise<number> {
       );
     }
     // the real sheets
-    const truth = JSON.parse(fs.readFileSync(path.join(CORPUS, 'truth.json'), 'utf8')) as {
-      samples: {
-        id: string;
-        files: string[];
-        seam_allowance: { included: boolean | string; mm: unknown; source_quote?: string | null };
-      }[];
-    };
+    const truth = synthetic
+      ? { samples: [] }
+      : (JSON.parse(fs.readFileSync(path.join(CORPUS, 'truth.json'), 'utf8')) as {
+          samples: {
+            id: string;
+            files: string[];
+            seam_allowance: {
+              included: boolean | string;
+              mm: unknown;
+              source_quote?: string | null;
+            };
+          }[];
+        });
     const pdfRows: unknown[] = [];
     for (const s of truth.samples) {
       const file = s.files[0];
@@ -3230,6 +3239,26 @@ export async function main(): Promise<number> {
       broken.built.output.blocked.map((row) => row.reason).join(', '),
     );
 
+    const builtDraft = buildPieceSpecsDetailed({ ...broken.inp, automaticDraft: true });
+    const draft = builtDraft.output;
+    const draftGate = await gate(
+      draft.pieces,
+      broken.inp.sizeMap,
+      builtDraft.wallsOf,
+      SOURCE,
+      'r2000',
+      undefined,
+      true,
+    );
+    ck(
+      !draft.blocked.length &&
+        draft.pieces[0]?.sizes.map((s) => s.areaMm2).join(',') === '4000,2800,4400' &&
+        draft.warnings.some((w) => w.includes('Both outlines kept')) &&
+        draftGate.report.passed &&
+        checkOf(draftGate.report, 'G8-monotone')?.severity === 'warn',
+      'automatic draft retains the original sizes and reports a decrease without a Pieces detour',
+      draft.warnings.join('; ') + ' ' + gateLine(draftGate.report),
+    );
     const sourceName = 'probe-fusing-interlining.dxf';
     const owner = buildBand([100, 70, 110], { name: sourceName });
     ck(
@@ -3265,6 +3294,11 @@ export async function main(): Promise<number> {
   }
 
   // ── E ─────────────────────────────────────────────────────────────────────────────────
+  if (synthetic) {
+    const failures = rows.filter((row) => !row.ok);
+    console.log(`Synthetic checks: ${rows.length}, failed: ${failures.length}`);
+    return failures.length ? 1 : 0;
+  }
   head('E  CLO DXF corpus: fast path → semantics → writeAndGate G1–G13');
   const eRows: unknown[] = [];
   {

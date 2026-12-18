@@ -6,6 +6,8 @@ import { parseAuthoredOutlineCorner } from '../manifest/authored-outline-corner'
 import { authoredInternalVertices, authoredQuadraticGrid } from '../manifest/authored-internal';
 import { AUTHORED_NOTCH_STROKES } from '../manifest/authored-notches';
 import type {
+  AbsentSize,
+  CheckConfirmation,
   ReplayRecord,
   AutopilotRecord,
   ConversionManifest,
@@ -79,8 +81,49 @@ export function manifestPiece(p: PieceSpec): ManifestPiece {
   if (p.gradeIntended?.length) m.gradeIntended = [...p.gradeIntended];
   // SHAPE-KINK: the operator's one-shape moves (fixShape / dropSize)
   if (p.shapeFixes?.length) m.shapeFixes = p.shapeFixes.map((f) => ({ ...f }));
+  // stage 3: the operator took the grade prediction as the cut of these sizes
+  const taken = p.sizes.flatMap((z) =>
+    z.unconfirmed?.by === 'operator' && z.unconfirmed.shapeFromTokens
+      ? [
+          {
+            size: z.sizeToken,
+            from: [...z.unconfirmed.shapeFromTokens] as [string, string],
+            noPrintMm: z.unconfirmed.noPrintMm ?? 0,
+            ...(z.unconfirmed.beyond ? { beyond: true as const } : {}),
+          },
+        ]
+      : [],
+  );
+  if (taken.length) m.takenShapes = taken;
+  // the operator's «as drawn — not checked against the print» (pieces/unchecked)
+  const notChecked = p.sizes.filter((z) => z.notChecked === 'operator').map((z) => z.sizeToken);
+  if (notChecked.length) m.notChecked = notChecked;
+  // the stretch tool (C): the sizes the operator built from their strokes, and how
+  const built = p.sizes.flatMap((z) =>
+    z.builtLine
+      ? [
+          {
+            size: z.sizeToken,
+            ...(z.builtLine.outlineOf != null
+              ? {
+                  outlineOf:
+                    p.sizes.find((o) => o.rank === z.builtLine!.outlineOf)?.sizeToken ??
+                    `#${z.builtLine.outlineOf}`,
+                }
+              : {}),
+            foundMm: z.builtLine.foundMm,
+            ...(z.builtLine.strokesOut ? { strokesOut: z.builtLine.strokesOut } : {}),
+            stretches: z.builtLine.stretches.map((s) => ({ ...s })),
+          },
+        ]
+      : [],
+  );
+  if (built.length) m.builtLines = built;
   // L13: the half on fold (its mirror line is in the block) — the card cuts it on the fold
   if (p.halfFold) m.halfFold = true;
+  // stage 2: the operator's «unfold anyway» against the 'run' check
+  if (p.foldOverrule)
+    m.foldOverrule = { kind: p.foldOverrule.kind, sizes: [...p.foldOverrule.sizes] };
   return m;
 }
 
@@ -159,6 +202,7 @@ export function manifestBlock(b: PlannedBlock, sigPts?: number): ManifestBlock {
     ...(b.size.removedByOperator?.internal
       ? { internalRemoved: b.size.removedByOperator.internal }
       : {}),
+    ...(b.size.ignoredByOperator ? { linesIgnored: b.size.ignoredByOperator } : {}),
     // GRADE P1: notches drawn as the outline, the line crossing them by the chord (not as drawn)
     ...(b.size.notches.some((n) => n.chord)
       ? { notchesChorded: b.size.notches.filter((n) => n.chord).length }
@@ -166,6 +210,10 @@ export function manifestBlock(b: PlannedBlock, sigPts?: number): ManifestBlock {
     drills: b.drills.length,
     internal: b.internal.length,
     hasSeam: !!b.seam,
+    // stage 2 item 4: a derived seam written off a true parallel, confirmed on the check step
+    ...(b.size.seamUnverified
+      ? { seamUnverified: { maxDeviationMm: r1(b.size.seamUnverified.maxDeviationMm) } }
+      : {}),
     // G18 (A8): which evidence the grain stands on, so the card (and a reader) can tell a found
     // grain from a drawn one
     ...(b.size.grain
@@ -259,6 +307,7 @@ export function buildManifest(
   blocks: readonly PlannedBlock[],
   createdAt: string,
 ): ConversionManifest {
+  const absent = absentSizesOf(job, specs);
   return {
     v: MANIFEST_VERSION,
     generator: job.generator,
@@ -273,12 +322,54 @@ export function buildManifest(
     sizes: job.sizes.map((s) => ({ ...s })),
     pieces: specs.map(manifestPiece),
     blocks: blocks.map((b) => manifestBlock(b, contourSigCap(blocks.length))),
+    ...(absent.length ? { absentSizes: absent } : {}),
+    ...(job.sharedLines?.length ? { sharedLines: job.sharedLines.map((l) => ({ ...l })) } : {}),
+    ...(job.confirmations?.length
+      ? { confirmations: job.confirmations.map(confirmationForManifest) }
+      : {}),
+    ...(job.sizePens?.length ? { sizePens: job.sizePens.map((p) => ({ ...p })) } : {}),
     source: job.source,
     gate: null,
     ...(job.autopilot ? { autopilot: autopilotForManifest(job.autopilot) } : {}),
     ...(job.passport ? { passport: job.passport } : {}),
     ...(job.replay ? { replay: replayForManifest(job.replay) } : {}),
   };
+}
+
+/**
+ * The pairs with no cut, said aloud: sizes outside every printed «sizes X–Y» of the piece, then the
+ * operator's marks. A pair is listed once. Counted per identity, not per spec: disjoint printed
+ * regions of one piece (printed-regions.ts) are separate specs, and a size the other region cuts
+ * is not absent; a merged spec carries its regions (`printedRegions`). A graded spec with no
+ * printed range covers every size.
+ */
+export function absentSizesOf(job: WriteJob, specs: readonly PieceSpec[]): AbsentSize[] {
+  const out: AbsentSize[] = [];
+  const seen = new Set<string>();
+  const add = (a: AbsentSize) => {
+    const k = `${a.identity.toLowerCase()}|${a.token.toLowerCase()}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(a);
+  };
+  const ranges = new Map<string, { identity: string; all: boolean; in: [number, number][] }>();
+  for (const p of specs) {
+    if (p.ungraded) continue;
+    const k = p.identity.toLowerCase();
+    const r = ranges.get(k) ?? { identity: p.identity, all: false, in: [] };
+    const own = p.printedRegions ?? (p.printedSizeRange ? [p.printedSizeRange] : []);
+    if (own.length) r.in.push(...own);
+    else r.all = true;
+    ranges.set(k, r);
+  }
+  for (const r of ranges.values()) {
+    if (r.all) continue;
+    for (const s of job.sizes)
+      if (!r.in.some(([lo, hi]) => s.rank >= lo && s.rank <= hi))
+        add({ identity: r.identity, token: s.token, why: 'printed-range' });
+  }
+  for (const a of job.absentSizes ?? []) add({ ...a, why: 'operator' });
+  return out;
 }
 
 /**
@@ -335,3 +426,25 @@ export function autopilotForManifest(r: AutopilotRecord): AutopilotRecord {
 export const AUTOPILOT_MAX = 400;
 /** A10: an assumption's replayable value is written up to this many JSON characters. */
 export const AUTOPILOT_VALUE_MAX = 2048;
+
+/** STAGE 5: a confirmation in the manifest's key order (the reader rebuilds the same order). */
+export function confirmationForManifest(c: CheckConfirmation): CheckConfirmation {
+  return {
+    identity: c.identity,
+    checks: [...c.checks],
+    blocks: c.blocks.map((b) => ({ block: b.block, cut: b.cut })),
+    places: c.places.map((p) => ({
+      block: p.block,
+      at: [p.at[0], p.at[1]],
+      rel: [p.rel[0], p.rel[1]],
+      mm: p.mm,
+      what: p.what,
+      ...(typeof p.seen === 'boolean' ? { seen: p.seen } : {}),
+    })),
+    blockItems: (c.blockItems ?? []).map((b) => ({ check: b.check, block: b.block })),
+    at: c.at,
+    ...(c.sizes
+      ? { sizes: c.sizes.map((z) => ({ size: z.size, blocks: [...z.blocks], at: z.at })) }
+      : {}),
+  };
+}

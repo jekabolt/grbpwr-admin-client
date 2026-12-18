@@ -67,10 +67,7 @@ export type MarkedPlate = {
  * frozen into the run's params and into the idempotency fingerprint, and a reshuffle between two
  * presses of the same intent would mint a second paid run.
  */
-export function markedPlatesOf(
-  band: GetDesignBandResponse,
-  sel: FixSelectionShape,
-): MarkedPlate[] {
+export function markedPlatesOf(band: GetDesignBandResponse, sel: FixSelectionShape): MarkedPlate[] {
   // The FLAT bench: the fix selection names flat slots — the cycle only ever ran on the flats.
   const bench = readBench(band, 'flat');
   const out: MarkedPlate[] = [];
@@ -287,9 +284,12 @@ export function MarkedPlatesModal({
           );
         } catch (error) {
           if (!alive) return;
-          const said = error instanceof Error && error.message ? error.message : 'the layer could not be read';
+          const said =
+            error instanceof Error && error.message ? error.message : 'the layer could not be read';
           setEntries((prev) =>
-            prev.map((e) => (e.plate.key === plate.key ? { plate, state: 'failed', error: said } : e)),
+            prev.map((e) =>
+              e.plate.key === plate.key ? { plate, state: 'failed', error: said } : e,
+            ),
           );
         }
       }
@@ -377,7 +377,9 @@ function PlateFrame({ entry, bandRev }: { entry: PreviewEntry; bandRev: number }
         <Text size='micro' variant='uppercase' tracking='label' component='span'>
           {entry.plate.label}
         </Text>
-        {entry.state === 'ready' && <Pill tone='attention'>plate + marks · layer r{entry.rev}</Pill>}
+        {entry.state === 'ready' && (
+          <Pill tone='attention'>plate + marks · layer r{entry.rev}</Pill>
+        )}
         {entry.state === 'empty' && <Pill tone='mut'>layer r{entry.rev} · nothing marked</Pill>}
       </div>
       {/* `items-start` on the row above is load-bearing — see compare-modal on why a stretched

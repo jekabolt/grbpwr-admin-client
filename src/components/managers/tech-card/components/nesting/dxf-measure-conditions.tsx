@@ -27,7 +27,11 @@ import type { TechCardFormData } from '../schema';
 import { clampSeamAllowanceMm, engineCmToMm, MAX_SEAM_ALLOWANCE_MM } from './allowance-units';
 import { useCardDxfPack } from './card-dxf-pack';
 import type { ContourAllowance } from './contour-allowance';
-import { contourIsCutLine as contourCarriesCutLine, layerAllowanceLabel, type LayerOption } from './contour-layer';
+import {
+  contourIsCutLine as contourCarriesCutLine,
+  layerAllowanceLabel,
+  type LayerOption,
+} from './contour-layer';
 import { applyLayerOptions, applySeamPrefill } from './dxf-apply-conditions';
 import { useDxfGeometry, useDxfIndex, type DxfBundle, type DxfIndex } from './dxf-geometry';
 import { isFetchFailure } from './dxf-warnings';
@@ -205,8 +209,8 @@ export function DxfMeasureConditionsFields({ state }: { state: DxfMeasureState }
       {state.downloadFailures.length > 0 && (
         <CalloutBox tone='warning'>
           some of the patterns didn't download: {state.downloadFailures.join('; ')}. the measurement
-          would be assembled from the sheets that did download — from a previous revision, say —
-          and would be indistinguishable from a correct one. try again later.
+          would be assembled from the sheets that did download — from a previous revision, say — and
+          would be indistinguishable from a correct one. try again later.
         </CalloutBox>
       )}
 
@@ -258,14 +262,15 @@ export function DxfMeasureConditionsFields({ state }: { state: DxfMeasureState }
 
       {f.seamInvalid && (
         <CalloutBox tone='warning'>
-          the allowance doesn't read as a number. an empty field means the prefill (
-          {f.prefillValue} mm), not zero: silently counting zero would mean measuring along the seam line.
+          the allowance doesn't read as a number. an empty field means the prefill ({f.prefillValue}{' '}
+          mm), not zero: silently counting zero would mean measuring along the seam line.
         </CalloutBox>
       )}
       {f.seamOverMax && (
         <CalloutBox tone='warning'>
           the allowance is over {MAX_SEAM_ALLOWANCE_MM} mm — the same ceiling the marker and the
-          server use. there is no such allowance; it looks like centimetres were typed for millimetres.
+          server use. there is no such allowance; it looks like centimetres were typed for
+          millimetres.
         </CalloutBox>
       )}
       {/* ТОТ ЖЕ ОТКАЗ, ЧТО В РАСКЛАДКЕ, И ПО ТОЙ ЖЕ ПРИЧИНЕ — правило одно, а не две политики. */}

@@ -40,7 +40,8 @@ export function SegmentPanel({ name }: SegmentPanelProps) {
       <SelectField name={name} label='segment' items={items} valueAsNumber placeholder='everyone' />
       {isError ? (
         <Text variant='error' size='small'>
-          couldn&apos;t load the segment list — reopen this page to retry. the saved segment is kept.
+          couldn&apos;t load the segment list — reopen this page to retry. the saved segment is
+          kept.
         </Text>
       ) : (
         <Text variant='label' size='small'>

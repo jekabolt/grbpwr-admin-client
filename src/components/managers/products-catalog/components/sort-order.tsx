@@ -17,10 +17,7 @@ import useFilter from 'lib/useFilter';
 type EnumType = common_SortFactor | common_OrderFactor | common_GenderEnum;
 type MapType = typeof SORT_MAP_URL | typeof ORDER_MAP;
 
-function getButtonText(
-  sortData: SortFactorConfig,
-  orderFactor: OrderFactorOption,
-): string {
+function getButtonText(sortData: SortFactorConfig, orderFactor: OrderFactorOption): string {
   const saleFactor = orderFactor.sale;
   const label = sortData.label ? `${sortData.label}: ` : '';
   const salePrefix = saleFactor ? `sale: ` : '';

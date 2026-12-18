@@ -148,7 +148,13 @@ export function OrderTable({
             <tr>
               {showPartialRefundCheckboxes && (
                 <th className='w-10 border-b border-borderColor px-1.5 py-1 text-center'>
-                  <Text size='micro' variant='label' tracking='label' component='span' className='uppercase'>
+                  <Text
+                    size='micro'
+                    variant='label'
+                    tracking='label'
+                    component='span'
+                    className='uppercase'
+                  >
                     refund
                   </Text>
                 </th>
@@ -161,7 +167,13 @@ export function OrderTable({
                     col.className,
                   )}
                 >
-                  <Text size='micro' variant='label' tracking='label' component='span' className='uppercase'>
+                  <Text
+                    size='micro'
+                    variant='label'
+                    tracking='label'
+                    component='span'
+                    className='uppercase'
+                  >
                     {col.label}
                   </Text>
                 </th>

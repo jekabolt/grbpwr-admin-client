@@ -108,7 +108,16 @@ export type LikelyGuess = {
   /** Changes when the question's outputs change: one try per (guess, sig). */
   sig?: string;
   pastOffer?: boolean;
+  /**
+   * Owner 16.12: skip confirmation when all required information is available. The
+   * answer rests on what the file itself says (a drawn grainline mark, a name the sheet gives two
+   * pieces) — the wizard applies it as soon as the step is idle, autopilot on or off, and lists it
+   * under auto with its door back. A guess from shape alone is never `sure`: it stays a question.
+   */
+  sure?: boolean;
   likely: () => Promise<unknown> | null;
+  /** The answer as it turned out, read after the guess ran (a guess the step took back). */
+  outcome?: () => string | undefined;
 };
 export type LikelyRegistry = {
   register: (id: string, get: () => LikelyGuess | null) => () => void;
@@ -126,28 +135,55 @@ export function useLikelySlot(id: string): { current: LikelyGuess | null } {
   useEffect(() => reg?.register(id, () => ref.current), [reg, id]);
   return ref;
 }
-/** The shell's "skip — decide for me" (null outside a wizard): the quiz panels show it. */
-export const SkipQuizContext = createContext<(() => void) | null>(null);
+/** The token of one guess tried on one step: a guess is tried once per (session, step, sig). */
+export const skipToken = (sessionId: number, step: string, id: string, sig = '') =>
+  `${sessionId}|${step}|${id}|${sig}`;
 
-/** "skip — decide for me": one quiet link, the step's quiz panel and the footer alike. */
-export function SkipQuiz({ className, onSkip }: { className?: string; onSkip?: () => void }) {
-  const ctx = useContext(SkipQuizContext);
-  const skip = onSkip ?? ctx;
-  if (!skip) return null;
-  return (
-    <button
-      type='button'
-      data-testid='pattern-import-skip'
-      onClick={skip}
-      title='answer every open question with its most likely answer and go on to the DXF — each guess is listed under auto, with a way back'
-      className={cn(
-        'shrink-0 self-start text-left font-normal text-labelColor underline decoration-current/40 underline-offset-2 hover:text-textColor',
-        className,
-      )}
-    >
-      skip — decide for me
-    </button>
-  );
+/**
+ * Stage 2 item 6: skip has an answer on the step on screen — a registered guess not yet tried
+ * there, or only an offer left to go on past (the wizard's skipStep, without applying). Without one
+ * «skip — decide for me» is not shown: it would turn the autopilot on, find nothing and drive in
+ * circles.
+ */
+export function skipHasAnswer(x: {
+  sessionId: number | null;
+  step: string;
+  idle: boolean;
+  blocker: boolean;
+  offer: string | null | undefined;
+  guesses: readonly (readonly [string, LikelyGuess | null])[];
+  tried: ReadonlySet<string>;
+}): boolean {
+  if (!x.idle || x.sessionId == null) return false;
+  const sid = x.sessionId;
+  if (x.guesses.some(([id, g]) => g && !x.tried.has(skipToken(sid, x.step, id, g.sig))))
+    return true;
+  return !x.blocker && !!x.offer && !x.tried.has(skipToken(sid, x.step, 'offer', x.offer));
+}
+
+/**
+ * An autopilot stop that only lists the gate's raw check codes («the gate blocks: main G3-coverage,
+ * …», autopilot/policy.ts). The footer does not show it (6f, 8 Dec): the step says the reason in
+ * words used on the Check step.
+ */
+export const rawGateStop = (text: string | null | undefined) =>
+  !!text && /^the gate blocks:/.test(text);
+
+/** The header's warnings say such a stop in words: where to look, no codes, no scope key. */
+export const GATE_STOP_WORDS = 'autopilot stopped — the file check did not pass · see Check';
+
+/**
+ * The header's AUTOPILOT switch (6f, 8 Dec — it replaces «skip — decide for me»): switched on with
+ * a run on screen and idle, it is the skip — the step's likely answers now and at every later stop,
+ * each listed under auto with a way back. Off, or on while the run works: the plain switch.
+ */
+export function autopilotSwitch(
+  on: boolean,
+  sessionId: number | null | undefined,
+  busy: boolean,
+): 'off' | 'skip' | 'on' {
+  if (!on) return 'off';
+  return sessionId != null && !busy ? 'skip' : 'on';
 }
 
 /** A step's slot in the wizard's quiz history; outside a wizard, a slot that lives with the step. */
@@ -274,12 +310,14 @@ export function Panel({
   children,
   className,
   bodyClassName,
+  footer,
 }: {
   title?: React.ReactNode;
   aside?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
   bodyClassName?: string;
+  footer?: React.ReactNode;
 }) {
   return (
     <section
@@ -303,6 +341,7 @@ export function Panel({
         </div>
       )}
       <div className={cn('min-h-0 flex-1 overflow-y-auto p-2', bodyClassName)}>{children}</div>
+      {footer}
     </section>
   );
 }
@@ -313,16 +352,23 @@ export function SplitStage({
   side,
   sideWidth = 360,
   sideShare = 42,
+  stackOnNarrow = false,
 }: {
   canvas: React.ReactNode;
   side: React.ReactNode;
   sideWidth?: number;
   /** The most of the stage the side column may take, %, on a narrow window (1024 px). */
   sideShare?: number;
+  stackOnNarrow?: boolean;
 }) {
+  if (side == null) return <div className='grid h-full min-h-0 min-w-0'>{canvas}</div>;
   return (
     <div
-      className='grid h-full min-h-0 gap-2 [&>*]:min-h-0 [&>*]:min-w-0'
+      className={cn(
+        'grid h-full min-h-0 gap-2 [&>*]:min-h-0 [&>*]:min-w-0',
+        stackOnNarrow &&
+          'max-md:grid-cols-1! max-md:grid-rows-[minmax(15rem,45%)_minmax(16rem,1fr)] max-md:overflow-auto',
+      )}
       style={{ gridTemplateColumns: `minmax(0,1fr) min(${sideWidth}px, ${sideShare}%)` }}
     >
       {canvas}
@@ -405,7 +451,7 @@ export function DashSample({
 //
 //   <section data-ask-zone>                       // the card / region the decision lives in:
 //     …                                           // the nearest ancestor of the [data-ask]
-//     <Chip {...ask('pieces-gap', 'click both ends of the gap on the sheet')}>close the gap</Chip>
+//     <Chip {...ask('pieces-seed', 'click inside the piece')}>add piece</Chip>
 //   </section>                                    // control is outlined + tinted blue
 //
 // * `data-ask-zone` (no value): put it on the panel / card / table region that holds the

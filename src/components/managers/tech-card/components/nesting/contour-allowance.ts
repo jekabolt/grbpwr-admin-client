@@ -288,7 +288,10 @@ function percentile(sorted: readonly number[], q: number): number {
 }
 
 function median(values: readonly number[]): number {
-  return percentile([...values].sort((a, b) => a - b), 0.5);
+  return percentile(
+    [...values].sort((a, b) => a - b),
+    0.5,
+  );
 }
 
 // Сотые доли сантиметра: колонка `DECIMAL(6,2)`, и печатать 0.9987 значит обещать точность,
@@ -301,7 +304,15 @@ function round2(v: number): number {
 // ── ядро: одна пара контуров ──────────────────────────────────────────────────────────────────
 
 type PairOutcome =
-  | { ok: true; outerId: number; innerId: number; p10: number; p50: number; p90: number; points: number }
+  | {
+      ok: true;
+      outerId: number;
+      innerId: number;
+      p10: number;
+      p50: number;
+      p90: number;
+      points: number;
+    }
   | { ok: false; why: 'crossing' | 'spread' | 'too_close' | 'too_wide' };
 
 // Разбор ОДНОЙ пары контуров одного блока. Порядок аргументов не значим: функция сама решает,

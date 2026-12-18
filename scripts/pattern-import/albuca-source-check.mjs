@@ -8,7 +8,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import { getDocument, OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import DxfParser from 'dxf-parser';
 import { draw } from './emma-pdf-marks.mjs';
-import { perimeterError } from './automatic-gap-source-curves.mjs';
+import { perimeterError } from './source-curve-metrics.mjs';
 const [pdfFile, before, after, dxf] = process.argv.slice(2);
 assert(after, 'Expected original.pdf before/session.v8.gz after/session.v8.gz [written-cut.dxf]');
 const ranges = JSON.parse(

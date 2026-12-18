@@ -102,7 +102,8 @@ export function convexParts(poly: readonly Pt[]): ConvexDecomposition {
   const ekey = (a: number, b: number) => `${a}|${b}`;
   const registerPart = (pi: number) => {
     const loop = parts[pi]!;
-    for (let i = 0; i < loop.length; i++) edgeOwner.set(ekey(loop[i], loop[(i + 1) % loop.length]), pi);
+    for (let i = 0; i < loop.length; i++)
+      edgeOwner.set(ekey(loop[i], loop[(i + 1) % loop.length]), pi);
   };
   const unregisterPart = (pi: number) => {
     const loop = parts[pi]!;

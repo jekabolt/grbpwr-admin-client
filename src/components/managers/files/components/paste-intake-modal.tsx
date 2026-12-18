@@ -151,8 +151,7 @@ export function PasteIntakeModal({
       ? [...newTopics, typed]
       : newTopics;
 
-  const nameOf = (id: number) =>
-    [...topics, ...projects].find((t) => Number(t.id) === id)?.name;
+  const nameOf = (id: number) => [...topics, ...projects].find((t) => Number(t.id) === id)?.name;
   const inheritedNames = preset.map(nameOf).filter(Boolean) as string[];
 
   const ready = files.length > 0 && names.length === files.length && names.every((n) => n.trim());
@@ -272,7 +271,13 @@ export function PasteIntakeModal({
             который чаще всего «потом разберу». */}
         {projects.length > 0 && (
           <div className='flex flex-col gap-1 border-t border-hairline pt-2'>
-            <Text size='micro' variant='uppercase' tracking='group' component='p' className='font-bold'>
+            <Text
+              size='micro'
+              variant='uppercase'
+              tracking='group'
+              component='p'
+              className='font-bold'
+            >
               projects
             </Text>
             <ChipRow>

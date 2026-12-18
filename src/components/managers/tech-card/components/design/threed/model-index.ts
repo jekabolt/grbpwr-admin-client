@@ -79,7 +79,9 @@ function pathKey(url?: string | null): string {
  * `threedResults`: второй способ считать разошёлся бы с первым молча в тот день, когда маршрут
  * начнёт возвращать что-то третье.
  */
-export function threedModelIndex(band?: GetDesignBandResponse | null): ReadonlyMap<string, ModelBehind> {
+export function threedModelIndex(
+  band?: GetDesignBandResponse | null,
+): ReadonlyMap<string, ModelBehind> {
   if (!band) return EMPTY;
   const out = new Map<string, ModelBehind>();
   const put = (url: string | undefined, entry: ModelBehind) => {

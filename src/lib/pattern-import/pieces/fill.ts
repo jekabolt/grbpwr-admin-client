@@ -43,6 +43,7 @@ import {
   pointInPoly,
   quantile,
   resample,
+  removeRetracedTips,
   SegGrid,
   segNearest,
   signedArea,
@@ -108,6 +109,7 @@ import { recoverMaterialPanels } from './material-panels';
 import { restoreFoldPanels } from './fold-panel';
 import { restoreRingPanels } from './ring-panel';
 import { applyPrintedCuts } from './apply-printed-cuts';
+import { applyOneOutline } from './one-outline';
 import { looseWallsOn } from './gfit/repair';
 import { gradeP2Off, repairPass, type RepairDiag } from './gfit/repair-hook';
 import {
@@ -712,7 +714,7 @@ function fillOneSheet(
   const corners = cornerSources(model);
   const rescued = rescuedIgnored(set, model, 1.5, 15, module, new Set([...margins, ...corners]));
   /** P1: chains never continuity walls — page margins, every chain the fill excludes, and the
-   *  stubs / ramps a size's corner wall already stands for (MOOD Ф2). */
+   *  stubs / ramps a size's corner wall already stands for (MOOD F2). */
   const contSkip = (excl: ReadonlySet<ChainId>) =>
     new Set<ChainId>([...margins, ...excl, ...corners]);
   diag.rescued = rescued.length;
@@ -815,7 +817,7 @@ function fillOneSheet(
     (edits.include ?? []).filter((x) => x.rank === r || x.rank === null).flatMap((x) => x.ids);
   const opBridges = (r: number) => (edits.bridges ?? []).filter((b) => b.rank === r);
   const bandCuts = (r: number) => (model.bandCuts ?? []).filter((b) => b.rank === r);
-  /** MOOD Ф2: rank r's corners closed by its own stub / ramps / extended edges (derived walls). */
+  /** MOOD F2: rank r's corners closed by its own stub / ramps / extended edges (derived walls). */
   const cornerItems = (r: number): WallItem[] =>
     (model.corners ?? []).filter((c) => c.rank === r).map((c) => ({ chain: -4, pts: c.pts }));
 
@@ -1376,7 +1378,7 @@ function fillOneSheet(
         }
       }
       const outer = untail(
-        signedArea(sn.outer) < 0 ? sn.outer.slice().reverse() : sn.outer,
+        removeRetracedTips(signedArea(sn.outer) < 0 ? sn.outer.slice().reverse() : sn.outer),
         seed.id,
         r,
         rankFrom,
@@ -1448,7 +1450,7 @@ function fillOneSheet(
           : 'closed';
       if (merged && rankFrom !== 'continuity')
         // a region holding several pieces bounded by frame-like lines: tile frames / a border
-        // synthetic walls (bridges, band cuts, MOOD Ф2 corners) carry negative ids: no chain
+        // synthetic walls (bridges, band cuts, MOOD F2 corners) carry negative ids: no chain
         for (const id of sn.walls)
           if (id >= 0 && !userExcl.has(id) && frameLike(set.chains[id].pts, 60, module))
             frames.add(id);
@@ -1945,6 +1947,9 @@ function fillOneSheet(
   ) {
     restoreSourceLoops(sheet, set, run, use, cands, excl, alongShare);
     applyPrintedCuts(sheet, set, run, use, cands, excl, userExcl);
+    // a piece drawn once for every size: no size closed, one size-less outline goes round its label
+    // the frames the fill dropped stay open to it: a straight-sided pocket bag is dropped as one
+    applyOneOutline(sheet, set, use, cands, userExcl);
   }
   // LADDER_RESCUE: a cell closed on a rescued ladder rung and off its family's trend is filled again
   // without the rung — after every closing pass (the state the dry run judged), before the leak
@@ -2204,7 +2209,13 @@ function fillOneSheet(
         measureSourceLoop(candidate, new LineIndex(itemsOf(set, loop.walls)));
       }
     }
-    families.push({ seed: s.id, candidates: c, monotone: isMonotone(c) || ungraded(c) });
+    const region = graded?.printedRegions?.get(s.id);
+    families.push({
+      seed: s.id,
+      candidates: c,
+      monotone: isMonotone(c) || ungraded(c),
+      ...(region ? { printedSearchBox: region } : {}),
+    });
   }
   if (
     !solved &&

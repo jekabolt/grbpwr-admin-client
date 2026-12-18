@@ -268,15 +268,13 @@ export async function verifyLinkedN1FromGenuineImportFixture(
   const currentCard = () => structuredClone(card);
   const generation = createPatternImportDxfPhaseECadTableZeroOperationGenerationOwnerV1();
   const orderSizeIds = (ids: number[]) => ids;
-  const getCard = vi
-    .spyOn(adminService, 'GetTechCard')
-    .mockImplementation(async () => ({
-      techCard: currentCard(),
-      patternViewerToken: '',
-      clothFormToken: undefined,
-      clothFormMannequin: undefined,
-      clothFormInputs: undefined,
-    }));
+  const getCard = vi.spyOn(adminService, 'GetTechCard').mockImplementation(async () => ({
+    techCard: currentCard(),
+    patternViewerToken: '',
+    clothFormToken: undefined,
+    clothFormMannequin: undefined,
+    clothFormInputs: undefined,
+  }));
   const getMetadata = vi
     .spyOn(adminService, 'GetTechCardPatternSemanticSidecar')
     .mockImplementation(service.GetTechCardPatternSemanticSidecar);

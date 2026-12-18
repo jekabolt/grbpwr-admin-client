@@ -776,9 +776,7 @@ function typesetABackVertical(sh: Shaper, input: ABackInput, requestedSeam: Seam
       b.holes.push(hole('care-overflow', `A back: caption "${line}" is too long for the label`));
   });
 
-  const address = backAddress(input).map((line) =>
-    line.trim().toUpperCase(),
-  );
+  const address = backAddress(input).map((line) => line.trim().toUpperCase());
   const addrLines = Math.max(
     0,
     Math.floor((bounds.bottom - 1 - m.addrBase) / m.addrStep + 1e-9) + 1,
@@ -876,9 +874,7 @@ export function typesetABack(
       b.holes.push(hole('care-overflow', `A back: caption "${s}" is too long for the label`));
     b.text(s, 'en', L.PT, cx - w / 2, i === 0 ? m.scanBase : m.metaBase);
   });
-  const address = backAddress(input).map((s) =>
-    s.trim().toUpperCase(),
-  );
+  const address = backAddress(input).map((s) => s.trim().toUpperCase());
   const addrMaxW = L.RIGHT - m.addrX;
   const addrLines = Math.floor((L.H - 1.2 - m.addrBase) / m.addrStep) + 1;
   if (address.length > addrLines) {

@@ -163,7 +163,7 @@ const stitch = await page.$eval(`${B('stitch602')} [data-callout-purpose="stitch
 });
 check('R29 выбранный стежок — пиктограмма + номер + имя (602 не из списка)', stitch.pict && stitch.a === '602 coverstitch', JSON.stringify(stitch));
 check(
-  'R28 второй выбор читается швом',
+  'R28 reads the second choice as a seam',
   stitch.b?.toLowerCase() === 'seam' && stitch.seamLabel === 'seam',
   JSON.stringify(stitch),
 );

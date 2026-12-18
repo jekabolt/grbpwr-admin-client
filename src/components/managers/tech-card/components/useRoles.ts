@@ -38,10 +38,7 @@ export function useAdmins(enabled = true) {
 // instead of flashing "loading…", and the global 5-minute staleTime keeps the query quiet until an
 // assign/remove invalidates the key. The refetch stays exactly where it earns its call, after a
 // mutation, which is the only moment the list can have moved out from under this cache.
-export function useRoleAssignments(
-  techCardId?: number,
-  seed?: common_TechCardRoleAssignment[],
-) {
+export function useRoleAssignments(techCardId?: number, seed?: common_TechCardRoleAssignment[]) {
   return useQuery({
     queryKey: roleKeys.assignments(techCardId ?? 0),
     queryFn: () => adminService.ListTechCardRoleAssignments({ techCardId: techCardId ?? 0 }),

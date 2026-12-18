@@ -1,3 +1,4 @@
+import { localTeamOrigin } from './scripts/dev-team-origin';
 import react from '@vitejs/plugin-react';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 import { execSync } from 'child_process';
@@ -8,13 +9,13 @@ import { proxyMedia } from './api/media-proxy.js';
 // @ts-ignore - plain JS helper shared with the Vercel serverless function (api/translate.js)
 import { translateFields } from './api/_openrouter.js';
 
-const PRODUCTION_BACKEND_HOST = 'backend.grbpwr.com';
+const PRODUCTION_BACKEND_HOSTS = new Set(['api.lekalo.studio', 'backend.grbpwr.com']);
 
 function isProductionBackend(value?: string) {
   if (!value) return false;
 
   try {
-    return new URL(value).hostname.replace(/\.$/, '') === PRODUCTION_BACKEND_HOST;
+    return PRODUCTION_BACKEND_HOSTS.has(new URL(value).hostname.replace(/\.$/, ''));
   } catch {
     return false;
   }
@@ -166,7 +167,7 @@ export default defineConfig(({ command, mode }) => {
     [env.VITE_SERVER_URL, apiProxyTarget].some(isProductionBackend)
   ) {
     throw new Error(
-      'Local dev refused: backend.grbpwr.com is production; set ALLOW_PROD_BACKEND=1 to override.',
+      'Local dev refused: production backend detected; set ALLOW_PROD_BACKEND=1 to override.',
     );
   }
 
@@ -212,7 +213,14 @@ export default defineConfig(({ command, mode }) => {
         '/api': {
           target: apiProxyTarget,
           changeOrigin: true,
-          secure: false,
+          secure: apiProxyTarget.startsWith('https://'),
+          configure(proxy) {
+            if (command !== 'serve' || env.VITE_SERVER_URL) return;
+            proxy.on('proxyReq', (outgoing, request) => {
+              const origin = localTeamOrigin(apiProxyTarget, env.VITE_DEV_HOST, request);
+              if (origin) outgoing.setHeader('Origin', origin);
+            });
+          },
         },
       },
     },

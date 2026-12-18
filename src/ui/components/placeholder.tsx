@@ -14,9 +14,7 @@ export function placeholderClass(opts?: { dashed?: boolean; tone?: 'default' | '
   return cn(
     'flex items-center justify-center border text-micro uppercase tracking-label',
     opts?.dashed ? 'border-dashed' : '',
-    opts?.tone === 'error'
-      ? 'border-error text-error'
-      : 'border-borderColor text-borderColor',
+    opts?.tone === 'error' ? 'border-error text-error' : 'border-borderColor text-borderColor',
   );
 }
 

@@ -1334,7 +1334,9 @@ describe('measurement guide visibility v1', () => {
       const depth = pointsOf('BODY_MEASUREMENT_NAME_CHEST_DEPTH');
       expect(depth, `chest depth ends/${label}`).toHaveLength(2);
       const [front, back] = depth;
-      expect(Math.abs(front[1] - chestY), `depth front at chest ring/${label}`).toBeLessThan(0.0005);
+      expect(Math.abs(front[1] - chestY), `depth front at chest ring/${label}`).toBeLessThan(
+        0.0005,
+      );
       expect(Math.abs(back[1] - chestY), `depth back at chest ring/${label}`).toBeLessThan(0.0005);
       expect(distance(front, apex), `depth front on apex/${label}`).toBeLessThan(0.002);
       expect(Math.abs(back[0] - apex[0]), `depth back behind apex/${label}`).toBeLessThan(0.01);

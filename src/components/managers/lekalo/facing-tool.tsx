@@ -266,10 +266,12 @@ export function useFacingTool({
         data-source-mm={source}
         data-facing-mm={facing}
       >
-        {([
-          { label: 'Source', length: source, points: sourcePoints },
-          { label: 'Facing', length: facing, points: facingPoints },
-        ] as const).map(({ label, length, points }) => (
+        {(
+          [
+            { label: 'Source', length: source, points: sourcePoints },
+            { label: 'Facing', length: facing, points: facingPoints },
+          ] as const
+        ).map(({ label, length, points }) => (
           <span key={label} className='inline-flex items-center gap-1 whitespace-nowrap'>
             <svg
               aria-hidden='true'

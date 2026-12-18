@@ -50,6 +50,9 @@ import {
   MODELS_MAX,
   REPLAY_MAX,
   REPLAY_VALUE_MAX,
+  type AbsentSize,
+  type ManifestSharedLine,
+  type CheckConfirmation,
   type AutopilotAssumption,
   type AutopilotRecord,
   type AutopilotValue,
@@ -57,6 +60,8 @@ import {
   type ConversionManifest,
   type EmbedManifestFn,
   type GateCheck,
+  type GateCheckId,
+  type ConfirmedPlace,
   type GrainEvidenceKind,
   type GrainFeature,
   type GradeCountFeature,
@@ -67,6 +72,7 @@ import {
   type ReplayAnswer,
   type ReplayRecord,
   type ManifestPiece,
+  type ManifestSizePen,
   type ManifestSize,
   type ManifestSource,
   type PitchSource,
@@ -90,7 +96,7 @@ export {
   type IdentityRules,
 } from './identity';
 import { contourSigShapeProblem } from './contour-sig';
-import { continuityOfBlock } from '../write/manifest-build';
+import { confirmationForManifest, continuityOfBlock } from '../write/manifest-build';
 
 /** SHAPE-KINK: ManifestBlock.kinkStraightened rules. */
 const KINK_RULES = new Set(['mark-wall', 'jitter', 'mark-detour', 'operator']);
@@ -271,6 +277,7 @@ const GATE_CHECK_IDS = new Set([
   'G2-square',
   'G3-coverage',
   'G4-hausdorff',
+  'G4-shared',
   'G5-features',
   'G6-offset',
   'G7-overview',
@@ -295,6 +302,12 @@ const GATE_CHECK_IDS = new Set([
   // MOOD Ф0: a size lies on its own pen; one outline holds one piece
   'G22-identity',
   'G24-one-piece',
+  // owner's plan, stage 1: every size of a graded piece is a cut or is listed as absent
+  'G25-sizes-kept',
+  // owner's plan, stage 5: every written cut is one simple closed ring (raw vertices)
+  'G27-simple-cut',
+  'G28-internals-carried',
+  'G29-piece-list',
   // D6: every tile sheet in the export, no piece twice or in halves
   'G23-sheets',
 ]);
@@ -755,6 +768,20 @@ export function validateManifest(x: unknown): ConversionManifest {
     if (pc.halfFold !== undefined && pc.halfFold !== true) fail(`${p}.halfFold`, 'not true');
     if (pc.halfFold === true && pc.unfoldedFold === true)
       fail(p, 'halfFold and unfoldedFold cannot both be set');
+    // stage 2: optional, the operator's «unfold anyway» against the 'run' check — on an unfold only
+    const fo = pc.foldOverrule as { kind?: unknown; sizes?: unknown } | undefined;
+    if (
+      fo !== undefined &&
+      !(
+        fo &&
+        fo.kind === 'run' &&
+        Array.isArray(fo.sizes) &&
+        fo.sizes.every((s) => typeof s === 'string')
+      )
+    )
+      fail(`${p}.foldOverrule`, "not { kind: 'run', sizes: string[] }");
+    if (fo !== undefined && pc.unfoldedFold !== true)
+      fail(p, 'foldOverrule on a piece that is not unfolded');
     const ci = pc.identity.trim().toLowerCase();
     if (pieceByIdentity.has(ci)) fail(`${p}.identity`, `duplicate "${pc.identity}"`);
     pieceByIdentity.set(ci, pc);
@@ -782,7 +809,43 @@ export function validateManifest(x: unknown): ConversionManifest {
         action: f.action,
         ...(f.mm !== undefined ? { mm: f.mm } : {}),
       }));
+    const taken = readTakenShapes(pc.takenShapes);
+    if (taken) out.takenShapes = taken;
+    // informational, shape-tolerant like `takenShapes`
+    if (Array.isArray(pc.notChecked) && pc.notChecked.length && pc.notChecked.every(isStr))
+      out.notChecked = [...pc.notChecked];
+    // the stretch tool (C): informational, shape-tolerant
+    if (Array.isArray(pc.builtLines))
+      out.builtLines = pc.builtLines.flatMap((b: unknown) => {
+        const r = b as Record<string, unknown>;
+        if (!r || !isStr(r.size) || typeof r.foundMm !== 'number' || !Array.isArray(r.stretches))
+          return [];
+        return [
+          {
+            size: r.size,
+            ...(isStr(r.outlineOf) ? { outlineOf: r.outlineOf } : {}),
+            foundMm: r.foundMm,
+            ...(typeof r.strokesOut === 'number' && r.strokesOut > 0
+              ? { strokesOut: r.strokesOut }
+              : {}),
+            stretches: (r.stretches as Record<string, unknown>[]).flatMap((s) =>
+              s && isStr(s.source) && isStr(s.by) && typeof s.mm === 'number'
+                ? [
+                    {
+                      source: s.source,
+                      by: s.by,
+                      mm: s.mm,
+                      ...(Array.isArray(s.of) && s.of.every(isStr) ? { of: s.of as string[] } : {}),
+                    },
+                  ]
+                : [],
+            ),
+          },
+        ];
+      });
     if (pc.halfFold === true) out.halfFold = true;
+    if (fo?.kind === 'run' && Array.isArray(fo.sizes))
+      out.foldOverrule = { kind: 'run', sizes: [...(fo.sizes as string[])] };
     return out;
   });
   // A pair is two identities naming each other, one per hand. Anything else is not a pair the card
@@ -861,7 +924,7 @@ export function validateManifest(x: unknown): ConversionManifest {
         !(isInt(b[k]) && (b[k] as number) >= 1 && (b[k] as number) <= (b[of] as number))
       )
         fail(`${p}.${k}`, `not an integer 1…${of}`);
-    for (const k of ['notchesRemoved', 'drillsRemoved', 'internalRemoved'] as const)
+    for (const k of ['notchesRemoved', 'drillsRemoved', 'internalRemoved', 'linesIgnored'] as const)
       if (
         b[k] !== undefined &&
         !(isInt(b[k]) && (b[k] as number) >= 1 && (b[k] as number) <= 10000)
@@ -1048,9 +1111,13 @@ export function validateManifest(x: unknown): ConversionManifest {
       ...(b.notchesRemoved !== undefined ? { notchesRemoved: b.notchesRemoved as number } : {}),
       ...(b.drillsRemoved !== undefined ? { drillsRemoved: b.drillsRemoved as number } : {}),
       ...(b.internalRemoved !== undefined ? { internalRemoved: b.internalRemoved as number } : {}),
+      ...(b.linesIgnored !== undefined ? { linesIgnored: b.linesIgnored as number } : {}),
       drills: b.drills as number,
       internal: b.internal as number,
       hasSeam: b.hasSeam,
+      ...(isObj(b.seamUnverified) && typeof b.seamUnverified.maxDeviationMm === 'number'
+        ? { seamUnverified: { maxDeviationMm: b.seamUnverified.maxDeviationMm } }
+        : {}),
       ...(isObj(b.grain)
         ? {
             grain: {
@@ -1095,8 +1162,13 @@ export function validateManifest(x: unknown): ConversionManifest {
   const autopilot = validateAutopilot(x.autopilot);
   const passport = readPassportDigest(x.passport);
   const replay = validateReplay(x.replay);
+  const absentSizes = validateAbsentSizes(x.absentSizes);
+  const sharedLines = validateSharedLines(x.sharedLines);
+  const confirmations = readConfirmations(x.confirmations);
+  const sizePens = readSizePens(x.sizePens);
   return {
     v: MANIFEST_VERSION,
+    ...(x.automaticDraft === true ? { automaticDraft: true as const } : {}),
     generator: x.generator,
     createdAt: x.createdAt,
     techCardId: x.techCardId,
@@ -1109,12 +1181,194 @@ export function validateManifest(x: unknown): ConversionManifest {
     sizes,
     pieces,
     blocks,
+    ...(absentSizes ? { absentSizes } : {}),
+    ...(sharedLines ? { sharedLines } : {}),
+    ...(confirmations ? { confirmations } : {}),
+    ...(sizePens ? { sizePens } : {}),
     source,
     gate,
     ...(autopilot ? { autopilot } : {}),
     ...(passport ? { passport } : {}),
     ...(replay ? { replay } : {}),
   };
+}
+
+/**
+ * Stage 3 records (`takenShapes` on a piece, `sizePens` on the manifest): what the operator did by
+ * hand, informational — read shape-tolerant (an entry that does not validate is left out, as in
+ * `autopilot`), never a reason to refuse the sheet.
+ */
+function readTakenShapes(x: unknown): ManifestPiece['takenShapes'] {
+  if (!Array.isArray(x)) return undefined;
+  const out = x.flatMap((t) =>
+    isObj(t) &&
+    isStr(t.size) &&
+    Array.isArray(t.from) &&
+    t.from.length === 2 &&
+    t.from.every(isStr) &&
+    isNum(t.noPrintMm)
+      ? [
+          {
+            size: t.size,
+            from: [t.from[0], t.from[1]] as [string, string],
+            noPrintMm: t.noPrintMm,
+            ...(t.beyond === true ? { beyond: true as const } : {}),
+          },
+        ]
+      : [],
+  );
+  return out.length ? out : undefined;
+}
+
+function readSizePens(x: unknown): ManifestSizePen[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const out = x.flatMap((t): ManifestSizePen[] =>
+    isObj(t) &&
+    isStr(t.size) &&
+    t.by === 'operator' &&
+    (t.mode === 'dash' || t.mode === 'rhythm') &&
+    (t.scope === 'all' || t.scope === 'piece') &&
+    (t.piece === undefined || isStr(t.piece)) &&
+    isInt(t.lines) &&
+    isNum(t.lengthMm)
+      ? [
+          {
+            size: t.size,
+            by: 'operator',
+            mode: t.mode,
+            scope: t.scope,
+            ...(isStr(t.piece) ? { piece: t.piece } : {}),
+            lines: t.lines,
+            lengthMm: t.lengthMm,
+          },
+        ]
+      : [],
+  );
+  return out.length ? out : undefined;
+}
+
+/**
+ * The piece × size pairs with no cut (`absentSizes`, optional), rebuilt from validated fields; an
+ * entry that does not validate fails the manifest — a pair silently dropped here would turn into a
+ * lost size the gate cannot see.
+ */
+function validateAbsentSizes(x: unknown): AbsentSize[] | undefined {
+  if (x === undefined) return undefined;
+  if (!Array.isArray(x)) fail('absentSizes', 'not an array');
+  return x.map((a, i) => {
+    const p = `absentSizes[${i}]`;
+    if (!isObj(a)) fail(p, 'not an object');
+    if (!isStr(a.identity) || !a.identity) fail(`${p}.identity`, 'empty');
+    if (!isStr(a.token) || !a.token) fail(`${p}.token`, 'empty');
+    if (a.why !== 'printed-range' && a.why !== 'operator')
+      fail(`${p}.why`, 'not printed-range or operator');
+    if (a.reason !== undefined && a.reason !== 'not-in-piece')
+      fail(`${p}.reason`, 'not not-in-piece');
+    return {
+      identity: a.identity,
+      token: a.token,
+      why: a.why,
+      ...(a.reason ? { reason: a.reason } : {}),
+    };
+  });
+}
+
+/**
+ * (iii) The operator's shared lines (`sharedLines`, optional), rebuilt from validated fields; an
+ * entry that does not validate fails the manifest — the record of what G4 was told to accept.
+ */
+function validateSharedLines(x: unknown): ManifestSharedLine[] | undefined {
+  if (x === undefined) return undefined;
+  if (!Array.isArray(x)) fail('sharedLines', 'not an array');
+  return x.map((a, i) => {
+    const p = `sharedLines[${i}]`;
+    if (!isObj(a)) fail(p, 'not an object');
+    if (!isStr(a.identity) || !a.identity) fail(`${p}.identity`, 'empty');
+    if (typeof a.sheet !== 'number' || !Number.isInteger(a.sheet))
+      fail(`${p}.sheet`, 'not an integer');
+    if (!Array.isArray(a.keys) || !a.keys.length || !a.keys.every((k) => isStr(k) && !!k))
+      fail(`${p}.keys`, 'not a list of line keys');
+    if (!Array.isArray(a.sizes)) fail(`${p}.sizes`, 'not an array');
+    const sizes = a.sizes.map((z: unknown, j: number) => {
+      if (!isObj(z) || !isStr(z.token) || !z.token) fail(`${p}.sizes[${j}].token`, 'empty');
+      const mm = z.mm;
+      if (mm !== null && (typeof mm !== 'number' || !Number.isFinite(mm) || mm < 0))
+        fail(`${p}.sizes[${j}].mm`, 'not a length or null');
+      return { token: z.token as string, mm: mm as number | null };
+    });
+    if (a.stale !== undefined && (!Array.isArray(a.stale) || !a.stale.every((k) => isStr(k))))
+      fail(`${p}.stale`, 'not a list of line keys');
+    return {
+      identity: a.identity,
+      sheet: a.sheet,
+      keys: [...(a.keys as string[])],
+      sizes,
+      ...(a.stale?.length ? { stale: [...(a.stale as string[])] } : {}),
+    };
+  });
+}
+
+/**
+ * STAGE 5: the operator's soft-check confirmations (optional). Shape-tolerant: an entry that does
+ * not validate is left out — the check it confirmed asks again, the file still reads.
+ */
+function readConfirmations(x: unknown): CheckConfirmation[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  const pair = (v: unknown): v is [number, number] =>
+    Array.isArray(v) && v.length === 2 && num(v[0]) && num(v[1]);
+  const out = x.flatMap((c): CheckConfirmation[] => {
+    if (!isObj(c) || !isStr(c.identity) || !c.identity || !isStr(c.at)) return [];
+    if (!Array.isArray(c.checks) || !c.checks.every((k) => isStr(k) && /^G\d+-/.test(k))) return [];
+    if (!Array.isArray(c.blocks) || !Array.isArray(c.places)) return [];
+    const blocks = c.blocks.filter(
+      (b): b is { block: string; cut: string } => isObj(b) && isStr(b.block) && isStr(b.cut),
+    );
+    const places = c.places.filter(
+      (p): p is ConfirmedPlace =>
+        isObj(p) &&
+        isStr(p.block) &&
+        pair(p.at) &&
+        pair(p.rel) &&
+        (p.mm === null || num(p.mm)) &&
+        isStr(p.what) &&
+        (p.seen === undefined || typeof p.seen === 'boolean'),
+    );
+    const rawItems: unknown[] = Array.isArray(c.blockItems) ? c.blockItems : [];
+    const blockItems = rawItems.filter(
+      (b): b is { check: GateCheckId; block: string } =>
+        isObj(b) && isStr(b.check) && /^G\d+-/.test(b.check) && isStr(b.block),
+    );
+    if (
+      blocks.length !== c.blocks.length ||
+      places.length !== c.places.length ||
+      blockItems.length !== rawItems.length
+    )
+      return [];
+    return [
+      confirmationForManifest({
+        identity: c.identity,
+        checks: c.checks as GateCheckId[],
+        blocks,
+        places,
+        blockItems,
+        at: c.at,
+        // the sizes record is told only: one that does not read is left out, the blocks still count
+        ...(Array.isArray(c.sizes) &&
+        c.sizes.every(
+          (z) =>
+            isObj(z) &&
+            isStr(z.size) &&
+            isStr(z.at) &&
+            Array.isArray(z.blocks) &&
+            z.blocks.every(isStr),
+        )
+          ? { sizes: c.sizes as { size: string; blocks: string[]; at: string }[] }
+          : {}),
+      }),
+    ];
+  });
+  return out.length ? out : undefined;
 }
 
 // ── public API ──────────────────────────────────────────────────────────────────────────────────

@@ -15,8 +15,13 @@
 //   5. grain   — detected/declared, else the operator's two clicks, else 'no-grain';
 //   6. pairs   — a drawn L/R twin keeps its hand; "cut 2" of an asymmetric piece / "pair" →
 //                `_L` drawn + `_R` = its mirror across the grain (G12), ppg per hand;
-//   7. growth  — cut area must not shrink with size (G8; a plateau within 0.5 % passes) → 'non-monotone' when > 2 sizes.
+//   7. growth  — a shrinking cut area needs both sizes' own printed outlines (G8; 0.5 % noise passes) → 'non-monotone' when > 2 sizes.
 
+import { prepareGuard, type GuardVerdict } from '../pieces/guard';
+import { growthComparison } from './growth-comparison';
+import { assignDrawnNotches, legendPathRanks } from './notch-owners';
+import { tileFeatureExclusions } from './tile-feature-exclusions';
+import { compatiblePrintedRegions } from '../printed-regions';
 import {
   equalAxisPoint,
   hasSingleCutEdge,
@@ -56,8 +61,10 @@ import type {
   IRText,
   LineClass,
   NotchFeature,
+  OffsetBlock,
   OffsetReport,
   PairHand,
+  CarryEvidence,
   GradeEvidence,
   PieceCandidate,
   PieceFamily,
@@ -98,7 +105,7 @@ import { type Excursion, stripSpikes } from '../spikes';
 import { featuresOf, innerSeamLines, measuredAllowance } from './allowance';
 import { readNotchMarks, type MarkRead } from '../pieces/notch-marks';
 import { notchQualifier, notchVariantOf } from './notch-variants';
-import { classifyFeatures } from './features';
+import { classifyFeatures, siblingOutlineCheck } from './features';
 import { gradeP1Off, gradeShape } from './grade-shape';
 import {
   chordAcross,
@@ -109,7 +116,25 @@ import {
 import { facingFolds, type FoldChord } from './facing';
 import { oneSizeRead } from './one-size';
 import { drawnProposal, proposeGrain } from './grain-propose';
-import { fitGrainInside, grainOutsideMm, vetProposal } from './grain-inside';
+import {
+  cutOf,
+  decidedRing,
+  replacedFill,
+  unconfirmedBy,
+  unconfirmedStretches,
+} from '../pieces/operator-cut';
+import { ringContent } from '../pieces/ring-content';
+import { ownPrint } from '../pieces/ink-contour/auto-mend';
+import { gradeOnRing } from './grade-on-ring';
+import { ringWalls } from '../pieces/ink-contour/select';
+import {
+  FAMILY_GRAIN_MM,
+  GRAIN_AGREE_DEG,
+  lineAngleDiff,
+  fitGrainInside,
+  grainOutsideMm,
+  vetProposal,
+} from './grain-inside';
 import {
   FOLD_TEXT_MAX_MM,
   FOLD_TOL_MM,
@@ -117,6 +142,7 @@ import {
   type FoldLine,
   type FoldText,
   type OtherLines,
+  unfoldedGradeSpan,
   foldWordRole,
   foldEdges,
   foldLineOnCut,
@@ -125,7 +151,9 @@ import {
   quantityListEntries,
   foldListEntries,
   normFoldLine,
-  foldShapeProblem,
+  continuedFold,
+  foldEdgeCut,
+  foldShapeIssue,
   FOLD_LOOSE_TOL_MM,
   FOLD_MATCH_ANGLE_DEG,
   type FoldBracket,
@@ -155,14 +183,17 @@ import {
   compose,
   dist,
   reflection,
+  sampleAlong,
   signedArea,
 } from './geom';
+import { resolveListedCollisions, listedNames } from './listed-names';
 import { identityCheck, isTitleLabel, readName } from './names';
 import {
   cleanTracedOutline,
   familyCornerKinds,
   offsetAcrossFold,
   offsetContour,
+  retryInwardSeam,
   snapOntoFold,
 } from './offset';
 import { repairMinorityKinks, kinkRepairOff, ownLineOn, type KinkDone } from './kink-repair';
@@ -239,6 +270,18 @@ export type SemanticsDetail = {
    * The write stage passes this as `wallsOf` to `writeAndGate` (G3/G4).
    */
   wallsOf: (identity: string, rank: number) => PtMm[][] | undefined;
+  /** A hand already reflected in semantics needs the same reflection on sheet marks. */
+  sheetToIdentity?: (identity: string, rank: number) => Affine | undefined;
+  /** G4 and G22 kinks only: the operator's shared lines (`sharedLines`) in the `wallsOf` frame (`sharedWallsOf`). */
+  sharedLinesOf?: (identity: string, rank: number) => PtMm[][] | undefined;
+  /** (iii) G4-shared: the size's own printed ink where a shared line is declared (same frame). */
+  sharedOwnInkOf?: (identity: string, rank: number) => PtMm[][] | undefined;
+  /**
+   * G4 and G22: the print of the size's own pen near its outline — its ink layer with the blanks of
+   * its own dash, the print the outline is built on and the guard judges by — in the `wallsOf`
+   * frame. undefined = the sheet has no ink layer for the size: the gate measures as before.
+   */
+  ownPrintOf?: (identity: string, rank: number) => PtMm[][] | undefined;
   /**
    * The outline's derived edges (F4b bridges, operator bridges, band cuts) in the same frame — never
    * walls (F14b, Codex C1): the write stage passes this as `derivedOf` to `writeAndGate` (G15).
@@ -259,6 +302,12 @@ export type SemanticsDetail = {
    */
   gradeOf: (identity: string, rank: number) => GradeEvidence | undefined;
   /**
+   * G28: the sheet's internal lines (classes 'internal' / 'common') wholly inside this identity ×
+   * rank's written cut, and how many of them its features carry. undefined = nothing to read (a DXF
+   * block, a traced sheet, no such line inside).
+   */
+  carryOf: (identity: string, rank: number) => CarryEvidence | undefined;
+  /**
    * GRADE P1: the notches drawn AS the outline (a graded bump / dip) this identity × rank's line
    * crosses by its chord, with the drawn bump — G3/G4 do not hold the chord against the bump's
    * walls (same frame as `wallsOf`). undefined = none.
@@ -275,28 +324,22 @@ export type SemanticsDetail = {
   notes: Record<PieceKey, string[]>;
 };
 
-/** A1: per-size grains closer than this agree, degrees. */
-const GRAIN_AGREE_DEG = 2;
-/** A size borrows the family's grain only if the drawn line lies within this of its outline, mm
- *  (palto «23»: the arrow ends 0.3–1.9 mm outside 72–84). */
-const FAMILY_GRAIN_MM = 2;
-/** Smallest angle between two line directions, degrees, 0..90. */
-const lineAngleDiff = (a: number, b: number) => {
-  const d = (((a - b) % 180) + 180) % 180;
-  return Math.min(d, 180 - d);
-};
-
 /** Two segments are the same line (either direction, ends within 2 mm). */
 const sameLine = (g: { a: PtMm; b: PtMm }, h: { a: PtMm; b: PtMm }) => {
   const d = (p: PtMm, q: PtMm) => Math.hypot(p.x - q.x, p.y - q.y);
   return (d(g.a, h.a) <= 2 && d(g.b, h.b) <= 2) || (d(g.a, h.b) <= 2 && d(g.b, h.a) <= 2);
 };
 
-/** G8 growth: an area drop up to this share of the largest smaller size is a plateau, not a block. */
-const AREA_PLATEAU_TOL = 0.005;
-
 const blockOffset = (r: OffsetReport): BlockReason =>
   r.loops !== 1 ? 'offset-topology' : r.selfIntersects ? 'offset-self-intersection' : 'offset-hull';
+
+/** Stage 2 item 4: the size, the derived line and its worst place, for the queue and its door. */
+const offsetBlockOf = (rank: number, line: OffsetBlock['line'], r: OffsetReport): OffsetBlock => ({
+  rank,
+  line,
+  ...(r.worstAt ? { at: r.worstAt } : {}),
+  mm: Number.isFinite(r.maxDeviationMm) ? Math.round(r.maxDeviationMm * 100) / 100 : 0,
+});
 
 /**
  * CODE lane: the source's own words for a piece whose name is refused — the DXF block name as the
@@ -702,22 +745,55 @@ function foldAlternative(outline: readonly PtMm[]): FoldEdge | null {
 }
 
 /** Unfold `outer` across `fold`, or say why that does not give a believable whole piece. */
-function tryUnfold(
+export function tryUnfold(
   outer: PtMm[],
   fold: FoldLine,
   edgeLen: number | null,
   tol?: number,
-): { u: NonNullable<ReturnType<typeof unfold>>; problem: null } | { u: null; problem: string } {
-  const u = unfold(outer, fold, tol);
-  if (!u) return { u: null, problem: 'the fold line is not an edge of the outline' };
+  /** `fold` is a known edge of this outline (the operator's pick, the printed FOLD's edge). */
+  span = false,
+):
+  | { u: NonNullable<ReturnType<typeof unfold>>; problem: null }
+  | {
+      u: null;
+      problem: string;
+      /**
+       * Only the 'run' heuristic refused (stage 2): the unfold itself, a simple closed outline the
+       * operator may take across their pick anyway.
+       */
+      runOnly?: NonNullable<ReturnType<typeof unfold>>;
+      /** A known fold edge with a cut deeper than FOLD_LOOSE_TOL_MM between its ends. */
+      cut?: { depthMm: number; alongMm: number; at: PtMm };
+    } {
+  const u = unfold(outer, fold, tol, span);
+  if (!u) {
+    const cut = span ? foldEdgeCut(outer, fold) : null;
+    return cut
+      ? {
+          u: null,
+          problem: `the fold edge is cut ${cut.depthMm.toFixed(1)} mm deep ${cut.alongMm.toFixed(0)} mm along it (at ${cut.at.x.toFixed(1)}, ${cut.at.y.toFixed(1)}) — a fold is straight`,
+          cut,
+        }
+      : { u: null, problem: 'the fold line is not an edge of the outline' };
+  }
   const run = Math.hypot(u.edge[1].x - u.edge[0].x, u.edge[1].y - u.edge[0].y);
   if (edgeLen != null && run < 0.8 * edgeLen)
     return {
       u: null,
       problem: `the outline follows only ${run.toFixed(0)} of the ${edgeLen.toFixed(0)} mm edge`,
     };
-  const problem = foldShapeProblem(u.pts, u.edge, outer);
-  return problem ? { u: null, problem } : { u, problem: null };
+  const issue = foldShapeIssue(u.pts, u.edge, outer);
+  if (!issue) return { u, problem: null };
+  if (span && (issue.kind === 'slot' || issue.kind === 'run')) {
+    const longer = continuedFold(outer, fold);
+    const retry = longer && unfold(outer, longer, tol, true);
+    if (retry && !foldShapeIssue(retry.pts, retry.edge, outer)) return { u: retry, problem: null };
+  }
+  // the checks before 'run' (self-cross, area, size, symmetry, slot) all passed: the unfold is a
+  // simple closed outline, symmetric about the fold
+  return issue.kind === 'run'
+    ? { u: null, problem: issue.detail, runOnly: u }
+    : { u: null, problem: issue.detail };
 }
 
 /**
@@ -800,6 +876,14 @@ function buildForMaterial(
   const { sheet, set, run, sizeMap, families, fileAllowance, pieceOverrides, operatorGrain } =
     input;
   const traced = !!input.traced;
+  let judgePrint: ReturnType<typeof prepareGuard> | undefined;
+  const labels = new Map(run.sizes.map((size) => [size.classId, size.label]));
+  const printLayers = new Map(
+    (set.printedInk ?? []).flatMap((layer) => {
+      const label = labels.get(layer.classId);
+      return label && layer.lines.length ? [[label, layer.lines] as const] : [];
+    }),
+  );
   const operatorFold = input.operatorFold ?? {};
   const foldHints = new Set(input.foldHints ?? []);
   const foldAsks: FoldAsk[] = [];
@@ -830,6 +914,12 @@ function buildForMaterial(
     dxfMutations.set(key, events);
   };
   const notes: Record<PieceKey, string[]> = {};
+  const notchRanks = traced ? new Map<number, number>() : legendPathRanks(sheet, set, run);
+  const tilePaths = tileFeatureExclusions(sheet);
+  const paintLabels = new Map(
+    sheet.paths.flatMap((p) => (p.printedSize ? [[p.id, p.printedSize] as const] : [])),
+  );
+  const sizePaint = new Set(paintLabels.keys());
   const textById = new Map(sheet.texts.map((t) => [t.id, t]));
 
   // ── sizes ───────────────────────────────────────────────────────────────────────────────
@@ -837,11 +927,28 @@ function buildForMaterial(
   for (const e of sizeMap.entries) cardOfRank.set(e.source.rank, e.card);
   /** GRADE P2: a source rank's card token (the anchors a repaired size came from). */
   const tokOfRank = (r: number) => cardOfRank.get(r)?.token ?? run.sizes[r]?.label ?? `#${r}`;
+  /** Whose word an operator's or a derived cut is, in card tokens (the piece annotation). */
+  const unconfirmedOf = (c: PieceCandidate): PieceSizeSpec['unconfirmed'] => {
+    const by = unconfirmedBy(c);
+    if (!by) return undefined;
+    if (by.by === 'operator')
+      return by.shapeFrom
+        ? {
+            by: 'operator',
+            shapeFromTokens: [tokOfRank(by.shapeFrom[0]), tokOfRank(by.shapeFrom[1])],
+            noPrintMm: by.noPrintMm,
+            ...(by.beyond ? { beyond: true as const } : {}),
+          }
+        : { by: 'operator' };
+    return { by: 'grade', fromTokens: [tokOfRank(by.from[0]), tokOfRank(by.from[1])] };
+  };
   const cardTokens = [
     ...sizeMap.entries.flatMap((e) => (e.card ? [e.card.token] : [])),
     ...sizeMap.unmapped.map((c) => c.token),
   ];
   const isSizeToken = sizeTokenTest(cardTokens);
+  const alternativeNames = new Map<SeedId, NonNullable<ReturnType<typeof readName>>>();
+  const fromList = listedNames(input.listedTitles, input.seedLabels ?? {}, isSizeToken);
   const multiSize = run.sizes.length > 1;
   // SILENT: one grade reading of the sheet (every family: the sheet's grade breaks), on demand
   let silent: SilentRead | null = null;
@@ -866,8 +973,22 @@ function buildForMaterial(
     ungraded: boolean;
   };
   const preps: Prep[] = [];
-  const block = (seed: SeedId, reason: BlockReason, detail: string, name?: BlockedName) => {
-    blocked.push({ seed, reason, detail, ...(name ? { name } : {}) });
+  const block = (
+    seed: SeedId,
+    reason: BlockReason,
+    detail: string,
+    name?: BlockedName,
+    offset?: OffsetBlock,
+    growth?: Blocked['growth'],
+  ) => {
+    blocked.push({
+      seed,
+      reason,
+      detail,
+      ...(name ? { name } : {}),
+      ...(offset ? { offset } : {}),
+      ...(growth ? { growth } : {}),
+    });
   };
 
   for (const fam of families) {
@@ -875,9 +996,17 @@ function buildForMaterial(
     const ov = pieceOverrides[seed] ?? {};
     const sorted = [...fam.candidates].sort((a, b) => a.rank - b.rank) as (PieceCandidate &
       DxfExtra)[];
-    const mapped0 = sorted.flatMap((c) => {
-      const card = cardOfRank.get(c.rank);
-      return card ? [{ c, card }] : [];
+    // an operator's ring (accepted as shown, or rebuilt at a corner) and a size derived from its
+    // neighbours stay in the cut, marked where no ink confirms them (pieces/operator-cut)
+    const mapped0 = sorted.flatMap((c0) => {
+      // a size the operator marked absent is no cut and no hole: it leaves this piece (G25 reads
+      // it from the manifest's absentSizes)
+      if (c0.operatorAbsent) return [];
+      const c = cutOf(c0, { chains: set.chains, texts: sheet.texts }) as
+        | (PieceCandidate & DxfExtra)
+        | undefined;
+      const card = cardOfRank.get(c0.rank);
+      return c && card ? [{ c, card }] : [];
     });
     // PIECES_OPEN_PASS=1 (node scouting only): a piece is built from the sizes that closed, the open
     // ones are left out — shows where a file stops after pieces; never in the browser
@@ -885,6 +1014,15 @@ function buildForMaterial(
     const closedOnly = mapped0.filter((m) => m.c.outcome === 'closed');
     const mapped = openPass && closedOnly.length ? closedOnly : mapped0;
     if (!mapped.length) {
+      const partial = sorted.find((c) => c.operatorSection && cardOfRank.has(c.rank));
+      if (partial) {
+        block(
+          seed,
+          'outline-review',
+          `Size ${cardOfRank.get(partial.rank)!.token} has an accepted section. The remaining outline still needs review.`,
+        );
+        continue;
+      }
       block(
         seed,
         'size-unmapped',
@@ -912,7 +1050,7 @@ function buildForMaterial(
     // monotone, so equal sizes bracket equal sizes. With the drawing and the label (one-size.ts)
     // the piece is one piece for all sizes, written once from a size that closed; one evidence asks
     let oneFromClosed: { use: typeof mapped; note: string } | null = null;
-    if (bad && !traced && !f5Off() && ov.ungraded !== false) {
+    if (bad && !fam.printedSizeRange && !traced && !f5Off() && ov.ungraded !== false) {
       const closed = mapped.filter((m) => m.c.outcome === 'closed');
       const open = mapped.filter((m) => m.c.outcome !== 'closed');
       const bracketed = open.every(
@@ -971,7 +1109,13 @@ function buildForMaterial(
       ? oneFromClosed.use[oneFromClosed.use.length - 1].c
       : sorted[sorted.length - 1];
     const texts = textsOf(top, textById);
-    const name = readName({
+    const verified =
+      !ov.code && !ov.displayName && !ov.mods && !sorted[0].dxf && !fam.printedSizeRange
+        ? fromList.get(seed)
+        : undefined;
+    const printed =
+      verified && texts.some((t) => t.trim() === verified.displayName) ? verified : undefined;
+    const standard = readName({
       override: ov,
       dxfIdentity: sorted[0].dxf?.identity ?? null,
       dxfDisplayName: sorted[0].dxf?.savedDisplayName,
@@ -979,6 +1123,15 @@ function buildForMaterial(
       isSizeToken,
       isTitle: titleTest(top, textById),
     });
+    const name = standard ?? printed;
+    if (
+      standard &&
+      printed &&
+      !standard.hand &&
+      !standard.mods.length &&
+      standard.displayName === printed.displayName
+    )
+      alternativeNames.set(seed, printed);
     if (!name) {
       block(
         seed,
@@ -1000,6 +1153,7 @@ function buildForMaterial(
           ]),
         );
         const g = classifyFeatures(c0, set, sheet, {
+          tilePaths,
           sizeCount: run.sizes.length,
           region: famBox,
         }).find((f): f is GrainFeature => f.kind === 'grain');
@@ -1020,11 +1174,11 @@ function buildForMaterial(
       continue;
     }
     // ungraded: declared UNI, one contour in a multi-size run, or the same contour in every size
-    let ungraded = name.uni || (multiSize && sorted.length === 1);
+    let ungraded = !fam.printedSizeRange && (name.uni || (multiSize && sorted.length === 1));
     if (oneFromClosed) {
       ungraded = true;
       name.notes.push(oneFromClosed.note);
-    } else if (!ungraded && mapped.length >= 2) {
+    } else if (!fam.printedSizeRange && !ungraded && mapped.length >= 2) {
       ungraded = sameOutline(mapped);
       // A complete set of independently size-labelled DXF blocks is graded even when the
       // drafter used the same coordinates at every rank. Keep each drawn contour and its lineage.
@@ -1249,8 +1403,10 @@ function buildForMaterial(
 
   // ── pass 2: geometry per family ─────────────────────────────────────────────────────────
   const pieces: PieceSpec[] = [];
-  const walls = new Map<string, WallMap[]>(); // identity → per rank
+  const sourceWalls = new Map<PieceSpec, WallMap[]>();
+  const sourceNotes = new Map<PieceSpec, string[]>(); // identity → per rank
   let done = 0;
+  const siblingChecks = new Map<SeedId, ReturnType<typeof siblingOutlineCheck>>();
   for (const p of preps) {
     progress?.(done++, preps.length, p.name.code);
     const { seed, name } = p;
@@ -1472,9 +1628,15 @@ function buildForMaterial(
     /** SILENT-TAIL: the drawn line each derived line was offset from, and by how much (±mm). */
     const derivedFrom = new Map<PieceSizeSpec, { base: PtMm[]; mm: number }>();
     const wallMaps: WallMap[] = [];
-    let blockedHere: { reason: BlockReason; detail: string } | null = null;
+    let blockedHere: { reason: BlockReason; detail: string; offset?: OffsetBlock } | null = null;
     /** 'fold-unresolved': where the answered fold fails (the details step asks again from it). */
-    let missHere: Pick<FoldMiss, 'size' | 'kind' | 'problem' | 'picked'> | null = null;
+    let missHere: Pick<FoldMiss, 'size' | 'kind' | 'problem' | 'picked' | 'overrule'> | null = null;
+    /**
+     * Stage 2: the sizes whose unfold across the operator's pick only the 'run' heuristic refuses
+     * (fold.ts foldShapeIssue — "unfolded across the wrong edge?"). Each still unfolds, so every size
+     * is checked; after the loop the piece asks unless the operator overruled it.
+     */
+    const runRefused: { size: string; problem: string }[] = [];
     let anyFold = false;
     /** L13: the sizes exported as a half on fold, each with why it cannot be unfolded. */
     const halfSizes: string[] = [];
@@ -1489,7 +1651,15 @@ function buildForMaterial(
     );
     // DARTS: the darts proven of this piece — each size writes its own legs on layer 8
     const darts = (input.darts ?? []).filter((d) => d.seed === seed);
+    const siblingOutline = siblingOutlineCheck(
+      p.all.map(({ c }) => c),
+      run,
+      paintLabels,
+    );
+    siblingChecks.set(seed, siblingOutline);
     const featOpts = {
+      sizePaint,
+      siblingOutline,
       sizeCount: run.sizes.length,
       region: famBox,
       ...(darts.length ? { darts } : {}),
@@ -1592,7 +1762,9 @@ function buildForMaterial(
       let f = featsOf.get(c);
       if (!f) {
         f = classifyFeatures(c, set, sheet, {
+          tilePaths,
           ...featOpts,
+          notchRanks: !p.ungraded && p.cands.length > 1 ? notchRanks : undefined,
           folds: facingOf.get(c),
           ownClass: run.sizes[c.rank]?.classId ?? null,
         });
@@ -1608,6 +1780,18 @@ function buildForMaterial(
     // the operator asked (api.fixShape, ≤ 6 mm); never at a notch (semantics/kink-repair.ts, D3)
     const kinkByRank = new Map<number, { outer: PtMm[]; kinks: KinkDone[] }>();
     const kept = p.cands.filter(({ card }) => fixOf(card.token) !== 'drop');
+    if (
+      notchRanks.size &&
+      !traced &&
+      !p.ungraded &&
+      kept.length > 1 &&
+      kept.every(({ c }) => !c.dxf && !featuresOf(c).length)
+    ) {
+      assignDrawnNotches(
+        kept.map(({ c }) => ({ rank: c.rank, features: featsFor(c) })),
+        notchRanks,
+      );
+    }
     // GRAIN: one grainline is drawn for the whole nest and may end on the LARGEST size's edge, a
     // millimetre or two outside the smaller ones (palto «23»: the 752 mm arrow ends on 88's
     // armhole, 0.3–1.9 mm out of 72–84, so only 88 holds it inside and the piece asked for a
@@ -2017,7 +2201,15 @@ function buildForMaterial(
         });
       if (fold) {
         const half = outer;
-        const t = tryUnfold(half, fold, edgeLen, foldTol);
+        // a known edge (the pick, the printed FOLD's edge): the fold spans it, a nick goes inside
+        const t0 = tryUnfold(half, fold, edgeLen, foldTol, !foldFeat && !!refEdge);
+        // the operator's pick (not a fold line drawn in the source): a 'run' refusal is a guess
+        // the operator may overrule, so the size unfolds and the refusal is held until the end
+        const t =
+          !t0.u && t0.runOnly && opFold && !foldFeat
+            ? (runRefused.push({ size: card.token, problem: t0.problem }),
+              { u: t0.runOnly, problem: null })
+            : t0;
         if (!t.u) {
           if (foldFeat || opFold) {
             blockedHere = {
@@ -2027,7 +2219,7 @@ function buildForMaterial(
             // a fold line drawn in the source wins over any pick (see `fold` above)
             missHere = {
               size: card.token,
-              kind: 'unfold',
+              kind: 'cut' in t && t.cut ? 'fold-cut' : 'unfold',
               problem: t.problem,
               picked: foldFeat ? null : opFold,
             };
@@ -2045,6 +2237,10 @@ function buildForMaterial(
           markDxfMutation(c, 'unfold');
           foldEdge = u.edge;
           anyFold = true;
+          if (u.straightened)
+            pieceNotes.push(
+              `${card.token}: the fold edge straightened — ${u.straightened.mm.toFixed(2)} mm off the fold line at (${u.straightened.at.x.toFixed(1)}, ${u.straightened.at.y.toFixed(1)}) taken inside the piece`,
+            );
           if (drawnSeam) {
             const us = unfold(drawnSeam, fold, foldTol);
             drawnSeam = us ? us.pts : null;
@@ -2091,12 +2287,39 @@ function buildForMaterial(
       let seam: PtMm[] | null;
       let offset: OffsetReport | null = null;
       let derived: { base: PtMm[]; mm: number } | null = null;
+      let seamUnverified: PieceSizeSpec['seamUnverified'];
+      // Preserve the source line and allowance. An automatic draft or a picked
+      // fold may retry only the derived line, with round joins, before asking
+      // for an outline edit. Never release a split or a self-intersection.
+      const derive = (base: PtMm[], mm: number) => {
+        if (halfEdge) return offsetAcrossFold(base, mm, halfEdge);
+        const first = offsetContour(base, mm);
+        if (input.automaticDraft && !c.dxf && mm < 0 && first.report.onlyDeviation) {
+          const repaired = retryInwardSeam(base, mm, first);
+          if (repaired.report.ok)
+            pieceNotes.push(
+              `${card.token}: seam rebuilt at DXF precision and verified against the original cut`,
+            );
+          return repaired;
+        }
+        if (
+          first.report.ok ||
+          (mm < 0 && first.report.onlyDeviation) ||
+          !(opFold || c.systemDraft || input.automaticDraft)
+        )
+          return first;
+        const retry = offsetContour(base, mm, { join: 'round' });
+        if (!retry.report.ok || retry.report.selfIntersects || retry.report.loops !== 1)
+          return first;
+        pieceNotes.push(
+          `${card.token}: allowance rebuilt with round joins after the original offset failed`,
+        );
+        return retry;
+      };
       if (meaning === 'seam') {
         seam = outer;
         // L13: a half on fold keeps no allowance across its fold line
-        const r = halfEdge
-          ? offsetAcrossFold(seam, allowMm, halfEdge)
-          : offsetContour(seam, allowMm);
+        const r = derive(seam, allowMm);
         cut = r.pts;
         offset = r.report;
         derived = { base: seam, mm: allowMm };
@@ -2104,9 +2327,11 @@ function buildForMaterial(
           `${card.token}: cut = seam + ${allowMm} mm, deviation ${r.report.maxDeviationMm.toFixed(3)} mm, hull ${r.report.hullRatio.toFixed(4)} (source ${r.sourceHullRatio.toFixed(4)})${r.report.dropped ? `, ${r.report.dropped.loops} offset remnant(s) dropped (≤ ${r.report.dropped.maxAreaMm2} mm²)` : ''}`,
         );
         if (!r.report.ok) {
+          // the derived line is the CUT — what is cut: never written off its parallel
           blockedHere = {
             reason: blockOffset(r.report),
             detail: `${card.token}: ${r.report.reason}`,
+            offset: offsetBlockOf(c.rank, 'cut', r.report),
           };
           break;
         }
@@ -2117,19 +2342,31 @@ function buildForMaterial(
         // seam layer on that same contour instead of inventing a 10 mm inset that can split a zone.
         else if (generatedFusingSource) seam = outer;
         else {
-          const r = halfEdge
-            ? offsetAcrossFold(cut, -allowMm, halfEdge)
-            : offsetContour(cut, -allowMm);
+          const r = derive(cut, -allowMm);
           seam = r.pts;
           offset = r.report;
           derived = { base: cut, mm: -allowMm };
           pieceNotes.push(
             `${card.token}: seam = cut − ${allowMm} mm, deviation ${r.report.maxDeviationMm.toFixed(3)} mm${r.report.dropped ? `, ${r.report.dropped.loops} offset remnant(s) dropped (≤ ${r.report.dropped.maxAreaMm2} mm²)` : ''}`,
           );
-          if (!r.report.ok) {
+          if (r.report.onlyDeviation) {
+            // stage 2 item 4 (b9, 5 Dec, (a)): the cut is as read and the seam one simple loop off
+            // its parallel by a distance — written as it came out, marked on the piece and
+            // recorded in the output. The pair of layers 1 + 14 stays whole: no seam would make
+            // the card add the allowance again.
+            seamUnverified = {
+              maxDeviationMm: r.report.maxDeviationMm,
+              ...(r.report.worstAt ? { worstAt: r.report.worstAt } : {}),
+            };
+            pieceNotes.push(
+              `${card.token}: seam line unverified — off the cut's parallel by up to ${r.report.maxDeviationMm.toFixed(2)} mm`,
+            );
+          } else if (!r.report.ok) {
+            // a split, a hole, a self-crossing or a hull collapse: no such seam goes to the file
             blockedHere = {
               reason: blockOffset(r.report),
               detail: `${card.token}: ${r.report.reason}`,
+              offset: offsetBlockOf(c.rank, 'seam', r.report),
             };
             break;
           }
@@ -2156,11 +2393,12 @@ function buildForMaterial(
       // the operator's two clicks win over a found grain (the details step shows theirs, and a
       // found grain the gate refuses — G18, lettering — has no other way out)
       let grain: GrainFeature | null = null;
-      if (opGrain)
+      const opFit = opGrain ? operatorGrainOn(opGrain, cut) : null;
+      if (opGrain && opFit)
         grain = {
           kind: 'grain',
-          a: opGrain.a,
-          b: opGrain.b,
+          a: opFit[0],
+          b: opFit[1],
           angleDeg:
             (Math.atan2(opGrain.b.y - opGrain.a.y, opGrain.b.x - opGrain.a.x) * 180) / Math.PI,
           origin: 'operator',
@@ -2290,6 +2528,10 @@ function buildForMaterial(
         areaMm2: areaOf(cut) + (cutLoops?.reduce((a, loop) => a + signedArea(loop), 0) ?? 0),
         ...(c.rankFrom === 'continuity' ? { continuity: continuityRecord(c) } : {}),
         ...(sizeKinks.length ? { kinks: sizeKinks } : {}),
+        ...(unconfirmedOf(c) ? { unconfirmed: unconfirmedOf(c) } : {}),
+        ...(c.operatorAsDrawn ? { notChecked: 'operator' as const } : {}),
+        ...(c.operatorLine ? { builtLine: c.operatorLine } : {}),
+        ...(seamUnverified ? { seamUnverified } : {}),
         ...(c.rankFrom === 'repair' && c.repair
           ? {
               // the pre-repair outline (sheet frame, audit pictures) stays on the candidate
@@ -2364,8 +2606,30 @@ function buildForMaterial(
         };
       }
     }
+    if (runRefused.length && opFold) {
+      const first = runRefused[0];
+      if (opFold.despite === 'run') {
+        if (!blockedHere)
+          pieceNotes.push(
+            `unfolded across your pick despite the check (${runRefused.length} size${runRefused.length > 1 ? 's' : ''}): ${first.size} — ${first.problem}`,
+          );
+      } else if (!blockedHere) {
+        // every size unfolds to a simple outline; only the heuristic refuses: the operator decides
+        blockedHere = {
+          reason: 'fold-unresolved',
+          detail: `${first.size}: cannot unfold — ${first.problem}`,
+        };
+        missHere = {
+          size: first.size,
+          kind: 'unfold',
+          problem: first.problem,
+          picked: opFold,
+          overrule: { kind: 'run', sizes: runRefused.map((r) => r.size) },
+        };
+      }
+    }
     if (blockedHere) {
-      block(seed, blockedHere.reason, blockedHere.detail);
+      block(seed, blockedHere.reason, blockedHere.detail, undefined, blockedHere.offset);
       if (blockedHere.reason === 'fold-unresolved' && missHere)
         foldMisses.push({
           seed,
@@ -2383,9 +2647,9 @@ function buildForMaterial(
           foldEvidence,
           askWhy ?? blockedHere.detail,
           opGrain ??
-            (classifyFeatures(largest, set, sheet).find((f) => f.kind === 'grain') as
-              | GrainFeature
-              | undefined) ??
+            (classifyFeatures(largest, set, sheet, { tilePaths }).find(
+              (f) => f.kind === 'grain',
+            ) as GrainFeature | undefined) ??
             null,
         );
         // L13: printed «cut on fold» and the sheet points at an edge the unfold fails across —
@@ -2490,26 +2754,70 @@ function buildForMaterial(
     // operator grain given after a size already borrowed nothing: fine. Monotone growth (G8).
     if (!p.ungraded && sizes.length > 1 && !exactSourceGeometry) {
       // a plateau grows too: one pocket for every size, or one block per size group (Asheville,
-      // Estoril, Verona: 0.03–0.27 % offset noise). A drop over 0.5 % stays a block — it is a
-      // size closed on a wrong line (Verona 24: −58 %) or two sizes swapped (Silverstone 4XL/5XL).
+      // Estoril, Verona: 0.03–0.27 % offset noise). A drop can also be the printed
+      // grade. Verify the final cuts in sheet space before asking the operator.
       // Against the largest smaller size, not the previous one: a slow slide (−0.4 % a step)
-      // must not pass step by step. (#470's rule, owner 24 Nov; beta's 1 % per step is gone.)
-      let peak = 0;
-      const grows = sizes.every((s) => {
-        const ok = s.areaMm2 >= peak * (1 - AREA_PLATEAU_TOL);
-        peak = Math.max(peak, s.areaMm2);
-        return ok;
+      // must not pass step by step.
+      const verdicts = new Map<number, GuardVerdict>();
+      function checkPrintedCut(rank: number) {
+        const size = sizes.find((s) => s.rank === rank);
+        const label = run.sizes.find((s) => s.rank === rank)?.label;
+        if (!size || !label || traced || !printLayers.has(label)) return false;
+        let verdict = verdicts.get(rank);
+        if (!verdict) {
+          judgePrint ??= prepareGuard(sheet, set, run, printLayers);
+          verdict = judgePrint(size.cut, label);
+          verdicts.set(rank, verdict);
+        }
+        const accepted = p.cands.find(({ c }) => c.rank === rank)?.c.operatorAccepted;
+        if (
+          (verdict.ownShare ?? 0) < 0.98 ||
+          (verdict.status !== 'ready' &&
+            !(accepted && verdict.issues.every((i) => i.kind.startsWith('corner_'))))
+        )
+          return false;
+        size.printedCutAreaMm2 = size.areaMm2;
+        return true;
+      }
+      function printedPair(a: Pick<PieceSizeSpec, 'rank' | 'areaMm2'>, b: typeof a) {
+        const first = checkPrintedCut(a.rank);
+        const second = checkPrintedCut(b.rank);
+        return first && second && b.areaMm2 > a.areaMm2 * 0.5;
+      }
+      // Check also measures adjacent decreases smaller than the Details noise threshold.
+      sizes.forEach((s, i) => {
+        if (i && s.areaMm2 < sizes[i - 1].areaMm2) printedPair(sizes[i - 1], s);
       });
-      if (!grows) {
-        if (sizes.length > 2) {
+      const growth = growthComparison(sizes, printedPair);
+      if (growth) {
+        for (const { rank } of [growth.drop, growth.peak]) {
+          const fault = verdicts
+            .get(rank)
+            ?.issues.find((i) => i.kind === 'jump' || i.kind === 'own');
+          if (fault) {
+            growth.problem = { rank, at: fault.at };
+            break;
+          }
+        }
+        // A decrease alone cannot identify which outline is wrong. Match G8 in draft
+        // mode without swapping ranks or manufacturing a different cut.
+        if (input.automaticDraft) {
+          const note = `${name.code}: size ${growth.drop.sizeToken} has less cut area than ${growth.peak.sizeToken}. Both outlines kept in the draft.`;
+          warnings.push(note);
+          pieceNotes.push(note);
+        } else if (sizes.length > 2) {
           block(
             seed,
             'non-monotone',
             `cut area does not grow with size (${sizes.map((s) => `${s.sizeToken} ${(s.areaMm2 / 100).toFixed(1)}`).join(', ')} cm²)`,
+            undefined,
+            undefined,
+            growth,
           );
           continue;
+        } else {
+          warnings.push(`${name.code}: area does not grow between its two sizes`);
         }
-        warnings.push(`${name.code}: area does not grow between its two sizes`);
       }
     }
     // ── pair / quantity
@@ -2620,6 +2928,12 @@ function buildForMaterial(
       });
 
     const base = {
+      ...(p.fam.printedSizeRange &&
+      name.nameOrigin === 'text' &&
+      !name.fromNote &&
+      p.cands.some(({ c }) => textsOf(c, textById).some((t) => t.trim() === name.displayName))
+        ? { printedSizeRange: p.fam.printedSizeRange }
+        : {}),
       code: name.code,
       displayName: name.displayName,
       nameOrigin: name.nameOrigin,
@@ -2640,6 +2954,9 @@ function buildForMaterial(
       ungraded: p.ungraded,
       ...(intendedHere.length ? { gradeIntended: intendedHere } : {}),
       ...(shapeFixes.length ? { shapeFixes } : {}),
+      ...(runRefused.length && opFold?.despite === 'run' && anyFold
+        ? { foldOverrule: { kind: 'run' as const, sizes: runRefused.map((r) => r.size) } }
+        : {}),
     };
     const out: PieceSpec[] = [];
     if (mode === 'derived') {
@@ -2671,9 +2988,9 @@ function buildForMaterial(
         pairOf: other.pairOf,
         sizes: mirrored,
       });
-      walls.set(drawn.identity, wallMaps);
-      walls.set(
-        other.identity,
+      sourceWalls.set(out[0], wallMaps);
+      sourceWalls.set(
+        out[1],
         wallMaps.map((w, i) => ({
           ...w,
           t: compose(reflection(sizes[i].grain!.a, sizes[i].grain!.b), w.t),
@@ -2690,7 +3007,7 @@ function buildForMaterial(
         pairOf: me.pairOf,
         sizes,
       });
-      walls.set(me.identity, wallMaps);
+      sourceWalls.set(out[0], wallMaps);
     } else {
       if (name.hand && ov.pairHand === undefined)
         pieceNotes.push(
@@ -2706,7 +3023,7 @@ function buildForMaterial(
         pairOf: null,
         sizes,
       });
-      walls.set(one.identity, wallMaps);
+      sourceWalls.set(out[0], wallMaps);
     }
     // grammar (G11) with the pair exemption; size tokens never in the identity
     let gram: string | null = null;
@@ -2745,14 +3062,28 @@ function buildForMaterial(
         hand: mode === 'drawn' && twin != null ? hand : null,
         twin: mode === 'drawn' && twin != null ? twin : null,
       });
-      for (const s of out) walls.delete(s.identity);
       continue;
     }
     // BACK-VARIANT: asked last — after the piece's other questions and the file's name clashes
     // (below), so one visit of the details step answers them together
     if (nv.kind === 'ask') nvAskOf.set(seed, nv.ask);
+    // A derived or an operator's size is a cut now (pieces/operator-cut), marked there: no
+    // reference copy outside the blocks. A confirmed shared outline keeps its reference.
+    const shared = p.fam.sharedOutline;
+    const sharedConfirmed =
+      shared?.confirmed &&
+      shared.sizes.length === p.fam.candidates.length &&
+      shared.sizes.every((s) => {
+        const card = cardOfRank.get(s.rank);
+        return card?.sizeId === s.id && card.token === s.token;
+      });
+    const confirmed = p.fam.candidates.flatMap((c) => {
+      const card = cardOfRank.get(c.rank);
+      return sharedConfirmed && card ? [{ size: card.token, points: c.outer }] : [];
+    });
+    if (confirmed.length && out.length) out[0].operatorReferences = confirmed;
     for (const s of out) {
-      notes[s.identity] = pieceNotes;
+      sourceNotes.set(s, pieceNotes);
       pieces.push(s);
     }
     unproven.push(...unprovenHere);
@@ -2761,7 +3092,12 @@ function buildForMaterial(
   progress?.(preps.length, preps.length);
 
   // ── unique identities (the card's alias index is case-insensitive) ─────────────────────
-  const seen = new Map<string, SeedId>();
+  const renamed = resolveListedCollisions(pieces, alternativeNames);
+  for (const s of pieces)
+    if (renamed.has(s.seed)) sourceNotes.get(s)?.push(...alternativeNames.get(s.seed)!.notes);
+  for (const a of gradeAsks)
+    if (renamed.has(a.seed)) a.identity = pieces.find((s) => s.seed === a.seed)?.identity ?? null;
+  const seen = new Map<string, PieceSpec[]>();
   // Codex N3: the two sides of a drawn pair must agree on the count (a left ×2 / right ×1 export
   // would cut a garment wrong silently) — else both are asked
   for (const [a, b] of twinOf) {
@@ -2795,7 +3131,7 @@ function buildForMaterial(
   for (const s of pieces) {
     const k = s.identity.toLowerCase();
     const prev = seen.get(k);
-    if (prev != null && prev !== s.seed) {
+    if (prev?.some((other) => other.seed !== s.seed && !compatiblePrintedRegions(other, s))) {
       dupSeeds.add(s.seed);
       block(
         s.seed,
@@ -2805,7 +3141,7 @@ function buildForMaterial(
       );
       continue;
     }
-    seen.set(k, s.seed);
+    seen.set(k, [...(prev ?? []), s]);
   }
   for (const s of pieces) {
     if (dupSeeds.has(s.seed)) continue;
@@ -2819,8 +3155,6 @@ function buildForMaterial(
       block(s.seed, 'notch-variant', ask.question, blockedNameOf(s));
       notchVariantAsks.push({ seed: s.seed, identity: s.identity, ...ask });
     }
-    walls.delete(s.identity);
-    delete notes[s.identity];
   }
   // a drawn hand whose twin was blocked must not be written alone (G12: sibling not in the file)
   for (let changed = true; changed; ) {
@@ -2848,6 +3182,11 @@ function buildForMaterial(
   }
 
   // ── walls for the gate ──────────────────────────────────────────────────────────────────
+  const walls = new Map<string, WallMap[]>();
+  for (const s of unique) {
+    walls.set(s.identity, [...(walls.get(s.identity) ?? []), ...(sourceWalls.get(s) ?? [])]);
+    notes[s.identity] = [...new Set([...(notes[s.identity] ?? []), ...(sourceNotes.get(s) ?? [])])];
+  }
   const famBySeed = new Map(families.map((f) => [f.seed, f]));
   /** The source candidate behind a written identity × rank and the map into its frame. */
   const sourceOf = (identity: string, rank: number) => {
@@ -2985,19 +3324,50 @@ function buildForMaterial(
   const materialInk = families.some((f) => f.candidates.some((c) => c.materialMarkPaths))
     ? new Map([...sheet.paths, ...(sheet.materialMarks ?? [])].map((p) => [p.id, p]))
     : undefined;
-  const wallsOf = (identity: string, rank: number): PtMm[][] | undefined => {
-    const src = sourceOf(identity, rank);
-    if (!src) return undefined;
+  const sources = new WeakMap<PieceCandidate, { lines: PtMm[][]; updates: Map<PtMm[], PtMm[]> }>();
+  const outlineSources = (cand: PieceCandidate) => {
+    const cached = sources.get(cand);
+    if (cached) return cached;
+    // An outline that replaced the fill (the operator's ring, a size derived from its neighbours)
+    // is not measured against the fill's walls but against the print of its own size it runs on —
+    // the walls a printed ring gets (`ringWalls`). Gate only: `cand.walls`, which the notches,
+    // features, allowance and content read, stays as it was. None = no print of its size under
+    // the ring: unmeasured, the operator's to confirm.
+    const replaced = replacedFill(cand);
+    const ring = replaced ? decidedRing(cand) : undefined;
+    const wallIds = ring
+      ? ringWalls(
+          ring,
+          set,
+          run.sizes.find((z) => z.rank === cand.rank)?.classId ?? null,
+          PATIMPORT.snapMm,
+        )
+      : cand.walls;
+
     // a closed chain's polyline does not repeat its first vertex: close it, or the gate's walls
     // (open polylines) miss the closing edge
-    let lines = src.cand.walls
+    const lines = wallIds
       .map((id) => set.chains[id])
       .filter((ch) => !!ch && ch.pts.length > 1)
       .map((ch) => (ch.closed ? [...ch.pts, ch.pts[0]] : ch.pts));
-    // Source chains ONLY (F14b, Codex C1): the outline's derived stretches (an auto or operator
+    const evidence = ring ? gradeOnRing(cand, set, run, lines) : undefined;
+    const result = {
+      lines: evidence?.extra.size ? [...lines, ...evidence.extra] : lines,
+      updates: evidence?.updates ?? new Map<PtMm[], PtMm[]>(),
+    };
+    sources.set(cand, result);
+    return result;
+  };
+  const wallsOf = (identity: string, rank: number): PtMm[][] | undefined => {
+    const src = sourceOf(identity, rank);
+    if (!src) return undefined;
+    const replaced = replacedFill(src.cand);
+    let { lines } = outlineSources(src.cand);
+    if (replaced && !lines.length) return undefined;
+    // Source chains and verified printed strokes only (F14b, Codex C1): the outline's derived stretches (an auto or operator
     // bridge, a band cut) are never walls — measured against them, G3/G4 certified edges the
     // pipeline itself drew. They go to the gate separately (`derivedOf` → G15).
-    if (src.cand.materialMarkPaths?.length)
+    if (!replaced && src.cand.materialMarkPaths?.length)
       lines = src.cand.materialMarkPaths.flatMap((id) => {
         const p = materialInk?.get(id);
         if (!p) return [];
@@ -3026,6 +3396,72 @@ function buildForMaterial(
     }
     if (!lines.length) return undefined;
     return toFrame(src.w, lines);
+  };
+  /** (iii): the chains the operator declared shared by this size of the piece (`sharedLines`). */
+  const declaredShared = (cand: PieceCandidate): ChainId[] => [
+    ...new Set(
+      (input.sharedLines?.[cand.seed] ?? [])
+        .filter((l) => l.ranks.includes(cand.rank))
+        .flatMap((l) => l.chains),
+    ),
+  ];
+  /**
+   * G4 and G22 kinks only (they explain, never measure): the lines the operator declared shared by this size (`shared-line`), same frame as
+   * `wallsOf`. Not walls: G3 asks the piece to cover its walls, and these it need not.
+   */
+  const sharedLinesOf = (identity: string, rank: number): PtMm[][] | undefined => {
+    const src = sourceOf(identity, rank);
+    const ids = src ? declaredShared(src.cand) : [];
+    if (!src || !ids.length) return undefined;
+    const lines = ids
+      .map((id) => set.chains[id])
+      .filter((ch) => !!ch && ch.pts.length > 1)
+      .map((ch) => (ch.closed ? [...ch.pts, ch.pts[0]] : ch.pts));
+    return lines.length ? toFrame(src.w, lines) : undefined;
+  };
+  /** (iii) G4-shared: this size's own printed ink, where the size has a declared shared line. */
+  const sharedOwnInkOf = (identity: string, rank: number): PtMm[][] | undefined => {
+    const src = sourceOf(identity, rank);
+    if (!src || !declaredShared(src.cand).length) return undefined;
+    const classId = run.sizes.find((z) => z.rank === src.cand.rank)?.classId;
+    const lines = set.printedInk?.find((l) => l.classId === classId)?.lines ?? [];
+    return lines.length
+      ? toFrame(
+          src.w,
+          lines.map((l) => [...l]),
+        )
+      : undefined;
+  };
+  /**
+   * G4 and G22 measure the written line against the print the outline was built on as well: the
+   * size's ink layer with the blanks of its own dash (`ownPrint`), the lines of it near the piece.
+   * A line of one point (a lone glyph no blank joins) is left out: it has no direction to lie on.
+   */
+  const ownPrintByRank = new Map<number, PtMm[][]>();
+  const ownPrintOf = (identity: string, rank: number): PtMm[][] | undefined => {
+    const src = sourceOf(identity, rank);
+    if (!src) return undefined;
+    const classId = run.sizes.find((z) => z.rank === src.cand.rank)?.classId;
+    if (!set.printedInk?.find((l) => l.classId === classId)?.lines.length) return undefined;
+    let all = ownPrintByRank.get(src.cand.rank);
+    if (!all) {
+      all = ownPrint(set, run, src.cand.rank).filter((l) => l.length > 1);
+      ownPrintByRank.set(src.cand.rank, all);
+    }
+    const b = src.cand.bbox;
+    const pad = PATIMPORT.hausdorffMaxMm;
+    const near = all.filter((l) =>
+      l.some(
+        (p) =>
+          p.x >= b.minX - pad && p.x <= b.maxX + pad && p.y >= b.minY - pad && p.y <= b.maxY + pad,
+      ),
+    );
+    return near.length
+      ? toFrame(
+          src.w,
+          near.map((l) => [...l]),
+        )
+      : undefined;
   };
   /** P1 (G21): the continuity stretches of an identity × rank and their chains, its own frame. */
   const continuityOf = (identity: string, rank: number): ContinuityGeometry | undefined => {
@@ -3250,6 +3686,53 @@ function buildForMaterial(
     }
     return silentOf().evidence(src.cand.seed, src.cand.rank);
   };
+  // G28: what lies inside the written cut reaches the size. The ring is the cut as written
+  // (cutOf: the operator's or a derived ring, the half of an unfolded piece), its content read off
+  // the ring itself — never the fill's `inside` the features were bound by, or the check would ask
+  // the binding about itself. A line counts as carried when a path of it is a path of any of the
+  // size's marks (drill, internal, notch, grain).
+  const roleOf = new Map<ChainId, string>();
+  for (const k of set.classes) for (const id of k.chains) roleOf.set(id, k.role);
+  const carryOf = (identity: string, rank: number): CarryEvidence | undefined => {
+    const src = sourceOf(identity, rank);
+    if (!src || traced || (src.cand as PieceCandidate & DxfExtra).dxf) return undefined;
+    const size = unique.find((s) => s.identity === identity)?.sizes.find((z) => z.rank === rank);
+    const ring = cutOf(src.cand)?.outer;
+    if (!size || !ring || ring.length < 3) return undefined;
+    const walls = new Set([
+      ...(replacedFill(src.cand) ? [] : src.cand.walls),
+      // the operator's ignored lines are no content of the piece (b9, 7 Dec)
+      ...(input.ignoredChains ?? []),
+      ...(input.pieceOverrides[src.cand.seed]?.removedMarkChains ?? []),
+    ]);
+    // Reclassify from source ranges and sibling boundaries, independently
+    // of which marks were written. A sibling outline is not a missing internal.
+    const siblingOutline = siblingChecks.get(src.cand.seed);
+    const lines = ringContent(ring, set.chains, [], walls, PATIMPORT.snapMm)
+      .inside.map((id) => set.chains[id])
+      .filter((ch) => ch && (roleOf.get(ch.id) === 'internal' || roleOf.get(ch.id) === 'common'))
+      .filter(
+        (ch) =>
+          ch.closed ||
+          ch.pts.length < 2 ||
+          !ch.ranges.length ||
+          !ch.ranges.every((r) => sizePaint.has(r.path)) ||
+          !siblingOutline?.(src.cand.rank, ch.ranges, sampleAlong(ch.pts, false, PATIMPORT.snapMm)),
+      );
+    if (!lines.length) return undefined;
+    const marks = new Set(
+      [...size.drills, ...size.internal, ...size.notches, ...(size.grain ? [size.grain] : [])]
+        .flatMap((f) => f.ranges ?? [])
+        .map((r) => r.path),
+    );
+    const carried = lines.filter((ch) => ch.ranges.some((r) => marks.has(r.path))).length;
+    const gone = size.removedByOperator ?? {};
+    return {
+      inside: lines.length,
+      carried,
+      removed: (gone.drills ?? 0) + (gone.internal ?? 0),
+    };
+  };
   const alongOf = bandCutSupport(set, run);
   const notchChordsOf = (identity: string, rank: number): NotchChord[] | undefined => {
     const src = sourceOf(identity, rank);
@@ -3275,9 +3758,26 @@ function buildForMaterial(
       // per edge, never pooled: each edge carries only the chains that run along it
       const along =
         d.kind === 'band-cut' ? toFrame(src.w, alongOf(d.pts, src.cand.rank, d.chains)) : [];
-      for (const pts of toFrame(src.w, [d.pts]))
+      const points =
+        d.kind === 'grade-draw' ? outlineSources(src.cand).updates.get(d.pts) ?? d.pts : d.pts;
+      const { fold, t, foldTol } = src.w;
+      if (
+        d.kind === 'grade-draw' &&
+        fold &&
+        clipFold(points, fold, foldTol)[0]?.length === points.length
+      ) {
+        const span = unfoldedGradeSpan(points, fold);
+        if (span) {
+          out.push({ kind: d.kind, pts: span.map((p) => applyAffine(t, p)) });
+          continue;
+        }
+      }
+      for (const pts of toFrame(src.w, [points]))
         if (pts.length > 1) out.push({ kind: d.kind, pts, ...(along.length ? { along } : {}) });
     }
+    // marks only (GRADE_DRAWN): the gate leaves them out of G15 / G4 (`derivedByBlockFor`)
+    for (const pts of toFrame(src.w, unconfirmedStretches(src.cand)))
+      if (pts.length > 1) out.push({ kind: 'unconfirmed', pts });
     return out.length ? out : undefined;
   };
 
@@ -3330,11 +3830,19 @@ function buildForMaterial(
         : {}),
     },
     wallsOf,
+    sheetToIdentity: (id, rank) => {
+      const t = sourceOf(id, rank)?.w.t;
+      return t === IDENTITY ? undefined : t;
+    },
+    sharedLinesOf,
+    sharedOwnInkOf,
+    ownPrintOf,
     derivedOf,
     continuityOf,
     identityOf,
     onePieceOf,
     gradeOf,
+    carryOf,
     notchChordsOf,
     dxfProvenanceOf,
     dxfSewingProvenanceOf,
@@ -3346,6 +3854,40 @@ export function buildPieceSpecsDetailed(
   input: SemanticsInput,
   progress?: Progress,
 ): SemanticsDetail {
+  const global = new Set(input.ignoredChains ?? []);
+  const bySeed = new Map(
+    input.families.map((f) => {
+      const removed = input.pieceOverrides[f.seed]?.removedMarkChains;
+      return [f.seed, removed?.length ? new Set([...global, ...removed]) : global] as const;
+    }),
+  );
+  if (![...bySeed.values()].some((ids) => ids.size)) return buildWithLining(input, progress);
+  const families = input.families.map((f) => {
+    const ignored = bySeed.get(f.seed)!;
+    return {
+      ...f,
+      candidates: f.candidates.map((c) =>
+        c.inside.some((id) => ignored.has(id))
+          ? { ...c, inside: c.inside.filter((id) => !ignored.has(id)) }
+          : c,
+      ),
+    };
+  });
+  const detail = buildWithLining({ ...input, families }, progress);
+  for (const p of detail.output.pieces) {
+    const fam = input.families.find((f) => f.seed === p.seed);
+    const ignored = bySeed.get(p.seed);
+    if (!ignored?.size) continue;
+    for (const z of [...p.sizes, ...(p.liningSizes ?? [])]) {
+      const c = fam?.candidates.find((x) => x.rank === z.rank);
+      const n = c ? new Set(c.inside.filter((id) => ignored.has(id))).size : 0;
+      if (n) z.ignoredByOperator = n;
+    }
+  }
+  return detail;
+}
+
+function buildWithLining(input: SemanticsInput, progress?: Progress): SemanticsDetail {
   const main = buildForMaterial(input, progress);
   const changed = new Set(
     input.families.filter((f) => f.candidates.some((c) => c.liningCut)).map((f) => f.seed),
@@ -3395,3 +3937,14 @@ export const buildPieceSpecs: BuildPieceSpecsFn = (input, progress) =>
 
 /** Closest point helper re-exported for the probe (notch-on-cut checks). */
 export { closestOnPolyline };
+
+/**
+ * The operator's grainline on one size: the direction is theirs, the place is this size's cut. A
+ * line set on one size (the one-click axis goes through the largest) moves across this size's cut
+ * as the family grain does (fitGrainInside) — nested sizes do not share one place (Oahu belt: the
+ * strips of 00-0 and 2-4 end below the largest strip's middle). A line no fit keeps is left as set,
+ * for G5 to name.
+ */
+export function operatorGrainOn(line: { a: PtMm; b: PtMm }, cut: readonly PtMm[]): [PtMm, PtMm] {
+  return fitGrainInside(line.a, line.b, [cut]) ?? [line.a, line.b];
+}

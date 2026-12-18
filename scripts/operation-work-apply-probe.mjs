@@ -899,22 +899,10 @@ console.log(
 
 // ─── НАМЕРЕННЫЙ ДРЕЙФ ПОСЛЕ a9ca7819: ВЫПИСАН ПОИМЁННО И ТОЧНЫМИ ЗНАЧЕНИЯМИ ─────────────────────
 //
-// Слепок остаётся деревом a9ca7819 — переснимать его другим коммитом значило бы потерять само
-// доказательство экстракции R7-Б. Ниже перечислены изменения строки шага, внесённые позже:
-//   1. у строки появились поля, и выбор работы в этой батарее их НЕ пишет — они обязаны стоять в своих
-//      пустых значениях и ДО, и ПОСЛЕ нажатия: `draft` (c39f6b856, черновик скелета),
-//      `review` (43be1e9f5, метки перезаливки DXF), `assemblyBlockDetached` (0fc96f0c3, отвязка
-//      шага от узла, mockup-ok), `historyKey` (f01f908ae, отмена ревью), `labelKeys` (ca11e274a,
-//      ссылки на этикетки), `buttonHoles`, `seamKind` и `workVariant` (0436, параметры вида шага);
-//   2. «Topstitch» опознаётся режимом, а не классом шва (f55805d93, «Picking Topstitch writes
-//      topstitch mode=edge instead of ornamental seam class»): пикер пишет `topstitchMode = EDGE`
-//      и класс шва НЕ трогает — шаг держит тот, что на нём стоял.
-//   3. Смена типа машины снимает неподходящий профиль или привязывает единственный подходящий
-//      (33f27d33f, отклонение profile_type_mismatch). В батарее это четыре перехода S8; сохранение
-//      профиля при прежнем типе машины сравнивается без исключений.
-// После этой проекции сравнение остаётся ПОБАЙТНЫМ: любое
-// другое расхождение, в том числе иное значение нового поля или иной класс шва у отстрочки,
-// по-прежнему красное.
+// Keep the original a9ca7819 snapshot. Project only the additional default fields,
+// topstitch mode and four machine changes in S8 before the byte-for-byte comparison.
+// A machine change either clears the stale profile or selects the only matching one.
+// An unchanged machine must retain its profile.
 const DRIFT_FIELDS = {
   assemblyBlockDetached: false,
   buttonHoles: 0,
@@ -955,7 +943,7 @@ function projectBaseline(snapshot, { stateKey, token, stateBefore, found } = {})
       o.machineType !== expected.machineType ||
       o.machineProfileKey !== before.machineProfileKey
     )
-      dieNotRun(`исторический переход ${stateKey} · ${token} больше не совпадает с исходным слепком`);
+      dieNotRun(`Historical transition ${stateKey} · ${token} no longer matches the original snapshot`);
     o.machineProfileKey = expected.machineProfileKey;
   }
   return compact(o);
@@ -971,7 +959,7 @@ ck(live.errors.length === 0, 'страница не бросила ни одно
 ck(live.drift.length === 0, 'стенд детерминирован: снимок ДО зависит только от состояния', live.drift.join(', '));
 ck(
   canon(live.fields) === canon([...BASELINE.fields, ...Object.keys(DRIFT_FIELDS)].sort()),
-  'список полей строки шага тот же — плюс только поимённо указанные поля',
+  'The step gained only the listed fields',
   `${live.fields?.length} против ${BASELINE.fields?.length} + ${Object.keys(DRIFT_FIELDS).length}`,
 );
 
@@ -1260,8 +1248,8 @@ head('Ц-МАШИНКА · стоящая на шаге машинка важн�
   );
 }
 
-// ─── Ц-ССЫЛКА: СВЯЗЬ С ПРОФИЛЕМ ПИШЕТСЯ ДЛЯ ТЕКУЩЕГО ТИПА МАШИНЫ ────────────────────────
-head('Ц-ССЫЛКА · профиль парка привязывается ключом подходящей машины');
+// Machine profile links follow the current machine type.
+head('Link the profile of the matching machine');
 {
   const blank = STATES.find((s) => s.key === 'S1-пустой');
   const mine = STATES.find((s) => s.key === PROFILE_STATE);
@@ -1285,7 +1273,7 @@ head('Ц-ССЫЛКА · профиль парка привязывается к
   const l4 = applyPure(mine.step, 'join_lockstitch', CAT_A);
   ck(
     l4.links.machineProfileKey === undefined,
-    'при прежнем типе машины ссылка технолога не перебивается',
+    'Changing work within the same machine type preserves the manual link',
     canon(l4.links),
   );
   for (const [token, expected] of Object.entries(PROFILE_AFTER_MACHINE_CHANGE)) {
@@ -1293,7 +1281,7 @@ head('Ц-ССЫЛКА · профиль парка привязывается к
     ck(
       changed.writes.machineType === expected.machineType &&
         changed.links.machineProfileKey === expected.machineProfileKey,
-      `${token}: старый профиль заменён подходящим или очищен`,
+      `${token} replaces the previous profile with a matching one or clears it`,
       canon(changed.links),
     );
   }

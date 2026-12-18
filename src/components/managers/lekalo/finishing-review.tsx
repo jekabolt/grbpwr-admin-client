@@ -4,7 +4,7 @@ import { FinishCategoryTabs } from './finish-category-tabs';
 import { canvasLength, type CanvasUnits } from './canvas-display';
 import { lacingRoutes } from './hardware';
 import { fitsLabel } from './garment-label';
-import { markPath, type PatternMark } from './pattern-marks';
+import { markPath } from './pattern-marks';
 import { reinforcementShape } from './reinforcement';
 import { shirtSeamDisplayLengths } from './sewing';
 import { zipperCompatible } from './zipper';

@@ -1,4 +1,8 @@
-import type { DesignUploadItem, common_DesignPicture, GetDesignBandResponse } from 'api/proto-http/admin';
+import type {
+  DesignUploadItem,
+  common_DesignPicture,
+  GetDesignBandResponse,
+} from 'api/proto-http/admin';
 
 /**
  * ═══ ДВА ПОЛЯ КРУГА 18 — `display_only` И `composite_views` — И ИХ ЧИТАТЕЛИ, В ОДНОМ МЕСТЕ ══════

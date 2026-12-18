@@ -35,8 +35,8 @@ export function balanceFashionCraftBackStart(
   const sides = [...second].reverse().concat(first);
   const centerX = average(sides, 0);
   const centerZ = average(sides, 2);
-  const torso = scene.body.vertices.filter(([px, py]) =>
-    py > 1.13 && py < 1.26 && Math.abs(px) < 0.16,
+  const torso = scene.body.vertices.filter(
+    ([px, py]) => py > 1.13 && py < 1.26 && Math.abs(px) < 0.16,
   );
   if (torso.length < 2) return scene;
   const xs = torso.map(([px]) => px);
@@ -78,11 +78,14 @@ export function stageFlatAuthoredYoke(
       const u = vertex.flat[0] - origin[0];
       const v = vertex.flat[1] - origin[1];
       const w = -origin[2];
-      vertices[i] = { ...vertex, world: [
-        t[0] + r[0] * u + r[1] * v + r[2] * w,
-        t[1] + raisedByM + r[3] * u + r[4] * v + r[5] * w,
-        t[2] - rearClearanceM + r[6] * u + r[7] * v + r[8] * w,
-      ] };
+      vertices[i] = {
+        ...vertex,
+        world: [
+          t[0] + r[0] * u + r[1] * v + r[2] * w,
+          t[1] + raisedByM + r[3] * u + r[4] * v + r[5] * w,
+          t[2] - rearClearanceM + r[6] * u + r[7] * v + r[8] * w,
+        ],
+      };
     }
   }
   return { ...scene, vertices };

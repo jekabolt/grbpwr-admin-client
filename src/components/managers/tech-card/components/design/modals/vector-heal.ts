@@ -756,7 +756,7 @@ function healSpot(
       const i = y * sw + x;
       if (kind[i] !== 1) continue;
       const g = grow + x + x0;
-      const t = (f.cov[g] * INV255) * strength;
+      const t = f.cov[g] * INV255 * strength;
       const j = i * 4;
 
       let ha = guide[j + 3] + val[j + 3];

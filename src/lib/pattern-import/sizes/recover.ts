@@ -39,12 +39,14 @@ import { sharedCutOutlines } from './shared-cut';
 import { adoptDashTrains, rankRhythms } from './dash-train';
 import { bridgeSameRank, landEnds, type Landing } from './land';
 import { legendIdentity, type LegendIdentity } from './legend-id';
+import { bracketedPenRanks } from './bracketed-pen';
 import { LABEL_FRAME_WHY, labelFrames } from './label-frame';
 import { textLabelLookOrder } from './look-order';
 import { ladderMarkMoves, ocgLookMoves, type OcgLookMove } from './ocg-ladder';
 import { parseSizeToken, runsInText, runsInTokens, type TextRun } from './tokens';
 
 export type RecoverInput = {
+  previousPenRead?: boolean;
   sheet: Sheet;
   chains: Chain[];
   sigs: Signature[];
@@ -87,7 +89,7 @@ export type RecoverOut = {
   chains: Chain[];
   runEvidence: string[];
   diag: Record<string, unknown>;
-  /** MOOD Ф2: corners closed by a size's own stub / ramps / extended edges, as derived walls. */
+  /** MOOD F2: corners closed by a size's own stub / ramps / extended edges, as derived walls. */
   cornerWalls: CornerWall[];
   bracketedOutlines?: { chain: number; label: string }[];
 };
@@ -97,11 +99,16 @@ export type RecoverOut = {
 export function keyedFragmentLoop(chain: number, peers: readonly Chain[], gap: number): boolean {
   const start = peers.find((c) => c.id === chain);
   if (!start || start.closed || !(gap > 0)) return false;
-  const ends = peers.filter((c) => !c.closed).flatMap((c) => [
-    { id: c.id, side: 0, p: c.pts[0] }, { id: c.id, side: 1, p: c.pts[c.pts.length - 1] },
-  ]);
+  const ends = peers
+    .filter((c) => !c.closed)
+    .flatMap((c) => [
+      { id: c.id, side: 0, p: c.pts[0] },
+      { id: c.id, side: 1, p: c.pts[c.pts.length - 1] },
+    ]);
   const mate = (a: (typeof ends)[number]) => {
-    const hits = ends.filter((b) => b.id !== a.id && Math.hypot(a.p.x-b.p.x, a.p.y-b.p.y) <= gap);
+    const hits = ends.filter(
+      (b) => b.id !== a.id && Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y) <= gap,
+    );
     return hits.length === 1 ? hits[0] : undefined;
   };
   const first = ends.find((e) => e.id === chain)!;
@@ -162,19 +169,6 @@ function lenOf(chains: Chain[], ids: Iterable<number>) {
   let L = 0;
   for (const i of ids) L += chains[i].lengthMm;
   return L;
-}
-
-/** Signed total turning (rad) of a polyline — > 0 turns left (counter-clockwise). */
-function turning(pts: PtMm[]): number {
-  let t = 0;
-  for (let i = 1; i + 1 < pts.length; i++) {
-    const ax = pts[i].x - pts[i - 1].x;
-    const ay = pts[i].y - pts[i - 1].y;
-    const bx = pts[i + 1].x - pts[i].x;
-    const by = pts[i + 1].y - pts[i].y;
-    t += Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
-  }
-  return t;
 }
 
 /** Texts that are size tokens, with the nearest chain within `maxMm`. */
@@ -1714,8 +1708,13 @@ export function recoverSizes(inp: RecoverInput): RecoverOut {
       // local evidence when the sections propose no consistent alternative.
       if (to < 0 && sigs[c]?.period === 'o' && legendId?.label[c] === unit[c]) {
         const peers = chains.filter((ch, id) => {
-          if (rankOf.get(id) !== from || legendId?.label[id] !== unit[c] ||
-              sigs[id]?.period !== 'o' || ch.lengthMm < 15) return false;
+          if (
+            rankOf.get(id) !== from ||
+            legendId?.label[id] !== unit[c] ||
+            sigs[id]?.period !== 'o' ||
+            ch.lengthMm < 15
+          )
+            return false;
           const vote = per.get(id);
           return id === c || !vote || vote.against < 3 || vote.against < 2 * vote.agree;
         });
@@ -1756,6 +1755,21 @@ export function recoverSizes(inp: RecoverInput): RecoverOut {
     return into;
   }
 
+  if (encoding === 'declared-dash') {
+    const printed = new Map(
+      sheet.paths.filter((p) => p.printedSize).map((p) => [p.id, p.printedSize!]),
+    );
+    if (printed.size) {
+      const ranks = new Map(labels.map((label, rank) => [label, rank]));
+      chains.forEach((c, i) => {
+        if (!cand[i] || !c.ranges.length) return;
+        const size = printed.get(c.ranges[0].path);
+        const rank = size && ranks.get(size);
+        if (typeof rank === 'number' && c.ranges.every((r) => printed.get(r.path) === size))
+          rankOf.set(i, rank);
+      });
+    }
+  }
   // OCG: a line repeated in every size layer is common (Pattern Union prints shared lines per layer)
   const ocgCommon: number[] = [];
   const ocgDropped: { id: number; why: string }[] = [];
@@ -1857,10 +1871,20 @@ export function recoverSizes(inp: RecoverInput): RecoverOut {
       diag.dashTrainList = [...adopted].map(([f, h]) => ({ f, h, rank: rankOf.get(h) }));
     }
   }
+  const samples = new Set([...rawLegend, ...legendHits].map((hit) => hit.chain));
+  const bracketed = bracketedPenRanks(
+    xsA.sections,
+    rankOf,
+    labels,
+    sigs,
+    legendHits,
+    (id) => cand[id] && !furniture[id] && !notSize.has(id) && !samples.has(id),
+  );
+  const originalPoints = new Map([...bracketed.keys()].map((id) => [id, chains[id].pts]));
   const joined = bridgeSameRank(chains, rankOf);
   for (const [f, h] of adopted) joined.set(f, h);
   let cornerWalls: CornerWall[] = [];
-  // MOOD Ф2: corners closed by the size's own stub / ramps / extended edges (sizes/corners.ts) —
+  // MOOD F2: corners closed by the size's own stub / ramps / extended edges (sizes/corners.ts) —
   // only where a chain's own look names its rank (declared dashes, the drawing's key)
   if ((encoding === 'declared-dash' || legendId) && !debugFlag('MOOD_F2_OFF')) {
     const ownLook = (c: number) =>
@@ -1907,6 +1931,19 @@ export function recoverSizes(inp: RecoverInput): RecoverOut {
     });
   }
   splitShared(chains, rankOf, sharedFrom, landings, sectioned, sepMm);
+  // The added evidence names the existing print. Keep its original geometry and operator line key.
+  for (const [id, rank] of bracketed) {
+    if (inp.previousPenRead) continue;
+    if (
+      !rankOf.has(id) &&
+      !joined.has(id) &&
+      !sharedFrom.has(id) &&
+      chains[id].pts === originalPoints.get(id)
+    ) {
+      rankOf.set(id, rank);
+      chains[id] = { ...chains[id], bracketedPen: labels[rank]! };
+    }
+  }
   diag.bridges = joined.size;
   if (debugFlag('SIZESOCG_DIAG'))
     console.error(
@@ -2056,7 +2093,11 @@ export function recoverSizes(inp: RecoverInput): RecoverOut {
     // The patterned centre identifies the legend size. A separate, fully drawn
     // ungraded cut can use the solid pen of the caps without being an internal mark.
     const shared = sharedCutOutlines(
-      sheet, chains, internal, new Set([...rankOf.keys(), ...orphans]), legendKey,
+      sheet,
+      chains,
+      internal,
+      new Set([...rankOf.keys(), ...orphans]),
+      legendKey,
     );
     if (shared.size) {
       common.push(...shared);
@@ -2647,7 +2688,7 @@ function medianWidth(
   return ws.length ? ws[0] : 0;
 }
 
-/** The sheet's glyphs (small paths of line work) for MOOD Ф2 MARKS (`sizes/corners.ts`). */
+/** The sheet's glyphs (small paths of line work) for MOOD F2 MARKS (`sizes/corners.ts`). */
 function glyphMarks(sheet: Sheet): CornerMark[] {
   const out: CornerMark[] = [];
   for (const p of sheet.paths) {

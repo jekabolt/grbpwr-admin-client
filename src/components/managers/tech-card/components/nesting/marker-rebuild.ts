@@ -447,7 +447,7 @@ export function rebuildMarkerDrawingFromParsed(input: RebuildCoreInput): Rebuild
     // 1 или файл-«россыпь»: имени нет, и опознавать её приходится ГЕОМЕТРИЕЙ, то есть требовать
     // ровно одного точного совпадения на весь файл.
     const pool = sp.blockName
-      ? (byBlock.get(sp.blockName) ?? byBlockLower.get(sp.blockName.toLowerCase()) ?? [])
+      ? byBlock.get(sp.blockName) ?? byBlockLower.get(sp.blockName.toLowerCase()) ?? []
       : candidates;
 
     if (sp.blockName && pool.length === 0) {

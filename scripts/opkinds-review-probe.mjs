@@ -37,9 +37,8 @@
 //    молча, через `false`; поэтому текст экранируется.
 //
 //   node scripts/opkinds-review-probe.mjs             прогон
-//   node scripts/opkinds-review-probe.mjs --mutate=N  ломает В БАНДЛЕ починку N (1..25), репозиторий
-//                                                     не трогается; проба обязана покраснеть
-//   node scripts/opkinds-review-probe.mjs --mutate    то же по очереди для всех мутаций
+//   node scripts/opkinds-review-probe.mjs --mutate=N  Break fix N (1..25) in memory and expect failure.
+//   node scripts/opkinds-review-probe.mjs --mutate    Run all mutations in sequence.
 //
 // Playwright не в зависимостях проекта — ищется в кэше npx и МОЛЧА пропускается, если не найден.
 
@@ -114,7 +113,7 @@ const MUTATIONS = {
     to: "    datum: 'the edge',",
   },
   7: {
-    what: 'находка 5: подпись расстояния в основном редакторе потеряла единицу измерения',
+    what: 'Finding 5 — the distance label in the main editor lost its unit',
     file: /operations-field\.tsx$/,
     from: `                <TopstitchEdgeSelect index={index} className={selectNoGrow} />
                 {showTopstitchWidth && (
@@ -134,7 +133,7 @@ const MUTATIONS = {
     to: "  t?.mode ? 'topstitch' + (t.widthMm ? ' ' + dec(t.widthMm) + ' mm from edge' : '') : '';",
   },
   9: {
-    what: 'находка 5: калибр игл ошибочно подписан как шаг рядов',
+    what: 'Finding 5 — the needle gauge is labelled as row spacing',
     file: /operations-field\.tsx$/,
     from: "label='needle gauge, mm'",
     to: "label='row spacing, mm'",
@@ -228,7 +227,7 @@ const MUTATIONS = {
     to: '    if (false) {',
   },
   22: {
-    what: 'F11: прежний запрет снова блокирует наследуемый класс при заданном режиме',
+    what: 'F11 — the old restriction blocks an inherited class when a mode is set',
     file: stepSchema,
     from: decorativeLineRule,
     to: `    if (stepEnumSet(o.topstitchMode) && !stepEnumSet(o.seamClass)) {
@@ -796,9 +795,9 @@ async function run(bundle) {
   ck(
     (await triggerText(F('topstitchMode'))) === 'at the edge' &&
       (await labelOf(F('topstitchWidthMm'))) === 'distance, mm',
-    'редактор показывает отсчёт от края и расстояние в миллиметрах',
+    'The editor shows distance from the edge in millimetres',
   );
-  ck((await inputValue('topstitchWidthMm')) === '', 'у края поле расстояния действительно пустое');
+  ck((await inputValue('topstitchWidthMm')) === '', 'The distance field is empty at the edge');
 
   await page.evaluate(() => window.__review.trigger());
   await page.waitForTimeout(150);
@@ -822,7 +821,7 @@ async function run(bundle) {
 
   // ── КРАЙ С ЧИСЛОМ: ТОТ ЖЕ ТОКЕН, но число доезжает и возвращается ────────────────────────────
   ck(await typeInto(F('topstitchWidthMm'), '6'), 'отступ набран числом в живой контрол');
-  ck((await inputValue('topstitchWidthMm')) === '6', 'контрол показывает введённое расстояние 6 мм');
+  ck((await inputValue('topstitchWidthMm')) === '6', 'The input shows the entered distance of 6 mm');
   const wNum = await wire();
   ck(
     wNum?.topstitch?.mode === TS.EDGE,
@@ -857,7 +856,7 @@ async function run(bundle) {
   ck(
     (await triggerText(F('topstitchMode'))) === 'parallel to the seam' &&
       (await labelOf(F('topstitchWidthMm'))) === 'distance, mm',
-    'редактор показывает отсчёт от шва и расстояние в миллиметрах',
+    'The editor shows distance from the seam in millimetres',
   );
   const vKeep = await values();
   ck(vKeep.topstitchWidthMm === '6', 'число пережило смену режима — оба режима его несут', String(vKeep.topstitchWidthMm));
@@ -915,7 +914,7 @@ async function run(bundle) {
   ck((await refuses({ topstitchMode: TS.EDGE, topstitchWidthMm: '6' })).length === 0, 'zod: край с числом — можно');
   const parBare = await refuses({ topstitchMode: TS.PARALLEL, topstitchWidthMm: '' });
   ck(parBare.length === 1, 'zod: параллель без числа — НЕЛЬЗЯ', parBare.join(' | '));
-  ck(/the seam line/i.test(parBare[0] ?? ''), 'и отказ называет ту же линию, что выбранный режим', parBare[0] ?? '—');
+  ck(/the seam line/i.test(parBare[0] ?? ''), 'The error names the line selected by the mode', parBare[0] ?? '—');
   const ditchNum = await refuses({ topstitchMode: TS.DITCH, topstitchWidthMm: '6' });
   ck(ditchNum.length === 1, 'zod: число в шов — НЕЛЬЗЯ', ditchNum.join(' | '));
 
@@ -963,12 +962,12 @@ async function run(bundle) {
   ck(
     (await labelOf(F('needleGaugeMm'))) === 'needle gauge, mm' &&
       (await inputValue('needleGaugeMm')) === '6.4',
-    'калибр и его 6.4 мм показаны в своём контроле',
+    'The gauge control shows 6.4 mm',
   );
   ck(
     (await labelOf(F('rowSpacingMm'))) === 'row spacing, mm' &&
       (await inputValue('rowSpacingMm')) === '6',
-    'шаг рядов и его 6 мм показаны в своём контроле',
+    'The row spacing control shows 6 mm',
   );
   const rowNeedles = await sheetRow();
   ck(
@@ -1031,7 +1030,7 @@ async function run(bundle) {
     ['hardware attach', 'twin-needle lockstitch'],
     ['lockstitch 301', 'binding / taping'],
   );
-  ck((await setup.getAttribute('aria-expanded')) === 'true', 'секция Setup раскрыта');
+  ck((await setup.getAttribute('aria-expanded')) === 'true', 'Setup is expanded');
   await listSays(
     F('threadTension'),
     'натяжение нитки',
@@ -1105,13 +1104,13 @@ async function run(bundle) {
   await pressTile('pressAction', 'more').click();
   const actions = await pressTiles('pressAction');
   ck(!actions.includes('press open') && actions.includes('flat') && actions.includes('steam'),
-    'приём ВТО: «press open» отсутствует, flat и steam остаются', actions.join(' | '));
+    'Press actions omit press open and retain flat and steam', actions.join(' | '));
   await pressTile('pressAction', 'one side').click();
-  ck((await values()).pressAction === T.ONE_SIDE, 'плитка записала «press to one side»');
+  ck((await values()).pressAction === T.ONE_SIDE, 'The tile selects press to one side');
   const directions = await pressTiles('pressToward');
   ck(!directions.some((label) => /side seam/i.test(label ?? '')) &&
       directions.includes('front') && directions.includes('lining'),
-    'направление припуска: снятый side seam отсутствует, front и lining остаются', directions.join(' | '));
+    'Allowance directions omit side seam and retain front and lining', directions.join(' | '));
 
   // ── 6e. УСИЛИТЕЛЬ: ПЕРЕНОС, А НЕ УДАЛЕНИЕ ───────────────────────────────────────────────────
   // Два снятых написания свернулись в ОДИН новый член. Запись, сделанная до волны, обязана
@@ -1219,13 +1218,13 @@ async function run(bundle) {
   for (const op of [{ ...MACHINE_STEP, machineType: BINDER }, { ...MACHINE_STEP, seamClass: BOUND }]) {
     await mount(op);
     const binding = page.locator(F('bindingStyle')).getByRole('button', { name: 'double fold', exact: true });
-    ck(await binding.isVisible(), 'настраивается сложение бейки', String(op.machineType));
+    ck(await binding.isVisible(), 'The binding fold is configurable', String(op.machineType));
     if (await binding.isVisible()) {
       await binding.click();
       const selected = await values();
       ck(
         selected.seamClass === BOUND && selected.bindingStyle === FOLD,
-        'плитка записала «bound» и двойное сложение',
+        'The tile selects bound with a double fold',
         `${selected.seamClass} / ${selected.bindingStyle}`,
       );
     }

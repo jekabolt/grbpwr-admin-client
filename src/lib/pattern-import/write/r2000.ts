@@ -6,7 +6,13 @@ import { AUTHORED_TEXT_HEIGHT_MM, AUTHORED_TEXT_LAYER } from '../manifest/author
 import type { PtMm } from '../types';
 import type { PlannedBlock, PlannedDrill } from './plan';
 import { DRILL_CIRCLE_SEGMENTS, DRILL_SQUARE_MM } from './plan';
-import { DRAWN_ACI, DRAWN_LAYER, DRAWN_LINEWEIGHT } from './drawn';
+import {
+  type GradeReference,
+  GRADE_REFERENCE_LAYER,
+  DRAWN_ACI,
+  DRAWN_LAYER,
+  DRAWN_LINEWEIGHT,
+} from './drawn';
 import { type Tag, hex, num, serialize, txt } from './format';
 import { AUTHORED_POINT_LAYERS } from '../manifest/authored-point';
 
@@ -81,7 +87,10 @@ export function labelAnchor(b: PlannedBlock): PtMm {
   return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
 }
 
-export function writeR2000(blocks: readonly PlannedBlock[]): string {
+export function writeR2000(
+  blocks: readonly PlannedBlock[],
+  references: GradeReference[] = [],
+): string {
   const T: Tag[] = [];
   const E = (c: number, v: string) => {
     T.push([c, v]);
@@ -218,6 +227,8 @@ export function writeR2000(blocks: readonly PlannedBlock[]): string {
   if (blocks.some((block) => block.confirmedHalfFold)) layers.push(['6', 3, -3]);
   // GRADE_DRAWN only in a file that has drawn stretches: every other file keeps its layers
   if (blocks.some((b) => b.drawn.length)) layers.push([DRAWN_LAYER, DRAWN_ACI, DRAWN_LINEWEIGHT]);
+  for (const layer of new Set(references.map((r) => r.layer ?? GRADE_REFERENCE_LAYER)))
+    layers.push([layer, DRAWN_ACI, DRAWN_LINEWEIGHT]);
   tableHead('LAYER', 3, layers.length);
   for (const [n, c, w] of layers) {
     E(0, 'LAYER');
@@ -385,6 +396,10 @@ export function writeR2000(blocks: readonly PlannedBlock[]): string {
   // ENTITIES — one INSERT per block (`insertsOf`), no scale/rotation/extrusion.
   E(0, 'SECTION');
   E(2, 'ENTITIES');
+  for (const ref of references) {
+    lw(0xa, ref.layer ?? GRADE_REFERENCE_LAYER, ref.points, true);
+    text(0xa, ref.layer ?? GRADE_REFERENCE_LAYER, ref.points[0], 3, ref.label);
+  }
   for (const ins of insertsOf(blocks)) {
     E(0, 'INSERT');
     E(5, hex(h++));

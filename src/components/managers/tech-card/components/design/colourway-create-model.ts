@@ -80,7 +80,8 @@ export function createRefusal(i: CreateGateInput): string | null {
     boundCount: 1,
   });
   if (head) return head;
-  if (i.dirty) return 'the card is not saved yet — a new colourway bumps the card version, and your unsaved edits would then fail to save';
+  if (i.dirty)
+    return 'the card is not saved yet — a new colourway bumps the card version, and your unsaved edits would then fail to save';
   if (!i.name) return 'give it a name — it is what the colourway is called';
   if (i.nameTaken) return 'a colourway with this name already exists';
   if (i.rowCount === 0) return 'add at least one colour — the first one is the main colour';

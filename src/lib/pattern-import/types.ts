@@ -13,6 +13,8 @@
 // Units: MILLIMETRES, y-up (DXF convention), everywhere inside the IR. The nesting engine speaks
 // cm; the gate converts at its boundary and nowhere else.
 
+import type { FoundLine } from './pieces/stretch';
+import type { Fault } from './pieces/guard/geometry';
 import type { PieceDTO } from 'lib/nesting/types';
 import type { GarmentPassport, PassportDigest } from './passport/types';
 import type { SheetAnswer, SheetLegend, SheetPieces } from './pieces/sheets';
@@ -120,6 +122,20 @@ export type Style = {
  * AFTER the scale step (a 1:1 pt→mm conversion until scale is confirmed).
  */
 export type IRPath = {
+  /** Non-butt PDF cap of an isolated straight printed mark. */
+  symbolCap?: number;
+  /** Paint-time pen for an isolated straight glyph with a known quadrilateral clip. */
+  motifPen?: {
+    cap: number;
+    radius: [number, number, number, number];
+    sagitta: number;
+    visible: PtMm[];
+  };
+
+  /** Paint opacity or a soft mask prevents an exact printed-ink measurement. */
+  unknownPaint?: true;
+  /** Size of this PDF path when a printed sample identifies its dash or glyph. */
+  printedSize?: string;
   id: PathId;
   pts: PtMm[];
   closed: boolean;
@@ -188,8 +204,17 @@ export type IRRaster = {
   };
 };
 
+/** Source operators retained separately from the flattened cut geometry for the outline guard. */
+export type GuardCubic = { from: number; to: number; c1: PtMm; c2: PtMm };
+export type GuardSource = { path: PathId; clip: BoxMm | null; curves?: GuardCubic[] };
+
 /** One page of one source file, in page frame. */
+export type GlyphClip = { box: BoxMm; masks: PtMm[][] | null };
 export type IRPage = {
+  glyphClips?: Record<string, GlyphClip>;
+  /** Original cubics of small painted paths for reading printed glyph outlines. */
+  glyphCurves?: Record<number, GuardCubic[]>;
+  guardSources?: GuardSource[];
   file: FileId;
   page: PageIndex;
   widthMm: Mm;
@@ -546,6 +571,8 @@ export type PathRange = { path: PathId; from: number; to: number };
 
 /** A chain is an ordered polyline stitched from path ranges (dashes, beads, zigzag joined). */
 export type Chain = {
+  /** Original label from a compatible motif between both adjacent size lines. */
+  bracketedPen?: string;
   /** Straight side of a complete, legend-keyed panel proved by paired ring masks. */
   ringBoundary?: { side: [PtMm, PtMm]; pts: PtMm[]; ranges: PathRange[] };
   id: ChainId;
@@ -678,7 +705,7 @@ export type ChainAmbiguity = {
 };
 
 /**
- * MOOD Ф2 (sizes/corners.ts): a corner closed by a size's own pieces, as a wall of its rank: `pts`
+ * MOOD F2 (sizes/corners.ts): a corner closed by a size's own pieces, as a wall of its rank: `pts`
  * from one own end (or a ramp's far end) round the corner to the other; `own` = the size lines it
  * hangs on (one rank, one pen — re-checked where the walls are built); `ends` = their ends it
  * closes ("chain:end"); `chains` = the stub / ramp drawn there.
@@ -691,9 +718,17 @@ export type CornerWall = {
   chains: ChainId[];
 };
 
+/** Visible centre lines and compact marks, in sheet millimetres, read from the printed PDF key. */
+export type PrintedInkLayer = { classId: ClassId; sourceLabel?: string; lines: PtMm[][] };
 export type ChainSet = {
+  /** Manual row scopes and changed printed-label bindings on this rebuilt sheet. */
+  fragmentReview?: {
+    rows: { chains: ChainId[]; label: string | null; shared?: true }[];
+    bindings: { source: string; file?: FileId; labels: (string | null)[] }[];
+  };
+  printedInk?: PrintedInkLayer[];
   chains: Chain[];
-  /** MOOD Ф2: derived corner walls (sizes/corners.ts); absent on sets joined from several sheets. */
+  /** MOOD F2: derived corner walls (sizes/corners.ts); absent on sets joined from several sheets. */
   cornerWalls?: CornerWall[];
   /** Shared-pen outlines distinguished by both neighbouring legend-identified sizes. */
   bracketedOutlines?: { chain: ChainId; label: string }[];
@@ -769,14 +804,25 @@ export type ChainOpts = {
    * default; turned on with `dashTrains` for a file where a size has no line or too little of one.
    */
   keepRepeats?: boolean;
+  /**
+   * A long even row of marks is kept as a line also where it runs on other lines. On an edge every
+   * size shares, a size's row lies on the lines of all the others by construction, and the pass
+   * that takes "a row hugging other lines" for their decoration dropped it (Leah A, left edge: the
+   * 118 triangles of size 0). Off by default: the chains step reads the sheet a second time with
+   * it only to SHOW those rows on the sizes step (`shownOnlyRows`); the pieces step never sees them.
+   */
+  keepRows?: boolean;
 };
 
 export type BuildChainsFn = (sheet: Sheet, opts: ChainOpts, progress?: Progress) => ChainSet;
 /** Operator edits to the legend: class → role/size. Returns a new ChainSet with roles applied. */
+export type RowScope = { v: 1; paths: [string, number, number][] };
 export type ApplyLegendFn = (
   set: ChainSet,
   edits: {
     classId: ClassId;
+    scope?: RowScope;
+    legacyReview?: boolean;
     role: ChainRole;
     sizeLabel: string | null;
     sig?: string;
@@ -1013,7 +1059,12 @@ export type SetAside = {
    * sheet's piece numbers, another run of digits beside it on one line — pieces/seeds.ts
    * codeTextSeeds); no outline of its own (area 0), `why` says what was measured.
    */
-  reason: Exclude<FaceJunk, 'small'> | 'code-text';
+  /**
+   * 'by-measure': a label of a piece the sheet gives as dimensions, not as an outline ("Cut a
+   * rectangle of fabric with the following dimensions" — pieces/seeds.ts byMeasureSeeds); no outline
+   * of its own (area 0), `why` quotes the line.
+   */
+  reason: Exclude<FaceJunk, 'small'> | 'code-text' | 'by-measure';
   /** The text seed held back. */
   seed?: Seed;
   /** NAP: the measured evidence, in words (a 'code-text' hold). */
@@ -1192,7 +1243,169 @@ export type CountEvidence = {
 };
 
 /** One closed contour for one seed at one size rank, snapped to vector chains. */
+export type SystemOutlineProof = {
+  key: string;
+  shownKey: string;
+  sources: PathSource[];
+  deviation: number;
+};
 export type PieceCandidate = {
+  systemDraft?: {
+    method:
+      | 'shown'
+      | 'assembly'
+      | 'retained-fill'
+      | 'restored-recess'
+      | 'corrected-corner'
+      | 'local-stretches'
+      | 'prediction'
+      | 'ladder';
+    /** Endpoints of the predicted edge realigned to this size's printed marks. */
+    printedEdge?: { start: number; end: number };
+    /** Inclusive indices in the stored ring. The final stretch ends at vertex zero. */
+    stretches?: {
+      start: number;
+      end: number;
+      method: 'verified-bridge' | 'local-grade' | 'template';
+      from: number[];
+      proofKey?: string;
+    }[];
+    from: number[];
+    extrapolated?: boolean;
+    guard?: import('./pieces/guard').GuardVerdict;
+  };
+  systemOutline?: SystemOutlineProof;
+  systemAccepted?: SystemOutlineProof & { guard: import('./pieces/guard').GuardVerdict };
+  /** Possible size strokes in this piece region. A review overlay, never a cut. */
+  printedFragments?: PtMm[][];
+  /** Points inside the visible fill of a named PDF glyph, in sheet coordinates. */
+  printedMarkSources?: { src: PathSource; points: PtMm[] }[];
+  /** Visible clipped fills added only to this unattended draft and its ink check. */
+  draftCornerSources?: PathSource[];
+  /** A physical page range supporting a displayed review stroke. */
+  printedFragmentSources?: {
+    src: PathSource;
+    from: number;
+    to: number;
+    line: PtMm[];
+    sampleSize?: string;
+  }[];
+  cornerBase?: import('./pieces/ink-contour/corner').CornerBase;
+  operatorCorner?: PtMm[];
+  /**
+   * Where the cut ring (`operatorCorner` / `adjacentGrade.points`) came from, set by whoever set
+   * the ring: 'fill' = the fill itself taken as shown, its walls and content stay the evidence;
+   * 'ring' = another outline (a corner rebuild, an accepted assembly or section, a size derived
+   * from its neighbours) — what lies in the cut is read off the ring, the fill's walls are not its
+   * own. Read by pieces/operator-cut `replacedFill`; never inferred from `outer`, which an
+   * acceptance overwrites for drawing.
+   */
+  ringOrigin?: 'fill' | 'ring';
+  /**
+   * Stage 3: the cut is the grade prediction the operator took ("Take the shape from size M",
+   * pieces/shape-from): anchors `from`, `noPrintMm` of it with no print under it. Set with
+   * `operatorCorner` (the prediction) and `operatorPatches` (the stretches with no print).
+   */
+  operatorShape?: { from: [number, number]; key: string; noPrintMm: number; beyond?: true };
+  /**
+   * The size ladder (stage 2, 7 Dec 2026): the ring is the grade between two sizes the operator
+   * chose as anchors (pieces/size-ladder.ts), `key` the version of those two rings.
+   */
+  operatorLadder?: { from: [number, number]; key: string; noPrintMm: number };
+  /** A ladder edit no longer laid on: an anchor's ring changed since it was built — the size is open again. */
+  operatorLadderStale?: { from: [number, number]; why: string };
+  /**
+   * The stretch tool (C, owner 7 Dec 2026): the ring was built by the operator from the size's found
+   * strokes (pieces/stretch): how much was found, and how each gap was closed — along a printed
+   * line, straight, by hand or in another size's shape; proposed by the program or the operator's
+   * own. `outlineOf` = the outline of another size taken as it is.
+   */
+  /** The stretch tool: the size's found line and its gaps, as the worker laid them (pieces/stretch). */
+  stretchLine?: FoundLine;
+  operatorLine?: {
+    foundMm: number;
+    outlineOf?: number;
+    /** Strokes the operator took out of the found line ('stroke-out'); absent = none. */
+    strokesOut?: number;
+    stretches: {
+      source: 'print' | 'straight' | 'hand' | 'size';
+      by: 'operator' | 'program' | 'system';
+      mm: number;
+      /** A printed path of several chains: whose print, in order (StretchEdit.of). */
+      of?: string[];
+    }[];
+  };
+  /**
+   * The operator confirmed the closed outline of this size as drawn although the guard could not
+   * check it against the print (PieceEdit 'as-drawn', status 'not-judged'): it is written, with
+   * the record, instead of stopping the pieces step.
+   */
+  operatorAsDrawn?: true;
+  /** The operator marked this size absent (PieceEdit 'absent-size'): no cut, nothing to wait for. */
+  operatorAbsent?: { reason: AbsentReason };
+  /**
+   * The stretches the operator's corner edits rebuilt (sheet frame), in order. Not read from the
+   * PDF: marked in the DXF (pieces/operator-cut `unconfirmedStretches`).
+   */
+  operatorPatches?: PtMm[][];
+  /**
+   * 6f, 8 Dec: the places the program mended on its own on the shown outline
+   * (pieces/ink-contour/auto-mend). Shown on Check, each can be undone (PieceEdit 'mend-undo');
+   * their stretches are marked in the DXF as the operator's are, the author being the program.
+   */
+  programMends?: ProgramMend[];
+  /**
+   * 5a: the operator's place edits on this size that did not lie on the outline when the pieces
+   * were made again (pieces/ink-contour/corner `applyPlaceEdits`): `edit` = index in the edits,
+   * `error` = the worker's reason (the first), or that an earlier edit on the size was refused.
+   * Absent = every place edit lay. The window says «Saved ✓» only for an edit not listed here.
+   */
+  placeRefused?: { edit: number; error: string }[];
+  /**
+   * A `merge` edit left this size open (pieces/edits, GRADE P2 rule unchanged): `part` = the joined
+   * part with no closed line in this size (`no-outline`: none drawn in it, `leak`: open, `repair`:
+   * closed only by its own grade); `headClosed` = the size of the piece the outline was joined to
+   * was closed before the join; `ring` = that part's own outline here, when it had one. Said on
+   * the size instead of the general «could not confirm» (b9/b3, Leah 7 Dec).
+   */
+  mergeOpen?: {
+    part: SeedId;
+    why: 'no-outline' | 'leak' | 'repair';
+    headClosed: boolean;
+    ring?: PtMm[];
+  };
+  /** A locally accepted edit on an outline which still has faults. Review only. */
+  operatorSection?: import('./pieces/ink-contour/corner').OperatorSection;
+  /**
+   * "Accept current outline": the operator compared this held outline with the source and took it
+   * as shown. `operatorCorner` carries the ring; `guard` is the guard's verdict at that moment, its
+   * warnings resolved by this decision. `key` = version of the geometry and warnings accepted.
+   */
+  operatorAccepted?: {
+    key: string;
+    guard: import('./pieces/guard').GuardVerdict;
+    baseKind?: 'fill';
+  };
+
+  /** Independently checked reference geometry. Only the original candidate can be a cut. */
+  adjacentGrade?: {
+    status: 'derived';
+    points: PtMm[];
+    from: [number, number];
+    hidden: number;
+    worstMm: number;
+    /** The guard's verdict on the derived ring; its warnings are the stretches marked in the DXF. */
+    guard?: import('./pieces/guard').GuardVerdict;
+  };
+  /** Origin when the ready contour was selected from printed size ink. */
+  contourSource?:
+    | 'pdf-path'
+    | 'printed-marks'
+    | 'ordered-stroke'
+    | 'native-polygon'
+    | 'symbolic-rectangle';
+  /** Verdict for the selected contour. */
+  guard?: import('./pieces/guard').GuardVerdict;
   /** Separate, labelled material cut, with the shared printed marks and the straight original stroke. */
   liningCut?: { cut: PtMm[]; path: PathId; label: TextId; segment: [PtMm, PtMm]; side: number };
   materialMarkPaths?: PathId[];
@@ -1233,16 +1446,6 @@ export type PieceCandidate = {
   };
   /** Fill gap when outcome = 'leak': where the outside got in. */
   leakAt?: PtMm;
-  /** Source chains and physical gaps of the verified automatic bridges. */
-  gapRecovery?: {
-    from: PtMm;
-    to: PtMm;
-    chains: ChainId[];
-    bridges?: { from: PtMm; to: PtMm }[];
-    sourceAnchors?: [number, number];
-  };
-  /** Distinct full outlines reproduced by isolated, rank-specific wall edits. */
-  gapOptions?: { outer: PtMm[]; bridges: { from: PtMm; to: PtMm }[] }[];
   /** Features already known at segmentation (DXF fast path: notches, drills, grain). */
   features?: Feature[];
   /**
@@ -1253,7 +1456,20 @@ export type PieceCandidate = {
    * the source draws that join this rank's own dangling ends (see `continuity`). Absent on DXF
    * fast-path candidates.
    */
-  rankFrom?: 'class' | 'innerPlug' | 'bundleRank' | 'single' | 'grade' | 'continuity' | 'repair' | 'printed-range' | 'legend-polygon' | 'shared-polygon' | 'printed-motif';
+  rankFrom?:
+    | 'class'
+    | 'innerPlug'
+    | 'bundleRank'
+    | 'single'
+    | 'grade'
+    | 'continuity'
+    | 'repair'
+    | 'printed-range'
+    | 'legend-polygon'
+    | 'shared-polygon'
+    | 'printed-motif'
+    /** One outline drawn once for every size, in lines that carry no size (pieces/one-outline). */
+    | 'one-outline';
   /** Visible source marks used to recover a masked row. */
   visibleMarks?: PathId[];
   /** Printed legend glyphs and visible PDF marks supporting every side of the polygon. */
@@ -1261,7 +1477,12 @@ export type PieceCandidate = {
   /** Complete visible PDF outline, its printed legend sample and optional flanking source paths. */
   sourceOutline?: { path: PathId; key: ChainId; brackets?: [PathId, PathId] };
   /** Two independently painted, legend-owned source figures confirming the shared cut. */
-  polygonSource?: { reference: string; confirmedBy: string; paths: PathId[]; confirmationPaths: PathId[] };
+  polygonSource?: {
+    reference: string;
+    confirmedBy: string;
+    paths: PathId[];
+    confirmationPaths: PathId[];
+  };
   /**
    * GRADE P2: this size was REPAIRED from the family's grade (rankFrom 'repair'): the outline runs
    * on the size's own and common lines where the grade model of its two neighbouring anchors puts
@@ -1395,7 +1616,12 @@ export type DerivedEdgeKind =
   | 'operator-bridge'
   | 'band-cut'
   | 'grade-fill'
-  | 'grade-draw';
+  | 'grade-draw'
+  /**
+   * A stretch of a cut no ink confirms — the operator's or a derived size's (pieces/operator-cut).
+   * Marked on GRADE_DRAWN only: not a geometry claim, so G15 / G4 never see it.
+   */
+  | 'unconfirmed';
 
 /** GRADE P2: how a repaired size was proven (PieceCandidate.repair). */
 export type RepairRecord = {
@@ -1499,7 +1725,20 @@ export type VariantMark = {
   why?: string;
 };
 
+export type SharedOutlineReview = {
+  key: string;
+  source: PathSource;
+  label: IRText;
+  sizes: { rank: number; label: string; token: string; id: number }[];
+  confirmed: boolean;
+};
+
 export type PieceFamily = {
+  /** Search bounds from the mixed-sheet solver; never a source outline. */
+  printedSearchBox?: BoxMm;
+  sharedOutline?: SharedOutlineReview;
+  /** Inclusive source ranks printed in this region of a multi-size sheet. */
+  printedSizeRange?: [number, number];
   seed: SeedId;
   candidates: PieceCandidate[];
   monotone: boolean;
@@ -1540,7 +1779,51 @@ export type FillPiecesFn = (
   progress?: Progress,
 ) => PieceFamily[];
 
+/** A place the program mended itself (pieces/ink-contour/auto-mend): the fault `kind` (`mm`) at
+ *  `at`, how far the cut moved and along how long a stretch (`patch`, sheet mm), and what it stood
+ *  on where it leaves the print: the size's own print, or the neighbours' shape. */
+export type ProgramMend = {
+  kind: Fault['kind'];
+  at: PtMm;
+  mm?: number;
+  shiftMm: number;
+  lenMm: number;
+  witness: 'print' | 'shape';
+  patch: PtMm[];
+};
+
 export type PieceEdit =
+  | { kind: 'shared-outline'; seed: SeedId; key: string }
+  /**
+   * "Accept current outline" (operator): the closed held outline of one piece and size, as shown.
+   * Applies only while `key` (pieces/accept-outline `outlineAcceptKey`) matches the current
+   * geometry and warnings; `baseKind: 'fill'` = the fill outline the review switched to.
+   */
+  | { kind: 'system-stretch'; seed: SeedId; rank: number; key: string }
+  | { kind: 'system-outline'; seed: SeedId; rank: number; key: string }
+  | { kind: 'accept-outline'; seed: SeedId; rank: number; key: string; baseKind?: 'fill' }
+  /**
+   * Stage 2: the operator says this piece has no such size (`not-in-piece`). The size leaves the
+   * piece's cut and is listed in the manifest's `absentSizes` with the reason (G25 takes it as
+   * decided). A size the whole file does not draw is not this edit: it is left out on the sizes
+   * step, for every piece at once.
+   */
+  | {
+      kind: 'absent-size';
+      seed: SeedId;
+      rank: number;
+      reason: AbsentReason;
+      /**
+       * Stage 2 item 4: the size has a cut, but its allowance offset cannot be written (a seam with
+       * a loop, a derived cut off its parallel) — the operator leaves it out of this piece anyway.
+       */
+      overCut?: true;
+    }
+  | ({
+      kind: 'corner';
+      seed: SeedId;
+      rank: number;
+    } & import('./pieces/ink-contour/corner').CornerSelection)
   | { kind: 'merge'; seeds: SeedId[] }
   | { kind: 'split'; seed: SeedId; lassoMm: PtMm[] }
   | { kind: 'not-a-piece'; seed: SeedId }
@@ -1555,10 +1838,128 @@ export type PieceEdit =
   /** The operator's "ignore this line": the chain is never a wall (a frame, a watermark, a label box). */
   | { kind: 'ignore-line'; chain: ChainId }
   /**
+   * The operator's «write as drawn — not checked against the print» for one size of the whole
+   * sheet (`on`), or its undo (`on: false`); the last one per rank holds. It takes only the closed
+   * outlines the guard could not check (`not-judged`); a pen shown for the size judges them instead.
+   */
+  | { kind: 'as-drawn'; rank: number; on: boolean }
+  /**
+   * The stretch tool (C, owner 7 Dec 2026, pieces/stretch): the operator accepts the found line of size
+   * `rank` on piece `seed` — its strokes in order, joined across the size's own blanks — while `key`
+   * (the line as shown) still matches.
+   */
+  | { kind: 'found-line'; seed: SeedId; rank: number; key: string }
+  /**
+   * The stretch tool on a HELD size (closed, the guard holding it; b9 7 Dec, palto 21/72): the operator
+   * opens the size's found line although the fill closed it. Without this word a closed size never
+   * shows one. `undo` closes it again; the fill's ring stays until a line is accepted.
+   */
+  | { kind: 'stretch-open'; seed: SeedId; rank: number; undo?: true }
+  /**
+   * The stretch tool (b9, 7 Dec; palto 22/72): the operator takes one stroke `stroke` (pieces/stretch
+   * `strokeKey`) out of the size's found line — a tick, a mark across the line. A gap remains and
+   * is closed the usual way. `undo` puts it back. No stroke is ever dropped by length, angle or motif.
+   */
+  | { kind: 'stroke-out'; seed: SeedId; rank: number; stroke: string; undo?: true }
+  /**
+   * Check: the program's mend at the place `at` (fault `fault`) taken back — the place is a question
+   * to the operator again. `undo` takes the taking-back back (the mend applies again).
+   */
+  | {
+      kind: 'mend-undo';
+      seed: SeedId;
+      rank: number;
+      fault: ProgramMend['kind'];
+      at: PtMm;
+      undo?: true;
+    }
+  /**
+   * The stretch tool: one gap of a found line (`key`) closed from the run end `from` to the run start
+   * `to` by `pts` (sheet mm, `from` … `to`): along a printed line, straight, by hand, or in the shape
+   * of size `ofRank`; `by` 'program' = the program's proposal accepted. `undo` takes it back.
+   */
+  | {
+      kind: 'stretch';
+      seed: SeedId;
+      rank: number;
+      key: string;
+      from: PtMm;
+      to: PtMm;
+      pts: PtMm[];
+      source: 'print' | 'straight' | 'hand' | 'size';
+      by: 'operator' | 'program';
+      chain?: ChainId;
+      /**
+       * A printed path of several chains (6f, 7 Dec): whose print it runs along, in order — size
+       * labels and 'common' — for the list of stretches and the manifest. Absent on one chain.
+       */
+      of?: string[];
+      ofRank?: number;
+      undo?: true;
+    }
+  /** «Use the outline of size M»: size `rank` takes the closed ring of size `from`; null = undone. */
+  | { kind: 'outline-of'; seed: SeedId; rank: number; from: number | null }
+  /**
    * The operator's "use line" (F4b `setWall`): the chain becomes a wall of one size rank, or —
    * `rank: null` — of every size (a facing line inside a hood that bounds the facing piece).
    */
-  | { kind: 'set-wall'; chain: ChainId; rank: number | null };
+  | { kind: 'set-wall'; chain: ChainId; rank: number | null }
+  /**
+   * (iii) The operator's "this line: all sizes of this piece": a line printed once for several
+   * sizes. `keys` are LINEFIX line keys on tile sheet `sheet` (they survive a re-read like a line
+   * answer); `ranks` the sizes of piece `seed` that run on it. Evidence for the gate only: G4 takes
+   * the line with the walls and G22 as the size's own line; no outline, class, wall or answer is
+   * changed, and every stretch of the cut measured against it is shown on the check step.
+   */
+  | { kind: 'shared-line'; seed: SeedId; sheet: number; keys: string[]; ranks: number[] }
+  /**
+   * Stage 3 (owner, 7 Dec): "Take the shape from size M" — the grade prediction of this size
+   * (`gradeHint.pred`, from the anchors `from`) as it is, not read from this size's line, confirmed
+   * by the operator after a preview checked against the print. Applies only while `key`
+   * (pieces/shape-from `shapeFromKey`) matches the prediction. `noPrint` are the stretches of it no
+   * printed line lies under (within `PATIMPORT.snapMm`), as the operator saw them: they are marked
+   * as drawn in the file and come to the check step as places.
+   */
+  | {
+      kind: 'shape-from';
+      seed: SeedId;
+      rank: number;
+      key: string;
+      from: [number, number];
+      noPrint: PtMm[][];
+      noPrintMm: number;
+    }
+  /**
+   * The size ladder (pieces/size-ladder.ts): size `rank` takes the grade between anchors `from` (ranks
+   * the operator chose). One edit per size, undone on its own; dropped when an anchor's ring no
+   * longer matches `key`. `noPrint`: its stretches with no print under them, as previewed.
+   */
+  | {
+      kind: 'ladder';
+      seed: SeedId;
+      rank: number;
+      key: string;
+      from: [number, number];
+      noPrint: PtMm[][];
+      noPrintMm: number;
+      /** Outside sizes `from`: extrapolated, on the operator's word («beyond sizes A and B»). */
+      beyond?: true;
+    };
+
+/** (iii) A `shared-line` edit on the current chain set (pieces stage output `sharedLines`). */
+export type SharedLineState = {
+  seed: SeedId;
+  sheet: number;
+  keys: string[];
+  ranks: number[];
+  /** The chains the keys found (exact, near, or the same line drawn twice). */
+  chains: ChainId[];
+  /**
+   * The keys no line answers now: 'gone' / 'ambiguous' / 'bad-key', with the detail; or
+   * 'not-straight' — the keys found lines that are not one straight line, and nothing is declared.
+   */
+  stale: { key: string; why: string; detail: string }[];
+};
 
 export type ApplyPieceEditsFn = (
   families: PieceFamily[],
@@ -1619,6 +2020,12 @@ export type NotchFeature = FeatureBase & {
 export type DrillFeature = FeatureBase & {
   kind: 'drill';
   at: PtMm;
+  /**
+   * The chain the hole was read from (semantics/features.ts), for the Meaning step's box: the
+   * operator boxes chains, the card counts the marks of exactly those. Not written to the DXF, not
+   * read by any gate. Absent = not read from one chain (derived, graded, operator-placed).
+   */
+  chain?: ChainId;
   /**
    * How the source drew the mark (the DXF reader): CLO's 10 mm square for a drill hole, a circle
    * (20-gon) of `sizeMm` across for a button, a bare point. Absent (a PDF, a derived mark) — written
@@ -1711,6 +2118,8 @@ export type InternalFeature = FeatureBase & {
   kind: 'internal';
   pts: PtMm[];
   closed: boolean;
+  /** The chain the line was read from — as `DrillFeature.chain` (display only). Absent = none. */
+  chain?: ChainId;
   label?: string; // "dart", "pocket placement"
   /** Exact authored start, control and end, in the same frame as pts. */
   authoredQuadratic?: AuthoredQuadraticControls;
@@ -1741,6 +2150,8 @@ export type AllowanceDecision = {
   allowanceMm: Mm;
   origin: 'text' | 'measured' | 'operator' | 'default';
   evidence: string[];
+  /** Details B (8 Dec): written by the program from its own reading, not clicked by the operator. */
+  by?: 'program';
 };
 
 /**
@@ -1755,17 +2166,40 @@ export type OffsetReport = {
   hullRatio: number;
   /** Max deviation between result and the expected parallel curve, mm. */
   maxDeviationMm: Mm;
+  /** Where on the result `maxDeviationMm` is reached (absent when it is 0 or there is no result). */
+  worstAt?: PtMm;
   reason?: string;
   /** OFFSET_HULL_POCKETS: a hull collapse that was only narrow bays, kept as a note. */
   note?: string;
   /** Raw-offset remnants dropped before counting loops (every vertex nearer than the allowance). */
   dropped?: { loops: number; maxAreaMm2: number };
+  /** Not ok only by the distance from a true parallel: one simple closed loop (stage 2 item 4). */
+  onlyDeviation?: true;
 };
+
+/** Where an offset failed: the size, which derived line, the worst place (sheet frame), how far. */
+export type GrowthComparison = {
+  problem?: { rank: number; at: PtMm };
+  peak: Pick<PieceSizeSpec, 'rank' | 'sizeToken' | 'areaMm2'>;
+  drop: Pick<PieceSizeSpec, 'rank' | 'sizeToken' | 'areaMm2'>;
+};
+
+export type OffsetBlock = { rank: number; line: 'seam' | 'cut'; at?: PtMm; mm: Mm };
 
 export type PairHand = 'L' | 'R';
 
 /** The final, per-identity description — what the writer turns into blocks. */
 export type PieceSpec = {
+  printedSizeRange?: [number, number];
+  /**
+   * Disjoint printed regions merged into this one piece (fabrics/scope, printed-regions.ts): each
+   * region's «sizes X–Y». The merged spec has no `printedSizeRange`; a size outside every region
+   * is not in the file (manifest `absentSizes`). Absent = not a merge.
+   */
+  printedRegions?: [number, number][];
+  /** Verified grade references in the drawn piece's frame; excluded from the cut-size list. */
+  operatorReferences?: { size: string; points: PtMm[] }[];
+  gradeReferences?: { size: string; from: [string, string]; points: PtMm[] }[];
   /** Semantics of the distinct, explicitly labelled lining size cuts, including their features. */
   liningSizes?: PieceSizeSpec[];
   liningProblem?: string;
@@ -1796,6 +2230,13 @@ export type PieceSpec = {
    * Never set with `unfoldedFold`. In the manifest as `halfFold: true` (the card cuts it on the fold).
    */
   halfFold?: { evidence: string[] };
+  /**
+   * Stage 2: the operator unfolded across their picked fold although the 'run' check (fold.ts
+   * foldShapeIssue — the outline runs along the fold line past its end) refuses it, in `sizes`.
+   * G6 reports exactly that refusal as a warning «confirmed by the operator»; every other fold
+   * shape failure still blocks. In the manifest as `foldOverrule`.
+   */
+  foldOverrule?: { kind: 'run'; sizes: string[] };
   /** Number of this identity in one garment (both hands of a pair count 1 each). */
   piecesPerGarment: number;
   allowance: AllowanceDecision;
@@ -1860,6 +2301,10 @@ export type AuthoredTextMark = { at: PtMm; text: string };
 export type AuthoredPointMark = { at: PtMm; kind: 'draft-point' | 'point-only' };
 
 export type PieceSizeSpec = {
+  /** Cut area independently checked against the PDF marks of this rank, in sheet space. */
+  printedCutAreaMm2?: number;
+  /** Original region when separate printed size regions share one export identity. */
+  sourceSeed?: SeedId;
   rank: number;
   sizeToken: string; // card token written into the block name
   sizeId: number;
@@ -1882,6 +2327,12 @@ export type PieceSizeSpec = {
   authoredAllowanceCorner?: AuthoredAllowanceCorner;
   fold: FoldFeature | null;
   offset: OffsetReport | null;
+  /**
+   * Stage 2 item 4: the seam was derived from the cut and is off a true parallel by up to
+   * `maxDeviationMm` (at `worstAt`, sheet frame) — one simple loop, the cut itself as read. Written
+   * as it came out, marked SEAM LINE UNVERIFIED on the piece; G6 asks the operator to confirm it.
+   */
+  seamUnverified?: { maxDeviationMm: Mm; worstAt?: PtMm };
   /** Wall chains the cut line came from — coverage/Hausdorff are computed against them. */
   walls: ChainId[];
   bbox: BoxMm;
@@ -1889,12 +2340,28 @@ export type PieceSizeSpec = {
   /** P1: this size closed through continuity walls — what, and the D3 verdict (gate G21). */
   continuity?: ContinuityRecord;
   /** GRADE P2: this size was repaired from the grade (holes filled, not drawn — D5). */
+  /**
+   * The size is a cut no ink fully confirms: the operator's outline (accepted as shown, or rebuilt
+   * at a corner) or one derived from its neighbours. Said on the piece (write/drawn `drawnText`).
+   */
+  /** The operator confirmed this size as drawn, not checked against the print (PieceEdit 'as-drawn'). */
+  notChecked?: 'operator';
+  /**
+   * The stretch tool (C): the operator built this size from its found strokes (`PieceCandidate.operatorLine`)
+   * — how each gap was closed — or took the outline of size rank `outlineOf` as it is.
+   */
+  builtLine?: NonNullable<PieceCandidate['operatorLine']>;
+  unconfirmed?:
+    | { by: 'operator'; shapeFromTokens?: [string, string]; noPrintMm?: number; beyond?: true }
+    | { by: 'grade'; fromTokens: [string, string] };
   repair?: RepairRecord;
   /**
    * GRADE P1: marks drawn in this size that the operator's "in no size" removed (count question
    * answered `none`), per kind — recorded (D5), counted in the manifest. Absent = none.
    */
   removedByOperator?: Partial<Record<GradeCountFeature, number>>;
+  /** Lines inside this size's outline the operator ignored («ignore this line»). Absent = none. */
+  ignoredByOperator?: number;
   /** SHAPE-KINK: stretches of this size's outline straightened (D5). Absent = as drawn. */
   kinks?: KinkRecord[];
 };
@@ -1924,6 +2391,13 @@ export type ManifestContinuity = Pick<ContinuityRecord, 'edges' | 'verdict'>;
 export type ContinuityGeometry = { edges: { pts: PtMm[][]; chainLines: PtMm[][] }[] };
 
 export type SemanticsInput = {
+  /** Match the draft export policy while building Details. */
+  automaticDraft?: boolean;
+  /**
+   * Chains the operator ignored («ignore this line», pieces/operator.ts ignoredChains): no piece
+   * binds a mark to them and G28 does not count them inside. Absent = none.
+   */
+  ignoredChains?: ChainId[];
   sheet: Sheet;
   set: ChainSet;
   run: SizeRun;
@@ -1975,14 +2449,25 @@ export type SemanticsInput = {
           // BACK-VARIANT: which labelled notch alternative the chosen model keeps
           | 'notchVariant'
         >
-      >
+      > & { removedMarkChains?: ChainId[] }
     >
   >;
   /**
    * The operator's grainline per seed: two clicks, or an accepted proposal (A1) — then `accepted`
    * carries the proposal's evidence kinds, written beside 'operator' + 'accepted' (G18, manifest).
    */
-  operatorGrain: Partial<Record<SeedId, { a: PtMm; b: PtMm; accepted?: GrainEvidenceKind[] }>>;
+  operatorGrain: Partial<
+    Record<
+      SeedId,
+      {
+        a: PtMm;
+        b: PtMm;
+        accepted?: GrainEvidenceKind[];
+        /** Details B (8 Dec): the program took its own drawn-line proposal; «change» takes it back. */
+        by?: 'program';
+      }
+    >
+  >;
   /**
    * D3: per seed, the quantity an AI name auto-accepted at T backs with printed evidence
    * (`cut-qty`) — "cut n" read off the sheet next to the piece. It counts as the sheet's word; a
@@ -1996,7 +2481,24 @@ export type SemanticsInput = {
    * `FoldAsk.half`): no unfold — the half is exported as drawn with its fold edge (the edge matching
    * a..b in each size) as the mirror line.
    */
-  operatorFold?: Partial<Record<SeedId, { a: PtMm; b: PtMm; half?: true }>>;
+  operatorFold?: Partial<
+    Record<
+      SeedId,
+      {
+        a: PtMm;
+        b: PtMm;
+        half?: true;
+        /** Details B (8 Dec): unfolded by the program on two evidences; «change» takes it back. */
+        by?: 'program';
+        /**
+         * Stage 2: unfold across this pick although the 'run' check (an outline running along the
+         * fold line past its end — "the wrong edge?") refuses it. Only offered when every size's
+         * unfold is otherwise a simple closed outline (`FoldMiss.overrule`).
+         */
+        despite?: 'run';
+      }
+    >
+  >;
   /** Current product saved read only. Each rank must match its own decoder-bound physical axis. */
   savedNativeHalfFolds?: Partial<
     Record<SeedId, readonly (ProductDxfFoldAxis & { sizeId: number; sourceSha256: string })[]>
@@ -2024,11 +2526,21 @@ export type SemanticsInput = {
    */
   shapeFixes?: Readonly<Record<string, ShapeFixAction>>;
   /** The text label of each text-seeded piece ("22", "Piece 7"), for binding the cutting list. */
+  /** Single-model PDF list, supplied only by the worker. */
+  listedTitles?: ReadonlyMap<string, string>;
   seedLabels?: Partial<Record<SeedId, string>>;
   /** MOOD Ф0 (G24): the text (TextId) each text-seeded piece was seeded from — its header. */
   seedTexts?: Partial<Record<SeedId, number>>;
   /** MOOD Ф0 (G24): every seed's point (text, click, face, AI). */
   seedAts?: Partial<Record<SeedId, PtMm>>;
+  /**
+   * (iii): the lines the operator declared shared by sizes of a piece (`shared-line` edits, their
+   * keys resolved on this chain set by the session): read by G4 (walls ∪ these) and G22's own pen
+   * only — no outline, class or wall is changed by them.
+   */
+  sharedLines?: Partial<
+    Record<SeedId, readonly { ranks: readonly number[]; chains: readonly ChainId[] }[]>
+  >;
   /** Text of the document's other pages (instructions, cutting list); the session fills it. */
   docTexts?: string[];
   /**
@@ -2116,14 +2628,24 @@ export type FoldMiss = {
   refSize: string;
   /** The first size the fold does not hold in (sizes are checked in order; the check stops there). */
   size: string;
-  /** no-edge: no straight edge there matches (the loose match was tried); unfold: the unfold fails. */
-  kind: 'no-edge' | 'unfold';
+  /**
+   * no-edge: no straight edge there matches (the loose match was tried); unfold: the unfold fails;
+   * fold-cut: the picked edge has a cut deeper than FOLD_LOOSE_TOL_MM between its ends (`problem`
+   * says how deep and where) — a fold is straight, so not this edge.
+   */
+  kind: 'no-edge' | 'unfold' | 'fold-cut';
   /** unfold: why the unfold is not a believable piece. */
   problem: string | null;
   /** The operator's pick; null = the fold line is drawn in the source (a pick does not replace it). */
   picked: { a: PtMm; b: PtMm } | null;
   /** Straight outline edges of the reference size a half could be unfolded across, longest first. */
   edges: FoldAsk['edges'];
+  /**
+   * Stage 2: only the 'run' heuristic refuses the pick, in these sizes; every size unfolds to a
+   * simple closed outline — the operator may unfold anyway (`operatorFold[seed].despite`). Absent
+   * for any other refusal (a self-crossing unfold is never overruled).
+   */
+  overrule?: { kind: 'run'; sizes: string[] };
 };
 
 /**
@@ -2208,7 +2730,18 @@ export type SemanticsOutput = {
    */
   gradeRefusals?: Record<string, string>;
   /** Seeds that cannot be exported yet and why (no grain, offset failed, grammar). */
-  blocked: { seed: SeedId; reason: BlockReason; detail: string; name?: BlockedName }[];
+  blocked: {
+    seed: SeedId;
+    reason: BlockReason;
+    detail: string;
+    name?: BlockedName;
+    /**
+     * Stage 2 item 4: an offset block names its size, the line that came out wrong (the derived
+     * seam, or the derived cut) and the worst place (sheet frame).
+     */
+    offset?: OffsetBlock;
+    growth?: GrowthComparison;
+  }[];
   warnings: string[];
   /** Open fold questions, one per seed blocked 'fold-question' (absent = none). */
   folds?: FoldAsk[];
@@ -2273,6 +2806,7 @@ export type Unproven = {
 };
 
 export type BlockReason =
+  | 'outline-review'
   | 'no-grain'
   | 'offset-hull'
   | 'offset-self-intersection'
@@ -2497,6 +3031,12 @@ export type DraftScope = {
   identities: PieceKey[];
   /** Why the grade map block of this file left a piece out, kept it derived, or is missing. */
   gradeMapNotes?: string[];
+  /**
+   * 5a, interface only (never written into a file): each block's map from the sheet to the
+   * written frame (`WriteDetail.transforms`) — a gate place (written frame) is found on the sheet
+   * by its inverse, so the edit window opens at the very spot the check named.
+   */
+  toWritten?: Record<string, Affine>;
   /**
    * F7: the very same file (same content fingerprint in its name) is already a pattern row of this
    * scope — no upload, no new row; re-applying an import changes nothing.
@@ -2819,6 +3359,45 @@ export type ManifestSize = {
   rank: number;
 };
 
+/**
+ * A size of the file a piece has no cut in, said aloud (owner's plan, 4 Dec 2026, stage 1): every
+ * card size of a piece is a cut or is listed here. `printed-range` — the region prints «sizes X–Y»
+ * and the size is outside it (pieces/printed-size-scope); `operator` — the operator marked the pair.
+ */
+/** Why the operator marked a size absent (PieceEdit 'absent-size'). */
+export type AbsentReason = 'not-in-piece';
+
+/** The operator's journal of absent marks: each mark and each undo, in order (stage 2). */
+export type AbsentLogEntry = {
+  seed: SeedId;
+  rank: number;
+  reason: AbsentReason;
+  /** true = the mark was taken back (the size waits for the operator again). */
+  undone?: true;
+  at: string;
+};
+
+export type AbsentSize = {
+  identity: PieceKey;
+  token: string;
+  why: 'printed-range' | 'operator';
+  /** The operator's reason (why 'operator' only). */
+  reason?: AbsentReason;
+};
+
+/**
+ * (iii) One `shared-line` edit as the file records it: the piece, the line keys (LINEFIX L1, tile
+ * sheet `sheet`), and per declared size the mm of its cut held to that line instead of its own
+ * print (null = the size has no closed outline). `stale`: keys no line answered on this read.
+ */
+export type ManifestSharedLine = {
+  identity: PieceKey;
+  sheet: number;
+  keys: string[];
+  sizes: { token: string; mm: Mm | null }[];
+  stale?: string[];
+};
+
 export type ManifestPiece = {
   identity: PieceKey;
   code: string;
@@ -2838,8 +3417,31 @@ export type ManifestPiece = {
   gradeIntended?: GradeCountFeature[];
   /** SHAPE-KINK: the operator's one-shape moves (fixShape / dropSize) on this piece. */
   shapeFixes?: ShapeFixRecord[];
+  /**
+   * Stage 3: sizes whose cut is a grade prediction the operator took ("Take the shape from size
+   * M"): the size, the anchor sizes, and the length of it with no print under it (mm).
+   */
+  /** `beyond`: the size lies outside the two it was taken from (the size ladder, extrapolated). */
+  takenShapes?: { size: string; from: [string, string]; noPrintMm: number; beyond?: true }[];
+  /** Sizes the operator confirmed as drawn although nothing checked them against the print. */
+  notChecked?: string[];
+  /**
+   * The stretch tool (C): sizes the operator built from their found strokes, per size: the stretches by
+   * source and whose word (`program` = proposed by the program, accepted by the operator), or the
+   * size whose outline was taken as it is.
+   */
+  builtLines?: {
+    size: string;
+    outlineOf?: string;
+    foundMm: number;
+    /** Strokes the operator removed from the line; absent = none. */
+    strokesOut?: number;
+    stretches: { source: string; by: string; mm: number; of?: string[] }[];
+  }[];
   /** L13: the half is drawn, its fold line the block's mirror line — the card cuts it on the fold. */
   halfFold?: true;
+  /** Stage 2: the operator unfolded across the pick despite the 'run' check (PieceSpec). */
+  foldOverrule?: { kind: 'run'; sizes: string[] };
 };
 
 // Describes one actual vertex in an emitted ring. This metadata does not authorize an edit.
@@ -2934,9 +3536,13 @@ export type ManifestBlock = {
   notchesRemoved?: number;
   drillsRemoved?: number;
   internalRemoved?: number;
+  /** Lines inside the outline the operator ignored («ignore this line»): no mark is bound to them. */
+  linesIgnored?: number;
   drills: number;
   internal: number;
   hasSeam: boolean;
+  /** Stage 2 item 4: the derived seam was written off a true parallel by up to this much (mm). */
+  seamUnverified?: { maxDeviationMm: Mm };
   /** G18 (A8): where the block's grain came from — absent on a manifest written before it. */
   grain?: { origin: GrainFeature['origin']; evidence: GrainEvidenceKind[] };
   /**
@@ -3034,6 +3640,11 @@ export type GateCheckId =
   | 'G2-square'
   | 'G3-coverage'
   | 'G4-hausdorff'
+  /**
+   * (iii) The stretches of a written line held to a line the operator declared shared by the
+   * piece's sizes: place, length, distance to the size's own print (warn, never blocks).
+   */
+  | 'G4-shared'
   | 'G5-features'
   | 'G6-offset'
   | 'G7-overview'
@@ -3087,7 +3698,19 @@ export type GateCheckId =
    * MOOD Ф0 (G24): one outline, one piece — the face holds another piece's header, or overlaps another
    * piece's outline of the same size > 5 %, or the area jumps past its neighbours' grade step.
    */
-  | 'G24-one-piece';
+  | 'G24-one-piece'
+  /**
+   * Owner's plan (4 Dec 2026), stage 1 — unconditional: every size of the file is, for every
+   * graded piece, a cut on layer 1 read back from the DXF, or listed in `absentSizes`.
+   */
+  | 'G25-sizes-kept'
+  /**
+   * Owner's plan, stage 5 — unconditional: every written cut is one simple closed ring on the raw
+   * vertices of the file (the card parser unions a self-crossing loop away; gate/simple-ring.ts).
+   */
+  | 'G27-simple-cut'
+  | 'G28-internals-carried'
+  | 'G29-piece-list';
 
 /**
  * SILENT (G26, inside G22 / G8): the pieces-stage grade evidence of one written size block.
@@ -3106,6 +3729,13 @@ export type GradeEvidence = {
   /** An independently labelled source DXF block draws the same contour at this other rank. */
   coincidentDxfRank?: number;
 };
+
+/**
+ * G28: the sheet's internal lines (classes 'internal' / 'common', printed once for every size) lying
+ * wholly inside a size's written cut, and how many of them reached that size's features. `removed`
+ * = the operator took them out of the size (grade, D5). Counts are lines of the sheet, not marks.
+ */
+export type CarryEvidence = { inside: number; carried: number; removed: number };
 
 /**
  * MOOD Ф0 (G22): per written size block, the lines of its rank's pen near it and the common edges
@@ -3137,7 +3767,11 @@ export type IdentityGeometry = {
   exact?: boolean;
 };
 
+export type NotchReadback = { identity: string; size: string; expected: number; actual: number };
+
 export type GateCheck = {
+  draftNotchPlacementOnly?: boolean;
+  notchReadbacks?: Record<string, NotchReadback>;
   id: GateCheckId;
   ok: boolean;
   /** 'block' fails the export; 'warn' is shown and passes. */
@@ -3147,6 +3781,18 @@ export type GateCheck = {
   /** Blocks (or identities) the check names. */
   blocks: string[];
   note: string;
+  /**
+   * Where each named block fails worst, in its written frame (G3 the longest run of wall off the
+   * line, G4 the farthest written point, G5 the notch or grain end off the cut). Said in `note` too.
+   */
+  places?: GatePlace[];
+  /**
+   * G4: every stretch of written cut with no print under it (the drawn line stops, or nothing
+   * within 20 mm), passed or not — `mm` = the stretch's length, `at` = its middle. Information for
+   * the operator's eye, never a block nor a thing to confirm: a corner clipped inside such a
+   * stretch is invisible to G4.
+   */
+  noPrint?: GatePlace[];
   /** SHAPE-KINK: the G5 one-shape hold, per held size (the check step's fixShape / dropSize). */
   shapeIssues?: ShapeIssue[];
   /**
@@ -3154,7 +3800,74 @@ export type GateCheck = {
    * = on the check step itself (shapeIssues: api.fixShape / api.dropSize). Absent = the id's step.
    */
   door?: 'check';
+  /**
+   * STAGE 5: of `blocks`, those failing for a geometric fact (no written line, a zero-width spike):
+   * never confirmable, whatever the check (gate/confirm.ts).
+   */
+  facts?: string[];
+  /**
+   * STAGE 5: a soft check (G3, G4, G22, the G5 one-shape hold) failing where the operator may
+   * confirm it — per block, the fingerprint of the written cut it is confirmed on. The check still
+   * blocks until every block it names is confirmed (or fixed).
+   */
+  toConfirm?: { block: string; cut: string }[];
+  /** STAGE 5: the blocks the manifest's confirmations cover on this cut (gate/confirm.ts). */
+  confirmed?: string[];
 };
+
+/**
+ * STAGE 5: the operator's confirmation of the soft checks on one piece — after looking at its
+ * places. Rides in the manifest (`confirmations`); a block counts only while its written cut has
+ * the fingerprint it was confirmed on (a changed cut asks again).
+ */
+export type CheckConfirmation = {
+  identity: string;
+  checks: GateCheckId[];
+  blocks: { block: string; cut: string }[];
+  /** The places the operator was shown (written frame), as the check named them. */
+  places: ConfirmedPlace[];
+  /**
+   * The items the operator was shown with no point — a check on a whole block (G22, an outline set
+   * by the operator). With `places` it is everything the piece row listed: one signature, one count.
+   */
+  blockItems: { check: GateCheckId; block: string }[];
+  /** ISO time of the confirmation. */
+  at: string;
+  /**
+   * Check by size (b9, 7 Dec): the sizes confirmed one by one, each with its blocks and time. A
+   * size whose cut changed is asked again alone (its blocks' prints no longer match). Absent = a
+   * confirmation of the whole piece at once (or a file written before sizes were recorded).
+   */
+  sizes?: { size: string; blocks: string[]; at: string }[];
+};
+
+/** G5's place of a grainline that leaves the cut: its answer is a new line (draw grainline). */
+export const GRAIN_OUTSIDE = 'grainline end outside the cut';
+
+/**
+ * A place as the confirmation recorded it. `seen` (5a, b9 6 Dec): the operator opened this place
+ * in the edit window before confirming — true, or not — false (an autopilot or replayed
+ * confirmation writes false for every place). Absent = a file written before the flag: unknown,
+ * not false. It changes nothing the gate blocks or passes.
+ */
+export type ConfirmedPlace = GatePlace & { seen?: boolean };
+
+/** The worst point of one block's failure (`GateCheck.places`). */
+export type GatePlace = {
+  block: string;
+  /** The point, written frame, mm (0.1). */
+  at: [Mm, Mm];
+  /** Its position in the block's cut box, 0..1 from the left / from the bottom (0.01). */
+  rel: [number, number];
+  /** How far off, mm (0.1); null = nothing within the search radius. */
+  mm: Mm | null;
+  what: string;
+};
+
+/** «at (x, y), 12 % across, 95 % up» — the place as the note says it. */
+export function placeWords(pl: GatePlace): string {
+  return `at (${pl.at[0].toFixed(1)}, ${pl.at[1].toFixed(1)}), ${Math.round(pl.rel[0] * 100)} % across, ${Math.round(pl.rel[1] * 100)} % up`;
+}
 
 /** One derived edge G15 accepted — the audited list the manifest carries (`GateReport.derived`). */
 export type DerivedEdgeAudit = {
@@ -3182,6 +3895,8 @@ export type GateReport = {
  * scope; cut layer is final; pairs are two blocks of one piece; symmetry is IDENTICAL.
  */
 export type ConversionManifest = {
+  /** Present in the embedded DXF manifest on every unattended draft export. */
+  automaticDraft?: true;
   v: typeof MANIFEST_VERSION;
   generator: string;
   createdAt: string;
@@ -3198,6 +3913,14 @@ export type ConversionManifest = {
   sizes: ManifestSize[];
   pieces: ManifestPiece[];
   blocks: ManifestBlock[];
+  /** The piece × size pairs with no cut, and why (G25 counts them). Absent = none. */
+  absentSizes?: AbsentSize[];
+  /** (iii) The lines the operator declared shared by sizes of a piece. Absent = none. */
+  sharedLines?: ManifestSharedLine[];
+  /** STAGE 5: the soft checks the operator confirmed, per piece. Absent = none. */
+  confirmations?: CheckConfirmation[];
+  /** Stage 3: the lines of a size the operator showed by hand («pen of size N»). Absent = none. */
+  sizePens?: ManifestSizePen[];
   source: ManifestSource;
   gate: GateReport | null;
   /**
@@ -3297,6 +4020,40 @@ export type WriteJob = {
   passport?: PassportDigest;
   /** AP-replay: the run's answers, reproducible (manifest `replay`). */
   replay?: ReplayRecord;
+  /** The pairs the operator marked as not in the file (manifest `absentSizes`, why 'operator'). */
+  absentSizes?: { identity: PieceKey; token: string; reason?: AbsentReason }[];
+  /** (iii) The operator's shared lines of these pieces (manifest `sharedLines`). */
+  sharedLines?: ManifestSharedLine[];
+  /** STAGE 5: the operator's confirmations of soft checks (manifest `confirmations`). */
+  confirmations?: CheckConfirmation[];
+  /** Stage 3: the pens the operator showed (manifest `sizePens`). */
+  sizePens?: ManifestSizePen[];
+};
+
+/**
+ * Stage 3: «the pen of size N shown by the operator» — one click on a line of size N (and any
+ * further looks added to it), saved for the whole sheet or for one piece.
+ */
+export type ManifestSizePen = {
+  size: string;
+  by: 'operator';
+  /** 'dash': a PDF dash pattern (a legend key); 'rhythm': the look of a line of sub-paths. */
+  mode: 'dash' | 'rhythm';
+  scope: 'all' | 'piece';
+  /** The piece's name when scope is 'piece'. */
+  piece?: string;
+  lines: number;
+  lengthMm: number;
+};
+
+/** Stage 3: one «show me the line of size N» answer as the wizard keeps it (Inputs.sizePens). */
+export type SizePenAnswer = ManifestSizePen & {
+  rank: number;
+  seed?: SeedId;
+  /** rhythm, or a dash saved for one piece: the lines given to the size (a line answer). */
+  assign?: ChainAssign[];
+  /** dash for the whole sheet: the pen keys of the size (read at assemble, as a legend's). */
+  pens?: import('./sizes/printed-dash').PrintedDash[];
 };
 
 export type WriteResult = { dxfText: string; manifest: ConversionManifest; warnings: string[] };
@@ -3317,6 +4074,22 @@ export type GateExpectation = {
   sizeTokens: ReadonlySet<string>;
   /** Source walls per block: G4 measures the written line against them (whole chains are fine). */
   wallsByBlock: Record<string, PtMm[][]>;
+  /**
+   * G4 and G22's kinks only: the lines the operator declared shared by this piece's sizes
+   * (`shared-line` edit), per block, same frame. They explain, never measure: a sample of the
+   * written line over G4's max on its own walls, lying on one within that max, moves to the
+   * G4-shared row; G22 takes them as excused lines. G3 never asks the piece to cover them.
+   */
+  sharedWallsByBlock?: Record<string, PtMm[][]>;
+  /** (iii) G4-shared: the size's own printed ink, per block with a declared shared line. */
+  sharedOwnInkByBlock?: Record<string, PtMm[][]>;
+  /**
+   * G4 and G22: the print of the size's own pen near its outline, per block — its ink layer with
+   * the blanks of its own dash, the print the outline is built on and the Pieces guard judges by.
+   * G4 measures a sample within its max of this print against it; G22 counts it as the size's own
+   * line. Absent for a block = no ink layer for its size. G3 never asks the piece to cover it.
+   */
+  ownPrintByBlock?: Record<string, PtMm[][]>;
   /**
    * G3's denominator (M7): the stretches of the walls this block uses, cut at junctions of the
    * source chain topology — never trimmed by the written line. Absent for a block = its
@@ -3347,6 +4120,8 @@ export type GateExpectation = {
   onePieceByBlock?: Record<string, string>;
   /** SILENT (G26 / G8): per block, the grade model's verdict and the drawing's own lines. */
   gradeByBlock?: Record<string, GradeEvidence>;
+  /** G28: per block, the sheet's internal lines inside the cut and how many the size carries. */
+  carryByBlock?: Record<string, CarryEvidence>;
   overview?: Record<PieceKey, BoxMm>;
   /** Vector sources use 0.3; raster 0.5 (mm). */
   hausdorffP95Mm: Mm;
@@ -3354,6 +4129,8 @@ export type GateExpectation = {
   openFolds?: readonly string[];
   /** D6 (G23): the tile sheets of the whole garment (every fabric scope), as the run read them. */
   sheets?: SheetCover;
+  /** Distinct source pieces missing across all planned fabric files. */
+  pieceShortfall?: { expected: number; exported: number };
 };
 
 /** D6 (G23): what the run made of the file's tile sheets — over the whole garment, not one scope. */
@@ -3542,6 +4319,15 @@ export type StageName =
   | 'dxf-native-sewing-replay'
   | 'fabrics'
   | 'render-som'
+  | 'row-scope'
+  | 'target-print'
+  | 'outline-page'
+  | 'shared-outline-page'
+  | 'corner-preview'
+  /** (iii) side stage: the lines one click declares shared (`collinearChains`), with their keys. */
+  | 'shared-line-preview'
+  /** Stage 3 side stage: the lines one click on size N's line gives that size (pieces/size-pen). */
+  | 'pen-preview'
   /** A9 side stage: page thumbnails + stats for the AI page-role call (invalidates nothing). */
   | 'render-pages'
   | 'write';
@@ -3558,6 +4344,58 @@ export type ProductDxfFoldAxis = {
 };
 
 export type StageIO = {
+  'row-scope': { in: { row: number; revision: number }; out: RowScope | null };
+  'target-print': {
+    in: { rank: number; at: PtMm; reach: number };
+    out: import('./pieces/ink-contour/target-print').TargetPrint;
+  };
+  'outline-page': { in: Pick<PagePose, 'file' | 'page'>; out: Blob | null };
+  'shared-outline-page': { in: { seed: SeedId; key: string }; out: Blob | null };
+  'shared-line-preview': {
+    /** The lines within the click's reach, with their distance to it (mm, on the drawn preview). */
+    in: { seed: SeedId; near: { id: ChainId; d: number }[] };
+    out: {
+      chains: ChainId[];
+      keys: string[];
+      sheet: number;
+      straight: boolean;
+      /** Collinear chains left out because they lie outside the piece's rings. */
+      outside: number;
+    } | null;
+  };
+  'pen-preview': {
+    in: {
+      near: { id: ChainId; d: number }[];
+      rank: number;
+      size: string;
+      /** The piece the scope is limited to; null = the whole sheet. */
+      seed: SeedId | null;
+    };
+    out: {
+      mode: 'dash' | 'rhythm';
+      chain: ChainId;
+      chains: ChainId[];
+      keys: string[];
+      sheet: number;
+      lengthMm: number;
+      /** Where these lines are now: per row (a size, common, internal, ignore…), count and length. */
+      rows: { row: string; n: number; mm: number }[];
+      /** Per line of `chains`: its length (mm) and the row it is read in now. */
+      lens: number[];
+      rowOf: string[];
+      /** Per line of `chains`: its key (`keys` lists them once). */
+      keyOf: string[];
+      /** The pieces the lines lie in. */
+      pieces: SeedId[];
+      /** Closed outlines of other sizes built on these lines (they may open after the rebuild). */
+      reopen: { seed: SeedId; rank: number }[];
+      pen?: import('./sizes/printed-dash').PrintedDash;
+    } | null;
+  };
+  'corner-preview': {
+    in: Extract<PieceEdit, { kind: 'corner' }>;
+    out: import('./pieces/ink-contour/corner').CornerPreview;
+  };
   extract: {
     in: { opts: ExtractOpts };
     out: {
@@ -3594,6 +4432,8 @@ export type StageIO = {
       probeSheets?: number[];
       /** UXHOOKS: missing cells accepted as blank pages (moved from `missing` to `holes`). */
       acceptMissing?: SheetAcceptMissing[];
+      /** Stage 3: the dash pens the operator showed for sizes (legend keys, pieces/size-pen). */
+      pens?: import('./sizes/printed-dash').PrintedDash[];
     };
     out: {
       sheet: Omit<Sheet, 'paths' | 'texts' | 'rasters' | 'styles'>;
@@ -3614,15 +4454,25 @@ export type StageIO = {
        * built set (chains/legend confirmRows). Absent = no row confirmed.
        */
       confirmed?: string[];
+      /** Explicit operator confirmations among the acknowledged rows. Older callers supply confirmed alone. */
+      manualConfirmed?: string[];
       /** LINEFIX: the operator's per-line answers (chains/assign.ts), applied after the legend. */
       chainAssign?: ChainAssign[];
     };
     out: {
+      rowRevision?: number;
       classes: LineClass[];
       bundles: Bundle[];
       orphans: ChainId[];
       /** One polyline per chain, index = ChainId (an empty array for a chain not drawn). */
       chainPreview: Float32Array[];
+      printedInk?: Record<ClassId, string>;
+      printedGlyphs?: Record<ClassId, { axes: string; fills: string }>;
+      /**
+       * How many of the last chains of `chainPreview` (and of the size rows' `chains`) are rows of
+       * marks shown only on the sizes step: they are not in the session's chain set.
+       */
+      shownOnly?: number;
       warnings: string[];
       /** What the legend could not decide alone (F3 `ChainSet.ambiguities`), shown as flags. */
       ambiguities?: ChainAmbiguity[];
@@ -3679,6 +4529,7 @@ export type StageIO = {
   };
   pieces: {
     in: {
+      automaticDraft?: boolean;
       seeds?: Seed[];
       edits: PieceEdit[];
       opts: FillOpts;
@@ -3692,6 +4543,12 @@ export type StageIO = {
     out: {
       seeds: Seed[];
       families: PieceFamily[];
+      /**
+       * (iii) Each `shared-line` edit as this chain set reads it (index = its order among the
+       * shared-line edits): the chains its keys found, and the keys no line answers now — shown at
+       * the piece ("line no longer found"), never applied to another line.
+       */
+      sharedLines?: SharedLineState[];
       /** Same native decoder, exact Layer 6 path and one owning cut edge. */
       productFoldAxes?: ProductDxfFoldAxis[];
       /** D6: the pieces read across the tile sheets (copies, alternatives, splits); null = one sheet. */
@@ -3732,9 +4589,11 @@ export type StageIO = {
       | 'families'
       | 'traced'
       | 'docTexts'
+      | 'listedTitles'
       | 'seedLabels'
       | 'seedTexts'
       | 'seedAts'
+      | 'sharedLines'
     >;
     out: SemanticsOutput;
   };
@@ -3779,6 +4638,7 @@ export type StageIO = {
   };
   write: {
     in: {
+      automaticDraft?: boolean;
       /** The card the manifest is written for: the card trusts a manifest only with its own id. */
       techCardId: number;
       scopes: DraftScopeTarget[];
@@ -3790,6 +4650,10 @@ export type StageIO = {
       autopilot?: AutopilotRecord;
       /** AP-replay: the run's answers in a reproducible form → every manifest. */
       replay?: ReplayRecord;
+      /** STAGE 5: the operator's soft-check confirmations, per scope key → that scope's manifest. */
+      confirmations?: Record<string, CheckConfirmation[]>;
+      /** Stage 3: the pens the operator showed → every manifest. */
+      sizePens?: ManifestSizePen[];
       /**
        * RUL (alternative storage): 'rul' ALSO packs every scope as base-size AAMA DXF + grade rule
        * table (`DraftScope.rul`), when its pieces are point-for-point gradable; the per-size DXF
@@ -3885,6 +4749,9 @@ export type WizardStep =
 
 /** Main-thread session state the wizard renders. Every field is the latest stage output. */
 export type ImportSession = {
+  /** Open the Details inspector while unresolved sizes still block normal progression. */
+  reviewingOutlines?: boolean;
+  outlineReviewTarget?: { seed: number; rank?: number; issue?: number };
   sessionId: number | null;
   step: WizardStep;
   files: SourceFileInfo[];
@@ -3927,13 +4794,22 @@ export type WizardEvent =
     }
   | { type: 'legend'; edits: Parameters<ApplyLegendFn>[1] }
   /** A low-confidence legend row confirmed as proposed (its key: sig, or `#id`). */
-  | { type: 'legend-confirm'; key: string }
+  | {
+      type: 'legend-confirm';
+      key: string;
+      automatic?: boolean;
+      witnessed?: Parameters<ApplyLegendFn>[1][number];
+    }
   /** LINEFIX: the operator's per-line answers — the WHOLE list (replaces the previous one). */
   | { type: 'line-assign'; assign: ChainAssign[] }
+  /** Stage 3: «show me the line of size N» saved / the last one taken back (operator only). */
+  | { type: 'size-pen'; pen: SizePenAnswer }
+  | { type: 'size-pen-undo' }
   | { type: 'size-map'; entries: SizeMapEntry[] }
   /** pieces/grade (H1): the operator's "sizes drawn on this sheet" (null = the card's run). */
   | { type: 'drawn-sizes'; n: number | null }
   | { type: 'variant'; variant: string | null }
+  | { type: 'review-outlines'; target?: ImportSession['outlineReviewTarget'] }
   | { type: 'piece-edits'; edits: PieceEdit[] }
   /** D6: a cross-sheet answer (pieces/sheets.ts); `edits` = the "not a piece" edits it stands for. */
   | { type: 'sheet-answer'; key: string; answer: SheetAnswer; edits: PieceEdit[] }
@@ -3954,6 +4830,20 @@ export type WizardEvent =
    * only: never an autopilot / replay answer (in no step of ANSWERS).
    */
   | { type: 'shape-fix'; identity: string; size: string; action: ShapeFixAction | 'clear' }
+  /** STAGE 5: the operator confirms one piece's soft checks on the check step (scope's file). */
+  | {
+      type: 'check-confirm-group';
+      scopeKey: string;
+      identities: string[];
+      confirmations: CheckConfirmation[];
+    }
+  | { type: 'check-confirm'; scopeKey: string; confirmation: CheckConfirmation }
+  /**
+   * 5a: the piece edits made in the place-edit window opened from the check step (an edit at a
+   * place, its undo). The pieces and the files are made again and the operator stays on the check
+   * step; anywhere else it is `piece-edits`.
+   */
+  | { type: 'place-edits'; edits: PieceEdit[] }
   /** `token`: the apply lock the caller took (`lockApply`) — the autopilot's gated path. */
   | { type: 'apply'; token?: number; replaceMatchingFile?: true }
   /** T4: the operator's answers about the assembly at the apply step (`CardDraft.answers`). */

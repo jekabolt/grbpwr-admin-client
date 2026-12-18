@@ -167,7 +167,12 @@ const papers = (brand: TeamBrand | null, logo = '') => {
     cover: html(
       brand,
       logo,
-      <TechpackDocument techCard={NO_BRAND} orient='land' revision='rev 7' patternViewerToken='t' />,
+      <TechpackDocument
+        techCard={NO_BRAND}
+        orient='land'
+        revision='rev 7'
+        patternViewerToken='t'
+      />,
     ),
     classic: html(brand, logo, <TechPackDocument techCard={NO_BRAND} patternViewerToken='t' />),
     run: html(

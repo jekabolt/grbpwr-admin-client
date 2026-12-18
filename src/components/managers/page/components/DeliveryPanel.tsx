@@ -35,10 +35,7 @@ const Stage: FC<{
 );
 
 const Arrow: FC = () => (
-  <div
-    className='hidden shrink-0 items-center self-stretch text-borderColor sm:flex'
-    aria-hidden
-  >
+  <div className='hidden shrink-0 items-center self-stretch text-borderColor sm:flex' aria-hidden>
     →
   </div>
 );

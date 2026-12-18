@@ -6,7 +6,7 @@
 // answers sit on the right; the full piece × fabric matrix is a fold below the question. Order of
 // the questions = the footer's: AI-only cloth first, then what the planner refuses, then the
 // offer (pieces main only because nothing names a fabric). The sheet's evidence is diagnostics.
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import type { FabricAssignment, FabricEvidence, SeedId } from 'lib/pattern-import/types';
 import { PURPOSE, isLiningScope, planScopes } from 'lib/pattern-import/fabrics/scope';
 import { cn } from 'lib/utility';
@@ -21,19 +21,21 @@ import {
   Pill,
   Text,
 } from 'ui';
+import { bomPurposeLabel, UNSET_PURPOSE } from '../../bom-purpose-labels';
 import type { CardContext } from '../client';
 import { SHEET_INK, SheetViewport, ptsAttr } from '../sheet-viewport';
 import type { ImportSessionApi } from '../use-import-session';
+import { writtenTokens } from '../write-storage';
 import { defaultedFabrics } from '../auto-advance';
 import { plural } from '../stages';
 import {
+  AutopilotOnContext,
   DebugFold,
   Fold,
   Panel,
   SplitStage,
   ask,
   fmtPct,
-  SkipQuiz,
   useAnsweredAndGo,
   useAutoAnswer,
   useLikelySlot,
@@ -61,7 +63,7 @@ function evidenceLine(ev: readonly FabricEvidence[]): string {
     );
   }
   if (ai) parts.push('AI');
-  return parts.join(' · ') || 'nothing named: main fabric by default';
+  return parts.join(' · ') || 'cut from main fabric — nothing else named';
 }
 
 /** One question of the step: the pieces it is about, its words, why it is asked (the hover). */
@@ -85,11 +87,24 @@ type Answer = {
   pastOffer?: boolean;
 };
 
-export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardContext }) {
+export function FabricsStep({
+  api,
+  card: sourceCard,
+}: {
+  api: ImportSessionApi;
+  card: CardContext;
+}) {
+  const automatic = useContext(AutopilotOnContext);
+  // Saved labels belong to the BOM and the DXF writer. Only translate the UI heading.
+  const scopes = sourceCard.scopes.map((scope) => {
+    const purpose = scope.fabricPurpose;
+    if (!purpose || purpose === UNSET_PURPOSE) return scope;
+    return { ...scope, label: bomPurposeLabel(purpose) };
+  });
   const { session } = api;
   const a = session.fabrics;
   const sem = session.semantics;
-  const [focusScope, setFocusScope] = useState<string | null>(card.scopes[0]?.scopeKey ?? null);
+  const [focusScope, setFocusScope] = useState<string | null>(scopes[0]?.scopeKey ?? null);
   const families = useMemo(() => session.pieces?.families ?? [], [session.pieces]);
   const go = useAnsweredAndGo();
   // every question seen on this run (the wizard owns it): "question k of n" only grows
@@ -116,10 +131,10 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
   const interliningProposal = a.proposals.find((p) => p.purpose === INTERLINING);
   const fusedSet = new Set(a.interliningInBom ? [] : interliningProposal?.seeds ?? []);
   // the planner the write stage cuts the files with: what it refuses is asked here, per problem
-  const problems = planScopes(sem.pieces, a, card.scopes).problems;
+  const problems = planScopes(sem.pieces, a, sourceCard.scopes).problems;
   const refusedOf = (seed: SeedId) => (a.refused ?? []).filter((r) => r.seeds.includes(seed));
   const scopeLabel = (key: string | null | undefined) =>
-    card.scopes.find((s) => s.scopeKey === key)?.label ?? null;
+    scopes.find((s) => s.scopeKey === key)?.label ?? null;
   const short = (label: string) => label.split(' · ')[0];
 
   const set = (next: FabricAssignment) => api.dispatch({ type: 'fabrics', assignment: next });
@@ -211,12 +226,12 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
   // ── the questions, in the footer's order: AI-only, the planner's problems, then the offer ──
   const defaulted = defaultedFabrics(
     a,
-    card.scopes.length,
+    scopes.length,
     api.inputs.assignment != null,
     seeds.filter((seed) => !omitted.has(seed)),
   );
   const questions: FabricQuestion[] = [];
-  if (card.scopes.length) {
+  if (scopes.length) {
     for (const [seed, purposes] of aiPending) {
       const words = purposes.map(purposeName).join(' + ');
       questions.push({
@@ -258,7 +273,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
       });
   }
   for (const q of questions) seen.add(q.key);
-  const mainScope = card.scopes[0];
+  const mainScope = scopes[0];
   likelyMain.current =
     defaulted.length && mainScope && !session.busy
       ? {
@@ -273,7 +288,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
   const active = questions[0] ?? null;
   const asked = new Set(active?.seeds ?? []);
 
-  const main = card.scopes[0];
+  const main = scopes[0];
   const answers: Answer[] = (() => {
     if (!active) return [];
     const sds = active.seeds;
@@ -307,8 +322,10 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
         }));
       case 'no-fabric':
       case 'refused':
-        return card.scopes.slice(0, 3).map((s) => ({
-          label: short(s.label),
+        // coordinator, 7 Dec: the answer must not read like the fabric's own column heading — two
+        // buttons «MAIN FABRIC» on one screen, and the wrong one was pressed
+        return scopes.slice(0, 3).map((s) => ({
+          label: `cut from ${short(s.label)}`,
           title: `cut from ${s.label}`,
           run: () => tickAll(s.scopeKey, sds),
         }));
@@ -365,7 +382,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
               import
             </th>
           )}
-          {card.scopes.map((s) => (
+          {scopes.map((s) => (
             <th
               key={s.scopeKey}
               data-align='left'
@@ -411,7 +428,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
                 />
               </td>
             )}
-            {card.scopes.map((s) => (
+            {scopes.map((s) => (
               <td key={s.scopeKey} data-align='left'>
                 <CheckboxCommon
                   name={`fab-${s.scopeKey}-${seed}`}
@@ -440,8 +457,12 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
   );
 
   // the sheet zooms to the asked pieces; with nothing asked it shows the whole sheet
-  const rank = Math.min(2, (families[0]?.candidates.length ?? 1) - 1);
-  const boxOf = (sd: SeedId) => families.find((f) => f.seed === sd)?.candidates[rank]?.bbox;
+  const previewOf = (f: (typeof families)[number]) =>
+    f.candidates.find((c) => c.rank === 2) ?? f.candidates.at(-1);
+  const boxOf = (sd: SeedId) => {
+    const family = families.find((f) => f.seed === sd);
+    return family && previewOf(family)?.bbox;
+  };
   const focusBox = (() => {
     const bs = [...asked].flatMap((sd) => {
       const b = boxOf(sd);
@@ -458,6 +479,14 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
   const inScope = new Set(focusScope ? includedIn(focusScope) : []);
   const k = seen.size - questions.length + 1;
 
+  if (automatic && session.busy && !active && !warnings.length && !omitted.size) {
+    return (
+      <Text size='micro' component='p'>
+        Preparing DXF…
+      </Text>
+    );
+  }
+
   return (
     <SplitStage
       sideWidth={380}
@@ -467,7 +496,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
           bodyClassName='p-0 flex flex-col'
           aside={
             <ChipRow>
-              {card.scopes.map((s) => (
+              {scopes.map((s) => (
                 <Chip
                   quiet
                   key={s.scopeKey}
@@ -487,7 +516,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
               {({ unit }) => (
                 <g pointerEvents='none'>
                   {families.map((f) => {
-                    const c = f.candidates[rank];
+                    const c = previewOf(f);
                     if (!c) return null;
                     const hot = asked.has(f.seed);
                     const on = inScope.has(f.seed);
@@ -515,7 +544,7 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
           aside={<HeaderWarnings items={warnings} />}
           bodyClassName='flex flex-col gap-2'
         >
-          {!card.scopes.length ? (
+          {!scopes.length ? (
             <Text size='micro' variant='label' component='p'>
               the BOM has no fabric line
             </Text>
@@ -566,7 +595,6 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
                     </Button>
                   )}
                 </span>
-                <SkipQuiz />
               </div>
             </>
           ) : (
@@ -590,14 +618,50 @@ export function FabricsStep({ api, card }: { api: ImportSessionApi; card: CardCo
               include all pieces
             </Button>
           )}
-          {card.scopes.length > 0 && seeds.length > 0 && (
-            <Fold
-              label={`all pieces · ${seeds.length}`}
-              defaultOpen={!active && (!!dxfImportScopeKey || seeds.length <= 12)}
-            >
-              {matrix(seeds)}
-            </Fold>
+          {scopes.length > 0 && seeds.length > 0 && (
+            <Fold label={`Edit fabric assignments · ${seeds.length} pieces`}>{matrix(seeds)}</Fold>
           )}
+          <details>
+            <summary>DXF format</summary>
+            <ChipRow>
+              <Chip
+                quiet
+                selected={api.writeStorage.storage !== 'rul'}
+                onClick={() => void api.dispatch({ type: 'write-storage', storage: 'blocks' })}
+              >
+                Per-size DXF
+              </Chip>
+              <Chip
+                quiet
+                selected={api.writeStorage.storage === 'rul'}
+                onClick={() => void api.dispatch({ type: 'write-storage', storage: 'rul' })}
+              >
+                Base DXF + RUL
+              </Chip>
+            </ChipRow>
+            {api.writeStorage.storage === 'rul' && (
+              <div>
+                <Text size='micro'>Base size</Text>
+                <ChipRow>
+                  {writtenTokens(session.sizes).map((token, i, all) => (
+                    <Chip
+                      quiet
+                      key={token}
+                      selected={
+                        token ===
+                        (api.writeStorage.rulBase ?? all[Math.floor((all.length - 1) / 2)])
+                      }
+                      onClick={() =>
+                        void api.dispatch({ type: 'write-storage', storage: 'rul', rulBase: token })
+                      }
+                    >
+                      {token}
+                    </Chip>
+                  ))}
+                </ChipRow>
+              </div>
+            )}
+          </details>
           <DebugFold label='what the sheet says'>
             <DataTable>
               <thead>

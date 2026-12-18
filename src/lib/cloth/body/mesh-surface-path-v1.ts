@@ -97,7 +97,10 @@ function sharedTriangle(
   return null;
 }
 
-function evaluatePoint(point: MeshSurfacePointV1, positionsM: MeshSurfacePositionsV1): MeshSurfaceVec3V1 {
+function evaluatePoint(
+  point: MeshSurfacePointV1,
+  positionsM: MeshSurfacePositionsV1,
+): MeshSurfaceVec3V1 {
   if (point.kind === 'vertex') {
     const offset = point.vertex * 3;
     return [positionsM[offset], positionsM[offset + 1], positionsM[offset + 2]];

@@ -73,7 +73,9 @@ export function layPlotterHeader(
   };
 }
 
-export type LayPlotterResult = { ok: true; dxf: string; filename: string } | { ok: false; reason: string };
+export type LayPlotterResult =
+  | { ok: true; dxf: string; filename: string }
+  | { ok: false; reason: string };
 
 /**
  * Строит плоттерный файл секции. Возвращает результат, а не бросает и не скачивает: скачивание —

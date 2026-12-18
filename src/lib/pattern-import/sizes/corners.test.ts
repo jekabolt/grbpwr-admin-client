@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Chain, PtMm, Style } from '../types';
 import { type CornerMark, closeCorners } from './corners';
 
-// MOOD Ф2 EXTEND carries two open own ends of one size to the crossing of their tangents only with
+// MOOD F2 EXTEND carries two open own ends of one size to the crossing of their tangents only with
 // a second evidence. With no neighbouring size to show the trend, the only one left is CROSS: the
 // PDF inks the corner as a crossing — each edge runs on past the vertex in a short solid piece of
 // the size's ink and pen width (Valentina's hem corners, drawn in another graphic state).

@@ -266,7 +266,10 @@ export function isDaysOperator(op: Operator | string | undefined): boolean {
 
 // Effective value-input kind for a (field, operator) pair. Same as the field's
 // kind, except the N-days operators force a non-negative integer.
-export function effectiveValueKind(field: string | undefined, op: Operator | string | undefined): ValueKind {
+export function effectiveValueKind(
+  field: string | undefined,
+  op: Operator | string | undefined,
+): ValueKind {
   if (isDaysOperator(op)) return 'int';
   return valueKindForField(field);
 }

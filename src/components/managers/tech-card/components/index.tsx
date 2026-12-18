@@ -56,7 +56,6 @@ import {
   Section,
   SectionStack,
   HeaderNext,
-  SectionHeader,
   GroupLabel,
   Row,
   CalloutBox,
@@ -163,7 +162,6 @@ import {
 } from './nesting/fusing-sheets-stage';
 import {
   AutosaveContext,
-  flushAllowsRun,
   flushRefusalSentence,
   type AutosaveApi,
 } from './design/autosave-contract';

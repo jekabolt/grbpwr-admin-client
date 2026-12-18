@@ -479,4 +479,3 @@ export class EditTimeline {
 }
 
 export const emptyTimelineState = () => EMPTY;
-

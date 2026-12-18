@@ -782,7 +782,7 @@ export function nestAlign(inp: NestAlignIn): NestAlignOut {
 }
 
 /**
- * Э4.5 oracle. The prediction is the closed ring itself: a chain belongs to the
+ * E4.5 oracle. The prediction is the closed ring itself: a chain belongs to the
  * smallest closed size that contains as much of it as any size does. No fit, no
  * pen, no second pass. A chain no ring contains (best coverage under half) stays
  * unassigned — it is not this piece.

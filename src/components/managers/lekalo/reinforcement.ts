@@ -130,8 +130,8 @@ export function reinforcementShape(
   const direction = signedArea(rim) >= 0 ? 1 : -1;
   const onEdge = Boolean(spec.edge);
   const exterior = hasExteriorTrim(spec);
-  const low = onEdge ? exterior ? -spec.widthMm : 0 : -spec.widthMm / 2;
-  const high = onEdge ? exterior ? 1 : spec.widthMm : spec.widthMm / 2;
+  const low = onEdge ? (exterior ? -spec.widthMm : 0) : -spec.widthMm / 2;
+  const high = onEdge ? (exterior ? 1 : spec.widthMm) : spec.widthMm / 2;
   const strips = stripBandPolygons(path, low, high, onEdge ? direction : 1);
   const shape = Clipper.Union(strips.map(polygon), [], FillRule.NonZero);
   const contours = (exterior ? shape : Clipper.Intersect(shape, [polygon(rim)], FillRule.NonZero))

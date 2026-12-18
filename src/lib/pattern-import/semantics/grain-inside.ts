@@ -12,6 +12,17 @@
 import type { PtMm } from '../types';
 import { closestOnPolyline, pointInPolygon } from './geom';
 
+/** A1: per-size grains closer than this agree, degrees. */
+export const GRAIN_AGREE_DEG = 2;
+/** A size borrows the family's grain only if the drawn line lies within this of its outline, mm
+ *  (palto «23»: the arrow ends 0.3–1.9 mm outside 72–84). */
+export const FAMILY_GRAIN_MM = 2;
+/** Smallest angle between two line directions, degrees, 0..90. */
+export const lineAngleDiff = (a: number, b: number) => {
+  const d = (((a - b) % 180) + 180) % 180;
+  return Math.min(d, 180 - d);
+};
+
 /** A point within this of an outline is on it (a fold line along the drawn half's edge). */
 export const GRAIN_INSIDE_TOL_MM = 1;
 /** A proposal shorter than this is no grainline to lay a piece by. */

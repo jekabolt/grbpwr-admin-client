@@ -42,7 +42,10 @@ export function RatioGlyph({
   if (!w || !h) return null;
 
   const long = Math.max(w, h);
-  const box = { width: Math.max(3, Math.round((w / long) * size)), height: Math.max(3, Math.round((h / long) * size)) };
+  const box = {
+    width: Math.max(3, Math.round((w / long) * size)),
+    height: Math.max(3, Math.round((h / long) * size)),
+  };
 
   return (
     <span

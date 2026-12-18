@@ -11,9 +11,18 @@
 //  - pdf.js 4.10 `constructPath` args `[ops, flatArgs, minMax]`.
 // Clip is RECORDED on the style, never applied (contract §1, Codex H6).
 
-import { clipFill, convexQuad } from './clip-fill';
+import { clipFill, convexQuad, straightPenOutline } from './clip-fill';
 import { visibleEdges } from '../../pieces/source-visibility';
-import type { BoxMm, IRPath, PtMm, Style, WorkBudgetLike } from 'lib/pattern-import/types';
+import type {
+  BoxMm,
+  GuardCubic,
+  GlyphClip,
+  GuardSource,
+  IRPath,
+  PtMm,
+  Style,
+  WorkBudgetLike,
+} from 'lib/pattern-import/types';
 
 import {
   apply,
@@ -51,6 +60,9 @@ export type TextRun = { x: number; y: number; layer: string | null };
 
 export type WalkOut = {
   paths: Omit<IRPath, 'id'>[];
+  glyphClips: Record<string, GlyphClip>;
+  glyphCurves: Record<number, GuardCubic[]>;
+  guardSources: GuardSource[];
   styles: Style[];
   rasters: RasterPlacement[];
   textRuns: TextRun[];
@@ -63,6 +75,7 @@ export type WalkOut = {
 type GState = {
   ctm: M6;
   lw: number;
+  cap: number;
   dash: number[] | null;
   stroke: [number, number, number] | null;
   fill: [number, number, number] | null;
@@ -71,6 +84,7 @@ type GState = {
   rectangularClip: boolean;
   clipQuad?: PtMm[];
   fillMasks: PtMm[][];
+  glyphMasks: PtMm[][] | null;
   unknownFillClip: boolean;
   fillOpacity: number;
   clipPolygon?: PtMm[];
@@ -125,6 +139,9 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
   const { ops: OPS, base } = o;
   const out: WalkOut = {
     paths: [],
+    glyphClips: {},
+    glyphCurves: {},
+    guardSources: [],
     styles: [],
     rasters: [],
     textRuns: [],
@@ -147,6 +164,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
   let st: GState = {
     ctm: base,
     lw: 1,
+    cap: 0,
     dash: null,
     stroke: [0, 0, 0],
     fill: [0, 0, 0],
@@ -154,6 +172,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
     clipId: null,
     rectangularClip: true,
     fillMasks: [],
+    glyphMasks: [],
     unknownFillClip: false,
     fillOpacity: 1,
     strokeOpacity: 1,
@@ -168,13 +187,14 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
   };
 
   // Pending path between constructPath and its paint op: flattened subpaths in page mm.
-  let pending: { pts: PtMm[]; closed: boolean }[] = [];
+  type Subpath = { pts: PtMm[]; closed: boolean; curves?: GuardCubic[] };
+  let pending: Subpath[] = [];
   // R10: the open subpath and the CURRENT POINT live as long as the path does (until its paint op
   // or `n`), not per constructPath — pdf.js splits one PDF path into several constructPath ops when
   // its operator list is flushed in chunks (and around path operators inside a text object), and the
   // next chunk then opens with `l`/`c` and no `m`. Starting that segment at the page origin drew
   // phantom lines from every tile corner. No current point (null) = the PDF never set one.
-  let cur: { pts: PtMm[]; closed: boolean } | null = null;
+  let cur: Subpath | null = null;
   let cp: PtMm | null = null;
   let pendingClip = false;
   let curvedClip = false;
@@ -193,6 +213,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
     quad?: PtMm[],
     knownMask = false,
     localPolygon?: PtMm[],
+    glyphPolygon?: PtMm[],
   ) => {
     const parent = st.clip;
     const withinParent =
@@ -210,6 +231,9 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
     const c = intersectBox(st.clip, b);
     st.clip = c;
     st.clipId = `${tag}:${r2(c.minX)},${r2(c.minY)},${r2(c.maxX)},${r2(c.maxY)}`;
+    if (!rectangular)
+      st.glyphMasks = st.glyphMasks && glyphPolygon ? [...st.glyphMasks, glyphPolygon] : null;
+    out.glyphClips[st.clipId] = { box: c, masks: st.glyphMasks };
     out.clipCount++;
   };
 
@@ -300,7 +324,80 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
             p.y >= paper.minY + inset &&
             p.y <= paper.maxY - inset,
         );
+      if (
+        stroked &&
+        !filled &&
+        Math.max(...(st.stroke ?? [0])) <= 0.3 * 255 &&
+        (st.dash?.length || !s.closed)
+      ) {
+        const box = boxOfPts(s.pts);
+        if (st.dash?.length || Math.max(box.maxX - box.minX, box.maxY - box.minY) <= 30) {
+          out.guardSources.push({
+            path: out.paths.length,
+            clip:
+              st.glyphMasks !== null && st.strokeOpacity === 1 && !st.softMask && o.pageBox
+                ? intersectBox(st.clip, o.pageBox)
+                : null,
+            curves: s.curves,
+          });
+        }
+      }
+      if ((!stroked || !st.dash?.length) && s.curves?.length) {
+        const box = boxOfPts(s.pts);
+        if (Math.max(box.maxX - box.minX, box.maxY - box.minY) <= 30)
+          out.glyphCurves[out.paths.length] = s.curves;
+      }
+      let motifPen: IRPath['motifPen'];
+      if (
+        stroked &&
+        !filled &&
+        !s.closed &&
+        s.pts.length === 2 &&
+        !s.curves?.length &&
+        !st.dash?.length &&
+        pending.length === 1 &&
+        paper &&
+        st.glyphMasks?.length === 1 &&
+        st.glyphMasks[0].length === 4 &&
+        st.strokeOpacity === 1 &&
+        !st.softMask
+      ) {
+        const radius: [number, number, number, number] = [
+          (st.ctm[0] * st.lw) / 2,
+          (st.ctm[1] * st.lw) / 2,
+          (st.ctm[2] * st.lw) / 2,
+          (st.ctm[3] * st.lw) / 2,
+        ];
+        const poly = straightPenOutline(s.pts, { radius, cap: st.cap }, o.sagittaMm);
+        const quad = convexQuad(st.glyphMasks[0]);
+        if (poly && quad) {
+          const { minX: x, minY: y, maxX: r, maxY: t } = paper;
+          const visible = clipFill(poly, [
+            quad,
+            [
+              { x, y },
+              { x: r, y },
+              { x: r, y: t },
+              { x, y: t },
+            ],
+          ]);
+          if (visible) motifPen = { radius, cap: st.cap, sagitta: o.sagittaMm, visible };
+        }
+      }
       out.paths.push({
+        ...(st.cap &&
+        stroked &&
+        !filled &&
+        !st.dash?.length &&
+        !s.closed &&
+        s.pts.length === 2 &&
+        Math.hypot(s.pts[1].x - s.pts[0].x, s.pts[1].y - s.pts[0].y) <= 30
+          ? { symbolCap: st.cap }
+          : {}),
+        ...(motifPen ? { motifPen } : {}),
+        ...(st.softMask || (filled && st.fillOpacity !== 1) || (stroked && st.strokeOpacity !== 1)
+          ? { unknownPaint: true as const }
+          : {}),
         ...(visibleMotif ? { visibleMotif: true as const } : {}),
         ...(pts && pts !== s.pts ? { visibleFill: pts } : {}),
         ...(unknown ? { unknownFill: true as const } : {}),
@@ -333,12 +430,13 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
     };
     // C4: one constructPath can hold a million curves of up to 4096 points each — paid as made.
     let made = 0;
-    const curve = (from: PtMm, fl: (out: PtMm[]) => void) => {
-      const out = open(from).pts;
-      const n0 = out.length;
-      fl(out);
-      made += out.length - n0;
-      cp = out[out.length - 1];
+    const curve = (from: PtMm, c1: PtMm, c2: PtMm, end: PtMm) => {
+      const sub = open(from);
+      const start = sub.pts.length - 1;
+      flattenCubic(from, c1, c2, end, o.sagittaMm, sub.pts);
+      (sub.curves ??= []).push({ from: start, to: sub.pts.length - 1, c1, c2 });
+      made += sub.pts.length - 1 - start;
+      cp = sub.pts[sub.pts.length - 1];
     };
     for (let k = 0; k < pathOps.length; k++) {
       const op = pathOps[k];
@@ -363,15 +461,11 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
         const p0 = cp;
         if (!p0) moveTo(apply(m, args[j + 4], args[j + 5]));
         else
-          curve(p0, (out) =>
-            flattenCubic(
-              p0,
-              apply(m, args[j], args[j + 1]),
-              apply(m, args[j + 2], args[j + 3]),
-              apply(m, args[j + 4], args[j + 5]),
-              o.sagittaMm,
-              out,
-            ),
+          curve(
+            p0,
+            apply(m, args[j], args[j + 1]),
+            apply(m, args[j + 2], args[j + 3]),
+            apply(m, args[j + 4], args[j + 5]),
           );
         j += 6;
       } else if (op === OPS.curveTo2) {
@@ -379,17 +473,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
         // `v`: first control point = current point.
         const p0 = cp;
         if (!p0) moveTo(apply(m, args[j + 2], args[j + 3]));
-        else
-          curve(p0, (out) =>
-            flattenCubic(
-              p0,
-              p0,
-              apply(m, args[j], args[j + 1]),
-              apply(m, args[j + 2], args[j + 3]),
-              o.sagittaMm,
-              out,
-            ),
-          );
+        else curve(p0, p0, apply(m, args[j], args[j + 1]), apply(m, args[j + 2], args[j + 3]));
         j += 4;
       } else if (op === OPS.curveTo3) {
         curvedClip = true;
@@ -397,10 +481,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
         const p0 = cp;
         const p3 = apply(m, args[j + 2], args[j + 3]);
         if (!p0) moveTo(p3);
-        else
-          curve(p0, (out) =>
-            flattenCubic(p0, apply(m, args[j], args[j + 1]), p3, p3, o.sagittaMm, out),
-          );
+        else curve(p0, apply(m, args[j], args[j + 1]), p3, p3);
         j += 4;
       } else if (op === OPS.closePath) {
         // `h`: the current point returns to the subpath's start; the next `l` opens a new one there.
@@ -479,6 +560,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
           clipId: null,
           clipQuad: undefined,
           fillMasks: [],
+          glyphMasks: [],
           unknownFillClip: false,
           clipPolygon: undefined,
           localClipPolygon: undefined,
@@ -493,6 +575,9 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
       case OPS.endAnnotation:
         st = stack.pop() ?? st;
         break;
+      case OPS.setLineCap:
+        if (typeof a[0] === 'number') st.cap = a[0];
+        break;
       case OPS.setLineWidth:
         st.lw = a[0] as number;
         break;
@@ -502,6 +587,7 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
       case OPS.setGState:
         for (const [k, v] of (a[0] as [string, unknown][]) ?? []) {
           if (k === 'LW' && typeof v === 'number') st.lw = v;
+          else if (k === 'LC' && typeof v === 'number') st.cap = v;
           else if (k === 'D' && Array.isArray(v)) st.dash = dashOf(v[0]);
           else if (k === 'ca' && typeof v === 'number') st.fillOpacity = v;
           else if (k === 'CA' && typeof v === 'number') st.strokeOpacity = v;
@@ -663,8 +749,19 @@ export function walkOperatorList(ol: OpList, o: WalkOpts): WalkOut {
               ? corners
               : undefined;
           const localPolygon =
-            !exact && pending.length === 1 && pending[0].closed && smallPolygon ? corners : undefined;
-          setClip(box, `c${i}`, exact && !curvedClip, polygon, quad, !!mask, localPolygon);
+            !exact && pending.length === 1 && pending[0].closed && smallPolygon
+              ? corners
+              : undefined;
+          setClip(
+            box,
+            `c${i}`,
+            exact && !curvedClip,
+            polygon,
+            quad,
+            !!mask,
+            localPolygon,
+            pending.length === 1 ? corners : undefined,
+          );
         } else {
           st.rectangularClip = false;
           st.clipQuad = undefined;

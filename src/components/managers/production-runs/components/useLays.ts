@@ -93,7 +93,8 @@ export function useCopyMarkerToRun() {
       const src = await adminService.GetTechCardMarker({ id: input.sourceMarkerId });
       const s = src.marker?.summary;
       const layout = src.marker?.layout;
-      if (!s || !layout) throw new Error('the source marker cannot be read — there is nothing to copy');
+      if (!s || !layout)
+        throw new Error('the source marker cannot be read — there is nothing to copy');
       // Каждое поле передаётся ЯВНО, включая undefined: генерированные типы запроса не
       // опциональны (§14 п.15), и пропуск поля здесь — ошибка компиляции, а не «поле по умолчанию».
       const marker: common_TechCardMarkerInsert = {

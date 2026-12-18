@@ -115,11 +115,7 @@ import { ShirtArtworkCutPrint, ShirtArtworkPanel } from './artwork-panel';
 import { restoreShirtArtwork, useShirtArtwork } from './artwork-storage';
 import { ShirtExportMenu } from './export-menu';
 import type { ShirtExportTarget } from './export-readiness';
-import {
-  makeShirtCardPatternDxf,
-  makeShirtPatternDxf,
-  shirtPatternWriteJob,
-} from './export-pattern';
+import { makeShirtCardPatternDxf, shirtPatternWriteJob } from './export-pattern';
 import {
   makeShirtProjectDownload,
   readShirtProjectArchive,
@@ -198,10 +194,8 @@ import { useShoulderBalanceTool, type ShoulderBalanceDraft } from './shoulder-ba
 import { chestPomId, planChestWidth, readShirtChest } from './chest-adjustment';
 import { ChestAdjustmentOverlay, ChestAdjustmentPanel } from './chest-adjustment-panel';
 import {
-  collarLeafFacingId,
   collarLeafId,
   collarSources,
-  collarStandFacingId,
   collarStandId,
   collarUnitIds,
   collarBackNotch,
@@ -607,7 +601,6 @@ import {
   surfaceMeasurementsKey,
   worldShirtSurfacePoint,
   type ShirtSurfaceMeasurement,
-  type ShirtSurfacePoint,
 } from './surface-measurements';
 import { ShirtTechPackSheet, type ShirtTechPackTab } from './tech-pack-sheet';
 import { ShirtTextArtwork } from './text-artwork';
@@ -15520,12 +15513,13 @@ function ShirtWorkbench({
         <div role='group' aria-label='Drawing tools' className='grid w-56 gap-1'>
           {(
             [
-              ['line', 'Internal line', <LineToolIcon tool='line' />],
-              ['curve', 'Smooth internal line', <LineToolIcon tool='curve' />],
+              ['line', 'Internal line', <LineToolIcon key='line' tool='line' />],
+              ['curve', 'Smooth internal line', <LineToolIcon key='curve' tool='curve' />],
               [
                 'polygon',
                 'Internal polygon',
                 <svg
+                  key='polygon'
                   viewBox='0 0 18 18'
                   width={18}
                   height={18}
@@ -15537,8 +15531,12 @@ function ShirtWorkbench({
                   <path d='M3 14 4 5l8-2 3 7-5 5Z' />
                 </svg>,
               ],
-              ['rectangle', 'Internal rectangle', <ShapeToolIcon shape='rectangle' />],
-              ['ellipse', 'Internal ellipse', <ShapeToolIcon shape='ellipse' />],
+              [
+                'rectangle',
+                'Internal rectangle',
+                <ShapeToolIcon key='rectangle' shape='rectangle' />,
+              ],
+              ['ellipse', 'Internal ellipse', <ShapeToolIcon key='ellipse' shape='ellipse' />],
             ] as const
           ).map(([mode, label, icon]) => (
             <Button

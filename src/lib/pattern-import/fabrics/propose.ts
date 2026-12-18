@@ -191,7 +191,11 @@ export function proposeFabricsDetailed(input: ProposeFabricsInput): ProposeFabri
         why.push('the label says to fuse it');
     }
     // A secondary cloth on its own line can continue the cut instruction on the piece.
-    if (labels.some(l=>/^cut +\d+ of fabric$/i.test(l.trim())) && labels.some(l=>/^and mesh$/i.test(l.trim()))) labelKinds.add('main');
+    if (
+      labels.some((l) => /^cut +\d+ of fabric$/i.test(l.trim())) &&
+      labels.some((l) => /^and mesh$/i.test(l.trim()))
+    )
+      labelKinds.add('main');
     if (labelKinds.has('main')) explicitMain = true;
     const exclusive = [...labelKinds].filter((k) => SECONDARY_EXCLUSIVE.has(k));
     if (exclusive.length) {

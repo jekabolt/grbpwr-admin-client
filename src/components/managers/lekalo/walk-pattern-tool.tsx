@@ -266,8 +266,9 @@ export function useWalkPatternTool({
       const mark = notchNear(boundary.piece, point);
       const anchor = mark && markPath(fixture, mark)[0];
       if (!mark || !anchor) return [];
-      const occupied = shirtConstructionFeatures(fixture, mark.pieceId)?.notches.some(({ at }) =>
-        Math.hypot(at.x - anchor.x, at.y - anchor.y) <= 0.5);
+      const occupied = shirtConstructionFeatures(fixture, mark.pieceId)?.notches.some(
+        ({ at }) => Math.hypot(at.x - anchor.x, at.y - anchor.y) <= 0.5,
+      );
       return occupied ? [] : [mark];
     });
     if (appended.length) onMarks([...marks, ...appended]);
@@ -426,8 +427,9 @@ export function useWalkPatternTool({
           {startMark(hover)}
         </g>
       );
-    const points = walkGuide(fixed.stitch, fixedAnchor!.offset, walk)
-      .map(placed.fixedTransform.toDisplay);
+    const points = walkGuide(fixed.stitch, fixedAnchor!.offset, walk).map(
+      placed.fixedTransform.toDisplay,
+    );
     return (
       <g data-walk-pattern-preview='' pointerEvents='none'>
         <g transform={placed.alignment.svg} data-walk-pattern-ghost=''>

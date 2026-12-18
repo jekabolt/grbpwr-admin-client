@@ -12,15 +12,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { nearestOnPolyline } from 'components/managers/tech-card/annotation/geometry';
 import { Button, CalloutBox, Chip, ChipRow, ConfirmationModal, Pill, Text, useDoneFlash } from 'ui';
 
-import {
-  FIT_INSET,
-  FIT_MIN,
-  fitView,
-  revealDelta,
-  toWorld,
-  zoomAt,
-  type View,
-} from '../../canvas-view';
+import { FIT_INSET, fitView, revealDelta, toWorld, zoomAt, type View } from '../../canvas-view';
 import { exactPalette, isMapInk, planHex } from '../colour-plan/model';
 import { pictureHandle } from '../handles';
 import { provenanceLabel, readProvenance } from '../provenance';
@@ -78,7 +70,6 @@ import {
   saveBackdropSoon,
   setBackdropDepth,
   setBackdropLocked,
-  setBackdropOpacity,
   setBackdropGrid,
   setBackdropQuad,
   type Backdrop,
@@ -140,15 +131,10 @@ import {
   editConvert,
   editDelete,
   editDown,
-  editHit,
   editMove,
-  editNudge,
   editPreviewD,
   editResync,
-  editSelect,
   editUp,
-  nearestOnPath,
-  nodeEditable,
   type EditState,
 } from './vector-pen-edit';
 import {
@@ -185,8 +171,6 @@ import {
   cloneAlong,
   commitStage,
   cutoutInside,
-  cutoutRect,
-  drawCutout,
   exportColourMapPng,
   exportRasterPng,
   markRect,
@@ -216,7 +200,6 @@ import {
   penDown,
   penMove,
   penPolygon,
-  penPreviewD,
   penRubberD,
   penStroke,
   penUndo,

@@ -23,9 +23,12 @@ static_sites:
     envs:
       - key: VITE_SERVER_URL
         scope: BUILD_TIME
-        value: https://backend-beta.grbpwr.com
+        value: https://api.beta.lekalo.studio
+      - key: VITE_PATTERN_VIEWER_ORIGIN
+        scope: BUILD_TIME
+        value: https://beta.lekalo.studio
       - key: NODE_OPTIONS
         scope: BUILD_TIME
         value: --max-old-space-size=6144
       # No VITE_BASE_DOMAIN: the bundle knows beta.lekalo.studio by itself (src/lib/host.ts), so the
-      # site needs no build variable beyond the two above.
+      # site needs no build variable beyond the ones above.

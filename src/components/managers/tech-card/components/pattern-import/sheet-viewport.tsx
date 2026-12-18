@@ -11,7 +11,7 @@ import type { BoxMm, PtMm } from 'lib/pattern-import/types';
 import { cn } from 'lib/utility';
 
 export type ViewBox = { x: number; y: number; w: number; h: number };
-export type ViewTool = 'pan' | 'point' | 'lasso' | 'marquee' | 'move';
+export type ViewTool = 'pan' | 'point' | 'lasso' | 'box' | 'marquee' | 'move';
 export type ViewModifiers = Readonly<{ shiftKey: boolean }>;
 
 export const vy = (y: number) => -y;
@@ -89,6 +89,7 @@ export function SheetViewport({
   onPick,
   onPoint,
   onLasso,
+  onBox,
   onMove,
   className,
   children,
@@ -106,6 +107,8 @@ export function SheetViewport({
   onLasso?: (pts: PtMm[], modifiers: ViewModifiers) => void;
   /** 'move' tool: incremental, finite millimetre delta for the keyed SVG element being dragged. */
   onMove?: (key: string, deltaMm: PtMm, modifiers: ViewModifiers) => void;
+  /** 'box' tool: the box being dragged, in mm — on every move, and once more with `done` on release. */
+  onBox?: (b: BoxMm, done: boolean) => void;
   className?: string;
   /** Zoom to this box when it changes (e.g. the selected piece). null = leave the view alone. */
   focus?: BoxMm | null;
@@ -255,17 +258,32 @@ export function SheetViewport({
     setPanning(false);
   };
 
+  const boxStart = useRef<PtMm | null>(null);
+  const boxTo = (p: PtMm, done: boolean) => {
+    const a = boxStart.current;
+    if (!a) return;
+    onBox?.(
+      {
+        minX: Math.min(a.x, p.x),
+        minY: Math.min(a.y, p.y),
+        maxX: Math.max(a.x, p.x),
+        maxY: Math.max(a.y, p.y),
+      },
+      done,
+    );
+  };
   const unit = resolveSheetViewportUnit(box.w, viewportSize?.width ?? FALLBACK_VIEWPORT_WIDTH_PX);
   const selectsRegion = tool === 'lasso' || tool === 'marquee';
-  const cursor = selectsRegion
-    ? 'cursor-crosshair'
-    : tool === 'point'
-      ? 'cursor-cell'
-      : tool === 'move'
-        ? 'cursor-move'
-        : panning
-          ? 'cursor-grabbing'
-          : 'cursor-grab';
+  const cursor =
+    selectsRegion || tool === 'box'
+      ? 'cursor-crosshair'
+      : tool === 'point'
+        ? 'cursor-cell'
+        : tool === 'move'
+          ? 'cursor-move'
+          : panning
+            ? 'cursor-grabbing'
+            : 'cursor-grab';
 
   return (
     <svg
@@ -284,6 +302,7 @@ export function SheetViewport({
           const p = toMm(e.clientX, e.clientY, box);
           if (p) setLasso([p]);
         }
+        if (tool === 'box') boxStart.current = toMm(e.clientX, e.clientY, box);
         gesture.current = {
           px: e.clientX,
           py: e.clientY,
@@ -309,6 +328,12 @@ export function SheetViewport({
             if (origin && p)
               setLasso([origin, { x: p.x, y: origin.y }, p, { x: origin.x, y: p.y }]);
           } else if (p) setLasso([...(lassoRef.current ?? []), p]);
+          st.moved = true;
+          return;
+        }
+        if (tool === 'box') {
+          const p = toMm(e.clientX, e.clientY, st.box);
+          if (p) boxTo(p, false);
           st.moved = true;
           return;
         }
@@ -353,6 +378,10 @@ export function SheetViewport({
               pointMm: done?.[0],
             });
           setLasso(null);
+        } else if (tool === 'box') {
+          const p = toMm(e.clientX, e.clientY, st?.box ?? box);
+          if (p && st?.moved) boxTo(p, true);
+          boxStart.current = null;
         } else if (st && !st.moved) {
           if (st.key && onPick) onPick(st.key, { shiftKey: st.shiftKey });
           else if (tool === 'point') {
@@ -364,6 +393,7 @@ export function SheetViewport({
       }}
       onPointerCancel={() => {
         setLasso(null);
+        boxStart.current = null;
         end();
       }}
       onDoubleClick={() => setView(null)}

@@ -46,19 +46,22 @@ import {
   createdCount,
 } from 'lib/pattern-import/fabrics/assembly-impact';
 import type { FollowUpRow, FollowUpStep } from 'lib/pattern-import/fabrics/followup';
+import { canDownloadUnresolvedDraft } from 'lib/pattern-import/gate/draft-download';
 import { CheckStep } from './steps/check';
 import { DetailsStep, firstBlockedSeed } from './steps/details';
 import { FabricsStep } from './steps/fabrics';
 import { FilesStep } from './steps/files';
+import { piecesLeft } from './steps/pieces-left';
 import { PiecesStep } from './steps/pieces';
 import { ScaleStep } from './steps/scale';
 import { SheetStep } from './steps/sheet';
 import { SizesStep } from './steps/sizes';
 import { ImportWorkerClient } from 'lib/pattern-import/worker/client';
 import { STEPS, stepIndex, useImportSession, type ImportSessionApi } from './use-import-session';
-import type { PieceFocus } from './piece-focus';
+import type { PieceTarget } from './piece-focus';
+import { piecesToUse } from './steps/stop-actions';
 import { DroppedLabels } from './steps/not-in-file';
-import { autopilotApply, resolverFor } from './autopilot/run';
+import { resolverFor } from './autopilot/run';
 import {
   GuessesPill,
   readAutopilotPref,
@@ -83,8 +86,10 @@ import {
   AutoAnswerContext,
   LikelyContext,
   QuizHistoryContext,
-  SkipQuiz,
-  SkipQuizContext,
+  autopilotSwitch,
+  GATE_STOP_WORDS,
+  rawGateStop,
+  skipToken,
   clickAskFix,
   currentAskKey,
   firstAsk,
@@ -237,6 +242,8 @@ function WizardBody({
         : undefined,
     [client],
   );
+  const [autopilot, setAutopilot] = useState(() => !requireManualApply && readAutopilotPref());
+  const automaticDraft = autopilot;
   const api = useReplayable(
     useImportSession({
       client,
@@ -246,6 +253,7 @@ function WizardBody({
       applyDraft,
       pageRoles,
       pinScopeKey: initialScopeKey,
+      automaticDraft,
       savedCopyFile,
     }),
   );
@@ -262,7 +270,7 @@ function WizardBody({
 
   // ── A10 autopilot: read files → the drive with the autopilot's resolver → on a green gate the
   // explicit gated apply. A stop says why on the footer's ask line; the primary resumes it.
-  const [autopilot, setAutopilot] = useState(() => !requireManualApply && readAutopilotPref());
+
   const apiRef = useRef(api);
   apiRef.current = api;
   const resolve = useMemo(() => resolverFor(card, () => apiRef.current), [card]);
@@ -297,52 +305,25 @@ function WizardBody({
   api.setStanding(replay.manual);
   const replayed = api.inputs.autopilot.filter(isReplayed).length;
   const started = useRef<number | null>(null);
-  const applying = useRef<number | null>(null);
-  const [apStop, setApStop] = useState<string | null>(null);
   useEffect(() => {
     // a new run (files read) starts the autopilot once
     if (!autopilot || session.busy || session.error || session.sessionId == null) return;
     if (!session.scale.candidates.length || started.current === session.sessionId) return;
     started.current = session.sessionId;
-    setApStop(null);
     api.advance(replay.auto);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autopilot, session.busy, session.error, session.sessionId, session.scale.candidates.length]);
-  useEffect(() => {
-    // the drive stops on check: a green gate goes to the card by the explicit gated path
-    const d = api.driveStop;
-    if (
-      requireManualApply ||
-      !autopilot ||
-      !d ||
-      d.why !== 'auto-stop' ||
-      session.step !== 'check' ||
-      session.busy
-    )
-      return;
-    if (applying.current === session.sessionId) return;
-    applying.current = session.sessionId;
-    void autopilotApply(() => apiRef.current, card, nextFrames).then((o) => {
-      if (!o.ok) setApStop(o.reason);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autopilot, api.driveStop, requireManualApply, session.step, session.busy, session.sessionId]);
+
   const autopilotStop =
-    autopilot && started.current === session.sessionId
-      ? apStop ??
-        // the drive's stop speaks only while its question is still open on this step: an operator
-        // answer (the garment picked, the row confirmed) leaves no blocker / offer behind, and the
-        // old reason must not linger in the footer next to a step that is already fine
-        (api.driveStop &&
-        api.driveStop.why !== 'auto-stop' &&
-        api.driveStop.step === session.step &&
-        (blocker || api.offer)
-          ? api.driveStop.reason
-          : null)
+    autopilot &&
+    started.current === session.sessionId &&
+    api.driveStop &&
+    api.driveStop.why !== 'auto-stop' &&
+    api.driveStop.step === session.step &&
+    (blocker || api.offer)
+      ? api.driveStop.reason
       : null;
   const resumeAutopilot = () => {
-    setApStop(null);
-    applying.current = null;
     api.advance(replay.auto);
   };
   // ── AUTOMATIC ANSWERS (ui-bits): a step's own answer (the garment the file cannot tell apart,
@@ -351,16 +332,28 @@ function WizardBody({
   // resumed once the answer has landed: it never sits stopped with no reason on screen ──
   const autopilotRef = useRef(autopilot);
   autopilotRef.current = autopilot;
-  const apStopRef = useRef(apStop);
-  apStopRef.current = apStop;
   const resumeRef = useRef(resumeAutopilot);
   resumeRef.current = resumeAutopilot;
   const autoAnswer = useCallback<AutoAnswer>(async (ev) => {
     const sid = apiRef.current.session.sessionId;
-    const driving = autopilotRef.current && started.current === sid && apStopRef.current == null;
+    const driving = autopilotRef.current && started.current === sid;
     await apiRef.current.dispatch(ev);
     if (driving && autopilotRef.current && started.current === sid) resumeRef.current();
   }, []);
+  // If the operator switches policies while reviewing an existing result, recalculate
+  // it under that policy before resuming the drive. The inputs and manual edits stay intact.
+  const appliedDraftMode = useRef(automaticDraft);
+  useEffect(() => {
+    if (appliedDraftMode.current === automaticDraft || session.busy) return;
+    appliedDraftMode.current = automaticDraft;
+    const current = apiRef.current;
+    if (session.step === 'pieces' && session.pieces) {
+      void autoAnswer({ type: 'piece-edits', edits: current.inputs.edits });
+    } else if (session.step === 'meaning' && session.semantics) {
+      void autoAnswer({ type: 'semantics', input: current.semanticsInput() });
+    }
+  }, [automaticDraft, session.step, session.pieces, session.busy, autoAnswer]);
+
   // ── SKIP — DECIDE FOR ME (ui-bits LIKELY ANSWERS): the steps register the answer they already
   // pre-select for each open question; skip turns the autopilot on and, on every stop of the drive
   // on a step that asks, applies ONE such guess (the question asked now first), then resumes. A
@@ -404,7 +397,7 @@ function WizardBody({
     });
     all.sort((x, y) => Number(y.g.key === now) - Number(x.g.key === now));
     for (const { id, g } of all) {
-      const token = `${s.sessionId}|${step}|${id}|${g.sig ?? ''}`;
+      const token = skipToken(s.sessionId, step, id, g.sig);
       if (skipTried.current.has(token)) continue;
       const p = g.likely();
       if (!p) continue;
@@ -415,6 +408,8 @@ function WizardBody({
       } catch {
         /* the step says what failed; the drive stops there with its reason */
       }
+      const turned = g.outcome?.();
+      if (turned) noteGuess({ step, what: g.what, answer: turned });
       if (g.pastOffer) {
         await nextFrames();
         const b = apiRef.current;
@@ -425,7 +420,7 @@ function WizardBody({
     }
     // nothing blocks, only an offer is left: going on as it is (the primary's «go on») is the guess
     if (!a.blocker && a.offer) {
-      const token = `${s.sessionId}|${step}|offer|${a.offer}`;
+      const token = skipToken(s.sessionId, step, 'offer', a.offer);
       if (!skipTried.current.has(token)) {
         skipTried.current.add(token);
         noteGuess({ step, what: a.offer, answer: 'left as it is' });
@@ -468,6 +463,36 @@ function WizardBody({
     void runSkip(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skipOn, api.driveStop, session.step, session.busy, session.error]);
+  // SURE ANSWERS (ui-bits `LikelyGuess.sure`): what the file already says is applied without a
+  // click while the autopilot is off — on, its policy answers the same questions itself. Read after
+  // every render: the steps set their slots while rendering, and their effects run before ours.
+  const sureBusy = useRef(false);
+  useEffect(() => {
+    if (autopilotRef.current || sureBusy.current || skipBusy.current) return;
+    const s = session;
+    if (s.busy || s.error || s.sessionId == null) return;
+    const sid = s.sessionId;
+    const step = s.step;
+    for (const [id, get] of likelyReg.current) {
+      const g = get();
+      if (!g?.sure) continue;
+      const token = skipToken(sid, step, id, g.sig);
+      if (skipTried.current.has(token)) continue;
+      const p = g.likely();
+      if (!p) continue;
+      skipTried.current.add(token);
+      noteGuess({ step, what: g.what, answer: g.answer });
+      sureBusy.current = true;
+      void Promise.resolve(p)
+        .catch(() => undefined)
+        .finally(() => {
+          sureBusy.current = false;
+          const turned = g.outcome?.();
+          if (turned) noteGuess({ step, what: g.what, answer: turned });
+        });
+      return;
+    }
+  });
   /** A guess's door: back to its step, skip off (the operator answers there now). */
   const guessDoor = (step: WizardStep) => {
     setSkipSid(null);
@@ -488,21 +513,24 @@ function WizardBody({
     priorRef.current = null;
     if (!replayed) return;
     started.current = null;
-    applying.current = null;
+
     void api.dispatch({ type: 'files', files: api.inputs.fileList });
   };
   const [askClose, setAskClose] = useState(false);
-  // "fix in pieces" from check / details: the piece and size to show, and why (M1, M5). It lives
-  // while the pieces step is open and is dropped when the operator leaves it.
-  const [focus, setFocus] = useState<PieceFocus | null>(null);
+  const [pieceTarget, setPieceTarget] = useState<PieceTarget | null>(null);
   // the footer's "N pieces are blocked" → the details step selects the first blocked row
-  const [detailsJump, setDetailsJump] = useState<{ seed: SeedId; n: number } | null>(null);
+  const [detailsJump, setDetailsJump] = useState<{
+    seed: SeedId;
+    n: number;
+    drawGrain?: boolean;
+    readback?: import('lib/pattern-import/types').NotchReadback;
+  } | null>(null);
   const jumpSeed =
     session.step === 'meaning'
       ? firstBlockedSeed(session.semantics, session.pieces?.families ?? [])
       : null;
   useEffect(() => {
-    if (session.step !== 'pieces') setFocus(null);
+    if (session.step === 'pieces') setPieceTarget(null);
   }, [session.step]);
   const [dropped, setDropped] = useState<Record<number, string>>({});
   const droppedCtx = useMemo(
@@ -520,11 +548,10 @@ function WizardBody({
     quizSid.current = session.sessionId;
     quizHistory.clear();
   }
-  const fixInPieces = (f: PieceFocus) => {
-    setFocus(f);
+  const fixInPieces = (f: PieceTarget) => {
+    setPieceTarget(f);
     void api.dispatch({ type: 'back', to: 'pieces' });
   };
-
   const at = stepIndex(session.step);
   const nextStep = STEPS[at + 1];
   const applied = api.apply.phase === 'done' && api.apply.result.ok;
@@ -701,24 +728,39 @@ function WizardBody({
             : undefined,
       };
     }
+    if (
+      session.step === 'check' &&
+      blocked &&
+      automaticDraft &&
+      draft &&
+      canDownloadUnresolvedDraft(session)
+    ) {
+      return {
+        label: `Download draft DXF (${draft.scopes.length})`,
+        title: 'Unresolved checks. Download for review only. Applying to the card is blocked.',
+        onClick: () => void api.dispatch({ type: 'download' }),
+      };
+    }
     // check: the way to the apply screen (replace / add, what goes up) — the ellipsis says one
     // more screen comes before anything is written
     if (session.step === 'check')
       return {
+        // b9, 7 Dec (A6): a download-only card had «download .dxf (1)» twice here (the quiet one
+        // downloads, this one opens the download screen) — one button, saying where it goes
         label: card.downloadOnly
-          ? `download .dxf (${draft?.downloads.length ?? 0})…`
+          ? `review, then download .dxf (${draft?.downloads.length ?? 0})…`
           : reviewsFixedEnd
             ? 'Review the DXF revision'
             : `apply ${plural(created, 'piece')} to the card…`,
-        onClick: blocked ? onAsk : () => void api.next(),
-        disabled: !nextStep,
-        title: blocked
-          ? `${blocker} — click to see where`
-          : 'review what goes to the card, then apply',
+        onClick: () => void api.next(),
+        disabled: blocked || !nextStep,
+        title: blocked ? blocker ?? undefined : 'review what goes to the card, then apply',
       };
+    // 5a (b9): the pieces step says how many sizes are left; the click shows the next one
+    const leftN = session.step === 'pieces' ? piecesLeft(session).length : 0;
     if (blocked)
       return {
-        label: 'next',
+        label: leftN ? `${leftN} left — show the next` : 'next',
         onClick: onAsk,
         disabled: !nextStep,
         title: `${blocker} — click to see where and how`,
@@ -755,9 +797,7 @@ function WizardBody({
       }
       case 'pieces': {
         // the regions closed in every size: what goes on as pieces (a leak / tiny one does not)
-        const n = (s.pieces?.families ?? []).filter((f) =>
-          f.candidates.every((c) => c.outcome === 'closed'),
-        ).length;
+        const n = piecesToUse(s.pieces?.families ?? []);
         return n ? `use ${plural(n, 'piece')}` : null;
       }
       case 'meaning': {
@@ -791,11 +831,19 @@ function WizardBody({
   // the footer shows the step's plain question: the session's own sentence stays visible here
   if (askText && askShown !== askText)
     warnings.push({
-      text: askKind === 'stop' ? `autopilot stopped · ${askText}` : askText,
-      action: fix,
+      text:
+        askKind === 'stop'
+          ? rawGateStop(askText)
+            ? GATE_STOP_WORDS
+            : `autopilot stopped · ${askText}`
+          : askText,
+      ...(session.step === 'check' ? {} : { action: fix }),
     });
   if (autopilotStop && autopilotStop !== askText)
-    warnings.push({ text: `autopilot stopped · ${autopilotStop}`, action: coachOnly });
+    warnings.push({
+      text: rawGateStop(autopilotStop) ? GATE_STOP_WORDS : `autopilot stopped · ${autopilotStop}`,
+      action: coachOnly,
+    });
   if (card.downloadOnly)
     warnings.push({
       text: 'download only: the BOM has no fabric line, so the run ends in a DXF download — add a fabric line on the BOM tab to apply an import',
@@ -821,16 +869,24 @@ function WizardBody({
           <PiecesStep
             api={api}
             card={api.runCard}
-            focus={focus}
-            onDismissFocus={() => setFocus(null)}
+            initialTarget={pieceTarget}
+            automaticDraft={automaticDraft}
           />
         );
       case 'meaning':
-        return <DetailsStep api={api} card={card} onFixInPieces={fixInPieces} jump={detailsJump} />;
+        return (
+          <DetailsStep
+            api={api}
+            card={card}
+            onFixInPieces={automaticDraft ? undefined : fixInPieces}
+            jump={detailsJump}
+            onJumpHandled={() => setDetailsJump(null)}
+          />
+        );
       case 'fabrics':
         return <FabricsStep api={api} card={card} />;
       case 'check':
-        return <CheckStep api={api} onFixInPieces={fixInPieces} />;
+        return <CheckStep api={api} automaticDraft={automaticDraft} />;
       case 'apply':
         return (
           <ApplyStep
@@ -972,7 +1028,7 @@ function WizardBody({
               {subSteps.length > 1 && (
                 // inside a stage of several steps: which one, quietly (not in the stepper)
                 <HeaderNote title={subSteps.map((s) => STEPS[stepIndex(s)].label).join(' › ')}>
-                  {STEPS[at].label} · {subSteps.indexOf(session.step) + 1} of {subSteps.length}
+                  {STEPS[at].label}
                 </HeaderNote>
               )}
               <span className='ml-auto flex items-center gap-3'>
@@ -1016,15 +1072,19 @@ function WizardBody({
                   title={
                     autopilot
                       ? 'the run answers what it can by itself and stops where it cannot — click to turn off'
-                      : 'every step waits for you — click to let the run answer by itself'
+                      : 'every step waits for you — click to take the likely answers now and let the run go on by itself; each is listed under auto, with a way back'
                   }
                   onClick={() => {
                     const on = !autopilot;
+                    const how = autopilotSwitch(on, session.sessionId, !!session.busy);
+                    if (!requireManualApply) writeAutopilotPref(on);
+                    // 6f, 8 Dec: switched on, it is what «skip — decide for me» was — the step's
+                    // likely answers now and at every later stop, then on
+                    if (how === 'skip') return skipQuiz();
                     if (!on) setSkipSid(null);
-                    // switched on mid-run: it drives from the next "continue", not at once
+                    // switched on while the run works: it drives from the next "continue"
                     if (on && session.step !== 'files') started.current = session.sessionId;
                     setAutopilot(on);
-                    if (!requireManualApply) writeAutopilotPref(on);
                   }}
                 >
                   autopilot {autopilot ? 'on' : 'off'}
@@ -1048,16 +1108,21 @@ function WizardBody({
                       <AnsweredAndGoContext.Provider value={answeredAndGo}>
                         <AutoAnswerContext.Provider value={autoAnswer}>
                           <LikelyContext.Provider value={likelyCtx}>
-                            <SkipQuizContext.Provider value={skipQuiz}>
-                              {session.busy ? (
-                                // the last picture the run has, dimmed and out of reach while it works
-                                <div className='h-full opacity-40' inert aria-hidden>
-                                  {body}
-                                </div>
-                              ) : (
-                                body
-                              )}
-                            </SkipQuizContext.Provider>
+                            {/* the last picture the run has, dimmed and out of reach while it
+                                  works. One wrapper in both states: a wrapper only while busy
+                                  remounted the step on every run, and a place window closed on its
+                                  own «save», its «Saving…» and «Saved ✓» never seen (Leah, 7 Dec). */}
+                            <div
+                              className={
+                                session.busy
+                                  ? 'h-full opacity-40 has-[.details-panel]:opacity-100'
+                                  : 'contents'
+                              }
+                              inert={!!session.busy}
+                              aria-hidden={session.busy ? true : undefined}
+                            >
+                              {body}
+                            </div>
                           </LikelyContext.Provider>
                         </AutoAnswerContext.Provider>
                       </AnsweredAndGoContext.Provider>
@@ -1107,7 +1172,12 @@ function WizardBody({
                     notGraded={notGraded}
                     onReport={api.downloadReport}
                   />
-                ) : askText && !session.busy ? (
+                ) : askText &&
+                  !session.busy &&
+                  // 6f, 8 Dec: the step asks its own question — the footer does not repeat it and
+                  // offers no «skip». Left here: an autopilot stop (its own reason) and a question
+                  // answered off the wizard (on the card), which no control on the step carries
+                  ((askKind === 'stop' && !rawGateStop(askText)) || offWizard(askText)) ? (
                   <Text
                     component='p'
                     variant={askKind === 'offer' ? 'label' : undefined}
@@ -1131,18 +1201,12 @@ function WizardBody({
                     >
                       {askKind === 'offer' ? askShown : `! ${askShown}`}
                     </button>
-                    {!applied && session.step !== 'check' && session.step !== 'apply' && (
-                      <>
-                        {' · '}
-                        <SkipQuiz onSkip={skipQuiz} />
-                      </>
-                    )}
                   </Text>
                 ) : null}
               </div>
               {(session.step === 'apply' || (session.step === 'check' && !blocker)) &&
                 draft &&
-                !(card.downloadOnly && session.step === 'apply') && (
+                !card.downloadOnly && (
                   <Button
                     variant='secondary'
                     size='sm'
@@ -1184,7 +1248,7 @@ function WizardBody({
                   Save new DXF revision
                 </Button>
               ) : null}
-              {(nextStep || session.step === 'apply') && (
+              {!session.reviewingOutlines && (nextStep || session.step === 'apply') && (
                 <Button
                   ref={primaryRef}
                   variant='main'
@@ -1382,7 +1446,7 @@ const MOVES = [
 ] as const;
 type Move = (typeof MOVES)[number];
 /** Events that start no stage: never what a stop interrupted. */
-const NOT_A_MOVE = new Set(['download', 'apply', 'reset']);
+const NOT_A_MOVE = new Set(['download', 'apply', 'reset', 'review-outlines']);
 
 /**
  * STOPFIX "run again": the session api with every move-starting call remembered when it is made

@@ -194,7 +194,13 @@ export function OpexPage() {
       <div className='flex flex-col gap-3 pb-16'>
         {header}
         <CalloutBox tone='note' className='flex flex-col items-start gap-2'>
-          <Text size='micro' variant='label' tracking='label' component='span' className='font-bold uppercase'>
+          <Text
+            size='micro'
+            variant='label'
+            tracking='label'
+            component='span'
+            className='font-bold uppercase'
+          >
             opex needs costing access
           </Text>
           <Text size='micro' variant='label' component='span'>

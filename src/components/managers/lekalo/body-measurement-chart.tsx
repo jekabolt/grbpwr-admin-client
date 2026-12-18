@@ -38,7 +38,8 @@ export function BodyMeasurementChart({
       onPointerOver={(event) => {
         if (event.pointerType === 'touch') return;
         const target = event.target;
-        const cell = target instanceof Element ? target.closest<HTMLElement>('[data-body-size]') : null;
+        const cell =
+          target instanceof Element ? target.closest<HTMLElement>('[data-body-size]') : null;
         setHoveredSize(cell?.dataset.bodySize);
       }}
       onPointerLeave={() => setHoveredSize(undefined)}
@@ -67,7 +68,9 @@ export function BodyMeasurementChart({
         <DataTable className='[&_[data-column-highlighted]]:bg-highlightColor/8 [&_th[data-column-highlighted]]:text-highlightColor [&_tr:hover>td[data-column-highlighted]]:bg-highlightColor/18'>
           <thead>
             <tr>
-              <th scope='col' data-align='left'>Body measurement</th>
+              <th scope='col' data-align='left'>
+                Body measurement
+              </th>
               {sizes.map((size) => (
                 <th key={size} scope='col' {...sizeColumn(size)}>
                   {size}

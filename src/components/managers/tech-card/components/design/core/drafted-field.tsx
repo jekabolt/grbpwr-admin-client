@@ -121,7 +121,10 @@ export function DraftedField({
   pill?: boolean;
 }) {
   return (
-    <div className={cn('relative', live && DRAFTED_CLASS, className)} data-drafted={live || undefined}>
+    <div
+      className={cn('relative', live && DRAFTED_CLASS, className)}
+      data-drafted={live || undefined}
+    >
       {children}
       {live && pill && (
         <DraftedPill live className='pointer-events-none absolute right-1.5 top-1.5 bg-bgColor' />

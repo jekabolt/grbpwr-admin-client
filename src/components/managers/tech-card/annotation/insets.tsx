@@ -39,7 +39,8 @@ function glassDoor(g: GlassProps | undefined, title: string) {
     // Фокус мышью не рисует умолчательное кольцо Chrome (тот же приём, что у плашки: R33/T26).
     onPointerDownCapture: (e: ReactPointerEvent<HTMLElement>) =>
       e.currentTarget.setAttribute('data-pointer-focus', ''),
-    onBlur: (e: React.FocusEvent<HTMLElement>) => e.currentTarget.removeAttribute('data-pointer-focus'),
+    onBlur: (e: React.FocusEvent<HTMLElement>) =>
+      e.currentTarget.removeAttribute('data-pointer-focus'),
     onClick: (e: React.MouseEvent) => {
       e.stopPropagation();
       g.onPress();

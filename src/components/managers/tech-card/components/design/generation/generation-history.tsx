@@ -635,9 +635,7 @@ export function HistoryFoldHeader({
               data-run-count={count}
             >
               {'· '}
-              <span data-history-runs=''>
-                {historyRunsWord(count, floor)}
-              </span>
+              <span data-history-runs=''>{historyRunsWord(count, floor)}</span>
             </Text>
             {/* T55 (04.10): без подчёркивания, галочка под кегль `micro` (7px) и по центру строки. */}
             <span

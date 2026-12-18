@@ -20,6 +20,7 @@
 //   · A fabric with no live BOM scope writes no DXF and its pieces are REFUSED with a reason the
 //     wizard shows — never dropped silently.
 
+import { compatiblePrintedRegions } from '../printed-regions';
 import type {
   DraftScopeTarget,
   FabricAssignment,
@@ -180,7 +181,10 @@ export function scopedSpec(p: PieceSpec, t: DraftScopeTarget): PieceSpec {
   const { liningSizes, liningProblem, ...base } = p;
   if (!isLiningScope(t)) return { ...base, fabrics };
   if (liningProblem) throw new Error(liningProblem);
-  p = { ...base, sizes: liningSizes ?? p.sizes };
+  // A separately drawn lining has different geometry from the shell grade references.
+  p = liningSizes
+    ? { ...base, sizes: liningSizes, gradeReferences: undefined, operatorReferences: undefined }
+    : base;
   if (codeWordsOf(p.identity).includes(LIN)) return { ...p, fabrics };
   return {
     ...p,
@@ -257,22 +261,60 @@ export function planScopes(
       problems.push({ kind: 'refused', seeds: [p.seed], message: p.liningProblem! });
     }
     const allowed = src.filter((p) => !refused.includes(p));
-    const specs = allowed.map((p) =>
+    const regional = allowed.map((p) =>
       scopedSpec(
         // An omitted, separately drawn hand must not be synthesized by the writer.
         p.pairOf && omittedIdentities.has(p.pairOf) ? { ...p, pairHand: null, pairOf: null } : p,
         t,
       ),
     );
-    if (!specs.length) continue;
+    if (!regional.length) continue;
     const sourceOf: Record<PieceKey, PieceKey> = {};
-    const byId = new Map<string, SeedId[]>();
-    specs.forEach((s, i) => {
+    const byId = new Map<string, PieceSpec[]>();
+    const renamedCollision = new Set<string>();
+    regional.forEach((s, i) => {
+      if (sourceOf[s.identity] && sourceOf[s.identity] !== allowed[i].identity)
+        renamedCollision.add(s.identity);
       sourceOf[s.identity] = allowed[i].identity;
-      byId.set(s.identity, [...(byId.get(s.identity) ?? []), s.seed]);
+      byId.set(s.identity, [...(byId.get(s.identity) ?? []), s]);
       placed.add(s.seed);
     });
-    for (const [identity, seeds] of byId)
+    const specs: PieceSpec[] = [];
+    for (const [identity, group] of byId) {
+      const seeds = group.map((s) => s.seed);
+      if (
+        group.length > 1 &&
+        !renamedCollision.has(identity) &&
+        group.every((s, i) =>
+          group.slice(0, i).every((other) => compatiblePrintedRegions(s, other)),
+        )
+      ) {
+        const first = group[0];
+        specs.push({
+          ...first,
+          printedSizeRange: undefined,
+          printedRegions: group.flatMap((s) => (s.printedSizeRange ? [s.printedSizeRange] : [])),
+          sizes: group
+            .flatMap((s) => s.sizes.map((z) => ({ ...z, sourceSeed: s.seed })))
+            .sort((a, b) => a.rank - b.rank),
+          gradeReferences: group.flatMap((s) => s.gradeReferences ?? []),
+          operatorReferences: group.flatMap((s) => s.operatorReferences ?? []),
+          shapeFixes: group.flatMap((s) => s.shapeFixes ?? []),
+          ...(first.halfFold
+            ? { halfFold: { evidence: group.flatMap((s) => s.halfFold?.evidence ?? []) } }
+            : {}),
+          ...(group.some((s) => s.foldOverrule)
+            ? {
+                foldOverrule: {
+                  kind: 'run' as const,
+                  sizes: group.flatMap((s) => s.foldOverrule?.sizes ?? []),
+                },
+              }
+            : {}),
+        });
+        continue;
+      }
+      specs.push(...group);
       if (seeds.length > 1)
         problems.push({
           kind: 'duplicate',
@@ -281,7 +323,8 @@ export function planScopes(
           seeds,
           message: `${seeds.length} pieces would be written as ${identity} into the ${t.label} file — untick one or rename it`,
         });
-    scopes.push({ target: t, specs, sourceOf, seeds: [...new Set(specs.map((x) => x.seed))] });
+    }
+    scopes.push({ target: t, specs, sourceOf, seeds: [...new Set(regional.map((x) => x.seed))] });
   }
   const fused = fusedSeeds(a, targets);
   const refusedSeeds = new Set((a.refused ?? []).flatMap((r) => r.seeds));

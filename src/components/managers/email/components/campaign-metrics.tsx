@@ -65,10 +65,7 @@ function VariantComparison({
             {variants.map((v) => {
               const isWinner = !!winnerVariantId && v.variantId === winnerVariantId;
               return (
-                <tr
-                  key={v.variantId}
-                  className='border-b border-borderColor/40 tabular-nums'
-                >
+                <tr key={v.variantId} className='border-b border-borderColor/40 tabular-nums'>
                   <td className='py-2 pr-3'>
                     <div className='flex items-center gap-2'>
                       <Text size='small' className='uppercase'>
@@ -162,12 +159,7 @@ export function CampaignMetrics({
           <Text variant='error' size='small'>
             couldn&apos;t load metrics.
           </Text>
-          <Button
-            type='button'
-            variant='secondary'
-            className='px-2 py-1'
-            onClick={() => refetch()}
-          >
+          <Button type='button' variant='secondary' className='px-2 py-1' onClick={() => refetch()}>
             retry
           </Button>
         </div>

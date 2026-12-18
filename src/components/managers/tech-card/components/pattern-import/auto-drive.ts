@@ -50,6 +50,8 @@ export type DriveAnswer<I> = AutoAnswer<I> & { proceed?: boolean; reason?: { rea
 export type DriveCtx<I> = {
   session: ImportSession;
   inputs: I;
+  /** On Pieces the draft worker has already applied its fallbacks. Residual choices are advisory. */
+  unattendedPieces?: boolean;
   blocker: string | null;
   offer: string | null;
   notice: string | null;
@@ -142,6 +144,29 @@ function notMoved<I>(c: DriveCtx<I>, step: WizardStep, question?: string): Drive
 
 /** One tick of the drive (see the header). The caller disarms on 'stopped'. */
 export async function driveTick<I>(st: DriveState, c: DriveCtx<I>): Promise<DriveTick> {
+  const result = await answerOrAdvance(st, c);
+  if (
+    !c.unattendedPieces ||
+    result.kind !== 'stopped' ||
+    result.step !== 'pieces' ||
+    !c.session.pieces ||
+    !c.live() ||
+    c.failed()
+  )
+    return result;
+  switch (result.why) {
+    case 'resolver':
+    case 'no-resolver':
+    case 'asked-again':
+    case 'cap':
+    case 'notice':
+    case 'refused':
+      return (await c.forward()) ? { kind: 'moved', from: 'pieces' } : notMoved(c, 'pieces');
+    default:
+      return result;
+  }
+}
+async function answerOrAdvance<I>(st: DriveState, c: DriveCtx<I>): Promise<DriveTick> {
   const s = c.session;
   const step = s.step;
   if (c.busy || s.busy) return { kind: 'wait' };

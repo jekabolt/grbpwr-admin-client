@@ -200,10 +200,7 @@ export function GrowthTab({ metricsResponse, channelRoas }: GrowthTabProps) {
           </Text>
           <div className='flex flex-wrap gap-2'>
             {topPairs.map((p, i) => (
-              <span
-                key={i}
-                className='border border-borderColor px-2.5 py-1.5 text-textBaseSize'
-              >
+              <span key={i} className='border border-borderColor px-2.5 py-1.5 text-textBaseSize'>
                 <span className='font-bold'>{p.productAName}</span> +{' '}
                 <span className='font-bold'>{p.productBName}</span>
                 {p.lift != null && (

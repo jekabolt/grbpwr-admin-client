@@ -117,7 +117,7 @@ export function gradeP2Off(): boolean {
 }
 
 /**
- * Drawing by the grade (owner, 11 Nov 2026 — "сделай по своим рекомендациям"): a bracketed size the
+ * Drawing by the grade (owner, 11 Nov 2026 — approved): a bracketed size the
  * strict fill refuses is drawn from the piece's grade model up to 15 % of its perimeter in total;
  * the extreme sizes are never drawn; the model holds per piece (fitFamily, PDF tolerance).
  * `GRADE_DRAW_OFF=1` turns it off.

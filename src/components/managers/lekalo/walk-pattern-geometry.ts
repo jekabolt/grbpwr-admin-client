@@ -45,13 +45,18 @@ export function pointOnWalkPath(path: WalkPath, offset: number) {
 /** Trace the actual stations between contacts so tight curves keep their full arclength. */
 export function walkGuide(path: WalkPath, start: number, distanceMm: number) {
   const direction = Math.sign(distanceMm);
-  const corners = path.segments.map(({ offset, a }) => ({
-    point: a,
-    travelled: wrap(direction * (offset - start), path.length),
-  })).filter(({ travelled }) => travelled > epsilon && travelled < Math.abs(distanceMm) - epsilon)
+  const corners = path.segments
+    .map(({ offset, a }) => ({
+      point: a,
+      travelled: wrap(direction * (offset - start), path.length),
+    }))
+    .filter(({ travelled }) => travelled > epsilon && travelled < Math.abs(distanceMm) - epsilon)
     .sort((a, b) => a.travelled - b.travelled);
-  return [pointOnWalkPath(path, start), ...corners.map(({ point }) => point),
-    pointOnWalkPath(path, start + distanceMm)];
+  return [
+    pointOnWalkPath(path, start),
+    ...corners.map(({ point }) => point),
+    pointOnWalkPath(path, start + distanceMm),
+  ];
 }
 
 /** Keep direction continuous when the pointer crosses the beginning of a closed ring. */

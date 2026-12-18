@@ -330,10 +330,15 @@ function partLayout(
   }
   const hidden = zip.settings.installation === 'Hidden';
   const foldLip = hidden || zip.settings.installation === 'Centred' ? 0 : profile.lip;
-  const folds = profile.lip || hidden ? [{
-    axis: stableStations.map((t) => sample(t, foldLip, 0)),
-    endDistanceMm: stableStations.map((t) => Math.min(t - low, high - t) * routeMm),
-  }] : [];
+  const folds =
+    profile.lip || hidden
+      ? [
+          {
+            axis: stableStations.map((t) => sample(t, foldLip, 0)),
+            endDistanceMm: stableStations.map((t) => Math.min(t - low, high - t) * routeMm),
+          },
+        ]
+      : [];
   return { key: part.key, faces, lines, folds };
 }
 

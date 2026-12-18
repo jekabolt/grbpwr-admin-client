@@ -129,7 +129,8 @@ describe('mesh plane-section tape girth', () => {
       policy: { weldToleranceM: 0.00002 },
     });
     expect(section.ok && section.selectedLoop).toBeTruthy();
-    const loopMm = (section.ok && section.selectedLoop ? section.selectedLoop.perimeterM : 0) * 1000;
+    const loopMm =
+      (section.ok && section.selectedLoop ? section.selectedLoop.perimeterM : 0) * 1000;
     const tapeMm = measureMeshHorizontalSectionTapeGirthMmV1({ ...mesh, originM });
     expect(tapeMm).toBeCloseTo(800, 3);
     expect(loopMm).toBeCloseTo(polylineLength(NOTCHED_SQUARE_XZ) * 1000, 3);

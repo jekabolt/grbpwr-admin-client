@@ -142,7 +142,8 @@ export async function composeScene({
      * на двух ветках в соседнем файле, а сплющивание было МОЛЧАЛИВЫМ, и молчаливым оно вернулось
      * бы при первой же третьей ветке.
      */
-    const nat = img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 0;
+    const nat =
+      img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 0;
     if (ratio && nat && Math.abs(nat - ratio) > 1e-3) {
       throw new SceneShapeMismatch(nat, ratio);
     }

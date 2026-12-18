@@ -15,7 +15,9 @@ export interface ProductSelectionApi {
 export function useProductSelection(
   initialProducts?: Record<string, common_Colorway[]>,
 ): ProductSelectionApi {
-  const [products, setProducts] = useState<Record<string, common_Colorway[]>>(initialProducts || {});
+  const [products, setProducts] = useState<Record<string, common_Colorway[]>>(
+    initialProducts || {},
+  );
   const [currentUid, setCurrentUid] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
 
