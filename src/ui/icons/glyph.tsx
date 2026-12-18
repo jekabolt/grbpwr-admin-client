@@ -8,6 +8,7 @@ import { LINE } from './line';
  * `sparkle` — generate here. Default size 20; a `className` with a size class overrides it.
  * Editor bar (owner 17.12, mockup 3qswFD3i87NV9vuQBgD3CH): `folder` — library, `table`, `mic`,
  * `more`, `heading`, `quote`, `code`. Inline title edit (owner 18.12): `check` — save, `close` — cancel.
+ * Blocked task (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «blocked card» C): `lock`.
  */
 export type GlyphName =
   | 'photo'
@@ -23,7 +24,8 @@ export type GlyphName =
   | 'code'
   | 'check'
   | 'close'
-  | 'plus';
+  | 'plus'
+  | 'lock';
 
 const DRAWINGS: Record<GlyphName, JSX.Element> = {
   photo: (
@@ -79,6 +81,12 @@ const DRAWINGS: Record<GlyphName, JSX.Element> = {
   check: <path {...LINE} d='M4.5 12.5l5 5 10-11' />,
   close: <path {...LINE} d='M6 6l12 12M18 6 6 18' />,
   plus: <path {...LINE} d='M12 5v14M5 12h14' />,
+  lock: (
+    <>
+      <path {...LINE} d='M8 11V8a4 4 0 0 1 8 0v3' />
+      <rect {...LINE} x='5.5' y='11' width='13' height='9' rx='1' />
+    </>
+  ),
 };
 
 export function Glyph({

@@ -1,12 +1,12 @@
 import { useDraggable } from '@dnd-kit/core';
 import { cn } from 'lib/utility';
-import { useRef, useState } from 'react';
-import { Button, Chip, ClockIcon, EmptyCell, Media, Pill, Text } from 'ui';
-import { Task, TaskPriority, TaskStatus } from '../api/types';
+import { useContext, useRef, useState } from 'react';
+import { Button, Chip, ClockIcon, EmptyCell, Glyph, Media, Pill, Text } from 'ui';
+import { Task, TaskPriority, TaskRelation, TaskStatus } from '../api/types';
 import { dueRelative, PRIORITY_LABEL, STATUS_LABEL, STATUSES } from '../utils/meta';
 import { openBlockers } from '../utils/relations';
 import { AvatarStack } from './avatar-stack';
-import { ParentLine, SubtaskCounter, SubtaskList } from './subtask-nest';
+import { BoardTasksContext, ParentLine, SubtaskCounter, SubtaskList } from './subtask-nest';
 import { OptionRow, PickerSheet } from './task-form-shell';
 
 /**
@@ -118,6 +118,33 @@ function StatusPicker({
   );
 }
 
+// Blocked card (owner 18.12, mockup «blocked card» C): the lock leads the title and the first open
+// blocker is named on the card, so it reads without a hover and on a phone.
+function BlockerLine({ blockers }: { blockers: TaskRelation[] }) {
+  const board = useContext(BoardTasksContext);
+  const first = blockers[0];
+  const ticker = board?.get(first.taskId)?.ticker;
+  return (
+    <Text
+      size='micro'
+      variant='label'
+      component='span'
+      title={blockers.map((b) => b.title || 'untitled').join(', ')}
+      className='flex min-w-0 items-baseline gap-1.5 border-t border-hairline pt-2'
+    >
+      {ticker && (
+        <span className='shrink-0 uppercase tabular-nums tracking-label text-textColor'>
+          {ticker}
+        </span>
+      )}
+      <span className='min-w-0 truncate'>{first.title || 'untitled'}</span>
+      {blockers.length > 1 && (
+        <span className='shrink-0 tabular-nums text-textColor'>+{blockers.length - 1}</span>
+      )}
+    </Text>
+  );
+}
+
 // Presentational card body — reused by the sortable card and the drag overlay.
 // tskCard v5 «picture» (owner pick 19.10): photo, title, one row — priority mark + due on the
 // left, people (and the phone's status pill) on the right. Checklist, files and labels live
@@ -195,6 +222,9 @@ export function TaskCardBody({
             compact ? 'truncate' : 'line-clamp-2',
           )}
         >
+          {blockers.length > 0 && (
+            <Glyph name='lock' aria-label='blocked' className='mr-1 inline size-3.5 align-text-bottom' />
+          )}
           {t.title}
         </Text>
 
@@ -248,18 +278,13 @@ export function TaskCardBody({
               </Text>
             )}
             {isArchived && <Pill tone='ink'>archived</Pill>}
-            {/* `warn` = «сломано / мешает / блокирует» по словарю тонов самого примитива. */}
-            {blockers.length > 0 && (
-              <Pill tone='warn' title={blockers.map((b) => b.title || 'untitled').join(', ')}>
-                blocked · {blockers.length}
-              </Pill>
-            )}
           </span>
           <span className='flex shrink-0 items-center gap-2'>
             <AvatarStack names={t.assignees} />
             <StatusPicker task={task} onMove={onMove} />
           </span>
         </div>
+        {blockers.length > 0 && <BlockerLine blockers={blockers} />}
         {nest && task.subtaskTotal > 0 && (
           <SubtaskCounter task={task} open={nest.open} onToggle={nest.onToggle} />
         )}
