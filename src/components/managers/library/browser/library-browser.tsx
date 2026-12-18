@@ -15,7 +15,6 @@ import {
   type MediaViewerItem,
   useMediaViewer,
 } from 'components/shared/media-viewer/media-viewer';
-import { FileReaderModal } from 'components/managers/files/components/file-reader';
 import { viewerKindOf } from 'components/managers/tasks/components/task-media-viewer';
 import type { LibraryFile } from 'api/proto-http/admin';
 import { ROUTES, SECTION } from 'constants/routes';
@@ -32,7 +31,6 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -112,8 +110,7 @@ import { cn } from 'lib/utility';
 import { useLibraryUpload } from '../upload/use-library-upload';
 import { DeleteDialog, DeleteFolderDialog, MoveDialog } from './dialogs';
 import { libraryKindWord, relativeFolderPath } from './all-inside';
-import { DxfQuickViewModal } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
-import { FileReadView, fileOpenKind } from './file-read-view';
+import { FileQuickView } from 'components/managers/files/note/file-quick-view';
 import {
   type DragGrab,
   type DragPayload,
@@ -506,9 +503,13 @@ export function LibraryBrowser({
   const pressFired = useRef(false);
   const viewerMedia = useMemo(() => items.flatMap((i) => (i.media ? [i.media] : [])), [items]);
   const pendingPictures = usePendingPictures();
-  // Picture and video FILES join the media in the viewer, after them (pick mode only).
+  // Picture FILES join the media in the viewer, after them (pick mode only); every other file —
+  // a video too — opens the one file window.
   const viewerFiles = useMemo(
-    () => (page ? [] : items.flatMap((i) => (i.file && viewerKindOf(i.file) ? [i.file] : []))),
+    () =>
+      page
+        ? []
+        : items.flatMap((i) => (i.file && viewerKindOf(i.file) === 'image' ? [i.file] : [])),
     [items, page],
   );
   const viewerItems = useMemo<MediaViewerItem[]>(
@@ -523,57 +524,12 @@ export function LibraryBrowser({
     ],
     [viewerMedia, pendingPictures, viewerFiles],
   );
-  // «open» on a document: the read view in place of the grid (which stays mounted — selection,
-  // search and loaded pages survive); «back» restores the scroll.
-  const [reading, setReading] = useState<LibraryFile | null>(null);
-  const [pdfId, setPdfId] = useState<number | null>(null);
-  const gridHost = useRef<HTMLDivElement>(null);
-  const savedScroll = useRef<{ el: HTMLElement; top: number } | null>(null);
-  const scrollParent = (from: HTMLElement | null): HTMLElement | null => {
-    for (let el = from?.parentElement ?? null; el; el = el.parentElement) {
-      const oy = getComputedStyle(el).overflowY;
-      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight) return el;
-    }
-    return null;
-  };
-  const openRead = (f: LibraryFile) => {
-    const el = scrollParent(gridHost.current);
-    savedScroll.current = el ? { el, top: el.scrollTop } : null;
-    if (el) el.scrollTop = 0;
-    setReading(f);
-  };
-  useLayoutEffect(() => {
-    if (reading || !savedScroll.current) return;
-    const { el, top } = savedScroll.current;
-    savedScroll.current = null;
-    el.scrollTop = top;
-  }, [reading]);
-  // Esc in the read view goes back to the grid, not out of the window.
-  useEffect(() => {
-    if (!reading) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || pdfId !== null || viewer.open) return;
-      e.stopPropagation();
-      e.preventDefault();
-      setReading(null);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [reading, pdfId, viewer.open]);
-  /** Whether «open» has anything to show for the item (no «open» on a zip). */
-  const canPreview = (item: LibraryItem) =>
-    !!onOpen || !!item.media || (!!item.file && !!fileOpenKind(item.file));
+  // «open» on any file but a picture: the one file window over the picker (`FileQuickView`).
+  const [quick, setQuick] = useState<LibraryFile | null>(null);
+  /** Whether «open» has anything to show for the item: every file has its window. */
+  const canPreview = (item: LibraryItem) => !!onOpen || !!item.media || !!item.file?.id;
   const replacePicture = useReplacePicture();
-  // A .dxf opens in the drawing viewer: in the picker in place of the grid (like a note), on the
-  // page over it — the tile's click still leads to its card.
-  const [dxfOpen, setDxfOpen] = useState<LibraryItem | null>(null);
-  const dxfFile = dxfOpen?.file;
   const preview = (item: LibraryItem) => {
-    if (item.file && fileOpenKind(item.file) === 'dxf') {
-      if (page) setDxfOpen(item);
-      else openRead(item.file);
-      return;
-    }
     if (onOpen) return onOpen(item);
     if (item.media) {
       const at = viewerItems.findIndex((v) => v.meta?.id === item.media?.id);
@@ -582,12 +538,9 @@ export function LibraryBrowser({
     }
     const f = item.file;
     if (!f) return;
-    const kind = fileOpenKind(f);
-    if (kind === 'viewer') {
-      const at = viewerFiles.findIndex((v) => v.id === f.id);
-      if (at >= 0) viewer.openAt(viewerItems.length - viewerFiles.length + at);
-    } else if (kind === 'pdf' && f.id) setPdfId(f.id);
-    else if (kind === 'read' || kind === 'dxf') openRead(f);
+    const at = viewerFiles.findIndex((v) => v.id === f.id);
+    if (at >= 0) viewer.openAt(viewerItems.length - viewerFiles.length + at);
+    else setQuick(f);
   };
   const selectedItems = selected
     .map((r) => known.current.get(refKey(r)))
@@ -1205,8 +1158,7 @@ export function LibraryBrowser({
       return;
     }
     selectOrOpen(key, () => {
-      if (item.file && fileOpenKind(item.file) === 'dxf') preview(item);
-      else if (onOpen) onOpen(item);
+      if (onOpen) onOpen(item);
       else toggle(item);
     });
   };
@@ -1834,13 +1786,7 @@ export function LibraryBrowser({
           itemFilter={itemFilter}
           folderVisible={folderVisible}
           onFolderOpen={(node) => go(node.id)}
-          onItemOpen={(item) =>
-            page && item.file && fileOpenKind(item.file) === 'dxf'
-              ? preview(item)
-              : page && onOpen
-                ? onOpen(item)
-                : toggle(item)
-          }
+          onItemOpen={(item) => (page && onOpen ? onOpen(item) : toggle(item))}
           menuForFolder={menuFor}
           menuForItem={menuForItem}
           before={
@@ -2094,27 +2040,9 @@ export function LibraryBrowser({
           }}
         />
       )}
-      <div ref={gridHost} className={reading ? 'hidden' : undefined}>
-        {phone ? phoneLayout : desktopLayout}
-      </div>
-      {reading && <FileReadView file={reading} onBack={() => setReading(null)} />}
-      <DxfQuickViewModal
-        url={dxfFile ? dxfFile.downloadUrl || dxfFile.url || null : null}
-        title={dxfFile?.fileName ?? undefined}
-        fileName={dxfFile?.fileName ?? undefined}
-        sizeBytes={dxfFile ? Number(dxfFile.sizeBytes ?? 0) : undefined}
-        onDetails={
-          onOpen && dxfOpen
-            ? () => {
-                setDxfOpen(null);
-                onOpen(dxfOpen);
-              }
-            : undefined
-        }
-        onClose={() => setDxfOpen(null)}
-      />
-      {pdfId !== null && <FileReaderModal id={pdfId} onClose={() => setPdfId(null)} />}
-      {!reading && scroller && sort === 'new' && view !== 'list' && (
+      {phone ? phoneLayout : desktopLayout}
+      {quick && <FileQuickView file={quick} onClose={() => setQuick(null)} />}
+      {scroller && sort === 'new' && view !== 'list' && (
         <DateScrubber
           scrollEl={scroller}
           months={months}

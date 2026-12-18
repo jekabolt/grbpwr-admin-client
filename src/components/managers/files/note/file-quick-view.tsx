@@ -7,13 +7,14 @@ import { MediaViewer } from 'components/shared/media-viewer/media-viewer';
 import { SECTION } from 'constants/routes';
 
 /**
- * КВИК ВЬЮ ФАЙЛА ИЗ ТЕКСТА (описание задачи, комментарий, заметка) — поверх страницы, без новой
- * вкладки (владелец 18.12). Картинка и видео — в media viewer; всё остальное — то же окно карточки
- * файла, что открывает library (имя, «⋯», ×; внизу «open» и «download»). Своих просмотрщиков нет.
+ * ОДНО ОКНО ФАЙЛА ДЛЯ ВСЕХ ВХОДОВ (владелец 18.12: «сделай везде одинаково кроме картинок»):
+ * плитка library, окно выбора файла, вложения задачи, файл в описании, комментарии и заметке.
+ * Картинка — в media viewer; всё остальное, видео тоже, — окно карточки файла (имя, «⋯», ×;
+ * посередине содержимое; внизу «open» и «download»). Свой просмотрщик у входа не заводить.
  */
 export function FileQuickView({ file, onClose }: { file: LibraryFile; onClose: () => void }) {
   const kind = viewerKindOf(file);
-  if (kind) {
+  if (kind === 'image') {
     return (
       <MediaViewer
         items={[
@@ -34,7 +35,7 @@ export function FileQuickView({ file, onClose }: { file: LibraryFile; onClose: (
   return file.id ? <LibraryFileWindow id={file.id} onClose={onClose} /> : null;
 }
 
-function LibraryFileWindow({ id, onClose }: { id: number; onClose: () => void }) {
+export function LibraryFileWindow({ id, onClose }: { id: number; onClose: () => void }) {
   const { canWrite } = usePermissions();
   const all = useFileTopics(false, true).data?.topics ?? [];
   return (

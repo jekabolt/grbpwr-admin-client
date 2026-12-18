@@ -3,29 +3,57 @@ import type { LibraryFile } from 'api/proto-http/admin';
 import { isDxfFile } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
 import { useEffect } from 'react';
 import { uploadLibraryPreview } from '../api/filesService';
-import { rebuildPreview } from '../utils/preview';
+import { dxfPreviewIsCurrent, rebuildPreview } from '../utils/preview';
 import { invalidateFileViews } from './useFiles';
 
-// A .dxf that came into the library without a picture — mirrored from a tech card, uploaded
-// before the DXF thumbnail existed, or by a path that never drew one — gets it here, the moment
-// it is on screen: drawn in the browser exactly as an upload draws it, one file at a time.
-// Tried once per file per page load: a file that does not draw is not retried in a loop.
+// A .dxf without a picture — mirrored from a tech card, uploaded before the DXF thumbnail existed,
+// or by a path that never drew one — or with an old one (outlines only, before the pieces were
+// filled like the tech card's sheet: `dxfPreviewIsCurrent`) gets it here, the moment it is on
+// screen: drawn in the browser exactly as an upload draws it, one file at a time. Every screen
+// that shows dxf tiles runs this, so the library redraws itself on beta and on prod alike.
+// Tried once per file per page load; a file that does not draw (a drawing, not a pattern) is
+// remembered in this browser, so it is not downloaded again on every visit.
 const tried = new Set<number>();
 let queue: Promise<void> = Promise.resolve();
+const FAILED_KEY = 'dxf-thumb-failed';
+
+function failedIds(): Set<number> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FAILED_KEY) ?? '[]');
+    return new Set(Array.isArray(raw) ? raw.map(Number) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function rememberFailed(id: number) {
+  try {
+    const ids = failedIds();
+    ids.add(id);
+    localStorage.setItem(FAILED_KEY, JSON.stringify([...ids].slice(-500)));
+  } catch {
+    // Storage full or off: the file is simply tried again next visit.
+  }
+}
 
 export function useDxfThumbBackfill(files: (LibraryFile | undefined)[], enabled: boolean) {
   const qc = useQueryClient();
   const missing = files.filter(
     (f): f is LibraryFile =>
-      !!f && !!f.id && !f.previewUrl && !!(f.downloadUrl || f.url) && isDxfFile(f),
+      !!f &&
+      !!f.id &&
+      !dxfPreviewIsCurrent(f.previewUrl) &&
+      !!(f.downloadUrl || f.url) &&
+      isDxfFile(f),
   );
   const key = missing.map((f) => f.id).join(',');
   useEffect(() => {
     if (!enabled) return;
     let any = false;
+    const failed = failedIds();
     for (const f of missing) {
       const id = Number(f.id);
-      if (tried.has(id)) continue;
+      if (tried.has(id) || (f.previewUrl && failed.has(id))) continue;
       tried.add(id);
       any = true;
       queue = queue.then(async () => {
@@ -37,7 +65,8 @@ export function useDxfThumbBackfill(files: (LibraryFile | undefined)[], enabled:
           });
           await uploadLibraryPreview(id, blob);
         } catch {
-          // No pieces to draw, or no right to write the picture: the tile keeps its plate.
+          // No pieces to draw, or no right to write the picture: the tile keeps what it has.
+          if (f.previewUrl) rememberFailed(id);
         }
       });
     }

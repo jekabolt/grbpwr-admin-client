@@ -213,7 +213,6 @@ export function PatternsFields({ sampleSizeId }: { sampleSizeId?: number }) {
       <DxfQuickViewModal
         url={viewingDxf?.url ?? null}
         title={viewingDxf ? viewingDxf.name || viewingDxf.filename : undefined}
-        sizeBytes={viewingDxf?.sizeBytes}
         onClose={() => setViewingDxf(null)}
       />
     </div>

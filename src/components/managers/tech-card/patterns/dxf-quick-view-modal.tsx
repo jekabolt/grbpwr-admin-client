@@ -2,10 +2,9 @@ import { notifyFailure } from 'components/shared/notify-failure';
 import { fetchMediaBlob } from 'lib/features/media-blob';
 import { downloadMedia } from 'lib/features/media-open';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { formatBytes } from 'utils/pattern';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { cn } from 'lib/utility';
-import { Button, ConfirmationModal, Text } from 'ui';
+import { Button, Close, ConfirmationModal, Text } from 'ui';
 
 // Quick view for a DXF выкройка (§3). The browser has no native DXF renderer (unlike the
 // PDF <object>/<iframe> path), so this renders via the `dxf-viewer` WebGL package —
@@ -171,24 +170,29 @@ export function DxfView({
   );
 }
 
+/**
+ * A DXF that is not a library file (a fitting's pattern), and the library window's «open» in
+ * full screen: the same frame as the file's window — the name and × on top, the drawing in the
+ * middle, «download» at the bottom right.
+ */
 export function DxfQuickViewModal({
   url,
   title,
-  sizeBytes,
   fileName,
-  onDetails,
+  fullScreen,
   onClose,
 }: {
   url: string | null; // null = closed
   title?: string;
-  sizeBytes?: number;
   /** The download's name; without it, the last segment of the url. */
   fileName?: string;
-  /** The library opens a .dxf here from its tile: «details» leads on to the file's card. */
-  onDetails?: () => void;
+  fullScreen?: boolean;
   onClose: () => void;
 }) {
   const phone = useMediaQuery(PHONE_QUERY);
+  const full = phone || !!fullScreen;
+  const name = title || fileName || (url ? fileNameOf(url) : 'pattern (DXF)');
+  const touch = phone ? 'min-h-11' : '';
   return (
     <ConfirmationModal
       open={url != null}
@@ -196,22 +200,41 @@ export function DxfQuickViewModal({
         if (!o) onClose();
       }}
       onConfirm={onClose}
-      title={title || 'pattern (DXF)'}
+      title={name}
       width='lg'
-      fullScreen={phone}
+      fullScreen={full}
       hideActions
+      hideHeader
     >
-      <div className='space-y-2'>
-        <div className='flex flex-wrap items-center gap-2'>
-          <Text size='micro' variant='label' component='span' className='min-w-0 flex-1 truncate'>
-            {title}
-            {sizeBytes ? ` · ${formatBytes(sizeBytes)}` : ''}
+      <div className={`${full ? 'h-full' : '-m-2.5 h-[90vh]'} flex min-h-0 flex-col bg-bgColor`}>
+        <div
+          className={`flex shrink-0 items-center gap-2 border-b border-borderColor px-3 ${
+            phone ? 'pt-[env(safe-area-inset-top)]' : 'py-1.5'
+          }`}
+        >
+          <Text
+            component='span'
+            title={name}
+            className={`${phone ? 'min-h-11' : 'min-h-8'} flex min-w-0 flex-1 items-center font-bold`}
+          >
+            <span className='truncate'>{name}</span>
           </Text>
+          <Close className={`${phone ? 'size-11 p-3.5' : ''} shrink-0`} onClick={onClose} />
+        </div>
+        <div className='flex min-h-0 flex-1 flex-col border-b border-borderColor'>
+          <DxfView url={url} fileName={fileName || name} className='min-h-0 flex-1' />
+        </div>
+        <div
+          className={`flex shrink-0 items-center gap-2 px-3 pt-2 ${
+            phone ? 'pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'pb-2'
+          }`}
+        >
           <Button
             type='button'
-            variant='secondary'
-            size='xs'
+            size='sm'
+            variant='main'
             disabled={!url}
+            className={`ml-auto !inline-flex items-center justify-center whitespace-nowrap ${touch}`}
             onClick={() =>
               url &&
               downloadMedia(url, fileName || fileNameOf(url)).catch((e) =>
@@ -219,19 +242,9 @@ export function DxfQuickViewModal({
               )
             }
           >
-            download the file
+            download
           </Button>
-          {onDetails && (
-            <Button type='button' variant='secondary' size='xs' onClick={onDetails}>
-              details
-            </Button>
-          )}
         </div>
-        <DxfView
-          url={url}
-          fileName={fileName}
-          className={phone ? 'h-[calc(100dvh-8rem)]' : 'h-[75vh]'}
-        />
       </div>
     </ConfirmationModal>
   );
