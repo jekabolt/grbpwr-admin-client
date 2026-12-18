@@ -96,16 +96,16 @@ function TokenView({ node, selected }: NodeViewProps) {
 }
 
 /** Файл `[имя](/files/N)` — плиткой хоста (`renderFileTile`); без хоста — плашкой с именем. */
-const FileTileRenderContext = createContext<((id: number, label: string) => ReactNode) | null>(
-  null,
-);
+const FileTileRenderContext = createContext<
+  ((id: number, label: string, picture?: boolean) => ReactNode) | null
+>(null);
 
 function ImageView({ node, selected }: NodeViewProps) {
   const render = useContext(FileTileRenderContext);
   const src = String(node.attrs.src ?? '');
   const alt = String(node.attrs.alt ?? '');
-  // Снимок библиотеки `![имя](/files/N)` — той же плиткой с превью, что файл рядом (владелец 18.12:
-  // «картинки при атаче не отображаются»). Голый разметчик без доступа к библиотеке рисовал плашку.
+  // Снимок библиотеки `![имя](/files/N)` — самой картинкой, как в показе (владелец 18.12: картинка
+  // по умолчанию — картинкой, «as file» — плиткой). Голый разметчик без библиотеки рисовал плашку.
   const id = Number(/^\/files\/(\d+)$/.exec(src)?.[1] ?? NaN);
   return (
     <NodeViewWrapper
@@ -114,7 +114,7 @@ function ImageView({ node, selected }: NodeViewProps) {
       className={cn('inline-block align-top', selected && 'outline outline-1 outline-textColor')}
     >
       {render && Number.isFinite(id) ? (
-        render(id, alt)
+        render(id, alt, true)
       ) : (
         <InlineMarkdown text={`![${alt}](${src})`} />
       )}
@@ -234,7 +234,7 @@ export function MarkdownEditor({
   onKeyDown?: (e: KeyboardEvent) => void;
   renderToken?: (line: string) => ReactNode;
   /** Файл библиотеки в тексте — плиткой хоста (у редактора нет данных файла). */
-  renderFileTile?: (id: number, label: string) => ReactNode;
+  renderFileTile?: (id: number, label: string, picture?: boolean) => ReactNode;
   handleRef?: RefObject<MarkdownEditorHandle | null>;
   /** ⌘V снимком — в текст через приёмку медиа. */
   pictures?: boolean;
