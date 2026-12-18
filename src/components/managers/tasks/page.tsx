@@ -500,7 +500,8 @@ export function Tasks() {
                     busy={renameBoard.isPending}
                     onSubmit={submitRename}
                     onCancel={stopEditingBoard}
-                    className='my-0.5'
+                    row
+                    className='min-h-7'
                   />
                 ) : (
                   <SortableBoardRow
@@ -540,7 +541,8 @@ export function Tasks() {
                   busy={addBoard.isPending}
                   onSubmit={submitNewBoard}
                   onCancel={stopEditingBoard}
-                  className='mt-1.5'
+                  row
+                  className='min-h-7'
                 />
               ) : (
                 <Button
@@ -610,6 +612,7 @@ export function Tasks() {
                   busy={addBoard.isPending || renameBoard.isPending}
                   onSubmit={addingBoard ? submitNewBoard : submitRename}
                   onCancel={stopEditingBoard}
+                  row
                   className='min-h-11'
                   inputClassName='uppercase tracking-label'
                   aside={renamingBoard && deleteBoardButton(true)}

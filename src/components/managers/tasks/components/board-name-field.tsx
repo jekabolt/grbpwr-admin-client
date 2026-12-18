@@ -30,6 +30,7 @@ export function BoardNameField({
   inputClassName,
   withKey = true,
   aside,
+  row = false,
 }: {
   initial?: string;
   /** The board's key when renaming; '' for a new board (the key is derived from the name). */
@@ -51,7 +52,13 @@ export function BoardNameField({
   withKey?: boolean;
   /** Stays in the name's row and counts as inside (the count and delete in the header). */
   aside?: React.ReactNode;
+  /**
+   * One line of the boards list (owner 18.12): no box, the key quiet grey after the name and
+   * typed over in place, ✓ × at the end. The width is the row's own.
+   */
+  row?: boolean;
 }) {
+  const [keyOpen, setKeyOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const [value, setValue] = useState(initial);
   // null = not typed over: a new board's key follows its name.
@@ -92,6 +99,93 @@ export function BoardNameField({
       onCancel();
     }
   };
+  const glyphButtons = (size: string) =>
+    (
+      [
+        ['save name', 'check', submit],
+        ['cancel', 'close', onCancel],
+      ] as const
+    ).map(([label, glyph, onClick]) => (
+      <Button
+        key={glyph}
+        type='button'
+        variant='default'
+        aria-label={label}
+        disabled={busy}
+        onClick={onClick}
+        className={cn(
+          'flex shrink-0 items-center justify-center text-labelColor hover:text-textColor',
+          size,
+        )}
+      >
+        <Glyph name={glyph} className='size-3.5' />
+      </Button>
+    ));
+  if (row) {
+    const bare = 'min-h-0 border-0 bg-transparent p-0 focus:border-0';
+    return (
+      <div
+        ref={boxRef}
+        className={cn('flex items-center gap-1.5 border-b border-textColor px-2', className)}
+      >
+        <Input
+          name={name}
+          aria-label='board name'
+          value={value}
+          autoFocus
+          disabled={busy}
+          enterKeyHint='done'
+          maxLength={64}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setValue(e.target.value)}
+          onKeyDown={onKeyDown}
+          className={cn(bare, 'min-w-0 flex-1', inputClassName)}
+        />
+        {withKey &&
+          (keyOpen ? (
+            <Input
+              name={`${name}-key`}
+              aria-label='board key'
+              aria-invalid={!!keyProblem}
+              title={keyProblem || undefined}
+              value={ticker}
+              autoFocus
+              disabled={busy}
+              enterKeyHint='done'
+              maxLength={BOARD_TICKER_MAX}
+              size={BOARD_TICKER_MAX}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setTypedTicker(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+              }
+              onKeyDown={onKeyDown}
+              className={cn(
+                bare,
+                'w-auto shrink-0 text-right text-micro uppercase tracking-label',
+                keyProblem ? 'text-error' : 'text-labelColor',
+              )}
+            />
+          ) : (
+            ticker && (
+              <Button
+                type='button'
+                variant='default'
+                aria-label='edit board key'
+                title={keyProblem || undefined}
+                disabled={busy}
+                onClick={() => setKeyOpen(true)}
+                className={cn(
+                  'shrink-0 text-micro uppercase tracking-label hover:text-textColor',
+                  keyProblem ? 'text-error' : 'text-labelColor',
+                )}
+              >
+                {ticker}
+              </Button>
+            )
+          ))}
+        {glyphButtons('h-full min-h-7 w-5')}
+        {aside}
+      </div>
+    );
+  }
   const corner =
     'pointer-events-none absolute inset-y-0 right-2 flex items-center uppercase tracking-label';
   return (
