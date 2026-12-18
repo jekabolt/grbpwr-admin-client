@@ -33,6 +33,8 @@ import { AvatarStack } from '../components/avatar-stack';
 import { LinkChip } from '../components/link-chip';
 import { TaskChecklist } from '../components/task-checklist';
 import { TaskComments } from '../components/task-comments';
+import { useReadTaskInbox } from '../inbox/inbox-data';
+import { TaskHistory } from './task-history';
 import { orderedMedia } from '../api/tasksService';
 import { useTaskMediaViewer } from '../components/task-media-viewer';
 
@@ -178,6 +180,7 @@ export function TaskDetail() {
 
   const taskQuery = useTask(numId ?? null);
   const { data: task } = taskQuery;
+  useReadTaskInbox(task?.id);
   const isLoading = taskQuery.isLoading || (byTicker.isLoading && numId == null);
   const isError =
     taskQuery.isError || (numId == null && (byTicker.isError || (refId == null && !tickerRef)));
@@ -1107,6 +1110,9 @@ export function TaskDetail() {
           onOpenMedia={attachments.openMedia}
           className='min-w-0'
         />
+
+        {/* ── 10. История правок — свой блок под комментариями; пусто — блока нет. */}
+        <TaskHistory taskId={task.id} className='min-w-0' />
       </SectionStack>
 
       {attachments.node}

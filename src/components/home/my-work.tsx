@@ -45,6 +45,7 @@ import {
 import { usePeopleDirectory } from 'components/people/directory';
 import { PatternsHome } from 'components/managers/page/components/PatternProjectsSection';
 import { taskPath } from 'components/managers/tasks/utils/task-path';
+import { TodayOverview } from './today';
 
 const TASK_STATUS: Record<string, string> = {
   TASK_STATUS_BACKLOG: 'backlog',
@@ -472,6 +473,7 @@ export default function MyWork() {
   const col = 'flex min-w-0 flex-col gap-gutter max-lg:contents';
   return (
     <div className='grid grid-cols-1 items-start gap-gutter lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]'>
+      {blocks.has('tasks') && <TodayOverview me={me} className='min-w-0 lg:col-span-2' />}
       {blocks.has('recent') && (
         <div className='min-w-0 lg:col-span-2'>
           <PatternsHome />
