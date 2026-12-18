@@ -315,10 +315,13 @@ export function FiltersBar({
   projectLabel,
   onClearProject,
   search,
+  mineChip = true,
 }: {
   filters: TaskFilters;
   onChange: (f: TaskFilters) => void;
   showMine: boolean;
+  /** «my tasks» outside the box; off on my work, which is mine already. */
+  mineChip?: boolean;
   /** Кучки по людям (`assigneePiles`); пусто = в боксе только «unassigned». */
   people?: { name: string; count: number }[];
   showArchived: boolean;
@@ -348,7 +351,7 @@ export function FiltersBar({
           project: {projectLabel}
         </Chip>
       )}
-      {showMine && (
+      {showMine && mineChip && (
         <Chip
           selected={filters.mine}
           pressed={filters.mine}

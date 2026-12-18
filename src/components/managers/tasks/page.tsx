@@ -976,7 +976,8 @@ export function Tasks() {
               <FiltersBar
                 filters={filters}
                 onChange={setFilters}
-                showMine={!!me && !myWork}
+                showMine={!!me}
+                mineChip={!myWork}
                 people={people}
                 showArchived={showArchived}
                 onToggleArchived={() => setShowArchived((v) => !v)}
