@@ -9,6 +9,7 @@ import { LINE } from './line';
  * Editor bar (owner 17.12, mockup 3qswFD3i87NV9vuQBgD3CH): `folder` — library, `table`, `mic`,
  * `more`, `heading`, `quote`, `code`. Inline title edit (owner 18.12): `check` — save, `close` — cancel.
  * Blocked task (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «blocked card» C): `lock`.
+ * Add slot of a task page block (owner 18.12, mockup U9ZCgHZ3AiGPWu2Ke4GQK4 «slot»): `search`.
  */
 export type GlyphName =
   | 'photo'
@@ -25,7 +26,8 @@ export type GlyphName =
   | 'check'
   | 'close'
   | 'plus'
-  | 'lock';
+  | 'lock'
+  | 'search';
 
 const DRAWINGS: Record<GlyphName, JSX.Element> = {
   photo: (
@@ -81,6 +83,7 @@ const DRAWINGS: Record<GlyphName, JSX.Element> = {
   check: <path {...LINE} d='M4.5 12.5l5 5 10-11' />,
   close: <path {...LINE} d='M6 6l12 12M18 6 6 18' />,
   plus: <path {...LINE} d='M12 5v14M5 12h14' />,
+  search: <path {...LINE} d='M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5' />,
   lock: (
     <>
       <path {...LINE} d='M8 11V8a4 4 0 0 1 8 0v3' />

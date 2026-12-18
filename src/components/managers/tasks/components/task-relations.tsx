@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { cn } from 'lib/utility';
 import {
@@ -25,7 +25,7 @@ import {
 import { openBlockers, RELATION_LABEL, relationsOfKind } from '../utils/relations';
 import { taskPath } from '../utils/task-path';
 import { TaskCardBody } from './task-card';
-import { TaskBoardPicker, type TaskPickMode } from './task-board-picker';
+import { STATUS_LABEL } from '../utils/meta';
 
 /**
  * САБТАСКИ, БЛОКЕРЫ И СВЯЗИ НА ДЕТАЛЬНОЙ СТРАНИЦЕ (владелец 18.12, макет DuLMLd8ECn8eY5Shq1Dj3Z
@@ -360,56 +360,186 @@ export function BlockerMark({ task, canWrite }: { task: Task; canWrite: boolean 
   );
 }
 
-/** «+ subtask» — поле в блоке: Enter создаёт, «pick» выбирает существующую, Esc закрывает. */
-function SubtaskInput({
+/**
+ * ДОБАВЛЕНИЕ — ПУНКТИРНАЯ ЯЧЕЙКА ПОСЛЕДНЕЙ КАРТОЧКОЙ СЕТКИ (владелец 18.12, макет
+ * U9ZCgHZ3AiGPWu2Ke4GQK4 «2 · slot»). В шапке блока кнопок нет. Клик превращает ячейку в поле на
+ * всю ширину сетки: печатаешь название — Enter создаёт (если блок умеет создавать); лупа справа
+ * переключает поле в поиск существующей задачи, список совпадений — прямо под полем. Блок, который
+ * только выбирает (блокер), открывается сразу поиском. Enter оставляет поле для следующей;
+ * Esc или уход фокуса из пустого поля возвращают ячейку.
+ */
+function TaskAddSlot({
+  noun,
+  boardId,
+  exclude,
   onCreate,
   onPick,
-  onClose,
 }: {
-  onCreate: (title: string) => Promise<void>;
-  onPick: () => void;
-  onClose: () => void;
+  noun: string;
+  /** Доска карточки: без запроса поиск показывает её задачи. */
+  boardId: number;
+  /** Кого нельзя выбрать: сама карточка и те, с кем связь уже есть. */
+  exclude: Set<number>;
+  onCreate?: (title: string) => Promise<void>;
+  onPick: (task: Task) => Promise<void>;
 }) {
+  const [open, setOpen] = useState(false);
+  const [searching, setSearching] = useState(!onCreate);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const [active, setActive] = useState(-1);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  // Вся доска читается только в режиме поиска — тот же замок, что у TaskCombobox.
+  const { data } = useTasks(ALL_TASKS, open && searching);
+
+  const q = draft.trim().toLowerCase();
+  const found = useMemo(() => {
+    if (!searching) return [];
+    return (data?.tasks ?? [])
+      .filter((t) => !t.archivedAt && !exclude.has(t.id))
+      .filter((t) =>
+        q ? `${t.task.title} ${t.ticker}`.toLowerCase().includes(q) : t.boardId === boardId,
+      )
+      .sort(
+        (a, b) => Number(a.status === 'TASK_STATUS_DONE') - Number(b.status === 'TASK_STATUS_DONE'),
+      )
+      .slice(0, 8);
+  }, [data, searching, exclude, q, boardId]);
+
+  const close = () => {
+    setOpen(false);
+    setDraft('');
+    setActive(-1);
+    setSearching(!onCreate);
+  };
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await fn();
+      setDraft('');
+      setActive(-1);
+    } catch {
+      /* snackbar shown by the mutation */
+    } finally {
+      setBusy(false);
+      inputRef.current?.focus();
+    }
+  }
+
+  if (!open) {
+    return (
+      <AddDoor shape='tile' lowercase className='min-h-16 w-full' onClick={() => setOpen(true)}>
+        {noun}
+      </AddDoor>
+    );
+  }
+
   return (
-    <div className='flex items-center gap-3'>
-      <Input
-        autoFocus
-        name='new-subtask'
-        aria-label='new subtask'
-        placeholder='title'
-        value={draft}
-        disabled={busy}
-        className='min-h-11 min-w-0 flex-1 sm:min-h-8'
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDraft(e.target.value)}
-        onKeyDown={async (e: React.KeyboardEvent<HTMLInputElement>) => {
-          if (e.key === 'Escape') {
+    <div
+      ref={boxRef}
+      className='col-span-full'
+      onBlur={(e) => {
+        if (!draft.trim() && !boxRef.current?.contains(e.relatedTarget as Node)) close();
+      }}
+    >
+      <div className='flex items-stretch border border-borderColor bg-bgColor focus-within:border-textColor'>
+        <Input
+          ref={inputRef}
+          autoFocus
+          name={`new-${noun}`}
+          aria-label={searching ? `find ${noun}` : `new ${noun}`}
+          placeholder={searching ? 'search tasks' : 'title'}
+          value={draft}
+          disabled={busy}
+          className='min-h-11 min-w-0 flex-1 border-0 focus:border-0 sm:min-h-8'
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+            setDraft(e.target.value);
+            setActive(e.target.value.trim() ? 0 : -1);
+          }}
+          onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              close();
+              return;
+            }
+            if (searching && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+              e.preventDefault();
+              if (!found.length) return;
+              const step = e.key === 'ArrowDown' ? 1 : -1;
+              setActive((i) => (i < 0 ? 0 : (i + step + found.length) % found.length));
+              return;
+            }
+            if (e.key !== 'Enter' || busy) return;
             e.preventDefault();
-            onClose();
-          }
-          if (e.key !== 'Enter' || !draft.trim() || busy) return;
-          e.preventDefault();
-          setBusy(true);
-          try {
-            await onCreate(draft.trim());
-            setDraft('');
-          } catch {
-            /* snackbar shown by the mutation */
-          } finally {
-            setBusy(false);
-          }
-        }}
-      />
-      <Button
-        type='button'
-        variant='underline'
-        size='xs'
-        className='min-h-11 sm:min-h-0'
-        onClick={onPick}
-      >
-        pick
-      </Button>
+            if (searching) {
+              const pick = active >= 0 ? found[active] : undefined;
+              if (pick) void run(() => onPick(pick));
+            } else if (draft.trim() && onCreate) {
+              const title = draft.trim();
+              void run(() => onCreate(title));
+            }
+          }}
+        />
+        {onCreate && (
+          <Button
+            type='button'
+            variant='default'
+            aria-label={`find existing ${noun}`}
+            aria-pressed={searching}
+            onClick={() => {
+              setSearching((v) => !v);
+              setActive(-1);
+              inputRef.current?.focus();
+            }}
+            className={cn(
+              'flex min-h-11 w-11 shrink-0 items-center justify-center border-l border-borderColor sm:min-h-8 sm:w-9',
+              searching ? 'bg-textColor text-bgColor' : 'hover:bg-pageBg',
+            )}
+          >
+            <Glyph name='search' className='size-4' />
+          </Button>
+        )}
+      </div>
+      {searching && (
+        <div role='listbox' className='-mt-px border border-textColor bg-bgColor'>
+          {found.length === 0 ? (
+            <div className='px-2 py-1.5'>
+              <Text size='micro' variant='label' component='span'>
+                {q ? `nothing matches “${draft.trim()}”` : 'nothing to pick'}
+              </Text>
+            </div>
+          ) : (
+            found.map((t, i) => (
+              <Button
+                key={t.id}
+                type='button'
+                variant='default'
+                role='option'
+                aria-selected={i === active}
+                disabled={busy}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => void run(() => onPick(t))}
+                className={cn(
+                  'flex min-h-11 w-full items-center gap-3 px-2 text-left sm:min-h-7',
+                  i === active && 'bg-pageBg',
+                )}
+              >
+                <Text size='micro' variant='label' component='span' className='w-16 shrink-0'>
+                  {t.ticker}
+                </Text>
+                <Text size='micro' component='span' className='min-w-0 flex-1 truncate'>
+                  {t.task.title || 'untitled'}
+                </Text>
+                <Text size='micro' variant='label' component='span' className='shrink-0'>
+                  {STATUS_LABEL[t.status]}
+                </Text>
+              </Button>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -426,13 +556,6 @@ export function TaskRelations({
   const setParent = useSetTaskParent();
   const addRelation = useAddTaskRelation();
   const deleteRelation = useDeleteTaskRelation();
-
-  /** Какой пикер открыт; `null` — ни одного. */
-  const [picker, setPicker] = useState<TaskPickMode | null>(null);
-  // Последний режим живёт дольше открытия: закрывающаяся модалка не должна мигнуть чужим заголовком.
-  const [lastMode, setLastMode] = useState<TaskPickMode>('blocker');
-  if (picker && picker !== lastMode) setLastMode(picker);
-  const [adding, setAdding] = useState(false);
 
   // РОДИТЕЛЬ. На проводе у него только номер; `useTask` сам не стреляет при нуле.
   const { data: parent } = useTask(task.parentTaskId > 0 ? task.parentTaskId : null);
@@ -451,17 +574,15 @@ export function TaskRelations({
     });
   }
 
-  async function onPick(picked: Task) {
-    if (picker === 'subtask') {
-      await setParent.mutateAsync({ id: picked.id, parentTaskId: task.id });
-    } else {
-      await addRelation.mutateAsync({
-        taskId: task.id,
-        otherTaskId: picked.id,
-        kind: 'TASK_LINK_KIND_BLOCKED_BY',
-      });
-    }
-    setPicker(null);
+  async function pickSubtask(picked: Task) {
+    await setParent.mutateAsync({ id: picked.id, parentTaskId: task.id });
+  }
+  async function pickBlocker(picked: Task) {
+    await addRelation.mutateAsync({
+      taskId: task.id,
+      otherTaskId: picked.id,
+      kind: 'TASK_LINK_KIND_BLOCKED_BY',
+    });
   }
 
   const hasParent = task.parentTaskId > 0;
@@ -470,12 +591,13 @@ export function TaskRelations({
   const done = children.filter((c) => c.status === 'TASK_STATUS_DONE').length;
   const openCount = openBlockers(blockedBy).length;
 
-  const door = (label: string, onClick: () => void) =>
-    canWrite && (
-      <AddDoor shape='inline' className='min-h-11 sm:min-h-0' onClick={onClick}>
-        {label}
-      </AddDoor>
-    );
+  // Себя, своих детей и родителя в сабтаски не предложить (петля); уже стоящих блокеров — тоже.
+  const subtaskExclude = new Set<number>([
+    task.id,
+    task.parentTaskId,
+    ...children.map((c) => c.id),
+  ]);
+  const blockerExclude = new Set<number>([task.id, ...blockedBy.map((r) => r.taskId)]);
 
   return (
     <>
@@ -498,7 +620,6 @@ export function TaskRelations({
               </span>
             )
           }
-          action={door('subtask', () => setAdding(true))}
         >
           {hasParent && (
             <div className='flex flex-col gap-1'>
@@ -517,14 +638,7 @@ export function TaskRelations({
               />
             </div>
           )}
-          {canWrite && adding && (
-            <SubtaskInput
-              onCreate={onCreate}
-              onPick={() => setPicker('subtask')}
-              onClose={() => setAdding(false)}
-            />
-          )}
-          {children.length > 0 && (
+          {(canWrite || children.length > 0) && (
             <div className={GRID}>
               {children.map((c) => (
                 <TaskLinkTile
@@ -536,6 +650,15 @@ export function TaskRelations({
                   removeLabel={`detach subtask ${c.task.title || 'untitled'}`}
                 />
               ))}
+              {canWrite && (
+                <TaskAddSlot
+                  noun='subtask'
+                  boardId={task.boardId}
+                  exclude={subtaskExclude}
+                  onCreate={onCreate}
+                  onPick={pickSubtask}
+                />
+              )}
             </div>
           )}
         </Section>
@@ -546,9 +669,8 @@ export function TaskRelations({
           title='blocked by'
           className={className}
           question={openCount > 0 ? `${openCount} open` : undefined}
-          action={door('blocker', () => setPicker('blocker'))}
         >
-          {blockedBy.length > 0 && (
+          {(canWrite || blockedBy.length > 0) && (
             <div className={GRID}>
               {blockedBy.map((r) => (
                 <RelationTile
@@ -566,6 +688,14 @@ export function TaskRelations({
                   }
                 />
               ))}
+              {canWrite && (
+                <TaskAddSlot
+                  noun='blocker'
+                  boardId={task.boardId}
+                  exclude={blockerExclude}
+                  onPick={pickBlocker}
+                />
+              )}
             </div>
           )}
         </Section>
@@ -597,17 +727,6 @@ export function TaskRelations({
             ))}
           </div>
         </Section>
-      )}
-
-      {canWrite && (
-        <TaskBoardPicker
-          open={picker !== null}
-          mode={picker ?? lastMode}
-          task={task}
-          onClose={() => setPicker(null)}
-          onPick={onPick}
-          onCreate={(picker ?? lastMode) === 'subtask' ? onCreate : undefined}
-        />
       )}
     </>
   );
