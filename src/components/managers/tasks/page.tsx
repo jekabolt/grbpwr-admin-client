@@ -58,6 +58,7 @@ import {
   useTaskSearch,
   useTasks,
 } from './hooks/useTasks';
+import { useLiveBoard } from './hooks/useLiveBoard';
 import { BoardTasksContext, nestedIds } from './components/subtask-nest';
 import { searchTasks } from './utils/search';
 import { taskPath } from './utils/task-path';
@@ -284,6 +285,7 @@ export function Tasks() {
   );
   // No board id yet = the board list is still loading; a read without it would span every board.
   const tasksQuery = useTasks(filter, activeBoard > 0);
+  useLiveBoard(activeBoard > 0);
   const { data } = tasksQuery;
   const isError = tasksQuery.isError || boardsQuery.isError;
   const error = tasksQuery.error ?? boardsQuery.error;

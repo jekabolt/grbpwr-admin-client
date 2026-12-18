@@ -28,6 +28,7 @@ import {
   keyboardStep,
   slotBefore,
 } from './board-drag';
+import { useHoldLiveBoard } from '../hooks/useLiveBoard';
 import { TaskCardBody } from './task-card';
 
 const PHONE_STATUS_KEY = 'grbpwr.kanban.phoneStatus';
@@ -171,6 +172,8 @@ export function Board({
   // Outlives the drag by the landing: the slot stays open until the card has settled into it.
   const [held, setHeld] = useState<(HeldCard & { landing: boolean; home: DropSlot }) | null>(null);
   const [slot, setSlot] = useState<DropSlot | null>(null);
+  // Перенос и посадка карточки: живая доска в это время не перечитывает список.
+  useHoldLiveBoard(held != null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   // Телефон (< sm) показывает ОДНУ колонку; какая — помнит вкладка.
   const [phoneStatus, setPhoneStatus] = useState<TaskStatus>(readPhoneStatus);
