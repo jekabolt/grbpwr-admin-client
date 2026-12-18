@@ -163,8 +163,9 @@ export function PieceSheet({
   pieces: readonly PieceDTO[];
   // Overlaid in the canvas's top-left corner (the dialog's size switch).
   topLeft?: React.ReactNode;
-  // Taller canvas (60vh) for a screen where the sheet IS the screen (pieces viewer).
-  tall?: boolean;
+  // Taller canvas (60vh) for a screen where the sheet IS the screen (pieces viewer);
+  // 'fill' — the whole height of a flex column it sits in (a file's window).
+  tall?: boolean | 'fill';
   // No gesture hint line under the sheet: only real problems stay.
   bare?: boolean;
   /** Zoom to this mm/Y-up box when its numbers change. null leaves the current view alone. */
@@ -409,7 +410,7 @@ export function PieceSheet({
   if (!fit || !box) {
     return (
       <div
-        className={`flex ${tall ? 'h-[60vh]' : 'h-[46vh]'} w-full items-center justify-center border border-borderColor bg-bgColor`}
+        className={`flex ${tall === 'fill' ? 'min-h-60 flex-1' : tall ? 'h-[60vh]' : 'h-[46vh]'} w-full items-center justify-center border border-borderColor bg-bgColor`}
       >
         <Text size='micro' variant='label'>
           no contours that can be shown were found in the file
@@ -496,14 +497,16 @@ export function PieceSheet({
   };
 
   return (
-    <div className='space-y-1'>
-      <div className='relative w-full border border-borderColor bg-bgColor'>
+    <div className={tall === 'fill' ? 'flex min-h-0 flex-1 flex-col gap-1' : 'space-y-1'}>
+      <div
+        className={`relative w-full border border-borderColor bg-bgColor ${tall === 'fill' ? 'min-h-60 flex-1' : ''}`}
+      >
         <svg
           ref={svgRef}
           xmlns='http://www.w3.org/2000/svg'
           viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
           fontFamily='monospace'
-          className={`${tall ? 'h-[60vh]' : 'h-[46vh]'} w-full touch-none ${panning ? 'cursor-grabbing' : 'cursor-grab'}`}
+          className={`${tall === 'fill' ? 'absolute inset-0 h-full' : tall ? 'h-[60vh]' : 'h-[46vh]'} w-full touch-none ${panning ? 'cursor-grabbing' : 'cursor-grab'}`}
           onPointerDown={(e) => {
             // Только основная кнопка: правый клик открывает контекстное меню и никогда не
             // отдаёт pointerup, оставляя жест взведённым навсегда.

@@ -35,8 +35,9 @@ export function DxfSheetViewer({
 }
 
 /**
- * Лист деталей для квик вью dxf из library, карточки файла, окна выбора и вложений: тот же вид,
- * что в тех-карте. Файл, где деталей нет, показывает `fallback` (линейный dxf-viewer).
+ * Лист деталей в окне файла (library, окно выбора, вложения, «open» во весь экран): тот же вид,
+ * что в тех-карте, во всю высоту середины окна. Файл, где деталей нет, показывает `fallback`
+ * (линейный dxf-viewer).
  */
 export function DxfSheetBody({
   url,
@@ -49,5 +50,5 @@ export function DxfSheetBody({
 }) {
   const dictTokens = useDictionarySizeTokens();
   const files = useMemo(() => [{ name, url }], [name, url]);
-  return <DxfSheetView files={files} dictTokens={dictTokens} tall fallback={fallback} />;
+  return <DxfSheetView files={files} dictTokens={dictTokens} tall='fill' fallback={fallback} />;
 }

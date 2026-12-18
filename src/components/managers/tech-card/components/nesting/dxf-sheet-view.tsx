@@ -36,8 +36,8 @@ export function DxfSheetView({
   // Публичная страница смотрится с телефона: селекторы растут до тач-мишени ≥44px.
   // По умолчанию false — размеры в углу холста, как у листа деталей тех-карты.
   touchTargets?: boolean;
-  // Холст 60vh, как у листа деталей тех-карты (квик вью library и вложений).
-  tall?: boolean;
+  // Холст 60vh, как у листа деталей тех-карты; 'fill' — во всю высоту окна файла.
+  tall?: boolean | 'fill';
   // Файл, который не разбирается в детали (не лекало, а просто чертёж), показывает это вместо
   // листа — квик вью отдаёт сюда линейный dxf-viewer. Без fallback — прежнее поведение.
   fallback?: ReactNode;
@@ -147,7 +147,7 @@ export function DxfSheetView({
   const pillClass = touchTargets ? 'min-h-11' : undefined;
 
   return (
-    <div className='space-y-2'>
+    <div className={tall === 'fill' ? 'flex min-h-0 flex-1 flex-col gap-2' : 'space-y-2'}>
       {parse.phase === 'loading' && (
         <Text size='micro' variant='label' component='p'>
           parsing DXF…
