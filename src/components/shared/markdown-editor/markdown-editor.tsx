@@ -258,6 +258,7 @@ export function MarkdownEditor({
   const linkOpenRef = useRef(linkOpen);
   linkOpenRef.current = linkOpen;
   const [focused, setFocused] = useState(false);
+  const [tableOpen, setTableOpen] = useState(false);
   const phone = useMediaQuery(PHONE_QUERY);
   /** На телефоне в правке полоса висит над клавиатурой, а не в поле (владелец 17.12). */
   const docked = phone && focused;
@@ -548,11 +549,15 @@ export function MarkdownEditor({
     ...(more ?? []),
   ];
 
+  // Окно таблицы и выбор из библиотеки уводят фокус из текста: у пустого поля полоса без этого
+  // пряталась бы под рукой и закрывала окно вместе с собой (владелец 18.12).
   const showTools =
     toolbar !== 'none' &&
     (toolbar === 'always' ||
       focused ||
       moreTools ||
+      tableOpen ||
+      !!picker ||
       !st?.empty ||
       linkOpen ||
       voice.phase !== 'idle');
@@ -665,6 +670,7 @@ export function MarkdownEditor({
                     cellClassName={TOOL}
                     icon={<Glyph name='table' />}
                     onPick={insertTable}
+                    onOpenChange={setTableOpen}
                   />
                   <Button
                     type='button'
