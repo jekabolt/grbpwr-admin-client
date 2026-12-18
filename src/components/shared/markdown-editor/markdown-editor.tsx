@@ -100,23 +100,32 @@ function TokenView({ node, selected }: NodeViewProps) {
   );
 }
 
-function ImageView({ node, selected }: NodeViewProps) {
-  const text = `![${node.attrs.alt ?? ''}](${node.attrs.src ?? ''})`;
-  return (
-    <NodeViewWrapper
-      as='span'
-      data-drag-handle
-      className={cn('inline-block', selected && 'outline outline-1 outline-textColor')}
-    >
-      <InlineMarkdown text={text} />
-    </NodeViewWrapper>
-  );
-}
-
 /** Файл `[имя](/files/N)` — плиткой хоста (`renderFileTile`); без хоста — плашкой с именем. */
 const FileTileRenderContext = createContext<((id: number, label: string) => ReactNode) | null>(
   null,
 );
+
+function ImageView({ node, selected }: NodeViewProps) {
+  const render = useContext(FileTileRenderContext);
+  const src = String(node.attrs.src ?? '');
+  const alt = String(node.attrs.alt ?? '');
+  // Снимок библиотеки `![имя](/files/N)` — той же плиткой с превью, что файл рядом (владелец 18.12:
+  // «картинки при атаче не отображаются»). Голый разметчик без доступа к библиотеке рисовал плашку.
+  const id = Number(/^\/files\/(\d+)$/.exec(src)?.[1] ?? NaN);
+  return (
+    <NodeViewWrapper
+      as='span'
+      data-drag-handle
+      className={cn('inline-block align-top', selected && 'outline outline-1 outline-textColor')}
+    >
+      {render && Number.isFinite(id) ? (
+        render(id, alt)
+      ) : (
+        <InlineMarkdown text={`![${alt}](${src})`} />
+      )}
+    </NodeViewWrapper>
+  );
+}
 
 function FileLinkView({ node, selected }: NodeViewProps) {
   const render = useContext(FileTileRenderContext);
