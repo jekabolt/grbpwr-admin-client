@@ -1,8 +1,18 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { cn } from 'lib/utility';
-import { AddDoor, Button, Close, Combobox, type ComboboxGroup, Pill, Section, Text } from 'ui';
-import type { Task, TaskRelation, TaskRelationKind } from '../api/types';
+import {
+  AddDoor,
+  Button,
+  Close,
+  Combobox,
+  type ComboboxGroup,
+  Glyph,
+  Input,
+  Section,
+  Text,
+} from 'ui';
+import type { Task, TaskRelation } from '../api/types';
 import { emptyTaskInsert } from '../api/types';
 import {
   useAddTaskRelation,
@@ -12,11 +22,14 @@ import {
   useTask,
   useTasks,
 } from '../hooks/useTasks';
-import { RELATION_KINDS, RELATION_LABEL, relationsOfKind } from '../utils/relations';
+import { openBlockers, RELATION_LABEL, relationsOfKind } from '../utils/relations';
+import { taskPath } from '../utils/task-path';
+import { TaskCardBody } from './task-card';
 import { TaskBoardPicker, type TaskPickMode } from './task-board-picker';
 
 /**
- * САБТАСКИ, БЛОКЕРЫ И СВЯЗИ — ОДИН БЛОК НА ДЕТАЛЬНОЙ СТРАНИЦЕ.
+ * САБТАСКИ, БЛОКЕРЫ И СВЯЗИ НА ДЕТАЛЬНОЙ СТРАНИЦЕ (владелец 18.12, макет DuLMLd8ECn8eY5Shq1Dj3Z
+ * «cards»): сабтаски — сеткой карточек доски, блокеры — меткой под полями и своим блоком.
  *
  * ── ПОЧЕМУ ВСЁ ЗДЕСЬ ПИШЕТСЯ ОТДЕЛЬНЫМИ RPC ─────────────────────────────────────────────────
  *
@@ -44,24 +57,24 @@ import { TaskBoardPicker, type TaskPickMode } from './task-board-picker';
 const ALL_TASKS = {} as const;
 
 /**
- * Одна строка «другой карточки», ОДНА линия: [OPEN] заголовок · исполнитель ... ×.
+ * Одна строка «другой карточки» (родитель, «relates to»): заголовок · исполнитель ... ×.
  * Слева кластер, вправо уходит только ×. Решённая строка гаснет цветом, без зачёркивания.
  */
 function TaskRow({
   id,
+  to,
   title,
   assignees = [],
-  open,
   done,
   onRemove,
   removeLabel,
   removing,
 }: {
   id: number;
+  /** Адрес по тикеру; пока второй конец не дочитан — по номеру записи. */
+  to?: string;
   title: string;
   assignees?: string[];
-  /** Только открытый блокер получает плашку. */
-  open?: boolean;
   /** Решённая строка: заголовок в labelColor. */
   done?: boolean;
   onRemove?: () => void;
@@ -72,9 +85,8 @@ function TaskRow({
   return (
     <div className='flex items-center gap-2 border-b border-hairline py-1 last:border-b-0'>
       <div className='flex min-w-0 flex-1 items-center gap-2'>
-        {open && <Pill tone='warn'>open</Pill>}
         <Link
-          to={`/tasks/${id}`}
+          to={to ?? `/tasks/${id}`}
           className={cn(
             'inline-flex min-h-11 min-w-0 items-center underline underline-offset-2 sm:min-h-0 sm:truncate',
             done && 'text-labelColor',
@@ -82,7 +94,7 @@ function TaskRow({
           title={title}
         >
           <Text size='micro' component='span' className='sm:truncate'>
-            {title || `#${id}`}
+            {title || 'untitled'}
           </Text>
         </Link>
         {who && (
@@ -135,11 +147,14 @@ function TaskCombobox({
         const q = query.trim().toLowerCase();
         const rows = tasks
           .filter((t) => !exclude.has(t.id))
-          .filter((t) => !q || `${t.task.title} #${t.id}`.toLowerCase().includes(q))
+          .filter((t) => !q || `${t.task.title} ${t.ticker}`.toLowerCase().includes(q))
           // Потолок строк — не украшение: комбобокс рисует всё, что ему дали, и тысяча
           // кнопок в поповере кладёт кадр на каждое нажатие клавиши.
           .slice(0, 50)
-          .map((t) => ({ value: String(t.id), label: `#${t.id} · ${t.task.title || 'untitled'}` }));
+          .map((t) => ({
+            value: String(t.id),
+            label: [t.ticker, t.task.title || 'untitled'].filter(Boolean).join(' · '),
+          }));
         return rows.length ? [{ key: 'tasks', label: 'tasks', options: rows }] : [];
       },
     [tasks, exclude],
@@ -153,7 +168,7 @@ function TaskCombobox({
       <Combobox
         name='task-target'
         placeholder={placeholder}
-        searchPlaceholder='title or #id'
+        searchPlaceholder='search'
         filter={filter}
         onSelect={(v) => onPick(Number(v))}
       />
@@ -217,34 +232,212 @@ function GroupWord({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * КАРТОЧКА ДОСКИ НА СТРАНИЦЕ ЗАДАЧИ — тот же `TaskCardBody`, облегчённый (`slim`). Щелчок ведёт
+ * на задачу; × снимает связь и до карточки не доходит.
+ */
+function TaskLinkTile({
+  task,
+  onRemove,
+  removeLabel,
+  struck,
+}: {
+  task: Task;
+  onRemove?: () => void;
+  removeLabel?: string;
+  struck?: boolean;
+}) {
+  const navigate = useNavigate();
+  const open = () => navigate(taskPath(task));
+  return (
+    <div
+      role='link'
+      tabIndex={0}
+      aria-label={task.task.title || 'untitled'}
+      onClick={open}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') open();
+      }}
+      className='min-w-0 cursor-pointer outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+    >
+      <TaskCardBody task={task} slim={{ onRemove, removeLabel, struck }} />
+    </div>
+  );
+}
+
+/**
+ * Связь приезжает с заголовком, статусом и людьми — карточка рисуется сразу. Тикер, приоритет и
+ * срок дочитывает та же `useTask`, что у строки родителя; блокеров у задачи единицы.
+ */
+function relationStub(r: TaskRelation): Task {
+  return {
+    id: r.taskId,
+    task: { ...emptyTaskInsert(), title: r.title, assignees: r.assignees },
+    boardId: r.boardId,
+    ticker: '',
+    status: r.status,
+    statusSince: '',
+    statusSinceApprox: false,
+    position: 0,
+    media: [],
+    files: [],
+    folders: [],
+    statusHistory: [],
+    checklist: [],
+    createdBy: '',
+    createdAt: '',
+    updatedAt: '',
+    startedAt: '',
+    archivedAt: r.archived ? 'archived' : '',
+    parentTaskId: 0,
+    relations: [],
+    subtaskTotal: 0,
+    subtaskDone: 0,
+  };
+}
+
+function RelationTile({ relation, onRemove }: { relation: TaskRelation; onRemove?: () => void }) {
+  const { data } = useTask(relation.taskId);
+  const task = data ?? relationStub(relation);
+  const closed = relation.status === 'TASK_STATUS_DONE';
+  return (
+    <TaskLinkTile
+      task={task}
+      struck={closed}
+      onRemove={onRemove}
+      removeLabel={`remove ${relation.title || 'untitled'}`}
+    />
+  );
+}
+
+const GRID = 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3';
+
+/**
+ * МЕТКА ПОД ПОЛЯМИ: замок + «blocked by» + карточка блокера; на самом блокере — «blocks».
+ * Закрытый блокер — серый и зачёркнутый, замок пропадает. Синей полосы нет.
+ */
+export function BlockerMark({ task, canWrite }: { task: Task; canWrite: boolean }) {
+  const deleteRelation = useDeleteTaskRelation();
+  const groups = (['TASK_LINK_KIND_BLOCKED_BY', 'TASK_LINK_KIND_BLOCKS'] as const)
+    .map((kind) => ({ kind, rows: relationsOfKind(task.relations, kind) }))
+    .filter((g) => g.rows.length > 0);
+  if (groups.length === 0) return null;
+  return (
+    <div className='flex flex-col gap-3'>
+      {groups.map(({ kind, rows }) => {
+        const open = kind === 'TASK_LINK_KIND_BLOCKED_BY' && openBlockers(rows).length > 0;
+        return (
+          <div key={kind} className='flex flex-col gap-1.5'>
+            <Text
+              size='micro'
+              component='span'
+              className={cn(
+                'flex items-center gap-1.5 uppercase tracking-label',
+                !open && 'text-labelColor',
+              )}
+            >
+              {open && <Glyph name='lock' aria-hidden className='size-3.5' />}
+              {RELATION_LABEL[kind]}
+            </Text>
+            <div className='flex flex-col gap-2'>
+              {rows.map((r) => (
+                <RelationTile
+                  key={r.taskId}
+                  relation={r}
+                  onRemove={
+                    canWrite
+                      ? () =>
+                          deleteRelation.mutate({ taskId: task.id, otherTaskId: r.taskId, kind })
+                      : undefined
+                  }
+                />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** «+ subtask» — поле в блоке: Enter создаёт, «pick» выбирает существующую, Esc закрывает. */
+function SubtaskInput({
+  onCreate,
+  onPick,
+  onClose,
+}: {
+  onCreate: (title: string) => Promise<void>;
+  onPick: () => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className='flex items-center gap-3'>
+      <Input
+        autoFocus
+        name='new-subtask'
+        aria-label='new subtask'
+        placeholder='title'
+        value={draft}
+        disabled={busy}
+        className='min-h-11 min-w-0 flex-1 sm:min-h-8'
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDraft(e.target.value)}
+        onKeyDown={async (e: React.KeyboardEvent<HTMLInputElement>) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            onClose();
+          }
+          if (e.key !== 'Enter' || !draft.trim() || busy) return;
+          e.preventDefault();
+          setBusy(true);
+          try {
+            await onCreate(draft.trim());
+            setDraft('');
+          } catch {
+            /* snackbar shown by the mutation */
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+      <Button
+        type='button'
+        variant='underline'
+        size='xs'
+        className='min-h-11 sm:min-h-0'
+        onClick={onPick}
+      >
+        pick
+      </Button>
+    </div>
+  );
+}
+
 export function TaskRelations({
   task,
   canWrite,
-  doors,
   className,
 }: {
   task: Task;
   canWrite: boolean;
-  /** Чужие двери в тот же ряд (`+ file` у пустых вложений) — один ряд «+ …» на страницу. */
-  doors?: React.ReactNode;
   className?: string;
 }) {
   const setParent = useSetTaskParent();
   const addRelation = useAddTaskRelation();
   const deleteRelation = useDeleteTaskRelation();
 
-  /** Какой пикер открыт; `null` — ни одного. Дверь открывает пикер сразу, без промежуточной формы. */
+  /** Какой пикер открыт; `null` — ни одного. */
   const [picker, setPicker] = useState<TaskPickMode | null>(null);
-  // Последний режим живёт дольше открытия: закрывающийся Drawer не должен мигнуть чужим заголовком.
+  // Последний режим живёт дольше открытия: закрывающаяся модалка не должна мигнуть чужим заголовком.
   const [lastMode, setLastMode] = useState<TaskPickMode>('blocker');
   if (picker && picker !== lastMode) setLastMode(picker);
+  const [adding, setAdding] = useState(false);
 
-  // РОДИТЕЛЬ. Единственное место, где приходится сходить за вторым концом: на проводе у него
-  // только номер. `useTask` сам не стреляет при нуле.
+  // РОДИТЕЛЬ. На проводе у него только номер; `useTask` сам не стреляет при нуле.
   const { data: parent } = useTask(task.parentTaskId > 0 ? task.parentTaskId : null);
 
-  // ДЕТИ — ФИЛЬТР ТОГО ЖЕ СПИСКА, А НЕ НОВЫЙ RPC: тот же ответ, просто суженный, и он обязан
-  // идти под тем же правом на раздел, что и доска.
+  // ДЕТИ — ФИЛЬТР ТОГО ЖЕ СПИСКА, А НЕ НОВЫЙ RPC.
   const children = useChildren(task.id);
 
   const createTask = useCreateTask();
@@ -271,136 +464,151 @@ export function TaskRelations({
     setPicker(null);
   }
 
-  const busy = addRelation.isPending || deleteRelation.isPending || setParent.isPending;
-
   const hasParent = task.parentTaskId > 0;
-  const showSubtasks = children.length > 0;
-  const showRelations = task.relations.length > 0;
-  const hasContent = hasParent || showSubtasks || showRelations;
+  const blockedBy = relationsOfKind(task.relations, 'TASK_LINK_KIND_BLOCKED_BY');
+  const relates = relationsOfKind(task.relations, 'TASK_LINK_KIND_RELATES');
+  const done = children.filter((c) => c.status === 'TASK_STATUS_DONE').length;
+  const openCount = openBlockers(blockedBy).length;
 
-  if (!hasContent && !canWrite) return null;
-
-  const pickerEl = canWrite && (
-    <TaskBoardPicker
-      open={picker !== null}
-      mode={picker ?? lastMode}
-      task={task}
-      onClose={() => setPicker(null)}
-      onPick={onPick}
-      onCreate={(picker ?? lastMode) === 'subtask' ? onCreate : undefined}
-    />
-  );
-
-  const doorClass = 'min-h-11 sm:min-h-0';
-  const doorRow = canWrite && (
-    <div className='flex flex-wrap gap-2'>
-      <AddDoor shape='inline' className={doorClass} onClick={() => setPicker('subtask')}>
-        subtask
+  const door = (label: string, onClick: () => void) =>
+    canWrite && (
+      <AddDoor shape='inline' className='min-h-11 sm:min-h-0' onClick={onClick}>
+        {label}
       </AddDoor>
-      <AddDoor shape='inline' className={doorClass} onClick={() => setPicker('blocker')}>
-        blocker
-      </AddDoor>
-      {doors}
-    </div>
-  );
-
-  // Пусто: блок — один ряд дверей, без заголовка над пустотой.
-  if (!hasContent)
-    return (
-      <Section className={className}>
-        {doorRow}
-        {pickerEl}
-      </Section>
     );
 
   return (
-    <Section title='subtasks & links' className={className}>
-      {/* ── РОДИТЕЛЬ — только когда он есть; поставить его — пункт меню «⋯». ─────────────── */}
-      {hasParent && (
-        <div className='flex flex-col gap-1'>
-          <GroupWord>parent</GroupWord>
-          <TaskRow
-            id={task.parentTaskId}
-            title={parent?.task.title ?? `#${task.parentTaskId}`}
-            assignees={parent?.task.assignees}
-            done={parent?.status === 'TASK_STATUS_DONE'}
-            onRemove={
-              canWrite ? () => setParent.mutate({ id: task.id, parentTaskId: 0 }) : undefined
-            }
-            removeLabel='detach from parent'
-            removing={busy}
-          />
-        </div>
-      )}
-
-      {/* ── ДЕТИ ───────────────────────────────────────────────────────────────────────── */}
-      {showSubtasks && (
-        <div className='flex flex-col gap-1'>
-          <GroupWord>
-            subtasks{task.subtaskTotal ? ` · ${task.subtaskDone}/${task.subtaskTotal}` : ''}
-          </GroupWord>
+    <>
+      {(canWrite || children.length > 0 || hasParent) && (
+        <Section
+          title='subtasks'
+          className={className}
+          question={
+            children.length > 0 && (
+              <span className='inline-flex items-center gap-2 align-middle'>
+                <span className='tabular-nums'>
+                  {done}/{children.length}
+                </span>
+                <span className='h-0.5 w-10 bg-hairline' aria-hidden>
+                  <span
+                    className='block h-full bg-textColor'
+                    style={{ width: `${Math.round((100 * done) / children.length)}%` }}
+                  />
+                </span>
+              </span>
+            )
+          }
+          action={door('subtask', () => setAdding(true))}
+        >
+          {hasParent && (
+            <div className='flex flex-col gap-1'>
+              <GroupWord>parent</GroupWord>
+              <TaskRow
+                id={task.parentTaskId}
+                to={parent ? taskPath(parent) : undefined}
+                title={parent?.task.title ?? ''}
+                assignees={parent?.task.assignees}
+                done={parent?.status === 'TASK_STATUS_DONE'}
+                onRemove={
+                  canWrite ? () => setParent.mutate({ id: task.id, parentTaskId: 0 }) : undefined
+                }
+                removeLabel='detach from parent'
+                removing={setParent.isPending}
+              />
+            </div>
+          )}
+          {canWrite && adding && (
+            <SubtaskInput
+              onCreate={onCreate}
+              onPick={() => setPicker('subtask')}
+              onClose={() => setAdding(false)}
+            />
+          )}
           {children.length > 0 && (
-            <div className='flex flex-col'>
+            <div className={GRID}>
               {children.map((c) => (
-                <TaskRow
+                <TaskLinkTile
                   key={c.id}
-                  id={c.id}
-                  title={c.task.title}
-                  assignees={c.task.assignees}
-                  done={c.status === 'TASK_STATUS_DONE'}
+                  task={c}
                   onRemove={
                     canWrite ? () => setParent.mutate({ id: c.id, parentTaskId: 0 }) : undefined
                   }
-                  removeLabel={`detach subtask ${c.task.title}`}
-                  removing={busy}
+                  removeLabel={`detach subtask ${c.task.title || 'untitled'}`}
                 />
               ))}
             </div>
           )}
-        </div>
+        </Section>
       )}
 
-      {/* ── СВЯЗИ ──────────────────────────────────────────────────────────────────────── */}
-      {showRelations && (
-        <div className='flex flex-col gap-2'>
-          {RELATION_KINDS.map((k) => {
-            const rows = relationsOfKind(task.relations, k);
-            if (rows.length === 0) return null;
-            return (
-              <div key={k} className='flex flex-col gap-1'>
-                <GroupWord>{RELATION_LABEL[k]}</GroupWord>
-                <div className='flex flex-col'>
-                  {rows.map((r: TaskRelation) => (
-                    <TaskRow
-                      key={`${k}-${r.taskId}`}
-                      id={r.taskId}
-                      title={r.title}
-                      assignees={r.assignees}
-                      open={k === 'TASK_LINK_KIND_BLOCKED_BY' && r.status !== 'TASK_STATUS_DONE'}
-                      done={r.status === 'TASK_STATUS_DONE'}
-                      onRemove={
-                        canWrite
-                          ? () =>
-                              deleteRelation.mutate({
-                                taskId: task.id,
-                                otherTaskId: r.taskId,
-                                kind: k,
-                              })
-                          : undefined
-                      }
-                      removeLabel={`remove link to ${r.title || `#${r.taskId}`}`}
-                      removing={busy}
-                    />
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      {(canWrite || blockedBy.length > 0) && (
+        <Section
+          title='blocked by'
+          className={className}
+          question={openCount > 0 ? `${openCount} open` : undefined}
+          action={door('blocker', () => setPicker('blocker'))}
+        >
+          {blockedBy.length > 0 && (
+            <div className={GRID}>
+              {blockedBy.map((r) => (
+                <RelationTile
+                  key={r.taskId}
+                  relation={r}
+                  onRemove={
+                    canWrite
+                      ? () =>
+                          deleteRelation.mutate({
+                            taskId: task.id,
+                            otherTaskId: r.taskId,
+                            kind: 'TASK_LINK_KIND_BLOCKED_BY',
+                          })
+                      : undefined
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </Section>
       )}
 
-      {doorRow}
-      {pickerEl}
-    </Section>
+      {relates.length > 0 && (
+        <Section title='relates to' className={className}>
+          <div className='flex flex-col'>
+            {relates.map((r) => (
+              <TaskRow
+                key={r.taskId}
+                id={r.taskId}
+                title={r.title}
+                assignees={r.assignees}
+                done={r.status === 'TASK_STATUS_DONE'}
+                onRemove={
+                  canWrite
+                    ? () =>
+                        deleteRelation.mutate({
+                          taskId: task.id,
+                          otherTaskId: r.taskId,
+                          kind: 'TASK_LINK_KIND_RELATES',
+                        })
+                    : undefined
+                }
+                removeLabel={`remove link to ${r.title || 'untitled'}`}
+                removing={deleteRelation.isPending}
+              />
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {canWrite && (
+        <TaskBoardPicker
+          open={picker !== null}
+          mode={picker ?? lastMode}
+          task={task}
+          onClose={() => setPicker(null)}
+          onPick={onPick}
+          onCreate={(picker ?? lastMode) === 'subtask' ? onCreate : undefined}
+        />
+      )}
+    </>
   );
 }
