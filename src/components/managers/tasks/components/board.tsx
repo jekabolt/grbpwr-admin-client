@@ -85,6 +85,10 @@ export function groupByStatus(tasks: Task[]): Record<TaskStatus, Task[]> {
   for (const t of tasks) (map[t.status] ??= []).push(t);
   // Ties broken by id, as the server orders them — otherwise equal positions swap on a refetch.
   for (const s of STATUSES) map[s].sort((a, b) => a.position - b.position || a.id - b.id);
+  // Done reads as a log, freshest on top (owner 18.12, mockup CwfwsBQ98E5B7c8xRUh31T «done» A).
+  map.TASK_STATUS_DONE.sort(
+    (a, b) => (Date.parse(b.statusSince) || 0) - (Date.parse(a.statusSince) || 0) || b.id - a.id,
+  );
   return map;
 }
 

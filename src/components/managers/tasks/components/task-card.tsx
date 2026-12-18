@@ -177,7 +177,11 @@ export function TaskCardBody({
   const isArchived = !!task.archivedAt;
   const slowDays = slowDaysInColumn(task);
   // Заархивированный блокер считается ОТКРЫТЫМ, пока не done (довод — в `utils/relations.ts`).
-  const blockers = openBlockers(task.relations);
+  // Тихая карточка в колонке done (владелец 18.12, макет CwfwsBQ98E5B7c8xRUh31T «done» A): серое
+  // название, тикер и люди; без полоски, приоритета, срока, замка. Не зачёркивается — зачёркнуто
+  // только сделанное среди несделанного (строки nest, закрытый блокер, поиск).
+  const quiet = !!nest && task.status === 'TASK_STATUS_DONE';
+  const blockers = quiet ? [] : openBlockers(task.relations);
 
   return (
     <div
@@ -190,8 +194,8 @@ export function TaskCardBody({
             ? 'border-textColor'
             : 'border-borderColor hover:-translate-y-0.5 hover:border-textColor motion-reduce:hover:translate-y-0'),
         // Полоска приоритета: левый край рамки толще и окрашен; без приоритета — обычная рамка.
-        framed && t.priority !== 'TASK_PRIORITY_UNKNOWN' && 'border-l-4',
-        framed && PRIORITY_EDGE[t.priority],
+        framed && !quiet && t.priority !== 'TASK_PRIORITY_UNKNOWN' && 'border-l-4',
+        framed && !quiet && PRIORITY_EDGE[t.priority],
         isArchived && 'opacity-60',
       )}
     >
@@ -201,6 +205,7 @@ export function TaskCardBody({
             compact
               ? 'm-2.5 mr-0 size-11 shrink-0 self-center overflow-hidden border border-borderColor'
               : 'border-b border-borderColor',
+            quiet && 'opacity-50',
           )}
         >
           <Media
@@ -218,12 +223,17 @@ export function TaskCardBody({
         {nest && task.parentTaskId > 0 && <ParentLine parentId={task.parentTaskId} />}
         <Text
           className={cn(
-            'break-words font-bold leading-snug',
+            'break-words leading-snug',
+            quiet ? 'text-labelColor' : 'font-bold',
             compact ? 'truncate' : 'line-clamp-2',
           )}
         >
           {blockers.length > 0 && (
-            <Glyph name='lock' aria-label='blocked' className='mr-1 inline size-3.5 align-text-bottom' />
+            <Glyph
+              name='lock'
+              aria-label='blocked'
+              className='mr-1 inline size-3.5 align-text-bottom'
+            />
           )}
           {t.title}
         </Text>
@@ -245,8 +255,8 @@ export function TaskCardBody({
                 {task.ticker}
               </Text>
             )}
-            <PriorityTag priority={t.priority} />
-            {due.state !== 'none' && (
+            {!quiet && <PriorityTag priority={t.priority} />}
+            {!quiet && due.state !== 'none' && (
               <Text
                 size='micro'
                 component='span'
