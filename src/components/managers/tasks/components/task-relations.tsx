@@ -452,7 +452,6 @@ function TaskAddSlot({
           aria-label={searching ? `find ${noun}` : `new ${noun}`}
           placeholder={searching ? 'search tasks' : 'title'}
           value={draft}
-          disabled={busy}
           className='min-h-11 min-w-0 flex-1 border-0 focus:border-0 sm:min-h-8'
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
             setDraft(e.target.value);
