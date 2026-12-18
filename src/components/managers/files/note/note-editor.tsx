@@ -4,9 +4,8 @@ import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useM
 import {
   MarkdownEditor,
   type MarkdownEditorHandle,
-  type MarkdownEditorMoreItem,
 } from 'components/shared/markdown-editor/markdown-editor';
-import { Button, ConfirmationModal, Input, Pill, Text, Toolbar, ToolbarSpacer } from 'ui';
+import { Button, Glyph, Input, Pill, Text, Toolbar, ToolbarSpacer } from 'ui';
 
 /** Каретка в документе редактора (позиции ProseMirror) и прокрутка страницы. */
 export interface NoteCaret {
@@ -82,7 +81,7 @@ export function NoteEditor({
 }) {
   const mdRef = useRef<MarkdownEditorHandle>(null);
   const phone = useMediaQuery(PHONE_QUERY);
-  /** Набираемое имя в окне rename; `null` — окно закрыто. */
+  /** Набираемое имя на месте названия (телефон); `null` — правки нет. */
   const [renameDraft, setRenameDraft] = useState<string | null>(null);
 
   useImperativeHandle(
@@ -139,10 +138,11 @@ export function NoteEditor({
       <Pill tone='ok'>{savedLabel ? `saved${phone ? '' : ' at'} ${savedLabel}` : 'saved'}</Pill>
     );
 
-  /** Телефон: rename уходит в «⋯» поля — в шапке им нет места. */
-  const phoneMore: MarkdownEditorMoreItem[] = phone
-    ? [{ label: 'rename', run: () => setRenameDraft(name) }]
-    : [];
+  const commitRename = () => {
+    const next = renameDraft?.trim();
+    if (next && next !== name) onNameChange(next);
+    setRenameDraft(null);
+  };
 
   return (
     <>
@@ -159,12 +159,66 @@ export function NoteEditor({
           >
             {onBack ? 'back' : leaveLabel ?? 'done'}
           </Button>
-          <div className='flex min-w-0 flex-1 flex-col items-center gap-0.5'>
-            <Text component='span' className='max-w-full truncate font-bold'>
-              {name || namePlaceholder || 'note'}
-            </Text>
-            {savePill}
-          </div>
+          {renameDraft !== null ? (
+            // Rename как у названия задачи: правка на месте, ✓ × внутри поля (макет
+            // Eh8Yy9ePxWcWArHYu8UdvW, вариант 2; владелец 18.12 — «⋯» в поле больше нет).
+            <div className='flex min-w-0 flex-1 items-center gap-1 border border-textColor bg-bgColor pl-2'>
+              <Input
+                name='noteRename'
+                aria-label='note name'
+                autoFocus
+                value={renameDraft}
+                autoComplete='off'
+                autoCapitalize='off'
+                autoCorrect='off'
+                className='min-w-0 flex-1 border-0 bg-transparent px-0 font-bold'
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                  setRenameDraft(e.target.value)
+                }
+                onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitRename();
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setRenameDraft(null);
+                  }
+                }}
+              />
+              {(
+                [
+                  ['save name', 'check', commitRename, !renameDraft.trim()],
+                  ['cancel', 'close', () => setRenameDraft(null), false],
+                ] as const
+              ).map(([label, glyph, onClick, off]) => (
+                <Button
+                  key={glyph}
+                  type='button'
+                  variant='default'
+                  aria-label={label}
+                  disabled={off}
+                  onClick={onClick}
+                  className='flex min-h-11 w-9 shrink-0 items-center justify-center'
+                >
+                  <Glyph name={glyph} />
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <div className='flex min-w-0 flex-1 flex-col items-center gap-0.5'>
+              <Button
+                type='button'
+                variant='default'
+                aria-label='rename'
+                onClick={() => setRenameDraft(name)}
+                className='max-w-full truncate font-bold'
+              >
+                {name || namePlaceholder || 'note'}
+              </Button>
+              {savePill}
+            </div>
+          )}
           {extra}
           <Button
             size='sm'
@@ -238,33 +292,9 @@ export function NoteEditor({
           library
           toolbar='always'
           renderFileTile={renderFileTile}
-          more={phoneMore}
           className='min-h-[60vh] px-3 py-2.5 text-reading md:text-textBaseSize'
         />
       </div>
-
-      <ConfirmationModal
-        open={renameDraft !== null}
-        onOpenChange={(open) => {
-          if (!open) setRenameDraft(null);
-        }}
-        onConfirm={() => {
-          if (renameDraft !== null) onNameChange(renameDraft);
-        }}
-        title='rename'
-        confirmLabel='rename'
-        confirmDisabled={!renameDraft?.trim()}
-        width='sm'
-      >
-        <Input
-          name='noteRename'
-          value={renameDraft ?? ''}
-          autoComplete='off'
-          autoCapitalize='off'
-          autoCorrect='off'
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRenameDraft(e.target.value)}
-        />
-      </ConfirmationModal>
     </>
   );
 }

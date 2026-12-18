@@ -78,11 +78,6 @@ export interface MarkdownEditorHandle {
   editor: () => Editor | null;
 }
 
-export interface MarkdownEditorMoreItem {
-  label: string;
-  run: () => void;
-}
-
 /** Строки задачи `[[media:N]]`, `[[sheet:N]]` рисует хост — у редактора нет их данных. */
 const TokenRenderContext = createContext<((line: string) => ReactNode) | null>(null);
 
@@ -192,7 +187,6 @@ const TOOL =
   'relative flex h-10 min-w-9 max-w-11 flex-1 items-center justify-center md:h-8 md:max-w-9';
 const TOOL_ON =
   'after:absolute after:bottom-1 after:left-1/2 after:h-px after:w-3.5 after:-translate-x-1/2 after:bg-textColor';
-const MORE_CELL = 'min-h-10 flex-1 border-r border-hairline text-micro last:border-r-0 md:min-h-8';
 const KEEP_FOCUS = {
   onPointerDown: (e: React.PointerEvent) => e.preventDefault(),
   onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
@@ -220,7 +214,6 @@ export function MarkdownEditor({
   disabled,
   className,
   onKeyDown,
-  more,
   renderToken,
   renderFileTile,
   handleRef,
@@ -238,8 +231,6 @@ export function MarkdownEditor({
   className?: string;
   /** Хост ловит ⌘Enter/Esc; `preventDefault` — значит, редактору клавишу не отдавать. */
   onKeyDown?: (e: KeyboardEvent) => void;
-  /** Пункты хоста под «⋯» (заметка: file, media). */
-  more?: MarkdownEditorMoreItem[];
   renderToken?: (line: string) => ReactNode;
   /** Файл библиотеки в тексте — плиткой хоста (у редактора нет данных файла). */
   renderFileTile?: (id: number, label: string) => ReactNode;
@@ -286,7 +277,6 @@ export function MarkdownEditor({
       bar.style.top = '';
     };
   }, [docked]);
-  const [moreTools, setMoreTools] = useState(false);
   const [picker, setPicker] = useState<NoteFileInsert | null>(null);
   const openIntakeRef = useRef<(files: File[]) => void>(() => {});
   /** Рамка текста: от неё меряется угол клетки для «⋯» таблицы. */
@@ -561,8 +551,6 @@ export function MarkdownEditor({
     },
     { label: 'code', glyph: 'code', on: st?.code, run: code },
   ];
-  // Своё хоста («rename» заметки на телефоне) — единственное, что ещё живёт за «⋯».
-  const MORE: MarkdownEditorMoreItem[] = more ?? [];
 
   // Окно таблицы и выбор из библиотеки уводят фокус из текста: у пустого поля полоса без этого
   // пряталась бы под рукой и закрывала окно вместе с собой (владелец 18.12).
@@ -570,7 +558,6 @@ export function MarkdownEditor({
     toolbar !== 'none' &&
     (toolbar === 'always' ||
       focused ||
-      moreTools ||
       tableOpen ||
       !!picker ||
       !st?.empty ||
@@ -614,22 +601,6 @@ export function MarkdownEditor({
             )}
             {showTools && (
               <>
-                {moreTools && MORE.length > 0 && (
-                  <div className='flex border-t border-hairline'>
-                    {MORE.map((m) => (
-                      <Button
-                        key={m.label}
-                        type='button'
-                        variant='default'
-                        {...KEEP_FOCUS}
-                        onClick={m.run}
-                        className={MORE_CELL}
-                      >
-                        {m.label}
-                      </Button>
-                    ))}
-                  </div>
-                )}
                 <div className={cn('flex px-1', !docked && 'border-t border-hairline')}>
                   {PRIMARY.map((t) => (
                     <Button
@@ -677,19 +648,6 @@ export function MarkdownEditor({
                       <Glyph name={t.glyph} />
                     </Button>
                   ))}
-                  {MORE.length > 0 && (
-                    <Button
-                      type='button'
-                      variant='default'
-                      aria-label='more'
-                      aria-expanded={moreTools}
-                      {...KEEP_FOCUS}
-                      onClick={() => setMoreTools((v) => !v)}
-                      className={cn(TOOL, moreTools && TOOL_ON)}
-                    >
-                      <Glyph name='more' />
-                    </Button>
-                  )}
                   {canDictate && (
                     <VoiceTool
                       voice={voice}
