@@ -284,10 +284,10 @@ export function TaskCardBody({
             <StatusPicker task={task} onMove={onMove} />
           </span>
         </div>
-        {blockers.length > 0 && <BlockerLine blockers={blockers} />}
         {nest && task.subtaskTotal > 0 && (
           <SubtaskCounter task={task} open={nest.open} onToggle={nest.onToggle} />
         )}
+        {blockers.length > 0 && <BlockerLine blockers={blockers} />}
       </div>
       {nest?.open && task.subtaskTotal > 0 && <SubtaskList task={task} onOpen={nest.onOpen} />}
     </div>
