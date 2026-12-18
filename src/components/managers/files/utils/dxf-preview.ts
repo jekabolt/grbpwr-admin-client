@@ -21,6 +21,10 @@ type Shape = { outline: Pt[]; lines: Path[] };
 const MAX_SHAPES = 60;
 const EDGE = 512;
 const MARGIN = 12;
+// The tech card's pieces sheet draws a piece filled (piece-sheet.tsx, mark 'mapped': BLUE at 0.12,
+// its outline at 0.8); the tile shows the same look.
+const PIECE_FILL = 'rgba(35, 35, 255, 0.12)';
+const PIECE_STROKE = 'rgba(35, 35, 255, 0.8)';
 
 function shapesOf(raws: RawPiece[]): Shape[] {
   const byBlock = new Map<string, RawPiece[]>();
@@ -78,8 +82,7 @@ function pack(shapes: Shape[]): { placed: Placed[]; w: number; h: number } {
   return { placed, w: maxW, h: y + rowH };
 }
 
-function trace(ctx: CanvasRenderingContext2D, pts: Pt[], closed: boolean, tx: (p: Pt) => Pt) {
-  if (pts.length < 2) return;
+function path(ctx: CanvasRenderingContext2D, pts: Pt[], closed: boolean, tx: (p: Pt) => Pt) {
   ctx.beginPath();
   pts.forEach((p, i) => {
     const q = tx(p);
@@ -87,6 +90,11 @@ function trace(ctx: CanvasRenderingContext2D, pts: Pt[], closed: boolean, tx: (p
     else ctx.lineTo(q.x, q.y);
   });
   if (closed) ctx.closePath();
+}
+
+function trace(ctx: CanvasRenderingContext2D, pts: Pt[], closed: boolean, tx: (p: Pt) => Pt) {
+  if (pts.length < 2) return;
+  path(ctx, pts, closed, tx);
   ctx.stroke();
 }
 
@@ -115,10 +123,13 @@ export async function previewFromDxf(file: File): Promise<HTMLCanvasElement | nu
 
   for (const { shape, dx, dy } of placed) {
     const tx = (p: Pt): Pt => ({ x: MARGIN + (p.x + dx) * k, y: MARGIN + (dy - p.y) * k });
+    path(ctx, shape.outline, true, tx);
+    ctx.fillStyle = PIECE_FILL;
+    ctx.fill();
     ctx.strokeStyle = '#666666';
     ctx.lineWidth = 0.75;
     shape.lines.forEach((l) => trace(ctx, l.pts, l.closed, tx));
-    ctx.strokeStyle = '#000000';
+    ctx.strokeStyle = PIECE_STROKE;
     ctx.lineWidth = 1.5;
     trace(ctx, shape.outline, true, tx);
   }

@@ -56,8 +56,10 @@ import { extensionOf, formatBytes, previewExpected } from '../utils/format';
 import { RebuildPreview } from './gallery-states';
 import {
   DxfQuickViewModal,
+  DxfView,
   isDxfFile,
 } from 'components/managers/tech-card/patterns/dxf-quick-view-modal';
+import { viewerKindOf } from 'components/managers/tasks/components/task-media-viewer';
 import { isMarkdownNote, isReadablePdf } from '../utils/reader-find';
 import { FailureText } from './failure-text';
 import { ACCESS_GRID, AccessKey, AccessValue, FileAccessSection } from './file-access-section';
@@ -206,7 +208,19 @@ export function FileCardModal({
     !!file?.previewUrl &&
     (!!file.contentType?.startsWith('image/') ||
       ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg'].includes(fileExtension));
+  // A video plays right in the window; «open» takes it to the viewer, full screen.
+  const video = !!file?.url && viewerKindOf(file) === 'video';
   const viewerItems = useMemo(() => {
+    if (file && video && file.url) {
+      return [
+        {
+          src: file.url,
+          thumbnail: file.previewUrl || undefined,
+          type: 'video' as const,
+          alt: file.fileName ?? '',
+        },
+      ];
+    }
     if (!file || !imagePreview || !file.previewUrl) return [];
     // A .dxf comes typed `image/vnd.dxf`: its picture is the drawn preview, never the file.
     const original =
@@ -218,7 +232,7 @@ export function FileCardModal({
         alt: file.fileName ?? '',
       },
     ];
-  }, [file, imagePreview]);
+  }, [file, imagePreview, video]);
 
   const { data: fileTasks } = useFileTasks(id, canRead(SECTION.tasks));
   const tasks = fileTasks?.tasks ?? [];
@@ -443,8 +457,8 @@ export function FileCardModal({
     <div
       className={`${previewBox} items-center justify-center gap-0.5 border-b border-borderColor bg-pageBg`}
     >
-      <Text component='span' className='font-bold uppercase'>
-        {extensionOf(file.fileName || '')}
+      <Text component='span' className='max-w-full break-all px-3 text-center font-bold'>
+        {file.fileName || extensionOf(file.fileName || '')}
       </Text>
       <Text size='micro' variant='label' component='span'>
         {formatBytes(Number(file.sizeBytes ?? 0))}
@@ -760,7 +774,7 @@ export function FileCardModal({
         ? () => setReading(true)
         : previewable
           ? () => setFullView(true)
-          : imagePreview
+          : imagePreview || video
             ? () => viewer.openAt(0)
             : undefined;
   const openHref = !openAction && file?.url ? file.url : undefined;
@@ -771,7 +785,27 @@ export function FileCardModal({
   ].filter(([, value]) => !!value);
 
   let preview: ReactNode = filePlate;
-  if (file && note && noteSource !== undefined) {
+  if (file && dxfUrl) {
+    // The tech card's pieces sheet; a drawing that is not a pattern keeps the line viewer.
+    preview = (
+      <div className={`${previewBox} border-b border-borderColor`}>
+        <DxfView url={dxfUrl} fileName={file.fileName ?? undefined} className='min-h-0 flex-1' />
+      </div>
+    );
+  } else if (file && video) {
+    preview = (
+      <div className={`${previewBox} border-b border-borderColor bg-pageBg`}>
+        <video
+          src={file.url}
+          poster={file.previewUrl || undefined}
+          controls
+          playsInline
+          preload='metadata'
+          className='size-full min-h-0 flex-1 object-contain'
+        />
+      </div>
+    );
+  } else if (file && note && noteSource !== undefined) {
     preview = (
       <div
         className={`${previewBox} overflow-y-auto overscroll-contain border-b border-borderColor px-3 py-2`}
@@ -818,8 +852,8 @@ export function FileCardModal({
       <Button
         type='button'
         variant='default'
-        aria-label={dxfUrl ? 'open drawing' : 'open picture'}
-        onClick={() => (dxfUrl ? setDxfOpen(true) : viewer.openAt(0))}
+        aria-label='open picture'
+        onClick={() => viewer.openAt(0)}
         className={`${previewBox} !flex w-full cursor-zoom-in items-center justify-center overflow-hidden border-b border-borderColor bg-pageBg`}
       >
         <img src={file.previewUrl} alt='' className='size-full min-h-0 object-contain' />
@@ -1019,9 +1053,8 @@ export function FileCardModal({
 
       <DxfQuickViewModal
         url={dxfOpen && dxfUrl ? dxfUrl : null}
-        title={file?.fileName ?? undefined}
         fileName={file?.fileName ?? undefined}
-        sizeBytes={file ? Number(file.sizeBytes ?? 0) : undefined}
+        fullScreen
         onClose={() => setDxfOpen(false)}
       />
 

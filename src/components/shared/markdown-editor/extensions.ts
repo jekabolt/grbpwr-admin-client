@@ -8,7 +8,8 @@ import {
   mergeAttributes,
 } from '@tiptap/react';
 import { splitListItem } from '@tiptap/pm/schema-list';
-import { goToNextCell, tableEditing } from '@tiptap/pm/tables';
+import { NodeSelection, Plugin, TextSelection, type EditorState } from '@tiptap/pm/state';
+import { CellSelection, deleteTable, goToNextCell, tableEditing } from '@tiptap/pm/tables';
 import StarterKit from '@tiptap/starter-kit';
 
 /**
@@ -247,13 +248,86 @@ const MdTable = Node.create({
     ['table', HTMLAttributes, ['tbody', 0]],
   ],
   addProseMirrorPlugins() {
-    return [tableEditing()];
+    return [tableEditing(), tableEdgeSelect];
   },
   addKeyboardShortcuts() {
+    /**
+     * ТАБЛИЦУ МОЖНО УДАЛИТЬ ЦЕЛИКОМ (владелец 18.12, «её никак нельзя выделить и удалить»).
+     * Выделенная таблица — NodeSelection (⌘A в клетке, ещё раз ⌘A; или щелчок по краю) или
+     * клетки на всю таблицу; Backspace / Delete её убирают, ⌘Z возвращает.
+     */
+    const dropTable = () => {
+      const { state, view } = this.editor;
+      const sel = state.selection;
+      if (sel instanceof NodeSelection && sel.node.type.name === 'table')
+        return this.editor.commands.deleteSelection();
+      if (sel instanceof CellSelection && sel.isRowSelection() && sel.isColSelection())
+        return deleteTable(state, view.dispatch);
+      return false;
+    };
     return {
       Tab: () => goToNextCell(1)(this.editor.state, this.editor.view.dispatch),
       'Shift-Tab': () => goToNextCell(-1)(this.editor.state, this.editor.view.dispatch),
+      Backspace: dropTable,
+      Delete: dropTable,
+      // Первый ⌘A — текст клетки, второй — вся таблица, третий — весь документ.
+      'Mod-a': () => {
+        const { state, view } = this.editor;
+        const sel = state.selection;
+        if (sel instanceof NodeSelection) return false;
+        const d = tableDepth(state);
+        if (d < 0) return false;
+        const $f = sel.$from;
+        if (!(sel instanceof CellSelection) && $f.end() > $f.start()) {
+          if (sel.from !== $f.start() || sel.to !== $f.end()) {
+            view.dispatch(
+              state.tr.setSelection(TextSelection.create(state.doc, $f.start(), $f.end())),
+            );
+            return true;
+          }
+        }
+        view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, $f.before(d))));
+        return true;
+      },
     };
+  },
+});
+
+function tableDepth(state: EditorState) {
+  const $f = state.selection.$from;
+  for (let d = $f.depth; d > 0; d--) if ($f.node(d).type.name === 'table') return d;
+  return -1;
+}
+
+/** Щелчок по внешнему краю таблицы (5px) выделяет её целиком. */
+const EDGE = 5;
+const tableEdgeSelect = new Plugin({
+  props: {
+    handleDOMEvents: {
+      mousedown(view, e) {
+        const wrap = (e.target as Element | null)?.closest?.('.md-table');
+        const table = wrap?.querySelector('table');
+        if (!wrap || !table) return false;
+        const r = table.getBoundingClientRect();
+        const near =
+          e.clientX - r.left < EDGE ||
+          r.right - e.clientX < EDGE ||
+          e.clientY - r.top < EDGE ||
+          r.bottom - e.clientY < EDGE;
+        if (!near) return false;
+        let at = -1;
+        view.state.doc.descendants((node, pos) => {
+          if (at >= 0) return false;
+          if (node.type.name === 'table' && view.nodeDOM(pos) === wrap) at = pos;
+          return node.type.name !== 'table';
+        });
+        if (at < 0) return false;
+        e.preventDefault();
+        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, at)));
+        view.focus();
+        return true;
+      },
+    },
   },
 });
 

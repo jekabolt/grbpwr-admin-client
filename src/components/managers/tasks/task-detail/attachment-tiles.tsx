@@ -11,7 +11,8 @@ import { notify } from 'lib/stores/store';
 import { useCallback, useRef, useState } from 'react';
 import { AddDoor, Button, Close, Media, Progress, Text, Tile, Tiles } from 'ui';
 import type { TaskMedia, TaskMediaAnnotations } from '../api/types';
-import { annotationsOf, NotesMark } from '../components/task-media-viewer';
+import { annotationsOf, NotesMark, viewerKindOf } from '../components/task-media-viewer';
+import { FileQuickView } from 'components/managers/files/note/file-quick-view';
 import { tasksKeys } from '../hooks/useTasks';
 import type { IntakeItem } from '../hooks/useTaskAttachmentIntake';
 import { taskFileViewOf } from './file-view/file-view';
@@ -142,9 +143,17 @@ export function AttachmentTiles({
   const [viewingId, setViewingId] = useState<number | null>(null);
   const viewing = viewingId === null ? undefined : files.find((f) => f.id === viewingId);
 
-  // A .dxf opens in the drawing viewer right in the task.
+  // A picture opens in the task's carousel; every other file — in the one file window, over the
+  // task (`FileQuickView`). Without files:read that window would answer «no access»: then the
+  // task's own viewers below, on the signed links GetTask gave.
+  const [quick, setQuick] = useState<LibraryFile | null>(null);
   const [dxfOpen, setDxfOpen] = useState<LibraryFile | null>(null);
   const openFile = (f: LibraryFile) => {
+    if (viewerKindOf(f) === 'image' && onOpenViewerFile?.(f.id)) return;
+    if (mayOpenLibrary && f.id) {
+      setQuick(f);
+      return;
+    }
     if (onOpenViewerFile?.(f.id)) return;
     if (isDxfFile(f) && (f.downloadUrl || f.url)) {
       setDxfOpen(f);
@@ -395,11 +404,10 @@ export function AttachmentTiles({
       )}
       <DxfQuickViewModal
         url={dxfOpen ? dxfOpen.downloadUrl || dxfOpen.url || null : null}
-        title={dxfOpen?.fileName ?? undefined}
         fileName={dxfOpen?.fileName ?? undefined}
-        sizeBytes={dxfOpen ? Number(dxfOpen.sizeBytes ?? 0) : undefined}
         onClose={() => setDxfOpen(null)}
       />
+      {quick && <FileQuickView file={quick} onClose={() => setQuick(null)} />}
     </div>
   );
 }

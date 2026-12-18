@@ -23,6 +23,27 @@ function canvasToWebp(canvas: HTMLCanvasElement): Promise<Blob | null> {
   });
 }
 
+function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((b) => resolve(b), 'image/png');
+  });
+}
+
+/**
+ * A .dxf picture is a PNG, and that is its mark of the current drawing: pieces filled the way the
+ * tech card's sheet fills them. Every earlier one — outlines only — went out as webp, so a .dxf
+ * whose picture is not a png is drawn again, once (`useDxfThumbBackfill`). Lines and flat fills
+ * also keep sharper and smaller in png than in a lossy webp.
+ */
+export function dxfPreviewIsCurrent(previewUrl: string | null | undefined): boolean {
+  if (!previewUrl) return false;
+  try {
+    return new URL(previewUrl, window.location.origin).pathname.toLowerCase().endsWith('.png');
+  } catch {
+    return false;
+  }
+}
+
 /** Scales (w,h) so the longest edge is at most PREVIEW_MAX_EDGE, never scaling up. */
 function fit(w: number, h: number): { w: number; h: number } {
   const longest = Math.max(w, h);
@@ -119,7 +140,7 @@ export async function buildPreview(file: File): Promise<Blob | null> {
     if (file.name.toLowerCase().endsWith('.dxf')) {
       const { previewFromDxf } = await import('./dxf-preview');
       const canvas = await previewFromDxf(file);
-      return canvas ? await canvasToWebp(canvas) : null;
+      return canvas ? await canvasToPng(canvas) : null;
     }
     if (type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
       return await previewFromPdf(file);

@@ -36,6 +36,7 @@ import {
   addRowAfter,
   deleteColumn,
   deleteRow,
+  deleteTable,
   selectedRect,
   TableMap,
 } from '@tiptap/pm/tables';
@@ -175,6 +176,7 @@ const PROSE = cn(
   '[&_td]:border-b [&_td]:border-hairline [&_td]:px-1.5 [&_td]:py-1 [&_td]:align-top',
   '[&_th+th]:border-l [&_th+th]:border-l-hairline [&_td+td]:border-l',
   '[&_.selectedCell]:bg-pageBg',
+  '[&_.md-table.ProseMirror-selectednode]:outline [&_.md-table.ProseMirror-selectednode]:outline-1 [&_.md-table.ProseMirror-selectednode]:outline-textColor',
 );
 
 /** Запас под прилипшей полосой (полоса, «⋯», окошко ссылки): каретка не уходит под неё. */
@@ -254,10 +256,12 @@ export function MarkdownEditor({
   const linkOpenRef = useRef(linkOpen);
   linkOpenRef.current = linkOpen;
   const [focused, setFocused] = useState(false);
+  /** Фокус в поле адреса ссылки: текст его потерял, но строка ссылки остаётся (владелец 18.12). */
+  const [linkHeld, setLinkHeld] = useState(false);
   const [tableOpen, setTableOpen] = useState(false);
   const phone = useMediaQuery(PHONE_QUERY);
   /** На телефоне в правке полоса висит над клавиатурой, а не в поле (владелец 17.12). */
-  const docked = phone && focused;
+  const docked = phone && (focused || linkHeld);
   const barRef = useRef<HTMLDivElement>(null);
   /* `fixed; bottom: 0` на iOS стоит ЗА клавиатурой: она сжимает только видимый вьюпорт. Низ
    * полосы ставится по видимому (`offsetTop + height`), как у ряда в format-bar. Пишется в узел:
@@ -563,6 +567,7 @@ export function MarkdownEditor({
       !!picker ||
       !st?.empty ||
       linkOpen ||
+      linkHeld ||
       voice.phase !== 'idle');
 
   return (
@@ -597,8 +602,16 @@ export function MarkdownEditor({
                 : 'sticky bottom-0 z-[3] bg-bgColor'
             }
           >
-            {(linkOpen || (st?.link && focused)) && (
-              <LinkBar editor={editor} key={String(linkOpen)} onClose={() => setLinkOpen(false)} />
+            {(linkOpen || linkHeld || (st?.link && focused)) && (
+              <LinkBar
+                editor={editor}
+                key={String(linkOpen)}
+                onHold={setLinkHeld}
+                onClose={() => {
+                  setLinkHeld(false);
+                  setLinkOpen(false);
+                }}
+              />
             )}
             {showTools && (
               <>
@@ -690,7 +703,16 @@ export function MarkdownEditor({
  * АДРЕС ССЫЛКИ — В ОКОШКЕ ПОД ПОЛЕМ, а не в тексте. Каретка в ссылке — окошко показывает адрес;
  * ⌘K — открывает его для новой. Enter — применить, Esc — закрыть, пусто — снять ссылку.
  */
-function LinkBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+function LinkBar({
+  editor,
+  onHold,
+  onClose,
+}: {
+  editor: Editor;
+  /** Фокус вошёл в поле адреса / ушёл из строки: пока он там, строка не прячется. */
+  onHold: (held: boolean) => void;
+  onClose: () => void;
+}) {
   const current = String(editor.getAttributes('link').href ?? '');
   const [href, setHref] = useState(current);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -716,15 +738,33 @@ function LinkBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
     onClose();
   };
 
+  const cancel = () => {
+    onClose();
+    editor.commands.focus();
+  };
+  const word = 'px-1 text-micro normal-case tracking-normal';
+
   return (
-    <div className='flex items-center gap-1 border-t border-hairline px-1.5 py-1'>
+    <div
+      className='flex min-w-0 items-center gap-1 border-t border-hairline px-1.5 py-1'
+      onBlur={(e) => {
+        // Фокус ушёл из строки (в текст, наружу) — строка снова живёт по каретке.
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onHold(false);
+      }}
+    >
       <Input
         ref={inputRef}
         name='link-href'
         aria-label='link address'
         placeholder='https://'
         value={href}
-        onFocus={() => (editing.current = true)}
+        // Нажатие в поле уводит фокус из текста раньше, чем поле его получит: без удержания строка
+        // пропадала между нажатием и фокусом (владелец 18.12, «меню сразу закрывается»).
+        onPointerDown={() => onHold(true)}
+        onFocus={() => {
+          editing.current = true;
+          onHold(true);
+        }}
         onChange={(e: React.ChangeEvent<HTMLInputElement>) => setHref(e.target.value)}
         onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
           if (e.key === 'Enter') {
@@ -733,18 +773,14 @@ function LinkBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
           } else if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
-            onClose();
-            editor.commands.focus();
+            cancel();
           }
         }}
         className='min-w-0 flex-1 border-0'
       />
-      <Button type='button' size='xs' variant='secondary' {...KEEP_FOCUS} onClick={apply}>
-        ok
-      </Button>
       {current && /^(https?:\/\/|\/)/i.test(current) && (
-        <Button type='button' size='xs' variant='secondary' asChild>
-          <a href={current} target='_blank' rel='noreferrer noopener'>
+        <Button type='button' variant='underline' className={word} asChild>
+          <a href={current} target='_blank' rel='noreferrer noopener' {...KEEP_FOCUS}>
             open
           </a>
         </Button>
@@ -752,8 +788,8 @@ function LinkBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
       {current && (
         <Button
           type='button'
-          size='xs'
-          variant='secondary'
+          variant='underline'
+          className={word}
           {...KEEP_FOCUS}
           onClick={() => {
             editor.chain().focus().extendMarkRange('link').unsetLink().run();
@@ -763,6 +799,24 @@ function LinkBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
           unlink
         </Button>
       )}
+      {(
+        [
+          ['save link', 'check', apply],
+          ['cancel', 'close', cancel],
+        ] as const
+      ).map(([label, glyph, onClick]) => (
+        <Button
+          key={glyph}
+          type='button'
+          variant='default'
+          aria-label={label}
+          {...KEEP_FOCUS}
+          onClick={onClick}
+          className='flex size-8 shrink-0 items-center justify-center text-lg leading-none'
+        >
+          <Glyph name={glyph} />
+        </Button>
+      ))}
     </div>
   );
 }
@@ -916,6 +970,17 @@ function TableCellMenu({
               </Button>
             ))}
           </div>
+          <Button
+            type='button'
+            variant='default'
+            aria-label='delete table'
+            {...KEEP_FOCUS}
+            onClick={() => run(deleteTable)}
+            className={cn(cellCls, 'col-span-2 gap-1.5 border-t')}
+          >
+            <Glyph name='close' className='size-3.5' />
+            table
+          </Button>
         </div>
       )}
     </>

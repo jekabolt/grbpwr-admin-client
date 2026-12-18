@@ -20,6 +20,7 @@ import { filesService } from '../api/filesService';
 import { errorStatus } from '../api/rpc-error';
 import { filesKeys } from '../hooks/useFiles';
 import { extensionOf } from '../utils/format';
+import { FileQuickView } from './file-quick-view';
 
 /**
  * ССЫЛКИ НА ФАЙЛ БИБЛИОТЕКИ ВНУТРИ ТЕКСТА ЗАМЕТКИ.
@@ -182,6 +183,7 @@ export function FileRefImage({
   // перезагрузки вкладки.
   const [tried, setTried] = useState(0);
   useEffect(() => setTried(0), [signature]);
+  const [viewing, setViewing] = useState(false);
 
   if (state.kind === 'loading') return <InlinePlate>picture · reading…</InlinePlate>;
 
@@ -234,29 +236,20 @@ export function FileRefImage({
 
   // НАЖАТИЕ ОТКРЫВАЕТ УВЕЛИЧЕННЫЙ ВИД, а дорога на карточку файла переехала в кнопку внутри
   // него: разглядывать снимок — то, ради чего на него нажимают, а уход со страницы посреди
-  // чтения заметки был для этого жеста слишком крупным ответом.
-  if (onZoom) {
-    return (
+  // чтения заметки был для этого жеста слишком крупным ответом. Без увеличенного вида документа
+  // (визуальный редактор) — квик вью файла поверх страницы, не новая вкладка (владелец 18.12).
+  return (
+    <>
       <button
         type='button'
-        onClick={onZoom}
-        title={`${name} — enlarge`}
+        onClick={onZoom ?? (() => setViewing(true))}
+        title={onZoom ? `${name} — enlarge` : name}
         className={`${NOTE_PICTURE_FRAME} cursor-zoom-in`}
       >
         {picture}
       </button>
-    );
-  }
-
-  return (
-    <Link
-      {...tab}
-      to={fileCardPath(id)}
-      title={`${name} — open the file card`}
-      className={NOTE_PICTURE_FRAME}
-    >
-      {picture}
-    </Link>
+      {viewing && file && <FileQuickView file={file} onClose={() => setViewing(false)} />}
+    </>
   );
 }
 
@@ -280,7 +273,7 @@ function useTileFile(id: number): FileRefState {
 }
 
 /**
- * Файл для визуального редактора (`renderFileTile`): открывает новой вкладкой — черновик цел.
+ * Файл для визуального редактора (`renderFileTile`): нажатие — квик вью поверх, черновик цел.
  * Картинка `![имя](/files/N)` — самой картинкой, как в показе; «as file» — плиткой (владелец 18.12).
  */
 export const renderFileTile = (id: number, label: string, picture?: boolean) =>
@@ -334,7 +327,7 @@ const TILE_RATIO = '4/5';
 /**
  * Файл `[имя](/files/{id})` в тексте — плитка библиотеки одного размера (128 px, макет
  * P16oCCixaj4hg7FmgWYAoU): картинка — миниатюрой, pdf — первой страницей, у остального — превью
- * библиотеки, а нет его — расширение на штриховке. Имя под кадром. Нажатие — карточка файла.
+ * библиотеки, а нет его — расширение на штриховке. Имя под кадром. Нажатие — квик вью файла.
  */
 export function FileRefTile({
   id,
@@ -352,7 +345,11 @@ export function FileRefTile({
   const isImage = (file?.contentType ?? '').startsWith('image/');
   const src = httpUrl(file?.previewUrl) || (isImage ? httpUrl(file?.url) : '');
   const [broken, setBroken] = useState('');
+  const [viewing, setViewing] = useState(false);
   const open = () => {
+    // Любой файл — квик вью поверх страницы, не новая вкладка (владелец 18.12). Карточка — только
+    // когда файл не прочитан и показывать нечего.
+    if (file) return setViewing(true);
     const to = fileCardPath(id);
     if (newTab) window.open(to, '_blank', 'noopener');
     else navigate(to);
@@ -383,6 +380,7 @@ export function FileRefTile({
         captionAs='span'
         lowercase
       />
+      {viewing && file && <FileQuickView file={file} onClose={() => setViewing(false)} />}
     </span>
   );
 }
