@@ -168,7 +168,7 @@ export function kindWord(contentType?: string, fileName?: string): string {
  *
  * Различение «превью не бывает» и «превью не вышло» держится на одном этом правиле, и
  * другого у клиента нет: строит превью браузер, а браузер умеет ровно две вещи —
- * растровую картинку и первую страницу pdf. У .zip первой страницы не существует, и
+ * растровую картинку, первую страницу pdf и детали dxf. У .zip первой страницы не существует, и
  * кнопка «построить заново» на нём была бы вечным обещанием.
  */
 export function previewExpected(contentType?: string, fileName?: string): boolean {
@@ -180,7 +180,7 @@ export function previewExpected(contentType?: string, fileName?: string): boolea
   })();
   if (ct.startsWith('image/')) return true;
   if (ct === 'application/pdf') return true;
-  return ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'avif'].includes(ext);
+  return ['pdf', 'dxf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'avif'].includes(ext);
 }
 
 /*

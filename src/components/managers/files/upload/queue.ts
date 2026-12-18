@@ -178,7 +178,7 @@ export function canRetry(row: QueueRow): boolean {
 }
 
 /**
- * Превью «бывает» у картинок и pdf — их рисует браузер (`utils/preview.ts`). У всего
+ * Превью «бывает» у картинок, pdf и dxf — их рисует браузер (`utils/preview.ts`). У всего
  * остального превью не будет никогда, и строка сразу встаёт в очередь: спиннер там был бы
  * враньём, а не ожиданием.
  */
@@ -186,7 +186,8 @@ export function expectsPreview(source: UploadSource): boolean {
   const type = (source.type || '').toLowerCase();
   if (type.startsWith('image/')) return true;
   if (type === 'application/pdf') return true;
-  return source.name.toLowerCase().endsWith('.pdf');
+  const name = source.name.toLowerCase();
+  return name.endsWith('.pdf') || name.endsWith('.dxf');
 }
 
 export function classifySize(size: number, cap: number): 'big' | 'ok' {

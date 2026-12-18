@@ -120,6 +120,11 @@ export async function buildPreview(file: File): Promise<Blob | null> {
     if (type.startsWith('image/')) {
       return await previewFromImage(file);
     }
+    if (file.name.toLowerCase().endsWith('.dxf')) {
+      const { previewFromDxf } = await import('./dxf-preview');
+      const canvas = await previewFromDxf(file);
+      return canvas ? await canvasToWebp(canvas) : null;
+    }
     return null;
   } catch {
     // Encrypted PDFs, exotic colour profiles, CID fonts pdfjs cannot resolve — all
