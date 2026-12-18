@@ -1,0 +1,11 @@
+# DO App Platform functions component "og" of the web app: /tasks/* is routed here (ingress rule
+# with rewrite /og/task), every other path stays on the static site.
+packages:
+  - name: og
+    functions:
+      - name: task
+        runtime: nodejs:18
+        web: true
+        limits:
+          timeout: 8000
+          memory: 128
