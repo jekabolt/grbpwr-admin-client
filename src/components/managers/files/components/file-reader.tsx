@@ -4,7 +4,7 @@ import { usePasteFiles } from 'components/managers/media/utils/usePasteFiles';
 import { Button, Input, Text, Toolbar, ToolbarSpacer, EmptyCell, Close } from 'ui';
 import { useLibraryFile } from '../hooks/useFiles';
 import { usePdfDocument } from '../hooks/usePdfDocument';
-import { extensionOf } from '../utils/format';
+import { extensionOf, formatBytes } from '../utils/format';
 import {
   countsByPage,
   findAcrossPages,
@@ -126,7 +126,11 @@ export function FileReaderModal({ id, onClose }: { id: number; onClose: () => vo
               findFocus={findFocus}
             />
           ) : (
-            <NotReadable name={name} downloadUrl={file.downloadUrl ?? ''} />
+            <NotReadable
+              name={name}
+              size={Number(file.sizeBytes ?? 0)}
+              downloadUrl={file.downloadUrl ?? ''}
+            />
           )}
         </Dialog.Content>
       </Dialog.Portal>
@@ -155,10 +159,23 @@ function ReaderShell({ name, children }: { name: string; children: React.ReactNo
 }
 
 /** Всё, что не pdf, включая `.md`: страницы нет, показывать нечего — но забрать файл можно. */
-function NotReadable({ name, downloadUrl }: { name: string; downloadUrl: string }) {
+function NotReadable({
+  name,
+  size,
+  downloadUrl,
+}: {
+  name: string;
+  size: number;
+  downloadUrl: string;
+}) {
   return (
     <ReaderShell name={name}>
       <div className='flex max-w-[52ch] flex-col items-center gap-2 text-center'>
+        {size > 0 && (
+          <Text size='micro' variant='label'>
+            {formatBytes(size)}
+          </Text>
+        )}
         <Text size='micro' className='uppercase'>
           this file is not readable in a browser
         </Text>
