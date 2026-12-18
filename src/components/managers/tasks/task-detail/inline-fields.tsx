@@ -217,10 +217,10 @@ const same = (a: string, b: string) => a.trim() === b.trim();
 /** Пауза в наборе, после которой описание пишется само. */
 const AUTOSAVE_MS = 1000;
 
-type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
-const SAVE_WORD: Record<SaveState, string> = {
+export type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
+export const SAVE_WORD: Record<SaveState, string> = {
   idle: '',
-  saving: 'saving',
+  saving: 'saving…',
   saved: 'saved',
   failed: 'not saved',
 };
@@ -250,6 +250,7 @@ export function InlineDescription({
   onSave,
   isBusy,
   onClose,
+  onStateChange,
   autoFocus = true,
 }: {
   taskId: number;
@@ -263,6 +264,8 @@ export function InlineDescription({
   /** Летит ли сейчас любая инлайн-запись карточки (засов один на всю карточку). */
   isBusy: () => boolean;
   onClose: () => void;
+  /** Слово записи (`saved` / `saving…` / `not saved`) стоит в шапке блока, справа (владелец 18.12). */
+  onStateChange?: (state: SaveState) => void;
 }) {
   /**
    * ЧЕРНОВИК ЗАСЕИВАЕТСЯ ОДИН РАЗ — при открытии редактора — и НЕ пересаживается на новое
@@ -272,6 +275,9 @@ export function InlineDescription({
   const draftRef = useRef(initialDraft ?? value);
   const baseRef = useRef(value);
   const [state, setState] = useState<SaveState>('idle');
+  const onStateRef = useRef(onStateChange);
+  onStateRef.current = onStateChange;
+  useEffect(() => onStateRef.current?.(state), [state]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inflightRef = useRef<Promise<boolean> | null>(null);
   const onSaveRef = useRef(onSave);
@@ -370,10 +376,8 @@ export function InlineDescription({
     return () => document.removeEventListener('pointerdown', onDown, true);
   }, [close]);
 
-  // «saved» стоит по тексту поля (рамка + px-3) и посередине между полем и низом карточки:
-  // сверху тот же p-block, что снизу (владелец 17.12).
   return (
-    <div ref={boxRef} className='flex flex-col gap-block'>
+    <div ref={boxRef}>
       <DescriptionEditor
         ariaLabel='task description'
         autoFocus={autoFocus}
@@ -387,17 +391,6 @@ export function InlineDescription({
           }
         }}
       />
-      {state !== 'idle' && (
-        <Text
-          size='micro'
-          variant={state === 'failed' ? 'error' : 'label'}
-          component='span'
-          aria-live='polite'
-          className='border-x border-transparent px-3'
-        >
-          {SAVE_WORD[state]}
-        </Text>
-      )}
     </div>
   );
 }

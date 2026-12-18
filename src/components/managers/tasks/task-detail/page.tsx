@@ -62,6 +62,8 @@ import {
   InlineDescription,
   InlineTitle,
   readDescriptionBackup,
+  SAVE_WORD,
+  type SaveState,
 } from './inline-fields';
 import { AssigneesPicker } from '../components/assignees-picker';
 import { TaskDescriptionView } from '../components/task-description';
@@ -194,6 +196,7 @@ export function TaskDetail() {
 
   const [deleting, setDeleting] = useState(false);
   const [editingDescription, setEditingDescription] = useState(false);
+  const [descriptionSave, setDescriptionSave] = useState<SaveState>('idle');
   const [descriptionMode, setDescriptionMode] = useState<'text' | 'history'>('text');
   // Другая задача открывается в тексте, а не в истории предыдущей.
   useEffect(() => setDescriptionMode('text'), [numId]);
@@ -904,49 +907,62 @@ export function TaskDetail() {
           title='description'
           className='min-w-0'
           action={
-            !editingDescription && (
-              <span className='flex items-center gap-3'>
-                {/* ИСТОРИЯ — ПЕРЕКЛЮЧАТЕЛЬ (владелец 17.12: «убрать кнопку текст»): первый щелчок
+            <span className='flex items-center gap-3'>
+              {/* `saved` — в строке заголовка справа, перед `history`, как в заметках (владелец 18.12). */}
+              {descriptionSave !== 'idle' && (
+                <Text
+                  size='micro'
+                  variant={descriptionSave === 'failed' ? 'error' : 'label'}
+                  component='span'
+                  aria-live='polite'
+                >
+                  {SAVE_WORD[descriptionSave]}
+                </Text>
+              )}
+              {!editingDescription && (
+                <>
+                  {/* ИСТОРИЯ — ПЕРЕКЛЮЧАТЕЛЬ (владелец 17.12: «убрать кнопку текст»): первый щелчок
                     открывает историю и подсвечивает `history`, второй или Esc — обратно к тексту. */}
-                {t.description || hasDescriptionHistory || descriptionMode === 'history' ? (
-                  <Button
-                    type='button'
-                    variant='underline'
-                    size='xs'
-                    // Одного вида с `edit`; открытая история — то же слово без подчёркивания
-                    // (макет Ho49tU5755WwipWZRtJBwm, вариант 1).
-                    // Шрифт, кегль и регистр одни во всех состояниях (владелец 18.12): вариант `default`
-                    // приносил свой кегль и раздувал слово — открытая история снимает только черту.
-                    className={cn(
-                      'min-h-11 sm:min-h-0',
-                      descriptionMode === 'history' && 'no-underline!',
-                    )}
-                    aria-pressed={descriptionMode === 'history'}
-                    onClick={() =>
-                      setDescriptionMode((m) => (m === 'history' ? 'text' : 'history'))
-                    }
-                  >
-                    history
-                  </Button>
-                ) : null}
-                {/* Пустое описание — само поле; `+ add` нет ни в одном состоянии (владелец 18.12). */}
-                {canWrite && !!t.description && (
-                  <Button
-                    type='button'
-                    variant='underline'
-                    size='xs'
-                    className='min-h-11 sm:min-h-0'
-                    aria-label='edit description'
-                    onClick={() => {
-                      setDescriptionMode('text');
-                      setEditingDescription(true);
-                    }}
-                  >
-                    edit
-                  </Button>
-                )}
-              </span>
-            )
+                  {t.description || hasDescriptionHistory || descriptionMode === 'history' ? (
+                    <Button
+                      type='button'
+                      variant='underline'
+                      size='xs'
+                      // Одного вида с `edit`; открытая история — то же слово без подчёркивания
+                      // (макет Ho49tU5755WwipWZRtJBwm, вариант 1).
+                      // Шрифт, кегль и регистр одни во всех состояниях (владелец 18.12): вариант `default`
+                      // приносил свой кегль и раздувал слово — открытая история снимает только черту.
+                      className={cn(
+                        'min-h-11 sm:min-h-0',
+                        descriptionMode === 'history' && 'no-underline!',
+                      )}
+                      aria-pressed={descriptionMode === 'history'}
+                      onClick={() =>
+                        setDescriptionMode((m) => (m === 'history' ? 'text' : 'history'))
+                      }
+                    >
+                      history
+                    </Button>
+                  ) : null}
+                  {/* Пустое описание — само поле; `+ add` нет ни в одном состоянии (владелец 18.12). */}
+                  {canWrite && !!t.description && (
+                    <Button
+                      type='button'
+                      variant='underline'
+                      size='xs'
+                      className='min-h-11 sm:min-h-0'
+                      aria-label='edit description'
+                      onClick={() => {
+                        setDescriptionMode('text');
+                        setEditingDescription(true);
+                      }}
+                    >
+                      edit
+                    </Button>
+                  )}
+                </>
+              )}
+            </span>
           }
         >
           {editingDescription || emptyDescriptionField ? (
@@ -964,6 +980,7 @@ export function TaskDetail() {
                 onSave={saveDescription}
                 isBusy={inlinePatch.isBusy}
                 autoFocus={editingDescription}
+                onStateChange={setDescriptionSave}
                 onClose={() => {
                   setRestoredDraft(undefined);
                   setEditingDescription(false);
