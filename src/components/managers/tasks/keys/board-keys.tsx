@@ -38,6 +38,17 @@ const SHEET: { group: string; rows: [string[], string][] }[] = [
   },
 ];
 
+/**
+ * The key by its place on the keyboard, not its letter: on the Russian layout j/k type «о/л»,
+ * and the board keys must still work. Non-letter keys (↵, esc) keep `key`.
+ */
+function keyOf(e: KeyboardEvent): string {
+  if (e.code === 'Slash') return e.shiftKey ? '?' : '/';
+  const letter = /^Key([A-Z])$/.exec(e.code);
+  if (letter) return letter[1].toLowerCase();
+  return e.key.length === 1 ? e.key.toLowerCase() : e.key;
+}
+
 function cards(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>(CARD));
 }
@@ -92,7 +103,7 @@ export function BoardKeys({
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (keyIsTaken(e)) return;
       const active = (document.activeElement as HTMLElement | null)?.closest?.<HTMLElement>(CARD);
-      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const key = keyOf(e);
 
       if (key === 'j' || key === 'k') {
         const list = cards();
