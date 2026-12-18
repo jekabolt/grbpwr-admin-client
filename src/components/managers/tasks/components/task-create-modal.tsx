@@ -112,7 +112,7 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
       sheet
       width='md'
     >
-      <div className='-m-2.5 flex min-w-0 flex-col'>
+      <div className='-m-2.5 flex min-w-0 flex-col lg:w-xl'>
         <div className='flex min-w-0 items-stretch max-lg:flex-col lg:min-h-13'>
           <div className='flex shrink-0 items-center border-hairline px-3 max-lg:border-b lg:border-r'>
             <BoardPick phone={phone} value={boardId} onChange={setBoardId} quiet />
