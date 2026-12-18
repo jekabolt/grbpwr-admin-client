@@ -70,7 +70,7 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
           templateId: template.id,
           boardId,
           status: initial.status,
-          startDay: startDay ? new Date(startDay) : undefined,
+          startDay: utcDay(startDay ? new Date(startDay) : new Date()),
           title: title.trim() || undefined,
         });
         onOpenChange(false);
@@ -131,7 +131,7 @@ export function TaskCreateModal({ open, onOpenChange, initial }: Props) {
               placeholder={template ? template.title || template.name : 'what needs doing'}
               aria-label='task title'
               autoComplete='off'
-              className='min-h-11 flex-1 border-0 px-3 text-lg'
+              className='min-h-11 flex-1 border-0 px-3 text-lg lg:min-w-48'
               value={title}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTitle(e.target.value)}
               onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -195,4 +195,12 @@ function TemplateCell({
       )}
     </div>
   );
+}
+
+/**
+ * Выбранный календарный день — полднем UTC: бэк считает день 0 шаблона по UTC, а пикер отдаёт
+ * местную полночь, которая к востоку от Гринвича — ещё вчера по UTC (сдвиг выходил на день меньше).
+ */
+function utcDay(d: Date): Date {
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 12));
 }
