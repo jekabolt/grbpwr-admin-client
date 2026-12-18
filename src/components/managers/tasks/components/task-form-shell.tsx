@@ -144,15 +144,12 @@ export function OptionRow({
       onClick={onClick}
       className={cn(
         'flex min-h-12 w-full items-center gap-2.5 border-b border-hairline px-4 text-left last:border-b-0 md:min-h-8 md:px-1',
+        // Выбранная строка — залита чернилами, как текущая доска в списке досок; без ✓ (владелец 18.12).
+        selected && 'bg-textColor !text-bgColor [&_*]:!text-bgColor',
         className,
       )}
     >
       {children}
-      {selected && (
-        <span aria-hidden className='ml-auto'>
-          ✓
-        </span>
-      )}
     </Button>
   );
 }

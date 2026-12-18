@@ -80,7 +80,7 @@ type RailView = '' | typeof CLOSED_VIEW | typeof CALENDAR_VIEW;
 // and case, the current board filled ink.
 const RAIL_ROW = 'min-h-7 px-2';
 const RAIL_ROW_ON = 'bg-textColor !text-bgColor [&_*]:!text-bgColor [&_span]:font-normal';
-const SHEET_ROW_ON = 'bg-textColor text-bgColor [&_*]:!text-bgColor [&>span[aria-hidden]]:hidden';
+const SHEET_ROW_ON = 'bg-textColor text-bgColor [&_*]:!text-bgColor';
 /** The phone select's last line opens the new-board field instead of choosing a board. */
 const ADD_BOARD = 'add-board';
 const RAIL_QUERY = '(min-width: 1024px)';
