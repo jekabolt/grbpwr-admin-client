@@ -3,7 +3,7 @@ import { useFileDropSlot } from 'lib/file-drop';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { isFileDrag } from '../components/gallery-order';
-import { MediaIntakeDialog } from '../components/media-intake-dialog';
+import { MediaIntakeDialog, type IntakeKind } from '../components/media-intake-dialog';
 import { mergeQueue } from './intake-queue';
 import { filesOfKind, refusalOf, usePasteFiles, type PasteAccept } from './usePasteFiles';
 
@@ -46,6 +46,8 @@ export type MediaIntakeOptions = {
   grouping?: boolean;
   /** The window offers «media | file»; «file» hands back library files. */
   onFiles?: (files: LibraryFile[]) => void;
+  /** What the window opens with. */
+  defaultKind?: IntakeKind;
 };
 
 export function useMediaIntake({
@@ -58,6 +60,7 @@ export function useMediaIntake({
   onMedia,
   grouping,
   onFiles,
+  defaultKind,
 }: MediaIntakeOptions) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -198,6 +201,7 @@ export function useMediaIntake({
       onDone={finish}
       grouping={grouping}
       onFiles={onFiles}
+      defaultKind={defaultKind}
       onQueueChange={setQueue}
       onCancel={() => setQueue([])}
     />

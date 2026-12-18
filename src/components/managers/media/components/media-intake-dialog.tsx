@@ -100,6 +100,8 @@ export type MediaIntakeDialogProps = {
   grouping?: boolean;
   /** Есть — в подвале выбор «media | file»; «file» кладёт файлы в библиотеку и отдаёт их сюда. */
   onFiles?: (files: LibraryFile[]) => void;
+  /** С чем окно открывается; «file» — там, где картинка ложится плиткой файла (текст). */
+  defaultKind?: IntakeKind;
 };
 
 function statusPill(item: PreviewItem) {
@@ -194,6 +196,7 @@ export function MediaIntakeDialog({
   onQueueChange,
   grouping = false,
   onFiles,
+  defaultKind,
 }: MediaIntakeDialogProps) {
   const engine = usePendingFiles();
   const { previews, pendingFiles } = engine;
@@ -206,7 +209,7 @@ export function MediaIntakeDialog({
   const [paint, setPaint] = useState<PaintMode | null>(null);
   const [verbatim, setVerbatim] = useState(false);
   const [grouped, setGrouped] = useState(true);
-  const [kind, setKind] = useState<IntakeKind>('media');
+  const [kind, setKind] = useState<IntakeKind>(onFiles ? defaultKind ?? 'media' : 'media');
   const [baking, setBaking] = useState(false);
   const [filing, setFiling] = useState(0);
   /** Файлы, уже отданные движку. Диф по личности объекта: одинаковые скриншоты — разные File. */

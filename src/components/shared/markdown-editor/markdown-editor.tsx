@@ -479,6 +479,8 @@ export function MarkdownEditor({
     purpose: 'picture in the text',
     onMedia: insertMedia,
     grouping: true,
+    // Картинка в тексте по умолчанию — файл библиотеки, то есть плитка с превью (владелец 18.12).
+    defaultKind: 'file',
     onFiles: (files) =>
       insertMarkdown(files.map((f) => fileEdit('', 0, 0, f, 'preview').text).join('\n\n')),
   });
