@@ -1,12 +1,13 @@
 import type { TeamMember } from 'api/proto-http/admin';
 import { cn } from 'lib/utility';
-import type { ReactNode, SyntheticEvent } from 'react';
-import { Avatar, Close, PersonName, Select, Text } from 'ui';
+import { useIsMobile } from 'components/managers/media/utils/useIsMobile';
+import { type ReactNode, type SyntheticEvent, useState } from 'react';
+import { Avatar, Button, GenericPopover, Glyph, PersonName, Select, Text } from 'ui';
 import { avatarName, ROLES, specialtiesWord } from './model';
 
 // The parts of a person line the owner re-drew in fix mockup v4 `inline`: the identity cell
 // (name or email · `you` · grey specialties) and the in-line controls (the role select of the
-// invite form, the cross of an invited row). Kept apart, so the next pass (first / last name,
+// invite form, the three-dot menu). Kept apart, so the next pass (first / last name,
 // @username) swaps them without touching the line or the rights grid.
 
 /** member first, as in the invite form */
@@ -102,11 +103,54 @@ export function PersonRole({
   );
 }
 
-/** The cross at the far right: remove somebody, or leave yourself. */
-export function PersonCross({ member, onExit }: { member: TeamMember; onExit: () => void }) {
+/** One item of a person's menu; `disabled` greys it in place. */
+export type PersonMenuItem = { label: string; onSelect: () => void; disabled?: boolean };
+
+/**
+ * The three dots at the far right of a person line (mockup «пароль за тремя точками»): reset
+ * password, set password and remove live here; the person has no cross of their own.
+ */
+export function PersonMenu({ items }: { items: PersonMenuItem[] }) {
+  const [open, setOpen] = useState(false);
+  const phone = useIsMobile();
+  const row = cn(
+    'flex w-full items-center px-2 text-left disabled:text-borderColor',
+    phone ? 'min-h-11' : 'min-h-7',
+  );
   return (
     <InLine className='flex justify-end'>
-      <Close aria-label={member.you ? 'leave' : 'remove'} onClick={onExit} />
+      <GenericPopover
+        open={open}
+        onOpenChange={setOpen}
+        noTail
+        triggerProps={{
+          'aria-label': 'more',
+          className: 'flex size-5 items-center justify-center',
+        }}
+        contentProps={{
+          align: 'end',
+          className: phone ? 'w-[min(20.5rem,calc(100vw-1rem))]' : 'w-44',
+        }}
+        openElement={<Glyph name='more' width={16} height={16} />}
+      >
+        <div className='-my-1.5 flex w-full flex-col' role='menu'>
+          {items.map((it) => (
+            <Button
+              key={it.label}
+              variant='simpleReverse'
+              role='menuitem'
+              className={row}
+              disabled={it.disabled}
+              onClick={() => {
+                setOpen(false);
+                it.onSelect();
+              }}
+            >
+              {it.label}
+            </Button>
+          ))}
+        </div>
+      </GenericPopover>
     </InLine>
   );
 }

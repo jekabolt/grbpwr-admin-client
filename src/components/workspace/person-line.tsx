@@ -5,11 +5,12 @@ import { type KeyboardEvent, useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { FoldCaret, Form, SegmentedField, Text } from 'ui';
 import { type Level, LEVELS, levelsOf, lineCan, lineOpens, summary } from './model';
-import { PersonCross, PersonIdentity, PersonRole } from './person-parts';
+import { PersonIdentity, PersonMenu, type PersonMenuItem, PersonRole } from './person-parts';
 
-// One person of the people block (fix mockup v4 `inline`): the line is who · role · summary ·
-// caret · cross. An editor changes the role in the line and removes with the cross; opened, a
-// member shows one none / read / write strip per section and your own line your specialties.
+// One person of the people block (fix mockup v4 `inline`, the far right cell from «пароль за
+// тремя точками»): the line is who · role · summary · caret · three dots. An editor changes the
+// role in the line; the dots hold the password and remove; opened, a member shows one none /
+// read / write strip per section and your own line your specialties.
 
 const LEVEL_ITEMS = LEVELS.map((l) => ({ value: l, label: l }));
 
@@ -17,7 +18,7 @@ const LEVEL_ITEMS = LEVELS.map((l) => ({ value: l, label: l }));
 const LINE =
   'grid w-full min-h-9 grid-cols-[minmax(0,1fr)_2.75rem_3.625rem_0.625rem] items-center gap-2 py-1.5 text-left md:grid-cols-[minmax(0,1fr)_6rem_4.5rem_0.75rem] md:gap-3';
 
-/** who · role select · summary · caret · cross (an editor's line); on a phone who takes a row. */
+/** who · role select · summary · caret · dots (an editor's line); on a phone who takes a row. */
 const LINE_EDIT =
   'grid w-full min-h-9 grid-cols-[minmax(0,1fr)_5rem_3.625rem_0.625rem_1rem] items-center gap-x-2 gap-y-1.5 py-1.5 text-left max-md:[&>*:first-child]:col-span-full max-md:[&>*:nth-child(2)]:col-start-2 md:grid-cols-[minmax(0,1fr)_6rem_4.5rem_0.75rem_1rem] md:gap-x-3';
 
@@ -31,7 +32,7 @@ export function PersonLine({
   open,
   onToggle,
   onRole,
-  onExit,
+  menu,
   onAccess,
 }: {
   member: TeamMember;
@@ -43,7 +44,8 @@ export function PersonLine({
   open: boolean;
   onToggle: () => void;
   onRole: (m: TeamMember, role: string) => void;
-  onExit: (m: TeamMember) => void;
+  /** The dots' items; none = no dots (the only owner's own line). */
+  menu: PersonMenuItem[];
   onAccess: (m: TeamMember, levels: Record<string, Level>) => void;
 }) {
   const can = lineCan(member, members, editor, paused);
@@ -77,8 +79,7 @@ export function PersonLine({
           {sum}
         </span>
         {opens ? <FoldCaret open={shown} className='ml-0' /> : <span />}
-        {editor &&
-          (can.exit ? <PersonCross member={member} onExit={() => onExit(member)} /> : <span />)}
+        {editor && (menu.length > 0 ? <PersonMenu items={menu} /> : <span />)}
       </div>
       {shown && (
         <div className='pb-3.5'>

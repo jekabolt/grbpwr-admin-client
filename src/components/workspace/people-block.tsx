@@ -1,43 +1,50 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import { clearAuthToken } from 'api/auth-headers';
-import type { TeamMember } from 'api/proto-http/admin';
+import type { TeamInvite, TeamMember } from 'api/proto-http/admin';
 import { goToUrl, rootUrl } from 'lib/host';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { useCallback, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  Avatar,
   Button,
   Close,
   ConfirmationModal,
   GroupLabel,
   Input,
   Loader,
+  PersonName,
   Placeholder,
   Row,
   Section,
   Select,
   Text,
-  UndoRow,
 } from 'ui';
 import {
+  avatarName,
   inviteErrorWord,
-  inviteExpired,
+  inviteStatus,
   isOwnerOnly,
   type Level,
+  lineCan,
+  normalEmail,
   openInvites,
   permissionsOf,
-  sentWord,
+  personWord,
+  resendErrorWord,
   validEmail,
 } from './model';
 import { JoinRequests } from './join-requests';
 import { PersonLine } from './person-line';
-import { ROLE_ITEMS, ROLE_SELECT_CASE } from './person-parts';
+import { type PersonMenuItem, ROLE_ITEMS, ROLE_SELECT_CASE } from './person-parts';
 import { TeamJoinLinkTools } from './team-join-link-tools';
 import { usePeople, usePeopleActions } from './use-people';
 
-// The people block of `/workspace` (fix mockup v4 `inline`): members as lines with the role and
-// the cross in the line, open invites, the invite form. Every team write is the editor's (an owner
-// of a team that is not paused); your own specialties are yours unless the team is paused.
+// The people block of `/workspace` (fix mockup v4 `inline`, then «пароль за тремя точками»): members
+// as lines with the role in the line and the rest behind three dots, open invites with `resend`
+// and a cross that revokes at once, the invite form with the join link in words. Every team write
+// is the editor's (an owner of a team that is not paused); your own specialties are yours unless
+// the team is paused.
 
 type Confirm = { kind: 'remove' | 'leave' | 'owner'; member: TeamMember };
 
@@ -63,7 +70,8 @@ export function WorkspacePeople({
 
   const [open, setOpen] = useState('');
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const [revoking, setRevoking] = useState<Set<string>>(new Set());
+  // per invited row: `sent` after a resend, or the word of a refused one
+  const [rowWord, setRowWord] = useState<Record<string, { word: string; bad: boolean }>>({});
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<string>('member');
   const [err, setErr] = useState('');
@@ -72,15 +80,34 @@ export function WorkspacePeople({
   const sections = people.data?.sections ?? [];
   const joinRequests = people.data?.joinRequests ?? [];
   const invites = openInvites(people.data?.invites);
-  const shownInvites = invites.filter((i) => !revoking.has(i.inviteRef ?? '')).length;
 
-  const mark = (ref: string, on: boolean) =>
-    setRevoking((cur) => {
-      const next = new Set(cur);
-      if (on) next.add(ref);
-      else next.delete(ref);
+  const word = (ref: string, w?: { word: string; bad: boolean }) =>
+    setRowWord((cur) => {
+      const next = { ...cur };
+      if (w) next[ref] = w;
+      else delete next[ref];
       return next;
     });
+
+  const resend = (ref: string) => {
+    word(ref);
+    act.resend.mutate(ref, {
+      onSuccess: () => word(ref, { word: 'sent', bad: false }),
+      onError: (x) => !isOwnerOnly(x) && word(ref, { word: resendErrorWord(x), bad: true }),
+    });
+  };
+
+  const menuOf = (m: TeamMember): PersonMenuItem[] => {
+    if (!lineCan(m, members, editor, paused).exit) return [];
+    const ask = (kind: Confirm['kind']) => () => setConfirm({ kind, member: m });
+    if (m.you) return [{ label: 'leave', onSelect: ask('leave') }];
+    // the password RPCs are not on the server yet: the two items wait greyed
+    return [
+      { label: 'reset password', onSelect: () => undefined, disabled: true },
+      { label: 'set password', onSelect: () => undefined, disabled: true },
+      { label: 'remove', onSelect: ask('remove') },
+    ];
+  };
 
   const setAccess = act.setAccess.mutate;
   const onAccess = useCallback(
@@ -113,24 +140,27 @@ export function WorkspacePeople({
     e.preventDefault();
     if (!editor) return;
     if (!validEmail(email)) return setErr('invalid email');
-    if (members.some((m) => m.email?.toLowerCase() === email.trim().toLowerCase()))
-      return setErr('already in team');
+    const addr = normalEmail(email);
+    if (members.some((m) => m.email?.toLowerCase() === addr)) return setErr('already in team');
+    if (invites.some((i) => i.email?.toLowerCase() === addr)) return setErr('already invited');
     setErr('');
+    const known = new Set(invites.map((i) => i.inviteRef ?? ''));
     act.invite.mutate(
       { email, role },
       {
-        onSuccess: () => setEmail(''),
+        onSuccess: (r) => {
+          setEmail('');
+          // a list older than the server's: the same invite came back, re-sent
+          const ref = r.invite?.inviteRef ?? '';
+          if (ref && known.has(ref)) word(ref, { word: 'sent', bad: false });
+        },
         onError: (x) => !isOwnerOnly(x) && setErr(inviteErrorWord(x)),
       },
     );
   };
 
   return (
-    <Section
-      title='people'
-      question={people.data ? members.length : undefined}
-      headerClassName='[&_h3]:normal-case'
-    >
+    <Section title='people' headerClassName='[&_h3]:normal-case'>
       {people.isLoading ? (
         <Loader />
       ) : people.isError ? (
@@ -152,7 +182,7 @@ export function WorkspacePeople({
                   open={open === id}
                   onToggle={() => setOpen((cur) => (cur === id ? '' : id))}
                   onRole={onRole}
-                  onExit={(x) => setConfirm({ kind: x.you ? 'leave' : 'remove', member: x })}
+                  menu={menuOf(m)}
                   onAccess={onAccess}
                 />
               );
@@ -163,52 +193,19 @@ export function WorkspacePeople({
 
           {invites.length > 0 && (
             <>
-              <GroupLabel className='[&>span]:normal-case'>
-                invited{' '}
-                <Text component='span' variant='label' size='micro' className='font-normal'>
-                  {shownInvites}
-                </Text>
-              </GroupLabel>
+              <GroupLabel className='[&>span]:normal-case'>invited</GroupLabel>
               <div className='flex flex-col'>
-                {invites.map((i) => {
-                  const ref = i.inviteRef ?? '';
-                  if (revoking.has(ref))
-                    return (
-                      <UndoRow
-                        key={ref}
-                        name={i.email}
-                        onUndo={() => mark(ref, false)}
-                        onCommit={() =>
-                          act.revoke.mutate(ref, { onSettled: () => mark(ref, false) })
-                        }
-                      />
-                    );
-                  const expired = inviteExpired(i);
-                  return (
-                    <div
-                      key={ref}
-                      className='grid min-w-0 grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-4 border-hairline py-1 [&+&]:border-t'
-                    >
-                      <span className='flex min-w-0 items-center gap-2'>
-                        <span aria-hidden='true' className='w-5 flex-none' />
-                        <span className='min-w-0 truncate text-labelColor'>{i.email}</span>
-                      </span>
-                      <Text
-                        component='span'
-                        size='micro'
-                        variant={expired ? 'errorLabel' : 'label'}
-                        className='whitespace-nowrap'
-                      >
-                        {expired ? 'expired' : `sent ${sentWord(i.sentAt)}`}
-                      </Text>
-                      {editor ? (
-                        <Close aria-label='revoke' onClick={() => mark(ref, true)} />
-                      ) : (
-                        <span />
-                      )}
-                    </div>
-                  );
-                })}
+                {invites.map((i) => (
+                  <InvitedRow
+                    key={i.inviteRef}
+                    invite={i}
+                    editor={editor}
+                    after={rowWord[i.inviteRef ?? '']}
+                    resending={act.resend.isPending && act.resend.variables === i.inviteRef}
+                    onResend={() => resend(i.inviteRef ?? '')}
+                    onRevoke={() => act.revoke.mutate(i.inviteRef ?? '')}
+                  />
+                ))}
               </div>
             </>
           )}
@@ -255,12 +252,12 @@ export function WorkspacePeople({
               >
                 invite
               </Button>
-              <TeamJoinLinkTools rotate={act.rotateJoinLink} />
               {err && (
                 <Text component='span' variant='errorLabel' size='micro' role='alert'>
                   {err}
                 </Text>
               )}
+              <TeamJoinLinkTools rotate={act.rotateJoinLink} />
             </form>
           )}
         </>
@@ -275,7 +272,7 @@ export function WorkspacePeople({
             ? `leave ${teamName}`
             : confirm?.kind === 'owner'
               ? `make ${confirm.member.email ?? ''} owner`
-              : `remove ${confirm?.member.email ?? ''}`
+              : `remove ${confirm ? personWord(confirm.member) : ''}`
         }
         confirmLabel={
           confirm?.kind === 'leave' ? 'leave' : confirm?.kind === 'owner' ? 'make owner' : 'remove'
@@ -303,12 +300,96 @@ export function WorkspacePeople({
             <Row label='access' value='full' />
           </>
         ) : confirm ? (
-          <>
-            <Row label='email' value={confirm.member.email} />
-            <Row label='role' value={confirm.member.role} />
-          </>
+          <span className='flex min-w-0 items-center gap-2 py-1'>
+            <Avatar
+              name={confirm.member.name?.trim() || avatarName(confirm.member)}
+              src={confirm.member.avatarUrl || undefined}
+              size={20}
+            />
+            <PersonName
+              name={confirm.member.name}
+              username={confirm.member.publicUsername}
+              fallback={confirm.member.email}
+              short
+            />
+            <Text component='span' variant='label'>
+              {confirm.member.role}
+            </Text>
+          </span>
         ) : null}
       </ConfirmationModal>
     </Section>
+  );
+}
+
+/**
+ * One open invite: email · status (`not delivered` / `expired` in red, else when it was sent) ·
+ * `resend` (or `sent` after it) · the cross, which revokes at once. A refused resend leaves its
+ * reason in the status cell.
+ */
+function InvitedRow({
+  invite,
+  editor,
+  after,
+  resending,
+  onResend,
+  onRevoke,
+}: {
+  invite: TeamInvite;
+  editor: boolean;
+  after?: { word: string; bad: boolean };
+  resending: boolean;
+  onResend: () => void;
+  onRevoke: () => void;
+}) {
+  const sentNow = after && !after.bad;
+  const status = after?.bad ? after : inviteStatus(invite);
+  return (
+    <div
+      className={
+        editor
+          ? 'grid min-h-9 min-w-0 grid-cols-[minmax(0,1fr)_auto_4.75rem_1rem] items-center gap-3 border-hairline py-1 max-md:grid-cols-[minmax(0,1fr)_4.75rem_1rem] max-md:gap-x-2 max-md:gap-y-1 max-md:py-2 [&+&]:border-t'
+          : 'grid min-h-9 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-hairline py-1 [&+&]:border-t'
+      }
+    >
+      <span className={`flex min-w-0 items-center gap-2 ${editor ? 'max-md:col-span-3' : ''}`}>
+        <span aria-hidden='true' className='w-5 flex-none max-md:hidden' />
+        <span className='min-w-0 truncate'>{invite.email}</span>
+      </span>
+      <Text
+        component='span'
+        size='micro'
+        variant={status.bad ? 'errorLabel' : 'label'}
+        className='whitespace-nowrap'
+        role={after?.bad ? 'alert' : undefined}
+      >
+        {status.word}
+      </Text>
+      {editor && (
+        <>
+          {sentNow ? (
+            <Text
+              component='span'
+              size='micro'
+              className='whitespace-nowrap text-center text-success'
+              role='status'
+            >
+              sent
+            </Text>
+          ) : (
+            <Button
+              variant='secondary'
+              type='button'
+              className='h-[1.625rem] whitespace-nowrap px-3'
+              disabled={resending}
+              onClick={onResend}
+            >
+              resend
+            </Button>
+          )}
+          <Close aria-label='revoke' onClick={onRevoke} />
+        </>
+      )}
+    </div>
   );
 }

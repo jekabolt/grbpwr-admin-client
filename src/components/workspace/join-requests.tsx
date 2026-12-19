@@ -1,6 +1,6 @@
 import type { TeamJoinRequest } from 'api/proto-http/admin';
 import { useState } from 'react';
-import { GroupLabel, Text, UndoRow } from 'ui';
+import { GroupLabel, UndoRow } from 'ui';
 import { isOwnerOnly, memberRefusal } from './model';
 import { JoinRequestRow } from './join-request-row';
 import type { PeopleActions } from './use-people';
@@ -37,12 +37,7 @@ export function JoinRequests({
 
   return (
     <>
-      <GroupLabel className='[&>span]:normal-case'>
-        pending{' '}
-        <Text component='span' variant='label' size='micro' className='font-normal'>
-          {requests.length}
-        </Text>
-      </GroupLabel>
+      <GroupLabel className='[&>span]:normal-case'>pending</GroupLabel>
       <div className='flex flex-col'>
         {requests.map((request) => {
           const ref = request.requestRef ?? '';
