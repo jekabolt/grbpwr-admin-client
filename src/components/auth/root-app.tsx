@@ -4,10 +4,10 @@ import { HelpCenter, Landing, OurStory } from 'components/public-site/pages';
 import { Pricing, PricingPlan } from 'components/public-site/pricing';
 import { PublicSite } from 'components/public-site/site-shell';
 import { SnackBar } from 'components/shell/snackbar';
-import { type ReactNode, useCallback, useMemo } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 
-import { takeRootNext } from './bridge';
+import { rememberRootNext, takeRootNext } from './bridge';
 import { ENTER_PATH } from './enter';
 import { EnterTeam } from './enter-team';
 import { LegalPage } from './legal-page';
@@ -15,6 +15,12 @@ import { ResetPassword } from './reset';
 import { RootLogin } from './root-login';
 import { ConfirmLink, SignUp } from './signup';
 import { MY_TEAMS_KEY, MyTeams, NewTeam, OAuthReturn, type RootSession } from './teams';
+
+/** `/new` without a session: the site's log in, then back to `/new` (a team's `new workspace`). */
+function LogInFirst({ next }: { next: string }) {
+  useEffect(() => rememberRootNext(next), [next]);
+  return <Navigate to='/login' replace />;
+}
 
 /**
  * Everything the root host (beta.lekalo.studio) shows. Signed in (a root token in this origin's
@@ -86,7 +92,7 @@ export default function RootApp() {
         <Route
           path='/new'
           element={
-            signedIn ? publicPage(<NewTeam session={session} />) : <Navigate to='/login' replace />
+            signedIn ? publicPage(<NewTeam session={session} />) : <LogInFirst next='/new' />
           }
         />
         <Route path='/auth/oauth' element={publicPage(<OAuthReturn onSignedIn={onSignedIn} />)} />

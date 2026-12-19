@@ -209,7 +209,14 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       // a provider's code has no verifier; any other is the server's shape or refused
       if (req.verifier !== undefined) needVerifier(req);
       if (req.code === 'bad') refuse(400, 'invalid code');
-      return { token: TOKEN, teams: [], enterTeamSlug: '' };
+      // the server answers the trade with the person's teams, as ListMyTeams would
+      return {
+        token: TOKEN,
+        teams: signedUp
+          ? [signedUp.team, ...created]
+          : [...(knob('stub.teams') === 'empty' ? [] : MY_TEAMS), ...created],
+        enterTeamSlug: '',
+      };
     case 'ListMyTeams': {
       if (signedUp)
         return {
