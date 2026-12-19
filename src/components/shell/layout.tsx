@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import { clearAuthToken } from 'api/auth-headers';
+import { checkSession } from 'api/session';
 import { onTeamsClick, TEAMS_HREF_PATH } from 'components/auth/bridge';
 import { markAsked } from 'components/auth/enter';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
@@ -41,6 +42,9 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
     if (team) markAsked();
     clearAuthToken();
     queryClient.removeQueries({ queryKey: accountsKeys.all });
+    // the guard reads the token only when told to; the calls after this carry none, so no 401 tells
+    // it: without this it kept the page and `/` bounced back to /main with an empty shell
+    checkSession();
     navigate(ROUTES.login, { replace: true });
   };
 
