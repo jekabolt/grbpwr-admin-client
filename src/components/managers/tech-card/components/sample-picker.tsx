@@ -15,7 +15,7 @@ export function sampleLabel(s: common_Sample, sizeName?: string): string {
 
 // Square thumbnail shared by the trigger and the mini cards — the striped Placeholder when the
 // sample has no photo (a picker option shouldn't wait on one).
-function SampleThumb({ sample, className }: { sample?: common_Sample; className?: string }) {
+export function SampleThumb({ sample, className }: { sample?: common_Sample; className?: string }) {
   const media = sampleThumbMedia(sample);
   const url = media?.media?.thumbnail?.mediaUrl || media?.media?.fullSize?.mediaUrl;
   if (!url) return <Placeholder aspect='square' className={className} />;
