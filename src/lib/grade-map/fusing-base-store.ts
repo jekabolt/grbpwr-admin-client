@@ -126,6 +126,14 @@ export function pendingFusingKey(
   return stateOf(techCardId).pending.get(pieceKey(lineKey)) ?? null;
 }
 
+/**
+ * Keys waiting to be written are body work: a re-upload's old key or an «ok» changes no form field,
+ * so without this the autosave sees a clean form and the save never carries them.
+ */
+export function hasPendingFusingKeys(techCardId: number | null | undefined): boolean {
+  return stateOf(techCardId).pending.size > 0;
+}
+
 export function dropPendingFusingKey(techCardId: number | null | undefined, lineKey: string): void {
   const state = stateOf(techCardId);
   if (!state.pending.has(pieceKey(lineKey))) return;
