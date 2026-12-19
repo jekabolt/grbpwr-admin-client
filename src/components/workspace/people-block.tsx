@@ -152,13 +152,14 @@ export function WorkspacePeople({
       return lineCan(m, members, editor, paused).exit ? (
         <DotsMenu
           title={personWord(m)}
+          head={m.email || personWord(m)}
           items={[{ label: 'leave', onSelect: () => setLeaving(m) }]}
         />
       ) : undefined;
     return (
       <DotsMenu
         title={personWord(m)}
-        head={m.email || undefined}
+        head={m.email || personWord(m)}
         toggles={togglesOf(m)}
         items={[{ label: 'remove', onSelect: () => setRemoving(m) }]}
       />

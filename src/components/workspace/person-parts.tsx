@@ -1,7 +1,7 @@
 import type { TeamMember } from 'api/proto-http/admin';
 import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { cn } from 'lib/utility';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Avatar, Button, Drawer, GenericPopover, Glyph, PersonName, Text, ToggleSwitch } from 'ui';
 import { avatarName } from './model';
 
@@ -51,30 +51,29 @@ export type MenuToggle = {
   onChange: (on: boolean) => void;
 };
 
-const RULE = <div className='my-1 border-t border-hairline' role='separator' />;
+const RULE = <div className='my-1.5 border-t border-hairline' role='separator' />;
 
 function MenuBody({
   head,
   toggles,
   items,
-  phone,
   close,
 }: {
   head?: string;
   toggles?: MenuToggle[];
   items: PersonMenuItem[];
-  phone: boolean;
   close: () => void;
 }) {
-  const line = cn('flex w-full items-center gap-2 px-2', phone ? 'min-h-11' : 'min-h-7');
+  // one 44px line at every width; text and switch 12px from the frame (the body pads 8px)
+  const line = 'flex min-h-11 w-full items-center gap-3 px-1';
   return (
-    <div className='-my-1.5 flex w-full flex-col' role='menu'>
+    <div className='flex w-full flex-col' role='menu'>
       {head && (
-        <Text component='span' variant='label' className={cn(line, 'block truncate pt-1.5')}>
+        <Text component='span' variant='label' className='block truncate px-1 pt-2 pb-1'>
           {head}
         </Text>
       )}
-      {head && !!toggles?.length && RULE}
+      {head && (!!toggles?.length || items.length > 0) && RULE}
       {toggles?.map((t) => (
         // a plain label: its words name the switch inside it for a screen reader
         <label key={t.label} className={cn(line, 'cursor-pointer')}>
@@ -102,7 +101,7 @@ function MenuBody({
           </span>
         </label>
       ))}
-      {(head || !!toggles?.length) && items.length > 0 && RULE}
+      {!!toggles?.length && items.length > 0 && RULE}
       {items.map((it) => (
         <Button
           key={it.label}
@@ -139,16 +138,11 @@ export function DotsMenu({
   items: PersonMenuItem[];
 }) {
   const [open, setOpen] = useState(false);
+  const byPointer = useRef(false);
   const phone = useMediaQuery(PHONE_QUERY);
   const dots: ReactNode = <Glyph name='more' width={16} height={16} />;
   const body = (
-    <MenuBody
-      head={head}
-      toggles={toggles}
-      items={items}
-      phone={phone}
-      close={() => setOpen(false)}
-    />
+    <MenuBody head={head} toggles={toggles} items={items} close={() => setOpen(false)} />
   );
 
   if (phone)
@@ -179,8 +173,15 @@ export function DotsMenu({
         triggerProps={{
           'aria-label': 'more',
           className: 'flex size-[1.625rem] items-center justify-center',
+          onPointerDown: () => (byPointer.current = true),
+          onKeyDown: () => (byPointer.current = false),
         }}
-        contentProps={{ align: 'end', className: 'w-60' }}
+        contentProps={{
+          align: 'end',
+          className: 'w-60',
+          // opened by a click: no focus ring on the first switch; from the keyboard it stays
+          onOpenAutoFocus: (e) => byPointer.current && e.preventDefault(),
+        }}
         openElement={dots}
       >
         {body}
