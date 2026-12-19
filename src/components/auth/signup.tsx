@@ -15,6 +15,7 @@ import {
   rememberedEmail,
 } from './api-error';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
+import { LockedEmail } from './locked-email';
 import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep } from './logo-step';
 import { ProviderButtons } from './providers';
@@ -27,7 +28,6 @@ import {
   SheetInput,
   SheetRow,
   SheetSubmit,
-  SheetValue,
 } from './sheet';
 import { useSignupProof } from './signup-proof';
 import { slugify } from './slug';
@@ -280,7 +280,7 @@ function ConfirmCode({
     <EntryPage mode='confirm' title='check email'>
       <SheetForm note={wrong ? 'wrong code' : undefined}>
         <SheetRow label='sent to'>
-          <SheetValue onChange={onChangeEmail}>{email}</SheetValue>
+          <LockedEmail value={email} onChange={onChangeEmail} />
         </SheetRow>
         <SheetRow label='code'>
           <CodeCells
@@ -354,7 +354,7 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
       <SheetForm note={state === 'expired' ? 'link expired' : undefined} onSubmit={resend}>
         <SheetRow label='email'>
           {known ? (
-            <SheetValue>{known}</SheetValue>
+            <LockedEmail value={known} />
           ) : (
             <SheetInput
               type='email'

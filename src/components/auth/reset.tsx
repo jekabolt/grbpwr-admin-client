@@ -7,16 +7,9 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import { clearHash, hashParam, isRefusal } from './api-error';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
+import { LockedEmail } from './locked-email';
 import { resetReturn } from './reset-return';
-import {
-  PasswordInput,
-  SheetFoot,
-  SheetForm,
-  SheetInput,
-  SheetRow,
-  SheetSubmit,
-  SheetValue,
-} from './sheet';
+import { PasswordInput, SheetFoot, SheetForm, SheetInput, SheetRow, SheetSubmit } from './sheet';
 
 /**
  * `/reset`: email → code → new password. `/reset#token=` (the letter's link) skips the code;
@@ -111,7 +104,7 @@ export function ResetPassword() {
       <EntryPage mode='reset'>
         <SheetForm note={wrong ? 'wrong code' : undefined}>
           <SheetRow label='sent to'>
-            <SheetValue onChange={() => setStep('email')}>{email}</SheetValue>
+            <LockedEmail value={email} onChange={() => setStep('email')} />
           </SheetRow>
           <SheetRow label='code'>
             <CodeCells
@@ -144,7 +137,7 @@ export function ResetPassword() {
       <SheetForm note={note} onSubmit={save}>
         {!!email && (
           <SheetRow label='email'>
-            <SheetValue>{email}</SheetValue>
+            <LockedEmail value={email} />
           </SheetRow>
         )}
         <SheetRow label='password' htmlFor='password'>
