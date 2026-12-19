@@ -375,11 +375,20 @@ export type ExchangeSignInCodeRequest = {
 };
 
 export type ExchangeSignInCodeResponse = {
-  // token is a root token, valid for 30 days from sign-in.
+  // token is a root token, valid for 30 days from sign-in; one from IssueRootSignInCode at most an
+  // hour, and no longer than the device it was issued on.
   token: string | undefined;
   teams: TeamRef[] | undefined;
   // enter_team_slug is set when an invite was accepted with a provider: IssueHandoff to that team.
   enterTeamSlug: string | undefined;
+};
+
+export type IssueRootSignInCodeRequest = {
+};
+
+export type IssueRootSignInCodeResponse = {
+  // code is spent by ExchangeSignInCode on the root host (in the #code= fragment, never a query).
+  code: string | undefined;
 };
 
 export type SetTeamLogoRequest = {
@@ -612,6 +621,14 @@ export interface AuthService {
   GetSignInOptions(request: GetSignInOptionsRequest): Promise<GetSignInOptionsResponse>;
   // ExchangeSignInCode swaps the one-time code of a provider sign-in for a root token (public).
   ExchangeSignInCode(request: ExchangeSignInCodeRequest): Promise<ExchangeSignInCodeResponse>;
+  // IssueRootSignInCode trades a live team session for a one-time root sign-in code (60 seconds,
+  // single use, hashed at rest): the team host sends it to https://<base>/auth/oauth#code=<code>,
+  // where ExchangeSignInCode opens a root session of at most an hour on the same device (its
+  // chain: a device sign-out ends it, and nothing opened through it outlives the device's first
+  // session). Team token of a person only (X-Team names its team); root, console, operator-entry
+  // and legacy tokens are sign_in_again; a removed member or revoked session is unauthenticated;
+  // a deleted team is no access; per account at most 60 an hour.
+  IssueRootSignInCode(request: IssueRootSignInCodeRequest): Promise<IssueRootSignInCodeResponse>;
   // SetTeamLogo sets or removes the logo of the calling team (team session, owner only).
   SetTeamLogo(request: SetTeamLogoRequest): Promise<SetTeamLogoResponse>;
   // RequestAccountRestore emails a restore letter (code + link, 1 hour) when login names an account deleted
@@ -1066,6 +1083,23 @@ export function createAuthServiceClient(
         service: "AuthService",
         method: "ExchangeSignInCode",
       }) as Promise<ExchangeSignInCodeResponse>;
+    },
+    IssueRootSignInCode(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/issue-root-sign-in-code`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "IssueRootSignInCode",
+      }) as Promise<IssueRootSignInCodeResponse>;
     },
     SetTeamLogo(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/auth/set-team-logo`; // eslint-disable-line quotes

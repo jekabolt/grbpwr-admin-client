@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import { clearAuthToken } from 'api/auth-headers';
+import { onTeamsClick, TEAMS_HREF_PATH } from 'components/auth/bridge';
 import { markAsked } from 'components/auth/enter';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
 import { ADMIN_GROUP, ROUTES } from 'constants/routes';
@@ -76,13 +77,16 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
         </div>
 
         <div className='flex shrink-0 grow basis-0 items-center justify-end gap-1'>
-          {/* teams mode: back to the root's list of own teams (it asks to log in when needed) */}
+          {/* teams mode: back to the root's list of own teams, signed in through the bridge
+              (components/auth/bridge.ts); a modified click or a refusal opens the root's log in */}
           {team && (
             <Button
               asChild
               className='px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70'
             >
-              <a href={rootUrl('/login')}>teams</a>
+              <a href={rootUrl(TEAMS_HREF_PATH)} onClick={onTeamsClick}>
+                teams
+              </a>
             </Button>
           )}
           <Button

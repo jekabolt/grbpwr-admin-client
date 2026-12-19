@@ -190,6 +190,8 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       const s = knob('stub.signin');
       return { google: s !== 'none', apple: s === '' || s === 'all' };
     }
+    case 'IssueRootSignInCode':
+      return { code: 'stub' };
     case 'ExchangeSignInCode':
       if (req.code === 'bad') refuse(400, 'invalid code');
       return { token: TOKEN, teams: [], enterTeamSlug: '' };

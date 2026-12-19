@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
-import { writeAuthToken } from 'api/auth-headers';
+import { readAuthToken, writeAuthToken } from 'api/auth-headers';
 import type { ListMyTeamsResponse, TeamRef } from 'api/proto-http/auth';
 import { EntryPage } from 'components/public-site/entry-page';
 import { goToUrl, teamUrl } from 'lib/host';
@@ -10,6 +10,7 @@ import { AddDoor, Loader, Text, Tile, Tiles } from 'ui';
 
 import { AddressField, useSlugCheck } from './address';
 import { clearHash, errMessage, errStatus } from './api-error';
+import { bridgeUid, keepRootSession } from './bridge';
 import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep, TeamMark } from './logo-step';
 import { oauthErrorWord, parseOAuthFragment } from './oauth';
@@ -321,9 +322,14 @@ type Exchanged =
 /** The code is single use: one exchange per page load, whatever React re-runs. */
 let exchange: Promise<Exchanged> | null = null;
 
-async function exchangeOnce(back: ReturnType<typeof parseOAuthFragment>): Promise<Exchanged> {
+async function exchangeOnce(
+  back: ReturnType<typeof parseOAuthFragment>,
+  uid: string | null,
+): Promise<Exchanged> {
   if (!back) return { kind: 'error', note: 'link expired' };
   if (!('code' in back)) return { kind: 'error', note: oauthErrorWord(back.error) };
+  // `teams` from a team host (bridge.ts): this person's live root session stays as it is
+  if (keepRootSession(readAuthToken(), uid)) return { kind: 'list' };
   try {
     const r = await authService.ExchangeSignInCode({ code: back.code });
     if (!r.token) return { kind: 'error', note: 'link expired' };
@@ -353,8 +359,9 @@ export function OAuthReturn({ onSignedIn }: { onSignedIn: () => void }) {
   useEffect(() => {
     if (!exchange) {
       const back = parseOAuthFragment(window.location.hash);
+      const uid = bridgeUid(window.location.hash);
       clearHash();
-      exchange = exchangeOnce(back);
+      exchange = exchangeOnce(back, uid);
     }
     let live = true;
     void exchange.then((r) => {
