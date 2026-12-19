@@ -85,6 +85,8 @@ export function usePeopleActions() {
    */
   const setZone = useMutation({
     mutationKey: ['people', 'zone'],
+    // the same queue as the access grid (#528): writes of one person reach the server in click order
+    scope: { id: 'people-access' },
     mutationFn: (v: {
       username: string;
       zone: Zone;
@@ -92,10 +94,19 @@ export function usePeopleActions() {
       permissions: AdminPermission[];
     }) => adminService.SetTeamMemberAccess({ username: v.username, permissions: v.permissions }),
     onSuccess: (r, v) => {
-      const fresh = r.member;
-      // another click still in flight carries a newer grid than this answer
-      if (fresh && qc.isMutating({ mutationKey: ['people', 'zone'] }) <= 1)
-        patchMembers((ms) => ms.map((m) => (m.username === v.username ? fresh : m)));
+      // the answer carries no name or picture: only the sections are taken from it
+      const fresh = r.member?.permissions;
+      // another click of this person still queued carries a newer grid than this answer
+      const last =
+        qc.isMutating({
+          mutationKey: ['people', 'zone'],
+          predicate: (m) =>
+            (m.state.variables as { username?: string } | undefined)?.username === v.username,
+        }) <= 1;
+      if (fresh && last)
+        patchMembers((ms) =>
+          ms.map((m) => (m.username === v.username ? { ...m, permissions: fresh } : m)),
+        );
     },
     onError: (e) => isOwnerOnly(e) && void reload(),
   });
