@@ -274,7 +274,21 @@ import {
 } from './nesting/interlining-shape-match';
 import { blankFuse, writeFuseFields } from './nesting/fuse-spec';
 import { fusingBaseRows } from 'lib/grade-map/fusing-base-source';
-import { currentFusingBases, publishFusingBases } from 'lib/grade-map/fusing-base-store';
+import {
+  currentFusingBases,
+  dropPendingFusingKey,
+  getFusingBases,
+  getFusingRecheckPending,
+  isRecheckStale,
+  publishFusingBases,
+  recordFusingRecheck,
+  setPendingFusingKeys,
+  useFusingMarkupStale,
+  useFusingRecheck,
+  type FusingRecheckWas,
+} from 'lib/grade-map/fusing-base-store';
+import { sameFusingBase, type FusingBaseKey } from 'lib/grade-map/fusing-base';
+import { fusingRecheckByPiece } from 'lib/grade-map/fusing-recheck';
 import { readPatternImportDxfPhaseECardSessionV1 } from './pattern-import/phase-e-workbench-card-session-v1';
 import { registerPatternImportDxfPhaseEPatternsFieldCompiledReimportOwnerV1 } from './pattern-import/phase-e-workbench-v2/patterns-field-compiled-reimport-owner-v1';
 
@@ -1184,6 +1198,8 @@ export function PatternsField({
       replacedUrl: string;
       row: SheetPatch;
     };
+    // Opened from a fusing re-check: filtered to the flagged pieces, on this one.
+    recheck?: { focusKey?: string };
   } | null>(null);
   // Explicit «skip» answers are UI-only metadata: aliases cannot represent a negative mapping.
   // localStorage keeps them across reloads without widening the backend contract.
@@ -1650,6 +1666,100 @@ export function PatternsField({
   useEffect(() => {
     if (bundle) publishFusingBases(techCardId, currentBases);
   }, [bundle, techCardId, currentBases]);
+
+  // FUSING RE-CHECK (owner 19.12). A re-upload of the main pattern that changes a fused piece's
+  // contour or adds sizes leaves the OLD geometry's key on it: the save writes it (the markup did
+  // not change), so the piece reads stale here, after a reload and in the nesting modal, until an
+  // «ok» writes the current key or the markup is redrawn. The re-upload paths arm their new url;
+  // the first parse that shows it is compared with the last parse before it.
+  const recheckArmed = useRef(new Set<string>());
+  const armReupload = (...args: Parameters<typeof armReuploadSnapshot>) => {
+    if (args[1]) recheckArmed.current.add(args[1]);
+    return armReuploadSnapshot(...args);
+  };
+  const lastMainShapes = useRef<{ urls: Set<string>; refs: PieceShapeReference[] } | null>(null);
+  useEffect(() => {
+    if (!bundle || !mainPatternScope) return;
+    const mainKey = mainPatternScope.scope.key;
+    const urls = new Set(
+      [...(bundle.urlByFile ?? new Map<number, string>())].flatMap(([file, url]) =>
+        bundle.scopeByFile?.get(file) === mainKey && url ? [url] : [],
+      ),
+    );
+    const refs = pieceShapesByScope.get(mainKey) ?? [];
+    if (refs.length === 0) return;
+    const before = lastMainShapes.current;
+    lastMainShapes.current = { urls, refs };
+    const armed = [...urls].filter((u) => recheckArmed.current.has(u));
+    if (!before || armed.length === 0) return;
+    if ([...urls].every((u) => before.urls.has(u))) return;
+    armed.forEach((u) => recheckArmed.current.delete(u));
+    const byKey = (list: PieceShapeReference[]) =>
+      new Map(list.map((r) => [r.pieceLineKey.trim().toLowerCase(), r] as const));
+    const was = byKey(before.refs);
+    const now = byKey(refs);
+    const flagged = fusingRecheckByPiece(cardPieces, (piece, side) => {
+      const k = (piece.lineKey ?? '').trim().toLowerCase();
+      return (side === 'before' ? was : now).get(k)?.entry;
+    });
+    if (flagged.size === 0) return;
+    const sizeOf = (token: string) => cardSizeOfToken.get(bareToken(token));
+    const oldKeys: [string, FusingBaseKey][] = [];
+    const geometry = new Map<string, FusingRecheckWas>();
+    for (const k of flagged.keys()) {
+      const ref = was.get(k);
+      if (!ref) continue;
+      const old = currentFusingBases(fusingBaseRows([ref], sizeOf, baseSampleSizeId)).get(k);
+      if (old) oldKeys.push([k, old.key]);
+      geometry.set(
+        k,
+        new Map(
+          ref.entry.sizes.flatMap((t) => {
+            const poly = ref.entry.bySize.get(t)?.poly;
+            return poly?.length ? [[bareToken(t), poly] as const] : [];
+          }),
+        ),
+      );
+    }
+    setPendingFusingKeys(techCardId, oldKeys);
+    recordFusingRecheck(techCardId, armed, geometry);
+    if (oldKeys.length) autosaveRef.current.request('dxf-reupload');
+  }, [
+    bundle,
+    mainPatternScope,
+    pieceShapesByScope,
+    cardPieces,
+    cardSizeOfToken,
+    baseSampleSizeId,
+    techCardId,
+  ]);
+  // A pending key the card now stores is done.
+  useEffect(() => {
+    const pending = getFusingRecheckPending(techCardId);
+    for (const p of cardPieces) {
+      const k = (p.lineKey ?? '').trim().toLowerCase();
+      const own = pending.get(k);
+      if (own && sameFusingBase(own, p.fusingBase ?? null)) dropPendingFusingKey(techCardId, k);
+    }
+  }, [cardPieces, techCardId]);
+  const staleByPiece = useFusingMarkupStale(techCardId, cardPieces);
+  const fusingRecheck = useFusingRecheck(techCardId);
+  /** Fused pieces whose key no longer matches the file (line key lower-cased). */
+  const recheckKeys = useMemo(
+    () =>
+      cardPieces.flatMap((p) => {
+        const k = (p.lineKey ?? '').trim().toLowerCase();
+        return k && p.fused && isRecheckStale(staleByPiece.get(k)) ? [k] : [];
+      }),
+    [cardPieces, staleByPiece],
+  );
+  /** «ok»: the piece's markup holds for the current file — the next save writes the current key. */
+  const okFusingRecheck = (lineKey: string) => {
+    const current = getFusingBases(techCardId).get(lineKey.trim().toLowerCase());
+    if (!current) return;
+    setPendingFusingKeys(techCardId, [[lineKey, current.key]]);
+    autosave.request('dxf-reupload');
+  };
 
   const interliningReviews = useMemo(() => {
     const out = new Map<
@@ -2831,7 +2941,7 @@ export function PatternsField({
     setValue(`patterns.${i}.version`, 0, { shouldDirty: true });
     setValue(`patterns.${i}.uploadedAt`, '', { shouldDirty: true });
     // The save whose payload carries this new sheet url carries the snapshot reason (index.tsx).
-    armReuploadSnapshot(techCardId, out.row.url, out.replacedUrl);
+    armReupload(techCardId, out.row.url, out.replacedUrl);
     // The areas of the new geometry are measured once the save lands, even if the marks jump away
     // from this tab (useAutoPieceAreas otherwise waits for the tab).
     setAreasArmed(true);
@@ -3438,6 +3548,28 @@ export function PatternsField({
     setMatching({ scope: g.scope, fabricName: scopeLabel(g.scope), files: filesOf(entries) });
   };
 
+  // Fusing re-check: the main pattern's pieces, filtered to the flagged ones (the zone editor is
+  // there, not on the generated interlining sheet).
+  const openRecheck = (focusKey?: string) => {
+    const g = mainPatternScope;
+    if (!g || g.entries.length === 0) return;
+    setMatching({
+      scope: g.scope,
+      fabricName: scopeLabel(g.scope),
+      files: filesOf(g.entries),
+      recheck: { focusKey },
+    });
+  };
+  const recheckMark = (g: (typeof scopeGroups)[number]) =>
+    recheckKeys.length > 0 &&
+    g.scope.lines.some((line) => line.section === 'TECH_CARD_BOM_SECTION_INTERLINING') && (
+      <span className='mt-1 block' onClick={(event) => event.stopPropagation()}>
+        <Chip selected tone='attention' onClick={() => openRecheck()}>
+          recheck {recheckKeys.length}
+        </Chip>
+      </span>
+    );
+
   const closePieces = (applied = false, result?: PieceMatchApplyResult) => {
     const beginFeedback = () => {
       if (!matching || !result?.fusingTouched) return;
@@ -3487,7 +3619,7 @@ export function PatternsField({
     setValue(`patterns.${at}.sha256`, replacement.row.sha256, keep);
     setValue(`patterns.${at}.version`, 0, keep);
     setValue(`patterns.${at}.uploadedAt`, '', keep);
-    armReuploadSnapshot(techCardId, replacement.row.url, replacement.replacedUrl);
+    armReupload(techCardId, replacement.row.url, replacement.replacedUrl);
     setAreasArmed(true);
     beginFeedback();
     setMatching(null);
@@ -3904,7 +4036,7 @@ export function PatternsField({
     setValue(`patterns.${at}.sha256`, plan.row.sha256, keep);
     setValue(`patterns.${at}.version`, 0, keep);
     setValue(`patterns.${at}.uploadedAt`, '', keep);
-    armReuploadSnapshot(techCardId, plan.row.url, plan.replacedUrl);
+    armReupload(techCardId, plan.row.url, plan.replacedUrl);
     setAreasArmed(true);
     // This is the established first-upload hand-off: the shared pieces viewer creates and links
     // the new file's pieces after the old sheet's graph has been removed.
@@ -4481,7 +4613,44 @@ export function PatternsField({
             )}
           </Text>
         )}
+        {fusingRecheckBlock(url)}
       </li>
+    );
+  }
+
+  // Re-upload result: the fused pieces this upload flagged and still stale, each with open / ok.
+  function fusingRecheckBlock(sheetUrl: string) {
+    const flagged = sheetUrl ? fusingRecheck.rechecks.get(sheetUrl) : undefined;
+    const left = (flagged ?? []).filter((k) => recheckKeys.includes(k));
+    if (left.length === 0) return null;
+    const nameOf = (k: string) =>
+      cardPieces.find((p) => (p.lineKey ?? '').trim().toLowerCase() === k)?.name?.trim() || k;
+    return (
+      <div className='mt-1 space-y-0.5'>
+        <GroupLabel>fusing recheck</GroupLabel>
+        {left.map((k) => (
+          <div key={k} className='flex items-center justify-between gap-2'>
+            <Text size='nano' className='truncate'>
+              {nameOf(k)}
+            </Text>
+            <span className='flex shrink-0 gap-1'>
+              <Button type='button' variant='underline' size='xs' onClick={() => openRecheck(k)}>
+                open
+              </Button>
+              {canEdit && (
+                <Button
+                  type='button'
+                  variant='underline'
+                  size='xs'
+                  onClick={() => okFusingRecheck(k)}
+                >
+                  ok
+                </Button>
+              )}
+            </span>
+          </div>
+        ))}
+      </div>
     );
   }
 
@@ -4996,6 +5165,7 @@ export function PatternsField({
             name={tileName}
           >
             {has && <span className='mt-1 block'>{renderCoverage(g.entries)}</span>}
+            {has && recheckMark(g)}
           </Tile>
         </div>
       );
@@ -5123,6 +5293,7 @@ export function PatternsField({
             ))}
           </div>
           {has && <span className='mt-1 block'>{renderCoverage(g.entries)}</span>}
+          {has && recheckMark(g)}
           {canUpload && importOk && sizeIds.length > 0 && (
             <Button
               type='button'
@@ -5449,7 +5620,7 @@ export function PatternsField({
               },
               // A sheet replaced in place: its save archives the old file with a card snapshot.
               onReplaced: (list, guard) =>
-                list.forEach((r) => armReuploadSnapshot(techCardId, r.newUrl, r.oldUrl, guard)),
+                list.forEach((r) => armReupload(techCardId, r.newUrl, r.oldUrl, guard)),
               unsaved: {
                 get: () => importUnsaved.current,
                 set: (v) => {
@@ -6081,6 +6252,16 @@ export function PatternsField({
             interlining={matchingInterlining}
             interliningOwnerFiles={interliningOwnerFiles}
             readOnly={!canEdit}
+            recheck={
+              matching.recheck
+                ? {
+                    keys: recheckKeys,
+                    was: fusingRecheck.was,
+                    focusKey: matching.recheck.focusKey,
+                    onOk: okFusingRecheck,
+                  }
+                : undefined
+            }
             onClose={closePieces}
           />
         </Suspense>

@@ -183,7 +183,10 @@ export function contourSignature(points: readonly SigPt[]): string | null {
 /** The measures back from a signature (mm / mm²), or null when it is not a readable v1 one. */
 export function decodeContourSignature(signature: string): number[] | null {
   if (!signature.startsWith(PREFIX)) return null;
-  const bytes = decode(signature.slice(PREFIX.length));
+  // A fusing key may carry a grade suffix after `~` (lib/grade-map/fusing-base): the base contour
+  // is the part before it.
+  const cut = signature.indexOf('~');
+  const bytes = decode(signature.slice(PREFIX.length, cut < 0 ? undefined : cut));
   if (!bytes || bytes.length !== FIELDS * 3) return null;
   const out: number[] = [];
   for (let i = 0; i < FIELDS; i++) {
