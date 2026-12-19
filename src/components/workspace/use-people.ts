@@ -9,6 +9,7 @@ import type {
 } from 'api/proto-http/admin';
 import { useSnackBarStore } from 'lib/stores/store';
 import { isOwnerOnly, memberRefusal, normalEmail } from './model';
+import { restoreZone, type Zone, zoneGrants, zonePermissions } from './zones';
 
 export const peopleKeys = {
   list: () => ['people', 'list'] as const,
@@ -73,7 +74,53 @@ export function usePeopleActions() {
       patchMembers((ms) => ms.map((m) => (m.username === v.username ? { ...m, role: v.was } : m)));
       refused(e);
     },
+    // a demoted admin gets back the zones the server kept for them
+    onSuccess: () => void reload(),
   });
+
+  /**
+   * One zone toggle = one SetTeamMemberAccess, built from the list as it is at the click (so a
+   * second click on the other zone carries the first). A refusal puts back only this zone; the
+   * quiet word beside the toggle is the caller's (no toast).
+   */
+  const setZone = useMutation({
+    mutationKey: ['people', 'zone'],
+    mutationFn: (v: {
+      username: string;
+      zone: Zone;
+      on: boolean;
+      permissions: AdminPermission[];
+    }) => adminService.SetTeamMemberAccess({ username: v.username, permissions: v.permissions }),
+    onSuccess: (r, v) => {
+      const fresh = r.member;
+      // another click still in flight carries a newer grid than this answer
+      if (fresh && qc.isMutating({ mutationKey: ['people', 'zone'] }) <= 1)
+        patchMembers((ms) => ms.map((m) => (m.username === v.username ? fresh : m)));
+    },
+    onError: (e) => isOwnerOnly(e) && void reload(),
+  });
+
+  /** Flip a zone now; the promise answers whether the server kept it. */
+  const toggleZone = async (username: string, zone: Zone, on: boolean) => {
+    await hold();
+    const d = qc.getQueryData<ListTeamMembersResponse>(key);
+    const m = d?.members?.find((x) => x.username === username);
+    if (!m) return false;
+    const was = zoneGrants(m, zone);
+    const permissions = zonePermissions(m, zone, on, d?.sections ?? []);
+    patchMembers((ms) => ms.map((x) => (x.username === username ? { ...x, permissions } : x)));
+    try {
+      await setZone.mutateAsync({ username, zone, on, permissions });
+      return true;
+    } catch {
+      patchMembers((ms) =>
+        ms.map((x) =>
+          x.username === username ? { ...x, permissions: restoreZone(x, zone, was) } : x,
+        ),
+      );
+      return false;
+    }
+  };
 
   const remove = useMutation({
     mutationFn: (username: string) => adminService.RemoveTeamMember({ username }),
@@ -206,6 +253,8 @@ export function usePeopleActions() {
   return {
     setRole,
     setAccess,
+    setZone,
+    toggleZone,
     remove,
     invite,
     resend,
