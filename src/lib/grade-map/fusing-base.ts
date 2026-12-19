@@ -251,12 +251,8 @@ export function fusingBaseAttacher(
       return { ...p, fusingBase: { ...key } };
     }
     const pending = resolve.pending?.(lineKey);
-    if (!validFusingBase(pending)) return p;
-    if (sameFusingBase(pending, fusingBaseFromWire(before.fusingBase))) {
-      // Already stored: nothing to send, and the key is no longer work for the save.
-      resolve.settle?.(lineKey);
+    if (!validFusingBase(pending) || sameFusingBase(pending, fusingBaseFromWire(before.fusingBase)))
       return p;
-    }
     return { ...p, fusingBase: { ...pending } };
   };
 }

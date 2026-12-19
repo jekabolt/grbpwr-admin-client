@@ -14,9 +14,13 @@
 
 import { useMemo, useSyncExternalStore } from 'react';
 
+import type { common_TechCardPiece } from 'api/proto-http/admin';
+
 import {
+  fusingBaseFromWire,
   fusingBaseKeyOf,
   fusingMarkupStale,
+  sameFusingBase,
   type FusingBaseKey,
   type FusingGradeSize,
   type FusingBaseResolve,
@@ -127,11 +131,23 @@ export function pendingFusingKey(
 }
 
 /**
- * Keys waiting to be written are body work: a re-upload's old key or an «ok» changes no form field,
- * so without this the autosave sees a clean form and the save never carries them.
+ * Keys still to be written are body work: a re-upload's old key or an «ok» changes no form field,
+ * so without this the autosave sees a clean form and the save never carries them. A pending key the
+ * stored card already holds is done (the form does not take the key back from the server, so the
+ * pending one stays and keeps standing for it in the stale selector).
  */
-export function hasPendingFusingKeys(techCardId: number | null | undefined): boolean {
-  return stateOf(techCardId).pending.size > 0;
+export function hasUnsavedFusingKeys(
+  techCardId: number | null | undefined,
+  stored: readonly Pick<Partial<common_TechCardPiece>, 'lineKey' | 'fusingBase'>[] | undefined,
+): boolean {
+  const pending = stateOf(techCardId).pending;
+  if (pending.size === 0) return false;
+  const storedByKey = new Map((stored ?? []).map((p) => [pieceKey(p.lineKey ?? ''), p] as const));
+  for (const [k, key] of pending) {
+    const piece = storedByKey.get(k);
+    if (piece && !sameFusingBase(key, fusingBaseFromWire(piece.fusingBase))) return true;
+  }
+  return false;
 }
 
 export function dropPendingFusingKey(techCardId: number | null | undefined, lineKey: string): void {

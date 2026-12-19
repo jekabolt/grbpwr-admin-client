@@ -9,7 +9,7 @@
 }
 
 import { usePaperBrand } from 'lib/workspace/paper-brand-context';
-import { fusingBaseResolver, hasPendingFusingKeys } from 'lib/grade-map/fusing-base-store';
+import { fusingBaseResolver, hasUnsavedFusingKeys } from 'lib/grade-map/fusing-base-store';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { adminService } from 'api/api';
@@ -642,7 +642,9 @@ export function TechCardForm({
   });
   // A fusing key waiting to be written (a re-upload's re-check mark, an «ok») is body work too: it
   // moves no form field, so the form alone would read clean and the save would skip the body.
-  const bodyWorkWithFusing = () => bodyWorkOf(form) || (!!numId && hasPendingFusingKeys(numId));
+  const bodyWorkWithFusing = () =>
+    bodyWorkOf(form) ||
+    (!!numId && hasUnsavedFusingKeys(numId, (base.current.card ?? storedCard())?.techCard?.pieces));
 
   // NF-07 auxiliary items: an aux card produces a packaging material, links no products, and needs
   // an output material set before its first run. Read HERE, above the tab plumbing, because which

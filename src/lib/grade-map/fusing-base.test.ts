@@ -20,7 +20,7 @@ import {
   getFusingBases,
   getFusingRecheckPending,
   isRecheckStale,
-  hasPendingFusingKeys,
+  hasUnsavedFusingKeys,
   pendingFusingKey,
   publishFusingBases,
   setPendingFusingKeys,
@@ -308,15 +308,13 @@ describe('pending keys (re-upload / ok)', () => {
     expect(fusingBaseAttacher([wholeOut], resolve)(wholeOut).fusingBase).toEqual(OLD);
     const stored = [{ ...wholeOut, fusingBase: { ...OLD } }];
     expect(fusingBaseAttacher(stored, resolve)(wholeOut).fusingBase).toBeUndefined();
-    expect(pendingFusingKey(91, 'ws')).toBeNull();
   });
 
-  it('a pending key is body work until the card stores it', () => {
+  it('a pending key is body work until the stored card holds it', () => {
     setPendingFusingKeys(92, [['WS', OLD]]);
-    expect(hasPendingFusingKeys(92)).toBe(true);
-    const stored = [{ ...wholeOut, fusingBase: { ...OLD } }];
-    fusingBaseAttacher(stored, fusingBaseResolver(92))(wholeOut);
-    expect(hasPendingFusingKeys(92)).toBe(false);
+    expect(hasUnsavedFusingKeys(92, [wholeOut])).toBe(true);
+    expect(hasUnsavedFusingKeys(92, [{ ...wholeOut, fusingBase: { ...OLD } }])).toBe(false);
+    expect(hasUnsavedFusingKeys(93, [wholeOut])).toBe(false);
   });
 
   it('a markup change sends the current key and settles the pending one', () => {
