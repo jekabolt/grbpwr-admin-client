@@ -144,11 +144,7 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
     );
   if (step === 'logo')
     return (
-      <EntryPage
-        mode='signup'
-        title='Workspace profile'
-        description='Add your studio details and logo.'
-      >
+      <EntryPage mode='signup' title='workspace profile'>
         <LogoStep
           logo={logo}
           onLogo={setLogo}
@@ -208,7 +204,7 @@ function SignUpForm({
     <EntryPage mode='signup'>
       <SheetForm note={note} onSubmit={() => ready && onNext(slug)}>
         <ProviderButtons fields={() => ({ target: 'signin' })} />
-        <SheetRow label='Workspace name' htmlFor='team'>
+        <SheetRow label='name' htmlFor='team'>
           <SheetInput
             name='team'
             value={team}
@@ -219,10 +215,10 @@ function SignUpForm({
             onChange={(e: ChangeEvent<HTMLInputElement>) => set({ team: e.target.value })}
           />
         </SheetRow>
-        <SheetRow label='Workspace address' htmlFor='address'>
+        <SheetRow label='address' htmlFor='address'>
           <AddressField check={check} onChange={(v) => set({ address: v, edited: true })} />
         </SheetRow>
-        <SheetRow label='Email address' htmlFor='email'>
+        <SheetRow label='email' htmlFor='email'>
           <SheetInput
             type='email'
             name='email'
@@ -232,7 +228,7 @@ function SignUpForm({
             onChange={(e: ChangeEvent<HTMLInputElement>) => set({ email: e.target.value })}
           />
         </SheetRow>
-        <SheetRow label='Password' htmlFor='password'>
+        <SheetRow label='password' htmlFor='password'>
           <PasswordInput
             value={password}
             onChange={(v) => set({ password: v })}
@@ -241,7 +237,7 @@ function SignUpForm({
           />
         </SheetRow>
         <SheetFoot left={<AgreeRow checked={agreed} onChange={(v) => set({ agreed: v })} />}>
-          <SheetSubmit disabled={!ready}>Continue</SheetSubmit>
+          <SheetSubmit disabled={!ready}>continue</SheetSubmit>
         </SheetFoot>
       </SheetForm>
     </EntryPage>
@@ -281,7 +277,7 @@ function ConfirmCode({
 
   if (awaiting !== null) return <AwaitingApproval slug={awaiting} email={email} />;
   return (
-    <EntryPage mode='confirm'>
+    <EntryPage mode='confirm' title='check email'>
       <SheetForm note={wrong ? 'wrong code' : undefined}>
         <SheetRow label='sent to'>
           <SheetValue onChange={onChangeEmail}>{email}</SheetValue>
@@ -354,12 +350,9 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
   };
 
   return (
-    <EntryPage
-      mode='confirm'
-      description='Request a new code if your confirmation link has expired.'
-    >
+    <EntryPage mode='confirm'>
       <SheetForm note={state === 'expired' ? 'link expired' : undefined} onSubmit={resend}>
-        <SheetRow label='Email address'>
+        <SheetRow label='email'>
           {known ? (
             <SheetValue>{known}</SheetValue>
           ) : (
@@ -379,7 +372,7 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
             disabled={state === 'checking' || !email.trim()}
             loading={busy || state === 'checking'}
           >
-            send new code
+            send code
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>

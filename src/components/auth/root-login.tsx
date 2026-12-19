@@ -53,7 +53,7 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
     <EntryPage mode='login'>
       <SheetForm note={note} onSubmit={signIn}>
         <ProviderButtons fields={() => ({ target: 'signin' })} />
-        <SheetRow label='Email or username' htmlFor='email'>
+        <SheetRow label='email' htmlFor='email'>
           <SheetInput
             type='text'
             name='email'
@@ -65,7 +65,7 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
             onChange={(e: ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
           />
         </SheetRow>
-        <SheetRow label='Password' htmlFor='password'>
+        <SheetRow label='password' htmlFor='password'>
           <PasswordInput
             value={password}
             onChange={(v) => {
@@ -78,12 +78,12 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
         <SheetFoot
           left={
             <SheetLink onClick={() => navigate('/reset', { state: { email } })}>
-              Forgot password
+              forgot password
             </SheetLink>
           }
         >
           <SheetSubmit disabled={!login || !password} loading={busy}>
-            Log in
+            log in
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>

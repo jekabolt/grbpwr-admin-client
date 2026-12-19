@@ -136,21 +136,17 @@ export function MyTeams({ session }: { session: RootSession }) {
   return (
     <AuthSheet
       side={
-        <AccountSide
-          title='Your workspaces'
-          email={data?.email ?? ''}
-          onLogOut={() => void logOut()}
-        />
+        <AccountSide title='workspaces' email={data?.email ?? ''} onLogOut={() => void logOut()} />
       }
     >
-      <SheetForm title='Choose a workspace' note={note}>
+      <SheetForm title='workspaces' note={note}>
         {isPending ? (
           <div className='flex justify-center py-6'>
             <Loader />
           </div>
         ) : teams.length === 0 ? (
           <SheetFoot>
-            <SheetSubmit onClick={() => navigate('/new')}>Create workspace</SheetSubmit>
+            <SheetSubmit onClick={() => navigate('/new')}>new workspace</SheetSubmit>
           </SheetFoot>
         ) : (
           <Tiles min={100} className='auto-rows-fr'>
@@ -163,7 +159,7 @@ export function MyTeams({ session }: { session: RootSession }) {
               />
             ))}
             <AddDoor shape='tile' lowercase className='h-full' onClick={() => navigate('/new')}>
-              Create workspace
+              new workspace
             </AddDoor>
           </Tiles>
         )}
@@ -252,10 +248,9 @@ export function NewTeam({ session }: { session: RootSession }) {
     return (
       <EntryPage
         mode='new'
-        title='Workspace profile'
-        description='Add your studio details and logo.'
+        title='workspace profile'
         accountAction={
-          first ? <SheetLink onClick={() => void logOut()}>Log out</SheetLink> : undefined
+          first ? <SheetLink onClick={() => void logOut()}>log out</SheetLink> : undefined
         }
       >
         <LogoStep
@@ -288,7 +283,7 @@ export function NewTeam({ session }: { session: RootSession }) {
           setStep('logo');
         }}
       >
-        <SheetRow label='Workspace name' htmlFor='team'>
+        <SheetRow label='name' htmlFor='team'>
           <SheetInput
             name='team'
             value={draft.team}
@@ -299,7 +294,7 @@ export function NewTeam({ session }: { session: RootSession }) {
             onChange={(e: ChangeEvent<HTMLInputElement>) => set({ team: e.target.value })}
           />
         </SheetRow>
-        <SheetRow label='Workspace address' htmlFor='address'>
+        <SheetRow label='address' htmlFor='address'>
           <AddressField check={check} onChange={(v) => set({ address: v, edited: true })} />
         </SheetRow>
         <SheetFoot
@@ -311,7 +306,7 @@ export function NewTeam({ session }: { session: RootSession }) {
             )
           }
         >
-          <SheetSubmit disabled={!ready}>Continue</SheetSubmit>
+          <SheetSubmit disabled={!ready}>continue</SheetSubmit>
         </SheetFoot>
       </SheetForm>
     </EntryPage>

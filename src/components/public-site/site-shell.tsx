@@ -28,8 +28,8 @@ const domains = [
   {
     title: 'Workspace',
     links: [
-      ['Log in', '/login'],
-      ['Create workspace', '/signup'],
+      ['log in', '/login'],
+      ['new workspace', '/signup'],
     ],
   },
   {
@@ -87,9 +87,9 @@ function SiteHeader({ signedIn }: { signedIn: boolean }) {
           </span>
         </Link>
         <div className='lk-account'>
-          <Link to={signedIn ? '/' : '/login'}>{signedIn ? 'Your workspaces' : 'Log in'}</Link>
+          <Link to={signedIn ? '/' : '/login'}>{signedIn ? 'workspaces' : 'log in'}</Link>
           <Button asChild variant='main' size='lg' className='lk-header-create'>
-            <Link to={signedIn ? '/new' : '/signup'}>Create workspace</Link>
+            <Link to={signedIn ? '/new' : '/signup'}>new workspace</Link>
           </Button>
         </div>
       </div>

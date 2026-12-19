@@ -43,7 +43,7 @@ export function ResetPassword() {
       await authService.RequestPasswordReset({ email: email.trim() });
       setStep('code');
     } catch {
-      setNote('Could not send the code. Try again.');
+      setNote('try again');
     } finally {
       setBusy(false);
     }
@@ -79,7 +79,7 @@ export function ResetPassword() {
     return (
       <EntryPage mode='reset'>
         <SheetForm note={note} onSubmit={send}>
-          <SheetRow label='Email address' htmlFor='email'>
+          <SheetRow label='email' htmlFor='email'>
             <SheetInput
               type='email'
               name='email'
@@ -92,7 +92,7 @@ export function ResetPassword() {
           </SheetRow>
           <SheetFoot>
             <SheetSubmit disabled={!/.+@.+/.test(email.trim())} loading={busy}>
-              Send code
+              send code
             </SheetSubmit>
           </SheetFoot>
         </SheetForm>
@@ -101,11 +101,7 @@ export function ResetPassword() {
 
   if (step === 'code')
     return (
-      <EntryPage
-        mode='reset'
-        title='Check your email'
-        description='Enter the code from your password reset email.'
-      >
+      <EntryPage mode='reset'>
         <SheetForm note={wrong ? 'wrong code' : undefined}>
           <SheetRow label='sent to'>
             <SheetValue onChange={() => setStep('email')}>{email}</SheetValue>
@@ -137,18 +133,14 @@ export function ResetPassword() {
     );
 
   return (
-    <EntryPage
-      mode='reset'
-      title='Choose a new password'
-      description='Use at least eight characters.'
-    >
+    <EntryPage mode='reset' title='new password'>
       <SheetForm note={note} onSubmit={save}>
         {!!email && (
           <SheetRow label='email'>
             <SheetValue>{email}</SheetValue>
           </SheetRow>
         )}
-        <SheetRow label='New password' htmlFor='password'>
+        <SheetRow label='password' htmlFor='password'>
           <PasswordInput
             value={password}
             onChange={setPassword}
@@ -159,7 +151,7 @@ export function ResetPassword() {
         </SheetRow>
         <SheetFoot>
           <SheetSubmit disabled={password.length < 8} loading={busy}>
-            Save password
+            save
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>
