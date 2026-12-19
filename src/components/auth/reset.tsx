@@ -13,7 +13,8 @@ import { PasswordInput, SheetFoot, SheetForm, SheetInput, SheetRow, SheetSubmit 
 
 /**
  * `/reset`: email → code → new password. `/reset#token=` (the letter's link) skips the code;
- * `&team=` (a letter an owner sent) returns to that team's login instead of the root one.
+ * `&team=` (a letter an owner sent, or `forgot password` on a team's login, which adds `&email=`)
+ * returns to that team's login instead of the root one, on the code path too.
  */
 export function ResetPassword() {
   const navigate = useNavigate();
