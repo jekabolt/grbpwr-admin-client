@@ -2,12 +2,13 @@ import { authService } from 'api/api';
 import { clearAuthToken, readAuthToken } from 'api/auth-headers';
 import { isTokenExpired } from 'components/login/protectedRoute';
 import { currentHost, goToUrl, teamUrl } from 'lib/host';
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader } from 'ui';
 
 import { clearHash, isRefusal } from './api-error';
 import { JoinLinkAccess } from './join-link-access';
-import { AuthSheet, SheetForm } from './sheet';
+import { SheetFoot, SheetForm, SheetLocked, SheetRow, SheetSubmit } from './sheet';
+import { TeamSheet } from './team-plate';
 
 type JoinPhase = 'loading' | 'form' | 'sent' | 'expired' | 'error';
 
@@ -15,38 +16,12 @@ function teamHome(): void {
   goToUrl(teamUrl(currentHost().slug));
 }
 
-function JoinLoading({
-  teamName,
-  note,
-  renderSide,
-}: {
-  teamName: string;
-  note?: string;
-  renderSide: (name: string) => ReactNode;
-}) {
-  return (
-    <AuthSheet side={renderSide(teamName)}>
-      <SheetForm title='join' note={note}>
-        {!note && (
-          <div className='flex justify-center py-6'>
-            <Loader />
-          </div>
-        )}
-      </SheetForm>
-    </AuthSheet>
-  );
-}
-
 /** `/join#link=…`: request access through a team's public join link. */
-export function JoinByLink({
-  link,
-  renderSide,
-}: {
-  link: string;
-  renderSide: (name: string) => ReactNode;
-}) {
+export function JoinByLink({ link }: { link: string }) {
   const [phase, setPhase] = useState<JoinPhase>('loading');
-  const [teamName, setTeamName] = useState('');
+  const [teamName, setTeamName] = useState<string | undefined>(undefined);
+  // the address the request went from, shown locked once it is sent
+  const [sentFrom, setSentFrom] = useState('');
 
   useEffect(() => {
     clearHash();
@@ -61,7 +36,9 @@ export function JoinByLink({
         if (!live) return;
         setTeamName(info.teamName ?? '');
       } catch {
-        if (live) setPhase('expired');
+        if (!live) return;
+        setTeamName('');
+        setPhase('expired');
         return;
       }
       if (!hasSession) {
@@ -87,25 +64,49 @@ export function JoinByLink({
     };
   }, [link]);
 
-  const finish = (state: string | undefined) => {
+  const finish = (state: string | undefined, email: string) => {
     const result = state?.toLowerCase();
-    if (result === 'pending') setPhase('sent');
-    else if (result === 'joined' || result === 'already_member') teamHome();
+    if (result === 'pending') {
+      setSentFrom(email);
+      setPhase('sent');
+    } else if (result === 'joined' || result === 'already_member') teamHome();
     else setPhase('error');
   };
 
-  if (phase === 'loading') return <JoinLoading teamName={teamName} renderSide={renderSide} />;
-  if (phase === 'expired')
-    return <JoinLoading teamName={teamName} note='link expired' renderSide={renderSide} />;
-  if (phase === 'error')
-    return <JoinLoading teamName={teamName} note='try again' renderSide={renderSide} />;
-  if (phase === 'sent')
-    return (
-      <AuthSheet side={renderSide(teamName)}>
-        <SheetForm title='request sent'>{null}</SheetForm>
-      </AuthSheet>
-    );
+  if (phase === 'form')
+    return <JoinLinkAccess link={link} teamName={teamName ?? ''} onResult={finish} />;
+
   return (
-    <JoinLinkAccess link={link} teamName={teamName} renderSide={renderSide} onResult={finish} />
+    <TeamSheet name={teamName}>
+      <SheetForm
+        title='join'
+        note={
+          phase === 'expired'
+            ? 'link expired'
+            : phase === 'error'
+              ? 'try again'
+              : phase === 'sent'
+                ? 'request sent'
+                : undefined
+        }
+        noteTone={phase === 'sent' ? 'ok' : 'warn'}
+      >
+        {phase === 'loading' && (
+          <div className='flex justify-center py-6'>
+            <Loader />
+          </div>
+        )}
+        {phase === 'expired' && (
+          <SheetFoot>
+            <SheetSubmit onClick={teamHome}>log in</SheetSubmit>
+          </SheetFoot>
+        )}
+        {phase === 'sent' && (
+          <SheetRow label='email'>
+            <SheetLocked value={sentFrom} />
+          </SheetRow>
+        )}
+      </SheetForm>
+    </TeamSheet>
   );
 }

@@ -1,6 +1,6 @@
 import { authService, authServiceWith } from 'api/api';
 import { currentHost, goToUrl, teamUrl } from 'lib/host';
-import { type ChangeEvent, type ReactNode, useState } from 'react';
+import { type ChangeEvent, useState } from 'react';
 import { ViewSwitch } from 'ui';
 
 import { errMessage } from './api-error';
@@ -8,16 +8,17 @@ import { CODE_LEN, CodeCells, Resend } from './code-cells';
 import { joinErrorWord } from './join-link-error';
 import {
   AgreeRow,
-  AuthSheet,
   PasswordInput,
   SheetFoot,
   SheetForm,
   SheetInput,
+  SheetLink,
+  SheetLocked,
   SheetRow,
   SheetSubmit,
-  SheetValue,
 } from './sheet';
 import { useSignupProof } from './signup-proof';
+import { openTab, teamResetUrl, TeamSheet } from './team-plate';
 
 type Mode = 'signup' | 'signin';
 
@@ -29,12 +30,10 @@ const MODES = [
 export function JoinLinkAccess({
   link,
   teamName,
-  renderSide,
   onResult,
 }: {
   link: string;
   teamName: string;
-  renderSide: (name: string) => ReactNode;
   onResult: (state: string | undefined, email: string) => void;
 }) {
   const proof = useSignupProof();
@@ -153,10 +152,10 @@ export function JoinLinkAccess({
 
   if (step === 'code')
     return (
-      <AuthSheet side={renderSide(teamName)}>
+      <TeamSheet name={teamName}>
         <SheetForm title='join' note={note} onSubmit={confirm}>
           <SheetRow label='sent to'>
-            <SheetValue>{login}</SheetValue>
+            <SheetLocked value={login} />
           </SheetRow>
           <SheetRow label='code'>
             <CodeCells
@@ -176,7 +175,7 @@ export function JoinLinkAccess({
             </SheetSubmit>
           </SheetFoot>
         </SheetForm>
-      </AuthSheet>
+      </TeamSheet>
     );
 
   const changeMode = (next: Mode) => {
@@ -185,7 +184,7 @@ export function JoinLinkAccess({
   };
 
   return (
-    <AuthSheet side={renderSide(teamName)}>
+    <TeamSheet name={teamName}>
       <SheetForm title='join' note={note} onSubmit={mode === 'signup' ? signUp : signIn}>
         <ViewSwitch
           className='[&_*]:normal-case'
@@ -232,13 +231,21 @@ export function JoinLinkAccess({
           />
         </SheetRow>
         <SheetFoot
-          left={mode === 'signup' ? <AgreeRow checked={agreed} onChange={setAgreed} /> : undefined}
+          left={
+            mode === 'signup' ? (
+              <AgreeRow checked={agreed} onChange={setAgreed} />
+            ) : (
+              <SheetLink onClick={() => openTab(teamResetUrl(currentHost().slug, login))}>
+                forgot password
+              </SheetLink>
+            )
+          }
         >
           <SheetSubmit disabled={mode === 'signup' ? !signUpReady : !signInReady} loading={busy}>
             request to join
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>
-    </AuthSheet>
+    </TeamSheet>
   );
 }
