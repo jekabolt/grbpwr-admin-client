@@ -170,6 +170,17 @@ it.skipIf(!CASES.length).each(CASES.length ? CASES : [['', '']])(
       expect(applied.ok, JSON.stringify(applied).slice(0, 2000)).toBe(true);
       expect(onError.mock.calls.map(([error]) => String(error))).toEqual([]);
       expect(readPatternImportDxfPhaseECardSessionV1(card.id!)).not.toBeNull();
+      // a DXF+RUL pair lands every card size, not only the base one
+      if (RUL) {
+        const lines = new TextDecoder()
+          .decode(bytes)
+          .split(/\r?\n/)
+          .map((l) => l.trim());
+        const labelled = new Set(
+          lines.filter((l) => /^SIZE:\s*/i.test(l)).map((l) => l.replace(/^SIZE:\s*/i, '')),
+        );
+        expect([...labelled].sort()).toEqual([...tokens].sort());
+      }
     } finally {
       lifecycle.dispose();
       vi.unstubAllGlobals();
