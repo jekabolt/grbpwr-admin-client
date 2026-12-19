@@ -84,9 +84,9 @@ export function usePeopleActions() {
    * quiet word beside the toggle is the caller's (no toast).
    */
   const setZone = useMutation({
-    mutationKey: ['people', 'zone'],
-    // the same queue as the access grid (#528): writes of one person reach the server in click order
-    scope: { id: 'people-access' },
+    // the grid's key and queue: one person's writes reach the server in click order
+    mutationKey: ACCESS_KEY,
+    scope: ACCESS_SCOPE,
     mutationFn: (v: {
       username: string;
       zone: Zone;
@@ -96,14 +96,7 @@ export function usePeopleActions() {
     onSuccess: (r, v) => {
       // the answer carries no name or picture: only the sections are taken from it
       const fresh = r.member?.permissions;
-      // another click of this person still queued carries a newer grid than this answer
-      const last =
-        qc.isMutating({
-          mutationKey: ['people', 'zone'],
-          predicate: (m) =>
-            (m.state.variables as { username?: string } | undefined)?.username === v.username,
-        }) <= 1;
-      if (fresh && last)
+      if (fresh && lastAccessWrite(qc, v.username))
         patchMembers((ms) =>
           ms.map((m) => (m.username === v.username ? { ...m, permissions: fresh } : m)),
         );
@@ -124,6 +117,15 @@ export function usePeopleActions() {
       await setZone.mutateAsync({ username, zone, on, permissions });
       return true;
     } catch {
+      // a newer write of this person is queued with this click in it: it saves it, or answers for it
+      if (
+        qc.isMutating({
+          mutationKey: ACCESS_KEY,
+          predicate: (x) =>
+            (x.state.variables as { username?: string } | undefined)?.username === username,
+        }) > 0
+      )
+        return true;
       patchMembers((ms) =>
         ms.map((x) =>
           x.username === username ? { ...x, permissions: restoreZone(x, zone, was) } : x,
