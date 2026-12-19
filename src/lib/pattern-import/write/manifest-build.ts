@@ -16,11 +16,13 @@ import type {
   ManifestContinuity,
   ManifestPiece,
   PieceSpec,
+  PtMm,
   WriteJob,
 } from '../types';
 import { MANIFEST_VERSION, REPLAY_MAX, REPLAY_VALUE_MAX } from '../types';
 import type { PlannedBlock } from './plan';
 import { contourSigCap, contourSignature } from '../manifest/contour-sig';
+import { asWritten } from './format';
 
 // Manifest numbers are provenance, not geometry (the geometry is the DXF): bbox to 0.1 mm and
 // area to 1 mm² keep the per-block entry short (M1: the 999 prologue of a 138-block sheet).
@@ -127,13 +129,30 @@ export function manifestPiece(p: PieceSpec): ManifestPiece {
   return m;
 }
 
-export function manifestBlock(b: PlannedBlock, sigPts?: number): ManifestBlock {
-  const contour = contourSignature(b.cut, sigPts);
+/**
+ * The cut ring the manifest numbers are taken from: the coordinates AS WRITTEN. The contour
+ * signature and the bbox quantise to 0.1 mm; a derived cut (a seam line + allowance, a RUL size)
+ * sits on its offset grid, so a coordinate can land on a 0.05 mm tie that the unrounded value
+ * breaks one way and the written 6-decimal value (a re-read of the saved row) the other. From the
+ * written ring the first write and every re-read compute the same numbers. `legacy` is the old
+ * unrounded ring, for saved rows written before (saved-row replay only, `WriteJob.legacyCutRing`).
+ */
+function manifestCutRing(b: PlannedBlock, legacy: boolean): readonly PtMm[] {
+  return legacy ? b.cut : b.cut.map((p) => ({ x: asWritten(p.x), y: asWritten(p.y) }));
+}
+
+export function manifestBlock(
+  b: PlannedBlock,
+  sigPts?: number,
+  legacyCutRing = false,
+): ManifestBlock {
+  const cut = manifestCutRing(b, legacyCutRing);
+  const contour = contourSignature(cut, sigPts);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const p of b.cut) {
+  for (const p of cut) {
     minX = Math.min(minX, p.x);
     minY = Math.min(minY, p.y);
     maxX = Math.max(maxX, p.x);
@@ -321,7 +340,9 @@ export function buildManifest(
     allowanceMm: fileAllowance(specs),
     sizes: job.sizes.map((s) => ({ ...s })),
     pieces: specs.map(manifestPiece),
-    blocks: blocks.map((b) => manifestBlock(b, contourSigCap(blocks.length))),
+    blocks: blocks.map((b) =>
+      manifestBlock(b, contourSigCap(blocks.length), job.legacyCutRing === true),
+    ),
     ...(absent.length ? { absentSizes: absent } : {}),
     ...(job.sharedLines?.length ? { sharedLines: job.sharedLines.map((l) => ({ ...l })) } : {}),
     ...(job.confirmations?.length

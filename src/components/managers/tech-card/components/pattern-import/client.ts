@@ -17,6 +17,7 @@ import type {
   DraftShapeRef,
   NameDecision,
   PatternImportOpenFile,
+  PatternImportOpenOptions,
   SourceFileInfo,
   StageIO,
   StageName,
@@ -28,7 +29,11 @@ export type StageProgress = { done: number; total: number; note?: string };
 export interface ImportClient {
   /** 'stub' renders fixture data and writes nothing; the shell says so on screen. */
   readonly kind: 'stub' | 'worker';
-  open(files: PatternImportOpenFile[]): Promise<{
+  /** `upload`: the operator dropped these files (PatternImportOpenOptions). */
+  open(
+    files: PatternImportOpenFile[],
+    opts?: PatternImportOpenOptions,
+  ): Promise<{
     sessionId: number;
     files: SourceFileInfo[];
   }>;

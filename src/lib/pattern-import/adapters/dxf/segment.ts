@@ -178,8 +178,11 @@ const DRILL_MARK_MAX_MM = 15;
 /** DXF coordinates are rounded independently; a nominal 15 mm mark can span a few microns more. */
 const DRILL_MARK_TOL_MM = 0.01;
 
-/** Size tail of every block name, decided over the whole file (FP_L is left, FP_L_L is size L). */
-function sizeTailsByName(names: string[]): Map<string, string> {
+/**
+ * Size tail of every block name, decided over the whole file (FP_L is left, FP_L_L is size L).
+ * Exported for the upload check (`graded-upload.ts`), which must read the tails exactly as here.
+ */
+export function sizeTailsByName(names: string[]): Map<string, string> {
   const out = new Map<string, string>();
   const parts = names.map((n) => n.split('_'));
   const stems = new Map<string, Set<string>>();

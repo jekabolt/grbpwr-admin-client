@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { adminService } from 'api/api';
 import type { AdminService, common_TechCard } from 'api/proto-http/admin';
 import type { LiveCard } from 'lib/pattern-import/fabrics/apply';
+import { PATIMPORT } from 'lib/pattern-import/types';
 import { expect, it, vi } from 'vitest';
 import { createCardApply } from './card-apply';
 import { DirectClient, draftThroughWizardStages } from './ordinary-dxf-wizard.test-fixture';
@@ -26,19 +27,23 @@ vi.mock('./phase-e-workbench-v2/saved-dxf-reprocess-host-v1', async (importOrigi
 });
 
 // Owner files stay outside the repo: OWNER_DXF_DIR=<folder> runs every DXF there alone and, when
-// a same-name .rul sits beside it, as the DXF+RUL pair the wizard gets.
+// a same-name .rul sits beside it, as the DXF+RUL pair the wizard gets — once with the outline
+// read as the cut line, once answered on the details step as the seam line + 10 mm (the writer
+// then derives every graded cut, the saved-row replay of a derived cut is what broke).
+type Outline = 'cut line' | 'seam line';
 const DIR = process.env.OWNER_DXF_DIR ?? '';
-const CASES: [string, string][] = DIR
+const CASES: [string, string, Outline][] = DIR
   ? readdirSync(DIR)
       .filter((name) => /\.dxf$/i.test(name))
-      .flatMap((dxf): [string, string][] => {
+      .flatMap((dxf): [string, string, Outline][] => {
         const rul = dxf.replace(/\.dxf$/i, '.rul');
         return existsSync(resolve(DIR, rul))
           ? [
-              [dxf, ''],
-              [dxf, rul],
+              [dxf, '', 'cut line'],
+              [dxf, rul, 'cut line'],
+              [dxf, rul, 'seam line'],
             ]
-          : [[dxf, '']];
+          : [[dxf, '', 'cut line']];
       })
   : [];
 
@@ -47,22 +52,28 @@ class PairClient extends DirectClient {
   constructor(private readonly rul: string) {
     super();
   }
-  async open(files: Parameters<DirectClient['open']>[0]) {
-    if (!this.rul) return super.open(files);
+  async open(
+    files: Parameters<DirectClient['open']>[0],
+    opts?: Parameters<DirectClient['open']>[1],
+  ) {
+    if (!this.rul) return super.open(files, opts);
     const bytes = readFileSync(resolve(DIR, this.rul));
-    return super.open([
-      ...files,
-      {
-        name: this.rul,
-        bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
-      },
-    ]);
+    return super.open(
+      [
+        ...files,
+        {
+          name: this.rul,
+          bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
+        },
+      ],
+      opts,
+    );
   }
 }
 
-it.skipIf(!CASES.length).each(CASES.length ? CASES : [['', '']])(
-  'owner DXF re-upload opens the saved-row session: %s %s',
-  async (FILE, RUL) => {
+it.skipIf(!CASES.length).each(CASES.length ? CASES : [['', '', 'cut line' as Outline]])(
+  'owner DXF re-upload opens the saved-row session: %s %s, outline = %s',
+  async (FILE, RUL, OUTLINE) => {
     const tokens = ['XS', 'S', 'M', 'L', 'XL'];
     const sizes = tokens.map((token, rank) => ({ sizeId: rank + 5, rank, token, name: token }));
     const fabricPurpose = 'TECH_CARD_BOM_PURPOSE_MAIN';
@@ -94,8 +105,21 @@ it.skipIf(!CASES.length).each(CASES.length ? CASES : [['', '']])(
       new PairClient(RUL),
       undefined,
       undefined,
+      // a fresh slot drop writes R12 (a pinned saved-join review keeps its own dialect)
       'r12',
+      // RUL expansion changes the source geometry before the detailed read: a pair has no native
+      // sewing replay by design; the saved-row byte replay below is required for every case
       !RUL,
+      OUTLINE === 'seam line'
+        ? {
+            fileAllowance: {
+              meaning: 'seam',
+              allowanceMm: PATIMPORT.defaultAllowanceMm,
+              origin: 'operator',
+              evidence: [],
+            },
+          }
+        : {},
     );
 
     const downloadUrl = 'https://owner-reupload.invalid/current-download.dxf';
@@ -170,6 +194,17 @@ it.skipIf(!CASES.length).each(CASES.length ? CASES : [['', '']])(
       expect(applied.ok, JSON.stringify(applied).slice(0, 2000)).toBe(true);
       expect(onError.mock.calls.map(([error]) => String(error))).toEqual([]);
       expect(readPatternImportDxfPhaseECardSessionV1(card.id!)).not.toBeNull();
+      // a DXF+RUL pair lands every card size, not only the base one
+      if (RUL) {
+        const lines = new TextDecoder()
+          .decode(bytes)
+          .split(/\r?\n/)
+          .map((l) => l.trim());
+        const labelled = new Set(
+          lines.filter((l) => /^SIZE:\s*/i.test(l)).map((l) => l.replace(/^SIZE:\s*/i, '')),
+        );
+        expect([...labelled].sort()).toEqual([...tokens].sort());
+      }
     } finally {
       lifecycle.dispose();
       vi.unstubAllGlobals();

@@ -187,7 +187,7 @@ import {
   signedArea,
 } from './geom';
 import { resolveListedCollisions, listedNames } from './listed-names';
-import { identityCheck, isTitleLabel, readName } from './names';
+import { identityCheck, isTitleLabel, readName, separateMergedNames } from './names';
 import {
   cleanTracedOutline,
   familyCornerKinds,
@@ -970,6 +970,8 @@ function buildForMaterial(
     all: { c: PieceCandidate & DxfExtra; card: CardSize }[];
     texts: string[];
     name: NonNullable<ReturnType<typeof readName>>;
+    /** The DXF block identity the name was read from (the smallest size's), when there is one. */
+    dxfName: string | null;
     ungraded: boolean;
   };
   const preps: Prep[] = [];
@@ -1233,8 +1235,22 @@ function buildForMaterial(
       } else if (ungraded) name.notes.push('same outline in every size: ungraded');
     }
     const use = oneFromClosed?.use ?? mapped;
-    preps.push({ fam, seed, cands: ungraded ? [use[0]] : use, all: use, texts, name, ungraded });
+    preps.push({
+      fam,
+      seed,
+      cands: ungraded ? [use[0]] : use,
+      all: use,
+      texts,
+      name,
+      dxfName: sorted[0].dxf?.identity ?? null,
+      ungraded,
+    });
   }
+  // two block names one identity would merge (`FP_L`, `ФП_L`) stay two pieces — before the twins
+  separateMergedNames(
+    preps.map((p) => ({ name: p.name, source: p.dxfName })),
+    isSizeToken,
+  );
 
   // drawn twins (FP_L next to FP_R): same code + mods, opposite hands, mirror-equal areas
   const twinOf = new Map<SeedId, SeedId>();

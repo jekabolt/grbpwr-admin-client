@@ -61,7 +61,12 @@ export function dxfNameOf(
   sizeTokens: readonly string[],
 ): NameDecision | null {
   if (!identity) return null;
-  const r = readName({ dxfIdentity: identity, texts: [], isSizeToken: sizeTokenTest(sizeTokens) });
+  const r = readName({
+    dxfIdentity: identity,
+    texts: [],
+    isSizeToken: sizeTokenTest(sizeTokens),
+    canonical: false,
+  });
   if (!r) return null;
   const words = r.code.split('_');
   // PIECE_1, BLOCK2, P3: a word of letters + a number, or a placeholder word — not a name

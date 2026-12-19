@@ -29,7 +29,6 @@ import type {
 } from 'lib/pattern-import/types';
 import { ImportError, toWireError } from 'lib/pattern-import/worker/errors';
 import { Session, type StageCtx } from 'lib/pattern-import/worker/session';
-import { mergeDxfSet } from 'lib/pattern-import/worker/dxf-set';
 import { guardPdfjs } from 'lib/pattern-import/worker/pdf-guard';
 import { checkInputSet, imageSize, imagePixelsRefusal } from 'lib/pattern-import/worker/limits';
 import { buildErrorReport, ImportLog } from 'lib/pattern-import/worker/report';
@@ -606,7 +605,7 @@ export async function main(): Promise<number> {
       'unsupported-format',
     'unsupported-format',
   );
-  // a DXF set opens without decoding anything (R4); its refusals come from the read stage
+  // several DXFs are refused at open (owner 19.12: one per size is no longer an upload)
   const readRefusal = (files: string[]) =>
     errCode(() =>
       new Session(1, files.map(fileOf)).runStage(
@@ -617,7 +616,7 @@ export async function main(): Promise<number> {
     );
   check(
     '2 × dxf',
-    'a per-size DXF set of two size-M files refused (one file per size)',
+    'two DXFs in one run refused',
     (await readRefusal(['dxf-clo/allsizes.dxf', 'dxf-clo/POCKETS.dxf'])) === 'unsupported-format',
     'unsupported-format',
   );
@@ -1868,268 +1867,6 @@ function patchInsert(
   ]);
 }
 
-/** cp1251 bytes of a Cyrillic string, as a latin1 string (one char per byte). */
-const cp1251 = (s: string) =>
-  [...s]
-    .map((c) => {
-      const u = c.charCodeAt(0);
-      return String.fromCharCode(u >= 0x410 && u <= 0x44f ? u - 0x410 + 0xc0 : u);
-    })
-    .join('');
-
-/** R3 / R4 / R7 (F14 review 2) controls on the per-size DXF set intake. */
-async function dxfSetIntakeControls(
-  graded: string,
-  enc: (t: string) => ArrayBuffer,
-  refusedBy: (
-    label: string,
-    files: { name: string; bytes: ArrayBuffer }[],
-    re: RegExp,
-    code?: string,
-  ) => Promise<number>,
-  readSet: (files: { name: string; bytes: ArrayBuffer }[]) => Promise<StageIO['extract']['out']>,
-) {
-  const C = 'dxf set';
-  /** open → extract → scale → assemble → chains → sizes (the attribution is proved by then). */
-  const walk = async (_label: string, files: { name: string; bytes: ArrayBuffer }[]) => {
-    const s = new Session(1, files);
-    const run: Run = (st, input) => s.runStage(st, input, ctx());
-    const ex = await run('extract', { opts: { sagittaMm: 0.05, keepFills: true } });
-    await run('scale', {
-      decision: {
-        factor: ex.scale[0].factor,
-        method: ex.scale[0].method,
-        operatorConfirmed: false,
-      },
-    });
-    await run('assemble', { sheet: 0 });
-    await run('chains', { opts: CHAIN_OPTS });
-    const sz = await run('sizes', { card: card(['XS', 'S', 'M', 'L', 'XL']) });
-    s.close();
-    return { ex, sz };
-  };
-  const M = splitSize(graded, 'M');
-  const S = splitSize(graded, 'S');
-  // R3 — the merger writes one plain insert per block: anything else is refused, not flattened
-  await refusedBy(
-    'R3: a rotated INSERT is refused (the merge would place it unrotated)',
-    [
-      { name: 'coat_S.dxf', bytes: enc(S) },
-      { name: 'coat_M.dxf', bytes: enc(patchInsert(M, 'FP_R_M', { extra: [['50', '90.0']] })) },
-    ],
-    /coat_M\.dxf inserts FP_R_M rotated 90°.*without copies, rotations/,
-  );
-  await refusedBy(
-    'R3: a piece inserted twice is refused (the merge would keep one)',
-    [
-      { name: 'coat_S.dxf', bytes: enc(patchInsert(S, 'BP_S', { twice: true })) },
-      { name: 'coat_M.dxf', bytes: enc(M) },
-    ],
-    /coat_S\.dxf inserts BP_S 2 times/,
-  );
-  await refusedBy(
-    'R3: a mirrored INSERT (negative X scale) is refused',
-    [
-      { name: 'coat_S.dxf', bytes: enc(S) },
-      { name: 'coat_M.dxf', bytes: enc(patchInsert(M, 'SL_L_M', { extra: [['41', '-1.0']] })) },
-    ],
-    /coat_M\.dxf inserts SL_L_M mirrored/,
-  );
-  await refusedBy(
-    'R3: an arrayed INSERT (3 columns) is refused',
-    [
-      { name: 'coat_S.dxf', bytes: enc(S) },
-      {
-        name: 'coat_M.dxf',
-        bytes: enc(
-          patchInsert(M, 'CLR_3_M', {
-            extra: [
-              ['70', '3'],
-              ['44', '100.0'],
-            ],
-          }),
-        ),
-      },
-    ],
-    /coat_M\.dxf inserts CLR_3_M as a 3 × 1 array/,
-  );
-  {
-    // a pure translation is a placement the merger keeps (its insert offset)
-    const files = [
-      { name: 'coat_S.dxf', bytes: enc(S) },
-      {
-        name: 'coat_M.dxf',
-        bytes: enc(patchInsert(M, 'FP_L_M', { set: { '10': '250.0', '20': '-40.5' } })),
-      },
-    ];
-    const e = await errOf(() => readSet(files));
-    const merged = await mergeDxfSet(
-      files.map((f, i) => ({ id: String(i), ...f })),
-      { checkCancel: () => {} },
-    );
-    const ins = pairsOf(new TextDecoder('latin1').decode(merged.bytes));
-    const k = ins.findIndex(
-      (p, i) =>
-        p.code.trim() === '2' && p.value === 'FP_L_M' && ins[i - 1]?.value === 'AcDbBlockReference',
-    );
-    const at = ins.slice(k + 1, k + 3).map((p) => `${p.code.trim()}=${p.value}`);
-    check(
-      `${C} · R3`,
-      'a translated INSERT merges, its position kept as the insert offset',
-      e.code == null && at.includes('10=250.000000') && at.includes('20=-40.500000'),
-      `${e.code ?? 'read ok'} · ${at.join(' ')}`,
-    );
-  }
-
-  // R4 — sized on the raw bytes before anything is decoded or merged
-  {
-    const lines = Math.ceil(PATIMPORT.maxDxfLines / 2) + 10; // two files, over the limit together
-    const huge = () => {
-      // a DXF head (the sniffer routes it) and then 999 comments: lines, nothing to draw
-      const head = '0\nSECTION\n2\nHEADER\n';
-      const b = Buffer.alloc(head.length + lines * 3);
-      b.write(head, 0, 'latin1');
-      for (let i = 0; i < lines; i += 2) b.write('999\nx\n', head.length + i * 3, 'latin1');
-      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
-    };
-    const ms = await refusedBy(
-      'R4: 2 files × 3 M comment lines → too-large before decoding',
-      [
-        { name: 'huge_S.dxf', bytes: huge() },
-        { name: 'huge_M.dxf', bytes: huge() },
-      ],
-      /more than 6 million lines together/,
-      'too-large',
-    );
-    check(
-      `${C} · R4`,
-      'the line guard is fast (raw bytes, no decode, no merge)',
-      ms < 1500,
-      `${ms} ms`,
-    );
-    const fat = Buffer.alloc(33 * 1048576, 0x78);
-    fat.write('0\nSECTION\n999\n', 0, 'latin1');
-    const fatAb = fat.buffer.slice(fat.byteOffset, fat.byteOffset + fat.byteLength) as ArrayBuffer;
-    await refusedBy(
-      'R4: a set over the 64 MB set cap → too-large before decoding',
-      [
-        { name: 'fat_S.dxf', bytes: fatAb },
-        { name: 'fat_M.dxf', bytes: fatAb.slice(0) },
-      ],
-      /a set of sizes is merged up to 64 MB/,
-      'too-large',
-    );
-    // cancel: the merge stage stops between files
-    const s = new Session(
-      1,
-      ['S', 'M', 'L'].map((z) => ({ name: `coat_${z}.dxf`, bytes: enc(splitSize(graded, z)) })),
-    );
-    const e = await errOf(() =>
-      s.runStage('extract', { opts: { sagittaMm: 0.05, keepFills: true } }, ctx(4)),
-    );
-    check(
-      `${C} · R4`,
-      'a cancel during the set read stops it (cancelled)',
-      e.code === 'cancelled',
-      `${e.code}: ${e.message}`,
-    );
-    const again = await s.runStage(
-      'extract',
-      { opts: { sagittaMm: 0.05, keepFills: true } },
-      ctx(),
-    );
-    check(
-      `${C} · R4`,
-      'the session reads the set after a cancel',
-      again.pages.length === 3 && !!again.presegmented,
-      `${again.pages.length} pages`,
-    );
-    s.close();
-  }
-
-  // R7 — cp1251 Cyrillic block names: the reader decodes them, the attribution must too
-  {
-    const RU: Record<string, string> = {
-      BP: 'СПИНКА',
-      FP: 'ПОЛОЧКА',
-      SL: 'РУКАВ',
-      CLR: 'ВОРОТНИК',
-    };
-    const ru = (t: string) =>
-      t
-        .split(/\r?\n/)
-        .map((l) => {
-          const m = /^(BP|FP|SL|CLR)(_[A-Z0-9_]+)$/.exec(l);
-          return m ? cp1251(RU[m[1]]) + m[2] : l === 'ANSI_1252' ? 'ANSI_1251' : l;
-        })
-        .join('\r\n');
-    const files = ['S', 'M', 'L'].map((z) => ({
-      name: `пальто_${z}.dxf`,
-      bytes: enc(ru(splitSize(graded, z))),
-    }));
-    const e = await errOf(() => readSet(files));
-    check(
-      `${C} · R7`,
-      'a cp1251 set (Cyrillic block names) merges and reads one size per file',
-      e.code == null,
-      e.code ? `${e.code}: ${e.message}` : 'read ok',
-    );
-    if (e.code == null) {
-      const r = await walk(`${C} · R7 cp1251`, files);
-      const fams = r.sz.run.sizes.map(
-        (x) => `${x.label}←${r.ex.files.find((f) => f.id === x.file)?.name}`,
-      );
-      check(
-        `${C} · R7`,
-        'cp1251 set: sizes S, M, L each from its own file',
-        r.sz.run.encoding === 'file-per-size' &&
-          r.sz.run.sizes.map((x) => x.label).join() === 'S,M,L' &&
-          r.sz.run.sizes.every(
-            (x) => r.ex.files.find((f) => f.id === x.file)?.name === `пальто_${x.label}.dxf`,
-          ),
-        fams.join(' '),
-      );
-    }
-  }
-  // R7 — a hand / copy mark is not a size: FRONT_L / POCKET_L in coat_S and coat_M
-  {
-    const files = ['S', 'M'].map((z) => ({
-      name: `coat_${z}.dxf`,
-      bytes: enc(splitSize(graded, z, { as: 'L' })), // every block ends in _L
-    }));
-    const e = await errOf(() => readSet(files));
-    let got = e.code ? `${e.code}: ${e.message}` : '';
-    let ok = e.code == null;
-    if (ok) {
-      const r = await walk(`${C} · R7 hand marks`, files);
-      got = r.sz.run.sizes
-        .map((x) => `${x.label}←${r.ex.files.find((f) => f.id === x.file)?.name}`)
-        .join(' ');
-      ok =
-        r.sz.run.sizes.map((x) => x.label).join() === 'S,M' &&
-        r.sz.run.sizes.every(
-          (x) => r.ex.files.find((f) => f.id === x.file)?.name === `coat_${x.label}.dxf`,
-        );
-    }
-    check(`${C} · R7`, '_L on every block + coat_S / coat_M file names → sizes S and M', ok, got);
-    // no size in the file names: the shared _L is a mark, so the operator assigns (not "both L")
-    const anon = ['S', 'M'].map((z, i) => ({
-      name: `part ${'ab'[i]}.dxf`,
-      bytes: enc(splitSize(graded, z, { as: 'L' })),
-    }));
-    const a = await errOf(() => readSet(anon));
-    const ex = a.code ? null : await readSet(anon);
-    check(
-      `${C} · R7`,
-      '_L on every block, no size in the file names → placeholders for the operator, not a duplicate',
-      a.code == null &&
-        !!ex &&
-        ex.warnings.filter((w) => /pick its card size/.test(w)).length === 2,
-      a.code ? `${a.code}: ${a.message}` : (ex?.warnings ?? []).join(' | '),
-    );
-  }
-}
-
 const errOf = async (f: () => unknown) => {
   try {
     await f();
@@ -2139,285 +1876,57 @@ const errOf = async (f: () => unknown) => {
   }
 };
 
+/**
+ * Owner 19.12: an upload is one single-size DXF, or a base DXF + its RUL. A DXF holding several
+ * sizes and a drop of several DXFs (one per size) are refused (`graded-dxf`); a stored read
+ * (no `upload`) still reads the graded drawing.
+ */
 async function dxfSetCase() {
-  const C = 'dxf set';
+  const C = 'graded upload';
   const graded = readFileSync(resolve(CORPUS, 'dxf-clo/allsizes-merged.dxf')).toString('latin1');
-  const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
   const enc = (t: string) => {
     const b = Buffer.from(t, 'latin1');
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   };
-  const set = (
-    named: (s: string, i: number) => string,
-    opt: Parameters<typeof splitSize>[2] = {},
-    sizes = SIZES,
-  ) => sizes.map((s, i) => ({ name: named(s, i), bytes: enc(splitSize(graded, s, opt)) }));
-  const CARD5 = card(SIZES);
-
-  /** open → … → write + gate through the session, as the wizard drives a DXF. */
-  async function walk(
-    label: string,
-    files: { name: string; bytes: ArrayBuffer }[],
-    operatorMap?: (map: StageIO['sizes']['out']['map']) => StageIO['sizes']['in']['operatorMap'],
-  ) {
-    const s = new Session(1, files);
-    const run: Run = (st, input) => s.runStage(st, input, ctx());
-    const ex = await run('extract', { opts: { sagittaMm: 0.05, keepFills: true } });
-    await run('scale', {
-      decision: {
-        factor: ex.scale[0].factor,
-        method: ex.scale[0].method,
-        operatorConfirmed: false,
-      },
-    });
-    await run('assemble', { sheet: 0 });
-    await run('chains', { opts: CHAIN_OPTS });
-    const sz0 = await run('sizes', { card: CARD5 });
-    const sz = operatorMap
-      ? await run('sizes', { card: CARD5, operatorMap: operatorMap(sz0.map) })
-      : sz0;
-    const pc = await run('pieces', { edits: [], opts: { ...FILL, variant: null } });
-    const sem = await run('semantics', {
-      fileAllowance: { meaning: 'cut', allowanceMm: 0, origin: 'default', evidence: [] },
-      pieceOverrides: {},
-      operatorGrain: {},
-    });
-    const w = await writeCase(label, run, sem, sz.map);
-    s.close();
-    return { ex, sz0, sz, pc, sem, w };
-  }
-
-  // control: the graded drawing as one file
-  const one = await walk(`${C} · control allsizes-merged.dxf`, [
-    { name: 'allsizes-merged.dxf', bytes: enc(graded) },
-  ]);
-  const blocksOf = (w: Awaited<ReturnType<typeof walk>>['w']) =>
-    w.scopes.flatMap((x) => x.manifest.blocks.map((b) => b.block)).sort();
-
-  // A: five CLO per-size files (sizes in the block names), dropped in shuffled order
-  {
-    const files = set((s) => `coat_${s.toLowerCase()}.dxf`);
-    const shuffled = [files[3], files[0], files[4], files[1], files[2]];
-    const r = await walk(`${C} · 5 files`, shuffled);
-    check(
-      `${C} · 5 files`,
-      'opens as one presegmented drawing; 5 files, one page each',
-      !!r.ex.presegmented && r.ex.files.length === 5 && r.ex.pages.length === 5,
-      `${r.ex.files.map((f) => f.name).join(',')} · ${r.ex.pages.map((p) => p.why).join(' | ')}`,
-    );
-    check(
-      `${C} · 5 files`,
-      'file sha256 kept per source file',
-      r.ex.files.every((f) => /^[0-9a-f]{64}$/.test(f.sha256)) &&
-        new Set(r.ex.files.map((f) => f.sha256)).size === 5,
-      r.ex.files.map((f) => f.sha256.slice(0, 8)).join(','),
-    );
-    const run = r.sz.run;
-    const fileOfSize = run.sizes.map(
-      (x) => `${x.label}←${r.ex.files.find((f) => f.id === x.file)?.name}`,
-    );
-    check(
-      `${C} · 5 files`,
-      'run = one file per size, XS…XL in rank order, each size from its own file',
-      run.encoding === 'file-per-size' &&
-        run.sizes.map((x) => x.label).join() === SIZES.join() &&
-        run.sizes.every(
-          (x) =>
-            r.ex.files.find((f) => f.id === x.file)?.name === `coat_${x.label.toLowerCase()}.dxf`,
-        ),
-      fileOfSize.join(' '),
-    );
-    check(
-      `${C} · 5 files`,
-      'every size auto-mapped to the same card size, no guess',
-      r.sz.map.entries.every(
-        (e) =>
-          e.card?.token === e.source.label && e.origin === 'auto' && (e.confidence ?? 1) >= 0.9,
+  const extract = (files: { name: string; bytes: ArrayBuffer }[], upload: boolean) =>
+    errOf(() =>
+      new Session(1, files, undefined, { upload }).runStage(
+        'extract',
+        { opts: { sagittaMm: 0.05, keepFills: true } },
+        ctx(),
       ),
-      r.sz.map.entries.map((e) => `${e.source.label}→${e.card?.token ?? '—'}`).join(' '),
     );
-    check(
-      `${C} · 5 files`,
-      '9 pieces × 5 sizes, as the single graded file',
-      r.pc.families.length === 9 &&
-        r.pc.families.every((f) => f.candidates.length === 5) &&
-        r.sem.pieces.length === one.sem.pieces.length &&
-        !r.sem.blocked.length,
-      `${r.pc.families.length} families × ${r.pc.families.map((f) => f.candidates.length).join('')}, ${r.sem.pieces.length} specs (control ${one.sem.pieces.length})`,
-    );
-    check(
-      `${C} · 5 files`,
-      'written blocks = the control (allsizes-merged.dxf) block for block',
-      blocksOf(r.w).join() === blocksOf(one.w).join() && blocksOf(r.w).length === 45,
-      `${blocksOf(r.w).length} blocks, control ${blocksOf(one.w).length}`,
-    );
-    check(
-      `${C} · 5 files`,
-      'manifest source names the 5 files, not the merged drawing',
-      r.w.scopes[0].manifest.source.files.map((f) => f.name).join() ===
-        shuffled.map((f) => f.name).join(),
-      r.w.scopes[0].manifest.source.files.map((f) => f.name).join(','),
-    );
-  }
-
-  // B: pieces named without the size, the size only in the file names
-  {
-    const r = await walk(
-      `${C} · sizes in file names`,
-      set((s) => `jacket ${s}.dxf`, { stripTail: true }),
-    );
-    check(
-      `${C} · sizes in file names`,
-      'sizes read from the file names, mapped to the card',
-      r.sz.map.entries.map((e) => `${e.source.label}→${e.card?.token}`).join(' ') ===
-        SIZES.map((s) => `${s}→${s}`).join(' ') &&
-        r.ex.pages.every((p) => /, from the file name$/.test(p.why)),
-      r.sz.map.entries.map((e) => `${e.source.label}→${e.card?.token ?? '—'}`).join(' '),
-    );
-    check(
-      `${C} · sizes in file names`,
-      'written blocks = the control',
-      blocksOf(r.w).join() === blocksOf(one.w).join(),
-      `${blocksOf(r.w).length} blocks`,
-    );
-  }
-
-  // C: no size anywhere — the operator assigns each file on the sizes step
-  {
-    const names = ['part a.dxf', 'part b.dxf', 'part c.dxf', 'part d.dxf', 'part e.dxf'];
-    let before = '';
-    const r = await walk(
-      `${C} · operator assigns`,
-      set((_, i) => names[i], { stripTail: true }),
-      (map) => {
-        before = map.entries
-          .map((e) => `${e.source.label}→${e.card?.token ?? '—'}@${(e.confidence ?? 1).toFixed(1)}`)
-          .join(' ');
-        // the operator's answer: file i is SIZES[i] (the guess is confirmed by setting it)
-        return map.entries.map((e, i) => ({ ...e, card: CARD5[i], origin: 'operator' as const }));
-      },
-    );
-    check(
-      `${C} · operator assigns`,
-      'no size readable: every row is a guess the wizard makes the operator confirm',
-      r.sz0.map.entries.length === 5 &&
-        r.sz0.map.entries.every((e) => e.origin === 'auto' && (e.confidence ?? 1) < 0.9) &&
-        r.sz0.map.entries.every((e) =>
-          e.evidence?.some((x) => /no size in the block names/.test(x)),
-        ),
-      before,
-    );
-    check(
-      `${C} · operator assigns`,
-      'each file shows on its size row (legend evidence = the file)',
-      r.sz0.run.sizes.every(
-        (x) => r.ex.files.find((f) => f.id === x.file)?.name === names[Number(x.label) - 1],
-      ),
-      r.sz0.run.sizes
-        .map((x) => `${x.label}←${r.ex.files.find((f) => f.id === x.file)?.name}`)
-        .join(' '),
-    );
-    check(
-      `${C} · operator assigns`,
-      "operator's map wins; written blocks = the control",
-      r.sz.map.entries.every((e) => e.origin === 'operator') &&
-        blocksOf(r.w).join() === blocksOf(one.w).join(),
-      r.sz.map.entries.map((e) => `${e.source.label}→${e.card?.token}`).join(' '),
-    );
-  }
-
-  // negative controls — the set opens without decoding (R4), the read refuses, the reason in words
-  const readSet = (files: { name: string; bytes: ArrayBuffer }[]) =>
-    new Session(1, files).runStage(
-      'extract',
-      { opts: { sagittaMm: 0.05, keepFills: true } },
-      ctx(),
-    );
-  const refusedBy = async (
-    label: string,
-    files: { name: string; bytes: ArrayBuffer }[],
-    re: RegExp,
-    code = 'unsupported-format',
-  ) => {
-    const t0 = performance.now();
-    const e = await errOf(() => readSet(files));
-    const ms = Math.round(performance.now() - t0);
+  const perSize = ['S', 'M', 'L'].map((z) => ({
+    name: `coat_${z.toLowerCase()}.dxf`,
+    bytes: enc(splitSize(graded, z)),
+  }));
+  for (const upload of [true, false]) {
+    const e = await extract(perSize, upload);
     check(
       `${C} · refuse`,
-      label,
-      e.code === code && re.test(e.message),
-      `${e.code}: ${e.message} (${ms} ms)`,
-    );
-    return ms;
-  };
-  await refusedBy(
-    'the files do not carry the same pieces',
-    SIZES.map((s) => ({
-      name: `coat_${s}.dxf`,
-      bytes: enc(splitSize(graded, s, s === 'L' ? { drop: ['CLR_4_L'] } : {})),
-    })),
-    /coat_L\.dxf has no CLR_4/,
-  );
-  await refusedBy(
-    'two files of one size (CLO repeating the previous size)',
-    [
-      { name: 'coat_m.dxf', bytes: enc(splitSize(graded, 'M')) },
-      { name: 'coat_l.dxf', bytes: enc(splitSize(graded, 'M')) },
-    ],
-    /coat_m\.dxf and coat_l\.dxf are both size M\. A set is one file per size/,
-  );
-  await refusedBy(
-    'a duplicate size spelled in the file names only',
-    [
-      { name: 'jacket M.dxf', bytes: enc(splitSize(graded, 'M', { stripTail: true })) },
-      { name: 'jacket M (1).dxf', bytes: enc(splitSize(graded, 'L', { stripTail: true })) },
-    ],
-    /are both size M/,
-  );
-  await refusedBy(
-    'an all-sizes file inside a set',
-    [fileOf('dxf-clo/ALLSIZES_DXF.dxf'), fileOf('dxf-clo/allsizes.dxf')],
-    /ALLSIZES_DXF\.dxf carries several sizes/,
-  );
-  await refusedBy(
-    'R12 files (the merger does not invent R2000 handles)',
-    [fileOf('dxf-clo/blazer.dxf'), fileOf('dxf-clo/summer men.dxf')],
-    /R2000/,
-  );
-  // post-check on what the reader saw: one piece per file and numeric sizes from the file names —
-  // the DXF reader takes a number for a size only when two pieces share it, so the merged drawing
-  // reads with no sizes at all. Opening is fine; reading refuses instead of guessing.
-  {
-    const files = ['XS', 'S'].map((s, i) => ({
-      name: `coat ${44 + i * 2}.dxf`,
-      bytes: enc(
-        splitSize(graded, s, {
-          stripTail: true,
-          drop: ['FP_R', 'SL_R', 'SL_L', 'BP_1', 'CLR_3', 'FP_L', 'BP_2', 'CLR_4'].map(
-            (b) => `${b}_${s}`,
-          ),
-        }),
-      ),
-    }));
-    const opened = await errOf(() => new Session(1, files));
-    const s = opened.code ? null : new Session(1, files);
-    const e = s
-      ? await errOf(() =>
-          s.runStage('extract', { opts: { sagittaMm: 0.05, keepFills: true } }, ctx()),
-        )
-      : opened;
-    check(
-      `${C} · refuse`,
-      'the merged drawing must READ as one size per file (checked after reading)',
-      e.code === 'unsupported-format' && /did not read as one size/.test(e.message),
+      `per-size DXF files refused at open (upload ${upload})`,
+      e.code === 'unsupported-format' && /several sizes/.test(e.message),
       `${e.code}: ${e.message}`,
     );
   }
-  await dxfSetIntakeControls(graded, enc, refusedBy, readSet);
-  await refusedBy(
+  const all = [{ name: 'allsizes-merged.dxf', bytes: enc(graded) }];
+  const up = await extract(all, true);
+  check(
+    `${C} · refuse`,
+    'a DXF with all sizes in it refused on upload',
+    up.code === 'unsupported-format' && /several sizes/.test(up.message),
+    `${up.code}: ${up.message}`,
+  );
+  const stored = await extract(all, false);
+  check(`${C} · stored`, 'the same DXF as a stored sheet reads', stored.code == null, stored);
+  const one = await extract([{ name: 'coat_m.dxf', bytes: enc(splitSize(graded, 'M')) }], true);
+  check(`${C} · one size`, 'one size of it uploads', one.code == null, one);
+  const mixed = await extract([fileOf('dxf-clo/allsizes.dxf'), fileOf('pdf/robe.pdf')], true);
+  check(
+    `${C} · refuse`,
     'DXF + PDF in one run',
-    [fileOf('dxf-clo/allsizes.dxf'), fileOf('pdf/robe.pdf')],
-    /one run reads one format/,
+    mixed.code === 'unsupported-format' && /one run reads one format/.test(mixed.message),
+    `${mixed.code}: ${mixed.message}`,
   );
 }
 

@@ -72,7 +72,7 @@ async function handle(msg: ImportWorkerRequest): Promise<void> {
   switch (msg.type) {
     case 'open': {
       const id = nextSession++;
-      const s = new Session(id, msg.files, msg.reviewedAddPoint);
+      const s = new Session(id, msg.files, msg.reviewedAddPoint, { upload: msg.upload === true });
       sessions.set(id, s);
       post({ type: 'opened', id: msg.id, sessionId: id, files: s.files });
       return;

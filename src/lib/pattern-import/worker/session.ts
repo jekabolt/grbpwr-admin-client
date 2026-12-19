@@ -18,7 +18,12 @@ import { readManifestBytes } from '../manifest';
 import { sha256Hex as hashNativeOutput } from '../adapters/vector/builder';
 import { readProtectedLineSplit } from '../write/read-protected-line-split';
 import { identifyReviewedAddPoint } from './reviewed-add-point';
-import type { ConversionManifest, ReviewedAddPointOpen, ReviewedAddPointAtWrite } from '../types';
+import type {
+  ConversionManifest,
+  PatternImportOpenOptions,
+  ReviewedAddPointOpen,
+  ReviewedAddPointAtWrite,
+} from '../types';
 import type {
   AllowanceDecision,
   BackgroundKind,
@@ -281,15 +286,12 @@ import { chainPreviewOf, printedGlyphPreview, printedPreviewOf, previewOf } from
 import { legendSwatches } from '../chains/swatch';
 import { wallsUsedBy } from './walls-used';
 import { checkInputSet, imagePixelsRefusal } from './limits';
-import { assertFiniteDoc, WorkBudget } from '../adapters/budget';
+import { WorkBudget } from '../adapters/budget';
 import {
-  attributeSizes,
-  mergeDxfSet,
-  reviewPlaceholderSizes,
-  settleDxfSet,
-  type DxfSet,
-  type DxfSetSize,
-} from './dxf-set';
+  dxfSetUploadRefusal,
+  gradedDxfReadRefusal,
+  gradedDxfUploadRefusal,
+} from '../adapters/dxf/graded-upload';
 
 /** Hex SHA-256 of the bytes ('' where the runtime has no WebCrypto — an insecure origin). */
 async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
@@ -594,12 +596,11 @@ export class Session {
   private dxfSewingTrace: SemanticsDetail['dxfSewingProvenanceOf'] | null = null;
   private dxfSewingEpoch = 0;
 
-  /** Several DXF files, one per size (owner decision 5): merged into one drawing by the first read
-   * (R4: in the cancellable read stage, never at open), kept for the rereads. */
-  private isDxfSet = false;
-  private dxfSet: DxfSet | null = null;
-  /** The set's sizes as the reader saw them in the merged drawing (`settleDxfSet`). */
-  private setSizes: DxfSetSize[] = [];
+  /**
+   * The operator dropped these files (PatternImportOpenOptions): a DXF that holds several sizes is
+   * refused (`graded-dxf`, owner 19.12). A stored sheet read again opens without it.
+   */
+  private readonly upload: boolean;
   /**
    * RUL: the grade rule table dropped (or zipped) with a base-size DXF. The read stage grades the
    * DXF into every size of the table (`expandRul`) and reads THAT drawing; the run is a DXF run.
@@ -703,9 +704,15 @@ export class Session {
   private readonly reviewedAddPoint?: ReviewedAddPointOpen;
   private readonly protectedInput: boolean;
   private readonly nativeLayout?: Pick<ConversionManifest, 'techCardId' | 'scope'>;
-  constructor(id: number, input: SessionOpenFile[], reviewedAddPoint?: ReviewedAddPointOpen) {
+  constructor(
+    id: number,
+    input: SessionOpenFile[],
+    reviewedAddPoint?: ReviewedAddPointOpen,
+    opts: PatternImportOpenOptions = {},
+  ) {
     let files = input;
     this.id = id;
+    this.upload = opts.upload === true;
     this.dxfOpenProvenance = captureDxfOpenProvenance(input);
     this.reviewedAddPoint =
       reviewedAddPoint === undefined ? undefined : structuredClone(reviewedAddPoint);
@@ -785,9 +792,13 @@ export class Session {
           'the opted-in session source is not a direct DXF file.',
         ),
       );
-    // Several DXF files = one file per size: merged into one drawing by the read stage (R4: the
-    // set is guarded, decoded and merged there — cancellable, after its size checks), read as one
-    // DXF after.
+    // Owner 19.12: one DXF per run. Several DXFs (one file per size) are no longer merged; the
+    // sizes of a graded pattern come as its base DXF + RUL.
+    if (routes[0].route === 'dxf' && files.length > 1)
+      throw new ImportError(
+        'unsupported-format',
+        `${files.map((f) => f.name).join(', ')}: ${dxfSetUploadRefusal(files.length).message}`,
+      );
     let nativeLayout: typeof this.nativeLayout;
     this.protectedInput = files.some((f, index) => {
       if (routes[index]?.route !== 'dxf') return false;
@@ -802,7 +813,6 @@ export class Session {
       }
     });
     this.nativeLayout = nativeLayout;
-    this.isDxfSet = routes[0].route === 'dxf' && files.length > 1;
     this.files = files.map((f, i) => ({
       id: String(i),
       name: f.name,
@@ -831,7 +841,6 @@ export class Session {
     this.guardPages = [];
     this.fast = null;
     this.dxf = null;
-    this.dxfSet = null;
     this.dxfProvenanceSource = null;
     this.dxfProvenanceContours = null;
     this.dxfCandidateLineage = null;
@@ -1089,16 +1098,6 @@ export class Session {
     this.dxfProvenanceRunBlockers = [...this.dxfProvenanceSetupBlockers];
     // C4: one work budget for all files of this read (adapters/budget.ts)
     const runOpts: ExtractOpts = { ...opts, budget: new WorkBudget() };
-    if (this.isDxfSet) {
-      if (this.dxfOpenProvenance.requested)
-        this.dxfProvenanceRunBlockers.push(
-          dxfPipelineBlockerV1(
-            'unsupported-source-set',
-            'a per-size DXF set is merged before reading; V1 cannot rebind exact file identity.',
-          ),
-        );
-      return [await this.readDxfSet(ctx, runOpts)];
-    }
     const n = this.files.length;
     for (let i = 0; i < n; i++) {
       ctx.checkCancel();
@@ -1138,6 +1137,11 @@ export class Session {
           return doc;
         },
         dxf: async (f, o, p) => {
+          // Owner 19.12: an uploaded DXF holding several sizes is refused before its geometry
+          // is read (with a RUL too: the RUL grades ONE base size).
+          const several =
+            this.upload && !info.generatedFusing ? gradedDxfUploadRefusal(f.bytes) : null;
+          if (several) throw new ImportError('unsupported-format', `${f.name}: ${several.message}`);
           const graded = !this.rul
             ? null
             : this.baseOnly
@@ -1192,6 +1196,10 @@ export class Session {
           }
           read ??= await readDxf(dxfFile, o, p);
           const seg = segmentDxf(read);
+          // the read drawing is the last word: sizes the raw check missed, nested outlines
+          const alone = this.upload && !info.generatedFusing && (!graded || !!graded.skipped);
+          const late = alone ? gradedDxfReadRefusal(read.meta, seg) : null;
+          if (late) throw new ImportError('unsupported-format', `${f.name}: ${late.message}`);
           this.rulSkipped = !!graded?.skipped;
           if (graded?.skipped) read.doc.warnings.unshift(graded.skipped);
           else if (graded) {
@@ -1286,48 +1294,6 @@ export class Session {
     }
   }
 
-  /**
-   * A per-size DXF set: every file is hashed (provenance); the first read merges the files into one
-   * drawing (`mergeDxfSet`: raw-byte guards before any decoding, a cancel check between files) and
-   * keeps it for the rereads; the merged drawing is read as the one DXF of the run on the run's
-   * work budget, and the reader must see one size per file (`settleDxfSet`).
-   */
-  private async readDxfSet(ctx: StageCtx, opts: ExtractOpts): Promise<SourceDoc> {
-    const n = this.files.length;
-    const total = 3; // one unit each: hash the files · merge them · read the merged drawing
-    const members: { id: string; name: string; bytes: ArrayBuffer }[] = [];
-    for (let i = 0; i < n; i++) {
-      ctx.checkCancel();
-      const info = this.files[i];
-      if (this.dxfSet && this.sha.has(info.id)) continue;
-      const blob = this.blobs.get(`file:${i}`);
-      if (!blob)
-        throw new ImportError('no-session', 'the session lost its files — read them again');
-      const bytes = await blob.arrayBuffer();
-      if (!this.sha.has(info.id)) this.sha.set(info.id, await sha256Hex(bytes));
-      if (!this.dxfSet) members.push({ id: info.id, name: info.name, bytes });
-      ctx.progress(i / n, total, info.name);
-    }
-    const set = (this.dxfSet ??= await mergeDxfSet(members, {
-      checkCancel: ctx.checkCancel,
-      progress: (d, t, note) => ctx.progress(1 + d / Math.max(1, t), total, note),
-    }));
-    members.length = 0;
-    const bytes = set.bytes.slice().buffer;
-    const read = await readDxf({ id: '0', name: set.name, bytes }, opts, (d, t, note) => {
-      ctx.checkCancel();
-      ctx.progress(2 + d / Math.max(1, t), total, `${set.name}${note ? ` · ${note}` : ''}`);
-    });
-    assertFiniteDoc(read.doc); // C4: the set path bypasses pickExtractor's boundary check
-    const seg = segmentDxf(read);
-    if (!seg.presegmented)
-      throw new ImportError('corrupt', `${set.name}: the merged drawing has no block inserts`);
-    this.setSizes = settleDxfSet(set, seg, read.meta.encoding);
-    this.dxf = { read, seg };
-    ctx.progress(total, total);
-    return read.doc;
-  }
-
   private async extract(
     input: StageIO['extract']['in'],
     ctx: StageCtx,
@@ -1337,12 +1303,8 @@ export class Session {
     const docs = await this.readAll(ctx, opts);
     this.docs = docs;
     this.docsFactor = 1;
-    // A merged set keeps its own files: the operator dropped them, the manifest names them.
-    this.files = this.dxfSet
-      ? this.files.map((f) => ({ ...f, sha256: this.sha.get(f.id) ?? '', pages: 1 }))
-      : docs.map((d) => d.file);
+    this.files = docs.map((d) => d.file);
     const warnings = docs.flatMap((d) => d.warnings.map((w) => `${d.file.name}: ${w}`));
-    if (this.dxfSet) warnings.unshift(...this.dxfSet.notes);
 
     // Page classes: PDFs are sorted by F2; a one-page drawing (DXF, SVG, PLT, a scan image) is
     // its own sheet.
@@ -1381,20 +1343,6 @@ export class Session {
         return l.models || l.sheets ? { ...c, labels: l } : c;
       });
     }
-    if (this.dxfSet)
-      this.pages = this.setSizes.map(
-        (s): PageClassification => ({
-          file: s.file,
-          page: 0,
-          cls: 'tile',
-          sheet: 0,
-          confidence: 1,
-          why:
-            s.from === 'placeholder'
-              ? 'DXF · size unknown: map it on the sizes step'
-              : `DXF · size ${s.token}, from the ${s.from === 'blocks' ? 'block names' : 'file name'}`,
-        }),
-      );
 
     // Scale candidates by kind.
     let scale: ScaleCandidate[];
@@ -1519,7 +1467,6 @@ export class Session {
         else this.dxfProvenanceRunBlockers.push(...lineage.blockers);
       }
       this.fast = dxfFastPath(scaled.read, scaled.seg, !!this.rul && !this.rulSkipped);
-      if (this.dxfSet) this.fast = attributeSizes(this.fast, this.setSizes);
       ctx.progress(1, 1);
     } else {
       await this.ensureDocs(ctx);
@@ -2060,7 +2007,6 @@ export class Session {
       this.files.length === 1 ? this.files[0].id : null,
     );
     let map = proposeCardSizeMap(run, input.card);
-    if (this.dxfSet) map = reviewPlaceholderSizes(map, this.setSizes, input.card);
     map = storedSizeMap(run, input.card, input.storedMaps ?? []) ?? map;
     if (input.operatorMap?.length) map = applyOperatorMap(map, input.operatorMap, input.card);
     // a size the sheet lists but draws no line of its own for is not drawn here: never written,

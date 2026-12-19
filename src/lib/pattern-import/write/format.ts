@@ -10,6 +10,13 @@ export function num(v: number): string {
   return s === '-0.000000' ? '0.000000' : s;
 }
 
+/**
+ * A coordinate as the file holds it: printed with 6 decimals (`num`) and read back. Anything the
+ * writer derives from a written coordinate (a label anchor, a manifest number) takes this value,
+ * so the first write and a re-read of the file (ends already rounded) compute the same bytes.
+ */
+export const asWritten = (v: number) => Number(num(v));
+
 export const hex = (n: number) => n.toString(16).toUpperCase();
 
 /** ASCII-only text value: control chars → space, non-ASCII → `\U+XXXX` (astral → two escapes). */

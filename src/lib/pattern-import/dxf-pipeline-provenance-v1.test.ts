@@ -483,42 +483,28 @@ describe('Session DXF pipeline provenance side stage', () => {
     expect(Reflect.ownKeys(result)).not.toContain('contentBinding');
   });
 
-  it('binds sourceFileId to one exact file index and rejects duplicate or cross-file ids', async () => {
-    const request = { schemaVersion: DXF_PIPELINE_PROVENANCE_REQUEST_V1 } as const;
-    const duplicate = new Session(3, [
-      {
-        name: 'a.dxf',
-        bytes: bytes(),
-        dxfPathProvenance: { sourceFileId: 'caller/session-3/shared' },
-      },
-      {
-        name: 'b.dxf',
-        bytes: bytes(),
-        dxfPathProvenance: { sourceFileId: 'caller/session-3/shared' },
-      },
-    ]);
-    const duplicateResult = await duplicate.runStage('dxf-provenance', request, ctx);
-    expect(duplicateResult.carrier).toBeNull();
-    expect(duplicateResult.blockers.map((blocker) => blocker.code)).toEqual(
-      expect.arrayContaining(['duplicate-identity', 'unsupported-source-set']),
-    );
-
-    const crossFile = new Session(4, [
-      {
-        name: 'a.dxf',
-        bytes: bytes(),
-        dxfPathProvenance: { sourceFileId: 'caller/session-4/file-0' },
-      },
-      {
-        name: 'b.dxf',
-        bytes: bytes(),
-        dxfPathProvenance: { sourceFileId: 'caller/session-4/file-1' },
-      },
-    ]);
-    const crossFileResult = await crossFile.runStage('dxf-provenance', request, ctx);
-    expect(crossFileResult.carrier).toBeNull();
-    expect(crossFileResult.blockers.map((blocker) => blocker.code)).toEqual(
-      expect.arrayContaining(['source-file-mismatch', 'unsupported-source-set']),
-    );
+  // Owner 19.12: a session reads one DXF (a set of one DXF per size is refused at open), so the
+  // duplicate / cross-file provenance ids of a DXF set never reach the side stage.
+  it('refuses a two-DXF session at open, whatever its provenance ids', () => {
+    for (const ids of [
+      ['caller/session-3/shared', 'caller/session-3/shared'],
+      ['caller/session-4/file-0', 'caller/session-4/file-1'],
+    ])
+      expect(
+        () =>
+          new Session(
+            3,
+            ids.map((sourceFileId, index) => ({
+              name: `${'ab'[index]}.dxf`,
+              bytes: bytes(),
+              dxfPathProvenance: { sourceFileId },
+            })),
+          ),
+      ).toThrow(
+        expect.objectContaining({
+          code: 'unsupported-format',
+          message: expect.stringMatching(/^a\.dxf, b\.dxf: This upload holds several sizes/),
+        }),
+      );
   });
 });

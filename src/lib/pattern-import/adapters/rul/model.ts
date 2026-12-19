@@ -163,15 +163,31 @@ export function pieceBlocks(raw: RawDxf): PieceBlock[] {
     if (!block) continue;
     seen.add(name);
     const entities = block.entities.map(modelEntity);
+    // AAMA keeps the piece's own SIZE / PIECE NAME on layer 1; a hand-typed note on the
+    // annotation layer (15: "size: S" on a base-XS piece) must not outvote it.
     let sizeLabel: string | null = null;
     let pieceLabel: string | null = null;
+    let sizeOnPieceLayer = false;
+    let pieceOnPieceLayer = false;
     for (const m of entities) {
       if (m.kind !== 'label' || !m.text) continue;
       const l = labelOf(m.text);
       if (!l) continue;
-      if ((l.key === 'SIZE' || l.key === 'SIZE NAME') && sizeLabel === null) sizeLabel = l.value;
-      if ((l.key === 'PIECE NAME' || l.key === 'PIECE') && pieceLabel === null)
+      const onPieceLayer = m.layer === '1';
+      if (
+        (l.key === 'SIZE' || l.key === 'SIZE NAME') &&
+        (sizeLabel === null || (onPieceLayer && !sizeOnPieceLayer))
+      ) {
+        sizeLabel = l.value;
+        sizeOnPieceLayer = onPieceLayer;
+      }
+      if (
+        (l.key === 'PIECE NAME' || l.key === 'PIECE') &&
+        (pieceLabel === null || (onPieceLayer && !pieceOnPieceLayer))
+      ) {
         pieceLabel = l.value;
+        pieceOnPieceLayer = onPieceLayer;
+      }
     }
     out.push({ block, entities, sizeLabel, pieceLabel });
   }

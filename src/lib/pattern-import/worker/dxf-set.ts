@@ -1,14 +1,14 @@
-// A SET of DXF files, one per size (owner decision 5: "file per size → merge into one DXF").
+// A SET of DXF sheets, one per size, merged into ONE graded drawing (`mergeDxfSet`).
 //
-// CLO exports the seam allowance only for the current size, so the working habit is one export per
-// size: `jacket_XS.dxf` … `jacket_XL.dxf`, each with the same pieces (`BP_XS`, `FP_R_XS`, …). The
-// card already merges such a set (`lib/nesting/dxf/merge.ts`, the "merge sizes" door); the importer
-// reuses that merger verbatim, so the set becomes ONE graded drawing and the rest of the run is the
-// ordinary DXF fast path (blocks → pieces × sizes). What this module adds is the intake contract:
+// Upload no longer takes such a set (owner 19.12: an upload is one single-size DXF, or a base DXF +
+// its RUL; a drop of several DXFs is refused as `graded-dxf`, adapters/dxf/graded-upload.ts). The
+// merger stays for sheets ALREADY on the card: the fusing regenerate (lib/fusing-dxf/regenerate.ts)
+// reads a card whose main fabric is stored one sheet per size and builds its fusing from the merged
+// drawing. It reuses the card's merger verbatim (`lib/nesting/dxf/merge.ts`) and adds the contract:
 //
 //   - every file is ONE size. The size is read from the blocks (all of them end in the same size
 //     token), else from the file name (`fileSizeLabel`, the PDF set's reader), else it is unknown:
-//     the file gets a placeholder size and the sizes step asks the operator which card size it is.
+//     the file gets a placeholder size (its place in the set) and a note says so.
 //     A tail that is also a hand / copy mark of the identity grammar (`_L`, `_R`, `_1`:
 //     manifest/identity.ts) is weak evidence: it is a size only when no other file of the set ends
 //     in the same tail and the file name does not say otherwise (R7: `FRONT_L` in `coat_S.dxf`).
@@ -21,13 +21,11 @@
 //     only its position — a copy, a rotation, a scale, a mirror or an array would be lost).
 //   - bounded before anything is decoded (R4): the set's bytes (`DXF_SET_MAX_BYTES`) and its line
 //     count (the SUM over the files, the merged drawing's own `maxDxfLines`) are checked on the raw
-//     bytes; the merge runs in the read stage, file by file, yielding to a cancel between files.
-//   - after the merged drawing is read, `settleDxfSet` checks the reader saw exactly one size per
-//     file, distinct across files — the claim the run rests on, proved on what was actually read.
+//     bytes; the merge runs file by file, yielding to a cancel between files.
 //
 // Positions are kept as drawn: each piece's insert keeps its source position (a translation), and
 // per-size CLO exports share one frame, so nothing downstream measures one size against another's.
-import type { FileId, SizeMap, CardSize, LineClass } from '../types';
+import type { FileId } from '../types';
 import { PATIMPORT } from '../types';
 import {
   decodeDxfBytes,
@@ -36,7 +34,6 @@ import {
   type MergeOffsets,
 } from 'lib/nesting/dxf/merge';
 import { bareSize } from '../adapters/dxf';
-import type { DxfFastPath, DxfSegmentation } from '../adapters/dxf';
 import { countDxfLines } from '../adapters/dxf/tags';
 import { isBinaryDxf } from '../adapters/dxf/binary';
 import { modStage } from '../manifest/identity';
@@ -62,13 +59,7 @@ export type DxfSet = {
   name: string;
   bytes: Uint8Array;
   sizes: DxfSetSize[];
-  /**
-   * Block name in the merged drawing → the file that brought it. The key is the name's BYTES (one
-   * char per byte, as the merger handles them), not its text: `settleDxfSet` decodes it with the
-   * reader's own codepage before it matches the pieces (R7).
-   */
-  blockFile: Map<string, FileId>;
-  /** Said on the files step: files whose size needs the operator, and the merger's own notes. */
+  /** Files whose size is only their place in the set, and the merger's own notes. */
   notes: string[];
 };
 
@@ -107,16 +98,6 @@ function shown(raw: string): string {
     } catch {
       return raw;
     }
-  }
-}
-
-/** A block name as the reader decodes it (`meta.encoding`), from the bytes the merger kept. */
-function decodedName(raw: string, encoding: string): string {
-  if (!/[\x80-\xff]/.test(raw) || encoding === 'latin1') return raw;
-  try {
-    return new TextDecoder(encoding).decode(Uint8Array.from(raw, (c) => c.charCodeAt(0)));
-  } catch {
-    return raw;
   }
 }
 
@@ -273,7 +254,7 @@ const breathe = () => new Promise<void>((r) => setTimeout(r, 0));
  * the sum is what `maxDxfLines` bounds; counting stops at the limit). Binary DXF is refused here
  * too, by its sentinel.
  */
-export function guardDxfSet(files: readonly DxfSetFile[]): void {
+function guardDxfSet(files: readonly DxfSetFile[]): void {
   const heavy = dxfSetBytesRefusal(files.map((f) => ({ name: f.name, bytes: f.bytes.byteLength })));
   if (heavy) throw new ImportError(heavy.code, heavy.message);
   const max = PATIMPORT.maxDxfLines;
@@ -326,9 +307,9 @@ function renameBlocks(text: string, rename: Map<string, string>): string {
 }
 
 /**
- * Merge a set of per-size DXF files into one drawing (refusals are `ImportError`s with the reason
- * for the operator). Runs in the session's read stage: the raw-byte guard first, then file by file
- * (decode + scan) with a cancel check between files, then the merge.
+ * Merge a set of per-size DXF sheets into one drawing (refusals are `ImportError`s with the reason
+ * in words). The raw-byte guard first, then file by file (decode + scan) with a cancel check
+ * between files, then the merge.
  */
 export async function mergeDxfSet(files: DxfSetFile[], ctx: DxfSetCtx): Promise<DxfSet> {
   guardDxfSet(files);
@@ -458,14 +439,12 @@ export async function mergeDxfSet(files: DxfSetFile[], ctx: DxfSetCtx): Promise<
   await breathe();
   ctx.checkCancel();
   ctx.progress?.(files.length, steps, 'merging the sizes');
-  const blockFile = new Map<string, FileId>();
   const offsets = new Map<string, { dx: number; dy: number }>();
   const sources = decided.map((d, k) => {
     const rename = new Map<string, string>();
     for (const b of d.r.scan.blocks) {
       const to = d.from === 'blocks' ? b : `${b}_${d.token}`;
       if (to !== b) rename.set(b, to);
-      blockFile.set(to, d.r.id);
       const at = placed[k].get(b);
       if (at) offsets.set(to, at);
     }
@@ -490,7 +469,6 @@ export async function mergeDxfSet(files: DxfSetFile[], ctx: DxfSetCtx): Promise<
     token: d.token,
     from: d.from,
   }));
-  // which size each file is, is on the files step's page table; only what needs a look is a note
   for (const s of sizes)
     if (s.from === 'placeholder')
       notes.push(
@@ -503,103 +481,6 @@ export async function mergeDxfSet(files: DxfSetFile[], ctx: DxfSetCtx): Promise<
     name: tokens.length ? `allsizes-${tokens.join('-')}.dxf` : 'allsizes.dxf',
     bytes: encodeDxfBytes(merged.text),
     sizes,
-    blockFile,
     notes,
   };
-}
-
-/**
- * The merged drawing as the DXF reader saw it: every file must read as exactly one size, and no
- * two files as the same size (a PIECE NAME / SIZE label inside a block outranks its name). Block
- * names are matched in the reader's own decoding (`encoding` = `meta.encoding` of the read): the
- * merger keeps bytes, the reader decodes cp1251 / UTF-8 (R7). Returns the sizes as read; refuses
- * otherwise.
- */
-export function settleDxfSet(set: DxfSet, seg: DxfSegmentation, encoding: string): DxfSetSize[] {
-  const fileOf = new Map<string, FileId>();
-  for (const [raw, f] of set.blockFile) fileOf.set(decodedName(raw, encoding), f);
-  const seen = new Map<FileId, Set<string>>();
-  for (const p of seg.pieces) {
-    const f = fileOf.get(p.block);
-    if (f == null) continue;
-    (seen.get(f) ?? seen.set(f, new Set()).get(f)!).add(p.size);
-  }
-  const out = set.sizes.map((s) => {
-    const got = [...(seen.get(s.file) ?? [])];
-    if (got.length !== 1 || !got[0])
-      throw refuse(
-        `${s.name}: its pieces did not read as one size (${got.map((g) => g || 'no size').join(', ') || 'no pieces'}). Name every block PIECE_SIZE (a number reads as a size only when two pieces carry it)`,
-      );
-    return { ...s, token: got[0] };
-  });
-  const twice = out.filter((s, i) => out.findIndex((o) => o.token === s.token) !== i);
-  if (twice.length)
-    throw refuse(
-      `${list(twice.map((s) => s.name))} read as a size another file already has (${list([...new Set(twice.map((s) => s.token))])}). A set is one file per size`,
-    );
-  return out;
-}
-
-/**
- * The fast path of a merged set: the run is "one file per size", and every size row says which
- * file it came from (the sizes step shows the file next to the size).
- */
-export function attributeSizes(fast: DxfFastPath, sizes: DxfSetSize[]): DxfFastPath {
-  const byToken = new Map(sizes.map((s) => [s.token, s]));
-  const classes: LineClass[] = fast.chains.classes.map((c) => {
-    const s = c.role === 'size' && c.sizeLabel ? byToken.get(c.sizeLabel) : undefined;
-    return s
-      ? { ...c, evidence: [...c.evidence, { kind: 'file', file: s.file, label: s.name }] }
-      : c;
-  });
-  return {
-    ...fast,
-    chains: { ...fast.chains, classes },
-    run: {
-      ...fast.run,
-      encoding: 'file-per-size',
-      sizes: fast.run.sizes.map((r) => ({ ...r, file: byToken.get(r.label)?.file ?? r.file })),
-      evidence: [
-        `one file per size: ${sizes.map((s) => `${s.name} = ${s.token}`).join(', ')}`,
-        ...fast.run.evidence,
-      ],
-    },
-  };
-}
-
-/**
- * A placeholder size (no size in the blocks or the file name) is never matched to the card on its
- * own: it is proposed by its place in the set and left for the operator to confirm. Operator
- * answers are applied after this and win.
- */
-export function reviewPlaceholderSizes(
-  map: SizeMap,
-  sizes: DxfSetSize[],
-  card: CardSize[],
-): SizeMap {
-  const unknown = new Map(sizes.filter((s) => s.from === 'placeholder').map((s) => [s.token, s]));
-  if (!unknown.size) return map;
-  const used = new Set(
-    map.entries.flatMap((e) => (e.card && !unknown.has(e.source.label) ? [e.card.sizeId] : [])),
-  );
-  const ranked = [...card].sort((a, b) => a.rank - b.rank);
-  const entries = map.entries.map((e) => {
-    const s = unknown.get(e.source.label);
-    if (!s) return e;
-    const guess =
-      ranked[sizes.findIndex((x) => x.file === s.file)] ?? ranked.find((c) => !used.has(c.sizeId));
-    const pick = guess && !used.has(guess.sizeId) ? guess : null;
-    if (pick) used.add(pick.sizeId);
-    return {
-      ...e,
-      card: pick,
-      origin: 'auto' as const,
-      confidence: pick ? 0.3 : 0,
-      evidence: [
-        `${s.name}: no size in the block names or the file name; ${pick ? 'proposed by its place in the set, confirm or change it' : 'pick the card size'}`,
-      ],
-    };
-  });
-  const mapped = new Set(entries.flatMap((e) => (e.card ? [e.card.sizeId] : [])));
-  return { entries, unmapped: card.filter((c) => !mapped.has(c.sizeId)) };
 }

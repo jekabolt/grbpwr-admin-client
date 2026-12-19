@@ -8,7 +8,10 @@
 //      `UNI` token read as "ungraded" and removed, modifiers put in grammar order (R/L → F/B → n
 //      → #), a trailing size token of the run removed;
 //   3. printed text inside the piece (`dictionary/ readPieceText`: EN/DE/RU/FR/NL/PL/ES/DA) → code
-//      + F/B; a lining label makes the code `LIN_<code>` (K1: lining names differ from the shell's).
+//      + F/B; a lining label makes the code `LIN_<code>` (K1: lining names differ from the shell's);
+//   4. the DXF block name nothing above reads (`#1`, `ФП`, `(1)`, `+`) as a canonical identity
+//      (`canonicalDxfName`): a name never stops an upload. Distinct block names one identity would
+//      merge are told apart by `separateMergedNames`.
 // Size tokens are NEVER part of an identity: the card reads the last token as the size (FP_L vs L)
 // unless it is the declared hand of a pair.
 
@@ -199,6 +202,234 @@ export function defaultDisplayName(
   return `${side}${words.join(' ')}${num ? ` ${num}` : ''}${h}`.trim();
 }
 
+type ParsedName = NonNullable<ReturnType<typeof parseIdentity>>;
+
+/** A DXF block identity read by the grammar: parsed, words → dictionary code, G11 structure. */
+function readDxfName(dxfIdentity: string, isSizeToken: (t: string) => boolean): ParsedName | null {
+  const p = parseIdentity(dxfIdentity, isSizeToken);
+  // A block named in words (`pocket_l_1`, `FRONT`) gets the dictionary code for the words.
+  if (p && !p.code.split('_').every(isKnownCode)) {
+    const r = readPieceText(p.code.replace(/_/g, ' '));
+    if (r.code) {
+      p.notes.push(`"${p.code}" read as ${r.code}`);
+      p.code = r.code;
+      if (r.side && r.code !== 'FP' && r.code !== 'BP' && !p.mods.includes(r.side))
+        p.mods = [...p.mods, r.side].sort((a, b) => modStage(a) - modStage(b));
+    }
+  }
+  return p && !identityGrammarProblem([p.code, ...p.mods].join('_')) ? p : null;
+}
+
+// ── canonical identity: a block name the grammar refuses still names its piece ────────────────
+// The owner's rule: an upload is never refused for the characters of a name. A name the grammar
+// cannot read (`PCK_R_#1`, `ФП`, `(1)`, `FP+LIN`, `前片`) gets a canonical identity of A–Z 0–9 _
+// only — the alphabet of every stable id downstream — and keeps its own spelling as the display
+// name. The identity is the grammar's own reading of the canonical spelling, so a re-read of the
+// written file (`Piece Name: <identity>`) names the piece the same again.
+
+/** Cyrillic → Latin, letter by letter (upper case; NFKD has already split Й/Ё into И/Е + mark). */
+const CYRILLIC_LATIN: Record<string, string> = {
+  А: 'A',
+  Б: 'B',
+  В: 'V',
+  Г: 'G',
+  Ґ: 'G',
+  Д: 'D',
+  Е: 'E',
+  Є: 'YE',
+  Ж: 'ZH',
+  З: 'Z',
+  И: 'I',
+  І: 'I',
+  Ї: 'YI',
+  Й: 'Y',
+  К: 'K',
+  Л: 'L',
+  М: 'M',
+  Н: 'N',
+  О: 'O',
+  П: 'P',
+  Р: 'R',
+  С: 'S',
+  Т: 'T',
+  У: 'U',
+  Ф: 'F',
+  Х: 'KH',
+  Ц: 'TS',
+  Ч: 'CH',
+  Ш: 'SH',
+  Щ: 'SHCH',
+  Ъ: '',
+  Ы: 'Y',
+  Ь: '',
+  Э: 'E',
+  Ю: 'YU',
+  Я: 'YA',
+};
+
+/** The code of a piece whose name has no word in Latin or Cyrillic letters (`(1)`, `前片`). */
+export const CANONICAL_FALLBACK_CODE = 'PIECE';
+/** The longest code a canonical identity gets (characters). */
+export const CANONICAL_CODE_MAX = 32;
+
+/** A name as grammar tokens: diacritics off, Cyrillic spelled in Latin, anything else a break. */
+export function canonicalNameTokens(raw: string): string[] {
+  return raw
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toUpperCase()
+    .replace(/[\u0400-\u04FF]/g, (c) => CYRILLIC_LATIN[c] ?? ' ')
+    .split(/[^A-Z0-9]+/)
+    .flatMap((t) => t.match(/\d+|[A-Z][A-Z0-9]*/g) ?? []);
+}
+
+/** The identity string of a reading: code, hand, the other mods in grammar order. */
+const identityOfReading = (r: Pick<ParsedName, 'code' | 'mods' | 'hand'>) =>
+  [r.code, ...(r.hand ? [r.hand] : []), ...r.mods].join('_');
+
+const sameReading = (a: ParsedName, b: ParsedName) =>
+  a.code === b.code && a.hand === b.hand && a.mods.join('_') === b.mods.join('_');
+
+/**
+ * A DXF block name the grammar refuses, read as a canonical identity — null only for a blank name.
+ * A name with no Latin or Cyrillic letter and no digit (`#`, `前片`) is a PIECE. The `#` main mark and a repeated modifier of one kind are dropped
+ * (identitiesOf drops `#` everywhere); two names merged that way are told apart by
+ * `separateMergedNames`.
+ */
+export function canonicalDxfName(
+  raw: string,
+  isSizeToken: (t: string) => boolean,
+): ParsedName | null {
+  const tokens = canonicalNameTokens(raw);
+  const uni = tokens.includes('UNI');
+  const kept = tokens.filter((t) => t !== 'UNI');
+  while (
+    kept.length > 1 &&
+    isSizeToken(kept[kept.length - 1]) &&
+    modStage(kept[kept.length - 1]) !== 0
+  )
+    kept.pop();
+  if (!raw.trim()) return null;
+  const words = kept.filter((t) => modStage(t) < 0);
+  const stages = new Set<number>();
+  const mods = kept
+    .filter((t) => {
+      const st = modStage(t);
+      if (st < 0 || stages.has(st)) return false;
+      stages.add(st);
+      return true;
+    })
+    .sort((a, b) => modStage(a) - modStage(b));
+  // a number that is a size of the run is the size, never the identity's last token
+  while (mods.length && isSizeToken(mods[mods.length - 1]) && modStage(mods[mods.length - 1]) !== 0)
+    mods.pop();
+  // a long name gives a short code: stable ids downstream are bounded (the tag tells merges apart)
+  while (words.length > 1 && words.join('_').length > CANONICAL_CODE_MAX) words.pop();
+  if (words.length) words[0] = words[0].slice(0, CANONICAL_CODE_MAX);
+  if (!words.length) words.push(CANONICAL_FALLBACK_CODE);
+  else if (!mods.length && isSizeToken(words[words.length - 1]))
+    words.push(CANONICAL_FALLBACK_CODE);
+  const r = readDxfName([...words, ...mods].join('_'), isSizeToken);
+  // the reading must be the grammar's fixed point: the written identity reads back as itself
+  const again = r && readDxfName(identityOfReading(r), isSizeToken);
+  if (!r || !again || !sameReading(r, again)) return null;
+  return {
+    ...r,
+    uni: r.uni || uni,
+    notes: [`canonical identity ${identityOfReading(r)} for the name «${raw.trim()}»`],
+  };
+}
+
+/** A short decimal tag of a source name (FNV-1a, 4 digits): the same name, the same tag. */
+export function nameTag(source: string, salt = 0): string {
+  let h = (0x811c9dc5 ^ salt) >>> 0;
+  for (const ch of source) h = Math.imul(h ^ ch.codePointAt(0)!, 0x01000193) >>> 0;
+  return String(h % 10000).padStart(4, '0');
+}
+
+const fromDxfBlock = (n: Pick<NameReading, 'notes'>) =>
+  n.notes.some((x) => x.startsWith('name from the DXF block'));
+
+/** The family an identity counts in: code + mods without the hand and without the `#` mark. */
+const familyOf = (n: Pick<NameReading, 'code' | 'mods'>) =>
+  [n.code, ...n.mods.filter((m) => m !== '#')].join('_');
+
+/**
+ * A source name as spelled, its hand blanked: both hands of one name are one source (`ФП_L`,
+ * `ФП_R`), while `(1)` and `1`, or `FP L` and `FP_L`, stay two.
+ */
+const sourceBaseOf = (raw: string) =>
+  raw
+    .normalize('NFKC')
+    .toUpperCase()
+    .trim()
+    .replace(/(^|[^\p{L}\p{N}])[LR](?=$|[^\p{L}\p{N}])/gu, '$1\u00b7');
+
+/**
+ * How close a source is to the identity it is read as: 0 spelled exactly so (`FP_L` → FP,
+ * `PCK_R_1` → PCK_1), 1 with other separators (`FP LIN` → FP_LIN), 2 otherwise.
+ */
+const spellingRank = (base: string, family: string) => {
+  const words = (sep: RegExp) =>
+    base
+      .split(sep)
+      .filter((t) => t && t !== '\u00b7')
+      .join('_');
+  if (words(/_/) === family) return 0;
+  return words(/[^\p{L}\p{N}#]+/u) === family ? 1 : 2;
+};
+
+/**
+ * Distinct DXF block names that one identity would merge (`FP_L` and `ФП_L`, `PCK_L_1` and
+ * `PCK_L_#_1`) keep apart: the name spelled like the identity — else the first in code-point
+ * order — keeps it, every other name gets the tag of its own spelling on the last code word
+ * (`FP4821_L`). Deterministic: the same names give the same identities on every upload and on the
+ * re-read of the written file (whose names no longer merge). Mutates the readings in place.
+ */
+export function separateMergedNames(
+  items: readonly { name: NameReading; source: string | null }[],
+  isSizeToken: (t: string) => boolean,
+): void {
+  const used = new Set(items.map((it) => familyOf(it.name)));
+  const groups = new Map<string, Map<string, NameReading[]>>();
+  for (const it of items) {
+    if (!it.source?.trim() || !fromDxfBlock(it.name)) continue;
+    const family = familyOf(it.name);
+    const bySource = groups.get(family) ?? groups.set(family, new Map()).get(family)!;
+    const base = sourceBaseOf(it.source);
+    bySource.set(base, [...(bySource.get(base) ?? []), it.name]);
+  }
+  for (const [family, bySource] of groups) {
+    if (bySource.size < 2) continue;
+    const bases = [...bySource.keys()].sort(
+      (a, b) => spellingRank(a, family) - spellingRank(b, family) || (a < b ? -1 : a > b ? 1 : 0),
+    );
+    const keep = bases[0];
+    for (const base of bases) {
+      if (base === keep) continue;
+      const names = bySource.get(base)!;
+      const first = names[0];
+      const words = first.code.split('_');
+      for (let salt = 0; salt < 8; salt++) {
+        const code = [
+          ...words.slice(0, -1),
+          `${words[words.length - 1]}${nameTag(base, salt)}`,
+        ].join('_');
+        const tagged = { ...first, code };
+        if (used.has(familyOf(tagged))) continue;
+        const back = readDxfName(identityOfReading(tagged), isSizeToken);
+        if (!back || !sameReading(back, tagged)) continue;
+        used.add(familyOf(tagged));
+        for (const n of names) {
+          n.notes.push(`${n.code} is also the name of another block: written as ${code}`);
+          n.code = code;
+        }
+        break;
+      }
+    }
+  }
+}
+
 export function readName(opts: {
   override?: Partial<
     Pick<PieceSpec, 'code' | 'mods' | 'displayName' | 'nameOrigin' | 'aiConfidence' | 'pairHand'>
@@ -212,6 +443,11 @@ export function readName(opts: {
    * name read from any other text comes back with `fromNote`. Absent = every text counts as a title.
    */
   isTitle?: (text: string) => boolean;
+  /**
+   * A block name nothing else reads is still the piece's name, as a canonical identity
+   * (`canonicalDxfName`). Off for the AI namer: such a block is the AI's to name first.
+   */
+  canonical?: boolean;
 }): NameReading | null {
   const { override, dxfIdentity, isSizeToken, isTitle } = opts;
   if (override?.code) {
@@ -229,26 +465,18 @@ export function readName(opts: {
       notes: [],
     };
   }
+  const fromBlock = (p: ParsedName | null): NameReading | null =>
+    p && dxfIdentity
+      ? {
+          ...p,
+          displayName: override?.displayName ?? opts.dxfDisplayName ?? dxfIdentity.trim(),
+          nameOrigin: 'text',
+          notes: [`name from the DXF block ${dxfIdentity}`, ...p.notes],
+        }
+      : null;
   if (dxfIdentity) {
-    const p = parseIdentity(dxfIdentity, isSizeToken);
-    // A block named in words (`pocket_l_1`, `FRONT`) gets the dictionary code for the words.
-    if (p && !p.code.split('_').every(isKnownCode)) {
-      const r = readPieceText(p.code.replace(/_/g, ' '));
-      if (r.code) {
-        p.notes.push(`"${p.code}" read as ${r.code}`);
-        p.code = r.code;
-        if (r.side && r.code !== 'FP' && r.code !== 'BP' && !p.mods.includes(r.side))
-          p.mods = [...p.mods, r.side].sort((a, b) => modStage(a) - modStage(b));
-      }
-    }
-    if (p && !identityGrammarProblem([p.code, ...p.mods].join('_'))) {
-      return {
-        ...p,
-        displayName: override?.displayName ?? opts.dxfDisplayName ?? dxfIdentity.trim(),
-        nameOrigin: 'text',
-        notes: [`name from the DXF block ${dxfIdentity}`, ...p.notes],
-      };
-    }
+    const p = fromBlock(readDxfName(dxfIdentity, isSizeToken));
+    if (p) return p;
   }
   // titles first (D3): a name read from a note only when no title names the piece
   const texts = isTitle
@@ -273,6 +501,8 @@ export function readName(opts: {
       ...(note ? { fromNote: t.trim().slice(0, 80) } : {}),
     };
   }
+  if (dxfIdentity && opts.canonical !== false)
+    return fromBlock(canonicalDxfName(dxfIdentity, isSizeToken));
   return null;
 }
 

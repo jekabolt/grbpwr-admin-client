@@ -68,7 +68,6 @@ import {
   driveTick,
   newDriveState,
 } from 'components/managers/tech-card/components/pattern-import/auto-drive';
-import { splitSize } from './worker-entry';
 import { fixturePageRoleDeps } from './page-roles-fixture';
 
 type Case = (typeof CASES)[number] & {
@@ -703,16 +702,6 @@ export const cardSizes = (tokens: string[]): CardSize[] =>
 export function filesOf(c: Pick<Case, 'files'>): { name: string; bytes: ArrayBuffer }[] {
   const enc = (b: Buffer) =>
     b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
-  if (c.files[0]?.startsWith('split:')) {
-    const graded = readFileSync(resolve(CORPUS, 'dxf-clo/allsizes-merged.dxf')).toString('latin1');
-    return c.files.map((f) => {
-      const s = f.slice(6);
-      return {
-        name: `coat_${s.toLowerCase()}.dxf`,
-        bytes: enc(Buffer.from(splitSize(graded, s), 'latin1')),
-      };
-    });
-  }
   return c.files.map((f) => ({ name: basename(f), bytes: enc(readFileSync(resolve(CORPUS, f))) }));
 }
 

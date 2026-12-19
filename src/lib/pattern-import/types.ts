@@ -4014,6 +4014,17 @@ export type WriteJob = {
   dialect: 'r12' | 'r2000';
   /** An exact native edit keeps the recorded block coordinates. */
   preserveNativeLayout?: true;
+  /**
+   * Replay only: a saved row written before the label anchor was taken from the written grain
+   * (write/r2000.ts labelAnchor) keeps its old label position. Never set on a new write.
+   */
+  legacyLabelAnchor?: true;
+  /**
+   * Replay only: a saved row written before the manifest's cut-ring numbers (contour signature,
+   * bbox) were taken from the written coordinates (write/manifest-build.ts manifestBlock) keeps
+   * its old numbers. Never set on a new write.
+   */
+  legacyCutRing?: true;
   /** A10: the autopilot's assumptions, carried into the manifest as they are. */
   autopilot?: AutopilotRecord;
   /** PASSPORT Ф1: the document's digest, carried into the manifest as it is. */
@@ -4698,6 +4709,8 @@ export type ImportWorkerRequest =
       type: 'open';
       id: number;
       reviewedAddPoint?: ReviewedAddPointOpen;
+      /** The operator dropped these files (PatternImportOpenOptions.upload). */
+      upload?: boolean;
       files: {
         name: string;
         bytes: ArrayBuffer;
@@ -4718,6 +4731,14 @@ export type ImportWorkerRequest =
     }[StageName]
   | { type: 'cancel'; id: number }
   | { type: 'close'; id: number; sessionId: number };
+
+/**
+ * How a run is opened. `upload`: the operator dropped these files, so the upload rules apply
+ * (owner 19.12: one single-size DXF or a base DXF + RUL; a DXF holding several sizes is refused
+ * as `graded-dxf`). A stored sheet read again (saved-row reprocess, a saved copy under review)
+ * opens without it and reads as it was saved.
+ */
+export type PatternImportOpenOptions = { upload?: boolean };
 
 /** Main-thread opt-in. When absent, the posted open-file record keeps its legacy own keys. */
 export type PatternImportOpenFile = {

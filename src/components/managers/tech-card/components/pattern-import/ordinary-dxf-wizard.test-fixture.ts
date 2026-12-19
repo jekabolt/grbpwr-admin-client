@@ -1,8 +1,10 @@
 import {
   PATIMPORT,
+  type AllowanceDecision,
   type StageIO,
   type StageName,
   type PatternImportOpenFile,
+  type PatternImportOpenOptions,
 } from 'lib/pattern-import/types';
 import { Session } from 'lib/pattern-import/worker/session';
 import { pinToScope } from 'lib/pattern-import/fabrics/scope';
@@ -22,9 +24,9 @@ export class DirectClient implements ImportClient {
   private sessions = new Map<number, Session>();
   private cancelled = false;
 
-  async open(files: PatternImportOpenFile[]) {
+  async open(files: PatternImportOpenFile[], opts?: PatternImportOpenOptions) {
     const sessionId = this.next++;
-    const session = new Session(sessionId, files);
+    const session = new Session(sessionId, files, undefined, opts);
     this.sessions.set(sessionId, session);
     return { sessionId, files: session.files };
   }
@@ -63,8 +65,13 @@ export async function draftThroughWizardStages(
   resolveDetails?: (initial: StageIO['semantics']['out']) => Partial<StageIO['semantics']['in']>,
   dialect: 'r12' | 'r2000' = 'r12',
   requireNativeReplay = true,
+  /** The details step's answer to "what is the drawn outline" (default: cut line as drawn). */
+  options: { fileAllowance?: AllowanceDecision } = {},
 ) {
-  const { sessionId } = await client.open([open ?? (await directDxfAuthoringOpenFileV1(file, 0))]);
+  // opened as the wizard opens a drop: the upload rules apply (owner 19.12)
+  const { sessionId } = await client.open([open ?? (await directDxfAuthoringOpenFileV1(file, 0))], {
+    upload: true,
+  });
   const run = <S extends StageName>(stage: S, input: StageIO[S]['in']) =>
     client.run(sessionId, stage, input);
   try {
@@ -91,7 +98,12 @@ export async function draftThroughWizardStages(
       },
     });
     const semanticsInput: StageIO['semantics']['in'] = {
-      fileAllowance: { meaning: 'cut', allowanceMm: 10, origin: 'operator', evidence: [] },
+      fileAllowance: options.fileAllowance ?? {
+        meaning: 'cut',
+        allowanceMm: 10,
+        origin: 'operator',
+        evidence: [],
+      },
       pieceOverrides: {},
       presegmentedIdentities: cardPresegmentedIdentities(card, 'main'),
       operatorGrain: {},
