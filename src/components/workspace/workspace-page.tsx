@@ -23,7 +23,7 @@ function HostWord() {
 }
 
 export default function WorkspacePage() {
-  const { workspace, role, readOnly } = useWorkspace();
+  const { workspace, role, readOnly, name } = useWorkspace();
   const editor = role === 'owner' && !readOnly;
 
   return (
@@ -39,7 +39,7 @@ export default function WorkspacePage() {
         logoUrl={workspace?.logoUrl ?? ''}
         editor={editor}
       />
-      <WorkspacePeople editor={editor} />
+      <WorkspacePeople editor={editor} paused={!!readOnly} teamName={name} />
       <WorkspaceStorage />
     </SectionStack>
   );

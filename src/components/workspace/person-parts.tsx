@@ -76,7 +76,8 @@ function MenuBody({
       )}
       {head && !!toggles?.length && RULE}
       {toggles?.map((t) => (
-        <label key={t.label} className={cn(line, 'cursor-pointer')} role='menuitemcheckbox'>
+        // a plain label: its words name the switch inside it for a screen reader
+        <label key={t.label} className={cn(line, 'cursor-pointer')}>
           <Text component='span' className={cn('min-w-0 flex-1', t.locked && 'text-labelColor')}>
             {t.label}
           </Text>

@@ -1,4 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { authService } from 'api/api';
+import { clearAuthToken } from 'api/auth-headers';
 import type { TeamInvite, TeamMember } from 'api/proto-http/admin';
+import { goToUrl, rootUrl } from 'lib/host';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Avatar,
@@ -9,6 +13,7 @@ import {
   Loader,
   PersonName,
   Placeholder,
+  Row,
   Section,
   Text,
 } from 'ui';
@@ -17,6 +22,7 @@ import {
   inviteErrorWord,
   inviteStatus,
   isOwnerOnly,
+  lineCan,
   normalEmail,
   openInvites,
   personWord,
@@ -40,12 +46,22 @@ import { teamZones, type Zone, zoneOn, zoneReads, zoneWord } from './zones';
 const NOT_SAVED = { text: 'not saved', bad: true };
 const READ = { text: 'read', bad: false };
 
-export function WorkspacePeople({ editor }: { editor: boolean }) {
+export function WorkspacePeople({
+  editor,
+  paused,
+  teamName,
+}: {
+  editor: boolean;
+  paused: boolean;
+  teamName: string;
+}) {
   const people = usePeople();
   const act = usePeopleActions();
   const link = useJoinLinkTools(act.rotateJoinLink);
 
+  const qc = useQueryClient();
   const [removing, setRemoving] = useState<TeamMember | null>(null);
+  const [leaving, setLeaving] = useState<TeamMember | null>(null);
   // per invited row: `sent` after a resend, or the word of a refused one
   const [rowWord, setRowWord] = useState<Record<string, { word: string; bad: boolean }>>({});
   // per person and switch: a write in flight, a refused write
@@ -129,15 +145,36 @@ export function WorkspacePeople({ editor }: { editor: boolean }) {
     ];
   };
 
-  const menuOf = (m: TeamMember) =>
-    editor && !m.you ? (
+  const menuOf = (m: TeamMember) => {
+    if (!editor) return undefined;
+    // your own line: `leave` alone, and the last admin has no way out
+    if (m.you)
+      return lineCan(m, members, editor, paused).exit ? (
+        <DotsMenu
+          title={personWord(m)}
+          items={[{ label: 'leave', onSelect: () => setLeaving(m) }]}
+        />
+      ) : undefined;
+    return (
       <DotsMenu
         title={personWord(m)}
         head={m.email || undefined}
         toggles={togglesOf(m)}
         items={[{ label: 'remove', onSelect: () => setRemoving(m) }]}
       />
-    ) : undefined;
+    );
+  };
+
+  const leave = (m: TeamMember) =>
+    act.remove.mutate(m.username ?? '', {
+      onSuccess: () => {
+        // no team left behind this token: sign out to the root host
+        authService.SignOut({ device: undefined }).catch(() => undefined);
+        clearAuthToken();
+        qc.clear();
+        goToUrl(rootUrl('/'));
+      },
+    });
 
   const submitInvite = (e: FormEvent) => {
     e.preventDefault();
@@ -282,6 +319,26 @@ export function WorkspacePeople({ editor }: { editor: boolean }) {
               {zoneWord(removing, sections)}
             </Text>
           </span>
+        )}
+      </ConfirmationModal>
+
+      <ConfirmationModal
+        open={!!leaving}
+        onOpenChange={(o) => !o && setLeaving(null)}
+        onCancel={() => setLeaving(null)}
+        title={`leave ${teamName}`}
+        confirmLabel='leave'
+        cancelLabel='cancel'
+        width='sm'
+        lowercase
+        sheet
+        onConfirm={() => leaving && leave(leaving)}
+      >
+        {leaving && (
+          <>
+            <Row label='you' value={leaving.email} />
+            <Row label='access' value='none' tone='error' />
+          </>
         )}
       </ConfirmationModal>
     </Section>
