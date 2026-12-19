@@ -57,6 +57,8 @@ let joinEmail = '';
  * stub.secondStep=code|setup → the console log-in asks the app code / sets the app up.
  * stub.join=pending|joined|already_member → the public join link's result.
  * stub.entry=1 → the first entry (`/welcome`); username `taken` → `username_taken`.
+ * Invite tokens: `expired`, `has` (an account), `other` (another address than the signed-in
+ * profile's), `net` (no answer). Password `toomany` → 429 on the log-in and the invite.
  */
 function knob(key: string): string {
   try {
@@ -143,6 +145,7 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { teamSlug: 'ostra', handoffCode: 'stub-code' };
     case 'SignIn':
       if (req.password === 'linen2025') refuse(401, 'wrong password');
+      if (req.password === 'toomany') refuse(429, 'too many attempts');
       // stub.secondStep=code|setup → the console answers a ticket (switch on); unset = a token
       if (req.target === 'SIGN_IN_TARGET_CONSOLE' && knob('stub.secondStep'))
         return {
@@ -235,7 +238,12 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return {};
     case 'GetInvite':
       if (req.token === 'expired') refuse(404, 'invite not found');
-      return { teamName: 'ostra', email: 'mira@ostra.studio', accountExists: false };
+      if (req.token === 'net') refuse(503, 'unavailable');
+      return {
+        teamName: 'ostra',
+        email: req.token === 'other' ? 'kai@ostra.studio' : 'mira@ostra.studio',
+        accountExists: req.token === 'has',
+      };
     case 'JoinLinkInfo':
       if (req.link === 'expired') refuse(404, 'link_invalid');
       return { teamName: 'studio kova' };
@@ -247,6 +255,7 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { state: knob('stub.join') || 'pending' };
     case 'AcceptInvite':
       if (!terms(body)) refuse(400, 'terms not accepted');
+      if (req.password === 'toomany') refuse(429, 'too many attempts');
       return { teamSlug: currentHost().slug || 'ostra', handoffCode: 'stub-code' };
     case 'GetCurrentAccount': {
       const h = currentHost();
