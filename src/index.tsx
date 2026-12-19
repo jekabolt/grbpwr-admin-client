@@ -498,6 +498,11 @@ const app = (
                 />
                 {HOST_KIND === 'team' && <Route path={ROUTES.handoff} element={<Handoff />} />}
                 {HOST_KIND === 'team' && <Route path={ROUTES.join} element={<Join />} />}
+                {/* Any other address on a team host (the site's `/login`, `/signup`, a stale link)
+                    goes to the team's main page; signed out, the sign-in shows there. */}
+                {HOST_KIND === 'team' && (
+                  <Route path='*' element={<Navigate to={ROUTES.main} replace />} />
+                )}
                 <Route path='/' element={<ProtectedLayout />}>
                   {LEGACY_PROTECTED_REDIRECTS.map(({ from, to }) => (
                     <Route key={from} path={from} element={<Navigate to={to} replace />} />

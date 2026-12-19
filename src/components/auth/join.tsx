@@ -3,7 +3,8 @@ import { clearAuthToken, readAuthToken } from 'api/auth-headers';
 import { isTokenExpired } from 'components/login/protectedRoute';
 import { currentHost, goToUrl, rootUrl, teamUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { ROUTES } from 'constants/routes';
+import { Navigate, useLocation } from 'react-router-dom';
 import { Loader, Text } from 'ui';
 
 import { clearHash, errMessage, errStatus, hashParamFrom, isRefusal } from './api-error';
@@ -49,6 +50,9 @@ export function joinTarget(hash: string): { kind: 'link' | 'invite'; value: stri
 export function Join() {
   const { hash } = useLocation();
   const target = joinTarget(hash);
+  // a bare `/join` from someone already in: the team's own pages, not a dead link
+  if (!target.value && !isTokenExpired(readAuthToken()))
+    return <Navigate to={ROUTES.main} replace />;
   return target.kind === 'link' ? (
     <JoinByLink key={target.value} link={target.value} />
   ) : (
