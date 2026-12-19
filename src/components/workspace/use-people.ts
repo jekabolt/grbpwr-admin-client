@@ -90,14 +90,13 @@ export function usePeopleActions() {
         permissions: undefined,
         name: undefined,
       }),
+    // the same address again: the server re-sends the open invite and returns the same ref
     onSuccess: (r) => {
       const fresh = r.invite;
       if (!fresh) return void reload();
-      patchInvites((is) =>
-        is.some((i) => i.email === fresh.email)
-          ? is.map((i) => (i.email === fresh.email ? fresh : i))
-          : [fresh, ...is],
-      );
+      const same = (i: TeamInvite) =>
+        (!!fresh.inviteRef && i.inviteRef === fresh.inviteRef) || i.email === fresh.email;
+      patchInvites((is) => (is.some(same) ? is.map((i) => (same(i) ? fresh : i)) : [fresh, ...is]));
     },
     // the inline word is the page's; owner_only only reloads
     onError: (e) => isOwnerOnly(e) && void reload(),
@@ -139,10 +138,40 @@ export function usePeopleActions() {
     },
   });
 
+  /** The letter again: a new link (the old one dies) and a new expiry. The row's word is the page's. */
+  const resend = useMutation({
+    mutationFn: (inviteRef: string) => adminService.ResendTeamInvite({ inviteRef }),
+    onSuccess: (_r, ref) => {
+      const at = new Date().toISOString();
+      patchInvites((is) =>
+        is.map((i) =>
+          i.inviteRef === ref ? { ...i, status: 'pending', sentAt: at, expiresAt: undefined } : i,
+        ),
+      );
+      void reload();
+    },
+    onError: (e) => isOwnerOnly(e) && void reload(),
+  });
+
+  /** Gone at once, no undo: the row comes back only if the server refuses. */
   const revoke = useMutation({
     mutationFn: (inviteRef: string) => adminService.RevokeTeamInvite({ inviteRef }),
-    onSuccess: (_r, ref) => patchInvites((is) => is.filter((i) => i.inviteRef !== ref)),
-    onError: (e) => refused(e, 'not revoked'),
+    onMutate: async (ref) => {
+      await hold();
+      const was = qc
+        .getQueryData<ListTeamMembersResponse>(key)
+        ?.invites?.find((i) => i.inviteRef === ref);
+      patchInvites((is) => is.filter((i) => i.inviteRef !== ref));
+      return { was };
+    },
+    onError: (e, ref, ctx) => {
+      // already accepted or revoked elsewhere: the list is stale, not the revoke
+      if ((e instanceof Error ? e.message : '').includes('invite_not_found')) return void reload();
+      // only this row comes back: a snapshot of the whole list would undo the neighbours' edits
+      const was = ctx?.was;
+      if (was) patchInvites((is) => (is.some((i) => i.inviteRef === ref) ? is : [was, ...is]));
+      refused(e, 'not revoked');
+    },
   });
 
   const rotateJoinLink = useMutation({
@@ -179,6 +208,7 @@ export function usePeopleActions() {
     setAccess,
     remove,
     invite,
+    resend,
     revoke,
     rotateJoinLink,
     approveJoinRequest,

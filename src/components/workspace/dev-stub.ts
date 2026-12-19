@@ -4,8 +4,17 @@
 // localStorage `stub.ws` picks the scenario (the fix mockup's screens):
 //   owner (default) · new (an empty team of one owner) · member · readonly · solo (one owner)
 // `stub.fail = '1'` refuses every write. Writes live in memory until reload.
+// `stub.mail` plays the letter states of the people block (mockup «пароль за тремя точками»):
+//   bounce (the first invite's letter did not reach) · cap (three letters an hour to one address)
+//   · tcap (the team's hourly letters) · off (the team is paused or not approved)
 
-import type { AdminSectionInfo, TeamBrand, TeamInvite, TeamMember } from 'api/proto-http/admin';
+import type {
+  AdminSectionInfo,
+  TeamBrand,
+  TeamInvite,
+  TeamJoinRequest,
+  TeamMember,
+} from 'api/proto-http/admin';
 
 import { STUB_LOGOS } from 'components/auth/stub-logos';
 
@@ -26,6 +35,14 @@ const scenario = (): Scenario => {
 
 function refuse(status: number, message: string): never {
   throw Object.assign(new Error(message), { status });
+}
+
+/** A letter the server would refuse under `stub.mail`. */
+function letterWrite() {
+  const m = knob('stub.mail');
+  if (m === 'cap') refuse(429, 'letter_cap');
+  if (m === 'tcap') refuse(429, 'team_letter_cap');
+  if (m === 'off') refuse(400, 'wrong_status');
 }
 
 const DAY = 86_400_000;
@@ -116,6 +133,8 @@ function seed(s: Scenario) {
       logo: '',
       members: [member('nika', 'nika@mono.example', 'owner', [], true)],
       invites: [] as TeamInvite[],
+      joinRequests: [] as TeamJoinRequest[],
+      link: 1,
       specialties: {} as Record<string, string[]>,
     };
   const you = s === 'member' ? 'sam' : 'mira.kolesnikova';
@@ -150,10 +169,29 @@ function seed(s: Scenario) {
     logo: STUB_LOGOS.ostra,
     specialties: { ...SEED_SPECIALTIES },
     members: s === 'solo' ? team.slice(0, 1).map((m) => ({ ...m, you: true })) : team,
+    link: 1,
+    joinRequests:
+      s === 'owner'
+        ? ([
+            { requestRef: 'req-pm', email: 'pattern.maker@studio.example', createdAt: ago(DAY) },
+          ] as TeamJoinRequest[])
+        : [],
     invites:
       s === 'solo'
         ? []
         : ([
+            ...(knob('stub.mail') === 'bounce'
+              ? [
+                  {
+                    inviteRef: 'ref-rossi',
+                    email: 'm.rossi@studoi.example',
+                    role: 'member',
+                    sentAt: ago(3 * 3_600_000),
+                    expiresAt: new Date(Date.now() + 6 * DAY).toISOString(),
+                    status: 'bounced',
+                  },
+                ]
+              : []),
             {
               inviteRef: 'ref-kai',
               email: 'kai@ostra.example',
@@ -186,10 +224,11 @@ function blankBrand(): TeamBrand {
   };
 }
 
-let state: (ReturnType<typeof seed> & { s: Scenario }) | null = null;
+let state: (ReturnType<typeof seed> & { s: Scenario; mail: string }) | null = null;
 const st = () => {
   const s = scenario();
-  if (!state || state.s !== s) state = { ...seed(s), s };
+  const mail = knob('stub.mail');
+  if (!state || state.s !== s || state.mail !== mail) state = { ...seed(s), s, mail };
   return state;
 };
 
@@ -250,7 +289,41 @@ export function workspaceStubAnswer(method: string, body: string | null): unknow
       return { specialties: next };
     }
     case 'ListTeamMembers':
-      return { members: s.members, invites: s.invites, sections: SECTIONS };
+      return {
+        members: s.members,
+        invites: s.invites,
+        joinRequests: s.joinRequests,
+        sections: SECTIONS,
+      };
+    case 'GetTeamJoinLink':
+      return { link: `https://${s.slug}.lekalo.example/join#link=${s.link}` };
+    case 'RotateTeamJoinLink':
+      ownerWrite();
+      s.link += 1;
+      s.joinRequests = [];
+      return { link: `https://${s.slug}.lekalo.example/join#link=${s.link}` };
+    case 'ApproveTeamJoinRequest':
+    case 'DeclineTeamJoinRequest':
+      ownerWrite();
+      s.joinRequests = s.joinRequests.filter((r) => r.requestRef !== req.requestRef);
+      return {};
+    case 'ResendTeamInvite': {
+      ownerWrite();
+      const i = s.invites.find((x) => x.inviteRef === req.inviteRef);
+      if (!i) refuse(404, 'invite_not_found');
+      letterWrite();
+      s.invites = s.invites.map((x) =>
+        x === i
+          ? {
+              ...x,
+              status: 'pending',
+              sentAt: new Date().toISOString(),
+              expiresAt: new Date(Date.now() + 7 * DAY).toISOString(),
+            }
+          : x,
+      );
+      return {};
+    }
     case 'SetTeamBrand': {
       ownerWrite();
       const email = String(req.contactEmail ?? '');
@@ -306,6 +379,7 @@ export function workspaceStubAnswer(method: string, body: string | null): unknow
         .toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) refuse(400, 'invalid email');
       if (s.members.some((m) => m.email === email)) refuse(409, 'already_member');
+      letterWrite();
       const fresh: TeamInvite = {
         inviteRef: `ref-${email}`,
         email,
@@ -315,8 +389,11 @@ export function workspaceStubAnswer(method: string, body: string | null): unknow
         status: 'pending',
         name: undefined,
       };
-      s.invites = [fresh, ...s.invites.filter((i) => i.email !== email)];
-      return { invite: fresh };
+      // an open invite to the address is re-sent under its own ref, as the server does
+      const open = s.invites.find((i) => i.email === email);
+      const out = open ? { ...fresh, inviteRef: open.inviteRef } : fresh;
+      s.invites = [out, ...s.invites.filter((i) => i.email !== email)];
+      return { invite: out };
     }
     case 'RevokeTeamInvite':
       ownerWrite();
