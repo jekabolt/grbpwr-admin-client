@@ -8,6 +8,7 @@ import { type ChangeEvent, type ReactNode, useMemo, useRef, useState } from 'rea
 import { Button, Input } from 'ui';
 import {
   FILE_TYPES,
+  fileTypeLabel,
   type LibraryFileTypeKey,
   type LibraryFilter,
   type LibrarySortKey,
@@ -235,7 +236,7 @@ export function FilterWindow({
         <ValueRow
           key={t}
           geo={geo}
-          label={t}
+          label={fileTypeLabel(t)}
           count={typeCount(t)}
           on={filter.types.includes(t)}
           onClick={() => pickKind(t)}
@@ -435,7 +436,9 @@ export function FilterWindow({
     more: moreValues,
   };
   const sectionValue: Record<SectionKey, string> = {
-    kind: kindOn ?? (filter.types.length > 1 ? String(filter.types.length) : ''),
+    kind:
+      (kindOn && fileTypeLabel(kindOn)) ??
+      (filter.types.length > 1 ? String(filter.types.length) : ''),
     who: whoValue,
     tags: tagsValue,
     sort: sort === 'new' ? '' : SORTS.find((s) => s.value === sort)?.label ?? sort,
