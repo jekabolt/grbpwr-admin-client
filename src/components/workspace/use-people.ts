@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminService } from 'api/api';
 import type {
   AdminPermission,
@@ -14,6 +14,18 @@ export const peopleKeys = {
   list: () => ['people', 'list'] as const,
   joinLink: () => ['people', 'join-link'] as const,
 };
+
+/** Access writes run one at a time, in the order they were picked. */
+export const ACCESS_SCOPE = { id: 'people-access' } as const;
+export const ACCESS_KEY = ['people', 'access'] as const;
+
+/** Only the answer to a person's last queued pick touches their row: an older one would undo newer picks. */
+export const lastAccessWrite = (qc: QueryClient, username: string) =>
+  qc.isMutating({
+    mutationKey: ACCESS_KEY,
+    predicate: (m) =>
+      (m.state.variables as { username?: string } | undefined)?.username === username,
+  }) <= 1;
 
 export function usePeople() {
   return useQuery({
@@ -93,6 +105,9 @@ export function usePeopleActions() {
 
   /** The full set of a member's sections (one left out = none); the strip moves at once. */
   const setAccess = useMutation({
+    // quick picks reach the server one after another: the last pick is the one that stays
+    mutationKey: ACCESS_KEY,
+    scope: ACCESS_SCOPE,
     mutationFn: (v: { username: string; permissions: AdminPermission[] }) =>
       adminService.SetTeamMemberAccess(v),
     onMutate: async (v) => {
@@ -106,13 +121,20 @@ export function usePeopleActions() {
       return { was };
     },
     onSuccess: (r, v) => {
-      const fresh = r.member;
-      if (fresh) patchMembers((ms) => ms.map((m) => (m.username === v.username ? fresh : m)));
+      const fresh = r.member?.permissions;
+      if (!fresh || !lastAccessWrite(qc, v.username)) return;
+      // the answer carries no name or picture: only the sections are taken from it
+      patchMembers((ms) =>
+        ms.map((m) => (m.username === v.username ? { ...m, permissions: fresh } : m)),
+      );
     },
     onError: (e, v, ctx) => {
+      // a newer pick is queued with the whole set: it saves this change too, or answers for it
+      if (!lastAccessWrite(qc, v.username)) return;
       patchMembers((ms) =>
         ms.map((m) => (m.username === v.username ? { ...m, permissions: ctx?.was } : m)),
       );
+      void reload();
       refused(e);
     },
   });
