@@ -2,11 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import { clearAuthToken } from 'api/auth-headers';
 import { checkSession } from 'api/session';
-import { onTeamsClick, TEAMS_HREF_PATH } from 'components/auth/bridge';
 import { markSignedOut } from 'components/auth/enter';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
 import { ADMIN_GROUP, ROUTES } from 'constants/routes';
-import { currentHost, isLekaloHost, rootUrl } from 'lib/host';
+import { currentHost, isLekaloHost } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { FC, ReactNode, useCallback, useRef, useState } from 'react';
@@ -17,6 +16,7 @@ import { LeftSideNavMenu } from './left-side-nav-menu';
 import { InboxLink } from './inbox-link';
 import { NavDropdownMenu } from './nav-dropdown-menu';
 import { SnackBar } from './snackbar';
+import { TeamSwitch } from './team-switch';
 
 interface LayoutProps {
   children: ReactNode;
@@ -72,13 +72,18 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
         <LeftSideNavMenu onNavOpenChange={setIsNavOpen} />
 
         <div className='flex min-w-0 grow basis-0 items-center justify-center gap-2'>
-          <Button
-            asChild
-            size='lg'
-            className='min-w-0 truncate text-center transition-colors hover:opacity-70 active:opacity-50'
-          >
-            <Link to='/'>{title}</Link>
-          </Button>
+          {/* a team host: the name opens the list of the person's teams, profile and log out */}
+          {team ? (
+            <TeamSwitch onLogOut={() => void handleLogout()} />
+          ) : (
+            <Button
+              asChild
+              size='lg'
+              className='min-w-0 truncate text-center transition-colors hover:opacity-70 active:opacity-50'
+            >
+              <Link to='/'>{title}</Link>
+            </Button>
+          )}
           {workspace?.readOnly && (
             <Pill tone='warn' lowercase>
               read only
@@ -87,18 +92,6 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
         </div>
 
         <div className='flex shrink-0 grow basis-0 items-center justify-end gap-1'>
-          {/* teams mode: back to the root's list of own teams, signed in through the bridge
-              (components/auth/bridge.ts); a modified click or a refusal opens the root's log in */}
-          {team && (
-            <Button
-              asChild
-              className='px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70'
-            >
-              <a href={rootUrl(TEAMS_HREF_PATH)} onClick={onTeamsClick}>
-                teams
-              </a>
-            </Button>
-          )}
           <Button
             className='flex items-center gap-1.5 px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70'
             onClick={() => setPaletteOpen(true)}
@@ -119,7 +112,8 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
               а профиль обязан быть виден каждому. Здесь же он оказывается в единственном месте
               шапки, которое и так про личность вошедшего — «выйти» и «это я» одна категория.
               Ниже lg шапка держит только menu / логотип / logout: там пункт живёт в ящике
-              (MobileNavMenu), иначе три подписи не помещаются в 12 строк высоты. */}
+              (MobileNavMenu), иначе три подписи не помещаются в 12 строк высоты.
+              На хосте команды оба живут в списке под названием команды (TeamSwitch). */}
           {/* Скрытие — на обёртке, а не на самой кнопке: базовый класс `Button` — это `block`,
               cva собирает строку через clsx без tailwind-merge, и `hidden` на кнопке оставил бы
               в разметке оба display-класса, разводя их только порядком правил в таблице стилей.
@@ -150,21 +144,25 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
               </Button>
             </div>
           )}
-          <div className='hidden lg:block'>
-            <Button
-              asChild
-              className='px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70'
-            >
-              <Link to={ROUTES.me}>my profile</Link>
-            </Button>
-          </div>
+          {!team && (
+            <div className='hidden lg:block'>
+              <Button
+                asChild
+                className='px-2 underline-offset-2 transition-colors hover:underline hover:opacity-70'
+              >
+                <Link to={ROUTES.me}>my profile</Link>
+              </Button>
+            </div>
+          )}
           <InboxLink />
-          <Button
-            className='px-2 underline-offset-2 hover:underline transition-colors hover:opacity-70 cursor-pointer'
-            onClick={() => void handleLogout()}
-          >
-            logout
-          </Button>
+          {!team && (
+            <Button
+              className='px-2 underline-offset-2 hover:underline transition-colors hover:opacity-70 cursor-pointer'
+              onClick={() => void handleLogout()}
+            >
+              logout
+            </Button>
+          )}
         </div>
       </div>
       <div className='h-full print:h-full print:pt-0 pt-26 px-2.5'>
