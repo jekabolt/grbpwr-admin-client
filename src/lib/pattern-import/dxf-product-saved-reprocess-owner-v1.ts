@@ -5,7 +5,7 @@ import {
   type CardDraft,
   type DraftScope,
 } from './types';
-import { embedManifest } from './manifest';
+import { embedManifest, withGateFields } from './manifest';
 import { readGradeMapBlockBytes } from './manifest/grade-map-block';
 import { writeDxfDetailed, writeDxfWithRetainedLineSplit } from './write';
 
@@ -370,7 +370,9 @@ async function writerReplayOutput(
     const rerun = replay.retainedLineSplit
       ? await writeDxfWithRetainedLineSplit(job, replay.retainedLineSplit, options)
       : writeDxfDetailed(job, options);
-    const manifest = { ...rerun.manifest, gate: scope.manifest.gate };
+    // An autopilot row carries `automaticDraft` the gate added after the writer: the writer job
+    // cannot rebuild it, the replayed manifest does, and the row SHA decides.
+    const manifest = withGateFields(rerun.manifest, scope.manifest);
     return Object.freeze({
       ok: true as const,
       dxfText: embedManifest(rerun.bareText, manifest),

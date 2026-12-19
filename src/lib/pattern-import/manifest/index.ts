@@ -1383,6 +1383,23 @@ export const embedManifest: EmbedManifestFn = (dxfText, manifest) =>
   embedManifestAs(dxfText, manifest, 'v1z');
 
 /**
+ * The manifest a product file carries, from the writer's own: the gate (gate/index.ts
+ * writeAndGate) appends the unattended-draft mark of an autopilot run, then sets its report, in
+ * this key order. A replay of the writer job rebuilds everything else; these two fields come from
+ * the manifest being replayed, and only the rebuilt bytes' size and SHA-256 prove them.
+ */
+export function withGateFields(
+  written: ConversionManifest,
+  final: Pick<ConversionManifest, 'automaticDraft' | 'gate'>,
+): ConversionManifest {
+  return {
+    ...written,
+    ...(final.automaticDraft === true ? { automaticDraft: true as const } : {}),
+    gate: final.gate,
+  };
+}
+
+/**
  * `embedManifest` with an explicit line form. `'v1'` (uncompressed) exists for the probes and for
  * reading back files written before MF-B; the writer always uses `'v1z'`.
  */

@@ -612,6 +612,8 @@ export async function writeAndGate(
         },
       }
     : detail0;
+  // A saved-row replay rebuilds this mark and the report after the writer (withGateFields): keep
+  // the two in step.
   const m0 = ctx.automaticDraft
     ? { ...detail.manifest, automaticDraft: true as const }
     : detail.manifest;

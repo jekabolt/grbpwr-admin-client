@@ -1,4 +1,4 @@
-import { embedManifest } from '../../pattern-import/manifest';
+import { embedManifest, withGateFields } from '../../pattern-import/manifest';
 import { isAsciiDxf } from '../../pattern-import/write/format';
 import { writeDxfDetailed, writeDxfWithRetainedLineSplit } from '../../pattern-import/write';
 import {
@@ -176,7 +176,12 @@ export async function replayPatternImportDxfProductWriterV1(
     return blocked('writer-replay-failed', 'The production writer could not replay the typed job.');
   }
   try {
-    if (canonical(detail.manifest) !== canonical({ ...input.finalManifest, gate: null }))
+    // The gate's own fields (an autopilot row's `automaticDraft`, the report) follow the writer.
+    const fresh = withGateFields(detail.manifest, {
+      automaticDraft: input.finalManifest.automaticDraft,
+      gate: null,
+    });
+    if (canonical(fresh) !== canonical({ ...input.finalManifest, gate: null }))
       return blocked(
         'base-manifest-mismatch',
         'The final manifest does not equal the fresh product manifest before its gate report.',
