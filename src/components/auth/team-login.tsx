@@ -1,11 +1,10 @@
 import { authService } from 'api/api';
 import { writeAuthToken } from 'api/auth-headers';
 import type { SignInTarget } from 'api/proto-http/auth';
-import { currentHost, goToUrl, rootUrl } from 'lib/host';
-import { useState } from 'react';
+import { currentHost, goToUrl } from 'lib/host';
+import { type ReactNode, useState } from 'react';
 
-import { isRefusal } from './api-error';
-import { TeamMark, useTeamLogo } from './logo-step';
+import { errStatus, isRefusal } from './api-error';
 import {
   AuthSheet,
   PasswordInput,
@@ -17,6 +16,14 @@ import {
   SheetSubmit,
   TeamSide,
 } from './sheet';
+import { teamResetUrl, TeamSheet } from './team-plate';
+
+/** The console keeps its words; a team's address gets the team plate. */
+function LoginSheet({ isConsole, children }: { isConsole: boolean; children: ReactNode }) {
+  if (isConsole)
+    return <AuthSheet side={<TeamSide name='lekalo' sub='console' />}>{children}</AuthSheet>;
+  return <TeamSheet name={currentHost().slug}>{children}</TeamSheet>;
+}
 
 /**
  * Log in on a team host (side = the team) or on the console host (side = lekalo · console).
@@ -30,7 +37,6 @@ export function TeamLogin({
   onSignedIn: () => void;
 }) {
   const isConsole = target === 'SIGN_IN_TARGET_CONSOLE';
-  const logo = useTeamLogo(isConsole ? '' : currentHost().slug);
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,25 +52,13 @@ export function TeamLogin({
       writeAuthToken(r.token);
       onSignedIn();
     } catch (e) {
-      setNote(isRefusal(e) ? 'wrong password' : 'try again');
+      setNote(errStatus(e) === 429 ? 'too many' : isRefusal(e) ? 'wrong password' : 'try again');
       setBusy(false);
     }
   };
 
   return (
-    <AuthSheet
-      side={
-        isConsole ? (
-          <TeamSide name='lekalo' sub='console' />
-        ) : (
-          <TeamSide
-            name={currentHost().slug}
-            brand
-            mark={logo && <TeamMark src={logo} size='plate' />}
-          />
-        )
-      }
-    >
+    <LoginSheet isConsole={isConsole}>
       <SheetForm title='log in' note={note} onSubmit={submit}>
         <SheetRow label='email'>
           <SheetInput
@@ -86,7 +80,9 @@ export function TeamLogin({
         <SheetFoot
           left={
             isConsole ? undefined : (
-              <SheetLink onClick={() => goToUrl(rootUrl('/reset'))}>forgot password</SheetLink>
+              <SheetLink onClick={() => goToUrl(teamResetUrl(currentHost().slug, login.trim()))}>
+                forgot password
+              </SheetLink>
             )
           }
         >
@@ -95,6 +91,6 @@ export function TeamLogin({
           </SheetSubmit>
         </SheetFoot>
       </SheetForm>
-    </AuthSheet>
+    </LoginSheet>
   );
 }

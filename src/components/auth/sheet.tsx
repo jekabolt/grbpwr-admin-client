@@ -21,16 +21,19 @@ export function AuthSheet({ side, children }: { side: ReactNode; children: React
   );
 }
 
+/** `link` — one underlined word at the right of the header (`forgot password`), before the note. */
 export function SheetForm({
   title,
   note,
   noteTone = 'warn',
+  link,
   onSubmit,
   children,
 }: {
   title?: string;
   note?: string;
   noteTone?: 'warn' | 'mut' | 'ok';
+  link?: ReactNode;
   onSubmit?: () => void;
   children: ReactNode;
 }) {
@@ -39,7 +42,14 @@ export function SheetForm({
       title={title}
       headerClassName='[&_*]:normal-case'
       className='lk-sheet-form min-w-0'
-      action={note ? <HeaderNote tone={noteTone}>{note}</HeaderNote> : undefined}
+      action={
+        note || link ? (
+          <>
+            {link}
+            {note && <HeaderNote tone={noteTone}>{note}</HeaderNote>}
+          </>
+        ) : undefined
+      }
     >
       {!title && note && (
         <p className='lk-sheet-note' role='alert'>
@@ -208,6 +218,13 @@ export function SheetValue({ children, onChange }: { children: ReactNode; onChan
       <span className='min-w-0 break-all'>{children}</span>
       {onChange && <SheetLink onClick={onChange}>change</SheetLink>}
     </div>
+  );
+}
+
+/** An address the person cannot change here: a locked field in the grid with the others. */
+export function SheetLocked({ value }: { value: string }) {
+  return (
+    <SheetInput type='email' name='email' value={value} autoComplete='username' disabled readOnly />
   );
 }
 
