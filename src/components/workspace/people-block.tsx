@@ -1,23 +1,15 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
-import { clearAuthToken } from 'api/auth-headers';
 import type { TeamInvite, TeamMember } from 'api/proto-http/admin';
-import { goToUrl, rootUrl } from 'lib/host';
-import { useAdmins } from 'components/managers/tech-card/components/useRoles';
-import { useCallback, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Avatar,
   Button,
-  Close,
   ConfirmationModal,
   GroupLabel,
   Input,
   Loader,
   PersonName,
   Placeholder,
-  Row,
   Section,
-  Select,
   Text,
 } from 'ui';
 import {
@@ -25,62 +17,48 @@ import {
   inviteErrorWord,
   inviteStatus,
   isOwnerOnly,
-  type Level,
-  lineCan,
   normalEmail,
   openInvites,
-  permissionsOf,
   personWord,
   roleWord,
   resendErrorWord,
   validEmail,
 } from './model';
 import { JoinRequests } from './join-requests';
-import { PersonLine } from './person-line';
-import { type PersonMenuItem, ROLE_ITEMS, ROLE_SELECT_CASE } from './person-parts';
-import { TeamJoinLinkTools } from './team-join-link-tools';
+import { PEOPLE_LINE, PersonLine } from './person-line';
+import { DotsMenu, type MenuToggle } from './person-parts';
+import { useJoinLinkTools } from './team-join-link-tools';
 import { usePeople, usePeopleActions } from './use-people';
+import { teamZones, type Zone, zoneOn, zoneReads, zoneWord } from './zones';
 
-// The people block of `/workspace` (fix mockup v4 `inline`, then «пароль за тремя точками»): members
-// as lines with the role in the line and the rest behind three dots, open invites with `resend`
-// and a cross that revokes at once, the invite form with the join link in words. Every team write
-// is the editor's (an owner of a team that is not paused); your own specialties are yours unless
-// the team is paused.
+// The people block of `/workspace` (mockup v7.4): every line is who · one quiet phrase · three
+// dots. Behind a person's dots: their email, the `admin` / `workshop` / `shop` switches that
+// write at once, then `remove`; behind an invite's: `resend`, `revoke`. The invite line is
+// email · `invite` · the link square; `new link` lives behind the dots of the block head. Every
+// team write is the editor's (an owner of a team that is not paused); a reader sees the people.
 
-type Confirm = { kind: 'remove' | 'leave' | 'owner'; member: TeamMember };
+const NOT_SAVED = { text: 'not saved', bad: true };
+const READ = { text: 'read', bad: false };
 
-export function WorkspacePeople({
-  editor,
-  paused,
-  teamName,
-}: {
-  editor: boolean;
-  paused: boolean;
-  teamName: string;
-}) {
+export function WorkspacePeople({ editor }: { editor: boolean }) {
   const people = usePeople();
-  // specialties live on the panel-wide people list (allowlisted for any account)
-  const admins = useAdmins();
-  const specialtiesOf = useMemo(() => {
-    const byName = new Map<string, string[]>();
-    for (const a of admins.data?.admins ?? []) byName.set(a.username ?? '', a.specialties ?? []);
-    return byName;
-  }, [admins.data]);
   const act = usePeopleActions();
-  const qc = useQueryClient();
+  const link = useJoinLinkTools(act.rotateJoinLink);
 
-  const [open, setOpen] = useState('');
-  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [removing, setRemoving] = useState<TeamMember | null>(null);
   // per invited row: `sent` after a resend, or the word of a refused one
   const [rowWord, setRowWord] = useState<Record<string, { word: string; bad: boolean }>>({});
+  // per person and switch: a write in flight, a refused write
+  const [busy, setBusy] = useState<Set<string>>(new Set());
+  const [failed, setFailed] = useState<Set<string>>(new Set());
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<string>('member');
   const [err, setErr] = useState('');
 
   const members = people.data?.members ?? [];
   const sections = people.data?.sections ?? [];
   const joinRequests = people.data?.joinRequests ?? [];
   const invites = openInvites(people.data?.invites);
+  const zones = teamZones(sections);
 
   const word = (ref: string, w?: { word: string; bad: boolean }) =>
     setRowWord((cur) => {
@@ -90,6 +68,24 @@ export function WorkspacePeople({
       return next;
     });
 
+  const mark = (set: typeof setBusy, id: string, on: boolean) =>
+    set((cur) => {
+      const next = new Set(cur);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  /** One switch click: write now; a refusal turns the switch back and leaves `not saved`. */
+  const flip = (id: string, write: () => Promise<boolean>) => {
+    mark(setFailed, id, false);
+    mark(setBusy, id, true);
+    void write().then((kept) => {
+      mark(setBusy, id, false);
+      if (!kept) mark(setFailed, id, true);
+    });
+  };
+
   const resend = (ref: string) => {
     word(ref);
     act.resend.mutate(ref, {
@@ -98,44 +94,50 @@ export function WorkspacePeople({
     });
   };
 
-  const menuOf = (m: TeamMember): PersonMenuItem[] => {
-    if (!lineCan(m, members, editor, paused).exit) return [];
-    const ask = (kind: Confirm['kind']) => () => setConfirm({ kind, member: m });
-    if (m.you) return [{ label: 'leave', onSelect: ask('leave') }];
-    // the password RPCs are not on the server yet: the two items wait greyed
+  const togglesOf = (m: TeamMember): MenuToggle[] => {
+    const user = m.username ?? '';
+    const admin = m.role === 'owner';
+    const id = (k: string) => `${user}:${k}`;
+    const sw = (k: string) => ({
+      busy: busy.has(id(k)),
+      word: failed.has(id(k)) ? NOT_SAVED : undefined,
+    });
     return [
-      { label: 'reset password', onSelect: () => undefined, disabled: true },
-      { label: 'set password', onSelect: () => undefined, disabled: true },
-      { label: 'remove', onSelect: ask('remove') },
+      {
+        label: roleWord('owner'),
+        on: admin,
+        ...sw('admin'),
+        onChange: (on) => flip(id('admin'), () => act.toggleAdmin(user, on)),
+      },
+      ...zones.map(
+        (z: Zone): MenuToggle => ({
+          label: z,
+          on: zoneOn(m, z, sections),
+          locked: admin,
+          ...sw(z),
+          // `admin` holds the zone: no word on a locked switch
+          word: admin
+            ? undefined
+            : failed.has(id(z))
+              ? NOT_SAVED
+              : zoneReads(m, z, sections)
+                ? READ
+                : undefined,
+          onChange: (on) => flip(id(z), () => act.toggleZone(user, z, on)),
+        }),
+      ),
     ];
   };
 
-  const setAccess = act.setAccess.mutate;
-  const onAccess = useCallback(
-    (m: TeamMember, levels: Record<string, Level>) =>
-      setAccess({ username: m.username ?? '', permissions: permissionsOf(levels) }),
-    [setAccess],
-  );
-
-  const applyRole = (m: TeamMember, role: string) =>
-    act.setRole.mutate({ username: m.username ?? '', role, was: m.role ?? '' });
-
-  // promotion asks first (`make <name> owner`); demotion applies at once
-  const onRole = (m: TeamMember, role: string) =>
-    role === 'owner' && m.role !== 'owner'
-      ? setConfirm({ kind: 'owner', member: m })
-      : applyRole(m, role);
-
-  const leave = (m: TeamMember) =>
-    act.remove.mutate(m.username ?? '', {
-      onSuccess: () => {
-        // no team left behind this token: sign out to the root host
-        authService.SignOut({ device: undefined }).catch(() => undefined);
-        clearAuthToken();
-        qc.clear();
-        goToUrl(rootUrl('/'));
-      },
-    });
+  const menuOf = (m: TeamMember) =>
+    editor && !m.you ? (
+      <DotsMenu
+        title={personWord(m)}
+        head={m.email || undefined}
+        toggles={togglesOf(m)}
+        items={[{ label: 'remove', onSelect: () => setRemoving(m) }]}
+      />
+    ) : undefined;
 
   const submitInvite = (e: FormEvent) => {
     e.preventDefault();
@@ -147,7 +149,7 @@ export function WorkspacePeople({
     setErr('');
     const known = new Set(invites.map((i) => i.inviteRef ?? ''));
     act.invite.mutate(
-      { email, role },
+      { email, role: 'member' },
       {
         onSuccess: (r) => {
           setEmail('');
@@ -161,7 +163,11 @@ export function WorkspacePeople({
   };
 
   return (
-    <Section title='people' headerClassName='[&_h3]:normal-case'>
+    <Section
+      title='people'
+      headerClassName='[&_h3]:normal-case'
+      action={editor && !people.isLoading && !people.isError ? link.head : undefined}
+    >
       {people.isLoading ? (
         <Loader />
       ) : people.isError ? (
@@ -169,30 +175,19 @@ export function WorkspacePeople({
       ) : (
         <>
           <div>
-            {members.map((m) => {
-              const id = m.username || m.email || '';
-              return (
-                <PersonLine
-                  key={id}
-                  member={m}
-                  members={members}
-                  sections={sections}
-                  specialties={specialtiesOf.get(m.username ?? '')}
-                  editor={editor}
-                  paused={paused}
-                  open={open === id}
-                  onToggle={() => setOpen((cur) => (cur === id ? '' : id))}
-                  onRole={onRole}
-                  menu={menuOf(m)}
-                  onAccess={onAccess}
-                />
-              );
-            })}
+            {members.map((m) => (
+              <PersonLine
+                key={m.username || m.email || ''}
+                member={m}
+                phrase={zoneWord(m, sections)}
+                menu={menuOf(m)}
+              />
+            ))}
           </div>
 
-          <JoinRequests requests={joinRequests} editor={editor} actions={act} />
+          {editor && <JoinRequests requests={joinRequests} actions={act} />}
 
-          {invites.length > 0 && (
+          {editor && invites.length > 0 && (
             <>
               <GroupLabel className='[&>span]:normal-case'>invited</GroupLabel>
               <div className='flex flex-col'>
@@ -200,7 +195,6 @@ export function WorkspacePeople({
                   <InvitedRow
                     key={i.inviteRef}
                     invite={i}
-                    editor={editor}
                     after={rowWord[i.inviteRef ?? '']}
                     resending={act.resend.isPending && act.resend.variables === i.inviteRef}
                     onResend={() => resend(i.inviteRef ?? '')}
@@ -217,7 +211,7 @@ export function WorkspacePeople({
               noValidate
               onSubmit={submitInvite}
             >
-              <div className='max-md:basis-full md:max-w-[22.5rem] md:flex-[1_1_13.75rem]'>
+              <div className='min-w-0 flex-1'>
                 <Input
                   name='invite-email'
                   type='email'
@@ -226,7 +220,7 @@ export function WorkspacePeople({
                   spellCheck={false}
                   aria-label='invite email'
                   aria-invalid={err ? true : undefined}
-                  className='h-[1.625rem]'
+                  className='h-[1.625rem] max-md:h-10'
                   value={email}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => {
                     setEmail(e.target.value);
@@ -234,167 +228,104 @@ export function WorkspacePeople({
                   }}
                 />
               </div>
-              <div className='max-md:flex-1 md:w-23'>
-                <Select
-                  name='invite-role'
-                  size='sm'
-                  aria-label='invite role'
-                  items={ROLE_ITEMS}
-                  value={role}
-                  onValueChange={setRole}
-                  {...ROLE_SELECT_CASE}
-                />
-              </div>
               <Button
                 variant='main'
                 type='submit'
-                className='h-[1.625rem] whitespace-nowrap px-3 max-md:flex-1'
+                className='h-[1.625rem] whitespace-nowrap px-3 max-md:h-10'
                 disabled={act.invite.isPending}
               >
                 invite
               </Button>
+              {link.square}
               {err && (
-                <Text component='span' variant='errorLabel' size='micro' role='alert'>
+                <Text
+                  component='span'
+                  variant='errorLabel'
+                  size='micro'
+                  role='alert'
+                  className='basis-full'
+                >
                   {err}
                 </Text>
               )}
-              <TeamJoinLinkTools rotate={act.rotateJoinLink} />
             </form>
           )}
         </>
       )}
 
       <ConfirmationModal
-        open={!!confirm}
-        onOpenChange={(o) => !o && setConfirm(null)}
-        onCancel={() => setConfirm(null)}
-        title={
-          confirm?.kind === 'leave'
-            ? `leave ${teamName}`
-            : confirm?.kind === 'owner'
-              ? `make ${personWord(confirm.member)} ${roleWord('owner')}`
-              : `remove ${confirm ? personWord(confirm.member) : ''}`
-        }
-        confirmLabel={
-          confirm?.kind === 'leave'
-            ? 'leave'
-            : confirm?.kind === 'owner'
-              ? `make ${roleWord('owner')}`
-              : 'remove'
-        }
+        open={!!removing}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        onCancel={() => setRemoving(null)}
+        title={`remove ${removing ? personWord(removing) : ''}`}
+        confirmLabel='remove'
         cancelLabel='cancel'
         width='sm'
         lowercase
         sheet
-        onConfirm={() => {
-          if (!confirm) return;
-          if (confirm.kind === 'owner') applyRole(confirm.member, 'owner');
-          else if (confirm.kind === 'leave') leave(confirm.member);
-          else act.remove.mutate(confirm.member.username ?? '');
-          if (confirm.kind !== 'owner') setOpen('');
-        }}
+        onConfirm={() => removing && act.remove.mutate(removing.username ?? '')}
       >
-        {confirm?.kind === 'leave' ? (
-          <>
-            <Row label='you' value={confirm.member.email} />
-            <Row label='access' value='none' tone='error' />
-          </>
-        ) : confirm?.kind === 'owner' ? (
-          <>
-            <Row label='email' value={confirm.member.email} />
-            <Row label='access' value='full' />
-          </>
-        ) : confirm ? (
+        {removing && (
           <span className='flex min-w-0 items-center gap-2 py-1'>
             <Avatar
-              name={confirm.member.name?.trim() || avatarName(confirm.member)}
-              src={confirm.member.avatarUrl || undefined}
+              name={removing.name?.trim() || avatarName(removing)}
+              src={removing.avatarUrl || undefined}
               size={20}
             />
             <PersonName
-              name={confirm.member.name}
-              username={confirm.member.publicUsername}
-              fallback={confirm.member.email}
+              name={removing.name}
+              username={removing.publicUsername}
+              fallback={removing.email}
               short
             />
             <Text component='span' variant='label'>
-              {roleWord(confirm.member.role)}
+              {zoneWord(removing, sections)}
             </Text>
           </span>
-        ) : null}
+        )}
       </ConfirmationModal>
     </Section>
   );
 }
 
 /**
- * One open invite: email · status (`not delivered` / `expired` in red, else when it was sent) ·
- * `resend` (or `sent` after it) · the cross, which revokes at once. A refused resend leaves its
- * reason in the status cell.
+ * One open invite, the form of a person line: email · one quiet phrase (`team · sent 2h`; on a
+ * phone the state alone; red `expired` / `not delivered`; green `sent` after a resend) · dots
+ * with `resend` and `revoke`. A refused resend leaves its reason in the phrase.
  */
 function InvitedRow({
   invite,
-  editor,
   after,
   resending,
   onResend,
   onRevoke,
 }: {
   invite: TeamInvite;
-  editor: boolean;
   after?: { word: string; bad: boolean };
   resending: boolean;
   onResend: () => void;
   onRevoke: () => void;
 }) {
-  const sentNow = after && !after.bad;
-  const status = after?.bad ? after : inviteStatus(invite);
+  const status = after ?? inviteStatus(invite);
   return (
-    <div
-      className={
-        editor
-          ? 'grid min-h-9 min-w-0 grid-cols-[minmax(0,1fr)_auto_4.75rem_1rem] items-center gap-3 border-hairline py-1 max-md:grid-cols-[minmax(0,1fr)_4.75rem_1rem] max-md:gap-x-2 max-md:gap-y-1 max-md:py-2 [&+&]:border-t'
-          : 'grid min-h-9 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-hairline py-1 [&+&]:border-t'
-      }
-    >
-      <span className={`flex min-w-0 items-center gap-2 ${editor ? 'max-md:col-span-3' : ''}`}>
-        <span aria-hidden='true' className='w-5 flex-none max-md:hidden' />
-        <span className='min-w-0 truncate'>{invite.email}</span>
-      </span>
-      <Text
-        component='span'
-        size='micro'
-        variant={status.bad ? 'errorLabel' : 'label'}
-        className='whitespace-nowrap'
-        role={after?.bad ? 'alert' : undefined}
-      >
-        {status.word}
+    <div className={PEOPLE_LINE}>
+      <span className='min-w-0 truncate'>{invite.email}</span>
+      <Text component='span' variant='label' className='whitespace-nowrap text-right'>
+        <span className='max-md:hidden'>{roleWord(invite.role)} · </span>
+        <span
+          className={status.bad ? 'text-error' : after ? 'text-success' : undefined}
+          role={after ? (after.bad ? 'alert' : 'status') : undefined}
+        >
+          {status.word}
+        </span>
       </Text>
-      {editor && (
-        <>
-          {sentNow ? (
-            <Text
-              component='span'
-              size='micro'
-              className='whitespace-nowrap text-center text-success'
-              role='status'
-            >
-              sent
-            </Text>
-          ) : (
-            <Button
-              variant='secondary'
-              type='button'
-              className='h-[1.625rem] whitespace-nowrap px-3'
-              disabled={resending}
-              onClick={onResend}
-            >
-              resend
-            </Button>
-          )}
-          <Close aria-label='revoke' onClick={onRevoke} />
-        </>
-      )}
+      <DotsMenu
+        title={invite.email ?? ''}
+        items={[
+          { label: 'resend', onSelect: onResend, disabled: resending },
+          { label: 'revoke', onSelect: onRevoke },
+        ]}
+      />
     </div>
   );
 }

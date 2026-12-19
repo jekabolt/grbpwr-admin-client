@@ -7,11 +7,9 @@ import type { PeopleActions } from './use-people';
 
 export function JoinRequests({
   requests,
-  editor,
   actions,
 }: {
   requests: TeamJoinRequest[];
-  editor: boolean;
   actions: Pick<PeopleActions, 'approveJoinRequest' | 'declineJoinRequest'>;
 }) {
   const [declining, setDeclining] = useState<Set<string>>(new Set());
@@ -60,16 +58,15 @@ export function JoinRequests({
             <JoinRequestRow
               key={ref || request.email}
               request={request}
-              editor={editor}
               error={errors[ref]}
               approving={
                 actions.approveJoinRequest.isPending &&
                 actions.approveJoinRequest.variables?.requestRef === ref
               }
-              onApprove={(role) => {
+              onApprove={() => {
                 setError(ref);
                 actions.approveJoinRequest.mutate(
-                  { requestRef: ref, role },
+                  { requestRef: ref, role: 'member' },
                   {
                     onError: (error) =>
                       !isOwnerOnly(error) && setError(ref, memberRefusal(error, 'not approved')),

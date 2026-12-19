@@ -1,36 +1,18 @@
 import type { TeamMember } from 'api/proto-http/admin';
+import { PHONE_QUERY, useMediaQuery } from 'components/managers/tasks/hooks/useMediaQuery';
 import { cn } from 'lib/utility';
-import { useIsMobile } from 'components/managers/media/utils/useIsMobile';
-import { type ReactNode, type SyntheticEvent, useState } from 'react';
-import { Avatar, Button, GenericPopover, Glyph, PersonName, Select, Text } from 'ui';
-import { avatarName, ROLES, roleWord, specialtiesWord } from './model';
+import { type ReactNode, useState } from 'react';
+import { Avatar, Button, Drawer, GenericPopover, Glyph, PersonName, Text, ToggleSwitch } from 'ui';
+import { avatarName } from './model';
 
-// The parts of a person line the owner re-drew in fix mockup v4 `inline`: the identity cell
-// (name or email · `you` · grey specialties) and the in-line controls (the role select of the
-// invite form, the three-dot menu). Kept apart, so the next pass (first / last name,
-// @username) swaps them without touching the line or the rights grid.
+// The parts of a people line (mockup v7.4): who (photo · name · `you`) and the three dots. The
+// dots open the kit's popover at every width; on a phone the same lines sit in a bottom drawer.
 
-/** member first, as in the invite form */
-export const ROLE_ITEMS = ROLES.map((r) => ({ value: r, label: roleWord(r) })).reverse();
+/** The right column of every line of the block: the dots, the request cross, the link square. */
+export const END_CELL = 'flex w-[1.625rem] flex-none items-center justify-center max-md:w-11';
 
-/** The kit's Select lists in uppercase; these keep the role words lowercase. */
-export const ROLE_SELECT_CASE = {
-  className: '[&_p]:normal-case',
-  itemClassName: '[&_p]:normal-case',
-};
-
-/**
- * photo · name and quiet @username (the email when the server sends neither) · `you` · specialties. At 1440 the
- * specialties give way first and truncate; on a phone they wrap under the name.
- */
-export function PersonIdentity({
-  member,
-  specialties,
-}: {
-  member: TeamMember;
-  specialties?: string[];
-}) {
-  const sp = specialtiesWord(specialties);
+/** photo · name and quiet @username (the email when the server sends neither) · `you`. */
+export function PersonIdentity({ member }: { member: TeamMember }) {
   return (
     <span className='flex min-w-0 items-center gap-2'>
       <Avatar
@@ -39,118 +21,169 @@ export function PersonIdentity({
         title={member.email}
         size={20}
       />
-      <span className='flex min-w-0 flex-1 flex-col md:flex-row md:items-baseline md:gap-2'>
-        <span className='flex min-w-0 items-baseline gap-2'>
-          <PersonName
-            name={member.name}
-            username={member.publicUsername}
-            fallback={member.email}
-            className='break-words group-hover/line:underline group-hover/line:underline-offset-2 group-aria-expanded/line:underline group-aria-expanded/line:underline-offset-2 md:truncate'
-          />
-          {member.you && (
-            <Text component='span' variant='label' size='micro' className='flex-none'>
-              you
-            </Text>
-          )}
-        </span>
-        {sp && <span className='min-w-0 text-labelColor md:shrink-[1000] md:truncate'>{sp}</span>}
-      </span>
-    </span>
-  );
-}
-
-const stop = (e: SyntheticEvent) => e.stopPropagation();
-
-/** Keeps a control's clicks and keys from toggling the line it sits in. */
-export function InLine({ className, children }: { className?: string; children: ReactNode }) {
-  return (
-    <span className={cn('min-w-0', className)} onClick={stop} onKeyDown={stop} onPointerDown={stop}>
-      {children}
-    </span>
-  );
-}
-
-/** The role cell: the invite form's select for an editor, the bare word otherwise. */
-export function PersonRole({
-  member,
-  canRole,
-  onRole,
-  className,
-}: {
-  member: TeamMember;
-  canRole: boolean;
-  onRole: (role: string) => void;
-  className?: string;
-}) {
-  if (!canRole)
-    return (
-      <Text component='span' variant='label' className={cn('truncate', className)}>
-        {roleWord(member.role)}
-      </Text>
-    );
-  return (
-    <InLine className={className}>
-      <Select
-        name={`role-${member.username ?? member.email ?? ''}`}
-        size='sm'
-        aria-label='role'
-        items={ROLE_ITEMS}
-        value={member.role ?? 'member'}
-        onValueChange={(r) => r !== member.role && onRole(r)}
-        {...ROLE_SELECT_CASE}
+      <PersonName
+        name={member.name}
+        username={member.publicUsername}
+        fallback={member.email}
+        className='min-w-0 truncate'
       />
-    </InLine>
+      {member.you && (
+        <Text component='span' variant='label' size='micro' className='flex-none'>
+          you
+        </Text>
+      )}
+    </span>
   );
 }
 
-/** One item of a person's menu; `disabled` greys it in place. */
+/** One item of a dots menu; `disabled` greys it in place. */
 export type PersonMenuItem = { label: string; onSelect: () => void; disabled?: boolean };
 
-/**
- * The three dots at the far right of a person line (mockup «пароль за тремя точками»): reset
- * password, set password and remove live here; the person has no cross of their own.
- */
-export function PersonMenu({ items }: { items: PersonMenuItem[] }) {
-  const [open, setOpen] = useState(false);
-  const phone = useIsMobile();
-  const row = cn(
-    'flex w-full items-center px-2 text-left disabled:text-borderColor',
-    phone ? 'min-h-11' : 'min-h-7',
-  );
+/** A switch line of a dots menu: it writes on the click, the menu stays open. */
+export type MenuToggle = {
+  label: string;
+  on: boolean;
+  /** `admin` holds the zones on: shown on and dimmed. */
+  locked?: boolean;
+  busy?: boolean;
+  /** red `not saved` after a refused write, grey `read` for old rights */
+  word?: { text: string; bad: boolean };
+  onChange: (on: boolean) => void;
+};
+
+const RULE = <div className='my-1 border-t border-hairline' role='separator' />;
+
+function MenuBody({
+  head,
+  toggles,
+  items,
+  phone,
+  close,
+}: {
+  head?: string;
+  toggles?: MenuToggle[];
+  items: PersonMenuItem[];
+  phone: boolean;
+  close: () => void;
+}) {
+  const line = cn('flex w-full items-center gap-2 px-2', phone ? 'min-h-11' : 'min-h-7');
   return (
-    <InLine className='flex justify-end'>
+    <div className='-my-1.5 flex w-full flex-col' role='menu'>
+      {head && (
+        <Text component='span' variant='label' className={cn(line, 'block truncate pt-1.5')}>
+          {head}
+        </Text>
+      )}
+      {head && !!toggles?.length && RULE}
+      {toggles?.map((t) => (
+        <label key={t.label} className={cn(line, 'cursor-pointer')} role='menuitemcheckbox'>
+          <Text component='span' className={cn('min-w-0 flex-1', t.locked && 'text-labelColor')}>
+            {t.label}
+          </Text>
+          {t.word && (
+            <Text
+              component='span'
+              size='micro'
+              variant={t.word.bad ? 'errorLabel' : 'label'}
+              role={t.word.bad ? 'alert' : undefined}
+              className='whitespace-nowrap'
+            >
+              {t.word.text}
+            </Text>
+          )}
+          <span className={cn('flex', t.locked && 'opacity-40')}>
+            <ToggleSwitch
+              checked={t.on}
+              disabled={t.locked || t.busy}
+              invalid={!!t.word?.bad}
+              onCheckedChange={t.onChange}
+            />
+          </span>
+        </label>
+      ))}
+      {(head || !!toggles?.length) && items.length > 0 && RULE}
+      {items.map((it) => (
+        <Button
+          key={it.label}
+          variant='simpleReverse'
+          role='menuitem'
+          className={cn(line, 'text-left disabled:text-borderColor')}
+          disabled={it.disabled}
+          onClick={() => {
+            close();
+            it.onSelect();
+          }}
+        >
+          {it.label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The three dots at the far right of a line: an optional grey head (the person's email), the
+ * switches, then the actions. A phone gets the same lines in `Drawer side='bottom'`.
+ */
+export function DotsMenu({
+  title,
+  head,
+  toggles,
+  items,
+}: {
+  /** the drawer's head on a phone */
+  title: string;
+  head?: string;
+  toggles?: MenuToggle[];
+  items: PersonMenuItem[];
+}) {
+  const [open, setOpen] = useState(false);
+  const phone = useMediaQuery(PHONE_QUERY);
+  const dots: ReactNode = <Glyph name='more' width={16} height={16} />;
+  const body = (
+    <MenuBody
+      head={head}
+      toggles={toggles}
+      items={items}
+      phone={phone}
+      close={() => setOpen(false)}
+    />
+  );
+
+  if (phone)
+    return (
+      <span className={END_CELL}>
+        <Button
+          variant='simpleReverse'
+          type='button'
+          aria-label='more'
+          aria-expanded={open}
+          className='flex size-11 items-center justify-center'
+          onClick={() => setOpen(true)}
+        >
+          {dots}
+        </Button>
+        <Drawer open={open} onOpenChange={setOpen} title={title} side='bottom'>
+          {body}
+        </Drawer>
+      </span>
+    );
+
+  return (
+    <span className={END_CELL}>
       <GenericPopover
         open={open}
         onOpenChange={setOpen}
         noTail
         triggerProps={{
           'aria-label': 'more',
-          className: 'flex size-5 items-center justify-center',
+          className: 'flex size-[1.625rem] items-center justify-center',
         }}
-        contentProps={{
-          align: 'end',
-          className: phone ? 'w-[min(20.5rem,calc(100vw-1rem))]' : 'w-44',
-        }}
-        openElement={<Glyph name='more' width={16} height={16} />}
+        contentProps={{ align: 'end', className: 'w-60' }}
+        openElement={dots}
       >
-        <div className='-my-1.5 flex w-full flex-col' role='menu'>
-          {items.map((it) => (
-            <Button
-              key={it.label}
-              variant='simpleReverse'
-              role='menuitem'
-              className={row}
-              disabled={it.disabled}
-              onClick={() => {
-                setOpen(false);
-                it.onSelect();
-              }}
-            >
-              {it.label}
-            </Button>
-          ))}
-        </div>
+        {body}
       </GenericPopover>
-    </InLine>
+    </span>
   );
 }
