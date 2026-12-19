@@ -5,12 +5,34 @@ import {
   isFullSignIn,
   isLimitedRoot,
   keptRoot,
+  listOwnTeams,
   markLimitedRoot,
+  openOwnTeam,
   rememberRootNext,
   takeRootNext,
   tokenClaims,
 } from './bridge';
+import type { CookieJar } from './handshake';
 import { parseOAuthFragment } from './oauth';
+
+/** A cookie jar that keeps name=value and honours Max-Age=0, like document.cookie does. */
+function fakeJar(): CookieJar {
+  const kept = new Map<string, string>();
+  return {
+    read: () => [...kept].map(([k, v]) => `${k}=${v}`).join('; '),
+    write: (cookie) => {
+      const [pair, ...attrs] = cookie.split(';').map((s) => s.trim());
+      const at = pair.indexOf('=');
+      if (attrs.includes('Max-Age=0')) kept.delete(pair.slice(0, at));
+      else kept.set(pair.slice(0, at), pair.slice(at + 1));
+    },
+  };
+}
+
+async function sha256hex(s: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 /** An unsigned token with these claims (the client never checks a signature). */
 function token(claims: Record<string, unknown>): string {
@@ -97,5 +119,78 @@ describe('the teams bridge', () => {
     expect(isFullSignIn(refusal(400, 'full_sign_in'))).toBe(true);
     expect(isFullSignIn(refusal(400, 'slug taken'))).toBe(false);
     expect(isFullSignIn(refusal(401, 'full_sign_in'))).toBe(false);
+  });
+});
+
+describe("the list under a team host's name", () => {
+  const TEAMS = [
+    { slug: 'acc-switch-a', name: 'acc switch a', ready: true },
+    { slug: 'acc-switch-b', name: 'acc switch b', ready: true },
+  ];
+
+  it("trades a code bound to this page for the person's teams, and leaves no cookie behind", async () => {
+    const jar = fakeJar();
+    const asked: { challenge?: string }[] = [];
+    const spent: { code?: string; verifier?: string }[] = [];
+    const api = {
+      IssueRootSignInCode: vi.fn(async (r: { challenge?: string }) => {
+        asked.push(r);
+        return { code: 'c0de' };
+      }),
+      ExchangeSignInCode: vi.fn(async (r: { code?: string; verifier?: string }) => {
+        spent.push(r);
+        return { token: 'root-token', teams: TEAMS };
+      }),
+    };
+    const own = await listOwnTeams(api as never, jar);
+    expect(own).toEqual({ teams: TEAMS, root: 'root-token' });
+    expect(asked[0].challenge).toMatch(/^[0-9a-f]{64}$/);
+    expect(spent[0].code).toBe('c0de');
+    expect(await sha256hex(spent[0].verifier!)).toBe(asked[0].challenge);
+    expect(jar.read()).toBe('');
+  });
+
+  it('refuses when the server gives no code or no session', async () => {
+    const noCode = {
+      IssueRootSignInCode: async () => ({ code: '' }),
+      ExchangeSignInCode: vi.fn(),
+    };
+    await expect(listOwnTeams(noCode as never, fakeJar())).rejects.toThrow();
+    expect(noCode.ExchangeSignInCode).not.toHaveBeenCalled();
+    const noToken = {
+      IssueRootSignInCode: async () => ({ code: 'c0de' }),
+      ExchangeSignInCode: async () => ({ token: '', teams: TEAMS }),
+    };
+    await expect(listOwnTeams(noToken as never, fakeJar())).rejects.toThrow();
+  });
+
+  it('asks the hand-off with the root it holds and a hand-shake of its own', async () => {
+    const sent: Record<string, string>[] = [];
+    const asked: { teamSlug?: string; challenge?: string }[] = [];
+    const withRoot = (headers: Record<string, string>) => {
+      sent.push(headers);
+      return {
+        IssueHandoff: async (r: { teamSlug?: string; challenge?: string }) => {
+          asked.push(r);
+          return { code: 'h4nd', url: '' };
+        },
+      };
+    };
+    const url = await openOwnTeam('root-token', 'acc-switch-b', withRoot as never, fakeJar());
+    expect(sent).toEqual([{ 'Grpc-Metadata-Authorization': 'Bearer root-token' }]);
+    expect(asked[0].teamSlug).toBe('acc-switch-b');
+    expect(asked[0].challenge).toMatch(/^[0-9a-f]{64}$/);
+    expect(url).toContain('acc-switch-b');
+    expect(url).toContain('h4nd');
+    expect(url).toMatch(/[#&]hs=[0-9a-f]{16}/);
+  });
+
+  it("takes the server's address when it gives no code", async () => {
+    const withRoot = () => ({
+      IssueHandoff: async () => ({ code: '', url: 'https://x.example/' }),
+    });
+    expect(await openOwnTeam('r', 'acc-switch-b', withRoot as never, fakeJar())).toBe(
+      'https://x.example/',
+    );
   });
 });

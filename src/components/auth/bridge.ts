@@ -14,15 +14,20 @@
 // call, a session the server ended, no hand-shake) follows the link as it is. A click with a
 // modifier (new tab or window) keeps the browser's own behaviour.
 
-import type { MouseEvent } from 'react';
-
-import { authService } from 'api/api';
-import { goToUrl, rootUrl } from 'lib/host';
+import { authService, authServiceWith } from 'api/api';
+import type { TeamRef } from 'api/proto-http/auth';
+import { goToUrl, rootUrl, teamUrl } from 'lib/host';
 
 import { errMessage, errStatus } from './api-error';
-import { startHandshake, withHandshake } from './handshake';
+import {
+  type CookieJar,
+  handoffUrl,
+  startHandshake,
+  takeHandshake,
+  withHandshake,
+} from './handshake';
 
-/** Where the link goes without a code: the root's log in, which shows the list to a root session. */
+/** Where `openTeams` goes without a code: the root's log in, which shows the list to a root session. */
 export const TEAMS_HREF_PATH = '/login';
 
 /** The person and the expiry (unix seconds) of a platform token; null when it carries neither. */
@@ -142,10 +147,48 @@ export async function openTeams(): Promise<void> {
   goToUrl(rootUrl(TEAMS_HREF_PATH));
 }
 
-/** The `teams` link's click: a plain click goes through the bridge, a modified one stays the browser's. */
-export function onTeamsClick(e: MouseEvent<HTMLAnchorElement>): void {
-  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
-    return;
-  e.preventDefault();
-  void openTeams();
+// The list behind a team host's name (header). The same trade as `openTeams`, spent on this page: the
+// code is asked with the challenge of a hand-shake this page started and spent at once with its
+// verifier (the cookie is read and deleted in the same breath). The root token it opens (at most
+// an hour, limited by the server to the list and the hand-off) stays in this page's memory, never
+// in storage, and is sent only on these two calls.
+
+/** The person's teams and the root session that lists them (memory only). */
+export interface OwnTeams {
+  teams: TeamRef[];
+  root: string;
+}
+
+type BridgeApi = Pick<typeof authService, 'IssueRootSignInCode' | 'ExchangeSignInCode'>;
+
+/** The teams of the person signed in on this team host; throws when the bridge refuses. */
+export async function listOwnTeams(
+  api: BridgeApi = authService,
+  jar?: CookieJar,
+): Promise<OwnTeams> {
+  const hs = await startHandshake(jar);
+  if (!hs) throw new Error('no hand-shake');
+  const { code } = await api.IssueRootSignInCode({ challenge: hs.challenge });
+  const verifier = takeHandshake(hs.id, jar);
+  if (!code || !verifier) throw new Error('no code');
+  const r = await api.ExchangeSignInCode({ code, verifier });
+  if (!r.token) throw new Error('no token');
+  return { teams: r.teams ?? [], root: r.token };
+}
+
+/** Into team `slug` from the list: a hand-off the root asks for, spent only in this browser. */
+export async function openOwnTeam(
+  root: string,
+  slug: string,
+  withRoot: (
+    headers: Record<string, string>,
+  ) => Pick<typeof authService, 'IssueHandoff'> = authServiceWith,
+  jar?: CookieJar,
+): Promise<string> {
+  const hs = await startHandshake(jar);
+  const r = await withRoot({ 'Grpc-Metadata-Authorization': `Bearer ${root}` }).IssueHandoff({
+    teamSlug: slug,
+    challenge: hs?.challenge,
+  });
+  return r.code ? handoffUrl(slug, r.code, hs) : r.url || teamUrl(slug);
 }
