@@ -92,8 +92,6 @@ export enum ROUTES {
   customOrders = '/custom-orders',
   customerSupport = '/customer-support',
   shipping = '/shipping',
-  // admin → AI providers: keys, routes and the spend report. Super only — see ADMIN_GROUP.
-  aiProviders = '/ai-providers',
   members = '/members',
   memberDetails = '/members/:id',
   tierConfig = '/tier-config',
@@ -403,16 +401,8 @@ export const ADMIN_GROUP: NavGroup = {
       feature: FEATURE.core,
       legacyOnly: true,
     },
-    // Keys, routes and the spend report are money: every AiProviders RPC is SuperOnly on the
-    // server (no section, owner decision D-03), so the entry is drawn for super accounts only.
-    // Last in the last group, and skipped by `homeRoute` for everyone else, so it can never
-    // become a scoped account's landing page.
-    {
-      label: 'ai providers',
-      route: ROUTES.aiProviders,
-      superOnly: true,
-      feature: FEATURE.aiProviders,
-    },
+    // No «ai providers» here: in teams mode the panel answers the operator console only (the
+    // server refuses every team sign-in with console_only), so a team never draws it.
   ],
 };
 

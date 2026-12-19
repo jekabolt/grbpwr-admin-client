@@ -241,9 +241,6 @@ const Accounts = lazyRoute(() =>
 const MyProfile = lazyRoute(() =>
   import('components/managers/accounts/profile-page').then((m) => ({ default: m.MyProfile })),
 );
-const AiProviders = lazyRoute(() =>
-  import('components/managers/ai-providers/page').then((m) => ({ default: m.AiProviders })),
-);
 // The one library (photos, videos, documents); a project board still renders the files page.
 const FilesLibrary = lazyRoute(() => import('components/managers/library/page/library-page'));
 const FileNote = lazyRoute(() => import('components/managers/files/note/note-page'));
@@ -530,9 +527,6 @@ const app = (
                   <Route path={ROUTES.settings} element={<Settings />} />
                   <Route path={ROUTES.dictionaries} element={<Dictionaries />} />
                   <Route path={ROUTES.shipping} element={<Shipping />} />
-                  {/* Super only: the page itself sends everyone else to /me (no route guard
-                      exists; each page gates itself, as /accounts does). */}
-                  <Route path={ROUTES.aiProviders} element={<AiProviders />} />
                   <Route path={ROUTES.orderDetails} element={<OrderDetails />} />
                   <Route path={ROUTES.customOrders} element={<CustomOrders />} />
                   <Route path={ROUTES.orders} element={<OrdersCatalog />} />
