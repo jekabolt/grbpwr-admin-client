@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { common_Fitting, common_MediaFull } from 'api/proto-http/admin';
+import { common_Fitting, common_MediaFull, common_TechCardListItem } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { useCurrentAccount } from 'components/managers/accounts/utils/hooks';
 import {
@@ -36,7 +36,7 @@ import {
   mapFormToFittingInsert,
   todayDateInput,
 } from './schema';
-import { SampleTiles, TechCardTiles } from './start-tiles';
+import { PickedStyleTile, SampleTiles, TechCardTiles } from './start-tiles';
 import { useFittingAutosave } from './use-fitting-autosave';
 import { DraftEdit, FittingWorkspace, FittingWorkspaceContext, PendingMark } from './workspace';
 
@@ -164,8 +164,10 @@ function FittingStart() {
 
   const busy = createFitting.isPending;
   const { data: card } = useTechCard(techCardId || undefined);
-  const pickCard = (id: number) => {
-    form.setValue('techCardId', id, { shouldDirty: true });
+  const [pickedCard, setPickedCard] = useState<common_TechCardListItem>();
+  const pickCard = (c?: common_TechCardListItem) => {
+    setPickedCard(c);
+    form.setValue('techCardId', c?.id ?? 0, { shouldDirty: true });
     form.setValue('sampleId', 0);
   };
 
@@ -197,15 +199,16 @@ function FittingStart() {
                   variant='underline'
                   size='xs'
                   disabled={busy}
-                  onClick={() => pickCard(0)}
+                  onClick={() => pickCard(undefined)}
                 >
                   change
                 </Button>
               }
             >
-              <Text>
-                {[card?.techCard?.name, card?.techCard?.styleNumber].filter(Boolean).join(' · ')}
-              </Text>
+              <PickedStyleTile
+                card={pickedCard?.id === techCardId ? pickedCard : undefined}
+                fallbackName={card?.techCard?.name}
+              />
             </Section>
             <Section title='sample'>
               <SampleTiles

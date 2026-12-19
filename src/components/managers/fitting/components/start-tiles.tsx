@@ -1,4 +1,4 @@
-import { common_Sample } from 'api/proto-http/admin';
+import { common_Sample, common_TechCardListItem } from 'api/proto-http/admin';
 import { useInfiniteTechCards } from 'components/managers/tech-cards/components/useTechCardQuery';
 import { sampleLabel, SampleThumb } from 'components/managers/tech-card/components/sample-picker';
 import { sampleRoundLabel } from 'components/managers/tech-card/components/sample-options';
@@ -16,7 +16,7 @@ function Thumb({ url }: { url?: string }) {
 }
 
 /** The new-fitting step one: every tech card as a small tile, a search over them. */
-export function TechCardTiles({ onPick }: { onPick: (id: number) => void }) {
+export function TechCardTiles({ onPick }: { onPick: (card: common_TechCardListItem) => void }) {
   const [query, setQuery] = useState('');
   const { data, isLoading } = useInfiniteTechCards({ name: query.trim() || undefined }, 60);
   const cards = data?.pages.flatMap((p) => p.techCards ?? []) ?? [];
@@ -38,7 +38,7 @@ export function TechCardTiles({ onPick }: { onPick: (id: number) => void }) {
           {cards.map((tc) => (
             <Tile
               key={tc.id}
-              onClick={() => onPick(tc.id ?? 0)}
+              onClick={() => onPick(tc)}
               media={<Thumb url={tc.previewUrl} />}
               name={tc.name || tc.styleNumber || 'untitled'}
               sub={tc.name ? tc.styleNumber : undefined}
@@ -85,6 +85,25 @@ export function SampleTiles({
           sub={sampleRoundLabel(s.sample?.roundNumber)}
         />
       ))}
+    </Tiles>
+  );
+}
+
+/** The picked card, as the same small tile. */
+export function PickedStyleTile({
+  card,
+  fallbackName,
+}: {
+  card?: common_TechCardListItem;
+  fallbackName?: string;
+}) {
+  return (
+    <Tiles min={TILE_MIN}>
+      <Tile
+        media={<Thumb url={card?.previewUrl} />}
+        name={card?.name || fallbackName || card?.styleNumber || '…'}
+        sub={card?.name ? card.styleNumber : undefined}
+      />
     </Tiles>
   );
 }
