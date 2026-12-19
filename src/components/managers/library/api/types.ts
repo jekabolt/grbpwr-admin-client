@@ -189,6 +189,11 @@ const FILE_TYPE_TO_PB: Record<LibraryFileTypeKey, LibraryFileType> = {
   other: 'LIBRARY_FILE_TYPE_OTHER',
 };
 
+/** The filter window's word for a kind: a .rul grade file travels with its dxf. */
+export function fileTypeLabel(t: LibraryFileTypeKey): string {
+  return t === 'dxf' ? 'dxf + rul' : t;
+}
+
 export function fileTypeToPb(t: LibraryFileTypeKey): LibraryFileType {
   return FILE_TYPE_TO_PB[t];
 }

@@ -66,8 +66,11 @@ export async function draftThroughWizardStages(
   dialect: 'r12' | 'r2000' = 'r12',
   requireNativeReplay = true,
   /** The details step's answer to "what is the drawn outline" (default: cut line as drawn). */
-  options: { fileAllowance?: AllowanceDecision } = {},
+  options: { fileAllowance?: AllowanceDecision; automaticDraft?: boolean } = {},
 ) {
+  // AUTOPILOT on: the wizard hands `automaticDraft` to pieces, semantics and write
+  // (use-import-session.ts draftMode)
+  const draft = options.automaticDraft ? { automaticDraft: true } : {};
   // opened as the wizard opens a drop: the upload rules apply (owner 19.12)
   const { sessionId } = await client.open([open ?? (await directDxfAuthoringOpenFileV1(file, 0))], {
     upload: true,
@@ -88,6 +91,7 @@ export async function draftThroughWizardStages(
     });
     const sizes = await run('sizes', { card: card.sizes });
     await run('pieces', {
+      ...draft,
       edits: [],
       sheetAnswers: {},
       opts: {
@@ -98,6 +102,7 @@ export async function draftThroughWizardStages(
       },
     });
     const semanticsInput: StageIO['semantics']['in'] = {
+      ...draft,
       fileAllowance: options.fileAllowance ?? {
         meaning: 'cut',
         allowanceMm: 10,
@@ -132,6 +137,7 @@ export async function draftThroughWizardStages(
         `The native sewing replay is unavailable. ${JSON.stringify(capture.dxfNativeSewingReplay?.blockers)}`,
       );
     const written = await run('write', {
+      ...draft,
       techCardId: card.techCardId,
       scopes: card.scopes,
       assignment,

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { adminService } from 'api/api';
 import type { AdminService, common_TechCard } from 'api/proto-http/admin';
 import type { LiveCard } from 'lib/pattern-import/fabrics/apply';
+import { readManifestBytes } from 'lib/pattern-import/manifest';
 import { PATIMPORT } from 'lib/pattern-import/types';
 import { expect, it, vi } from 'vitest';
 import { createCardApply } from './card-apply';
@@ -30,20 +31,29 @@ vi.mock('./phase-e-workbench-v2/saved-dxf-reprocess-host-v1', async (importOrigi
 // a same-name .rul sits beside it, as the DXF+RUL pair the wizard gets — once with the outline
 // read as the cut line, once answered on the details step as the seam line + 10 mm (the writer
 // then derives every graded cut, the saved-row replay of a derived cut is what broke).
+// AUTOPILOT on writes `automaticDraft` into the manifest after the writer (prod card 7, 19.12:
+// the saved row then failed its byte replay); it runs on a fresh card and as a re-import onto a
+// card that already holds a manual import's pattern row, pieces and block links.
 type Outline = 'cut line' | 'seam line';
+type Mode = 'manual' | 'autopilot' | 'autopilot re-import';
 const DIR = process.env.OWNER_DXF_DIR ?? '';
-const CASES: [string, string, Outline][] = DIR
+const CASES: [string, string, Outline, Mode][] = DIR
   ? readdirSync(DIR)
       .filter((name) => /\.dxf$/i.test(name))
-      .flatMap((dxf): [string, string, Outline][] => {
+      .flatMap((dxf): [string, string, Outline, Mode][] => {
         const rul = dxf.replace(/\.dxf$/i, '.rul');
         return existsSync(resolve(DIR, rul))
           ? [
-              [dxf, '', 'cut line'],
-              [dxf, rul, 'cut line'],
-              [dxf, rul, 'seam line'],
+              [dxf, '', 'cut line', 'manual'],
+              [dxf, rul, 'cut line', 'manual'],
+              [dxf, rul, 'seam line', 'manual'],
+              [dxf, rul, 'cut line', 'autopilot'],
+              [dxf, rul, 'cut line', 'autopilot re-import'],
             ]
-          : [[dxf, '', 'cut line']];
+          : [
+              [dxf, '', 'cut line', 'manual'],
+              [dxf, '', 'cut line', 'autopilot'],
+            ];
       })
   : [];
 
@@ -71,9 +81,11 @@ class PairClient extends DirectClient {
   }
 }
 
-it.skipIf(!CASES.length).each(CASES.length ? CASES : [['', '', 'cut line' as Outline]])(
-  'owner DXF re-upload opens the saved-row session: %s %s, outline = %s',
-  async (FILE, RUL, OUTLINE) => {
+it
+  .skipIf(!CASES.length)
+  .each(CASES.length ? CASES : [['', '', 'cut line' as Outline, 'manual' as Mode]])(
+  'owner DXF re-upload opens the saved-row session: %s %s, outline = %s, %s',
+  async (FILE, RUL, OUTLINE, MODE) => {
     const tokens = ['XS', 'S', 'M', 'L', 'XL'];
     const sizes = tokens.map((token, rank) => ({ sizeId: rank + 5, rank, token, name: token }));
     const fabricPurpose = 'TECH_CARD_BOM_PURPOSE_MAIN';
@@ -97,36 +109,45 @@ it.skipIf(!CASES.length).each(CASES.length ? CASES : [['', '', 'cut line' as Out
         (ids) => ids,
         new Map(sizes.map(({ sizeId, name }) => [sizeId, name])),
       );
-    const context = buildCardContext(card);
     const input = new File([readFileSync(resolve(DIR, FILE))], FILE);
-    const draft = await draftThroughWizardStages(
-      input,
-      context,
-      new PairClient(RUL),
-      undefined,
-      undefined,
-      // a fresh slot drop writes R12 (a pinned saved-join review keeps its own dialect)
-      'r12',
-      // RUL expansion changes the source geometry before the detailed read: a pair has no native
-      // sewing replay by design; the saved-row byte replay below is required for every case
-      !RUL,
-      OUTLINE === 'seam line'
-        ? {
-            fileAllowance: {
-              meaning: 'seam',
-              allowanceMm: PATIMPORT.defaultAllowanceMm,
-              origin: 'operator',
-              evidence: [],
-            },
-          }
-        : {},
-    );
+    const wizard = (automaticDraft: boolean) =>
+      draftThroughWizardStages(
+        input,
+        buildCardContext(card),
+        new PairClient(RUL),
+        undefined,
+        undefined,
+        // a fresh slot drop writes R12 (a pinned saved-join review keeps its own dialect)
+        'r12',
+        // RUL expansion changes the source geometry before the detailed read: a pair has no
+        // native sewing replay by design; the saved-row byte replay below is required for every
+        // case
+        !RUL,
+        {
+          ...(OUTLINE === 'seam line'
+            ? {
+                fileAllowance: {
+                  meaning: 'seam' as const,
+                  allowanceMm: PATIMPORT.defaultAllowanceMm,
+                  origin: 'operator' as const,
+                  evidence: [],
+                },
+              }
+            : {}),
+          automaticDraft,
+        },
+      );
 
     const downloadUrl = 'https://owner-reupload.invalid/current-download.dxf';
     let bytes = new Uint8Array();
+    let uploads = 0;
     vi.spyOn(adminService, 'UploadPattern').mockImplementation(async ({ raw, filename }) => {
       bytes = Uint8Array.from(atob(raw ?? ''), (value) => value.charCodeAt(0));
-      return { url: 'https://owner-reupload.invalid/saved.dxf', filename, sizeBytes: bytes.length };
+      return {
+        url: `https://owner-reupload.invalid/saved-${++uploads}.dxf`,
+        filename,
+        sizeBytes: bytes.length,
+      };
     });
     const service = {
       GetTechCard: vi.fn(async () => ({
@@ -176,7 +197,7 @@ it.skipIf(!CASES.length).each(CASES.length ? CASES : [['', '', 'cut line' as Out
           patterns: live.patterns.map((row) => ({
             ...row,
             downloadUrl,
-            savedRowRevision: 5,
+            savedRowRevision: card.lockVersion,
             version: 2,
           })),
           pieces: live.pieces,
@@ -189,11 +210,34 @@ it.skipIf(!CASES.length).each(CASES.length ? CASES : [['', '', 'cut line' as Out
       },
       onPatternSemanticAttachmentHostError: onError,
     });
-    try {
-      const applied = await applyToCard(draft);
+    const importAndSave = async (automaticDraft: boolean, replaceMatchingFile?: true) => {
+      const draft = await wizard(automaticDraft);
+      // a file of the same name on the card is saved through «Save new DXF revision»
+      if (replaceMatchingFile) expect(draft.scopes[0]?.alreadyOnCard).toBeTruthy();
+      const applied = await applyToCard(draft, undefined, { replaceMatchingFile });
       expect(applied.ok, JSON.stringify(applied).slice(0, 2000)).toBe(true);
       expect(onError.mock.calls.map(([error]) => String(error))).toEqual([]);
-      expect(readPatternImportDxfPhaseECardSessionV1(card.id!)).not.toBeNull();
+      const session = readPatternImportDxfPhaseECardSessionV1(card.id!);
+      expect(session).not.toBeNull();
+      return session!;
+    };
+    try {
+      let session = await importAndSave(MODE === 'autopilot');
+      if (MODE === 'autopilot re-import') {
+        // the same drop again, AUTOPILOT on, onto the card holding the first (manual) import's
+        // rows: the autopilot mark changes the bytes, so the row is uploaded and replayed again
+        expect(card.techCard!.patterns).toHaveLength(1);
+        expect(card.techCard!.pieces?.length).toBeGreaterThan(0);
+        const first = session.importGeneration;
+        session = await importAndSave(true, true);
+        expect(session.importGeneration).toBeGreaterThan(first);
+        expect(uploads).toBe(2);
+        expect(card.techCard!.patterns).toHaveLength(1);
+      }
+      // the saved row carries the autopilot mark, and the verified session holds it too
+      const saved = readManifestBytes(bytes.slice().buffer);
+      expect(saved?.automaticDraft === true).toBe(MODE !== 'manual');
+      expect(session.draft.scopes[0]?.manifest.automaticDraft === true).toBe(MODE !== 'manual');
       // a DXF+RUL pair lands every card size, not only the base one
       if (RUL) {
         const lines = new TextDecoder()

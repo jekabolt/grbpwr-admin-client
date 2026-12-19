@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { common_Fitting, common_MediaFull } from 'api/proto-http/admin';
+import { common_Fitting, common_MediaFull, common_TechCardListItem } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { useCurrentAccount } from 'components/managers/accounts/utils/hooks';
 import {
@@ -8,7 +8,6 @@ import {
 } from 'components/managers/fittings/components/useFittingQuery';
 import { useMediaMap } from 'components/managers/media/utils/useMediaQuery';
 import { useAllModels } from 'components/managers/models/components/useModelQuery';
-import { SamplePicker } from 'components/managers/tech-card/components/sample-picker';
 import { useSamples } from 'components/managers/tech-card/components/useSamples';
 import {
   useTechCard,
@@ -37,7 +36,7 @@ import {
   mapFormToFittingInsert,
   todayDateInput,
 } from './schema';
-import { TechCardField } from './tech-card-field';
+import { PickedStyleTile, SampleTiles, TechCardTiles } from './start-tiles';
 import { useFittingAutosave } from './use-fitting-autosave';
 import { DraftEdit, FittingWorkspace, FittingWorkspaceContext, PendingMark } from './workspace';
 
@@ -117,8 +116,7 @@ function FittingStart() {
       sampleId: initialSampleId,
     },
   });
-  const { techCardId, sampleId, sample, sampleSizeId, sampleRoundNumber, samplesFetched } =
-    useSampleLink(form);
+  const { techCardId, sampleId, sample, sampleSizeId, sampleRoundNumber } = useSampleLink(form);
   const allowed = canWrite(SECTION.fittings);
 
   const startedRef = useRef(false);
@@ -156,17 +154,22 @@ function FittingStart() {
     }
   }
 
-  // Deep link with both links: create at once (once the sample's size/round and the current
-  // account are known, so the row is born complete).
-  const autoStart = !!initialTechCardId && !!initialSampleId;
+  // A picked sample starts the fitting at once (a deep link carrying both ids too), once the
+  // sample's size/round and the current account are known, so the row is born complete.
   useEffect(() => {
-    if (!autoStart || !samplesFetched || !accountFetched) return;
-    if (techCardId !== initialTechCardId || sampleId !== initialSampleId || !sample) return;
+    if (!sampleId || !sample || !accountFetched) return;
     void start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoStart, samplesFetched, accountFetched, sample]);
+  }, [sampleId, sample, accountFetched]);
 
   const busy = createFitting.isPending;
+  const { data: card } = useTechCard(techCardId || undefined);
+  const [pickedCard, setPickedCard] = useState<common_TechCardListItem>();
+  const pickCard = (c?: common_TechCardListItem) => {
+    setPickedCard(c);
+    form.setValue('techCardId', c?.id ?? 0, { shouldDirty: true });
+    form.setValue('sampleId', 0);
+  };
 
   return (
     <Form {...form}>
@@ -182,38 +185,43 @@ function FittingStart() {
             New fitting
           </Text>
         </div>
-        <Section className='max-w-xl'>
-          <div className='grid gap-stack'>
-            <div className='grid gap-1'>
-              <Text size='micro' variant='label' className='uppercase tracking-label'>
-                tech card
-              </Text>
-              <TechCardField />
-            </div>
-            <div className='grid gap-1'>
-              <Text size='micro' variant='label' className='uppercase tracking-label'>
-                sample
-              </Text>
-              <SamplePicker
-                techCardId={techCardId || undefined}
-                value={sampleId}
-                onChange={(id) => form.setValue('sampleId', id, { shouldDirty: true })}
+        {!techCardId ? (
+          <Section title='tech card'>
+            <TechCardTiles onPick={pickCard} />
+          </Section>
+        ) : (
+          <>
+            <Section
+              title='tech card'
+              action={
+                <Button
+                  type='button'
+                  variant='underline'
+                  size='xs'
+                  disabled={busy}
+                  onClick={() => pickCard(undefined)}
+                >
+                  change
+                </Button>
+              }
+            >
+              <PickedStyleTile
+                card={pickedCard?.id === techCardId ? pickedCard : undefined}
+                fallbackName={card?.techCard?.name}
               />
-            </div>
-            <div>
-              <Button
-                type='button'
-                variant='main'
-                size='lg'
-                disabled={!techCardId || !sampleId || !sample || !allowed || busy}
-                loading={busy}
-                onClick={() => void start()}
-              >
-                Start
-              </Button>
-            </div>
-          </div>
-        </Section>
+            </Section>
+            <Section title='sample'>
+              <SampleTiles
+                techCardId={techCardId}
+                busyId={busy ? sampleId : 0}
+                onPick={(id) => {
+                  if (!allowed || busy) return;
+                  form.setValue('sampleId', id, { shouldDirty: true });
+                }}
+              />
+            </Section>
+          </>
+        )}
       </div>
     </Form>
   );
