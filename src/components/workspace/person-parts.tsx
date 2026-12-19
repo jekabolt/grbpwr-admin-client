@@ -3,7 +3,7 @@ import { cn } from 'lib/utility';
 import { useIsMobile } from 'components/managers/media/utils/useIsMobile';
 import { type ReactNode, type SyntheticEvent, useState } from 'react';
 import { Avatar, Button, GenericPopover, Glyph, PersonName, Select, Text } from 'ui';
-import { avatarName, ROLES, specialtiesWord } from './model';
+import { avatarName, ROLES, roleWord, specialtiesWord } from './model';
 
 // The parts of a person line the owner re-drew in fix mockup v4 `inline`: the identity cell
 // (name or email · `you` · grey specialties) and the in-line controls (the role select of the
@@ -11,7 +11,7 @@ import { avatarName, ROLES, specialtiesWord } from './model';
 // @username) swaps them without touching the line or the rights grid.
 
 /** member first, as in the invite form */
-export const ROLE_ITEMS = ROLES.map((r) => ({ value: r, label: r })).reverse();
+export const ROLE_ITEMS = ROLES.map((r) => ({ value: r, label: roleWord(r) })).reverse();
 
 /** The kit's Select lists in uppercase; these keep the role words lowercase. */
 export const ROLE_SELECT_CASE = {
@@ -85,7 +85,7 @@ export function PersonRole({
   if (!canRole)
     return (
       <Text component='span' variant='label' className={cn('truncate', className)}>
-        {member.role}
+        {roleWord(member.role)}
       </Text>
     );
   return (

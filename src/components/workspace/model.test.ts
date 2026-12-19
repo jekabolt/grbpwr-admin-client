@@ -82,7 +82,7 @@ describe('invites', () => {
     expect(inviteErrorWord(Object.assign(new Error('x'), { status: 409 }))).toBe('already in team');
     expect(inviteErrorWord(new Error('Error: 409 - already exists'))).toBe('already in team');
     expect(inviteErrorWord(new Error('invalid email'))).toBe('invalid email');
-    expect(memberRefusal(new Error('400 last_owner'))).toBe('last owner');
+    expect(memberRefusal(new Error('400 last_owner'))).toBe('last admin');
     expect(memberRefusal(new Error('boom'), 'not removed')).toBe('not removed');
     expect(inviteErrorWord(new Error('already_member'))).toBe('already in team');
   });

@@ -12,6 +12,10 @@ import type {
 export const ROLES = ['owner', 'member'] as const;
 export type Role = (typeof ROLES)[number];
 
+/** The one place a role's server value becomes its word on screen (owner, 19.12: admin / team). */
+const ROLE_WORD: Record<Role, string> = { owner: 'admin', member: 'team' };
+export const roleWord = (r: string | undefined) => ROLE_WORD[r as Role] ?? r ?? '';
+
 export const ownerCount = (members: TeamMember[]) =>
   members.filter((m) => m.role === 'owner').length;
 
@@ -84,7 +88,7 @@ export const isOwnerOnly = (e: unknown) =>
 /** The toast for a refused member write. */
 export function memberRefusal(e: unknown, fallback = 'not saved'): string {
   const msg = e instanceof Error ? e.message : String(e ?? '');
-  if (msg.includes('last_owner')) return 'last owner';
+  if (msg.includes('last_owner')) return `last ${roleWord('owner')}`;
   if (msg.includes('read_only') || msg.includes('read only')) return 'read only';
   if (msg.includes('teams_off')) return 'teams off';
   return fallback;

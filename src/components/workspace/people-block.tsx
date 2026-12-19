@@ -31,6 +31,7 @@ import {
   openInvites,
   permissionsOf,
   personWord,
+  roleWord,
   resendErrorWord,
   validEmail,
 } from './model';
@@ -271,11 +272,15 @@ export function WorkspacePeople({
           confirm?.kind === 'leave'
             ? `leave ${teamName}`
             : confirm?.kind === 'owner'
-              ? `make ${confirm.member.email ?? ''} owner`
+              ? `make ${personWord(confirm.member)} ${roleWord('owner')}`
               : `remove ${confirm ? personWord(confirm.member) : ''}`
         }
         confirmLabel={
-          confirm?.kind === 'leave' ? 'leave' : confirm?.kind === 'owner' ? 'make owner' : 'remove'
+          confirm?.kind === 'leave'
+            ? 'leave'
+            : confirm?.kind === 'owner'
+              ? `make ${roleWord('owner')}`
+              : 'remove'
         }
         cancelLabel='cancel'
         width='sm'
@@ -313,7 +318,7 @@ export function WorkspacePeople({
               short
             />
             <Text component='span' variant='label'>
-              {confirm.member.role}
+              {roleWord(confirm.member.role)}
             </Text>
           </span>
         ) : null}
