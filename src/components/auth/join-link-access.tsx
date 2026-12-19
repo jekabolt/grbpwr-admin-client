@@ -6,6 +6,7 @@ import { ViewSwitch } from 'ui';
 import { errMessage } from './api-error';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
 import { joinErrorWord } from './join-link-error';
+import { ProviderButtons } from './providers';
 import {
   AgreeRow,
   PasswordInput,
@@ -18,7 +19,7 @@ import {
   SheetSubmit,
 } from './sheet';
 import { useSignupProof } from './signup-proof';
-import { openTab, teamResetUrl, TeamSheet } from './team-plate';
+import { openTab, TEAM_GOOGLE, teamResetUrl, TeamSheet } from './team-plate';
 
 type Mode = 'signup' | 'signin';
 
@@ -155,7 +156,14 @@ export function JoinLinkAccess({
       <TeamSheet name={teamName}>
         <SheetForm title='join' note={note} onSubmit={confirm}>
           <SheetRow label='sent to'>
-            <SheetLocked value={login} />
+            <SheetLocked
+              value={login}
+              onChange={() => {
+                setStep('form');
+                setCode('');
+                setNote('');
+              }}
+            />
           </SheetRow>
           <SheetRow label='code'>
             <CodeCells
@@ -194,6 +202,20 @@ export function JoinLinkAccess({
           onChange={changeMode}
           options={MODES}
         />
+        {TEAM_GOOGLE && (
+          <ProviderButtons
+            gate={() => {
+              if (mode === 'signin' || agreed) return true;
+              document.getElementById('agree')?.focus();
+              return false;
+            }}
+            fields={() => ({
+              target: 'join_link',
+              link,
+              terms_accepted: agreed ? 'true' : 'false',
+            })}
+          />
+        )}
         {mode === 'signup' && (
           <SheetRow label='name'>
             <SheetInput

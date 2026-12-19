@@ -221,10 +221,35 @@ export function SheetValue({ children, onChange }: { children: ReactNode; onChan
   );
 }
 
-/** An address the person cannot change here: a locked field in the grid with the others. */
-export function SheetLocked({ value }: { value: string }) {
+/**
+ * An address the person cannot edit here: a locked field in the grid with the others. `onChange` —
+ * a `change` inside the field on the right (where `show` sits on a password) that goes back to
+ * where the address was typed.
+ */
+export function SheetLocked({ value, onChange }: { value: string; onChange?: () => void }) {
+  const field = (
+    <SheetInput
+      type='email'
+      name='email'
+      value={value}
+      autoComplete='username'
+      disabled
+      readOnly
+      className={onChange ? 'pr-18' : undefined}
+    />
+  );
+  if (!onChange) return field;
   return (
-    <SheetInput type='email' name='email' value={value} autoComplete='username' disabled readOnly />
+    <div className='relative'>
+      {field}
+      <Button
+        variant='underline'
+        className='absolute inset-y-px right-px px-2 underline-offset-3'
+        onClick={onChange}
+      >
+        change
+      </Button>
+    </div>
   );
 }
 
