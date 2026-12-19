@@ -7,6 +7,8 @@ import { SnackBar } from 'components/shell/snackbar';
 import { type ReactNode, useCallback, useMemo } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 
+import { ENTER_PATH } from './enter';
+import { EnterTeam } from './enter-team';
 import { LegalPage } from './legal-page';
 import { ResetPassword } from './reset';
 import { RootLogin } from './root-login';
@@ -86,6 +88,7 @@ export default function RootApp() {
           }
         />
         <Route path='/auth/oauth' element={publicPage(<OAuthReturn onSignedIn={onSignedIn} />)} />
+        <Route path={ENTER_PATH} element={publicPage(<EnterTeam />)} />
         <Route path='/confirm' element={publicPage(<ConfirmLink onSignedIn={onSignedIn} />)} />
         <Route path='/reset' element={publicPage(<ResetPassword />)} />
         <Route path='/terms' element={publicPage(<LegalPage doc='terms' />)} />

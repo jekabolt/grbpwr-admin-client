@@ -1,7 +1,7 @@
 import { authService } from 'api/api';
 import { writeAuthToken } from 'api/auth-headers';
 import { ROUTES } from 'constants/routes';
-import { currentHost } from 'lib/host';
+import { currentHost, safeNext } from 'lib/host';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -16,9 +16,11 @@ const RETRY_MS = 2000;
 export function Handoff() {
   const navigate = useNavigate();
   const { showMessage } = useSnackBarStore();
-  const [{ code, fromSignup }] = useState(() => ({
+  const [{ code, fromSignup, next }] = useState(() => ({
     code: hashParam('code'),
     fromSignup: hashParam('from') === 'signup',
+    // the page the person was opening when the root was asked (enter.ts)
+    next: safeNext(hashParam('next')),
   }));
   const [state, setState] = useState<'working' | 'preparing' | 'expired'>(
     code ? 'working' : 'expired',
@@ -35,7 +37,7 @@ export function Handoff() {
         if (!live) return;
         writeAuthToken(r.token ?? '');
         if (fromSignup) showMessage('email confirmed', 'success');
-        navigate(fromSignup ? ROUTES.tasks : ROUTES.main, { replace: true });
+        navigate(fromSignup ? ROUTES.tasks : next || ROUTES.main, { replace: true });
       } catch (e) {
         if (!live) return;
         // the team's database is still being made: wait and ask again
@@ -50,7 +52,7 @@ export function Handoff() {
       live = false;
       if (timer) clearTimeout(timer);
     };
-  }, [code, fromSignup, navigate, showMessage]);
+  }, [code, fromSignup, next, navigate, showMessage]);
 
   return (
     <AuthSheet side={<TeamSide name={currentHost().slug} />}>

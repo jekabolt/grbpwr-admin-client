@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { knownBase, resolveHost, titleForHost } from './host';
+import { isTeamSlug, knownBase, resolveHost, safeNext, titleForHost } from './host';
 
 const BASE = 'beta.lekalo.studio';
 
@@ -78,4 +78,46 @@ describe('titleForHost', () => {
   it('keeps the configured title on legacy hosts', () => {
     expect(titleForHost(resolveHost('admin.grbpwr.com', BASE, 'grbpwr'), 'GRBPWR')).toBe('GRBPWR');
   });
+});
+
+describe('safeNext', () => {
+  it.each([
+    ['/main', '/main'],
+    ['/tasks/12?tab=files', '/tasks/12?tab=files'],
+    ['/files?kind=pictures,video#x', '/files?kind=pictures,video#x'],
+    ['/authors', '/authors'],
+  ])('keeps the page %s', (path, want) => {
+    expect(safeNext(path)).toBe(want);
+  });
+
+  it.each([
+    [''],
+    [null],
+    [undefined],
+    ['main'],
+    ['https://evil.example/'],
+    ['//evil.example/x'],
+    ['/\\evil.example'],
+    ['/a\\b'],
+    ['/x\nSet-Cookie'],
+    ['/auth'],
+    ['/auth#code=1'],
+    ['/auth?next=/main'],
+    ['/auth/enter'],
+    ['/' + 'a'.repeat(2048)],
+  ])('refuses %s', (path) => {
+    expect(safeNext(path)).toBe('');
+  });
+});
+
+describe('isTeamSlug', () => {
+  it.each(['grbpwr', 'acc-switch-a', 'a1'])('%s is a team address', (s) => {
+    expect(isTeamSlug(s)).toBe(true);
+  });
+  it.each(['', '-x', 'x-', 'a.b', 'Ostra', 'a b', 'a'.repeat(64), 'evil.example/x'])(
+    '%s is not',
+    (s) => {
+      expect(isTeamSlug(s)).toBe(false);
+    },
+  );
 });

@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import { clearAuthToken } from 'api/auth-headers';
+import { markAsked } from 'components/auth/enter';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
 import { ADMIN_GROUP, ROUTES } from 'constants/routes';
 import { currentHost, isLekaloHost, rootUrl } from 'lib/host';
@@ -35,6 +36,8 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
   const handleLogout = () => {
     // A backend before teams has no SignOut: only a workspace says the call exists.
     if (workspace) authService.SignOut({ device: undefined }).catch(() => undefined);
+    // straight to this team's log in: the log out has ended the root session too
+    if (team) markAsked();
     clearAuthToken();
     queryClient.removeQueries({ queryKey: accountsKeys.all });
     navigate(ROUTES.login, { replace: true });

@@ -2,9 +2,11 @@ import { authService } from 'api/api';
 import { writeAuthToken } from 'api/auth-headers';
 import type { SignInTarget } from 'api/proto-http/auth';
 import { currentHost, goToUrl } from 'lib/host';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Loader } from 'ui';
 
 import { errStatus, isRefusal } from './api-error';
+import { askRoot, shouldAskRoot } from './enter';
 import { ProviderButtons } from './providers';
 import {
   AuthSheet,
@@ -29,6 +31,8 @@ function LoginSheet({ isConsole, children }: { isConsole: boolean; children: Rea
 /**
  * Log in on a team host (side = the team) or on the console host (side = lekalo · console).
  * The token stays in this origin's storage; `onSignedIn` re-renders the guarded page.
+ * A team host first asks the root whether the person is signed in there (enter.ts): if so the
+ * tab comes back signed in at the same page, without the form.
  */
 export function TeamLogin({
   target = 'SIGN_IN_TARGET_TEAM',
@@ -38,6 +42,10 @@ export function TeamLogin({
   onSignedIn: () => void;
 }) {
   const isConsole = target === 'SIGN_IN_TARGET_CONSOLE';
+  const [asking] = useState(() => !isConsole && shouldAskRoot());
+  useEffect(() => {
+    if (asking) askRoot();
+  }, [asking]);
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,6 +65,17 @@ export function TeamLogin({
       setBusy(false);
     }
   };
+
+  if (asking)
+    return (
+      <LoginSheet isConsole={isConsole}>
+        <SheetForm title='log in'>
+          <div className='flex justify-center py-6'>
+            <Loader />
+          </div>
+        </SheetForm>
+      </LoginSheet>
+    );
 
   return (
     <LoginSheet isConsole={isConsole}>

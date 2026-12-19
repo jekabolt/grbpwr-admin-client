@@ -92,6 +92,25 @@ export function teamUrl(slug: string, path = '/', h: HostInfo = currentHost()): 
   return `${protocol()}//${slug}.${h.base}${path}`;
 }
 
+/** A team address: exactly one DNS label (what `<slug>.<base>` can carry). */
+export function isTeamSlug(slug: string): boolean {
+  return slug.length <= 63 && LABEL.test(slug) && slug === slug.toLowerCase();
+}
+
+/**
+ * A page of this product to reopen after a hand-off, or '' when `path` is not one: it must stay on
+ * the origin it is opened on (`/…`, never `//host` or `/\host`), carry no control character or
+ * backslash, and not be the hand-off page itself (`/auth…`, which would spend a second code).
+ */
+export function safeNext(path: string | null | undefined): string {
+  if (!path || path.length > 2048) return '';
+  if (!path.startsWith('/') || path.startsWith('//')) return '';
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f\\]/.test(path)) return '';
+  if (/^\/auth(?:[/?#]|$)/.test(path)) return '';
+  return path;
+}
+
 /** `https://<base><path>` — the root (sign-up sheet). */
 export function rootUrl(path = '/', h: HostInfo = currentHost()): string {
   return `${protocol()}//${h.base}${path}`;

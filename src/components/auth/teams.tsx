@@ -369,6 +369,11 @@ export function OAuthReturn({ onSignedIn }: { onSignedIn: () => void }) {
     };
   }, [navigate, onSignedIn]);
 
+  return <RootWaiting />;
+}
+
+/** The root's `log in` sheet while a sign-in is landing or the tab is about to leave for a team. */
+export function RootWaiting() {
   return (
     <AuthSheet side={<RootSide mode='login' />}>
       <SheetForm title='log in'>
