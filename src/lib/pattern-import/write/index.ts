@@ -155,6 +155,9 @@ function emitPlannedDxf(job: WriteJob, plan: Plan, opts: WriteOptions): WriteDet
         layer: 'layer' in r ? r.layer : undefined,
       }));
   });
+  // A historical fusing row and a saved row written before the label anchor was taken from the
+  // written grain replay the old label position (r2000.ts labelAnchor).
+  const legacyLabelAnchor = job.legacyLabelAnchor === true || opts.legacyFusingGrainAnchor === true;
   const bareText =
     job.dialect === 'r12'
       ? writeR12(
@@ -163,10 +166,11 @@ function emitPlannedDxf(job: WriteJob, plan: Plan, opts: WriteOptions): WriteDet
             styleName: job.scope.label || job.scope.scopeKey,
             createdAt,
             sampleSize: sample,
+            ...(legacyLabelAnchor ? { legacyLabelAnchor } : {}),
           },
           references,
         )
-      : writeR2000(plan.blocks, references);
+      : writeR2000(plan.blocks, references, legacyLabelAnchor);
   if (!isAsciiDxf(bareText)) throw new Error('writer produced non-ASCII bytes'); // §1.2 invariant
   const embed = opts.embed === undefined ? embedManifestLocal : opts.embed;
   const dxfText = embed ? embed(bareText, manifest) : bareText;

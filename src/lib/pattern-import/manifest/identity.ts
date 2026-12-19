@@ -98,6 +98,10 @@ export function identityProblem(identity: string, rules: IdentityRules): string 
  * The identities a seed is written as: one, or BOTH hands of a pair (owner decision 9), the hand
  * being the first modifier. Each comes with the pair fields the writer/manifest carry — so a check
  * run on these gets the pair exemption exactly as G11 will.
+ *
+ * The `#` main mark is read but never written: a written identity is a piece key, and every stable
+ * id downstream (native sewing replay, backend scope keys, `piece#edge` seam ids) has no `#`. CLO's
+ * `PCK_R_#_1` is written PCK_R_1; its display name keeps the `#`.
  */
 export function identitiesOf(
   code: string,
@@ -105,6 +109,7 @@ export function identitiesOf(
   hand: PairHand | null,
 ): { identity: string; mods: string[]; pairHand: PairHand | null; pairOf: string | null }[] {
   const join = (m: readonly string[]) => [code, ...m].filter(Boolean).join('_');
+  mods = mods.filter((m) => m !== '#');
   if (!hand) return [{ identity: join(mods), mods: [...mods], pairHand: null, pairOf: null }];
   const rest = mods.filter((m) => m !== 'L' && m !== 'R');
   const L = join(['L', ...rest]);

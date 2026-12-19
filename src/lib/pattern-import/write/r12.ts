@@ -74,7 +74,7 @@ export function aamaAnnotations(b: PlannedBlock): string[] {
 
 export function writeR12(
   blocks: readonly PlannedBlock[],
-  meta: { styleName: string; createdAt: string; sampleSize: string },
+  meta: { styleName: string; createdAt: string; sampleSize: string; legacyLabelAnchor?: boolean },
   references: GradeReference[] = [],
 ): string {
   const T: Tag[] = [];
@@ -242,7 +242,7 @@ export function writeR12(
       E(30, num(0));
     }
     for (const n of b.notches) line('4', n.a, n.b);
-    const mid = labelAnchor(b);
+    const mid = labelAnchor(b, meta.legacyLabelAnchor === true);
     const lines: [layer: string, text: string][] = aamaAttributes(b).map((s) => ['1', s]);
     for (const s of aamaAnnotations(b)) lines.push(['15', s]);
     lines.forEach(([layer, s], k) =>

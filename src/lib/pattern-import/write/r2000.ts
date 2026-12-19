@@ -78,18 +78,32 @@ export function insertsOf(blocks: readonly PlannedBlock[]): { name: string; x: n
   return blocks.map((b) => ({ name: b.name, x: 0 }));
 }
 
-export function labelAnchor(b: PlannedBlock): PtMm {
+/** A coordinate as the file holds it: printed with 6 decimals (`num`) and read back. */
+const asWritten = (v: number) => Number(num(v));
+
+/**
+ * Where the label lines start: the middle of the grain arrow, else of the cut's bounding box,
+ * taken from the coordinates AS WRITTEN. The middle of two unrounded ends can sit on either side
+ * of a half-micron tie, while a re-read of the file (ends already rounded) lands on the other:
+ * the label moved by 1e-6 mm and a saved row no longer replayed its own bytes. From the written
+ * ends, the first write and every re-read compute the same number. `legacy` is the old middle,
+ * for saved rows written before (saved-row replay only, `WriteJob.legacyLabelAnchor`).
+ */
+export function labelAnchor(b: PlannedBlock, legacy = false): PtMm {
+  const w = legacy ? (v: number) => v : asWritten;
   if (b.grain) {
-    return { x: (b.grain.tail.x + b.grain.tip.x) / 2, y: (b.grain.tail.y + b.grain.tip.y) / 2 };
+    const { tail, tip } = b.grain;
+    return { x: (w(tail.x) + w(tip.x)) / 2, y: (w(tail.y) + w(tip.y)) / 2 };
   }
-  const xs = b.cut.map((p) => p.x);
-  const ys = b.cut.map((p) => p.y);
+  const xs = b.cut.map((p) => w(p.x));
+  const ys = b.cut.map((p) => w(p.y));
   return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
 }
 
 export function writeR2000(
   blocks: readonly PlannedBlock[],
   references: GradeReference[] = [],
+  legacyLabelAnchor = false,
 ): string {
   const T: Tag[] = [];
   const E = (c: number, v: string) => {
@@ -371,7 +385,7 @@ export function writeR2000(
       E(21, num(n.b.y));
       E(31, num(0));
     }
-    const mid = labelAnchor(b);
+    const mid = labelAnchor(b, legacyLabelAnchor);
     labelLines(b).forEach((s, k) =>
       text(
         o,

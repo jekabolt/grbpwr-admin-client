@@ -322,7 +322,10 @@ function exactReplayDate(value: unknown): Date | null {
   }
 }
 
-async function writerReplayOutput(scope: DraftScope): Promise<
+async function writerReplayOutput(
+  scope: DraftScope,
+  legacyLabelAnchor = false,
+): Promise<
   | Readonly<{
       ok: true;
       dxfText: string;
@@ -344,9 +347,12 @@ async function writerReplayOutput(scope: DraftScope): Promise<
     });
   try {
     const options = { embed: null, now: () => new Date(createdAt.getTime()) };
+    const job = legacyLabelAnchor
+      ? { ...replay.job, legacyLabelAnchor: true as const }
+      : replay.job;
     const rerun = replay.retainedLineSplit
-      ? await writeDxfWithRetainedLineSplit(replay.job, replay.retainedLineSplit, options)
-      : writeDxfDetailed(replay.job, options);
+      ? await writeDxfWithRetainedLineSplit(job, replay.retainedLineSplit, options)
+      : writeDxfDetailed(job, options);
     const manifest = { ...rerun.manifest, gate: scope.manifest.gate };
     return Object.freeze({
       ok: true as const,
@@ -467,13 +473,6 @@ export async function validateAndRedactSavedDxfDraftV1(
       code: 'reconstructed-writer-replay-mismatch',
       detail: 'The writer replay job scope does not exact-match the reconstructed draft scope.',
     };
-  const rerun = await writerReplayOutput(draft.scopes[0]);
-  if (!rerun.ok)
-    return {
-      ok: false,
-      code: 'reconstructed-writer-replay-mismatch',
-      detail: rerun.detail,
-    };
   const matchesSavedBytes = async (text: string) => {
     const bytes = latin1Bytes(text);
     if (!bytes) return false;
@@ -483,34 +482,54 @@ export async function validateAndRedactSavedDxfDraftV1(
       bytes.fill(0);
     }
   };
-  let exact = await matchesSavedBytes(rerun.dxfText);
-  if (!exact && rerun.manifest.sizes.length > 1) {
-    // The wizard appends this derived grade map after its writer and gate. Legacy rows may
-    // carry only the gated DXF. Accept either complete production variant solely by row SHA.
-    const { withGradeMap } = await import('./write/grade-map');
-    const graded = await withGradeMap(rerun.dxfText, rerun.manifest.sizes);
-    exact = graded.file !== null && (await matchesSavedBytes(graded.text));
-  }
-  // A DXF+RUL import stores the grade map read from the RUL ("exact"); a re-read of the DXF alone
-  // can only derive it. Everything else must still replay byte for byte: take the grade map the
-  // carrier or the saved file itself holds and let the row SHA decide.
+  const writerReplay = draft.scopes[0].writerReplay;
+  let rerun: Awaited<ReturnType<typeof writerReplayOutput>> | null = null;
+  let exact = false;
   let gradeMapJson: string | undefined;
-  for (const json of [
-    draft.scopes[0].writerReplay.gradeMapJson,
-    savedGradeMap ? new TextDecoder().decode(savedGradeMap) : undefined,
-  ]) {
-    if (exact || !json) continue;
-    const { writeGradeMapBlock } = await import('./manifest/grade-map-block');
-    try {
-      exact = await matchesSavedBytes(
-        writeGradeMapBlock(rerun.dxfText, new TextEncoder().encode(json)),
-      );
-    } catch {
-      exact = false;
+  let legacyLabelAnchor = false;
+  // A row written before the label anchor was taken from the written grain may print a label
+  // 1e-6 mm off the current writer (write/r2000.ts labelAnchor): replay that row with the old one.
+  for (const legacy of [false, true]) {
+    if (exact) break;
+    const attempt = await writerReplayOutput(draft.scopes[0], legacy);
+    if (!attempt.ok) {
+      if (legacy) break;
+      return {
+        ok: false,
+        code: 'reconstructed-writer-replay-mismatch',
+        detail: attempt.detail,
+      };
     }
-    if (exact) gradeMapJson = json;
+    rerun = attempt;
+    exact = await matchesSavedBytes(attempt.dxfText);
+    if (!exact && attempt.manifest.sizes.length > 1) {
+      // The wizard appends this derived grade map after its writer and gate. Legacy rows may
+      // carry only the gated DXF. Accept either complete production variant solely by row SHA.
+      const { withGradeMap } = await import('./write/grade-map');
+      const graded = await withGradeMap(attempt.dxfText, attempt.manifest.sizes);
+      exact = graded.file !== null && (await matchesSavedBytes(graded.text));
+    }
+    // A DXF+RUL import stores the grade map read from the RUL ("exact"); a re-read of the DXF
+    // alone can only derive it. Everything else must still replay byte for byte: take the grade
+    // map the carrier or the saved file itself holds and let the row SHA decide.
+    for (const json of [
+      writerReplay.gradeMapJson,
+      savedGradeMap ? new TextDecoder().decode(savedGradeMap) : undefined,
+    ]) {
+      if (exact || !json) continue;
+      const { writeGradeMapBlock } = await import('./manifest/grade-map-block');
+      try {
+        exact = await matchesSavedBytes(
+          writeGradeMapBlock(attempt.dxfText, new TextEncoder().encode(json)),
+        );
+      } catch {
+        exact = false;
+      }
+      if (exact) gradeMapJson = json;
+    }
+    if (exact) legacyLabelAnchor = legacy;
   }
-  if (!exact)
+  if (!exact || !rerun?.ok)
     return {
       ok: false,
       code: 'reconstructed-writer-byte-replay-mismatch',
@@ -525,6 +544,9 @@ export async function validateAndRedactSavedDxfDraftV1(
       if (scope.target.scopeKey === row.scopeKey) {
         scope.manifest = structuredClone(rerun.manifest);
         if (gradeMapJson && scope.writerReplay) scope.writerReplay.gradeMapJson = gradeMapJson;
+        // Every later replay of this saved row writes its labels where the row holds them.
+        if (legacyLabelAnchor && scope.writerReplay)
+          scope.writerReplay.job.legacyLabelAnchor = true;
       }
       if (scope.rul?.ok) {
         scope.rul.dxfText = '';

@@ -4014,6 +4014,11 @@ export type WriteJob = {
   dialect: 'r12' | 'r2000';
   /** An exact native edit keeps the recorded block coordinates. */
   preserveNativeLayout?: true;
+  /**
+   * Replay only: a saved row written before the label anchor was taken from the written grain
+   * (write/r2000.ts labelAnchor) keeps its old label position. Never set on a new write.
+   */
+  legacyLabelAnchor?: true;
   /** A10: the autopilot's assumptions, carried into the manifest as they are. */
   autopilot?: AutopilotRecord;
   /** PASSPORT Ф1: the document's digest, carried into the manifest as it is. */
