@@ -9,6 +9,7 @@ import type {
   LabelLibraryItemsRequest,
   ListFileTopicsResponse,
 } from 'api/proto-http/admin';
+import { filesService } from 'components/managers/files/api/filesService';
 import { filesKeys } from 'components/managers/files/hooks/useFiles';
 import { mediaKeys } from 'components/managers/media/utils/useMediaQuery';
 import {
@@ -179,6 +180,12 @@ export function useLibraryMutations() {
     mutationFn: (v: { id: number; name: string }) => renameLibraryFolder(v.id, v.name),
     onSuccess,
   });
+  // A file's name. UpdateLibraryFile REPLACES the topic set, so the file's own full set goes along.
+  const renameFile = useMutation({
+    mutationFn: (v: { id: number; fileName: string; topicIds: number[] }) =>
+      filesService.updateFile({ ...v, newTopics: [] }),
+    onSuccess,
+  });
   const moveFolder = useMutation({
     mutationFn: (v: { id: number; newParentId: number }) => moveLibraryFolder(v.id, v.newParentId),
     onSuccess,
@@ -249,6 +256,7 @@ export function useLibraryMutations() {
   return {
     createFolder,
     renameFolder,
+    renameFile,
     moveFolder,
     deleteFolder,
     labelItems,

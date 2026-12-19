@@ -990,6 +990,12 @@ export function LibraryBrowser({
       onLabels: (delta) => writeLabels([ref], [], delta),
       labeling: mutations.labelItems.isPending,
       onDownload: url ? () => downloadLink(url) : undefined,
+      onRename: (fileName) =>
+        mutations.renameFile.mutateAsync({
+          id: ref.id,
+          fileName,
+          topicIds: itemTopics(item).flatMap((t) => (t.id ? [t.id] : [])),
+        }),
       onDelete: () => setDeletingItems([item]),
       deleteLabel: 'delete file',
     };

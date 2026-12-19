@@ -1,8 +1,10 @@
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { FileCardModal } from 'components/managers/files/components/file-card-modal';
 import { isProjectTopic, useFileTopics } from 'components/managers/files/hooks/useFiles';
+import { viewerKindOf } from 'components/managers/tasks/components/task-media-viewer';
 import {
   MediaViewer,
+  type MediaViewerItem,
   mediaFullListToViewerItems,
   useMediaViewer,
 } from 'components/shared/media-viewer/media-viewer';
@@ -18,7 +20,8 @@ import { useReplacePicture, usePendingPictures } from '../hooks/useReplacePictur
 
 /**
  * `/files`: the one library. Photos, videos and documents in one grid with folders and server
- * filters. A picture opens the viewer; a document opens its card at `/files/:id`. The header is the
+ * filters. Every picture (media or picture file) opens the black viewer, which pages through
+ * pictures only; a video opens alone; any other file opens its card at `/files/:id`. The header is the
  * path only; «note» (toolbar + menu) opens the new-note editor. Projects left the UI (they became tags), so an old
  * `?project=` / `?frole=` link just lands on the library with those keys dropped.
  */
@@ -38,10 +41,30 @@ function Library() {
   const writable = canWrite(SECTION.files);
   const media = useMemo(() => items.flatMap((i) => (i.media ? [i.media] : [])), [items]);
   const pending = usePendingPictures();
-  const viewerItems = useMemo(
+  // Владелец 19.12: картинка в библиотеке — сразу чёрный просмотрщик, без окна файла, и листать
+  // в нём только картинки: фото медиа, потом файлы-картинки. Видео открывается одно.
+  const mediaItems = useMemo(
     () => withPendingPictures(mediaFullListToViewerItems(media), pending),
     [media, pending],
   );
+  const pictureFiles = useMemo(
+    () => items.flatMap((i) => (i.file && viewerKindOf(i.file) === 'image' ? [i.file] : [])),
+    [items],
+  );
+  const pictures = useMemo<MediaViewerItem[]>(
+    () => [
+      ...mediaItems.filter((v) => v.type !== 'video'),
+      ...pictureFiles.map((f) => ({
+        src: f.url ?? '',
+        thumbnail: f.previewUrl || undefined,
+        type: 'image' as const,
+        alt: f.fileName ?? '',
+      })),
+    ],
+    [mediaItems, pictureFiles],
+  );
+  const [video, setVideo] = useState<MediaViewerItem | null>(null);
+  const viewerItems = video ? [video] : pictures;
   const replacePicture = useReplacePicture();
   const allTopics = useFileTopics(false, !!id).data?.topics ?? [];
   const topics = allTopics.filter((t) => !isProjectTopic(t));
@@ -55,8 +78,22 @@ function Library() {
   const onSelectionChange = useCallback((refs: LibraryRef[]) => setSelected(refs), []);
   const onOpen = (item: LibraryItem) => {
     if (item.media) {
-      const at = viewerItems.findIndex((v) => v.meta?.id === item.media?.id);
+      const v = mediaItems.find((m) => m.meta?.id === item.media?.id);
+      if (v?.type === 'video') {
+        setVideo(v);
+        viewer.openAt(0);
+        return;
+      }
+      setVideo(null);
+      const at = pictures.findIndex((p) => p.meta?.id === item.media?.id);
       if (at >= 0) viewer.openAt(at);
+      return;
+    }
+    const f = item.file;
+    const fileAt = f ? pictureFiles.findIndex((p) => p.id === f.id) : -1;
+    if (fileAt >= 0) {
+      setVideo(null);
+      viewer.openAt(pictures.length - pictureFiles.length + fileAt);
       return;
     }
     if (item.ref?.id) {
@@ -95,7 +132,10 @@ function Library() {
         items={viewerItems}
         index={viewer.index}
         open={viewer.open}
-        onOpenChange={viewer.onOpenChange}
+        onOpenChange={(open) => {
+          viewer.onOpenChange(open);
+          if (!open) setVideo(null);
+        }}
         onIndexChange={viewer.onIndexChange}
         onRotate={(dataUrl, item) => item.meta?.id && replacePicture(item.meta.id, dataUrl)}
       />
