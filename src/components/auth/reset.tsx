@@ -1,11 +1,13 @@
 import { authService } from 'api/api';
 import { EntryPage } from 'components/public-site/entry-page';
+import { goToUrl, teamUrl } from 'lib/host';
 import { useSnackBarStore } from 'lib/stores/store';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { clearHash, hashParam, isRefusal } from './api-error';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
+import { resetReturn } from './reset-return';
 import {
   PasswordInput,
   SheetFoot,
@@ -16,12 +18,16 @@ import {
   SheetValue,
 } from './sheet';
 
-/** `/reset`: email → code → new password. `/reset#token=` (the letter's link) skips the code. */
+/**
+ * `/reset`: email → code → new password. `/reset#token=` (the letter's link) skips the code;
+ * `&team=` (a letter an owner sent) returns to that team's login instead of the root one.
+ */
 export function ResetPassword() {
   const navigate = useNavigate();
   const { showMessage } = useSnackBarStore();
   const loc = useLocation();
   const [token] = useState(() => hashParam('token'));
+  const [team] = useState(() => resetReturn(hashParam('team')));
   const [step, setStep] = useState<'email' | 'code' | 'password'>(token ? 'password' : 'email');
   const [email, setEmail] = useState(
     () => (loc.state as { email?: string } | null)?.email ?? hashParam('email'),
@@ -61,7 +67,8 @@ export function ResetPassword() {
         newPassword: password,
       });
       showMessage('password saved', 'success');
-      navigate('/login', { replace: true });
+      if (team) goToUrl(teamUrl(team));
+      else navigate('/login', { replace: true });
     } catch (e) {
       if (!isRefusal(e)) setNote('try again');
       else if (token) setNote('link expired');
