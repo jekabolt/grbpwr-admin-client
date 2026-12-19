@@ -149,7 +149,8 @@ function seed(s: Scenario) {
     ),
     member(
       'sam',
-      'sam@ostra.example',
+      // no email on the account, as every person of the beta team: the menu heads with @sam
+      '',
       'member',
       grants([W, R, R, R, null, null, null, null, null, null]),
     ),
