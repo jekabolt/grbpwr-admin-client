@@ -32,6 +32,7 @@ import {
 import { useSignupProof } from './signup-proof';
 import { slugify } from './slug';
 import { useBrandDraft } from './use-brand-draft';
+import { startHandshake, withHandshake } from './handshake';
 import { afterVerify } from './verify';
 
 /**
@@ -47,7 +48,8 @@ function useAfterVerify(onSignedIn: () => void) {
       return null;
     }
     if (next.kind === 'awaiting') return next.slug;
-    goToUrl(next.url);
+    // an old server's code for the team host: spent only in this browser (handshake.ts)
+    void startHandshake().then((hs) => goToUrl(withHandshake(next.url, hs)));
     return null;
   };
 }

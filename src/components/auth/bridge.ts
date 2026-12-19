@@ -1,21 +1,26 @@
 // The `teams` link of a team host. The root's list of the person's teams takes a root token, and a
 // team host holds only its own (one localStorage per origin), so the plain link to the root's log in
 // landed on the public log in. Now the click trades the team session for a one-time root sign-in
-// code (IssueRootSignInCode: 60 seconds, single use, spendable only from this browser's address)
-// and opens the root's `/auth/oauth#code=…`, which signs the root in and shows the list:
+// code (IssueRootSignInCode: 60 seconds, single use, bound to this browser by a hand-shake,
+// handshake.ts) and opens the root's `/auth/oauth#code=…&hs=…`, which signs the root in:
 //
-//   team  click `teams`        IssueRootSignInCode → <base>/auth/oauth#code=…&uid=<person>
-//   root  /auth/oauth          a live root session of the same person → kept, the code left to expire
-//                              otherwise → ExchangeSignInCode (a root session of at most an hour)
+//   team  click `teams`        hand-shake → IssueRootSignInCode(challenge) → <base>/auth/oauth#code=…&hs=<id>
+//   root  /auth/oauth          no cookie `hs` → nothing spent (a live root session stays, else `link expired`)
+//                              cookie → ExchangeSignInCode(verifier): a limited root session of at most
+//                              an hour; a live root session of the same person that lasts longer stays
 //
-// Any refusal (a backend without the call, a session the server ended) follows the link as it is.
-// A click with a modifier (new tab or window) keeps the browser's own behaviour.
+// The limited root lists the teams and opens them; `new workspace` asks for the site's own log in
+// first (the server answers anything else `full_sign_in`). Any refusal (a backend without the
+// call, a session the server ended, no hand-shake) follows the link as it is. A click with a
+// modifier (new tab or window) keeps the browser's own behaviour.
 
 import type { MouseEvent } from 'react';
 
 import { authService } from 'api/api';
-import { readAuthToken } from 'api/auth-headers';
 import { goToUrl, rootUrl } from 'lib/host';
+
+import { errMessage, errStatus } from './api-error';
+import { startHandshake, withHandshake } from './handshake';
 
 /** Where the link goes without a code: the root's log in, which shows the list to a root session. */
 export const TEAMS_HREF_PATH = '/login';
@@ -38,40 +43,98 @@ export function tokenClaims(token: string | null): { uid: string; exp: number } 
   }
 }
 
-/** The root page that spends `code`, saying whose it is (the root keeps that person's live session). */
-export function bridgePath(code: string, uid: string): string {
-  const q = new URLSearchParams({ code });
-  if (uid) q.set('uid', uid);
-  return `/auth/oauth#${q.toString()}`;
-}
-
-/** The person a `/auth/oauth` fragment names (`uid=`), or null. */
-export function bridgeUid(hash: string): string | null {
-  return new URLSearchParams(hash.replace(/^#/, '')).get('uid') || null;
+/** The root page that spends `code` (the hand-shake rides next to it: withHandshake). */
+export function bridgePath(code: string): string {
+  return `/auth/oauth#${new URLSearchParams({ code }).toString()}`;
 }
 
 /**
- * True when the root's stored token is `uid`'s and lives a minute more: it is kept and the code is
- * not spent (a 30-day root session must not turn into the bridge's short one).
+ * After a root code was spent: which session the root keeps. `same`: the stored session is this
+ * person's and lasts longer (a 30-day root must not turn into the bridge's hour) → kept. `other`:
+ * the stored session is someone else's and the code was not this browser's (a provider's return,
+ * no hand-shake) → kept, a planted link cannot switch the account. `fresh`: the new token. Whose a
+ * token is comes from the tokens, never from the address.
  */
-export function keepRootSession(
+export function keptRoot(
   stored: string | null,
-  uid: string | null,
+  fresh: string,
+  bound: boolean,
   nowMs = Date.now(),
-): boolean {
-  if (!uid) return false;
-  const c = tokenClaims(stored);
-  return !!c && c.uid === uid && c.exp * 1000 > nowMs + 60_000;
+): 'same' | 'other' | 'fresh' {
+  const s = tokenClaims(stored);
+  if (!s || s.exp * 1000 <= nowMs + 60_000) return 'fresh';
+  const f = tokenClaims(fresh);
+  if (!f) return 'fresh';
+  if (s.uid === f.uid) return s.exp >= f.exp ? 'same' : 'fresh';
+  return bound ? 'fresh' : 'other';
+}
+
+const LIMITED_KEY = 'lekalo.root.limited';
+const NEXT_KEY = 'lekalo.root.next';
+const NEXT_TTL_MS = 10 * 60_000;
+
+function mark(token: string | null): string {
+  const c = tokenClaims(token);
+  return c ? `${c.uid}:${c.exp}` : '';
+}
+
+/** The root session that came from `teams` (the server limits it, see bridge flow above). */
+export function markLimitedRoot(token: string): void {
+  try {
+    localStorage.setItem(LIMITED_KEY, mark(token));
+  } catch {
+    /* the server still answers full_sign_in */
+  }
+}
+
+/** True when `token` is the root session `teams` opened. */
+export function isLimitedRoot(token: string | null): boolean {
+  const m = mark(token);
+  try {
+    return !!m && localStorage.getItem(LIMITED_KEY) === m;
+  } catch {
+    return false;
+  }
+}
+
+/** The server's word for a call a limited root may not make: the site's own log in first. */
+export function isFullSignIn(e: unknown): boolean {
+  return errStatus(e) === 400 && errMessage(e).includes('full_sign_in');
+}
+
+/** The root page to reopen after the next log in (this tab, ten minutes). */
+export function rememberRootNext(path: string, now = Date.now()): void {
+  try {
+    sessionStorage.setItem(NEXT_KEY, JSON.stringify({ path, at: now }));
+  } catch {
+    /* lands on the list */
+  }
+}
+
+/** The page rememberRootNext kept, once; '' when none or stale. */
+export function takeRootNext(now = Date.now()): string {
+  try {
+    const raw = sessionStorage.getItem(NEXT_KEY);
+    sessionStorage.removeItem(NEXT_KEY);
+    const v = raw ? (JSON.parse(raw) as { path?: unknown; at?: unknown }) : null;
+    if (!v || typeof v.path !== 'string' || typeof v.at !== 'number') return '';
+    if (now - v.at > NEXT_TTL_MS || now < v.at) return '';
+    return v.path.startsWith('/') && !v.path.startsWith('//') ? v.path : '';
+  } catch {
+    return '';
+  }
 }
 
 /** Leave this team host for the root's list of the person's teams, signed in. */
 export async function openTeams(): Promise<void> {
-  const uid = tokenClaims(readAuthToken())?.uid ?? '';
   try {
-    const r = await authService.IssueRootSignInCode({});
-    if (r.code) {
-      goToUrl(rootUrl(bridgePath(r.code, uid)));
-      return;
+    const hs = await startHandshake();
+    if (hs) {
+      const r = await authService.IssueRootSignInCode({ challenge: hs.challenge });
+      if (r.code) {
+        goToUrl(rootUrl(withHandshake(bridgePath(r.code), hs)));
+        return;
+      }
     }
   } catch {
     /* follow the link as it is */

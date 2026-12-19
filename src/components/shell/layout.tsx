@@ -3,13 +3,13 @@ import { authService } from 'api/api';
 import { clearAuthToken } from 'api/auth-headers';
 import { checkSession } from 'api/session';
 import { onTeamsClick, TEAMS_HREF_PATH } from 'components/auth/bridge';
-import { markAsked } from 'components/auth/enter';
+import { markSignedOut } from 'components/auth/enter';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
 import { ADMIN_GROUP, ROUTES } from 'constants/routes';
 import { currentHost, isLekaloHost, rootUrl } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { FC, ReactNode, useCallback, useState } from 'react';
+import { FC, ReactNode, useCallback, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button, HeaderNote, Pill } from 'ui';
 import { CommandPalette, PALETTE_KEY_HINT, useCommandPaletteShortcut } from './command-palette';
@@ -35,11 +35,17 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
   const { pathname } = useLocation();
   const title = lekalo ? workspace?.name || '' : 'grbpwr';
 
-  const handleLogout = () => {
-    // A backend before teams has no SignOut: only a workspace says the call exists.
-    if (workspace) authService.SignOut({ device: undefined }).catch(() => undefined);
-    // straight to this team's log in: the log out has ended the root session too
-    if (team) markAsked();
+  const leaving = useRef(false);
+  const handleLogout = async () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    // this host stays logged out (every tab, every reload) until the person signs in here: the
+    // root may still hold a session (a log out of this device only), and must not bring it back
+    if (team) markSignedOut();
+    // A backend before teams has no SignOut: only a workspace says the call exists. The server
+    // ends the session before the token goes, so nothing can reuse it in between.
+    if (workspace) await authService.SignOut({ device: undefined }).catch(() => undefined);
+    leaving.current = false;
     clearAuthToken();
     queryClient.removeQueries({ queryKey: accountsKeys.all });
     // the guard reads the token only when told to; the calls after this carry none, so no 401 tells
@@ -155,7 +161,7 @@ export const Layout: FC<LayoutProps> = ({ children }) => {
           <InboxLink />
           <Button
             className='px-2 underline-offset-2 hover:underline transition-colors hover:opacity-70 cursor-pointer'
-            onClick={handleLogout}
+            onClick={() => void handleLogout()}
           >
             logout
           </Button>

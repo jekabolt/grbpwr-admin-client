@@ -6,7 +6,8 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { errStatus } from './api-error';
-import { handoffPath, parseEnter } from './enter';
+import { FROM_ENTER, parseEnter } from './enter';
+import { handoffUrl, startHandshake } from './handshake';
 import { RootWaiting } from './teams';
 
 /**
@@ -29,10 +30,10 @@ export function EnterTeam() {
       return;
     }
     let live = true;
-    void authService
-      .IssueHandoff({ teamSlug: req.team })
-      .then((r) => {
-        if (live) goToUrl(r.code ? teamUrl(req.team, handoffPath(r.code, req.next)) : back);
+    void startHandshake()
+      .then(async (hs) => {
+        const r = await authService.IssueHandoff({ teamSlug: req.team, challenge: hs?.challenge });
+        if (live) goToUrl(r.code ? handoffUrl(req.team, r.code, hs, req.next, FROM_ENTER) : back);
       })
       .catch((e: unknown) => {
         // a root session the server no longer knows (a log out elsewhere ends them all)

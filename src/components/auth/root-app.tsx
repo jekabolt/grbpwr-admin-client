@@ -7,6 +7,7 @@ import { SnackBar } from 'components/shell/snackbar';
 import { type ReactNode, useCallback, useMemo } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 
+import { takeRootNext } from './bridge';
 import { ENTER_PATH } from './enter';
 import { EnterTeam } from './enter-team';
 import { LegalPage } from './legal-page';
@@ -29,7 +30,8 @@ export default function RootApp() {
 
   const onSignedIn = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: MY_TEAMS_KEY });
-    navigate('/', { replace: true });
+    // `new workspace` from a limited root went through the log in: back to it (bridge.ts)
+    navigate(takeRootNext() || '/', { replace: true });
   }, [navigate, queryClient]);
 
   const session = useMemo<RootSession>(

@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { Loader } from 'ui';
 
 import { errStatus, isRefusal } from './api-error';
-import { askRoot, shouldAskRoot } from './enter';
+import { askRoot, clearSignedOut, shouldAskRoot } from './enter';
 import { ProviderButtons } from './providers';
 import {
   AuthSheet,
@@ -59,6 +59,7 @@ export function TeamLogin({
       const r = await authService.SignIn({ login: login.trim(), password, target });
       if (!r.token) throw Object.assign(new Error('no token'), { status: 401 });
       writeAuthToken(r.token);
+      clearSignedOut();
       onSignedIn();
     } catch (e) {
       setNote(errStatus(e) === 429 ? 'too many' : isRefusal(e) ? 'wrong password' : 'try again');

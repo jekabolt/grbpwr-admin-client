@@ -1,6 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { ASK_WINDOW_MS, askDue, enterPath, handoffPath, parseEnter } from './enter';
+import {
+  ASK_WINDOW_MS,
+  askDue,
+  askVerdict,
+  clearSignedOut,
+  enterPath,
+  handoffPath,
+  markSignedOut,
+  parseEnter,
+  signedOut,
+} from './enter';
 
 describe('entry through the root', () => {
   it('asks for the team and the page, and reads the same back', () => {
@@ -49,5 +59,45 @@ describe('entry through the root', () => {
     expect(askDue(String(now - ASK_WINDOW_MS), now)).toBe(true);
     // a clock moved back must not lock the tab out for good
     expect(askDue(String(now + 5000), now)).toBe(true);
+  });
+
+  it('marks the entry the root asked for, so a team host can tell it from a click', () => {
+    expect(handoffPath('abc', '', 'enter')).toBe('/auth#code=abc&from=enter');
+    expect(handoffPath('abc', '/tasks', 'enter')).toBe('/auth#code=abc&next=%2Ftasks&from=enter');
+  });
+
+  it("break the lock: a team host's log out stays, every tab and every reload", () => {
+    const local = new Map<string, string>();
+    const session = new Map<string, string>();
+    const storage = (m: Map<string, string>) => ({
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => void m.set(k, v),
+      removeItem: (k: string) => void m.delete(k),
+    });
+    vi.stubGlobal('localStorage', storage(local));
+    vi.stubGlobal('sessionStorage', storage(session));
+    try {
+      const now = 1_000_000;
+      const ask = (out: boolean) =>
+        askVerdict({ team: true, devHost: false, out, asked: null, now });
+      expect(ask(signedOut())).toBe(true);
+      markSignedOut();
+      expect(signedOut()).toBe(true);
+      expect(ask(signedOut())).toBe(false);
+      // a new tab (empty sessionStorage), a minute later: still no silent entry
+      session.clear();
+      expect(ask(signedOut())).toBe(false);
+      // only a sign-in on this host clears it
+      clearSignedOut();
+      expect(ask(signedOut())).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never asks outside a team host or from a dev build pretending to be one', () => {
+    const base = { team: true, devHost: false, out: false, asked: null, now: 1 };
+    expect(askVerdict({ ...base, team: false })).toBe(false);
+    expect(askVerdict({ ...base, devHost: true })).toBe(false);
   });
 });

@@ -8,6 +8,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { Loader, Text } from 'ui';
 
 import { clearHash, errMessage, errStatus, hashParamFrom, isRefusal } from './api-error';
+import { goToHandoff } from './handshake';
 import { JoinByLink } from './join-link';
 import { ProviderButtons, signInOptions } from './providers';
 import {
@@ -146,7 +147,7 @@ function JoinInvite({ token }: { token: string }) {
         termsAccepted: true,
         name: invite?.accountExists ? undefined : name.trim() || undefined,
       });
-      goToUrl(teamUrl(r.teamSlug ?? '', `/auth#code=${encodeURIComponent(r.handoffCode ?? '')}`));
+      await goToHandoff(r.teamSlug ?? '', r.handoffCode ?? '');
     } catch (e) {
       const msg = errMessage(e);
       const bad = refusalWord(msg);

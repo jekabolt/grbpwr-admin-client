@@ -1,7 +1,8 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clearAuthToken } from 'api/auth-headers';
+import { goToHandoff } from 'components/auth/handshake';
 import type { ListTeamsResponse, PlatformTeam } from 'api/proto-http/admin';
-import { currentHost, goToUrl, teamUrl } from 'lib/host';
+import { currentHost, goToUrl } from 'lib/host';
 import { useSnackBarStore } from 'lib/stores/store';
 import { consoleKeys, platformService } from './api';
 import {
@@ -125,7 +126,7 @@ export function useConsoleActions() {
     mutationFn: (slug: string) => platformService.EnterTeam({ teamSlug: slug }),
     onSuccess: (r, slug) => {
       if (!r.handoffCode) return showMessage('no code', 'error');
-      goToUrl(teamUrl(slug, `/auth#code=${encodeURIComponent(r.handoffCode)}`));
+      void goToHandoff(slug, r.handoffCode);
     },
     onError: (e) => {
       // a code is only issued to a live console session: a revoked one signs in again

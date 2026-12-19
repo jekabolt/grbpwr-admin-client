@@ -253,6 +253,10 @@ export type OperatorVerifyResponse = {
 
 export type IssueHandoffRequest = {
   teamSlug: string | undefined;
+  // challenge, when set, binds the code to the browser that asked: 64 lowercase hex, sha256 of a
+  // random verifier the page keeps out of the address (a short cookie of the parent domain).
+  // ExchangeHandoff then needs that verifier. Optional: a client without it gets an unbound code.
+  challenge: string | undefined;
 };
 
 export type IssueHandoffResponse = {
@@ -262,6 +266,8 @@ export type IssueHandoffResponse = {
 
 export type ExchangeHandoffRequest = {
   code: string | undefined;
+  // verifier is the value whose sha256 was the IssueHandoff challenge; required for a bound code.
+  verifier: string | undefined;
 };
 
 export type ExchangeHandoffResponse = {
@@ -372,6 +378,9 @@ export type GetSignInOptionsResponse = {
 export type ExchangeSignInCodeRequest = {
   // code is the one-time code from the #code= fragment of /auth/oauth (60 seconds, single use).
   code: string | undefined;
+  // verifier is the value whose sha256 was the IssueRootSignInCode challenge; a code from the
+  // bridge is refused without it. A provider sign-in code ignores it.
+  verifier: string | undefined;
 };
 
 export type ExchangeSignInCodeResponse = {
@@ -384,6 +393,10 @@ export type ExchangeSignInCodeResponse = {
 };
 
 export type IssueRootSignInCodeRequest = {
+  // challenge is required: 64 lowercase hex, sha256 of a random verifier the page keeps out of the
+  // address (a short cookie of the parent domain); ExchangeSignInCode needs that verifier, so a code
+  // planted in another browser cannot sign it in.
+  challenge: string | undefined;
 };
 
 export type IssueRootSignInCodeResponse = {
@@ -619,7 +632,10 @@ export interface AuthService {
   CreateTeam(request: CreateTeamRequest): Promise<CreateTeamResponse>;
   // GetSignInOptions tells which provider sign-in buttons to show (public).
   GetSignInOptions(request: GetSignInOptionsRequest): Promise<GetSignInOptionsResponse>;
-  // ExchangeSignInCode swaps the one-time code of a provider sign-in for a root token (public).
+  // ExchangeSignInCode swaps the one-time code of a provider sign-in, or of IssueRootSignInCode, for a
+  // root token (public). A root opened from IssueRootSignInCode is limited: it lists the teams, hands
+  // off into them and signs out; every other root call answers full_sign_in (FailedPrecondition) and
+  // the page asks for the site's own sign-in.
   ExchangeSignInCode(request: ExchangeSignInCodeRequest): Promise<ExchangeSignInCodeResponse>;
   // IssueRootSignInCode trades a live team session for a one-time root sign-in code (60 seconds,
   // single use, hashed at rest): the team host sends it to https://<base>/auth/oauth#code=<code>,
@@ -627,7 +643,9 @@ export interface AuthService {
   // chain: a device sign-out ends it, and nothing opened through it outlives the device's first
   // session). Team token of a person only (X-Team names its team); root, console, operator-entry
   // and legacy tokens are sign_in_again; a removed member or revoked session is unauthenticated;
-  // a deleted team is no access; per account at most 60 an hour.
+  // a deleted team is no access; per account at most 60 an hour. full_sign_in (FailedPrecondition)
+  // when the session cannot lend its device (the device's first session ended, or would outlive
+  // this token): the page opens the root's own sign-in instead.
   IssueRootSignInCode(request: IssueRootSignInCodeRequest): Promise<IssueRootSignInCodeResponse>;
   // SetTeamLogo sets or removes the logo of the calling team (team session, owner only).
   SetTeamLogo(request: SetTeamLogoRequest): Promise<SetTeamLogoResponse>;

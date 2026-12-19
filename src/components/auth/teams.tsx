@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import { readAuthToken, writeAuthToken } from 'api/auth-headers';
 import type { ListMyTeamsResponse, TeamRef } from 'api/proto-http/auth';
+import { isTokenExpired } from 'components/login/protectedRoute';
 import { EntryPage } from 'components/public-site/entry-page';
 import { goToUrl, teamUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
@@ -9,8 +10,9 @@ import { useNavigate } from 'react-router-dom';
 import { AddDoor, Loader, Text, Tile, Tiles } from 'ui';
 
 import { AddressField, useSlugCheck } from './address';
-import { clearHash, errMessage, errStatus } from './api-error';
-import { bridgeUid, keepRootSession } from './bridge';
+import { clearHash, errMessage, errStatus, hashParamFrom } from './api-error';
+import { isFullSignIn, isLimitedRoot, keptRoot, markLimitedRoot, rememberRootNext } from './bridge';
+import { handoffUrl, startHandshake, takeHandshake } from './handshake';
 import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep, TeamMark } from './logo-step';
 import { oauthErrorWord, parseOAuthFragment } from './oauth';
@@ -124,10 +126,9 @@ export function MyTeams({ session }: { session: RootSession }) {
     setOpening(slug);
     setNote('');
     try {
-      const r = await authService.IssueHandoff({ teamSlug: slug });
-      goToUrl(
-        r.code ? teamUrl(slug, `/auth#code=${encodeURIComponent(r.code)}`) : r.url || teamUrl(slug),
-      );
+      const hs = await startHandshake();
+      const r = await authService.IssueHandoff({ teamSlug: slug, challenge: hs?.challenge });
+      goToUrl(r.code ? handoffUrl(slug, r.code, hs) : r.url || teamUrl(slug));
     } catch (e) {
       setOpening('');
       if (!ended(e)) setNote('try again');
@@ -206,6 +207,15 @@ export function NewTeam({ session }: { session: RootSession }) {
   const ready =
     check.status === 'free' && !!draft.team.trim() && (!termsNeeded || draft.agreed) && !!data;
 
+  // a root opened from a team's `teams` cannot create one: the site's own log in, then back here
+  const fullSignIn = () => {
+    rememberRootNext('/new');
+    session.out('/login');
+  };
+  useEffect(() => {
+    if (isLimitedRoot(readAuthToken())) fullSignIn();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const send = async () => {
     if (busy) return;
     setError('');
@@ -239,6 +249,7 @@ export function NewTeam({ session }: { session: RootSession }) {
     } catch (e) {
       setBusy(false);
       if (ended(e)) return;
+      if (isFullSignIn(e)) return fullSignIn();
       const msg = errMessage(e);
       if (isBadLogo(msg)) setBad(true);
       else setError(brand.refused(msg) ? 'check fields' : createError(e));
@@ -322,27 +333,41 @@ type Exchanged =
 /** The code is single use: one exchange per page load, whatever React re-runs. */
 let exchange: Promise<Exchanged> | null = null;
 
+/**
+ * `hs`: the hand-shake named next to a code from a team host (handshake.ts): spent only with this
+ * browser's cookie. No `hs`: a provider's return, which never replaces another person's live
+ * session (bridge.ts keptRoot).
+ */
 async function exchangeOnce(
   back: ReturnType<typeof parseOAuthFragment>,
-  uid: string | null,
+  hs: string,
 ): Promise<Exchanged> {
   if (!back) return { kind: 'error', note: 'link expired' };
   if (!('code' in back)) return { kind: 'error', note: oauthErrorWord(back.error) };
-  // `teams` from a team host (bridge.ts): this person's live root session stays as it is
-  if (keepRootSession(readAuthToken(), uid)) return { kind: 'list' };
+  const stored = readAuthToken();
+  const verifier = hs ? takeHandshake(hs) : '';
+  if (hs && !verifier)
+    return isTokenExpired(stored) ? { kind: 'error', note: 'link expired' } : { kind: 'list' };
   try {
-    const r = await authService.ExchangeSignInCode({ code: back.code });
+    const r = await authService.ExchangeSignInCode({
+      code: back.code,
+      verifier: verifier || undefined,
+    });
     if (!r.token) return { kind: 'error', note: 'link expired' };
-    writeAuthToken(r.token);
+    const kept = keptRoot(stored, r.token, !!verifier);
+    if (kept === 'other') return { kind: 'list' };
+    if (kept === 'fresh') {
+      writeAuthToken(r.token);
+      if (verifier) markLimitedRoot(r.token);
+    }
     const enter = r.enterTeamSlug;
     if (!enter) return { kind: 'list' };
     // an invite accepted with a provider: straight into that team
-    const h = await authService.IssueHandoff({ teamSlug: enter });
+    const next = await startHandshake();
+    const h = await authService.IssueHandoff({ teamSlug: enter, challenge: next?.challenge });
     return {
       kind: 'enter',
-      url: h.code
-        ? teamUrl(enter, `/auth#code=${encodeURIComponent(h.code)}`)
-        : h.url || teamUrl(enter),
+      url: h.code ? handoffUrl(enter, h.code, next) : h.url || teamUrl(enter),
     };
   } catch {
     return { kind: 'error', note: 'link expired' };
@@ -350,8 +375,8 @@ async function exchangeOnce(
 }
 
 /**
- * `/auth/oauth#code=…` or `#error=<key>`: the one page every provider sign-in returns to. The
- * fragment is read once and wiped from the address bar at once.
+ * `/auth/oauth#code=…` or `#error=<key>`: the one page every provider sign-in returns to, and the
+ * one `teams` of a team host opens (`&hs=`). The fragment is read once and wiped at once.
  */
 export function OAuthReturn({ onSignedIn }: { onSignedIn: () => void }) {
   const navigate = useNavigate();
@@ -359,9 +384,9 @@ export function OAuthReturn({ onSignedIn }: { onSignedIn: () => void }) {
   useEffect(() => {
     if (!exchange) {
       const back = parseOAuthFragment(window.location.hash);
-      const uid = bridgeUid(window.location.hash);
+      const hs = hashParamFrom(window.location.hash, 'hs');
       clearHash();
-      exchange = exchangeOnce(back, uid);
+      exchange = exchangeOnce(back, hs);
     }
     let live = true;
     void exchange.then((r) => {
