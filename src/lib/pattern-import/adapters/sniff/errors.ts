@@ -34,7 +34,9 @@ export type UnsupportedCode =
   | 'rul-alone' // a RUL without the base DXF it grades (or with something that is not that DXF)
   | 'rul-invalid' // a RUL / base DXF pair we cannot grade exactly: malformed, or not matching
   | 'rul-dxf-sized' // the DXF of the pair already holds its sizes: the session reads it alone
-  | 'rul-limit'; // a well-formed pair the importer does not grade yet (the limit is ours)
+  | 'rul-limit' // a well-formed pair the importer does not grade yet (the limit is ours)
+  // owner decision 19.12: an upload is one single-size DXF or a base DXF + its RUL, nothing else
+  | 'graded-dxf'; // an uploaded DXF with several sizes in it, or several DXFs (one per size)
 
 type Refusal = { what: string; hint: string };
 
@@ -81,7 +83,7 @@ const REFUSALS: Record<UnsupportedCode, Refusal> = {
   },
   'clo-native': {
     what: 'This is a CLO 3D file (project .zprj, garment .zpac, avatar .avt or fabric .zfab); only CLO can open it.',
-    hint: 'In CLO, open the project and use its 2D pattern export to DXF (AAMA/ASTM DXF), with all sizes if graded, then drop the DXF here.',
+    hint: 'In CLO, open the project and use its 2D pattern export to DXF (AAMA/ASTM DXF), for a graded pattern the base size DXF + RUL, then drop it here.',
   },
   'gerber-accumark': {
     what: 'This is Gerber AccuMark data (pieces, models or rule tables, as in an AccuMark ZIP export); only AccuMark can open it.',
@@ -125,11 +127,11 @@ const REFUSALS: Record<UnsupportedCode, Refusal> = {
   },
   'rul-alone': {
     what: 'This is an AAMA/ASTM grade rule table (.rul): it holds the grading, not the pieces.',
-    hint: 'Drop it together with its base-size DXF (the AAMA/ASTM DXF exported with it, one DXF + one RUL), or export all sizes as one DXF instead.',
+    hint: 'Drop it together with its base-size DXF (the AAMA/ASTM DXF exported with it, one DXF + one RUL).',
   },
   'rul-invalid': {
     what: 'The grade rule table (.rul) and its DXF cannot be graded exactly, so nothing was graded.',
-    hint: 'Re-export the DXF and RUL together from the pattern CAD (AAMA/ASTM, with grading), or export all sizes as one DXF instead.',
+    hint: 'Re-export the base size DXF and its RUL together from the pattern CAD (AAMA/ASTM, with grading).',
   },
   'rul-dxf-sized': {
     what: 'The DXF already holds its sizes, so the grade rule table (.rul) was not applied.',
@@ -137,7 +139,11 @@ const REFUSALS: Record<UnsupportedCode, Refusal> = {
   },
   'rul-limit': {
     what: 'The importer does not grade this pair yet — the files are fine, the limit is ours.',
-    hint: 'Export all sizes as one DXF and drop that instead; the case is reported to the developers.',
+    hint: 'Drop the base size DXF alone to read that one size; the case is reported to the developers.',
+  },
+  'graded-dxf': {
+    what: 'This upload holds several sizes; only one base-size DXF is read.',
+    hint: 'Export the base size as DXF + RUL from the CAD and drop both files (or their zip).',
   },
   'zip-archive': {
     what: 'This is a ZIP archive; the importer does not open archives.',

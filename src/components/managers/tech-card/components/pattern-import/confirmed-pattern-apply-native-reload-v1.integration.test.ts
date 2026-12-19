@@ -40,6 +40,16 @@ vi.mock('./phase-e-workbench-v2/saved-dxf-reprocess-host-v1', async (importOrigi
   };
 });
 
+/**
+ * A card saved before the owner's 19.12 upload rule: its graded DXF (all sizes in one file) was
+ * read as an upload then. Such saved rows must keep replaying; a new upload of it is refused.
+ */
+class SavedBeforeUploadRuleClient extends DirectClient {
+  async open(files: Parameters<DirectClient['open']>[0]) {
+    return super.open(files);
+  }
+}
+
 it.each([
   { tokens: ['M'], half: false },
   { tokens: ['XS', 'S', 'M', 'L', 'XL'], half: false },
@@ -144,10 +154,15 @@ it.each([
       'original.dxf',
     );
     const originalSha = await digestFullAssemblyFixture(new Uint8Array(await input.arrayBuffer()));
+    const graded = tokens.length > 1 && !half;
+    if (graded)
+      await expect(draftThroughWizardStages(input, context)).rejects.toThrow(
+        /This upload holds several sizes/,
+      );
     const draft = await draftThroughWizardStages(
       input,
       context,
-      undefined,
+      graded ? new SavedBeforeUploadRuleClient() : undefined,
       undefined,
       half
         ? (initial) => {

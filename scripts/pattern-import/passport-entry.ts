@@ -35,7 +35,6 @@ import {
 } from 'components/managers/tech-card/components/pattern-import/autopilot/outline-word';
 import { CASES } from './e2e-entry';
 import { runCase } from './autopilot-entry';
-import { splitSize } from './worker-entry';
 
 const CORPUS =
   process.env.PATIMPORT_CORPUS ??
@@ -60,13 +59,6 @@ const check = (name: string, ok: boolean, got: unknown) =>
 
 const enc = (b: Buffer) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 function filesOf(c: Case): { name: string; bytes: ArrayBuffer }[] {
-  if (c.files[0]?.startsWith('split:')) {
-    const graded = readFileSync(resolve(CORPUS, 'dxf-clo/allsizes-merged.dxf')).toString('latin1');
-    return c.files.map((f) => ({
-      name: `coat_${f.slice(6).toLowerCase()}.dxf`,
-      bytes: enc(Buffer.from(splitSize(graded, f.slice(6)), 'latin1')),
-    }));
-  }
   return c.files.map((f) => ({ name: basename(f), bytes: enc(readFileSync(resolve(CORPUS, f))) }));
 }
 

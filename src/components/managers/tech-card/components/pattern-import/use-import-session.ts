@@ -530,6 +530,8 @@ export function useImportSession(deps: {
   savedCopyFile?: File;
 }) {
   const pinnedSavedFile = useRef(deps.savedCopyFile);
+  /** Dropped files open as an upload (owner 19.12 rules); a saved copy under review reads as saved. */
+  const uploadOpen = () => (pinnedSavedFile.current ? undefined : { upload: true });
   const { client, namer, buildDraft, applyDraft } = deps;
   const draftMode = useRef(false);
   draftMode.current = !!deps.automaticDraft;
@@ -1058,7 +1060,7 @@ export function useImportSession(deps: {
           directDxfAuthoringOpenFileV1(f, index, generatedFusingFile(f.name)),
         ),
       );
-      const opened = await client.open(bytes);
+      const opened = await client.open(bytes, uploadOpen());
       fresh = opened.sessionId;
       for (let k = 0; k < hist.length; k++) {
         const h = hist[k];
@@ -1292,7 +1294,7 @@ export function useImportSession(deps: {
               directDxfAuthoringOpenFileV1(f, index, generatedFusingFile(f.name)),
             ),
           );
-          const opened = await client.open(bytes);
+          const opened = await client.open(bytes, uploadOpen());
           patch({ sessionId: opened.sessionId, files: opened.files });
           sRef.current = { ...sRef.current, sessionId: opened.sessionId };
           const out = await run('extract', {

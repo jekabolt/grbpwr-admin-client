@@ -52,7 +52,6 @@ import {
 import { synthDrawables, synthTruth } from './raster-entry';
 
 import { PALETTE, renderPng, type Label, type Stroke } from './sizes-render';
-import { splitSize } from './worker-entry';
 import { fixturePageRoleDeps } from './page-roles-fixture';
 import { classifyFilePages, pagesForCall } from 'lib/pattern-import/ai/pages';
 
@@ -75,7 +74,7 @@ type TruthRef = { id: string; variant?: number; expect?: number; note?: string }
 type Case = {
   id: string;
   group: 'pdf' | 'dxf' | 'synthetic' | 'refusal';
-  files: string[]; // corpus-relative, or 'split:<size>' for the per-size DXF set
+  files: string[]; // corpus-relative
   card: string[];
   /** The model the operator picks when the sheet offers several (regex on the variant label). */
   variant?: RegExp;
@@ -327,12 +326,6 @@ const BASE_CASES: Case[] = [
       card: [...LETTERS, ...NUM(32, 60)],
     }),
   ),
-  {
-    id: 'dxf-set:allsizes-merged×5',
-    group: 'dxf',
-    files: ['XS', 'S', 'M', 'L', 'XL'].map((s) => `split:${s}`),
-    card: ['XS', 'S', 'M', 'L', 'XL'],
-  },
   // synthetic HPGL / SVG / AI (one size, truth = f12-truth.json)
   ...[
     'gerber-front.plt',
@@ -496,16 +489,6 @@ const SCOPES: DraftScopeTarget[] = [
 function filesOf(c: Case): { name: string; bytes: ArrayBuffer }[] {
   const enc = (b: Buffer) =>
     b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
-  if (c.files[0]?.startsWith('split:')) {
-    const graded = readFileSync(resolve(CORPUS, 'dxf-clo/allsizes-merged.dxf')).toString('latin1');
-    return c.files.map((f) => {
-      const s = f.slice(6);
-      return {
-        name: `coat_${s.toLowerCase()}.dxf`,
-        bytes: enc(Buffer.from(splitSize(graded, s), 'latin1')),
-      };
-    });
-  }
   return c.files.map((f) => ({ name: basename(f), bytes: enc(readFileSync(resolve(CORPUS, f))) }));
 }
 

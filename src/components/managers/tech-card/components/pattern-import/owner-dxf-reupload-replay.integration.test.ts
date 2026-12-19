@@ -47,16 +47,22 @@ class PairClient extends DirectClient {
   constructor(private readonly rul: string) {
     super();
   }
-  async open(files: Parameters<DirectClient['open']>[0]) {
-    if (!this.rul) return super.open(files);
+  async open(
+    files: Parameters<DirectClient['open']>[0],
+    opts?: Parameters<DirectClient['open']>[1],
+  ) {
+    if (!this.rul) return super.open(files, opts);
     const bytes = readFileSync(resolve(DIR, this.rul));
-    return super.open([
-      ...files,
-      {
-        name: this.rul,
-        bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
-      },
-    ]);
+    return super.open(
+      [
+        ...files,
+        {
+          name: this.rul,
+          bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
+        },
+      ],
+      opts,
+    );
   }
 }
 

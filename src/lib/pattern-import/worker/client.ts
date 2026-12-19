@@ -18,6 +18,7 @@ import type {
   ImportWorkerRequest,
   ImportWorkerResponse,
   PatternImportOpenFile,
+  PatternImportOpenOptions,
   SourceFileInfo,
   StageIO,
   StageName,
@@ -255,6 +256,7 @@ export class ImportWorkerClient {
 
   async open(
     files: PatternImportOpenFile[],
+    opts?: PatternImportOpenOptions,
   ): Promise<{ sessionId: number; files: SourceFileInfo[] }> {
     const id = this.nextId++;
     const total = files.reduce((a, f) => a + f.bytes.byteLength, 0);
@@ -280,6 +282,7 @@ export class ImportWorkerClient {
           id,
           files: wireFiles,
           ...(reviewed ? { reviewedAddPoint: reviewed.wire } : {}),
+          ...(opts?.upload ? { upload: true } : {}),
         },
         wireFiles.map((f) => f.bytes),
       );

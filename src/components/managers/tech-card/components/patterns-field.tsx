@@ -398,6 +398,21 @@ function messagesOf(e: unknown): string[] {
 type FileFault = { name: string; why: string };
 
 /**
+ * Owner 19.12: a dropped DXF that holds several sizes is not uploaded (its base DXF + RUL is). The
+ * check is the import's own (`graded-dxf`); a file it cannot read goes on to the usual refusals.
+ */
+async function holdsSeveralSizes(file: File): Promise<boolean> {
+  try {
+    const { gradedDxfUploadRefusal } = await import(
+      'lib/pattern-import/adapters/dxf/graded-upload'
+    );
+    return gradedDxfUploadRefusal(await file.arrayBuffer()) != null;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * One notification per pick of files. Nothing when all landed (the rows appear), unless a `job`
  * was already up: that one settles in place.
  */
@@ -3041,8 +3056,9 @@ export function PatternsField({
   }
 
   // The file router: tile drop, tile click and a sheet row's «upload» all land here.
-  //   1 DXF → direct upload → pieces; ≥2 DXF → size merge → upload → pieces;
-  //   anything else → import wizard → apply → pieces.
+  //   1 DXF of one size → direct upload → pieces; anything else → import wizard → apply → pieces.
+  //   Owner 19.12: a DXF that holds several sizes, or ≥2 DXFs (one per size), is refused — a graded
+  //   pattern comes as its base DXF + RUL, which the wizard reads.
   function routeFiles(
     scopeKey: string,
     list: FileList | File[] | null,
@@ -3084,8 +3100,18 @@ export function PatternsField({
     if (good.length === 0) return handOff();
     setSelectedKey(scopeKey);
     if (!review && good.every(isDxfFile)) {
-      if (good.length === 1 && isInterliningScopeKey(scopeKey)) {
-        void (async () => {
+      if (good.length > 1) {
+        faults.push(...good.map((f) => ({ name: f.name, why: 'one DXF at a time' })));
+        settleFileBatch(null, files.length, faults, 'uploaded', 'refused');
+        return;
+      }
+      void (async () => {
+        if (await holdsSeveralSizes(good[0])) {
+          faults.push({ name: good[0].name, why: 'several sizes: export DXF + RUL' });
+          settleFileBatch(null, files.length, faults, 'uploaded', 'refused');
+          return;
+        }
+        if (isInterliningScopeKey(scopeKey)) {
           const ready = await withUnits(good, faults);
           if (!ready?.[0]) {
             settleFileBatch(null, files.length, faults);
@@ -3093,29 +3119,26 @@ export function PatternsField({
           }
           const occupant = slotOccupant(scopeKey, target);
           await askInterliningFile(scopeKey, ready[0], occupant ? sheetRowId(occupant) : target);
-        })();
-        return;
-      }
-      const occupant = slotOccupant(scopeKey, target);
-      if (occupant) {
-        handOff();
-        setOccupiedAsk({
-          kind: 'files',
-          scopeKey,
-          files: good,
-          target: sheetRowId(occupant),
-        });
-        return;
-      }
-      void (async () => {
+          return;
+        }
+        const occupant = slotOccupant(scopeKey, target);
+        if (occupant) {
+          handOff();
+          setOccupiedAsk({
+            kind: 'files',
+            scopeKey,
+            files: good,
+            target: sheetRowId(occupant),
+          });
+          return;
+        }
         const ready = await withUnits(good, faults);
-        if (ready && ready.length === 1) {
+        if (ready?.length === 1) {
           await directUpload(scopeKey, ready[0], faults, target);
           settleFileBatch(null, files.length, faults);
           return;
         }
         handOff();
-        if (ready) setMerging({ scopeKey, files: ready, target });
       })();
       return;
     }
