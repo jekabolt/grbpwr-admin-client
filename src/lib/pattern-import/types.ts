@@ -4019,6 +4019,12 @@ export type WriteJob = {
    * (write/r2000.ts labelAnchor) keeps its old label position. Never set on a new write.
    */
   legacyLabelAnchor?: true;
+  /**
+   * Replay only: a saved row written before the manifest's cut-ring numbers (contour signature,
+   * bbox) were taken from the written coordinates (write/manifest-build.ts manifestBlock) keeps
+   * its old numbers. Never set on a new write.
+   */
+  legacyCutRing?: true;
   /** A10: the autopilot's assumptions, carried into the manifest as they are. */
   autopilot?: AutopilotRecord;
   /** PASSPORT Ф1: the document's digest, carried into the manifest as it is. */

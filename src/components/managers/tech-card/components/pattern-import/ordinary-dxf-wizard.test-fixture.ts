@@ -1,5 +1,6 @@
 import {
   PATIMPORT,
+  type AllowanceDecision,
   type StageIO,
   type StageName,
   type PatternImportOpenFile,
@@ -64,6 +65,8 @@ export async function draftThroughWizardStages(
   resolveDetails?: (initial: StageIO['semantics']['out']) => Partial<StageIO['semantics']['in']>,
   dialect: 'r12' | 'r2000' = 'r12',
   requireNativeReplay = true,
+  /** The details step's answer to "what is the drawn outline" (default: cut line as drawn). */
+  options: { fileAllowance?: AllowanceDecision } = {},
 ) {
   // opened as the wizard opens a drop: the upload rules apply (owner 19.12)
   const { sessionId } = await client.open([open ?? (await directDxfAuthoringOpenFileV1(file, 0))], {
@@ -95,7 +98,12 @@ export async function draftThroughWizardStages(
       },
     });
     const semanticsInput: StageIO['semantics']['in'] = {
-      fileAllowance: { meaning: 'cut', allowanceMm: 10, origin: 'operator', evidence: [] },
+      fileAllowance: options.fileAllowance ?? {
+        meaning: 'cut',
+        allowanceMm: 10,
+        origin: 'operator',
+        evidence: [],
+      },
       pieceOverrides: {},
       presegmentedIdentities: cardPresegmentedIdentities(card, 'main'),
       operatorGrain: {},

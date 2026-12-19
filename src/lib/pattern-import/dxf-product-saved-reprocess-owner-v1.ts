@@ -322,9 +322,24 @@ function exactReplayDate(value: unknown): Date | null {
   }
 }
 
+/** The writer's replay-only switches back to an older era's bytes (`WriteJob.legacy*`). */
+type LegacyWriterEra = Readonly<{ labelAnchor?: true; cutRing?: true }>;
+
+/**
+ * Saved rows of each writer era, newest first: the current writer; a row written before the
+ * manifest's cut-ring numbers were taken from the written ring (write/manifest-build.ts
+ * manifestBlock); a row written before that and before the label anchor was taken from the
+ * written grain (write/r2000.ts labelAnchor).
+ */
+const LEGACY_WRITER_ERAS: readonly LegacyWriterEra[] = [
+  {},
+  { cutRing: true },
+  { cutRing: true, labelAnchor: true },
+];
+
 async function writerReplayOutput(
   scope: DraftScope,
-  legacyLabelAnchor = false,
+  legacy: LegacyWriterEra = {},
 ): Promise<
   | Readonly<{
       ok: true;
@@ -347,9 +362,11 @@ async function writerReplayOutput(
     });
   try {
     const options = { embed: null, now: () => new Date(createdAt.getTime()) };
-    const job = legacyLabelAnchor
-      ? { ...replay.job, legacyLabelAnchor: true as const }
-      : replay.job;
+    const job = {
+      ...replay.job,
+      ...(legacy.labelAnchor ? { legacyLabelAnchor: true as const } : {}),
+      ...(legacy.cutRing ? { legacyCutRing: true as const } : {}),
+    };
     const rerun = replay.retainedLineSplit
       ? await writeDxfWithRetainedLineSplit(job, replay.retainedLineSplit, options)
       : writeDxfDetailed(job, options);
@@ -486,14 +503,14 @@ export async function validateAndRedactSavedDxfDraftV1(
   let rerun: Awaited<ReturnType<typeof writerReplayOutput>> | null = null;
   let exact = false;
   let gradeMapJson: string | undefined;
-  let legacyLabelAnchor = false;
-  // A row written before the label anchor was taken from the written grain may print a label
-  // 1e-6 mm off the current writer (write/r2000.ts labelAnchor): replay that row with the old one.
-  for (const legacy of [false, true]) {
+  let era: LegacyWriterEra = {};
+  // A row an older writer wrote may print a label 1e-6 mm off the current writer, or carry
+  // manifest numbers quantised from the unrounded cut ring: replay it with that era's writer.
+  for (const legacy of LEGACY_WRITER_ERAS) {
     if (exact) break;
     const attempt = await writerReplayOutput(draft.scopes[0], legacy);
     if (!attempt.ok) {
-      if (legacy) break;
+      if (legacy !== LEGACY_WRITER_ERAS[0]) break;
       return {
         ok: false,
         code: 'reconstructed-writer-replay-mismatch',
@@ -527,7 +544,7 @@ export async function validateAndRedactSavedDxfDraftV1(
       }
       if (exact) gradeMapJson = json;
     }
-    if (exact) legacyLabelAnchor = legacy;
+    if (exact) era = legacy;
   }
   if (!exact || !rerun?.ok)
     return {
@@ -544,9 +561,10 @@ export async function validateAndRedactSavedDxfDraftV1(
       if (scope.target.scopeKey === row.scopeKey) {
         scope.manifest = structuredClone(rerun.manifest);
         if (gradeMapJson && scope.writerReplay) scope.writerReplay.gradeMapJson = gradeMapJson;
-        // Every later replay of this saved row writes its labels where the row holds them.
-        if (legacyLabelAnchor && scope.writerReplay)
-          scope.writerReplay.job.legacyLabelAnchor = true;
+        // Every later replay of this saved row writes its labels and manifest numbers as the
+        // row holds them.
+        if (era.labelAnchor && scope.writerReplay) scope.writerReplay.job.legacyLabelAnchor = true;
+        if (era.cutRing && scope.writerReplay) scope.writerReplay.job.legacyCutRing = true;
       }
       if (scope.rul?.ok) {
         scope.rul.dxfText = '';

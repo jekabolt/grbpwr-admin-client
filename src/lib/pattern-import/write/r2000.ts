@@ -13,7 +13,7 @@ import {
   DRAWN_LAYER,
   DRAWN_LINEWEIGHT,
 } from './drawn';
-import { type Tag, hex, num, serialize, txt } from './format';
+import { type Tag, asWritten, hex, num, serialize, txt } from './format';
 import { AUTHORED_POINT_LAYERS } from '../manifest/authored-point';
 
 /** CLO's 8 layers (name, ACI colour). */
@@ -77,9 +77,6 @@ export function labelLines(b: PlannedBlock): string[] {
 export function insertsOf(blocks: readonly PlannedBlock[]): { name: string; x: number }[] {
   return blocks.map((b) => ({ name: b.name, x: 0 }));
 }
-
-/** A coordinate as the file holds it: printed with 6 decimals (`num`) and read back. */
-const asWritten = (v: number) => Number(num(v));
 
 /**
  * Where the label lines start: the middle of the grain arrow, else of the cut's bounding box,
