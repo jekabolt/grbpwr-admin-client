@@ -5,6 +5,7 @@ import { currentHost, goToUrl } from 'lib/host';
 import { type ReactNode, useState } from 'react';
 
 import { errStatus, isRefusal } from './api-error';
+import { ProviderButtons } from './providers';
 import {
   AuthSheet,
   PasswordInput,
@@ -16,7 +17,7 @@ import {
   SheetSubmit,
   TeamSide,
 } from './sheet';
-import { teamResetUrl, TeamSheet } from './team-plate';
+import { TEAM_GOOGLE, teamResetUrl, TeamSheet } from './team-plate';
 
 /** The console keeps its words; a team's address gets the team plate. */
 function LoginSheet({ isConsole, children }: { isConsole: boolean; children: ReactNode }) {
@@ -60,6 +61,7 @@ export function TeamLogin({
   return (
     <LoginSheet isConsole={isConsole}>
       <SheetForm title='log in' note={note} onSubmit={submit}>
+        {TEAM_GOOGLE && !isConsole && <ProviderButtons fields={() => ({ target: 'signin' })} />}
         <SheetRow label='email'>
           <SheetInput
             name='login'

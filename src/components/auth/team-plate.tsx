@@ -10,6 +10,12 @@ import { AuthSheet } from './sheet';
 // The phone: one line above the form.
 
 /**
+ * Google on the team log-in and on the join link: off until the server takes it (lane S4 — sign-in
+ * from a team's address, the `join_link` target). Both buttons are in place; flip this to turn them on.
+ */
+export const TEAM_GOOGLE = false as boolean;
+
+/**
  * The team plate: the square and the name, centred in the plate beside the form. `name` — the
  * team's name; empty: its address (the server gives no name); `undefined`: not known yet (loading).
  */
