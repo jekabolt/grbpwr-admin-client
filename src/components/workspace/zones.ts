@@ -1,10 +1,10 @@
 import type { AdminPermission, AdminSectionInfo, TeamMember } from 'api/proto-http/admin';
 import { type Level, levelsOf, permissionsOf, roleWord } from './model';
 
-// Two zones instead of a none / read / write grid (owner, 19.12): a `team` person either has a
-// zone (every section of it on write) or does not (none). Tasks, files and media belong to
-// everyone; money (analytics, accounting) only to an admin, and `accounts` is never granted here,
-// so a zone write leaves those sections as they were. Section keys are the server's (rbac.go).
+// Two zones instead of a none / read / write grid (owner, 19.12; mockup v7.4): a `team` person
+// has a zone (its sections on write) or not (none). Tasks, files and media belong to everyone;
+// `dictionaries` serves both zones; money (analytics, accounting) is admin only and `accounts`
+// is never granted here, so a zone write leaves those as they were. Keys are the server's (rbac.go).
 
 export const ZONES = ['workshop', 'shop'] as const;
 export type Zone = (typeof ZONES)[number];
@@ -12,16 +12,12 @@ export type Zone = (typeof ZONES)[number];
 /** Every `team` person writes here; no toggle. */
 export const SHARED_SECTIONS = ['tasks', 'files', 'content'] as const;
 
+/** Written when either zone is on, none when both are off. */
+export const BOTH_ZONES = 'dictionaries';
+
+/** Each zone's own sections (without `dictionaries`). */
 export const ZONE_SECTIONS: Record<Zone, readonly string[]> = {
-  workshop: [
-    'dictionaries',
-    'models',
-    'fittings',
-    'tech_cards',
-    'inventory',
-    'production',
-    'costing',
-  ],
+  workshop: ['models', 'fittings', 'tech_cards', 'inventory', 'production', 'costing'],
   shop: [
     'products',
     'promo',
@@ -48,16 +44,18 @@ const zoneKeys = (zone: Zone, sections: AdminSectionInfo[]) => {
 export const teamZones = (sections: AdminSectionInfo[]): Zone[] =>
   ZONES.filter((z) => zoneKeys(z, sections).length > 0);
 
-/**
- * A zone is on only when every one of its sections is on write. Old grids may hold a mix
- * (some read, some none): that reads off, and the first click makes the zone whole.
- */
+/** A zone shows on when the person writes in at least one of its own sections. */
 export function zoneOn(m: TeamMember, zone: Zone, sections: AdminSectionInfo[]): boolean {
   if (m.role === 'owner') return true;
-  const keys = zoneKeys(zone, sections);
-  if (!keys.length) return false;
   const levels = levelsOf(m, sections);
-  return keys.every((k) => levels[k] === 'write');
+  return zoneKeys(zone, sections).some((k) => levels[k] === 'write');
+}
+
+/** Old rights: a zone shown off that still reads somewhere (grey `read` until the first click). */
+export function zoneReads(m: TeamMember, zone: Zone, sections: AdminSectionInfo[]): boolean {
+  if (m.role === 'owner' || zoneOn(m, zone, sections)) return false;
+  const levels = levelsOf(m, sections);
+  return zoneKeys(zone, sections).some((k) => levels[k] === 'read');
 }
 
 /** The line's quiet word: `admin`; else the zones on (`workshop · shop`); else `team`. */
@@ -67,7 +65,10 @@ export function zoneWord(m: TeamMember, sections: AdminSectionInfo[]): string {
   return on.length ? on.join(' · ') : roleWord('member');
 }
 
-/** The levels after one click: the zone whole on write (on) or gone (off); shared kept on write. */
+/**
+ * The levels after one click: the clicked zone whole (write or none), shared on write,
+ * `dictionaries` on write while a zone is on; the other zone stays as saved.
+ */
 export function withZone(
   m: TeamMember,
   zone: Zone,
@@ -76,8 +77,12 @@ export function withZone(
 ): Record<string, Level> {
   const levels = levelsOf(m, sections);
   const have = keysOf(sections);
+  const other = teamZones(sections).some((z) => z !== zone && zoneOn(m, z, sections));
   for (const k of SHARED_SECTIONS) if (have.has(k)) levels[k] = 'write';
-  for (const k of zoneKeys(zone, sections)) levels[k] = on ? 'write' : 'none';
+  const keys = zoneKeys(zone, sections);
+  for (const k of keys) levels[k] = on ? 'write' : 'none';
+  if (have.has(BOTH_ZONES))
+    levels[BOTH_ZONES] = (on && keys.length > 0) || other ? 'write' : 'none';
   return levels;
 }
 
@@ -90,16 +95,26 @@ export const zonePermissions = (
 ): AdminPermission[] => permissionsOf(withZone(m, zone, on, sections));
 
 /** The zone's own grants before a click, so a refusal brings back only them. */
+const ownKeys = (zone: Zone) => new Set(ZONE_SECTIONS[zone]);
+const writes = (ps: AdminPermission[], keys: Set<string>) =>
+  ps.some((p) => keys.has(p.section ?? '') && p.access === 'ACCESS_LEVEL_WRITE');
+
+/** The zone's own grants and `dictionaries` before a click, so a refusal brings back only them. */
 export function zoneGrants(m: TeamMember, zone: Zone): AdminPermission[] {
-  const keys = new Set(ZONE_SECTIONS[zone]);
+  const keys = new Set([...ownKeys(zone), BOTH_ZONES]);
   return (m.permissions ?? []).filter((p) => keys.has(p.section ?? ''));
 }
 
 /**
  * Undo one refused click: the zone's sections go back to `was`, everything else stays as it is
- * now (a neighbour click on the other zone may have landed meanwhile).
+ * now (a neighbour click on the other zone may have landed meanwhile and keeps `dictionaries`).
  */
 export function restoreZone(m: TeamMember, zone: Zone, was: AdminPermission[]): AdminPermission[] {
-  const keys = new Set(ZONE_SECTIONS[zone]);
-  return [...(m.permissions ?? []).filter((p) => !keys.has(p.section ?? '')), ...was];
+  const own = ownKeys(zone);
+  const now = m.permissions ?? [];
+  const others = ZONES.filter((z) => z !== zone).some((z) => writes(now, ownKeys(z)));
+  const drop = (p: AdminPermission) =>
+    own.has(p.section ?? '') || (!others && p.section === BOTH_ZONES);
+  const back = was.filter((p) => own.has(p.section ?? '') || (!others && p.section === BOTH_ZONES));
+  return [...now.filter((p) => !drop(p)), ...back];
 }

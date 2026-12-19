@@ -64,7 +64,8 @@ export function usePeopleActions() {
     isOwnerOnly(e) ? void reload() : showMessage(memberRefusal(e, fallback), 'error');
 
   const setRole = useMutation({
-    mutationFn: (v: { username: string; role: string; was: string }) =>
+    // quiet: the menu switch shows its own `not saved`, no toast
+    mutationFn: (v: { username: string; role: string; was: string; quiet?: boolean }) =>
       adminService.SetTeamMemberRole({ username: v.username, role: v.role }),
     onMutate: async (v) => {
       await hold();
@@ -72,6 +73,7 @@ export function usePeopleActions() {
     },
     onError: (e, v) => {
       patchMembers((ms) => ms.map((m) => (m.username === v.username ? { ...m, role: v.was } : m)));
+      if (v.quiet && !isOwnerOnly(e)) return;
       refused(e);
     },
     // a demoted admin gets back the zones the server kept for them
@@ -131,6 +133,25 @@ export function usePeopleActions() {
           x.username === username ? { ...x, permissions: restoreZone(x, zone, was) } : x,
         ),
       );
+      return false;
+    }
+  };
+
+  /** The menu's `admin` switch: writes the role now; the promise answers whether it stayed. */
+  const toggleAdmin = async (username: string, on: boolean) => {
+    const m = qc
+      .getQueryData<ListTeamMembersResponse>(key)
+      ?.members?.find((x) => x.username === username);
+    if (!m) return false;
+    try {
+      await setRole.mutateAsync({
+        username,
+        role: on ? 'owner' : 'member',
+        was: m.role ?? '',
+        quiet: true,
+      });
+      return true;
+    } catch {
       return false;
     }
   };
@@ -268,6 +289,7 @@ export function usePeopleActions() {
     setAccess,
     setZone,
     toggleZone,
+    toggleAdmin,
     remove,
     invite,
     resend,
