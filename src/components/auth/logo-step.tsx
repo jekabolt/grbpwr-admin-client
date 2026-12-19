@@ -206,7 +206,7 @@ export function LogoStep({
         </div>
       </div>
       <SheetFoot left={<SheetLink onClick={onBack}>back</SheetLink>}>
-        <SheetSubmit loading={busy}>Create workspace</SheetSubmit>
+        <SheetSubmit loading={busy}>create workspace</SheetSubmit>
       </SheetFoot>
     </SheetForm>
   );
