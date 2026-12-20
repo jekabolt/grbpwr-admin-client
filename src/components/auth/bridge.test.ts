@@ -156,8 +156,15 @@ describe("the list under a team host's name", () => {
         return { token: 'root-token', teams: TEAMS };
       }),
     };
-    const own = await listOwnTeams(api as never, jar);
-    expect(own).toEqual({ teams: TEAMS, root: 'root-token' });
+    const listed: Record<string, string>[] = [];
+    const INVITES = [{ slug: 'acc-switch-c', name: 'acc switch c', logoUrl: '' }];
+    const withRoot = (headers: Record<string, string>) => {
+      listed.push(headers);
+      return { ListMyTeams: async () => ({ invites: [...INVITES, { slug: '' }] }) } as never;
+    };
+    const own = await listOwnTeams(api as never, jar, withRoot);
+    expect(own).toEqual({ teams: TEAMS, invites: INVITES, root: 'root-token' });
+    expect(listed[0]['Grpc-Metadata-Authorization']).toBe('Bearer root-token');
     expect(asked[0].challenge).toMatch(/^[0-9a-f]{64}$/);
     expect(spent[0].code).toBe('c0de');
     expect(await sha256hex(spent[0].verifier!)).toBe(asked[0].challenge);
@@ -176,6 +183,26 @@ describe("the list under a team host's name", () => {
       ExchangeSignInCode: async () => ({ token: '', teams: TEAMS }),
     };
     await expect(listOwnTeams(noToken as never, fakeJar())).rejects.toThrow();
+  });
+
+  it('keeps the teams when the invites cannot be read (a server without them)', async () => {
+    const api = {
+      IssueRootSignInCode: async () => ({ code: 'c0de' }),
+      ExchangeSignInCode: async () => ({ token: 'root-token', teams: TEAMS }),
+    };
+    const old = () =>
+      ({
+        ListMyTeams: async () => {
+          throw new Error('404');
+        },
+      }) as never;
+    expect(await listOwnTeams(api as never, fakeJar(), old)).toEqual({
+      teams: TEAMS,
+      invites: [],
+      root: 'root-token',
+    });
+    const noField = () => ({ ListMyTeams: async () => ({ teams: TEAMS }) }) as never;
+    expect((await listOwnTeams(api as never, fakeJar(), noField)).invites).toEqual([]);
   });
 
   it('asks the hand-off with the root it holds and a hand-shake of its own', async () => {
