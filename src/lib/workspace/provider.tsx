@@ -36,7 +36,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { refetch, workspace } = useWorkspace();
   // the root's sign-in comes back here next time (auth/last-team.ts)
   const host = currentHost();
-  const here = workspace && host.kind === 'team' ? host.slug : '';
+  const here = host.kind === 'team' && workspace ? host.slug : '';
   useEffect(() => {
     if (here) rememberLastTeam(here);
   }, [here]);

@@ -8,7 +8,13 @@ import { Archives } from 'components/managers/archives';
 import { CustomerPage } from 'components/managers/customer-support';
 import { Shipping } from 'components/managers/shipping';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
-import { LEGACY_PROTECTED_REDIRECTS, ROUTES, SECTION } from 'constants/routes';
+import {
+  GLOBAL_DEV_ROUTES,
+  GLOBAL_ROUTES,
+  LEGACY_PROTECTED_REDIRECTS,
+  ROUTES,
+  SECTION,
+} from 'constants/routes';
 import { ContextProvider } from 'context';
 import { initObservability, observabilityEnabled, reportBoundaryError } from 'lib/observability';
 import { startEarlyKeys } from 'lib/early-keys';
@@ -21,7 +27,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom
 import { TooltipProvider } from 'ui';
 import { FileDropLayer } from 'components/managers/files/components/drop-overlay';
 import { Layout } from 'components/shell/layout';
-import { currentHost, titleForHost } from 'lib/host';
+import { currentRouting, titleForHost } from 'lib/host';
 import { EntryGuard, FeatureGuard, WorkspaceProvider } from 'lib/workspace/provider';
 import { SectionGuard } from 'lib/workspace/section-guard';
 import './global.css';
@@ -63,8 +69,11 @@ function isStaleChunkError(e: unknown): boolean {
   );
 }
 
+const BOOT_ROUTING = currentRouting();
+const BOOT_PATHNAME = BOOT_ROUTING.pathname;
+
 // A fresh load of the new-note page: keys typed before its chunk arrives go into the note.
-if (typeof window !== 'undefined' && window.location.pathname === ROUTES.fileNewNote) {
+if (BOOT_PATHNAME === ROUTES.fileNewNote) {
   startEarlyKeys();
 }
 
@@ -330,7 +339,7 @@ const PrintSmokePage = lazyRoute(() =>
 
 // Lekalo hosts (design §4): the root host is only sign-up / log-in, the console host is the
 // operator shell, a team host is this admin plus its own log-in, hand-off and invite pages.
-const HOST = currentHost();
+const HOST = BOOT_ROUTING.host;
 const HOST_KIND = HOST.kind;
 document.title = titleForHost(HOST, document.title);
 const RootApp = lazyRoute(() => import('components/auth/root-app'));
@@ -457,13 +466,77 @@ const ProtectedBare = () => (
   </ProtectedRoute>
 );
 
-// The root and console hosts get their own route trees; team and legacy hosts keep the admin's.
+const standaloneRouteElements = (includeAssemblyCarrier: boolean) => (
+  <>
+    <Route path={GLOBAL_ROUTES.patternViewer} element={<PatternViewerPage />} />
+    <Route path={GLOBAL_ROUTES.runPackViewer} element={<RunPackViewerPage />} />
+    <Route path={GLOBAL_ROUTES.publicFile} element={<FileShareViewerPage />} />
+    <Route path={GLOBAL_ROUTES.publicFolder} element={<FolderShareViewerPage />} />
+    <Route path={GLOBAL_ROUTES.uiKit} element={<UiKitPage />} />
+    {includeAssemblyCarrier && import.meta.env.DEV && AssemblyCarrierDevPage ? (
+      <Route path={GLOBAL_DEV_ROUTES.assemblyCarrier} element={<AssemblyCarrierDevPage />} />
+    ) : null}
+    {import.meta.env.DEV && (
+      <Route
+        path={GLOBAL_DEV_ROUTES.printSmoke}
+        element={
+          <DictionaryProvider>
+            <PrintSmokePage />
+          </DictionaryProvider>
+        }
+      />
+    )}
+    {import.meta.env.DEV && (
+      <Route
+        path={GLOBAL_DEV_ROUTES.modelOpenReference}
+        element={ModelOpenReferencePreviewDevPage ? <ModelOpenReferencePreviewDevPage /> : null}
+      />
+    )}
+    {import.meta.env.DEV && (
+      <Route
+        path={GLOBAL_DEV_ROUTES.modelFormPersonalized}
+        element={
+          ModelFormPersonalizedPreviewDevPage ? <ModelFormPersonalizedPreviewDevPage /> : null
+        }
+      />
+    )}
+    {import.meta.env.DEV && (
+      <Route
+        path={GLOBAL_DEV_ROUTES.modelMeasurementGuide}
+        element={
+          ModelMeasurementGuideCaptureDevPage ? <ModelMeasurementGuideCaptureDevPage /> : null
+        }
+      />
+    )}
+    {import.meta.env.DEV && (
+      <Route
+        path={GLOBAL_DEV_ROUTES.modelPoseHandoff}
+        element={ModelCreatePoseHandoffDevPage ? <ModelCreatePoseHandoffDevPage /> : null}
+      />
+    )}
+    {import.meta.env.DEV && (
+      <Route
+        path={GLOBAL_DEV_ROUTES.modelCardList}
+        element={ModelCardListDevPage ? <ModelCardListDevPage /> : null}
+      />
+    )}
+  </>
+);
+
+const GlobalRoutes = () => (
+  <Routes>
+    {standaloneRouteElements(true)}
+    <Route path='*' element={<RootApp />} />
+  </Routes>
+);
+
+// Global pages and workspace pages share the root host; only the console remains host-scoped.
 const HostRoutes = ({ children }: { children: ReactNode }) => (
   <Suspense fallback={<LoadingFallback />}>
-    {HOST_KIND === 'root' ? (
-      <RootApp />
-    ) : HOST_KIND === 'console' ? (
+    {BOOT_ROUTING.routeTree === 'console' ? (
       <ConsoleApp home={<ConsoleHome />} aiProviders={<ConsoleAiProviders />} />
+    ) : BOOT_ROUTING.routeTree === 'global' ? (
+      <GlobalRoutes />
     ) : (
       children
     )}
@@ -484,7 +557,7 @@ const app = (
     >
       <ContextProvider>
         <QueryClientProvider client={queryClient}>
-          <BrowserRouter>
+          <BrowserRouter basename={BOOT_ROUTING.basename}>
             {/* One drag placeholder for the whole app: screens register targets (lib/file-drop). */}
             <FileDropLayer />
             <HostRoutes>
@@ -516,8 +589,11 @@ const app = (
                     <Route index element={<Navigate to={ROUTES.main} replace />} />
                   )}
                   <Route path={ROUTES.main} element={<AnalyticsHome />} />
-                  {import.meta.env.DEV && AssemblyCarrierDevPage ? (
-                    <Route path='/dev/assembly-carrier' element={<AssemblyCarrierDevPage />} />
+                  {HOST_KIND === 'legacy' && import.meta.env.DEV && AssemblyCarrierDevPage ? (
+                    <Route
+                      path={GLOBAL_DEV_ROUTES.assemblyCarrier}
+                      element={<AssemblyCarrierDevPage />}
+                    />
                   ) : null}
                   {/* Media lives in the one library now: old links land on its pictures. */}
                   <Route
@@ -660,83 +736,7 @@ const app = (
                   <Route path={ROUTES.productionRunPrint} element={<RunPackPrint />} />
                   <Route path={ROUTES.orderInvoice} element={<OrderInvoicePrint />} />
                 </Route>
-                {/* PUBLIC pattern viewer — what a printed tech-pack QR opens on a factory
-                    phone. Deliberately outside ProtectedRoute (no JWT), outside Layout (no
-                    admin chrome) and outside DictionaryProvider (the dictionary is an authed
-                    fetch; a page that needs it is not public). */}
-                <Route path={ROUTES.patternViewer} element={<PatternViewerPage />} />
-                {/* PUBLIC run-pack viewer — what a printed НАРЯД НА ПАРТИЮ QR opens on a cutting
-                    floor phone. Same three exclusions as the pattern viewer above, for the same
-                    reasons: no JWT, no admin chrome, no dictionary (all names ride in the
-                    manifest). Its ?v= carries the run's lock version at print time, so the page
-                    can tell the floor the paper in its hands is out of date. */}
-                <Route path={ROUTES.runPackViewer} element={<RunPackViewerPage />} />
-                {/* PUBLIC file-share landing — страница, которую открывает человек ВНЕ компании
-                    по присланной ссылке. Те же три исключения, что у двух вьюеров выше, и по тем
-                    же причинам: аккаунта у читателя нет (никакого JWT), навигация панели ему не
-                    принадлежит (никакого Layout), словарь — авторизованный запрос (никакого
-                    DictionaryProvider). Всё, что странице нужно, приезжает с публичного
-                    `/api/f/{token}?mode=json`. */}
-                <Route path={ROUTES.publicFile} element={<FileShareViewerPage />} />
-                <Route path={ROUTES.publicFolder} element={<FolderShareViewerPage />} />
-                {/* PUBLIC ui-kit: every primitive from 'ui' on one static page, no fetch, no JWT.
-                    Public so the screenshot test (yarn test:ui-kit) opens it without a backend. */}
-                <Route path={ROUTES.uiKit} element={<UiKitPage />} />
-                {/* Стенд печати. DictionaryProvider свой: без токена он ничего не запрашивает и
-                    отдаёт пустой словарь — ровно то состояние, в котором документ обязан
-                    печататься, называя недостающее, а не падать. */}
-                {import.meta.env.DEV && (
-                  <Route
-                    path='/__print-smoke'
-                    element={
-                      <DictionaryProvider>
-                        <PrintSmokePage />
-                      </DictionaryProvider>
-                    }
-                  />
-                )}
-                {import.meta.env.DEV && (
-                  <Route
-                    path='/__model-open-reference-preview-v1'
-                    element={
-                      ModelOpenReferencePreviewDevPage ? <ModelOpenReferencePreviewDevPage /> : null
-                    }
-                  />
-                )}
-                {import.meta.env.DEV && (
-                  <Route
-                    path='/__model-form-personalized-preview-v1'
-                    element={
-                      ModelFormPersonalizedPreviewDevPage ? (
-                        <ModelFormPersonalizedPreviewDevPage />
-                      ) : null
-                    }
-                  />
-                )}
-                {import.meta.env.DEV && (
-                  <Route
-                    path='/__model-measurement-guide-capture-v1'
-                    element={
-                      ModelMeasurementGuideCaptureDevPage ? (
-                        <ModelMeasurementGuideCaptureDevPage />
-                      ) : null
-                    }
-                  />
-                )}
-                {import.meta.env.DEV && (
-                  <Route
-                    path='/__model-create-pose-handoff-v1'
-                    element={
-                      ModelCreatePoseHandoffDevPage ? <ModelCreatePoseHandoffDevPage /> : null
-                    }
-                  />
-                )}
-                {import.meta.env.DEV && (
-                  <Route
-                    path='/__model-card-list-preview-v1'
-                    element={ModelCardListDevPage ? <ModelCardListDevPage /> : null}
-                  />
-                )}
+                {HOST_KIND === 'legacy' ? standaloneRouteElements(false) : null}
               </Routes>
             </HostRoutes>
           </BrowserRouter>

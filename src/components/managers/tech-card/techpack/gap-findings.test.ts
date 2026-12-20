@@ -90,6 +90,9 @@ describe('gapHref / gapWhere', () => {
     expect(gapHref({ tab: 'materials', bomLine: 'SHELL', field: 'width' }, 6, origin)).toBe(
       'https://admin.beta.grbpwr.com/tech-cards/6?tab=bom&bom=SHELL',
     );
+    expect(gapHref({ tab: 'construction', field: 'seam' }, 6, origin, 'grbpwr')).toBe(
+      'https://admin.beta.grbpwr.com/grbpwr/tech-cards/6?tab=construction',
+    );
     expect(gapWhere({ tab: 'construction', op: 30, field: 'seam' })).toBe('construction · op 30');
     expect(gapWhere({ tab: 'materials', bomLine: 'SHELL' })).toBe('bom · material');
     expect(gapWhere({ tab: 'measurements' })).toBe('sizes');

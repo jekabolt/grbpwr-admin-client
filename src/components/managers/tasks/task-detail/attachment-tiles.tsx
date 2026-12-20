@@ -7,6 +7,7 @@ import { makeFilter } from 'components/managers/library/api/types';
 import { FolderTile } from 'components/managers/library/browser/folders';
 import { useLibraryFolders } from 'components/managers/library/hooks/useLibraryFolders';
 import { ROUTES, SECTION } from 'constants/routes';
+import { workspacePath } from 'lib/host';
 import { notify } from 'lib/stores/store';
 import { useCallback, useRef, useState } from 'react';
 import { AddDoor, Button, Close, Media, Progress, Text, Tile, Tiles } from 'ui';
@@ -121,7 +122,7 @@ export function AttachmentTiles({
   });
   const openFolder = (id: number) => {
     if (mayOpenLibrary)
-      window.open(`${ROUTES.files}?folder=${id}`, '_blank', 'noopener,noreferrer');
+      window.open(workspacePath(`${ROUTES.files}?folder=${id}`), '_blank', 'noopener,noreferrer');
   };
 
   // ПРОТУХШАЯ ПОДПИСЬ — НЕ ПОЛОМКА. Превью файла библиотеки приезжает подписанной ссылкой на
@@ -181,7 +182,7 @@ export function AttachmentTiles({
     // держит черновик в `useState`): она исчезла бы молча, без единого вопроса. Плюс на
     // вложение смотрят В ХОДЕ работы над задачей — уводить с неё незачем.
     if (mayOpenLibrary) {
-      window.open(`${ROUTES.files}/${f.id}`, '_blank', 'noopener,noreferrer');
+      window.open(workspacePath(`${ROUTES.files}/${f.id}`), '_blank', 'noopener,noreferrer');
       return;
     }
     // Без `files:read` карточка ответила бы «нет прав» — тупик на ровном месте. Вложение при

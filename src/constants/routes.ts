@@ -1,6 +1,121 @@
 import { FEATURE, type FeatureKey } from 'lib/workspace/features';
+import { RESERVED_SLUGS } from './reserved-slugs.generated';
 
 export const BASE_PATH = process.env.NODE_ENV === 'production' ? '/grbpwr-admin-client' : '';
+
+/**
+ * Paths owned by the one-origin app outside a workspace. Keep this manifest complete: the route
+ * classifier consults it before treating a slug-shaped first segment as a workspace.
+ */
+export const GLOBAL_ROUTES = {
+  home: '/',
+  overview: '/overview',
+  pricing: '/pricing',
+  pricingPlan: '/pricing/:plan',
+  help: '/help',
+  ourStory: '/our-story',
+  signup: '/signup',
+  login: '/login',
+  newWorkspace: '/new',
+  invite: '/invite/:slug',
+  oauthReturn: '/auth/oauth',
+  legacyEnter: '/auth/enter',
+  confirm: '/confirm',
+  reset: '/reset',
+  restore: '/restore',
+  terms: '/terms',
+  privacy: '/privacy',
+  patternViewer: '/p/:token',
+  runPackViewer: '/r/:token',
+  publicFile: '/f/:token',
+  publicFolder: '/fd/:token',
+  uiKit: '/ui-kit',
+  dev: '/dev/*',
+  internalDev: '/__*',
+  assets: '/assets/*',
+  api: '/api/*',
+  source: '/src/*',
+  mediaProxy: '/media-proxy',
+  favicon: '/favicon.ico',
+  faviconSvg: '/favico.svg',
+} as const;
+
+export const GLOBAL_ROUTE_MANIFEST: readonly string[] = Object.values(GLOBAL_ROUTES);
+
+export const GLOBAL_DEV_ROUTES = {
+  assemblyCarrier: '/dev/assembly-carrier',
+  printSmoke: '/__print-smoke',
+  modelOpenReference: '/__model-open-reference-preview-v1',
+  modelFormPersonalized: '/__model-form-personalized-preview-v1',
+  modelMeasurementGuide: '/__model-measurement-guide-capture-v1',
+  modelPoseHandoff: '/__model-create-pose-handoff-v1',
+  modelCardList: '/__model-card-list-preview-v1',
+} as const;
+
+/** Existing workspaces that predate the reserved-name rule. */
+export const GRANDFATHERED_WORKSPACES = ['grbpwr'] as const;
+
+const WORKSPACE_SLUG = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
+
+export function isWorkspaceSlug(value: string): boolean {
+  return WORKSPACE_SLUG.test(value) && !value.includes('--');
+}
+
+export type RouteClassification =
+  | { kind: 'global'; matched: boolean }
+  | { kind: 'workspace'; slug: string; pathname: string; rest: string };
+
+function pathOnly(value: string): string {
+  const end = value.search(/[?#]/);
+  return end < 0 ? value : value.slice(0, end);
+}
+
+function withoutTrailingSlash(pathname: string): string {
+  return pathname === '/' ? pathname : pathname.replace(/\/+$/, '');
+}
+
+function matchesGlobalPath(pathname: string, pattern: string): boolean {
+  const pathParts = pathname.split('/');
+  const patternParts = pattern.split('/');
+  for (let i = 0; i < patternParts.length; i++) {
+    const expected = patternParts[i];
+    const actual = pathParts[i];
+    if (expected === '*') return true;
+    if (expected.endsWith('*')) return actual?.startsWith(expected.slice(0, -1)) ?? false;
+    if (expected.startsWith(':')) {
+      if (!actual) return false;
+      continue;
+    }
+    if (expected !== actual) return false;
+  }
+  return pathParts.length === patternParts.length;
+}
+
+/** Known global routes win; reserved first segments can only be grandfathered workspaces. */
+export function classifyPathname(value: string): RouteClassification {
+  const pathname = pathOnly(value) || '/';
+  const matchPathname = withoutTrailingSlash(pathname) || '/';
+  if (GLOBAL_ROUTE_MANIFEST.some((pattern) => matchesGlobalPath(matchPathname, pattern))) {
+    return { kind: 'global', matched: true };
+  }
+  const parts = pathname.split('/');
+  const slug = parts[0] === '' ? parts[1] ?? '' : parts[0];
+  if (!isWorkspaceSlug(slug)) return { kind: 'global', matched: false };
+  if (
+    RESERVED_SLUGS.includes(slug) &&
+    !GRANDFATHERED_WORKSPACES.some((workspace) => workspace === slug)
+  ) {
+    return { kind: 'global', matched: false };
+  }
+  const offset = parts[0] === '' ? 2 : 1;
+  const workspacePathname = `/${parts.slice(offset).join('/')}`;
+  return {
+    kind: 'workspace',
+    slug,
+    pathname: workspacePathname,
+    rest: `${workspacePathname}${value.slice(pathname.length)}`,
+  };
+}
 
 // A single navigation destination. `section` (from AdminService.ListAccountSections)
 // gates the item against an account's RBAC permissions; when omitted the item is
