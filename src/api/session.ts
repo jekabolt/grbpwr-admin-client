@@ -1,9 +1,9 @@
 import {
-  adoptStoredToken,
   authHeaders,
   bearer,
   clearAuthToken,
   deviceGeneration,
+  onSessionReplaced,
   pageAuthToken,
   readAuthToken,
   sessionChanged,
@@ -13,6 +13,7 @@ import {
 const KEY = 'authToken';
 const RELOADS = 'authReloads';
 const RELOAD_WINDOW_MS = 30_000;
+const RELOAD_RETRY_MS = 3000;
 const SETTLE_MS = 1500;
 const REFRESH_MS = 10_000;
 const LOCK_WAIT_MS = 15_000;
@@ -39,35 +40,71 @@ export function checkSession(): void {
   listeners.forEach((l) => l());
 }
 
-function canReload(): boolean {
+function parseReloads(raw: string | null): number[] {
+  try {
+    const value: unknown = JSON.parse(raw ?? '[]');
+    return Array.isArray(value) && value.every(Number.isFinite) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+// A page that got an answer under its token is not in a swap loop: an admin clicking several
+// rights in a row swaps and reloads this page each time, and none of it may count against it.
+let answered = false;
+export function noteAuthOk(): void {
+  if (answered || pageLeaving.aborted) return;
+  answered = true;
+  try {
+    tab.sessionStorage.removeItem(RELOADS);
+  } catch {
+    // The next swap reads the history itself and fails closed.
+  }
+}
+
+// Check both storage operations before contacting the server. Repair malformed
+// history here, but add a timestamp only once this tab has stored a new token.
+function swapHistory(): number[] | null {
   try {
     const now = Date.now();
-    const previous: number[] = JSON.parse(tab.sessionStorage.getItem(RELOADS) ?? '[]');
+    const previous = parseReloads(tab.sessionStorage.getItem(RELOADS));
     const recent = previous.filter((at) => at <= now && now - at < RELOAD_WINDOW_MS);
-    if (recent.length >= 2) return false;
-    tab.sessionStorage.setItem(RELOADS, JSON.stringify([...recent, now]));
+    if (recent.length >= 2) return null;
+    tab.sessionStorage.setItem(RELOADS, JSON.stringify(recent));
+    return recent;
   } catch {
-    // Storage may be disabled. Still leave the old session.
+    return null;
   }
-  return true;
 }
 
 const departure = new AbortController();
 export const pageLeaving = departure.signal;
 
+// A header snapshot expires on departure or when this tab changes its sign-in.
+let binding = new AbortController();
+onSessionReplaced(() => {
+  const previous = binding;
+  binding = new AbortController();
+  previous.abort();
+});
+
+export function sessionSignal(signal?: AbortSignal): AbortSignal {
+  return AbortSignal.any([pageLeaving, binding.signal, ...(signal ? [signal] : [])]);
+}
+
 function leave(): void {
   if (pageLeaving.aborted) return;
-  if (!canReload()) {
-    adoptStoredToken();
-    checkSession();
-    return;
-  }
   departure.abort();
+  setInterval(() => tab.location.reload(), RELOAD_RETRY_MS);
   tab.location.reload();
 }
 
+function signOutAndLeave(token: string): void {
+  clearAuthToken(token);
+  leave();
+}
+
 // Keep the caller pending through navigation. Rejecting would schedule retries.
-// Even at the reload limit, drop the request that detected the change.
 export const blockedRequest = new Promise<never>(() => {});
 
 /** A single snapshot for both the page check and the outgoing Authorization header. */
@@ -81,7 +118,7 @@ export function requestHeaders(): Record<string, string> | null {
   return authHeaders(stored);
 }
 
-// api.ts swaps a token a change of rights ended. Only a refusal (null) ends the session.
+// api.ts swaps a token a change of rights ended. A refusal returns null.
 type Refresher = (sentBearer: string, signal: AbortSignal) => Promise<string | null>;
 let refresher: Refresher | null = null;
 
@@ -122,6 +159,8 @@ function stillCurrent(token: string): boolean {
 async function swap(token: string, startedUnder: string): Promise<void> {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!stillCurrent(token)) return;
+    const history = swapHistory();
+    if (!history) return signOutAndLeave(token);
     let next: string | null | undefined;
     try {
       next = await refresh(bearer(token));
@@ -131,7 +170,13 @@ async function swap(token: string, startedUnder: string): Promise<void> {
       continue;
     }
     if (!stillCurrent(token) || next === undefined) return;
-    if (!next || !writeAuthToken(next, startedUnder, token)) clearAuthToken(token);
+    if (!next || !writeAuthToken(next, startedUnder, token)) return signOutAndLeave(token);
+    try {
+      tab.sessionStorage.setItem(RELOADS, JSON.stringify([...history, Date.now()]));
+    } catch {
+      // Storage became unwritable during refresh. Remove only our own swap.
+      return signOutAndLeave(next);
+    }
     leave();
     return;
   }
@@ -178,6 +223,14 @@ export function refreshInFlight(): Promise<void> | undefined {
 }
 
 if (tab) {
+  // Capture runs before the app's unsaved-work guards, even ones registered earlier.
+  tab.addEventListener(
+    'beforeunload',
+    (event) => {
+      if (pageLeaving.aborted) event.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
   tab.addEventListener('storage', (e) => {
     if (e.key !== KEY && e.key !== null) return;
     if (e.key === KEY) {

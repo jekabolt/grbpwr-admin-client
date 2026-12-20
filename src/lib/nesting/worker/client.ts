@@ -16,7 +16,7 @@ import type {
   RollSearchPlan,
   RollSearchResult,
 } from 'lib/pattern-export/roll-search';
-import { blockedRequest, pageLeaving } from 'api/session';
+import { blockedRequest, sessionSignal } from 'api/session';
 import { mediaProxyHeaders } from 'lib/features/media-proxy';
 import { workerLoadFailed } from 'lib/stale-reload';
 import { classifyWorkerError } from 'lib/worker-load';
@@ -171,13 +171,14 @@ export class NestingWorkerClient {
     const request = Object.keys(proxyHeaders).length
       ? ({ type: 'parse-sources', id, sources, opts, proxyHeaders } as const)
       : ({ type: 'parse-sources', id, sources, opts } as const);
-    // A worker can start more downloads after this dispatch and has no access to
-    // the page's storage. Stop it synchronously when the page leaves.
+    // The worker has no storage. Discard its retry queue along with the worker
+    // as soon as the headers it received expire.
+    const session = sessionSignal();
     const pending = this.parseRequest(request);
-    const stop = () => this.worker?.terminate();
-    pageLeaving.addEventListener('abort', stop, { once: true });
+    const stop = () => this.terminate();
+    session.addEventListener('abort', stop, { once: true });
     return pending
-      .finally(() => pageLeaving.removeEventListener('abort', stop))
+      .finally(() => session.removeEventListener('abort', stop))
       .then((out) => ({
         ...out,
         sourceIndices: out.sourceIndices ?? [],

@@ -16,9 +16,11 @@ import { createFrontendServiceClient } from './proto-http/frontend';
 import {
   blockedRequest,
   checkSession,
+  noteAuthOk,
   noteAuthStatus,
   onRefreshSession,
   requestHeaders,
+  sessionSignal,
 } from './session';
 import { markDeviceSignedOut, signedOutSince } from './signout-mark';
 
@@ -102,6 +104,23 @@ const send = async (
   meta?: ProtoMetaParams,
   extra?: Record<string, string>,
 ) => {
+  if (import.meta.env.DEV && import.meta.env.VITE_AUTH_STUB && meta) {
+    if (!requestHeaders()) return blockedRequest;
+    const { stubAnswer } = await import('components/auth/dev-stub');
+    return stubAnswer(meta.method, body, path);
+  }
+
+  if (meta?.method === 'UploadContentImage') {
+    const session = sessionSignal();
+    const direct = await directContentImage(
+      body,
+      signal ? AbortSignal.any([signal, session]) : session,
+    );
+    if (direct !== undefined) return direct;
+    if (session.aborted) return blockedRequest;
+  }
+
+  // Take the RPC headers only after the direct upload has yielded.
   const sessionHeaders = requestHeaders();
   if (!sessionHeaders) return blockedRequest;
   const headers: Record<string, string> = {
@@ -109,18 +128,6 @@ const send = async (
     ...sessionHeaders,
     ...extra,
   };
-
-  if (import.meta.env.DEV && import.meta.env.VITE_AUTH_STUB && meta) {
-    const { stubAnswer } = await import('components/auth/dev-stub');
-    return stubAnswer(meta.method, body, path);
-  }
-
-  if (meta?.method === 'UploadContentImage') {
-    const direct = await directContentImage(body, signal);
-    if (direct !== undefined) return direct;
-    // The fallback RPC crosses an await. Keep its original headers and check again.
-    if (!requestHeaders()) return blockedRequest;
-  }
 
   try {
     const baseUrl = (import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '');
@@ -136,7 +143,9 @@ const send = async (
     console.log('[BE] response: ', response.status, response.statusText);
 
     if (SESSION_GUARDED.test(path)) {
-      noteAuthStatus(response.status, headers['Grpc-Metadata-Authorization'] ?? '');
+      const sent = headers['Grpc-Metadata-Authorization'] ?? '';
+      noteAuthStatus(response.status, sent);
+      if (response.ok && sent) noteAuthOk();
     }
 
     if (!response.ok) {
@@ -289,6 +298,10 @@ onRefreshSession(async (sentBearer, signal) => {
   }
 });
 
-/** The auth client with extra request headers (the sign-up «not a robot» answer). */
-export const authServiceWith = (headers: Record<string, string>) =>
-  createAuthServiceClient((params, meta) => send(params, undefined, meta, headers));
+/** The join flow keeps this client's root headers across JoinTeam and IssueHandoff. */
+export const authServiceWith = (headers: Record<string, string>) => {
+  const session = sessionSignal();
+  return createAuthServiceClient((params, meta) =>
+    session.aborted ? blockedRequest : send(params, undefined, meta, headers),
+  );
+};

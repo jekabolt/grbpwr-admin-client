@@ -1,5 +1,5 @@
 import { pageAuthToken, readAuthToken as readStoredAuthToken, teamHeaders } from 'api/auth-headers';
-import { blockedRequest, requestHeaders } from 'api/session';
+import { blockedRequest, requestHeaders, sessionSignal } from 'api/session';
 import { mediaProxyHeaders } from 'lib/features/media-proxy';
 import { contourSignature, contourSigCap } from 'lib/pattern-import/manifest/contour-sig';
 import { DXF_NATIVE_SEWING_REPLAY_REQUEST_V1 } from 'lib/pattern-import/dxf-native-sewing-replay-v1';
@@ -976,7 +976,8 @@ export function createPatternImportDxfPhaseESavedDxfReprocessHostV1(
     schemaVersion: PATTERN_IMPORT_DXF_PHASE_E_SAVED_DXF_REPROCESS_HOST_V1,
     claims: PATTERN_IMPORT_DXF_PHASE_E_SAVED_DXF_REPROCESS_HOST_CLAIMS_V1,
     crypto: deps.crypto,
-    async readAuthoritativeRow(expected, signal, onProgress) {
+    async readAuthoritativeRow(expected, callerSignal, onProgress) {
+      const signal = sessionSignal(callerSignal);
       const authority = await read(expected, signal);
       onProgress(0, 1, 'downloading authoritative saved DXF');
       const resolvedUrl = resolvePatternImportDxfPhaseESavedDownloadUrlV1(
@@ -993,6 +994,7 @@ export function createPatternImportDxfPhaseESavedDxfReprocessHostV1(
         readAuthToken,
         signal,
       );
+      assertLive(signal);
       const headers = byteTarget.usedCapabilityHop
         ? undefined
         : backendDownloadAuthHeaders(byteTarget.url, transportServerUrl, readAuthToken);

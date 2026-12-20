@@ -25,13 +25,6 @@ export function pageAuthToken(): string | null {
   return pageToken === undefined ? readAuthToken() : pageToken;
 }
 
-/** Only for the reload limit, when this page has to keep running. */
-export function adoptStoredToken(): void {
-  const before = pageAuthToken();
-  pageToken = readAuthToken();
-  sessionChanged(before, pageToken);
-}
-
 // Called when a stored session is replaced or removed: data read under it must not show under the
 // next one (it may be another account). `index.tsx` clears the query cache here.
 const replaced = new Set<() => void>();
@@ -70,6 +63,7 @@ export function writeAuthToken(token: string, startedUnder: string, swapFrom?: s
   try {
     localStorage.setItem(KEY, token);
   } catch {
+    if (swapFrom !== undefined) return false;
     /* private window: the session lasts this tab only */
   }
   if (swapFrom === undefined) {
