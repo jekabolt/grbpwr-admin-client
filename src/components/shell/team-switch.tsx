@@ -1,12 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TeamRef } from 'api/proto-http/auth';
-import { invitePath, listOwnTeams, openOwnTeam, openTeams } from 'components/auth/bridge';
+import {
+  invitePath,
+  listOwnInvites,
+  listOwnTeams,
+  openOwnTeam,
+  openTeams,
+} from 'components/auth/bridge';
 import { TeamMark } from 'components/auth/logo-step';
 import { ROUTES } from 'constants/routes';
 import { goToUrl, rootUrl } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AddDoor, Button, ChevronDownIcon, GenericPopover, Loader } from 'ui';
 
@@ -57,6 +63,25 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
     retry: false,
     refetchOnWindowFocus: false,
   });
+  // the invites after the teams: the teams' rows do not wait for them
+  const root = list.data?.root;
+  const invited = useQuery({
+    queryKey: [...OWN_TEAMS_KEY, slug, 'invites', root],
+    queryFn: () => listOwnInvites(root ?? ''),
+    enabled: !!root,
+    staleTime: FRESH_MS,
+    gcTime: FRESH_MS,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  // a page the browser kept (Back from a team) comes back as it left: nothing is opening any more
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) setOpening('');
+    };
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, []);
   const want = () => setWanted(true);
   const name = workspace?.name ?? '';
   const close = () => setOpen(false);
@@ -74,11 +99,11 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
   };
 
   const others = (list.data?.teams ?? []).filter((t) => t.slug && t.slug !== slug);
-  const invites = (list.data?.invites ?? []).filter((t) => t.slug && t.slug !== slug);
+  const invites = (invited.data ?? []).filter((t) => t.slug && t.slug !== slug);
   // the join is the site's (a full sign-in there): the header's root is the bridge's, list-only
+  // (the site's card: nothing is opening here, the tab just leaves)
   const join = (to: string) => {
     if (!to || opening) return;
-    setOpening(to);
     goToUrl(rootUrl(invitePath(to)));
   };
 

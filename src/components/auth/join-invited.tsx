@@ -1,67 +1,67 @@
+import { useQuery } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import { readAuthToken } from 'api/auth-headers';
 import { goToUrl } from 'lib/host';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
-import { errStatus } from './api-error';
-import { invitePath, isFullSignIn, isLimitedRoot, rememberRootNext } from './bridge';
-import { handoffTarget, requireHandshake } from './handshake';
-import { RootWaiting, type RootSession } from './teams';
-
-type Outcome = { kind: 'go'; url: string } | { kind: 'login' } | { kind: 'list' };
-
-// One join per address and page (a remount, as React's strict mode does, must not ask twice: the
-// second ask would find the person a member already and land on the list instead of in the team).
-let joining: { slug: string; p: Promise<Outcome> } | null = null;
-
-async function joinOnce(slug: string): Promise<Outcome> {
-  try {
-    const hs = await requireHandshake();
-    const r = await authService.AcceptMyInvite({ teamSlug: slug, challenge: hs.challenge });
-    return { kind: 'go', url: handoffTarget(slug, r, hs) };
-  } catch (e) {
-    if (isFullSignIn(e) || errStatus(e) === 401) return { kind: 'login' };
-    // a member already (the list opens it), the invite gone, the team closed: the list
-    return { kind: 'list' };
-  }
-}
+import { invitePath, isLimitedRoot, rememberRootNext } from './bridge';
+import { acceptInvite, inviteStep } from './join-invited-step';
+import { SheetFoot, SheetForm, SheetSubmit } from './sheet';
+import { TeamSheet } from './team-plate';
+import { MY_TEAMS_KEY, RootWaiting, type RootSession } from './teams';
 
 /**
- * A team the person is invited to, joined from a team's header: with the site's own sign-in the
- * invite is accepted and the tab goes on into the team; a root that came over the bridge (list
- * only) logs in here first, then comes back to this address.
+ * A team the person is invited to, opened from a team's header: the team's card and one `join`.
+ * The page never joins by itself (a link alone must not make anyone a member): only the click
+ * does, with the site's own sign-in; a root that came over the bridge (list only) logs in here
+ * first and comes back to the card. A team not among the invites (none, gone, an older server, an
+ * error) is the list. The hand-off replaces this page in the history: Back does not land here.
  */
 export function JoinInvited({ session }: { session: RootSession }) {
   const navigate = useNavigate();
   const slug = useParams().slug ?? '';
+  const limited = isLimitedRoot(readAuthToken());
+  const [busy, setBusy] = useState(false);
+  const list = useQuery({
+    queryKey: MY_TEAMS_KEY,
+    queryFn: () => authService.ListMyTeams({}),
+    enabled: !!slug && !limited,
+    retry: false,
+    staleTime: 0,
+  });
+  const step = inviteStep(slug, limited, list);
+  const again = () => {
+    rememberRootNext(invitePath(slug));
+    session.out('/login');
+  };
 
   useEffect(() => {
-    const again = () => {
-      rememberRootNext(invitePath(slug));
-      session.out('/login');
-    };
-    if (!slug) {
-      navigate('/', { replace: true });
-      return;
-    }
-    if (isLimitedRoot(readAuthToken())) {
-      again();
-      return;
-    }
-    if (!joining || joining.slug !== slug) joining = { slug, p: joinOnce(slug) };
-    let live = true;
-    void joining.p.then((r) => {
-      if (!live) return;
-      joining = null;
-      if (r.kind === 'go') goToUrl(r.url);
-      else if (r.kind === 'login') again();
-      else navigate('/', { replace: true });
-    });
-    return () => {
-      live = false;
-    };
-  }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (step.kind === 'login') again();
+    else if (step.kind === 'list') navigate('/', { replace: true });
+  }, [step.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <RootWaiting />;
+  if (step.kind !== 'card') return <RootWaiting />;
+
+  const join = async () => {
+    if (busy) return;
+    setBusy(true);
+    const r = await acceptInvite(slug);
+    if (r.kind === 'go') return goToUrl(r.url, { replace: true });
+    setBusy(false);
+    if (r.kind === 'login') again();
+    else navigate('/', { replace: true });
+  };
+
+  return (
+    <TeamSheet name={step.invite.name ?? ''} slug={slug}>
+      <SheetForm title='join'>
+        <SheetFoot>
+          <SheetSubmit onClick={() => void join()} loading={busy}>
+            join
+          </SheetSubmit>
+        </SheetFoot>
+      </SheetForm>
+    </TeamSheet>
+  );
 }

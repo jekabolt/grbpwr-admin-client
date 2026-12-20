@@ -114,6 +114,9 @@ let slowOnce = true;
 
 export async function stubAnswer(method: string, body: string | null, path = ''): Promise<unknown> {
   const req = (body ? JSON.parse(body) : {}) as Record<string, string>;
+  // the calls asked, in order, for a probe to read (window.__stubCalls)
+  const calls = ((globalThis as { __stubCalls?: string[] }).__stubCalls ??= []);
+  calls.push(method);
   await wait(250);
   switch (method) {
     case 'CheckTeamSlug':

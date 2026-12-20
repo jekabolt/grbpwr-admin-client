@@ -157,10 +157,9 @@ export async function openTeams(): Promise<void> {
 // an hour, limited by the server to the list and the hand-off) stays in this page's memory, never
 // in storage, and is sent only on these two calls.
 
-/** The person's teams, the teams they are invited to, and the root session that lists them (memory only). */
+/** The person's teams and the root session that lists them (memory only). */
 export interface OwnTeams {
   teams: TeamRef[];
-  invites: InvitedTeam[];
   root: string;
 }
 
@@ -171,7 +170,6 @@ type RootApi = (headers: Record<string, string>) => Pick<typeof authService, 'Li
 export async function listOwnTeams(
   api: BridgeApi = authService,
   jar?: CookieJar,
-  withRoot: RootApi = authServiceWith,
 ): Promise<OwnTeams> {
   const hs = await startHandshake(jar);
   if (!hs) throw new Error('no hand-shake');
@@ -180,12 +178,17 @@ export async function listOwnTeams(
   if (!code || !verifier) throw new Error('no code');
   const r = await api.ExchangeSignInCode({ code, verifier });
   if (!r.token) throw new Error('no token');
-  return { teams: r.teams ?? [], invites: await ownInvites(r.token, withRoot), root: r.token };
+  return { teams: r.teams ?? [], root: r.token };
 }
 
-// The invites ride on the site's list (ListMyTeams.invites); a server without them, or a refusal,
-// leaves the list as it was: the teams still show.
-async function ownInvites(root: string, withRoot: RootApi): Promise<InvitedTeam[]> {
+/**
+ * The teams the person is invited to, read with the root `listOwnTeams` got, after the teams show
+ * (ListMyTeams.invites): a server without them, or a refusal, is none.
+ */
+export async function listOwnInvites(
+  root: string,
+  withRoot: RootApi = authServiceWith,
+): Promise<InvitedTeam[]> {
   try {
     const r = await withRoot({ 'Grpc-Metadata-Authorization': `Bearer ${root}` }).ListMyTeams({});
     return (r.invites ?? []).filter((i) => !!i.slug);

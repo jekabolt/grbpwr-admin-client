@@ -141,19 +141,22 @@ export function rootUrl(path = '/', h: HostInfo = currentHost()): string {
 
 /**
  * Leave for another host (hand-off). A dev build that only pretends to be a host keeps the path and
- * fragment on its own origin, so the flow can be walked on localhost.
+ * fragment on its own origin, so the flow can be walked on localhost. `replace`: this page leaves
+ * the history (Back skips it), as a page that only passes the tab on wants.
  */
-export function goToUrl(url: string): void {
+export function goToUrl(url: string, opts?: { replace?: boolean }): void {
+  const go = (to: string) =>
+    opts?.replace ? window.location.replace(to) : window.location.assign(to);
   if (import.meta.env.DEV && import.meta.env.VITE_DEV_HOST) {
     try {
       const u = new URL(url);
       if (u.host !== window.location.host) {
-        window.location.assign(`${window.location.origin}${u.pathname}${u.search}${u.hash}`);
+        go(`${window.location.origin}${u.pathname}${u.search}${u.hash}`);
         return;
       }
     } catch {
       /* not a URL: fall through */
     }
   }
-  window.location.assign(url);
+  go(url);
 }
