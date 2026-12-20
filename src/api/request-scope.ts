@@ -7,6 +7,7 @@ export type RequestScope =
   | 'public'
   | 'receiver'
   | 'device'
+  | 'join'
   | 'profileReturn';
 
 // The generated client is the exhaustive method list. A new auth RPC requires
@@ -16,10 +17,10 @@ export const authScopes = {
   Create: 'workspace',
   Delete: 'workspace',
   ChangePassword: 'workspace',
-  SignUp: 'public',
-  JoinLinkInfo: 'public',
-  JoinTeam: 'root',
-  ConfirmJoinCode: 'root',
+  SignUp: 'receiver',
+  JoinLinkInfo: 'receiver',
+  JoinTeam: 'join',
+  ConfirmJoinCode: 'receiver',
   CheckTeamSlug: 'public',
   VerifyEmail: 'public',
   ResendVerification: 'public',
@@ -32,7 +33,7 @@ export const authScopes = {
   RequestPasswordReset: 'public',
   ResetPassword: 'public',
   GetInvite: 'public',
-  AcceptInvite: 'root',
+  AcceptInvite: 'public',
   ListMyTeams: 'root',
   EnterWorkspace: 'root',
   AcceptMyInvite: 'root',

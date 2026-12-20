@@ -1,27 +1,16 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { TeamRef } from 'api/proto-http/auth';
-import {
-  invitePath,
-  listOwnInvites,
-  listOwnTeams,
-  openOwnTeam,
-  openTeams,
-} from 'components/auth/bridge';
+import { authService } from 'api/api';
+import { invitePath } from 'components/auth/root-next';
+import { newWorkspacePath } from 'components/auth/last-team';
 import { TeamMark } from 'components/auth/logo-step';
 import { ROUTES } from 'constants/routes';
-import { goToUrl, rootUrl } from 'lib/host';
+import { goToUrl, rootUrl, teamUrl } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AddDoor, Button, ChevronDownIcon, GenericPopover, Loader } from 'ui';
-
-// The team host's name in the header opens the list (mockup «аккаунт в том же списке», path home
-// «команда первой строкой»): this team first, filled, back to its home; the person's other teams,
-// a hand-off away without a password; the teams they are invited to, each with `join` (on the site:
-// a full sign-in there, then in); `new workspace`; then `my profile` and `log out`, which live
-// only here. The list comes over the bridge (components/auth/bridge.ts, listOwnTeams), asked when
-// the pointer or focus reaches the name, so it is usually there by the click.
 
 const ROW = cn(
   'flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11',
@@ -36,7 +25,6 @@ const MARK =
 // column and the noun under the names (the door draws the `+` as text, about 7px at this size)
 const DOOR = 'mt-1 min-h-8 gap-4 py-1 pl-3.5 text-textBaseSize tracking-normal max-lg:min-h-11';
 const RULE = <div className='my-1 border-t border-hairline' role='separator' />;
-// the bridged root lasts at most an hour: ask again well before it ends
 const FRESH_MS = 20 * 60_000;
 const OWN_TEAMS_KEY = ['own-teams'] as const;
 
@@ -50,25 +38,13 @@ function Mark({ name, logo, on }: { name: string; logo?: string; on?: boolean })
 
 export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
   const { workspace, slug } = useWorkspace();
-  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [wanted, setWanted] = useState(false);
   const [opening, setOpening] = useState('');
   const list = useQuery({
     queryKey: [...OWN_TEAMS_KEY, slug],
-    queryFn: () => listOwnTeams(),
+    queryFn: () => authService.ListMyTeams({}),
     enabled: wanted && !!slug,
-    staleTime: FRESH_MS,
-    gcTime: FRESH_MS,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
-  // the invites after the teams: the teams' rows do not wait for them
-  const root = list.data?.root;
-  const invited = useQuery({
-    queryKey: [...OWN_TEAMS_KEY, slug, 'invites', root],
-    queryFn: () => listOwnInvites(root ?? ''),
-    enabled: !!root,
     staleTime: FRESH_MS,
     gcTime: FRESH_MS,
     retry: false,
@@ -86,22 +62,14 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
   const name = workspace?.name ?? '';
   const close = () => setOpen(false);
 
-  const enter = async (t: TeamRef) => {
-    if (opening || !list.data || !t.slug) return;
+  const enter = (t: TeamRef) => {
+    if (opening || !t.slug) return;
     setOpening(t.slug);
-    try {
-      goToUrl(await openOwnTeam(list.data.root, t.slug));
-    } catch {
-      // the root session ended or the server refused: the site's list, through the bridge
-      setOpening('');
-      void openTeams();
-    }
+    goToUrl(teamUrl(t.slug));
   };
 
   const others = (list.data?.teams ?? []).filter((t) => t.slug && t.slug !== slug);
-  const invites = (invited.data ?? []).filter((t) => t.slug && t.slug !== slug);
-  // the join is the site's (a full sign-in there): the header's root is the bridge's, list-only
-  // (the site's card: nothing is opening here, the tab just leaves)
+  const invites = (list.data?.invites ?? []).filter((t) => t.slug && t.slug !== slug);
   const join = (to: string) => {
     if (!to || opening) return;
     goToUrl(rootUrl(invitePath(to)));
@@ -194,12 +162,12 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
           <Button
             variant='simpleReverse'
             className={cn(ROW, PRESS)}
-            onClick={() => void openTeams()}
+            onClick={() => goToUrl(rootUrl())}
           >
             workspaces
           </Button>
         )}
-        <AddDoor lowercase className={DOOR} onClick={() => goToUrl(rootUrl('/new'))}>
+        <AddDoor lowercase className={DOOR} onClick={() => goToUrl(rootUrl(newWorkspacePath()))}>
           <span className='min-w-0 truncate'>new workspace</span>
         </AddDoor>
         {RULE}
@@ -211,8 +179,6 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
           className={cn(ROW, PRESS)}
           onClick={() => {
             close();
-            // the root session it holds goes with this one
-            queryClient.removeQueries({ queryKey: OWN_TEAMS_KEY });
             onLogOut();
           }}
         >

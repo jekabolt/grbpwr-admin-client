@@ -23,10 +23,8 @@ describe('afterVerify', () => {
     });
   });
 
-  it('falls back to the team hand-off without a token when the team is ready', () => {
-    const r = afterVerify({ ...base, handoffCode: 'c d' }, '');
-    expect(r.kind).toBe('handoff');
-    expect(r.kind === 'handoff' && r.url).toMatch(/\/\/fold\.[^/]*\/auth#code=c%20d&from=signup$/);
+  it('never spends a legacy code in a confirmation', () => {
+    expect(afterVerify({ ...base, handoffCode: 'old' }, '')).toEqual({ kind: 'login' });
   });
 });
 

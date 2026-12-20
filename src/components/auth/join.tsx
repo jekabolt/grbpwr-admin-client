@@ -1,5 +1,10 @@
 import { authService, signOutDevice } from 'api/api';
-import { clearAuthToken, readAuthToken } from 'api/auth-headers';
+import {
+  pageRootToken,
+  readAuthToken,
+  deviceGeneration,
+  writeJoinedAccount,
+} from 'api/auth-headers';
 import { isTokenExpired } from 'components/login/protectedRoute';
 import { currentHost, goToUrl, rootUrl, teamUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
@@ -8,7 +13,6 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { Loader, Text } from 'ui';
 
 import { clearHash, errMessage, errStatus, hashParamFrom, isRefusal } from './api-error';
-import { COOKIES_REQUIRED, goToHandoff, isNoCookies, requireHandshake } from './handshake';
 import { JoinByLink } from './join-link';
 import { ProviderButtons, signInOptions } from './providers';
 import {
@@ -63,12 +67,11 @@ export function Join() {
 
 /** The address this browser is signed in to the team with; empty — not signed in. */
 async function signedInAs(): Promise<string> {
-  const token = readAuthToken();
+  const token = pageRootToken();
   if (!token || isTokenExpired(token)) return '';
   try {
     return (await authService.GetMyProfile({})).profile?.email ?? '';
-  } catch (e) {
-    if (isRefusal(e)) clearAuthToken();
+  } catch {
     return '';
   }
 }
@@ -128,9 +131,8 @@ function JoinInvite({ token }: { token: string }) {
     setBusy(true);
     // the other account leaves this device, the same as `log out` (api.ts signOutDevice)
     await signOutDevice();
-    setSignedIn('');
-    setBusy(false);
-    setState('ready');
+    window.location.replace(window.location.pathname + '#token=' + encodeURIComponent(token));
+    window.location.reload();
   };
 
   const submit = async () => {
@@ -140,22 +142,28 @@ function JoinInvite({ token }: { token: string }) {
     setNameErr('');
     try {
       // a person's name, the same rule as the profile (first + last); the handle stays the server's.
-      // The hand-off is bound to this browser (handshake.ts): the challenge rides in the call.
-      const hs = await requireHandshake();
+      const gen = deviceGeneration();
       const r = await authService.AcceptInvite({
         token,
         password,
         handle: undefined,
         termsAccepted: true,
         name: invite?.accountExists ? undefined : name.trim() || undefined,
-        challenge: hs.challenge,
+        challenge: undefined,
       });
-      goToHandoff(r.teamSlug ?? '', r.handoffCode ?? '', hs);
+      if (!pageRootToken()) {
+        const signed = await authService.SignIn({
+          login: invite?.email ?? '',
+          password,
+          target: 'SIGN_IN_TARGET_ROOT',
+        });
+        if (!signed.token || !writeJoinedAccount(signed.token, gen)) throw new Error('try again');
+      }
+      goToUrl(teamUrl(r.teamSlug || currentHost().slug), { replace: true });
     } catch (e) {
       const msg = errMessage(e);
       const bad = refusalWord(msg);
-      if (isNoCookies(e)) setNote(COOKIES_REQUIRED);
-      else if (errStatus(e) === 429) setNote('too many');
+      if (errStatus(e) === 429) setNote('too many');
       else if (bad) setNameErr(bad);
       else if (!invite?.accountExists && msg.includes('password')) setNote('weak password');
       else

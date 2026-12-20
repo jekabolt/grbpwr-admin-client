@@ -2,10 +2,10 @@ import { authService } from 'api/api';
 import { useEffect, useState } from 'react';
 import { Text } from 'ui';
 
-import { baseSuffix, SheetInput } from './sheet';
+import { basePrefix, SheetInput } from './sheet';
 import { checkSlug, type SlugCheck } from './slug';
 
-// The team address row of sign up and `new team`: the field, `.<base>`, and free / taken.
+// The team address row of sign up and `new team`: `<base>/`, the field, and free / taken.
 
 const DEBOUNCE_MS = 300;
 
@@ -49,6 +49,9 @@ export function AddressField({
   return (
     <div className='flex min-w-0 items-center gap-2'>
       <div className='flex min-w-0 flex-1 items-center'>
+        <Text component='span' variant='label' className='shrink-0 pr-1'>
+          {basePrefix()}
+        </Text>
         <SheetInput
           name='address'
           value={check.slug}
@@ -61,9 +64,6 @@ export function AddressField({
             onChange(e.target.value.toLowerCase())
           }
         />
-        <Text component='span' variant='label' className='shrink-0 pl-1'>
-          {baseSuffix()}
-        </Text>
       </div>
       <Text
         component='span'

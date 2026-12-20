@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { currentRouting, safeNext } from 'lib/host';
 import { isWorkspaceAddress } from 'constants/workspace-slug';
 import { Loader, Placeholder, Section } from 'ui';
-import { rememberRootNext } from 'components/auth/bridge';
+import { rememberRootNext } from 'components/auth/root-next';
 import { authService } from './api';
 import {
   deviceGeneration,

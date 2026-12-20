@@ -1,3 +1,4 @@
+import { operatorPage } from 'api/auth-headers';
 import { useQuery } from '@tanstack/react-query';
 import { adminService } from 'api/api';
 import { accountsKeys } from 'components/managers/accounts/utils/hooks';
@@ -38,7 +39,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const host = currentHost();
   const here = host.kind === 'team' && workspace ? host.slug : '';
   useEffect(() => {
-    if (here) rememberLastTeam(here);
+    if (here && !operatorPage) rememberLastTeam(here);
   }, [here]);
   const { showMessage } = useSnackBarStore();
   const latest = useRef({ refetch, showMessage });

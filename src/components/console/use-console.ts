@@ -1,8 +1,9 @@
+import { operatorUrl } from './operator-entry';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clearAuthToken } from 'api/auth-headers';
 import {
   COOKIES_REQUIRED,
-  goToHandoff,
+  withHandshake,
   isNoCookies,
   requireHandshake,
 } from 'components/auth/handshake';
@@ -20,8 +21,8 @@ import {
   withReadOnly,
 } from './model';
 
-/** `ostra.lekalo.studio`: the team's address on this contour. */
-export const addressOf = (slug: string) => `${slug}.${currentHost().base}`;
+/** `lekalo.studio/ostra`: the team's address on this contour. */
+export const addressOf = (slug: string) => `${currentHost().base}/${slug}`;
 
 export function useConsoleData() {
   const teams = useQuery({
@@ -136,7 +137,7 @@ export function useConsoleActions() {
     },
     onSuccess: ({ r, hs }, slug) => {
       if (!r.handoffCode) return showMessage('no code', 'error');
-      goToHandoff(slug, r.handoffCode, hs);
+      goToUrl(withHandshake(operatorUrl(slug, r.handoffCode), hs));
     },
     onError: (e) => {
       // a code is only issued to a live console session: a revoked one signs in again

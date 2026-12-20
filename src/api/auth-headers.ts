@@ -6,7 +6,30 @@ export const TEAM_PREFIX = 'authToken.team.';
 export const GENERATION = 'lekalo.signout.generation';
 const host = currentHost();
 export const pageScope: Scope = host.kind === 'team' ? { team: host.slug } : host.kind;
-export const memberPage = host.kind === 'team' || host.kind === 'root';
+// An operator visit stays in this tab. It never replaces a member's local token.
+const operatorKey = host.kind === 'team' ? 'authToken.operator.' + host.slug : '';
+function operatorToken(): string | null {
+  try {
+    if (!operatorKey) return null;
+    const value = JSON.parse(sessionStorage.getItem(operatorKey) || 'null');
+    return value?.generation === deviceGeneration() ? value.token : null;
+  } catch {
+    return null;
+  }
+}
+export const operatorPage = !!operatorToken();
+export const memberPage = !operatorPage && (host.kind === 'team' || host.kind === 'root');
+
+export function writeOperatorToken(token: string, started: string): boolean {
+  if (!operatorKey || !token || !pageMatchesStorage() || started !== deviceGeneration())
+    return false;
+  try {
+    sessionStorage.setItem(operatorKey, JSON.stringify({ generation: started, token }));
+    return operatorToken() === token;
+  } catch {
+    return false;
+  }
+}
 
 export function tokenKey(scope: Scope): string {
   if (typeof scope === 'string') return scope === 'legacy' ? 'authToken' : 'authToken.' + scope;
@@ -56,6 +79,10 @@ export function markDeviceSignedOut() {
 }
 
 export function forgetDevice() {
+  if (operatorPage) {
+    sessionStorage.removeItem(operatorKey);
+    return;
+  }
   markDeviceSignedOut();
   if (memberPage) removeMembers();
   else localStorage.removeItem(tokenKey(pageScope));
@@ -68,11 +95,11 @@ export function readToken(scope: Scope): string | null {
 // Existing guards only have access to their own page. Account RPCs on workspace
 // pages must explicitly request the separately bound root scope.
 export function readAuthToken(): string | null {
-  return readToken(pageScope);
+  return operatorPage ? operatorToken() : readToken(pageScope);
 }
 
 let pageToken = typeof window === 'undefined' ? undefined : readAuthToken();
-const initialRoot = memberPage ? readToken('root') : null;
+let initialRoot = memberPage ? readToken('root') : null;
 const generation = deviceGeneration();
 
 export function pageAuthToken(): string | null {
@@ -108,6 +135,32 @@ export function onRefusedSignIn(fn: (token: string) => void): void {
   refused = fn;
 }
 
+// The public join route can sign in once, before it opens any member page.
+export function writeJoinedAccount(token: string, started: string): boolean {
+  if (
+    !memberPage ||
+    typeof pageScope !== 'object' ||
+    pageRootToken() ||
+    pageAuthToken() ||
+    !token ||
+    started !== deviceGeneration() ||
+    !pageMatchesStorage()
+  )
+    return false;
+  try {
+    removeMembers();
+    localStorage.setItem(tokenKey('root'), token);
+    if (started !== deviceGeneration()) {
+      if (readToken('root') === token) localStorage.removeItem(tokenKey('root'));
+      refused(token);
+      return false;
+    }
+    initialRoot = token;
+    return pageMatchesStorage();
+  } catch {
+    return false;
+  }
+}
 export function writeWorkspaceToken(
   slug: string,
   token: string,
@@ -144,6 +197,7 @@ export function writeAuthToken(token: string, startedUnder: string, swapFrom?: s
   }
   const before = readAuthToken();
   if (swapFrom !== undefined && before !== swapFrom) return false;
+  if (operatorPage) return swapFrom !== undefined && writeOperatorToken(token, startedUnder);
   if (memberPage && !pageMatchesStorage()) return false;
   if (typeof pageScope === 'object') {
     // Member entry is the only way to bind a workspace. Interactive logins
@@ -174,7 +228,7 @@ export function clearAuthToken(swapFrom?: string): void {
   const before = readAuthToken();
   if (!before || before !== (swapFrom ?? pageAuthToken())) return;
   try {
-    if (pageScope === 'root') forgetDevice();
+    if (pageScope === 'root' || operatorPage) forgetDevice();
     else localStorage.removeItem(tokenKey(pageScope));
   } catch {
     // Blocked storage.

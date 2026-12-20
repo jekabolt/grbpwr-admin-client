@@ -3,7 +3,7 @@ import { authService } from 'api/api';
 import { readAuthToken } from 'api/auth-headers';
 import type { MyProfile } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
-import { tokenClaims } from 'components/auth/bridge';
+import { tokenClaims } from 'components/auth/verify';
 import { usePictureDoor } from 'components/managers/library/picker/picture-door';
 import { goodUsername, normalUsername, refusalOf } from 'components/welcome/model';
 import { useSnackBarStore } from 'lib/stores/store';

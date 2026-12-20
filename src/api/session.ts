@@ -4,6 +4,7 @@ import {
   pageMatchesStorage,
   pageRootToken,
   memberPage,
+  operatorPage,
   tokenKey,
   teamHeaders,
   GENERATION,
@@ -45,7 +46,7 @@ export function sessionPulse(): number {
 
 /** Makes every guard look at the stored token again. */
 export function checkSession(): void {
-  if (memberPage && !pageMatchesStorage()) return leave();
+  if ((memberPage || operatorPage) && !pageMatchesStorage()) return leave();
   pulse += 1;
   listeners.forEach((l) => l());
 }
@@ -134,7 +135,7 @@ export const blockedRequest = new Promise<never>(() => {});
 /** A single snapshot for both the page check and the outgoing Authorization header. */
 export function requestHeaders(scope: RequestScope = 'workspace'): Record<string, string> | null {
   if (pageLeaving.aborted) return null;
-  if (memberPage && !pageMatchesStorage()) {
+  if ((memberPage || operatorPage) && !pageMatchesStorage()) {
     leave();
     return null;
   }
@@ -147,6 +148,10 @@ export function requestHeaders(scope: RequestScope = 'workspace'): Record<string
   if (scope === 'public') return {};
   if (scope === 'receiver') return teamHeaders();
   if (pageScope === 'legacy') return authHeaders(stored);
+  if (scope === 'device' && operatorPage) return authHeaders(stored);
+  // JoinTeam requires both an account and the target of the public join link.
+  if (scope === 'join')
+    return typeof pageScope === 'object' && pageRootToken() ? authHeaders(pageRootToken()) : null;
   if (scope === 'device') scope = memberPage ? 'root' : 'console';
   if (scope === 'root') return memberPage ? authHeaders(pageRootToken(), false) : {};
   if (scope === 'console') return pageScope === 'console' ? authHeaders(stored, false) : {};
@@ -187,7 +192,7 @@ async function refresh(sentBearer: string): Promise<string | null | undefined> {
 // already rebound the page. A different tab's replacement requires a fresh page.
 function stillCurrent(token: string): boolean {
   if (pageLeaving.aborted || pageAuthToken() !== token) return false;
-  if (memberPage && !pageMatchesStorage()) {
+  if ((memberPage || operatorPage) && !pageMatchesStorage()) {
     leave();
     return false;
   }
@@ -276,7 +281,7 @@ if (tab) {
     { capture: true },
   );
   tab.addEventListener('storage', (e) => {
-    if (memberPage) {
+    if (memberPage || operatorPage) {
       if (e.key === null || e.key === KEY || e.key === GENERATION || e.key === tokenKey('root')) {
         if (!pageMatchesStorage()) leave();
       }

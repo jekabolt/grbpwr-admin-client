@@ -657,9 +657,9 @@ describe.each(['sign-in', 'logout'])('header snapshots after local %s', (action)
   it('blocks reuse of an auth client with saved headers', async () => {
     const page = await openPage();
     const root = page.api.authServiceWith({ 'Grpc-Metadata-Authorization': 'Bearer root' });
-    await root.JoinTeam({ link: 'invite' });
+    await root.ListMyTeams({});
     changeSession(page);
-    void root.IssueHandoff({ teamSlug: 'team', challenge: 'challenge' });
+    void root.ListMyTeams({});
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

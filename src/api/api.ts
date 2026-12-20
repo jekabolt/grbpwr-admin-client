@@ -312,11 +312,16 @@ onRefreshSession(async (sentBearer, signal) => {
   }
 });
 
-/** The join flow keeps this client's root headers across JoinTeam and IssueHandoff. */
+/** Only a proof for SignUp or a newly issued confirmation session for verification/cleanup. */
 export const authServiceWith = (headers: Record<string, string>) => {
   const session = sessionSignal();
   return createAuthServiceClient((params, meta) =>
-    session.aborted || !['root', 'public'].includes(requestScope(meta))
+    session.aborted ||
+    !meta ||
+    (meta.method === 'SignUp'
+      ? Object.keys(headers).some((key) => key !== 'Grpc-Metadata-X-Signup-Proof')
+      : !['ListMyTeams', 'SignOut'].includes(meta.method) ||
+        Object.keys(headers).some((key) => key !== 'Grpc-Metadata-Authorization'))
       ? blockedRequest
       : send(params, undefined, meta, headers),
   );

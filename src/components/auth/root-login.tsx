@@ -17,7 +17,6 @@ import {
   SheetRow,
   SheetSubmit,
 } from './sheet';
-import { markFreshSignIn } from './last-team';
 
 /**
  * Root log in on one sheet: a provider, or email / username and password. Either way the root
@@ -55,8 +54,8 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
         return;
       }
       if (!r.token) throw Object.assign(new Error('no token'), { status: 401 });
-      if (writeAuthToken(r.token, gen)) markFreshSignIn();
-      onSignedIn();
+      if (writeAuthToken(r.token, gen)) onSignedIn();
+      else setNote('try again');
     } catch (e) {
       setBusy(false);
       setNote(isRefusal(e) ? 'wrong password' : 'try again');
