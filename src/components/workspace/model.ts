@@ -71,6 +71,16 @@ export function inviteErrorWord(e: unknown): string {
   return 'not sent';
 }
 
+/** The word a refused password write leaves: in the row (reset) or under the field (set). */
+export function passwordErrorWord(e: unknown, fallback: string): string {
+  const msg = errText(e);
+  if (msg.includes('rate_limited')) return 'too many · wait 1h';
+  if (msg.includes('no_email')) return 'no email';
+  if (msg.includes('other_team')) return 'other team';
+  if (msg.includes('bad_password')) return '8+ characters';
+  return fallback;
+}
+
 /** The word a refused `resend` leaves in its row. */
 export const resendErrorWord = (e: unknown) => letterRefusal(e) ?? 'not sent';
 
@@ -92,6 +102,14 @@ export function memberRefusal(e: unknown, fallback = 'not saved'): string {
   if (msg.includes('read_only') || msg.includes('read only')) return 'read only';
   if (msg.includes('teams_off')) return 'teams off';
   return fallback;
+}
+
+/** A join link refusal as one short word: the hourly cap, or a link that is off. */
+export function linkRefusal(e: unknown, fallback = 'not saved'): string {
+  const msg = e instanceof Error ? e.message : String(e ?? '');
+  if (msg.includes('rotate_cap')) return 'too many · wait 1h';
+  if (msg.includes('join_link_off')) return 'link off';
+  return memberRefusal(e, fallback);
 }
 
 export const memberName = (m: TeamMember) => m.username || m.email || '';

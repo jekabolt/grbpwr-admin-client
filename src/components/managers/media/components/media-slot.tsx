@@ -264,13 +264,21 @@ export function MediaSlot({
               !doorStrip && className,
             )}
           >
-            {!compact && <Glyph name='photo' className='hidden @[6rem]:block' />}
-            <span className='leading-tight'>{status ?? label}</span>
-            {!compact && !status && secondLine && (
-              <span className='hidden text-nano normal-case leading-tight tracking-normal @[11rem]:block'>
-                {secondLine}
-              </span>
-            )}
+            {/* Глиф и обе строки — на ОДНОЙ плашке: штриховка их не пересекает. */}
+            <span
+              className={cn(
+                placeholderClass({ part: 'plate' }),
+                'flex flex-col items-center gap-1',
+              )}
+            >
+              {!compact && <Glyph name='photo' className='hidden @[6rem]:block' />}
+              <span className='leading-tight'>{status ?? label}</span>
+              {!compact && !status && secondLine && (
+                <span className='hidden text-nano normal-case leading-tight tracking-normal @[11rem]:block'>
+                  {secondLine}
+                </span>
+              )}
+            </span>
           </button>
         }
       />

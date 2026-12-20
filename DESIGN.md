@@ -327,9 +327,12 @@ Use the token name in prose and the matching Tailwind class in code.
 `error`, `warning`, `success`, and `highlightColor` are the semantic accents. `warning` is
 deliberately blue.
 
-`Placeholder` and `Skeleton*` use the same `#f4f4f4` / `#ececec` hatch to distinguish empty or
-loading space from an unpainted surface. Technical drawings currently use local `#dedede` fills
-and `#8a8a8a` strokes; these become tokens later.
+`Placeholder` and `Skeleton*` share one hatch, `HATCH`: a 1px `hairline` line every 7px at 135° on
+`bgColor`, framed in `borderColor`. It marks empty or loading space, never an unpainted surface. A
+word on the hatch always sits on a `bgColor` plate — `0 6px` padding, `text-micro`,
+`tracking-label`, `labelColor`, lowercase — so the lines never cross the letters; no word, no plate.
+Tone `error` turns the frame and the word red; the plate stays white. Technical drawings currently
+use local `#dedede` fills and `#8a8a8a` strokes; these become tokens later.
 
 Tailwind's default palette still exists, but it is not part of this system. Ordinary UI uses the
 named tokens above.
@@ -414,6 +417,9 @@ arbitrary value to cross page layers.
   slide.
 - Media viewers and file readers crossfade in 160ms and out in 130ms; the media stage enters in
   200ms. Composition swaps and annotation spot rings enter in 150ms.
+- `ToggleSwitch`: the square slides and fills in 160ms `cubic-bezier(0.2, 0, 0, 1)`; held down it
+  stretches to 12×8 against its own edge in 100ms; disabled never stretches; nothing moves before
+  the first press.
 - `PictureBusy` uses 1.8s scan and 2.4s wipe loops to distinguish read from cut work. Selected
   annotation callouts use the 1.6s breathing halo.
 - `prefers-reduced-motion` removes the transition or leaves an equivalent static state. The
@@ -558,8 +564,10 @@ shows a lifecycle as words and `›`, not as a percentage.
 
 - `Tiles` / `Tile` are the auto-fill visual picker. Tile corner/menu marks come from
   `TILE_CORNER` and `TILE_QUIET`.
-- `Placeholder` marks empty space with the hatch. `SkeletonLine`, `SkeletonRows`, and
-  `SkeletonBlocks` keep the shape of the result while it loads.
+- `Placeholder` marks empty space with the hatch; its `label` lands on the plate by itself. A
+  caller that paints the surface on its own button (`PLACEHOLDER_SURFACE` + `placeholderClass()`)
+  wraps its words in `placeholderClass({ part: 'plate' })`. `SkeletonLine`, `SkeletonRows`, and
+  `SkeletonBlocks` keep the shape of the result while it loads, in the same hatch.
 - `Toolbar` is the bordered control strip; its sticky form uses `pageBg`. `ViewSwitch` is the
   exclusive view selector.
 - `Accordion` is a bordered `bgColor` surface with a white header and `FoldCaret`.

@@ -48,7 +48,7 @@ export function OwnFilePreview({
   if (!file) {
     return (
       <Button type='button' disabled={!canEdit} onClick={onChoose} className={cn(shape, 'block')}>
-        <Placeholder dashed label='+ File' className='h-full w-full' />
+        <Placeholder dashed label='+ file' className='h-full w-full' />
       </Button>
     );
   }

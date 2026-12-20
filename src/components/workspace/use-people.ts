@@ -162,6 +162,21 @@ export function usePeopleActions() {
     onError: (e) => refused(e, 'not removed'),
   });
 
+  // passwords (server #168): the caller shows the outcome in the row or the window
+  const resetPassword = useMutation({
+    // a refusal is final (no email, letter cap): no second letter on retry
+    retry: false,
+    mutationFn: (username: string) => adminService.SendTeamMemberPasswordReset({ username }),
+    onError: (e) => isOwnerOnly(e) && void reload(),
+  });
+
+  const setPassword = useMutation({
+    retry: false,
+    mutationFn: (v: { username: string; newPassword: string }) =>
+      adminService.SetTeamMemberPassword(v),
+    onError: (e) => isOwnerOnly(e) && void reload(),
+  });
+
   /** A new invite, or a changed role of an open one (the server re-sends it). */
   const invite = useMutation({
     mutationFn: (v: { email: string; role: string }) =>
@@ -261,6 +276,14 @@ export function usePeopleActions() {
     onError: (e) => isOwnerOnly(e) && void reload(),
   });
 
+  // the link on or off; off empties it, on gives the same link back
+  const setJoinLinkEnabled = useMutation({
+    retry: false,
+    mutationFn: (enabled: boolean) => adminService.SetTeamJoinLinkEnabled({ enabled }),
+    onSuccess: (response) => qc.setQueryData(peopleKeys.joinLink(), response),
+    onError: (e) => isOwnerOnly(e) && void reload(),
+  });
+
   const approveJoinRequest = useMutation({
     mutationFn: (request: { requestRef: string; role: string }) =>
       adminService.ApproveTeamJoinRequest(request),
@@ -291,10 +314,13 @@ export function usePeopleActions() {
     toggleZone,
     toggleAdmin,
     remove,
+    resetPassword,
+    setPassword,
     invite,
     resend,
     revoke,
     rotateJoinLink,
+    setJoinLinkEnabled,
     approveJoinRequest,
     declineJoinRequest,
   };
