@@ -143,7 +143,7 @@ const MUTATIONS = {
   'logout-no-device-mark': {
     red: 'К4.4',
     what: 'метка выхода устройства не ставится',
-    from: 'markDeviceSignedOut();\n    clearAuthToken();',
+    from: 'try {\n      markDeviceSignedOut();\n    } catch {\n    }\n    clearAuthToken();',
     to: 'clearAuthToken();',
   },
   'follow-off': {
@@ -165,7 +165,7 @@ const MUTATIONS = {
     to: 'store.set(g);\n    return !!token && JSON.parse(atob(token.split(".")[1])).iat * 1e3 < Date.now();',
   },
   'write-not-seen': {
-    red: 'К4.5',
+    red: 'К4.8',
     what: 'новый вход не записывает поколение как увиденное',
     from: 'if (g) store.set(g);\n    return true;',
     to: 'return true;',
@@ -835,8 +835,10 @@ console.log('\nК4.7 · выход на другом адресе, пока вх
   await s.close();
 }
 /** The console's first setup up to `save`: the token waits on screen with its recovery codes. */
-async function consoleSetupToSave(s) {
+async function consoleSetupToSave(s, { markAfterOpen = false } = {}) {
   await s.open(`${ROOT}/console`);
+  // another address logs out after this page loaded, before the person signs in here
+  if (markAfterOpen) await s.ctx.addCookies([cookie(SIGNED_OUT, '0d'.repeat(16))]);
   await s.page.locator('input[name=login]').fill('anna@acc-switch.test');
   await s.page.locator('input[type=password]').fill('probe-only');
   await s.page.getByRole('button', { name: 'log in' }).click();
@@ -876,6 +878,22 @@ console.log('\nК4.8 · токен настройки консоли ждёт н
     st.token === ANNA && s.called('/api/auth/sign-out').length === 0,
     'без выхода отложенный токен сохраняется',
     `${st.token ? 'вход' : 'нет входа'}`,
+  );
+  await s.close();
+}
+{
+  const s = await stand();
+  await consoleSetupToSave(s, { markAfterOpen: true });
+  await s.page.getByRole('button', { name: 'done' }).click();
+  await s.page.waitForTimeout(300);
+  await s.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await s.page.waitForTimeout(300);
+  const st = await s.state();
+  ck(
+    'К4.8',
+    st.token === ANNA && s.called('/api/auth/sign-out').length === 0,
+    'вход, начатый после выхода на открытой странице, остаётся и после фокуса',
+    `${st.token ? 'вход' : 'нет входа'} ${s.called('/api/auth/sign-out').length}`,
   );
   await s.close();
 }
