@@ -59,7 +59,7 @@ export function WorkspacePeople({
 }) {
   const people = usePeople();
   const act = usePeopleActions();
-  const link = useJoinLinkTools(act.rotateJoinLink);
+  const link = useJoinLinkTools(act.rotateJoinLink, act.setJoinLinkEnabled);
 
   const qc = useQueryClient();
   const [removing, setRemoving] = useState<TeamMember | null>(null);

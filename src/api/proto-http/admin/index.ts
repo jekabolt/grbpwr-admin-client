@@ -2,6 +2,16 @@
 /* eslint-disable camelcase */
 // @ts-nocheck
 
+// UsedValueGroup names a family of free-text columns. The set grows (collections, tags, print colours,
+// suppliers); an unknown group is refused.
+export type UsedValueGroup =
+  | "USED_VALUE_GROUP_UNKNOWN"
+  // Live colourways: the colourway's NAME — product.dev_name, or product.color when it has no name of
+  // its own; one place per colourway, product.color is otherwise a projection of the name — and each
+  // product_colour.label. A colourway that is archived, or whose style is, is not live.
+  | "USED_VALUE_GROUP_COLORWAY_COLOUR"
+  // material.color of non-archived catalogue materials.
+  | "USED_VALUE_GROUP_MATERIAL_COLOUR";
 export type MetricsGranularity =
   | "METRICS_GRANULARITY_UNSPECIFIED"
   | "METRICS_GRANULARITY_DAY"
@@ -1859,6 +1869,46 @@ export type ArchiveColorRequest = {
 
 export type ArchiveColorResponse = {
   revision: common_DictionaryRevision | undefined;
+};
+
+export type ListUsedValuesRequest = {
+  group: UsedValueGroup | undefined;
+  // Optional. With a query: exact key match, then keys (or a word of them) starting with it, then
+  // near spellings (1 edit up to five letters, 2 beyond), nothing else. Without: by count.
+  query: string | undefined;
+  // Default 20, capped at 50.
+  limit: number | undefined;
+};
+
+export type UsedValue = {
+  // The most frequent spelling under key; a tie goes to the earliest stored one.
+  value: string | undefined;
+  // Places (column cells) holding any spelling of key.
+  count: number | undefined;
+  // The normalisation key.
+  key: string | undefined;
+};
+
+export type ListUsedValuesResponse = {
+  values: UsedValue[] | undefined;
+};
+
+// RenameUsedValueRequest rewrites every stored spelling whose key equals key(from) to `to` across all
+// columns of the group, in one transaction. Same-key fixes (capitalisation) and merges into another
+// existing value are both allowed. Frozen places (a released style's colourways) are left as they are
+// and counted in skipped.
+export type RenameUsedValueRequest = {
+  group: UsedValueGroup | undefined;
+  from: string | undefined;
+  // Trimmed, inner whitespace collapsed, NFC; must not be empty; at most 64 characters.
+  to: string | undefined;
+};
+
+export type RenameUsedValueResponse = {
+  // Places rewritten; 0 when nothing matched.
+  changed: number | undefined;
+  // Places holding a matching spelling that are frozen and were not rewritten.
+  skipped: number | undefined;
 };
 
 export type ListCollectionsRequest = {
@@ -12105,6 +12155,11 @@ export type common_AdminColorwayRef = {
   // OUTPUT-ONLY. The colourway name (dev_name) per storefront language, keyed by Language.id (T45).
   // A language missing here reads dev_name.
   nameI18n: { [key: string]: string } | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  displayName: string | undefined;
+  mainHex: string | undefined;
 };
 
 // ColorwayLabDipRound is ONE round of the lab-dip approval loop, as it actually happens: a dyehouse
@@ -14235,6 +14290,11 @@ export type common_ProductionRunLine = {
   // save. A product-less line with no variant is the single output line of a legacy single-output
   // aux card, and stays exactly as legal as it was. Like the aux line, a colour line needs no size.
   outputVariantId: number | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside product_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // ProductionRunCost is one actual cost article incurred for a run (phase 2). amount is in
@@ -14682,6 +14742,11 @@ export type MaterialPlanContribution = {
   // физических факта: ткань под лекалами и ткань, потерянная на концах каждого слоя.
   layClothLengthCm: googletype_Decimal | undefined;
   layEndLossCm: googletype_Decimal | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // MaterialPlanBlocker is a slot × colourway the plan could NOT count — a missing article (no pin,
@@ -14699,6 +14764,11 @@ export type MaterialPlanBlocker = {
   // The readiness gate (Ф6) computes these two facts from THIS list rather than recomputing them,
   // so the key is what keeps one fact from acquiring a second definition.
   key: string | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 export type GetProductionRunMaterialPlanResponse = {
@@ -14788,6 +14858,11 @@ export type CutPlanRow = {
   // колорвея». Двусмысленный случай (слотов несколько, привязки нет) сюда не попадает вовсе — он
   // уходит в blockers.
   slotInferred: boolean | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // CutPlanBlocker — деталь × колорвей, которую наряд НЕ смог привязать к артикулу. Отдельным
@@ -14801,6 +14876,11 @@ export type CutPlanBlocker = {
   colorwayName: string | undefined;
   garments: number | undefined;
   reason: string | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 export type GetProductionRunCutPlanResponse = {
@@ -14963,6 +15043,11 @@ export type common_ProductionRunLay = {
   // дрейф — честная оценка того, что коэффициент обязан покрыть. Применяйся коэффициент к настилу,
   // калибровка стала бы круговой: коэффициент правил бы план, а план — коэффициент.
   actualDriftPercent: googletype_Decimal | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 export type common_ProductionRunLaySection = {
@@ -15197,6 +15282,11 @@ export type ProductionRunReadinessColorway = {
   colorwayName: string | undefined;
   ready: boolean | undefined;
   findings: ProductionRunReadinessFinding[] | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside colorway_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // Coverage BY THE NORM, per (colourway, article) pair. NOT a lay plan: lays are built after the run
@@ -16905,6 +16995,11 @@ export type OrderPackingSpecItem = {
   // without opening the product. Both empty when the colourway could not be loaded (see below).
   colorCode: string | undefined;
   colorName: string | undefined;
+  // OUTPUT-ONLY, ignored on write. The colourway's display name (product.color) and main hex (palette
+  // main colour, else its color_hex override, else the dictionary family's hex; empty when none),
+  // read live — a label beside product_id, never part of what was planned or signed.
+  colorwayDisplayName: string | undefined;
+  colorwayMainHex: string | undefined;
 };
 
 // OrderPackingSpecPackaging is one packaging material the order needs (WS2 resolution product → style →
@@ -21348,6 +21443,18 @@ export type GetTeamJoinLinkRequest = {
 };
 
 export type GetTeamJoinLinkResponse = {
+  // link is empty while the link is off.
+  link: string | undefined;
+  enabled: boolean | undefined;
+};
+
+export type SetTeamJoinLinkEnabledRequest = {
+  enabled: boolean | undefined;
+};
+
+export type SetTeamJoinLinkEnabledResponse = {
+  enabled: boolean | undefined;
+  // link is the new link after turning on, empty after turning off.
   link: string | undefined;
 };
 
@@ -22194,6 +22301,14 @@ export interface AdminService {
   CreateColor(request: CreateColorRequest): Promise<CreateColorResponse>;
   UpdateColor(request: UpdateColorRequest): Promise<UpdateColorResponse>;
   ArchiveColor(request: ArchiveColorRequest): Promise<ArchiveColorResponse>;
+  // Already-used values of a free-text column group, folded by normalisation key. Needs READ on the
+  // records that hold the group's values — products for colourway colours, tech_cards for material
+  // colours — and that section's feature; the handler decides per group (PERMISSION_DENIED otherwise).
+  ListUsedValues(request: ListUsedValuesRequest): Promise<ListUsedValuesResponse>;
+  // Rewrite every spelling of one used value across the group's places. Needs WRITE on the records
+  // that hold them (products for colourway colours, tech_cards for material colours) — the same right
+  // as editing one such record; the dictionaries section grants nothing here.
+  RenameUsedValue(request: RenameUsedValueRequest): Promise<RenameUsedValueResponse>;
   ListCollections(request: ListCollectionsRequest): Promise<ListCollectionsResponse>;
   CreateCollection(request: CreateCollectionRequest): Promise<CreateCollectionResponse>;
   UpdateCollection(request: UpdateCollectionRequest): Promise<UpdateCollectionResponse>;
@@ -24153,9 +24268,15 @@ export interface AdminService {
   RevokeTeamInvite(request: RevokeTeamInviteRequest): Promise<RevokeTeamInviteResponse>;
   // ResendTeamInvite sends the invite letter again.
   ResendTeamInvite(request: ResendTeamInviteRequest): Promise<ResendTeamInviteResponse>;
-  // GetTeamJoinLink returns the calling team's stable join link.
+  // GetTeamJoinLink returns whether the calling team's join link is on and, while it is on, the link.
   GetTeamJoinLink(request: GetTeamJoinLinkRequest): Promise<GetTeamJoinLinkResponse>;
+  // SetTeamJoinLinkEnabled turns the team's join link on or off (team admin only; off by default).
+  // Turning it on issues a new link; a link handed out before never works again. While it is off the
+  // join page and joining answer like an unknown link and no new requests come in; requests already
+  // pending stay listed and decidable.
+  SetTeamJoinLinkEnabled(request: SetTeamJoinLinkEnabledRequest): Promise<SetTeamJoinLinkEnabledResponse>;
   // RotateTeamJoinLink invalidates the old link and pending requests made through older generations.
+  // An off link is not rotated (FailedPrecondition join_link_off).
   RotateTeamJoinLink(request: RotateTeamJoinLinkRequest): Promise<RotateTeamJoinLinkResponse>;
   // ApproveTeamJoinRequest joins one pending requester with the ordinary invite defaults.
   ApproveTeamJoinRequest(request: ApproveTeamJoinRequestRequest): Promise<ApproveTeamJoinRequestResponse>;
@@ -25271,6 +25392,49 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "ArchiveColor",
       }) as Promise<ArchiveColorResponse>;
+    },
+    ListUsedValues(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/used-values`; // eslint-disable-line quotes
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.group) {
+        queryParams.push(`group=${encodeURIComponent(request.group.toString())}`)
+      }
+      if (request.query) {
+        queryParams.push(`query=${encodeURIComponent(request.query.toString())}`)
+      }
+      if (request.limit) {
+        queryParams.push(`limit=${encodeURIComponent(request.limit.toString())}`)
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "GET",
+        body,
+      }, {
+        service: "AdminService",
+        method: "ListUsedValues",
+      }) as Promise<ListUsedValuesResponse>;
+    },
+    RenameUsedValue(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/used-values/rename`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "RenameUsedValue",
+      }) as Promise<RenameUsedValueResponse>;
     },
     ListCollections(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/dictionaries/collections`; // eslint-disable-line quotes
@@ -34233,6 +34397,23 @@ export function createAdminServiceClient(
         service: "AdminService",
         method: "GetTeamJoinLink",
       }) as Promise<GetTeamJoinLinkResponse>;
+    },
+    SetTeamJoinLinkEnabled(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/admin/team/join-link/enabled`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetTeamJoinLinkEnabled",
+      }) as Promise<SetTeamJoinLinkEnabledResponse>;
     },
     RotateTeamJoinLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/team/join-link/rotate`; // eslint-disable-line quotes
