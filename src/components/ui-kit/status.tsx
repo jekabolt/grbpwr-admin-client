@@ -97,10 +97,21 @@ function PlaceholderDemo() {
           ],
         },
         {
+          label: 'no label',
+          cells: [
+            <Placeholder className='h-16 w-full' />,
+            <Placeholder aspect='square' className='w-24' />,
+            <Placeholder aspect='3/4' className='w-24' />,
+            <Placeholder aspect='4/3' className='w-24' />,
+          ],
+        },
+        {
           label: 'dashed · error',
           cells: [
             <Placeholder label='dashed' dashed className='h-16 w-full' />,
             <Placeholder label='error' tone='error' aspect='square' className='w-24' />,
+            <Placeholder tone='error' aspect='3/4' className='w-24' />,
+            <Placeholder label='error' tone='error' dashed aspect='4/3' className='w-24' />,
           ],
         },
       ]}

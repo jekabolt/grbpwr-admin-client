@@ -48,6 +48,7 @@ import {
   Input,
   Loader,
   Placeholder,
+  placeholderClass,
   Text,
   Tiles,
   ViewSwitch,
@@ -1835,17 +1836,17 @@ export function LibraryBrowser({
 
   const emptyBlock = (
     <Placeholder className='h-72 w-full'>
-      <div className='flex flex-col items-center gap-2.5 border border-borderColor bg-bgColor px-4 py-3.5'>
-        <Text variant='label' className='normal-case'>
+      <div
+        className={cn(placeholderClass({ part: 'plate' }), 'flex flex-col items-center gap-2.5')}
+      >
+        <Text size='micro' variant='label' tracking='label' component='span'>
           empty
         </Text>
-        <div className='flex gap-2'>
-          {canUpload && (
-            <Button variant='secondary' size='sm' onClick={openPicker}>
-              + upload
-            </Button>
-          )}
-        </div>
+        {canUpload && (
+          <Button variant='secondary' size='sm' onClick={openPicker}>
+            + upload
+          </Button>
+        )}
       </div>
     </Placeholder>
   );
