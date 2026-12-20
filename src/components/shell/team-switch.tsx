@@ -108,15 +108,17 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
       )}
     >
       <div className='-mx-1 -my-0.5 flex flex-col' aria-busy={!!opening || undefined}>
-        <Link
-          to='/'
-          aria-current='true'
-          className={cn(ROW, 'bg-textColor text-bgColor')}
-          onClick={close}
-        >
-          <Mark name={name} logo={workspace?.logoUrl} on />
-          <span className='min-w-0 flex-1 truncate'>{name}</span>
-        </Link>
+        {others.length > 0 && (
+          <Link
+            to='/'
+            aria-current='true'
+            className={cn(ROW, 'bg-textColor text-bgColor')}
+            onClick={close}
+          >
+            <Mark name={name} logo={workspace?.logoUrl} on />
+            <span className='min-w-0 flex-1 truncate'>{name}</span>
+          </Link>
+        )}
         {others.map((t) => {
           const label = t.name || t.slug || '';
           if (!t.ready || t.awaitingApproval)
