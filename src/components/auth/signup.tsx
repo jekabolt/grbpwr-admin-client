@@ -1,6 +1,6 @@
 import { authService, authServiceWith } from 'api/api';
 import { EntryPage } from 'components/public-site/entry-page';
-import { readAuthToken, writeAuthToken } from 'api/auth-headers';
+import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-headers';
 import { goToUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -58,6 +58,7 @@ function useAfterVerify(onSignedIn: () => void) {
     fallbackSlug: string,
     hs: Handshake | null,
     local: boolean,
+    gen: string,
   ): string | null => {
     const next = afterVerify(r, fallbackSlug);
     if (next.kind === 'awaiting') return next.slug;
@@ -68,7 +69,7 @@ function useAfterVerify(onSignedIn: () => void) {
     }
     clearSignupStart();
     if (next.kind === 'signed-in') {
-      if (here === 'write') writeAuthToken(next.token);
+      if (here === 'write') writeAuthToken(next.token, gen);
       onSignedIn();
       return null;
     }
@@ -328,13 +329,14 @@ function ConfirmCode({
     setBusy(true);
     try {
       const hs = await requireHandshake();
+      const gen = deviceGeneration();
       const r = await authService.VerifyEmail({
         token: '',
         email: email.trim(),
         code,
         challenge: hs.challenge,
       });
-      setAwaiting(next(r, slug, hs, true));
+      setAwaiting(next(r, slug, hs, true, gen));
     } catch (e) {
       setWrong(isNoCookies(e) ? COOKIES_REQUIRED : 'wrong code');
       setRound((n) => n + 1);
@@ -390,6 +392,7 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
     const marked = signupEmail();
     void requireHandshake()
       .then(async (hs) => {
+        const gen = deviceGeneration();
         const r = await authService.VerifyEmail({
           token,
           email: '',
@@ -401,7 +404,7 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
           local = isSignupEmail(await confirmedEmail(r.rootToken), marked);
           if (!local) dropSession(r.rootToken);
         }
-        if (live) setAwaiting(next(r, '', hs, local));
+        if (live) setAwaiting(next(r, '', hs, local, gen));
       })
       .catch((e: unknown) => live && setState(isNoCookies(e) ? 'cookies' : 'expired'));
     return () => {

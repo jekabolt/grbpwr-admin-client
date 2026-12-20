@@ -19,8 +19,10 @@
 //   К4 log out команды: SignOut {device:true} с прежним токеном и keepalive; вход стёрт сразу, метка
 //      выхода устройства стоит; страница на log in при молчащем сервере за ≤ 2.6 с; SignOut не дошёл →
 //      другой адрес при загрузке стирает свой вход и повторяет SignOut своим токеном; метка —
-//      случайное поколение, без часов: при отстающих и спешащих часах то же; вход, записанный после
-//      метки (даже пока обмен был в пути), остаётся
+//      случайное поколение, без часов: при отстающих и спешащих часах то же; вход привязан к поколению,
+//      прочитанному до его запроса: начатый после метки остаётся, начатый до неё (обмен был в пути,
+//      токен настройки консоли ждал на экране) не пишется и уходит SignOut; без crypto и при сбое
+//      записи метки вход всё равно стёрт и сервер позван
 //   К1 log out корня — тот же уход с устройства; log out, пока команда грузится, — тоже
 //   К5 без cookies: `cookies required`, запросов нет
 //   К6 вход в корень → сразу последняя команда; мост из команды и закрытая команда → список
@@ -163,10 +165,28 @@ const MUTATIONS = {
     to: 'store.set(g);\n    return !!token && JSON.parse(atob(token.split(".")[1])).iat * 1e3 < Date.now();',
   },
   'write-not-seen': {
-    red: 'К4.7',
+    red: 'К4.5',
     what: 'новый вход не записывает поколение как увиденное',
-    from: 'markSeen();\n    try {',
-    to: 'try {',
+    from: 'if (g) store.set(g);\n    return true;',
+    to: 'return true;',
+  },
+  'write-no-check': {
+    red: 'К4.8',
+    what: 'вход пишется без сверки с поколением, прочитанным до запроса',
+    from: 'if (!stillUnder(startedUnder)) {',
+    to: 'if (false) {',
+  },
+  'no-crypto-fallback': {
+    red: 'К4.9',
+    what: 'без crypto поколения нет',
+    from: 'crypto.getRandomValues(bytes);\n    } catch {',
+    to: 'crypto.getRandomValues(bytes);\n    } catch (e) {\n      throw e;',
+  },
+  'mark-unguarded': {
+    red: 'К4.9',
+    what: 'сбой метки мешает стереть вход и позвать сервер',
+    from: 'try {\n      markDeviceSignedOut();\n    } catch {\n    }',
+    to: 'markDeviceSignedOut();',
   },
   'logout-by-workspace': {
     red: 'К1.2',
@@ -381,7 +401,13 @@ async function stand({
     else if (path === '/api/auth/exchange-sign-in-code') {
       if (exchangeDelayMs) await new Promise((res) => setTimeout(res, exchangeDelayMs));
       out = { token: ANNA, teams: [], enterTeamSlug: '' };
-    } else if (path === '/api/auth/list-my-teams')
+    } else if (path === '/api/auth/sign-in')
+      out = { ticket: 'ticket', secondStep: 'OPERATOR_SECOND_STEP_SETUP', setupLetterSent: true };
+    else if (path === '/api/auth/operator/setup-mail')
+      out = { secret: 'JBSWY3DPEHPK3PXP', otpauthUrl: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP' };
+    else if (path === '/api/auth/operator/setup-confirm')
+      out = { token: ANNA, recoveryCodes: ['aaaa-bbbb', 'cccc-dddd'] };
+    else if (path === '/api/auth/list-my-teams')
       out = { email: EMAIL[uidOf(auth)] ?? '', teams, canCreateTeam: true };
     else if (path === '/api/admin/accounts/me')
       out = {
@@ -804,12 +830,103 @@ console.log('\nК4.7 · выход на другом адресе, пока вх
   await s.page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await s.page.waitForTimeout(300);
   const st = await s.state();
+  const out = s.called('/api/auth/sign-out');
   ck(
     'К4.7',
-    st.token === ANNA && s.called('/api/auth/sign-out').length === 0,
-    'вход, записанный после метки, не стирается на фокусе',
-    `${st.token ? 'вход' : 'нет входа'} ${s.called('/api/auth/sign-out').length}`,
+    st.token === null &&
+      out.length === 1 &&
+      out[0].body?.device === true &&
+      out[0].auth === `Bearer ${ANNA}`,
+    'вход, начатый до выхода, не пишется, сервер его закрывает',
+    `${st.token ? 'вход' : 'нет входа'} ${JSON.stringify(out.map((c) => [c.body, c.auth === `Bearer ${ANNA}`]))}`,
   );
+  await s.close();
+}
+/** The console's first setup up to `save`: the token waits on screen with its recovery codes. */
+async function consoleSetupToSave(s) {
+  await s.open(`${ROOT}/console`);
+  await s.page.locator('input[name=login]').fill('anna@acc-switch.test');
+  await s.page.locator('input[type=password]').fill('probe-only');
+  await s.page.getByRole('button', { name: 'log in' }).click();
+  await s.page.locator('input[name=code-0]').waitFor();
+  await s.page.locator('input[name=code-0]').fill('123456');
+  await s.page.getByRole('button', { name: 'next' }).click();
+  await s.page.getByText('JBSW Y3DP').waitFor({ timeout: 3000 });
+  await s.page.locator('input[name=code-0]').fill('654321');
+  await s.page.getByRole('button', { name: 'next' }).click();
+  await s.page.getByText('aaaa-bbbb').waitFor({ timeout: 3000 });
+}
+console.log('\nК4.8 · токен настройки консоли ждёт на экране, другой адрес выходит');
+{
+  const s = await stand();
+  await consoleSetupToSave(s);
+  await s.ctx.addCookies([cookie(SIGNED_OUT, '0e'.repeat(16))]);
+  await s.page.getByRole('button', { name: 'done' }).click();
+  await s.page.waitForTimeout(400);
+  const st = await s.state();
+  const out = s.called('/api/auth/sign-out');
+  ck(
+    'К4.8',
+    st.token === null && out.length === 1 && out[0].auth === `Bearer ${ANNA}`,
+    'отложенный токен после выхода не сохраняется, сервер его закрывает',
+    `${st.token ? 'вход' : 'нет входа'} ${out.length}`,
+  );
+  await s.close();
+}
+{
+  const s = await stand();
+  await consoleSetupToSave(s);
+  await s.page.getByRole('button', { name: 'done' }).click();
+  await s.page.waitForTimeout(400);
+  const st = await s.state();
+  ck(
+    'К4.8',
+    st.token === ANNA && s.called('/api/auth/sign-out').length === 0,
+    'без выхода отложенный токен сохраняется',
+    `${st.token ? 'вход' : 'нет входа'}`,
+  );
+  await s.close();
+}
+console.log('\nК4.9 · выход без crypto и при сбое записи метки');
+for (const [how, word] of [
+  ['crypto', 'без crypto.getRandomValues'],
+  ['cookie', 'запись метки бросает'],
+]) {
+  const s = await stand({ signOutFails: true });
+  await s.open(`${TEAM}/main`, { token: ANNA });
+  await s.page.waitForSelector('#at-main');
+  await s.page.evaluate((h) => {
+    if (h === 'crypto')
+      Crypto.prototype.getRandomValues = () => {
+        throw new Error('no crypto');
+      };
+    else {
+      const d = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
+      Object.defineProperty(document, 'cookie', {
+        configurable: true,
+        get: () => d.get.call(document),
+        set: () => {
+          throw new Error('no cookie');
+        },
+      });
+    }
+  }, how);
+  await s.page.getByText('logout', { exact: true }).first().click();
+  await s.page.waitForTimeout(400);
+  const st = await s.state();
+  const out = s.called('/api/auth/sign-out');
+  ck(
+    'К4.9',
+    st.token === null && out.length === 1 && out[0].auth === `Bearer ${ANNA}`,
+    `${word}: вход стёрт, SignOut ушёл`,
+    `${st.token ? 'вход' : 'нет входа'} ${out.length}`,
+  );
+  if (how === 'crypto')
+    ck(
+      'К4.9',
+      /^[0-9a-f]{32}$/.test((await s.jar())[SIGNED_OUT] ?? ''),
+      `${word}: метка всё равно стоит`,
+    );
   await s.close();
 }
 console.log('\nК1 · log out корня');

@@ -1,5 +1,5 @@
 // STAND FOR «what came in the address signs in only where this browser started it». The real
-// ConfirmLink, OAuthReturn, MyTeams and the team Layout with their real hooks, the real `api/api`
+// ConfirmLink, OAuthReturn, MyTeams, ConsoleLogin and the team Layout with their real hooks, the real `api/api`
 // and the real generated client; only the network is the probe's (https://stub.invalid answers,
 // everything else is aborted). The host is the page's own: the probe serves this bundle at
 // https://beta.lekalo.studio (the root) and https://acc-switch-a.beta.lekalo.studio (a team).
@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { clearAuthToken } from '../src/api/auth-headers';
 import { postProviderForm, startProvider } from '../src/components/auth/oauth';
+import { ConsoleLogin } from '../src/components/auth/console-login';
 import { ConfirmLink } from '../src/components/auth/signup';
 import { MyTeams, OAuthReturn } from '../src/components/auth/teams';
 import { Layout } from '../src/components/shell/layout';
@@ -48,6 +49,7 @@ function Root() {
       <Route path='/confirm' element={<ConfirmLink onSignedIn={onSignedIn} />} />
       <Route path='/auth/oauth' element={<OAuthReturn onSignedIn={onSignedIn} />} />
       <Route path='/teams' element={<MyTeams session={session} />} />
+      <Route path='/console' element={<ConsoleLogin onSignedIn={onSignedIn} />} />
       <Route path='/login' element={<div id='at-login'>login</div>} />
       <Route path='/' element={<div id='at-home'>home</div>} />
     </Routes>

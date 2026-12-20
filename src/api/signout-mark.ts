@@ -6,8 +6,9 @@ import { browserJar, cookieAttributes, type CookieJar, envName, readCookie } fro
 // contour keeps the last generation it has seen (its own localStorage): on load and when the tab
 // comes back, a generation it has not seen erases whatever log in it holds, and the call goes again
 // with that address's own token. No clock is compared: a browser whose clock is behind or ahead of
-// the server's ends the same log ins. A log in written here (writeAuthToken) records the generation
-// it was written under, so a fresh log in after a log out stays.
+// the server's ends the same log ins. A log in is bound to the generation read before its request
+// started (deviceGeneration): written only if the device has not logged out since (stillUnder), else
+// it goes (writeAuthToken) — a log out on another address while a log in is on its way wins.
 
 const MARK = 'lk_so';
 const SEEN = 'authSignOutSeen';
@@ -37,11 +38,24 @@ const browserStore: Store = {
 
 const current = (jar: CookieJar): string => readCookie(jar, envName(MARK)) ?? '';
 
-function freshGeneration(before: string): string {
+let drawn = 0;
+
+/** 16 random bytes; a generation needs only to be new, not secret, so a browser without crypto still has one. */
+function randomBytes(): Uint8Array {
   const bytes = new Uint8Array(16);
-  for (;;) {
+  try {
     crypto.getRandomValues(bytes);
-    const g = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+    const n = ++drawn;
+    for (let i = 0; i < 4; i++) bytes[12 + i] ^= (n >>> (8 * i)) & 0xff;
+  }
+  return bytes;
+}
+
+function freshGeneration(before: string): string {
+  for (;;) {
+    const g = Array.from(randomBytes(), (b) => b.toString(16).padStart(2, '0')).join('');
     if (g !== before) return g;
   }
 }
@@ -56,10 +70,25 @@ export function markDeviceSignedOut(
   store.set(g);
 }
 
-/** A log in is written here now: the generation it is written under counts as seen. */
-export function markSeen(jar: CookieJar = browserJar, store: Store = browserStore): void {
+/** The device's log-out generation now: read before a sign-in request starts, kept with its answer. */
+export function deviceGeneration(jar: CookieJar = browserJar): string {
+  return current(jar);
+}
+
+/**
+ * Whether a log in started under `startedUnder` may be written: no log out of this device since.
+ * Yes: the generation counts as seen. No: it stays unseen, so the log in this address may still
+ * hold goes too (signedOutSince).
+ */
+export function stillUnder(
+  startedUnder: string,
+  jar: CookieJar = browserJar,
+  store: Store = browserStore,
+): boolean {
   const g = current(jar);
+  if (g !== startedUnder) return false;
   if (g) store.set(g);
+  return true;
 }
 
 /**
