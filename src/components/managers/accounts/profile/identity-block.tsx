@@ -19,12 +19,12 @@ import { EmailAdd } from './email-add';
 import { type Avatar, runSave } from './model';
 import { BLOCK_BUTTON, Line, myProfileKey, Note } from './parts';
 
-// The `profile` block of variant A: avatar square · first name, last name, @username, email (a
+// The `profile` tab of variant C: avatar square · first name, last name, @username, email (a
 // locked field; `add email` when there is none). Names, @username and the avatar save from the
 // block's own foot (`save`, off until something changed). Specialties belong to a team: the team
 // block. No `log out` here — the header's leaves this device, `devices` ends the rest.
 
-// Round, as in mockup A; the library door, the hatch and the plate inside stay as on beta.
+// Round, as in the mockup; the library door, the hatch and the plate inside stay as on beta.
 const SQUARE =
   'relative flex size-30 flex-none items-center justify-center overflow-hidden rounded-full border bg-bgColor md:size-32';
 
@@ -210,7 +210,7 @@ export function ProfileIdentity({
   const box = 'h-[1.625rem]';
 
   return (
-    <Section title='profile' headerClassName='[&_h3]:normal-case'>
+    <Section>
       <div className='flex flex-col'>
         <div className='grid grid-cols-1 gap-4 md:grid-cols-[8rem_minmax(0,1fr)]'>
           <AvatarSquare

@@ -3,32 +3,55 @@ import { clearAuthToken } from 'api/auth-headers';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
 import { ROUTES } from 'constants/routes';
 import { currentHost } from 'lib/host';
+import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import type { MyProfile as MyProfileData } from 'api/proto-http/auth';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { GroupLabel, Loader, Section, SectionStack, Text } from 'ui';
+import {
+  GroupLabel,
+  Loader,
+  Section,
+  SectionStack,
+  Text,
+  ViewSwitch,
+  type ViewSwitchOption,
+} from 'ui';
 import { SpecialtiesField } from './components/specialties-field';
 import { ProfileDelete } from './profile/delete-block';
 import { ProfileIdentity } from './profile/identity-block';
 import { useMyProfile } from './profile/parts';
 import { ProfileSessions } from './profile/sessions-block';
 import { ProfileSignIn } from './profile/sign-in-block';
-import { OtherTeams, ProfileTeam } from './profile/team-block';
+import { ProfileTeams } from './profile/team-block';
 import { accountsKeys } from './utils/hooks';
 import { usePermissions } from './utils/permissions';
 
+type Tab = 'profile' | 'sign in' | 'devices' | 'teams';
+const TABS: ViewSwitchOption<Tab>[] = (['profile', 'sign in', 'devices', 'teams'] as const).map(
+  (t) => ({ value: t, label: t }),
+);
+
+// The mockup's tab strip: a white band the width of the column, the tabs sized to their words on
+// a screen and sharing it equally on a phone; words in body size, lowercase.
+const TAB_STRIP = cn(
+  'flex w-full',
+  '[&>[role=radio]]:h-[1.875rem] [&>[role=radio]]:justify-center [&>[role=radio]]:px-3',
+  '[&>[role=radio]]:text-textBaseSize [&>[role=radio]]:normal-case [&>[role=radio]]:tracking-normal',
+  "after:-ml-px after:flex-1 after:border after:border-borderColor after:bg-bgColor after:content-['']",
+  'max-md:after:hidden max-md:[&>[role=radio]]:h-10 max-md:[&>[role=radio]]:flex-1',
+);
+
 /**
- * «My profile», variant A (accounts-flow P, mockup CcJEhgKN1DoB8YUxurdUiw): two parts from 1100px
- * — the account (profile, sign in, devices; the same on every team) and this team (role, access,
- * specialties, ⋯ leave; other teams). On the main address it is the account part alone. A quiet
- * `delete account` under both. It reads and writes only the person's own account.
+ * «My profile», variant C (accounts-flow P, mockup CcJEhgKN1DoB8YUxurdUiw): four tabs over one
+ * column — profile (with the quiet `delete account` under it), sign in, devices, teams (every team
+ * of the person; this address's team opens in place). The same on a team host and on the main
+ * address, where no team opens in place. It reads and writes only the person's own account.
  *
  * With teams mode off (grbpwr today) GetMyProfile is Unimplemented: the screen keeps the old
  * profile, specialties only.
  */
-/** The account part and the quiet `delete account`, the same on a team host and on the root. */
-function AccountPart({
+function ProfileTabs({
   profile: p,
   handle,
   host,
@@ -38,17 +61,11 @@ function AccountPart({
   profile: MyProfileData;
   handle: string;
   host: string;
-  team?: ReactNode;
+  team?: { slug: string; name: string; readOnly: boolean };
   onOut: () => void;
 }) {
+  const [tab, setTab] = useState<Tab>('profile');
   const [mailOpen, setMailOpen] = useState(false);
-  const account = (
-    <div className='flex min-w-0 flex-col gap-6'>
-      <ProfileIdentity profile={p} handle={handle} mailOpen={mailOpen} onMailOpen={setMailOpen} />
-      <ProfileSignIn profile={p} />
-      <ProfileSessions onSignedOut={onOut} />
-    </div>
-  );
   return (
     <SectionStack className='pb-16'>
       <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1'>
@@ -59,36 +76,57 @@ function AccountPart({
           {host}
         </Text>
       </div>
-      <div className='@container'>
-        {team ? (
-          <div className='flex flex-col gap-6 @[68.75rem]:grid @[68.75rem]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] @[68.75rem]:items-start'>
-            {account}
-            <div className='flex min-w-0 flex-col gap-6'>{team}</div>
-          </div>
-        ) : (
-          <div className='max-w-[42.5rem]'>{account}</div>
+      <div className='mx-auto flex w-full max-w-[51.25rem] flex-col gap-3'>
+        <ViewSwitch
+          label='profile tabs'
+          value={tab}
+          options={TABS}
+          onChange={setTab}
+          className={TAB_STRIP}
+        />
+        {tab === 'profile' && (
+          <>
+            <ProfileIdentity
+              profile={p}
+              handle={handle}
+              mailOpen={mailOpen}
+              onMailOpen={setMailOpen}
+            />
+            <ProfileDelete
+              profile={{ ...p, publicUsername: p.publicUsername || handle }}
+              onDeleted={onOut}
+              onAddEmail={() => {
+                setMailOpen(true);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          </>
+        )}
+        {tab === 'sign in' && <ProfileSignIn profile={p} />}
+        {tab === 'devices' && <ProfileSessions onSignedOut={onOut} />}
+        {tab === 'teams' && (
+          <ProfileTeams
+            teams={p.teams ?? []}
+            current={team?.slug ?? ''}
+            currentName={team?.name ?? ''}
+            handle={handle}
+            readOnly={team?.readOnly ?? true}
+            lastAdmin={!!team && (p.soleOwnerTeams ?? []).some((t) => t.slug === team.slug)}
+          />
         )}
       </div>
-      <ProfileDelete
-        profile={{ ...p, publicUsername: p.publicUsername || handle }}
-        onDeleted={onOut}
-        onAddEmail={() => {
-          setMailOpen(true);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-      />
     </SectionStack>
   );
 }
 
-/** The profile on the main address (`/me`): the account part alone; no team call is made here. */
+/** The profile on the main address (`/me`): no team opens in place; no team call is made here. */
 export function RootProfile({ onOut }: { onOut: () => void }) {
   const profile = useMyProfile();
   if (profile.isLoading) return <Loader />;
   const p = profile.data?.profile;
   if (!p) return null;
   return (
-    <AccountPart
+    <ProfileTabs
       profile={p}
       handle={p.publicUsername ?? ''}
       host={currentHost().base}
@@ -134,24 +172,12 @@ export function MyProfile() {
 
   const host = slug ? `${slug}.${currentHost().base}` : currentHost().base;
   return (
-    <AccountPart
+    <ProfileTabs
       profile={p}
       handle={handle}
       host={host}
       onOut={leave}
-      team={
-        slug ? (
-          <>
-            <ProfileTeam
-              name={teamName || slug}
-              handle={handle}
-              readOnly={readOnly}
-              lastAdmin={(p.soleOwnerTeams ?? []).some((t) => t.slug === slug)}
-            />
-            <OtherTeams teams={p.teams ?? []} current={slug} />
-          </>
-        ) : undefined
-      }
+      team={slug ? { slug, name: teamName || slug, readOnly } : undefined}
     />
   );
 }

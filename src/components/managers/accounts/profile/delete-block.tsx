@@ -152,7 +152,7 @@ export function ProfileDelete({
   };
 
   return (
-    <div className='flex pt-1'>
+    <div className='flex pt-1 md:justify-end'>
       <Button
         variant='underline'
         className='text-labelColor'

@@ -9,7 +9,7 @@ import { serverWord } from './model';
 import { BLOCK_BUTTON, myProfileKey, Note } from './parts';
 import { PasswordBox } from './sign-in-block';
 
-// `add email` (accounts-flow P, variant A): only an account with no email has it. The address and
+// `add email` (accounts-flow P, variant C): only an account with no email has it. The address and
 // the current password → `send` (AddMyEmail mails a code to it) → the code, on this device →
 // ConfirmMyEmail writes the proven address and signs out the other devices. Until the code is typed
 // the account has no email: nothing unproven is ever stored on it.

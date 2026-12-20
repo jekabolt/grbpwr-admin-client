@@ -1,4 +1,10 @@
-import { bearer, clearAuthToken, sessionChanged } from './auth-headers';
+import {
+  bearer,
+  clearAuthToken,
+  deviceGeneration,
+  sessionChanged,
+  writeAuthToken,
+} from './auth-headers';
 
 // The session's pulse. The guard (`ProtectedRoute`) reads the stored token while it renders; this
 // module tells it WHEN to render again: a backend refused the token (401), the token reached its
@@ -28,16 +34,58 @@ export function checkSession(): void {
   listeners.forEach((l) => l());
 }
 
+// api.ts: swaps a token a change of rights ended (RefreshTeamSession) — the new token, or null when
+// the server refuses; throws `{ status: 503 }` while the rights are being written.
+type Refresher = (sentBearer: string) => Promise<string | null>;
+let refresher: Refresher | null = null;
+
+export function onRefreshSession(fn: Refresher): void {
+  refresher = fn;
+}
+
+const SETTLE_MS = 1500;
+let inFlight: { bearer: string; done: Promise<void> } | null = null;
+
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+async function swap(sentBearer: string): Promise<string | null> {
+  if (!refresher) return null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await refresher(sentBearer);
+    } catch (e) {
+      const status = (e as { status?: number })?.status;
+      if (status !== 503 || attempt > 0) return null;
+      await sleep(SETTLE_MS);
+    }
+  }
+}
+
 /**
  * A backend answered `status` to a request that carried `sentBearer` (`Bearer <token>`, or '').
  * A 401 to a signed request ends the session — unless the stored token has changed since the
- * request left: a late 401 from before a fresh sign-in must not end the new session.
+ * request left: a late 401 from before a fresh sign-in must not end the new session. A token a
+ * change of rights ended is first swapped once for one with the current rights: the stored token is
+ * replaced (the query cache goes with it, so the account and the menu are read again) and the guards
+ * look again. Every other ending still clears the session.
  */
 export function noteAuthStatus(status: number, sentBearer: string): void {
   if (status !== 401 || !sentBearer) return;
   if (bearer() !== sentBearer) return;
-  clearAuthToken();
-  checkSession();
+  if (inFlight?.bearer === sentBearer) return;
+  const startedUnder = deviceGeneration();
+  const done = swap(sentBearer).then((token) => {
+    inFlight = null;
+    if (bearer() !== sentBearer) return; // signed in or out meanwhile: that wins
+    if (!token || !writeAuthToken(token, startedUnder)) clearAuthToken();
+    checkSession();
+  });
+  inFlight = { bearer: sentBearer, done };
+}
+
+/** The swap under way, for tests. */
+export function refreshInFlight(): Promise<void> | undefined {
+  return inFlight?.done;
 }
 
 if (typeof window !== 'undefined') {

@@ -19,7 +19,7 @@ import {
 import { createAdminServiceClient } from './proto-http/admin';
 import { createAuthServiceClient } from './proto-http/auth';
 import { createFrontendServiceClient } from './proto-http/frontend';
-import { checkSession, noteAuthStatus } from './session';
+import { checkSession, noteAuthStatus, onRefreshSession } from './session';
 import { markDeviceSignedOut, signedOutSince } from './signout-mark';
 
 interface RequestHandlerParams {
@@ -260,6 +260,26 @@ if (typeof window !== 'undefined') {
     if (document.visibilityState === 'visible') followDeviceSignOut();
   });
 }
+
+// a 401 to a token a change of rights ended: the server swaps it once for one with the current rights
+// (session.ts). Sent with the token the refused request carried; `api/auth/` is not session-guarded,
+// so this answer never loops back into noteAuthStatus.
+onRefreshSession(async (sentBearer) => {
+  const team = teamHeader();
+  const headers: Record<string, string> = {
+    'Grpc-Metadata-Authorization': sentBearer,
+    ...(team ? { 'Grpc-Metadata-X-Team': team } : {}),
+  };
+  try {
+    const r = await createAuthServiceClient((params, meta) =>
+      send(params, undefined, meta, headers),
+    ).RefreshTeamSession({});
+    return r.token || null;
+  } catch (e) {
+    if ((e as { status?: number })?.status === 503) throw e;
+    return null;
+  }
+});
 
 /** The auth client with extra request headers (the sign-up «not a robot» answer). */
 export const authServiceWith = (headers: Record<string, string>) =>

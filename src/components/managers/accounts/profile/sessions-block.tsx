@@ -4,12 +4,12 @@ import type { ListMySessionsResponse } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
 import { DotsMenu } from 'components/workspace/person-parts';
 import { useState } from 'react';
-import { Button, Close, Loader, Section } from 'ui';
+import { Button, Close, GroupLabel, Loader, Section } from 'ui';
 import { deviceWord, serverWord, sessionWord, shownDevices } from './model';
 import { ActLine, mySessionsKey, Note, Quiet, useMySessions } from './parts';
 
-// The `devices` block of variant A: `chrome · macos` | `ip · 2h ago` / `this device` | ×. Five
-// rows, then `show all`. The ⋯ in the head: `sign out others`, `sign out everywhere` (this device
+// The `devices` tab of variant C: `chrome · macos` | `ip · 2h ago` / `this device` | ×. Five
+// rows, then `show all`. The ⋯ above the rows: `sign out others`, `sign out everywhere` (this device
 // too: the others end, then this token's chain, then the login).
 
 export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
@@ -57,33 +57,37 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
   const note = refused || refusedList;
 
   return (
-    <Section
-      title='devices'
-      headerClassName='[&_h3]:normal-case'
-      action={
-        <span className='flex items-center gap-3'>
-          {note && <Note bad>{note}</Note>}
-          {sessions.length > 1 && (
-            <DotsMenu
-              title='devices'
-              items={[
-                {
-                  label: 'sign out others',
-                  disabled: !others || !!busy,
-                  onSelect: () =>
-                    void run(
-                      'others',
-                      () => authService.RevokeMyOtherSessions({}),
-                      () => drop((_, me) => !!me),
-                    ),
-                },
-                { label: 'sign out everywhere', disabled: !!busy, onSelect: everywhere },
-              ]}
-            />
-          )}
-        </span>
-      }
-    >
+    <Section>
+      {(note || sessions.length > 1) && (
+        <GroupLabel
+          flush
+          action={
+            <span className='flex items-center gap-3'>
+              {note && <Note bad>{note}</Note>}
+              {sessions.length > 1 && (
+                <DotsMenu
+                  title='devices'
+                  items={[
+                    {
+                      label: 'sign out others',
+                      disabled: !others || !!busy,
+                      onSelect: () =>
+                        void run(
+                          'others',
+                          () => authService.RevokeMyOtherSessions({}),
+                          () => drop((_, me) => !!me),
+                        ),
+                    },
+                    { label: 'sign out everywhere', disabled: !!busy, onSelect: everywhere },
+                  ]}
+                />
+              )}
+            </span>
+          }
+        >
+          {''}
+        </GroupLabel>
+      )}
       {list.isLoading ? (
         <Loader />
       ) : (

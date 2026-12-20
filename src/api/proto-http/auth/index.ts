@@ -289,6 +289,14 @@ export type SignOutRequest = {
 export type SignOutResponse = {
 };
 
+export type RefreshTeamSessionRequest = {
+};
+
+export type RefreshTeamSessionResponse = {
+  // token is the new team token, with the person's current rights.
+  token: string | undefined;
+};
+
 export type RequestPasswordResetRequest = {
   email: string | undefined;
 };
@@ -355,6 +363,36 @@ export type ListMyTeamsResponse = {
   termsNeeded: boolean | undefined;
   // name is the account's display name: trim(first_name + ' ' + last_name); empty when both are empty.
   name: string | undefined;
+  // invites are the teams the account is invited to: a live invite (not accepted, revoked or expired)
+  // addressed to the account's verified email, in an active team the account is not an active member
+  // of; one entry per team, by name. AcceptMyInvite joins one.
+  invites: InvitedTeam[] | undefined;
+};
+
+// InvitedTeam is a team the account is invited to (ListMyTeamsResponse.invites).
+export type InvitedTeam = {
+  slug: string | undefined;
+  name: string | undefined;
+  // logo_url is the absolute URL of the team's logo; empty when there is none.
+  logoUrl: string | undefined;
+};
+
+export type AcceptMyInviteRequest = {
+  // team_slug names the team of the invite (InvitedTeam.slug).
+  teamSlug: string | undefined;
+  // challenge binds the hand-off code to the browser that asked, as IssueHandoffRequest.challenge
+  // (required: bad_challenge otherwise, and nothing is spent).
+  challenge: string | undefined;
+};
+
+// AcceptMyInviteResponse is the joined team and a hand-off into it, as IssueHandoffResponse. The
+// person joins with the invite's role and rights, as an accept from the letter gives them. Refusals:
+// full_sign_in (a bridged root), no access (no live invite of this account to that team, the team
+// not active), team_read_only (a suspended team), already_member, try_again, updating.
+export type AcceptMyInviteResponse = {
+  url: string | undefined;
+  code: string | undefined;
+  team: TeamRef | undefined;
 };
 
 export type CreateTeamRequest = {
@@ -666,6 +704,13 @@ export interface AuthService {
   // team session opened from it; a team token ends only itself, unless device is true: then it ends the
   // token's whole chain (the root session plus every team session opened from it).
   SignOut(request: SignOutRequest): Promise<SignOutResponse>;
+  // RefreshTeamSession swaps a team token that a change of the person's rights in the team ended (an
+  // admin toggled their sections or role) for a new one carrying the current rights, without a new
+  // sign-in. The old token goes in the Authorization header as usual. Single use: the old session is
+  // spent. Refused (unauthenticated) when the old token expired, was ended for any other reason (sign-out,
+  // other devices, password change or reset, removal), its device chain is gone, or the person is no
+  // longer an active member of an active team.
+  RefreshTeamSession(request: RefreshTeamSessionRequest): Promise<RefreshTeamSessionResponse>;
   // RequestPasswordReset sends a reset letter (generic response).
   RequestPasswordReset(request: RequestPasswordResetRequest): Promise<RequestPasswordResetResponse>;
   // ResetPassword sets a new password by link token or by email + code.
@@ -676,6 +721,9 @@ export interface AuthService {
   AcceptInvite(request: AcceptInviteRequest): Promise<AcceptInviteResponse>;
   // ListMyTeams lists the teams of the root session's account (root session).
   ListMyTeams(request: ListMyTeamsRequest): Promise<ListMyTeamsResponse>;
+  // AcceptMyInvite joins a team the root session's account is invited to (ListMyTeamsResponse.invites)
+  // and hands the person into it (a full root session; a bridged one answers full_sign_in).
+  AcceptMyInvite(request: AcceptMyInviteRequest): Promise<AcceptMyInviteResponse>;
   // CreateTeam creates one more team owned by the root session's account (root session).
   CreateTeam(request: CreateTeamRequest): Promise<CreateTeamResponse>;
   // GetSignInOptions tells which provider sign-in buttons to show (public).
@@ -1025,6 +1073,23 @@ export function createAuthServiceClient(
         method: "SignOut",
       }) as Promise<SignOutResponse>;
     },
+    RefreshTeamSession(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/team-session/refresh`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "RefreshTeamSession",
+      }) as Promise<RefreshTeamSessionResponse>;
+    },
     RequestPasswordReset(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/auth/request-password-reset`; // eslint-disable-line quotes
       const body = JSON.stringify(request);
@@ -1109,6 +1174,23 @@ export function createAuthServiceClient(
         service: "AuthService",
         method: "ListMyTeams",
       }) as Promise<ListMyTeamsResponse>;
+    },
+    AcceptMyInvite(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/accept-my-invite`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "AcceptMyInvite",
+      }) as Promise<AcceptMyInviteResponse>;
     },
     CreateTeam(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/auth/create-team`; // eslint-disable-line quotes

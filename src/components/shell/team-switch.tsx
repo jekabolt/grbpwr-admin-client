@@ -1,18 +1,25 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TeamRef } from 'api/proto-http/auth';
-import { listOwnTeams, openOwnTeam, openTeams } from 'components/auth/bridge';
+import {
+  invitePath,
+  listOwnInvites,
+  listOwnTeams,
+  openOwnTeam,
+  openTeams,
+} from 'components/auth/bridge';
 import { TeamMark } from 'components/auth/logo-step';
 import { ROUTES } from 'constants/routes';
 import { goToUrl, rootUrl } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AddDoor, Button, ChevronDownIcon, GenericPopover, Loader } from 'ui';
 
 // The team host's name in the header opens the list (mockup «аккаунт в том же списке», path home
 // «команда первой строкой»): this team first, filled, back to its home; the person's other teams,
-// a hand-off away without a password; `new workspace`; then `my profile` and `log out`, which live
+// a hand-off away without a password; the teams they are invited to, each with `join` (on the site:
+// a full sign-in there, then in); `new workspace`; then `my profile` and `log out`, which live
 // only here. The list comes over the bridge (components/auth/bridge.ts, listOwnTeams), asked when
 // the pointer or focus reaches the name, so it is usually there by the click.
 
@@ -56,6 +63,25 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
     retry: false,
     refetchOnWindowFocus: false,
   });
+  // the invites after the teams: the teams' rows do not wait for them
+  const root = list.data?.root;
+  const invited = useQuery({
+    queryKey: [...OWN_TEAMS_KEY, slug, 'invites', root],
+    queryFn: () => listOwnInvites(root ?? ''),
+    enabled: !!root,
+    staleTime: FRESH_MS,
+    gcTime: FRESH_MS,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  // a page the browser kept (Back from a team) comes back as it left: nothing is opening any more
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) setOpening('');
+    };
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, []);
   const want = () => setWanted(true);
   const name = workspace?.name ?? '';
   const close = () => setOpen(false);
@@ -73,6 +99,13 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
   };
 
   const others = (list.data?.teams ?? []).filter((t) => t.slug && t.slug !== slug);
+  const invites = (invited.data ?? []).filter((t) => t.slug && t.slug !== slug);
+  // the join is the site's (a full sign-in there): the header's root is the bridge's, list-only
+  // (the site's card: nothing is opening here, the tab just leaves)
+  const join = (to: string) => {
+    if (!to || opening) return;
+    goToUrl(rootUrl(invitePath(to)));
+  };
 
   return (
     <GenericPopover
@@ -136,6 +169,24 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
               <Mark name={label} logo={t.logoUrl} />
               <span className='min-w-0 flex-1 truncate'>{label}</span>
             </Button>
+          );
+        })}
+        {invites.map((t) => {
+          const label = t.name || t.slug || '';
+          return (
+            <div key={`invite-${t.slug}`} className={ROW}>
+              <Mark name={label} logo={t.logoUrl} />
+              <span className='min-w-0 flex-1 truncate'>{label}</span>
+              <Button
+                variant='main'
+                size='xs'
+                className='flex-none px-2 !normal-case !tracking-normal'
+                disabled={!!opening}
+                onClick={() => join(t.slug ?? '')}
+              >
+                join
+              </Button>
+            </div>
           );
         })}
         {list.isPending && wanted && <Loader />}

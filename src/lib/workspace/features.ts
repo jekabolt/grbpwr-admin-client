@@ -124,3 +124,35 @@ export function featureForPath(
   const hit = all.find(([route]) => route !== '/' && under(pathname, route));
   return hit ? hit[1] : '';
 }
+
+/** What a path needs to open: the nav item's section and super-only rule. */
+export interface PathAccess {
+  section?: string | readonly string[];
+  superOnly?: boolean;
+}
+
+/**
+ * The access a path belongs to (null when no nav item owns it: always reachable). The longest
+ * route wins, as in `featureForPath`; a screen with no nav item of its own (`/add-model`,
+ * `/timeline`) takes the item that shares its feature.
+ */
+export function accessForPath(
+  pathname: string,
+  items: (PathAccess & { route: string; feature?: FeatureGate })[],
+): PathAccess | null {
+  const owns = (i: PathAccess) => !!(i.section?.length || i.superOnly);
+  // `core` (`/me`, `/people`) belongs to everyone: never borrowed from a core item's section
+  const byFeature = (f: FeatureKey) =>
+    f === FEATURE.core ? undefined : items.find((i) => owns(i) && i.feature === f);
+  // every item takes part, so a longer route without a section is not shadowed by a shorter one
+  const all: [string, PathAccess][] = [
+    ...items.map((i) => [i.route, i] as [string, PathAccess]),
+    ...EXTRA_PATHS.flatMap(([route, f]) => {
+      const item = byFeature(f);
+      return item ? [[route, item] as [string, PathAccess]] : [];
+    }),
+  ].sort((a, b) => b[0].length - a[0].length);
+  const hit = all.find(([route]) => route !== '/' && under(pathname, route));
+  if (!hit || !owns(hit[1])) return null;
+  return { section: hit[1].section, superOnly: hit[1].superOnly };
+}
