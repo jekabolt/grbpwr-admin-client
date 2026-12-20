@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Input, Section } from 'ui';
 
@@ -29,6 +29,14 @@ const workflow = [
 
 export function Landing({ signedIn }: { signedIn: boolean }) {
   const [email, setEmail] = useState('');
+  const [atTop, setAtTop] = useState(true);
+
+  useEffect(() => {
+    const syncTop = () => setAtTop(window.scrollY <= 0);
+    syncTop();
+    window.addEventListener('scroll', syncTop, { passive: true });
+    return () => window.removeEventListener('scroll', syncTop);
+  }, []);
 
   function requestNewsletter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,6 +49,12 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
   return (
     <main>
       <section className='lk-pattern-hero' aria-labelledby='lk-title'>
+        {atTop && (
+          <>
+            <div className='lk-hero-edge lk-hero-edge-top' aria-hidden='true' />
+            <div className='lk-hero-edge lk-hero-edge-bottom' aria-hidden='true' />
+          </>
+        )}
         <div className='lk-pattern-hero-copy'>
           <h1 id='lk-title'>
             <span>From tech card</span> <span>to production.</span>

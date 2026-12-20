@@ -213,6 +213,41 @@
   }
 }
 
+.lk-site .lk-hero-edge {
+  display: none;
+}
+
+@media (max-width: 620px) {
+  .lk-site .lk-pattern-hero {
+    isolation: isolate;
+    min-height: 100lvh;
+    align-content: space-evenly;
+  }
+
+  body:has(.lk-hero-edge) {
+    background-color: var(--color-highlightColor);
+  }
+
+  /* Safari samples fixed backgrounds at the viewport edges for its two toolbars. */
+  .lk-site .lk-hero-edge {
+    display: block;
+    position: fixed;
+    inset-inline: 0;
+    height: 12px;
+    background-color: var(--lk-highlight);
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  .lk-site .lk-hero-edge-top {
+    top: 0;
+  }
+
+  .lk-site .lk-hero-edge-bottom {
+    bottom: 0;
+  }
+}
+
 @container (max-width: 420px) {
   .lk-site .lk-study button {
     padding-inline: 5px;
