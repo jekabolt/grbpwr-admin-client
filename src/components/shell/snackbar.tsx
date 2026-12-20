@@ -13,7 +13,7 @@ const SEV_WORD: Record<NotifySev, string> = {
   error: 'failed',
   job: 'in progress',
 };
-const GLYPH: Record<Exclude<NotifySev, 'job'>, string> = { ok: '✓', warn: '⚠', error: '⊗' };
+const GLYPH: Record<'warn' | 'error', string> = { warn: '⚠', error: '⊗' };
 
 const isBad = (sev: NotifySev) => sev === 'error' || sev === 'warn';
 
@@ -226,29 +226,22 @@ function ToastRow({
         dragging && 'transition-none',
       )}
     >
-      {/* ✓ stays white: green #0f7a34 on ink is 3.85:1, below AA; red #ff0000 on ink is 5.25:1. */}
-      <span
-        aria-hidden='true'
-        className={cn(
-          'flex h-4 w-3.5 shrink-0 items-center justify-center font-bold',
-          isBad(sev) && 'text-error',
-        )}
-      >
-        {sev === 'job' ? (
-          <span className='size-2.5 animate-spin border-2 border-current border-r-transparent motion-reduce:animate-none' />
-        ) : (
-          GLYPH[sev]
-        )}
-      </span>
+      {/* Only a problem carries a glyph; a done or running toast is just its words (+ the rail). */}
+      {isBad(sev) && (
+        <span
+          aria-hidden='true'
+          className='flex h-4 w-3.5 shrink-0 items-center justify-center font-bold text-error'
+        >
+          {GLYPH[sev as 'warn' | 'error']}
+        </span>
+      )}
       <span className='sr-only'>{SEV_WORD[sev]}</span>
 
       <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
         <div className='break-words leading-4'>
           {head ? (
             <>
-              {subject ? (
-                <b className='mr-1.5 text-micro font-bold uppercase tracking-label'>{subject}</b>
-              ) : null}
+              {subject ? <span className='mr-1.5 text-bgColor/65'>{subject}</span> : null}
               {text}
             </>
           ) : (

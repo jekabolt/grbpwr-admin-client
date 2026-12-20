@@ -226,7 +226,7 @@ export function CompositionWizard({
                             'flex items-center justify-between gap-2 border px-3 py-2 text-left transition-colors',
                             'focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
                             selected
-                              ? 'border-textColor bg-textColor/5'
+                              ? 'border-textColor bg-textColor text-bgColor [&_*]:text-bgColor'
                               : 'border-borderColor hover:border-textColor',
                           )}
                         >
@@ -241,11 +241,6 @@ export function CompositionWizard({
                               </Text>
                             )}
                           </span>
-                          {selected && (
-                            <Text component='span' size='small' className='shrink-0'>
-                              ✓
-                            </Text>
-                          )}
                         </button>
                       );
                     })}

@@ -14,6 +14,10 @@ export type CrumbDrop = {
 const CRUMB =
   'h-auto shrink-0 border-0 p-0 text-lg font-bold normal-case text-labelColor hover:text-textColor';
 const SLASH = 'text-lg text-borderColor';
+/** Inside a picker the path is body text: the modal's own title is the heading. */
+const CRUMB_COMPACT =
+  'h-auto shrink-0 border-0 p-0 text-textBaseSize normal-case text-labelColor hover:text-textColor';
+const SLASH_COMPACT = 'text-textBaseSize text-borderColor';
 
 /**
  * An earlier part of the path. During a library drag it is a drop target (hot = 2px ink
@@ -24,11 +28,13 @@ function Crumb({
   target,
   drop,
   onGo,
+  compact = false,
 }: {
   label: string;
   target: number;
   drop?: CrumbDrop;
   onGo: () => void;
+  compact?: boolean;
 }) {
   const { over, handlers } = useFolderDrop(
     drop ? { accepts: () => drop.accepts(target), onDrop: () => drop.onDrop(target) } : undefined,
@@ -48,7 +54,7 @@ function Crumb({
     <span {...handlers} className='inline-flex shrink-0'>
       <Button
         variant='default'
-        className={`${CRUMB} ${over ? 'text-textColor outline outline-2 outline-textColor' : ''}`}
+        className={`${compact ? CRUMB_COMPACT : CRUMB} ${over ? 'text-textColor outline outline-2 outline-textColor' : ''}`}
         onClick={onGo}
       >
         {label}
@@ -72,6 +78,7 @@ export function Headline({
   onRename,
   drop,
   extra,
+  compact = false,
 }: {
   loc: FolderLoc;
   byId: Map<number, FolderNode>;
@@ -85,7 +92,9 @@ export function Headline({
   drop?: CrumbDrop;
   /** Right end of the title row: the section's other doors. */
   extra?: ReactNode;
+  compact?: boolean;
 }) {
+  const slash = compact ? SLASH_COMPACT : SLASH;
   const path = typeof loc === 'number' ? folderPath(byId, loc) : [];
   const folder = path[path.length - 1];
   const title = loc === 'unfiled' ? 'unfiled' : folder ? folder.name : 'library';
@@ -102,7 +111,11 @@ export function Headline({
         }}
       />
     ) : (
-      <Text component='h1' size='large' className='font-bold'>
+      <Text
+        component='h1'
+        size={compact ? undefined : 'large'}
+        className={compact ? '' : 'font-bold'}
+      >
         {title}
       </Text>
     );
@@ -115,14 +128,26 @@ export function Headline({
     >
       {loc !== 'all' && (
         <>
-          <Crumb label='library' target={0} drop={drop} onGo={() => onGo('all')} />
-          <span className={SLASH}>/</span>
+          <Crumb
+            label='library'
+            target={0}
+            drop={drop}
+            compact={compact}
+            onGo={() => onGo('all')}
+          />
+          <span className={slash}>/</span>
         </>
       )}
       {path.slice(0, -1).map((n) => (
         <Fragment key={n.id}>
-          <Crumb label={n.name} target={n.id} drop={drop} onGo={() => onGo(n.id)} />
-          <span className={SLASH}>/</span>
+          <Crumb
+            label={n.name}
+            target={n.id}
+            drop={drop}
+            compact={compact}
+            onGo={() => onGo(n.id)}
+          />
+          <span className={slash}>/</span>
         </Fragment>
       ))}
       {current}

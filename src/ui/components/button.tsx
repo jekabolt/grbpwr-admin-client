@@ -159,7 +159,7 @@ interface Props extends VariantProps<typeof buttonVariants> {
   type?: 'button' | 'submit' | 'reset';
   /**
    * Saved receipt at the control. Opt-in: passing the prop (even `false`) reserves the width of
-   * both labels. `true` shows `saved ✓`, a string shows that word + ✓. Drive it with `useDoneFlash`.
+   * both labels. `true` shows `saved`, a string shows that word. Drive it with `useDoneFlash`.
    */
   done?: boolean | string;
   [k: string]: unknown;
@@ -259,10 +259,10 @@ export function Button({
             {children}
           </span>
           <span aria-hidden className='invisible col-start-1 row-start-1 whitespace-nowrap'>
-            {doneLabel} ✓
+            {doneLabel}
           </span>
           <span aria-live='polite' className='col-start-1 row-start-1 whitespace-nowrap'>
-            {isDone ? `${doneLabel} ✓` : null}
+            {isDone ? doneLabel : null}
           </span>
         </span>
       );

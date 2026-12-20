@@ -481,6 +481,7 @@ export function MaterialPicker({
                         className={cn(
                           'flex w-full items-center gap-2 border-b border-hairline px-2 py-1 text-left',
                           idx === activeIndex && 'bg-pageBg',
+                          current && 'bg-textColor text-bgColor [&_*]:text-bgColor',
                         )}
                       >
                         <MaterialThumb material={m} size='sm' className='h-6 w-6' />
@@ -495,11 +496,6 @@ export function MaterialPicker({
                             {meta || <EmptyCell />}
                           </Text>
                         </span>
-                        {current ? (
-                          <Text component='span' variant='inactive' className='shrink-0'>
-                            ✓
-                          </Text>
-                        ) : null}
                       </button>
                     );
                   })
