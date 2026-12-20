@@ -321,7 +321,6 @@ function ConfirmCode({
         token: '',
         email: email.trim(),
         code,
-        challenge: undefined,
       });
       setAwaiting(next(r, slug, true, gen));
     } catch (e) {
@@ -385,7 +384,6 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
           token,
           email: '',
           code: '',
-          challenge: undefined,
         });
         let local = !!marked;
         if (r.rootToken) {

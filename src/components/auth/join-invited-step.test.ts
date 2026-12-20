@@ -34,15 +34,15 @@ describe("the site's invite page before any click", () => {
 
 describe('join on the card', () => {
   it('accepts directly and goes into the team', async () => {
-    const sent: { teamSlug?: string; challenge?: string }[] = [];
+    const sent: { teamSlug?: string }[] = [];
     const api = {
-      AcceptMyInvite: async (r: { teamSlug?: string; challenge?: string }) => {
+      AcceptMyInvite: async (r: { teamSlug?: string }) => {
         sent.push(r);
         return { url: '', code: 'c0de', team: INVITE };
       },
     };
     const r = await acceptInvite('north-atelier', api as never);
-    expect(sent).toEqual([{ teamSlug: 'north-atelier', challenge: undefined }]);
+    expect(sent).toEqual([{ teamSlug: 'north-atelier' }]);
     expect(r.kind).toBe('go');
     expect(r.kind === 'go' && r.url).toContain('north-atelier');
   });

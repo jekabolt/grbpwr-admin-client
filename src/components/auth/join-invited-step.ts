@@ -35,7 +35,7 @@ export async function acceptInvite(
   api: AcceptApi = authService,
 ): Promise<JoinOutcome> {
   try {
-    const r = await api.AcceptMyInvite({ teamSlug: slug, challenge: undefined });
+    const r = await api.AcceptMyInvite({ teamSlug: slug });
     return { kind: 'go', url: teamUrl(r.team?.slug || slug) };
   } catch (e) {
     if (errStatus(e) === 401) return { kind: 'login' };
