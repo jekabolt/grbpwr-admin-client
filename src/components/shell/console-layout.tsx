@@ -6,10 +6,11 @@ import { Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
 import { Button, Loader, Text } from 'ui';
 import { usd } from 'components/console/model';
 import { useConsoleData } from 'components/console/use-console';
+import { CONSOLE_AI_PROVIDERS, ConsoleNav, ConsoleSpend } from 'components/console/console-nav';
 import { SnackBar } from './snackbar';
 
-// The console host (console.<base>): the operator's shell. C2 fills the pages; this lane only
-// gives it a guarded frame, a sign-out and a home route at `/`.
+// The console host (console.<base>): the operator's shell. A guarded frame, a sign-out, the teams
+// page at `/` and the AI providers panel (keys, routes, spend) beside it — its only door.
 
 function ConsoleLayout() {
   const navigate = useNavigate();
@@ -23,13 +24,16 @@ function ConsoleLayout() {
   };
   return (
     <div className='min-h-screen bg-pageBg'>
-      <div className='flex h-12 items-center justify-between border-b border-borderColor bg-bgColor px-4 md:px-gutter'>
-        <Text component='span'>
-          <b>lekalo</b> · <b>console</b>
-        </Text>
+      <div className='flex h-12 items-center justify-between border-borderColor bg-bgColor px-4 md:border-b md:px-gutter'>
+        <div className='flex items-center gap-8'>
+          <Text component='span'>
+            <b>lekalo</b> · <b>console</b>
+          </Text>
+          <ConsoleNav className='hidden md:flex' />
+        </div>
         <div className='flex items-baseline gap-4'>
           {!loading && !error && (
-            <span className='whitespace-nowrap tabular-nums'>
+            <span className='hidden whitespace-nowrap tabular-nums md:inline'>
               <Text variant='label' component='span'>
                 ai spend
               </Text>{' '}
@@ -41,6 +45,11 @@ function ConsoleLayout() {
           </Button>
         </div>
       </div>
+      {/* a phone: the two words and the spend on a second line (mockup a, 375) */}
+      <div className='flex items-center justify-between gap-2 border-b border-borderColor bg-bgColor px-4 pb-3 md:hidden'>
+        <ConsoleNav />
+        <ConsoleSpend />
+      </div>
       <main className='p-4 md:p-gutter'>
         <Suspense fallback={<Loader />}>
           <Outlet />
@@ -51,7 +60,13 @@ function ConsoleLayout() {
   );
 }
 
-export default function ConsoleApp({ home }: { home?: React.ReactNode }) {
+export default function ConsoleApp({
+  home,
+  aiProviders,
+}: {
+  home?: React.ReactNode;
+  aiProviders?: React.ReactNode;
+}) {
   return (
     <Routes>
       <Route
@@ -63,6 +78,7 @@ export default function ConsoleApp({ home }: { home?: React.ReactNode }) {
         }
       >
         <Route index element={home ?? null} />
+        <Route path={CONSOLE_AI_PROVIDERS.slice(1)} element={aiProviders ?? null} />
       </Route>
       <Route path='*' element={<Navigate to='/' replace />} />
     </Routes>

@@ -106,17 +106,13 @@ export function SamplePicker({
       <div className='flex flex-col gap-1'>
         <button
           type='button'
-          className='flex justify-between gap-2.5 border-b border-hairline py-1 text-left'
+          aria-pressed={value === 0}
+          className={`flex justify-between gap-2.5 border-b border-hairline px-1 py-1 text-left ${value === 0 ? 'bg-textColor text-bgColor [&_*]:text-bgColor' : ''}`}
           onClick={() => pick(0)}
         >
           <Text size='micro' variant='label' component='span'>
             — no sample —
           </Text>
-          {value === 0 ? (
-            <Text size='micro' component='span' aria-hidden>
-              ✓
-            </Text>
-          ) : null}
         </button>
         {samples.length === 0 ? (
           <Text size='micro' variant='label' className='py-1'>
