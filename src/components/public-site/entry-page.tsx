@@ -31,6 +31,7 @@ const pages = {
   new: { title: 'new workspace', otherLabel: 'workspaces', otherPath: '/' },
   reset: { title: 'reset password', otherLabel: 'log in', otherPath: '/login' },
   confirm: { title: 'confirm email', otherLabel: 'log in', otherPath: '/login' },
+  restore: { title: 'restore account', otherLabel: 'log in', otherPath: '/login' },
 };
 
 export function EntryPage({

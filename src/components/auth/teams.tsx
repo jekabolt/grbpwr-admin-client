@@ -155,7 +155,12 @@ export function MyTeams({ session }: { session: RootSession }) {
   return (
     <AuthSheet
       side={
-        <AccountSide title='workspaces' email={data?.email ?? ''} onLogOut={() => void logOut()} />
+        <AccountSide
+          title='workspaces'
+          email={data?.email ?? ''}
+          onLogOut={() => void logOut()}
+          onProfile={() => navigate('/me')}
+        />
       }
     >
       <SheetForm title='workspaces' note={note}>

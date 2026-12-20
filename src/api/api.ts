@@ -35,12 +35,14 @@ interface ProtoMetaParams {
 
 // A seam row outlives the page that accepted it (L16): the browser finishes a keepalive request after
 // the tab is gone, up to 64 KiB across the page. The whole-card body is over that, and stays ordinary.
-// A log out too: the page leaves at once (signOutDevice).
+// A log out too: the page leaves at once (signOutDevice). And a profile name written as its page goes
+// (my profile's autosave).
 const OUTLIVES_THE_PAGE = new Set([
   'ChangeTechCardSeams',
   'UpsertTechCardSeams',
   'DeleteTechCardSeams',
   'SignOut',
+  'UpdateMyProfile',
 ]);
 const KEEPALIVE_MAX_CHARS = 20_000;
 // A 401 from these ends the session. Not `api/auth/` (a wrong password is a 401 there too) and not
