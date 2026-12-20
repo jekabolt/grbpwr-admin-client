@@ -120,6 +120,7 @@ const SERVER_WORDS: [string, string][] = [
   ['sole_owner', 'last admin'],
   ['last_owner', 'last admin'],
   ['same_password', 'same password'],
+  ['password_required', 'set password'],
   ['email_required', 'add email'],
   ['email_set', 'email set'],
   ['email_taken', 'email taken'],

@@ -495,6 +495,9 @@ export type ChangeMyPasswordResponse = {
 export type AddMyEmailRequest = {
   // email is the new address (bad_email when it is not one).
   email: string | undefined;
+  // current_password is the account's password (wrong_password; password_required when the
+  // account has none yet: set one first).
+  currentPassword: string | undefined;
 };
 
 export type AddMyEmailResponse = {

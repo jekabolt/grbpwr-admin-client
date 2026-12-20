@@ -99,6 +99,7 @@ describe('refusals', () => {
   it('every server key is a word, never raw', () => {
     const k: Record<string, string> = {
       wrong_password: 'wrong password',
+      password_required: 'set password',
       weak_password: '8+ characters',
       too_many_attempts: 'try again',
       already_linked: 'already linked',

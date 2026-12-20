@@ -58,7 +58,7 @@ function useGoogleReturn(): string {
   return word;
 }
 
-function PasswordBox({
+export function PasswordBox({
   id,
   label,
   value,
@@ -66,6 +66,7 @@ function PasswordBox({
   placeholder,
   autoComplete,
   autoFocus,
+  className,
   onChange,
 }: {
   id: string;
@@ -75,11 +76,12 @@ function PasswordBox({
   placeholder?: string;
   autoComplete: string;
   autoFocus?: boolean;
+  className?: string;
   onChange: (v: string) => void;
 }) {
   const [shown, setShown] = useState(false);
   return (
-    <div className='relative min-w-0'>
+    <div className={`relative min-w-0 ${className ?? ''}`}>
       <Input
         name={id}
         type={shown ? 'text' : 'password'}

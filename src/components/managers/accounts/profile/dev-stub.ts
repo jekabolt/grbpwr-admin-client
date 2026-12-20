@@ -106,6 +106,8 @@ export function profileStubAnswer(method: string, body: string | null): unknown 
   const s = st();
   switch (method) {
     case 'AddMyEmail':
+      if (!s.passwordSet) refuse(412, 'password_required');
+      if (req.currentPassword === 'wrong') refuse(400, 'wrong_password');
       if (String(req.email).startsWith('taken')) refuse(409, 'email_taken');
       s.pendingEmail = String(req.email ?? '');
       return {};

@@ -7,26 +7,31 @@ import { type ChangeEvent, useState } from 'react';
 import { Button, Input } from 'ui';
 import { serverWord } from './model';
 import { BLOCK_BUTTON, myProfileKey, Note } from './parts';
+import { PasswordBox } from './sign-in-block';
 
-// `add email` (accounts-flow P, variant A): only an account with no email has it. The address →
-// `send` (AddMyEmail mails a code to it) → the code → ConfirmMyEmail writes the proven address.
-// Until the code is typed the account has no email: nothing unproven is ever stored on it.
+// `add email` (accounts-flow P, variant A): only an account with no email has it. The address and
+// the current password → `send` (AddMyEmail mails a code to it) → the code, on this device →
+// ConfirmMyEmail writes the proven address and signs out the other devices. Until the code is typed
+// the account has no email: nothing unproven is ever stored on it.
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function EmailAdd({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
   const qc = useQueryClient();
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [sentTo, setSentTo] = useState('');
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState(false);
   const [round, setRound] = useState(0);
   const [refused, setRefused] = useState('');
-  const good = EMAIL.test(email.trim());
+  const good = EMAIL.test(email.trim()) && password !== '';
+  const wrongPassword = refused === 'wrong password';
 
   const close = () => {
     onOpen(false);
     setEmail('');
+    setPassword('');
     setSentTo('');
     setWrong(false);
     setRefused('');
@@ -37,8 +42,9 @@ export function EmailAdd({ open, onOpen }: { open: boolean; onOpen: (open: boole
     setBusy(true);
     setRefused('');
     try {
-      await authService.AddMyEmail({ email: email.trim() });
+      await authService.AddMyEmail({ email: email.trim(), currentPassword: password });
       setSentTo(email.trim());
+      setPassword('');
       setWrong(false);
     } catch (e) {
       setRefused(serverWord(errMessage(e)));
@@ -121,11 +127,26 @@ export function EmailAdd({ open, onOpen }: { open: boolean; onOpen: (open: boole
           autoFocus
           autoComplete='email'
           spellCheck={false}
-          aria-invalid={!!refused || undefined}
+          aria-invalid={(!!refused && !wrongPassword) || undefined}
           className='h-[1.625rem] min-w-0 flex-1'
           onChange={(e: ChangeEvent<HTMLInputElement>) => {
             setEmail(e.target.value);
             setRefused('');
+          }}
+        />
+      </span>
+      <span className='flex min-w-0 flex-wrap items-center gap-3'>
+        <PasswordBox
+          id='emailAddPassword'
+          label='current password'
+          placeholder='current password'
+          value={password}
+          invalid={wrongPassword}
+          autoComplete='current-password'
+          className='flex-1'
+          onChange={(v) => {
+            setPassword(v);
+            if (wrongPassword) setRefused('');
           }}
         />
         <Button
