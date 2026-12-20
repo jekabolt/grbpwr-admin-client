@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
+import { authService, signOutDevice } from 'api/api';
 import type { ListMySessionsResponse } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
 import { DotsMenu } from 'components/workspace/person-parts';
@@ -48,7 +48,7 @@ export function ProfileSessions({ onSignedOut }: { onSignedOut: () => void }) {
       'all',
       async () => {
         await authService.RevokeMyOtherSessions({});
-        await authService.SignOut({ device: true }).catch(() => undefined);
+        await signOutDevice();
       },
       onSignedOut,
     );

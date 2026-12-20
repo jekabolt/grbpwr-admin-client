@@ -168,6 +168,10 @@ export type VerifyEmailRequest = {
   token: string | undefined;
   email: string | undefined;
   code: string | undefined;
+  // challenge binds handoff_code to the browser that asked: 64 lowercase hex, sha256 of a random
+  // verifier the page keeps out of the address (a short cookie of the parent domain).
+  // Required: bad_challenge otherwise, and nothing is spent. ExchangeHandoff needs the verifier.
+  challenge: string | undefined;
 };
 
 export type VerifyEmailResponse = {
@@ -253,6 +257,10 @@ export type OperatorVerifyResponse = {
 
 export type IssueHandoffRequest = {
   teamSlug: string | undefined;
+  // challenge binds the code to the browser that asked: 64 lowercase hex, sha256 of a random
+  // verifier the page keeps out of the address (a short cookie of the parent domain).
+  // Required: bad_challenge otherwise. ExchangeHandoff then needs that verifier.
+  challenge: string | undefined;
 };
 
 export type IssueHandoffResponse = {
@@ -262,6 +270,10 @@ export type IssueHandoffResponse = {
 
 export type ExchangeHandoffRequest = {
   code: string | undefined;
+  // verifier is the value whose sha256 was the code's challenge (IssueHandoff, VerifyEmail,
+  // AcceptInvite, the console's EnterTeam): 43–128 characters of A–Z a–z 0–9 - . _ ~. Required: every
+  // hand-off code is spent only with it; a wrong one leaves the code for its own browser.
+  verifier: string | undefined;
 };
 
 export type ExchangeHandoffResponse = {
@@ -318,6 +330,10 @@ export type AcceptInviteRequest = {
   // first space into first/last name (the rest goes to last; each at most 60 characters); at most 80
   // characters after trimming; a bad value refuses the request with bad_name.
   name: string | undefined;
+  // challenge binds handoff_code to the browser that asked: 64 lowercase hex, sha256 of a random
+  // verifier the page keeps out of the address (a short cookie of the parent domain).
+  // Required: bad_challenge otherwise, and nothing is spent. ExchangeHandoff needs the verifier.
+  challenge: string | undefined;
 };
 
 export type AcceptInviteResponse = {
@@ -372,10 +388,14 @@ export type GetSignInOptionsResponse = {
 export type ExchangeSignInCodeRequest = {
   // code is the one-time code from the #code= fragment of /auth/oauth (60 seconds, single use).
   code: string | undefined;
+  // verifier is the value whose sha256 was the IssueRootSignInCode challenge (43–128 characters of A–Z a–z 0–9 - . _ ~); a code from the bridge is refused without it. A provider sign-in code ignores
+  // it; a malformed one is refused either way.
+  verifier: string | undefined;
 };
 
 export type ExchangeSignInCodeResponse = {
-  // token is a root token, valid for 30 days from sign-in.
+  // token is a root token, valid for 30 days from sign-in; one from IssueRootSignInCode at most an
+  // hour, and no longer than the device it was issued on.
   token: string | undefined;
   teams: TeamRef[] | undefined;
   // enter_team_slug names the team to enter (IssueHandoff) after a provider sign-in that went there:
@@ -396,6 +416,18 @@ export type GetTeamCardResponse = {
   name: string | undefined;
   // logo_url is the team's logo; empty when it has none.
   logoUrl: string | undefined;
+};
+
+export type IssueRootSignInCodeRequest = {
+  // challenge is required: 64 lowercase hex, sha256 of a random verifier the page keeps out of the
+  // address (a short cookie of the parent domain); ExchangeSignInCode needs that verifier, so a code
+  // planted in another browser cannot sign it in.
+  challenge: string | undefined;
+};
+
+export type IssueRootSignInCodeResponse = {
+  // code is spent by ExchangeSignInCode on the root host (in the #code= fragment, never a query).
+  code: string | undefined;
 };
 
 export type SetTeamLogoRequest = {
@@ -648,10 +680,23 @@ export interface AuthService {
   CreateTeam(request: CreateTeamRequest): Promise<CreateTeamResponse>;
   // GetSignInOptions tells which provider sign-in buttons to show (public).
   GetSignInOptions(request: GetSignInOptionsRequest): Promise<GetSignInOptionsResponse>;
-  // ExchangeSignInCode swaps the one-time code of a provider sign-in for a root token (public).
+  // ExchangeSignInCode swaps the one-time code of a provider sign-in, or of IssueRootSignInCode, for a
+  // root token (public). A root opened from IssueRootSignInCode is limited: it lists the teams, hands
+  // off into them and signs out; every other root call answers full_sign_in (FailedPrecondition) and
+  // the page asks for the site's own sign-in.
   ExchangeSignInCode(request: ExchangeSignInCodeRequest): Promise<ExchangeSignInCodeResponse>;
   // GetTeamCard is a team's public card by its address: its name and logo (public, per-IP limit).
   GetTeamCard(request: GetTeamCardRequest): Promise<GetTeamCardResponse>;
+  // IssueRootSignInCode trades a live team session for a one-time root sign-in code (60 seconds,
+  // single use, hashed at rest): the team host sends it to https://<base>/auth/oauth#code=<code>,
+  // where ExchangeSignInCode opens a root session of at most an hour on the same device (its
+  // chain: a device sign-out ends it, and nothing opened through it outlives the device's first
+  // session). Team token of a person only (X-Team names its team); root, console, operator-entry
+  // and legacy tokens are sign_in_again; a removed member or revoked session is unauthenticated;
+  // a deleted team is no access; per account at most 60 an hour. full_sign_in (FailedPrecondition)
+  // when the session cannot lend its device (the device's first session ended, or would outlive
+  // this token): the page opens the root's own sign-in instead.
+  IssueRootSignInCode(request: IssueRootSignInCodeRequest): Promise<IssueRootSignInCodeResponse>;
   // SetTeamLogo sets or removes the logo of the calling team (team session, owner only).
   SetTeamLogo(request: SetTeamLogoRequest): Promise<SetTeamLogoResponse>;
   // RequestAccountRestore emails a restore letter (code + link, 1 hour) when login names an account deleted
@@ -1132,6 +1177,23 @@ export function createAuthServiceClient(
         service: "AuthService",
         method: "GetTeamCard",
       }) as Promise<GetTeamCardResponse>;
+    },
+    IssueRootSignInCode(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      const path = `api/auth/issue-root-sign-in-code`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AuthService",
+        method: "IssueRootSignInCode",
+      }) as Promise<IssueRootSignInCodeResponse>;
     },
     SetTeamLogo(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/auth/set-team-logo`; // eslint-disable-line quotes

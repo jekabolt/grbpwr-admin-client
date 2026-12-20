@@ -1,7 +1,13 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clearAuthToken } from 'api/auth-headers';
+import {
+  COOKIES_REQUIRED,
+  goToHandoff,
+  isNoCookies,
+  requireHandshake,
+} from 'components/auth/handshake';
 import type { ListTeamsResponse, PlatformTeam } from 'api/proto-http/admin';
-import { currentHost, goToUrl, teamUrl } from 'lib/host';
+import { currentHost, goToUrl } from 'lib/host';
 import { useSnackBarStore } from 'lib/stores/store';
 import { consoleKeys, platformService } from './api';
 import {
@@ -120,12 +126,17 @@ export function useConsoleActions() {
     onError: stale,
   });
 
-  // The operator opens the team through its hand-off route with a one-time code.
+  // The operator opens the team through its hand-off route with a one-time code, bound to this
+  // browser: the challenge rides in the call, the cookie's name in the link (auth/handshake.ts).
   const enter = useMutation({
-    mutationFn: (slug: string) => platformService.EnterTeam({ teamSlug: slug }),
-    onSuccess: (r, slug) => {
+    mutationFn: async (slug: string) => {
+      const hs = await requireHandshake();
+      const r = await platformService.EnterTeam({ teamSlug: slug, challenge: hs.challenge });
+      return { r, hs };
+    },
+    onSuccess: ({ r, hs }, slug) => {
       if (!r.handoffCode) return showMessage('no code', 'error');
-      goToUrl(teamUrl(slug, `/auth#code=${encodeURIComponent(r.handoffCode)}`));
+      goToHandoff(slug, r.handoffCode, hs);
     },
     onError: (e) => {
       // a code is only issued to a live console session: a revoked one signs in again
@@ -134,7 +145,7 @@ export function useConsoleActions() {
         qc.clear();
         return goToUrl(`${window.location.origin}/`);
       }
-      showMessage(refusalWord(e, 'not opened'), 'error');
+      showMessage(isNoCookies(e) ? COOKIES_REQUIRED : refusalWord(e, 'not opened'), 'error');
     },
   });
 

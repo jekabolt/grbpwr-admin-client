@@ -9,11 +9,18 @@ import {
 } from 'lib/direct-upload';
 import { reportApiError } from 'lib/observability';
 import { emitWorkspaceSignal, signalOf } from 'lib/workspace/events';
-import { authHeaders } from './auth-headers';
+import {
+  authHeaders,
+  clearAuthToken,
+  onRefusedSignIn,
+  readAuthToken,
+  teamHeader,
+} from './auth-headers';
 import { createAdminServiceClient } from './proto-http/admin';
 import { createAuthServiceClient } from './proto-http/auth';
 import { createFrontendServiceClient } from './proto-http/frontend';
-import { noteAuthStatus } from './session';
+import { checkSession, noteAuthStatus } from './session';
+import { markDeviceSignedOut, signedOutSince } from './signout-mark';
 
 interface RequestHandlerParams {
   path: string;
@@ -28,10 +35,12 @@ interface ProtoMetaParams {
 
 // A seam row outlives the page that accepted it (L16): the browser finishes a keepalive request after
 // the tab is gone, up to 64 KiB across the page. The whole-card body is over that, and stays ordinary.
+// A log out too: the page leaves at once (signOutDevice).
 const OUTLIVES_THE_PAGE = new Set([
   'ChangeTechCardSeams',
   'UpsertTechCardSeams',
   'DeleteTechCardSeams',
+  'SignOut',
 ]);
 const KEEPALIVE_MAX_CHARS = 20_000;
 // A 401 from these ends the session. Not `api/auth/` (a wrong password is a 401 there too) and not
@@ -182,6 +191,75 @@ export const abortableAdminService = (signal: AbortSignal) =>
 export const frontendService = createFrontendServiceClient(requestHandler);
 export const adminService = createAdminServiceClient(requestHandler);
 export const authService = createAuthServiceClient(requestHandler);
+
+/**
+ * `log out`: this device leaves every session it holds (the team's, the root's, the bridge's). The
+ * log in on this origin is erased first, so nothing on the page can use it again, the server is told
+ * with the token taken before (a keepalive request, it outlives the page), and the caller waits at
+ * most `waitMs` for the answer: a slow or dead server never keeps the person on the page.
+ */
+export async function signOutDevice(waitMs = 2000): Promise<void> {
+  const headers = authHeaders();
+  const had = !!readAuthToken();
+  // the device's mark goes first: an address whose call never got through ends its own log in
+  // the next time it loads or comes to the front (signout-mark.ts)
+  try {
+    markDeviceSignedOut();
+  } catch {
+    /* no mark: the log in still goes, the server is still told */
+  }
+  clearAuthToken();
+  if (!had) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    endSession(headers),
+    new Promise<void>((done) => (timer = setTimeout(done, waitMs))),
+  ]);
+  clearTimeout(timer);
+}
+
+/** SignOut device with the headers taken before the token was erased; never throws. */
+function endSession(headers: Record<string, string>): Promise<void> {
+  return createAuthServiceClient((params, meta) => send(params, undefined, meta, headers))
+    .SignOut({ device: true })
+    .then(
+      () => undefined,
+      () => undefined,
+    );
+}
+
+/**
+ * A log out of this device this address has not seen yet: its log in is erased (and the query
+ * cache with it, index.tsx onSessionReplaced) and the server told once more, with its own token.
+ */
+export function followDeviceSignOut(): void {
+  const token = readAuthToken();
+  if (!signedOutSince(token)) return;
+  const headers = authHeaders();
+  clearAuthToken();
+  void endSession(headers);
+  checkSession();
+}
+
+// a log in that came back after this device logged out: the server ends it, and the log in this
+// address held before goes the usual way
+onRefusedSignIn((token) => {
+  const team = teamHeader();
+  void endSession({
+    'Grpc-Metadata-Authorization': `Bearer ${token}`,
+    ...(team ? { 'Grpc-Metadata-X-Team': team } : {}),
+  });
+  followDeviceSignOut();
+});
+
+if (typeof window !== 'undefined') {
+  // on load, before the first render reads the token; again when the tab comes back
+  followDeviceSignOut();
+  window.addEventListener('focus', followDeviceSignOut);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') followDeviceSignOut();
+  });
+}
 
 /** The auth client with extra request headers (the sign-up «not a robot» answer). */
 export const authServiceWith = (headers: Record<string, string>) =>

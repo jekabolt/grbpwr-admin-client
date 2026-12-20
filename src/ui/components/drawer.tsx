@@ -18,6 +18,7 @@ export function Drawer({
   footer,
   width = 280,
   side = 'right',
+  plainTitle,
   onCloseAutoFocus,
 }: {
   open: boolean;
@@ -27,6 +28,8 @@ export function Drawer({
   footer?: React.ReactNode;
   width?: number;
   side?: 'right' | 'bottom';
+  /** The title is data (an email, an @username): shown as written, no capitals, no letter spacing. */
+  plainTitle?: boolean;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const bottom = side === 'bottom';
@@ -52,8 +55,8 @@ export function Drawer({
             <DialogPrimitives.Title asChild>
               <Text
                 size='micro'
-                variant='uppercase'
-                tracking='group'
+                variant={plainTitle ? undefined : 'uppercase'}
+                tracking={plainTitle ? undefined : 'group'}
                 component='span'
                 className='font-bold'
               >

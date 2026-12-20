@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { authService } from 'api/api';
 import type { MyProfile } from 'api/proto-http/auth';
 import { errMessage } from 'components/auth/api-error';
-import { oauthStartUrl } from 'components/auth/oauth';
+import { postProviderForm } from 'components/auth/oauth';
 import { type ChangeEvent, useEffect, useState } from 'react';
 import { Button, Close, Input, Section } from 'ui';
 import {
@@ -24,19 +24,7 @@ import { ActLine, BLOCK_BUTTON, myProfileKey, mySessionsKey, Note, Quiet } from 
 const STUB = import.meta.env.DEV && !!import.meta.env.VITE_AUTH_STUB;
 
 function postLink(ticket: string) {
-  const form = document.createElement('form');
-  form.method = 'POST';
-  form.action = oauthStartUrl('google');
-  form.style.display = 'none';
-  for (const [name, value] of Object.entries({ target: 'link', ticket })) {
-    const input = document.createElement('input');
-    input.type = 'hidden';
-    input.name = name;
-    input.value = value;
-    form.appendChild(input);
-  }
-  document.body.appendChild(form);
-  form.submit();
+  postProviderForm('google', { target: 'link', ticket });
 }
 
 /** `?google=…` from the round trip: read once, then dropped from the address. */

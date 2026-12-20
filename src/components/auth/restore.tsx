@@ -1,6 +1,6 @@
 import { authService } from 'api/api';
 import type { TeamRef } from 'api/proto-http/auth';
-import { writeAuthToken } from 'api/auth-headers';
+import { deviceGeneration, writeAuthToken } from 'api/auth-headers';
 import { EntryPage } from 'components/public-site/entry-page';
 import { goToUrl, teamUrl } from 'lib/host';
 import { useEffect, useState } from 'react';
@@ -69,9 +69,11 @@ export function RestoreAccount({ onRestored }: { onRestored: () => void }) {
     setBusy(true);
     setNote('');
     try {
+      const gen = deviceGeneration();
       const r = await authService.RestoreAccount({ token, login: '', code: '' });
       if (!r.rootToken) throw Object.assign(new Error('no token'), { status: 401 });
-      writeAuthToken(r.rootToken);
+      // this device logged out while the call was on its way: that wins, no team list (api.ts)
+      if (!writeAuthToken(r.rootToken, gen)) return;
       setTeams(r.teams ?? []);
     } catch (e) {
       setNote(isRefusal(e) ? 'link expired' : 'try again');
