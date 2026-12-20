@@ -23,11 +23,10 @@ import { AddDoor, Button, ChevronDownIcon, GenericPopover, Loader } from 'ui';
 // only here. The list comes over the bridge (components/auth/bridge.ts, listOwnTeams), asked when
 // the pointer or focus reaches the name, so it is usually there by the click.
 
-const ROW = cn(
-  'flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11',
-  'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
-);
-const PRESS = 'cursor-pointer hover:bg-pageBg';
+const ROW =
+  'flex w-full min-w-0 items-center gap-2.5 px-2 py-1 text-left min-h-8 max-lg:min-h-11 outline-none';
+// a row reached from the keyboard looks like a row under the pointer: the quiet fill, no ring
+const PRESS = 'cursor-pointer hover:bg-pageBg focus-visible:bg-pageBg';
 // the kit's team square, at the 20px of a list row (TeamMark has no row size of its own)
 // (a picture keeps 3px of air; the letter is the mockup's 10px: 5 of the mark's 10 units)
 const MARK =
