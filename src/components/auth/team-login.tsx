@@ -7,6 +7,8 @@ import { Loader } from 'ui';
 
 import { errStatus, isNotMember, isRefusal } from './api-error';
 import { askRoot, clearSignedOut, shouldAskRoot } from './enter';
+import { type DeletedLogin, deletedLoginOf } from './deleted-login';
+import { DeletedAccount } from './restore';
 import { ProviderButtons } from './providers';
 import {
   AuthSheet,
@@ -56,6 +58,7 @@ export function TeamLogin({
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  const [deleted, setDeleted] = useState<DeletedLogin | null>(null);
 
   const submit = async () => {
     if (!login.trim() || !password || busy) return;
@@ -63,7 +66,17 @@ export function TeamLogin({
     setNote('');
     try {
       const gen = deviceGeneration();
-      const r = await authService.SignIn({ login: login.trim(), password, target });
+      const sent = login.trim();
+      const r = await authService.SignIn({ login: sent, password, target });
+      // the right password of a deleted account in its window: the same `restore` as the root's,
+      // for the login that was sent; the password goes from the page at once
+      const d = deletedLoginOf(sent, r);
+      if (d) {
+        setPassword('');
+        setDeleted(d);
+        setBusy(false);
+        return;
+      }
       if (!r.token) throw Object.assign(new Error('no token'), { status: 401 });
       if (writeAuthToken(r.token, gen)) clearSignedOut();
       onSignedIn();
@@ -92,6 +105,13 @@ export function TeamLogin({
       </LoginSheet>
     );
 
+  if (deleted)
+    return (
+      <LoginSheet isConsole={isConsole}>
+        <DeletedAccount login={deleted.login} until={deleted.until} />
+      </LoginSheet>
+    );
+
   return (
     <LoginSheet isConsole={isConsole}>
       <SheetForm
@@ -112,12 +132,14 @@ export function TeamLogin({
             placeholder='you@studio.com'
             autoComplete='username'
             autoFocus
+            readOnly={busy}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setLogin(e.target.value)}
           />
         </SheetRow>
         <SheetRow label='password'>
           <PasswordInput
             value={password}
+            readOnly={busy}
             onChange={setPassword}
             invalid={note === 'wrong password'}
           />

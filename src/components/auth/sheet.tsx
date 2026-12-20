@@ -178,6 +178,7 @@ export function PasswordInput({
   autoComplete = 'current-password',
   placeholder,
   autoFocus,
+  readOnly,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -185,6 +186,8 @@ export function PasswordInput({
   autoComplete?: string;
   placeholder?: string;
   autoFocus?: boolean;
+  /** Closed while the log in is on its way. */
+  readOnly?: boolean;
 }) {
   const [shown, setShown] = useState(false);
   return (
@@ -197,6 +200,7 @@ export function PasswordInput({
         autoComplete={autoComplete}
         placeholder={placeholder}
         autoFocus={autoFocus}
+        readOnly={readOnly}
         className='pr-12'
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
       />
@@ -374,10 +378,12 @@ export function AccountSide({
   title,
   email,
   onLogOut,
+  onProfile,
 }: {
   title: string;
   email: string;
   onLogOut?: () => void;
+  onProfile?: () => void;
 }) {
   return (
     <Section className={cn(SIDE, 'lk-auth-side')}>
@@ -387,6 +393,11 @@ export function AccountSide({
       </div>
       {onLogOut && (
         <div className='lk-auth-actions'>
+          {onProfile && (
+            <Button variant='underline' onClick={onProfile}>
+              my profile
+            </Button>
+          )}
           <Button variant='simpleReverseWithBorder' size='lg' onClick={onLogOut}>
             log out
           </Button>

@@ -38,14 +38,28 @@ describe('time words', () => {
   });
 
   it('restore until', () => {
-    expect(untilWord(new Date(2026, 11, 19))).toBe('dec 19');
+    expect(untilWord(new Date(2026, 11, 19))).toBe('19 dec');
   });
 });
 
 describe('sessions', () => {
   it('device and quiet half', () => {
-    expect(deviceWord({ browser: 'chrome', os: 'macos' })).toBe('chrome on macos');
+    expect(deviceWord({ browser: 'chrome', os: 'macos' })).toBe('chrome · macos');
     expect(deviceWord({ browser: 'safari', os: '' })).toBe('safari');
+    expect(deviceWord({ browser: 'browser', os: '' })).toBe('unknown device');
+    expect(
+      sessionWord(
+        {
+          key: 'k',
+          browser: '',
+          os: '',
+          ip: '81.2.69.142',
+          lastSeenAt: at(2 * 3_600_000),
+          thisDevice: false,
+        },
+        NOW,
+      ),
+    ).toBe('81.2.69.142 · 2h ago');
     expect(
       sessionWord(
         {
@@ -58,7 +72,7 @@ describe('sessions', () => {
         },
         NOW,
       ),
-    ).toBe('81.2.69.142 · now · this device');
+    ).toBe('this device');
   });
 });
 
@@ -85,6 +99,7 @@ describe('refusals', () => {
   it('every server key is a word, never raw', () => {
     const k: Record<string, string> = {
       wrong_password: 'wrong password',
+      password_required: 'set password',
       weak_password: '8+ characters',
       too_many_attempts: 'try again',
       already_linked: 'already linked',
@@ -97,7 +112,12 @@ describe('refusals', () => {
       bad_name: 'bad name',
       this_device: 'this device',
       not_found: 'not found',
-      sole_owner: 'sole owner',
+      sole_owner: 'last admin',
+      last_owner: 'last admin',
+      same_password: 'same password',
+      email_required: 'add email',
+      email_taken: 'email taken',
+      'invalid or expired code': 'wrong code',
     };
     for (const [key, word] of Object.entries(k)) expect(serverWord(key)).toBe(word);
     expect(serverWord('method X not implemented')).toBe('try again');

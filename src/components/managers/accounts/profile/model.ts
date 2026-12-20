@@ -33,25 +33,33 @@ export function passwordWord(
   return `changed ${ago === 'now' ? 'just now' : ago}`;
 }
 
-/** `chrome on macos`; a device with no os is its browser alone. */
+/** `chrome · macos`; a device with no os is its browser alone; neither = `unknown device`. */
 export function deviceWord(s: Pick<MySession, 'browser' | 'os'>): string {
-  const b = s.browser?.trim() || 'browser';
+  const b = s.browser?.trim();
   const os = s.os?.trim();
-  return os ? `${b} on ${os}` : b;
+  if (!os) return b && b !== 'browser' ? b : 'unknown device';
+  return `${b || 'browser'} · ${os}`;
 }
 
-/** `81.2.69.142 · 2h ago · this device` — the quiet half of a session row. */
+/** `81.2.69.142 · 2h ago`, or `this device` — the quiet half of a device row. */
 export function sessionWord(s: MySession, now: number = Date.now()): string {
-  return [s.ip, agoWord(s.lastSeenAt, now), s.thisDevice ? 'this device' : '']
-    .filter(Boolean)
-    .join(' · ');
+  if (s.thisDevice) return 'this device';
+  return [s.ip, agoWord(s.lastSeenAt, now)].filter(Boolean).join(' · ');
+}
+
+/** Devices shown before `show all` (mockup A: five). */
+export const DEVICE_CAP = 5;
+
+export function shownDevices<T>(list: T[], all: boolean): { shown: T[]; more: boolean } {
+  const more = !all && list.length > DEVICE_CAP;
+  return { shown: more ? list.slice(0, DEVICE_CAP) : list, more };
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-/** `dec 19`: the day the account can still be restored until (30 days from now, P0 §3.5). */
+/** `19 dec`: the day the account can still be restored until (30 days from now, P0 §3.5). */
 export function untilWord(at: Date): string {
-  return `${MONTHS[at.getMonth()]} ${at.getDate()}`;
+  return `${at.getDate()} ${MONTHS[at.getMonth()]}`;
 }
 
 export const DELETE_RETENTION_DAYS = 30;
@@ -79,6 +87,7 @@ export function passwordRefusal(message: string): { field: 'current' | 'new' | '
   const m = message.toLowerCase();
   if (m.includes('wrong_password')) return { field: 'current', word: 'wrong password' };
   if (m.includes('weak_password')) return { field: 'new', word: '8+ characters' };
+  if (m.includes('same_password')) return { field: 'new', word: 'same password' };
   return { field: '', word: serverWord(m) };
 }
 
@@ -108,7 +117,16 @@ const SERVER_WORDS: [string, string][] = [
   ['bad_name', 'bad name'],
   ['this_device', 'this device'],
   ['not_found', 'not found'],
-  ['sole_owner', 'sole owner'],
+  ['sole_owner', 'last admin'],
+  ['last_owner', 'last admin'],
+  ['same_password', 'same password'],
+  ['password_required', 'set password'],
+  ['email_required', 'add email'],
+  ['email_set', 'email set'],
+  ['email_taken', 'email taken'],
+  ['bad_email', 'bad email'],
+  ['invalid or expired code', 'wrong code'],
+  ['not_member', 'not a member'],
   ['not implemented', 'try again'],
 ];
 
