@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authService, signOutDevice } from 'api/api';
-import { readAuthToken, writeAuthToken } from 'api/auth-headers';
+import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-headers';
 import type { ListMyTeamsResponse, TeamRef } from 'api/proto-http/auth';
 import { isTokenExpired } from 'components/login/protectedRoute';
 import { EntryPage } from 'components/public-site/entry-page';
@@ -368,12 +368,14 @@ async function exchangeOnce(
   if (!verifier)
     return isTokenExpired(stored) ? { kind: 'error', note: 'link expired' } : { kind: 'list' };
   try {
+    const gen = deviceGeneration();
     const r = await authService.ExchangeSignInCode({ code: back.code, verifier });
     if (!r.token) return { kind: 'error', note: 'link expired' };
     const kept = keptRoot(stored, r.token, !!hs);
     if (kept === 'other') return { kind: 'list' };
     if (kept === 'fresh') {
-      writeAuthToken(r.token);
+      // the device logged out while the code was on its way: no log in, the person signs in again
+      if (!writeAuthToken(r.token, gen)) return { kind: 'list' };
       if (hs) markLimitedRoot(r.token);
       else markFreshSignIn();
     }

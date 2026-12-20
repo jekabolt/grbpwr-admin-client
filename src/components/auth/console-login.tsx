@@ -1,5 +1,5 @@
 import { authService } from 'api/api';
-import { writeAuthToken } from 'api/auth-headers';
+import { deviceGeneration, writeAuthToken } from 'api/auth-headers';
 import type { SignInResponse } from 'api/proto-http/auth';
 import { cn } from 'lib/utility';
 import { QRCodeSVG } from 'qrcode.react';
@@ -29,7 +29,7 @@ type Stage =
   | { k: 'code'; ticket: string; recovery: boolean }
   | { k: 'mail'; ticket: string }
   | { k: 'scan'; ticket: string; secret: string; url: string }
-  | { k: 'save'; token: string; codes: string[] }
+  | { k: 'save'; token: string; gen: string; codes: string[] }
   | { k: 'locked'; until: number };
 
 const LOCK_MS = 15 * 60 * 1000;
@@ -163,14 +163,15 @@ export function ConsoleLogin({ onSignedIn }: { onSignedIn: () => void }) {
     setCellsKey((n) => n + 1);
   };
 
-  const finish = (token: string) => {
-    writeAuthToken(token);
+  // `gen`: the device's log-out generation read before the request that gave the token
+  const finish = (token: string, gen: string) => {
+    writeAuthToken(token, gen);
     onSignedIn();
   };
 
   /** The answer to a password: a token (switch off, or no second step) or a ticket. */
-  const afterSignIn = (r: SignInResponse) => {
-    if (r.token) return finish(r.token);
+  const afterSignIn = (r: SignInResponse, gen: string) => {
+    if (r.token) return finish(r.token, gen);
     const ticket = r.ticket ?? '';
     if (!ticket) throw Object.assign(new Error('no token'), { status: 401 });
     if (r.secondStep === 'OPERATOR_SECOND_STEP_SETUP') {
@@ -208,24 +209,35 @@ export function ConsoleLogin({ onSignedIn }: { onSignedIn: () => void }) {
     }
   };
 
-  const signIn = () =>
-    authService.SignIn({ login: login.trim(), password, target: 'SIGN_IN_TARGET_CONSOLE' });
+  const signIn = async () => {
+    const gen = deviceGeneration();
+    const r = await authService.SignIn({
+      login: login.trim(),
+      password,
+      target: 'SIGN_IN_TARGET_CONSOLE',
+    });
+    return { r, gen };
+  };
 
   const submit = () => {
     switch (stage.k) {
       case 'password':
         if (!login.trim() || !password) return;
         return run(
-          async () => afterSignIn(await signIn()),
+          async () => {
+            const { r, gen } = await signIn();
+            afterSignIn(r, gen);
+          },
           (e) => setNote(isRefusal(e) ? 'wrong password' : 'try again'),
         );
       case 'code': {
         const typed = stage.recovery ? recovery.trim() : code;
         if (stage.recovery ? !typed : typed.length < CODE_LEN) return;
         return run(async () => {
+          const gen = deviceGeneration();
           const r = await authService.OperatorVerify({ ticket: stage.ticket, code: typed });
           if (!r.token) throw Object.assign(new Error('no token'), { status: 500 });
-          finish(r.token);
+          finish(r.token, gen);
         }, refused);
       }
       case 'mail':
@@ -237,23 +249,25 @@ export function ConsoleLogin({ onSignedIn }: { onSignedIn: () => void }) {
       case 'scan':
         if (code.length < CODE_LEN) return;
         return run(async () => {
+          const gen = deviceGeneration();
           const r = await authService.OperatorSetupConfirm({ ticket: stage.ticket, code });
           if (!r.token) throw Object.assign(new Error('no token'), { status: 500 });
-          go({ k: 'save', token: r.token, codes: r.recoveryCodes ?? [] });
+          // the token waits on screen while the codes are saved: it keeps its generation
+          go({ k: 'save', token: r.token, gen, codes: r.recoveryCodes ?? [] });
         }, refused);
       case 'save':
-        return finish(stage.token);
+        return finish(stage.token, stage.gen);
       default:
     }
   };
 
   /** A new letter = a new sign-in with the same password (the server burns the old ticket). */
   const resend = async () => {
-    const r = await signIn();
+    const { r, gen } = await signIn();
     if (r.ticket && r.secondStep === 'OPERATOR_SECOND_STEP_SETUP') {
       setStage({ k: 'mail', ticket: r.ticket });
       setNote(r.setupLetterSent === false ? 'not sent · try later' : '');
-    } else afterSignIn(r);
+    } else afterSignIn(r, gen);
   };
 
   const copy = async (codes: string[]) => {

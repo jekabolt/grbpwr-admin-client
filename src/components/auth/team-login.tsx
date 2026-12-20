@@ -1,5 +1,5 @@
 import { authService } from 'api/api';
-import { writeAuthToken } from 'api/auth-headers';
+import { deviceGeneration, writeAuthToken } from 'api/auth-headers';
 import type { SignInTarget } from 'api/proto-http/auth';
 import { currentHost, goToUrl } from 'lib/host';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -56,10 +56,10 @@ export function TeamLogin({
     setBusy(true);
     setNote('');
     try {
+      const gen = deviceGeneration();
       const r = await authService.SignIn({ login: login.trim(), password, target });
       if (!r.token) throw Object.assign(new Error('no token'), { status: 401 });
-      writeAuthToken(r.token);
-      clearSignedOut();
+      if (writeAuthToken(r.token, gen)) clearSignedOut();
       onSignedIn();
     } catch (e) {
       setNote(errStatus(e) === 429 ? 'too many' : isRefusal(e) ? 'wrong password' : 'try again');

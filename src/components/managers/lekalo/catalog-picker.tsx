@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { adminService, authService } from 'api/api';
-import { readAuthToken, writeAuthToken } from 'api/auth-headers';
+import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-headers';
 import type { common_Material } from 'api/proto-http/admin';
 import { materialSpec } from 'components/managers/materials/components/material-code';
 import { MaterialThumb } from 'components/managers/materials/components/material-thumb';
@@ -299,6 +299,7 @@ function WarehouseSignIn({ onSignedIn }: { onSignedIn: () => void }) {
         setLoginPending(true);
         setLoginError('');
         try {
+          const gen = deviceGeneration();
           const data = await authService.Login({
             username: String(fields.get('username') ?? ''),
             password: String(fields.get('password') ?? ''),
@@ -307,7 +308,7 @@ function WarehouseSignIn({ onSignedIn }: { onSignedIn: () => void }) {
             setLoginError('Could not sign in to the material catalog.');
             return;
           }
-          writeAuthToken(data.authToken);
+          writeAuthToken(data.authToken, gen);
           onSignedIn();
         } catch (error) {
           setLoginError(
