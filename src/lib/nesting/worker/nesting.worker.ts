@@ -34,10 +34,9 @@ const release = typeof __APP_RELEASE__ === 'string' ? __APP_RELEASE__.trim() : '
 // protects builds made from a dirty tree or without release metadata. Either changing invalidates
 // the entry, while the schema prefix lets transport/cache migrations invalidate explicitly.
 const parserVersion = `packed-v1:${release || 'no-release'}:${new URL(self.location.href).pathname}`;
-const parseCache = new ParseCache<CachedParsedSheet>(
-  new IndexedDbParseCacheStorage<CachedParsedSheet>(),
-  PARSE_CACHE_MAX_BYTES,
-);
+// One worker belongs to a single page. Only the page knows its workspace.
+let parseCache: ParseCache<CachedParsedSheet> | undefined;
+let cacheName: string | undefined;
 
 // The live parse, keyed by its job id — a nest request must name the parse it was
 // configured against, so a job racing a newer parse is rejected instead of silently
@@ -123,9 +122,18 @@ async function handleParseSources(
   id: number,
   sources: ParseSource[],
   opts: ParseOpts,
+  databaseName: string,
   proxyHeaders?: Record<string, string>,
 ): Promise<void> {
   const seq = ++parseSeq;
+  if (!databaseName || (cacheName && cacheName !== databaseName)) {
+    throw new Error('unexpected parse cache');
+  }
+  cacheName = databaseName;
+  parseCache ??= new ParseCache<CachedParsedSheet>(
+    new IndexedDbParseCacheStorage<CachedParsedSheet>(databaseName),
+    PARSE_CACHE_MAX_BYTES,
+  );
   const result = await parseCachedSources(
     sources,
     opts,
@@ -220,8 +228,9 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       );
       break;
     case 'parse-sources':
-      void handleParseSources(msg.id, msg.sources, msg.opts, msg.proxyHeaders).catch((e) =>
-        post({ type: 'error', id: msg.id, message: e instanceof Error ? e.message : String(e) }),
+      void handleParseSources(msg.id, msg.sources, msg.opts, msg.cacheName, msg.proxyHeaders).catch(
+        (e) =>
+          post({ type: 'error', id: msg.id, message: e instanceof Error ? e.message : String(e) }),
       );
       break;
     case 'nest':

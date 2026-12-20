@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import assembly from './assembly.json';
 import { shirtWorkspaceIdentity, type ShirtFixture } from './fixture';
@@ -54,7 +55,7 @@ export const shirtReferenceKey = (fixture: ShirtFixture) =>
 export function readShirtReference(fixture: ShirtFixture): ShirtReference | undefined {
   try {
     const saved = shirtReferenceSchema.parse(
-      JSON.parse(localStorage.getItem(shirtReferenceKey(fixture)) ?? 'null'),
+      JSON.parse(wsLocal.getItem(shirtReferenceKey(fixture)) ?? 'null'),
     );
     return saved.every(({ pieceId }) => fixture.pieces.some((piece) => piece.pieceId === pieceId))
       ? saved

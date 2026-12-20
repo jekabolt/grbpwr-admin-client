@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import { fastenerFinishSchema } from './button-finishing';
 import { inside } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/sheet-viewport';
@@ -35,7 +36,7 @@ export function readShirtFasteners(fixture: ShirtFixture): readonly ShirtFastene
   try {
     const pieces = new Set(fixture.pieces.map(({ pieceId }) => pieceId));
     // A saved empty list is a deliberate removal, including after ZIP import.
-    const saved = localStorage.getItem(fastenersKey(fixture));
+    const saved = wsLocal.getItem(fastenersKey(fixture));
     const data =
       saved === null
         ? fixture.sheetLayers?.fasteners ?? []

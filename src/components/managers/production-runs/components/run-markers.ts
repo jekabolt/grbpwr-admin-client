@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // МАРКЕРЫ ПАРТИИ НА СТРАНИЦЕ ПРОГОНА — чистые помощники, ни одного хука.
 //
 // Таблица под «step 3 · how to cut» строится из СОХРАНЁННЫХ раскладок прогона (run_markers) и
@@ -340,7 +341,7 @@ export const tablePickKey = (runId: number) => `run-markers-table:${runId}`;
 
 export function readTablePick(runId: number): TableMeters {
   try {
-    return parseTablePick(window.localStorage.getItem(tablePickKey(runId)));
+    return parseTablePick(wsLocal.getItem(tablePickKey(runId)));
   } catch {
     return DEFAULT_TABLE_M;
   }
@@ -348,7 +349,7 @@ export function readTablePick(runId: number): TableMeters {
 
 export function writeTablePick(runId: number, m: TableMeters): void {
   try {
-    window.localStorage.setItem(tablePickKey(runId), String(m));
+    wsLocal.setItem(tablePickKey(runId), String(m));
   } catch {
     // приватное окно / запрет хранилища — выбор живёт до перезагрузки
   }

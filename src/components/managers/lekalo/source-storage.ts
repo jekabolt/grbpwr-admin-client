@@ -1,3 +1,4 @@
+import { openWorkspaceDb } from 'lib/workspace/storage';
 import { isShirtDraftProject, type ShirtDraftProject } from './draft-project';
 import type { PatternSourceFiles } from './pattern-source';
 import { layoutSchema } from './torso-placement';
@@ -11,7 +12,7 @@ async function documentStore<T>(
   task: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open('lekalo-pattern-workspace', 1);
+    const open = openWorkspaceDb('lekalo-pattern-workspace', 1);
     open.onupgradeneeded = () => open.result.createObjectStore('documents');
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error);

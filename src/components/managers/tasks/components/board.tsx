@@ -1,3 +1,4 @@
+import { wsSession } from 'lib/workspace/storage';
 import {
   DndContext,
   DragEndEvent,
@@ -68,7 +69,7 @@ class MousePointerSensor extends PointerSensor {
 
 function readPhoneStatus(): TaskStatus {
   try {
-    const v = sessionStorage.getItem(PHONE_STATUS_KEY) as TaskStatus | null;
+    const v = wsSession.getItem(PHONE_STATUS_KEY) as TaskStatus | null;
     if (v && STATUSES.includes(v)) return v;
   } catch {
     /* storage blocked — default tab */
@@ -195,7 +196,7 @@ export function Board({
   const [phoneStatus, setPhoneStatus] = useState<TaskStatus>(readPhoneStatus);
   useEffect(() => {
     try {
-      sessionStorage.setItem(PHONE_STATUS_KEY, phoneStatus);
+      wsSession.setItem(PHONE_STATUS_KEY, phoneStatus);
     } catch {
       /* storage blocked */
     }

@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import assembly from './assembly.json';
 import { clothFoldSchema } from './cloth-fold';
 import { savedShirtPatternSeam } from './fashioncraft-pattern-seams';
@@ -118,12 +119,12 @@ export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample 
   const turns = fixture.sheetLayers?.folds?.filter((m) => m.foldAtSeam);
   if (turns?.length) {
     const key = patternMarksKey(fixture);
-    if (localStorage.getItem(key + ':seam-turns') !== 'true') {
+    if (wsLocal.getItem(key + ':seam-turns') !== 'true') {
       if (marks.length && !marks.some((m) => m.foldAtSeam) && marks.some((m) => m.iron)) {
         marks = [...marks, ...turns];
-        localStorage.setItem(key, JSON.stringify(marks));
+        wsLocal.setItem(key, JSON.stringify(marks));
       }
-      localStorage.setItem(key + ':seam-turns', 'true');
+      wsLocal.setItem(key + ':seam-turns', 'true');
     }
   }
   const seams = readShirtCustomSeams(fixture);
@@ -131,7 +132,7 @@ export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample 
   if (fixture.sha256 !== draftMWorkspaceSha256) return edits;
 
   const versionKey = `${shirtSeamStorageKey(fixture)}:paired-construction`;
-  if (localStorage.getItem(versionKey)) return edits;
+  if (wsLocal.getItem(versionKey)) return edits;
 
   const current = applyShirtDrawnMarks(applyShirtCustomSeams(fixture, seams), marks);
   const additions = shirtMNotchMigrations({
@@ -158,8 +159,8 @@ export function readShirtConstructionEdits(fixture: ShirtFixture, initialSample 
     nextSeams.set(seam.id, { ...saved, stitchOn: 'sewing' });
   }
   const construction = { marks: nextMarks, seams: [...nextSeams.values()] };
-  localStorage.setItem(patternMarksKey(fixture), JSON.stringify(construction.marks));
-  localStorage.setItem(shirtSeamStorageKey(fixture), JSON.stringify(construction.seams));
-  localStorage.setItem(versionKey, '1');
+  wsLocal.setItem(patternMarksKey(fixture), JSON.stringify(construction.marks));
+  wsLocal.setItem(shirtSeamStorageKey(fixture), JSON.stringify(construction.seams));
+  wsLocal.setItem(versionKey, '1');
   return construction;
 }

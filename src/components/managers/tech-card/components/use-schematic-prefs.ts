@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { PosOverrides } from './assembly-positions';
@@ -140,7 +141,7 @@ export function parseStored(raw: string | null): Stored {
 function read(cardId: number | undefined): Stored {
   if (cardId === undefined) return buildStored({ pos: {} });
   try {
-    return parseStored(localStorage.getItem(keyOf(cardId)));
+    return parseStored(wsLocal.getItem(keyOf(cardId)));
   } catch {
     // Само хранилище может быть запрещено политикой — тогда `getItem` бросает до всякого разбора.
     return buildStored({ pos: {} });
@@ -191,7 +192,7 @@ export function useSchematicPrefs(cardId: number | undefined, liveKeys: () => Se
     pending.current = null;
     if (!next || cardId === undefined) return;
     try {
-      localStorage.setItem(keyOf(cardId), JSON.stringify(next));
+      wsLocal.setItem(keyOf(cardId), JSON.stringify(next));
     } catch {
       // Квота или запрещённое хранилище: расстановка не переживёт перезагрузку, но работать
       // мешать не должна.

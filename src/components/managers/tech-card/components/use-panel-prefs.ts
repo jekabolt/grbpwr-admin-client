@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 // Высоты и свёрнутость панелей фулскрина схемы — НА ПОЛЬЗОВАТЕЛЯ, а не на карточку.
@@ -76,7 +77,7 @@ const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : 
 
 function read(): PanelPrefs {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = wsLocal.getItem(KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Partial<PanelPrefs>;
     // Хранилище правит кто угодно и когда угодно — чужая вкладка, ручная чистка, старая версия.
@@ -120,7 +121,7 @@ export function usePanelPrefs() {
     pending.current = null;
     if (!patch) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify({ ...read(), ...patch }));
+      wsLocal.setItem(KEY, JSON.stringify({ ...read(), ...patch }));
     } catch {
       // Квота или запрещённое хранилище: раскладка не переживёт перезагрузку, но работать мешать
       // не должна.

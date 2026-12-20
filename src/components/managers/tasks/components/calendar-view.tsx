@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import {
   DndContext,
   DragEndEvent,
@@ -294,7 +295,7 @@ export function CalendarView({
   const phone = useMediaQuery(PHONE_QUERY);
   const [mode, setModeState] = useState<CalendarMode>(() => {
     try {
-      return localStorage.getItem(MODE_KEY) === 'month' ? 'month' : 'week';
+      return wsLocal.getItem(MODE_KEY) === 'month' ? 'month' : 'week';
     } catch {
       return 'week';
     }
@@ -302,7 +303,7 @@ export function CalendarView({
   const setMode = (m: CalendarMode) => {
     setModeState(m);
     try {
-      localStorage.setItem(MODE_KEY, m);
+      wsLocal.setItem(MODE_KEY, m);
     } catch {
       /* private mode */
     }

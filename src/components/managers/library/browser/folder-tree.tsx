@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Text } from 'ui';
 import { type FolderNode, folderPath } from '../hooks/useLibraryFolders';
@@ -18,7 +19,7 @@ export type FolderTreeStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
 function treeStorage(): FolderTreeStorage | undefined {
   try {
-    return globalThis.localStorage;
+    return wsLocal;
   } catch {
     return undefined;
   }

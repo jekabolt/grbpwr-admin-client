@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // ЛИЦО НАБОРА, А НЕ ВЕСЬ НАБОР. Здесь лежат ОТОБРАННЫЕ ~274 ссылки — то, что человек видит,
 // открыв пикер и ничего не набрав, разложенное спектром рукой. Остальные ~4 400 приезжают
 // отдельным чанком при первом открытии пикера (`ensurePantoneLibrary`, ниже) — полная библиотека
@@ -853,7 +854,7 @@ export function parseRecentPantone(raw: string | null | undefined): string[] {
 export function recentPantone(): string[] {
   if (!recentDetached) {
     try {
-      recentMemory = parseRecentPantone(localStorage.getItem(PANTONE_RECENT_KEY));
+      recentMemory = parseRecentPantone(wsLocal.getItem(PANTONE_RECENT_KEY));
     } catch {
       recentDetached = true;
     }
@@ -867,7 +868,7 @@ export function rememberPantone(code: string): void {
   recentMemory = next;
   if (recentDetached) return;
   try {
-    localStorage.setItem(PANTONE_RECENT_KEY, JSON.stringify(next));
+    wsLocal.setItem(PANTONE_RECENT_KEY, JSON.stringify(next));
   } catch {
     recentDetached = true;
   }

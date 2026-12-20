@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useQueryClient } from '@tanstack/react-query';
 import { abortableAdminService } from 'api/api';
 import type {
@@ -163,7 +164,7 @@ function AssemblyCarrierDevCardView({ cardId }: Readonly<{ cardId: number }>) {
     };
     try {
       try {
-        const lastImport = localStorage.getItem(`dev.workbenchImport.${cardId}`);
+        const lastImport = wsLocal.getItem(`dev.workbenchImport.${cardId}`);
         if (lastImport && lastImport.length < 2048)
           report.lastManualImport = JSON.parse(lastImport);
       } catch {

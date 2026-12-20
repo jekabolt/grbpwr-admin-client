@@ -93,7 +93,6 @@ const transactionDone = (transaction: IDBTransaction): Promise<void> =>
     transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB failed'));
   });
 
-const DB_NAME = 'grbpwr-dxf-parse-cache';
 const DB_VERSION = 1;
 const VALUES = 'values';
 const RECENCY = 'recency';
@@ -101,6 +100,8 @@ const OPEN_TIMEOUT_MS = 1_000;
 
 /** IndexedDB adapter. Construction is safe in Node; the first operation reports a cache miss. */
 export class IndexedDbParseCacheStorage<T> implements ParseCacheStorage<T> {
+  constructor(private readonly databaseName: string) {}
+
   private database: Promise<IDBDatabase> | null = null;
 
   private open(): Promise<IDBDatabase> {
@@ -110,7 +111,7 @@ export class IndexedDbParseCacheStorage<T> implements ParseCacheStorage<T> {
         reject(new Error('IndexedDB unavailable'));
         return;
       }
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      const request = indexedDB.open(this.databaseName, DB_VERSION);
       let settled = false;
       const timeout = setTimeout(() => {
         settled = true;

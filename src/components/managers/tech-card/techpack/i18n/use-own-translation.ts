@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { PrintDep, PrintDepStatus } from 'components/managers/print/use-print-ready';
@@ -32,7 +33,7 @@ function tableFor(lang: string): Map<string, string> {
   if (t) return t;
   t = new Map();
   try {
-    const raw = localStorage.getItem(CACHE_KEY(lang));
+    const raw = wsLocal.getItem(CACHE_KEY(lang));
     if (raw)
       for (const [k, v] of Object.entries(JSON.parse(raw) as Record<string, string>)) t.set(k, v);
   } catch {
@@ -45,7 +46,7 @@ function tableFor(lang: string): Map<string, string> {
 function persist(lang: string, t: Map<string, string>) {
   try {
     const entries = [...t.entries()].slice(-CACHE_LIMIT);
-    localStorage.setItem(CACHE_KEY(lang), JSON.stringify(Object.fromEntries(entries)));
+    wsLocal.setItem(CACHE_KEY(lang), JSON.stringify(Object.fromEntries(entries)));
   } catch {
     /* переполнен или запрещён — переживём */
   }

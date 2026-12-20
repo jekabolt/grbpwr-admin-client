@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { patternImportDxfPhaseECadTablePieceKeyV1 } from 'components/managers/lekalo/vendor/components/managers/tech-card/components/pattern-import/phase-e-workbench-v2/cad-table-piece-layout-session-v1';
 import {
   formatPatternImportDxfPhaseEMeasurementValueV1,
@@ -496,7 +497,7 @@ export function readPatternMarks(
 ): readonly PatternMark[] {
   let stored: string | null;
   try {
-    stored = localStorage.getItem(patternMarksKey(fixture));
+    stored = wsLocal.getItem(patternMarksKey(fixture));
   } catch {
     return [];
   }

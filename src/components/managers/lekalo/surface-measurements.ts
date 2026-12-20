@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 import { z } from 'zod';
 import type {
   MeasurementSurfaceAcceptedClothPointV1,
@@ -29,7 +30,7 @@ export const surfaceMeasurementsKey = (fixture: ShirtFixture) =>
 export function readSurfaceMeasurements(fixture: ShirtFixture): readonly ShirtSurfaceMeasurement[] {
   try {
     return shirtSurfaceMeasurementsSchema.parse(
-      JSON.parse(localStorage.getItem(surfaceMeasurementsKey(fixture)) ?? '[]'),
+      JSON.parse(wsLocal.getItem(surfaceMeasurementsKey(fixture)) ?? '[]'),
     );
   } catch {
     return [];

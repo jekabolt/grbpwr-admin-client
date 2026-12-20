@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // DEV ONLY: canned answers for the team home («my work»), reached through
 // `components/auth/dev-stub` under `VITE_AUTH_STUB=1`. A production build never imports it.
 // localStorage `stub.home = 'empty'` answers every list empty.
@@ -52,7 +53,7 @@ const run = (id: number, techCardId: number, status: string, qty: number, promis
 
 function empty(): boolean {
   try {
-    return localStorage.getItem('stub.home') === 'empty';
+    return wsLocal.getItem('stub.home') === 'empty';
   } catch {
     return false;
   }

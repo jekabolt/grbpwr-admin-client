@@ -1,3 +1,4 @@
+import { wsLocal } from 'lib/workspace/storage';
 // DEV ONLY: canned answers for `/workspace` (brand, people, access), reached through
 // `components/auth/dev-stub` under `VITE_AUTH_STUB=1`. A production build never imports it.
 //
@@ -28,7 +29,7 @@ type Scenario = 'owner' | 'new' | 'member' | 'readonly' | 'solo';
 
 function knob(key: string): string {
   try {
-    return localStorage.getItem(key) ?? '';
+    return wsLocal.getItem(key) ?? '';
   } catch {
     return '';
   }
