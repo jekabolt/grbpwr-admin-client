@@ -45,7 +45,7 @@ function FilterRow<T extends string | undefined>({
           type='button'
           onClick={() => onChange(v)}
           className={cn(
-            'border px-2 py-1 leading-none transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+            'border px-2 py-1 leading-none transition-colors',
             active === v
               ? 'border-textColor bg-textColor text-bgColor'
               : 'border-borderColor hover:bg-textColor hover:text-bgColor',

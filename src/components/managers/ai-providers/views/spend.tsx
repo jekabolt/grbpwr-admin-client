@@ -336,7 +336,7 @@ function ActorTable({
                     type='button'
                     aria-expanded={isOpen}
                     onClick={() => flip(g.actor)}
-                    className='flex cursor-pointer items-baseline gap-1.5 text-left hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                    className='flex cursor-pointer items-baseline gap-1.5 text-left hover:underline'
                   >
                     <span aria-hidden className='w-2 text-labelColor'>
                       {isOpen ? '−' : '+'}

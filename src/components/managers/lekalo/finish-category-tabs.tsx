@@ -28,7 +28,7 @@ export function FinishCategoryTabs<Category extends string>({
             key={category}
             value={String(index)}
             className='-mb-px min-h-8 border-b border-transparent bg-transparent px-1 text-micro text-labelColor
-              hover:text-textColor focus-visible:outline focus-visible:-outline-offset-2
+              hover:text-textColor
               data-[state=active]:border-textColor data-[state=active]:text-textColor'
           >
             {category}

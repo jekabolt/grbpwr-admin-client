@@ -151,7 +151,7 @@ export function ShirtCalloutTable({
                       draggable={rows.length > 1}
                       aria-label={`Reorder callout ${index + 1} with Up or Down`}
                       title='Drag to reorder or press Up / Down'
-                      className='min-h-7 min-w-6 shrink-0 cursor-grab text-labelColor focus-visible:outline-2'
+                      className='min-h-7 min-w-6 shrink-0 cursor-grab text-labelColor'
                       onKeyDown={(event) => {
                         if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
                         event.stopPropagation();
@@ -173,7 +173,7 @@ export function ShirtCalloutTable({
                       data-callout-row={entry.id}
                       aria-pressed={entry.id === active}
                       aria-label={`Show callout ${index + 1} in workspace`}
-                      className='flex min-h-7 min-w-0 flex-1 scroll-mt-24 items-start gap-1.5 py-1 text-left text-textColor hover:underline focus-visible:outline-2'
+                      className='flex min-h-7 min-w-0 flex-1 scroll-mt-24 items-start gap-1.5 py-1 text-left text-textColor hover:underline'
                       onClick={() => onSelect(entry.id)}
                     >
                       <span className={`grid min-h-5 min-w-5 shrink-0 place-items-center border border-highlightColor px-1 font-bold ${entry.id === active ? 'bg-highlightColor text-white' : 'bg-bgColor text-highlightColor'}`}>
@@ -345,11 +345,11 @@ function CalloutEditor({
           required
           rows={3}
           defaultValue={entry.text}
-          className='w-full resize-y border border-borderColor bg-bgColor p-2 text-textBaseSize focus-visible:outline-2'
+          className='w-full resize-y border border-borderColor bg-bgColor p-2 text-textBaseSize'
         />
       </label>
       <details open={entry.references?.length ? true : undefined}>
-        <summary className='cursor-pointer px-1 py-1 focus-visible:outline-2'>
+        <summary className='cursor-pointer px-1 py-1'>
           Reference links
         </summary>
         <label className='mt-1 grid gap-1'>
@@ -359,7 +359,7 @@ function CalloutEditor({
             maxLength={2402}
             rows={2}
             defaultValue={entry.references?.join('\n')}
-            className='w-full resize-y border border-borderColor bg-bgColor p-2 text-textBaseSize focus-visible:outline-2'
+            className='w-full resize-y border border-borderColor bg-bgColor p-2 text-textBaseSize'
           />
         </label>
       </details>

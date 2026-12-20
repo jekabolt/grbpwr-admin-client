@@ -31,7 +31,7 @@ export type PickerBranch = {
    ⚠ `:focus`, А НЕ ТОЛЬКО `:focus-visible`: фокус сюда приводят СТРЕЛКИ, программным `focus()`, и
    браузер такой фокус законно считает не-клавиатурным — подсветки бы не было вовсе. */
 const ROW =
-  'flex min-h-6 w-full select-none items-center gap-2 px-2 text-left hover:bg-[rgba(0,0,0,0.08)] focus:bg-[rgba(0,0,0,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor';
+  'flex min-h-6 w-full select-none items-center gap-2 px-2 text-left hover:bg-[rgba(0,0,0,0.08)] focus:bg-[rgba(0,0,0,0.08)]';
 /* Полем панели строка не ограничена: подсветка обязана доходить до кромки, иначе она читается
    плашкой внутри списка, а не выбранной строкой списка. Отбивку панели снимает обёртка. */
 const BLEED = '-mx-2 -my-1.5';

@@ -558,7 +558,7 @@ function KindCard({
     <button
       type='button'
       onClick={onClick}
-      className='group flex flex-col gap-1 border border-borderColor p-3 text-left transition-colors hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor'
+      className='group flex flex-col gap-1 border border-borderColor p-3 text-left transition-colors hover:border-textColor'
     >
       <div className='flex items-center justify-between'>
         <Text variant='uppercase' component='span' className='font-bold'>

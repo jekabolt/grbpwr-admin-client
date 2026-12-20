@@ -95,7 +95,7 @@ export function BoardCard({
 
 /** The add door's skin: a dashed frame and a quiet label that inks on hover. */
 const ADD_DOOR_SKIN =
-  'border border-dashed border-borderColor text-micro uppercase tracking-label text-labelColor hover:border-textColor hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor disabled:cursor-not-allowed disabled:text-borderColor disabled:hover:border-borderColor';
+  'border border-dashed border-borderColor text-micro uppercase tracking-label text-labelColor hover:border-textColor hover:text-textColor disabled:cursor-not-allowed disabled:text-borderColor disabled:hover:border-borderColor';
 
 /** The same skin with the noun as written (lowercase) — the quiet door. */
 const ADD_DOOR_SKIN_LOWER = ADD_DOOR_SKIN.replace('uppercase ', '');

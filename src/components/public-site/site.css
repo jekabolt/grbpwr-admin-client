@@ -44,10 +44,6 @@
 .lk-site [hidden] {
   display: none !important;
 }
-.lk-site :is(a, button):focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 3px;
-}
 
 .lk-site .lk-header {
   position: relative;
@@ -117,9 +113,6 @@
   color: var(--lk-white);
   border-color: var(--lk-highlight);
 }
-.lk-site .lk-header-rail :is(a, button):focus-visible {
-  outline-color: var(--lk-white);
-}
 .lk-site .lk-nav-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -157,12 +150,6 @@
   background: #222;
   color: var(--lk-white);
 }
-.lk-site .lk-nav-tabs button:focus-visible {
-  position: relative;
-  z-index: 1;
-  outline-color: var(--lk-white);
-  outline-offset: -3px;
-}
 
 .lk-site .lk-nav-sheet {
   position: absolute;
@@ -194,10 +181,6 @@
 .lk-site .lk-nav-sheet a:hover {
   background: var(--lk-ground);
   color: var(--lk-highlight);
-}
-.lk-site .lk-nav-sheet a:focus-visible {
-  outline-color: var(--lk-highlight);
-  outline-offset: -3px;
 }
 
 .lk-site .lk-label {
@@ -317,11 +300,6 @@
 
 .lk-site .lk-newsletter input::placeholder {
   color: var(--lk-label);
-}
-.lk-site .lk-newsletter input:focus-visible,
-.lk-site .lk-newsletter button:focus-visible {
-  outline: 2px solid var(--lk-white);
-  outline-offset: 3px;
 }
 .lk-site .lk-newsletter-status {
   margin-top: 8px;
@@ -508,10 +486,6 @@
 .lk-site .lk-billing-options input:not(:checked) + span:hover {
   background: var(--lk-ground);
 }
-.lk-site .lk-billing-options input:focus-visible + span {
-  outline: 2px solid var(--lk-highlight);
-  outline-offset: 1px;
-}
 .lk-site .lk-billing-saving {
   margin-top: 5px;
   color: var(--lk-label);
@@ -549,10 +523,6 @@
   border: 0;
   background: transparent;
   cursor: pointer;
-}
-.lk-site .lk-credit-range:focus-visible {
-  outline: 2px solid var(--lk-highlight);
-  outline-offset: 2px;
 }
 .lk-site .lk-credit-range::-webkit-slider-runnable-track {
   height: 2px;
@@ -856,10 +826,6 @@
 }
 .lk-site .lk-auth-page form input:not([type='checkbox']) {
   font-size: 16px;
-}
-.lk-site .lk-auth-page form input:focus-visible {
-  outline: 2px solid var(--lk-highlight);
-  outline-offset: 1px;
 }
 .lk-site .lk-auth-actions {
   display: grid;

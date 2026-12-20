@@ -42,7 +42,7 @@ export function ShirtSymmetryPanel({ partner, candidates, disabled, blocked, fee
   return (
     <details className='group/mirror min-w-0' open={partner || feedback ? true : undefined}>
       <summary ref={summaryRef}
-        className={pieceActionGrid + ' cursor-pointer list-none text-control hover:bg-pageBg group-open/mirror:bg-pageBg focus:outline-none focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-highlightColor [&::-webkit-details-marker]:hidden'}>
+        className={pieceActionGrid + ' cursor-pointer list-none text-control hover:bg-pageBg group-open/mirror:bg-pageBg focus:outline-none [&::-webkit-details-marker]:hidden'}>
         <InspectorIcon kind='mirror' />
         <span className='flex min-w-0 items-center gap-2'>
           <span className='shrink-0'>Mirror</span>

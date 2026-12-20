@@ -2519,7 +2519,7 @@ function SplitBar({
       aria-valuemin={min}
       aria-valuemax={max}
       tabIndex={active ? 0 : -1}
-      className='group relative cursor-row-resize focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+      className='group relative cursor-row-resize'
       style={{ touchAction: 'none', visibility: active ? undefined : 'hidden' }}
       onPointerDown={(e) => {
         if (!active || e.button !== 0) return;

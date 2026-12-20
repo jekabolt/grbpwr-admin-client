@@ -30,8 +30,7 @@ import type { JSX } from 'react';
 /** Лицо половины — общее для верхней и нижней, чтобы «знак + глагол» стояли на одной высоте. */
 export const HALF_FACE =
   'flex h-full w-full min-w-0 cursor-pointer flex-col items-center justify-center gap-1 px-2 ' +
-  'text-center text-micro uppercase tracking-label text-labelColor hover:text-textColor ' +
-  'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor';
+  'text-center text-micro uppercase tracking-label text-labelColor hover:text-textColor ';
 
 /**
  * ═══ КАДР — ВСЕГДА ГРИД, И ПРИ ОДНОЙ ПОЛОВИНЕ ТОЖЕ ════════════════════════════════════════════

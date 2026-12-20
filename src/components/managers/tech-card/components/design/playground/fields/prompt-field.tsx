@@ -162,8 +162,7 @@ export async function steerText(req: Omit<EnhanceRequest, 'mode'>): Promise<stri
   }
 }
 
-const MENU_ROW =
-  'w-full px-2.5 py-2 text-left text-textBaseSize hover:bg-pageBg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor';
+const MENU_ROW = 'w-full px-2.5 py-2 text-left text-textBaseSize hover:bg-pageBg';
 
 export function PromptField({
   value,
@@ -372,8 +371,7 @@ export function PromptField({
     'aria-label': aria,
     disabled,
     onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
-    className:
-      'flex items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+    className: 'flex items-center',
   });
   const doorSkin = (open: boolean) =>
     cn(

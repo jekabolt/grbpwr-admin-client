@@ -82,7 +82,6 @@ export function AssemblyMap({
         tabIndex={0}
         onKeyDown={onKeyDown}
         aria-label='assembly map'
-        className='focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor'
       >
         <Section
           title='assembly map'

@@ -141,7 +141,7 @@ export const CopyToClipboard: FC<CopyToClipboardProps> = ({
               onClick={getText ? () => void copyLater(getText) : handleCopy}
               disabled={copying}
               className={cn(
-                'inline-flex p-0 text-textColor hover:opacity-70 focus:outline-none focus:ring-2 focus:ring-textColor/50 disabled:text-borderColor',
+                'inline-flex p-0 text-textColor hover:opacity-70 focus:outline-none disabled:text-borderColor',
                 !iconOnly && 'pl-1.5',
               )}
               style={{ visibility: isPrinting ? 'hidden' : 'visible' }}

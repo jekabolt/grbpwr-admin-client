@@ -145,7 +145,6 @@ export const SelectItemType: FC<SelectItemTypeProps> = ({ onAdd }) => {
         className={cn(
           'group flex h-full min-h-[84px] items-start gap-3 border border-borderColor p-3 text-left transition-colors',
           'hover:bg-textColor hover:text-bgColor',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
         )}
       >
         <TypeGlyph value={value} />

@@ -426,7 +426,7 @@ export function ShirtExportMenu({
             {required.map(({ id, label, target }) => (
               <li key={id}>
                 {target && onInspect
-                  ? <button type='button' className='w-full rounded-none border border-borderColor px-2 py-1 text-left underline focus-visible:outline-2'
+                  ? <button type='button' className='w-full rounded-none border border-borderColor px-2 py-1 text-left underline'
                       onClick={() => inspect(target)} disabled={busy !== undefined}>{label}</button>
                   : <p className='px-2 py-1'>{label}</p>}
               </li>
@@ -438,7 +438,7 @@ export function ShirtExportMenu({
               {review.map(({ id, label, target }) => (
                 <li key={id}>
                   {target && onInspect
-                    ? <button type='button' className='w-full px-2 py-1 text-left underline hover:bg-pageBg focus-visible:outline-2'
+                    ? <button type='button' className='w-full px-2 py-1 text-left underline hover:bg-pageBg'
                         onClick={() => inspect(target)} disabled={busy !== undefined}>{label}</button>
                     : <p className='px-2 py-1'>{label}</p>}
                 </li>

@@ -358,7 +358,6 @@ export function MaterialPicker({
         className={cn(
           // Same box as <Input> / <Select> — a picker must read as a field, not as an underline.
           'flex min-h-[22px] w-full items-center gap-2 border border-borderColor bg-bgColor px-[7px] py-[3px] text-left text-textBaseSize transition-colors',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
           'disabled:cursor-not-allowed disabled:bg-pageBg disabled:text-labelColor',
         )}
       >

@@ -356,7 +356,7 @@ function PageToggle({
       onClick={onToggle}
       className={cn(
         'group relative block border bg-bgColor p-1 text-left text-textBaseSize',
-        'cursor-pointer hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor',
+        'cursor-pointer hover:border-textColor',
         'disabled:cursor-wait',
         unsure ? 'border-warning' : 'border-borderColor',
         small ? 'w-[88px]' : 'w-[120px]',

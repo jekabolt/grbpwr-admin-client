@@ -81,7 +81,7 @@ export function PomRail({
             onFocus={() => setHoverPom(v.code)}
             onBlur={() => setHoverPom(null)}
             className={cn(
-              'cursor-default px-1 py-1.5 outline-none transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor',
+              'cursor-default px-1 py-1.5 outline-none transition-colors',
               hot && 'bg-pageBg',
             )}
           >

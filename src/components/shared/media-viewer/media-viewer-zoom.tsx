@@ -927,7 +927,6 @@ export function AdjustRange({
       className={cn(
         'min-w-0 flex-1 cursor-pointer accent-bgColor',
         big ? 'h-11' : 'h-6',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bgColor',
         'disabled:cursor-default disabled:opacity-40',
       )}
     />

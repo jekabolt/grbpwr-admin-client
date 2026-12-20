@@ -81,7 +81,7 @@ export function CadWorkbenchFittingToolbarV1({
                   {TOOLS.map((value) => (
                     <Chip
                       key={value}
-                      className='min-h-7 justify-center focus-visible:outline-2'
+                      className='min-h-7 justify-center'
                       selected={tool === value}
                       pressed={tool === value}
                       title={
@@ -107,7 +107,7 @@ export function CadWorkbenchFittingToolbarV1({
                   {AXES.map((value) => (
                     <Chip
                       key={value}
-                      className='min-h-7 min-w-6 justify-center focus-visible:outline-2'
+                      className='min-h-7 min-w-6 justify-center'
                       selected={axis === value}
                       pressed={axis === value}
                       aria-label={`Rotate around ${value.toUpperCase()}`}

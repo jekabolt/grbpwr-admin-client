@@ -64,7 +64,7 @@ export function ColourwayStrip({
                 disabled={disabled}
                 onClick={() => onSelect(id)}
                 data-colourway-tile={id}
-                className='group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                className='group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed'
               >
                 <span
                   aria-hidden
@@ -103,7 +103,7 @@ export function ColourwayStrip({
           data-colourway-create=''
           aria-label='new colourway'
           title={disabled ? 'read-only' : 'new colourway'}
-          className='group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+          className='group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed'
         >
           <span
             aria-hidden

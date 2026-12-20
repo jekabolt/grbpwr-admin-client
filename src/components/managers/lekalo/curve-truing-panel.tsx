@@ -217,7 +217,7 @@ export function TrueCurvePanel({
             min='2'
             max='100'
             step='any'
-            className='min-h-8 focus-visible:[outline:2px_solid_var(--color-highlightColor)]! focus-visible:outline-offset-1!'
+            className='min-h-8 focus-visible:[outline:2px_solid_var(--color-highlightColor)]!'
             value={draft.reach}
             onChange={(event: ChangeEvent<HTMLInputElement>) =>
               onChange({ reach: event.currentTarget.value })

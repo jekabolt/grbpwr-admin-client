@@ -213,7 +213,7 @@ function groupPurposes(purposes: AiPurposeInfo[]) {
 // A text action inside a micro line (the key slot's pattern): it inherits the line's size and says it
 // is clickable by its underline.
 const LINE_ACTION =
-  'cursor-pointer underline underline-offset-2 hover:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50';
+  'cursor-pointer underline underline-offset-2 hover:opacity-70 disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50';
 
 type DefaultCapability = 'chat' | 'image';
 

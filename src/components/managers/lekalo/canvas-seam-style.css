@@ -19,7 +19,8 @@
   padding: 40px 8px 0 36px;
 }
 
-:is([data-lekalo-finishing-canvas], [data-lekalo-seam-actions-open]) > [data-cad-zero-connect-canvas-v1] {
+:is([data-lekalo-finishing-canvas], [data-lekalo-seam-actions-open])
+  > [data-cad-zero-connect-canvas-v1] {
   flex: 1;
   min-height: 0;
   margin-bottom: 36px;
@@ -38,11 +39,14 @@
   stroke-linejoin: round;
 }
 
-[data-lekalo-local-shirt] [data-cad-zero-connect-piece-selected] > [data-cad-zero-connect-material] {
+[data-lekalo-local-shirt]
+  [data-cad-zero-connect-piece-selected]
+  > [data-cad-zero-connect-material] {
   fill: color-mix(in srgb, var(--color-bgColor) 60%, var(--color-highlightColor));
 }
 
-[data-lekalo-local-shirt] [data-cad-zero-connect-piece-selected]:not([data-cad-piece-dimmed])
+[data-lekalo-local-shirt]
+  [data-cad-zero-connect-piece-selected]:not([data-cad-piece-dimmed])
   > [data-cad-zero-connect-contour-role='cut-boundary'] {
   stroke: var(--color-highlightColor);
   stroke-width: 1.65;
@@ -68,7 +72,12 @@
   opacity: 0.22;
 }
 
-:is([data-lekalo-length-focus], [data-lekalo-grade-inspection]) :is([data-grade-size], [data-cad-pattern-mark]:not([data-cad-pattern-notch]), [data-cut-on-fold-mirror]) {
+:is([data-lekalo-length-focus], [data-lekalo-grade-inspection])
+  :is(
+    [data-grade-size],
+    [data-cad-pattern-mark]:not([data-cad-pattern-notch]),
+    [data-cut-on-fold-mirror]
+  ) {
   display: none;
 }
 
@@ -80,7 +89,8 @@
   stroke: var(--color-labelColor);
 }
 
-:is([data-lekalo-seam-focus], [data-lekalo-seam-actions-open], [data-lekalo-dart-inspector]) > [data-cad-zero-connect-canvas-v1] {
+:is([data-lekalo-seam-focus], [data-lekalo-seam-actions-open], [data-lekalo-dart-inspector])
+  > [data-cad-zero-connect-canvas-v1] {
   margin-bottom: 0;
 }
 
@@ -236,11 +246,6 @@
   box-shadow: inset 0 0 0 1px var(--walk-mark-ink);
 }
 
-.seam-walk-tick:focus-visible span {
-  outline: 1px solid var(--color-highlightColor);
-  outline-offset: 2px;
-}
-
 .seam-walk-notch {
   cursor: pointer;
 }
@@ -266,6 +271,7 @@
   font-weight: 600;
 }
 
-[data-lekalo-connection-active] > :is([data-cad-zero-connect-canvas-v1], [data-canvas-seam-actions]) {
+[data-lekalo-connection-active]
+  > :is([data-cad-zero-connect-canvas-v1], [data-canvas-seam-actions]) {
   margin-bottom: 0;
 }

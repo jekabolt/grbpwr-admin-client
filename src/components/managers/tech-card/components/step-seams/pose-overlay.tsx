@@ -287,10 +287,7 @@ export function PoseOverlay({
             role='button'
             aria-label={nameOf(item.piece)}
             aria-pressed={selected === item.piece}
-            className={cn(
-              disabled ? 'cursor-pointer' : 'cursor-move',
-              'focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
-            )}
+            className={cn(disabled ? 'cursor-pointer' : 'cursor-move')}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' && e.key !== ' ') return;
               e.preventDefault();
@@ -388,10 +385,7 @@ export function PoseOverlay({
               aria-label='rotate'
               aria-disabled={disabled}
               tabIndex={disabled ? -1 : 0}
-              className={cn(
-                'touch-none cursor-grab active:cursor-grabbing',
-                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-textColor',
-              )}
+              className={cn('touch-none cursor-grab active:cursor-grabbing')}
               onKeyDown={(e) => {
                 if (disabled || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
                 e.preventDefault();

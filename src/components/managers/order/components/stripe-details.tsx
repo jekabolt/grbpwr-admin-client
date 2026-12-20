@@ -138,7 +138,7 @@ export function StripeExternalLink({
       href={href}
       target='_blank'
       rel='noopener noreferrer'
-      className='inline-flex items-center gap-1 text-textBaseSize uppercase underline hover:text-warning focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor print:hidden'
+      className='inline-flex items-center gap-1 text-textBaseSize uppercase underline hover:text-warning print:hidden'
     >
       {children}
       <span aria-hidden>↗</span>

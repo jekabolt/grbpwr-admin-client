@@ -139,7 +139,6 @@ const ARM_RANGES: readonly PoseRangeDefinitionV3[] = Object.freeze([
 
 const RANGE_CLASS =
   'h-5 min-h-0 cursor-pointer border-0 bg-transparent p-0 ' +
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor ' +
   '[&::-webkit-slider-runnable-track]:h-px [&::-webkit-slider-runnable-track]:bg-textColor ' +
   '[&::-webkit-slider-thumb]:-mt-[5px] [&::-webkit-slider-thumb]:size-[11px] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-none [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-textColor [&::-webkit-slider-thumb]:bg-textColor ' +
   '[&::-moz-range-track]:h-px [&::-moz-range-track]:bg-textColor ' +

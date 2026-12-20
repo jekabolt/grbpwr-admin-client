@@ -209,7 +209,7 @@ const FIELD = 'w-[84px] shrink-0';
 const CELL_INPUT =
   'w-16 min-w-0 border-b border-transparent bg-transparent p-0 text-right text-textBaseSize tabular-nums hover:border-hairline focus:border-textColor focus:outline-none disabled:text-labelColor';
 // Строка ведомости — триггер поповера: та же строка плюс кольцо фокуса с клавиатуры.
-const FACT_TRIGGER = `${FACT_ROW} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor disabled:text-labelColor`;
+const FACT_TRIGGER = `${FACT_ROW} disabled:text-labelColor`;
 
 function violationText(v: Violation): string {
   if (v.otherIndex == null) {

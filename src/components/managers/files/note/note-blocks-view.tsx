@@ -315,8 +315,7 @@ export function NoteBlocksView({
               contentProps={{ align: 'end' }}
               triggerProps={{
                 'aria-label': 'note actions',
-                className:
-                  'flex min-h-11 items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+                className: 'flex min-h-11 items-center',
               }}
               openElement={
                 <Button asChild size='sm' variant='secondary'>

@@ -248,7 +248,7 @@ function HardwareTile({
 const TILE_CAP = 'w-full break-words uppercase';
 
 const TILE_BTN =
-  'group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
+  'group flex w-[72px] shrink-0 flex-col gap-1 text-left disabled:cursor-not-allowed';
 
 /** MATERIALS as the palette of PARTS: the armed tile wears the ink frame (as a chosen colourway). */
 function PaintPalette({

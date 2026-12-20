@@ -47,7 +47,7 @@ export function ToggleSwitch({
         disabled={disabled}
         aria-invalid={invalid || undefined}
         onCheckedChange={onCheckedChange}
-        className='group/switch relative mt-0.5 h-3 w-6 shrink-0 cursor-pointer border border-textColor bg-bgColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+        className='group/switch relative mt-0.5 h-3 w-6 shrink-0 cursor-pointer border border-textColor bg-bgColor'
       >
         <Switch.Thumb data-moving={moving || undefined} className={THUMB} />
       </Switch.Root>

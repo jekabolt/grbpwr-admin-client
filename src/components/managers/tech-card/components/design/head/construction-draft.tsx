@@ -2284,7 +2284,7 @@ export function ConstructionDraft({
               aria-controls='mb-draft-log'
               onClick={() => setLogOpen((v) => !v)}
               data-fold-toggle=''
-              className='flex items-center gap-1.5 text-left hover:text-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+              className='flex items-center gap-1.5 text-left hover:text-textColor'
             >
               <Text
                 size='micro'

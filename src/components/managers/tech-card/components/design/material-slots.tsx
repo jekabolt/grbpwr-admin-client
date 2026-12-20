@@ -1244,14 +1244,13 @@ function FibreField({ index, raw, readable }: { index: number; raw: string; read
             title='clear the composition'
             aria-label='clear the composition'
             onClick={() => write('')}
-            className='focus-visible:-outline-offset-2'
           />
         )}
         <button
           type='button'
           data-b16-fiber-door={index}
           onClick={() => setOpen(true)}
-          className='flex shrink-0 items-center border-l border-hairline px-[7px] text-textBaseSize hover:bg-textColor hover:text-bgColor focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+          className='flex shrink-0 items-center border-l border-hairline px-[7px] text-textBaseSize hover:bg-textColor hover:text-bgColor'
         >
           select ▸
         </button>

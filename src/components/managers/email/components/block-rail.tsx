@@ -205,7 +205,7 @@ export const BlockRail: FC<BlockRailProps> = ({
                           </Text>
                           <button
                             type='button'
-                            className='cursor-pointer px-1 py-0.5 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                            className='cursor-pointer px-1 py-0.5 underline'
                             onClick={() => handleRestore(uid)}
                           >
                             <Text size='small'>restore</Text>
@@ -228,7 +228,7 @@ export const BlockRail: FC<BlockRailProps> = ({
                       >
                         <button
                           type='button'
-                          className='flex items-center px-1.5 py-1 leading-none cursor-grab touch-none select-none text-borderColor hover:text-textColor active:cursor-grabbing focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                          className='flex items-center px-1.5 py-1 leading-none cursor-grab touch-none select-none text-borderColor hover:text-textColor active:cursor-grabbing'
                           aria-label='drag to reorder block'
                           {...dragHandleProps}
                         >
@@ -237,7 +237,7 @@ export const BlockRail: FC<BlockRailProps> = ({
                         <button
                           type='button'
                           onClick={() => onSelectBlock(uid)}
-                          className='flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+                          className='flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer'
                         >
                           <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
                             <span className='flex items-center gap-1.5'>

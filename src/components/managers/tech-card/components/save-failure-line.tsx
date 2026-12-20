@@ -82,8 +82,7 @@ export function saveFailureOf(
 }
 
 // A text-sized door: the underlined word, the app's focus ring — no button chrome (DESIGN.md).
-const DOOR =
-  'shrink-0 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
+const DOOR = 'shrink-0 underline';
 
 export function SaveFailureLine({
   status,

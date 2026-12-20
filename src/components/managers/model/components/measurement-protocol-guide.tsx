@@ -20,7 +20,7 @@ export function MeasurementProtocolGuide() {
       className='group border-y border-borderColor py-2'
       data-measurement-protocol-guide={BODY_MEASUREMENT_PROTOCOL_V1.protocolId}
     >
-      <summary className='flex cursor-pointer list-none items-center justify-between gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor [&::-webkit-details-marker]:hidden'>
+      <summary className='flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden'>
         <Text
           component='span'
           size='micro'

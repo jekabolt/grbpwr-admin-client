@@ -1005,7 +1005,7 @@ function WizardBody({
                         type='button'
                         aria-label={`${stageLabel(st)}: ${says} — open`}
                         className={cn(
-                          'uppercase underline decoration-borderColor underline-offset-2 hover:decoration-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+                          'uppercase underline decoration-borderColor underline-offset-2 hover:decoration-textColor',
                           state === 'auto' && 'text-labelColor',
                         )}
                         onClick={() => void api.dispatch({ type: 'back', to: st.steps[0] })}

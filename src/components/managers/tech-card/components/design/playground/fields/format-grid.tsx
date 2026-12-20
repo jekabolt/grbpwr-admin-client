@@ -136,7 +136,6 @@ export function FormatGrid({
                 on ? 'text-textColor' : 'text-labelColor',
                 live && !on && 'hover:text-textColor',
                 blocked && 'border-dashed opacity-40',
-                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
               )}
             >
               <span className='flex h-6 items-center justify-center'>

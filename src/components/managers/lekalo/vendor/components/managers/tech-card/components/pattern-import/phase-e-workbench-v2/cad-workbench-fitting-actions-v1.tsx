@@ -32,7 +32,7 @@ export function CadWorkbenchFittingActionsV1({
             </Text>
           }
           triggerProps={{
-            className: 'min-h-6 border border-borderColor bg-bgColor px-2 focus-visible:outline-2',
+            className: 'min-h-6 border border-borderColor bg-bgColor px-2',
             'aria-label': 'File actions',
           }}
           noTail
@@ -121,7 +121,7 @@ export function CadWorkbenchFittingCardActionsV1({
           </Text>
         }
         triggerProps={{
-          className: 'min-h-6 border border-borderColor bg-bgColor px-2 focus-visible:outline-2',
+          className: 'min-h-6 border border-borderColor bg-bgColor px-2',
           'aria-label': 'Card library',
           disabled: hasDraft,
         }}

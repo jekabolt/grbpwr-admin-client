@@ -50,7 +50,6 @@ export function stepLabel<T extends string | number>(
 // cannot take a class.
 const RANGE = cn(
   'block h-5 w-full cursor-pointer appearance-none bg-transparent disabled:cursor-not-allowed',
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
   '[&::-webkit-slider-runnable-track]:h-px [&::-webkit-slider-runnable-track]:bg-textColor',
   '[&::-webkit-slider-thumb]:-mt-[5px] [&::-webkit-slider-thumb]:size-[11px] [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-none [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-textColor [&::-webkit-slider-thumb]:bg-textColor',
   '[&::-moz-range-track]:h-px [&::-moz-range-track]:bg-textColor',

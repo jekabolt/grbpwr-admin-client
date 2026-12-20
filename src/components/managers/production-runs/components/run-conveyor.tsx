@@ -472,13 +472,7 @@ export function RunConveyor({
                 onClick={() => onSelect(s.id)}
                 aria-expanded={open}
                 aria-controls={panelId?.(s.id)}
-                className={cn(
-                  'block w-full px-2.5 py-2 text-left',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2',
-                  // A black ring is invisible on the ink-filled open cell; DESIGN.md requires the
-                  // outline on every control without exception, so it inverts with the cell.
-                  open ? 'focus-visible:outline-bgColor' : 'focus-visible:outline-textColor',
-                )}
+                className={cn('block w-full px-2.5 py-2 text-left')}
               >
                 {body}
               </button>

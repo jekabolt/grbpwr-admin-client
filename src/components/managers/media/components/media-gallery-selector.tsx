@@ -249,7 +249,7 @@ export function MediaGallerySelector({
                   type='button'
                   aria-label={`open frame ${i + 1} of ${media.length}`}
                   onClick={() => viewer.openAt(i)}
-                  className='absolute inset-0 z-10 cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+                  className='absolute inset-0 z-10 cursor-zoom-in'
                 />
                 {/* ОБЛОЖКА НАЗВАНА СЛОВОМ. До этого первое место значило «обложка» молча — знание
                     жило в голове у того, кто складывал галерею, и в комментарии к коду. */}

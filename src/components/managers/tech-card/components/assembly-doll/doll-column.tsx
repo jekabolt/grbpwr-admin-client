@@ -87,7 +87,7 @@ export function DollColumn({ variant = 'column', selection = null }: DollColumnP
       <button
         type='button'
         onClick={openDoll}
-        className={`group block w-full border border-borderColor bg-bgColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor ${workbench ? 'min-h-0 flex-1' : ''}`}
+        className={`group block w-full border border-borderColor bg-bgColor ${workbench ? 'min-h-0 flex-1' : ''}`}
         aria-label={`open the paper doll, size ${card.sizeLabel(card.baseSize)}${
           selectionDescription ? `; workbench selection ${selectionDescription}` : ''
         }`}

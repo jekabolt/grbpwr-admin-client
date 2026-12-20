@@ -1462,7 +1462,7 @@ export function CostingField({
                 title={`fills the empty ${(Object.keys(workshop.suggestions) as string[])
                   .map((k) => SUGGESTION_NAME[k] ?? k)
                   .join(', ')} · saves with the card`}
-                className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+                className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2'
               >
                 {`use workshop defaults (${workshop.suggestionCount})`}
               </button>
@@ -1480,7 +1480,7 @@ export function CostingField({
                     ? `${describeDefaults(workshop.defaults)} · nothing different to save`
                     : describeDefaults(workshop.defaults)
                 }
-                className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor aria-disabled:cursor-default aria-disabled:text-labelColor aria-disabled:no-underline'
+                className='cursor-pointer whitespace-nowrap text-micro uppercase tracking-label text-textColor underline underline-offset-2 aria-disabled:cursor-default aria-disabled:text-labelColor aria-disabled:no-underline'
               >
                 {workshop.update.isPending
                   ? 'saving…'
@@ -1508,7 +1508,7 @@ export function CostingField({
         {/* ═══ ПАРАМЕТРЫ — collapsed to the line of assumptions the figures were computed under.
           `<details>` again, so the values stay readable on a frozen card. */}
         <details className='group'>
-          <summary className='mt-3 flex cursor-pointer list-none flex-wrap items-center gap-1.5 border-b border-borderColor pb-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor [&::-webkit-details-marker]:hidden'>
+          <summary className='mt-3 flex cursor-pointer list-none flex-wrap items-center gap-1.5 border-b border-borderColor pb-1 [&::-webkit-details-marker]:hidden'>
             <Text
               size='micro'
               variant='label'
@@ -1738,7 +1738,7 @@ export function CostingField({
 
         {/* ═══ ДОКАЗАТЕЛЬСТВА — one click away, never in the way. */}
         <details className='group'>
-          <summary className='mt-3 flex cursor-pointer list-none items-baseline gap-2 border-b border-borderColor pb-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor [&::-webkit-details-marker]:hidden'>
+          <summary className='mt-3 flex cursor-pointer list-none items-baseline gap-2 border-b border-borderColor pb-0.5 [&::-webkit-details-marker]:hidden'>
             <Text
               size='micro'
               variant='label'
@@ -1809,8 +1809,6 @@ function MarketPicker({
       fn();
     }
   };
-  const focus =
-    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
   return (
     <GenericPopover
       open={open}
@@ -1824,7 +1822,7 @@ function MarketPicker({
           aria-haspopup='listbox'
           aria-expanded={open}
           onKeyDown={key(() => setOpen(!open))}
-          className={`flex h-[22px] w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-1.5 hover:border-textColor ${focus}`}
+          className={`flex h-[22px] w-full cursor-pointer items-center justify-between gap-2 border border-borderColor bg-bgColor px-1.5 hover:border-textColor`}
         >
           <span className='min-w-0 truncate'>{current?.label}</span>
           <span aria-hidden className='shrink-0 text-labelColor'>
@@ -1848,7 +1846,7 @@ function MarketPicker({
               tabIndex={0}
               onClick={pick}
               onKeyDown={key(pick)}
-              className={`cursor-pointer truncate px-1 py-0.5 hover:bg-pageBg ${selected ? 'font-bold' : ''} ${focus}`}
+              className={`cursor-pointer truncate px-1 py-0.5 hover:bg-pageBg ${selected ? 'font-bold' : ''}`}
             >
               {i.label}
             </span>

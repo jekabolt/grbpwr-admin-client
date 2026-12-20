@@ -163,7 +163,7 @@ export function FilesStep({
             title='vector PDF · DXF from CLO / Gerber / Optitex · PLT / HPGL · SVG · AI · scans (PNG, JPG, TIFF with a known dpi) — several files are read as one file per size'
             style={PLACEHOLDER_SURFACE}
             className={cn(
-              'flex min-h-28 cursor-pointer flex-col items-center justify-center gap-1 border border-dashed px-4 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+              'flex min-h-28 cursor-pointer flex-col items-center justify-center gap-1 border border-dashed px-4 text-center',
               'border-borderColor',
               staged.length === 0 && 'flex-1',
             )}

@@ -440,7 +440,7 @@ export function ColourwayPaletteEditor({
           type='button'
           data-cw-i18n-toggle=''
           aria-expanded={i18nOpen}
-          className='flex items-center gap-1.5 self-start text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+          className='flex items-center gap-1.5 self-start text-left'
           onClick={() => setI18nOpen((o) => !o)}
         >
           <Label>name in other languages</Label>

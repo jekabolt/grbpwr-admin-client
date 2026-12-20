@@ -515,7 +515,7 @@ export function OutlineTile({
       onFocus={() => onHover?.(true)}
       onBlur={() => onHover?.(false)}
       className={cn(
-        'relative block aspect-square w-full overflow-hidden border bg-bgColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-textColor disabled:cursor-default',
+        'relative block aspect-square w-full overflow-hidden border bg-bgColor disabled:cursor-default',
         picked ? 'border-textColor' : 'border-borderColor',
         className,
       )}

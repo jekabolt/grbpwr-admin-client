@@ -2475,7 +2475,7 @@ function TrayChip({
           'cursor-grab border bg-bgColor transition-colors active:cursor-grabbing',
           piece.strip ? 'border-textColor' : 'border-borderColor',
           TILE_PRESS,
-          'hover:border-textColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+          'hover:border-textColor',
           highlighted && 'motion-safe:animate-pulse border-textColor',
         )}
       >
@@ -6197,7 +6197,7 @@ function OperationEditor({
             <Close
               aria-label={`remove piece ${byKey.get(key)?.name ?? ''}`}
               onClick={() => removePieceKey(key)}
-              className={cn(WITH_CLOSE, 'focus-visible:-outline-offset-2')}
+              className={cn(WITH_CLOSE)}
             />
           </span>
         ))}
@@ -6228,7 +6228,7 @@ function OperationEditor({
             <Close
               aria-label='remove unit'
               onClick={() => removePieceKey(key)}
-              className={cn(WITH_CLOSE, 'focus-visible:-outline-offset-2')}
+              className={cn(WITH_CLOSE)}
             />
           </span>
         ))}

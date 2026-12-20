@@ -110,7 +110,6 @@ export function LinkField({ name, label, optional }: LinkFieldProps) {
               aria-pressed={active}
               className={cn(
                 'border px-2 py-1 text-small uppercase leading-none cursor-pointer',
-                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
                 active
                   ? 'border-textColor bg-textColor text-bgColor'
                   : 'border-borderColor text-textColor',
@@ -250,7 +249,6 @@ function ArchiveBody({
                 aria-pressed={selected}
                 className={cn(
                   'flex flex-col gap-1 border-2 p-1 text-left cursor-pointer',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
                   'border-borderColor',
                 )}
               >
@@ -419,7 +417,6 @@ function CatalogBody({
         aria-pressed={!!link.onSale}
         className={cn(
           'flex items-center gap-2 self-end border px-2 py-1.5 cursor-pointer',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
           'border-borderColor',
         )}
       >

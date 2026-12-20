@@ -465,7 +465,7 @@ export function ZipperFields({
       <details className='group border-t border-hairline'>
         <summary
           className='flex min-h-8 cursor-pointer list-none items-center gap-2 text-control
-            hover:bg-pageBg focus-visible:outline focus-visible:-outline-offset-1
+            hover:bg-pageBg
             [&::-webkit-details-marker]:hidden'
         >
           <ZipperIcon />

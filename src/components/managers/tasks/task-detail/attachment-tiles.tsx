@@ -239,7 +239,7 @@ export function AttachmentTiles({
                     : `media ${i + 1} of ${media.length}`
                 }
                 onClick={() => openable && onOpenMedia(i)}
-                className='relative block w-full cursor-zoom-in bg-pageBg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor disabled:cursor-default'
+                className='relative block w-full cursor-zoom-in bg-pageBg disabled:cursor-default'
               >
                 {thumb ? (
                   <Media

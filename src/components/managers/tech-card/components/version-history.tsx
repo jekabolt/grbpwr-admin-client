@@ -6,8 +6,6 @@ import { useMemo, useRef, useState } from 'react';
 import { Button, GroupLabel, Text } from 'ui';
 
 const PAGE_SIZE = 24;
-const FOCUS =
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor';
 
 export type CurrentTechCardVersion = {
   createdAt?: string;
@@ -225,7 +223,7 @@ export function VersionHistoryList({
               <li
                 key={row.key}
                 tabIndex={row.current ? undefined : 0}
-                className={`group flex min-w-0 items-center gap-2 border-b border-hairline py-1 last:border-b-0 ${FOCUS}`}
+                className={`group flex min-w-0 items-center gap-2 border-b border-hairline py-1 last:border-b-0`}
                 data-version-row={row.current ? 'current' : row.snapshotId}
               >
                 <Text size='micro' component='span' className='w-10 shrink-0 tabular-nums'>

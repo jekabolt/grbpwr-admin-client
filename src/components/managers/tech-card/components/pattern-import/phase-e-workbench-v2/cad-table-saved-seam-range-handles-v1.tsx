@@ -81,7 +81,7 @@ export function CadTableSavedSeamRangeHandlesV1({
             aria-valuenow={value / 100}
             aria-valuetext={`${value / 100}%`}
             data-cad-native-seam-range-handle={`${letter}-${endpoint === 0 ? 'start' : 'end'}`}
-            className='cursor-grab focus-visible:outline focus-visible:outline-2 active:cursor-grabbing'
+            className='cursor-grab active:cursor-grabbing'
             style={{ touchAction: 'none' }}
             onPointerDown={(event) => {
               if (event.button !== 0) return;

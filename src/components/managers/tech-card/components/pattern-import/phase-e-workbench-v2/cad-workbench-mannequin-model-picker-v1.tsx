@@ -437,7 +437,7 @@ export function PatternImportDxfPhaseECadMannequinUnboundPatternStageV1({
             aria-label={piece.pieceLineKey}
             data-cad-mannequin-unbound-pattern-piece={piece.pieceKey}
             data-selected={piece.selected || undefined}
-            className='cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+            className='cursor-pointer'
             onClick={() => overlay.onSelectPiece?.(piece)}
             onKeyDown={(event) => {
               if (event.key !== 'Enter' && event.key !== ' ') return;

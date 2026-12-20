@@ -92,7 +92,7 @@ export function UndoRow({
         ref={btn}
         type='button'
         onClick={undo}
-        className='px-1.5 py-1 text-micro uppercase tracking-label text-textColor underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor'
+        className='px-1.5 py-1 text-micro uppercase tracking-label text-textColor underline underline-offset-2'
       >
         undo
       </button>

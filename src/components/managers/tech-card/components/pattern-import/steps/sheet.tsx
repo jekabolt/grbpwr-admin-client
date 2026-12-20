@@ -1090,7 +1090,7 @@ function LayoutPick({
               aria-label={`${r} rows × ${c} columns`}
               {...(isDetected ? ask('sheet-grid', askOn, GRID_HINT) : {})}
               className={cn(
-                'size-3 border focus-visible:outline focus-visible:outline-1 focus-visible:outline-textColor disabled:cursor-not-allowed',
+                'size-3 border disabled:cursor-not-allowed',
                 inBlock ? 'border-textColor bg-textColor' : 'border-borderColor bg-bgColor',
                 !at && isDetected && 'border-warning bg-warning',
               )}

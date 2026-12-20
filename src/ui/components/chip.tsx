@@ -123,7 +123,7 @@ export function Chip({
       className={cn(
         quiet
           ? cn(
-              'inline-flex items-center gap-1 px-1.5 py-px transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
+              'inline-flex items-center gap-1 px-1.5 py-px transition-colors',
               HEADER_TEXT,
               selected ? 'text-textColor' : 'text-labelColor underline hover:text-textColor',
               tone === 'error' && 'text-error',

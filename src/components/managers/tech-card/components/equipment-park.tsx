@@ -551,7 +551,7 @@ function ProfileRow({
               }
             }}
             title={title}
-            className='absolute inset-0 z-10 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-textColor'
+            className='absolute inset-0 z-10 cursor-pointer'
           />
           {machine && (
             <span className='pointer-events-none relative z-0 flex min-h-4 w-10 shrink-0 items-center'>

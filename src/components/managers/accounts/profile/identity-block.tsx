@@ -115,13 +115,7 @@ function AvatarSquare({
           </span>
         </Button>
       ) : (
-        <label
-          style={hatch}
-          className={cn(
-            squareClass,
-            'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-textColor',
-          )}
-        >
+        <label style={hatch} className={cn(squareClass)}>
           <input
             type='file'
             accept='image/png,image/jpeg'

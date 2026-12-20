@@ -58,7 +58,6 @@ export function NavDropdownMenu({
                     aria-current={groupActive ? 'page' : undefined}
                     className={cn(
                       'block px-2 py-1 text-textBaseSize whitespace-nowrap underline-offset-2 transition-opacity hover:underline hover:opacity-70',
-                      'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
                       groupActive && 'underline',
                     )}
                   >
@@ -76,7 +75,6 @@ export function NavDropdownMenu({
                   // Hover matches the bar's logo/logout language (opacity), so the
                   // underline is reserved to mean "this section is open or active".
                   'underline-offset-4 transition-opacity hover:opacity-70',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-textColor',
                   'data-[state=open]:underline',
                   groupActive && 'underline',
                 )}
@@ -113,7 +111,7 @@ export function NavDropdownMenu({
                                 // Keyboard focus inverts like hover, plus an inset ring so it
                                 // stays visible on the already-inverted active row.
                                 'focus-visible:bg-textColor focus-visible:text-bgColor',
-                                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-bgColor focus-visible:[outline-offset:-2px]',
+                                'focus-visible:[outline-offset:-2px]',
                                 itemActive && 'bg-textColor text-bgColor',
                               )}
                             >

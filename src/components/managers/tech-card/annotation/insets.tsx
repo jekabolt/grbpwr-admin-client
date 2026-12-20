@@ -56,7 +56,7 @@ function glassDoor(g: GlassProps | undefined, title: string) {
 const glassFrame = (g: GlassProps | undefined) =>
   cn(
     'absolute block border border-textColor bg-bgColor text-left text-textColor',
-    'outline-none [&:focus-visible:not([data-pointer-focus])]:outline-solid [&:focus-visible:not([data-pointer-focus])]:outline-1 [&:focus-visible:not([data-pointer-focus])]:outline-textColor',
+    'outline-none',
     g ? 'cursor-pointer' : 'pointer-events-none',
     // R43: выбранная вставка дышит ореолом (::after), рамка та же.
     g?.selected && 'callout-breathe-box',

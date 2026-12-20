@@ -84,7 +84,7 @@ export function SleeveCapPanel({
                 <tr className='border-b border-hairline bg-pageBg font-semibold'>
                   <th scope='row'>
                     <button type='button' aria-expanded={expanded}
-                      className='flex min-h-8 w-full items-center gap-1.5 pr-1 text-left hover:bg-bgColor focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-highlightColor'
+                      className='flex min-h-8 w-full items-center gap-1.5 pr-1 text-left hover:bg-bgColor'
                       onClick={() => onSelect(expanded ? { side: selection.side } : { side: selection.side, region: key })}>
                       <span aria-hidden className='w-2.5 text-labelColor'>{expanded ? '\u25be' : '\u203a'}</span>
                       {labels[key]}
@@ -97,7 +97,7 @@ export function SleeveCapPanel({
                     className={'border-b border-hairline' + (sector === selected ? ' bg-pageBg' : '')}>
                     <th scope='row' className='pr-1 font-normal'>
                       <button type='button' aria-pressed={sector === selected}
-                        className='min-h-8 w-full py-0.5 pl-4 text-left hover:bg-pageBg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-highlightColor aria-pressed:font-semibold'
+                        className='min-h-8 w-full py-0.5 pl-4 text-left hover:bg-pageBg aria-pressed:font-semibold'
                         onClick={() => onSelect({ side: selection.side, region: key, section: sector.id })}>
                         {sector.title}
                       </button>

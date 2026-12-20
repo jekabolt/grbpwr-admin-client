@@ -236,9 +236,7 @@
     "design/no-non-token-class": 1
   },
   "src/components/managers/files/components/file-access-section.tsx": {
-    "design/no-arbitrary-px": 2,
-    "design/no-local-primitive": 1,
-    "design/no-raw-control": 1
+    "design/no-local-primitive": 1
   },
   "src/components/managers/files/components/file-card-modal.tsx": {
     "design/no-arbitrary-px": 3
@@ -274,7 +272,7 @@
     "design/no-hex-color": 1
   },
   "src/components/managers/files/components/reader-rail.tsx": {
-    "design/no-arbitrary-px": 4,
+    "design/no-arbitrary-px": 3,
     "design/no-hex-color": 1,
     "design/no-raw-control": 1
   },
@@ -285,15 +283,11 @@
   "src/components/managers/files/components/upload-bar.tsx": {
     "design/no-arbitrary-px": 4
   },
-  "src/components/managers/files/note/ai-panel.tsx": {
-    "design/no-local-primitive": 1
-  },
   "src/components/managers/files/note/file-refs.tsx": {
     "design/no-raw-control": 1
   },
   "src/components/managers/files/note/note-editor.tsx": {
-    "design/no-arbitrary-px": 1,
-    "design/no-raw-control": 1
+    "design/no-arbitrary-px": 1
   },
   "src/components/managers/files/note/note-pictures.tsx": {
     "design/no-raw-control": 1
@@ -377,9 +371,8 @@
     "design/no-local-primitive": 1
   },
   "src/components/managers/lekalo/assembly-inspection-panel.tsx": {
-    "design/no-hex-color": 2,
     "design/no-local-primitive": 1,
-    "design/no-raw-control": 3
+    "design/no-raw-control": 2
   },
   "src/components/managers/lekalo/body-measurement-chart.tsx": {
     "design/no-hand-empty-cell": 1
@@ -616,7 +609,6 @@
     "design/no-hex-color": 1
   },
   "src/components/managers/lekalo/workbench.tsx": {
-    "design/no-arbitrary-px": 1,
     "design/no-hex-color": 15,
     "design/no-radius-shadow": 1,
     "design/no-raw-control": 3
@@ -654,9 +646,6 @@
   },
   "src/components/managers/media/components/media-gallery-selector.tsx": {
     "design/no-raw-control": 1
-  },
-  "src/components/managers/media/components/media-intake-dialog.tsx": {
-    "design/no-arbitrary-px": 1
   },
   "src/components/managers/media/components/media-slot.tsx": {
     "design/no-raw-control": 2
@@ -1171,7 +1160,7 @@
     "design/no-arbitrary-px": 1
   },
   "src/components/managers/tech-card/components/design/create-quiz.tsx": {
-    "design/no-arbitrary-px": 5,
+    "design/no-arbitrary-px": 4,
     "design/no-raw-control": 3
   },
   "src/components/managers/tech-card/components/design/flat-input-pictures.tsx": {
@@ -1243,7 +1232,7 @@
     "design/no-raw-control": 1
   },
   "src/components/managers/tech-card/components/design/mood-quiz.tsx": {
-    "design/no-arbitrary-px": 5,
+    "design/no-arbitrary-px": 4,
     "design/no-radius-shadow": 1,
     "design/no-raw-control": 3
   },
@@ -1472,9 +1461,6 @@
     "design/no-arbitrary-px": 3,
     "design/no-raw-control": 2
   },
-  "src/components/managers/tech-card/components/pattern-import/steps/check.tsx": {
-    "design/no-raw-control": 3
-  },
   "src/components/managers/tech-card/components/pattern-import/steps/details-confirm.tsx": {
     "design/no-arbitrary-px": 1,
     "design/no-hex-color": 2,
@@ -1484,10 +1470,9 @@
     "design/no-hex-color": 2
   },
   "src/components/managers/tech-card/components/pattern-import/steps/details.tsx": {
-    "design/no-arbitrary-px": 6,
-    "design/no-hex-color": 3,
-    "design/no-non-token-class": 1,
-    "design/no-raw-control": 1
+    "design/no-arbitrary-px": 5,
+    "design/no-hex-color": 2,
+    "design/no-non-token-class": 1
   },
   "src/components/managers/tech-card/components/pattern-import/steps/fabrics.tsx": {
     "design/no-arbitrary-px": 1,
@@ -1507,8 +1492,7 @@
     "design/no-raw-control": 1
   },
   "src/components/managers/tech-card/components/pattern-import/steps/pieces.tsx": {
-    "design/no-hex-color": 6,
-    "design/no-raw-control": 10
+    "design/no-raw-control": 7
   },
   "src/components/managers/tech-card/components/pattern-import/steps/scale.tsx": {
     "design/no-hex-color": 3,
@@ -1516,11 +1500,11 @@
   },
   "src/components/managers/tech-card/components/pattern-import/steps/sheet.tsx": {
     "design/no-arbitrary-px": 2,
-    "design/no-hex-color": 4,
+    "design/no-hex-color": 3,
     "design/no-raw-control": 3
   },
   "src/components/managers/tech-card/components/pattern-import/steps/sizes.tsx": {
-    "design/no-arbitrary-px": 16,
+    "design/no-arbitrary-px": 15,
     "design/no-hex-color": 3,
     "design/no-raw-control": 10
   },
@@ -1528,7 +1512,7 @@
     "design/no-arbitrary-px": 3,
     "design/no-hex-color": 2,
     "design/no-local-primitive": 1,
-    "design/no-raw-control": 3
+    "design/no-raw-control": 2
   },
   "src/components/managers/tech-card/components/patterns-field.tsx": {
     "design/no-arbitrary-px": 7,
