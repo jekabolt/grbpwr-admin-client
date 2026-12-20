@@ -264,7 +264,7 @@ if (typeof window !== 'undefined') {
 // a 401 to a token a change of rights ended: the server swaps it once for one with the current rights
 // (session.ts). Sent with the token the refused request carried; `api/auth/` is not session-guarded,
 // so this answer never loops back into noteAuthStatus.
-onRefreshSession(async (sentBearer) => {
+onRefreshSession(async (sentBearer, signal) => {
   const team = teamHeader();
   const headers: Record<string, string> = {
     'Grpc-Metadata-Authorization': sentBearer,
@@ -272,7 +272,7 @@ onRefreshSession(async (sentBearer) => {
   };
   try {
     const r = await createAuthServiceClient((params, meta) =>
-      send(params, undefined, meta, headers),
+      send(params, signal, meta, headers),
     ).RefreshTeamSession({});
     return r.token || null;
   } catch (e) {

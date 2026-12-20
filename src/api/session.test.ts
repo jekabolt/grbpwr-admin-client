@@ -30,7 +30,7 @@ describe('a 401 after a change of rights', () => {
     await refreshInFlight();
     off();
     expect(refresh).toHaveBeenCalledTimes(1);
-    expect(refresh).toHaveBeenCalledWith('Bearer old');
+    expect(refresh).toHaveBeenCalledWith('Bearer old', expect.any(AbortSignal));
     expect(readAuthToken()).toBe('new');
     expect(seen).toHaveBeenCalled();
   });

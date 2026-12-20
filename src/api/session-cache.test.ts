@@ -3,7 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bearer, readAuthToken, writeAuthToken } from './auth-headers';
 import { deviceGeneration } from './signout-mark';
-import { bindQueryCache, noteAuthStatus, onRefreshSession, refreshInFlight } from './session';
+import {
+  createSessionCache,
+  noteAuthStatus,
+  onRefreshSession,
+  refreshInFlight,
+  timing,
+} from './session';
 
 // A token swap under a mounted page (D1b): the screens' observers stay subscribed while a change of
 // rights ends the token, the page swaps it, and the cache must follow — on beta `clear()` left every
@@ -11,75 +17,104 @@ import { bindQueryCache, noteAuthStatus, onRefreshSession, refreshInFlight } fro
 
 const jwt = (claims: Record<string, unknown>) =>
   `h.${btoa(JSON.stringify(claims)).replace(/=+$/, '')}.s`;
-const OLD = jwt({ uid: 7, tid: 3, sid: 'a' });
-const NEW = jwt({ uid: 7, tid: 3, sid: 'b' });
-const OTHER = jwt({ uid: 8, tid: 3, sid: 'c' });
+const team = (sid: string) => jwt({ uid: 7, tid: 3, sid });
+const OLD = team('old');
+const NEW = team('new');
+const NEW2 = team('new2');
+const OTHER = jwt({ uid: 8, tid: 3, sid: 'other' });
 const ACCOUNT: QueryKey = ['accounts', 'current'];
 const LIST: QueryKey = ['models', 'list'];
+const LEFT: QueryKey = ['orders', 'list'];
 
-const tag = (b: string) =>
-  b === `Bearer ${OLD}` ? 'old' : b === `Bearer ${NEW}` ? 'new' : b ? 'other' : 'none';
+/** The sid of a sent `Bearer <token>`: which token a request carried. */
+const tag = (b: string) => {
+  try {
+    return String(JSON.parse(atob(b.split('.')[1] ?? '')).sid);
+  } catch {
+    return 'none';
+  }
+};
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+const FAST = { settleMs: 5, swapMs: 40, unproven: 3, accountPauses: [5, 5, 5] };
+const SLOW = { ...timing, accountPauses: [...timing.accountPauses] };
+
+function storage() {
+  const kept = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => void kept.set(k, v),
+    removeItem: (k: string) => void kept.delete(k),
+  });
+}
 
 describe('a swapped token under a mounted page', () => {
-  let client: QueryClient;
-  let unbind: () => void;
+  let session: ReturnType<typeof createSessionCache>;
   let ended: Set<string>;
-  let calls: string[];
+  /** `name sid` when a request leaves, `name sid status` when it is answered */
+  let log: string[];
+  /** the backend's answer for a token it still takes */
+  let answer: (name: string, under: string) => number | Promise<number>;
   type Read = { name: string; under: string };
   const mounted: QueryObserver<Read, Error, Read, Read, QueryKey>[] = [];
 
-  // the backend: an ended token is refused, and the refusal reported the way api.ts does it
+  // the backend: every answer reported the way api.ts does it
   const call = (name: string) => async (): Promise<Read> => {
     const sent = bearer();
-    calls.push(`${name} ${tag(sent)}`);
+    const under = tag(sent);
+    log.push(`${name} ${under}`);
     await Promise.resolve();
-    if (ended.has(sent)) {
-      noteAuthStatus(401, sent);
-      throw Object.assign(new Error('unauthenticated'), { status: 401 });
-    }
-    return { name, under: tag(sent) };
+    const status = ended.has(sent) ? 401 : await answer(name, under);
+    log.push(`${name} ${under} ${status}`);
+    noteAuthStatus(status, sent);
+    if (status !== 200) throw Object.assign(new Error(String(status)), { status });
+    return { name, under };
   };
+  const client = () => session.current().client;
   const mount = (queryKey: QueryKey, retry: boolean | number) => {
-    const o = new QueryObserver(client, { queryKey, queryFn: call(String(queryKey[0])), retry });
+    const o = new QueryObserver(client(), { queryKey, queryFn: call(String(queryKey[0])), retry });
     o.subscribe(() => undefined);
     mounted.push(o);
     return o;
   };
-  const quiet = () => vi.waitFor(() => expect(client.isFetching()).toBe(0));
+  const quiet = () => vi.waitFor(() => expect(client().isFetching()).toBe(0));
   const stranded = () =>
     mounted.filter(
       (o) =>
-        client.getQueryCache().find({ queryKey: o.options.queryKey, exact: true }) !==
+        client().getQueryCache().find({ queryKey: o.options.queryKey, exact: true }) !==
         o.getCurrentQuery(),
     ).length;
+  const under = (o: QueryObserver<Read, Error, Read, Read, QueryKey>) =>
+    o.getCurrentResult().data?.under;
 
   beforeEach(async () => {
-    const kept = new Map<string, string>();
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => kept.get(k) ?? null,
-      setItem: (k: string, v: string) => void kept.set(k, v),
-      removeItem: (k: string) => void kept.delete(k),
-    });
+    storage();
+    Object.assign(timing, FAST, { accountPauses: [...FAST.accountPauses] });
     writeAuthToken(OLD, deviceGeneration());
     ended = new Set();
-    calls = [];
+    log = [];
+    answer = () => 200;
     // as index.tsx (retry 1); a long retry delay keeps the refused list «in flight» when the swap
     // lands, which is where beta froze on `loading models…`
-    client = new QueryClient({
-      defaultOptions: { queries: { retry: 1, retryDelay: 60_000, staleTime: 5 * 60_000 } },
-    });
-    unbind = bindQueryCache(client, ACCOUNT);
+    session = createSessionCache(
+      () =>
+        new QueryClient({
+          defaultOptions: { queries: { retry: 1, retryDelay: 60_000, staleTime: 5 * 60_000 } },
+        }),
+      ACCOUNT,
+    );
     mount(ACCOUNT, false); // the menu
     mount(ACCOUNT, false); // the section guard
     mount(LIST, 1); // the screen
     await quiet();
-    calls = [];
+    log = [];
   });
-  afterEach(() => {
+  afterEach(async () => {
+    await refreshInFlight();
     mounted.splice(0).forEach((o) => o.destroy());
-    unbind();
-    client.clear();
+    session.close();
+    client().clear();
     onRefreshSession(async () => null);
+    Object.assign(timing, SLOW, { accountPauses: [...SLOW.accountPauses] });
     vi.unstubAllGlobals();
   });
 
@@ -95,17 +130,13 @@ describe('a swapped token under a mounted page', () => {
     expect(stranded()).toBe(0);
     for (const o of mounted) {
       const r = o.getCurrentResult();
-      expect([r.status, r.fetchStatus, (r.data as { under?: string })?.under]).toEqual([
-        'success',
-        'idle',
-        'new',
-      ]);
+      expect([r.status, r.fetchStatus, r.data?.under]).toEqual(['success', 'idle', 'new']);
     }
-    const after = calls.filter((c) => c.endsWith(' new'));
+    const after = log.filter((c) => c.endsWith(' new'));
     expect(after).toEqual(['accounts new', 'models new']);
   });
 
-  it('the account read on its own (the 60 s refresh) brings the new rights to every observer', async () => {
+  it('the account read on its own (the 60 s refresh) brings the new token to every observer', async () => {
     onRefreshSession(async () => NEW);
     ended.add(`Bearer ${OLD}`);
     void mounted[0].refetch();
@@ -114,24 +145,171 @@ describe('a swapped token under a mounted page', () => {
     await quiet();
 
     expect(stranded()).toBe(0);
-    expect(mounted.map((o) => (o.getCurrentResult().data as { under?: string })?.under)).toEqual([
-      'new',
-      'new',
-      'new',
-    ]);
+    expect(mounted.map(under)).toEqual(['new', 'new', 'new']);
   });
 
-  it('a refused swap ends the session and clears the cache', async () => {
+  it('a refused swap ends the session: a new, empty cache', async () => {
+    const before = client();
     onRefreshSession(async () => null);
     ended.add(`Bearer ${OLD}`);
     void mounted[2].refetch();
     await vi.waitFor(() => expect(readAuthToken()).toBeNull());
 
-    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(client()).not.toBe(before);
+    expect(client().getQueryCache().getAll()).toHaveLength(0);
+    expect(before.getQueryCache().getAll()).toHaveLength(0);
   });
 
-  it('another account still clears the cache', () => {
+  // finding 1: another account in another tab
+  it('another account: a new empty cache the tree remounts on; a late answer cannot reach it', () => {
+    const before = session.current();
+    let told = 0;
+    session.subscribe(() => (told += 1));
     writeAuthToken(OTHER, deviceGeneration());
-    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    const now = session.current();
+
+    expect(now.client).not.toBe(before.client);
+    expect(now.n).toBe(before.n + 1); // the key of the protected tree: every screen mounts again
+    expect(told).toBe(1);
+    expect(now.client.getQueryCache().getAll()).toHaveLength(0);
+    // a mutation of the last person answering late writes where no screen reads
+    before.client.setQueryData(LIST, { name: 'models', under: 'old' });
+    expect(now.client.getQueryData(LIST)).toBeUndefined();
+  });
+
+  // finding 3: nothing read under the old rights stays
+  it('the rights took a section away: its old rows go, and so does an answer no screen holds', async () => {
+    await client().prefetchQuery({ queryKey: LEFT, queryFn: call('orders') }); // a list the person left
+    onRefreshSession(async () => NEW);
+    answer = (name, sid) => (name === 'models' && sid === 'new' ? 403 : 200);
+    ended.add(`Bearer ${OLD}`);
+    void mounted[0].refetch();
+    await vi.waitFor(() => expect(log).toContain('models new 403'));
+
+    expect(mounted[2].getCurrentResult().data).toBeUndefined();
+    expect(client().getQueryData(LEFT)).toBeUndefined();
+  });
+
+  // finding 4: the account was not read again
+  it('a failed account read: the other screens wait for it, then follow', async () => {
+    onRefreshSession(async () => NEW);
+    let down = 2;
+    answer = (name, sid) => (name === 'accounts' && sid === 'new' && down-- > 0 ? 503 : 200);
+    ended.add(`Bearer ${OLD}`);
+    void mounted[0].refetch();
+    await vi.waitFor(() => expect(log).toContain('models new 200'));
+    await quiet();
+
+    const account = log.indexOf('accounts new 200');
+    expect(account).toBeGreaterThan(-1);
+    expect(log.findIndex((e) => e.startsWith('models new'))).toBeGreaterThan(account);
+    expect(mounted.map(under)).toEqual(['new', 'new', 'new']);
+  });
+
+  it('an account that cannot be read ends the session; no screen is read on the old rights', async () => {
+    onRefreshSession(async () => NEW);
+    answer = (name, sid) => (name === 'accounts' && sid === 'new' ? 503 : 200);
+    ended.add(`Bearer ${OLD}`);
+    void mounted[0].refetch();
+    await vi.waitFor(() => expect(readAuthToken()).toBeNull());
+
+    expect(log.filter((e) => e === 'accounts new')).toHaveLength(FAST.accountPauses.length + 1);
+    expect(log.some((e) => e.startsWith('models new'))).toBe(false);
+    expect(mounted[2].getCurrentResult().data).toBeUndefined();
+  });
+
+  // finding 5: overlapping swaps
+  it('a newer change stops the older pass: no screen is read before the last account answer', async () => {
+    answer = async (name, sid) => {
+      if (name === 'accounts' && sid === 'new') await sleep(200);
+      return 200;
+    };
+    writeAuthToken(NEW, deviceGeneration());
+    await vi.waitFor(() => expect(log).toContain('accounts new'), { interval: 5 });
+    writeAuthToken(NEW2, deviceGeneration()); // the rights changed again before the account answered
+    await vi.waitFor(() => expect(log).toContain('models new2 200'));
+    await quiet();
+
+    const account = log.lastIndexOf('accounts new2 200');
+    expect(account).toBeGreaterThan(-1);
+    expect(log.findIndex((e) => e.startsWith('models '))).toBeGreaterThan(account);
+    expect(log.filter((e) => e.startsWith('models '))).toEqual(['models new2', 'models new2 200']);
+    expect(mounted.map(under)).toEqual(['new2', 'new2', 'new2']);
+  });
+
+  it('a token refused again at once is swapped a few times at most, then the session ends', async () => {
+    let swaps = 0;
+    onRefreshSession(async () => (swaps < 10 ? team(`n${++swaps}`) : null));
+    answer = () => 401; // every token it gives, the backend refuses again
+    void mounted[0].refetch();
+    await vi.waitFor(() => expect(readAuthToken()).toBeNull());
+
+    expect(swaps).toBe(FAST.unproven);
+  });
+
+  // finding 6: a swap without a deadline
+  it('a swap that never answers ends after its deadline and one more try', async () => {
+    let asked = 0;
+    onRefreshSession(() => {
+      asked += 1;
+      return new Promise<string | null>(() => undefined);
+    });
+    ended.add(`Bearer ${OLD}`);
+    void mounted[0].refetch();
+    await vi.waitFor(() => expect(readAuthToken()).toBeNull());
+
+    expect(asked).toBe(2);
+  });
+});
+
+// finding 2: two tabs of one origin, refused together
+describe('two tabs refused together', () => {
+  type Tab = {
+    s: typeof import('./session');
+    a: typeof import('./auth-headers');
+    m: typeof import('./signout-mark');
+  };
+  const tab = async (): Promise<Tab> => {
+    vi.resetModules(); // a tab of its own: its own session module, the shared storage
+    return {
+      s: await import('./session'),
+      a: await import('./auth-headers'),
+      m: await import('./signout-mark'),
+    };
+  };
+  const both = async () => {
+    const [A, B] = [await tab(), await tab()];
+    A.a.writeAuthToken(OLD, A.m.deviceGeneration());
+    let trades = 0;
+    // the server trades one ended token once; a second trade of it is refused, at once
+    const server = async (sent: string) => {
+      if (sent !== `Bearer ${OLD}`) return null;
+      trades += 1;
+      if (trades > 1) return null;
+      await sleep(30);
+      return NEW;
+    };
+    for (const t of [A, B]) {
+      Object.assign(t.s.timing, FAST);
+      t.s.onRefreshSession(server);
+    }
+    A.s.noteAuthStatus(401, `Bearer ${OLD}`);
+    B.s.noteAuthStatus(401, `Bearer ${OLD}`);
+    await Promise.all([A.s.refreshInFlight(), B.s.refreshInFlight()]);
+    return { token: B.a.readAuthToken(), trades };
+  };
+
+  beforeEach(storage);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('one tab trades the token; the other sends nothing and keeps the new one', async () => {
+    expect(await both()).toEqual({ token: NEW, trades: 1 });
+  });
+
+  it('the same without Web Locks: a lease in storage', async () => {
+    vi.stubGlobal('navigator', {});
+    expect(await both()).toEqual({ token: NEW, trades: 1 });
   });
 });

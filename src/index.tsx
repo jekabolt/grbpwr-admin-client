@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { bindQueryCache } from 'api/session';
+import { createSessionCache } from 'api/session';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { LoginBlock } from 'components/login/login';
 import ProtectedRoute from 'components/login/protectedRoute';
@@ -15,7 +15,14 @@ import { initObservability, observabilityEnabled, reportBoundaryError } from 'li
 import { startEarlyKeys } from 'lib/early-keys';
 import { DictionaryProvider } from 'lib/providers/dictionary-provider';
 import { recoverStaleBuild, registerStaleBuildProbe } from 'lib/stale-reload';
-import { lazy, StrictMode, Suspense, type ComponentType, type ReactNode } from 'react';
+import {
+  lazy,
+  StrictMode,
+  Suspense,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
@@ -350,20 +357,31 @@ const Welcome = lazyRoute(() => import('components/welcome/welcome-page'));
 const Join = lazyRoute(() => import('components/auth/join').then((m) => ({ default: m.Join })));
 
 // Configure QueryClient with best practices
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 1000 * 60 * 5, // 5 minutes
-      retry: 1,
-      refetchOnWindowFocus: false,
+const makeQueryClient = () =>
+  new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 1000 * 60 * 5, // 5 minutes
+        retry: 1,
+        refetchOnWindowFocus: false,
+      },
+      mutations: {
+        retry: 1,
+      },
     },
-    mutations: {
-      retry: 1,
-    },
-  },
-});
-// another account or a sign-out clears the cache; a swapped token of the same person re-reads it
-bindQueryCache(queryClient, accountsKeys.current());
+  });
+// one cache per signed-in person: another account or a sign-out gets a new, empty one and remounts the
+// tree; a swapped token of the same person re-reads it in place
+const sessionCache = createSessionCache(makeQueryClient, accountsKeys.current());
+
+const SessionQueries = ({ children }: { children: ReactNode }) => {
+  const { client, n } = useSyncExternalStore(sessionCache.subscribe, sessionCache.current);
+  return (
+    <QueryClientProvider key={n} client={client}>
+      {children}
+    </QueryClientProvider>
+  );
+};
 
 // Error fallback component. A stale chunk gets its own wording and its own button: retrying the
 // render asks for the same missing file, so "Try again" is the one thing that cannot work here.
@@ -485,7 +503,7 @@ const app = (
       onReset={() => (window.location.href = '/')}
     >
       <ContextProvider>
-        <QueryClientProvider client={queryClient}>
+        <SessionQueries>
           <BrowserRouter>
             {/* One drag placeholder for the whole app: screens register targets (lib/file-drop). */}
             <FileDropLayer />
@@ -746,7 +764,7 @@ const app = (
             </HostRoutes>
           </BrowserRouter>
           <ReactQueryDevtools initialIsOpen={false} />
-        </QueryClientProvider>
+        </SessionQueries>
       </ContextProvider>
     </ErrorBoundary>
   </StrictMode>

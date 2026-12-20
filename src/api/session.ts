@@ -1,4 +1,4 @@
-import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import type { Query, QueryClient, QueryKey } from '@tanstack/react-query';
 
 import {
   bearer,
@@ -39,28 +39,110 @@ export function checkSession(): void {
 }
 
 // api.ts: swaps a token a change of rights ended (RefreshTeamSession) — the new token, or null when
-// the server refuses; throws `{ status: 503 }` while the rights are being written.
-type Refresher = (sentBearer: string) => Promise<string | null>;
+// the server refuses; throws `{ status: 503 }` while the rights are being written. `signal` ends a
+// request past its deadline.
+type Refresher = (sentBearer: string, signal: AbortSignal) => Promise<string | null>;
 let refresher: Refresher | null = null;
 
 export function onRefreshSession(fn: Refresher): void {
   refresher = fn;
 }
 
-const SETTLE_MS = 1500;
+/**
+ * settleMs: the pause before one more swap while the rights are being written (503).
+ * swapMs: a swap gets this long; past it one more try, then the session ends — never a swap without end.
+ * unproven: swaps in a row whose token never got one answer; past this the session ends, not a loop.
+ * accountPauses: before the account is read again after a failed try; past the last the session ends.
+ * Tests shorten them.
+ */
+export const timing = {
+  settleMs: 1500,
+  swapMs: 10_000,
+  unproven: 3,
+  accountPauses: [1000, 2000, 4000],
+};
 let inFlight: { bearer: string; done: Promise<void> } | null = null;
+let unproven = 0;
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+const TIMEOUT = { status: 'timeout' };
+
+async function ask(fn: Refresher, sentBearer: string): Promise<string | null> {
+  const ctl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => {
+      fail(TIMEOUT);
+      ctl.abort();
+    }, timing.swapMs);
+  });
+  try {
+    return await Promise.race([fn(sentBearer, ctl.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function swap(sentBearer: string): Promise<string | null> {
   if (!refresher) return null;
   for (let attempt = 0; ; attempt++) {
     try {
-      return await refresher(sentBearer);
+      return await ask(refresher, sentBearer);
     } catch (e) {
-      const status = (e as { status?: number })?.status;
-      if (status !== 503 || attempt > 0) return null;
-      await sleep(SETTLE_MS);
+      const status = (e as { status?: unknown })?.status;
+      if ((status !== 503 && e !== TIMEOUT) || attempt > 0) return null;
+      await sleep(timing.settleMs);
+    }
+  }
+}
+
+// One swap at a time across this origin's tabs: two tabs refused together must not both trade the
+// same ended token — the server refuses the second trade, and that refusal would sign every tab out.
+const LOCK = 'authSwap';
+const LEASE = 'authSwapLease';
+
+type Lease = { by: string; until: number };
+
+function readLease(): Lease | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LEASE) ?? 'null') as Lease | null;
+    return v && typeof v.by === 'string' && typeof v.until === 'number' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLease(by: string): void {
+  try {
+    const until = Date.now() + 2 * timing.swapMs + timing.settleMs;
+    localStorage.setItem(LEASE, JSON.stringify({ by, until }));
+  } catch {
+    /* no storage: the tab goes alone */
+  }
+}
+
+async function exclusive(fn: () => Promise<void>): Promise<void> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (locks?.request) return locks.request(LOCK, fn);
+  // no Web Locks: a lease in this origin's storage, taken in turn; it runs out on its own
+  const me = `${Date.now()}:${Math.random()}`;
+  for (;;) {
+    const held = readLease();
+    if (!held || held.until < Date.now()) {
+      writeLease(me);
+      await sleep(0); // a tab writing at the same moment overwrites it here
+      const now = readLease();
+      if (!now || now.by === me) break; // ours, or storage keeps no lease: go alone
+    }
+    await sleep(50);
+  }
+  try {
+    await fn();
+  } finally {
+    try {
+      if (readLease()?.by === me) localStorage.removeItem(LEASE);
+    } catch {
+      /* nothing stored */
     }
   }
 }
@@ -69,21 +151,32 @@ async function swap(sentBearer: string): Promise<string | null> {
  * A backend answered `status` to a request that carried `sentBearer` (`Bearer <token>`, or '').
  * A 401 to a signed request ends the session — unless the stored token has changed since the
  * request left: a late 401 from before a fresh sign-in must not end the new session. A token a
- * change of rights ended is first swapped once for one with the current rights: the stored token is
- * replaced (the query cache is re-read in place, the account first: settleQueries) and the guards
- * look again. Every other ending still clears the session.
+ * change of rights ended is first swapped once for one with the current rights, under the lock of
+ * every tab: a tab that finds the token already swapped by another sends nothing (its screens are
+ * read again with the new one: the storage event settles them). Only the stored token that was
+ * refused is ever cleared. Every other ending still clears the session.
  */
 export function noteAuthStatus(status: number, sentBearer: string): void {
-  if (status !== 401 || !sentBearer) return;
-  if (bearer() !== sentBearer) return;
+  if (!sentBearer || bearer() !== sentBearer) return;
+  if (status >= 200 && status < 300) {
+    unproven = 0;
+    return;
+  }
+  if (status !== 401) return;
   if (inFlight?.bearer === sentBearer) return;
   const startedUnder = deviceGeneration();
-  const done = swap(sentBearer).then((token) => {
-    inFlight = null;
-    if (bearer() !== sentBearer) return; // signed in or out meanwhile: that wins
-    if (!token || !writeAuthToken(token, startedUnder)) clearAuthToken();
-    checkSession();
-  });
+  const done = exclusive(async () => {
+    if (bearer() !== sentBearer) return; // swapped by another tab, or signed in or out: that wins
+    const token = unproven < timing.unproven ? await swap(sentBearer) : null;
+    if (bearer() !== sentBearer) return;
+    if (token && writeAuthToken(token, startedUnder)) unproven += 1;
+    else clearAuthToken();
+  })
+    .catch(() => undefined)
+    .then(() => {
+      inFlight = null;
+      checkSession();
+    });
   inFlight = { bearer: sentBearer, done };
 }
 
@@ -93,29 +186,96 @@ export function refreshInFlight(): Promise<void> | undefined {
 }
 
 /**
- * The same person got a new token: nothing they read is foreign, so the cache stays and every
- * mounted screen keeps its query. Fetches still out with the ended token are dropped (their screen
- * goes back to the state before them, never a silent `loading…`), the account is read first — the
- * menu, the guards and the workspace gate read their rights from it — then every active query
- * again, all with the new token.
+ * The same person got a new token. Fetches still out with the ended token are dropped (their screen
+ * goes back to the state before them, never a silent `loading…`) and answers no screen holds go. The
+ * account is read first — the menu, the guards and the workspace gate read the rights from it —
+ * again after a pause when it fails; then every other answer is emptied, its screen told, and the
+ * active ones read again with the new token: nothing read under the old rights stays on a screen past
+ * the account's answer (past its first failed try, when it fails). A 401 to the account is the
+ * session's to answer; an account that cannot be read ends the session. `stale` says a newer change
+ * took over: this pass stops at its next step.
  */
-export async function settleQueries(client: QueryClient, account: QueryKey): Promise<void> {
+export async function settleQueries(
+  client: QueryClient,
+  account: QueryKey,
+  stale: () => boolean = () => false,
+): Promise<void> {
+  const cache = client.getQueryCache();
+  const others = () => {
+    const own = new Set(cache.findAll({ queryKey: account }));
+    return (q: Query) => !own.has(q);
+  };
   await client.cancelQueries();
-  const first = new Set(client.getQueryCache().findAll({ queryKey: account }));
-  await client.invalidateQueries({ queryKey: account });
-  await client.invalidateQueries({ predicate: (q) => !first.has(q) });
+  if (stale()) return;
+  const old = others();
+  client.removeQueries({ predicate: (q) => old(q) && q.getObserversCount() === 0 });
+  for (let i = 0; ; i++) {
+    try {
+      await client.refetchQueries({ queryKey: account }, { throwOnError: true });
+      break;
+    } catch (e) {
+      if (stale() || (e as { status?: number })?.status === 401) return;
+      if (i === 0) cache.findAll({ predicate: others() }).forEach((q) => q.reset());
+      if (i >= timing.accountPauses.length) {
+        clearAuthToken();
+        checkSession();
+        return;
+      }
+      await sleep(timing.accountPauses[i]);
+      if (stale()) return;
+    }
+  }
+  if (stale()) return;
+  await client.resetQueries({ predicate: others() });
 }
 
+export type SessionCache = { client: QueryClient; n: number };
+
 /**
- * index.tsx: another account or a sign-out clears the cache (data read under one session must not
- * show under the next); a renewed token of the same person re-reads it in place.
+ * index.tsx: the query cache of the signed-in person. Another account or a sign-out gets a NEW, empty
+ * client and a new `n` the tree remounts on: nothing read, mounted or still on its way under the last
+ * person (a late mutation callback included) can show under the next. A renewed token of the same
+ * person settles the cache in place, one pass at a time: a newer change stops the older pass; a
+ * hidden tab settles when it is shown again.
  */
-export function bindQueryCache(client: QueryClient, account: QueryKey): () => void {
-  const offReplaced = onSessionReplaced(() => client.clear());
-  const offRenewed = onSessionRenewed(() => void settleQueries(client, account));
-  return () => {
-    offReplaced();
-    offRenewed();
+export function createSessionCache(make: () => QueryClient, account: QueryKey) {
+  let now: SessionCache = { client: make(), n: 0 };
+  const subs = new Set<() => void>();
+  let epoch = 0;
+  let later = false;
+  const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  const settle = () => {
+    const mine = ++epoch;
+    later = hidden();
+    if (later) return;
+    const client = now.client;
+    void settleQueries(client, account, () => mine !== epoch || client !== now.client);
+  };
+  const shown = () => {
+    if (later && !hidden()) settle();
+  };
+  const offReplaced = onSessionReplaced(() => {
+    epoch += 1;
+    later = false;
+    now.client.clear();
+    now = { client: make(), n: now.n + 1 };
+    subs.forEach((fn) => fn());
+  });
+  const offRenewed = onSessionRenewed(settle);
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', shown);
+  return {
+    current: (): SessionCache => now,
+    subscribe: (fn: () => void) => {
+      subs.add(fn);
+      return () => {
+        subs.delete(fn);
+      };
+    },
+    close: () => {
+      offReplaced();
+      offRenewed();
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', shown);
+    },
   };
 }
 
