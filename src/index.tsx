@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { onSessionReplaced } from 'api/auth-headers';
+import { bindQueryCache } from 'api/session';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { LoginBlock } from 'components/login/login';
 import ProtectedRoute from 'components/login/protectedRoute';
@@ -7,6 +7,7 @@ import { Archive } from 'components/managers/archive';
 import { Archives } from 'components/managers/archives';
 import { CustomerPage } from 'components/managers/customer-support';
 import { Shipping } from 'components/managers/shipping';
+import { accountsKeys } from 'components/managers/accounts/utils/hooks';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { LEGACY_PROTECTED_REDIRECTS, ROUTES, SECTION } from 'constants/routes';
 import { ContextProvider } from 'context';
@@ -361,7 +362,8 @@ const queryClient = new QueryClient({
     },
   },
 });
-onSessionReplaced(() => queryClient.clear());
+// another account or a sign-out clears the cache; a swapped token of the same person re-reads it
+bindQueryCache(queryClient, accountsKeys.current());
 
 // Error fallback component. A stale chunk gets its own wording and its own button: retrying the
 // render asks for the same missing file, so "Try again" is the one thing that cannot work here.

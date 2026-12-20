@@ -20,6 +20,10 @@ export function readAuthToken(): string | null {
 // Called when a stored session is replaced or removed: data read under it must not show under the
 // next one (it may be another account). `index.tsx` clears the query cache here.
 const replaced = new Set<() => void>();
+// Called when the same person in the same team gets a new token (a change of rights swapped it,
+// here or in another tab): the data stays theirs, so the cache is re-read in place, not cleared —
+// clearing it under a mounted page strands every screen on queries nobody fetches again.
+const renewed = new Set<() => void>();
 
 export function onSessionReplaced(fn: () => void): () => void {
   replaced.add(fn);
@@ -28,8 +32,31 @@ export function onSessionReplaced(fn: () => void): () => void {
   };
 }
 
+export function onSessionRenewed(fn: () => void): () => void {
+  renewed.add(fn);
+  return () => {
+    renewed.delete(fn);
+  };
+}
+
+/** `uid:tid` of a team token; '' for any other token (legacy, unreadable). */
+function holder(token: string): string {
+  try {
+    const part = token.split('.')[1] ?? '';
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const { uid, tid } = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)));
+    return typeof uid === 'number' && uid > 0 && typeof tid === 'number' && tid > 0
+      ? `${uid}:${tid}`
+      : '';
+  } catch {
+    return '';
+  }
+}
+
 export function sessionChanged(before: string | null, after: string | null): void {
-  if (before && before !== after) replaced.forEach((fn) => fn());
+  if (!before || before === after) return;
+  const same = !!after && holder(before) !== '' && holder(before) === holder(after);
+  (same ? renewed : replaced).forEach((fn) => fn());
 }
 
 // api.ts: a log in refused because the device logged out while it was on its way is ended there

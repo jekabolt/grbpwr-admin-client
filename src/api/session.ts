@@ -1,7 +1,11 @@
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
+
 import {
   bearer,
   clearAuthToken,
   deviceGeneration,
+  onSessionRenewed,
+  onSessionReplaced,
   sessionChanged,
   writeAuthToken,
 } from './auth-headers';
@@ -66,7 +70,7 @@ async function swap(sentBearer: string): Promise<string | null> {
  * A 401 to a signed request ends the session — unless the stored token has changed since the
  * request left: a late 401 from before a fresh sign-in must not end the new session. A token a
  * change of rights ended is first swapped once for one with the current rights: the stored token is
- * replaced (the query cache goes with it, so the account and the menu are read again) and the guards
+ * replaced (the query cache is re-read in place, the account first: settleQueries) and the guards
  * look again. Every other ending still clears the session.
  */
 export function noteAuthStatus(status: number, sentBearer: string): void {
@@ -86,6 +90,33 @@ export function noteAuthStatus(status: number, sentBearer: string): void {
 /** The swap under way, for tests. */
 export function refreshInFlight(): Promise<void> | undefined {
   return inFlight?.done;
+}
+
+/**
+ * The same person got a new token: nothing they read is foreign, so the cache stays and every
+ * mounted screen keeps its query. Fetches still out with the ended token are dropped (their screen
+ * goes back to the state before them, never a silent `loading…`), the account is read first — the
+ * menu, the guards and the workspace gate read their rights from it — then every active query
+ * again, all with the new token.
+ */
+export async function settleQueries(client: QueryClient, account: QueryKey): Promise<void> {
+  await client.cancelQueries();
+  const first = new Set(client.getQueryCache().findAll({ queryKey: account }));
+  await client.invalidateQueries({ queryKey: account });
+  await client.invalidateQueries({ predicate: (q) => !first.has(q) });
+}
+
+/**
+ * index.tsx: another account or a sign-out clears the cache (data read under one session must not
+ * show under the next); a renewed token of the same person re-reads it in place.
+ */
+export function bindQueryCache(client: QueryClient, account: QueryKey): () => void {
+  const offReplaced = onSessionReplaced(() => client.clear());
+  const offRenewed = onSessionRenewed(() => void settleQueries(client, account));
+  return () => {
+    offReplaced();
+    offRenewed();
+  };
 }
 
 if (typeof window !== 'undefined') {

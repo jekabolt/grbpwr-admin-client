@@ -58,7 +58,10 @@ export function useWorkspace(): UseWorkspace {
     retry: false,
   });
   const workspace = toWorkspace(q.data);
-  const loaded = !q.isLoading;
+  // A refused token (401) is the session's to answer (api/session): a swapped one re-reads this
+  // query, an ended one shows the sign-in. Until then the account is not known — never «no workspace».
+  const refused = !q.data && (q.error as { status?: number } | null)?.status === 401;
+  const loaded = !q.isLoading && !refused;
   return {
     workspace,
     slug: workspace?.slug ?? '',
@@ -67,7 +70,7 @@ export function useWorkspace(): UseWorkspace {
     features: workspace?.features ?? [],
     readOnly: workspace?.readOnly ?? false,
     gate: workspaceGate(currentHost().kind, workspace, loaded),
-    failed: q.isError && !q.data,
+    failed: q.isError && !q.data && !refused,
     refetch: () => {
       void q.refetch();
     },
