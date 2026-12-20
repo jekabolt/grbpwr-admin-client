@@ -21281,6 +21281,14 @@ export type TeamMember = {
   // can_set_password: the caller may set this member's password (SetTeamMemberPassword): the caller
   // is an owner, the member is in no other team, is not a platform operator and is not the caller.
   canSetPassword: boolean | undefined;
+  // creator is true for the person who created the team: other owners cannot change or remove them;
+  // they themselves and a platform operator can.
+  creator: boolean | undefined;
+  // guarded is true when other owners cannot change this person's role, rights or password or
+  // remove them: the team's creator, and every owner while the recorded creator is no longer an
+  // active member (refused as no_creator until a platform operator records a new one). A team with
+  // no creator recorded guards nobody. They themselves and an operator can.
+  guarded: boolean | undefined;
 };
 
 // TeamInvite is one invite of the calling team.
@@ -21295,6 +21303,9 @@ export type TeamInvite = {
   status: string | undefined;
   // name is the name the inviter typed; it seeds first/last name of a new account on accept; empty when none.
   name: string | undefined;
+  // permissions are the rights a member invite gives on joining, inside the team's sections; empty for an owner
+  // invite (an owner has everything).
+  permissions: AdminPermission[] | undefined;
 };
 
 export type ListTeamMembersRequest = {
@@ -21342,6 +21353,19 @@ export type ResendTeamInviteRequest = {
 };
 
 export type ResendTeamInviteResponse = {
+};
+
+export type SetTeamInviteAccessRequest = {
+  inviteRef: string | undefined;
+  // role is member or owner; empty = member.
+  role: string | undefined;
+  // permissions are a member invite's whole new set of rights (empty = none); an owner invite takes none
+  // (owner_full).
+  permissions: AdminPermission[] | undefined;
+};
+
+export type SetTeamInviteAccessResponse = {
+  invite: TeamInvite | undefined;
 };
 
 export type GetTeamJoinLinkRequest = {
@@ -24147,6 +24171,10 @@ export interface AdminService {
   RevokeTeamInvite(request: RevokeTeamInviteRequest): Promise<RevokeTeamInviteResponse>;
   // ResendTeamInvite sends the invite letter again.
   ResendTeamInvite(request: ResendTeamInviteRequest): Promise<ResendTeamInviteResponse>;
+  // SetTeamInviteAccess changes a pending invite's role and rights without a letter: the link, its expiry and
+  // sender stay. Owner or entered operator. Accepted or revoked → invite_not_found, expired → invite_expired.
+  // A join under way finishes with the new access.
+  SetTeamInviteAccess(request: SetTeamInviteAccessRequest): Promise<SetTeamInviteAccessResponse>;
   // GetTeamJoinLink returns the calling team's stable join link.
   GetTeamJoinLink(request: GetTeamJoinLinkRequest): Promise<GetTeamJoinLinkResponse>;
   // RotateTeamJoinLink invalidates the old link and pending requests made through older generations.
@@ -34208,6 +34236,26 @@ export function createAdminServiceClient(
         method: "ResendTeamInvite",
       }) as Promise<ResendTeamInviteResponse>;
     },
+    SetTeamInviteAccess(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.inviteRef) {
+        throw new Error("missing required field request.invite_ref");
+      }
+      const path = `api/admin/team/invites/${request.inviteRef}/access`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "AdminService",
+        method: "SetTeamInviteAccess",
+      }) as Promise<SetTeamInviteAccessResponse>;
+    },
     GetTeamJoinLink(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       const path = `api/admin/team/join-link`; // eslint-disable-line quotes
       const body = null;
@@ -34923,6 +34971,8 @@ export type PlatformMember = {
   lastSeenAt: wellKnownTimestamp | undefined;
   // name is the member's display name: trim(first_name + ' ' + last_name); empty when both are empty.
   name: string | undefined;
+  // creator is true for the team's recorded creator (SetTeamCreator).
+  creator: boolean | undefined;
 };
 
 // FeatureInfo is one entry of the feature catalog.
@@ -35078,6 +35128,16 @@ export type ResetOperatorAppRequest = {
 export type ResetOperatorAppResponse = {
 };
 
+export type SetTeamCreatorRequest = {
+  teamSlug: string | undefined;
+  // handle of an active owner of the team.
+  handle: string | undefined;
+};
+
+export type SetTeamCreatorResponse = {
+  members: PlatformMember[] | undefined;
+};
+
 // PlatformService is the operator console over the control plane. A team is
 // addressed by slug, never by id.
 export interface PlatformService {
@@ -35116,6 +35176,10 @@ export interface PlatformService {
   // installation's default, TEAM_STORAGE_CAP_GB). An upload that would take the team over its cap
   // is refused; nothing stored is touched.
   SetTeamStorageCap(request: SetTeamStorageCapRequest): Promise<SetTeamStorageCapResponse>;
+  // SetTeamCreator records who created the team: other owners cannot change that person's role or
+  // rights or remove them. handle must be an active owner of the team. A team without a recorded
+  // creator (team #1) guards every owner from the others until this is set.
+  SetTeamCreator(request: SetTeamCreatorRequest): Promise<SetTeamCreatorResponse>;
   // SetTeamShop closes or reopens a team's shop (lane X18). A closed shop answers "shop closed" to
   // every storefront call; the team cannot reopen it itself.
   SetTeamShop(request: SetTeamShopRequest): Promise<SetTeamShopResponse>;
@@ -35395,6 +35459,26 @@ export function createPlatformServiceClient(
         service: "PlatformService",
         method: "SetTeamStorageCap",
       }) as Promise<SetTeamStorageCapResponse>;
+    },
+    SetTeamCreator(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
+      if (!request.teamSlug) {
+        throw new Error("missing required field request.team_slug");
+      }
+      const path = `api/platform/teams/${request.teamSlug}/creator`; // eslint-disable-line quotes
+      const body = JSON.stringify(request);
+      const queryParams: string[] = [];
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join("&")}`
+      }
+      return handler({
+        path: uri,
+        method: "POST",
+        body,
+      }, {
+        service: "PlatformService",
+        method: "SetTeamCreator",
+      }) as Promise<SetTeamCreatorResponse>;
     },
     SetTeamShop(request) { // eslint-disable-line @typescript-eslint/no-unused-vars
       if (!request.teamSlug) {
