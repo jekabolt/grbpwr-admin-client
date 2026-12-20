@@ -62,18 +62,23 @@ export function noteAuthOk(): void {
   }
 }
 
-// Check both storage operations before contacting the server. Repair malformed
-// history here, but add a timestamp only once this tab has stored a new token.
-function swapHistory(): number[] | null {
+function recentSwaps(): number[] {
+  const now = Date.now();
+  return parseReloads(tab.sessionStorage.getItem(RELOADS)).filter(
+    (at) => at <= now && now - at < RELOAD_WINDOW_MS,
+  );
+}
+
+// Check both storage operations before contacting the server. Repair malformed history
+// here; a timestamp is added only once this tab has stored a new token.
+function swapAllowed(): boolean {
   try {
-    const now = Date.now();
-    const previous = parseReloads(tab.sessionStorage.getItem(RELOADS));
-    const recent = previous.filter((at) => at <= now && now - at < RELOAD_WINDOW_MS);
-    if (recent.length >= 2) return null;
+    const recent = recentSwaps();
+    if (recent.length >= 2) return false;
     tab.sessionStorage.setItem(RELOADS, JSON.stringify(recent));
-    return recent;
+    return true;
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -159,8 +164,7 @@ function stillCurrent(token: string): boolean {
 async function swap(token: string, startedUnder: string): Promise<void> {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!stillCurrent(token)) return;
-    const history = swapHistory();
-    if (!history) return signOutAndLeave(token);
+    if (!swapAllowed()) return signOutAndLeave(token);
     let next: string | null | undefined;
     try {
       next = await refresh(bearer(token));
@@ -172,7 +176,8 @@ async function swap(token: string, startedUnder: string): Promise<void> {
     if (!stillCurrent(token) || next === undefined) return;
     if (!next || !writeAuthToken(next, startedUnder, token)) return signOutAndLeave(token);
     try {
-      tab.sessionStorage.setItem(RELOADS, JSON.stringify([...history, Date.now()]));
+      // Read again: a good answer may have cleared the history while the swap was in flight.
+      tab.sessionStorage.setItem(RELOADS, JSON.stringify([...recentSwaps(), Date.now()]));
     } catch {
       // Storage became unwritable during refresh. Remove only our own swap.
       return signOutAndLeave(next);

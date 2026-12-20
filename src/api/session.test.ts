@@ -356,6 +356,24 @@ describe('swap reload limit', () => {
     }
   });
 
+  it('does not restore history a good answer cleared while the swap was in flight', async () => {
+    const history = storage();
+    history.setItem('authReloads', JSON.stringify([Date.now()]));
+    const page = await openPage(history);
+    const answer = Promise.withResolvers<Response>();
+    fetchMock.mockImplementationOnce(() => answer.promise);
+    const swapping = refuse(page);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    // a request sent before the change of rights is answered now
+    fetchMock.mockResolvedValueOnce(Response.json({}));
+    await page.send();
+    expect(history.getItem('authReloads')).toBeNull();
+    answer.resolve(Response.json({ token: 'new' }));
+    await swapping;
+    expect(stored()).toBe('new');
+    expect(history.getItem('authReloads')).toBe(JSON.stringify([Date.now()]));
+  });
+
   it('keeps counting when the answer was not a good one', async () => {
     const history = storage();
     for (const [from, token] of [
