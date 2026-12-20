@@ -135,12 +135,15 @@ function MenuBody({
  */
 export function DotsMenu({
   title,
+  plainTitle,
   head,
   toggles,
   items,
 }: {
   /** the drawer's head on a phone */
   title: string;
+  /** the title is data (an @username, an email): shown as written */
+  plainTitle?: boolean;
   head?: string;
   toggles?: MenuToggle[];
   items: PersonMenuItem[];
@@ -173,7 +176,13 @@ export function DotsMenu({
         >
           {dots}
         </Button>
-        <Drawer open={open} onOpenChange={setOpen} title={title} side='bottom'>
+        <Drawer
+          open={open}
+          onOpenChange={setOpen}
+          title={title}
+          side='bottom'
+          plainTitle={plainTitle}
+        >
           {body}
         </Drawer>
       </span>

@@ -208,6 +208,7 @@ export function WorkspacePeople({
       return lineCan(m, members, editor, paused).exit ? (
         <DotsMenu
           title={personWord(m)}
+          plainTitle
           head={m.email || personWord(m)}
           items={[{ label: 'leave', onSelect: () => setLeaving(m) }]}
         />
@@ -217,6 +218,7 @@ export function WorkspacePeople({
     return (
       <DotsMenu
         title={personWord(m)}
+        plainTitle
         head={m.email || personWord(m)}
         toggles={togglesOf(m)}
         items={[
@@ -483,6 +485,7 @@ function InvitedRow({
       </Text>
       <DotsMenu
         title={invite.email ?? ''}
+        plainTitle
         toggles={toggles}
         items={[
           { label: 'resend', onSelect: onResend, disabled: resending },
