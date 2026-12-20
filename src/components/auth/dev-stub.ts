@@ -56,6 +56,7 @@ let joinEmail = '';
  * stub.rootToken=0 (the code answers as the old server: no token; 111111 → awaiting, else the
  * team host). Brand: a website starting with `refuse` → the server's `bad_website`.
  * stub.secondStep=code|setup → the console log-in asks the app code / sets the app up.
+ * stub.bridge=refuse → IssueRootSignInCode refuses (a team's list shows `workspaces`).
  * stub.join=pending|joined|already_member → the public join link's result.
  * stub.entry=1 → the first entry (`/welcome`); username `taken` → `username_taken`.
  * Invite tokens: `expired`, `has` (an account), `other` (another address than the signed-in
@@ -204,6 +205,8 @@ export async function stubAnswer(method: string, body: string | null, path = '')
     }
     case 'IssueRootSignInCode':
       needChallenge(req);
+      // stub.bridge=refuse: the bridge says no, the team's list shows only `workspaces`
+      if (knob('stub.bridge') === 'refuse') refuse(403, 'full_sign_in');
       return { code: 'stub' };
     case 'ExchangeSignInCode':
       // a provider's code has no verifier; any other is the server's shape or refused
