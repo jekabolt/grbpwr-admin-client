@@ -22,6 +22,7 @@ import type {
   TeamInvite,
   TeamMember,
 } from 'api/proto-http/admin';
+import { aiStubAnswer } from 'components/managers/ai-providers/dev-stub';
 
 const flag = (k: string) => {
   try {
@@ -495,6 +496,7 @@ export function consoleStubAnswer(method: string, body: string | null, path = ''
       return {};
     }
     default:
-      return undefined;
+      // the AI providers panel lives on the console host only
+      return aiStubAnswer(method, body);
   }
 }
