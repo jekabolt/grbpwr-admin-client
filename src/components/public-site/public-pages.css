@@ -1,8 +1,6 @@
-.lk-site :is(.lk-entry, .lk-story-body) {
-  padding: clamp(24px, 5cqw, 76px) var(--lk-pad);
-}
 .lk-site .lk-entry {
-  padding-top: calc(var(--lk-header-height) + clamp(24px, 5cqw, 76px));
+  --page-pad: clamp(24px, 5cqw, 76px);
+  padding: calc(var(--lk-header-height) + var(--page-pad)) var(--lk-pad) var(--page-pad);
   background: var(--lk-ground);
 }
 .lk-site .lk-entry-layout {
@@ -20,8 +18,6 @@
   line-height: 1.5;
 }
 .lk-site .lk-page-heading h1 {
-  font-size: clamp(24px, 3cqw, 39px);
-  line-height: 1.08;
   text-wrap: balance;
 }
 .lk-site .lk-entry-heading h1 {
@@ -132,7 +128,7 @@
 }
 .lk-site .lk-entry .lk-sheet-row label {
   color: var(--lk-ink);
-  font-size: 12px;
+  font-size: var(--text-textBaseSize);
 }
 .lk-site .lk-entry input:is([type='text'], [type='email'], [type='password'], [type='url']) {
   min-height: 45px;
@@ -193,7 +189,6 @@
   align-items: baseline;
   gap: 0 10px;
   margin-top: 20px;
-  font-size: 13px;
 }
 .lk-site :is(.lk-entry-alternate, .lk-page-heading) a {
   display: inline-flex;
@@ -243,31 +238,26 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
   align-items: center;
   gap: clamp(12px, 4cqw, 52px);
-  --page-pad: clamp(24px, 4cqw, 58px);
+  --page-pad: var(--lk-section-pad);
   padding: calc(var(--lk-header-height) + var(--page-pad)) var(--lk-pad) var(--page-pad);
 }
 .lk-site .lk-story-hero h1 {
-  font-size: clamp(29px, 5.3cqw, 69px);
+  font-size: clamp(29px, 4.1cqw, 66px);
   letter-spacing: -0.04em;
 }
 .lk-site .lk-story-hero p {
-  max-width: 30ch;
-  margin-top: 13px;
-  font-size: clamp(16px, 2cqw, 25px);
-  line-height: 1.4;
+  max-width: 41ch;
+  margin-top: 21px;
 }
 .lk-site .lk-story-body {
   display: grid;
+  padding: var(--lk-section-pad) var(--lk-pad);
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(20px, 4.5cqw, 67px);
-}
-.lk-site .lk-story-body h2 {
-  font-size: clamp(17px, 2.2cqw, 29px);
 }
 .lk-site .lk-story-body p {
   margin-top: 10px;
   max-width: 48ch;
-  font-size: 15px;
 }
 .lk-site .lk-story-body .lk-hero-workflow {
   grid-column: 1 / -1;
@@ -282,7 +272,6 @@
 .lk-site .lk-page-heading p {
   margin-top: 11px;
   max-width: 58ch;
-  font-size: 15px;
 }
 .lk-site .lk-reading-layout {
   display: grid;
@@ -298,11 +287,9 @@
   padding: 14px 14px 6px;
   border: 1px solid var(--lk-edge);
   background: var(--lk-white);
-  font-size: 13px;
 }
 .lk-site .lk-reading-index :is(p, summary) {
   padding-bottom: 7px;
-  font-weight: 700;
   text-transform: uppercase;
 }
 .lk-site .lk-reading-index summary {
@@ -334,8 +321,7 @@
   overflow-wrap: anywhere;
 }
 .lk-site .lk-legal-document h2 {
-  margin: 22px 0 9px;
-  font-size: clamp(15px, 1.9cqw, 21px);
+  margin: var(--lk-gutter) 0 var(--lk-stack);
 }
 .lk-site .lk-legal-document p {
   margin-bottom: 11px;
@@ -378,7 +364,7 @@
     position: static;
     max-height: none;
   }
-  .lk-site .lk-reading-index ul {
+  .lk-site .lk-help .lk-reading-index ul {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 12px;

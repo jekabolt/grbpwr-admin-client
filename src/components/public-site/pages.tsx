@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Input, PLACEHOLDER_SURFACE, Section } from 'ui';
+import { Button, Input, Section } from 'ui';
 
 import { PatternPlate } from './entry-page';
 import receiveRun from './receive-run.webp';
@@ -64,7 +64,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
         <h2 id='lk-workflow-title'>Inside Lekalo Studio</h2>
         <WorkflowScreens />
       </section>
-      <div className='lk-spacer' style={PLACEHOLDER_SURFACE} aria-hidden='true' />
+      <div className='lk-pattern-spacer' aria-hidden='true' />
       <section className='lk-newsletter' id='newsletter' aria-labelledby='lk-newsletter-title'>
         <div className='lk-newsletter-copy'>
           <h2 id='lk-newsletter-title'>The Lekalo newsletter</h2>

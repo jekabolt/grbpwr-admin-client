@@ -135,7 +135,14 @@ function SiteHeader({ signedIn, home }: { signedIn: boolean; home: string }) {
           {create}
         </div>
       </nav>
-      <Link to={home} className='lk-mark' aria-label='Lekalo Studio home'>
+      <Link
+        to={home}
+        className='lk-mark'
+        aria-label='Lekalo Studio home'
+        onClick={() => {
+          if (pathname === home) window.scrollTo(0, 0);
+        }}
+      >
         <img src={mark} alt='' width={128} height={128} />
         <span>
           <b>
@@ -188,15 +195,6 @@ function SiteFooter({ home }: { home: string }) {
           <ul>
             <li>
               <Link to={home + '#newsletter'}>Newsletter</Link>
-            </li>
-            <li>
-              <span className='lk-footer-label'>Instagram</span>
-            </li>
-            <li>
-              <span className='lk-footer-label'>TikTok</span>
-            </li>
-            <li>
-              <span className='lk-footer-label'>LinkedIn</span>
             </li>
           </ul>
         </div>

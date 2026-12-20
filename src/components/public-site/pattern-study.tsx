@@ -235,7 +235,9 @@ export function PatternStudy() {
   return (
     <figure className='lk-study' data-view={view} aria-label='Explore a shirt pattern'>
       <div className='lk-study-bar'>
-        <span>Shirt / pattern study</span>
+        <span>
+          <span className='lk-study-subject'>Shirt / </span>pattern study
+        </span>
         <div className='lk-study-views' role='group' aria-label='Pattern view'>
           <Button type='button' aria-pressed={view === 'cut'} onClick={() => changeView('cut')}>
             Cut pieces

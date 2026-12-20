@@ -267,7 +267,7 @@ function ComparePlans({ yearly }: { yearly: boolean }) {
               <th key={plan.name} scope='col'>
                 {plan.name}
                 <span className='lk-compare-rate'>
-                  From {money.format(monthlyPrice(plan, plan.min, yearly))} / mo
+                  From <span>{money.format(monthlyPrice(plan, plan.min, yearly))}/mo</span>
                 </span>
               </th>
             ))}
@@ -477,7 +477,7 @@ function PlanSetup({ plan, startingBilling }: { plan: Plan; startingBilling: Bil
           <Button asChild variant='main' size='lg'>
             <a href={`mailto:${CONTACT}?subject=${subject}&body=${body}`}>Request a quote</a>
           </Button>
-          <p>Opens an email with your plan details.</p>
+          <p className='sr-only'>Opens an email with your plan details.</p>
         </section>
       </div>
     </main>
