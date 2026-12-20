@@ -1,3 +1,5 @@
+import { isWorkspaceAddress } from './constants/workspace-slug';
+
 export interface LegacyLocationLike {
   hostname: string;
   pathname: string;
@@ -5,25 +7,8 @@ export interface LegacyLocationLike {
   hash: string;
 }
 
-const SLUG_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
-
-// Copied, rather than imported, because this bootstrap must stay independent of the routing work:
-// src/lib/host.ts lines 21-25 define label/host normalization, lines 41-48 define the only fixed
-// bases (no local or preview base), and lines 1-5 and 37 identify `console` as the operator host.
+// Keep bootstrap independent of the app bundle. Test the longer beta base first.
 const KNOWN_BASES = ['beta.lekalo.studio', 'lekalo.studio'] as const;
-
-// The infrastructure/global labels are the reserved list in lanes/00-COMMON.md. `grbpwr` is the
-// one grandfathered member host and is intentionally allowed below.
-const NON_MEMBER_LABELS = new Set(
-  `about account accounts admin api app assets auth backend beta billing blog bounce careers cdn
-  changelog confirm console contact dev docs download enterprise features files grbpwr help home imap
-  integrations invite join legal lekalo login logout mail media-proxy new oauth our-story overview
-  partners press pricing privacy profile public register resend reset restore robots rsend security
-  send settings shop signin signout signup sitemap smtp src sso staging static status support team
-  teams terms ui-kit unsubscribe verify vpn welcome well-known workspace workspaces www zoho`.split(
-    /\s+/,
-  ),
-);
 
 const PUBLIC_SHARE_PATH = /^\/(?:p|r|f|fd)\/[^/]+\/?$/;
 const DEAD_HANDOFF_PATH = /^\/auth(?:\/enter)?\/?$/;
@@ -42,14 +27,7 @@ function legacyMemberHost(hostname: string): { base: string; slug: string } | nu
     if (!host.endsWith(suffix)) continue;
 
     const slug = host.slice(0, -suffix.length);
-    if (
-      slug.length > 63 ||
-      slug.startsWith('xn--') ||
-      !SLUG_LABEL.test(slug) ||
-      (slug !== 'grbpwr' && NON_MEMBER_LABELS.has(slug))
-    ) {
-      return null;
-    }
+    if (!isWorkspaceAddress(slug)) return null;
 
     return { base, slug };
   }

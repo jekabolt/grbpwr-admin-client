@@ -1,5 +1,6 @@
 import { FEATURE, type FeatureKey } from 'lib/workspace/features';
-import { RESERVED_SLUGS } from './reserved-slugs.generated';
+import { isWorkspaceAddress } from './workspace-slug';
+export { GRANDFATHERED_WORKSPACES, isWorkspaceSlug } from './workspace-slug';
 
 export const BASE_PATH = process.env.NODE_ENV === 'production' ? '/grbpwr-admin-client' : '';
 
@@ -52,15 +53,6 @@ export const GLOBAL_DEV_ROUTES = {
   modelCardList: '/__model-card-list-preview-v1',
 } as const;
 
-/** Existing workspaces that predate the reserved-name rule. */
-export const GRANDFATHERED_WORKSPACES = ['grbpwr'] as const;
-
-const WORKSPACE_SLUG = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
-
-export function isWorkspaceSlug(value: string): boolean {
-  return WORKSPACE_SLUG.test(value) && !value.includes('--');
-}
-
 export type RouteClassification =
   | { kind: 'global'; matched: boolean }
   | { kind: 'workspace'; slug: string; pathname: string; rest: string };
@@ -100,13 +92,7 @@ export function classifyPathname(value: string): RouteClassification {
   }
   const parts = pathname.split('/');
   const slug = parts[0] === '' ? parts[1] ?? '' : parts[0];
-  if (!isWorkspaceSlug(slug)) return { kind: 'global', matched: false };
-  if (
-    RESERVED_SLUGS.includes(slug) &&
-    !GRANDFATHERED_WORKSPACES.some((workspace) => workspace === slug)
-  ) {
-    return { kind: 'global', matched: false };
-  }
+  if (!isWorkspaceAddress(slug)) return { kind: 'global', matched: false };
   const offset = parts[0] === '' ? 2 : 1;
   const workspacePathname = `/${parts.slice(offset).join('/')}`;
   return {

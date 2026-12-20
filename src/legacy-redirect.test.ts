@@ -100,6 +100,10 @@ describe('legacyRedirectTarget', () => {
   it.each([
     at('evil.com/grbpwr.beta.lekalo.studio'),
     at('a.b.beta.lekalo.studio'),
+    at('ab.beta.lekalo.studio'),
+    at('a--b.beta.lekalo.studio'),
+    at('workspace.beta.lekalo.studio'),
+    at(`${'a'.repeat(41)}.beta.lekalo.studio`),
     at('-needle.beta.lekalo.studio'),
     at('needle-.beta.lekalo.studio'),
     at(`${'a'.repeat(64)}.beta.lekalo.studio`),
