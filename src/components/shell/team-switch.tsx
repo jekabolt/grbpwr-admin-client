@@ -155,7 +155,7 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
               <Button
                 variant='main'
                 size='xs'
-                className='flex-none px-2 normal-case tracking-normal'
+                className='flex-none px-2 !normal-case !tracking-normal'
                 disabled={!!opening}
                 onClick={() => join(t.slug ?? '')}
               >
