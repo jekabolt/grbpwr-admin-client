@@ -34961,6 +34961,9 @@ export type DeclineTeamResponse = {
 
 export type EnterTeamRequest = {
   teamSlug: string | undefined;
+  // challenge binds handoff_code to the operator's browser, as auth IssueHandoffRequest.challenge:
+  // 64 lowercase hex, sha256 of the page's verifier. Required: bad_challenge otherwise.
+  challenge: string | undefined;
 };
 
 export type EnterTeamResponse = {
@@ -35029,7 +35032,8 @@ export interface PlatformService {
   ApproveTeam(request: ApproveTeamRequest): Promise<ApproveTeamResponse>;
   // DeclineTeam rejects a team that waits for approval.
   DeclineTeam(request: DeclineTeamRequest): Promise<DeclineTeamResponse>;
-  // EnterTeam issues a hand-off code that opens the team's workspace for the operator.
+  // EnterTeam issues a hand-off code that opens the team's workspace for the operator, bound to the
+  // browser that asked (challenge; ExchangeHandoff needs its verifier).
   EnterTeam(request: EnterTeamRequest): Promise<EnterTeamResponse>;
   // DeleteTeam hides the team at once; its data is wiped when purge_at passes;
   // until then RestoreTeam brings it back.

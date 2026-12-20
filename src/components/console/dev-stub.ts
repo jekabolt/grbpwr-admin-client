@@ -14,6 +14,7 @@
 //
 // DeleteTeam accepts only the password `stub-password`; deleted teams stay in memory until reload.
 
+import { validChallenge } from 'components/auth/handshake';
 import type {
   FeatureInfo,
   PlatformMember,
@@ -400,6 +401,8 @@ export function consoleStubAnswer(method: string, body: string | null, path = ''
     }
     case 'EnterTeam':
       if (flag('stub.unauth')) refuse(401, 'unauthorized');
+      // the server's rule: the operator's code is bound to the browser that asked
+      if (!validChallenge(req.challenge)) refuse(400, 'bad_challenge');
       find(slug);
       return { handoffCode: 'stub-code' };
 

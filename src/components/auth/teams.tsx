@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { authService } from 'api/api';
+import { authService, signOutDevice } from 'api/api';
 import { readAuthToken, writeAuthToken } from 'api/auth-headers';
 import type { ListMyTeamsResponse, TeamRef } from 'api/proto-http/auth';
 import { isTokenExpired } from 'components/login/protectedRoute';
@@ -12,7 +12,15 @@ import { AddDoor, Loader, Text, Tile, Tiles } from 'ui';
 import { AddressField, useSlugCheck } from './address';
 import { clearHash, errMessage, errStatus, hashParamFrom } from './api-error';
 import { isFullSignIn, isLimitedRoot, keptRoot, markLimitedRoot, rememberRootNext } from './bridge';
-import { handoffUrl, startHandshake, takeHandshake } from './handshake';
+import {
+  COOKIES_REQUIRED,
+  handoffUrl,
+  isNoCookies,
+  requireHandshake,
+  takeHandshake,
+  takeProviderStart,
+} from './handshake';
+import { lastTeam, markFreshSignIn, openableTeam, takeFreshSignIn } from './last-team';
 import { isBadLogo, type PickedLogo } from './logo';
 import { LogoStep, TeamMark } from './logo-step';
 import { oauthErrorWord, parseOAuthFragment } from './oauth';
@@ -72,8 +80,9 @@ function useMyTeams(session: RootSession) {
 
 function useLogOut(session: RootSession) {
   const queryClient = useQueryClient();
+  // `log out` is this device's, the same as a team's (api.ts signOutDevice)
   return async () => {
-    await authService.SignOut({ device: undefined }).catch(() => undefined);
+    await signOutDevice();
     queryClient.removeQueries({ queryKey: MY_TEAMS_KEY });
     session.out('/');
   };
@@ -119,21 +128,29 @@ export function MyTeams({ session }: { session: RootSession }) {
   const { data, isPending } = useMyTeams(session);
   const [opening, setOpening] = useState('');
   const [note, setNote] = useState('');
+  // a sign-in a moment ago goes straight to the last team (last-team.ts)
+  const [auto, setAuto] = useState(takeFreshSignIn);
   const teams = data?.teams ?? [];
+  const straight = auto && data ? openableTeam(teams, lastTeam()) : '';
 
   const open = async (slug: string) => {
     if (opening) return;
     setOpening(slug);
     setNote('');
     try {
-      const hs = await startHandshake();
-      const r = await authService.IssueHandoff({ teamSlug: slug, challenge: hs?.challenge });
+      const hs = await requireHandshake();
+      const r = await authService.IssueHandoff({ teamSlug: slug, challenge: hs.challenge });
       goToUrl(r.code ? handoffUrl(slug, r.code, hs) : r.url || teamUrl(slug));
     } catch (e) {
       setOpening('');
-      if (!ended(e)) setNote('try again');
+      setAuto(false);
+      if (isNoCookies(e)) setNote(COOKIES_REQUIRED);
+      else if (!ended(e)) setNote('try again');
     }
   };
+  useEffect(() => {
+    if (straight) void open(straight);
+  }, [straight]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <AuthSheet
@@ -142,7 +159,7 @@ export function MyTeams({ session }: { session: RootSession }) {
       }
     >
       <SheetForm title='workspaces' note={note}>
-        {isPending ? (
+        {isPending || straight ? (
           <div className='flex justify-center py-6'>
             <Loader />
           </div>
@@ -335,42 +352,42 @@ let exchange: Promise<Exchanged> | null = null;
 
 /**
  * `hs`: the hand-shake named next to a code from a team host (handshake.ts): spent only with this
- * browser's cookie. No `hs`: a provider's return, which never replaces another person's live
- * session (bridge.ts keptRoot).
+ * browser's cookie. No `hs`: a provider's return, spent only with the verifier of the provider
+ * start this browser made (takeProviderStart; the server bound the code to its challenge), and
+ * never over another person's live session (bridge.ts keptRoot). Any return ends the provider
+ * attempt (success, error, cancel). Without a verifier nothing is spent and a live session stays.
  */
 async function exchangeOnce(
   back: ReturnType<typeof parseOAuthFragment>,
   hs: string,
 ): Promise<Exchanged> {
+  const verifier = hs ? takeHandshake(hs) : takeProviderStart();
   if (!back) return { kind: 'error', note: 'link expired' };
   if (!('code' in back)) return { kind: 'error', note: oauthErrorWord(back.error) };
   const stored = readAuthToken();
-  const verifier = hs ? takeHandshake(hs) : '';
-  if (hs && !verifier)
+  if (!verifier)
     return isTokenExpired(stored) ? { kind: 'error', note: 'link expired' } : { kind: 'list' };
   try {
-    const r = await authService.ExchangeSignInCode({
-      code: back.code,
-      verifier: verifier || undefined,
-    });
+    const r = await authService.ExchangeSignInCode({ code: back.code, verifier });
     if (!r.token) return { kind: 'error', note: 'link expired' };
-    const kept = keptRoot(stored, r.token, !!verifier);
+    const kept = keptRoot(stored, r.token, !!hs);
     if (kept === 'other') return { kind: 'list' };
     if (kept === 'fresh') {
       writeAuthToken(r.token);
-      if (verifier) markLimitedRoot(r.token);
+      if (hs) markLimitedRoot(r.token);
+      else markFreshSignIn();
     }
     const enter = r.enterTeamSlug;
     if (!enter) return { kind: 'list' };
     // an invite accepted with a provider: straight into that team
-    const next = await startHandshake();
-    const h = await authService.IssueHandoff({ teamSlug: enter, challenge: next?.challenge });
+    const next = await requireHandshake();
+    const h = await authService.IssueHandoff({ teamSlug: enter, challenge: next.challenge });
     return {
       kind: 'enter',
       url: h.code ? handoffUrl(enter, h.code, next) : h.url || teamUrl(enter),
     };
-  } catch {
-    return { kind: 'error', note: 'link expired' };
+  } catch (e) {
+    return { kind: 'error', note: isNoCookies(e) ? COOKIES_REQUIRED : 'link expired' };
   }
 }
 

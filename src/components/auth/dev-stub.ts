@@ -4,6 +4,7 @@
 
 import { currentHost } from 'lib/host';
 
+import { validChallenge, validVerifier } from './handshake';
 import { STUB_LOGOS } from './stub-logos';
 
 const TOKEN = 'eyJhbGciOiJub25lIn0.eyJleHAiOjQxMDI0NDQ4MDB9.stub';
@@ -76,6 +77,16 @@ function refuse(status: number, message: string): never {
   throw Object.assign(new Error(message), { status });
 }
 
+// the server's rule: every hand-off is issued to the browser that asked and spent only with its
+// verifier (platformauth: IssueHandoff, VerifyEmail, AcceptInvite, EnterTeam, IssueRootSignInCode)
+function needChallenge(req: Record<string, unknown>): void {
+  if (!validChallenge(req.challenge)) refuse(400, 'bad_challenge');
+}
+
+function needVerifier(req: Record<string, unknown>): void {
+  if (!validVerifier(req.verifier)) refuse(400, 'invalid code');
+}
+
 function refuseBrand(body: string | null): void {
   const brand = body ? (JSON.parse(body) as { brand?: { website?: string } }).brand : undefined;
   if (brand?.website?.startsWith('refuse')) refuse(400, 'bad_website');
@@ -130,6 +141,7 @@ export async function stubAnswer(method: string, body: string | null, path = '')
     case 'SignOut':
       return {};
     case 'VerifyEmail':
+      needChallenge(req);
       if (req.code === '000000' || req.token === 'expired') refuse(400, 'invalid or expired code');
       if (knob('stub.rootToken') !== '0') {
         // the new server: signed in at once, the team waits for the operator
@@ -191,8 +203,11 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { google: s !== 'none', apple: s === '' || s === 'all' };
     }
     case 'IssueRootSignInCode':
+      needChallenge(req);
       return { code: 'stub' };
     case 'ExchangeSignInCode':
+      // a provider's code has no verifier; any other is the server's shape or refused
+      if (req.verifier !== undefined) needVerifier(req);
       if (req.code === 'bad') refuse(400, 'invalid code');
       // the server answers the trade with the person's teams, as ListMyTeams would
       return {
@@ -234,8 +249,10 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { team };
     }
     case 'IssueHandoff':
+      needChallenge(req);
       return { url: '', code: 'stub-code' };
     case 'ExchangeHandoff':
+      needVerifier(req);
       if (req.code === 'slow' && slowOnce) {
         slowOnce = false;
         refuse(503, 'team not ready');
@@ -264,6 +281,7 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       return { state: knob('stub.join') || 'pending' };
     case 'AcceptInvite':
       if (!terms(body)) refuse(400, 'terms not accepted');
+      needChallenge(req);
       if (req.password === 'toomany') refuse(429, 'too many attempts');
       return { teamSlug: currentHost().slug || 'ostra', handoffCode: 'stub-code' };
     case 'GetCurrentAccount': {

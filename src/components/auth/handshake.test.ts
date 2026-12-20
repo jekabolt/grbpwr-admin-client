@@ -1,11 +1,25 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { envName } from 'lib/auth-cookie';
 
 import {
+  clearSignupStart,
   cookieDomain,
   type CookieJar,
+  dropProviderStart,
   handoffVerifier,
+  isNoCookies,
+  isSignupEmail,
+  markSignupStart,
+  requireHandshake,
+  resetTaken,
+  signupEmail,
   startHandshake,
+  startProviderHandshake,
   takeHandshake,
+  takeProviderStart,
+  validChallenge,
+  validVerifier,
   withHandshake,
 } from './handshake';
 
@@ -122,5 +136,96 @@ describe('a team host spending a hand-off', () => {
     expect(handoffVerifier({ code: 'c', hs: 'ours', from: 'enter' }, take, true)).toBe('');
     // a person who chose a team in the root's list after the log out is let in
     expect(handoffVerifier({ code: 'c', hs: 'ours', from: '' }, take, true)).toBe('v'.repeat(43));
+  });
+});
+
+describe('a provider sign-in started in this browser', () => {
+  beforeEach(() => resetTaken());
+
+  it('starts a ten-minute hand-shake named by the mark; the return takes its verifier once', async () => {
+    const jar = fakeJar();
+    const hs = await startProviderHandshake(jar);
+    expect(hs).not.toBeNull();
+    const mark = jar.writes.find((w) => /^lk_pv_[a-z0-9_]+=/.test(w)) ?? '';
+    expect(mark).toContain(`=${hs!.id};`);
+    expect(mark).toContain('Max-Age=600');
+    expect(jar.writes.find((w) => w.startsWith(`lk_hs_${hs!.id}=`))).toContain('Max-Age=600');
+    const verifier = takeProviderStart(jar);
+    expect(await sha256hex(verifier)).toBe(hs!.challenge);
+    expect(jar.read()).not.toMatch(/lk_pv_|lk_hs_/);
+    // the same page asking again gets the same answer; the next page load finds nothing
+    expect(takeProviderStart(jar)).toBe(verifier);
+    resetTaken();
+    expect(takeProviderStart(jar)).toBe('');
+  });
+
+  it('break the lock: a return this browser never started has no verifier', () => {
+    const jar = fakeJar();
+    expect(takeProviderStart(jar)).toBe('');
+    resetTaken();
+    // a planted mark of the wrong shape, or one whose hand-shake is gone, is no mark either
+    jar.write('lk_pv_x=1; Path=/');
+    expect(takeProviderStart(jar)).toBe('');
+  });
+
+  it('a new start drops the attempt before it', async () => {
+    const jar = fakeJar();
+    const first = await startProviderHandshake(jar);
+    const second = await startProviderHandshake(jar);
+    expect(jar.read()).not.toContain(`lk_hs_${first!.id}=`);
+    expect(jar.read()).toContain(`lk_hs_${second!.id}=`);
+    dropProviderStart(jar);
+    expect(jar.read()).not.toMatch(/lk_pv_|lk_hs_/);
+  });
+
+  it('cookies off: no hand-shake, and requireHandshake refuses before any call', async () => {
+    const off: CookieJar = { read: () => '', write: () => undefined };
+    expect(await startProviderHandshake(off)).toBeNull();
+    await expect(requireHandshake(off)).rejects.toSatisfy(isNoCookies);
+  });
+});
+
+describe('a registration sent from this browser', () => {
+  it('keeps the email it registered for a day, until a confirmation signs in', () => {
+    const jar = fakeJar();
+    expect(signupEmail(jar)).toBe('');
+    markSignupStart(' Ann@Studio.com ', jar);
+    expect(jar.writes[0]).toMatch(/^lk_su_[a-z0-9_]+=ann%40studio\.com; /);
+    expect(jar.writes[0]).toContain('Max-Age=86400');
+    expect(signupEmail(jar)).toBe('ann@studio.com');
+    expect(isSignupEmail('ANN@studio.com', signupEmail(jar))).toBe(true);
+    clearSignupStart(jar);
+    expect(signupEmail(jar)).toBe('');
+  });
+
+  it("break the lock: another account's link does not match the mark", () => {
+    const jar = fakeJar();
+    markSignupStart('ann@studio.com', jar);
+    expect(isSignupEmail('boris@studio.com', signupEmail(jar))).toBe(false);
+    expect(isSignupEmail('', signupEmail(jar))).toBe(false);
+    expect(isSignupEmail('ann@studio.com', '')).toBe(false);
+  });
+});
+
+describe('the marks of one contour', () => {
+  it('beta and prod read different cookies, though prod reaches beta', () => {
+    expect(envName('lk_su', 'beta.lekalo.studio')).toBe('lk_su_beta_lekalo_studio');
+    expect(envName('lk_su', 'lekalo.studio')).toBe('lk_su_lekalo_studio');
+    expect(envName('lk_so', '')).toBe('lk_so_local');
+  });
+});
+
+describe("the server's shapes", () => {
+  it('a challenge is 64 lowercase hex, a verifier 43–128 of the PKCE set', () => {
+    expect(validChallenge('a'.repeat(64))).toBe(true);
+    expect(validChallenge('A'.repeat(64))).toBe(false);
+    expect(validChallenge('a'.repeat(63))).toBe(false);
+    expect(validChallenge(undefined)).toBe(false);
+    expect(validVerifier('v'.repeat(43))).toBe(true);
+    expect(validVerifier('v-._~'.repeat(25) + 'abc')).toBe(true);
+    expect(validVerifier('v'.repeat(42))).toBe(false);
+    expect(validVerifier('v'.repeat(129))).toBe(false);
+    expect(validVerifier('v'.repeat(42) + '!')).toBe(false);
+    expect(validVerifier('')).toBe(false);
   });
 });
