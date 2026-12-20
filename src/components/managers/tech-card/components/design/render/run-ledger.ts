@@ -1,3 +1,4 @@
+import { pageAuthToken } from 'api/auth-headers';
 import { newClientRequestId } from '../use-design-band';
 
 /**
@@ -117,7 +118,7 @@ function save(): boolean {
 export function operatorKey(): string {
   let token = '';
   try {
-    token = window.localStorage.getItem('authToken') ?? '';
+    token = pageAuthToken() ?? '';
   } catch {
     /* no storage: one anonymous operator */
   }

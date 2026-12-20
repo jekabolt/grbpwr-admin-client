@@ -1,13 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { clearAuthToken } from 'api/auth-headers';
+import { forgetDevice } from 'api/auth-headers';
 import { useAdmins } from 'components/managers/tech-card/components/useRoles';
-import { ROUTES } from 'constants/routes';
 import { currentHost } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import type { MyProfile as MyProfileData } from 'api/proto-http/auth';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   GroupLabel,
   Loader,
@@ -24,7 +21,6 @@ import { useMyProfile } from './profile/parts';
 import { ProfileSessions } from './profile/sessions-block';
 import { ProfileSignIn } from './profile/sign-in-block';
 import { ProfileTeams } from './profile/team-block';
-import { accountsKeys } from './utils/hooks';
 import { usePermissions } from './utils/permissions';
 
 type Tab = 'profile' | 'sign in' | 'devices' | 'teams';
@@ -148,17 +144,12 @@ export function MyProfile() {
   const { data: adminsData } = useAdmins();
   const { readOnly, slug, name: teamName } = useWorkspace();
   const profile = useMyProfile();
-  const qc = useQueryClient();
-  const navigate = useNavigate();
 
   const handle = account?.username ?? '';
 
   const leave = () => {
-    clearAuthToken();
-    qc.removeQueries({ queryKey: accountsKeys.all });
-    qc.removeQueries({ queryKey: ['myProfile'] });
-    qc.removeQueries({ queryKey: ['mySessions'] });
-    navigate(ROUTES.login, { replace: true });
+    forgetDevice();
+    window.location.replace('/login');
   };
 
   if (isLoading || profile.isLoading) return <Loader />;
@@ -178,7 +169,7 @@ export function MyProfile() {
     );
   }
 
-  const host = slug ? `${slug}.${currentHost().base}` : currentHost().base;
+  const host = slug ? `${currentHost().base}/${slug}` : currentHost().base;
   return (
     <ProfileTabs
       profile={p}

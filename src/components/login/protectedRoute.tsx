@@ -1,6 +1,6 @@
-import { readAuthToken } from 'api/auth-headers';
+import { pageAuthToken } from 'api/auth-headers';
 import { ConsoleLogin } from 'components/auth/console-login';
-import { TeamLogin } from 'components/auth/team-login';
+import { WorkspaceEntry } from 'api/workspace-runtime';
 import { useQueryClient } from '@tanstack/react-query';
 import { checkSession, sessionPulse, subscribeSession } from 'api/session';
 import { currentHost } from 'lib/host';
@@ -15,7 +15,7 @@ export function isTokenExpired(token: string | null) {
   if (!token) return true;
 
   try {
-    const { exp } = JSON.parse(atob(token.split('.')[1]));
+    const { exp } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
     const now = new Date();
     return now.getTime() > exp * 1000;
   } catch (error) {
@@ -28,7 +28,7 @@ export function isTokenExpired(token: string | null) {
 function msUntilExpiry(token: string | null): number | null {
   if (!token) return null;
   try {
-    const { exp } = JSON.parse(atob(token.split('.')[1]));
+    const { exp } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
     return typeof exp === 'number' ? exp * 1000 - Date.now() : null;
   } catch {
     return null;
@@ -50,7 +50,7 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   useSyncExternalStore(subscribeSession, sessionPulse);
   const [, signedIn] = useState(0);
 
-  const token = readAuthToken();
+  const token = pageAuthToken();
   const live = !isTokenExpired(token);
 
   // the end of the session the page was opened with; a far expiry is reached in timer-sized steps
@@ -70,13 +70,13 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   // Data read under the dead session must not show under the next one (it may be another account).
   const wasLive = useRef(live);
   useEffect(() => {
-    if (wasLive.current && !live) queryClient.clear();
+    if (kind !== 'team' && wasLive.current && !live) queryClient.clear();
     wasLive.current = live;
-  }, [live, queryClient]);
+  }, [kind, live, queryClient]);
 
   if (live) return <>{children}</>;
   const onSignedIn = () => signedIn((n) => n + 1);
-  if (kind === 'team') return <TeamLogin onSignedIn={onSignedIn} />;
+  if (kind === 'team') return <WorkspaceEntry />;
   if (kind === 'console') return <ConsoleLogin onSignedIn={onSignedIn} />;
   return <LoginBlock onSignedIn={onSignedIn} />;
 };

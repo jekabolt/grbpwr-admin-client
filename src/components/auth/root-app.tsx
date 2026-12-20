@@ -1,22 +1,19 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { clearAuthToken, readAuthToken } from 'api/auth-headers';
+import { clearAuthToken, pageRootToken } from 'api/auth-headers';
 import { HelpCenter, Landing, OurStory } from 'components/public-site/pages';
 import { Pricing, PricingPlan } from 'components/public-site/pricing';
 import { PublicSite } from 'components/public-site/site-shell';
 import { SnackBar } from 'components/shell/snackbar';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo } from 'react';
-import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 
-import { invitePath, rememberRootNext, takeRootNext } from './bridge';
-import { ENTER_PATH } from './enter';
-import { EnterTeam } from './enter-team';
+import { invitePath, rememberRootNext, takeRootNext } from './root-next';
 import { JoinInvited } from './join-invited';
 import { LegalPage } from './legal-page';
 import { ResetPassword } from './reset';
 import { RestoreAccount } from './restore';
 import { RootLogin } from './root-login';
 import { ConfirmLink, SignUp } from './signup';
-import { MY_TEAMS_KEY, MyTeams, NewTeam, OAuthReturn, type RootSession } from './teams';
+import { MyTeams, NewTeam, OAuthReturn, type RootSession } from './teams';
 
 const RootProfile = lazy(() =>
   import('components/managers/accounts/profile-page').then((m) => ({ default: m.RootProfile })),
@@ -38,27 +35,18 @@ function InviteLogInFirst() {
 }
 
 export default function RootApp() {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  // Login and verification write the token before navigating. Read it with the route so
-  // the old /signup render cannot redirect to /new while sign-in is landing on /.
-  const signedIn = !!readAuthToken();
-
+  const signedIn = !!pageRootToken();
   const onSignedIn = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: MY_TEAMS_KEY });
-    // `new workspace` from a limited root went through the log in: back to it (bridge.ts)
-    navigate(takeRootNext() || '/', { replace: true });
-  }, [navigate, queryClient]);
-
+    window.location.replace(takeRootNext() || '/');
+  }, []);
   const session = useMemo<RootSession>(
     () => ({
       out: (to) => {
         clearAuthToken();
-        queryClient.removeQueries({ queryKey: MY_TEAMS_KEY });
-        navigate(to, { replace: true });
+        window.location.replace(to);
       },
     }),
-    [navigate, queryClient],
+    [],
   );
 
   const publicPage = (children: ReactNode) => (
@@ -110,7 +98,6 @@ export default function RootApp() {
           element={signedIn ? publicPage(<JoinInvited session={session} />) : <InviteLogInFirst />}
         />
         <Route path='/auth/oauth' element={publicPage(<OAuthReturn onSignedIn={onSignedIn} />)} />
-        <Route path={ENTER_PATH} element={publicPage(<EnterTeam />)} />
         <Route path='/confirm' element={publicPage(<ConfirmLink onSignedIn={onSignedIn} />)} />
         <Route path='/reset' element={publicPage(<ResetPassword />)} />
         <Route path='/restore' element={publicPage(<RestoreAccount onRestored={onSignedIn} />)} />

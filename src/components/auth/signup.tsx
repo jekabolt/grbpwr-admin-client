@@ -1,7 +1,6 @@
 import { authService, authServiceWith } from 'api/api';
 import { EntryPage } from 'components/public-site/entry-page';
 import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-headers';
-import { goToUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -35,13 +34,10 @@ import { useBrandDraft } from './use-brand-draft';
 import {
   clearSignupStart,
   COOKIES_REQUIRED,
-  type Handshake,
   isNoCookies,
   isSignupEmail,
   markSignupStart,
-  requireHandshake,
   signupEmail,
-  withHandshake,
 } from './handshake';
 import { afterVerify, signInHere } from './verify';
 
@@ -56,25 +52,19 @@ function useAfterVerify(onSignedIn: () => void) {
   return (
     r: Parameters<typeof afterVerify>[0],
     fallbackSlug: string,
-    hs: Handshake | null,
     local: boolean,
     gen: string,
   ): string | null => {
     const next = afterVerify(r, fallbackSlug);
     if (next.kind === 'awaiting') return next.slug;
     const here = signInHere(readAuthToken(), next.kind === 'signed-in' ? next.token : '', local);
-    if (here === 'no') {
+    if (here === 'no' || next.kind === 'login') {
       navigate('/login', { replace: true });
       return null;
     }
     clearSignupStart();
-    if (next.kind === 'signed-in') {
-      if (here === 'write') writeAuthToken(next.token, gen);
-      onSignedIn();
-      return null;
-    }
-    // an old server's code for the team host: spent only in this browser (handshake.ts)
-    goToUrl(withHandshake(next.url, hs));
+    if (here === 'write' && !writeAuthToken(next.token, gen)) return null;
+    onSignedIn();
     return null;
   };
 }
@@ -167,8 +157,6 @@ export function SignUp({ onSignedIn }: { onSignedIn: () => void }) {
       joinLink: undefined,
     };
     try {
-      // the letter's code is spent with a hand-shake: a browser without one stops here
-      await requireHandshake();
       try {
         await authServiceWith(await proof.take()).SignUp(req);
       } catch (e) {
@@ -328,15 +316,14 @@ function ConfirmCode({
     if (code.length < CODE_LEN || busy) return;
     setBusy(true);
     try {
-      const hs = await requireHandshake();
       const gen = deviceGeneration();
       const r = await authService.VerifyEmail({
         token: '',
         email: email.trim(),
         code,
-        challenge: hs.challenge,
+        challenge: undefined,
       });
-      setAwaiting(next(r, slug, hs, true, gen));
+      setAwaiting(next(r, slug, true, gen));
     } catch (e) {
       setWrong(isNoCookies(e) ? COOKIES_REQUIRED : 'wrong code');
       setRound((n) => n + 1);
@@ -390,21 +377,22 @@ export function ConfirmLink({ onSignedIn }: { onSignedIn: () => void }) {
     // only the registration of this very account, sent from this browser, signs in here; any other
     // link only confirms the email and its session ends at once (useAfterVerify, confirmedEmail)
     const marked = signupEmail();
-    void requireHandshake()
-      .then(async (hs) => {
+    void Promise.resolve()
+      .then(async () => {
+        if (!live) return;
         const gen = deviceGeneration();
         const r = await authService.VerifyEmail({
           token,
           email: '',
           code: '',
-          challenge: hs.challenge,
+          challenge: undefined,
         });
         let local = !!marked;
         if (r.rootToken) {
           local = isSignupEmail(await confirmedEmail(r.rootToken), marked);
           if (!local) dropSession(r.rootToken);
         }
-        if (live) setAwaiting(next(r, '', hs, local, gen));
+        if (live) setAwaiting(next(r, '', local, gen));
       })
       .catch((e: unknown) => live && setState(isNoCookies(e) ? 'cookies' : 'expired'));
     return () => {

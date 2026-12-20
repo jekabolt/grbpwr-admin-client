@@ -338,7 +338,7 @@ const PrintSmokePage = lazyRoute(() =>
 );
 
 // Lekalo hosts (design §4): the root host is only sign-up / log-in, the console host is the
-// operator shell, a team host is this admin plus its own log-in, hand-off and invite pages.
+// operator shell, a team host is this admin plus operator entry and invite pages.
 const HOST = BOOT_ROUTING.host;
 const HOST_KIND = HOST.kind;
 document.title = titleForHost(HOST, document.title);
@@ -351,9 +351,7 @@ const ConsoleAiProviders = lazyRoute(() =>
 const WorkspacePage = lazyRoute(() => import('components/workspace/workspace-page'));
 const ShopPage = lazyRoute(() => import('components/shop/shop-page'));
 const MyWork = lazyRoute(() => import('components/home/my-work'));
-const Handoff = lazyRoute(() =>
-  import('components/auth/handoff').then((m) => ({ default: m.Handoff })),
-);
+const OperatorEntry = lazyRoute(() => import('components/console/operator-receiver'));
 const Welcome = lazyRoute(() => import('components/welcome/welcome-page'));
 const Join = lazyRoute(() => import('components/auth/join').then((m) => ({ default: m.Join })));
 
@@ -574,7 +572,7 @@ const app = (
                     )
                   }
                 />
-                {HOST_KIND === 'team' && <Route path={ROUTES.handoff} element={<Handoff />} />}
+                {HOST_KIND === 'team' && <Route path='/_operator' element={<OperatorEntry />} />}
                 {HOST_KIND === 'team' && <Route path={ROUTES.join} element={<Join />} />}
                 {/* Any other address on a team host (the site's `/login`, `/signup`, a stale link)
                     goes to the team's main page; signed out, the sign-in shows there. */}

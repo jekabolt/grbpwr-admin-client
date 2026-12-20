@@ -1,5 +1,14 @@
 import {
   authHeaders,
+  pageScope,
+  pageMatchesStorage,
+  pageRootToken,
+  memberPage,
+  operatorPage,
+  tokenKey,
+  teamHeaders,
+  GENERATION,
+  forgetDevice,
   bearer,
   clearAuthToken,
   deviceGeneration,
@@ -10,8 +19,9 @@ import {
   writeAuthToken,
 } from './auth-headers';
 
-const KEY = 'authToken';
-const RELOADS = 'authReloads';
+import type { RequestScope } from './request-scope';
+const KEY = tokenKey(pageScope);
+const RELOADS = pageScope === 'legacy' ? 'authReloads' : 'authReloads.' + KEY;
 const RELOAD_WINDOW_MS = 30_000;
 const RELOAD_RETRY_MS = 3000;
 const SETTLE_MS = 1500;
@@ -36,6 +46,7 @@ export function sessionPulse(): number {
 
 /** Makes every guard look at the stored token again. */
 export function checkSession(): void {
+  if ((memberPage || operatorPage) && !pageMatchesStorage()) return leave();
   pulse += 1;
   listeners.forEach((l) => l());
 }
@@ -74,7 +85,7 @@ function recentSwaps(): number[] {
 function swapAllowed(): boolean {
   try {
     const recent = recentSwaps();
-    if (recent.length >= 2) return false;
+    if (recent.length >= (memberPage ? 1 : 2)) return false;
     tab.sessionStorage.setItem(RELOADS, JSON.stringify(recent));
     return true;
   } catch {
@@ -97,11 +108,20 @@ export function sessionSignal(signal?: AbortSignal): AbortSignal {
   return AbortSignal.any([pageLeaving, binding.signal, ...(signal ? [signal] : [])]);
 }
 
-function leave(): void {
+export function leave(): void {
   if (pageLeaving.aborted) return;
   departure.abort();
   setInterval(() => tab.location.reload(), RELOAD_RETRY_MS);
   tab.location.reload();
+}
+
+export function endAccount(): void {
+  if (!pageMatchesStorage()) return leave();
+  try {
+    forgetDevice();
+  } finally {
+    leave();
+  }
 }
 
 function signOutAndLeave(token: string): void {
@@ -113,13 +133,29 @@ function signOutAndLeave(token: string): void {
 export const blockedRequest = new Promise<never>(() => {});
 
 /** A single snapshot for both the page check and the outgoing Authorization header. */
-export function requestHeaders(): Record<string, string> | null {
+export function requestHeaders(scope: RequestScope = 'workspace'): Record<string, string> | null {
   if (pageLeaving.aborted) return null;
+  if ((memberPage || operatorPage) && !pageMatchesStorage()) {
+    leave();
+    return null;
+  }
   const stored = readAuthToken();
   if (stored && stored !== pageAuthToken()) {
     leave();
     return null;
   }
+  if (scope === 'profileReturn') scope = pageScope === 'root' ? 'root' : 'workspace';
+  if (scope === 'public') return {};
+  if (scope === 'receiver') return teamHeaders();
+  if (pageScope === 'legacy') return authHeaders(stored);
+  if (scope === 'device' && operatorPage) return authHeaders(stored);
+  // JoinTeam requires both an account and the target of the public join link.
+  if (scope === 'join')
+    return typeof pageScope === 'object' && pageRootToken() ? authHeaders(pageRootToken()) : null;
+  if (scope === 'device') scope = memberPage ? 'root' : 'console';
+  if (scope === 'root') return memberPage ? authHeaders(pageRootToken(), false) : {};
+  if (scope === 'console') return pageScope === 'console' ? authHeaders(stored, false) : {};
+  if (typeof pageScope !== 'object' || !stored) return null;
   return authHeaders(stored);
 }
 
@@ -156,6 +192,10 @@ async function refresh(sentBearer: string): Promise<string | null | undefined> {
 // already rebound the page. A different tab's replacement requires a fresh page.
 function stillCurrent(token: string): boolean {
   if (pageLeaving.aborted || pageAuthToken() !== token) return false;
+  if ((memberPage || operatorPage) && !pageMatchesStorage()) {
+    leave();
+    return false;
+  }
   const stored = readAuthToken();
   if (stored && stored !== token) leave();
   return stored === token;
@@ -164,7 +204,7 @@ function stillCurrent(token: string): boolean {
 async function swap(token: string, startedUnder: string): Promise<void> {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!stillCurrent(token)) return;
-    if (!swapAllowed()) return signOutAndLeave(token);
+    if (!swapAllowed()) return memberPage ? endAccount() : signOutAndLeave(token);
     let next: string | null | undefined;
     try {
       next = await refresh(bearer(token));
@@ -195,11 +235,15 @@ async function withSwapLock(run: () => Promise<void>): Promise<void> {
   const timer = setTimeout(() => wait.abort(), LOCK_WAIT_MS);
   let granted = false;
   try {
-    await locks.request('authSwap', { signal: wait.signal }, () => {
-      granted = true;
-      clearTimeout(timer);
-      return run();
-    });
+    await locks.request(
+      pageScope === 'legacy' ? 'authSwap' : 'authSwap.' + KEY,
+      { signal: wait.signal },
+      () => {
+        granted = true;
+        clearTimeout(timer);
+        return run();
+      },
+    );
   } catch (e) {
     if (granted) throw e;
     // Lock access denied or a frozen holder. Recheck storage just as on grant.
@@ -237,6 +281,12 @@ if (tab) {
     { capture: true },
   );
   tab.addEventListener('storage', (e) => {
+    if (memberPage || operatorPage) {
+      if (e.key === null || e.key === KEY || e.key === GENERATION || e.key === tokenKey('root')) {
+        if (!pageMatchesStorage()) leave();
+      }
+      return;
+    }
     if (e.key !== KEY && e.key !== null) return;
     if (e.key === KEY) {
       if (e.oldValue && e.newValue && e.oldValue !== e.newValue) return leave();
@@ -249,4 +299,5 @@ if (tab) {
     if (document.visibilityState === 'visible') checkSession();
   });
   tab.addEventListener('focus', checkSession);
+  tab.addEventListener('pageshow', checkSession);
 }

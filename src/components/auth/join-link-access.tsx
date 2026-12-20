@@ -1,10 +1,10 @@
+import { currentHost } from 'lib/host';
 import { authService, authServiceWith } from 'api/api';
-import { currentHost, goToUrl } from 'lib/host';
+import { deviceGeneration, writeJoinedAccount } from 'api/auth-headers';
 import { type ChangeEvent, useState } from 'react';
 import { ViewSwitch } from 'ui';
 
 import { errMessage } from './api-error';
-import { type Handshake, handoffTarget, requireHandshake } from './handshake';
 import { CODE_LEN, CodeCells, Resend } from './code-cells';
 import { joinErrorWord } from './join-link-error';
 import { ProviderButtons } from './providers';
@@ -53,9 +53,8 @@ export function JoinLinkAccess({
   const signUpReady = /.+@.+\..+/.test(login) && password.length >= 8 && agreed;
   const signInReady = !!login && !!password;
 
-  // JoinTeam and IssueHandoff take an account (root) session; a team session exists only after
-  // joining. The root token stays in memory and the team token comes from the hand-off.
   const rootSession = async () => {
+    const gen = deviceGeneration();
     const signed = await authService.SignIn({
       login,
       password,
@@ -63,19 +62,7 @@ export function JoinLinkAccess({
     });
     if (!signed.token) throw Object.assign(new Error('no token'), { status: 401 });
     setPassword('');
-    return authServiceWith({ 'Grpc-Metadata-Authorization': `Bearer ${signed.token}` });
-  };
-
-  const land = async (
-    root: ReturnType<typeof authServiceWith>,
-    state: string | undefined,
-    hs: Handshake,
-  ) => {
-    const result = state?.toLowerCase();
-    if (result !== 'joined' && result !== 'already_member') return onResult(state, login);
-    const slug = currentHost().slug;
-    const h = await root.IssueHandoff({ teamSlug: slug, challenge: hs.challenge });
-    goToUrl(handoffTarget(slug, h, hs));
+    if (!writeJoinedAccount(signed.token, gen)) throw new Error('try again');
   };
 
   const signUp = async () => {
@@ -94,8 +81,6 @@ export function JoinLinkAccess({
       joinLink: link,
     };
     try {
-      // the letter's code is spent with a hand-shake: a browser without one stops here
-      await requireHandshake();
       try {
         await authServiceWith(await proof.take()).SignUp(request);
       } catch (e) {
@@ -115,18 +100,15 @@ export function JoinLinkAccess({
     if (!signInReady || busy) return;
     setBusy(true);
     setNote('');
-    let root: ReturnType<typeof authServiceWith>;
-    let hs: Handshake;
     try {
-      hs = await requireHandshake();
-      root = await rootSession();
+      await rootSession();
     } catch (e) {
       setNote(joinErrorWord(e, 'wrong password'));
       setBusy(false);
       return;
     }
     try {
-      await land(root, (await root.JoinTeam({ link })).state, hs);
+      onResult((await authService.JoinTeam({ link })).state, login);
     } catch (e) {
       setNote(joinErrorWord(e, 'try again'));
       setBusy(false);
@@ -138,9 +120,7 @@ export function JoinLinkAccess({
     setBusy(true);
     setNote('');
     let state: string | undefined;
-    let hs: Handshake;
     try {
-      hs = await requireHandshake();
       state = (await authService.ConfirmJoinCode({ email: login, code, password })).state;
     } catch (e) {
       setCode('');
@@ -149,9 +129,9 @@ export function JoinLinkAccess({
       setBusy(false);
       return;
     }
-    if (state?.toLowerCase() === 'pending') return onResult(state, login);
     try {
-      await land(await rootSession(), state, hs);
+      await rootSession();
+      onResult(state, login);
     } catch (e) {
       setMode('signin');
       setStep('form');

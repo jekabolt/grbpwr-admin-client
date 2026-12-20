@@ -22,7 +22,7 @@ interface Solved {
 }
 
 async function fetchChallenge(): Promise<Challenge | null> {
-  if (!requestHeaders()) return blockedRequest;
+  if (!requestHeaders('public')) return blockedRequest;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
   try {
