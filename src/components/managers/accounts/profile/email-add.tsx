@@ -143,7 +143,7 @@ export function EmailAdd({ open, onOpen }: { open: boolean; onOpen: (open: boole
           value={password}
           invalid={wrongPassword}
           autoComplete='current-password'
-          className='flex-1'
+          className='flex-1 max-md:basis-full'
           onChange={(v) => {
             setPassword(v);
             if (wrongPassword) setRefused('');
