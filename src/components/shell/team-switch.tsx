@@ -33,7 +33,11 @@ const MARK =
   'flex size-5 flex-none [&>span]:size-full [&>span:has(img)]:p-0.75 [&_text]:text-[5px]';
 // the mockup's `+ new workspace`: a row of the list (its size and height), the `+` in the marks'
 // column and the noun under the names (the door draws the `+` as text, about 7px at this size)
-const DOOR = 'mt-1 min-h-8 gap-4 py-1 pl-3.5 text-textBaseSize tracking-normal max-lg:min-h-11';
+// (from the keyboard it inks like under the pointer; the kit's ring stays out of this list)
+const DOOR = cn(
+  'mt-1 min-h-8 gap-4 py-1 pl-3.5 text-textBaseSize tracking-normal max-lg:min-h-11',
+  'outline-none focus-visible:border-textColor focus-visible:text-textColor',
+);
 const RULE = <div className='my-1 border-t border-hairline' role='separator' />;
 // the bridged root lasts at most an hour: ask again well before it ends
 const FRESH_MS = 20 * 60_000;
