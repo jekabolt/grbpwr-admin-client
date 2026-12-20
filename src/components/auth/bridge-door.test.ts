@@ -10,6 +10,7 @@ vi.mock('lib/host', async (orig) => ({
   ...(await orig<typeof import('lib/host')>()),
   goToUrl: go,
   rootUrl: (p: string) => `https://root.test${p}`,
+  currentHost: () => ({ kind: 'team', slug: 'acc-switch-a', base: 'beta.lekalo.studio' }),
 }));
 vi.mock('./handshake', async (orig) => ({
   ...(await orig<typeof import('./handshake')>()),
@@ -34,9 +35,10 @@ describe('the header doors over the bridge', () => {
       const url = String(go.mock.calls[0][0]);
       expect(url.startsWith('https://root.test/auth/oauth#')).toBe(true);
       const h = fragment(url);
-      expect([h.get('code'), h.get('next'), h.get('hs')]).toEqual([
+      expect([h.get('code'), h.get('next'), h.get('from'), h.get('hs')]).toEqual([
         'c0de',
         next,
+        'acc-switch-a',
         '0123456789abcdef',
       ]);
     }
@@ -46,6 +48,8 @@ describe('the header doors over the bridge', () => {
     issue.mockResolvedValue({ code: 'c0de' });
     await openTeams('//evil.example/new');
     expect(fragment(String(go.mock.calls[0][0])).get('next')).toBeNull();
+    // no next, no way back to carry
+    expect(fragment(String(go.mock.calls[0][0])).get('from')).toBeNull();
     go.mockReset();
     issue.mockRejectedValue(new Error('full_sign_in'));
     await openTeams('/new');

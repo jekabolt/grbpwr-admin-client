@@ -4,14 +4,22 @@ import { deviceGeneration, readAuthToken, writeAuthToken } from 'api/auth-header
 import type { ListMyTeamsResponse, TeamRef } from 'api/proto-http/auth';
 import { isTokenExpired } from 'components/login/protectedRoute';
 import { EntryPage } from 'components/public-site/entry-page';
-import { goToUrl } from 'lib/host';
+import { goToUrl, teamUrl } from 'lib/host';
 import { type ChangeEvent, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AddDoor, Loader, Text, Tile, Tiles } from 'ui';
 
 import { AddressField, useSlugCheck } from './address';
 import { clearHash, errMessage, errStatus, hashParamFrom } from './api-error';
-import { bridgeNext, isFullSignIn, keptRoot, markLimitedRoot, rememberRootNext } from './bridge';
+import {
+  bridgeNext,
+  isFullSignIn,
+  keptRoot,
+  markLimitedRoot,
+  rememberRootBack,
+  rememberRootNext,
+  rootBack,
+} from './bridge';
 import {
   COOKIES_REQUIRED,
   handoffTarget,
@@ -61,16 +69,20 @@ function useRootErrors(session: RootSession) {
   };
 }
 
-function useMyTeams(session: RootSession) {
+function useMyTeams(session: RootSession, waiting = false) {
   const ended = useRootErrors(session);
   const q = useQuery({
     queryKey: MY_TEAMS_KEY,
     queryFn: () => authService.ListMyTeams({}),
     retry: false,
     staleTime: 0,
-    // a team still being prepared turns openable on its own
+    // a team still being prepared turns openable on its own (sooner for the one just created)
     refetchInterval: (query) =>
-      query.state.data?.teams?.some((t) => !t.awaitingApproval && !t.ready) ? 15_000 : false,
+      query.state.data?.teams?.some((t) => !t.awaitingApproval && !t.ready)
+        ? waiting
+          ? 5_000
+          : 15_000
+        : false,
   });
   useEffect(() => {
     if (q.error) ended(q.error);
@@ -125,7 +137,13 @@ export function MyTeams({ session }: { session: RootSession }) {
   const navigate = useNavigate();
   const ended = useRootErrors(session);
   const logOut = useLogOut(session);
-  const { data, isPending } = useMyTeams(session);
+  // the team created a moment ago (NewTeam): opened as soon as it is ready
+  const location = useLocation();
+  const [created, setCreated] = useState(() => {
+    const s = location.state as { created?: unknown } | null;
+    return typeof s?.created === 'string' ? s.created : '';
+  });
+  const { data, isPending } = useMyTeams(session, !!created);
   const [opening, setOpening] = useState('');
   const [note, setNote] = useState('');
   // a sign-in a moment ago goes straight to the last team (last-team.ts)
@@ -151,6 +169,20 @@ export function MyTeams({ session }: { session: RootSession }) {
   useEffect(() => {
     if (straight) void open(straight);
   }, [straight]); // eslint-disable-line react-hooks/exhaustive-deps
+  const awaited = created ? teams.find((t) => t.slug === created) : undefined;
+  const createdNow = awaited
+    ? awaited.awaitingApproval
+      ? '!approval'
+      : openableTeam(teams, created)
+    : '';
+  useEffect(() => {
+    if (!createdNow || straight) return;
+    // once: Back or a reload of the list does not open it again
+    setCreated('');
+    navigate('/', { replace: true, state: null });
+    // awaiting approval: no wait, it stays a tile
+    if (createdNow !== '!approval') void open(createdNow);
+  }, [createdNow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <AuthSheet
@@ -220,6 +252,12 @@ export function NewTeam({ session }: { session: RootSession }) {
   const first = !!data && (data.teams ?? []).length === 0;
   const slug = draft.edited ? draft.address : slugify(draft.team);
   const check = useSlugCheck(slug, draft.team.trim());
+  // from a team header's `new workspace`: back to that team, else the list
+  const cancel = () => {
+    const back = rootBack();
+    if (back) goToUrl(teamUrl(back));
+    else navigate('/');
+  };
   const set = (patch: Partial<NewDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const ready =
     check.status === 'free' && !!draft.team.trim() && (!termsNeeded || draft.agreed) && !!data;
@@ -259,7 +297,9 @@ export function NewTeam({ session }: { session: RootSession }) {
         );
       }
       void queryClient.invalidateQueries({ queryKey: MY_TEAMS_KEY });
-      navigate('/', { replace: true });
+      rememberRootBack('');
+      // the list, the new team `preparing` there; it opens on its own once ready (MyTeams)
+      navigate('/', { replace: true, state: team?.slug ? { created: team.slug } : null });
     } catch (e) {
       setBusy(false);
       if (ended(e)) return;
@@ -328,7 +368,7 @@ export function NewTeam({ session }: { session: RootSession }) {
             termsNeeded ? (
               <AgreeRow checked={draft.agreed} onChange={(v) => set({ agreed: v })} />
             ) : (
-              <SheetLink onClick={() => navigate('/')}>cancel</SheetLink>
+              <SheetLink onClick={cancel}>cancel</SheetLink>
             )
           }
         >
@@ -340,7 +380,7 @@ export function NewTeam({ session }: { session: RootSession }) {
 }
 
 type Exchanged =
-  | { kind: 'list'; next?: string }
+  | { kind: 'list'; next?: string; from?: string }
   | { kind: 'enter'; url: string }
   | { kind: 'error'; note: string };
 
@@ -358,6 +398,7 @@ async function exchangeOnce(
   back: ReturnType<typeof parseOAuthFragment>,
   hs: string,
   then = '',
+  from = '',
 ): Promise<Exchanged> {
   const verifier = hs ? takeHandshake(hs) : takeProviderStart();
   if (!back) return { kind: 'error', note: 'link expired' };
@@ -379,7 +420,7 @@ async function exchangeOnce(
     }
     const enter = r.enterTeamSlug;
     // a team header's `new workspace` / `join`: that root page, this person's session (not another's)
-    if (!enter) return hs && then ? { kind: 'list', next: then } : { kind: 'list' };
+    if (!enter) return hs && then ? { kind: 'list', next: then, from } : { kind: 'list' };
     // an invite accepted with a provider: straight into that team
     const next = await requireHandshake();
     const h = await authService.IssueHandoff({ teamSlug: enter, challenge: next.challenge });
@@ -404,8 +445,9 @@ export function OAuthReturn({ onSignedIn }: { onSignedIn: () => void }) {
       const back = parseOAuthFragment(window.location.hash);
       const hs = hashParamFrom(window.location.hash, 'hs');
       const next = bridgeNext(hashParamFrom(window.location.hash, 'next'));
+      const from = hashParamFrom(window.location.hash, 'from');
       clearHash();
-      exchange = exchangeOnce(back, hs, next);
+      exchange = exchangeOnce(back, hs, next, from);
     }
     let live = true;
     void exchange.then((r) => {
@@ -413,7 +455,10 @@ export function OAuthReturn({ onSignedIn }: { onSignedIn: () => void }) {
       exchange = null;
       if (r.kind === 'enter') goToUrl(r.url);
       else if (r.kind === 'list') {
-        if (r.next) rememberRootNext(r.next);
+        if (r.next) {
+          rememberRootNext(r.next);
+          rememberRootBack(r.from ?? '');
+        }
         onSignedIn();
       } else navigate('/login', { replace: true, state: { note: r.note } });
     });

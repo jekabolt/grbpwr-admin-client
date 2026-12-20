@@ -47,7 +47,20 @@ const MY_TEAMS = [
     logoUrl: STUB_LOGOS.linea,
   },
 ];
-const created: Record<string, unknown>[] = [];
+const madeTeams: Record<string, unknown>[] = [];
+/** The teams created here, a `preparing` one ready once its time came (stub.create=prepare). */
+const created = {
+  push: (t: Record<string, unknown>) => madeTeams.push(t),
+  get length() {
+    return madeTeams.length;
+  },
+  [Symbol.iterator]: () =>
+    madeTeams
+      .map(({ readyAt, ...t }) =>
+        typeof readyAt === 'number' ? { ...t, ready: Date.now() >= readyAt } : t,
+      )
+      [Symbol.iterator](),
+};
 // a sign-up of this page load: after the code its person sees only this team, awaiting approval
 let signedUp: { email: string; team: Record<string, unknown> } | null = null;
 let joinEmail = '';
@@ -301,7 +314,10 @@ export async function stubAnswer(method: string, body: string | null, path = '')
         slug: req.teamSlug,
         name: req.teamName,
         role: 'owner',
-        awaitingApproval: true,
+        // stub.create=prepare: no approval, `preparing` for three seconds, then ready
+        ...(knob('stub.create') === 'prepare'
+          ? { ready: false, readyAt: Date.now() + 3000 }
+          : { awaitingApproval: true }),
         logoUrl: logoUrlOf(req.logo),
       };
       created.push(team);

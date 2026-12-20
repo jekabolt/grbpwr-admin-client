@@ -17,7 +17,7 @@
 
 import { authService, authServiceWith } from 'api/api';
 import type { InvitedTeam, TeamRef } from 'api/proto-http/auth';
-import { goToUrl, rootUrl } from 'lib/host';
+import { currentHost, goToUrl, isTeamSlug, rootUrl } from 'lib/host';
 
 import { errMessage, errStatus } from './api-error';
 import {
@@ -53,9 +53,15 @@ export function tokenClaims(token: string | null): { uid: string; exp: number } 
   }
 }
 
-/** The root page that spends `code` (the hand-shake rides next to it: withHandshake), then `next`. */
-export function bridgePath(code: string, next = ''): string {
-  return `/auth/oauth#${new URLSearchParams(next ? { code, next } : { code }).toString()}`;
+/**
+ * The root page that spends `code` (the hand-shake rides next to it: withHandshake), then `next`;
+ * `from`: the team host the door was pressed on (`cancel` of the new team goes back there).
+ */
+export function bridgePath(code: string, next = '', from = ''): string {
+  const q = new URLSearchParams({ code });
+  if (next) q.set('next', next);
+  if (next && from) q.set('from', from);
+  return `/auth/oauth#${q.toString()}`;
 }
 
 /** The root pages a team header's bridge may reopen: a new team, an invite's card; else ''. */
@@ -87,6 +93,7 @@ export function keptRoot(
 
 const LIMITED_KEY = 'lekalo.root.limited';
 const NEXT_KEY = 'lekalo.root.next';
+const BACK_KEY = 'lekalo.root.back';
 const NEXT_TTL_MS = 10 * 60_000;
 
 function mark(token: string | null): string {
@@ -116,6 +123,29 @@ export function isLimitedRoot(token: string | null): boolean {
 /** The server's word for a call a limited root may not make: the site's own log in first. */
 export function isFullSignIn(e: unknown): boolean {
   return errStatus(e) === 400 && errMessage(e).includes('full_sign_in');
+}
+
+/** The team host this tab came from over a header door (this tab, ten minutes); '' clears it. */
+export function rememberRootBack(slug: string, now = Date.now()): void {
+  try {
+    if (!slug || !isTeamSlug(slug)) sessionStorage.removeItem(BACK_KEY);
+    else sessionStorage.setItem(BACK_KEY, JSON.stringify({ slug, at: now }));
+  } catch {
+    /* cancel goes to the list */
+  }
+}
+
+/** The team host to go back to (kept for the next cancel), or ''. */
+export function rootBack(now = Date.now()): string {
+  try {
+    const raw = sessionStorage.getItem(BACK_KEY);
+    const v = raw ? (JSON.parse(raw) as { slug?: unknown; at?: unknown }) : null;
+    if (!v || typeof v.slug !== 'string' || typeof v.at !== 'number') return '';
+    if (now - v.at > NEXT_TTL_MS || now < v.at) return '';
+    return isTeamSlug(v.slug) ? v.slug : '';
+  } catch {
+    return '';
+  }
 }
 
 /** The root page to reopen after the next log in (this tab, ten minutes). */
@@ -153,7 +183,8 @@ export async function openTeams(next = ''): Promise<void> {
     if (hs) {
       const r = await authService.IssueRootSignInCode({ challenge: hs.challenge });
       if (r.code) {
-        goToUrl(rootUrl(withHandshake(bridgePath(r.code, to), hs)));
+        const from = currentHost().kind === 'team' ? currentHost().slug : '';
+        goToUrl(rootUrl(withHandshake(bridgePath(r.code, to, from), hs)));
         return;
       }
     }

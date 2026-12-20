@@ -11,7 +11,9 @@ import {
   markLimitedRoot,
   openOwnTeam,
   openRootDoor,
+  rememberRootBack,
   rememberRootNext,
+  rootBack,
   takeRootNext,
   tokenClaims,
 } from './bridge';
@@ -89,6 +91,28 @@ describe('the teams bridge', () => {
     ])
       expect(bridgeNext(bad)).toBe('');
     expect(bridgePath('c0de')).not.toContain('next');
+    expect(bridgePath('c0de', '', 'ostra')).not.toContain('from');
+    expect(bridgePath('c0de', '/new', 'ostra')).toContain('from=ostra');
+  });
+
+  it("keeps the team a door came from for one tab's cancel, ten minutes, an address only", () => {
+    sessionStorage.clear();
+    const t0 = 1_700_000_000_000;
+    rememberRootBack('acc-switch-a', t0);
+    expect(rootBack(t0 + 60_000)).toBe('acc-switch-a');
+    // kept: a second cancel after Back still knows it
+    expect(rootBack(t0 + 61_000)).toBe('acc-switch-a');
+    expect(rootBack(t0 + 11 * 60_000)).toBe('');
+    expect(rootBack(t0 - 1)).toBe('');
+    for (const bad of ['evil.example/x', 'A', '//x', 'a.b']) {
+      rememberRootBack(bad, t0);
+      expect(rootBack(t0)).toBe('');
+    }
+    rememberRootBack('ostra', t0);
+    rememberRootBack('', t0);
+    expect(rootBack(t0)).toBe('');
+    sessionStorage.setItem('lekalo.root.back', JSON.stringify({ slug: 'a.b', at: t0 }));
+    expect(rootBack(t0)).toBe('');
   });
 
   it('opens a header door with a modifier as the plain link in a new tab, no bridge', () => {
