@@ -164,6 +164,8 @@ export function ProfileIdentity({
   const [notes, setNotes] = useState<Partial<Record<NameField | 'avatar', string>>>({});
   // the picture shown before the server has it: a pick, or '' for a removal; undefined = the server's
   const [pic, setPic] = useState<string | undefined>(undefined);
+  // the picture last picked here, as sent ('' = removed): `saved` belongs to it, not to the square
+  const [sentPic, setSentPic] = useState<string | undefined>(undefined);
   const flashes = {
     firstName: useDoneFlash(),
     lastName: useDoneFlash(),
@@ -305,16 +307,21 @@ export function ProfileIdentity({
             onPick={(base64, p) => {
               setNotes((n) => ({ ...n, avatar: '' }));
               setPic(p);
+              setSentPic(base64);
               void queue.current!.avatar(base64);
             }}
             onBad={() => setNotes((n) => ({ ...n, avatar: 'bad avatar' }))}
             onRemove={() => {
               setNotes((n) => ({ ...n, avatar: '' }));
               setPic('');
+              setSentPic('');
               void queue.current!.avatar('');
             }}
           />
-          <FieldNote bad={notes.avatar} saved={flashes.avatar.on} />
+          <FieldNote
+            bad={notes.avatar}
+            saved={flashes.avatar.on && queue.current.avatarSavedShown(sentPic)}
+          />
         </div>
         <div className='flex min-w-0 flex-col'>
           <Line label='first name'>

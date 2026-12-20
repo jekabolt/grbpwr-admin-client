@@ -272,3 +272,29 @@ describe('autosave · the names sent alongside', () => {
     await b;
   });
 });
+
+describe('autosave · `saved` under the avatar is the picture, not the square', () => {
+  it('A, then B before A is answered: A done — not shown; B done — shown', async () => {
+    let release: (() => void)[] = [];
+    const t = make();
+    t.api.setAvatar.mockImplementation(
+      (r: { avatar: string }) =>
+        new Promise<Record<string, never>>((resolve) => {
+          t.avatars.push(r.avatar);
+          release.push(() => resolve({}));
+        }),
+    );
+    const a = t.q.avatar('A');
+    const b = t.q.avatar('B');
+    await settle();
+    release[0]();
+    await a;
+    expect(t.q.avatarSavedShown('B')).toBe(false);
+    await settle();
+    release[1]();
+    await b;
+    expect(t.q.avatarSavedShown('B')).toBe(true);
+    expect(t.q.avatarSavedShown('A')).toBe(false);
+    release = [];
+  });
+});

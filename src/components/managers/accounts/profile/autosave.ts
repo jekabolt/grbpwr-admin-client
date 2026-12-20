@@ -78,6 +78,9 @@ export class ProfileAutosave {
   private written: Partial<Names> = {};
   /** The last value the server took, per field, for `saved` (kept across a refetch). */
   private lastOk: Partial<Names> = {};
+  /** The last picture asked for and the last the server took ('' = removed). */
+  private wantedAvatar: string | undefined;
+  private lastOkAvatar: string | undefined;
   private chain: Promise<void> = Promise.resolve();
   private pending = 0;
   private readonly owner: string;
@@ -149,7 +152,11 @@ export class ProfileAutosave {
   /** A new picture (base64) or '' to remove it. */
   avatar(base64: string): Promise<Outcome> | null {
     if (!this.mine()) return null;
-    return this.enqueue('avatar', base64, () => this.api.setAvatar({ avatar: base64 }));
+    this.wantedAvatar = base64;
+    return this.enqueue('avatar', base64, async () => {
+      await this.api.setAvatar({ avatar: base64 });
+      this.lastOkAvatar = base64;
+    });
   }
 
   /**
@@ -174,6 +181,11 @@ export class ProfileAutosave {
   savedShown(f: NameField, typed: string): boolean {
     const v = storedValue(f, typed, this.opts.normalUsername);
     return this.lastOk[f] === v && this.wanted[f] === v && this.saved[f] === v;
+  }
+
+  /** `saved` under the avatar: the picture shown is the one the server took, none newer queued. */
+  avatarSavedShown(shown: string | undefined): boolean {
+    return shown !== undefined && this.lastOkAvatar === shown && this.wantedAvatar === shown;
   }
 
   private enqueue(field: SaveField, value: string, write: () => Promise<unknown>) {
