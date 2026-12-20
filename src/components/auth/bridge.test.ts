@@ -5,6 +5,7 @@ import {
   isFullSignIn,
   isLimitedRoot,
   keptRoot,
+  listOwnInvites,
   listOwnTeams,
   markLimitedRoot,
   openOwnTeam,
@@ -176,6 +177,29 @@ describe("the list under a team host's name", () => {
       ExchangeSignInCode: async () => ({ token: '', teams: TEAMS }),
     };
     await expect(listOwnTeams(noToken as never, fakeJar())).rejects.toThrow();
+  });
+
+  it('reads the invites with the root, after the teams', async () => {
+    const listed: Record<string, string>[] = [];
+    const INVITES = [{ slug: 'acc-switch-c', name: 'acc switch c', logoUrl: '' }];
+    const withRoot = (headers: Record<string, string>) => {
+      listed.push(headers);
+      return { ListMyTeams: async () => ({ invites: [...INVITES, { slug: '' }] }) } as never;
+    };
+    expect(await listOwnInvites('root-token', withRoot)).toEqual(INVITES);
+    expect(listed[0]['Grpc-Metadata-Authorization']).toBe('Bearer root-token');
+  });
+
+  it('has no invites when the server cannot give them (an older server, a refusal)', async () => {
+    const old = () =>
+      ({
+        ListMyTeams: async () => {
+          throw new Error('404');
+        },
+      }) as never;
+    expect(await listOwnInvites('root-token', old)).toEqual([]);
+    const noField = () => ({ ListMyTeams: async () => ({ teams: TEAMS }) }) as never;
+    expect(await listOwnInvites('root-token', noField)).toEqual([]);
   });
 
   it('asks the hand-off with the root it holds and a hand-shake of its own', async () => {

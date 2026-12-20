@@ -15,7 +15,7 @@
 // modifier (new tab or window) keeps the browser's own behaviour.
 
 import { authService, authServiceWith } from 'api/api';
-import type { TeamRef } from 'api/proto-http/auth';
+import type { InvitedTeam, TeamRef } from 'api/proto-http/auth';
 import { goToUrl, rootUrl } from 'lib/host';
 
 import { errMessage, errStatus } from './api-error';
@@ -30,6 +30,9 @@ import {
 
 /** Where `openTeams` goes without a code: the root's log in, which shows the list to a root session. */
 export const TEAMS_HREF_PATH = '/login';
+
+/** The site's address of a header's `join`: the invite accepted there, with its full sign-in. */
+export const invitePath = (slug: string): string => `/invite/${encodeURIComponent(slug)}`;
 
 /** The person and the expiry (unix seconds) of a platform token; null when it carries neither. */
 export function tokenClaims(token: string | null): { uid: string; exp: number } | null {
@@ -161,6 +164,7 @@ export interface OwnTeams {
 }
 
 type BridgeApi = Pick<typeof authService, 'IssueRootSignInCode' | 'ExchangeSignInCode'>;
+type RootApi = (headers: Record<string, string>) => Pick<typeof authService, 'ListMyTeams'>;
 
 /** The teams of the person signed in on this team host; throws when the bridge refuses. */
 export async function listOwnTeams(
@@ -175,6 +179,22 @@ export async function listOwnTeams(
   const r = await api.ExchangeSignInCode({ code, verifier });
   if (!r.token) throw new Error('no token');
   return { teams: r.teams ?? [], root: r.token };
+}
+
+/**
+ * The teams the person is invited to, read with the root `listOwnTeams` got, after the teams show
+ * (ListMyTeams.invites): a server without them, or a refusal, is none.
+ */
+export async function listOwnInvites(
+  root: string,
+  withRoot: RootApi = authServiceWith,
+): Promise<InvitedTeam[]> {
+  try {
+    const r = await withRoot({ 'Grpc-Metadata-Authorization': `Bearer ${root}` }).ListMyTeams({});
+    return (r.invites ?? []).filter((i) => !!i.slug);
+  } catch {
+    return [];
+  }
 }
 
 /** Into team `slug` from the list: a hand-off the root asks for, spent only in this browser. */

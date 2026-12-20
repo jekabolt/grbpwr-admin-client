@@ -15,6 +15,14 @@ export function isRefusal(e: unknown): boolean {
   return s >= 400 && s < 500;
 }
 
+/**
+ * The right password on a team's address of an account that is not a member there (removed,
+ * declined, never joined). An older server answers a plain refusal instead: `wrong password`.
+ */
+export function isNotMember(e: unknown): boolean {
+  return errStatus(e) === 403 && errMessage(e).includes('not_member');
+}
+
 /** `#token=…` / `#code=…` from the address fragment. */
 export function hashParamFrom(hash: string, name: string): string {
   return new URLSearchParams(hash.replace(/^#/, '')).get(name) ?? '';
