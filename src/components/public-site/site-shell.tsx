@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Button } from 'ui';
 
@@ -16,144 +9,157 @@ import './public-pages.css';
 
 export const CONTACT = 'hello@lekalo.studio';
 
-const domains = [
-  {
-    title: 'Product',
-    links: [
-      ['Overview', '/'],
-      ['Pricing', '/pricing'],
-      ['Newsletter', '/#newsletter'],
-    ],
-  },
-  {
-    title: 'Workspace',
-    links: [
-      ['log in', '/login'],
-      ['new workspace', '/signup'],
-    ],
-  },
-  {
-    title: 'Legal',
-    links: [
-      ['Terms', '/terms'],
-      ['Privacy', '/privacy'],
-    ],
-  },
-] as const;
+const HEADER_BOTTOM = 56; // 8px top inset + 48px bar
+const SCROLL_TOLERANCE = 8;
 
-function SiteHeader({ signedIn }: { signedIn: boolean }) {
-  const { pathname } = useLocation();
-  const home = signedIn ? '/overview' : '/';
-  const [active, setActive] = useState<number | null>(null);
-  const header = useRef<HTMLElement>(null);
-  const sheet = useRef<HTMLElement>(null);
+// Accumulate small trackpad movements and ignore overscroll at either end of the page.
+function useHeaderHidden(menuOpen: boolean) {
+  const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
-    setActive(null);
-  }, [pathname]);
+    if (menuOpen) {
+      setHidden(false);
+      return;
+    }
+
+    let pivot = window.scrollY;
+    let hiding = false;
+    const onScroll = () => {
+      const bottom = document.documentElement.scrollHeight - window.innerHeight;
+      const y = Math.max(0, Math.min(window.scrollY, bottom));
+      pivot = hiding ? Math.max(pivot, y) : Math.min(pivot, y);
+
+      if (y > HEADER_BOTTOM && Math.abs(y - pivot) < SCROLL_TOLERANCE) return;
+      const next = y > HEADER_BOTTOM && y > pivot;
+      pivot = y;
+      if (hiding === next) return;
+      hiding = next;
+      setHidden(next);
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [menuOpen]);
+
+  return !menuOpen && hidden;
+}
+
+function SiteHeader({ signedIn, home }: { signedIn: boolean; home: string }) {
+  const { pathname, hash } = useLocation();
+  const atWorkflow = pathname === home && hash === '#production-workflow';
+  const [open, setOpen] = useState(false);
+  const hidden = useHeaderHidden(open);
+  const nav = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (active === null) return;
+    setOpen(false);
+  }, [pathname, hash]);
+
+  useEffect(() => {
+    if (!open) return;
     const outside = (event: PointerEvent) => {
-      if (!header.current?.contains(event.target as Node)) setActive(null);
+      if (!nav.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const closeOnDesktop = () => {
+      if (!toggle.current?.offsetWidth) setOpen(false);
     };
     document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [active]);
+    window.addEventListener('resize', closeOnDesktop);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      window.removeEventListener('resize', closeOnDesktop);
+    };
+  }, [open]);
+
+  function openWithKeyboard() {
+    setOpen(true);
+    requestAnimationFrame(() => nav.current?.querySelector('a')?.focus());
+  }
+
+  const create = (
+    <Link
+      to={signedIn ? '/new' : '/signup'}
+      className='lk-header-create'
+      aria-label='new workspace'
+    >
+      + new workspace
+    </Link>
+  );
 
   return (
-    <header
-      ref={header}
-      className='lk-header'
-      onKeyDown={(event) => {
-        if (active === null || event.key !== 'Escape') return;
-        header.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
-        setActive(null);
-      }}
-    >
-      <div className='lk-header-rail'>
-        <Link
-          to={home}
-          className='lk-mark'
-          aria-label='Lekalo Studio home'
-          onClick={() => setActive(null)}
+    <header className='lk-header' data-hidden={hidden}>
+      <nav
+        ref={nav}
+        aria-label='Main navigation'
+        onBlur={(event) => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+            setOpen(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.target === toggle.current && event.key === 'ArrowDown') {
+            event.preventDefault();
+            openWithKeyboard();
+            return;
+          }
+          if (!open || event.key !== 'Escape') return;
+          setOpen(false);
+          toggle.current?.focus();
+        }}
+      >
+        <Button
+          ref={toggle}
+          type='button'
+          className='lk-nav-toggle'
+          aria-expanded={open}
+          aria-controls='lk-nav-links'
+          onClick={(event: MouseEvent<HTMLButtonElement>) => {
+            if (!open && event.detail === 0) openWithKeyboard();
+            else setOpen(!open);
+          }}
         >
-          <img src={mark} alt='' width={128} height={128} />
-          <span>
-            <b>
-              lekalo<span className='lk-mark-dot'>.</span>
-            </b>
-            studio
-          </span>
-        </Link>
-        <div className='lk-account'>
-          <Link to={signedIn ? '/' : '/login'}>{signedIn ? 'workspaces' : 'log in'}</Link>
-          <Button asChild variant='main' size='lg' className='lk-header-create'>
-            <Link to={signedIn ? '/new' : '/signup'}>new workspace</Link>
-          </Button>
+          {open ? 'close' : 'menu'}
+        </Button>
+        <div id='lk-nav-links' className='lk-nav-links' onClick={() => setOpen(false)}>
+          <Link
+            to={home + '#production-workflow'}
+            aria-current={atWorkflow ? 'location' : undefined}
+            onClick={() => {
+              if (atWorkflow) document.getElementById('production-workflow')?.scrollIntoView();
+            }}
+          >
+            product
+          </Link>
+          <NavLink to='/pricing'>pricing</NavLink>
+          <NavLink to='/help'>help</NavLink>
+          {create}
         </div>
-      </div>
-      <nav aria-label='Main navigation'>
-        <div className='lk-nav-tabs'>
-          {domains.map(({ title }, index) => (
-            <Button
-              key={title}
-              type='button'
-              aria-expanded={active === index}
-              aria-controls='lk-nav-sheet'
-              onClick={(event: MouseEvent<HTMLButtonElement>) => {
-                const open = active !== index;
-                setActive(open ? index : null);
-                if (open && event.detail === 0) {
-                  requestAnimationFrame(() => sheet.current?.querySelector('a')?.focus());
-                }
-              }}
-              onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
-                if (event.key !== 'ArrowDown') return;
-                event.preventDefault();
-                setActive(index);
-                requestAnimationFrame(() => sheet.current?.querySelector('a')?.focus());
-              }}
-            >
-              <span>{title}</span>
-            </Button>
-          ))}
-        </div>
-        <section ref={sheet} id='lk-nav-sheet' className='lk-nav-sheet' hidden={active === null}>
-          {active !== null && (
-            <ul aria-label={domains[active].title}>
-              {domains[active].links.map(([label, href]) => {
-                const destination =
-                  href === '/' || href === '/#newsletter'
-                    ? home + (href.includes('#') ? '#newsletter' : '')
-                    : signedIn && href === '/signup'
-                      ? '/new'
-                      : signedIn && href === '/login'
-                        ? '/'
-                        : href;
-                return (
-                  <li key={href}>
-                    <NavLink end to={destination} onClick={() => setActive(null)}>
-                      <span aria-hidden='true'>&gt;</span>
-                      {signedIn && href === '/login' ? 'Your workspaces' : label}
-                    </NavLink>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
       </nav>
+      <Link to={home} className='lk-mark' aria-label='Lekalo Studio home'>
+        <img src={mark} alt='' width={128} height={128} />
+        <span>
+          <b>
+            lekalo<span className='lk-mark-dot'>.</span>
+          </b>
+          studio
+        </span>
+      </Link>
+      <div className='lk-account'>
+        <NavLink to={signedIn ? '/' : '/login'} end>
+          {signedIn ? 'workspaces' : 'log in'}
+        </NavLink>
+        {create}
+      </div>
     </header>
   );
 }
 
-function SiteFooter() {
+function SiteFooter({ home }: { home: string }) {
   return (
     <footer className='lk-footer'>
       <div className='lk-footer-grid'>
-        <nav className='lk-footer-group lk-footer-about' aria-label='About'>
-          <strong className='lk-label'>About</strong>
+        <nav className='lk-footer-group' aria-label='About'>
+          <strong>About</strong>
           <ul>
             <li>
               <NavLink to='/pricing'>Pricing</NavLink>
@@ -167,7 +173,7 @@ function SiteFooter() {
           </ul>
         </nav>
         <nav className='lk-footer-group' aria-label='Legal'>
-          <strong className='lk-label'>Legal</strong>
+          <strong>Legal</strong>
           <ul>
             <li>
               <NavLink to='/terms'>Terms</NavLink>
@@ -178,8 +184,11 @@ function SiteFooter() {
           </ul>
         </nav>
         <div className='lk-footer-group'>
-          <strong className='lk-label'>Connect</strong>
+          <strong>Connect</strong>
           <ul>
+            <li>
+              <Link to={home + '#newsletter'}>Newsletter</Link>
+            </li>
             <li>
               <span className='lk-footer-label'>Instagram</span>
             </li>
@@ -192,7 +201,7 @@ function SiteFooter() {
           </ul>
         </div>
         <div className='lk-footer-group'>
-          <strong className='lk-label'>Contact</strong>
+          <strong>Contact</strong>
           <ul>
             <li>
               <a href={`mailto:${CONTACT}`}>
@@ -225,11 +234,12 @@ export function PublicSite({ children, signedIn }: { children: ReactNode; signed
     }
   }, [pathname, hash]);
 
+  const home = signedIn ? '/overview' : '/';
   return (
     <div id='lk-top' className='lk-site'>
-      <SiteHeader signedIn={signedIn} />
+      <SiteHeader signedIn={signedIn} home={home} />
       {children}
-      <SiteFooter />
+      <SiteFooter home={home} />
     </div>
   );
 }

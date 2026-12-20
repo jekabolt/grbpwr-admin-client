@@ -1,37 +1,28 @@
 import { authService } from 'api/api';
 import { deviceGeneration, writeAuthToken } from 'api/auth-headers';
 import { EntryPage } from 'components/public-site/entry-page';
-import { type ChangeEvent, useState } from 'react';
+import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { isRefusal } from './api-error';
-import { ProviderButtons } from './providers';
+import { AccountForm, type AccountEmail } from './account-form';
 import { type DeletedLogin, deletedLoginOf } from './deleted-login';
 import { DeletedAccount } from './restore';
-import {
-  PasswordInput,
-  SheetFoot,
-  SheetForm,
-  SheetInput,
-  SheetLink,
-  SheetRow,
-  SheetSubmit,
-} from './sheet';
+import { SheetSubmit } from './sheet';
 
 /**
  * Root log in on one sheet: a provider, or email / username and password. Either way the root
  * token is kept (30 days) and `teams` opens.
  */
-export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
+export function RootLogin({ email, onSignedIn }: { email: AccountEmail; onSignedIn: () => void }) {
   const navigate = useNavigate();
   // a provider sign-in that came back with an error lands here with its word
   const { state } = useLocation() as { state: { note?: string } | null };
-  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(state?.note ?? '');
   const [deleted, setDeleted] = useState<DeletedLogin | null>(null);
-  const login = email.trim();
+  const login = email.value.trim();
 
   const signIn = async () => {
     if (!login || !password || busy) return;
@@ -70,45 +61,22 @@ export function RootLogin({ onSignedIn }: { onSignedIn: () => void }) {
     );
 
   return (
-    <EntryPage mode='login'>
-      <SheetForm note={note} onSubmit={signIn}>
-        <ProviderButtons fields={() => ({ target: 'signin' })} />
-        <SheetRow label='email' htmlFor='email'>
-          <SheetInput
-            type='text'
-            name='email'
-            value={email}
-            placeholder='you@studio.com'
-            autoComplete='username'
-            autoCapitalize='none'
-            autoFocus
-            readOnly={busy}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
-          />
-        </SheetRow>
-        <SheetRow label='password' htmlFor='password'>
-          <PasswordInput
-            value={password}
-            readOnly={busy}
-            onChange={(v) => {
-              setPassword(v);
-              if (note === 'wrong password') setNote('');
-            }}
-            invalid={note === 'wrong password'}
-          />
-        </SheetRow>
-        <SheetFoot
-          left={
-            <SheetLink onClick={() => navigate('/reset', { state: { email } })}>
-              forgot password
-            </SheetLink>
-          }
-        >
-          <SheetSubmit disabled={!login || !password} loading={busy}>
-            log in
-          </SheetSubmit>
-        </SheetFoot>
-      </SheetForm>
-    </EntryPage>
+    <AccountForm
+      mode='login'
+      email={email}
+      password={password}
+      note={note}
+      busy={busy}
+      onSubmit={signIn}
+      onForgot={() => navigate('/reset', { state: { email: email.value } })}
+      onPasswordChange={(value) => {
+        setPassword(value);
+        if (note === 'wrong password') setNote('');
+      }}
+    >
+      <SheetSubmit disabled={!login || !password} loading={busy}>
+        log in
+      </SheetSubmit>
+    </AccountForm>
   );
 }

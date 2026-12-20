@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 
 import contours from './shirt-contours.json';
 
@@ -38,26 +38,43 @@ export function EntryPage({
   mode,
   title,
   accountAction,
+  switchMode,
   children,
 }: {
   mode: keyof typeof pages;
   title?: string;
   accountAction?: ReactNode;
+  switchMode?: boolean;
   children: ReactNode;
 }) {
   const page = pages[mode];
   return (
     <main className='lk-entry' aria-labelledby='lk-entry-title'>
       <div className='lk-entry-layout'>
-        <div className='lk-entry-content'>
+        <div className='lk-entry-content' data-mode={mode} data-switch-mode={switchMode}>
           <div className='lk-entry-heading'>
-            <h1 id='lk-entry-title'>{title ?? page.title}</h1>
+            <h1 id='lk-entry-title' className={switchMode ? 'sr-only' : undefined}>
+              {switchMode && mode === 'signup' ? 'sign up' : title ?? page.title}
+            </h1>
+            {mode === 'reset' && (
+              <Link className='lk-entry-back' to={page.otherPath}>
+                <span aria-hidden='true'>←</span> {page.otherLabel}
+              </Link>
+            )}
+            {switchMode && (
+              <nav className='lk-entry-modes' aria-label='Account access'>
+                <NavLink to='/login'>log in</NavLink>
+                <NavLink to='/signup'>sign up</NavLink>
+              </nav>
+            )}
           </div>
           {children}
-          <div className='lk-entry-alternate'>
-            <Link to={page.otherPath}>{page.otherLabel}</Link>
-            {accountAction}
-          </div>
+          {!switchMode && mode !== 'reset' && (
+            <div className='lk-entry-alternate'>
+              <Link to={page.otherPath}>{page.otherLabel}</Link>
+              {accountAction}
+            </div>
+          )}
         </div>
         <div className='lk-entry-plate' aria-hidden='true'>
           <PatternPlate />

@@ -3,7 +3,7 @@ import { HelpCenter, Landing, OurStory } from 'components/public-site/pages';
 import { Pricing, PricingPlan } from 'components/public-site/pricing';
 import { PublicSite } from 'components/public-site/site-shell';
 import { SnackBar } from 'components/shell/snackbar';
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 
 import { invitePath, rememberRootNext, takeRootNext } from './root-next';
@@ -18,6 +18,13 @@ import { MyTeams, NewTeam, OAuthReturn, type RootSession } from './teams';
 const RootProfile = lazy(() =>
   import('components/managers/accounts/profile-page').then((m) => ({ default: m.RootProfile })),
 );
+
+// Keep only the email when switching between the two account routes.
+function AccountAccess({ signup, onSignedIn }: { signup: boolean; onSignedIn: () => void }) {
+  const [value, onChange] = useState('');
+  const Form = signup ? SignUp : RootLogin;
+  return <Form email={{ value, onChange }} onSignedIn={onSignedIn} />;
+}
 
 /** `/new` or `/invite/…` without a session: the site's log in, then back (a team header's door). */
 function LogInFirst({ next }: { next: string }) {
@@ -73,7 +80,7 @@ export default function RootApp() {
             signedIn ? (
               <Navigate to='/new' replace />
             ) : (
-              publicPage(<SignUp onSignedIn={onSignedIn} />)
+              publicPage(<AccountAccess signup onSignedIn={onSignedIn} />)
             )
           }
         />
@@ -83,7 +90,7 @@ export default function RootApp() {
             signedIn ? (
               <Navigate to='/' replace />
             ) : (
-              publicPage(<RootLogin onSignedIn={onSignedIn} />)
+              publicPage(<AccountAccess signup={false} onSignedIn={onSignedIn} />)
             )
           }
         />

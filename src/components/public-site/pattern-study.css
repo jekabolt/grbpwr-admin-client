@@ -4,7 +4,8 @@
   align-items: center;
   gap: clamp(24px, 5cqw, 88px);
   min-width: 0;
-  padding: clamp(30px, 5.2cqw, 81px) var(--lk-pad);
+  --page-pad: clamp(30px, 5.2cqw, 81px);
+  padding: calc(var(--lk-header-height) + var(--page-pad)) var(--lk-pad) var(--page-pad);
   background: var(--lk-highlight);
   color: var(--lk-white);
 }
@@ -21,8 +22,6 @@
 .lk-site .lk-pattern-hero-copy p {
   max-width: 41ch;
   margin-top: 21px;
-  font-size: clamp(14px, 1.35cqw, 17px);
-  line-height: 1.6;
 }
 .lk-site .lk-pattern-hero-actions {
   display: flex;
@@ -35,7 +34,6 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  font-size: 13px;
 }
 .lk-site .lk-pattern-hero-actions a:last-child {
   text-decoration: underline;
@@ -58,7 +56,6 @@
 .lk-site .lk-study-bar {
   min-height: 50px;
   border-top: 1px solid var(--study-rule);
-  font-size: 11px;
   text-transform: uppercase;
 }
 .lk-site :is(.lk-study-views, .lk-study-pieces, .lk-study-sizes) {
@@ -71,7 +68,6 @@
   min-height: 44px;
   padding: 5px 9px;
   color: inherit;
-  font-size: 12px;
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -192,7 +188,6 @@
   display: flex;
   align-items: center;
   min-height: 45px;
-  font-size: 12px;
 }
 .lk-site .lk-study-grade-controls,
 .lk-site .lk-study-caption p {
@@ -206,7 +201,6 @@
   padding: clamp(37px, 6cqw, 92px) var(--lk-pad);
 }
 .lk-site .lk-pattern-workflow > h2 {
-  font-size: clamp(22px, 2.8cqw, 34px);
   margin-bottom: clamp(16px, 2.4cqw, 31px);
 }
 

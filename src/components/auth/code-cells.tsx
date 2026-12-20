@@ -58,7 +58,7 @@ export function CodeCells({
           className={
             big
               ? 'h-[3.375rem] w-[2.625rem] p-0 text-center text-statBig sm:h-[3.75rem] sm:w-12'
-              : 'h-12 w-10 p-0 text-center text-lg'
+              : 'h-12 w-10 min-w-0 p-0 text-center text-lg'
           }
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
             const digits = e.target.value.replace(/\D/g, '');

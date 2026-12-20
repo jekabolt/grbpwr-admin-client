@@ -71,22 +71,26 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           <p>Product updates and workflow tips for apparel teams.</p>
         </div>
         <form onSubmit={requestNewsletter}>
-          <label htmlFor='newsletter-email'>Email address</label>
+          <label className='sr-only' htmlFor='newsletter-email'>
+            Email address
+          </label>
           <div className='lk-newsletter-row'>
             <Input
               name='newsletter-email'
               type='email'
               autoComplete='email'
-              placeholder='you@site.io'
+              placeholder='YOUR EMAIL'
               value={email}
               onChange={(event: ChangeEvent<HTMLInputElement>) => setEmail(event.target.value)}
               required
             />
-            <Button variant='main' size='lg' type='submit'>
-              Request updates
+            <Button variant='main' size='lg' type='submit' aria-describedby='newsletter-action'>
+              SUBSCRIBE
             </Button>
           </div>
-          <p className='lk-newsletter-status'>Opens an email to Lekalo.</p>
+          <p id='newsletter-action' className='sr-only'>
+            Opens an email to Lekalo.
+          </p>
         </form>
       </section>
     </main>
