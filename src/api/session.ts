@@ -199,9 +199,9 @@ export function refreshInFlight(): Promise<void> | undefined {
  * empties every answer at once, the account too: nothing of the old rights stays on a screen while
  * it is tried again. A 401 to the account is the session's to answer; an account that cannot be
  * read ends the session — only while the stored token is still `token` (another tab may have
- * stored a newer one already: its own pass follows). Writes that were on their way get the active
- * screens read once more when the last of them answers: a late answer or rollback may have put an
- * old one back. `stale` says a newer change took over: this pass stops at its next step.
+ * stored a newer one already: its own pass follows). A write that was on its way can put back an old
+ * answer or roll back to one. Read the screens again after those writes, and after each one that
+ * outlasts the wait. `stale` says a newer change took over: this pass stops at its next step.
  */
 export async function settleQueries(
   client: QueryClient,
@@ -227,14 +227,16 @@ export async function settleQueries(
       await within(client.refetchQueries({ queryKey: account }, { throwOnError: true }));
       break;
     } catch (e) {
-      if (stale() || (e as { status?: number })?.status === 401) return;
+      if (stale()) return;
       if (e === TIMEOUT) await client.cancelQueries({ queryKey: account });
       if (i === 0) cache.getAll().forEach((q) => q.reset());
+      if ((e as { status?: number })?.status === 401) return;
       if (i >= timing.accountPauses.length) {
-        if (readAuthToken() === token) {
+        await exclusive(async () => {
+          if (stale() || readAuthToken() !== token) return;
           clearAuthToken();
           checkSession();
-        }
+        });
         return;
       }
       await sleep(timing.accountPauses[i]);
@@ -242,9 +244,14 @@ export async function settleQueries(
     }
   }
   if (stale()) return;
-  await client.resetQueries({ predicate: others() });
-  if ((await answered(client, writes)) && !stale())
-    await client.resetQueries({ predicate: others() });
+  const reset = () => client.resetQueries({ predicate: others() });
+  await reset();
+  if (!writes.length || stale()) return;
+  const afterWrite = async () => {
+    await sleep(0); // after the write's own callbacks
+    if (!stale()) await reset();
+  };
+  if (await answered(client, writes, afterWrite)) await afterWrite();
 }
 
 /** `work`, or TIMEOUT past `timing.accountMs`. */
@@ -260,20 +267,34 @@ async function within<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-/** Whether every one of `writes` that is still out answers within `timing.writesMs` (none out: no). */
-function answered(client: QueryClient, writes: Mutation[]): Promise<boolean> {
-  const out = () => writes.some((m) => m.state.status === 'pending');
-  if (!out()) return Promise.resolve(false);
+/** Batch answers through the deadline, including any that landed during the first reset. */
+function answered(client: QueryClient, writes: Mutation[], onLate: () => void): Promise<boolean> {
+  const pending = new Set(writes.filter((m) => m.state.status === 'pending'));
+  if (!pending.size) return Promise.resolve(true);
   return new Promise((done) => {
-    const end = (yes: boolean) => {
+    let late = false;
+    const stop = () => {
       clearTimeout(timer);
       off();
-      // after the write's own callbacks: they run as its answer is told
-      setTimeout(() => done(yes), 0);
+      offReplaced();
+      offRenewed();
     };
-    const timer = setTimeout(() => end(false), timing.writesMs);
-    const off = client.getMutationCache().subscribe(() => {
-      if (!out()) end(true);
+    const cancel = () => {
+      stop();
+      done(false);
+    };
+    const offReplaced = onSessionReplaced(cancel);
+    const offRenewed = onSessionRenewed(cancel);
+    const timer = setTimeout(() => {
+      late = true;
+      done(pending.size < writes.length);
+    }, timing.writesMs);
+    const off = client.getMutationCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.mutation.state.status === 'pending') return;
+      if (!pending.delete(event.mutation)) return;
+      if (!pending.size) stop();
+      if (late) onLate();
+      else if (!pending.size) done(true);
     });
   });
 }

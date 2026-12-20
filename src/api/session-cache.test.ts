@@ -8,6 +8,7 @@ import {
   noteAuthStatus,
   onRefreshSession,
   refreshInFlight,
+  settleQueries,
   timing,
 } from './session';
 
@@ -225,6 +226,28 @@ describe('a swapped token under a mounted page', () => {
     expect(mounted[2].getCurrentResult().data).toBeUndefined();
   });
 
+  it('a 401 on the account re-read drops the old rights while the next swap waits', async () => {
+    timing.swapMs = 1000;
+    let finish!: (token: string) => void;
+    const swap = new Promise<string>((done) => (finish = done));
+    const refresh = vi.fn(() => swap);
+    onRefreshSession(refresh);
+    answer = (name, sid) => (name === 'accounts' && sid === 'new' ? 401 : 200);
+    writeAuthToken(NEW, deviceGeneration());
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    await quiet();
+
+    try {
+      expect(client().getQueryData(ACCOUNT)).toBeUndefined();
+      expect(mounted[0].getCurrentResult().isPending).toBe(true);
+      expect(under(mounted[1])).toBeUndefined();
+    } finally {
+      finish(NEW2);
+    }
+    await vi.waitFor(() => expect(under(mounted[0])).toBe('new2'));
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   // finding 5: overlapping swaps
   it('a newer change stops the older pass: no screen is read before the last account answer', async () => {
     answer = async (name, sid) => {
@@ -267,6 +290,34 @@ describe('a swapped token under a mounted page', () => {
     expect(readAuthToken()).toBe(NEW2);
   });
 
+  it('a failed pass waits for a concurrent swap before comparing and clearing the token', async () => {
+    timing.accountPauses = [];
+    answer = () => 503;
+    localStorage.setItem('authToken', NEW);
+    // The other tab holds the swap lock. It commits before handing it over, or just
+    // before an unlocked removal if this tab skips the lock.
+    const commit = () => localStorage.setItem('authToken', NEW2);
+    const remove = localStorage.removeItem;
+    vi.spyOn(localStorage, 'removeItem').mockImplementationOnce((key) => {
+      commit();
+      remove(key);
+    });
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (name: string, run: () => Promise<void>) => {
+          expect(name).toBe('authSwap');
+          commit();
+          await run();
+        },
+      },
+    });
+
+    const before = client();
+    await settleQueries(before, ACCOUNT, NEW);
+    expect(readAuthToken()).toBe(NEW2);
+    expect(client()).toBe(before);
+  });
+
   // second pass, finding 4: the account read has a deadline, and its old answer goes meanwhile
   it('an account read that never answers: a bounded end, no old answer on a screen meanwhile', async () => {
     answer = (name, sid) =>
@@ -300,23 +351,80 @@ describe('a swapped token under a mounted page', () => {
     expect(sent).toEqual(['old']);
   });
 
-  // second pass, finding 2: a write on its way at the swap answers late with an old answer
-  it('a write on its way at the swap: its late answer is read over once it lands', async () => {
-    let land: () => void = () => undefined;
+  const pendingWrite = () => {
+    let land!: () => void;
+    const pending = new Promise<void>((done) => (land = done));
     const c = client();
     const write = c.getMutationCache().build(c, {
-      mutationFn: () => new Promise<void>((done) => (land = done)),
+      mutationFn: () => pending,
       // the screen's answer as it was under the old token, put back by the write's own callback
       onSuccess: () => c.setQueryData(LIST, { name: 'models', under: 'old' }),
     });
-    void write.execute(undefined);
+    const result = write.execute(undefined);
+    return () => {
+      land();
+      return result;
+    };
+  };
+
+  // second pass, finding 2: a write on its way at the swap answers late with an old answer
+  it('a write on its way at the swap: its late answer is read over once it lands', async () => {
+    const land = pendingWrite();
     writeAuthToken(NEW, deviceGeneration());
     await vi.waitFor(() => expect(log).toContain('models new 200'));
     await quiet();
-    land();
-    await vi.waitFor(() => expect(write.state.status).toBe('success'));
+    await land();
 
     await vi.waitFor(() => expect(under(mounted[2])).toBe('new'));
+  });
+
+  it('a write that lands during the first reset is read over when the last query finishes', async () => {
+    const orders = mount(LEFT, false);
+    await quiet();
+    let finish!: (status: number) => void;
+    const slow = new Promise<number>((done) => (finish = done));
+    answer = (name) => (name === 'orders' ? slow : 200);
+    const land = pendingWrite();
+    writeAuthToken(NEW, deviceGeneration());
+    await vi.waitFor(() => expect(under(mounted[2])).toBe('new'));
+    expect(orders.getCurrentResult().isFetching).toBe(true);
+    await land();
+    expect(under(mounted[2])).toBe('old');
+    finish(200);
+
+    await vi.waitFor(() => expect(under(mounted[2])).toBe('new'));
+    expect(log.filter((e) => e === 'models new')).toHaveLength(2);
+  });
+
+  it('a write that lands after the deadline triggers one late reset', async () => {
+    timing.writesMs = 5;
+    const land = pendingWrite();
+    localStorage.setItem('authToken', NEW);
+    await settleQueries(client(), ACCOUNT, NEW);
+    expect(under(mounted[2])).toBe('new');
+    await land();
+
+    await vi.waitFor(() => expect(under(mounted[2])).toBe('new'));
+    expect(log.filter((e) => e === 'models new')).toHaveLength(2);
+    expect(client().getMutationCache().hasListeners()).toBe(false);
+  });
+
+  it('one settled write counts even when another stays pending across an account change', async () => {
+    timing.writesMs = 5;
+    const writes = client().getMutationCache();
+    const first = pendingWrite();
+    const last = pendingWrite();
+    localStorage.setItem('authToken', NEW);
+    const pass = settleQueries(client(), ACCOUNT, NEW);
+    await first();
+    await pass;
+
+    expect(log.filter((e) => e === 'models new')).toHaveLength(2);
+    expect(writes.hasListeners()).toBe(true);
+    writeAuthToken(OTHER, deviceGeneration());
+    expect(writes.hasListeners()).toBe(false);
+    await last();
+    expect(client().getQueryData(LIST)).toBeUndefined();
   });
 
   // finding 6: a swap without a deadline
