@@ -1,4 +1,5 @@
 import { wsLocal } from 'lib/workspace/storage';
+import { PdfPreview } from 'lib/features/pdf-preview';
 import { cancelSavedJoinFile } from './pattern-import/phase-e-workbench-v2/draft-cad-saved-join-file';
 import { useGuardedPieceJoin } from './guarded-piece-join';
 import {
@@ -6149,7 +6150,7 @@ export function PatternsField({
             </Button>
           </div>
           {viewingPdf.src ? (
-            <iframe
+            <PdfPreview
               src={viewingPdf.src}
               title={viewing ? labelOf(viewing) : 'pattern'}
               className='h-[75vh] w-full border border-borderColor bg-bgColor'

@@ -1,8 +1,5 @@
-// PDF-лист: view_url прямо в <object> — редирект в navigation-контексте легален, CORS не
-// участвует. Мобильные браузеры показывают PDF внутри страницы неровно (iOS — первую страницу,
-// часть Android — ничего), поэтому fallback-содержимое ведёт в новую вкладку, а «скачать» и так
-// всегда висит на строке листа.
-import { Button, Text } from 'ui';
+import { PdfPreview } from 'lib/features/pdf-preview';
+import { Text } from 'ui';
 import { isSafePatternUrl, type PvSheet } from './manifest';
 
 export function PdfSheet({ sheet }: { sheet: PvSheet }) {
@@ -16,23 +13,14 @@ export function PdfSheet({ sheet }: { sheet: PvSheet }) {
       </Text>
     );
   }
+  // The token route streams the checked file. A redirect to storage would need bucket CORS.
+  const source = new URL(url);
+  source.searchParams.set('mode', 'pdf');
   return (
-    <object
-      data={url}
-      type='application/pdf'
+    <PdfPreview
+      src={source.href}
       className='h-[70vh] w-full border border-borderColor bg-bgColor'
-      aria-label={sheet.name || sheet.filename || 'pattern (PDF)'}
-    >
-      <div className='flex h-40 w-full flex-col items-center justify-center gap-2 border border-borderColor bg-bgColor px-4'>
-        <Text size='micro' variant='label' component='p' className='text-center'>
-          the browser doesn't show a PDF inside the page
-        </Text>
-        <Button asChild variant='secondary' size='lg' className='flex min-h-11 items-center'>
-          <a href={url} target='_blank' rel='noopener noreferrer'>
-            open in a new tab
-          </a>
-        </Button>
-      </div>
-    </object>
+      title={sheet.name || sheet.filename || 'pattern (PDF)'}
+    />
   );
 }

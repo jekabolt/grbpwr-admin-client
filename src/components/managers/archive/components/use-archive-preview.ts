@@ -46,7 +46,12 @@ export function useArchivePreview({
 
   useEffect(() => {
     function onMessage(event: MessageEvent) {
-      if (event.origin !== storefrontOrigin || !event.data) return;
+      if (
+        event.origin !== storefrontOrigin ||
+        event.source !== iframeRef.current?.contentWindow ||
+        !event.data
+      )
+        return;
       const data = event.data;
       if (data.type === ARCHIVE_PREVIEW.readyMessage) {
         readyRef.current = true;
@@ -60,7 +65,7 @@ export function useArchivePreview({
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [storefrontOrigin, push]);
+  }, [iframeRef, storefrontOrigin, push]);
 
   // Debounced re-push on draft change (identity change == content change when memoized).
   useEffect(() => {
