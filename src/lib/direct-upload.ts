@@ -10,8 +10,7 @@
  * When the API has no presign route yet, or the bucket refuses the browser (CORS), the caller
  * gets `DirectUnavailable` before anything was recorded and falls back to the old upload.
  */
-import { authHeaders, bearer } from 'api/auth-headers';
-import { noteAuthStatus } from 'api/session';
+import { blockedRequest, noteAuthStatus, requestHeaders } from 'api/session';
 
 export type DirectKind = 'library' | 'content' | 'archive';
 
@@ -71,11 +70,12 @@ async function refusal(res: Response): Promise<string> {
 
 async function postJson<T>(path: string, payload: unknown, signal?: AbortSignal): Promise<T> {
   let res: Response;
-  const sent = bearer();
+  const headers = requestHeaders();
+  if (!headers) return blockedRequest;
   try {
     res = await fetch(apiUrl(path), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(payload),
       signal,
     });
@@ -83,7 +83,7 @@ async function postJson<T>(path: string, payload: unknown, signal?: AbortSignal)
     if (signal?.aborted) throw e;
     throw new DirectError(0, 'connection dropped');
   }
-  noteAuthStatus(res.status, sent);
+  noteAuthStatus(res.status, headers['Grpc-Metadata-Authorization'] ?? '');
   if (!res.ok) throw new DirectError(res.status, await refusal(res));
   return (await res.json()) as T;
 }
@@ -123,6 +123,7 @@ function putOnce(
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
 ): Promise<PutResult> {
+  if (!requestHeaders()) return blockedRequest;
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', ticket.url, true);

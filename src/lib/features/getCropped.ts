@@ -1,4 +1,5 @@
 import { Area } from 'react-easy-crop';
+import { blockedRequest } from 'api/session';
 
 import { encodeWithinLimit } from './encode-within-limit';
 import { mediaProxyHeaders, mediaProxyUrl } from './media-proxy';
@@ -32,7 +33,9 @@ export async function urlToDataUrl(imageUrl: string): Promise<string> {
   }
 
   const target = getFetchTarget(imageUrl);
-  const proxyHeaders = target.proxied ? mediaProxyHeaders() : {};
+  const headers = mediaProxyHeaders();
+  if (!headers) return blockedRequest;
+  const proxyHeaders = target.proxied ? headers : {};
 
   try {
     const response = await fetch(target.url, {

@@ -1,3 +1,4 @@
+import { blockedRequest, requestHeaders } from 'api/session';
 import { mediaProxyBase, mediaProxyHeaders, mediaProxyUrl } from './media-proxy';
 
 // Fetch a media object's bytes: direct first, media proxy on a CORS failure — the same
@@ -23,6 +24,7 @@ export function isPatternTokenUrl(url: string): boolean {
 async function signedUrlOf(url: string, signal?: AbortSignal): Promise<string> {
   const u = new URL(url);
   u.searchParams.set('mode', 'json');
+  if (!requestHeaders()) return blockedRequest;
   const res = await fetch(u.toString(), { signal, headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`media fetch failed: ${res.status}`);
   const data = (await res.json()) as { url?: string };
@@ -37,7 +39,9 @@ export async function fetchMediaBlob(
 ): Promise<Blob> {
   const url = isPatternTokenUrl(rawUrl) ? await signedUrlOf(rawUrl, signal) : rawUrl;
   const viaProxy = () => {
-    const headers = proxyHeaders ?? mediaProxyHeaders();
+    const current = mediaProxyHeaders();
+    if (!current) return blockedRequest;
+    const headers = proxyHeaders ?? current;
     return fetch(
       mediaProxyUrl(url),
       Object.keys(headers).length > 0 ? { signal, headers } : { signal },
@@ -45,6 +49,7 @@ export async function fetchMediaBlob(
   };
   let res: Response;
   try {
+    if (!requestHeaders()) return blockedRequest;
     res = await fetch(url, { signal });
   } catch (e) {
     // An abort is the caller's deadline, not a CORS wall: it does not go round through the proxy.

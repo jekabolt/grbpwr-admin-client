@@ -1,5 +1,5 @@
 import { adminService } from 'api/api';
-import { authHeaders } from 'api/auth-headers';
+import { blockedRequest, requestHeaders } from 'api/session';
 import type { TranslateContext, TranslateFieldsResponse } from 'api/proto-http/admin';
 
 // The one way to the translation model. `VITE_TRANSLATE_RPC` unset → the legacy `/api/translate`
@@ -60,9 +60,11 @@ export async function requestTranslations(
   }
 
   // The Vercel function spends our OpenRouter key only for a signed-in admin: it checks this token.
+  const headers = requestHeaders();
+  if (!headers) return blockedRequest;
   const res = await fetch('/api/translate', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
   });
   const data = (await res.json().catch(() => ({}))) as {

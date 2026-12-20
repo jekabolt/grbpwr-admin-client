@@ -14,8 +14,7 @@
  * отличается от отказа сервера (`fail`). Восстанавливать его разбором текста было бы
  * договором с чужим файлом, который никто не проверяет.
  */
-import { authHeaders, bearer } from 'api/auth-headers';
-import { noteAuthStatus } from 'api/session';
+import { blockedRequest, noteAuthStatus, requestHeaders } from 'api/session';
 import {
   blobBase64,
   complete,
@@ -139,6 +138,8 @@ export const browserUploadTransport: UploadTransport<File, Blob> = {
       const direct = await uploadDirect(body, args);
       if (direct) return direct;
     }
+    const headers = requestHeaders();
+    if (!headers) return blockedRequest;
     return new Promise((resolve, reject) => {
       const meta = JSON.stringify({
         file_name: name,
@@ -155,8 +156,7 @@ export const browserUploadTransport: UploadTransport<File, Blob> = {
       // Раньше `ontimeout` стоял, а `timeout` не выставлялся — обработчик был мёртвым кодом,
       // и зависший запрос держал единственный канал очереди столько, сколько открыта вкладка.
       xhr.timeout = HARD_TIMEOUT_MS;
-      const sent = bearer();
-      Object.entries(authHeaders()).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+      Object.entries(headers).forEach(([k, v]) => xhr.setRequestHeader(k, v));
 
       // Сторож молчания. Взводится на отправке и перевзводится каждым куском; как только
       // тело ушло целиком — снимается: ожидание ответа сервера идёт без прогресса и под
@@ -182,7 +182,7 @@ export const browserUploadTransport: UploadTransport<File, Blob> = {
       xhr.upload.onloadend = disarm;
       xhr.onload = () => {
         disarm();
-        noteAuthStatus(xhr.status, sent);
+        noteAuthStatus(xhr.status, headers['Grpc-Metadata-Authorization'] ?? '');
         if (xhr.status < 200 || xhr.status >= 300) {
           reject(new UploadError(xhr.status, errorText(xhr.status, xhr.responseText)));
           return;
