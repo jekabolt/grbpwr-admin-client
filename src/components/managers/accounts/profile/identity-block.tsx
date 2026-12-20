@@ -384,11 +384,7 @@ export function ProfileIdentity({
               void queue.current!.avatar('');
             }}
           />
-          {notes.avatar && (
-            <div role='alert'>
-              <Note bad>{notes.avatar}</Note>
-            </div>
-          )}
+          {notes.avatar && <Note bad>{notes.avatar}</Note>}
         </div>
         <MonsterPicker
           selected={selected}
