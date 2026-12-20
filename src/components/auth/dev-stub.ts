@@ -59,6 +59,7 @@ let joinEmail = '';
  * stub.bridge=refuse → IssueRootSignInCode refuses (a team's list shows `workspaces`).
  * stub.join=pending|joined|already_member → the public join link's result.
  * stub.entry=1 → the first entry (`/welcome`); username `taken` → `username_taken`.
+ * stub.zones=workshop|shop|none → a plain member with those zones (no-access state, D2).
  * Invite tokens: `expired`, `has` (an account), `other` (another address than the signed-in
  * profile's), `net` (no answer). Password `toomany` → 429 on the log-in and the invite.
  */
@@ -68,6 +69,33 @@ function knob(key: string): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * `stub.zones` (set: the person is a plain `team` member, not super): `workshop`, `shop`,
+ * `workshop,shop`, or `none` — the zones on. Unset: a super account, as before.
+ */
+function zonesKnob(): string[] | null {
+  const v = knob('stub.zones');
+  if (!v) return null;
+  return v === 'none' ? [] : v.split(',').map((z) => z.trim());
+}
+
+const ZONE_GRANTS: Record<string, string[]> = {
+  workshop: ['models', 'fittings', 'tech_cards', 'inventory', 'production', 'costing'],
+  shop: ['products', 'promo', 'hero', 'archive', 'orders', 'fulfillment', 'settings'],
+};
+const WORKSHOP_READ = /Model|Fitting|TechCard|ProductionRun|Material/;
+
+function zoneGrants(zones: string[]) {
+  const keys = [
+    'tasks',
+    'files',
+    'media',
+    'content',
+    ...zones.flatMap((z) => ZONE_GRANTS[z] ?? []),
+  ];
+  return keys.map((section) => ({ section, access: 'ACCESS_LEVEL_WRITE' }));
 }
 
 function terms(body: string | null): boolean {
@@ -114,6 +142,16 @@ let slowOnce = true;
 export async function stubAnswer(method: string, body: string | null, path = ''): Promise<unknown> {
   const req = (body ? JSON.parse(body) : {}) as Record<string, string>;
   await wait(250);
+  const zones = zonesKnob();
+  // a workshop read without the workshop zone: the server's rbac refusal (section guard, D2)
+  if (zones && !zones.includes('workshop') && WORKSHOP_READ.test(method)) {
+    // the stub answers before api.ts reads the refusal, so it raises the signal api.ts would
+    const msg = `insufficient permissions for /admin.AdminService/${method}`;
+    const { emitWorkspaceSignal, signalOf } = await import('lib/workspace/events');
+    const signal = signalOf(msg, 403);
+    if (signal) emitWorkspaceSignal(signal);
+    refuse(403, msg);
+  }
   switch (method) {
     case 'CheckTeamSlug':
       return { available: !TAKEN.has(req.slug), suggestion: '' };
@@ -301,7 +339,9 @@ export async function stubAnswer(method: string, body: string | null, path = '')
       const { stubWorkspace } = await import('components/workspace/dev-stub');
       const ws = stubWorkspace(DEFAULT_FEATURES);
       return {
-        account: { username: ws.you, isSuper: true, permissions: [] },
+        account: zones
+          ? { username: ws.you, isSuper: false, permissions: zoneGrants(zones) }
+          : { username: ws.you, isSuper: true, permissions: [] },
         workspace: {
           ...ws.workspace,
           slug: h.slug,

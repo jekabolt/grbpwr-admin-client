@@ -23,6 +23,7 @@ import { FileDropLayer } from 'components/managers/files/components/drop-overlay
 import { Layout } from 'components/shell/layout';
 import { currentHost, titleForHost } from 'lib/host';
 import { EntryGuard, FeatureGuard, WorkspaceProvider } from 'lib/workspace/provider';
+import { SectionGuard } from 'lib/workspace/section-guard';
 import './global.css';
 
 // A deploy replaces every hashed chunk, so a tab that was already open asks for a file that is no
@@ -424,7 +425,9 @@ const ProtectedLayout = () => (
           <Suspense fallback={<LoadingFallback />}>
             <EntryGuard>
               <FeatureGuard>
-                <Outlet />
+                <SectionGuard>
+                  <Outlet />
+                </SectionGuard>
               </FeatureGuard>
             </EntryGuard>
           </Suspense>
@@ -443,7 +446,9 @@ const ProtectedBare = () => (
         <Suspense fallback={<LoadingFallback />}>
           <EntryGuard>
             <FeatureGuard>
-              <Outlet />
+              <SectionGuard>
+                <Outlet />
+              </SectionGuard>
             </FeatureGuard>
           </EntryGuard>
         </Suspense>

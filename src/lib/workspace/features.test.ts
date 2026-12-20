@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { featureForPath, featureOn, workspaceGate, type WorkspaceInfo } from './features';
+import {
+  accessForPath,
+  featureForPath,
+  featureOn,
+  workspaceGate,
+  type WorkspaceInfo,
+} from './features';
 
 const ws = (features: string[]): WorkspaceInfo => ({
   slug: 'ostra',
@@ -83,5 +89,35 @@ describe('core nav items', () => {
     );
     expect(core).toHaveLength(2);
     for (const item of core) expect(featureOn(ws([]), item.feature)).toBe(true);
+  });
+});
+
+describe('accessForPath', () => {
+  const items = [
+    { route: '/main', section: 'analytics', feature: 'analytics' },
+    { route: '/models', section: 'models', feature: 'models' },
+    { route: '/dictionaries', section: 'settings', feature: 'core' },
+    { route: '/ai-providers', superOnly: true, feature: 'ai_providers' },
+    { route: '/workspace' },
+    { route: '/accounting', section: 'accounting', feature: 'accounting' },
+    { route: '/accounting/free' },
+  ];
+  it('takes the section of the longest route', () => {
+    expect(accessForPath('/models', items)).toEqual({ section: 'models', superOnly: undefined });
+    expect(accessForPath('/models/12', items)?.section).toBe('models');
+    expect(accessForPath('/accounting/bank', items)?.section).toBe('accounting');
+  });
+  it('borrows the item of the same feature for a screen without one', () => {
+    expect(accessForPath('/add-model', items)?.section).toBe('models');
+  });
+  it('keeps core screens and unowned routes open', () => {
+    expect(accessForPath('/me', items)).toBeNull();
+    expect(accessForPath('/people', items)).toBeNull();
+    expect(accessForPath('/workspace', items)).toBeNull();
+    expect(accessForPath('/accounting/free', items)).toBeNull();
+    expect(accessForPath('/nowhere', items)).toBeNull();
+  });
+  it('carries super-only', () => {
+    expect(accessForPath('/ai-providers', items)?.superOnly).toBe(true);
   });
 });
