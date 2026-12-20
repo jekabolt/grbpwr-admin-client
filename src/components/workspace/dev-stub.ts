@@ -173,7 +173,7 @@ function seed(s: Scenario) {
     canSetPassword: m.username !== 'ada' && m.username !== you,
     // teo created the team: other admins see the line without dots
     creator: m.username === 'teo',
-    guarded: m.username === 'teo' && m.username !== you,
+    guarded: m.username === 'teo',
   }));
   return {
     slug: 'ostra',

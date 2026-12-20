@@ -35,6 +35,8 @@ const m = (username: string, role: string, you = false): TeamMember => ({
   avatarUrl: undefined,
   canResetPassword: false,
   canSetPassword: false,
+  creator: false,
+  guarded: false,
 });
 const inv = (ref: string, extra: Partial<TeamInvite> = {}): TeamInvite => ({
   inviteRef: ref,
@@ -44,6 +46,7 @@ const inv = (ref: string, extra: Partial<TeamInvite> = {}): TeamInvite => ({
   expiresAt: undefined,
   status: 'pending',
   name: undefined,
+  permissions: [],
   ...extra,
 });
 
