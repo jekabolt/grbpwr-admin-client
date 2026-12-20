@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { contourUrl, isTeamSlug, knownBase, resolveHost, safeNext, titleForHost } from './host';
+import {
+  contourUrl,
+  hostForPath,
+  isTeamSlug,
+  knownBase,
+  resolveHost,
+  rootUrl,
+  safeNext,
+  teamUrl,
+  titleForHost,
+  workspacePath,
+} from './host';
 
 const BASE = 'beta.lekalo.studio';
 
@@ -9,12 +20,12 @@ describe('resolveHost', () => {
     ['BETA.lekalo.studio.', BASE, 'grbpwr', { kind: 'root', slug: '', base: BASE }],
     ['beta.lekalo.studio:4040', BASE, 'grbpwr', { kind: 'root', slug: '', base: BASE }],
     ['console.beta.lekalo.studio', BASE, 'grbpwr', { kind: 'console', slug: '', base: BASE }],
-    ['ostra.beta.lekalo.studio', BASE, 'grbpwr', { kind: 'team', slug: 'ostra', base: BASE }],
+    ['ostra.beta.lekalo.studio', BASE, 'grbpwr', { kind: 'legacy', slug: 'grbpwr', base: BASE }],
     [
       'vela-works.beta.lekalo.studio',
       BASE,
       'grbpwr',
-      { kind: 'team', slug: 'vela-works', base: BASE },
+      { kind: 'legacy', slug: 'grbpwr', base: BASE },
     ],
     // two labels below the base are not a team
     ['a.b.beta.lekalo.studio', BASE, 'grbpwr', { kind: 'legacy', slug: 'grbpwr', base: BASE }],
@@ -34,13 +45,13 @@ describe('resolveHost', () => {
       'ostra.lekalo.studio',
       'lekalo.studio',
       'grbpwr',
-      { kind: 'team', slug: 'ostra', base: 'lekalo.studio' },
+      { kind: 'legacy', slug: 'grbpwr', base: 'lekalo.studio' },
     ],
     [
       'beta.lekalo.studio',
       'lekalo.studio',
       'grbpwr',
-      { kind: 'team', slug: 'beta', base: 'lekalo.studio' },
+      { kind: 'legacy', slug: 'grbpwr', base: 'lekalo.studio' },
     ],
   ];
 
@@ -72,11 +83,43 @@ describe('knownBase', () => {
 describe('titleForHost', () => {
   it('uses the lekalo product name on every lekalo host', () => {
     expect(titleForHost(resolveHost(BASE, BASE, ''), 'GRBPWR')).toBe('lekalo');
-    expect(titleForHost(resolveHost(`team.${BASE}`, BASE, ''), 'GRBPWR')).toBe('lekalo');
+    expect(titleForHost(hostForPath(resolveHost(BASE, BASE, ''), '/team/main'), 'GRBPWR')).toBe(
+      'lekalo',
+    );
   });
 
   it('keeps the configured title on legacy hosts', () => {
     expect(titleForHost(resolveHost('admin.grbpwr.com', BASE, 'grbpwr'), 'GRBPWR')).toBe('GRBPWR');
+  });
+});
+
+describe('path workspace', () => {
+  const root = resolveHost(BASE, BASE, '');
+
+  it('takes workspace identity from the path, including reserved grbpwr', () => {
+    expect(hostForPath(root, '/grbpwr/main')).toEqual({
+      kind: 'team',
+      slug: 'grbpwr',
+      base: BASE,
+    });
+    expect(hostForPath(root, '/acme-co/tasks')).toEqual({
+      kind: 'team',
+      slug: 'acme-co',
+      base: BASE,
+    });
+    expect(hostForPath(root, '/login')).toEqual(root);
+  });
+
+  it('keeps the operator console host-scoped', () => {
+    const consoleHost = resolveHost(`console.${BASE}`, BASE, '');
+    expect(hostForPath(consoleHost, '/acme-co/tasks')).toEqual(consoleHost);
+  });
+
+  it('builds root and workspace URLs on one origin', () => {
+    expect(workspacePath('/tasks', 'acme-co')).toBe('/acme-co/tasks');
+    expect(workspacePath('tasks?mine=1', 'acme-co')).toBe('/acme-co/tasks?mine=1');
+    expect(teamUrl('acme-co', '/tasks', root)).toBe(`https://${BASE}/acme-co/tasks`);
+    expect(rootUrl('/login', root)).toBe(`https://${BASE}/login`);
   });
 });
 
@@ -111,10 +154,10 @@ describe('safeNext', () => {
 });
 
 describe('isTeamSlug', () => {
-  it.each(['grbpwr', 'acc-switch-a', 'a1'])('%s is a team address', (s) => {
+  it.each(['grbpwr', 'acc-switch-a', 'a12'])('%s is a team address', (s) => {
     expect(isTeamSlug(s)).toBe(true);
   });
-  it.each(['', '-x', 'x-', 'a.b', 'Ostra', 'a b', 'a'.repeat(64), 'evil.example/x'])(
+  it.each(['', 'a1', '-x', 'x-', 'a--b', 'a.b', 'Ostra', 'a b', 'a'.repeat(41), 'evil.example/x'])(
     '%s is not',
     (s) => {
       expect(isTeamSlug(s)).toBe(false);
@@ -127,8 +170,8 @@ describe('contourUrl', () => {
   const prod = resolveHost('lekalo.studio', 'lekalo.studio', '');
   it('keeps https addresses of this contour', () => {
     expect(contourUrl(`https://${BASE}/login`, beta)).toBe(`https://${BASE}/login`);
-    expect(contourUrl(`https://ostra.${BASE}/main#x=1`, beta)).toBe(
-      `https://ostra.${BASE}/main#x=1`,
+    expect(contourUrl(`https://${BASE}/ostra/main#x=1`, beta)).toBe(
+      `https://${BASE}/ostra/main#x=1`,
     );
   });
   it('refuses everything else', () => {
@@ -155,7 +198,7 @@ describe('contourUrl', () => {
     expect(contourUrl(`https://${BASE}/`, prod)).toBe('');
     expect(contourUrl(`https://ostra.${BASE}/`, prod)).toBe('');
     expect(contourUrl('https://ostra.lekalo.studio/', beta)).toBe('');
-    expect(contourUrl('https://ostra.lekalo.studio/', prod)).toBe('https://ostra.lekalo.studio/');
+    expect(contourUrl('https://lekalo.studio/ostra/', prod)).toBe('https://lekalo.studio/ostra/');
   });
   it('refuses all without a base', () => {
     expect(contourUrl(`https://${BASE}/`, resolveHost('localhost', '', ''))).toBe('');

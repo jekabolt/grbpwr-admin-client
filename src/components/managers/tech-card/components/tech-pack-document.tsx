@@ -69,6 +69,7 @@ import { assemblySweep, classifyAssemblyInputs } from './assembly-frontier';
 import { formatBomMoney, resolveBomPrice } from './bom-price';
 import { uniOf } from './nesting/block-code';
 import { runStatusLabel } from 'components/managers/production-runs/components/options';
+import { workspacePath } from 'lib/host';
 
 import { formatCompositionEntries } from './composition-entries';
 import { wireFabricPurpose } from './pattern-size-index';
@@ -2389,9 +2390,8 @@ export function TechPackDocument({
                         {wireInt(mk.id) > 0 && (
                           <PatternQR
                             size={52}
-                            value={`${viewerOrigin()}${techCardMarkerViewerPath(
-                              wireInt(techCard.id),
-                              wireInt(mk.id),
+                            value={`${viewerOrigin()}${workspacePath(
+                              techCardMarkerViewerPath(wireInt(techCard.id), wireInt(mk.id)),
                             )}`}
                           />
                         )}

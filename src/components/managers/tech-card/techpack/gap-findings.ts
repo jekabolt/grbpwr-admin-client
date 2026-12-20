@@ -7,6 +7,7 @@
 
 import type { common_TechCard } from 'api/proto-http/admin';
 import { defaultLabelPart } from 'components/managers/tech-card/care-labels/label-parts';
+import { workspacePath } from 'lib/host';
 import type { ClientFinding } from '../components/finding-seen';
 import { pieceCode } from './derive-pieces';
 import { bomRefs, clean, materialRole, pieceKey } from './derive-shared';
@@ -134,10 +135,10 @@ function byField(field: string): GapNav | null {
  * The PDF's door to the same place: the card URL with the tab and its query params. `reveal` /
  * `scroll` need the open page, so a link from paper lands on the tab (+ step / BOM line) only.
  */
-export function gapHref(t: GapTarget, cardId: number, origin: string): string {
+export function gapHref(t: GapTarget, cardId: number, origin: string, workspaceSlug = ''): string {
   const nav = gapNav(t);
   const params = new URLSearchParams({ tab: nav.tab, ...nav.extra });
-  return `${origin}/tech-cards/${cardId}?${params.toString()}`;
+  return `${origin}${workspacePath(`/tech-cards/${cardId}?${params.toString()}`, workspaceSlug)}`;
 }
 
 /** The destination printed beside a PDF gap line: `construction · op 30`, `bom · main · SHELL`. */
