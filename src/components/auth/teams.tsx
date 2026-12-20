@@ -11,7 +11,7 @@ import { AddDoor, Loader, Text, Tile, Tiles } from 'ui';
 
 import { AddressField, useSlugCheck } from './address';
 import { clearHash, errMessage, errStatus, hashParamFrom } from './api-error';
-import { isFullSignIn, isLimitedRoot, keptRoot, markLimitedRoot, rememberRootNext } from './bridge';
+import { bridgeNext, isFullSignIn, keptRoot, markLimitedRoot, rememberRootNext } from './bridge';
 import {
   COOKIES_REQUIRED,
   handoffTarget,
@@ -224,14 +224,11 @@ export function NewTeam({ session }: { session: RootSession }) {
   const ready =
     check.status === 'free' && !!draft.team.trim() && (!termsNeeded || draft.agreed) && !!data;
 
-  // a root opened from a team's `teams` cannot create one: the site's own log in, then back here
+  // a server that still refuses a bridged root the creation: the site's own log in, then back here
   const fullSignIn = () => {
     rememberRootNext('/new');
     session.out('/login');
   };
-  useEffect(() => {
-    if (isLimitedRoot(readAuthToken())) fullSignIn();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async () => {
     if (busy) return;
@@ -343,7 +340,7 @@ export function NewTeam({ session }: { session: RootSession }) {
 }
 
 type Exchanged =
-  | { kind: 'list' }
+  | { kind: 'list'; next?: string }
   | { kind: 'enter'; url: string }
   | { kind: 'error'; note: string };
 
@@ -360,6 +357,7 @@ let exchange: Promise<Exchanged> | null = null;
 async function exchangeOnce(
   back: ReturnType<typeof parseOAuthFragment>,
   hs: string,
+  then = '',
 ): Promise<Exchanged> {
   const verifier = hs ? takeHandshake(hs) : takeProviderStart();
   if (!back) return { kind: 'error', note: 'link expired' };
@@ -380,7 +378,8 @@ async function exchangeOnce(
       else markFreshSignIn();
     }
     const enter = r.enterTeamSlug;
-    if (!enter) return { kind: 'list' };
+    // a team header's `new workspace` / `join`: that root page, this person's session (not another's)
+    if (!enter) return hs && then ? { kind: 'list', next: then } : { kind: 'list' };
     // an invite accepted with a provider: straight into that team
     const next = await requireHandshake();
     const h = await authService.IssueHandoff({ teamSlug: enter, challenge: next.challenge });
@@ -404,16 +403,19 @@ export function OAuthReturn({ onSignedIn }: { onSignedIn: () => void }) {
     if (!exchange) {
       const back = parseOAuthFragment(window.location.hash);
       const hs = hashParamFrom(window.location.hash, 'hs');
+      const next = bridgeNext(hashParamFrom(window.location.hash, 'next'));
       clearHash();
-      exchange = exchangeOnce(back, hs);
+      exchange = exchangeOnce(back, hs, next);
     }
     let live = true;
     void exchange.then((r) => {
       if (!live) return;
       exchange = null;
       if (r.kind === 'enter') goToUrl(r.url);
-      else if (r.kind === 'list') onSignedIn();
-      else navigate('/login', { replace: true, state: { note: r.note } });
+      else if (r.kind === 'list') {
+        if (r.next) rememberRootNext(r.next);
+        onSignedIn();
+      } else navigate('/login', { replace: true, state: { note: r.note } });
     });
     return () => {
       live = false;

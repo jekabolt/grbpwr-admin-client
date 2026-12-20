@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  bridgeNext,
   bridgePath,
   isFullSignIn,
   isLimitedRoot,
@@ -9,6 +10,7 @@ import {
   listOwnTeams,
   markLimitedRoot,
   openOwnTeam,
+  openRootDoor,
   rememberRootNext,
   takeRootNext,
   tokenClaims,
@@ -64,6 +66,36 @@ describe('the teams bridge', () => {
     expect(path).not.toContain('?');
     expect(path).not.toContain('uid');
     expect(parseOAuthFragment(path.slice(path.indexOf('#')))).toEqual({ code: 'c0de-_x' });
+  });
+
+  it("carries a header door's root page next to the code: a new team, an invite's card, nothing else", () => {
+    const path = bridgePath('c0de', '/invite/north-atelier');
+    const hash = new URLSearchParams(path.slice(path.indexOf('#') + 1));
+    expect(hash.get('code')).toBe('c0de');
+    expect(bridgeNext(hash.get('next'))).toBe('/invite/north-atelier');
+    expect(bridgeNext('/new')).toBe('/new');
+    for (const bad of [
+      '',
+      null,
+      undefined,
+      '/',
+      '/me',
+      '//evil.example/new',
+      'https://evil.example',
+      '/invite/',
+      '/invite/a/b',
+      '/invite/A',
+      '/new?x=1',
+    ])
+      expect(bridgeNext(bad)).toBe('');
+    expect(bridgePath('c0de')).not.toContain('next');
+  });
+
+  it('opens a header door with a modifier as the plain link in a new tab, no bridge', () => {
+    const open = vi.fn();
+    openRootDoor({ metaKey: true, ctrlKey: false, shiftKey: false, altKey: false }, '/new', open);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(String(open.mock.calls[0][0]).endsWith('/new')).toBe(true);
   });
 
   it("keeps the same person's longer root session instead of the bridge's hour", () => {

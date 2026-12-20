@@ -9,8 +9,9 @@
 //                              cookie → ExchangeSignInCode(verifier): a limited root session of at most
 //                              an hour; a live root session of the same person that lasts longer stays
 //
-// The limited root lists the teams and opens them; `new workspace` asks for the site's own log in
-// first (the server answers anything else `full_sign_in`). Any refusal (a backend without the
+// The limited root lists the teams, opens them, creates a team and accepts the person's own invite
+// (`new workspace` and `join` of the header: openTeams with `next`, the root page reopened after the
+// code is spent); the server answers anything else `full_sign_in`. Any refusal (a backend without the
 // call, a session the server ended, no hand-shake) follows the link as it is. A click with a
 // modifier (new tab or window) keeps the browser's own behaviour.
 
@@ -52,9 +53,15 @@ export function tokenClaims(token: string | null): { uid: string; exp: number } 
   }
 }
 
-/** The root page that spends `code` (the hand-shake rides next to it: withHandshake). */
-export function bridgePath(code: string): string {
-  return `/auth/oauth#${new URLSearchParams({ code }).toString()}`;
+/** The root page that spends `code` (the hand-shake rides next to it: withHandshake), then `next`. */
+export function bridgePath(code: string, next = ''): string {
+  return `/auth/oauth#${new URLSearchParams(next ? { code, next } : { code }).toString()}`;
+}
+
+/** The root pages a team header's bridge may reopen: a new team, an invite's card; else ''. */
+export function bridgeNext(path: string | null | undefined): string {
+  if (path === '/new') return path;
+  return path && /^\/invite\/[a-z0-9-]{1,63}$/.test(path) ? path : '';
 }
 
 /**
@@ -134,21 +141,37 @@ export function takeRootNext(now = Date.now()): string {
   }
 }
 
-/** Leave this team host for the root's list of the person's teams, signed in. */
-export async function openTeams(): Promise<void> {
+/**
+ * Leave this team host for the root, signed in: the list of the person's teams, or `next` (a new
+ * team, an invite's card: bridgeNext). Refused, the plain link: the list's log in, or `next`, which
+ * asks the site's own log in first and comes back.
+ */
+export async function openTeams(next = ''): Promise<void> {
+  const to = bridgeNext(next);
   try {
     const hs = await startHandshake();
     if (hs) {
       const r = await authService.IssueRootSignInCode({ challenge: hs.challenge });
       if (r.code) {
-        goToUrl(rootUrl(withHandshake(bridgePath(r.code), hs)));
+        goToUrl(rootUrl(withHandshake(bridgePath(r.code, to), hs)));
         return;
       }
     }
   } catch {
     /* follow the link as it is */
   }
-  goToUrl(rootUrl(TEAMS_HREF_PATH));
+  goToUrl(rootUrl(to || TEAMS_HREF_PATH));
+}
+
+/** A header door to a root page (`next`): over the bridge; with a modifier, the plain link in a new tab. */
+export function openRootDoor(
+  e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean },
+  next: string,
+  open: (url: string) => void = (url) => void window.open(url, '_blank', 'noopener'),
+): void {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+    return open(rootUrl(bridgeNext(next) || TEAMS_HREF_PATH));
+  void openTeams(next);
 }
 
 // The list behind a team host's name (header). The same trade as `openTeams`, spent on this page: the

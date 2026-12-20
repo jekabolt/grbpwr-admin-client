@@ -17,11 +17,9 @@ export type InviteStep =
 
 export function inviteStep(
   slug: string,
-  limited: boolean,
   list: { data?: ListMyTeamsResponse; error?: unknown },
 ): InviteStep {
   if (!slug) return { kind: 'list' };
-  if (limited) return { kind: 'login' };
   if (list.error) return errStatus(list.error) === 401 ? { kind: 'login' } : { kind: 'list' };
   if (!list.data) return { kind: 'wait' };
   // no invite to this team (none, gone, a server without invites): the list

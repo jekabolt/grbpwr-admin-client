@@ -5,11 +5,12 @@ import {
   listOwnInvites,
   listOwnTeams,
   openOwnTeam,
+  openRootDoor,
   openTeams,
 } from 'components/auth/bridge';
 import { TeamMark } from 'components/auth/logo-step';
 import { ROUTES } from 'constants/routes';
-import { goToUrl, rootUrl } from 'lib/host';
+import { goToUrl } from 'lib/host';
 import { cn } from 'lib/utility';
 import { useWorkspace } from 'lib/workspace/use-workspace';
 import { useEffect, useState } from 'react';
@@ -100,11 +101,11 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
 
   const others = (list.data?.teams ?? []).filter((t) => t.slug && t.slug !== slug);
   const invites = (invited.data ?? []).filter((t) => t.slug && t.slug !== slug);
-  // the join is the site's (a full sign-in there): the header's root is the bridge's, list-only
-  // (the site's card: nothing is opening here, the tab just leaves)
-  const join = (to: string) => {
+  // the join is the site's card, reached over the bridge signed in (nothing is opening here, the
+  // tab just leaves); the click there joins
+  const join = (e: React.MouseEvent, to: string) => {
     if (!to || opening) return;
-    goToUrl(rootUrl(invitePath(to)));
+    openRootDoor(e, invitePath(to));
   };
 
   return (
@@ -182,7 +183,7 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
                 size='xs'
                 className='flex-none px-2 !normal-case !tracking-normal'
                 disabled={!!opening}
-                onClick={() => join(t.slug ?? '')}
+                onClick={(e: React.MouseEvent) => join(e, t.slug ?? '')}
               >
                 join
               </Button>
@@ -199,7 +200,7 @@ export function TeamSwitch({ onLogOut }: { onLogOut: () => void }) {
             workspaces
           </Button>
         )}
-        <AddDoor lowercase className={DOOR} onClick={() => goToUrl(rootUrl('/new'))}>
+        <AddDoor lowercase className={DOOR} onClick={(e) => openRootDoor(e, '/new')}>
           <span className='min-w-0 truncate'>new workspace</span>
         </AddDoor>
         {RULE}

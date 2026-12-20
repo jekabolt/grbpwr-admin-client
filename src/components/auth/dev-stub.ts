@@ -281,13 +281,14 @@ export async function stubAnswer(method: string, body: string | null, path = '')
         teams: [...(first ? [] : MY_TEAMS), ...created],
         canCreateTeam: true,
         termsNeeded: first && created.length === 0,
-        // stub.invites=one: a team the person is invited to (the header's `join`)
-        invites: knob('stub.invites') === 'one' ? [INVITED] : [],
+        // stub.invites=one: a team the person is invited to (the header's `join`); =bridged: the
+        // same, and a server that refuses the bridged root the join
+        invites: ['one', 'bridged'].includes(knob('stub.invites')) ? [INVITED] : [],
       };
     }
     case 'AcceptMyInvite':
       needChallenge(req);
-      // stub.invites=bridged: the site's own log in first
+      // stub.invites=bridged: a server before C10, the site's own log in first
       if (knob('stub.invites') === 'bridged') refuse(400, 'full_sign_in');
       if (req.teamSlug !== INVITED.slug) refuse(403, 'no access');
       return { url: '', code: 'stub-code', team: { ...INVITED, role: 'member', ready: true } };

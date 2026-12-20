@@ -8,31 +8,28 @@ const HS = async () => ({ id: 'hs1', challenge: 'c'.repeat(64) });
 
 describe("the site's invite page before any click", () => {
   it('shows the card of an invited team (the accept is only the click: acceptInvite)', () => {
-    const step = inviteStep('north-atelier', false, {
+    const step = inviteStep('north-atelier', {
       data: { invites: [INVITE] } as never,
     });
     expect(step).toEqual({ kind: 'card', invite: INVITE });
   });
 
   it('waits for the list, then opens the list for a team it is not invited to', () => {
-    expect(inviteStep('north-atelier', false, {})).toEqual({ kind: 'wait' });
-    expect(inviteStep('stranger', false, { data: { invites: [INVITE] } as never }).kind).toBe(
-      'list',
-    );
+    expect(inviteStep('north-atelier', {})).toEqual({ kind: 'wait' });
+    expect(inviteStep('stranger', { data: { invites: [INVITE] } as never }).kind).toBe('list');
   });
 
   it('opens the list on a server without invites', () => {
-    expect(inviteStep('north-atelier', false, { data: { teams: [] } as never }).kind).toBe('list');
-    expect(inviteStep('north-atelier', false, { error: err(404) }).kind).toBe('list');
+    expect(inviteStep('north-atelier', { data: { teams: [] } as never }).kind).toBe('list');
+    expect(inviteStep('north-atelier', { error: err(404) }).kind).toBe('list');
   });
 
-  it("asks the site's log in for a bridged root and an ended session", () => {
-    expect(inviteStep('north-atelier', true, {}).kind).toBe('login');
-    expect(inviteStep('north-atelier', false, { error: err(401) }).kind).toBe('login');
+  it("asks the site's log in for an ended session only (a bridged root sees the card)", () => {
+    expect(inviteStep('north-atelier', { error: err(401) }).kind).toBe('login');
   });
 
   it('opens the list with no team in the address', () => {
-    expect(inviteStep('', false, { data: { invites: [INVITE] } as never }).kind).toBe('list');
+    expect(inviteStep('', { data: { invites: [INVITE] } as never }).kind).toBe('list');
   });
 });
 

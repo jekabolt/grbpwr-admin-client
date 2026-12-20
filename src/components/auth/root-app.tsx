@@ -41,7 +41,7 @@ export default function RootApp() {
 
   const onSignedIn = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: MY_TEAMS_KEY });
-    // `new workspace` from a limited root went through the log in: back to it (bridge.ts)
+    // a team header door (`new workspace`, `join`) over the bridge, or the log in it asked: back to it
     navigate(takeRootNext() || '/', { replace: true });
   }, [navigate, queryClient]);
 
