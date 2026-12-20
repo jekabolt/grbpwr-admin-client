@@ -929,7 +929,7 @@ for (const [how, word] of [
       });
     }
   }, how);
-  await s.page.getByText('logout', { exact: true }).first().click();
+  await teamLogOut(s);
   await s.page.waitForTimeout(400);
   const st = await s.state();
   const out = s.called('/api/auth/sign-out');
