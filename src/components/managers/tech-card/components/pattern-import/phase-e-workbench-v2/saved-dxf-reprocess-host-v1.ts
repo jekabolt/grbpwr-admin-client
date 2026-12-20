@@ -1,4 +1,5 @@
-import { readAuthToken as readStoredAuthToken, teamHeaders } from 'api/auth-headers';
+import { pageAuthToken, readAuthToken as readStoredAuthToken, teamHeaders } from 'api/auth-headers';
+import { blockedRequest, requestHeaders } from 'api/session';
 import { mediaProxyHeaders } from 'lib/features/media-proxy';
 import { contourSignature, contourSigCap } from 'lib/pattern-import/manifest/contour-sig';
 import { DXF_NATIVE_SEWING_REPLAY_REQUEST_V1 } from 'lib/pattern-import/dxf-native-sewing-replay-v1';
@@ -187,6 +188,7 @@ async function fetchSavedDxfBytes(
   } catch (error) {
     if (signal.aborted) throw error;
     const proxyHeaders = mediaProxyHeaders();
+    if (!proxyHeaders) return blockedRequest;
     return fetcher(resolvePatternImportDxfPhaseESavedMediaProxyUrlV1(byteUrl, mediaProxyUrl), {
       method: 'GET',
       credentials: 'same-origin',
@@ -197,7 +199,7 @@ async function fetchSavedDxfBytes(
 }
 
 function readBrowserAuthToken(): string | null {
-  return readStoredAuthToken();
+  return readStoredAuthToken() ? pageAuthToken() : null;
 }
 
 function savedBackendDownloadUrl(resolvedUrl: string, serverUrl: string): URL | null {
@@ -932,7 +934,9 @@ export function createPatternImportDxfPhaseESavedDxfReprocessHostV1(
     claims: typeof PATTERN_IMPORT_DXF_PHASE_E_SAVED_DXF_REPROCESS_HOST_CLAIMS_V1;
     dispose: () => void;
   }> {
-  const fetcher = deps.fetch ?? globalThis.fetch;
+  const transport = deps.fetch ?? globalThis.fetch;
+  const fetcher: typeof fetch = (url, init) =>
+    requestHeaders() ? transport(url, init) : blockedRequest;
   const configuredServerUrl = (deps.serverUrl ?? import.meta.env.VITE_SERVER_URL ?? '').trim();
   const apiProxyTarget = (deps.apiProxyTarget ?? import.meta.env.VITE_API_BASE_URL ?? '').trim();
   const browserOrigin = (
@@ -950,7 +954,7 @@ export function createPatternImportDxfPhaseESavedDxfReprocessHostV1(
   if (
     typeof deps.readAuthoritativeRow !== 'function' ||
     typeof deps.resolveCard !== 'function' ||
-    typeof fetcher !== 'function'
+    typeof transport !== 'function'
   )
     throw new TypeError(
       'Transactional row read, lock-bound card projection and byte fetch capabilities are required.',

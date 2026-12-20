@@ -17,6 +17,21 @@ export function readAuthToken(): string | null {
   }
 }
 
+// Only an interactive sign-in in this tab can rebind a live page. A swap writes for
+// the next page. Workers have no page or localStorage of their own.
+let pageToken = typeof window === 'undefined' ? undefined : readAuthToken();
+
+export function pageAuthToken(): string | null {
+  return pageToken === undefined ? readAuthToken() : pageToken;
+}
+
+/** Only for the reload limit, when this page has to keep running. */
+export function adoptStoredToken(): void {
+  const before = pageAuthToken();
+  pageToken = readAuthToken();
+  sessionChanged(before, pageToken);
+}
+
 // Called when a stored session is replaced or removed: data read under it must not show under the
 // next one (it may be another account). `index.tsx` clears the query cache here.
 const replaced = new Set<() => void>();
@@ -42,36 +57,42 @@ export function onRefusedSignIn(fn: (token: string) => void): void {
 /**
  * Stores a log in, bound to `startedUnder`, the device's log-out generation read before its request
  * started (deviceGeneration): a log out of this device since then wins — nothing is written, the
- * server is told to end it, and the answer is false.
+ * server is told to end it, and the answer is false. A swap also requires its old token
+ * to still be current. Leave the page binding and cache alone until session.ts leaves.
  */
-export function writeAuthToken(token: string, startedUnder: string): boolean {
+export function writeAuthToken(token: string, startedUnder: string, swapFrom?: string): boolean {
   if (!stillUnder(startedUnder)) {
     if (token) refused(token);
     return false;
   }
   const before = readAuthToken();
+  if (swapFrom !== undefined && before !== swapFrom) return false;
   try {
     localStorage.setItem(KEY, token);
   } catch {
     /* private window: the session lasts this tab only */
   }
-  sessionChanged(before, token);
+  if (swapFrom === undefined) {
+    pageToken = token;
+    sessionChanged(before, token);
+  }
   return true;
 }
 
-export function clearAuthToken(): void {
+export function clearAuthToken(swapFrom?: string): void {
   const before = readAuthToken();
+  // A late refusal on this page cannot erase another tab's sign-in.
+  if (!before || before !== (swapFrom ?? pageAuthToken())) return;
   try {
     localStorage.removeItem(KEY);
   } catch {
     /* nothing stored */
   }
-  sessionChanged(before, null);
+  if (swapFrom === undefined) sessionChanged(before, null);
 }
 
 /** `Bearer <token>`, or '' when signed out. */
-export function bearer(): string {
-  const token = readAuthToken();
+export function bearer(token = readAuthToken()): string {
   return token ? `Bearer ${token}` : '';
 }
 
@@ -85,9 +106,9 @@ export function teamHeader(): string {
   return h.kind === 'team' || h.kind === 'legacy' ? h.slug : '';
 }
 
-export function authHeaders(): Record<string, string> {
+export function authHeaders(token: string | null): Record<string, string> {
   const headers: Record<string, string> = {};
-  const auth = bearer();
+  const auth = bearer(token);
   if (auth) headers['Grpc-Metadata-Authorization'] = auth;
   const team = teamHeader();
   if (team) headers['Grpc-Metadata-X-Team'] = team;

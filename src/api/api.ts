@@ -9,17 +9,17 @@ import {
 } from 'lib/direct-upload';
 import { reportApiError } from 'lib/observability';
 import { emitWorkspaceSignal, signalOf } from 'lib/workspace/events';
-import {
-  authHeaders,
-  clearAuthToken,
-  onRefusedSignIn,
-  readAuthToken,
-  teamHeader,
-} from './auth-headers';
+import { clearAuthToken, onRefusedSignIn, readAuthToken, teamHeader } from './auth-headers';
 import { createAdminServiceClient } from './proto-http/admin';
 import { createAuthServiceClient } from './proto-http/auth';
 import { createFrontendServiceClient } from './proto-http/frontend';
-import { checkSession, noteAuthStatus, onRefreshSession } from './session';
+import {
+  blockedRequest,
+  checkSession,
+  noteAuthStatus,
+  onRefreshSession,
+  requestHeaders,
+} from './session';
 import { markDeviceSignedOut, signedOutSince } from './signout-mark';
 
 interface RequestHandlerParams {
@@ -102,9 +102,11 @@ const send = async (
   meta?: ProtoMetaParams,
   extra?: Record<string, string>,
 ) => {
+  const sessionHeaders = requestHeaders();
+  if (!sessionHeaders) return blockedRequest;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...authHeaders(),
+    ...sessionHeaders,
     ...extra,
   };
 
@@ -116,6 +118,8 @@ const send = async (
   if (meta?.method === 'UploadContentImage') {
     const direct = await directContentImage(body, signal);
     if (direct !== undefined) return direct;
+    // The fallback RPC crosses an await. Keep its original headers and check again.
+    if (!requestHeaders()) return blockedRequest;
   }
 
   try {
@@ -201,8 +205,9 @@ export const authService = createAuthServiceClient(requestHandler);
  * most `waitMs` for the answer: a slow or dead server never keeps the person on the page.
  */
 export async function signOutDevice(waitMs = 2000): Promise<void> {
-  const headers = authHeaders();
-  const had = !!readAuthToken();
+  const headers = requestHeaders();
+  if (!headers) return blockedRequest;
+  const had = !!headers['Grpc-Metadata-Authorization'];
   // the device's mark goes first: an address whose call never got through ends its own log in
   // the next time it loads or comes to the front (signout-mark.ts)
   try {
@@ -235,9 +240,10 @@ function endSession(headers: Record<string, string>): Promise<void> {
  * cache with it, index.tsx onSessionReplaced) and the server told once more, with its own token.
  */
 export function followDeviceSignOut(): void {
+  const headers = requestHeaders();
+  if (!headers) return;
   const token = readAuthToken();
   if (!signedOutSince(token)) return;
-  const headers = authHeaders();
   clearAuthToken();
   void endSession(headers);
   checkSession();
@@ -266,7 +272,7 @@ if (typeof window !== 'undefined') {
 // a 401 to a token a change of rights ended: the server swaps it once for one with the current rights
 // (session.ts). Sent with the token the refused request carried; `api/auth/` is not session-guarded,
 // so this answer never loops back into noteAuthStatus.
-onRefreshSession(async (sentBearer) => {
+onRefreshSession(async (sentBearer, signal) => {
   const team = teamHeader();
   const headers: Record<string, string> = {
     'Grpc-Metadata-Authorization': sentBearer,
@@ -274,7 +280,7 @@ onRefreshSession(async (sentBearer) => {
   };
   try {
     const r = await createAuthServiceClient((params, meta) =>
-      send(params, undefined, meta, headers),
+      send(params, signal, meta, headers),
     ).RefreshTeamSession({});
     return r.token || null;
   } catch (e) {

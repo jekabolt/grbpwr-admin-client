@@ -1,17 +1,22 @@
 import {
+  adoptStoredToken,
+  authHeaders,
   bearer,
   clearAuthToken,
   deviceGeneration,
+  pageAuthToken,
+  readAuthToken,
   sessionChanged,
   writeAuthToken,
 } from './auth-headers';
 
-// The session's pulse. The guard (`ProtectedRoute`) reads the stored token while it renders; this
-// module tells it WHEN to render again: a backend refused the token (401), the token reached its
-// `exp`, the tab came back to the front, or another tab of this origin signed in or out. Without it
-// a session that died under an open page left the page up, with every call failing.
-
 const KEY = 'authToken';
+const RELOADS = 'authReloads';
+const RELOAD_WINDOW_MS = 30_000;
+const SETTLE_MS = 1500;
+const REFRESH_MS = 10_000;
+const LOCK_WAIT_MS = 15_000;
+const tab = globalThis.window;
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -34,51 +39,135 @@ export function checkSession(): void {
   listeners.forEach((l) => l());
 }
 
-// api.ts: swaps a token a change of rights ended (RefreshTeamSession) — the new token, or null when
-// the server refuses; throws `{ status: 503 }` while the rights are being written.
-type Refresher = (sentBearer: string) => Promise<string | null>;
+function canReload(): boolean {
+  try {
+    const now = Date.now();
+    const previous: number[] = JSON.parse(tab.sessionStorage.getItem(RELOADS) ?? '[]');
+    const recent = previous.filter((at) => at <= now && now - at < RELOAD_WINDOW_MS);
+    if (recent.length >= 2) return false;
+    tab.sessionStorage.setItem(RELOADS, JSON.stringify([...recent, now]));
+  } catch {
+    // Storage may be disabled. Still leave the old session.
+  }
+  return true;
+}
+
+const departure = new AbortController();
+export const pageLeaving = departure.signal;
+
+function leave(): void {
+  if (pageLeaving.aborted) return;
+  if (!canReload()) {
+    adoptStoredToken();
+    checkSession();
+    return;
+  }
+  departure.abort();
+  tab.location.reload();
+}
+
+// Keep the caller pending through navigation. Rejecting would schedule retries.
+// Even at the reload limit, drop the request that detected the change.
+export const blockedRequest = new Promise<never>(() => {});
+
+/** A single snapshot for both the page check and the outgoing Authorization header. */
+export function requestHeaders(): Record<string, string> | null {
+  if (pageLeaving.aborted) return null;
+  const stored = readAuthToken();
+  if (stored && stored !== pageAuthToken()) {
+    leave();
+    return null;
+  }
+  return authHeaders(stored);
+}
+
+// api.ts swaps a token a change of rights ended. Only a refusal (null) ends the session.
+type Refresher = (sentBearer: string, signal: AbortSignal) => Promise<string | null>;
 let refresher: Refresher | null = null;
 
 export function onRefreshSession(fn: Refresher): void {
   refresher = fn;
 }
 
-const SETTLE_MS = 1500;
 let inFlight: { bearer: string; done: Promise<void> } | null = null;
 
-const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
-
-async function swap(sentBearer: string): Promise<string | null> {
-  if (!refresher) return null;
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await refresher(sentBearer);
-    } catch (e) {
-      const status = (e as { status?: number })?.status;
-      if (status !== 503 || attempt > 0) return null;
-      await sleep(SETTLE_MS);
-    }
+// Bound the lock even if a transport ignores abort. undefined leaves the old token for
+// the next 401. Abort also closes the underlying fetch.
+async function refresh(sentBearer: string): Promise<string | null | undefined> {
+  if (!refresher) return;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(undefined);
+      controller.abort();
+    }, REFRESH_MS);
+  });
+  try {
+    return await Promise.race([refresher(sentBearer, controller.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-/**
- * A backend answered `status` to a request that carried `sentBearer` (`Bearer <token>`, or '').
- * A 401 to a signed request ends the session — unless the stored token has changed since the
- * request left: a late 401 from before a fresh sign-in must not end the new session. A token a
- * change of rights ended is first swapped once for one with the current rights: the stored token is
- * replaced (the query cache goes with it, so the account and the menu are read again) and the guards
- * look again. Every other ending still clears the session.
- */
+// Recheck after each wait, including lock acquisition. A sign-in in this tab has
+// already rebound the page. A different tab's replacement requires a fresh page.
+function stillCurrent(token: string): boolean {
+  if (pageLeaving.aborted || pageAuthToken() !== token) return false;
+  const stored = readAuthToken();
+  if (stored && stored !== token) leave();
+  return stored === token;
+}
+
+async function swap(token: string, startedUnder: string): Promise<void> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!stillCurrent(token)) return;
+    let next: string | null | undefined;
+    try {
+      next = await refresh(bearer(token));
+    } catch (e) {
+      if ((e as { status?: number })?.status !== 503 || attempt > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+      continue;
+    }
+    if (!stillCurrent(token) || next === undefined) return;
+    if (!next || !writeAuthToken(next, startedUnder, token)) clearAuthToken(token);
+    leave();
+    return;
+  }
+}
+
+async function withSwapLock(run: () => Promise<void>): Promise<void> {
+  const locks = globalThis.navigator?.locks;
+  if (!locks) return run();
+
+  const wait = new AbortController();
+  const timer = setTimeout(() => wait.abort(), LOCK_WAIT_MS);
+  let granted = false;
+  try {
+    await locks.request('authSwap', { signal: wait.signal }, () => {
+      granted = true;
+      clearTimeout(timer);
+      return run();
+    });
+  } catch (e) {
+    if (granted) throw e;
+    // Lock access denied or a frozen holder. Recheck storage just as on grant.
+    await run();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A late 401 cannot end a newer sign-in. Coalesce refusals here and across tabs. */
 export function noteAuthStatus(status: number, sentBearer: string): void {
-  if (status !== 401 || !sentBearer) return;
-  if (bearer() !== sentBearer) return;
-  if (inFlight?.bearer === sentBearer) return;
+  if (pageLeaving.aborted || status !== 401 || !sentBearer || inFlight?.bearer === sentBearer)
+    return;
+  const token = pageAuthToken();
+  if (!token || bearer(token) !== sentBearer) return;
   const startedUnder = deviceGeneration();
-  const done = swap(sentBearer).then((token) => {
-    inFlight = null;
-    if (bearer() !== sentBearer) return; // signed in or out meanwhile: that wins
-    if (!token || !writeAuthToken(token, startedUnder)) clearAuthToken();
-    checkSession();
+  const done = withSwapLock(() => swap(token, startedUnder)).finally(() => {
+    if (inFlight?.done === done) inFlight = null;
   });
   inFlight = { bearer: sentBearer, done };
 }
@@ -88,16 +177,18 @@ export function refreshInFlight(): Promise<void> | undefined {
   return inFlight?.done;
 }
 
-if (typeof window !== 'undefined') {
-  // another tab of this origin signed in or out (the event never fires in the tab that wrote)
-  window.addEventListener('storage', (e) => {
+if (tab) {
+  tab.addEventListener('storage', (e) => {
     if (e.key !== KEY && e.key !== null) return;
-    if (e.key === KEY) sessionChanged(e.oldValue, e.newValue);
+    if (e.key === KEY) {
+      if (e.oldValue && e.newValue && e.oldValue !== e.newValue) return leave();
+      sessionChanged(e.oldValue, e.newValue);
+    }
     checkSession();
   });
-  // a background tab's timers are throttled: look again when the person comes back
+  // A background tab's timers are throttled. Look again when the person comes back.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') checkSession();
   });
-  window.addEventListener('focus', checkSession);
+  tab.addEventListener('focus', checkSession);
 }

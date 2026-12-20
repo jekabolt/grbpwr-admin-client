@@ -10,8 +10,7 @@
  */
 import { useMutation } from '@tanstack/react-query';
 import { adminService } from 'api/api';
-import { authHeaders, bearer } from 'api/auth-headers';
-import { noteAuthStatus } from 'api/session';
+import { blockedRequest, noteAuthStatus, requestHeaders } from 'api/session';
 import { TechCardImportReport } from 'api/proto-http/admin';
 import { usePermissions } from 'components/managers/accounts/utils/permissions';
 import { ROUTES, SECTION } from 'constants/routes';
@@ -93,9 +92,10 @@ type ArchiveAnswer = {
 async function uploadArchivePost(archive: Blob, name: string): Promise<ArchiveAnswer> {
   const form = new FormData();
   form.append('archive', archive, name);
-  const sent = bearer();
-  const res = await fetch(endpoint(), { method: 'POST', headers: authHeaders(), body: form });
-  noteAuthStatus(res.status, sent);
+  const headers = requestHeaders();
+  if (!headers) return blockedRequest;
+  const res = await fetch(endpoint(), { method: 'POST', headers, body: form });
+  noteAuthStatus(res.status, headers['Grpc-Metadata-Authorization'] ?? '');
   if (!res.ok) throw new Error(await uploadFailure(res));
   return (await res.json()) as ArchiveAnswer;
 }
