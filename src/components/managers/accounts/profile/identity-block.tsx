@@ -7,7 +7,15 @@ import { normalUsername, goodUsername, refusalOf, type Field } from 'components/
 import { useDockBottom } from 'hooks/useDockBottom';
 import { cn } from 'lib/utility';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
-import { Button, Input, Section, Text, useDoneFlash } from 'ui';
+import {
+  Button,
+  Input,
+  PLACEHOLDER_SURFACE,
+  placeholderClass,
+  Section,
+  Text,
+  useDoneFlash,
+} from 'ui';
 import { SpecialtiesField } from '../components/specialties-field';
 import { type Avatar, runSave } from './model';
 import { BLOCK_BUTTON, Line, myProfileKey } from './parts';
@@ -19,8 +27,6 @@ import { BLOCK_BUTTON, Line, myProfileKey } from './parts';
 
 const SQUARE =
   'relative flex size-30 flex-none items-center justify-center overflow-hidden border bg-bgColor md:size-32';
-const HATCH =
-  'bg-[repeating-linear-gradient(135deg,var(--color-bgColor)_0_6px,var(--color-hairline)_6px_7px)]';
 
 function AvatarSquare({
   src,
@@ -47,7 +53,13 @@ function AvatarSquare({
   const face = src ? (
     <img src={src} alt='avatar' className='block size-full object-cover' />
   ) : (
-    <Text size='micro' variant='label' component='span' className='bg-bgColor px-1'>
+    <Text
+      size='micro'
+      variant={bad ? 'errorLabel' : 'label'}
+      tracking='label'
+      component='span'
+      className={placeholderClass({ part: 'plate' })}
+    >
       avatar
     </Text>
   );
@@ -55,8 +67,8 @@ function AvatarSquare({
     SQUARE,
     'cursor-pointer transition-colors duration-150 ease-out hover:border-textColor',
     bad ? 'border-error' : 'border-borderColor',
-    !src && HATCH,
   );
+  const hatch = src ? undefined : PLACEHOLDER_SURFACE;
   return (
     <div className='flex flex-col items-start gap-2'>
       {door.library ? (
@@ -67,10 +79,13 @@ function AvatarSquare({
           disabled={door.busy}
           onClick={door.open}
         >
-          <span className={squareClass}>{face}</span>
+          <span className={squareClass} style={hatch}>
+            {face}
+          </span>
         </Button>
       ) : (
         <label
+          style={hatch}
           className={cn(
             squareClass,
             'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-textColor',

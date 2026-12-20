@@ -1,6 +1,6 @@
 import { usePictureDoor } from 'components/managers/library/picker/picture-door';
 import { cn } from 'lib/utility';
-import { Button, Text } from 'ui';
+import { Button, PLACEHOLDER_SURFACE, placeholderClass, Text } from 'ui';
 
 // The logo square of the brand block (fix mockup `fLogo`): for an editor the square is the door,
 // hatched with `logo` while empty, the picture once picked, `remove` under it; anyone else sees a
@@ -15,8 +15,6 @@ export type LogoState =
 
 const SQUARE =
   'relative flex size-30 flex-none items-center justify-center border bg-bgColor p-2.5 md:size-32';
-const HATCH =
-  'bg-[repeating-linear-gradient(135deg,var(--color-bgColor)_0_6px,var(--color-hairline)_6px_7px)]';
 
 export function BrandLogo({
   src,
@@ -44,12 +42,23 @@ export function BrandLogo({
   if (!live)
     return (
       <div className='flex flex-col items-start gap-2'>
-        <span className={cn(SQUARE, 'border-borderColor', !src && HATCH)}>{pic}</span>
+        <span
+          className={cn(SQUARE, 'border-borderColor')}
+          style={src ? undefined : PLACEHOLDER_SURFACE}
+        >
+          {pic}
+        </span>
       </div>
     );
 
   const face = pic ?? (
-    <Text size='micro' variant='label' component='span' className='bg-bgColor px-1'>
+    <Text
+      size='micro'
+      variant={bad ? 'errorLabel' : 'label'}
+      tracking='label'
+      component='span'
+      className={placeholderClass({ part: 'plate' })}
+    >
       logo
     </Text>
   );
@@ -57,8 +66,8 @@ export function BrandLogo({
     SQUARE,
     'cursor-pointer transition-colors duration-150 ease-out hover:border-textColor',
     bad ? 'border-error' : 'border-borderColor',
-    !src && HATCH,
   );
+  const hatch = src ? undefined : PLACEHOLDER_SURFACE;
 
   return (
     <div className='flex flex-col items-start gap-2'>
@@ -70,10 +79,13 @@ export function BrandLogo({
           disabled={door.busy}
           onClick={door.open}
         >
-          <span className={squareClass}>{face}</span>
+          <span className={squareClass} style={hatch}>
+            {face}
+          </span>
         </Button>
       ) : (
         <label
+          style={hatch}
           className={cn(
             squareClass,
             'has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-textColor',
