@@ -51,6 +51,7 @@ import {
   placeholderClass,
   Text,
   Tiles,
+  SkeletonBlocks,
   type ScrubMonth,
   useMonthIndex,
 } from 'ui';
@@ -119,6 +120,7 @@ import {
   planDrop,
 } from './drag';
 import { FilterBox } from './filter-chips';
+import { LoadingTiles } from './loading-tiles';
 import { activeCount, clearFilters, folderFilterOn } from './filters';
 import {
   DoorTile,
@@ -1005,7 +1007,8 @@ export function LibraryBrowser({
   // With a client-side narrowing (labels: printable only) the server total counts rows that are
   // not listed. Count what is shown, and only once every page is in; until then, no count.
   const shown = listItemFilter ? (hasNextPage ? undefined : items.length) : list.total;
-  const countLabel = shown === undefined ? '' : `${shown} ${shown === 1 ? 'item' : 'items'}`;
+  const countLabel =
+    shown === undefined || list.isLoading ? '' : `${shown} ${shown === 1 ? 'item' : 'items'}`;
   const pending = uploader.pending;
   const selCount = selected.length + selectedFolders.length;
   const bulk = page && selCount > 0;
@@ -1757,7 +1760,13 @@ export function LibraryBrowser({
    * uploads and the files. The list view puts the folder rows before the file rows.
    */
   const itemsBlock = () => {
-    if (list.isLoading || (sharedOn && sharedQuery.isPending)) return <Loader />;
+    // Loading keeps the shape of the answer: hatched tiles (rows in the list view), no bare line.
+    if (list.isLoading || (sharedOn && sharedQuery.isPending))
+      return view === 'list' ? (
+        <SkeletonBlocks count={8} height={40} />
+      ) : (
+        <LoadingTiles min={gridMin} />
+      );
     if (list.isError || (sharedOn && sharedQuery.isError))
       return <Text variant='label'>not loaded</Text>;
     // The folder tab stands above the tile: the grid leaves it room on every row.
